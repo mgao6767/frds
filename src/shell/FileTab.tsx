@@ -8,6 +8,7 @@ import NotesBar from "../components/NotesBar";
 import PaperView from "../components/PaperView";
 import PluginView from "../components/PluginView";
 import TextView from "../components/TextView";
+import { t } from "../i18n";
 import { useProject } from "./project";
 
 interface Props {
@@ -44,16 +45,16 @@ function CloudGate({ path, children }: { path: string; children: JSX.Element }) 
     };
   }, [path, settings.cloudFiles]);
 
-  if (state === "checking") return <div className="message">Opening {baseName(path)}…</div>;
+  if (state === "checking") return <div className="message">{t("files.tab.opening", baseName(path))}</div>;
   if (state === "cloud") {
     return (
       <div className="message cloud-prompt">
         <div className="cloud-big">☁</div>
-        <strong>{baseName(path)}</strong> is only in the cloud.
+        {t("files.tab.cloudOnly", <strong>{baseName(path)}</strong>)}
         <p className="muted">
           {settings.cloudFiles === "never"
-            ? "Downloading cloud-only files is turned off in Settings."
-            : "Opening it downloads it to this computer through your sync app (OneDrive, Dropbox, iCloud…)."}
+            ? t("files.tab.cloudOff")
+            : t("files.tab.cloudAsk")}
         </p>
         {settings.cloudFiles === "ask" && (
           <button
@@ -63,7 +64,7 @@ function CloudGate({ path, children }: { path: string; children: JSX.Element }) 
               setState("approved");
             }}
           >
-            Download and open
+            {t("files.tab.download")}
           </button>
         )}
       </div>
@@ -145,10 +146,10 @@ function OtherFile({ path }: { path: string }) {
   if (asText) return <TextView entry={entryFor(path, "text")} />;
   return (
     <div className="message">
-      No viewer for this kind of file.
+      {t("files.tab.noViewer")}
       <br />
       <button className="link" onClick={() => setAsText(true)}>
-        Show it as text
+        {t("files.tab.showAsText")}
       </button>
     </div>
   );

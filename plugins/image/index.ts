@@ -2,6 +2,7 @@
 // images, so any scripts inside them do not run.
 
 import type { PluginApi } from "../../src/plugins/types";
+import { type Words, wordsFor } from "../shared/words";
 
 const TYPES: Record<string, string> = {
   png: "image/png",
@@ -12,6 +13,11 @@ const TYPES: Record<string, string> = {
   bmp: "image/bmp",
   svg: "image/svg+xml",
   ico: "image/x-icon",
+};
+
+const WORDS: Words<{ actualSize: string; fit: string }> = {
+  en: { actualSize: "Actual size", fit: "Fit to window" },
+  "zh-CN": { actualSize: "实际大小", fit: "适合窗口" },
 };
 
 export function activate(api: PluginApi) {
@@ -37,13 +43,14 @@ export function activate(api: PluginApi) {
       // A checkerboard shows transparency.
       img.style.cssText =
         "background:repeating-conic-gradient(#8882 0 25%,transparent 0 50%) 0 0/16px 16px;box-shadow:0 1px 4px #0003";
+      const w = wordsFor(ctx, WORDS);
       let fit = true;
       const apply = () => {
         img.style.maxWidth = fit ? "100%" : "none";
         img.style.maxHeight = fit ? "100%" : "none";
         stage.style.alignItems = fit ? "center" : "flex-start";
         stage.style.justifyContent = fit ? "center" : "flex-start";
-        toggle.textContent = fit ? "Actual size" : "Fit to window";
+        toggle.textContent = fit ? w.actualSize : w.fit;
       };
       toggle.onclick = () => {
         fit = !fit;

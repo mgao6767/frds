@@ -5,7 +5,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import * as api from "./api";
 import { baseName, Entry, errorMessage, IndexProgress, Project, Settings, Summary } from "./api";
 import LineageView from "./components/LineageView";
-import { resolveLocale, setLocale } from "./i18n";
+import { resolveLocale, setLocale, t } from "./i18n";
 import { FileIcon } from "./icons";
 import QueryView from "./components/QueryView";
 import { loadPlugins, notifyThemeChanged } from "./plugins/host";
@@ -85,7 +85,7 @@ export default function App() {
 
   const saveSettings = useCallback((s: Settings) => {
     setSettings(s);
-    api.setSettings(s).then(setSettings).catch((e) => notify(`Could not save settings: ${errorMessage(e)}`));
+    api.setSettings(s).then(setSettings).catch((e) => notify(t("app.saveSettingsFailed", errorMessage(e))));
   }, [notify]);
 
   useEffect(() => {
@@ -100,7 +100,7 @@ export default function App() {
 
   // The version is always in the title, with the open project.
   useEffect(() => {
-    const title = project ? `${project.name} — frds ${version}` : `frds ${version}`;
+    const title = project ? `${project.name} — frds ${version}` : `frds ${version}`; // i18n-ignore
     document.title = title;
     getCurrentWindow().setTitle(title).catch(() => {});
   }, [project, version]);
@@ -123,7 +123,7 @@ export default function App() {
         refreshProjects();
         if (file) navOpen({ kind: "file", path: file });
       } catch (e) {
-        notify(`Could not open the project: ${errorMessage(e)}`);
+        notify(t("app.openProjectFailed", errorMessage(e)));
       }
     },
     [navOpen, resetNav, notify, refreshProjects],
@@ -149,7 +149,7 @@ export default function App() {
   }, []);
 
   const newProject = useCallback(async () => {
-    const dir = await chooseFolder("Choose a folder for the new project");
+    const dir = await chooseFolder(t("app.chooseNewProjectFolder"));
     if (!dir) return;
     try {
       const p = await api.createProject(baseName(dir));
@@ -162,13 +162,13 @@ export default function App() {
 
   const addFolder = useCallback(async () => {
     if (!project) return newProject();
-    const dir = await chooseFolder(`Add a folder to ${project.name}`);
+    const dir = await chooseFolder(t("app.addFolderTo", project.name));
     if (!dir) return;
     try {
       const p = await api.addFolder(project.id, dir);
       setProject(p);
       refreshProjects();
-      if (p.folders.length === project.folders.length) notify(`${baseName(dir)} is already part of ${project.name}.`);
+      if (p.folders.length === project.folders.length) notify(t("app.folderAlreadyInProject", baseName(dir), project.name));
     } catch (e) {
       notify(errorMessage(e));
     }
@@ -181,8 +181,8 @@ export default function App() {
         const p = await api.removeFolder(project.id, path);
         setProject(p);
         refreshProjects();
-        notify(`Removed ${baseName(path)} from ${p.name}. Nothing on disk was changed.`, {
-          label: "Undo",
+        notify(t("app.folderRemoved", baseName(path), p.name), {
+          label: t("app.undo"),
           run: () => api.addFolder(p.id, path).then(setProject).then(refreshProjects),
         });
       } catch (e) {
@@ -219,8 +219,8 @@ export default function App() {
           const c = counts.get(n.id)!;
           if (c.scripts + c.outputs === 0) continue;
           notify(
-            `${baseName(n.path)} changed. ${c.scripts} script${c.scripts === 1 ? "" : "s"} and ${c.outputs} other file${c.outputs === 1 ? "" : "s"} depend on it.`,
-            { label: "Show lineage", run: () => navOpen({ kind: "lineage" }) },
+            t("app.datasetChanged", baseName(n.path), c.scripts, c.outputs),
+            { label: t("app.showLineage"), run: () => navOpen({ kind: "lineage" }) },
           );
         }
       } catch {
@@ -279,7 +279,7 @@ export default function App() {
       "close-tab": () => active && nav.close(nav.focused.id, active.id),
       "reopen-tab": nav.reopen,
       settings: () => openSettings(),
-      "copy-path": () => active?.path && navigator.clipboard.writeText(active.path).then(() => notify("Path copied.")),
+      "copy-path": () => active?.path && navigator.clipboard.writeText(active.path).then(() => notify(t("app.pathCopied"))),
       find: () => openSearch(""),
       "go-to-file": () => openSearch(""),
       "theme-system": () => settings && saveSettings({ ...settings, theme: "system" }),
@@ -298,7 +298,7 @@ export default function App() {
       forward: nav.forward,
       "next-tab": () => nav.cycle(1),
       "prev-tab": () => nav.cycle(-1),
-      rescan: () => api.rescan().then(() => notify("Looking for changes in every folder…")),
+      rescan: () => api.rescan().then(() => notify(t("app.rescanning"))),
       "pause-indexing": () => api.pauseIndexing(true).then(() => setPaused(true)),
       "resume-indexing": () => api.pauseIndexing(false).then(() => setPaused(false)),
       plugins: () => openSettings("plugins"),
@@ -434,7 +434,7 @@ export default function App() {
   const lang = resolveLocale(settings?.language);
   setLocale(lang);
 
-  if (!settings || starting) return <div className="message">{error ?? "Starting…"}</div>;
+  if (!settings || starting) return <div className="message">{error ?? t("app.starting")}</div>;
 
   if (!project || !ctx) {
     return (
@@ -483,25 +483,25 @@ export default function App() {
       <ContextMenuProvider>
       <div className="app" key={lang}>
         <header className="toolbar">
-          <button className="icon-button" onClick={nav.back} disabled={!nav.canBack} title="Back (Alt+Left)">
+          <button className="icon-button" onClick={nav.back} disabled={!nav.canBack} title={t("app.back")}>
             ←
           </button>
-          <button className="icon-button" onClick={nav.forward} disabled={!nav.canForward} title="Forward (Alt+Right)">
+          <button className="icon-button" onClick={nav.forward} disabled={!nav.canForward} title={t("app.forward")}>
             →
           </button>
           <Breadcrumbs tab={active} folders={folders} onFolder={openFolder} />
-          <button className="toolbar-button" onClick={() => openSearch("")} title="Search the project (Ctrl+Shift+F)">
-            ⌕ Search
+          <button className="toolbar-button" onClick={() => openSearch("")} title={t("app.searchProject")}>
+            ⌕ {t("app.search")}
           </button>
-          <button className="toolbar-button" onClick={() => openPage("lineage")} title="How data flows through the scripts (Ctrl+Shift+L)">
-            ⇄ Lineage
+          <button className="toolbar-button" onClick={() => openPage("lineage")} title={t("app.lineageHint")}>
+            ⇄ {t("app.lineage")}
           </button>
-          <button className="toolbar-button" onClick={() => openPage("query")} title="SQL over the project files (Ctrl+Shift+Q)">
-            ⌨ Query
+          <button className="toolbar-button" onClick={() => openPage("query")} title={t("app.queryHint")}>
+            ⌨ {t("app.query")}
           </button>
           <input
             className="search toolbar-search"
-            placeholder="Search the project (Ctrl+Shift+F)"
+            placeholder={t("app.searchProject")}
             onKeyDown={(e) => {
               if (e.key === "Enter" && e.currentTarget.value.trim()) {
                 openSearch(e.currentTarget.value.trim());
@@ -600,30 +600,27 @@ function Breadcrumbs({ tab, folders, onFolder }: { tab: Tab | null; folders: str
 /** A path dragged in from the side bar: a folder when it has no extension. */
 const kindOfPath = (path: string): "file" | "folder" => (api.kindOf(path) === "other" && !api.extOf(path) ? "folder" : "file");
 
-const STARTS: { kind: TabKind; glyph: string; title: string; text: string }[] = [
-  { kind: "search", glyph: "⌕", title: "Search", text: "Find files, variables and words in code, notes and papers." },
-  { kind: "lineage", glyph: "⇄", title: "Lineage", text: "See which scripts read and write which data, from raw files to the paper." },
-  { kind: "query", glyph: "⌨", title: "Query", text: "Run SQL over the project files, joins included. Read-only." },
-];
+const STARTS = [
+  { kind: "search", glyph: "⌕", titleKey: "app.search", textKey: "app.start.search" },
+  { kind: "lineage", glyph: "⇄", titleKey: "app.lineage", textKey: "app.start.lineage" },
+  { kind: "query", glyph: "⌨", titleKey: "app.query", textKey: "app.start.query" },
+] as const;
 
 function EmptyProject({ summary, onOpen }: { summary: Summary | null; onOpen: (kind: TabKind) => void }) {
   return (
     <div className="empty-project">
-      <p>Open a file from the side bar, or start with one of these.</p>
+      <p>{t("app.empty.intro")}</p>
       <div className="start-cards">
         {STARTS.map((s) => (
           <button key={s.kind} className="start-card" onClick={() => onOpen(s.kind)}>
             <span className="start-glyph">{s.glyph}</span>
-            <strong>{s.title}</strong>
-            <span className="muted">{s.text}</span>
+            <strong>{t(s.titleKey)}</strong>
+            <span className="muted">{t(s.textKey)}</span>
           </button>
         ))}
       </div>
       {summary && (
-        <p className="muted">
-          {summary.files.toLocaleString()} files indexed. Single-click previews a file, double-click keeps it open, and
-          files or tabs dragged to the right edge open side by side.
-        </p>
+        <p className="muted">{t("app.empty.hint", summary.files)}</p>
       )}
     </div>
   );
@@ -649,7 +646,7 @@ function Notices({ notices, onDismiss }: { notices: Notice[]; onDismiss: (id: nu
               </button>
             )}
             <button className="link" onClick={() => onDismiss(n.id)}>
-              Dismiss
+              {t("app.dismiss")}
             </button>
           </div>
         </div>

@@ -1,6 +1,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { fileRef, loadPlugins, makeContext, viewerFor } from "../plugins/host";
 import type { ViewerHandle } from "../plugins/types";
+import { t } from "../i18n";
 
 interface Props {
   path: string;
@@ -44,7 +45,7 @@ export default function PluginView({ path, focusLine = null, marks, find = NONE,
         console.error(`viewer ${found.viewer.id} failed`, e);
         if (!live) return;
         host.current?.replaceChildren();
-        setError(`The ${found.viewer.title} viewer could not show this file: ${e instanceof Error ? e.message : String(e)}`);
+        setError(t("files.plugin.failed", found.viewer.title, e instanceof Error ? e.message : String(e)));
         setState("fallback");
       }
     })();
@@ -72,7 +73,7 @@ export default function PluginView({ path, focusLine = null, marks, find = NONE,
       {error && <div className="banner error">{error}</div>}
       <div className="plugin-host" ref={host} style={{ display: state === "plugin" ? undefined : "none" }} />
       {state === "fallback" && fallback}
-      {state === "loading" && <div className="message">Loading…</div>}
+      {state === "loading" && <div className="message">{t("files.loading")}</div>}
     </>
   );
 }

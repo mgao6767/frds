@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ColumnStats, columnStats, DatasetInfo, errorMessage, matchesFind } from "../api";
+import { formatNumber, t } from "../i18n";
 import { useProject } from "../shell/project";
 import VariableUses from "./VariableUses";
 import ValueCounts from "./ValueCounts";
@@ -69,16 +70,16 @@ export default function SchemaPanel({ info, onOpenScript, find = [] }: Props) {
       <div className="schema-head">
         <input
           className="search"
-          placeholder={`Filter ${info.columns.length} columns`}
+          placeholder={t("data.filterColumns", info.columns.length)}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
         {!stats && !loading && (
           <button className="link" onClick={compute}>
-            Compute statistics
+            {t("data.computeStats")}
           </button>
         )}
-        {loading && <span className="muted">Computing statistics…</span>}
+        {loading && <span className="muted">{t("data.computingStats")}</span>}
         {error && <span className="error">{error}</span>}
       </div>
       <div className="schema-list" ref={list}>
@@ -97,8 +98,10 @@ export default function SchemaPanel({ info, onOpenScript, find = [] }: Props) {
               {c.label && <div className="schema-label">{c.label}</div>}
               {s && (
                 <div className="schema-sub muted">
-                  {missing !== null && missing > 0 ? `${missing.toFixed(1)}% missing` : "no missing"}
-                  {s.approxUnique !== null && ` · ~${Number(s.approxUnique).toLocaleString()} unique`}
+                  {missing !== null && missing > 0
+                    ? t("data.missingPercent", formatNumber(missing, { minimumFractionDigits: 1, maximumFractionDigits: 1 }))
+                    : t("data.noMissing")}
+                  {s.approxUnique !== null && ` · ${t("data.unique", formatNumber(Number(s.approxUnique)))}`}
                 </div>
               )}
               {s && open && (
@@ -118,7 +121,7 @@ export default function SchemaPanel({ info, onOpenScript, find = [] }: Props) {
                       .filter(([, v]) => v !== null)
                       .map(([k, v]) => (
                         <tr key={k}>
-                          <th>{k}</th>
+                          <th>{t("data.stat", k)}</th>
                           <td>{trimNumber(v)}</td>
                         </tr>
                       ))}

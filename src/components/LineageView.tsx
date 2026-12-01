@@ -9,6 +9,7 @@ import {
   Duplicates,
   errorMessage,
   GraphNode,
+  NodeKind,
   ProjectGraph,
   projectDuplicates,
   projectGraph,
@@ -130,14 +131,14 @@ function FocusPicker({ graph, onPick }: { graph: ProjectGraph; onPick: (f: Focus
       return;
     }
     let live = true;
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       columnNames(q)
         .then((c) => live && setColumns(c))
         .catch(() => live && setColumns([]));
     }, 120);
     return () => {
       live = false;
-      clearTimeout(t);
+      clearTimeout(timer);
     };
   }, [text]);
 
@@ -145,8 +146,8 @@ function FocusPicker({ graph, onPick }: { graph: ProjectGraph; onPick: (f: Focus
   const files = q
     ? graph.nodes.filter((n) => n.kind !== "missing" && show(n.path).toLowerCase().includes(q)).slice(0, 8)
     : [];
-  const choices: { focus: Focus; label: string; kind: string }[] = [
-    ...columns.slice(0, 8).map((c) => ({ focus: { kind: "column" as const, name: c }, label: c, kind: "column" })),
+  const choices: { focus: Focus; label: string; kind: NodeKind | "column" }[] = [
+    ...columns.slice(0, 8).map((c) => ({ focus: { kind: "column" as const, name: c }, label: c, kind: "column" as const })),
     ...files.map((n) => ({ focus: { kind: "file" as const, id: n.id }, label: show(n.path), kind: n.kind })),
   ];
   const pick = (f: Focus) => {
@@ -161,7 +162,7 @@ function FocusPicker({ graph, onPick }: { graph: ProjectGraph; onPick: (f: Focus
       <input
         ref={box}
         className="search"
-        placeholder="Focus on a file or a column…"
+        placeholder={t("lineage.focusPlaceholder")}
         value={text}
         spellCheck={false}
         onChange={(e) => {
@@ -180,7 +181,7 @@ function FocusPicker({ graph, onPick }: { graph: ProjectGraph; onPick: (f: Focus
           {choices.map((c, i) => (
             <div key={i} className="focus-choice" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(c.focus)}>
               <span className={`badge badge-${c.kind === "column" ? "data" : c.kind === "script" ? "code" : c.kind === "dataset" ? "data" : "text"}`}>
-                {c.kind}
+                {t("lineage.kind", c.kind)}
               </span>
               <span className="focus-choice-label">{c.label}</span>
             </div>
@@ -279,7 +280,7 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
             </>
           ),
         },
-        className: `lineage-node kind-${n.kind}${role}${n.column ? " has-note" : ""}`,
+        className: `lineage-node kind-${n.kind}${role}${n.column ? " has-note" : ""}`,  // i18n-ignore: CSS classes
         sourcePosition: "right" as Node["sourcePosition"],
         targetPosition: "left" as Node["targetPosition"],
       };
@@ -296,14 +297,14 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
   }, [shown, selected, downstream, upstream, show]);
 
   if (error) return <div className="message error">{error}</div>;
-  if (!graph) return <div className="message">Building the project graph…</div>;
+  if (!graph) return <div className="message">{t("lineage.building")}</div>;
 
   const open = (n: GraphNode) => n.kind !== "missing" && onOpen(n, n.line);
   const sel = selected ? byId.get(selected) : null;
   const impacted = [...downstream].map((id) => byId.get(id)!).filter(Boolean);
   const impactedScripts = impacted.filter((n) => n.kind === "script");
   const impactedOutputs = impacted.filter((n) => n.kind !== "script");
-  const title = current?.kind === "column" ? `Column ${current.name}` : sel ? fileName(sel.path) : "Whole project";
+  const title = current?.kind === "column" ? t("lineage.columnTitle", current.name) : sel ? fileName(sel.path) : t("lineage.wholeProject");
 
   return (
     <div className="lineage">
@@ -313,29 +314,29 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
           <strong className="lineage-title">{title}</strong>
           {current?.kind === "file" && (
             <label className="muted">
-              Steps{" "}
+              {t("lineage.steps")}{" "}
               <select value={depth} onChange={(e) => setDepth(Number(e.target.value) as Depth)}>
                 <option value={1}>1</option>
                 <option value={2}>2</option>
-                <option value={0}>All</option>
+                <option value={0}>{t("lineage.stepsAll")}</option>
               </select>
             </label>
           )}
           <span className="spacer" />
           {current && (
-            <button onClick={() => setCurrent(null)} title="Show every link in the project">
-              Whole project
+            <button onClick={() => setCurrent(null)} title={t("lineage.wholeProjectHint")}>
+              {t("lineage.wholeProject")}
             </button>
           )}
         </div>
         <div className="lineage-graph">
           {current?.kind === "column" && !column ? (
-            <div className="message">Following {current.name}…</div>
+            <div className="message">{t("lineage.following", current.name)}</div>
           ) : edges.length === 0 && nodes.length === 0 ? (
             <div className="message">
               {current?.kind === "column"
-                ? `No dataset or script in the project has ${current.name}.`
-                : "No links between scripts and files were found in this folder yet. frds finds them in Stata, Python, R, SQL and notebook files."}
+                ? t("lineage.columnNowhere", current.name)
+                : t("lineage.noLinks")}
             </div>
           ) : (
             <ReactFlow
@@ -367,22 +368,20 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
         {current?.kind === "column" ? (
           <div className="io-section column-side">
             <div className="io-title">{current.name}</div>
-            <p className="muted impact">
-              Matched by name, ignoring case; a rename starts a new name. Dashed links go through a script that never
-              names the column, which may drop it.
-            </p>
-            {column && column.touches.length === 0 && <div className="muted io-empty">No script names it.</div>}
-            {column?.touches.map((t, i) => (
+            <p className="muted impact">{t("lineage.columnNote")}</p>
+            {column && column.touches.length === 0 && <div className="muted io-empty">{t("lineage.noScriptNames")}</div>}
+            {column?.touches.map((touch, i) => (
               <div
                 key={i}
                 className="io-item openable touch"
-                onClick={() => onOpen({ id: t.script, kind: "script", path: t.script }, t.line)}
-                title={t.text}
+                onClick={() => onOpen({ id: touch.script, kind: "script", path: touch.script }, touch.line)}
+                title={touch.text}
               >
                 <span className="io-path">
-                  {fileName(t.script)}:{t.line} <span className={`use-sets how-${t.how}`}>{t.how}</span>
+                  {fileName(touch.script)}:{touch.line}{" "}
+                  <span className={`use-sets how-${touch.how}`}>{t("lineage.how", touch.how)}</span>
                 </span>
-                <span className="mono muted touch-text">{t.text}</span>
+                <span className="mono muted touch-text">{touch.text}</span>
               </div>
             ))}
           </div>
@@ -392,15 +391,13 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
             <div className="lineage-path muted">{show(sel.path)}</div>
             {sel.kind !== "missing" && (
               <button className="link" onClick={() => onOpen(sel)}>
-                Open
+                {t("lineage.open")}
               </button>
             )}
             <p className="impact">
               {downstream.size === 0
-                ? "Nothing in the project depends on this."
-                : `If this changes, ${impactedScripts.length} script${impactedScripts.length === 1 ? "" : "s"} and ${
-                    impactedOutputs.length
-                  } output${impactedOutputs.length === 1 ? "" : "s"} are affected${depth ? ` within ${depth} step${depth === 1 ? "" : "s"}` : ""}.`}
+                ? t("lineage.nothingDepends")
+                : t("lineage.impact", impactedScripts.length, impactedOutputs.length, depth)}
             </p>
             {[...impactedScripts, ...impactedOutputs].map((n) => (
               <div
@@ -410,13 +407,13 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
               >
                 <span className="io-path">{show(n.path)}</span>
                 <span className={`badge badge-${n.kind === "script" ? "code" : n.kind === "dataset" ? "data" : "text"}`}>
-                  {n.kind === "missing" ? "not found" : n.kind}
+                  {t("lineage.kind", n.kind)}
                 </span>
               </div>
             ))}
             {upstream.size > 0 && (
               <>
-                <div className="io-title upstream-title">Depends on {upstream.size}</div>
+                <div className="io-title upstream-title">{t("lineage.dependsOn", upstream.size)}</div>
                 {[...upstream]
                   .map((id) => byId.get(id)!)
                   .filter(Boolean)
@@ -431,24 +428,27 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
         ) : (
           <>
             <div className="io-section">
-              <div className="io-title">Project</div>
+              <div className="io-title">{t("lineage.project")}</div>
               <div className="muted io-empty">
-                {graph.nodes.filter((n) => n.kind === "script").length} scripts ·{" "}
-                {graph.nodes.filter((n) => n.kind === "dataset").length} datasets · {graph.edges.length} links. Click a
-                file, or pick a file or column above, to draw only what leads to it and what follows from it.
+                {t(
+                  "lineage.projectSummary",
+                  graph.nodes.filter((n) => n.kind === "script").length,
+                  graph.nodes.filter((n) => n.kind === "dataset").length,
+                  graph.edges.length,
+                )}
               </div>
             </div>
             <div className="io-section">
               <div className="io-title">
-                Broken links <span className="muted">{graph.broken.length}</span>
+                {t("lineage.brokenLinks")} <span className="muted">{graph.broken.length}</span>
               </div>
-              {graph.broken.length === 0 && <div className="muted io-empty">None found</div>}
+              {graph.broken.length === 0 && <div className="muted io-empty">{t("lineage.noneFound")}</div>}
               {graph.broken.map((b, i) => (
                 <div
                   key={i}
                   className="io-item missing"
                   onClick={() => onOpen({ id: b.script, kind: "script", path: b.script }, b.line)}
-                  title={`${b.script}, line ${b.line}`}
+                  title={t("lineage.scriptLine", b.script, b.line)}
                 >
                   <span className="io-path">{b.target}</span>
                   <span className="muted io-line">
@@ -459,9 +459,9 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
             </div>
             <div className="io-section">
               <div className="io-title">
-                Orphans <span className="muted">{graph.orphans.length}</span>
+                {t("lineage.orphans")} <span className="muted">{graph.orphans.length}</span>
               </div>
-              <div className="muted io-empty">Datasets that no script reads or writes.</div>
+              <div className="muted io-empty">{t("lineage.orphansHint")}</div>
               {graph.orphans.map((p) => (
                 <div key={p} className="io-item openable" onClick={() => onOpen({ id: p, kind: "dataset", path: p })}>
                   <span className="io-path">{show(p)}</span>
@@ -472,9 +472,9 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
               <>
                 <div className="io-section">
                   <div className="io-title">
-                    Possible duplicates <span className="muted">{dups.datasets.length}</span>
+                    {t("lineage.duplicates")} <span className="muted">{dups.datasets.length}</span>
                   </div>
-                  {dups.datasets.length === 0 && <div className="muted io-empty">None found</div>}
+                  {dups.datasets.length === 0 && <div className="muted io-empty">{t("lineage.noneFound")}</div>}
                   {dups.datasets.map((d, i) => (
                     <div key={i} className="dup">
                       <div className="muted">{d.reason === "same-file" ? t("lineage.dup.sameFile") : t("lineage.dup.sameShape")}</div>
@@ -488,9 +488,9 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
                 </div>
                 <div className="io-section">
                   <div className="io-title">
-                    Same variable, different names <span className="muted">{dups.variables.length}</span>
+                    {t("lineage.sameVariable")} <span className="muted">{dups.variables.length}</span>
                   </div>
-                  {dups.variables.length === 0 && <div className="muted io-empty">None found</div>}
+                  {dups.variables.length === 0 && <div className="muted io-empty">{t("lineage.noneFound")}</div>}
                   {dups.variables.slice(0, 50).map((a, i) => (
                     <div key={i} className="dup">
                       <div className="muted">
@@ -503,7 +503,7 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
                           onClick={() => onOpen({ id: p, kind: "dataset", path: p })}
                         >
                           <span className="io-path">
-                            <strong>{name}</strong> in {show(p)}
+                            {t("lineage.nameIn", name, show(p))}
                           </span>
                         </div>
                       ))}

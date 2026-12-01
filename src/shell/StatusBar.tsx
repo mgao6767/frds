@@ -1,5 +1,6 @@
 import { IndexProgress, Summary } from "../api";
 import JobsIndicator from "../components/JobsIndicator";
+import { t } from "../i18n";
 
 interface Props {
   summary: Summary | null;
@@ -18,35 +19,32 @@ export default function StatusBar({ summary, progress, paused, onRescan, onPause
     <footer className="status-bar">
       <span className="status-index">
         {paused ? (
-          <span>Indexing paused</span>
+          <span>{t("app.status.paused")}</span>
         ) : progress ? (
           <span title={progress.folder}>
-            Indexing {show(progress.folder)}
-            {progress.total > 0 && ` · ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()} changed files`}
-            {progress.queued > 0 && ` · ${progress.queued} more folder${progress.queued === 1 ? "" : "s"} waiting`}
+            {t("app.status.indexingFolder", show(progress.folder))}
+            {progress.total > 0 && ` · ${t("app.status.progress", progress.done, progress.total)}`}
+            {progress.queued > 0 && ` · ${t("app.status.queued", progress.queued)}`}
           </span>
         ) : s ? (
-          <span
-            title={`${s.texts.toLocaleString()} text files · ${s.links.toLocaleString()} links between files${
-              s.unavailable.length ? `\nNot available: ${s.unavailable.join(", ")}` : ""
-            }`}
-          >
-            {s.files.toLocaleString()} file{s.files === 1 ? "" : "s"} · {s.datasets.toLocaleString()} datasets · {s.variables.toLocaleString()} variables ·{" "}
-            {s.scripts.toLocaleString()} scripts{s.papers ? ` · ${s.papers.toLocaleString()} paper${s.papers === 1 ? "" : "s"}` : ""}
-            {s.cloud > 0 && ` · ☁ ${s.cloud.toLocaleString()} only in the cloud`}
+          <span title={`${t("app.status.details", s.texts, s.links)}${s.unavailable.length ? `\n${t("app.status.unavailable", s.unavailable)}` : ""}`}>
+            {t("app.status.summary", s.files, s.datasets, s.variables, s.scripts)}
+            {s.papers ? ` · ${t("app.status.papers", s.papers)}` : ""}
+            {s.cloud > 0 && ` · ${t("app.status.cloud", s.cloud)}`}
           </span>
         ) : (
-          <span>Indexing…</span>
+          <span>{t("app.status.indexing")}</span>
         )}
       </span>
-      <button className="link" onClick={onRescan} title="Look for changes in every folder of the project (F5)">
-        Rescan
+      <button className="link" onClick={onRescan} title={t("app.status.rescanHint")}>
+        {t("app.status.rescan")}
       </button>
       <button className="link" onClick={() => onPause(!paused)}>
-        {paused ? "Resume" : "Pause"}
+        {paused ? t("app.status.resume") : t("app.status.pause")}
       </button>
       <span className="status-spacer" />
       <JobsIndicator onFinished={onJobFinished} />
+      {/* The product name and version, the same in every language: i18n-ignore-next */}
       <span className="muted status-version">frds {version}</span>
     </footer>
   );

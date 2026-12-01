@@ -54,16 +54,13 @@ function Plugins() {
 
   return (
     <section className="settings-section" id="plugins">
-      <h2>Plugins</h2>
-      <p className="muted">
-        Viewers and syntax highlighting come from plugins, so they can be updated without reinstalling frds. A newer
-        copy in your plugin folder replaces the one shipped with the app.
-      </p>
+      <h2>{t("settings.plugins")}</h2>
+      <p className="muted">{t("settings.pluginsIntro")}</p>
       {changed && (
         <div className="banner">
-          Plugin changes take effect after a reload.{" "}
+          {t("settings.pluginsChanged")}{" "}
           <button className="link" onClick={() => location.reload()}>
-            Reload now
+            {t("settings.reloadNow")}
           </button>
         </div>
       )}
@@ -77,11 +74,11 @@ function Plugins() {
                 <td>
                   <div>
                     <strong>{p.name}</strong> <span className="muted">{p.version}</span>{" "}
-                    <span className="badge">{p.source === "builtin" ? "shipped" : "installed"}</span>
+                    <span className="badge">{p.source === "builtin" ? t("settings.pluginShipped") : t("settings.pluginInstalled")}</span>
                   </div>
                   <div className="muted">{p.description}</div>
                   {p.problem && <div className="error">{p.problem}</div>}
-                  {failed && <div className="error">Failed to start: {failed}</div>}
+                  {failed && <div className="error">{t("settings.pluginFailed", failed)}</div>}
                   <div className="muted mono setting-hint">{p.id}</div>
                 </td>
                 <td className="plugin-actions">
@@ -91,11 +88,11 @@ function Plugins() {
                       checked={p.enabled}
                       onChange={(e) => act(() => invoke("set_plugin_enabled", { id: p.id, enabled: e.target.checked }))}
                     />{" "}
-                    Enabled
+                    {t("settings.pluginEnabled")}
                   </label>
                   {p.source === "user" && (
                     <button className="link" onClick={() => act(() => invoke("uninstall_plugin", { id: p.id }))}>
-                      Remove
+                      {t("settings.remove")}
                     </button>
                   )}
                 </td>
@@ -107,14 +104,14 @@ function Plugins() {
       <div className="settings-actions">
         <button
           onClick={async () => {
-            const dir = await open({ directory: true, title: "Choose a plugin folder (it has a manifest.json)" });
+            const dir = await open({ directory: true, title: t("settings.choosePluginFolder") });
             if (typeof dir === "string") act(() => invoke("install_plugin", { from: dir }));
           }}
         >
-          Install plugin from folder…
+          {t("settings.installPlugin")}
         </button>
         {folder && (
-          <span className="muted mono selectable" title="Plugins are copied here">
+          <span className="muted mono selectable" title={t("settings.pluginFolderHint")}>
             {folder}
           </span>
         )}
@@ -135,7 +132,7 @@ export default function SettingsView({ settings, onChange, version, section }: P
   return (
     <div className="settings-view">
       <section className="settings-section">
-        <h2>Appearance</h2>
+        <h2>{t("settings.appearance")}</h2>
         <Row label={t("settings.language")} hint={t("settings.languageHint")}>
           <select value={settings.language} onChange={(e) => set("language", e.target.value as Settings["language"])}>
             <option value="system">{t("settings.languageSystem")}</option>
@@ -146,14 +143,14 @@ export default function SettingsView({ settings, onChange, version, section }: P
             ))}
           </select>
         </Row>
-        <Row label="Theme">
+        <Row label={t("settings.theme")}>
           <select value={settings.theme} onChange={(e) => set("theme", e.target.value as Settings["theme"])}>
-            <option value="system">Follow the system</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
+            <option value="system">{t("settings.themeSystem")}</option>
+            <option value="light">{t("settings.themeLight")}</option>
+            <option value="dark">{t("settings.themeDark")}</option>
           </select>
         </Row>
-        <Row label="Text size" hint="Also Ctrl + and Ctrl −">
+        <Row label={t("settings.textSize")} hint={t("settings.textSizeHint")}>
           <input
             type="number"
             min={10}
@@ -162,10 +159,10 @@ export default function SettingsView({ settings, onChange, version, section }: P
             onChange={(e) => set("fontSize", Number(e.target.value) || 13)}
           />
         </Row>
-        <Row label="File icons" hint="Icons from Material Icon Theme (MIT licence)">
+        <Row label={t("settings.fileIcons")} hint={t("settings.fileIconsHint")}>
           <input type="checkbox" checked={settings.fileIcons} onChange={(e) => set("fileIcons", e.target.checked)} />
         </Row>
-        <Row label="Show hidden files" hint="Files and folders whose names start with a dot">
+        <Row label={t("settings.showHidden")} hint={t("settings.showHiddenHint")}>
           <input
             type="checkbox"
             checked={settings.showHiddenFiles}
@@ -175,11 +172,11 @@ export default function SettingsView({ settings, onChange, version, section }: P
       </section>
 
       <section className="settings-section">
-        <h2>Tabs</h2>
-        <Row label="Preview tabs" hint="A single click shows a file in a tab that the next single click replaces">
+        <h2>{t("settings.tabs")}</h2>
+        <Row label={t("settings.previewTabs")} hint={t("settings.previewTabsHint")}>
           <input type="checkbox" checked={settings.previewTabs} onChange={(e) => set("previewTabs", e.target.checked)} />
         </Row>
-        <Row label="Most open tabs" hint="The oldest tab closes when another opens; each open dataset uses memory">
+        <Row label={t("settings.maxTabs")} hint={t("settings.maxTabsHint")}>
           <input
             type="number"
             min={2}
@@ -188,7 +185,7 @@ export default function SettingsView({ settings, onChange, version, section }: P
             onChange={(e) => set("maxTabs", Number(e.target.value) || 12)}
           />
         </Row>
-        <Row label="Compute column statistics automatically" hint="For datasets up to this many rows; larger ones on request">
+        <Row label={t("settings.autoStats")} hint={t("settings.autoStatsHint")}>
           <input
             type="number"
             min={0}
@@ -200,11 +197,11 @@ export default function SettingsView({ settings, onChange, version, section }: P
       </section>
 
       <section className="settings-section">
-        <h2>Indexing and search</h2>
-        <Row label="Watch folders for changes" hint="Update the index as soon as files change">
+        <h2>{t("settings.indexing")}</h2>
+        <Row label={t("settings.watchFolders")} hint={t("settings.watchFoldersHint")}>
           <input type="checkbox" checked={settings.watchFolders} onChange={(e) => set("watchFolders", e.target.checked)} />
         </Row>
-        <Row label="Rescan every (minutes)" hint="0 turns the periodic rescan off; Index ▸ Rescan works any time">
+        <Row label={t("settings.rescanMinutes")} hint={t("settings.rescanMinutesHint")}>
           <input
             type="number"
             min={0}
@@ -213,13 +210,13 @@ export default function SettingsView({ settings, onChange, version, section }: P
             onChange={(e) => set("rescanMinutes", Number(e.target.value) || 0)}
           />
         </Row>
-        <Row label="Search inside files" hint="Index the text of scripts, notes, text files and PDFs">
+        <Row label={t("settings.indexContents")} hint={t("settings.indexContentsHint")}>
           <input type="checkbox" checked={settings.indexContents} onChange={(e) => set("indexContents", e.target.checked)} />
         </Row>
-        <Row label="Search comments" hint="Let words match in scripts' comments. comment: searches them either way">
+        <Row label={t("settings.searchComments")} hint={t("settings.searchCommentsHint")}>
           <input type="checkbox" checked={settings.searchComments} onChange={(e) => set("searchComments", e.target.checked)} />
         </Row>
-        <Row label="Largest file to read (MB)" hint="Bigger text files are listed by name only">
+        <Row label={t("settings.maxIndexMb")} hint={t("settings.maxIndexMbHint")}>
           <input
             type="number"
             min={1}
@@ -228,7 +225,7 @@ export default function SettingsView({ settings, onChange, version, section }: P
             onChange={(e) => set("maxIndexMb", Number(e.target.value) || 5)}
           />
         </Row>
-        <Row label="Folders to skip" hint="Comma-separated names, skipped wherever they appear">
+        <Row label={t("settings.skipFolders")} hint={t("settings.skipFoldersHint")}>
           <input
             className="wide"
             value={skip}
@@ -247,29 +244,25 @@ export default function SettingsView({ settings, onChange, version, section }: P
       </section>
 
       <section className="settings-section">
-        <h2>Cloud files</h2>
+        <h2>{t("settings.cloud")}</h2>
         <Row
-          label="Files that are only in the cloud"
-          hint="OneDrive, Dropbox and iCloud keep some files online only. frds never reads them while indexing."
+          label={t("settings.cloudOnly")}
+          hint={t("settings.cloudOnlyHint")}
         >
           <select value={settings.cloudFiles} onChange={(e) => set("cloudFiles", e.target.value as Settings["cloudFiles"])}>
-            <option value="ask">Ask before downloading</option>
-            <option value="open">Download when opened</option>
-            <option value="never">Never download</option>
+            <option value="ask">{t("settings.cloudAsk")}</option>
+            <option value="open">{t("settings.cloudOpen")}</option>
+            <option value="never">{t("settings.cloudNever")}</option>
           </select>
         </Row>
       </section>
 
       <section className="settings-section" id="project">
-        <h2>This project: path variables</h2>
-        <p className="muted">
-          Scripts often build paths from a macro or variable set elsewhere, such as <code>global root</code> in a master
-          do-file. Give each one the folder it stands for on this computer and links through it resolve. frds never runs
-          your scripts to find out.
-        </p>
+        <h2>{t("settings.project")}</h2>
+        <p className="muted">{t("settings.projectIntro")}</p>
         <Row
-          label="Use this computer's details to work out paths"
-          hint="Answers c(username), c(hostname), `: env X', os.getenv, Path.home(), ~ and similar from this computer, so a master do-file's branch for this computer is followed. Scripts are only read, never run."
+          label={t("settings.resolveWithComputer")}
+          hint={t("settings.resolveWithComputerHint")}
         >
           <input
             type="checkbox"
@@ -283,18 +276,12 @@ export default function SettingsView({ settings, onChange, version, section }: P
       <Plugins />
 
       <section className="settings-section" id="about">
-        <h2>About</h2>
+        <h2>{t("settings.about")}</h2>
         <p>
-          <strong>frds</strong> {version}
+          <strong>frds</strong> {version}{/* i18n-ignore: the app name */}
         </p>
-        <p className="muted">
-          A read-only file browser for research projects: datasets, code, papers and how they connect. frds never changes
-          your files.
-        </p>
-        <p className="muted">
-          Third-party: DuckDB (MIT), pdf.js (Apache 2.0), marked (MIT), DOMPurify (Apache 2.0), Material Icon Theme
-          icons (MIT), Glide Data Grid (MIT), React Flow (MIT).
-        </p>
+        <p className="muted">{t("settings.aboutText")}</p>
+        <p className="muted">{t("settings.thirdParty")}</p>
       </section>
     </div>
   );

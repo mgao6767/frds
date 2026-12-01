@@ -1,7 +1,7 @@
 {
   "id": "frds.notebook",
   "name": "Notebook viewer",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Shows Jupyter notebooks as cells with their saved outputs, text and images. Built on marked (MIT) and DOMPurify (Apache 2.0).",
   "main": "index.js",
   "minAppVersion": "0.2.0",

@@ -1,5 +1,6 @@
 import { KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Entry, errorMessage, listDir } from "../api";
+import { t } from "../i18n";
 import { FileIcon } from "../icons";
 import { useContextMenu } from "../shell/ContextMenu";
 import { fileMenu } from "../shell/menus";
@@ -119,8 +120,8 @@ export default function FileTree({ root, selected, onOpen, onOpenFolder, version
     const pad = { paddingLeft: 40 + depth * 14 };
     if (errors[dir]) return <div className="tree-note error" style={pad}>{errors[dir]}</div>;
     const entries = children[dir];
-    if (!entries) return <div className="tree-note" style={pad}>Loading…</div>;
-    if (entries.length === 0) return <div className="tree-note" style={pad}>Empty folder</div>;
+    if (!entries) return <div className="tree-note" style={pad}>{t("files.loading")}</div>;
+    if (entries.length === 0) return <div className="tree-note" style={pad}>{t("files.tree.empty")}</div>;
     return (
       <>
         {entries.map((e) => {
@@ -157,7 +158,7 @@ export default function FileTree({ root, selected, onOpen, onOpenFolder, version
                   else onOpen(e, { preview: true });
                 }}
                 onDoubleClick={() => (isDir ? onOpenFolder(e.path) : onOpen(e, { preview: false }))}
-                title={e.cloud ? `${e.path}\nOnly in the cloud; opening it downloads it` : e.path}
+                title={e.cloud ? t("files.tree.cloudTitle", e.path) : e.path}
               >
                 <span className="tree-caret">{isDir ? (open ? "▾" : "▸") : ""}</span>
                 {icons && <FileIcon name={e.name} dir={isDir} open={open} cloud={e.cloud} />}

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { closeDataset, DatasetInfo, errorMessage, runQuery } from "../api";
+import { formatNumber, t } from "../i18n";
 import Grid from "./Grid";
 
-const EXAMPLE = "SELECT *\nFROM 'raw/*.csv'\nLIMIT 1000";
-const LAST_QUERY = "frds.lastQuery";
+const EXAMPLE = "SELECT *\nFROM 'raw/*.csv'\nLIMIT 1000"; // i18n-ignore: SQL is code
+const LAST_QUERY = "frds.lastQuery"; // i18n-ignore: a localStorage key
 
 function loadLastQuery(): string {
   try {
@@ -83,12 +84,9 @@ export default function QueryView({ sql: asked = null, nonce = 0 }: Props) {
         />
         <div className="query-actions">
           <button className="primary" onClick={() => run()} disabled={running}>
-            {running ? "Running…" : "Run"}
+            {running ? t("data.running") : t("data.run")}
           </button>
-          <span className="muted">
-            Ctrl+Enter to run. File names are relative to the project folder; use <code>*</code> to read many files
-            at once and <code>JOIN</code> to combine them. Queries only read files.
-          </span>
+          <span className="muted">{t("data.queryHint")}</span>
         </div>
       </div>
       {error && <div className="banner error">{error}</div>}
@@ -96,10 +94,10 @@ export default function QueryView({ sql: asked = null, nonce = 0 }: Props) {
         <>
           <div className="data-header">
             <div className="data-title">
-              <strong>Result</strong>
+              <strong>{t("data.result")}</strong>
               <span className="muted">
-                {result.rowCount.toLocaleString()} rows · {result.columns.length} columns
-                {elapsed !== null && ` · ${Math.round(elapsed)} ms`}
+                {t("data.rows", formatNumber(result.rowCount))} · {t("data.columns", result.columns.length)}
+                {elapsed !== null && ` · ${t("data.milliseconds", Math.round(elapsed))}`}
               </span>
             </div>
           </div>

@@ -1,4 +1,117 @@
 // English messages: app. See docs/translating.md.
 
+import { formatNumber } from "../locale";
+
+const s = (n: number) => (n === 1 ? "" : "s");
+
 export const app = {
+  // Notices
+  "app.saveSettingsFailed": (error: string) => `Could not save settings: ${error}`,
+  "app.openProjectFailed": (error: string) => `Could not open the project: ${error}`,
+  "app.chooseNewProjectFolder": "Choose a folder for the new project",
+  "app.addFolderTo": (project: string) => `Add a folder to ${project}`,
+  "app.folderAlreadyInProject": (folder: string, project: string) => `${folder} is already part of ${project}.`,
+  "app.folderRemoved": (folder: string, project: string) => `Removed ${folder} from ${project}. Nothing on disk was changed.`,
+  "app.undo": "Undo",
+  "app.datasetChanged": (name: string, scripts: number, outputs: number) =>
+    `${name} changed. ${formatNumber(scripts)} script${s(scripts)} and ${formatNumber(outputs)} other file${s(outputs)} depend on it.`,
+  "app.showLineage": "Show lineage",
+  "app.pathCopied": "Path copied.",
+  "app.rescanning": "Looking for changes in every folder…",
+  "app.starting": "Starting…",
+  "app.dismiss": "Dismiss",
+
+  // Toolbar
+  "app.back": "Back (Alt+Left)",
+  "app.forward": "Forward (Alt+Right)",
+  "app.searchProject": "Search the project (Ctrl+Shift+F)",
+  "app.lineageHint": "How data flows through the scripts (Ctrl+Shift+L)",
+  "app.queryHint": "SQL over the project files (Ctrl+Shift+Q)",
+  "app.search": "Search",
+  "app.lineage": "Lineage",
+  "app.query": "Query",
+  "app.settings": "Settings",
+
+  // An open project with no tabs
+  "app.start.search": "Find files, variables and words in code, notes and papers.",
+  "app.start.lineage": "See which scripts read and write which data, from raw files to the paper.",
+  "app.start.query": "Run SQL over the project files, joins included. Read-only.",
+  "app.empty.intro": "Open a file from the side bar, or start with one of these.",
+  "app.empty.hint": (files: number) =>
+    `${formatNumber(files)} files indexed. Single-click previews a file, double-click keeps it open, and files or tabs dragged to the right edge open side by side.`,
+
+  // Welcome
+  "app.welcome.tagline": "Browse a research project's datasets, code and papers, and see how they connect.",
+  "app.welcome.projects": "Projects",
+  "app.welcome.noFolders": "No folders",
+  "app.welcome.folders": (n: number) => `${formatNumber(n)} folders`,
+  "app.welcome.forgetHint": "Forget this project (its files are not touched)",
+  "app.welcome.forget": "Forget",
+  "app.welcome.newProject": "New project from a folder…",
+  "app.welcome.about":
+    "A project can hold several folders, for example code on one drive and data on another. frds only reads them: it never changes, moves or deletes your files.",
+
+  // Status bar
+  "app.status.paused": "Indexing paused",
+  "app.status.indexingFolder": (folder: string) => `Indexing ${folder}`,
+  "app.status.progress": (done: number, total: number) => `${formatNumber(done)} of ${formatNumber(total)} changed files`,
+  "app.status.queued": (n: number) => `${formatNumber(n)} more folder${s(n)} waiting`,
+  "app.status.details": (texts: number, links: number) => `${formatNumber(texts)} text files · ${formatNumber(links)} links between files`,
+  "app.status.unavailable": (folders: string[]) => `Not available: ${folders.join(", ")}`,
+  "app.status.summary": (files: number, datasets: number, variables: number, scripts: number) =>
+    `${formatNumber(files)} file${s(files)} · ${formatNumber(datasets)} datasets · ${formatNumber(variables)} variables · ${formatNumber(scripts)} scripts`,
+  "app.status.papers": (n: number) => `${formatNumber(n)} paper${s(n)}`,
+  "app.status.cloud": (n: number) => `☁ ${formatNumber(n)} only in the cloud`,
+  "app.status.indexing": "Indexing…",
+  "app.status.rescanHint": "Look for changes in every folder of the project (F5)",
+  "app.status.rescan": "Rescan",
+  "app.status.pause": "Pause",
+  "app.status.resume": "Resume",
+
+  // Keyboard shortcuts
+  "app.shortcuts.title": "Keyboard shortcuts",
+  "app.shortcuts.mac": "On macOS, use ⌘ for Ctrl.",
+  "app.shortcuts.search": "Search the project",
+  "app.shortcuts.goToFile": "Go to a file",
+  "app.shortcuts.backForward": "Back and forward (also the mouse's side buttons)",
+  "app.shortcuts.nextTab": "Next and previous tab",
+  "app.shortcuts.closeTab": "Close the tab",
+  "app.shortcuts.reopenTab": "Reopen the last closed tab",
+  "app.shortcuts.sidebar": "Show or hide the side bar",
+  "app.shortcuts.copyPath": "Copy the path of the open file",
+  "app.shortcuts.rescan": "Rescan the project",
+  "app.shortcuts.definitionKeys": "F12 or Ctrl+click",
+  "app.shortcuts.definition": "Go to where the selected name is defined, in a script",
+  "app.shortcuts.zoom": "Larger, smaller and normal text",
+  "app.shortcuts.treeKeys": "Arrow keys, Enter",
+  "app.shortcuts.tree": "Move through the file tree and open files",
+  "app.shortcuts.middleClickKeys": "Middle click on a tab",
+  "app.shortcuts.middleClick": "Close it",
+  "app.shortcuts.doubleClickKeys": "Double click on a tab",
+  "app.shortcuts.doubleClick": "Keep a preview tab open",
+
+  // Tabs
+  "app.tab.search": (query: string) => `Search: ${query}`,
+  "app.tab.close": "Close",
+  "app.tab.closeHint": "Close (Ctrl+W)",
+  "app.tab.closeOthers": "Close others",
+  "app.tab.closeRight": "Close to the right",
+  "app.tab.keepOpen": "Keep open",
+  "app.tab.splitRight": "Split right",
+  "app.tab.copyPath": "Copy path",
+  "app.tab.revealFinder": "Reveal in Finder",
+  "app.tab.revealExplorer": "Reveal in File Explorer",
+
+  // File icons
+  "app.cloudOnly": "Only in the cloud: opening it downloads it",
+
+  // Jobs and disk space
+  "app.jobs.diskHint": (free: string, total: string) => `${free} free of ${total}`,
+  "app.jobs.free": (free: string) => `${free} free`,
+  "app.jobs.running": (n: number) => `${formatNumber(n)} job${s(n)} running`,
+  "app.jobs.none": "No jobs",
+  "app.jobs.empty":
+    "No Python, Stata, R or Julia process is working in this folder. Jobs started from here appear automatically, and frds tells you when they finish.",
+  "app.jobs.elapsed": (h: number, m: number, sec: number) => (h ? `${h}h ${m}m` : m ? `${m}m ${sec}s` : `${sec}s`),
+  "app.jobs.detail": (elapsed: string, memory: string, pid: number) => `running ${elapsed} · ${memory} memory · pid ${pid}`,
 };

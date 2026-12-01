@@ -1,5 +1,6 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { closeDataset, DatasetInfo, Entry, errorMessage, formatBytes, openDataset, viewDataset } from "../api";
+import { formatNumber, t } from "../i18n";
 import Grid, { Sort } from "./Grid";
 import SchemaPanel from "./SchemaPanel";
 
@@ -105,7 +106,7 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
   };
 
   if (error) return <div className="message error">{error}</div>;
-  if (!info) return <div className="message">Opening {entry.name}…</div>;
+  if (!info) return <div className="message">{t("data.opening", entry.name)}</div>;
 
   const shown = view ?? info;
   return (
@@ -116,14 +117,14 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
           <span className="muted">
             {info.format.toUpperCase()} ·{" "}
             {view && applied
-              ? `${view.rowCount.toLocaleString()} of ${info.rowCount.toLocaleString()} rows`
-              : `${info.rowCount.toLocaleString()} rows`}{" "}
-            · {info.columns.length} columns · {formatBytes(info.fileSize)}
+              ? t("data.rowsOf", formatNumber(view.rowCount), formatNumber(info.rowCount))
+              : t("data.rows", formatNumber(info.rowCount))}{" "}
+            · {t("data.columns", info.columns.length)} · {formatBytes(info.fileSize)}
           </span>
         </div>
         <div className="header-actions">
           <button className="link" onClick={() => setShowSchema((s) => !s)}>
-            {showSchema ? "Hide schema" : "Show schema"}
+            {showSchema ? t("data.hideSchema") : t("data.showSchema")}
           </button>
         </div>
       </div>
@@ -138,13 +139,13 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
       >
         <input
           className="search mono"
-          placeholder="Filter rows, e.g. ret > 0.05 AND ticker = 'IBM'. Click a column header to sort."
+          placeholder={t("data.filterPlaceholder")}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           spellCheck={false}
         />
         <button type="submit" disabled={busy}>
-          {busy ? "Filtering…" : "Filter"}
+          {busy ? t("data.filtering") : t("data.filter")}
         </button>
         {(applied || sort) && (
           <button
@@ -155,7 +156,7 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
               apply("", null);
             }}
           >
-            Clear
+            {t("data.clear")}
           </button>
         )}
       </form>

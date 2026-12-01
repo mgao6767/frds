@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { diskSpace, formatBytes, Job, onJobFinished, onJobs } from "../api";
+import { t } from "../i18n";
 import { useProject } from "../shell/project";
 
 function elapsed(started: number): string {
   const s = Math.max(0, Math.floor(Date.now() / 1000) - started);
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
-  return h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`;
+  return t("app.jobs.elapsed", h, m, s % 60);
 }
 
 interface Props {
@@ -44,26 +45,23 @@ export default function JobsIndicator({ onFinished }: Props) {
   return (
     <div className="jobs">
       {disk && (
-        <span className="muted disk" title={`${formatBytes(disk.available)} free of ${formatBytes(disk.total)}`}>
-          {formatBytes(disk.available)} free
+        <span className="muted disk" title={t("app.jobs.diskHint", formatBytes(disk.available), formatBytes(disk.total))}>
+          {t("app.jobs.free", formatBytes(disk.available))}
         </span>
       )}
       <button className={`jobs-button${jobs.length ? " busy" : ""}`} onClick={() => setOpen((o) => !o)}>
-        {jobs.length ? `${jobs.length} job${jobs.length === 1 ? "" : "s"} running` : "No jobs"}
+        {jobs.length ? t("app.jobs.running", jobs.length) : t("app.jobs.none")}
       </button>
       {open && (
         <div className="jobs-popover">
           {jobs.length === 0 ? (
-            <div className="muted">
-              No Python, Stata, R or Julia process is working in this folder. Jobs started from here appear
-              automatically, and frds tells you when they finish.
-            </div>
+            <div className="muted">{t("app.jobs.empty")}</div>
           ) : (
             jobs.map((j) => (
               <div key={j.pid} className="job">
                 <strong>{j.program}</strong> {j.script ? show(j.script) : ""}
                 <div className="muted">
-                  running {elapsed(j.started)} · {formatBytes(j.memory)} memory · pid {j.pid}
+                  {t("app.jobs.detail", elapsed(j.started), formatBytes(j.memory), j.pid)}
                 </div>
               </div>
             ))

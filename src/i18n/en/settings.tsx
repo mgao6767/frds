@@ -1,0 +1,112 @@
+// English messages: settings. See docs/translating.md.
+
+import type { ReactNode } from "react";
+
+export const settings = {
+  "settings.language": "Language",
+  "settings.languageHint": "Follow the system uses the computer's language when frds is translated into it, and English otherwise",
+  "settings.languageSystem": "Follow the system",
+
+  "settings.appearance": "Appearance",
+  "settings.theme": "Theme",
+  "settings.themeSystem": "Follow the system",
+  "settings.themeLight": "Light",
+  "settings.themeDark": "Dark",
+  "settings.textSize": "Text size",
+  "settings.textSizeHint": "Also Ctrl + and Ctrl −",
+  "settings.fileIcons": "File icons",
+  "settings.fileIconsHint": "Icons from Material Icon Theme (MIT licence)",
+  "settings.showHidden": "Show hidden files",
+  "settings.showHiddenHint": "Files and folders whose names start with a dot",
+
+  "settings.tabs": "Tabs",
+  "settings.previewTabs": "Preview tabs",
+  "settings.previewTabsHint": "A single click shows a file in a tab that the next single click replaces",
+  "settings.maxTabs": "Most open tabs",
+  "settings.maxTabsHint": "The oldest tab closes when another opens; each open dataset uses memory",
+  "settings.autoStats": "Compute column statistics automatically",
+  "settings.autoStatsHint": "For datasets up to this many rows; larger ones on request",
+
+  "settings.indexing": "Indexing and search",
+  "settings.watchFolders": "Watch folders for changes",
+  "settings.watchFoldersHint": "Update the index as soon as files change",
+  "settings.rescanMinutes": "Rescan every (minutes)",
+  "settings.rescanMinutesHint": "0 turns the periodic rescan off; Index ▸ Rescan works any time",
+  "settings.indexContents": "Search inside files",
+  "settings.indexContentsHint": "Index the text of scripts, notes, text files and PDFs",
+  "settings.searchComments": "Search comments",
+  "settings.searchCommentsHint": "Let words match in scripts' comments. comment: searches them either way",
+  "settings.maxIndexMb": "Largest file to read (MB)",
+  "settings.maxIndexMbHint": "Bigger text files are listed by name only",
+  "settings.skipFolders": "Folders to skip",
+  "settings.skipFoldersHint": "Comma-separated names, skipped wherever they appear",
+
+  "settings.cloud": "Cloud files",
+  "settings.cloudOnly": "Files that are only in the cloud",
+  "settings.cloudOnlyHint": "OneDrive, Dropbox and iCloud keep some files online only. frds never reads them while indexing.",
+  "settings.cloudAsk": "Ask before downloading",
+  "settings.cloudOpen": "Download when opened",
+  "settings.cloudNever": "Never download",
+
+  "settings.project": "This project: path variables",
+  /** The intro to path variables; `global root` is Stata code and stays as it is. */
+  "settings.projectIntro": (): ReactNode => (
+    <>
+      Scripts often build paths from a macro or variable set elsewhere, such as <code>global root</code> in a master
+      do-file. Give each one the folder it stands for on this computer and links through it resolve. frds never runs
+      your scripts to find out.
+    </>
+  ),
+  "settings.resolveWithComputer": "Use this computer's details to work out paths",
+  "settings.resolveWithComputerHint":
+    "Answers c(username), c(hostname), `: env X', os.getenv, Path.home(), ~ and similar from this computer, so a master do-file's branch for this computer is followed. Scripts are only read, never run.",
+
+  "settings.plugins": "Plugins",
+  "settings.pluginsIntro":
+    "Viewers and syntax highlighting come from plugins, so they can be updated without reinstalling frds. A newer copy in your plugin folder replaces the one shipped with the app.",
+  "settings.pluginsChanged": "Plugin changes take effect after a reload.",
+  "settings.reloadNow": "Reload now",
+  "settings.pluginShipped": "shipped",
+  "settings.pluginInstalled": "installed",
+  "settings.pluginFailed": (error: string) => `Failed to start: ${error}`,
+  "settings.pluginEnabled": "Enabled",
+  "settings.remove": "Remove",
+  "settings.choosePluginFolder": "Choose a plugin folder (it has a manifest.json)",
+  "settings.installPlugin": "Install plugin from folder…",
+  "settings.pluginFolderHint": "Plugins are copied here",
+
+  "settings.about": "About",
+  "settings.aboutText":
+    "A read-only file browser for research projects: datasets, code, papers and how they connect. frds never changes your files.",
+  "settings.thirdParty":
+    "Third-party: DuckDB (MIT), pdf.js (Apache 2.0), marked (MIT), DOMPurify (Apache 2.0), Material Icon Theme icons (MIT), Glide Data Grid (MIT), React Flow (MIT).",
+
+  // Path variables
+  "settings.pathVarPick": (name: string) => `What folder does ${name} stand for?`,
+  "settings.pathVarsUnresolved": "Paths frds could not work out",
+  "settings.pathVarsUnresolvedHint":
+    "Scripts build these paths from macros or variables set elsewhere. Tell frds what each stands for; scripts are never run to find out.",
+  /** `link` draws its text as a link to the setting. */
+  "settings.pathVarsUseComputer": (link: (text: string) => ReactNode): ReactNode => (
+    <>
+      Paths chosen by user name or environment variables can be worked out from this computer instead:{" "}
+      {link("turn that on in Settings")}.
+    </>
+  ),
+  /** `example` is one of the links, drawn as a link to the script. */
+  "settings.pathVarUses": (n: number, example: ReactNode): ReactNode => (
+    <>
+      in {n} link{n === 1 ? "" : "s"}, e.g. {example}
+    </>
+  ),
+  "settings.pathVarWhere": (script: string, line: number) => `${script}, line ${line}`,
+  "settings.pathVarAgree": (n: number) => `${n} link${n === 1 ? "" : "s"} point to files that exist under this folder`,
+  "settings.pathVarUse": (folder: string) => `Use ${folder}`,
+  "settings.pathVarChoose": "Choose folder…",
+  "settings.pathVarsSet": "Set for this project",
+  "settings.pathVarsNone": "None yet.",
+  "settings.pathVarChange": "Change…",
+  "settings.pathVarName": "Name, e.g. root",
+  "settings.pathVarFolder": "Folder it stands for",
+  "settings.pathVarAdd": "Add",
+};

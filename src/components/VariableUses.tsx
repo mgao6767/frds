@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { VariableUse, variableUses } from "../api";
+import { t } from "../i18n";
 import { useProject } from "../shell/project";
 
 interface Props {
@@ -24,13 +25,13 @@ export default function VariableUses({ name, dataset, onOpenScript }: Props) {
     };
   }, [scope, name, dataset]);
 
-  if (!uses) return <div className="muted uses">Looking in scripts…</div>;
-  if (uses.length === 0) return <div className="muted uses">No script mentions {name}.</div>;
+  if (!uses) return <div className="muted uses">{t("data.lookingInScripts")}</div>;
+  if (uses.length === 0) return <div className="muted uses">{t("data.noScriptMentions", name)}</div>;
   const scripts = new Set(uses.map((u) => u.script)).size;
   return (
     <div className="uses">
       <div className="muted">
-        Mentioned in {scripts} script{scripts === 1 ? "" : "s"} ·{" "}
+        {t("data.mentionedIn", scripts)} ·{" "}
         <button
           className="link"
           onClick={(e) => {
@@ -38,7 +39,7 @@ export default function VariableUses({ name, dataset, onOpenScript }: Props) {
             openPage("lineage", `column:${name}`);
           }}
         >
-          Show in lineage
+          {t("data.showInLineage")}
         </button>
       </div>
       {/* Where the variable is made comes before where it is only used. */}
@@ -50,11 +51,11 @@ export default function VariableUses({ name, dataset, onOpenScript }: Props) {
             e.stopPropagation();
             onOpenScript(u.script, u.line);
           }}
-          title={u.linked ? "This script also reads or writes this dataset" : "This script does not read this dataset; the name may refer to something else"}
+          title={u.linked ? t("data.useLinked") : t("data.useUnlinked")}
         >
           <span className="use-where">
             {show(u.script)}:{u.line}
-            {u.sets && <span className="use-sets">{u.sets}</span>}
+            {u.sets && <span className="use-sets">{t("data.sets", u.sets)}</span>}
           </span>
           <span className="mono use-text">{u.text}</span>
         </div>

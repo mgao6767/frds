@@ -1,0 +1,81 @@
+// English messages: data. See docs/translating.md.
+//
+// Counts that can be large (rows) are passed already formatted with
+// formatNumber, so they read as the language writes numbers.
+
+import type { ReactNode } from "react";
+import type { VariableUse } from "../../api";
+
+export type StatName = "min" | "max" | "mean" | "std" | "p25" | "median" | "p75";
+
+export const data = {
+  // A dataset in the grid.
+  "data.opening": (name: string) => `Opening ${name}…`,
+  "data.rows": (rows: string) => `${rows} rows`,
+  "data.rowsOf": (shown: string, total: string) => `${shown} of ${total} rows`,
+  "data.columns": (n: number) => `${n} columns`,
+  "data.hideSchema": "Hide schema",
+  "data.showSchema": "Show schema",
+  "data.filterPlaceholder": "Filter rows, e.g. ret > 0.05 AND ticker = 'IBM'. Click a column header to sort.",
+  "data.filter": "Filter",
+  "data.filtering": "Filtering…",
+  "data.clear": "Clear",
+  "data.noColumns": "No columns.",
+
+  // The schema panel.
+  "data.filterColumns": (n: number) => `Filter ${n} columns`,
+  "data.computeStats": "Compute statistics",
+  "data.computingStats": "Computing statistics…",
+  /** `percent` is already written with one decimal: "12.5". */
+  "data.missingPercent": (percent: string) => `${percent}% missing`,
+  "data.noMissing": "no missing",
+  "data.unique": (n: string) => `~${n} unique`,
+  "data.stat": (name: StatName): string => name,
+
+  // Value counts.
+  "data.countingValues": "Counting values…",
+  "data.mostCommon": "Most common values",
+  /** `percent` is already written with one decimal. */
+  "data.countTitle": (rows: string, percent: string) => `${rows} rows (${percent}%)`,
+  "data.missingValue": "missing",
+  "data.emptyValue": "(empty)",
+
+  // The scripts that mention a variable.
+  "data.lookingInScripts": "Looking in scripts…",
+  "data.noScriptMentions": (name: string) => `No script mentions ${name}.`,
+  "data.mentionedIn": (n: number) => `Mentioned in ${n} script${n === 1 ? "" : "s"}`,
+  "data.showInLineage": "Show in lineage",
+  /** A badge on a line that makes the variable: the code is `creates` or `changes`. */
+  "data.sets": (sets: NonNullable<VariableUse["sets"]>): string => sets,
+  "data.useLinked": "This script also reads or writes this dataset",
+  "data.useUnlinked": "This script does not read this dataset; the name may refer to something else",
+
+  // The scripts that create and use a dataset.
+  "data.createdBy": "Created by",
+  "data.usedBy": "Used by",
+  "data.noScriptFound": "no script found",
+  "data.scriptLine": (script: string, line: number) => `${script}, line ${line}`,
+  "data.probably": (target: string, script: string, line: number) => `Probably: ${target} in ${script}, line ${line}`,
+
+  // A dataset whose rows cannot be shown (Stata, SPSS, Excel).
+  "data.reading": (name: string) => `Reading ${name}…`,
+  "data.variables": (n: number) => `${n} variables`,
+  "data.filterVariables": "Filter variables by name or label",
+  "data.variable": "Variable",
+  "data.type": "Type",
+  "data.sheet": "Sheet",
+  "data.label": "Label",
+  "data.noPreview": (format: string) => `Row preview for ${format} files is not available yet.`,
+
+  // The query view.
+  "data.run": "Run",
+  "data.running": "Running…",
+  "data.queryHint": (): ReactNode => (
+    <>
+      Ctrl+Enter to run. File names are relative to the project folder; use <code>*</code> to read many files at once and{" "}
+      <code>JOIN</code> to combine them. Queries only read files.
+    </>
+  ),
+  "data.result": "Result",
+  "data.milliseconds": (ms: number) => `${ms} ms`,
+};

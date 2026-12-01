@@ -37,6 +37,11 @@ export interface ViewerContext {
    * case; may be empty. Added in frds 0.2.0; treat a missing value as empty.
    */
   find: string[];
+  /**
+   * The language frds shows, such as "en" or "zh-CN", for a viewer's own
+   * words. Added in frds 0.2.0; treat a missing value as "en".
+   */
+  locale?: string;
 }
 
 export interface ViewerHandle {

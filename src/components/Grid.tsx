@@ -12,6 +12,7 @@ import DataEditor, {
   Theme,
 } from "@glideapps/glide-data-grid";
 import { DatasetInfo, errorMessage, isNumeric, matchesFind, readRows, Row } from "../api";
+import { t } from "../i18n";
 
 const PAGE = 500;
 
@@ -203,7 +204,7 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
   );
 
   if (error) return <div className="message error">{error}</div>;
-  if (info.columns.length === 0) return <div className="message">No columns.</div>;
+  if (info.columns.length === 0) return <div className="message">{t("data.noColumns")}</div>;
 
   return (
     <div className="grid-wrap">

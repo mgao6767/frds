@@ -2,6 +2,7 @@ import { useState } from "react";
 import { baseName, Entry, Project } from "../api";
 import FileTree from "../components/FileTree";
 import SmartFolders from "../components/SmartFolders";
+import { formatNumber, t } from "../i18n";
 import { FileIcon } from "../icons";
 import { useContextMenu } from "./ContextMenu";
 import { fileMenu } from "./menus";
@@ -31,10 +32,10 @@ export default function Sidebar(p: Props) {
   return (
     <nav className="sidebar" hidden={p.hidden}>
       <div className="project-header">
-        <button className="project-name" onClick={() => setMenu((m) => !m)} title="Switch project">
+        <button className="project-name" onClick={() => setMenu((m) => !m)} title={t("files.sidebar.switchProject")}>
           {project.name} <span className="muted">▾</span>
         </button>
-        <button className="icon-button" onClick={p.onAddFolder} title="Add a folder to this project">
+        <button className="icon-button" onClick={p.onAddFolder} title={t("files.sidebar.addFolder")}>
           +
         </button>
         {menu && (
@@ -49,7 +50,7 @@ export default function Sidebar(p: Props) {
                 }}
               >
                 {x.name}
-                <span className="muted"> · {x.folders.length} folder{x.folders.length === 1 ? "" : "s"}</span>
+                <span className="muted"> · {t("files.sidebar.folderCount", x.folders.length, formatNumber(x.folders.length))}</span>
               </div>
             ))}
             <div className="menu-sep" />
@@ -60,7 +61,7 @@ export default function Sidebar(p: Props) {
                 p.onNewProject();
               }}
             >
-              New project…
+              {t("files.sidebar.newProject")}
             </div>
           </div>
         )}
@@ -68,10 +69,10 @@ export default function Sidebar(p: Props) {
       <div className="sidebar-scroll">
         {folders.length === 0 && (
           <div className="tree-note">
-            This project has no folders yet.
+            {t("files.sidebar.noFolders")}
             <br />
             <button className="link" onClick={p.onAddFolder}>
-              Add a folder…
+              {t("files.sidebar.addFolderLink")}
             </button>
           </div>
         )}
@@ -82,7 +83,7 @@ export default function Sidebar(p: Props) {
             <div key={f} className="root-folder">
               <div
                 className="sidebar-title root-title"
-                title={missing ? `${f}\nNot available right now (unplugged or offline?)` : f}
+                title={missing ? t("files.sidebar.unavailableTitle", f) : f}
                 onClick={() =>
                   setCollapsed((c) => {
                     const n = new Set(c);
@@ -96,19 +97,19 @@ export default function Sidebar(p: Props) {
                   contextMenu.show(e, [
                     ...fileMenu(ctx, f, "dir"),
                     "separator",
-                    { label: "Add another folder…", onClick: p.onAddFolder },
-                    { label: "Remove from project", hint: "Nothing on disk is changed", onClick: () => p.onRemoveFolder(f) },
+                    { label: t("files.sidebar.addAnother"), onClick: p.onAddFolder },
+                    { label: t("files.sidebar.remove"), hint: t("files.sidebar.removeHint"), onClick: () => p.onRemoveFolder(f) },
                   ])
                 }
               >
                 <span className="tree-caret">{closed ? "▸" : "▾"}</span>
                 {settings.fileIcons && <FileIcon name={baseName(f)} dir open={!closed} />}
                 <span className="tree-name">{baseName(f)}</span>
-                {missing && <span className="badge error">unavailable</span>}
+                {missing && <span className="badge error">{t("files.sidebar.unavailable")}</span>}
                 <span className="root-actions">
                   <button
                     className="icon-button"
-                    title="Search in this folder"
+                    title={t("files.sidebar.searchFolder")}
                     onClick={(e) => {
                       e.stopPropagation();
                       openSearch(`in:"${f.replace(/\\/g, "/")}/" `);
@@ -118,7 +119,7 @@ export default function Sidebar(p: Props) {
                   </button>
                   <button
                     className="icon-button"
-                    title="Remove this folder from the project (nothing is deleted)"
+                    title={t("files.sidebar.removeTitle")}
                     onClick={(e) => {
                       e.stopPropagation();
                       p.onRemoveFolder(f);

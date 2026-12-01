@@ -1,7 +1,7 @@
 {
   "id": "frds.html",
   "name": "HTML viewer",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Shows HTML files such as exported tables and reports, without scripts, forms or anything from the internet. Built on DOMPurify (Apache 2.0).",
   "main": "index.js",
   "minAppVersion": "0.2.0",

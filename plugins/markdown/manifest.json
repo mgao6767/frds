@@ -1,7 +1,7 @@
 {
   "id": "frds.markdown",
   "name": "Markdown viewer",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Shows Markdown files formatted, with coloured code blocks. Built on marked (MIT) and DOMPurify (Apache 2.0).",
   "main": "index.js",
   "minAppVersion": "0.2.0",

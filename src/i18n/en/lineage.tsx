@@ -1,0 +1,59 @@
+// English messages: lineage. See docs/translating.md.
+
+import type { ReactNode } from "react";
+import type { ColumnTouch, NodeKind } from "../../api";
+
+export const lineage = {
+  "lineage.role.sets": (lines: string) => `sets at ${lines}`,
+  "lineage.role.changes": (lines: string) => `changes at ${lines}`,
+  "lineage.role.uses": (n: number) => `uses on ${n} line${n === 1 ? "" : "s"}`,
+  "lineage.role.has": (name: string) => `has ${name}`,
+  "lineage.role.passes": (name: string) => `passes ${name} on without naming it`,
+  "lineage.dup.sameFile": "Same variables, rows and file size; probably the same data saved twice",
+  "lineage.dup.sameShape": "Same variables and number of rows",
+  "lineage.dup.sameLabel": (label: string) => `Same label: “${label}”`,
+  "lineage.dup.sameName": "Names that differ only in case or underscores",
+
+  /** A badge for what a node is; `missing` is a file a script names that is not there. */
+  "lineage.kind": (kind: NodeKind | "column"): string => (kind === "missing" ? "not found" : kind),
+  /** What a script does with a column, as a badge: the code is `sets`, `changes` or `uses`. */
+  "lineage.how": (how: ColumnTouch["how"]): string => how,
+  "lineage.focusPlaceholder": "Focus on a file or a column…",
+  "lineage.building": "Building the project graph…",
+  "lineage.columnTitle": (name: string) => `Column ${name}`,
+  "lineage.wholeProject": "Whole project",
+  "lineage.wholeProjectHint": "Show every link in the project",
+  "lineage.steps": "Steps",
+  "lineage.stepsAll": "All",
+  "lineage.following": (name: string) => `Following ${name}…`,
+  "lineage.columnNowhere": (name: string) => `No dataset or script in the project has ${name}.`,
+  "lineage.noLinks":
+    "No links between scripts and files were found in this folder yet. frds finds them in Stata, Python, R, SQL and notebook files.",
+  "lineage.columnNote":
+    "Matched by name, ignoring case; a rename starts a new name. Dashed links go through a script that never names the column, which may drop it.",
+  "lineage.noScriptNames": "No script names it.",
+  "lineage.open": "Open",
+  "lineage.nothingDepends": "Nothing in the project depends on this.",
+  /** `depth` is how many steps are drawn, 0 for all. */
+  "lineage.impact": (scripts: number, outputs: number, depth: number) =>
+    `If this changes, ${scripts} script${scripts === 1 ? "" : "s"} and ${outputs} output${outputs === 1 ? "" : "s"} are affected${
+      depth ? ` within ${depth} step${depth === 1 ? "" : "s"}` : ""
+    }.`,
+  "lineage.dependsOn": (n: number) => `Depends on ${n}`,
+  "lineage.project": "Project",
+  "lineage.projectSummary": (scripts: number, datasets: number, links: number) =>
+    `${scripts} scripts · ${datasets} datasets · ${links} links. Click a file, or pick a file or column above, to draw only what leads to it and what follows from it.`,
+  "lineage.brokenLinks": "Broken links",
+  "lineage.noneFound": "None found",
+  "lineage.scriptLine": (script: string, line: number) => `${script}, line ${line}`,
+  "lineage.orphans": "Orphans",
+  "lineage.orphansHint": "Datasets that no script reads or writes.",
+  "lineage.duplicates": "Possible duplicates",
+  "lineage.sameVariable": "Same variable, different names",
+  /** A variable's name, shown in bold, and the dataset it is in. */
+  "lineage.nameIn": (name: string, path: string): ReactNode => (
+    <>
+      <strong>{name}</strong> in {path}
+    </>
+  ),
+};

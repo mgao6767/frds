@@ -1,4 +1,5 @@
 import { Project } from "../api";
+import { t } from "../i18n";
 
 interface Props {
   version: string;
@@ -14,9 +15,9 @@ export default function Welcome({ version, projects, onOpen, onNew, onDelete, no
   return (
     <div className="welcome">
       <h1>
-        frds <span className="muted version">{version}</span>
+        frds <span className="muted version">{version}</span>{/* i18n-ignore: the product name */}
       </h1>
-      <p>Browse a research project's datasets, code and papers, and see how they connect.</p>
+      <p>{t("app.welcome.tagline")}</p>
       {notices.map((n) => (
         <p key={n.id} className="error">
           {n.text}
@@ -24,36 +25,33 @@ export default function Welcome({ version, projects, onOpen, onNew, onDelete, no
       ))}
       {projects.length > 0 && (
         <div className="welcome-projects">
-          <div className="sidebar-title">Projects</div>
+          <div className="sidebar-title">{t("app.welcome.projects")}</div>
           {projects.map((p) => (
             <div key={p.id} className="welcome-project" onClick={() => onOpen(p.id)} title={p.folders.join("\n")}>
               <div>
                 <strong>{p.name}</strong>
                 <div className="muted">
-                  {p.folders.length === 0 ? "No folders" : p.folders.length === 1 ? p.folders[0] : `${p.folders.length} folders`}
+                  {p.folders.length === 0 ? t("app.welcome.noFolders") : p.folders.length === 1 ? p.folders[0] : t("app.welcome.folders", p.folders.length)}
                 </div>
               </div>
               <button
                 className="link"
-                title="Forget this project (its files are not touched)"
+                title={t("app.welcome.forgetHint")}
                 onClick={(e) => {
                   e.stopPropagation();
                   onDelete(p.id);
                 }}
               >
-                Forget
+                {t("app.welcome.forget")}
               </button>
             </div>
           ))}
         </div>
       )}
       <button className="primary" onClick={onNew}>
-        New project from a folder…
+        {t("app.welcome.newProject")}
       </button>
-      <p className="muted">
-        A project can hold several folders, for example code on one drive and data on another. frds only reads them: it
-        never changes, moves or deletes your files.
-      </p>
+      <p className="muted">{t("app.welcome.about")}</p>
     </div>
   );
 }

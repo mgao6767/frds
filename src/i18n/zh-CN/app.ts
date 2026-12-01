@@ -1,7 +1,116 @@
 // Simplified Chinese messages: app. See docs/translating.md.
 
 import type { app as en } from "../en/app";
+import { formatNumber } from "../locale";
 import type { Translation } from "../types";
 
 export const app: Translation<typeof en> = {
+  // Notices
+  "app.saveSettingsFailed": (error) => `无法保存设置：${error}`,
+  "app.openProjectFailed": (error) => `无法打开项目：${error}`,
+  "app.chooseNewProjectFolder": "为新项目选择文件夹",
+  "app.addFolderTo": (project) => `向 ${project} 添加文件夹`,
+  "app.folderAlreadyInProject": (folder, project) => `${folder} 已在 ${project} 中。`,
+  "app.folderRemoved": (folder, project) => `已从 ${project} 中移除 ${folder}。磁盘上的文件没有任何改动。`,
+  "app.undo": "撤销",
+  "app.datasetChanged": (name, scripts, outputs) =>
+    `${name} 已更改。有 ${formatNumber(scripts)} 个脚本和 ${formatNumber(outputs)} 个其他文件依赖它。`,
+  "app.showLineage": "查看数据血缘",
+  "app.pathCopied": "已复制路径。",
+  "app.rescanning": "正在检查所有文件夹中的更改…",
+  "app.starting": "正在启动…",
+  "app.dismiss": "关闭",
+
+  // Toolbar
+  "app.back": "后退（Alt+Left）",
+  "app.forward": "前进（Alt+Right）",
+  "app.searchProject": "搜索项目（Ctrl+Shift+F）",
+  "app.lineageHint": "数据如何在脚本之间流转（Ctrl+Shift+L）",
+  "app.queryHint": "用 SQL 查询项目文件（Ctrl+Shift+Q）",
+  "app.search": "搜索",
+  "app.lineage": "数据血缘",
+  "app.query": "查询",
+  "app.settings": "设置",
+
+  // An open project with no tabs
+  "app.start.search": "查找文件、变量，以及代码、备注和论文中的文字。",
+  "app.start.lineage": "查看哪些脚本读取和写入哪些数据，从原始文件一直到论文。",
+  "app.start.query": "对项目文件运行 SQL，可跨文件连接。只读。",
+  "app.empty.intro": "从侧边栏打开一个文件，或从下面任选一项开始。",
+  "app.empty.hint": (files) =>
+    `已索引 ${formatNumber(files)} 个文件。单击预览文件，双击保持打开；把文件或标签页拖到右侧边缘可并排打开。`,
+
+  // Welcome
+  "app.welcome.tagline": "浏览研究项目的数据集、代码和论文，并查看它们之间的联系。",
+  "app.welcome.projects": "项目",
+  "app.welcome.noFolders": "没有文件夹",
+  "app.welcome.folders": (n) => `${formatNumber(n)} 个文件夹`,
+  "app.welcome.forgetHint": "从列表中移除此项目（不会改动其中的文件）",
+  "app.welcome.forget": "移除",
+  "app.welcome.newProject": "从文件夹新建项目…",
+  "app.welcome.about":
+    "一个项目可以包含多个文件夹，例如代码在一个磁盘上，数据在另一个磁盘上。frds 只读取它们，从不修改、移动或删除你的文件。",
+
+  // Status bar
+  "app.status.paused": "索引已暂停",
+  "app.status.indexingFolder": (folder) => `正在索引 ${folder}`,
+  "app.status.progress": (done, total) => `已处理 ${formatNumber(done)} / ${formatNumber(total)} 个有更改的文件`,
+  "app.status.queued": (n) => `还有 ${formatNumber(n)} 个文件夹在等待`,
+  "app.status.details": (texts, links) => `${formatNumber(texts)} 个文本文件 · 文件之间有 ${formatNumber(links)} 个链接`,
+  "app.status.unavailable": (folders) => `不可用：${folders.join("、")}`,
+  "app.status.summary": (files, datasets, variables, scripts) =>
+    `${formatNumber(files)} 个文件 · ${formatNumber(datasets)} 个数据集 · ${formatNumber(variables)} 个变量 · ${formatNumber(scripts)} 个脚本`,
+  "app.status.papers": (n) => `${formatNumber(n)} 篇论文`,
+  "app.status.cloud": (n) => `☁ ${formatNumber(n)} 个仅在云端的文件`,
+  "app.status.indexing": "正在索引…",
+  "app.status.rescanHint": "检查项目中所有文件夹的更改（F5）",
+  "app.status.rescan": "重新扫描",
+  "app.status.pause": "暂停",
+  "app.status.resume": "继续",
+
+  // Keyboard shortcuts
+  "app.shortcuts.title": "键盘快捷键",
+  "app.shortcuts.mac": "在 macOS 上，用 ⌘ 代替 Ctrl。",
+  "app.shortcuts.search": "搜索项目",
+  "app.shortcuts.goToFile": "转到文件",
+  "app.shortcuts.backForward": "后退和前进（也可用鼠标侧键）",
+  "app.shortcuts.nextTab": "下一个和上一个标签页",
+  "app.shortcuts.closeTab": "关闭标签页",
+  "app.shortcuts.reopenTab": "重新打开最近关闭的标签页",
+  "app.shortcuts.sidebar": "显示或隐藏侧边栏",
+  "app.shortcuts.copyPath": "复制当前文件的路径",
+  "app.shortcuts.rescan": "重新扫描项目",
+  "app.shortcuts.definitionKeys": "F12 或 Ctrl+单击",
+  "app.shortcuts.definition": "在脚本中转到所选名称的定义处",
+  "app.shortcuts.zoom": "放大、缩小和恢复正常文字大小",
+  "app.shortcuts.treeKeys": "方向键、Enter",
+  "app.shortcuts.tree": "在文件树中移动并打开文件",
+  "app.shortcuts.middleClickKeys": "用鼠标中键单击标签页",
+  "app.shortcuts.middleClick": "关闭该标签页",
+  "app.shortcuts.doubleClickKeys": "双击标签页",
+  "app.shortcuts.doubleClick": "让预览标签页保持打开",
+
+  // Tabs
+  "app.tab.search": (query) => `搜索：${query}`,
+  "app.tab.close": "关闭",
+  "app.tab.closeHint": "关闭（Ctrl+W）",
+  "app.tab.closeOthers": "关闭其他",
+  "app.tab.closeRight": "关闭右侧",
+  "app.tab.keepOpen": "保持打开",
+  "app.tab.splitRight": "向右拆分",
+  "app.tab.copyPath": "复制路径",
+  "app.tab.revealFinder": "在 Finder 中显示",
+  "app.tab.revealExplorer": "在文件资源管理器中显示",
+
+  // File icons
+  "app.cloudOnly": "仅在云端：打开时会下载",
+
+  // Jobs and disk space
+  "app.jobs.diskHint": (free, total) => `可用 ${free}，共 ${total}`,
+  "app.jobs.free": (free) => `可用 ${free}`,
+  "app.jobs.running": (n) => `${formatNumber(n)} 个任务正在运行`,
+  "app.jobs.none": "没有任务",
+  "app.jobs.empty": "此文件夹中没有正在运行的 Python、Stata、R 或 Julia 进程。从这里启动的任务会自动显示，完成时 frds 会通知你。",
+  "app.jobs.elapsed": (h, m, sec) => (h ? `${h} 小时 ${m} 分` : m ? `${m} 分 ${sec} 秒` : `${sec} 秒`),
+  "app.jobs.detail": (elapsed, memory, pid) => `已运行 ${elapsed} · 内存 ${memory} · pid ${pid}`,
 };

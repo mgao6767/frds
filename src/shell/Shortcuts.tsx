@@ -1,37 +1,43 @@
-const SHORTCUTS: [string, string][] = [
-  ["Ctrl+Shift+F", "Search the project"],
-  ["Ctrl+P", "Go to a file"],
-  ["Alt+Left / Alt+Right", "Back and forward (also the mouse's side buttons)"],
-  ["Ctrl+Tab / Ctrl+Shift+Tab", "Next and previous tab"],
-  ["Ctrl+W", "Close the tab"],
-  ["Ctrl+Shift+T", "Reopen the last closed tab"],
-  ["Ctrl+B", "Show or hide the side bar"],
-  ["Ctrl+Shift+L", "Lineage"],
-  ["Ctrl+Shift+Q", "Query"],
-  ["Ctrl+Shift+C", "Copy the path of the open file"],
-  ["F5", "Rescan the project"],
-  ["F12 or Ctrl+click", "Go to where the selected name is defined, in a script"],
-  ["Ctrl+= / Ctrl+- / Ctrl+0", "Larger, smaller and normal text"],
-  ["Ctrl+,", "Settings"],
-  ["Arrow keys, Enter", "Move through the file tree and open files"],
-  ["Middle click on a tab", "Close it"],
-  ["Double click on a tab", "Keep a preview tab open"],
+import { Messages, t } from "../i18n";
+
+/** A message with no arguments. */
+type Text = { [K in keyof Messages]: Messages[K] extends string ? K : never }[keyof Messages];
+
+// The keys, as typed (or a message when they need words), and what they do.
+const SHORTCUTS: [string | { key: Text }, Text][] = [
+  ["Ctrl+Shift+F", "app.shortcuts.search"],
+  ["Ctrl+P", "app.shortcuts.goToFile"],
+  ["Alt+Left / Alt+Right", "app.shortcuts.backForward"],
+  ["Ctrl+Tab / Ctrl+Shift+Tab", "app.shortcuts.nextTab"],
+  ["Ctrl+W", "app.shortcuts.closeTab"],
+  ["Ctrl+Shift+T", "app.shortcuts.reopenTab"],
+  ["Ctrl+B", "app.shortcuts.sidebar"],
+  ["Ctrl+Shift+L", "app.lineage"],
+  ["Ctrl+Shift+Q", "app.query"],
+  ["Ctrl+Shift+C", "app.shortcuts.copyPath"],
+  ["F5", "app.shortcuts.rescan"],
+  [{ key: "app.shortcuts.definitionKeys" }, "app.shortcuts.definition"],
+  ["Ctrl+= / Ctrl+- / Ctrl+0", "app.shortcuts.zoom"],
+  ["Ctrl+,", "app.settings"],
+  [{ key: "app.shortcuts.treeKeys" }, "app.shortcuts.tree"],
+  [{ key: "app.shortcuts.middleClickKeys" }, "app.shortcuts.middleClick"],
+  [{ key: "app.shortcuts.doubleClickKeys" }, "app.shortcuts.doubleClick"],
 ];
 
 export default function Shortcuts() {
   return (
     <div className="settings-view">
       <section className="settings-section">
-        <h2>Keyboard shortcuts</h2>
-        <p className="muted">On macOS, use ⌘ for Ctrl.</p>
+        <h2>{t("app.shortcuts.title")}</h2>
+        <p className="muted">{t("app.shortcuts.mac")}</p>
         <table className="shortcut-table">
           <tbody>
             {SHORTCUTS.map(([k, what]) => (
-              <tr key={k}>
+              <tr key={what}>
                 <td>
-                  <kbd>{k}</kbd>
+                  <kbd>{typeof k === "string" ? k : t(k.key)}</kbd>
                 </td>
-                <td>{what}</td>
+                <td>{t(what)}</td>
               </tr>
             ))}
           </tbody>

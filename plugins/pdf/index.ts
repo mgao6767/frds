@@ -4,6 +4,42 @@
 import * as pdfjsLib from "pdfjs-dist";
 import viewerCss from "pdfjs-dist/web/pdf_viewer.css?inline";
 import type { PluginApi, ViewerContext } from "../../src/plugins/types";
+import { type Words, wordsFor } from "../shared/words";
+
+const WORDS: Words<{
+  prev: string;
+  next: string;
+  page: string;
+  of: (pages: number) => string;
+  zoomIn: string;
+  zoomOut: string;
+  fitWidth: string;
+  find: string;
+  findIn: string;
+}> = {
+  en: {
+    prev: "Previous page",
+    next: "Next page",
+    page: "Page",
+    of: (pages) => `of ${pages}`,
+    zoomIn: "Zoom in",
+    zoomOut: "Zoom out",
+    fitWidth: "Fit width",
+    find: "Find",
+    findIn: "Find in document",
+  },
+  "zh-CN": {
+    prev: "上一页",
+    next: "下一页",
+    page: "页码",
+    of: (pages) => `/ ${pages}`,
+    zoomIn: "放大",
+    zoomOut: "缩小",
+    fitWidth: "适合宽度",
+    find: "查找",
+    findIn: "在文档中查找",
+  },
+};
 
 const STYLE = `
 .frds-pdf { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg-alt, #eee); }
@@ -45,16 +81,17 @@ export async function activate(api: PluginApi) {
       await startWorker(ctx);
       const root = document.createElement("div");
       root.className = "frds-pdf";
+      const w = wordsFor(ctx, WORDS);
       root.innerHTML = `<style>${viewerCss}${STYLE}</style>
         <div class="frds-pdf-bar">
-          <button data-a="prev" title="Previous page">‹</button>
-          <input class="page" value="1" aria-label="Page"> <span class="muted count"></span>
-          <button data-a="next" title="Next page">›</button>
-          <button data-a="out" title="Zoom out">−</button>
+          <button data-a="prev" title="${w.prev}">‹</button>
+          <input class="page" value="1" aria-label="${w.page}"> <span class="muted count"></span>
+          <button data-a="next" title="${w.next}">›</button>
+          <button data-a="out" title="${w.zoomOut}">−</button>
           <span class="muted zoom">100%</span>
-          <button data-a="in" title="Zoom in">+</button>
-          <button data-a="width">Fit width</button>
-          <input class="find" placeholder="Find in document" aria-label="Find">
+          <button data-a="in" title="${w.zoomIn}">+</button>
+          <button data-a="width">${w.fitWidth}</button>
+          <input class="find" placeholder="${w.findIn}" aria-label="${w.find}">
         </div>
         <div class="frds-pdf-holder"><div class="frds-pdf-scroll"><div class="pdfViewer"></div></div></div>`;
       element.appendChild(root);
@@ -77,7 +114,7 @@ export async function activate(api: PluginApi) {
       }).promise;
       viewer.setDocument(doc);
       linkService.setDocument(doc);
-      ($(".count") as HTMLElement).textContent = `of ${doc.numPages}`;
+      ($(".count") as HTMLElement).textContent = w.of(doc.numPages);
 
       const findWords = (words: string[]) => {
         if (!words.length) return;

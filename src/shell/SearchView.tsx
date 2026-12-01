@@ -1,34 +1,43 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addSmartFolder, baseName, Count, errorMessage, Facets, formatBytes, formatDate, Hit, Kind, search } from "../api";
-import { t } from "../i18n";
+import { formatNumber, t } from "../i18n";
 import { FileIcon } from "../icons";
 import { useContextMenu } from "./ContextMenu";
 import { fileMenu } from "./menus";
 import { useProject } from "./project";
 
-const EXAMPLES = ["permno ret", "kind:data var:gvkey", "reads:crsp", "def:lev*", "comment:todo", "in:code winsor*"];
+const EXAMPLES = ["permno ret", "kind:data var:gvkey", "reads:crsp", "def:lev*", "comment:todo", "in:code winsor*"]; // i18n-ignore: search queries, typed as they are
 
 type GroupBy = "none" | "kind" | "folder" | "type" | "root";
 type SortBy = "relevance" | "name" | "modified" | "size" | "path";
 
-const KIND_NAMES: Record<string, string> = {
-  data: "Datasets",
-  code: "Scripts",
-  paper: "Papers",
-  text: "Text and notes",
-  other: "Other files",
-  dir: "Folders",
-};
+const KIND_NAMES = {
+  data: "search.kind.data",
+  code: "search.kind.code",
+  paper: "search.kind.paper",
+  text: "search.kind.text", // i18n-ignore: a message key
+  other: "search.kind.other",
+  dir: "search.kind.dir",
+} as const;
 const KIND_ORDER = ["data", "code", "paper", "text", "other", "dir"];
 
-const PLACE_NAMES: Record<string, string> = {
-  name: "File name",
-  variables: "Variables",
-  definitions: "Definitions",
-  contents: "Code and text",
-  comments: "Comments",
-  notes: "Notes",
-};
+const PLACE_NAMES = {
+  name: "search.place.name",
+  variables: "search.place.variables",
+  definitions: "search.place.definitions",
+  contents: "search.place.contents",
+  comments: "search.place.comments",
+  notes: "search.place.notes",
+} as const;
+
+/** The name of a kind of file, in the person's language. */
+const kindName = (k: string) => (k in KIND_NAMES ? t(KIND_NAMES[k as keyof typeof KIND_NAMES]) : k);
+/** The name of a place a result matched, in the person's language. */
+const placeName = (p: string) => (p in PLACE_NAMES ? t(PLACE_NAMES[p as keyof typeof PLACE_NAMES]) : p);
+
+// Group keys for results with no extension, or at the top of the project.
+const NO_EXTENSION = "\u0000noext";
+const TOP_LEVEL = "\u0000top";
 
 /** Choices that narrow the results, one per kind of choice. */
 type Refine = Partial<Record<"kind" | "found" | "ext" | "in", string>>;
@@ -152,7 +161,7 @@ export default function SearchView({ query, onQuery }: Props) {
       return;
     }
     let live = true;
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       const start = performance.now();
       search(q, refined)
         .then((r) => {
@@ -169,7 +178,7 @@ export default function SearchView({ query, onQuery }: Props) {
     }, 150);
     return () => {
       live = false;
-      clearTimeout(t);
+      clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft, refined, indexVersion, notesVersion, settings.searchComments]);
@@ -196,11 +205,11 @@ export default function SearchView({ query, onQuery }: Props) {
     if (groupBy === "none") return [{ key: "", title: "", hits: sorted }];
     const keyOf = (h: Hit): string => {
       if (groupBy === "kind") return h.kind;
-      if (groupBy === "type") return h.ext ? `.${h.ext}` : "(no extension)";
+      if (groupBy === "type") return h.ext ? `.${h.ext}` : NO_EXTENSION;
       if (groupBy === "root") return baseName(h.folder);
       const rel = show(h.path);
       const i = Math.max(rel.lastIndexOf("/"), rel.lastIndexOf("\\"));
-      return i > 0 ? rel.slice(0, i) : folders.length > 1 ? baseName(h.folder) : "(top level)";
+      return i > 0 ? rel.slice(0, i) : folders.length > 1 ? baseName(h.folder) : TOP_LEVEL;
     };
     const map = new Map<string, Hit[]>();
     for (const h of sorted) map.set(keyOf(h), [...(map.get(keyOf(h)) ?? []), h]);
@@ -208,7 +217,9 @@ export default function SearchView({ query, onQuery }: Props) {
     if (groupBy === "kind") keys.sort((a, b) => KIND_ORDER.indexOf(a) - KIND_ORDER.indexOf(b));
     else if (sortBy === "relevance") keys.sort((a, b) => rank.get(map.get(a)![0].path)! - rank.get(map.get(b)![0].path)!);
     else keys.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-    return keys.map((k) => ({ key: k, title: groupBy === "kind" ? (KIND_NAMES[k] ?? k) : k, hits: map.get(k)! }));
+    const title = (k: string) =>
+      groupBy === "kind" ? kindName(k) : k === NO_EXTENSION ? t("search.noExtension") : k === TOP_LEVEL ? t("search.topLevel") : k;
+    return keys.map((k) => ({ key: k, title: title(k), hits: map.get(k)! }));
   }, [hits, groupBy, sortBy, show, folders.length]);
 
   const save_ = async () => {
@@ -228,34 +239,23 @@ export default function SearchView({ query, onQuery }: Props) {
         <input
           ref={input}
           className="search big"
-          placeholder="Search everything: files, variables, code, comments, notes and papers"
+          placeholder={t("search.placeholder")}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           spellCheck={false}
         />
         {draft.trim() && (
-          <button onClick={save_} disabled={saved} title="Keep this search in the side bar">
-            {saved ? "Saved" : "Save as smart folder"}
+          <button onClick={save_} disabled={saved} title={t("search.saveTitle")}>
+            {saved ? t("search.saved") : t("search.save")}
           </button>
         )}
       </div>
       {!draft.trim() && (
         <div className="search-help">
-          <p>
-            Type anything. Words match file names, the variables and labels of datasets, the code and comments of
-            scripts, notes, papers and text files, and where names are defined. Every word must match; the last may be
-            the start of a word. Narrow the results with the choices that appear above them.
-          </p>
+          <p>{t("search.help")}</p>
           <details className="search-tips">
-            <summary>Search syntax</summary>
-            <p>
-              Filters can also be typed: <code>kind:</code> (data, code, paper, text), <code>ext:</code>,{" "}
-              <code>in:</code> (a folder), <code>name:</code>, <code>var:</code>, <code>tag:</code>,{" "}
-              <code>reads:</code>, <code>writes:</code>, <code>uses:</code> (code that mentions a variable),{" "}
-              <code>def:</code> (where a function, program, table or column is defined or set),{" "}
-              <code>comment:</code> (words in comments) and <code>found:</code> (name, variables, definitions,
-              contents, comments, notes). <code>*</code> matches any ending; put names with spaces in quotes.
-            </p>
+            <summary>{t("search.syntax")}</summary>
+            <p>{t("search.syntaxHelp", (w) => <code key={w}>{w}</code>)}</p>
             <div className="examples">
               {EXAMPLES.map((e) => (
                 <button key={e} className="tag" onClick={() => setDraft(e)}>
@@ -265,7 +265,7 @@ export default function SearchView({ query, onQuery }: Props) {
             </div>
           </details>
           {!settings.indexContents && (
-            <p className="muted">Searching inside files is turned off in Settings, so only names and variables match.</p>
+            <p className="muted">{t("search.contentsOff")}</p>
           )}
         </div>
       )}
@@ -275,21 +275,21 @@ export default function SearchView({ query, onQuery }: Props) {
           {facets && (
             <div className="refine">
               <Chips
-                label="Kind"
+                label={t("search.chips.kind")}
                 counts={facets.kinds}
                 chosen={refine.kind}
-                name={(v) => KIND_NAMES[v] ?? v}
+                name={kindName}
                 onChoose={(v) => setRefine({ ...refine, kind: v })}
               />
               <Chips
-                label="Found in"
+                label={t("search.chips.found")}
                 counts={facets.foundIn}
                 chosen={refine.found}
-                name={(v) => PLACE_NAMES[v] ?? v}
+                name={placeName}
                 onChoose={(v) => setRefine({ ...refine, found: v })}
               />
               <Chips
-                label="Type"
+                label={t("search.chips.type")}
                 counts={facets.exts.slice(0, 8)}
                 chosen={refine.ext}
                 name={(v) => `.${v}`}
@@ -297,7 +297,7 @@ export default function SearchView({ query, onQuery }: Props) {
               />
               {folders.length > 1 && (
                 <Chips
-                  label="Folder"
+                  label={t("search.chips.folder")}
                   counts={facets.folders}
                   chosen={refine.in}
                   name={baseName}
@@ -306,20 +306,20 @@ export default function SearchView({ query, onQuery }: Props) {
               )}
               {refined && (
                 <button className="link" onClick={() => setRefine({})}>
-                  Clear choices
+                  {t("search.clearChoices")}
                 </button>
               )}
             </div>
           )}
           <div className="hits-head">
             <span className="muted">
-              {total} result{total === 1 ? "" : "s"}
-              {total > hits.length && `, showing the first ${hits.length}`}
-              {took !== null && ` · ${Math.max(1, Math.round(took))} ms`}
+              {t("search.results", total, formatNumber(total))}
+              {total > hits.length && t("search.showingFirst", formatNumber(hits.length))}
+              {took !== null && t("search.took", formatNumber(Math.max(1, Math.round(took))))}
             </span>
             <span className="spacer" />
             <label>
-              Group by{" "}
+              {t("search.groupBy")}{" "}
               <select
                 value={groupBy}
                 onChange={(e) => {
@@ -328,15 +328,15 @@ export default function SearchView({ query, onQuery }: Props) {
                   setCollapsed(new Set());
                 }}
               >
-                <option value="none">Nothing</option>
-                <option value="kind">Kind</option>
-                <option value="folder">Folder</option>
-                <option value="type">File type</option>
-                {folders.length > 1 && <option value="root">Project folder</option>}
+                <option value="none">{t("search.group.none")}</option>
+                <option value="kind">{t("search.group.kind")}</option>
+                <option value="folder">{t("search.group.folder")}</option>
+                <option value="type">{t("search.group.type")}</option>
+                {folders.length > 1 && <option value="root">{t("search.group.root")}</option>}
               </select>
             </label>
             <label>
-              Sort by{" "}
+              {t("search.sortBy")}{" "}
               <select
                 value={sortBy}
                 onChange={(e) => {
@@ -344,17 +344,17 @@ export default function SearchView({ query, onQuery }: Props) {
                   save("frds.searchSort", e.target.value);
                 }}
               >
-                <option value="relevance">Relevance</option>
-                <option value="name">Name</option>
-                <option value="modified">Date modified</option>
-                <option value="size">Size</option>
-                <option value="path">Path</option>
+                <option value="relevance">{t("search.sort.relevance")}</option>
+                <option value="name">{t("search.sort.name")}</option>
+                <option value="modified">{t("search.sort.modified")}</option>
+                <option value="size">{t("search.sort.size")}</option>
+                <option value="path">{t("search.sort.path")}</option>
               </select>
             </label>
           </div>
           {hits.length === 0 && (
             <div className="message">
-              {refined ? "Nothing matches with these choices." : <>Nothing matches every word of “{draft.trim()}”.</>}
+              {refined ? t("search.noneWithChoices") : t("search.noneForQuery", draft.trim())}
             </div>
           )}
           {groups.map((g) => (
@@ -389,9 +389,9 @@ export default function SearchView({ query, onQuery }: Props) {
                       {settings.fileIcons && <FileIcon name={h.name} cloud={h.cloud} />}
                       <strong>{h.name}</strong>
                       <span className="muted hit-folder">{show(h.path).replace(/[^\\/]*$/, "")}</span>
-                      {h.exact && <span className="badge badge-data">variable</span>}
+                      {h.exact && <span className="badge badge-data">{t("search.variableBadge")}</span>}
                       {h.foundIn.length > 0 && (
-                        <span className="muted hit-found">{h.foundIn.map((p) => (PLACE_NAMES[p] ?? p).toLowerCase()).join(", ")}</span>
+                        <span className="muted hit-found">{t("search.foundIn", h.foundIn.map(placeName))}</span>
                       )}
                       <span className="spacer" />
                       <span className="muted hit-facts">
@@ -401,7 +401,7 @@ export default function SearchView({ query, onQuery }: Props) {
                     {(h.title || h.format) && (
                       <div className="hit-meta muted">
                         {h.title ?? h.format}
-                        {h.rows !== null && ` · ${h.rows.toLocaleString()} rows`}
+                        {h.rows !== null && t("search.rows", formatNumber(h.rows))}
                       </div>
                     )}
                     {h.matches.length > 0 && (
@@ -412,7 +412,7 @@ export default function SearchView({ query, onQuery }: Props) {
                             {v.label && <span className="chip-label"> {v.label}</span>}
                           </span>
                         ))}
-                        {h.matches.length > 10 && <span className="muted">+{h.matches.length - 10} more</span>}
+                        {h.matches.length > 10 && <span className="muted">{t("search.moreMatches", formatNumber(h.matches.length - 10))}</span>}
                       </div>
                     )}
                     {h.lines.slice(0, 5).map((l) => (

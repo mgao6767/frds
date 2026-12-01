@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { listSmartFolders, listTags, removeSmartFolder, SmartFolder } from "../api";
+import { t } from "../i18n";
 import { useProject } from "../shell/project";
 
 interface Props {
@@ -26,7 +27,7 @@ export default function SmartFolders({ query, onQuery, version }: Props) {
   const q = query.trim();
   return (
     <div className="smart">
-      {folders.length > 0 && <div className="sidebar-title">Smart folders</div>}
+      {folders.length > 0 && <div className="sidebar-title">{t("search.smartFolders")}</div>}
       {folders.map((f) => (
         <div
           key={f.id}
@@ -38,7 +39,7 @@ export default function SmartFolders({ query, onQuery, version }: Props) {
           <span className="tree-name">{f.name}</span>
           <button
             className="tag-remove"
-            title="Remove smart folder"
+            title={t("search.removeSmartFolder")}
             onClick={(e) => {
               e.stopPropagation();
               removeSmartFolder(f.id).then(() => setFolders((x) => x.filter((y) => y.id !== f.id)));
@@ -50,11 +51,11 @@ export default function SmartFolders({ query, onQuery, version }: Props) {
       ))}
       {tags.length > 0 && (
         <>
-          <div className="sidebar-title">Tags</div>
+          <div className="sidebar-title">{t("search.tags")}</div>
           <div className="tag-cloud">
-            {tags.map(([t, n]) => (
-              <button key={t} className={`tag${q === `tag:${t}` ? " active" : ""}`} onClick={() => onQuery(`tag:${t}`)}>
-                #{t} <span className="muted">{n}</span>
+            {tags.map(([tag, n]) => ( // i18n-ignore-next: a tag filter, typed as it is
+              <button key={tag} className={`tag${q === `tag:${tag}` ? " active" : ""}`} onClick={() => onQuery(`tag:${tag}`)}>
+                #{tag} <span className="muted">{n}</span>
               </button>
             ))}
           </div>

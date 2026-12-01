@@ -1,5 +1,6 @@
 import { ReactNode, useEffect, useState } from "react";
 import { Entry, errorMessage, Paper, paperInfo } from "../api";
+import { formatNumber, t } from "../i18n";
 import PluginView from "./PluginView";
 
 /** A paper's title, authors, journal and DOI, with the start of its text. */
@@ -28,15 +29,13 @@ export default function PaperView({ entry, extra, onOpenFile, find }: Props) {
   }, [entry.path]);
 
   if (error) return <div className="message error">{error}</div>;
-  if (!paper) return <div className="message">Reading {entry.name}…</div>;
+  if (!paper) return <div className="message">{t("files.paper.reading", entry.name)}</div>;
   return (
     <div className="data-view">
       <div className="data-header">
         <div className="data-title">
           <strong>{entry.name}</strong>
-          <span className="muted">
-            PDF · {paper.pages} page{paper.pages === 1 ? "" : "s"}
-          </span>
+          <span className="muted">{t("files.paper.pages", paper.pages, formatNumber(paper.pages))}</span>
         </div>
       </div>
       {extra}
@@ -48,7 +47,7 @@ export default function PaperView({ entry, extra, onOpenFile, find }: Props) {
           {paper.doi && (
             <>
               {paper.journal || paper.year ? " · " : ""}
-              DOI <span className="mono selectable">{paper.doi}</span>
+              {t("files.paper.doi")} <span className="mono selectable">{paper.doi}</span>
             </>
           )}
         </div>

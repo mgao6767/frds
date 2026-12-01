@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { errorMessage, getNote, Note, setNote } from "../api";
+import { t } from "../i18n";
 
 interface Props {
   path: string;
@@ -47,14 +48,14 @@ export default function NotesBar({ path, onSaved }: Props) {
   return (
     <div className="notes-bar">
       <div className="links-row">
-        <span className="links-label">Tags</span>
-        {note.tags.map((t) => (
-          <span key={t} className="tag">
-            #{t}
+        <span className="links-label">{t("files.notes.tags")}</span>
+        {note.tags.map((tag) => (
+          <span key={tag} className="tag">
+            #{tag}
             <button
               className="tag-remove"
-              title={`Remove ${t}`}
-              onClick={() => save({ ...note, note: draft, tags: note.tags.filter((x) => x !== t) })}
+              title={t("files.notes.removeTag", tag)}
+              onClick={() => save({ ...note, note: draft, tags: note.tags.filter((x) => x !== tag) })}
             >
               ×
             </button>
@@ -62,7 +63,7 @@ export default function NotesBar({ path, onSaved }: Props) {
         ))}
         <input
           className="tag-input"
-          placeholder="Add tag"
+          placeholder={t("files.notes.addTag")}
           value={tagInput}
           onChange={(e) => setTagInput(e.target.value)}
           onKeyDown={(e) => {
@@ -75,7 +76,7 @@ export default function NotesBar({ path, onSaved }: Props) {
         />
         {!open && (
           <button className="link" onClick={() => setOpen(true)}>
-            Add note
+            {t("files.notes.addNote")}
           </button>
         )}
         {error && <span className="error">{error}</span>}
@@ -83,7 +84,7 @@ export default function NotesBar({ path, onSaved }: Props) {
       {open && (
         <textarea
           className="note-input"
-          placeholder="Notes about this file, e.g. where it came from or what to watch out for. Saved when you click away."
+          placeholder={t("files.notes.placeholder")}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={() => draft !== note.note && save({ ...note, note: draft })}

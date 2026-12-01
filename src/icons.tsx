@@ -1,6 +1,8 @@
 // File and folder icons, from Material Icon Theme (MIT licence, see
 // assets/icons/LICENSE-material-icon-theme.txt).
 
+import { t } from "./i18n";
+
 const urls = import.meta.glob("./assets/icons/*.svg", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
 const icon = (name: string) => urls[`./assets/icons/${name}.svg`] ?? urls["./assets/icons/file.svg"];
 
@@ -50,7 +52,7 @@ export function FileIcon({ name, dir = false, open = false, cloud = false }: { n
     <span className="file-icon">
       <img src={iconFor(name, dir, open)} alt="" draggable={false} />
       {cloud && (
-        <span className="cloud-badge" title="Only in the cloud: opening it downloads it">
+        <span className="cloud-badge" title={t("app.cloudOnly")}>
           ☁
         </span>
       )}

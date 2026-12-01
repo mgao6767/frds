@@ -1,5 +1,6 @@
 import { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { definitions, Entry, errorMessage, readText, TextPreview } from "../api";
+import { formatNumber, t } from "../i18n";
 import { useContextMenu } from "../shell/ContextMenu";
 import { useProject } from "../shell/project";
 import { highlight, languageOf, loadPlugins } from "../plugins/host";
@@ -16,15 +17,6 @@ interface Props {
 }
 
 const NONE: string[] = [];
-
-const KIND_WORDS: Record<string, string> = {
-  function: "function",
-  class: "class",
-  program: "program",
-  table: "table",
-  column: "sets",
-  change: "changes",
-};
 
 const IDENT = /^[\p{L}_][\p{L}\p{N}_]*$/u;
 const IDENT_CHAR = /[\p{L}\p{N}_]/u;
@@ -127,13 +119,13 @@ export default function TextView({ entry, marks, focusLine, find = NONE }: Props
   /** Open where `name` is defined: the only place, or a choice of several. */
   const goToDefinition = async (name: string, x: number, y: number) => {
     const sites = await definitions(name, entry.path).catch(() => []);
-    if (sites.length === 0) notify(`No definition of ${name} found in the project`);
+    if (sites.length === 0) notify(t("files.text.noDefinition", name));
     else if (sites.length === 1) openFile(sites[0].path, { line: sites[0].line });
     else
       menu.show(
         new MouseEvent("contextmenu", { clientX: x, clientY: y }),
         sites.map((d) => ({
-          label: `${KIND_WORDS[d.kind] ?? d.kind} ${d.name}  ${show(d.path)}:${d.line}`,
+          label: t("files.text.defSite", d.kind, d.name, `${show(d.path)}:${d.line}`),
           onClick: () => openFile(d.path, { line: d.line }),
         })),
       );
@@ -153,11 +145,11 @@ export default function TextView({ entry, marks, focusLine, find = NONE }: Props
     if (!name) return;
     const { clientX: x, clientY: y } = e;
     menu.show(e, [
-      { label: `Go to definition of ${name}`, shortcut: "F12", onClick: () => goToDefinition(name, x, y) },
-      { label: `Show ${name} in lineage`, onClick: () => openPage("lineage", `column:${name}`) },
-      { label: `Search the project for ${name}`, onClick: () => openSearch(name) },
+      { label: t("files.text.goToDefinition", name), shortcut: "F12", onClick: () => goToDefinition(name, x, y) },
+      { label: t("files.text.showInLineage", name), onClick: () => openPage("lineage", `column:${name}`) },
+      { label: t("files.text.searchProject", name), onClick: () => openSearch(name) },
       ...(window.getSelection()?.toString()
-        ? ["separator" as const, { label: "Copy", onClick: () => navigator.clipboard.writeText(window.getSelection()?.toString() ?? "") }]
+        ? ["separator" as const, { label: t("files.text.copy"), onClick: () => navigator.clipboard.writeText(window.getSelection()?.toString() ?? "") }]
         : []),
     ]);
   };
@@ -222,22 +214,22 @@ export default function TextView({ entry, marks, focusLine, find = NONE }: Props
   }, [preview, total, current, focusLine]);
 
   if (error) return <div className="message error">{error}</div>;
-  if (!preview) return <div className="message">Loading…</div>;
+  if (!preview) return <div className="message">{t("files.loading")}</div>;
   let seen = 0;
   return (
     <div className="text-view-wrap">
       {words.length > 0 && (
         <div className="find-bar">
           <span>
-            {total ? `${current + 1} of ${total}` : "No matches"} for <strong>{words.join(", ")}</strong>
+            {t("files.text.findStatus", total ? formatNumber(current + 1) : null, formatNumber(total), <strong>{words.join(", ")}</strong>)}
           </span>
-          <button className="icon-button" disabled={!total} onClick={() => setCurrent((c) => (c - 1 + total) % total)} title="Previous match">
+          <button className="icon-button" disabled={!total} onClick={() => setCurrent((c) => (c - 1 + total) % total)} title={t("files.text.prevMatch")}>
             ↑
           </button>
-          <button className="icon-button" disabled={!total} onClick={() => setCurrent((c) => (c + 1) % total)} title="Next match">
+          <button className="icon-button" disabled={!total} onClick={() => setCurrent((c) => (c + 1) % total)} title={t("files.text.nextMatch")}>
             ↓
           </button>
-          <button className="icon-button" onClick={() => setWords(NONE)} title="Stop highlighting">
+          <button className="icon-button" onClick={() => setWords(NONE)} title={t("files.text.stopHighlighting")}>
             ×
           </button>
         </div>
@@ -249,7 +241,7 @@ export default function TextView({ entry, marks, focusLine, find = NONE }: Props
         onClick={onClick}
         onContextMenu={onContextMenu}
         onKeyDown={onKeyDown}
-        title={isCode ? "Ctrl+click a name, or select it and press F12, to go to its definition" : undefined}
+        title={isCode ? t("files.text.ctrlClickHint") : undefined}
       >
         <pre>
           {lines.map((line, i) => {
@@ -266,7 +258,7 @@ export default function TextView({ entry, marks, focusLine, find = NONE }: Props
             );
           })}
         </pre>
-        {preview.truncated && <div className="message">Showing the first 512 KB of this file.</div>}
+        {preview.truncated && <div className="message">{t("files.text.truncated")}</div>}
       </div>
     </div>
   );

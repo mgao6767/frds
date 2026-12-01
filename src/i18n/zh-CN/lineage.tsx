@@ -1,0 +1,55 @@
+// Simplified Chinese messages: lineage. See docs/translating.md.
+
+import type { lineage as en } from "../en/lineage";
+import type { Translation } from "../types";
+
+const KINDS = { dataset: "数据集", script: "脚本", file: "文件", missing: "未找到", column: "列" };
+const HOW = { sets: "设置", changes: "修改", uses: "使用" };
+
+export const lineage: Translation<typeof en> = {
+  "lineage.role.sets": (lines) => `在第 ${lines} 行设置`,
+  "lineage.role.changes": (lines) => `在第 ${lines} 行修改`,
+  "lineage.role.uses": (n) => `在 ${n} 行中使用`,
+  "lineage.role.has": (name) => `含有 ${name}`,
+  "lineage.role.passes": (name) => `传递 ${name}，但未直接引用`,
+  "lineage.dup.sameFile": "变量、行数和文件大小都相同，可能是同一份数据保存了两次",
+  "lineage.dup.sameShape": "变量和行数相同",
+  "lineage.dup.sameLabel": (label) => `标签相同：“${label}”`,
+  "lineage.dup.sameName": "名称仅在大小写或下划线上不同",
+
+  "lineage.kind": (kind) => KINDS[kind],
+  "lineage.how": (how) => HOW[how],
+  "lineage.focusPlaceholder": "聚焦于某个文件或列…",
+  "lineage.building": "正在构建项目关系图…",
+  "lineage.columnTitle": (name) => `列 ${name}`,
+  "lineage.wholeProject": "整个项目",
+  "lineage.wholeProjectHint": "显示项目中的所有链接",
+  "lineage.steps": "步数",
+  "lineage.stepsAll": "全部",
+  "lineage.following": (name) => `正在追踪 ${name}…`,
+  "lineage.columnNowhere": (name) => `项目中没有含有 ${name} 的数据集或脚本。`,
+  "lineage.noLinks": "此文件夹中尚未发现脚本与文件之间的链接。frds 会在 Stata、Python、R、SQL 和 notebook 文件中查找它们。",
+  "lineage.columnNote":
+    "按名称匹配，不区分大小写；重命名后视为新名称。虚线链接经过的脚本从未引用该列，可能会丢弃它。",
+  "lineage.noScriptNames": "没有脚本引用它。",
+  "lineage.open": "打开",
+  "lineage.nothingDepends": "项目中没有内容依赖于它。",
+  "lineage.impact": (scripts, outputs, depth) =>
+    `如果它发生变化，${depth ? `${depth} 步之内` : ""}会影响 ${scripts} 个脚本和 ${outputs} 个输出。`,
+  "lineage.dependsOn": (n) => `依赖于 ${n} 项`,
+  "lineage.project": "项目",
+  "lineage.projectSummary": (scripts, datasets, links) =>
+    `${scripts} 个脚本 · ${datasets} 个数据集 · ${links} 个链接。点击一个文件，或在上方选择文件或列，即可只显示通向它和由它而来的部分。`,
+  "lineage.brokenLinks": "失效链接",
+  "lineage.noneFound": "未发现",
+  "lineage.scriptLine": (script, line) => `${script}，第 ${line} 行`,
+  "lineage.orphans": "孤立数据集",
+  "lineage.orphansHint": "没有任何脚本读取或写入的数据集。",
+  "lineage.duplicates": "可能重复",
+  "lineage.sameVariable": "同一变量，不同名称",
+  "lineage.nameIn": (name, path) => (
+    <>
+      {path} 中的 <strong>{name}</strong>
+    </>
+  ),
+};

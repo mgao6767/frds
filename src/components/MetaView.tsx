@@ -1,5 +1,6 @@
 import { Fragment, ReactNode, useEffect, useState } from "react";
 import { DataMeta, datasetMeta, Entry, errorMessage, matchesFind } from "../api";
+import { formatNumber, t } from "../i18n";
 import VariableUses from "./VariableUses";
 
 /** The variables of a dataset whose rows frds cannot show yet (Stata, SPSS, Excel). */
@@ -30,7 +31,7 @@ export default function MetaView({ entry, extra, onOpenScript, find = [] }: Prop
   }, [entry.path]);
 
   if (error) return <div className="message error">{error}</div>;
-  if (!meta) return <div className="message">Reading {entry.name}…</div>;
+  if (!meta) return <div className="message">{t("data.reading", entry.name)}</div>;
 
   const f = filter.trim().toLowerCase();
   const vars = meta.variables
@@ -46,7 +47,7 @@ export default function MetaView({ entry, extra, onOpenScript, find = [] }: Prop
           <strong>{entry.name}</strong>
           <span className="muted">
             {meta.format}
-            {meta.rows !== null && ` · ${meta.rows.toLocaleString()} rows`} · {meta.variables.length} variables
+            {meta.rows !== null && ` · ${t("data.rows", formatNumber(meta.rows))}`} · {t("data.variables", meta.variables.length)}
             {meta.label && ` · ${meta.label}`}
           </span>
         </div>
@@ -55,7 +56,7 @@ export default function MetaView({ entry, extra, onOpenScript, find = [] }: Prop
       <div className="meta-body">
         <input
           className="search"
-          placeholder="Filter variables by name or label"
+          placeholder={t("data.filterVariables")}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
@@ -63,9 +64,9 @@ export default function MetaView({ entry, extra, onOpenScript, find = [] }: Prop
           <thead>
             <tr>
               <th className="num">#</th>
-              <th>Variable</th>
-              {hasTypes && <th>Type</th>}
-              <th>{isExcel ? "Sheet" : "Label"}</th>
+              <th>{t("data.variable")}</th>
+              {hasTypes && <th>{t("data.type")}</th>}
+              <th>{isExcel ? t("data.sheet") : t("data.label")}</th>
             </tr>
           </thead>
           <tbody>
@@ -89,7 +90,7 @@ export default function MetaView({ entry, extra, onOpenScript, find = [] }: Prop
             ))}
           </tbody>
         </table>
-        <p className="muted">Row preview for {meta.format.split(" ")[0]} files is not available yet.</p>
+        <p className="muted">{t("data.noPreview", meta.format.split(" ")[0])}</p>
       </div>
     </div>
   );

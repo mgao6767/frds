@@ -1,23 +1,25 @@
 import { DragEvent, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { baseName, errorMessage } from "../api";
+import { t as tr } from "../i18n";
 import { FileIcon } from "../icons";
 import { useContextMenu } from "./ContextMenu";
 import { Drop, MAX_GROUPS, Tab } from "./navigation";
 import { useProject } from "./project";
 
-const TITLES: Record<string, string> = {
-  lineage: "Lineage",
-  query: "Query",
-  search: "Search",
-  settings: "Settings",
-  shortcuts: "Keyboard shortcuts",
-};
+const TITLES = {
+  lineage: "app.lineage",
+  query: "app.query",
+  search: "app.search",
+  settings: "app.settings",
+  shortcuts: "app.shortcuts.title",
+} as const;
 
 export function tabTitle(t: Tab): string {
   if (t.kind === "file" || t.kind === "folder") return baseName(t.path ?? "");
-  if (t.kind === "search" && t.query) return `Search: ${t.query}`;
-  return TITLES[t.kind] ?? t.kind;
+  if (t.kind === "search" && t.query) return tr("app.tab.search", t.query);
+  const key = TITLES[t.kind as keyof typeof TITLES];
+  return key ? tr(key) : t.kind;
 }
 
 const GLYPH: Record<string, string> = { lineage: "⇄", query: "⌨", search: "⌕", settings: "⚙", shortcuts: "⌘" };
@@ -68,18 +70,18 @@ export default function TabBar(p: Props) {
   const accepts = (e: DragEvent) => e.dataTransfer.types.includes(TAB_DRAG) || e.dataTransfer.types.includes(PATH_DRAG);
 
   const tabMenu = (t: Tab, i: number) => [
-    { label: "Close", shortcut: "Ctrl+W", onClick: () => p.onClose(t.id) },
-    { label: "Close others", disabled: p.tabs.length < 2, onClick: () => p.onCloseOthers(t.id) },
-    { label: "Close to the right", disabled: i === p.tabs.length - 1, onClick: () => p.onCloseOthers(t.id, true) },
+    { label: tr("app.tab.close"), shortcut: "Ctrl+W", onClick: () => p.onClose(t.id) },
+    { label: tr("app.tab.closeOthers"), disabled: p.tabs.length < 2, onClick: () => p.onCloseOthers(t.id) },
+    { label: tr("app.tab.closeRight"), disabled: i === p.tabs.length - 1, onClick: () => p.onCloseOthers(t.id, true) },
     "separator" as const,
-    { label: "Keep open", disabled: !t.preview, onClick: () => p.onPin(t.id) },
-    { label: "Split right", disabled: p.groups >= MAX_GROUPS && p.isLast, onClick: () => p.onSplit(t.id) },
+    { label: tr("app.tab.keepOpen"), disabled: !t.preview, onClick: () => p.onPin(t.id) },
+    { label: tr("app.tab.splitRight"), disabled: p.groups >= MAX_GROUPS && p.isLast, onClick: () => p.onSplit(t.id) },
     ...(t.path
       ? [
           "separator" as const,
-          { label: "Copy path", onClick: () => navigator.clipboard.writeText(t.path!).then(() => ctx.notify("Path copied.")) },
+          { label: tr("app.tab.copyPath"), onClick: () => navigator.clipboard.writeText(t.path!).then(() => ctx.notify(tr("app.pathCopied"))) },
           {
-            label: navigator.userAgent.includes("Mac") ? "Reveal in Finder" : "Reveal in File Explorer",
+            label: navigator.userAgent.includes("Mac") ? tr("app.tab.revealFinder") : tr("app.tab.revealExplorer"),
             onClick: () => invoke("reveal_in_folder", { path: t.path }).catch((e) => ctx.notify(errorMessage(e))),
           },
         ]
@@ -144,7 +146,7 @@ export default function TabBar(p: Props) {
           <span className="tab-title">{tabTitle(t)}</span>
           <button
             className="tab-close"
-            title="Close (Ctrl+W)"
+            title={tr("app.tab.closeHint")}
             onClick={(e) => {
               e.stopPropagation();
               p.onClose(t.id);

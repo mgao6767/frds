@@ -1,0 +1,102 @@
+// Simplified Chinese messages: settings. See docs/translating.md.
+
+import type { settings as en } from "../en/settings";
+import type { Translation } from "../types";
+
+export const settings: Translation<typeof en> = {
+  "settings.language": "语言",
+  "settings.languageHint": "跟随系统：若 frds 已翻译成电脑的语言则使用该语言，否则使用英语",
+  "settings.languageSystem": "跟随系统",
+
+  "settings.appearance": "外观",
+  "settings.theme": "主题",
+  "settings.themeSystem": "跟随系统",
+  "settings.themeLight": "浅色",
+  "settings.themeDark": "深色",
+  "settings.textSize": "文字大小",
+  "settings.textSizeHint": "也可用 Ctrl + 和 Ctrl − 调整",
+  "settings.fileIcons": "文件图标",
+  "settings.fileIconsHint": "图标来自 Material Icon Theme（MIT 许可）",
+  "settings.showHidden": "显示隐藏文件",
+  "settings.showHiddenHint": "名称以点开头的文件和文件夹",
+
+  "settings.tabs": "标签页",
+  "settings.previewTabs": "预览标签页",
+  "settings.previewTabsHint": "单击文件时在一个标签页中显示，下次单击会替换它",
+  "settings.maxTabs": "最多打开的标签页",
+  "settings.maxTabsHint": "打开新标签页时关闭最早的一个；每个打开的数据集都会占用内存",
+  "settings.autoStats": "自动计算列统计",
+  "settings.autoStatsHint": "适用于行数不超过此值的数据集；更大的数据集需手动计算",
+
+  "settings.indexing": "索引和搜索",
+  "settings.watchFolders": "监视文件夹的变化",
+  "settings.watchFoldersHint": "文件一有变化就更新索引",
+  "settings.rescanMinutes": "重新扫描间隔（分钟）",
+  "settings.rescanMinutesHint": "设为 0 则关闭定期重新扫描；随时可用 索引 ▸ 重新扫描项目",
+  "settings.indexContents": "搜索文件内容",
+  "settings.indexContentsHint": "为脚本、备注、文本文件和 PDF 的文字建立索引",
+  "settings.searchComments": "搜索注释",
+  "settings.searchCommentsHint": "让搜索词匹配脚本中的注释。无论是否开启，comment: 都会搜索注释",
+  "settings.maxIndexMb": "读取文件的大小上限（MB）",
+  "settings.maxIndexMbHint": "更大的文本文件只按名称列出",
+  "settings.skipFolders": "跳过的文件夹",
+  "settings.skipFoldersHint": "以逗号分隔的名称，无论出现在哪里都会跳过",
+
+  "settings.cloud": "云端文件",
+  "settings.cloudOnly": "仅在云端的文件",
+  "settings.cloudOnlyHint": "OneDrive、Dropbox 和 iCloud 会将部分文件只保存在云端。frds 建立索引时从不读取它们。",
+  "settings.cloudAsk": "下载前询问",
+  "settings.cloudOpen": "打开时下载",
+  "settings.cloudNever": "从不下载",
+
+  "settings.project": "本项目：路径变量",
+  "settings.projectIntro": () => (
+    <>
+      脚本常用在别处设置的宏或变量来构建路径，例如主 do-file 中的 <code>global root</code>
+      。为每个宏或变量指定它在这台电脑上代表的文件夹，经由它的链接即可解析。frds 从不运行你的脚本来获取这些值。
+    </>
+  ),
+  "settings.resolveWithComputer": "用这台电脑的信息推算路径",
+  "settings.resolveWithComputerHint":
+    "用这台电脑的信息回答 c(username)、c(hostname)、`: env X'、os.getenv、Path.home()、~ 等，从而沿着主 do-file 中针对这台电脑的分支推算路径。脚本只会被读取，从不运行。",
+
+  "settings.plugins": "插件",
+  "settings.pluginsIntro":
+    "查看器和语法高亮来自插件，因此无需重新安装 frds 即可更新。插件文件夹中较新的版本会替换应用自带的版本。",
+  "settings.pluginsChanged": "插件的更改在重新加载后生效。",
+  "settings.reloadNow": "立即重新加载",
+  "settings.pluginShipped": "自带",
+  "settings.pluginInstalled": "已安装",
+  "settings.pluginFailed": (error) => `启动失败：${error}`,
+  "settings.pluginEnabled": "启用",
+  "settings.remove": "移除",
+  "settings.choosePluginFolder": "选择插件文件夹（其中含有 manifest.json）",
+  "settings.installPlugin": "从文件夹安装插件…",
+  "settings.pluginFolderHint": "插件会复制到这里",
+
+  "settings.about": "关于",
+  "settings.aboutText": "面向研究项目的只读文件浏览器：数据集、代码、论文以及它们之间的关系。frds 从不修改你的文件。",
+  "settings.thirdParty":
+    "第三方组件：DuckDB (MIT)、pdf.js (Apache 2.0)、marked (MIT)、DOMPurify (Apache 2.0)、Material Icon Theme 图标 (MIT)、Glide Data Grid (MIT)、React Flow (MIT)。",
+
+  "settings.pathVarPick": (name) => `${name} 代表哪个文件夹？`,
+  "settings.pathVarsUnresolved": "frds 无法推算的路径",
+  "settings.pathVarsUnresolvedHint":
+    "脚本用在别处设置的宏或变量构建这些路径。请告诉 frds 每个宏或变量代表什么；frds 从不运行脚本来获取这些值。",
+  "settings.pathVarsUseComputer": (link) => <>按用户名或环境变量选择的路径也可以根据这台电脑推算：{link("在设置中开启")}。</>,
+  "settings.pathVarUses": (n, example) => (
+    <>
+      用于 {n} 个链接，例如 {example}
+    </>
+  ),
+  "settings.pathVarWhere": (script, line) => `${script}，第 ${line} 行`,
+  "settings.pathVarAgree": (n) => `有 ${n} 个链接指向此文件夹下存在的文件`,
+  "settings.pathVarUse": (folder) => `使用 ${folder}`,
+  "settings.pathVarChoose": "选择文件夹…",
+  "settings.pathVarsSet": "本项目已设置",
+  "settings.pathVarsNone": "暂无。",
+  "settings.pathVarChange": "更改…",
+  "settings.pathVarName": "名称，例如 root",
+  "settings.pathVarFolder": "它代表的文件夹",
+  "settings.pathVarAdd": "添加",
+};

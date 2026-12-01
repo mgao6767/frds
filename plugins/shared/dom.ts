@@ -4,6 +4,7 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import type { Token, ViewerContext } from "../../src/plugins/types";
+import { IMAGE, wordsFor } from "./words";
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -59,7 +60,7 @@ export function markdown(ctx: ViewerContext, source: string): DocumentFragment {
   // Nothing is fetched from the network, and links do not navigate the app.
   frag.querySelectorAll("img").forEach((img) => {
     if (!/^data:image\//.test(img.getAttribute("src") ?? "")) {
-      img.replaceWith(el("span", "fx-muted", `[image: ${img.getAttribute("alt") || img.getAttribute("src") || ""}]`));
+      img.replaceWith(el("span", "fx-muted", wordsFor(ctx, IMAGE)(img.getAttribute("alt") || img.getAttribute("src") || "")));
     }
   });
   frag.querySelectorAll("a").forEach((a) => {

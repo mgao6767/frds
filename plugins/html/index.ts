@@ -5,6 +5,7 @@
 import DOMPurify from "dompurify";
 import type { PluginApi } from "../../src/plugins/types";
 import { codeLines, el, markWords, style } from "../shared/dom";
+import { IMAGE, type Words, wordsFor } from "../shared/words";
 
 const CSS = `
 .fx-html { position:absolute; inset:0; display:flex; flex-direction:column; }
@@ -21,7 +22,12 @@ mark.fx-find { background: #ffe28a; color: inherit; }
 img { max-width: 100%; }
 `;
 
-function render(html: string): DocumentFragment {
+const WORDS: Words<{ showSource: string; showPage: string; safe: string }> = {
+  en: { showSource: "Show source", showPage: "Show page", safe: "Shown without scripts, forms or anything from the internet" },
+  "zh-CN": { showSource: "显示源代码", showPage: "显示页面", safe: "已去除脚本、表单和所有来自互联网的内容" },
+};
+
+function render(html: string, image: (what: string) => string): DocumentFragment {
   // The whole document, so that styles in <head> are kept with the body.
   const doc = DOMPurify.sanitize(html, {
     WHOLE_DOCUMENT: true,
@@ -36,7 +42,7 @@ function render(html: string): DocumentFragment {
   // Only images embedded in the file itself are shown.
   clean.querySelectorAll("img").forEach((img) => {
     if (!/^data:image\//.test(img.getAttribute("src") ?? "")) {
-      img.replaceWith(el("span", "", `[image: ${img.getAttribute("alt") || img.getAttribute("src") || ""}]`));
+      img.replaceWith(el("span", "", image(img.getAttribute("alt") || img.getAttribute("src") || "")));
     }
   });
   return clean;
@@ -52,13 +58,14 @@ export function activate(api: PluginApi) {
       const source = await ctx.readText();
       const root = el("div", "fx-html");
       const bar = el("div", "fx-html-bar");
-      const toggle = el("button", "", "Show source");
-      bar.append(toggle, el("span", "", "Shown without scripts, forms or anything from the internet"));
+      const w = wordsFor(ctx, WORDS);
+      const toggle = el("button", "", w.showSource);
+      bar.append(toggle, el("span", "", w.safe));
       const page = el("div", "fx-html-page");
       const shadow = page.attachShadow({ mode: "open" });
       const body = el("div", "fx-body");
       shadow.append(el("style", "", INSIDE), body);
-      body.append(render(source));
+      body.append(render(source, wordsFor(ctx, IMAGE)));
       // Links inside the page must not navigate the app.
       shadow.addEventListener("click", (e) => {
         if ((e.target as Element | null)?.closest?.("a[href]")) e.preventDefault();
@@ -71,7 +78,7 @@ export function activate(api: PluginApi) {
         showingSource = !showingSource;
         page.hidden = showingSource;
         code.hidden = !showingSource;
-        toggle.textContent = showingSource ? "Show page" : "Show source";
+        toggle.textContent = showingSource ? w.showPage : w.showSource;
       };
       root.append(bar, page, code);
       element.append(root);

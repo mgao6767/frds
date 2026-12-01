@@ -1,6 +1,7 @@
 // Loads plugins and keeps the viewers and highlighters they register.
 
 import { useEffect, useState } from "react";
+import { locale } from "../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { readFileBytes } from "../api";
@@ -163,5 +164,6 @@ export function makeContext(
     focusLine: opts.focusLine ?? null,
     marks: opts.marks ?? new Map(),
     find: opts.find ?? [],
+    locale: locale(),
   };
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { errorMessage, pathVariables, setPathVariable, UnresolvedVar } from "../api";
+import { t } from "../i18n";
 import { useProject } from "./project";
 
 /**
@@ -34,7 +35,7 @@ export default function PathVariables({ compact = false }: { compact?: boolean }
     }
   };
   const pick = async (n: string) => {
-    const dir = await open({ directory: true, title: `What folder does ${n} stand for?` });
+    const dir = await open({ directory: true, title: t("settings.pathVarPick", n) });
     if (typeof dir === "string") set(n, dir);
   };
 
@@ -46,19 +47,18 @@ export default function PathVariables({ compact = false }: { compact?: boolean }
       {data.unresolved.length > 0 && (
         <>
           <div className="io-title">
-            Paths frds could not work out <span className="muted">{data.unresolved.length}</span>
+            {t("settings.pathVarsUnresolved")} <span className="muted">{data.unresolved.length}</span>
           </div>
           <p className="muted setting-hint">
-            Scripts build these paths from macros or variables set elsewhere. Tell frds what each stands for; scripts are
-            never run to find out.
+            {t("settings.pathVarsUnresolvedHint")}
             {!settings.resolveWithComputer && (
               <>
                 {" "}
-                Paths chosen by user name or environment variables can be worked out from this computer instead:{" "}
-                <span className="link-like" onClick={() => openPage("settings", "project")}>
-                  turn that on in Settings
-                </span>
-                .
+                {t("settings.pathVarsUseComputer", (text) => (
+                  <span className="link-like" onClick={() => openPage("settings", "project")}>
+                    {text}
+                  </span>
+                ))}
               </>
             )}
           </p>
@@ -67,23 +67,30 @@ export default function PathVariables({ compact = false }: { compact?: boolean }
               <div>
                 <span className="mono">{u.name}</span>{" "}
                 <span className="muted">
-                  in {u.uses} link{u.uses === 1 ? "" : "s"}, e.g.{" "}
-                  <span className="link-like mono" onClick={() => openFile(u.script, { line: u.line })} title={`${u.script}, line ${u.line}`}>
-                    {u.target}
-                  </span>
+                  {t(
+                    "settings.pathVarUses",
+                    u.uses,
+                    <span
+                      className="link-like mono"
+                      onClick={() => openFile(u.script, { line: u.line })}
+                      title={t("settings.pathVarWhere", u.script, u.line)}
+                    >
+                      {u.target}
+                    </span>,
+                  )}
                 </span>
               </div>
               <div className="path-var-actions">
                 {u.suggestion && (
                   <button
                     onClick={() => set(u.name, u.suggestion!)}
-                    title={`${u.agree} link${u.agree === 1 ? "" : "s"} point to files that exist under this folder`}
+                    title={t("settings.pathVarAgree", u.agree)}
                   >
-                    Use {u.suggestion}
+                    {t("settings.pathVarUse", u.suggestion)}
                   </button>
                 )}
                 <button className="link" onClick={() => pick(u.name)}>
-                  Choose folder…
+                  {t("settings.pathVarChoose")}
                 </button>
               </div>
             </div>
@@ -92,8 +99,8 @@ export default function PathVariables({ compact = false }: { compact?: boolean }
       )}
       {!compact && (
         <>
-          <div className="io-title">Set for this project</div>
-          {data.set.length === 0 && <div className="muted">None yet.</div>}
+          <div className="io-title">{t("settings.pathVarsSet")}</div>
+          {data.set.length === 0 && <div className="muted">{t("settings.pathVarsNone")}</div>}
           {data.set.map(([n, v]) => (
             <div key={n} className="path-var">
               <span>
@@ -101,19 +108,19 @@ export default function PathVariables({ compact = false }: { compact?: boolean }
               </span>
               <span className="path-var-actions">
                 <button className="link" onClick={() => pick(n)}>
-                  Change…
+                  {t("settings.pathVarChange")}
                 </button>
                 <button className="link" onClick={() => set(n, null)}>
-                  Remove
+                  {t("settings.remove")}
                 </button>
               </span>
             </div>
           ))}
           <div className="path-var add">
-            <input className="search" placeholder="Name, e.g. root" value={name} onChange={(e) => setName(e.target.value)} />
+            <input className="search" placeholder={t("settings.pathVarName")} value={name} onChange={(e) => setName(e.target.value)} />
             <input
               className="search wide"
-              placeholder="Folder it stands for"
+              placeholder={t("settings.pathVarFolder")}
               value={value}
               onChange={(e) => setValue(e.target.value)}
             />
@@ -121,7 +128,7 @@ export default function PathVariables({ compact = false }: { compact?: boolean }
               disabled={!name.trim() || !value.trim()}
               onClick={() => set(name, value).then(() => (setName(""), setValue("")))}
             >
-              Add
+              {t("settings.pathVarAdd")}
             </button>
           </div>
         </>
