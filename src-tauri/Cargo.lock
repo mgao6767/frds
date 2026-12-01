@@ -1225,6 +1225,7 @@ version = "0.1.0"
 dependencies = [
  "calamine",
  "duckdb",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",

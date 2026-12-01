@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import DataEditor, {
   DataEditorRef,
   GridCell,
@@ -52,7 +52,7 @@ const darkTheme: Partial<Theme> = {
   headerBottomBorderColor: "rgba(255, 255, 255, 0.15)",
 };
 
-export default function DataView({ entry }: { entry: Entry }) {
+export default function DataView({ entry, extra }: { entry: Entry; extra?: ReactNode }) {
   const [info, setInfo] = useState<DatasetInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showSchema, setShowSchema] = useState(true);
@@ -191,6 +191,7 @@ export default function DataView({ entry }: { entry: Entry }) {
           {showSchema ? "Hide schema" : "Show schema"}
         </button>
       </div>
+      {extra}
       <div className="data-body">
         <div className="grid-wrap">
           <DataEditor

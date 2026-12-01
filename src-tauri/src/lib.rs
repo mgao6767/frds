@@ -2,6 +2,7 @@ mod engine;
 mod error;
 mod files;
 mod index;
+mod links;
 mod meta;
 
 use std::path::PathBuf;
@@ -10,7 +11,7 @@ use std::sync::Arc;
 use engine::{ColumnStats, DatasetInfo, Engine};
 use error::{Error, Result};
 use files::{Entry, TextPreview};
-use index::{DatasetHit, Index, IndexSummary};
+use index::{DatasetHit, DatasetLinks, Index, IndexSummary, ScriptLinks};
 use meta::DataMeta;
 use tauri::{Emitter, Manager};
 
@@ -45,7 +46,8 @@ fn launch_target() -> Option<LaunchTarget> {
     }
     let parent = path.parent()?;
     let file = files::list_dir(parent).ok()?.into_iter().find(|e| PathBuf::from(&e.path) == path);
-    Some(LaunchTarget { root: parent.to_string_lossy().into_owned(), file })
+    let root = files::project_root(parent).unwrap_or(parent);
+    Some(LaunchTarget { root: root.to_string_lossy().into_owned(), file })
 }
 
 #[tauri::command]
@@ -102,6 +104,20 @@ async fn search_variables(index: IndexState<'_>, root: PathBuf, query: String) -
     blocking(move || index.search(&root, &query, 500)).await
 }
 
+/// The scripts that read and write a dataset.
+#[tauri::command]
+async fn dataset_links(index: IndexState<'_>, root: PathBuf, path: PathBuf) -> Result<DatasetLinks> {
+    let index = index.inner().clone();
+    blocking(move || index.dataset_links(&root, &path)).await
+}
+
+/// The files a script reads and writes.
+#[tauri::command]
+async fn script_links(index: IndexState<'_>, root: PathBuf, path: PathBuf) -> Result<ScriptLinks> {
+    let index = index.inner().clone();
+    blocking(move || index.script_links(&root, &path)).await
+}
+
 #[derive(serde::Serialize)]
 struct DatasetMeta {
     #[serde(flatten)]
@@ -151,7 +167,9 @@ pub fn run() {
             close_dataset,
             index_folder,
             search_variables,
-            dataset_meta
+            dataset_meta,
+            dataset_links,
+            script_links
         ])
         .run(tauri::generate_context!())
         .expect("error while running frds");

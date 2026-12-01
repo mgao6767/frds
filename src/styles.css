@@ -502,3 +502,118 @@ code {
 .mono {
   font-family: ui-monospace, "SF Mono", Consolas, monospace;
 }
+
+.links-bar {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--bg-alt);
+}
+
+.links-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.links-label {
+  width: 72px;
+  color: var(--muted);
+  font-size: 12px;
+  flex: none;
+}
+
+.link-chip {
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  font-size: 12px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  color: var(--badge-code);
+  border-color: currentColor;
+  background: transparent;
+}
+
+.link-chip.uncertain {
+  border-style: dashed;
+}
+
+.code-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.io {
+  overflow: auto;
+}
+
+.io-section {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.io-title {
+  font-weight: 600;
+  padding: 0 10px 4px;
+}
+
+.io-empty {
+  padding: 0 10px;
+}
+
+.io-item {
+  padding: 4px 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: baseline;
+  cursor: default;
+}
+
+.io-item:hover {
+  background: var(--bg-hover);
+}
+
+.io-item.openable .io-path {
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.io-path {
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.io-line {
+  font-size: 11px;
+}
+
+.io-flag {
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: 8px;
+  border: 1px solid var(--error);
+  color: var(--error);
+}
+
+.io-item.unresolved .io-flag {
+  border-color: var(--muted);
+  color: var(--muted);
+}
+
+.text-view .line.mark-read .lineno {
+  box-shadow: inset -3px 0 0 var(--badge-data);
+}
+
+.text-view .line.mark-write .lineno {
+  box-shadow: inset -3px 0 0 var(--badge-code);
+}
+
+.text-view .line.focus {
+  background: var(--bg-selected);
+}

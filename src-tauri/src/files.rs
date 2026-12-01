@@ -91,6 +91,22 @@ pub fn list_dir(dir: &Path) -> Result<Vec<Entry>> {
     Ok(entries)
 }
 
+/// The nearest folder at or above `dir` that marks a project root: a git
+/// repository, an RStudio project, or a `.here` file. The home folder and
+/// anything above it never count, so a dotfiles repository is not mistaken
+/// for a project.
+pub fn project_root(dir: &Path) -> Option<&Path> {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
+    let stop = |d: &Path| d.parent().is_none() || home.as_deref().is_some_and(|h| h.starts_with(d));
+    dir.ancestors().take_while(|d| !stop(d)).find(|d| {
+        d.join(".git").exists()
+            || d.join(".here").exists()
+            || std::fs::read_dir(d).is_ok_and(|mut it| {
+                it.any(|e| e.is_ok_and(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("Rproj"))))
+            })
+    })
+}
+
 /// Remove the `\\?\` prefix that `canonicalize` adds on Windows.
 pub fn strip_verbatim(path: PathBuf) -> PathBuf {
     let s = path.to_string_lossy();

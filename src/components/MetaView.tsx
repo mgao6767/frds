@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { DataMeta, datasetMeta, Entry, errorMessage } from "../api";
 
 /** The variables of a dataset whose rows frds cannot show yet (Stata, SPSS, Excel). */
-export default function MetaView({ entry }: { entry: Entry }) {
+export default function MetaView({ entry, extra }: { entry: Entry; extra?: ReactNode }) {
   const [meta, setMeta] = useState<DataMeta | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
@@ -41,6 +41,7 @@ export default function MetaView({ entry }: { entry: Entry }) {
           </span>
         </div>
       </div>
+      {extra}
       {meta.error && <div className="banner">Showing the last indexed variables. {meta.error}</div>}
       <div className="meta-body">
         <input

@@ -97,6 +97,8 @@ export interface DataMeta {
 export interface IndexSummary {
   datasets: number;
   variables: number;
+  scripts: number;
+  links: number;
   updated: number;
   removed: number;
   failed: number;
@@ -140,4 +142,39 @@ export function datasetEntry(path: string): Entry {
 
 export function relativePath(root: string, path: string): string {
   return path.startsWith(root) ? path.slice(root.length).replace(/^[\\/]/, "") : path;
+}
+
+export interface ScriptUse {
+  script: string;
+  line: number;
+  target: string;
+  /** False when the link rests on the file name alone. */
+  certain: boolean;
+}
+
+export interface DatasetLinks {
+  readBy: ScriptUse[];
+  writtenBy: ScriptUse[];
+}
+
+export interface FileUse {
+  line: number;
+  target: string;
+  path: string | null;
+  exists: boolean;
+  dataset: boolean;
+  partial: boolean;
+}
+
+export interface ScriptLinks {
+  reads: FileUse[];
+  writes: FileUse[];
+}
+
+export const datasetLinks = (root: string, path: string) => invoke<DatasetLinks>("dataset_links", { root, path });
+export const scriptLinks = (root: string, path: string) => invoke<ScriptLinks>("script_links", { root, path });
+
+/** An entry for a script path reached through a link. */
+export function scriptEntry(path: string): Entry {
+  return { name: path.split(/[\\/]/).pop() ?? path, path, kind: "code", previewable: false, size: 0, modified: null };
 }

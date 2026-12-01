@@ -1,0 +1,329 @@
+//! Finding the files that scripts read and write.
+//!
+//! Each language has pattern rules for the commands and functions that load
+//! and save data. Paths built from simple variables and macros are expanded
+//! where their values can be found in the same script; anything else is kept
+//! as written and matched by file name.
+
+mod python;
+mod r;
+mod stata;
+
+use std::path::{Component, Path, PathBuf};
+
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Access {
+    Read,
+    Write,
+}
+
+impl Access {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Access::Read => "read",
+            Access::Write => "write",
+        }
+    }
+}
+
+/// One file reference found in a script.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileRef {
+    pub access: Access,
+    /// 1-based line of the command.
+    pub line: u32,
+    /// The path as it appears after expanding what could be expanded.
+    pub target: String,
+    /// Directory set earlier in the script (Stata `cd`), if any.
+    pub base: Option<String>,
+    /// Whether macros or variables remain unexpanded in `target`.
+    pub partial: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Language {
+    Stata,
+    Python,
+    Notebook,
+    R,
+}
+
+pub fn language_of(path: &Path) -> Option<Language> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "do" | "ado" => Some(Language::Stata),
+        "py" => Some(Language::Python),
+        "ipynb" => Some(Language::Notebook),
+        "r" => Some(Language::R),
+        _ => None,
+    }
+}
+
+/// The files a script reads and writes.
+pub fn extract(lang: Language, source: &str) -> Vec<FileRef> {
+    let refs = match lang {
+        Language::Stata => stata::extract(source),
+        Language::Python => python::extract(source),
+        Language::Notebook => python::extract(&notebook_code(source)),
+        Language::R => r::extract(source),
+    };
+    refs.into_iter()
+        .filter(|r| {
+            let t = r.target.trim();
+            !t.is_empty() && !t.contains("://")
+        })
+        .collect()
+}
+
+/// The code cells of a Jupyter notebook, one after another.
+fn notebook_code(json: &str) -> String {
+    let Ok(nb) = serde_json::from_str::<serde_json::Value>(json) else { return String::new() };
+    let mut code = String::new();
+    for cell in nb["cells"].as_array().into_iter().flatten() {
+        if cell["cell_type"] != "code" {
+            continue;
+        }
+        match &cell["source"] {
+            serde_json::Value::String(s) => code.push_str(s),
+            serde_json::Value::Array(lines) => {
+                for l in lines {
+                    code.push_str(l.as_str().unwrap_or(""));
+                }
+            }
+            _ => {}
+        }
+        code.push('\n');
+    }
+    code
+}
+
+/// The lower-case file name of a target, used to find candidate links quickly.
+pub fn file_name_key(target: &str) -> String {
+    target.rsplit(['/', '\\']).next().unwrap_or(target).to_lowercase()
+}
+
+/// Resolve `.` and `..` without touching the file system.
+pub fn normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    out.push("..");
+                }
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+fn to_path(s: &str) -> PathBuf {
+    // Scripts written on one system often run on another, so accept both separators.
+    PathBuf::from(s.replace(['/', '\\'], std::path::MAIN_SEPARATOR_STR))
+}
+
+pub fn is_absolute(s: &str) -> bool {
+    let b = s.as_bytes();
+    s.starts_with('/') || s.starts_with('\\') || s.starts_with('~') || (b.len() > 2 && b[1] == b':')
+}
+
+/// Where a reference may point, most likely first: relative to a `cd`
+/// directory, to the script's folder, then to the project root.
+pub fn candidates(r: &FileRef, script: &Path, root: &Path) -> Vec<PathBuf> {
+    let target = to_path(&r.target);
+    if is_absolute(&r.target) {
+        return vec![normalize(&target)];
+    }
+    let mut out = Vec::new();
+    if let Some(base) = &r.base {
+        let dir = if is_absolute(base) { to_path(base) } else { script.parent().unwrap_or(root).join(to_path(base)) };
+        out.push(normalize(&dir.join(&target)));
+    }
+    if let Some(dir) = script.parent() {
+        out.push(normalize(&dir.join(&target)));
+    }
+    out.push(normalize(&root.join(&target)));
+    out.dedup();
+    out
+}
+
+/// Compare paths component by component, ignoring case where the file
+/// system usually does.
+pub fn same_path(a: &Path, b: &Path) -> bool {
+    let fold = |p: &Path| -> Vec<String> {
+        normalize(p)
+            .components()
+            .map(|c| {
+                let s = c.as_os_str().to_string_lossy();
+                if cfg!(windows) || cfg!(target_os = "macos") {
+                    s.to_lowercase()
+                } else {
+                    s.into_owned()
+                }
+            })
+            .collect()
+    };
+    fold(a) == fold(b)
+}
+
+/// Whether `path` ends with the literal tail of `target` (the part after any
+/// unexpanded macro), comparing whole path components.
+pub fn tail_matches(target: &str, path: &Path) -> bool {
+    let tail: Vec<String> = target
+        .rsplit(['/', '\\'])
+        .take_while(|c| !c.contains(['$', '`', '{', '}']) && *c != ".." && *c != "." && !c.is_empty())
+        .map(|c| c.to_lowercase())
+        .collect();
+    if tail.is_empty() {
+        return false;
+    }
+    let comps: Vec<String> = path
+        .components()
+        .rev()
+        .take(tail.len())
+        .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+        .collect();
+    comps == tail
+}
+
+// ---------------------------------------------------------------------------
+// Helpers shared by the language rules.
+
+/// Split `s` at top-level commas, ignoring commas inside quotes and brackets.
+pub(crate) fn split_args(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    let mut cur = String::new();
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if let Some(q) = quote {
+            cur.push(c);
+            if c == '\\' {
+                if let Some(n) = chars.next() {
+                    cur.push(n);
+                }
+            } else if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '"' | '\'' => {
+                quote = Some(c);
+                cur.push(c);
+            }
+            '(' | '[' | '{' => {
+                depth += 1;
+                cur.push(c);
+            }
+            ')' | ']' | '}' => {
+                depth -= 1;
+                cur.push(c);
+            }
+            ',' if depth == 0 => out.push(std::mem::take(&mut cur).trim().to_string()),
+            _ => cur.push(c),
+        }
+    }
+    if !cur.trim().is_empty() {
+        out.push(cur.trim().to_string());
+    }
+    out
+}
+
+/// The text between the bracket at `open` and its partner, if it closes.
+pub(crate) fn balanced(s: &str, open: usize) -> Option<&str> {
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (i, c) in s[open..].char_indices() {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '"' | '\'' => quote = Some(c),
+            '(' | '[' => depth += 1,
+            ')' | ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&s[open + 1..open + i]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+pub(crate) fn line_of(s: &str, byte: usize) -> u32 {
+    s[..byte].bytes().filter(|&b| b == b'\n').count() as u32 + 1
+}
+
+/// Join path parts the way `os.path.join` and `file.path` do.
+pub(crate) fn join_parts(parts: &[String]) -> String {
+    let mut out = String::new();
+    for p in parts {
+        if is_absolute(p) || out.is_empty() {
+            out = p.clone();
+        } else {
+            if !out.ends_with(['/', '\\']) {
+                out.push('/');
+            }
+            out.push_str(p.trim_start_matches(['/', '\\']));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn r(target: &str, base: Option<&str>) -> FileRef {
+        FileRef { access: Access::Read, line: 1, target: target.into(), base: base.map(Into::into), partial: false }
+    }
+
+    #[test]
+    fn candidate_order() {
+        let root = Path::new("/p");
+        let script = Path::new("/p/code/a.do");
+        let c = candidates(&r("../raw/x.dta", None), script, root);
+        assert_eq!(c, [PathBuf::from("/p/raw/x.dta"), PathBuf::from("/raw/x.dta")]);
+        let c = candidates(&r("x.dta", Some("/p/clean")), script, root);
+        assert_eq!(c[0], PathBuf::from("/p/clean/x.dta"));
+    }
+
+    #[test]
+    fn tails() {
+        assert!(tail_matches("$data/raw/funda.dta", Path::new("/p/raw/funda.dta")));
+        assert!(!tail_matches("$data/clean/funda.dta", Path::new("/p/raw/funda.dta")));
+        assert!(tail_matches("{DATA}/funda.dta", Path::new("/p/raw/funda.dta")));
+    }
+
+    #[test]
+    fn notebooks_use_python_rules() {
+        let nb = r#"{"cells":[{"cell_type":"markdown","source":["pd.read_csv('no.csv')"]},
+            {"cell_type":"code","source":["import pandas as pd\n","df = pd.read_csv('yes.csv')"]}]}"#;
+        let refs = extract(Language::Notebook, nb);
+        assert_eq!(refs.len(), 1);
+        assert_eq!(refs[0].target, "yes.csv");
+    }
+
+    #[test]
+    fn skips_urls() {
+        let refs = extract(Language::Python, "pd.read_csv('https://example.com/a.csv')");
+        assert!(refs.is_empty());
+    }
+}

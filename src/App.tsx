@@ -11,7 +11,10 @@ import {
   IndexSummary,
   launchTarget,
   onIndexProgress,
+  scriptEntry,
 } from "./api";
+import CodeView from "./components/CodeView";
+import DatasetLinksBar from "./components/DatasetLinksBar";
 import FileTree from "./components/FileTree";
 import DataView from "./components/DataView";
 import MetaView from "./components/MetaView";
@@ -26,6 +29,11 @@ function loadLastFolder(): string | null {
   } catch {
     return null;
   }
+}
+
+function isInside(dir: string, path: string): boolean {
+  const d = dir.replace(/[\\/]+$/, "");
+  return path.length > d.length && path.slice(0, d.length).toLowerCase() === d.toLowerCase() && /[\\/]/.test(path[d.length]);
 }
 
 type IndexStatus =
@@ -47,7 +55,8 @@ function IndexLine({ status }: { status: IndexStatus | null }) {
   const s = status.summary;
   return (
     <div className="index-line muted" title={s.failed ? `${s.failed} files could not be read` : undefined}>
-      {s.datasets.toLocaleString()} datasets · {s.variables.toLocaleString()} variables
+      {s.datasets.toLocaleString()} datasets · {s.variables.toLocaleString()} variables · {s.scripts.toLocaleString()}{" "}
+      scripts
       {s.failed > 0 && ` · ${s.failed} unreadable`}
     </div>
   );
@@ -59,12 +68,16 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState<IndexStatus | null>(null);
   const [indexVersion, setIndexVersion] = useState(0);
+  const [focusLine, setFocusLine] = useState<number | null>(null);
 
   useEffect(() => {
     launchTarget()
       .then((t) => {
         if (!t) return;
-        setRoot(t.root);
+        // Use the remembered project instead if it contains the file and is wider.
+        const last = loadLastFolder();
+        const useLast = t.file && last && isInside(last, t.file.path) && isInside(last, t.root);
+        setRoot(useLast ? last : t.root);
         setSelected(t.file);
       })
       .catch(() => {});
@@ -99,10 +112,11 @@ export default function App() {
     };
   }, [root]);
 
-  const select = (entry: Entry | null) => {
+  const select = (entry: Entry | null, line: number | null = null) => {
     // Free the memory held by the dataset we are leaving.
     if (selected?.previewable && selected.path !== entry?.path) closeDataset(selected.path).catch(() => {});
     setSelected(entry);
+    setFocusLine(line);
   };
 
   const chooseFolder = async () => {
@@ -161,12 +175,31 @@ export default function App() {
           <section className="content">
             {!selected && <div className="message">Select a file to preview it.</div>}
             {selected?.kind === "data" &&
-              (selected.previewable ? (
-                <DataView key={selected.path} entry={selected} />
-              ) : (
-                <MetaView entry={selected} />
-              ))}
-            {(selected?.kind === "code" || selected?.kind === "text") && <TextView entry={selected} />}
+              (() => {
+                const links = (
+                  <DatasetLinksBar
+                    root={root}
+                    path={selected.path}
+                    indexVersion={indexVersion}
+                    onOpenScript={(path, line) => select(scriptEntry(path), line)}
+                  />
+                );
+                return selected.previewable ? (
+                  <DataView key={selected.path} entry={selected} extra={links} />
+                ) : (
+                  <MetaView entry={selected} extra={links} />
+                );
+              })()}
+            {selected?.kind === "code" && (
+              <CodeView
+                root={root}
+                entry={selected}
+                indexVersion={indexVersion}
+                focusLine={focusLine}
+                onOpenDataset={(path) => select(datasetEntry(path))}
+              />
+            )}
+            {selected?.kind === "text" && <TextView entry={selected} />}
             {selected?.kind === "other" && (
               <div className="message">
                 <strong>{selected.name}</strong>

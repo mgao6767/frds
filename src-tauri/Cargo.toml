@@ -24,6 +24,7 @@ thiserror = "2"
 rusqlite = { version = "0.32", features = ["bundled"] }
 calamine = "0.30"
 walkdir = "2"
+regex = "1"
 
 [dev-dependencies]
 tempfile = "3"
