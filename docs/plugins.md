@@ -86,7 +86,7 @@ Web workers must be started from the app's own origin. Fetch the worker script w
 | id | What it does |
 | --- | --- |
 | `frds.pdf` | PDF pages with zoom, page navigation and find (pdf.js) |
-| `frds.highlight` | Colours Stata, Python, R, SQL, Julia, LaTeX and shell |
+| `frds.highlight` | Colours Stata, SAS, Python, R, SQL, Julia, MATLAB, LaTeX, shell and PowerShell, with highlight.js |
 | `frds.markdown` | Formatted Markdown (marked, sanitised with DOMPurify) |
 | `frds.notebook` | Jupyter notebooks: cells, saved text, tables and images; nothing is run |
 | `frds.html` | HTML rendered in a shadow root, without scripts, forms, frames or remote content (DOMPurify) |
