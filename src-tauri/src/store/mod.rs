@@ -544,6 +544,14 @@ impl Index {
             .optional()?)
     }
 
+    /// Every file the index lists in the scope's folders.
+    pub fn file_paths(&self, scope: &Scope) -> Result<Vec<String>> {
+        let db = self.db.lock().unwrap();
+        let mut stmt = db.prepare(&format!("SELECT path FROM files WHERE folder_id IN {}", scope.ids()))?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     /// Whether the index lists a file as cloud-only.
     #[cfg(test)]
     pub fn is_cloud(&self, path: &Path) -> Result<bool> {

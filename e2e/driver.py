@@ -23,6 +23,8 @@ class App:
         e["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={PORT}"
         if data_dir:
             e["FRDS_DATA_DIR"] = data_dir
+            # A browser profile of its own, so page storage never mixes with a real one.
+            e["WEBVIEW2_USER_DATA_FOLDER"] = os.path.join(data_dir, "webview")
         e.update(env or {})
         self.proc = subprocess.Popen([exe, *args], env=e)
         self.ws = websocket.create_connection(self._target(), suppress_origin=True)

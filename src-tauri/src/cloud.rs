@@ -82,6 +82,82 @@ pub fn check_read(path: &Path, policy: CloudFiles, allow: bool) -> Result<()> {
     }
 }
 
+/// The files a SQL query names in quoted strings, such as `'raw/x.csv'` or
+/// `'clean/*.parquet'`, matched against `files` (every file the index knows)
+/// and, for plain paths, the disk. Relative names are tried in each folder.
+pub fn files_named_in_query(sql: &str, folders: &[String], files: &[String]) -> Vec<String> {
+    let norm = |p: &str| p.replace('\\', "/").to_lowercase();
+    let literal = regex::Regex::new(r"'((?:[^']|'')*)'").unwrap();
+    let indexed: Vec<(String, &String)> = files.iter().map(|f| (norm(f), f)).collect();
+    let mut out = Vec::new();
+    for m in literal.captures_iter(sql) {
+        let lit = m[1].replace("''", "'");
+        if lit.is_empty() {
+            continue;
+        }
+        let rel = lit.replace('\\', "/");
+        let rel = rel.trim_start_matches("./");
+        let absolute = rel.starts_with('/') || rel.as_bytes().get(1) == Some(&b':');
+        let candidates: Vec<String> = if absolute {
+            vec![rel.to_string()]
+        } else {
+            folders.iter().map(|f| format!("{}/{}", f.replace('\\', "/").trim_end_matches('/'), rel)).collect()
+        };
+        for c in candidates {
+            if c.contains(['*', '?', '[']) {
+                let Ok(re) = regex::Regex::new(&format!("^{}$", glob_to_regex(&c.to_lowercase()))) else { continue };
+                out.extend(indexed.iter().filter(|(n, _)| re.is_match(n)).map(|(_, f)| (*f).clone()));
+            } else {
+                let key = norm(&c);
+                match indexed.iter().find(|(n, _)| *n == key) {
+                    Some((_, f)) => out.push((*f).clone()),
+                    None if Path::new(&c).is_file() => out.push(c),
+                    None => {}
+                }
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn glob_to_regex(glob: &str) -> String {
+    let mut re = String::new();
+    let mut chars = glob.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            // `**/` is any number of folders, including none, as in DuckDB.
+            '*' if chars.peek() == Some(&'*') => {
+                chars.next();
+                if chars.peek() == Some(&'/') {
+                    chars.next();
+                    re.push_str("(?:.*/)?");
+                } else {
+                    re.push_str(".*");
+                }
+            }
+            '*' => re.push_str("[^/]*"),
+            '?' => re.push_str("[^/]"),
+            '[' | ']' => re.push(c),
+            c => re.push_str(&regex::escape(&c.to_string())),
+        }
+    }
+    re
+}
+
+/// Refuse a query that would read a file that is only in the cloud, unless
+/// downloading such files is allowed outright.
+pub fn check_query(sql: &str, folders: &[String], files: &[String], policy: CloudFiles) -> Result<()> {
+    if policy == CloudFiles::Open {
+        return Ok(());
+    }
+    match files_named_in_query(sql, folders, files).into_iter().find(|f| is_online_only(Path::new(f))) {
+        Some(f) => Err(Error::CloudOnly(f)),
+        None => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,5 +196,43 @@ mod tests {
         assert!(check_read(&f, CloudFiles::Never, true).is_err());
         assert!(check_read(&f, CloudFiles::Open, false).is_ok());
         unsafe { windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(wide.as_ptr(), 0x20) };
+    }
+
+    #[test]
+    fn finds_the_files_a_query_names() {
+        let folders = vec!["C:/p/a".to_string(), r"D:\q".to_string()];
+        let files: Vec<String> = ["C:/p/a/raw/x.csv", "C:/p/a/raw/y.parquet", "C:/p/a/clean/z.parquet", r"D:\q\lookup.csv"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let got = |sql: &str| files_named_in_query(sql, &folders, &files);
+        assert_eq!(got("SELECT * FROM 'raw/x.csv'"), ["C:/p/a/raw/x.csv"]);
+        assert_eq!(got(r"SELECT * FROM 'RAW\X.CSV'"), ["C:/p/a/raw/x.csv"]);
+        assert_eq!(got("SELECT * FROM '**/*.parquet'"), ["C:/p/a/clean/z.parquet", "C:/p/a/raw/y.parquet"]);
+        assert_eq!(got("SELECT * FROM '**/lookup.csv'"), [r"D:\q\lookup.csv"], "** also matches no folder");
+        assert_eq!(got("SELECT * FROM read_csv('lookup.csv') WHERE s = 'it''s'"), [r"D:\q\lookup.csv"]);
+        assert!(got("SELECT 'hello' AS x").is_empty());
+    }
+
+    #[test]
+    fn a_query_may_not_read_a_cloud_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("c.csv");
+        std::fs::write(&f, "x\n1\n").unwrap();
+        let folders = vec![dir.path().to_string_lossy().into_owned()];
+        let files = vec![f.to_string_lossy().into_owned()];
+        assert!(check_query("SELECT * FROM 'c.csv'", &folders, &files, CloudFiles::Ask).is_ok());
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStrExt;
+            let wide: Vec<u16> = f.as_os_str().encode_wide().chain([0]).collect();
+            unsafe { windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(wide.as_ptr(), FILE_ATTRIBUTE_OFFLINE) };
+            for policy in [CloudFiles::Ask, CloudFiles::Never] {
+                let e = check_query("SELECT * FROM '*.csv'", &folders, &files, policy).unwrap_err();
+                assert!(e.to_string().starts_with("cloud-only:"));
+            }
+            assert!(check_query("SELECT * FROM 'c.csv'", &folders, &files, CloudFiles::Open).is_ok());
+            unsafe { windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(wide.as_ptr(), 0x80) };
+        }
     }
 }

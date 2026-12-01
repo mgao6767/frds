@@ -58,6 +58,7 @@ End-to-end checks drive a built app through WebView2's DevTools protocol (Window
 ```bash
 npx tauri build --debug --no-bundle
 python -X utf8 e2e/shell_test.py src-tauri/target/debug/frds.exe <scratch-folder>
+python -X utf8 e2e/menu_test.py src-tauri/target/debug/frds.exe <scratch-folder>
 ```
 
 Rust tests:

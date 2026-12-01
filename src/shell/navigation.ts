@@ -45,6 +45,7 @@ type Action =
   | { type: "pin"; id: string }
   | { type: "close"; id: string }
   | { type: "closeAll" }
+  | { type: "reset" }
   | { type: "back" }
   | { type: "forward" }
   | { type: "reopen" }
@@ -112,6 +113,8 @@ function reducer(s: NavState, a: Action): NavState {
     }
     case "closeAll":
       return { ...s, tabs: [], active: null, closed: [...s.closed, ...s.tabs].slice(-30) };
+    case "reset":
+      return initial;
     case "back":
     case "forward": {
       const at = s.at + (a.type === "back" ? -1 : 1);
@@ -148,6 +151,7 @@ export function useNavigation(maxTabs: number) {
     pin: useCallback((id: string) => dispatch({ type: "pin", id }), []),
     close: useCallback((id: string) => dispatch({ type: "close", id }), []),
     closeAll: useCallback(() => dispatch({ type: "closeAll" }), []),
+    reset: useCallback(() => dispatch({ type: "reset" }), []),
     back: useCallback(() => dispatch({ type: "back" }), []),
     forward: useCallback(() => dispatch({ type: "forward" }), []),
     reopen: useCallback(() => dispatch({ type: "reopen" }), []),

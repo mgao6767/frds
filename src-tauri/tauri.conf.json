@@ -20,7 +20,7 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self' http://frds-plugin.localhost frds-plugin: blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://frds-plugin.localhost frds-plugin:; font-src 'self' data: http://frds-plugin.localhost frds-plugin:; connect-src 'self' ipc: http://ipc.localhost http://frds-plugin.localhost frds-plugin: blob: data:; worker-src 'self' blob:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
     }
   },
   "bundle": {

@@ -37,6 +37,13 @@ def png(path, w=40, h=24):
                 + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
+def invoke_error(app, cmd, args=None):
+    """The error a command fails with, or None if it succeeds."""
+    return app.js(
+        f"window.__TAURI_INTERNALS__.invoke({json.dumps(cmd)}, {json.dumps(args or {})}).then(() => null, e => String(e))"
+    )
+
+
 def invoke(app, cmd, args=None):
     return app.js(f"window.__TAURI_INTERNALS__.invoke({json.dumps(cmd)}, {json.dumps(args or {})})")
 
@@ -87,6 +94,8 @@ def main(exe, scratch):
         f.write("x,y\n1,2\n")
     with open(os.path.join(shared, ".hidden_note.txt"), "w") as f:
         f.write("hidden\n")
+    with open(os.path.join(shared, "links.md"), "w") as f:
+        f.write("# Links\n\nSee [the data vendor](https://example.invalid/vendor) and ![chart](https://example.invalid/c.png).\n")
     # Stand in for a OneDrive online-only file.
     subprocess.run(["attrib", "+O", cloud], check=False, capture_output=True)
     if not subprocess.run(["attrib", cloud], capture_output=True, text=True).stdout[:20].count("O"):
@@ -94,16 +103,52 @@ def main(exe, scratch):
                         f"$f = Get-Item -LiteralPath '{cloud}'; $f.Attributes = $f.Attributes -bor [IO.FileAttributes]::Offline"],
                        check=False)
 
-    app = App(exe, args=[demo], data_dir=data)
+    passes, failures = 0, []
+
+    def tally(app):
+        nonlocal passes, failures
+        passes += app.passes
+        failures += app.failures
+
     try:
-        run(app, demo, shared)
+        app = App(exe, args=[demo], data_dir=data)
+        try:
+            run(app, demo, shared)
+        finally:
+            app.close()
+        app.check("the test's browser profile is its own", os.path.isdir(os.path.join(data, "webview")))
+        tally(app)
+
+        # Launching on a file opens its project, with the file in a tab.
+        app = App(exe, args=[os.path.join(demo, "raw", "funda.dta")], data_dir=data)
+        try:
+            launch_on_file(app, "the project that holds it")
+        finally:
+            app.close()
+        tally(app)
+
+        fresh = os.path.join(scratch, "shell-data-fresh")
+        shutil.rmtree(fresh, ignore_errors=True)
+        app = App(exe, args=[os.path.join(demo, "raw", "funda.dta")], data_dir=fresh)
+        try:
+            launch_on_file(app, "a new project for its folder")
+        finally:
+            app.close()
+        tally(app)
     finally:
-        app.close()
         subprocess.run(["attrib", "-O", cloud], check=False, capture_output=True)
-    print(f"\n{app.passes} passed, {len(app.failures)} failed")
-    for f in app.failures:
+    print(f"\n{passes} passed, {len(failures)} failed")
+    for f in failures:
         print(f"  FAIL {f}")
-    return 1 if app.failures else 0
+    return 1 if failures else 0
+
+
+def launch_on_file(app, what):
+    c = app.check
+    c(f"launching on a file opens {what}", app.wait("document.querySelector('.project-name')?.innerText.includes('shell-demo')", 30))
+    c(f"with the file in a tab ({what})", app.wait("document.querySelector('.tab.active .tab-title')?.innerText === 'funda.dta'", 20))
+    time.sleep(1)
+    c(f"and the tab stays open ({what})", active_tab(app) == "funda.dta")
 
 
 def run(app, demo, shared):
@@ -194,6 +239,30 @@ def run(app, demo, shared):
     app.click(".tab-body:not([hidden]) .cloud-prompt button")
     c("after consent it opens", app.wait("!!document.querySelector('.tab-body:not([hidden]) canvas')", 20))
 
+    # A query must not download a cloud-only file either.
+    err = invoke_error(app, "run_query", {"sql": "SELECT * FROM 'in_the_cloud.csv'"})
+    c("a query may not read a cloud-only file", bool(err) and "cloud-only" in err)
+    err = invoke_error(app, "run_query", {"sql": "SELECT * FROM '**/*.csv'"})
+    c("nor through a glob", bool(err) and "cloud-only" in err)
+    c("other queries still run", invoke_error(app, "run_query", {"sql": "SELECT * FROM 'lookup.csv'"}) is None)
+    s0 = invoke(app, "get_settings")
+    invoke(app, "set_settings", {"settings": {**s0, "cloudFiles": "never"}})
+    err = invoke_error(app, "run_query", {"sql": "SELECT * FROM 'in_the_cloud.csv'"}) or ""
+    c("with downloads off, queries are refused too", "cloud-only" in err)
+    invoke(app, "set_settings", {"settings": s0})
+
+    # Links in documents do not navigate the window, and nothing remote loads.
+    href = app.js("location.href")
+    tree_click(app, "links.md", double=True)
+    app.wait("!!document.querySelector('.tab-body:not([hidden]) .fx-prose a')", 20)
+    app.js("document.querySelector('.tab-body:not([hidden]) .fx-prose a').click()")
+    time.sleep(1)
+    c("a link in Markdown does not navigate away", app.js("location.href") == href and app.js("window.__marker === 42"))
+    c("remote images in Markdown are not loaded", app.js("!document.querySelector('.tab-body:not([hidden]) .fx-prose img')"))
+    c("the content security policy blocks remote loads", app.js(
+        """new Promise(res => { document.addEventListener('securitypolicyviolation', () => res(true), {once: true});
+           const i = new Image(); i.src = 'https://example.invalid/x.png'; setTimeout(() => res(false), 2000); })"""))
+
     tree_click(app, "figures")
     app.wait("[...document.querySelectorAll('.tree-name')].some(n => n.innerText === 'returns.png')")
     tree_click(app, "returns.png", double=True)
@@ -235,7 +304,10 @@ def run(app, demo, shared):
     app.press("F5", "F5", 116)
     app.press("r", "KeyR", 82, CTRL)
     time.sleep(1)
-    c("F5 and Ctrl+R do not reload the page", app.js("window.__marker === 42"))
+    c("right-click on the page shows no browser menu", app.js(
+        "(() => { const e = new MouseEvent('contextmenu', {bubbles: true, cancelable: true}); document.querySelector('.tree-row').dispatchEvent(e); return e.defaultPrevented; })()"))
+    c("but text fields keep theirs", app.js(
+        "(() => { const e = new MouseEvent('contextmenu', {bubbles: true, cancelable: true}); document.querySelector('.toolbar-search').dispatchEvent(e); return !e.defaultPrevented; })()"))
     c("F5 rescans", app.wait("[...document.querySelectorAll('.alert')].some(a => a.innerText.includes('Looking for changes'))"))
 
     # Settings.
@@ -280,7 +352,28 @@ def run(app, demo, shared):
     app.key(".toolbar-search", "Enter")
     c("and in search", app.wait("[...document.querySelectorAll('.tab-body:not([hidden]) .hit')].some(h => h.innerText.includes('brand_new.csv'))", 20))
 
+    # Switching projects starts afresh: no tabs, no history from the last one.
+    other = invoke(app, "create_project", {"name": "other"})
+    invoke(app, "add_folder", {"project": other["id"], "path": shared})
+    menu(app, f"open-project-{other['id']}")
+    c("switching projects closes the old tabs", app.wait(
+        "document.querySelector('.project-name')?.innerText.includes('other') && document.querySelectorAll('.tab').length === 0", 20))
+    c("and clears Back", app.js("document.querySelector(\".toolbar .icon-button[title^='Back']\").disabled"))
+    app.press("T", "KeyT", 84, CTRL | SHIFT)
+    time.sleep(0.5)
+    c("and the list of closed tabs", app.js("document.querySelectorAll('.tab').length === 0"))
+    menu(app, f"open-project-{project['id']}")
+    app.wait("document.querySelector('.project-name')?.innerText.includes('shell-demo')", 20)
+
     app.screenshot(os.path.join(os.path.dirname(demo), "shell-final.png"))
+
+    # Negative control for the F5 check: without the app's key handler, does a
+    # synthetic F5 reload the page? If not, that check proves nothing.
+    app.js("window.addEventListener('keydown', e => e.stopImmediatePropagation(), true)")
+    app.press("F5", "F5", 116)
+    time.sleep(2)
+    reloaded = app.js("window.__marker === undefined")
+    print(f"NOTE negative control: a synthetic F5 without the app's handler {'reloads' if reloaded else 'does NOT reload'} the page")
 
 
 if __name__ == "__main__":

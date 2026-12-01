@@ -19,26 +19,6 @@ import StatusBar from "./shell/StatusBar";
 import TabBar, { tabTitle } from "./shell/TabBar";
 import Welcome from "./shell/Welcome";
 
-const LAST_PROJECT = "frds.lastProject";
-
-function remembered(): number | null {
-  try {
-    const v = Number(localStorage.getItem(LAST_PROJECT));
-    return Number.isFinite(v) && v > 0 ? v : null;
-  } catch {
-    return null;
-  }
-}
-
-function remember(id: number | null) {
-  try {
-    if (id) localStorage.setItem(LAST_PROJECT, String(id));
-    else localStorage.removeItem(LAST_PROJECT);
-  } catch {
-    // Remembering the project is a convenience only.
-  }
-}
-
 interface Notice {
   id: number;
   text: string;
@@ -71,7 +51,8 @@ export default function App() {
   const nav = useNavigation(settings?.maxTabs ?? 12);
   const { state } = nav;
   // These keep their identity between renders; `nav` itself does not.
-  const { open: navOpen, closeAll } = nav;
+  const { open: navOpen, reset: resetNav } = nav;
+  const projectId = useRef<number | null>(null);
   const active = state.tabs.find((t) => t.id === state.active) ?? null;
 
   const notify = useCallback((text: string, action?: Notice["action"]) => {
@@ -125,25 +106,24 @@ export default function App() {
     async (id: number, file?: string | null) => {
       try {
         const opened = await api.openProject(id);
-        setProject((prev) => {
-          if (prev?.id !== id) closeAll();
-          return opened.project;
-        });
+        // Another project starts with no tabs and no history.
+        if (projectId.current !== id) resetNav();
+        projectId.current = id;
+        setProject(opened.project);
         setSummary(opened.summary);
         setProgress(null);
         setIndexVersion((v) => v + 1);
-        remember(id);
         refreshProjects();
         if (file) navOpen({ kind: "file", path: file });
       } catch (e) {
         notify(`Could not open the project: ${errorMessage(e)}`);
-        remember(null);
       }
     },
-    [navOpen, closeAll, notify, refreshProjects],
+    [navOpen, resetNav, notify, refreshProjects],
   );
 
-  // On start: a folder or file passed on the command line, else the last project.
+  // On start: a folder or file passed on the command line, else the project
+  // opened last (the library lists the most recently opened first).
   useEffect(() => {
     (async () => {
       try {
@@ -151,9 +131,8 @@ export default function App() {
         const target = await api.launchTarget().catch(() => null);
         if (target) await openProject(target.project.id, target.file);
         else {
-          const last = remembered();
-          const list = await api.listProjects();
-          if (last && list.some((p) => p.id === last)) await openProject(last);
+          const [last] = await api.listProjects();
+          if (last) await openProject(last.id);
         }
       } finally {
         setStarting(false);
@@ -373,11 +352,31 @@ export default function App() {
         runRef.current(e.button === 3 ? "back" : "forward");
       }
     };
+    // Links in documents (Markdown, notebook output, plugins) must never
+    // navigate the window away from the app.
+    const link = (e: MouseEvent) => {
+      const a = (e.target as HTMLElement | null)?.closest?.("a[href]");
+      if (a && !a.getAttribute("href")!.startsWith("#")) e.preventDefault();
+    };
+    window.addEventListener("click", link, true);
+    window.addEventListener("auxclick", link, true);
+    // The browser's own menu offers Reload, which would lose every tab. Keep
+    // it only where it helps: in text fields and on selected text.
+    const contextMenu = (e: MouseEvent) => {
+      const t = e.target as HTMLElement | null;
+      const editable = !!t?.closest("input, textarea, [contenteditable='true']");
+      const selected = !!window.getSelection()?.toString();
+      if (!editable && !selected) e.preventDefault();
+    };
     window.addEventListener("keydown", key);
     window.addEventListener("mouseup", mouse);
+    window.addEventListener("contextmenu", contextMenu);
     return () => {
       window.removeEventListener("keydown", key);
       window.removeEventListener("mouseup", mouse);
+      window.removeEventListener("contextmenu", contextMenu);
+      window.removeEventListener("click", link, true);
+      window.removeEventListener("auxclick", link, true);
     };
   }, []);
 

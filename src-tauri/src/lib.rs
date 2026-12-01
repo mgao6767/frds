@@ -259,6 +259,9 @@ async fn run_query(state: AppState<'_>, sql: String) -> Result<DatasetInfo> {
     blocking(move || {
         let folders = s.folders();
         let first = folders.first().ok_or_else(|| Error::Other("open a project first".into()))?;
+        // DuckDB would read a cloud-only file and so make it download.
+        let files = s.index.file_paths(&s.indexer.scope())?;
+        cloud::check_query(&sql, &folders, &files, s.settings.get().cloud_files)?;
         s.engine.query(Path::new(first), &folders, &sql)
     })
     .await
