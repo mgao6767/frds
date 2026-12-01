@@ -131,7 +131,7 @@ pub fn loadable(path: &Path) -> Option<Format> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     match ext.as_str() {
         "dta" => Some(Format::Stata),
-        "sav" => Some(Format::Spss),
+        "sav" | "zsav" => Some(Format::Spss),
         "xlsx" | "xlsm" | "xls" | "xlsb" | "ods" => Some(Format::Excel),
         "feather" | "arrow" | "ipc" => Some(Format::Feather),
         "sas7bdat" | "xpt" | "xport" => Some(Format::Sas),

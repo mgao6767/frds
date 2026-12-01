@@ -282,19 +282,67 @@ impl<R: Read> Slots<R> {
     }
 }
 
-/// Read every row of a `.sav` file into `sink`.
+/// The bytecode of a `.zsav` file: zlib blocks listed in a trailer.
+fn zsav_bytecode<R: Read>(r: &mut Reader<R>) -> Result<Vec<u8>> {
+    let mut i64_ = |r: &mut Reader<R>| -> Result<i64> {
+        let b: [u8; 8] = r.bytes(8)?.try_into().unwrap();
+        Ok(if r.little { i64::from_le_bytes(b) } else { i64::from_be_bytes(b) })
+    };
+    let zheader = i64_(r)? as u64;
+    let ztrailer = i64_(r)? as u64;
+    let _trailer_len = i64_(r)?;
+    // The blocks follow the 24-byte header; read up to the trailer.
+    let mut rest = Vec::new();
+    r.inner.read_to_end(&mut rest)?;
+    let start = zheader + 24;
+    let trailer = rest.get((ztrailer - start) as usize..).ok_or_else(|| bad("bad zsav trailer"))?;
+    let get = |at: usize, n: usize| -> Result<&[u8]> { trailer.get(at..at + n).ok_or_else(|| bad("bad zsav trailer")) };
+    let le = r.little;
+    let int = |b: &[u8]| -> i64 {
+        let mut v = 0i64;
+        if le {
+            for &x in b.iter().rev() {
+                v = (v << 8) | x as i64;
+            }
+        } else {
+            for &x in b {
+                v = (v << 8) | x as i64;
+            }
+        }
+        v
+    };
+    let blocks = int(get(20, 4)?) as usize;
+    let mut out = Vec::new();
+    for k in 0..blocks {
+        let e = 24 + k * 24;
+        let offset = int(get(e + 8, 8)?) as u64;
+        let size = int(get(e + 20, 4)?) as usize;
+        let from = (offset - start) as usize;
+        let data = rest.get(from..from + size).ok_or_else(|| bad("bad zsav block"))?;
+        flate2::read::ZlibDecoder::new(data).read_to_end(&mut out)?;
+    }
+    Ok(out)
+}
+
+/// Read every row of a `.sav` or `.zsav` file into `sink`.
 pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
     let mut r = Reader { inner: BufReader::new(File::open(path)?), little: true };
     let h = header(&mut r)?;
-    if h.compressed_z || h.compression > 1 {
-        return Err(Error::Other("rows of compressed .zsav files cannot be shown yet".into()));
+    if h.compressed_z || h.compression == 2 {
+        let code = zsav_bytecode(&mut r)?;
+        let little = r.little;
+        let slots = Slots { r: Reader { inner: std::io::Cursor::new(code), little }, compressed: true, bias: h.bias, commands: Vec::new() };
+        return read_rows(&h, slots, little, sink);
     }
+    let little = r.little;
+    let slots = Slots { r, compressed: h.compression == 1, bias: h.bias, commands: Vec::new() };
+    read_rows(&h, slots, little, sink)
+}
+
+fn read_rows<R: Read>(h: &Header, mut slots: Slots<R>, little: bool, sink: &mut dyn Sink) -> Result<()> {
     let kinds: Vec<ColType> = h.vars.iter().map(kind_of).collect();
     let columns: Vec<(String, ColType)> = h.vars.iter().map(|v| v.name.clone()).zip(kinds.iter().copied()).collect();
     sink.columns(&columns)?;
-
-    let little = r.little;
-    let mut slots = Slots { r, compressed: h.compression == 1, bias: h.bias, commands: Vec::new() };
     let mut values = Vec::with_capacity(h.vars.len());
     'rows: loop {
         values.clear();
@@ -378,7 +426,7 @@ mod tests {
 
     #[test]
     fn reads_rows_plain_and_compressed() {
-        for f in ["funda.sav", "funda_long.sav"] {
+        for f in ["funda.sav", "funda_long.sav", "funda_compressed.zsav"] {
             let mut c = Collect::default();
             rows(&fixture(f), &mut c).unwrap();
             assert_eq!(c.rows.len(), 5, "{f}");
@@ -396,7 +444,6 @@ mod tests {
                 "{f}"
             );
         }
-        assert!(rows(&fixture("funda_compressed.zsav"), &mut Collect::default()).is_err());
     }
 
     #[test]

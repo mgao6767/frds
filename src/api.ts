@@ -133,7 +133,7 @@ export const datasetMeta = (path: string) => invoke<DataMeta>("dataset_meta", { 
 export const onIndexProgress = (f: (p: IndexProgress) => void) =>
   listen<IndexProgress>("index-progress", (e) => f(e.payload));
 
-const PREVIEWABLE = /\.(csv|tsv|tab|parquet|pq|json|jsonl|ndjson|dta|sav|xlsx|xlsm|xls|xlsb|ods|feather|arrow|ipc|sas7bdat|xpt|xport)$/i;
+const PREVIEWABLE = /\.(csv|tsv|tab|parquet|pq|json|jsonl|ndjson|dta|sav|zsav|xlsx|xlsm|xls|xlsb|ods|feather|arrow|ipc|sas7bdat|xpt|xport)$/i;
 
 /** An entry for a dataset path found by search rather than in the file tree. */
 export function datasetEntry(path: string): Entry {

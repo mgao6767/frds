@@ -10,7 +10,7 @@ Everything runs on your machine. frds only changes a file when you edit it and c
 
 ## What it does
 
-**Look inside data.** Open a project folder and click a file. CSV, TSV, Parquet, JSON, Feather, Stata, SPSS, SAS (.sas7bdat and .xpt) and Excel files open in the same grid, including files with millions of rows; the grid fetches only the rows on screen. Stata, SPSS and SAS dates and missing values are read as such, and variable labels show in the schema panel. Compressed .sas7bdat files are supported, but have only been tested against small hand-made samples. The schema panel lists each column's type, missing values, unique count, summary statistics and most common values. Filter rows with a SQL condition such as `ret > 0.05 AND ticker = 'IBM'`, and click a column header to sort. Messy CSV files still open: a column that turns to text halfway down is read as text, and Latin-1 files and files with ragged rows are read with relaxed settings and a note saying so.
+**Look inside data.** Open a project folder and click a file. CSV, TSV, Parquet, JSON, Feather, Stata, SPSS (.sav and .zsav), SAS (.sas7bdat and .xpt) and Excel files open in the same grid, including files with millions of rows; the grid fetches only the rows on screen. Stata, SPSS and SAS dates and missing values are read as such, and variable labels show in the schema panel. Compressed .sas7bdat files are supported, but have only been tested against small hand-made samples. The schema panel lists each column's type, missing values, unique count, summary statistics and most common values. Filter rows with a SQL condition such as `ret > 0.05 AND ticker = 'IBM'`, and click a column header to sort. Messy CSV files still open: a column that turns to text halfway down is read as text, and Latin-1 files and files with ragged rows are read with relaxed settings and a note saying so.
 
 **Search by variable.** frds indexes the variables of every dataset in the folder, including Feather, Stata (.dta), SPSS (.sav, .zsav), SAS and Excel files. `permno ret` finds the datasets that have both. The same box also takes `tag:crsp`, `reads:raw`, `writes:clean`, `uses:leverage` (scripts that mention a variable) and `text:winsorize` (words in scripts and notes). Terms combine, and a search can be saved as a smart folder. Indexing reads file headers only, except for Excel workbooks, and later runs re-read only the files that changed.
 
@@ -32,7 +32,6 @@ Paths are worked out from literal strings, Stata globals, locals and `cd`, and s
 
 ## Not done yet
 
-- Rows of compressed SPSS .zsav files (their variables are shown)
 - Semantic search; search matches words, not meaning
 - Quick Look and Explorer previews, automatic updates and signed installers
 

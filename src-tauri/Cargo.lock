@@ -1493,6 +1493,7 @@ dependencies = [
  "arrow-schema",
  "calamine",
  "duckdb",
+ "flate2",
  "lopdf",
  "notify-debouncer-mini",
  "regex",
