@@ -295,7 +295,7 @@ export default function App() {
                 // Reopen the file when it changes on disk.
                 const version = reloads[selected.path.toLowerCase()] ?? 0;
                 return selected.previewable ? (
-                  <DataView key={`${selected.path}#${version}`} entry={selected} extra={links} />
+                  <DataView key={selected.path} entry={selected} extra={links} diskVersion={version} />
                 ) : (
                   <MetaView key={`${selected.path}#${version}`} entry={selected} extra={links} />
                 );

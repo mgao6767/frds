@@ -20,7 +20,14 @@ import {
 import Grid, { Sort } from "./Grid";
 import SchemaPanel from "./SchemaPanel";
 
-export default function DataView({ entry, extra }: { entry: Entry; extra?: ReactNode }) {
+interface Props {
+  entry: Entry;
+  extra?: ReactNode;
+  /** Changes when the file changes on disk. */
+  diskVersion?: number;
+}
+
+export default function DataView({ entry, extra, diskVersion = 0 }: Props) {
   const [info, setInfo] = useState<DatasetInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showSchema, setShowSchema] = useState(true);
@@ -41,6 +48,8 @@ export default function DataView({ entry, extra }: { entry: Entry; extra?: React
   const [confirm, setConfirm] = useState<"save" | "discard" | null>(null);
   const [editMessage, setEditMessage] = useState<{ text: string; error: boolean } | null>(null);
   const editKey = useRef<string | null>(null);
+  const lastSave = useRef(0);
+  const [reloadTick, setReloadTick] = useState(0);
   const path = entry.path;
 
   useEffect(() => {
@@ -53,7 +62,32 @@ export default function DataView({ entry, extra }: { entry: Entry; extra?: React
     return () => {
       live = false;
     };
-  }, [path]);
+  }, [path, reloadTick]);
+
+  // When the file changes on disk, show the new contents, unless the user has
+  // a working copy, which must not be thrown away.
+  const firstDisk = useRef(true);
+  useEffect(() => {
+    if (firstDisk.current) {
+      firstDisk.current = false;
+      return;
+    }
+    if (editKey.current) {
+      if (Date.now() - lastSave.current > 5000)
+        setEditMessage({
+          text: `${entry.name} changed on disk. Your edits are kept; saving now would replace those changes.`,
+          error: true,
+        });
+      return;
+    }
+    if (viewKey.current) closeDataset(viewKey.current).catch(() => {});
+    viewKey.current = null;
+    setView(null);
+    setApplied("");
+    setSort(null);
+    setReloadTick((t) => t + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [diskVersion]);
 
   // Free the last filtered view and any working copy when leaving.
   useEffect(
@@ -138,6 +172,7 @@ export default function DataView({ entry, extra }: { entry: Entry; extra?: React
     if (!editKey.current) return;
     setConfirm(null);
     try {
+      lastSave.current = Date.now();
       await saveEdit(editKey.current, null);
       setEditing((st) => st && { ...st, edits: 0, canUndo: false, canRedo: false });
       setEditMessage({ text: `Saved to ${entry.name}.`, error: false });
@@ -258,9 +293,15 @@ export default function DataView({ entry, extra }: { entry: Entry; extra?: React
             </>
           ) : (
             <>
-              <button onClick={() => setConfirm("save")} disabled={editing.edits === 0}>
-                Save
-              </button>
+              {editing.saveBlocked ? (
+                <span className="muted" title={editing.saveBlocked}>
+                  Export only
+                </span>
+              ) : (
+                <button onClick={() => setConfirm("save")} disabled={editing.edits === 0}>
+                  Save
+                </button>
+              )}
               <button onClick={exportTo}>Export…</button>
               <button onClick={() => (editing.edits ? setConfirm("discard") : stopEditing())}>Done</button>
             </>

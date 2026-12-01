@@ -304,6 +304,8 @@ export interface EditState {
   edits: number;
   canUndo: boolean;
   canRedo: boolean;
+  /** Set when edits can only be exported, with the reason. */
+  saveBlocked: string | null;
 }
 
 export const beginEdit = (path: string) => invoke<EditState>("begin_edit", { path });

@@ -156,6 +156,37 @@ fn has_statement_break(sql: &str) -> bool {
     false
 }
 
+/// Make every CSV read in `sql` guess column types from the whole file.
+///
+/// The bundled DuckDB 1.4 never returns when a CSV value fails to convert to
+/// the type guessed from a sample, so a query must not let that happen. Plain
+/// file names such as `'raw/a.csv'` become `read_csv('raw/a.csv', sample_size=-1)`,
+/// and `read_csv(...)` calls without a `sample_size` get one.
+fn protect_csv_scans(sql: &str) -> String {
+    static NAMED: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static CALL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let named = NAMED.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(FROM|JOIN)(\s+)'([^']+\.(?:csv|tsv|txt|tab)(?:\.gz)?)'").unwrap()
+    });
+    let call = CALL.get_or_init(|| regex::Regex::new(r"(?i)\bread_csv(?:_auto)?\s*\(").unwrap());
+    let sql = named.replace_all(sql, "${1}${2}read_csv('${3}', sample_size=-1)").into_owned();
+
+    let mut out = String::with_capacity(sql.len());
+    let mut last = 0;
+    for m in call.find_iter(&sql) {
+        let open = m.end() - 1;
+        let Some(args) = crate::links::balanced(&sql, open) else { continue };
+        let close = open + 1 + args.len();
+        out.push_str(&sql[last..close]);
+        if !args.to_ascii_lowercase().contains("sample_size") {
+            out.push_str(", sample_size=-1");
+        }
+        last = close;
+    }
+    out.push_str(&sql[last..]);
+    out
+}
+
 /// A single query, without a trailing semicolon.
 fn single_query(sql: &str) -> Result<String> {
     let sql = sql.trim().trim_end_matches(';').trim();
@@ -317,7 +348,7 @@ impl Engine {
     /// so `SELECT * FROM 'raw/crsp_*.parquet'` works. The result can be paged
     /// with `rows` under the key in the returned `path`.
     pub fn query(&self, root: &Path, sql: &str) -> Result<DatasetInfo> {
-        let sql = single_query(sql)?;
+        let sql = protect_csv_scans(&single_query(sql)?);
         let conn = self.connection()?;
         conn.execute_batch(&format!("SET file_search_path = {}", literal(&root.to_string_lossy())))?;
         self.store_result(&conn, &sql, Format::Query)
@@ -708,5 +739,47 @@ mod tests {
             assert_eq!(rows[0][0].as_deref(), Some("4900000"));
             println!("{name}: open {opened:?}, deep page {paged:?}");
         }
+    }
+}
+#[cfg(test)]
+mod query_safety {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    #[test]
+    fn rewrites_csv_reads() {
+        assert_eq!(
+            protect_csv_scans("SELECT * FROM 'raw/a.csv' a JOIN 'b.parquet' USING (id)"),
+            "SELECT * FROM read_csv('raw/a.csv', sample_size=-1) a JOIN 'b.parquet' USING (id)"
+        );
+        assert_eq!(
+            protect_csv_scans("select * from read_csv('x.csv', header=true) join 'y.TSV' using (k)"),
+            "select * from read_csv('x.csv', header=true, sample_size=-1) join read_csv('y.TSV', sample_size=-1) using (k)"
+        );
+        assert_eq!(protect_csv_scans("FROM read_csv_auto('x.csv', sample_size=100)"), "FROM read_csv_auto('x.csv', sample_size=100)");
+        assert_eq!(protect_csv_scans("SELECT 'a.csv' AS name"), "SELECT 'a.csv' AS name");
+    }
+
+    #[test]
+    fn queries_over_messy_csv_files_return() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = String::from("permno,ret
+");
+        for i in 0..30_000 {
+            s.push_str(&format!("{i},{}
+", if i == 25_000 { "C".to_string() } else { format!("0.{i}") }));
+        }
+        std::fs::write(dir.path().join("late.csv"), s).unwrap();
+        let root = dir.path().to_path_buf();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let e = Engine::new(&std::env::temp_dir().join("frds-test-spill")).unwrap();
+            let r = e.query(&root, "SELECT count(*) AS n, count(TRY_CAST(ret AS DOUBLE)) AS numeric FROM 'late.csv'");
+            let rows = r.and_then(|i| e.rows(Path::new(&i.path), 0, 1));
+            let _ = tx.send(rows.map_err(|e| e.to_string()));
+        });
+        let rows = rx.recv_timeout(Duration::from_secs(30)).expect("query did not return").unwrap();
+        assert_eq!(rows[0], [Some("30000".to_string()), Some("29999".to_string())]);
     }
 }

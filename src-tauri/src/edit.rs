@@ -44,6 +44,25 @@ struct Session {
     done: Vec<Op>,
     undone: Vec<Op>,
     next_id: i64,
+    /// Whether the source is JSON with one record per line.
+    json_lines: bool,
+    /// Why saving over the source is not allowed, if it is not.
+    overwrite_blocked: Option<String>,
+    /// For files edited as text, the type detected for each column when the
+    /// file was opened. New values must fit it, so the column keeps its type.
+    detected: HashMap<String, String>,
+}
+
+impl Session {
+    /// Keep `detected` in step with a column rename being applied or undone.
+    fn track_rename(&mut self, op: &Op, reverse: bool) {
+        if let Op::Rename { from, to } = op {
+            let (a, b) = if reverse { (to, from) } else { (from, to) };
+            if let Some(ty) = self.detected.remove(a) {
+                self.detected.insert(b.clone(), ty);
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -54,6 +73,19 @@ pub struct EditState {
     pub edits: usize,
     pub can_undo: bool,
     pub can_redo: bool,
+    /// Set when the edits can only be exported, not saved over the file.
+    pub save_blocked: Option<String>,
+}
+
+/// Whether a JSON file holds one record per line rather than an array.
+fn json_is_lines(path: &Path) -> bool {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if ext == "jsonl" || ext == "ndjson" {
+        return true;
+    }
+    let mut buf = [0u8; 4096];
+    let n = std::fs::File::open(path).and_then(|mut f| std::io::Read::read(&mut f, &mut buf)).unwrap_or(0);
+    buf[..n].iter().find(|b| !b.is_ascii_whitespace()).is_some_and(|&b| b != b'[')
 }
 
 #[derive(Default)]
@@ -74,9 +106,21 @@ impl Editor {
         }
         let conn = engine.connection()?;
         let table = engine.fresh_table_name();
-        conn.execute_batch(&format!(
-            "CREATE TABLE {table} AS SELECT row_number() OVER () AS {ROW}, * FROM {relation}"
-        ))?;
+        // A file read with relaxed settings would lose rows or its encoding if
+        // written back, so it can only be exported.
+        let overwrite_blocked = info.note.as_ref().map(|n| {
+            format!("{n} Saving over the file would change more than your edits, so export to a new file instead.")
+        });
+        // Delimited files are edited as text so that every untouched value is
+        // written back exactly as it was (leading zeros, 100.50, 1e3).
+        let source = match info.format {
+            Format::Csv | Format::Tsv if overwrite_blocked.is_none() => {
+                let delim = if info.format == Format::Tsv { ", delim='\\t'" } else { "" };
+                format!("read_csv({}, all_varchar=true{delim})", literal(&path.to_string_lossy()))
+            }
+            _ => relation,
+        };
+        conn.execute_batch(&format!("CREATE TABLE {table} AS SELECT row_number() OVER () AS {ROW}, * FROM {source}"))?;
         let next_id: i64 = conn.query_row(&format!("SELECT coalesce(max({ROW}), 0) + 1 FROM {table}"), [], |r| r.get(0))?;
         let session = Session {
             source: path.to_path_buf(),
@@ -85,6 +129,13 @@ impl Editor {
             done: Vec::new(),
             undone: Vec::new(),
             next_id,
+            json_lines: info.format == Format::Json && json_is_lines(path),
+            detected: if matches!(info.format, Format::Csv | Format::Tsv) && overwrite_blocked.is_none() {
+                info.columns.iter().map(|c| (c.name.clone(), c.dtype.clone())).collect()
+            } else {
+                HashMap::new()
+            },
+            overwrite_blocked,
         };
         let state = self.publish(engine, &session)?;
         self.sessions.lock().unwrap().insert(key_of(&table), session);
@@ -107,7 +158,13 @@ impl Editor {
             note: None,
         };
         engine.register(&key, relation, info.clone());
-        Ok(EditState { info, edits: s.done.len(), can_undo: !s.done.is_empty(), can_redo: !s.undone.is_empty() })
+        Ok(EditState {
+            info,
+            edits: s.done.len(),
+            can_undo: !s.done.is_empty(),
+            can_redo: !s.undone.is_empty(),
+            save_blocked: s.overwrite_blocked.clone(),
+        })
     }
 
     fn with_session<T>(&self, key: &str, f: impl FnOnce(&mut Session) -> Result<T>) -> Result<T> {
@@ -128,6 +185,15 @@ impl Editor {
             };
             let op = match req {
                 EditRequest::SetCell { row, column, value } => {
+                    if let (Some(v), Some(ty)) = (&value, s.detected.get(&column)) {
+                        if ty != "VARCHAR" {
+                            let fits: bool =
+                                conn.query_row(&format!("SELECT TRY_CAST(?::VARCHAR AS {ty}) IS NOT NULL"), params![v], |r| r.get(0))?;
+                            if !fits {
+                                return Err(Error::Other(format!("“{v}” is not a valid {ty}")));
+                            }
+                        }
+                    }
                     let id = id_at(row)?;
                     let old: Option<String> = conn.query_row(
                         &format!("SELECT CAST({} AS VARCHAR) FROM {} WHERE {ROW} = ?", ident(&column), s.table),
@@ -158,6 +224,7 @@ impl Editor {
                 }
             };
             run(&conn, s, &op, false)?;
+            s.track_rename(&op, false);
             s.done.push(op);
             s.undone.clear();
             self.publish(engine, s)
@@ -177,6 +244,7 @@ impl Editor {
         self.with_session(key, |s| {
             if let Some(op) = s.done.pop() {
                 run(&engine.connection()?, s, &op, true)?;
+                s.track_rename(&op, true);
                 s.undone.push(op);
             }
             self.publish(engine, s)
@@ -187,6 +255,7 @@ impl Editor {
         self.with_session(key, |s| {
             if let Some(op) = s.undone.pop() {
                 run(&engine.connection()?, s, &op, false)?;
+                s.track_rename(&op, false);
                 s.done.push(op);
             }
             self.publish(engine, s)
@@ -198,13 +267,25 @@ impl Editor {
     /// into place, so a failed save leaves the old file intact.
     pub fn save(&self, engine: &Engine, key: &str, target: Option<&Path>) -> Result<PathBuf> {
         self.with_session(key, |s| {
+            if target.is_none() {
+                if let Some(why) = &s.overwrite_blocked {
+                    return Err(Error::Other(why.clone()));
+                }
+            }
             let dest = target.map(Path::to_path_buf).unwrap_or_else(|| s.source.clone());
+            let lines = if target.is_none() {
+                s.json_lines
+            } else {
+                let ext = dest.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+                ext == "jsonl" || ext == "ndjson"
+            };
             let format = Format::from_path(&dest)
                 .ok_or_else(|| Error::Other("save as .csv, .tsv, .parquet or .json".into()))?;
             let options = match format {
                 Format::Csv => "FORMAT csv, HEADER",
                 Format::Tsv => "FORMAT csv, HEADER, DELIMITER '\t'",
                 Format::Parquet => "FORMAT parquet",
+                Format::Json if lines => "FORMAT json",
                 Format::Json => "FORMAT json, ARRAY true",
                 Format::Query => unreachable!(),
             };
@@ -412,5 +493,60 @@ mod tests {
         assert!(!ed.state(&e, &key).unwrap().can_undo);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2, "no temporary files left");
         assert!(ed.save(&e, &key, Some(&dir.path().join("x.dta"))).is_err());
+    }
+}
+
+#[cfg(test)]
+mod fidelity {
+    use super::*;
+
+    fn engine() -> Engine {
+        Engine::new(&std::env::temp_dir().join("frds-test-spill")).unwrap()
+    }
+
+    /// Open, change one cell, save over the file, and return the new text.
+    fn edit_one(file: &Path, row: u64, column: &str, value: &str) -> Result<String> {
+        let e = engine();
+        e.open(file)?;
+        let ed = Editor::default();
+        let key = ed.begin(&e, file)?.info.path;
+        ed.apply(&e, &key, EditRequest::SetCell { row, column: column.into(), value: Some(value.into()) })?;
+        ed.save(&e, &key, None)?;
+        Ok(String::from_utf8_lossy(&std::fs::read(file)?).into_owned())
+    }
+
+    #[test]
+    fn keeps_untouched_csv_values_exactly() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("funda.csv");
+        let original = "gvkey,fyear,at,datadate\n001004,2019,100.50,20190531\n001045,2020,1e3,20200630\n";
+        std::fs::write(&f, original).unwrap();
+        let text = edit_one(&f, 1, "fyear", "2021").unwrap();
+        assert_eq!(text.replace("\r\n", "\n"), original.replace(",2020,", ",2021,"));
+    }
+
+    #[test]
+    fn keeps_ndjson_as_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("rows.jsonl");
+        std::fs::write(&f, "{\"a\":1,\"b\":\"x\"}\n{\"a\":2,\"b\":\"y\"}\n").unwrap();
+        let text = edit_one(&f, 0, "b", "z").unwrap();
+        assert!(!text.trim_start().starts_with('['), "{text}");
+        assert_eq!(text.lines().count(), 2, "{text}");
+        assert!(text.contains("\"z\""));
+    }
+
+    #[test]
+    fn refuses_to_overwrite_files_read_with_relaxed_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let ragged = dir.path().join("ragged.csv");
+        std::fs::write(&ragged, "a,b\n1,2\n3,4,5\n6,7\n").unwrap();
+        assert!(edit_one(&ragged, 0, "a", "9").is_err());
+        assert_eq!(std::fs::read_to_string(&ragged).unwrap(), "a,b\n1,2\n3,4,5\n6,7\n");
+
+        let latin = dir.path().join("latin1.csv");
+        std::fs::write(&latin, b"name\nJos\xe9\n").unwrap();
+        assert!(edit_one(&latin, 0, "name", "Ana").is_err());
+        assert_eq!(std::fs::read(&latin).unwrap(), b"name\nJos\xe9\n");
     }
 }
