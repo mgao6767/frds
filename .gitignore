@@ -16,3 +16,4 @@ npm-debug.log*
 Thumbs.db
 *.swp
 src-tauri/plugins/
+__pycache__/
