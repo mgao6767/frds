@@ -1275,3 +1275,48 @@ button.primary.small {
   flex: 1;
   min-height: 0;
 }
+
+.refine {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 0 8px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 6px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.chips-label {
+  width: 72px;
+  font-size: 11px;
+}
+
+.chip-choice {
+  font-size: 12px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.chip-choice.active {
+  border-color: var(--accent);
+  background: var(--bg-selected);
+}
+
+.hit-found {
+  margin-left: 8px;
+  font-size: 11px;
+}
+
+.search-tips summary {
+  cursor: pointer;
+  margin: 6px 0;
+}

@@ -25,7 +25,7 @@ use files::{Entry, TextPreview};
 use library::{Library, Note, Project, SmartFolder};
 use meta::DataMeta;
 use settings::Settings;
-use store::{ColumnLineage, DatasetLinks, DefSite, Duplicates, Hit, Index, ProjectGraph, ScriptLinks, Summary, UnresolvedVar, VariableUse};
+use store::{ColumnLineage, DatasetLinks, DefSite, Duplicates, Index, ProjectGraph, ScriptLinks, SearchResult, Summary, UnresolvedVar, VariableUse};
 use tauri::{Emitter, Manager};
 
 /// Everything the commands share.
@@ -402,14 +402,14 @@ fn pause_indexing(state: AppState<'_>, paused: bool) {
 }
 
 #[tauri::command]
-async fn search(state: AppState<'_>, query: String, limit: Option<usize>) -> Result<Vec<Hit>> {
+async fn search(state: AppState<'_>, query: String, refine: Option<String>, limit: Option<usize>) -> Result<SearchResult> {
     let s = state.inner().clone();
     blocking(move || {
         let scope = s.indexer.scope();
         let folders = scope.paths();
         let lib = s.library.clone();
         let tagged = move |t: &str| lib.tagged(&folders, t).unwrap_or_default();
-        s.index.search(&scope, &query, &tagged, s.settings.get().search_comments, limit.unwrap_or(200))
+        s.index.search_all(&scope, &query, refine.as_deref().unwrap_or(""), &tagged, s.settings.get().search_comments, limit.unwrap_or(200))
     })
     .await
 }

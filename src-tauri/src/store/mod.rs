@@ -13,7 +13,7 @@ mod definitions;
 pub use graph::{DatasetLinks, ProjectGraph, ScriptLinks, UnresolvedVar};
 pub use columns::ColumnLineage;
 pub use definitions::DefSite;
-pub use search::{Duplicates, Hit, VariableUse};
+pub use search::{Duplicates, SearchResult, VariableUse};
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

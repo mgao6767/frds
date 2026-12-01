@@ -320,6 +320,17 @@ def run(app, demo, shared):
     app.js("[...document.querySelectorAll('.hit')].find(h => h.querySelector('strong').innerText === '02_merge.py').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))")
     c("and highlighted in the file", app.wait(
         "[...document.querySelectorAll('.tab-body:not([hidden]) mark.find-hit')].some(m => m.innerText === 'stata')", 20))
+    # One box, then choices with counts to narrow what it found.
+    app.type(".toolbar-search", "leverage")
+    app.key(".toolbar-search", "Enter")
+    chip = lambda label: f"[...document.querySelectorAll('.tab-body:not([hidden]) .chip-choice')].find(b => b.innerText.startsWith({json.dumps(label)}))"
+    c("results come with choices to narrow them, with counts", app.wait(f"/Scripts \\d+/.test({chip('Scripts')}?.innerText || '')", 20))
+    app.js(f"{chip('Scripts')}.click()")
+    c("choosing one keeps only those", app.wait(
+        "document.querySelectorAll('.tab-body:not([hidden]) .hit').length > 0 && [...document.querySelectorAll('.tab-body:not([hidden]) .hit strong')].every(s => /\\.(do|py|R|sql|ipynb)$/.test(s.innerText))", 20))
+    app.js("[...document.querySelectorAll('.tab-body:not([hidden]) .refine .link')].find(b => b.innerText === 'Clear choices').click()")
+    c("and the choices can be cleared", app.wait(
+        "[...document.querySelectorAll('.tab-body:not([hidden]) .hit strong')].some(s => !/\\.(do|py|R|sql|ipynb)$/.test(s.innerText))", 20))
     # Read by syntax: comments on their own, definitions, and what a script sets.
     app.type(".toolbar-search", "comment:compustat")
     app.key(".toolbar-search", "Enter")

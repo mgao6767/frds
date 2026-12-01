@@ -149,6 +149,8 @@ export interface Hit {
   matches: Variable[];
   snippet: string | null;
   lines: [number, string][];
+  /** Where the words were found: name, variables, definitions, contents, comments or notes. */
+  foundIn: string[];
   format: string | null;
   rows: number | null;
   title: string | null;
@@ -158,7 +160,28 @@ export interface Hit {
   modified: number;
 }
 
-export const search = (query: string, limit = 200) => invoke<Hit[]>("search", { query, limit });
+export interface Count {
+  value: string;
+  count: number;
+}
+
+/** Counts over every result of a search, before refining. */
+export interface Facets {
+  kinds: Count[];
+  foundIn: Count[];
+  exts: Count[];
+  folders: Count[];
+}
+
+export interface SearchResult {
+  hits: Hit[];
+  /** How many results there are after refining; `hits` holds the first of them. */
+  total: number;
+  facets: Facets;
+}
+
+/** Search the project. `refine` holds filters such as `kind:code`, applied after counting. */
+export const search = (query: string, refine = "", limit = 200) => invoke<SearchResult>("search", { query, refine, limit });
 export const indexSummary = () => invoke<Summary>("index_summary");
 export const rescan = () => invoke<void>("rescan");
 export const pauseIndexing = (paused: boolean) => invoke<void>("pause_indexing", { paused });

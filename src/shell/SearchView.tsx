@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { addSmartFolder, baseName, errorMessage, formatBytes, formatDate, Hit, Kind, search } from "../api";
+import { addSmartFolder, baseName, Count, errorMessage, Facets, formatBytes, formatDate, Hit, Kind, search } from "../api";
 import { FileIcon } from "../icons";
 import { useContextMenu } from "./ContextMenu";
 import { fileMenu } from "./menus";
@@ -19,6 +19,60 @@ const KIND_NAMES: Record<string, string> = {
   dir: "Folders",
 };
 const KIND_ORDER = ["data", "code", "paper", "text", "other", "dir"];
+
+const PLACE_NAMES: Record<string, string> = {
+  name: "File name",
+  variables: "Variables",
+  definitions: "Definitions",
+  contents: "Code and text",
+  comments: "Comments",
+  notes: "Notes",
+};
+
+/** Choices that narrow the results, one per kind of choice. */
+type Refine = Partial<Record<"kind" | "found" | "ext" | "in", string>>;
+
+/** The choices as filters, the same ones the search box understands. */
+function refineQuery(r: Refine): string {
+  return Object.entries(r)
+    .filter(([, v]) => v)
+    .map(([k, v]) => (/[\s,"]/.test(v!) ? `${k}:"${v!.replace(/"/g, "")}"` : `${k}:${v}`))
+    .join(" ");
+}
+
+/** A row of choices with counts; clicking the chosen one again clears it. */
+function Chips({
+  label,
+  counts,
+  chosen,
+  name,
+  onChoose,
+}: {
+  label: string;
+  counts: Count[];
+  chosen: string | undefined;
+  name: (v: string) => string;
+  onChoose: (v: string | undefined) => void;
+}) {
+  // Keep the chosen value visible even when nothing has it any more.
+  const shown = chosen && !counts.some((c) => c.value === chosen) ? [...counts, { value: chosen, count: 0 }] : counts;
+  if (shown.length < 2 && !chosen) return null;
+  return (
+    <div className="chips">
+      <span className="chips-label muted">{label}</span>
+      {shown.map((c) => (
+        <button
+          key={c.value}
+          className={`chip-choice${c.value === chosen ? " active" : ""}`}
+          onClick={() => onChoose(c.value === chosen ? undefined : c.value)}
+          title={c.value}
+        >
+          {name(c.value)} <span className="muted">{c.count}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function load<T extends string>(key: string, fallback: T): T {
   try {
@@ -61,6 +115,10 @@ export default function SearchView({ query, onQuery }: Props) {
   const menu = useContextMenu();
   const [draft, setDraft] = useState(query);
   const [hits, setHits] = useState<Hit[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [facets, setFacets] = useState<Facets | null>(null);
+  const [refine, setRefine] = useState<Refine>({});
+  const refined = refineQuery(refine);
   const [error, setError] = useState<string | null>(null);
   const [took, setTook] = useState<number | null>(null);
   const [saved, setSaved] = useState(false);
@@ -95,10 +153,12 @@ export default function SearchView({ query, onQuery }: Props) {
     let live = true;
     const t = setTimeout(() => {
       const start = performance.now();
-      search(q)
-        .then((h) => {
+      search(q, refined)
+        .then((r) => {
           if (!live) return;
-          setHits(h);
+          setHits(r.hits);
+          setTotal(r.total);
+          setFacets(r.facets);
           setError(null);
           setTook(performance.now() - start);
           reported.current = q;
@@ -111,9 +171,9 @@ export default function SearchView({ query, onQuery }: Props) {
       clearTimeout(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft, indexVersion, notesVersion, settings.searchComments]);
+  }, [draft, refined, indexVersion, notesVersion, settings.searchComments]);
 
-  useEffect(() => setSaved(false), [draft]);
+  useEffect(() => setSaved(false), [draft, refined]);
 
   const groups = useMemo(() => {
     if (!hits) return [];
@@ -153,7 +213,7 @@ export default function SearchView({ query, onQuery }: Props) {
   const save_ = async () => {
     const name = draft.trim();
     if (!name) return;
-    await addSmartFolder(name, name);
+    await addSmartFolder(name, [name, refined].filter(Boolean).join(" "));
     setSaved(true);
     bumpNotes();
   };
@@ -167,7 +227,7 @@ export default function SearchView({ query, onQuery }: Props) {
         <input
           ref={input}
           className="search big"
-          placeholder="Search names, variables, labels, code, notes and papers"
+          placeholder="Search everything: files, variables, code, comments, notes and papers"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           spellCheck={false}
@@ -181,22 +241,28 @@ export default function SearchView({ query, onQuery }: Props) {
       {!draft.trim() && (
         <div className="search-help">
           <p>
-            Words match file names, variable names and labels, and the text of scripts, notes, papers and text files.
-            Every word must match; the last one may be the start of a word. <code>*</code> matches any ending.
+            Type anything. Words match file names, the variables and labels of datasets, the code and comments of
+            scripts, notes, papers and text files, and where names are defined. Every word must match; the last may be
+            the start of a word. Narrow the results with the choices that appear above them.
           </p>
-          <p>
-            Narrow it with <code>kind:</code> (data, code, paper, text), <code>ext:</code>, <code>in:</code> (a folder),{" "}
-            <code>name:</code>, <code>var:</code>, <code>tag:</code>, <code>reads:</code>, <code>writes:</code>,{" "}
-            <code>uses:</code> (code that mentions a variable), <code>def:</code> (where a function, program, table or
-            column is defined or set) and <code>comment:</code> (words in comments). Put names with spaces in quotes.
-          </p>
-          <div className="examples">
-            {EXAMPLES.map((e) => (
-              <button key={e} className="tag" onClick={() => setDraft(e)}>
-                {e}
-              </button>
-            ))}
-          </div>
+          <details className="search-tips">
+            <summary>Search syntax</summary>
+            <p>
+              Filters can also be typed: <code>kind:</code> (data, code, paper, text), <code>ext:</code>,{" "}
+              <code>in:</code> (a folder), <code>name:</code>, <code>var:</code>, <code>tag:</code>,{" "}
+              <code>reads:</code>, <code>writes:</code>, <code>uses:</code> (code that mentions a variable),{" "}
+              <code>def:</code> (where a function, program, table or column is defined or set),{" "}
+              <code>comment:</code> (words in comments) and <code>found:</code> (name, variables, definitions,
+              contents, comments, notes). <code>*</code> matches any ending; put names with spaces in quotes.
+            </p>
+            <div className="examples">
+              {EXAMPLES.map((e) => (
+                <button key={e} className="tag" onClick={() => setDraft(e)}>
+                  {e}
+                </button>
+              ))}
+            </div>
+          </details>
           {!settings.indexContents && (
             <p className="muted">Searching inside files is turned off in Settings, so only names and variables match.</p>
           )}
@@ -205,9 +271,49 @@ export default function SearchView({ query, onQuery }: Props) {
       {error && <div className="message error">{error}</div>}
       {hits && (
         <div className="hits">
+          {facets && (
+            <div className="refine">
+              <Chips
+                label="Kind"
+                counts={facets.kinds}
+                chosen={refine.kind}
+                name={(v) => KIND_NAMES[v] ?? v}
+                onChoose={(v) => setRefine({ ...refine, kind: v })}
+              />
+              <Chips
+                label="Found in"
+                counts={facets.foundIn}
+                chosen={refine.found}
+                name={(v) => PLACE_NAMES[v] ?? v}
+                onChoose={(v) => setRefine({ ...refine, found: v })}
+              />
+              <Chips
+                label="Type"
+                counts={facets.exts.slice(0, 8)}
+                chosen={refine.ext}
+                name={(v) => `.${v}`}
+                onChoose={(v) => setRefine({ ...refine, ext: v })}
+              />
+              {folders.length > 1 && (
+                <Chips
+                  label="Folder"
+                  counts={facets.folders}
+                  chosen={refine.in}
+                  name={baseName}
+                  onChoose={(v) => setRefine({ ...refine, in: v })}
+                />
+              )}
+              {refined && (
+                <button className="link" onClick={() => setRefine({})}>
+                  Clear choices
+                </button>
+              )}
+            </div>
+          )}
           <div className="hits-head">
             <span className="muted">
-              {hits.length === 200 ? "200+" : hits.length} result{hits.length === 1 ? "" : "s"}
+              {total} result{total === 1 ? "" : "s"}
+              {total > hits.length && `, showing the first ${hits.length}`}
               {took !== null && ` · ${Math.max(1, Math.round(took))} ms`}
             </span>
             <span className="spacer" />
@@ -245,7 +351,11 @@ export default function SearchView({ query, onQuery }: Props) {
               </select>
             </label>
           </div>
-          {hits.length === 0 && <div className="message">Nothing matches every word of “{draft.trim()}”.</div>}
+          {hits.length === 0 && (
+            <div className="message">
+              {refined ? "Nothing matches with these choices." : <>Nothing matches every word of “{draft.trim()}”.</>}
+            </div>
+          )}
           {groups.map((g) => (
             <div key={g.key} className="hit-group">
               {g.title && (
@@ -279,6 +389,9 @@ export default function SearchView({ query, onQuery }: Props) {
                       <strong>{h.name}</strong>
                       <span className="muted hit-folder">{show(h.path).replace(/[^\\/]*$/, "")}</span>
                       {h.exact && <span className="badge badge-data">variable</span>}
+                      {h.foundIn.length > 0 && (
+                        <span className="muted hit-found">{h.foundIn.map((p) => (PLACE_NAMES[p] ?? p).toLowerCase()).join(", ")}</span>
+                      )}
                       <span className="spacer" />
                       <span className="muted hit-facts">
                         {sortBy === "size" ? formatBytes(h.size) : formatDate(h.modified)}
