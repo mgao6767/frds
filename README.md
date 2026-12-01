@@ -32,7 +32,7 @@ Paths are worked out from literal strings, Stata globals, locals and `cd`, and s
 
 ## Not done yet
 
-- Semantic search; search matches words, not meaning
+- Semantic search. Search matches words, not meaning. It is planned as an optional feature: you choose whether to download a small on-device model to turn it on
 - Quick Look and Explorer preview panes, automatic updates and signed installers. The installers do register frds for opening data files, so they get "Open with frds" in Explorer
 
 Queries, filters and edits copy their results into memory, so very large results need enough RAM.
