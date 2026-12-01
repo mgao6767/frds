@@ -37,8 +37,10 @@ export const lineage: Translation<typeof en> = {
   "lineage.nothingDepends": "项目中没有内容依赖于它。",
   "lineage.impact": (scripts, outputs, depth) =>
     `如果它发生变化，${depth ? `${depth} 步之内` : ""}会影响 ${scripts} 个脚本和 ${outputs} 个输出。`,
-  "lineage.dependsOn": (n) => `依赖于 ${n} 项`,
   "lineage.project": "项目",
+  "lineage.selected": "所选文件",
+  "lineage.affected": "受影响",
+  "lineage.dependsOnTitle": "依赖于",
   "lineage.projectSummary": (scripts, datasets, links) =>
     `${scripts} 个脚本 · ${datasets} 个数据集 · ${links} 个链接。点击一个文件，或在上方选择文件或列，即可只显示通向它和由它而来的部分。`,
   "lineage.brokenLinks": "失效链接",

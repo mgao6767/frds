@@ -5,6 +5,7 @@ import { useProject } from "../shell/project";
 import PluginView from "./PluginView";
 import TextView from "./TextView";
 import SidePanel from "./SidePanel";
+import { FileRow, PanelSection } from "./PanelSection";
 
 interface Props {
   entry: Entry;
@@ -19,28 +20,29 @@ interface Props {
 }
 
 function FileList({
+  id,
   title,
   uses,
   onPick,
 }: {
+  id: string;
   title: string;
   uses: FileUse[];
   onPick: (u: FileUse) => void;
 }) {
   const { show } = useProject();
   return (
-    <div className="io-section">
-      <div className="io-title">
-        {title} <span className="muted">{formatNumber(uses.length)}</span>
-      </div>
+    <PanelSection id={id} title={title} count={uses.length}>
       {uses.length === 0 && <div className="muted io-empty">{t("files.io.none")}</div>}
       {uses.map((u, i) => {
         const shown = u.path && u.exists ? show(u.path) : u.target;
         const state = u.exists ? "" : u.partial ? " unresolved" : " missing";
         return (
-          <div
+          <FileRow
             key={i}
-            className={`io-item${state}${u.dataset && u.exists ? " openable" : ""}`}
+            path={u.path ?? u.target}
+            shown={shown}
+            className={`${state}${u.dataset && u.exists ? " openable" : ""}`}
             onClick={() => onPick(u)}
             title={
               u.exists
@@ -49,32 +51,31 @@ function FileList({
                   ? t("files.io.unresolvedTitle", u.target)
                   : t("files.io.notFoundTitle", u.path ?? u.target)
             }
-          >
-            <span className="io-path">{shown}</span>
-            <span className="muted io-line">{t("files.io.line", formatNumber(u.line))}</span>
-            {!u.exists && <span className="io-flag">{u.partial ? t("files.io.unresolved") : t("files.io.notFound")}</span>}
-          </div>
+            end={
+              <>
+                {!u.exists && <span className="io-flag">{u.partial ? t("files.io.unresolved") : t("files.io.notFound")}</span>}
+                <span className="muted io-line">{t("files.io.line", formatNumber(u.line))}</span>
+              </>
+            }
+          />
         );
       })}
-    </div>
+    </PanelSection>
   );
 }
 
 /** Functions, programs and tables a script defines, or the columns it sets. */
-function DefList({ title, defs, onPick }: { title: string; defs: Definition[]; onPick: (line: number) => void }) {
+function DefList({ id, title, defs, onPick }: { id: string; title: string; defs: Definition[]; onPick: (line: number) => void }) {
   if (defs.length === 0) return null;
   return (
-    <div className="io-section">
-      <div className="io-title">
-        {title} <span className="muted">{formatNumber(defs.length)}</span>
-      </div>
+    <PanelSection id={id} title={title} count={defs.length}>
       {defs.slice(0, 300).map((d, i) => (
         <div key={i} className="io-item openable def-item" onClick={() => onPick(d.line)} title={t("files.io.defTitle", d.kind, d.name, formatNumber(d.line))}>
           <span className="io-path mono">{d.name}</span>
           <span className="muted io-line">{t("files.io.defLine", d.kind, formatNumber(d.line))}</span>
         </div>
       ))}
-    </div>
+    </PanelSection>
   );
 }
 
@@ -139,14 +140,16 @@ export default function CodeView({ entry, indexVersion, focusLine, focusNonce, f
         </div>
         {links && (links.reads.length > 0 || links.writes.length > 0 || links.defines.length > 0) && (
           <SidePanel className="schema io" name="script">
-            <FileList title={t("files.io.reads")} uses={links.reads} onPick={pick} />
-            <FileList title={t("files.io.writes")} uses={links.writes} onPick={pick} />
+            <FileList id="reads" title={t("files.io.reads")} uses={links.reads} onPick={pick} />
+            <FileList id="writes" title={t("files.io.writes")} uses={links.writes} onPick={pick} />
             <DefList
+              id="defines"
               title={t("files.io.defines")}
               defs={links.defines.filter((d) => d.kind !== "column" && d.kind !== "change")}
               onPick={setLine}
             />
             <DefList
+              id="sets"
               title={t("files.io.setsColumns")}
               defs={links.defines.filter((d) => d.kind === "column" || d.kind === "change")}
               onPick={setLine}

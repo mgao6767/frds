@@ -14,7 +14,10 @@ frds follows [semantic versioning](https://semver.org). The version is set in `p
 - Search covers every file: names, variables, and the text of scripts, notes, text files and PDFs, ranked with BM25.
 - Background indexing of all of a project's folders, with watching, a periodic rescan, Rescan and Pause.
 - Files that are only in the cloud (OneDrive, Dropbox, iCloud) are marked and never read while indexing; opening one asks first.
-- Plugins: viewers and highlighting ship as plugins that can be updated without reinstalling. Shipped: PDF viewer, syntax highlighting (now also LaTeX and shell), Markdown, Jupyter notebooks and images.
+- Plugins: viewers and highlighting ship as plugins that can be updated without reinstalling. Shipped: PDF viewer, syntax highlighting (Stata, SAS, Python, R, SQL, Julia, MATLAB, LaTeX, shell and PowerShell), Markdown, Jupyter notebooks and images.
+- Highlighting fixes: Python `'''` docstrings, `$#` and `${#x}` in shell, Stata `//` only after a space, and quotes escaped by doubling (`'it''s'`) in SAS, SQL and MATLAB.
+- The right-hand panels of scripts and lineage are laid out like the side bar: section headings that fold away (remembered), and files shown with their icon, name, folder and line.
+- The app icon is sharp in the taskbar: the window used the 16-pixel image from the icon file, enlarged.
 - The version is shown in the window title.
 - Right-click menus on files, folders, tabs and search results: open to the side, show in lineage, query a file, reveal in File Explorer, open in the default app (only for data, documents and images; other types could run code), copy paths.
 - Tabs can be dragged to reorder them, into another pane, or to a pane's right edge to split the window (up to three panes). Files can be dragged from the side bar too.

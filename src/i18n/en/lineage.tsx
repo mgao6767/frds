@@ -42,8 +42,10 @@ export const lineage = {
     `If this changes, ${scripts} script${scripts === 1 ? "" : "s"} and ${outputs} output${outputs === 1 ? "" : "s"} are affected${
       depth ? ` within ${depth} step${depth === 1 ? "" : "s"}` : ""
     }.`,
-  "lineage.dependsOn": (n: number) => `Depends on ${n}`,
   "lineage.project": "Project",
+  "lineage.selected": "Selected file",
+  "lineage.affected": "Affected",
+  "lineage.dependsOnTitle": "Depends on",
   "lineage.projectSummary": (scripts: number, datasets: number, links: number) =>
     `${scripts} scripts · ${datasets} datasets · ${links} links. Click a file, or pick a file or column above, to draw only what leads to it and what follows from it.`,
   "lineage.brokenLinks": "Broken links",

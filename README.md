@@ -70,6 +70,8 @@ python -X utf8 e2e/language_test.py src-tauri/target/debug/frds.exe <scratch-fol
 
 `node scripts/i18n-check.mjs` lists any interface text that is not translated; see [docs/translating.md](docs/translating.md).
 
+`npm run build:plugins && node scripts/highlight-check.mjs` checks the syntax highlighter on a sample of each language.
+
 Rust tests:
 
 ```bash

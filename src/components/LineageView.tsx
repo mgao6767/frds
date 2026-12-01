@@ -19,6 +19,8 @@ import { useTheme } from "../plugins/host";
 import PathVariables from "../shell/PathVariables";
 import { useProject } from "../shell/project";
 import SidePanel from "./SidePanel";
+import { FileRow, PanelSection } from "./PanelSection";
+import { FileIcon } from "../icons";
 
 interface Props {
   /** What to focus on: a file's path, or `column:<name>`. */
@@ -387,13 +389,10 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
         </div>
       </div>
       <SidePanel className="schema lineage-side" name="lineage">
-        <div className="io-section">
-          <PathVariables compact />
-        </div>
+        <PathVariables compact />
         {current?.kind === "column" ? (
-          <div className="io-section column-side">
-            <div className="io-title">{current.name}</div>
-            <p className="muted impact">{t("lineage.columnNote")}</p>
+          <PanelSection id="lineage-column" title={current.name} count={column?.touches.length}>
+            <p className="muted panel-note">{t("lineage.columnNote")}</p>
             {column && column.touches.length === 0 && <div className="muted io-empty">{t("lineage.noScriptNames")}</div>}
             {column?.touches.map((touch, i) => (
               <div
@@ -402,139 +401,130 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
                 onClick={() => onOpen({ id: touch.script, kind: "script", path: touch.script }, touch.line)}
                 title={touch.text}
               >
-                <span className="io-path">
-                  {fileName(touch.script)}:{touch.line}{" "}
+                <span className="touch-head">
+                  <FileIcon name={fileName(touch.script)} />
+                  <span className="file-row-name">{fileName(touch.script)}</span>
+                  <span className="muted io-line">:{touch.line}</span>
                   <span className={`use-sets how-${touch.how}`}>{t("lineage.how", touch.how)}</span>
                 </span>
                 <span className="mono muted touch-text">{touch.text}</span>
               </div>
             ))}
-          </div>
+          </PanelSection>
         ) : sel ? (
-          <div className="io-section">
-            <div className="io-title">{fileName(sel.path)}</div>
-            <div className="lineage-path muted">{show(sel.path)}</div>
-            {sel.kind !== "missing" && (
-              <button className="link" onClick={() => onOpen(sel)}>
-                {t("lineage.open")}
-              </button>
+          <>
+            <PanelSection id="lineage-selected" title={t("lineage.selected")}>
+              <FileRow
+                path={sel.path}
+                shown={show(sel.path)}
+                className={sel.kind === "missing" ? "missing" : "openable"}
+                onClick={() => open(sel)}
+                end={sel.kind !== "missing" && <span className="row-action">{t("lineage.open")}</span>}
+              />
+              <p className="muted panel-note">
+                {downstream.size === 0
+                  ? t("lineage.nothingDepends")
+                  : t("lineage.impact", impactedScripts.length, impactedOutputs.length, depth)}
+              </p>
+            </PanelSection>
+            {downstream.size > 0 && (
+              <PanelSection id="lineage-affected" title={t("lineage.affected")} count={impacted.length}>
+                {[...impactedScripts, ...impactedOutputs].map((n) => (
+                  <FileRow
+                    key={n.id}
+                    path={n.path}
+                    shown={show(n.path)}
+                    className={n.kind === "missing" ? "missing" : "openable"}
+                    onClick={() => pick({ kind: "file", id: n.id })}
+                    end={
+                      <span className={`badge badge-${n.kind === "script" ? "code" : n.kind === "dataset" ? "data" : "text"}`}>
+                        {t("lineage.kind", n.kind)}
+                      </span>
+                    }
+                  />
+                ))}
+              </PanelSection>
             )}
-            <p className="impact">
-              {downstream.size === 0
-                ? t("lineage.nothingDepends")
-                : t("lineage.impact", impactedScripts.length, impactedOutputs.length, depth)}
-            </p>
-            {[...impactedScripts, ...impactedOutputs].map((n) => (
-              <div
-                key={n.id}
-                className={`io-item${n.kind === "missing" ? " missing" : " openable"}`}
-                onClick={() => pick({ kind: "file", id: n.id })}
-              >
-                <span className="io-path">{show(n.path)}</span>
-                <span className={`badge badge-${n.kind === "script" ? "code" : n.kind === "dataset" ? "data" : "text"}`}>
-                  {t("lineage.kind", n.kind)}
-                </span>
-              </div>
-            ))}
             {upstream.size > 0 && (
-              <>
-                <div className="io-title upstream-title">{t("lineage.dependsOn", upstream.size)}</div>
+              <PanelSection id="lineage-upstream" title={t("lineage.dependsOnTitle")} count={upstream.size}>
                 {[...upstream]
                   .map((id) => byId.get(id)!)
                   .filter(Boolean)
                   .map((n) => (
-                    <div key={n.id} className="io-item openable" onClick={() => pick({ kind: "file", id: n.id })}>
-                      <span className="io-path">{show(n.path)}</span>
-                    </div>
+                    <FileRow key={n.id} path={n.path} shown={show(n.path)} className="openable" onClick={() => pick({ kind: "file", id: n.id })} />
                   ))}
-              </>
+              </PanelSection>
             )}
-          </div>
+          </>
         ) : (
           <>
-            <div className="io-section">
-              <div className="io-title">{t("lineage.project")}</div>
-              <div className="muted io-empty">
+            <PanelSection id="lineage-project" title={t("lineage.project")}>
+              <p className="muted panel-note">
                 {t(
                   "lineage.projectSummary",
                   graph.nodes.filter((n) => n.kind === "script").length,
                   graph.nodes.filter((n) => n.kind === "dataset").length,
                   graph.edges.length,
                 )}
-              </div>
-            </div>
-            <div className="io-section">
-              <div className="io-title">
-                {t("lineage.brokenLinks")} <span className="muted">{graph.broken.length}</span>
-              </div>
+              </p>
+            </PanelSection>
+            <PanelSection id="lineage-broken" title={t("lineage.brokenLinks")} count={graph.broken.length}>
               {graph.broken.length === 0 && <div className="muted io-empty">{t("lineage.noneFound")}</div>}
               {graph.broken.map((b, i) => (
-                <div
+                <FileRow
                   key={i}
-                  className="io-item missing"
+                  path={b.target}
+                  shown={b.target}
+                  className="missing"
                   onClick={() => onOpen({ id: b.script, kind: "script", path: b.script }, b.line)}
                   title={t("lineage.scriptLine", b.script, b.line)}
-                >
-                  <span className="io-path">{b.target}</span>
-                  <span className="muted io-line">
-                    {show(b.script)}:{b.line}
-                  </span>
-                </div>
+                  end={
+                    <span className="muted io-line">
+                      {fileName(b.script)}:{b.line}
+                    </span>
+                  }
+                />
               ))}
-            </div>
-            <div className="io-section">
-              <div className="io-title">
-                {t("lineage.orphans")} <span className="muted">{graph.orphans.length}</span>
-              </div>
-              <div className="muted io-empty">{t("lineage.orphansHint")}</div>
+            </PanelSection>
+            <PanelSection id="lineage-orphans" title={t("lineage.orphans")} count={graph.orphans.length}>
+              <p className="muted panel-note">{t("lineage.orphansHint")}</p>
               {graph.orphans.map((p) => (
-                <div key={p} className="io-item openable" onClick={() => onOpen({ id: p, kind: "dataset", path: p })}>
-                  <span className="io-path">{show(p)}</span>
-                </div>
+                <FileRow key={p} path={p} shown={show(p)} className="openable" onClick={() => onOpen({ id: p, kind: "dataset", path: p })} />
               ))}
-            </div>
+            </PanelSection>
             {dups && (
               <>
-                <div className="io-section">
-                  <div className="io-title">
-                    {t("lineage.duplicates")} <span className="muted">{dups.datasets.length}</span>
-                  </div>
+                <PanelSection id="lineage-duplicates" title={t("lineage.duplicates")} count={dups.datasets.length}>
                   {dups.datasets.length === 0 && <div className="muted io-empty">{t("lineage.noneFound")}</div>}
                   {dups.datasets.map((d, i) => (
                     <div key={i} className="dup">
-                      <div className="muted">{d.reason === "same-file" ? t("lineage.dup.sameFile") : t("lineage.dup.sameShape")}</div>
+                      <div className="muted panel-note">{d.reason === "same-file" ? t("lineage.dup.sameFile") : t("lineage.dup.sameShape")}</div>
                       {d.paths.map((p) => (
-                        <div key={p} className="io-item openable" onClick={() => onOpen({ id: p, kind: "dataset", path: p })}>
-                          <span className="io-path">{show(p)}</span>
-                        </div>
+                        <FileRow key={p} path={p} shown={show(p)} className="openable" onClick={() => onOpen({ id: p, kind: "dataset", path: p })} />
                       ))}
                     </div>
                   ))}
-                </div>
-                <div className="io-section">
-                  <div className="io-title">
-                    {t("lineage.sameVariable")} <span className="muted">{dups.variables.length}</span>
-                  </div>
+                </PanelSection>
+                <PanelSection id="lineage-same-variable" title={t("lineage.sameVariable")} count={dups.variables.length}>
                   {dups.variables.length === 0 && <div className="muted io-empty">{t("lineage.noneFound")}</div>}
                   {dups.variables.slice(0, 50).map((a, i) => (
                     <div key={i} className="dup">
-                      <div className="muted">
+                      <div className="muted panel-note">
                         {a.reason === "same-label" ? t("lineage.dup.sameLabel", a.label ?? "") : t("lineage.dup.sameName")}
                       </div>
                       {a.names.map(([name, p]) => (
-                        <div
+                        <FileRow
                           key={name + p}
-                          className="io-item openable"
+                          path={p}
+                          shown={show(p)}
+                          className="openable"
                           onClick={() => onOpen({ id: p, kind: "dataset", path: p })}
-                        >
-                          <span className="io-path">
-                            {t("lineage.nameIn", name, show(p))}
-                          </span>
-                        </div>
+                          end={<span className="mono io-line">{name}</span>}
+                        />
                       ))}
                     </div>
                   ))}
-                </div>
+                </PanelSection>
               </>
             )}
           </>

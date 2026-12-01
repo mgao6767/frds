@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { errorMessage, pathVariables, setPathVariable, UnresolvedVar } from "../api";
 import { t } from "../i18n";
 import { useProject } from "./project";
+import { PanelSection } from "../components/PanelSection";
 
 /**
  * Values for the macros and variables scripts build paths from, such as
@@ -41,14 +42,8 @@ export default function PathVariables({ compact = false }: { compact?: boolean }
 
   if (!data) return error ? <div className="error">{error}</div> : null;
   if (compact && data.unresolved.length === 0) return null;
-  return (
-    <div className="path-vars">
-      {error && <div className="banner error">{error}</div>}
-      {data.unresolved.length > 0 && (
-        <>
-          <div className="io-title">
-            {t("settings.pathVarsUnresolved")} <span className="muted">{data.unresolved.length}</span>
-          </div>
+  const unresolved = (
+    <>
           <p className="muted setting-hint">
             {t("settings.pathVarsUnresolvedHint")}
             {!settings.resolveWithComputer && (
@@ -95,8 +90,24 @@ export default function PathVariables({ compact = false }: { compact?: boolean }
               </div>
             </div>
           ))}
-        </>
-      )}
+    </>
+  );
+  return (
+    <div className="path-vars">
+      {error && <div className="banner error">{error}</div>}
+      {data.unresolved.length > 0 &&
+        (compact ? (
+          <PanelSection id="path-vars" title={t("settings.pathVarsUnresolved")} count={data.unresolved.length}>
+            {unresolved}
+          </PanelSection>
+        ) : (
+          <>
+            <div className="io-title">
+              {t("settings.pathVarsUnresolved")} <span className="muted">{data.unresolved.length}</span>
+            </div>
+            {unresolved}
+          </>
+        ))}
       {!compact && (
         <>
           <div className="io-title">{t("settings.pathVarsSet")}</div>

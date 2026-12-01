@@ -679,9 +679,9 @@ code {
 
 .lineage-bar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
+  gap: 10px;
+  min-width: 0;
   padding: 6px 10px;
   border-bottom: 1px solid var(--border);
 }
@@ -696,8 +696,8 @@ code {
 
 .focus-picker {
   position: relative;
-  width: 280px;
-  flex: none;
+  flex: 0 1 280px;
+  min-width: 140px;
 }
 
 .focus-picker input {
@@ -1354,4 +1354,159 @@ button.primary.small {
 .search-tips summary {
   cursor: pointer;
   margin: 6px 0;
+}
+
+/* Side panels on the right (script, lineage): sections headed like the side
+   bar's, and rows laid out like the file tree. */
+.panel-section {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 6px;
+}
+
+.panel-section.closed {
+  padding-bottom: 0;
+}
+
+.panel-head,
+.schema .path-vars > .io-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 12px 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  user-select: none;
+}
+
+.panel-head {
+  cursor: pointer;
+}
+
+.panel-head:hover {
+  color: var(--fg);
+}
+
+.panel-caret {
+  width: 12px;
+  flex: none;
+  text-align: center;
+  font-size: 10px;
+}
+
+.panel-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel-count {
+  margin-left: auto;
+  font-weight: normal;
+  letter-spacing: 0;
+}
+
+.schema .panel-note,
+.schema .io-empty,
+.schema .setting-hint {
+  margin: 2px 0 6px;
+  padding: 0 12px 0 24px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.schema .io-item {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px 3px 24px;
+  min-width: 0;
+}
+
+.schema .io-item .io-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  word-break: normal;
+}
+
+.schema .io-line,
+.schema .io-flag,
+.schema .badge,
+.row-action {
+  flex: none;
+}
+
+.schema .io-item > .io-line {
+  margin-left: auto;
+}
+
+.file-row-name {
+  white-space: nowrap;
+  flex: none;
+  max-width: 70%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.io-item.openable .file-row-name {
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.io-item.missing .file-row-name {
+  color: var(--error);
+}
+
+.file-row-dir {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-row .io-flag + .io-line,
+.file-row .badge {
+  margin-left: 0;
+}
+
+.row-action {
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.schema .touch {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+}
+
+.touch-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.touch-head .use-sets {
+  margin-left: auto;
+}
+
+.schema .dup {
+  padding: 2px 0;
+}
+
+.schema .path-var {
+  padding: 6px 12px 6px 24px;
+}
+
+.lineage-bar label {
+  flex: none;
+  white-space: nowrap;
 }

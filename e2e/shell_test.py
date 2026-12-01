@@ -178,7 +178,7 @@ def run(app, demo, shared):
     c("python is highlighted by the plugin", app.wait("document.querySelectorAll('.tab-body:not([hidden]) .tok-keyword').length >= 2", 20))
     tree_click(app, "01_clean.do", double=True)
     c("stata is highlighted too", app.wait("document.querySelectorAll('.tab-body:not([hidden]) .tok-keyword').length > 3", 20))
-    c("a script shows what it reads and writes", app.wait("/Reads/.test(document.querySelector('.tab-body:not([hidden]) .io')?.innerText || '')"))
+    c("a script shows what it reads and writes", app.wait("/Reads/i.test(document.querySelector('.tab-body:not([hidden]) .io')?.innerText || '')"))
 
     # Notebook, Markdown and PDF viewers are plugins.
     tree_click(app, "06_explore.ipynb", double=True)

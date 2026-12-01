@@ -1,9 +1,22 @@
 {
   "id": "frds.highlight",
   "name": "Syntax highlighting",
-  "version": "1.0.0",
-  "description": "Colours Stata, Python, R, SQL, Julia, LaTeX and shell scripts.",
+  "version": "1.1.0",
+  "description": "Colours Stata, SAS, Python, R, SQL, Julia, MATLAB, LaTeX, shell and PowerShell scripts.",
   "main": "index.js",
   "minAppVersion": "0.2.0",
-  "contributes": { "highlighters": ["stata", "python", "r", "sql", "julia", "tex", "shell"] }
+  "contributes": {
+    "highlighters": [
+      "stata",
+      "sas",
+      "python",
+      "r",
+      "sql",
+      "julia",
+      "matlab",
+      "tex",
+      "shell",
+      "powershell"
+    ]
+  }
 }

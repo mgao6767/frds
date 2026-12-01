@@ -248,7 +248,7 @@ def run(app, demo, shared):
         f"[...document.querySelectorAll('{lin}.react-flow__node')].some(n => n.innerText.includes('crsp_msf.csv') && n.innerText.includes('has ret'))", 20))
     c("and the scripts that set it", app.wait(
         f"[...document.querySelectorAll('{lin}.react-flow__node')].some(n => n.innerText.includes('05_summary.sql') && n.innerText.includes('sets at 2'))", 20))
-    c("and lists the lines that name it", app.wait(f"[...document.querySelectorAll('{lin}.column-side .touch')].some(t => t.innerText.includes('05_summary.sql:2'))", 20))
+    c("and lists the lines that name it", app.wait(f"[...document.querySelectorAll('{lin}.lineage-side .touch')].some(t => /05_summary\\.sql\\s*:2/.test(t.innerText))", 20))
     c("the toolbar has Lineage and Query buttons", app.js("[...document.querySelectorAll('.toolbar-button')].map(b => b.innerText).join(' ')").count("Lineage") == 1)
 
     # Tabs: reorder by dragging, split by dropping on the right edge.
@@ -365,6 +365,13 @@ def run(app, demo, shared):
         "[...document.querySelectorAll('.tab-body:not([hidden]) .def-item')].some(d => d.innerText.includes('leverage') && d.innerText.includes('line 7'))", 20))
     app.js("[...document.querySelectorAll('.tab-body:not([hidden]) .def-item')].find(d => d.innerText.includes('leverage')).click()")
     c("and clicking one goes to its line", app.wait("!!document.querySelector('.tab-body:not([hidden]) .line.focus[data-line=\"7\"]')"))
+    # Side panel sections fold away from their heading, and stay folded.
+    head = "[...document.querySelectorAll('.tab-body:not([hidden]) .panel-head')].find(h => /sets columns/i.test(h.innerText))"
+    app.js(f"{head}.click()")
+    c("a side panel section folds away", app.wait("!document.querySelector('.tab-body:not([hidden]) .def-item')", 5))
+    c("and is remembered", app.js("localStorage.getItem('frds.panelClosed.sets')") == "1")
+    app.js(f"{head}.click()")
+    c("and opens again", app.wait("!!document.querySelector('.tab-body:not([hidden]) .def-item')", 5))
     # Go to definition: Ctrl+click a name in one script opens where another sets it.
     tree_click(app, "04_tables.do", double=True)
     word_at = """(() => {
