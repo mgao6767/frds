@@ -258,6 +258,13 @@ async fn dataset_meta(index: IndexState<'_>, path: PathBuf) -> Result<DatasetMet
     .await
 }
 
+/// The most common values of a column, with counts.
+#[tauri::command]
+async fn value_counts(state: State<'_>, path: PathBuf, column: String) -> Result<Vec<(Option<String>, u64)>> {
+    let engine = state.inner().clone();
+    blocking(move || engine.value_counts(&path, &column, 20)).await
+}
+
 #[tauri::command]
 async fn close_dataset(state: State<'_>, path: PathBuf) -> Result<()> {
     let engine = state.inner().clone();
@@ -415,6 +422,7 @@ pub fn run() {
             open_dataset,
             read_rows,
             column_stats,
+            value_counts,
             close_dataset,
             index_folder,
             search_variables,

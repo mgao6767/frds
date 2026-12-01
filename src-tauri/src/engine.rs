@@ -482,6 +482,19 @@ impl Engine {
     }
 
     /// Summary statistics for every column.
+    /// The most common values of a column with their counts, missing values
+    /// included, most common first.
+    pub fn value_counts(&self, path: &Path, column: &str, limit: u64) -> Result<Vec<(Option<String>, u64)>> {
+        let (relation, _) = self.relation(path)?;
+        let conn = self.connection()?;
+        let c = ident(column);
+        let mut stmt = conn.prepare(&format!(
+            "SELECT CAST({c} AS VARCHAR), count(*) AS n FROM {relation} GROUP BY 1 ORDER BY n DESC, 1 LIMIT {limit}"
+        ))?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, i64>(1)? as u64)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     pub fn stats(&self, path: &Path) -> Result<Vec<ColumnStats>> {
         let (relation, _) = self.relation(path)?;
         let conn = self.connection()?;
@@ -866,6 +879,9 @@ mod loaded_formats {
         assert_eq!(r[0][2].as_deref(), Some("2020-01-31 12:30:00"));
         let stats = e.stats(&fx("funda_v118.dta")).unwrap();
         assert_eq!(stats.iter().find(|s| s.name == "fyear").unwrap().max.as_deref(), Some("2021"));
+        let counts = e.value_counts(&fx("dates_long.sav"), "x", 10).unwrap();
+        assert_eq!(counts.len(), 2);
+        assert!(counts.contains(&(None, 1)), "missing values are counted");
         let v = e.view(&fx("crsp.xlsx"), Some("ret > 0.015"), None).unwrap();
         assert_eq!(v.row_count, 2);
     }

@@ -1069,3 +1069,34 @@ button.primary.small {
     color: #e0a060;
   }
 }
+
+.counts {
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.count-row {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 1px 4px;
+}
+
+.count-bar {
+  position: absolute;
+  left: 0;
+  top: 1px;
+  bottom: 1px;
+  background: var(--bg-selected);
+  border-radius: 2px;
+  z-index: 0;
+}
+
+.count-value,
+.count-n {
+  position: relative;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

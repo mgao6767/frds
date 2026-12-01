@@ -57,6 +57,8 @@ export const openDataset = (path: string) => invoke<DatasetInfo>("open_dataset",
 export const readRows = (path: string, offset: number, limit: number) =>
   invoke<Row[]>("read_rows", { path, offset, limit });
 export const columnStats = (path: string) => invoke<ColumnStats[]>("column_stats", { path });
+export const valueCounts = (path: string, column: string) =>
+  invoke<[string | null, number][]>("value_counts", { path, column });
 export const closeDataset = (path: string) => invoke<void>("close_dataset", { path });
 
 export function formatBytes(n: number): string {

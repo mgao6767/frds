@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ColumnStats, columnStats, DatasetInfo, errorMessage } from "../api";
 import VariableUses from "./VariableUses";
+import ValueCounts from "./ValueCounts";
 
 // Statistics are computed automatically for files up to this many rows.
 const AUTO_STATS_ROWS = 2_000_000;
@@ -115,6 +116,7 @@ export default function SchemaPanel({ info, root, onOpenScript }: Props) {
                   </tbody>
                 </table>
               )}
+              {open && <ValueCounts path={info.path} column={c.name} rows={info.rowCount} />}
               {open && root && onOpenScript && (
                 <VariableUses root={root} name={c.name} dataset={info.path} onOpenScript={onOpenScript} />
               )}
