@@ -54,6 +54,16 @@ impl App {
         cloud::check_read(path, self.settings.get().cloud_files, allow)
     }
 
+    /// Parquet files are read in place each time, not loaded once, so one
+    /// that went back to the cloud after it was opened must not be fetched
+    /// again without asking.
+    fn gate_in_place(&self, path: &Path) -> Result<()> {
+        match engine::Format::from_path(path) {
+            Some(engine::Format::Parquet) => self.gate(path, false),
+            _ => Ok(()),
+        }
+    }
+
     fn folders(&self) -> Vec<String> {
         self.indexer.scope().paths()
     }
@@ -254,20 +264,35 @@ async fn open_dataset(state: AppState<'_>, path: PathBuf, allow_download: Option
 
 #[tauri::command]
 async fn read_rows(state: AppState<'_>, path: PathBuf, offset: u64, limit: u64) -> Result<Vec<Vec<Option<String>>>> {
-    let e = state.engine.clone();
-    blocking(move || e.rows(&path, offset, limit.min(10_000))).await
+    let s = state.inner().clone();
+    blocking(move || {
+        s.gate_in_place(&path)?;
+        let e = &s.engine;
+        e.rows(&path, offset, limit.min(10_000))
+    })
+    .await
 }
 
 #[tauri::command]
 async fn column_stats(state: AppState<'_>, path: PathBuf) -> Result<Vec<ColumnStats>> {
-    let e = state.engine.clone();
-    blocking(move || e.stats(&path)).await
+    let s = state.inner().clone();
+    blocking(move || {
+        s.gate_in_place(&path)?;
+        let e = &s.engine;
+        e.stats(&path)
+    })
+    .await
 }
 
 #[tauri::command]
 async fn value_counts(state: AppState<'_>, path: PathBuf, column: String) -> Result<Vec<(Option<String>, u64)>> {
-    let e = state.engine.clone();
-    blocking(move || e.value_counts(&path, &column, 20)).await
+    let s = state.inner().clone();
+    blocking(move || {
+        s.gate_in_place(&path)?;
+        let e = &s.engine;
+        e.value_counts(&path, &column, 20)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -278,8 +303,8 @@ async fn close_dataset(state: AppState<'_>, path: PathBuf) -> Result<()> {
 
 #[tauri::command]
 async fn view_dataset(state: AppState<'_>, path: PathBuf, filter: Option<String>, sort: Option<String>, descending: bool) -> Result<DatasetInfo> {
-    let e = state.engine.clone();
-    blocking(move || e.view(&path, filter.as_deref(), sort.as_deref().map(|c| (c, descending)))).await
+    let s = state.inner().clone();
+    blocking(move || s.engine.view_with(&path, filter.as_deref(), sort.as_deref().map(|c| (c, descending)), &|f| s.gate(f, false))).await
 }
 
 /// Run a SQL query over the project's files.
@@ -290,9 +315,7 @@ async fn run_query(state: AppState<'_>, sql: String) -> Result<DatasetInfo> {
         let folders = s.folders();
         let first = folders.first().ok_or_else(|| Error::Other("open a project first".into()))?;
         // DuckDB would read a cloud-only file and so make it download.
-        let files = s.index.file_paths(&s.indexer.scope())?;
-        cloud::check_query(&sql, &folders, &files, s.settings.get().cloud_files)?;
-        s.engine.query(Path::new(first), &folders, &sql)
+        s.engine.query_with(Path::new(first), &folders, &sql, &|f| s.gate(f, false))
     })
     .await
 }

@@ -149,19 +149,144 @@ pub fn offline_connection() -> Result<Connection> {
     Ok(conn)
 }
 
-/// Whether `sql` has a `;` outside quotes, i.e. more than one statement.
-fn has_statement_break(sql: &str) -> bool {
-    let mut quote: Option<char> = None;
-    for c in sql.chars() {
-        match quote {
-            Some(q) if c == q => quote = None,
-            Some(_) => {}
-            None if c == '\'' || c == '"' => quote = Some(c),
-            None if c == ';' => return true,
-            None => {}
+/// Table functions that never read a file, whatever their arguments.
+const NO_FILES: &[&str] = &["range", "generate_series", "unnest", "repeat", "repeat_row"];
+
+/// The file names a single query reads: quoted names in `FROM` and the
+/// file arguments of table functions such as `read_csv`.
+///
+/// DuckDB's own parser finds them, so comments, dollar quoting and double
+/// quotes cannot hide one, and a second statement is refused here. A table
+/// function whose file name is computed, as in `read_csv('a' || '.csv')`,
+/// is refused, since the file it reads cannot be known before it runs.
+pub(crate) fn query_sources(conn: &Connection, sql: &str) -> Result<Vec<String>> {
+    let json: String = conn.query_row("SELECT json_serialize_sql(?::VARCHAR)", [sql], |r| r.get(0))?;
+    let v: serde_json::Value = serde_json::from_str(&json).map_err(|e| Error::Other(e.to_string()))?;
+    if v["error"].as_bool() == Some(true) {
+        let m = v["error_message"].as_str().unwrap_or("frds could not read this query");
+        return Err(Error::Other(if m.contains("Only SELECT") {
+            "Only queries that read data can run here. Start with SELECT, WITH or FROM.".into()
+        } else {
+            m.to_string()
+        }));
+    }
+    if v["statements"].as_array().map_or(0, Vec::len) != 1 {
+        return Err(Error::Other("Run one query at a time.".into()));
+    }
+    let mut out = Vec::new();
+    collect_sources(&v["statements"], &mut out)?;
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
+fn collect_sources(v: &serde_json::Value, out: &mut Vec<String>) -> Result<()> {
+    use serde_json::Value;
+    match v {
+        Value::Object(o) => {
+            match o.get("type").and_then(Value::as_str) {
+                Some("BASE_TABLE") => {
+                    if let Some(n) = o.get("table_name").and_then(Value::as_str) {
+                        out.push(n.to_string());
+                    }
+                }
+                Some("TABLE_FUNCTION") => {
+                    let f = &o["function"];
+                    let name = f["function_name"].as_str().unwrap_or("").to_ascii_lowercase();
+                    if matches!(name.as_str(), "query" | "query_table") {
+                        return Err(Error::Other(format!("{name}() is not available here. Write the query out instead.")));
+                    }
+                    if let Some(first) = f["children"].get(0) {
+                        if !constant_strings(first, out) && !NO_FILES.contains(&name.as_str()) {
+                            return Err(Error::Other(format!(
+                                "Name the files {name}() reads as plain quoted text, such as '{name}('raw/data.csv')'."
+                            )));
+                        }
+                    }
+                }
+                _ => {}
+            }
+            for x in o.values() {
+                collect_sources(x, out)?;
+            }
+        }
+        Value::Array(a) => {
+            for x in a {
+                collect_sources(x, out)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Whether `v` is a constant or a list of constants; text ones go to `out`.
+fn constant_strings(v: &serde_json::Value, out: &mut Vec<String>) -> bool {
+    match v["class"].as_str() {
+        Some("CONSTANT") => {
+            if v["value"]["type"]["id"] == "VARCHAR" {
+                if let Some(s) = v["value"]["value"].as_str() {
+                    out.push(s.to_string());
+                }
+            }
+            true
+        }
+        Some("FUNCTION") if v["function_name"] == "list_value" => {
+            v["children"].as_array().is_some_and(|c| c.iter().all(|x| constant_strings(x, out)))
+        }
+        _ => false,
+    }
+}
+
+/// Whether `name` is on another computer: a URL or a network share. Reading
+/// one would reach the network, or send this computer's sign-in to a share.
+fn is_remote(name: &str) -> bool {
+    let n = name.replace('\\', "/").to_lowercase();
+    // `\\?\C:\...` is a local path written the long way.
+    let local_long = n.starts_with("//?/") && !n.starts_with("//?/unc/");
+    n.contains("://") || (n.starts_with("//") && !local_long)
+}
+
+/// A network path, `\\server\share\...`, written the way a project folder
+/// on a share is stored (`\\?\UNC\server\share\...`) or plainly.
+fn share_key(p: &str) -> String {
+    let n = p.replace('\\', "/").to_lowercase();
+    let n = n.strip_prefix("//?/unc/").map(|r| format!("//{r}")).unwrap_or(n);
+    n.trim_end_matches('/').to_string()
+}
+
+/// The files on disk a source name stands for: every match of a glob, or
+/// the first folder in `search` that has a relative name, as DuckDB does.
+fn source_files(conn: &Connection, name: &str, search: &[String]) -> Result<Vec<PathBuf>> {
+    if is_remote(name) {
+        // A share inside the project (the project itself lives there) is fine.
+        let key = share_key(name);
+        let inside = search.iter().any(|f| {
+            let f = share_key(f);
+            key == f || key.starts_with(&format!("{f}/"))
+        });
+        if !inside {
+            return Err(Error::Other(format!("frds only reads files on this computer or in the project, not {name}.")));
         }
     }
-    false
+    let p = Path::new(name);
+    let bases: Vec<PathBuf> = if p.is_absolute() || is_remote(name) {
+        vec![p.to_path_buf()]
+    } else {
+        search.iter().map(|f| Path::new(f).join(name)).collect()
+    };
+    if name.contains(['*', '?', '[']) {
+        let mut out = Vec::new();
+        for b in bases {
+            let mut stmt = conn.prepare("SELECT file FROM glob(?::VARCHAR)")?;
+            let files = stmt.query_map([b.to_string_lossy()], |r| r.get::<_, String>(0))?;
+            for f in files {
+                out.push(PathBuf::from(f?));
+            }
+        }
+        return Ok(out);
+    }
+    Ok(bases.into_iter().find(|b| b.is_file()).into_iter().collect())
 }
 
 fn is_csv_conversion_error(e: &Error) -> bool {
@@ -204,9 +329,6 @@ fn single_query(sql: &str) -> Result<String> {
     let sql = sql.trim().trim_end_matches(';').trim();
     if sql.is_empty() {
         return Err(Error::Other("the query is empty".into()));
-    }
-    if has_statement_break(sql) {
-        return Err(Error::Other("Run one query at a time.".into()));
     }
     let first = sql.trim_start_matches('(').split_whitespace().next().unwrap_or("").to_ascii_uppercase();
     if !matches!(first.as_str(), "SELECT" | "WITH" | "FROM" | "VALUES" | "PIVOT" | "UNPIVOT" | "TABLE") {
@@ -377,11 +499,22 @@ impl Engine {
     /// so `SELECT * FROM 'raw/crsp_*.parquet'` works. The result can be paged
     /// with `rows` under the key in the returned `path`.
     pub fn query(&self, root: &Path, folders: &[String], sql: &str) -> Result<DatasetInfo> {
+        self.query_with(root, folders, sql, &|_| Ok(()))
+    }
+
+    /// `query`, calling `allow` first on every file the query would read, so
+    /// a file that is only in the cloud is not downloaded without asking.
+    pub fn query_with(&self, root: &Path, folders: &[String], sql: &str, allow: &dyn Fn(&Path) -> Result<()>) -> Result<DatasetInfo> {
         let sql = single_query(sql)?;
         let conn = self.connection()?;
         // Relative file names are looked up in each project folder in turn.
         let mut search: Vec<String> = vec![root.to_string_lossy().into_owned()];
         search.extend(folders.iter().filter(|f| Path::new(f) != root).cloned());
+        for name in query_sources(&conn, &sql)? {
+            for f in source_files(&conn, &name, &search)? {
+                allow(&f)?;
+            }
+        }
         conn.execute_batch(&format!("SET file_search_path = {}", literal(&search.join(","))))?;
         match self.store_result(&conn, &sql, Format::Query) {
             // A CSV column changed type after the rows DuckDB sampled: read
@@ -394,18 +527,36 @@ impl Engine {
     /// The rows of an open file that match `filter` (a SQL condition), sorted
     /// by a column. The result can be paged under the key in `path`.
     pub fn view(&self, path: &Path, filter: Option<&str>, sort: Option<(&str, bool)>) -> Result<DatasetInfo> {
+        self.view_with(path, filter, sort, &|_| Ok(()))
+    }
+
+    /// `view`, calling `allow` first on every file it would read: the open
+    /// file when it is read in place, and any the filter names.
+    pub fn view_with(
+        &self,
+        path: &Path,
+        filter: Option<&str>,
+        sort: Option<(&str, bool)>,
+        allow: &dyn Fn(&Path) -> Result<()>,
+    ) -> Result<DatasetInfo> {
         let (relation, info) = self.relation(path)?;
         let mut sql = format!("SELECT * FROM {relation}");
         if let Some(f) = filter.map(str::trim).filter(|f| !f.is_empty()) {
-            if has_statement_break(f) {
-                return Err(Error::Other("a filter is a single condition, without semicolons".into()));
-            }
             sql.push_str(&format!(" WHERE ({f})"));
         }
         if let Some((col, desc)) = sort {
             sql.push_str(&format!(" ORDER BY {} {} NULLS LAST", ident(col), if desc { "DESC" } else { "ASC" }));
         }
         let conn = self.connection()?;
+        let search = path.parent().map(|d| vec![d.to_string_lossy().into_owned()]).unwrap_or_default();
+        for name in query_sources(&conn, &sql).map_err(|e| match e {
+            Error::Other(m) if m.contains("one query") => Error::Other("A filter is a single condition, without semicolons.".into()),
+            e => e,
+        })? {
+            for f in source_files(&conn, &name, &search)? {
+                allow(&f)?;
+            }
+        }
         let mut out = self.store_result(&conn, &sql, info.format)?;
         out.file_size = info.file_size;
         Ok(out)
@@ -415,8 +566,9 @@ impl Engine {
     fn store_result(&self, conn: &Connection, sql: &str, format: Format) -> Result<DatasetInfo> {
         let table = self.fresh_table_name();
         // Wrapping the query in CREATE TABLE AS means only a query is accepted,
-        // never a statement that writes files or changes settings.
-        conn.execute_batch(&format!("CREATE TABLE {table} AS {sql}"))?;
+        // never a statement that writes files or changes settings, and a
+        // prepared statement is only ever one statement.
+        conn.execute(&format!("CREATE TABLE {table} AS {sql}"), [])?;
         let summary = describe(conn, &table).and_then(|columns| {
             let n: i64 = conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))?;
             Ok((columns, n))
@@ -729,6 +881,95 @@ mod tests {
         assert!(e.query(dir.path(), &[], "INSTALL httpfs").is_err());
         assert!(!out.exists());
         assert!(e.query(dir.path(), &[], "SELECT ';' AS semicolon").is_ok());
+
+        // A quote in a comment once hid a second statement from the check.
+        let hidden = format!("SELECT 1 AS a -- '\n; {copy}; SELECT 1 AS b -- '");
+        assert!(e.query(dir.path(), &[], &hidden).is_err());
+        let hidden = format!("SELECT 1 AS a /* ' */; {copy}");
+        assert!(e.query(dir.path(), &[], &hidden).is_err());
+        assert!(e.query(dir.path(), &[], &format!("SELECT * FROM query('{}')", copy.replace('\'', "''"))).is_err());
+        assert!(!out.exists());
+
+        // Nor can a filter on an open file.
+        let data = write_fixture(dir.path(), "d.csv", 3);
+        e.open(&data).unwrap();
+        assert!(e.view(&data, Some(&format!("true -- '\n); {copy}; SELECT (1")), None).is_err());
+        assert!(!out.exists());
+    }
+
+    #[test]
+    fn finds_every_file_a_query_reads() {
+        let e = engine();
+        let conn = e.connection().unwrap();
+        let sources = |sql: &str| query_sources(&conn, sql);
+        assert_eq!(
+            sources("SELECT * FROM \"raw/x.csv\" JOIN read_csv($$a.csv$$, header = true) USING (k) WHERE k IN (FROM read_parquet(['b.parquet', 'c/*.parquet']))").unwrap(),
+            ["a.csv", "b.parquet", "c/*.parquet", "raw/x.csv"]
+        );
+        assert_eq!(sources("SELECT 1 -- 'x.csv'").unwrap(), Vec::<String>::new());
+        assert_eq!(sources("FROM range(3), (SELECT unnest([1, 2]))").unwrap(), Vec::<String>::new());
+        assert!(sources("SELECT * FROM read_csv('raw/x' || '.csv')").is_err());
+        assert!(sources("SELECT * FROM read_text(concat('a', '.txt'))").is_err());
+        assert!(sources("SELECT 1; SELECT 2").is_err());
+    }
+
+    /// A file that is only in the cloud is refused by name, by glob, in
+    /// another project folder, or behind `**/`, unless downloads are allowed.
+    #[cfg(windows)]
+    #[test]
+    fn a_query_may_not_read_a_cloud_file() {
+        use crate::cloud::check_read;
+        use crate::settings::CloudFiles;
+        use std::os::windows::ffi::OsStrExt;
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::fs::create_dir(b.path().join("raw")).unwrap();
+        let f = b.path().join("raw").join("c.csv");
+        std::fs::write(&f, "x
+1
+").unwrap();
+        let e = engine();
+        let folders = vec![b.path().to_string_lossy().into_owned()];
+        let run = |sql: &str, policy| e.query_with(a.path(), &folders, sql, &|p| check_read(p, policy, false));
+        assert!(run("SELECT * FROM 'raw/c.csv'", CloudFiles::Ask).is_ok());
+        let wide: Vec<u16> = f.as_os_str().encode_wide().chain([0]).collect();
+        unsafe { windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(wide.as_ptr(), 0x1000) };
+        for sql in ["SELECT * FROM 'raw/c.csv'", r"FROM read_csv($$RAW\C.CSV$$)", "FROM \"**/*.csv\"", "SELECT 1 WHERE EXISTS (FROM 'raw/*.csv')"] {
+            for policy in [CloudFiles::Ask, CloudFiles::Never] {
+                let err = run(sql, policy).unwrap_err();
+                assert!(err.to_string().starts_with("cloud-only:"), "{sql}: {err}");
+            }
+        }
+        assert!(run("SELECT * FROM 'raw/c.csv'", CloudFiles::Open).is_ok());
+        unsafe { windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(wide.as_ptr(), 0x80) };
+    }
+
+    #[test]
+    fn queries_ask_before_reading_each_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        std::fs::create_dir(dir.path().join("raw")).unwrap();
+        write_fixture(&dir.path().join("raw"), "a_2020.parquet", 3);
+        write_fixture(&dir.path().join("raw"), "a_2021.parquet", 3);
+        let seen = Mutex::new(Vec::new());
+        let note = |p: &Path| {
+            seen.lock().unwrap().push(p.file_name().unwrap().to_string_lossy().into_owned());
+            Ok(())
+        };
+        e.query_with(dir.path(), &[], "SELECT * FROM \"raw/a_*.parquet\"", &note).unwrap();
+        let mut got = seen.lock().unwrap().clone();
+        got.sort();
+        assert_eq!(got, ["a_2020.parquet", "a_2021.parquet"]);
+
+        // A refusal stops the query.
+        let refuse = |_: &Path| Err(Error::CloudOnly("x".into()));
+        assert!(e.query_with(dir.path(), &[], "FROM read_parquet($$raw/a_2020.parquet$$)", &refuse).is_err());
+        assert!(e.query_with(dir.path(), &[], "SELECT 42", &refuse).is_ok());
+
+        // Network shares and URLs are never touched.
+        for name in ["//server/share/x.csv", "\\\\server\\share\\x.csv", "https://example.com/x.csv"] {
+            let e2 = e.query(dir.path(), &[], &format!("SELECT * FROM '{name}'")).unwrap_err();
+            assert!(e2.to_string().contains("on this computer"), "{name}: {e2}");
+        }
     }
 
     #[test]
