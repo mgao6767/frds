@@ -279,6 +279,28 @@ def run(app, demo, shared):
     app.js("[...document.querySelectorAll('.hit')].find(h => h.querySelector('strong').innerText === '04_tables.do').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))")
     c("opening a result highlights the words", app.wait("document.querySelectorAll('.tab-body:not([hidden]) mark.find-hit').length >= 1", 20))
     c("with a bar to step through them", app.wait("/of \\d+|\\d+ of \\d+/.test(document.querySelector('.tab-body:not([hidden]) .find-bar')?.innerText || '')"))
+    # Typing in the search box: a result arriving between words must not
+    # undo what was typed since, or eat the space.
+    box = ".tab-body:not([hidden]) .search.big"
+    app.type(".toolbar-search", "leverage")
+    app.key(".toolbar-search", "Enter")
+    app.wait(f"!!document.querySelector({json.dumps(box)})")
+    app.js(f"document.querySelector({json.dumps(box)}).focus()")
+    app.type(box, "")
+    for piece in ["rea", "d ", "csv"]:
+        app.cdp("Input.insertText", {"text": piece})
+        time.sleep(0.6)
+    c("typing keeps every letter and space while results arrive",
+      app.js(f"document.querySelector({json.dumps(box)}).value") == "read csv")
+    # A word inside a longer name: `stata` in pd.read_stata.
+    app.type(box, "stata")
+    c("words inside names in code are found", app.wait(
+        "[...document.querySelectorAll('.hit strong')].some(s => s.innerText === '02_merge.py')", 20))
+    c("with the line they are on", app.wait(
+        "[...document.querySelectorAll('.hit')].some(h => h.innerText.includes('02_merge.py') && h.querySelector('.hit-snippet mark')?.innerText.toLowerCase() === 'stata')"))
+    app.js("[...document.querySelectorAll('.hit')].find(h => h.querySelector('strong').innerText === '02_merge.py').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))")
+    c("and highlighted in the file", app.wait(
+        "[...document.querySelectorAll('.tab-body:not([hidden]) mark.find-hit')].some(m => m.innerText === 'stata')", 20))
     app.type(".toolbar-search", "var:permno")
     app.key(".toolbar-search", "Enter")
     app.wait("[...document.querySelectorAll('.hit strong')].some(s => s.innerText === 'crsp_msf.csv')", 20)

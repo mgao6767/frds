@@ -26,7 +26,7 @@ use crate::meta::{self, DataMeta, Variable};
 use crate::settings::Settings;
 
 /// Bump when the schema changes; an older index is then rebuilt from scratch.
-const VERSION: i64 = 3;
+const VERSION: i64 = 4;
 
 const SCHEMA: &str = "
 PRAGMA journal_mode = WAL;
@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS papers (
     pages INTEGER
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5(
-    name, vars, body, note,
+    name, vars, body, note, parts,
     tokenize = \"porter unicode61 tokenchars '_'\"
 );
 ";
@@ -476,9 +476,10 @@ impl Index {
             )?;
         }
         let rel = f.path.strip_prefix(root).unwrap_or(&f.path).to_string_lossy().into_owned();
+        let parts = search::parts_of(&format!("{rel}\n{}\n{}", c.vars_text, c.body));
         tx.execute(
-            "INSERT INTO docs (rowid, name, vars, body, note) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![id, words_of(&rel), c.vars_text, c.body, note],
+            "INSERT INTO docs (rowid, name, vars, body, note, parts) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![id, words_of(&rel), c.vars_text, c.body, note, parts],
         )?;
         tx.commit()?;
         Ok(())
@@ -488,10 +489,16 @@ impl Index {
     pub fn set_note_text(&self, path: &str, note: &str) -> Result<()> {
         let db = self.db.lock().unwrap();
         if let Some(id) = db.query_row("SELECT id FROM files WHERE path = ?1", [path], |r| r.get::<_, i64>(0)).optional()? {
-            let (name, vars, body): (String, String, String) =
-                db.query_row("SELECT name, vars, body FROM docs WHERE rowid = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            let (name, vars, body, parts): (String, String, String, String) = db.query_row(
+                "SELECT name, vars, body, parts FROM docs WHERE rowid = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )?;
             db.execute("DELETE FROM docs WHERE rowid = ?1", [id])?;
-            db.execute("INSERT INTO docs (rowid, name, vars, body, note) VALUES (?1, ?2, ?3, ?4, ?5)", params![id, name, vars, body, note])?;
+            db.execute(
+                "INSERT INTO docs (rowid, name, vars, body, note, parts) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![id, name, vars, body, note, parts],
+            )?;
         }
         Ok(())
     }

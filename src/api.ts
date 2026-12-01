@@ -400,13 +400,29 @@ const TEXT = /\.(txt|md|log|smcl|bib|yaml|yml|toml|ini|cfg|xml|html|htm)$/i;
  * (without a trailing `*`) and the arguments of var:, uses:, reads: and
  * writes:. Lower case, longest first.
  */
+/**
+ * The start every form of a word shares, so that highlighting finds what the
+ * search found: search matches "returns" to "returned" and "winsorize" to
+ * "winsorizing". Words are matched anywhere in the text, so the stem is
+ * enough. Short words are kept whole.
+ */
+export function stem(word: string): string {
+  // Names such as ret_lag or x2 are code, not English.
+  if (!/^[a-z]+$/.test(word)) return word;
+  for (const end of ["ing", "ies", "ed", "es", "ly", "s", "e"]) {
+    if (word.endsWith(end) && word.length - end.length >= 4) return word.slice(0, -end.length);
+  }
+  return word;
+}
+
 export function findWords(query: string): string[] {
   const out = new Set<string>();
   for (const m of query.matchAll(/(\w+:)?("[^"]*"|\S+)/g)) {
     const op = m[1]?.slice(0, -1).toLowerCase();
     const arg = m[2].replace(/^"|"$/g, "").replace(/\*+$/, "").toLowerCase();
     if (arg.length < 2) continue;
-    if (!op || op === "text" || op === "var" || op === "uses") out.add(arg);
+    if (!op || op === "text") out.add(stem(arg));
+    else if (op === "var" || op === "uses") out.add(arg);
     else if (op === "reads" || op === "writes") out.add(baseName(arg));
   }
   return [...out].sort((a, b) => b.length - a.length);

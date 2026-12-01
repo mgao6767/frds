@@ -18,6 +18,9 @@ frds follows [semantic versioning](https://semver.org). The version is set in `p
 - Right-click menus on files, folders, tabs and search results: open to the side, show in lineage, query a file, reveal in File Explorer, open in the default app (only for data, documents and images; other types could run code), copy paths.
 - Tabs can be dragged to reorder them, into another pane, or to a pane's right edge to split the window (up to three panes). Files can be dragged from the side bar too.
 - Search results can be grouped by kind, folder, file type or project folder, and sorted by relevance, name, date or size.
+- Search finds words inside names in code: `lag` finds `ret_lag`, `mkt` finds `logMktCap`, with the line shown in the result. The index is rebuilt once to add this.
+- Typing quickly in the search box no longer loses letters or the space after a word when results arrive.
+- Words highlighted in a file opened from search include their other forms, as search matches them: `returns` also marks `returned`.
 - Opening a search result highlights the words searched for: in code and text (with a bar to step through them), in PDFs, Markdown, notebooks and HTML, and the matching columns of a dataset.
 - HTML files are rendered, without scripts, forms or anything from the internet.
 - Path variables: links built from macros or variables such as Stata's `$root` resolve once frds is told what they stand for, and frds suggests a value from the files that exist. Scripts are never run.

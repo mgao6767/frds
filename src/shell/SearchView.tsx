@@ -69,7 +69,16 @@ export default function SearchView({ query, onQuery }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const input = useRef<HTMLInputElement>(null);
 
-  useEffect(() => setDraft(query), [query]);
+  // The tab keeps the last query searched, so it survives switching tabs. Take
+  // it into the box only when it comes from elsewhere (a smart folder, the
+  // toolbar): echoing back our own report would undo what was typed since,
+  // and drop the space after a word.
+  const reported = useRef(query);
+  useEffect(() => {
+    if (query === reported.current) return;
+    reported.current = query;
+    setDraft(query);
+  }, [query]);
   useEffect(() => input.current?.focus(), []);
 
   // Search as the person types, a moment after they stop.
@@ -77,6 +86,10 @@ export default function SearchView({ query, onQuery }: Props) {
     const q = draft.trim();
     if (!q) {
       setHits(null);
+      if (reported.current) {
+        reported.current = "";
+        onQuery("");
+      }
       return;
     }
     let live = true;
@@ -88,6 +101,7 @@ export default function SearchView({ query, onQuery }: Props) {
           setHits(h);
           setError(null);
           setTook(performance.now() - start);
+          reported.current = q;
           onQuery(q);
         })
         .catch((e) => live && setError(errorMessage(e)));

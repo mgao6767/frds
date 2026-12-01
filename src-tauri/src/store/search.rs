@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 
 use super::{Index, Scope};
@@ -133,6 +133,78 @@ fn fts_query(words: &[String]) -> String {
         .join(" AND ")
 }
 
+/// The words inside names such as `ret_lag`, `logMktCap` or `HTTPServer`,
+/// lower case, sorted and without repeats, for the `parts` column. The
+/// tokenizer keeps `ret_lag` whole, so without these `lag` would not match.
+pub(super) fn parts_of(text: &str) -> String {
+    let mut out = std::collections::BTreeSet::new();
+    for name in text.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
+        let pieces = pieces(name);
+        if pieces.len() > 1 {
+            out.extend(pieces);
+        }
+    }
+    out.into_iter().collect::<Vec<_>>().join(" ")
+}
+
+/// A name cut where a separator, a digit or a change of case starts a new
+/// word: `logMktCap` gives log, mkt, cap; `HTTPServer` gives http, server.
+fn pieces(name: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for run in name.split(|c: char| c == '_' || c.is_numeric()) {
+        let chars: Vec<char> = run.chars().collect();
+        let mut start = 0;
+        for i in 1..chars.len() {
+            let (a, b) = (chars[i - 1], chars[i]);
+            let next_lower = chars.get(i + 1).is_some_and(|c| c.is_lowercase());
+            if (a.is_lowercase() && b.is_uppercase()) || (a.is_uppercase() && b.is_uppercase() && next_lower) {
+                out.push(chars[start..i].iter().collect::<String>().to_lowercase());
+                start = i;
+            }
+        }
+        if start < chars.len() {
+            out.push(chars[start..].iter().collect::<String>().to_lowercase());
+        }
+    }
+    out
+}
+
+/// The first line of `body` with one of `words` in it, the words marked
+/// with « and », for results whose only match is inside a longer name.
+fn line_snippet(body: &str, words: &[String]) -> Option<String> {
+    let words: Vec<String> = words.iter().map(|w| w.trim_end_matches('*').to_lowercase()).filter(|w| !w.is_empty() && !glob(w)).collect();
+    for line in body.lines() {
+        let lower = line.to_lowercase();
+        // Lower-casing can change byte lengths; mark only lines where it does not.
+        if lower.len() != line.len() {
+            continue;
+        }
+        let mut spans: Vec<(usize, usize)> = Vec::new();
+        for w in &words {
+            spans.extend(lower.match_indices(w.as_str()).map(|(i, m)| (i, i + m.len())));
+        }
+        if spans.is_empty() {
+            continue;
+        }
+        spans.sort();
+        let (mut text, mut at) = (String::new(), 0);
+        for (s, e) in spans {
+            if s < at || !line.is_char_boundary(s) || !line.is_char_boundary(e) {
+                continue;
+            }
+            text.push_str(&line[at..s]);
+            text.push('«');
+            text.push_str(&line[s..e]);
+            text.push('»');
+            at = e;
+        }
+        text.push_str(&line[at..]);
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        return Some(text.chars().take(200).collect());
+    }
+    None
+}
+
 fn glob(word: &str) -> bool {
     word.contains(['*', '?'])
 }
@@ -188,11 +260,11 @@ impl Index {
 
             let fts = fts_query(&q.words);
             let mut stmt = db.prepare(&format!(
-                "SELECT d.rowid, bm25(docs, 10.0, 6.0, 1.0, 3.0),
+                "SELECT d.rowid, bm25(docs, 10.0, 6.0, 1.0, 3.0, 1.0),
                         snippet(docs, 2, '«', '»', '…', 14), snippet(docs, 3, '«', '»', '…', 14), snippet(docs, 1, '«', '»', '…', 10)
                  FROM docs d JOIN files f ON f.id = d.rowid
                  WHERE docs MATCH ?1 AND f.folder_id IN {ids}
-                 ORDER BY bm25(docs, 10.0, 6.0, 1.0, 3.0) LIMIT 5000"
+                 ORDER BY bm25(docs, 10.0, 6.0, 1.0, 3.0, 1.0) LIMIT 5000"
             ))?;
             let rows = stmt.query_map([&fts], |r| {
                 Ok((r.get::<_, i64>(0)?, r.get::<_, f64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?))
@@ -322,9 +394,13 @@ impl Index {
             hit.exact = exact.contains_key(&id);
             hit.matches = matches;
             hit.snippet = snippet.remove(&id);
+            if hit.snippet.is_none() && score.contains_key(&id) {
+                // The match is inside a longer name, which FTS cannot mark.
+                let body: Option<String> = db.query_row("SELECT body FROM docs WHERE rowid = ?1", [id], |r| r.get(0)).optional()?;
+                hit.snippet = body.and_then(|b| line_snippet(&b, &q.words));
+            }
             hit.lines = lines.remove(&id).unwrap_or_default().into_iter().take(5).collect();
             out.push(hit);
-            let _ = score.get(&id);
         }
         Ok(out)
     }
@@ -490,6 +566,35 @@ mod tests {
         assert!(h[0].exact && h[0].name == "funda_clean.csv");
         assert!(names(&index.search(&scope, "total_assets", &none, 20).unwrap()).contains(&"msf.csv".to_string()));
         assert!(index.search(&scope, "\"**", &none, 20).unwrap().is_empty() || true);
+    }
+
+    #[test]
+    fn words_inside_names_in_code_are_found() {
+        let dir = project();
+        write(dir.path(), "code/size.py", b"import numpy as np\n\nlogMktCap = np.log(df.mkt_cap)\nHTTPServer = None\n");
+        let (index, scope) = indexed(&[dir.path()]);
+        let none = |_: &str| Vec::<String>::new();
+        let s = |q: &str| names(&index.search(&scope, q, &none, 20).unwrap());
+        // Parts of snake_case names, as the last word and as an earlier one.
+        assert_eq!(s("lag"), ["clean.py"]);
+        assert_eq!(s("lag shift"), ["clean.py"]);
+        assert!(s("excess").contains(&"excess.do".to_string()));
+        // Parts of camelCase names, including a run of capitals.
+        assert_eq!(s("mkt cap"), ["size.py"]);
+        assert_eq!(s("server"), ["size.py"]);
+        // The whole name still matches.
+        assert_eq!(s("logmktcap"), ["size.py"]);
+        // A match inside a name shows the line it is on.
+        let h = index.search(&scope, "lag", &none, 20).unwrap();
+        let snip = h[0].snippet.as_deref().unwrap();
+        assert!(snip.contains("ret_«lag»"), "{snip}");
+        let h = index.search(&scope, "cap", &none, 20).unwrap();
+        assert_eq!(h[0].snippet.as_deref(), Some("logMkt«Cap» = np.log(df.mkt_«cap»)"));
+    }
+
+    #[test]
+    fn parts_of_names() {
+        assert_eq!(parts_of("ret_lag logMktCap HTTPServer x ret12m plain"), "cap http lag log m mkt ret server");
     }
 
     #[test]
