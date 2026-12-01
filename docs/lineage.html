@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en" data-palette="ivy">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Lineage and go to definition · frds guide</title>
+<meta name="description" content="See which scripts read and write which files, follow a column, and go to where a name is defined.">
+<meta property="og:title" content="Lineage and go to definition · frds guide">
+<meta property="og:description" content="See which scripts read and write which files, follow a column, and go to where a name is defined.">
+<meta property="og:image" content="https://frds.io/img/banner-light.png">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="preload" href="/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="/index.html" aria-label="frds, Financial Research Data Services, home">
+      <img src="/img/mark.png" alt="" width="30" height="30">
+      <span class="brand-name">frds</span>
+      <span class="brand-full">Financial Research<br>Data Services</span>
+    </a>
+    <button class="menu-button" type="button" popovertarget="site-menu" aria-controls="site-menu">
+      <span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span>
+    </button>
+    <nav aria-label="Site">
+      <ul id="site-menu" class="site-menu" popover="auto">
+        <li><a href="/index.html#features">Features</a></li>
+        <li><a href="/docs/index.html" aria-current="page">Guide</a></li>
+        <li><a href="https://github.com/mgao6767/frds">GitHub</a></li>
+        <li class="menu-cta"><a class="button ink small" href="/download.html">Download</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+<div class="wrap docs-shell">
+  <nav class="docs-nav" aria-label="Guide">
+    <h2>Guide</h2>
+    <ol>
+      <li><a href="/docs/index.html">Overview</a></li>
+      <li><a href="/docs/getting-started.html">Getting started</a></li>
+      <li><a href="/docs/search.html">Search</a></li>
+      <li><a href="/docs/datasets.html">Datasets and queries</a></li>
+      <li><a href="/docs/lineage.html" aria-current="page">Lineage and go to definition</a></li>
+      <li><a href="/docs/languages.html">Languages</a></li>
+      <li><a href="/docs/plugins.html">Plugins</a></li>
+    </ol>
+  </nav>
+  <main id="main" class="docs-main">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/index.html">Guide</a><span>Lineage and go to definition</span></nav>
+    <article class="prose">
+<h1>Lineage and go to definition</h1>
+
+<h2 id="which-scripts-read-and-write-which-files">Which scripts read and write which files</h2>
+<p>frds reads Stata do-files, Python scripts, Jupyter notebooks, R, SQL, Julia and LaTeX files and finds the files they read and write: <code>use</code>, <code>merge</code>, <code>save</code>, <code>pd.read_csv</code>, <code>to_parquet</code>, <code>fread</code>, <code>saveRDS</code>, <code>COPY ... TO</code>, <code>CSV.write</code> and many more. It works this out from the text of the scripts. Stata <code>do</code>, <code>run</code> and <code>include</code> count as reading the do-file they run, and a <code>.tex</code> file reads the tables, figures and bibliographies it includes.</p>
+<p>Each dataset shows the scripts that create and use it. Each script lists its inputs and outputs and the columns it sets, and flags files that don't exist.</p>
+
+<h2 id="the-lineage-tab">The Lineage tab</h2>
+<figure class="shot"><div class="shot">
+<button class="shot-open" type="button" popovertarget="zoom-lineage-2" aria-label="Enlarge: The lineage graph following the column ret: the files that have it, the scripts that pass it on or set it, and the files they write."><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/img/lineage-dark-1280.webp 1280w, /img/lineage-dark-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw">
+  <img src="/img/lineage-light-1280.webp" srcset="/img/lineage-light-1280.webp 1280w, /img/lineage-light-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw" width="1280" height="800" alt="The lineage graph following the column ret: the files that have it, the scripts that pass it on or set it, and the files they write." loading="lazy" decoding="async">
+</picture></button>
+<span class="shot-hint" aria-hidden="true">Click to enlarge</span>
+<div id="zoom-lineage-2" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-lineage-2" popovertargetaction="hide">Close</button>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/img/lineage-dark-1280.webp 1280w, /img/lineage-dark-2560.webp 2560w" sizes="96vw">
+  <img src="/img/lineage-light-1280.webp" srcset="/img/lineage-light-1280.webp 1280w, /img/lineage-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The lineage graph following the column ret: the files that have it, the scripts that pass it on or set it, and the files they write." loading="lazy" decoding="async">
+</picture>
+</div>
+</div></figure>
+<p>The Lineage button, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>, starts from the file in the active tab and draws what leads to it and what follows from it, one, two or all steps away. The side panel says what a change would affect ("if this changes, 2 scripts and 3 outputs are affected") and what the file depends on. <strong>Whole project</strong> draws everything, from raw data through scripts to tables, figures and the paper.</p>
+<p>The side panel also lists broken links (scripts reading files that don't exist), orphans (datasets no script uses), datasets that look like the same data saved twice, and variables that appear under different names.</p>
+
+<h3>Follow a column</h3>
+<p>Type a column name in the focus box, or choose "Show in lineage" on a variable, to see the datasets that have it, the scripts that set, change, use or pass it on, and every line that names it.</p>
+
+<h2 id="path-variables">Path variables</h2>
+<p>Paths are worked out from literal strings, Stata globals, locals and <code>cd</code>, and simple Python, R and Julia variables, <code>os.path.join</code>, <code>pathlib</code>, <code>file.path</code>, <code>joinpath</code> and <code>here()</code>. When a path can't be fully resolved, for example a <code>global root</code> pointing at a co-author's Dropbox, frds links on the trailing folder and file name and marks the link as uncertain.</p>
+<p>Tell frds what <code>root</code> stands for on your computer, in <strong>Index ▸ Path Variables…</strong> or the Lineage panel, and those links resolve exactly. frds suggests the folder when the rest of a path matches one file.</p>
+<p>Master do-files often pick the folder by computer (<code>if c(username) == "..." global root ...</code>). With "Use this computer's details to work out paths" turned on in Settings, frds answers <code>c(username)</code>, <code>c(hostname)</code>, environment variables, <code>Path.home()</code>, <code>os.getenv</code>, <code>Sys.getenv</code> and <code>~</code> from this computer and follows the branch for it. It is off by default.</p>
+
+<h2 id="definition">Go to definition</h2>
+<figure class="shot"><div class="shot">
+<button class="shot-open" type="button" popovertarget="zoom-script-3" aria-label="Enlarge: A Stata do-file with the files it reads and writes and the column it sets listed beside the code."><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/img/script-dark-1280.webp 1280w, /img/script-dark-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw">
+  <img src="/img/script-light-1280.webp" srcset="/img/script-light-1280.webp 1280w, /img/script-light-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw" width="1280" height="800" alt="A Stata do-file with the files it reads and writes and the column it sets listed beside the code." loading="lazy" decoding="async">
+</picture></button>
+<span class="shot-hint" aria-hidden="true">Click to enlarge</span>
+<div id="zoom-script-3" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-script-3" popovertargetaction="hide">Close</button>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/img/script-dark-1280.webp 1280w, /img/script-dark-2560.webp 2560w" sizes="96vw">
+  <img src="/img/script-light-1280.webp" srcset="/img/script-light-1280.webp 1280w, /img/script-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Stata do-file with the files it reads and writes and the column it sets listed beside the code." loading="lazy" decoding="async">
+</picture>
+</div>
+</div></figure>
+<p>In a script, <kbd>Ctrl</kbd>+click a name, or click it and press <kbd>F12</kbd>, to open where it is defined:</p>
+<ol>
+  <li>a function, program or table the script defines;</li>
+  <li>otherwise, the last line above where the script gave the name a value: an assignment, parameter, loop variable, import alias, Stata <code>local</code>, <code>global</code> or <code>tempfile</code>, or a column set;</li>
+  <li>otherwise, every definition in the project, nearest first.</li>
+</ol>
+<p>Right-clicking a name also offers to show it in lineage or search for it.</p>
+
+    </article>
+    <nav class="pager" aria-label="Previous and next page"><a class="prev" href="/docs/datasets.html"><small>Previous</small>Datasets and queries</a><a class="next" href="/docs/languages.html"><small>Next</small>Languages</a></nav>
+  </main>
+  <aside class="docs-toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#which-scripts-read-and-write-which-files">Which scripts read and write which files</a></li><li><a href="#the-lineage-tab">The Lineage tab</a></li><li><a href="#path-variables">Path variables</a></li></ul></aside>
+</div>
+
+<footer class="site-footer">
+  <div class="wrap footer-grid">
+    <div class="footer-brand">
+      <a class="brand" href="/index.html"><img src="/img/mark.png" alt="" width="30" height="30"><span class="brand-name">frds</span></a>
+      <p>Financial Research Data Services. A desktop workspace for empirical research projects.</p>
+    </div>
+    <nav aria-label="Product">
+      <h2>Product</h2>
+      <ul>
+        <li><a href="/index.html#features">Features</a></li>
+        <li><a href="/download.html">Download</a></li>
+        <li><a href="/index.html#editions">Lite and Pro</a></li>
+      </ul>
+    </nav>
+    <nav aria-label="Guide">
+      <h2>Guide</h2>
+      <ul>
+        <li><a href="/docs/getting-started.html">Getting started</a></li>
+        <li><a href="/docs/search.html">Search</a></li>
+        <li><a href="/docs/lineage.html">Lineage</a></li>
+        <li><a href="/docs/plugins.html">Plugins</a></li>
+      </ul>
+    </nav>
+    <nav aria-label="Project">
+      <h2>Project</h2>
+      <ul>
+        <li><a href="https://github.com/mgao6767/frds">Source on GitHub</a></li>
+        <li><a href="https://github.com/mgao6767/frds/issues">Report a problem</a></li>
+        <li><a href="/python.html">frds Python package</a></li>
+      </ul>
+    </nav>
+  </div>
+  <div class="wrap footer-base">
+    <p>© 2020–2026 Mingze Gao. frds Lite is open source under the MIT licence.</p>
+    <p>Screenshots show a made-up demo project. All data in them are synthetic.</p>
+  </div>
+</footer>
+</body>
+</html>

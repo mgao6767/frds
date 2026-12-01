@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en" data-palette="ivy">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Getting started · frds guide</title>
+<meta name="description" content="Open a project in frds: folders, tabs, indexing and settings.">
+<meta property="og:title" content="Getting started · frds guide">
+<meta property="og:description" content="Open a project in frds: folders, tabs, indexing and settings.">
+<meta property="og:image" content="https://frds.io/img/banner-light.png">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="preload" href="/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="/index.html" aria-label="frds, Financial Research Data Services, home">
+      <img src="/img/mark.png" alt="" width="30" height="30">
+      <span class="brand-name">frds</span>
+      <span class="brand-full">Financial Research<br>Data Services</span>
+    </a>
+    <button class="menu-button" type="button" popovertarget="site-menu" aria-controls="site-menu">
+      <span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span>
+    </button>
+    <nav aria-label="Site">
+      <ul id="site-menu" class="site-menu" popover="auto">
+        <li><a href="/index.html#features">Features</a></li>
+        <li><a href="/docs/index.html" aria-current="page">Guide</a></li>
+        <li><a href="https://github.com/mgao6767/frds">GitHub</a></li>
+        <li class="menu-cta"><a class="button ink small" href="/download.html">Download</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+<div class="wrap docs-shell">
+  <nav class="docs-nav" aria-label="Guide">
+    <h2>Guide</h2>
+    <ol>
+      <li><a href="/docs/index.html">Overview</a></li>
+      <li><a href="/docs/getting-started.html" aria-current="page">Getting started</a></li>
+      <li><a href="/docs/search.html">Search</a></li>
+      <li><a href="/docs/datasets.html">Datasets and queries</a></li>
+      <li><a href="/docs/lineage.html">Lineage and go to definition</a></li>
+      <li><a href="/docs/languages.html">Languages</a></li>
+      <li><a href="/docs/plugins.html">Plugins</a></li>
+    </ol>
+  </nav>
+  <main id="main" class="docs-main">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/index.html">Guide</a><span>Getting started</span></nav>
+    <article class="prose">
+<h1>Getting started</h1>
+<p>frds runs on your computer and needs no account. <a href="/download.html">Download it</a>, install it and open it.</p>
+
+<h2 id="projects-and-folders">Projects and folders</h2>
+<p>A project in frds is a set of folders, like a media library. The folders can be anywhere: on different drives, or in Dropbox and OneDrive. frds remembers each project and its folders.</p>
+<ul>
+  <li><strong>File ▸ New Project…</strong> starts a project from a folder.</li>
+  <li><strong>File ▸ Add Folder to Project…</strong> adds another folder to the open project.</li>
+  <li><strong>File ▸ Open Project</strong> switches between projects.</li>
+  <li><strong>File ▸ Close Project</strong> returns to the welcome screen, which lists recent projects.</li>
+</ul>
+<p>When frds starts, it picks up the project and tabs you had open. To start on the welcome screen instead, choose <strong>Start fresh</strong> under <strong>Settings ▸ Startup and tabs</strong>.</p>
+<p>You can also start frds on a folder or a file. The installers add "Open with frds" for data files in File Explorer.</p>
+
+<h2 id="the-side-bar-and-tabs">The side bar and tabs</h2>
+<p>The side bar shows each folder of the project as a tree. A single click previews a file in a tab that the next click replaces; a double click keeps it open. A folder opens as a list with sizes, kinds and dates that you can sort.</p>
+<ul>
+  <li><kbd>Alt</kbd>+<kbd>Left</kbd> and <kbd>Alt</kbd>+<kbd>Right</kbd>, or the mouse's side buttons, go back and forward through everything you opened, including closed tabs.</li>
+  <li>Drag tabs to reorder them, into another pane, or to a pane's right edge to split the window into up to three panes.</li>
+  <li>Right-click a file, folder or tab for what you can do with it: open it to the side, show it in lineage, query it, reveal it in File Explorer, or copy its path.</li>
+</ul>
+
+<h2 id="indexing">Indexing</h2>
+<p>When a project opens, frds indexes its folders in the background: file names, the variables of every dataset, and the text of scripts, notebooks, notes and PDFs. The status bar shows how many files, datasets, variables, scripts and papers it found. The index follows changes as they happen. <strong>Index ▸ Rescan Project</strong> (<kbd>F5</kbd>) and a periodic rescan catch anything missed, and indexing can be paused.</p>
+<p>Datasets are read for their headers only while indexing, and a rescan reads again only the files that changed.</p>
+<p>Files that OneDrive, Dropbox or iCloud keep online only are marked with a cloud. frds leaves them out of indexing, and opening one asks first, or not, as set in Settings.</p>
+
+<h2 id="settings">Settings</h2>
+<p><strong>File ▸ Settings…</strong> covers the theme (light, dark or follow the system), the interface language, what frds does when it starts, what search reads, cloud files and plugins. <strong>Help ▸ About frds</strong> shows the version and licence. <strong>Help ▸ Keyboard Shortcuts</strong> lists the shortcuts.</p>
+
+<h2 id="tags-and-notes">Tags and notes</h2>
+<p>Tag any dataset or script and write notes on it, from the bar at the top of the file. Tags and notes are kept with the index in frds's data folder, not in the project, and search finds them (<code>tag:crsp</code>).</p>
+
+    </article>
+    <nav class="pager" aria-label="Previous and next page"><a class="prev" href="/docs/index.html"><small>Previous</small>Overview</a><a class="next" href="/docs/search.html"><small>Next</small>Search</a></nav>
+  </main>
+  <aside class="docs-toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#projects-and-folders">Projects and folders</a></li><li><a href="#the-side-bar-and-tabs">The side bar and tabs</a></li><li><a href="#indexing">Indexing</a></li><li><a href="#settings">Settings</a></li><li><a href="#tags-and-notes">Tags and notes</a></li></ul></aside>
+</div>
+
+<footer class="site-footer">
+  <div class="wrap footer-grid">
+    <div class="footer-brand">
+      <a class="brand" href="/index.html"><img src="/img/mark.png" alt="" width="30" height="30"><span class="brand-name">frds</span></a>
+      <p>Financial Research Data Services. A desktop workspace for empirical research projects.</p>
+    </div>
+    <nav aria-label="Product">
+      <h2>Product</h2>
+      <ul>
+        <li><a href="/index.html#features">Features</a></li>
+        <li><a href="/download.html">Download</a></li>
+        <li><a href="/index.html#editions">Lite and Pro</a></li>
+      </ul>
+    </nav>
+    <nav aria-label="Guide">
+      <h2>Guide</h2>
+      <ul>
+        <li><a href="/docs/getting-started.html">Getting started</a></li>
+        <li><a href="/docs/search.html">Search</a></li>
+        <li><a href="/docs/lineage.html">Lineage</a></li>
+        <li><a href="/docs/plugins.html">Plugins</a></li>
+      </ul>
+    </nav>
+    <nav aria-label="Project">
+      <h2>Project</h2>
+      <ul>
+        <li><a href="https://github.com/mgao6767/frds">Source on GitHub</a></li>
+        <li><a href="https://github.com/mgao6767/frds/issues">Report a problem</a></li>
+        <li><a href="/python.html">frds Python package</a></li>
+      </ul>
+    </nav>
+  </div>
+  <div class="wrap footer-base">
+    <p>© 2020–2026 Mingze Gao. frds Lite is open source under the MIT licence.</p>
+    <p>Screenshots show a made-up demo project. All data in them are synthetic.</p>
+  </div>
+</footer>
+</body>
+</html>

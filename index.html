@@ -1,524 +1,442 @@
 <!doctype html>
-<html class="no-js" lang="en" data-content_root="./">
-  <head><meta charset="utf-8"/>
-    <meta name="viewport" content="width=device-width,initial-scale=1"/>
-    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="index" title="Index" href="genindex/" /><link rel="search" title="Search" href="search/" /><link rel="next" title="Supported Measures" href="measures/" />
-        <link rel="canonical" href="https://frds.io/" />
-
-    <link rel="shortcut icon" href="_static/frds.png"/><!-- Generated with Sphinx 8.1.3 and Furo 2024.08.06 -->
-        <title>frds</title>
-      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=8f2a1f02" />
-    <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=354aac6f" />
-    <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
-    <link rel="stylesheet" type="text/css" href="_static/styles/furo-extensions.css?v=302659d7" />
-    <link rel="stylesheet" type="text/css" href="_static/css/custom.css?v=415d3439" />
-    
-    
-
-
-<style>
-  body {
-    --color-code-background: #f8f8f8;
-  --color-code-foreground: black;
-  
-  }
-  @media not print {
-    body[data-theme="dark"] {
-      --color-code-background: #202020;
-  --color-code-foreground: #d0d0d0;
-  
-    }
-    @media (prefers-color-scheme: dark) {
-      body:not([data-theme="light"]) {
-        --color-code-background: #202020;
-  --color-code-foreground: #d0d0d0;
-  
-      }
-    }
-  }
-</style></head>
-  <body>
-    
-    <script>
-      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
-    </script>
-    
-
-<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
-  <symbol id="svg-toc" viewBox="0 0 24 24">
-    <title>Contents</title>
-    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
-      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
-    </svg>
-  </symbol>
-  <symbol id="svg-menu" viewBox="0 0 24 24">
-    <title>Menu</title>
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
-      <line x1="3" y1="12" x2="21" y2="12"></line>
-      <line x1="3" y1="6" x2="21" y2="6"></line>
-      <line x1="3" y1="18" x2="21" y2="18"></line>
-    </svg>
-  </symbol>
-  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
-    <title>Expand</title>
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
-      <polyline points="9 18 15 12 9 6"></polyline>
-    </svg>
-  </symbol>
-  <symbol id="svg-sun" viewBox="0 0 24 24">
-    <title>Light mode</title>
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
-      <circle cx="12" cy="12" r="5"></circle>
-      <line x1="12" y1="1" x2="12" y2="3"></line>
-      <line x1="12" y1="21" x2="12" y2="23"></line>
-      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
-      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
-      <line x1="1" y1="12" x2="3" y2="12"></line>
-      <line x1="21" y1="12" x2="23" y2="12"></line>
-      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
-      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
-    </svg>
-  </symbol>
-  <symbol id="svg-moon" viewBox="0 0 24 24">
-    <title>Dark mode</title>
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
-      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
-      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
-    </svg>
-  </symbol>
-  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
-    <title>Auto light/dark, in light mode</title>
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
-      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
-      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
-      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
-      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
-      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
-      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
-      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
-      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
-      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
-      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
-      <circle cx="14.5" cy="9.55" r="3.6"/>
-    </svg>
-  </symbol>
-  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
-    <title>Auto light/dark, in dark mode</title>
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
-      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
-      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
-      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
-      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
-      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
-      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
-      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
-      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
-      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
-      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
-      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
-    </svg>
-  </symbol>
-  <symbol id="svg-pencil" viewBox="0 0 24 24">
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
-      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
-      <path d="M13.5 6.5l4 4" />
-      <path d="M20 21l2 -2l-2 -2" />
-      <path d="M17 17l-2 2l2 2" />
-    </svg>
-  </symbol>
-  <symbol id="svg-eye" viewBox="0 0 24 24">
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
-      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
-      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
-      <path
-        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
-      <path d="M20 21l2 -2l-2 -2" />
-      <path d="M17 17l-2 2l2 2" />
-    </svg>
-  </symbol>
-</svg>
-
-<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation">
-<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc">
-<label class="overlay sidebar-overlay" for="__navigation">
-  <div class="visually-hidden">Hide navigation sidebar</div>
-</label>
-<label class="overlay toc-overlay" for="__toc">
-  <div class="visually-hidden">Hide table of contents sidebar</div>
-</label>
-
-<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
-
-
-
-<div class="page">
-  <header class="mobile-header">
-    <div class="header-left">
-      <label class="nav-overlay-icon" for="__navigation">
-        <div class="visually-hidden">Toggle site navigation sidebar</div>
-        <i class="icon"><svg><use href="#svg-menu"></use></svg></i>
-      </label>
-    </div>
-    <div class="header-center">
-      <a href="#"><div class="brand">frds</div></a>
-    </div>
-    <div class="header-right">
-      <div class="theme-toggle-container theme-toggle-header">
-        <button class="theme-toggle">
-          <div class="visually-hidden">Toggle Light / Dark / Auto color theme</div>
-          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
-          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
-          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
-          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
-        </button>
-      </div>
-      <label class="toc-overlay-icon toc-header-icon" for="__toc">
-        <div class="visually-hidden">Toggle table of contents sidebar</div>
-        <i class="icon"><svg><use href="#svg-toc"></use></svg></i>
-      </label>
-    </div>
-  </header>
-  <aside class="sidebar-drawer">
-    <div class="sidebar-container">
-      
-      <div class="sidebar-sticky"><a class="sidebar-brand" href="#">
-  
-  <div class="sidebar-logo-container">
-    <img class="sidebar-logo" src="_static/frds_icon.png" alt="Logo"/>
+<html lang="en" data-palette="ivy">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>frds · Financial Research Data Services</title>
+<meta name="description" content="frds maps the connections in an empirical research project: which scripts make which datasets, which data feeds which table, and where every variable comes from.">
+<meta property="og:title" content="frds · Financial Research Data Services">
+<meta property="og:description" content="frds maps the connections in an empirical research project: which scripts make which datasets, which data feeds which table, and where every variable comes from.">
+<meta property="og:image" content="https://frds.io/img/banner-light.png">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="preload" href="/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<link rel="preload" as="image" href="/img/search-light-1280.webp" imagesrcset="/img/search-light-1280.webp 1280w, /img/search-light-2560.webp 2560w" imagesizes="(min-width: 1240px) 1180px, 94vw" media="(prefers-color-scheme: light)" fetchpriority="high"><link rel="preload" as="image" href="/img/search-dark-1280.webp" imagesrcset="/img/search-dark-1280.webp 1280w, /img/search-dark-2560.webp 2560w" imagesizes="(min-width: 1240px) 1180px, 94vw" media="(prefers-color-scheme: dark)" fetchpriority="high">
+</head>
+<body class="home">
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="/index.html" aria-label="frds, Financial Research Data Services, home">
+      <img src="/img/mark.png" alt="" width="30" height="30">
+      <span class="brand-name">frds</span>
+      <span class="brand-full">Financial Research<br>Data Services</span>
+    </a>
+    <button class="menu-button" type="button" popovertarget="site-menu" aria-controls="site-menu">
+      <span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span>
+    </button>
+    <nav aria-label="Site">
+      <ul id="site-menu" class="site-menu" popover="auto">
+        <li><a href="/index.html#features">Features</a></li>
+        <li><a href="/docs/index.html">Guide</a></li>
+        <li><a href="https://github.com/mgao6767/frds">GitHub</a></li>
+        <li class="menu-cta"><a class="button ink small" href="/download.html">Download</a></li>
+      </ul>
+    </nav>
   </div>
-  
-  <span class="sidebar-brand-text">frds</span>
-  
-</a><form class="sidebar-search-container" method="get" action="search/" role="search">
-  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
-  <input type="hidden" name="check_keywords" value="yes">
-  <input type="hidden" name="area" value="default">
-</form>
-<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
-  <ul>
-<li class="toctree-l1 has-children"><a class="reference internal" href="measures/">Supported Measures</a><input class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><div class="visually-hidden">Toggle navigation of Supported Measures</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
-<li class="toctree-l2"><a class="reference internal" href="measures/absorption_ratio/">Absorption Ratio</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/contingent_claim_analysis/">Contingent Claim Analysis</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/distress_insurance_premium/">Distress Insurance Premium</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/kyle_lambda/">Kyle’s Lambda</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/lerner_index/">Lerner Index (Banks)</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/limit_order_book_slope/">Limit Order Book Slope</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/long_run_mes/">Long-Run Marginal Expected Shortfall (LRMES)</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/marginal_expected_shortfall/">Marginal Expected Shortfall</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/option_prices/">Option Prices</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/probability_of_informed_trading/">Probability of Informed Trading (PIN)</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/spread_and_price_impact/">Spread and Price Impact</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/srisk/">SRISK</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/systemic_expected_shortfall/">Systemic Expected Shortfall</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/z_score/">Z-score</a></li>
-</ul>
-</li>
-<li class="toctree-l1 has-children"><a class="reference internal" href="algorithms/">Algorithms</a><input class="toctree-checkbox" id="toctree-checkbox-2" name="toctree-checkbox-2" role="switch" type="checkbox"/><label for="toctree-checkbox-2"><div class="visually-hidden">Toggle navigation of Algorithms</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
-<li class="toctree-l2"><a class="reference internal" href="algorithms/garch/">GARCH(1,1)</a></li>
-<li class="toctree-l2"><a class="reference internal" href="algorithms/garch-ccc/">GARCH(1,1) - CCC</a></li>
-<li class="toctree-l2"><a class="reference internal" href="algorithms/garch-dcc/">GARCH(1,1) - DCC</a></li>
-<li class="toctree-l2"><a class="reference internal" href="algorithms/gjr-garch/">GJR-GARCH(1,1)</a></li>
-<li class="toctree-l2"><a class="reference internal" href="algorithms/gjr-garch-dcc/">GJR-GARCH(1,1) - DCC</a></li>
-</ul>
-</li>
-<li class="toctree-l1 has-children"><a class="reference internal" href="datasets/">Datasets</a><input class="toctree-checkbox" id="toctree-checkbox-3" name="toctree-checkbox-3" role="switch" type="checkbox"/><label for="toctree-checkbox-3"><div class="visually-hidden">Toggle navigation of Datasets</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
-<li class="toctree-l2"><a class="reference internal" href="datasets/stock-returns/">Stock Returns</a></li>
-</ul>
-</li>
-</ul>
-<p class="caption" role="heading"><span class="caption-text">Other</span></p>
-<ul>
-<li class="toctree-l1"><a class="reference external" href="https://github.com/mgao6767/frds/">GitHub</a></li>
-<li class="toctree-l1"><a class="reference external" href="https://mingze-gao.com">Mingze Gao</a></li>
-</ul>
+</header>
+<main id="main">
 
-</div>
-</div>
-
-      </div>
-      
+<section class="hero">
+  <div class="wrap">
+    <p class="eyebrow">For empirical researchers</p>
+    <h1>Your research project, <em>understood.</em></h1>
+    <p class="lede">A research project is hundreds of datasets, scripts, tables and drafts that only make sense together. frds maps the connections between them: which script makes which dataset, which data feeds which table, where every variable comes from. Search all of it at once, look inside any file instantly, and hand the project over with confidence.</p>
+    <div class="actions">
+      <a class="button ink large" href="/download.html">Download frds Lite</a>
+      <a class="text-link" href="#questions">See what it answers <span aria-hidden="true">↓</span></a>
     </div>
-  </aside>
-  <div class="main">
-    <div class="content">
-      <div class="article-container">
-        <a href="#" class="back-to-top muted-link">
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
-          </svg>
-          <span>Back to top</span>
-        </a>
-        <div class="content-icon-container">
-          <div class="view-this-page">
-  <a class="muted-link" href="_sources/index.rst.txt" title="View this page">
-    <svg><use href="#svg-eye"></use></svg>
-    <span class="visually-hidden">View this page</span>
-  </a>
-</div>
-<div class="theme-toggle-container theme-toggle-content">
-            <button class="theme-toggle">
-              <div class="visually-hidden">Toggle Light / Dark / Auto color theme</div>
-              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
-              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
-              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
-              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
-            </button>
-          </div>
-          <label class="toc-overlay-icon toc-content-icon" for="__toc">
-            <div class="visually-hidden">Toggle table of contents sidebar</div>
-            <i class="icon"><svg><use href="#svg-toc"></use></svg></i>
-          </label>
-        </div>
-        <article role="main" id="furo-main-content">
-          <section id="financial-research-data-services">
-<h1>Financial Research Data Services<a class="headerlink" href="#financial-research-data-services" title="Link to this heading">¶</a></h1>
-<p><code class="code docutils literal notranslate"><span class="pre">frds</span></code>, <em>Financial Research Data Services</em>, is a Python library to simplify the
-complexities often encountered in financial research. It provides a collection
-of ready-to-use methods for computing a wide array of measures in the literature.</p>
-<p>It is developed by Dr. <a class="reference external" href="http://mingze-gao.com">Mingze Gao</a> from the Macquarie
-University, initially started as as a personal project during his postdoctoral
-research fellowship at the University of Sydney.</p>
-<p><a class="reference external" href="https://github.com/mgao6767/frds/blob/master/LICENSE"><img alt="GitHub license" src="https://img.shields.io/github/license/mgao6767/frds?color=blue" /></a> <a class="reference external" href="https://pypi.org/project/frds/"><img alt="PyPI Downloads" src="https://img.shields.io/pypi/dm/frds?label=PyPI%20downloads" /></a> <a class="reference external" href="https://github.com/mgao6767/frds/actions/workflows/test.yml"><img alt="Tests" src="https://github.com/mgao6767/frds/actions/workflows/test.yml/badge.svg" /></a> <a class="reference external" href="https://badge.fury.io/py/frds"><img alt="PyPI Version" src="https://badge.fury.io/py/frds.svg" /></a></p>
-<div class="admonition important">
-<p class="admonition-title">Important</p>
-<p>This project is under active development.
-Breaking changes may be expected.</p>
-<p>If there’s any issue (likely), please contact me at
-<a class="reference external" href="mailto:mingze&#46;gao&#37;&#52;&#48;mq&#46;edu&#46;au">mingze<span>&#46;</span>gao<span>&#64;</span>mq<span>&#46;</span>edu<span>&#46;</span>au</a>.</p>
-</div>
-<section id="quick-start">
-<h2>Quick start<a class="headerlink" href="#quick-start" title="Link to this heading">¶</a></h2>
-<p><code class="code docutils literal notranslate"><span class="pre">frds</span></code> is available on <a class="reference external" href="https://pypi.org/project/frds/">PyPI</a> and can be
-installed via <code class="docutils literal notranslate"><span class="pre">pip</span></code>.</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pip<span class="w"> </span>install<span class="w"> </span>frds
-</pre></div>
-</div>
-<p>The structure of <code class="code docutils literal notranslate"><span class="pre">frds</span></code> is simple:</p>
-<ul class="simple">
-<li><p><a class="reference internal" href="algorithms/#module-frds.algorithms" title="frds.algorithms"><code class="xref py py-mod docutils literal notranslate"><span class="pre">frds.algorithms</span></code></a> provides a collection of algorithms.</p></li>
-<li><p><a class="reference internal" href="measures/#module-frds.measures" title="frds.measures"><code class="xref py py-mod docutils literal notranslate"><span class="pre">frds.measures</span></code></a> provides a collection of measures.</p></li>
-<li><p><a class="reference internal" href="datasets/#module-frds.datasets" title="frds.datasets"><code class="xref py py-mod docutils literal notranslate"><span class="pre">frds.datasets</span></code></a> provides example datasets.</p></li>
-</ul>
-</section>
-<section id="read-more">
-<h2>Read more<a class="headerlink" href="#read-more" title="Link to this heading">¶</a></h2>
-<div class="toctree-wrapper compound">
-<ul>
-<li class="toctree-l1"><a class="reference internal" href="measures/">Supported Measures</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="measures/absorption_ratio/">Absorption Ratio</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/contingent_claim_analysis/">Contingent Claim Analysis</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/distress_insurance_premium/">Distress Insurance Premium</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/kyle_lambda/">Kyle’s Lambda</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/lerner_index/">Lerner Index (Banks)</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/limit_order_book_slope/">Limit Order Book Slope</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/long_run_mes/">Long-Run Marginal Expected Shortfall (LRMES)</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/marginal_expected_shortfall/">Marginal Expected Shortfall</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/option_prices/">Option Prices</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/probability_of_informed_trading/">Probability of Informed Trading (PIN)</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/spread_and_price_impact/">Spread and Price Impact</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/srisk/">SRISK</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/systemic_expected_shortfall/">Systemic Expected Shortfall</a></li>
-<li class="toctree-l2"><a class="reference internal" href="measures/z_score/">Z-score</a></li>
-</ul>
-</li>
-<li class="toctree-l1"><a class="reference internal" href="algorithms/">Algorithms</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="algorithms/garch/">GARCH(1,1)</a></li>
-<li class="toctree-l2"><a class="reference internal" href="algorithms/garch-ccc/">GARCH(1,1) - CCC</a></li>
-<li class="toctree-l2"><a class="reference internal" href="algorithms/garch-dcc/">GARCH(1,1) - DCC</a></li>
-<li class="toctree-l2"><a class="reference internal" href="algorithms/gjr-garch/">GJR-GARCH(1,1)</a></li>
-<li class="toctree-l2"><a class="reference internal" href="algorithms/gjr-garch-dcc/">GJR-GARCH(1,1) - DCC</a></li>
-</ul>
-</li>
-<li class="toctree-l1"><a class="reference internal" href="datasets/">Datasets</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="datasets/stock-returns/">Stock Returns</a></li>
-</ul>
-</li>
-</ul>
-</div>
-<div class="toctree-wrapper compound">
-</div>
-</section>
-<section id="examples">
-<h2>Examples<a class="headerlink" href="#examples" title="Link to this heading">¶</a></h2>
-<p>Some simple examples.</p>
-<section id="measure">
-<h3>Measure<a class="headerlink" href="#measure" title="Link to this heading">¶</a></h3>
-<p><a class="reference internal" href="measures/distress_insurance_premium/#frds.measures.DistressInsurancePremium" title="frds.measures.DistressInsurancePremium"><code class="xref py py-class docutils literal notranslate"><span class="pre">frds.measures.DistressInsurancePremium</span></code></a> estimates
-<a class="reference internal" href="measures/distress_insurance_premium/"><span class="doc">Distress Insurance Premium</span></a>, a systemic risk measure of a
-hypothetical insurance premium against a systemic financial distress, which is
-defined as total losses that exceed a given threshold, e.g., 15%, of total bank
-liabilities.</p>
-<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">frds.measures</span><span class="w"> </span><span class="kn">import</span> <span class="n">DistressInsurancePremium</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="c1"># hypothetical implied default probabilities of 6 banks</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="n">default_probabilities</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.02</span><span class="p">,</span> <span class="mf">0.10</span><span class="p">,</span> <span class="mf">0.03</span><span class="p">,</span> <span class="mf">0.20</span><span class="p">,</span> <span class="mf">0.50</span><span class="p">,</span> <span class="mf">0.15</span><span class="p">])</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="n">correlations</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span>
-<span class="gp">... </span>    <span class="p">[</span>
-<span class="gp">... </span>        <span class="p">[</span> <span class="mf">1.000</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.126</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.637</span><span class="p">,</span> <span class="mf">0.174</span><span class="p">,</span>  <span class="mf">0.469</span><span class="p">,</span>  <span class="mf">0.283</span><span class="p">],</span>
-<span class="gp">... </span>        <span class="p">[</span><span class="o">-</span><span class="mf">0.126</span><span class="p">,</span>  <span class="mf">1.000</span><span class="p">,</span>  <span class="mf">0.294</span><span class="p">,</span> <span class="mf">0.674</span><span class="p">,</span>  <span class="mf">0.150</span><span class="p">,</span>  <span class="mf">0.053</span><span class="p">],</span>
-<span class="gp">... </span>        <span class="p">[</span><span class="o">-</span><span class="mf">0.637</span><span class="p">,</span>  <span class="mf">0.294</span><span class="p">,</span>  <span class="mf">1.000</span><span class="p">,</span> <span class="mf">0.073</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.658</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.085</span><span class="p">],</span>
-<span class="gp">... </span>        <span class="p">[</span> <span class="mf">0.174</span><span class="p">,</span>  <span class="mf">0.674</span><span class="p">,</span>  <span class="mf">0.073</span><span class="p">,</span> <span class="mf">1.000</span><span class="p">,</span>  <span class="mf">0.248</span><span class="p">,</span>  <span class="mf">0.508</span><span class="p">],</span>
-<span class="gp">... </span>        <span class="p">[</span> <span class="mf">0.469</span><span class="p">,</span>  <span class="mf">0.150</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.658</span><span class="p">,</span> <span class="mf">0.248</span><span class="p">,</span>  <span class="mf">1.000</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.370</span><span class="p">],</span>
-<span class="gp">... </span>        <span class="p">[</span> <span class="mf">0.283</span><span class="p">,</span>  <span class="mf">0.053</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.085</span><span class="p">,</span> <span class="mf">0.508</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.370</span><span class="p">,</span>  <span class="mf">1.000</span><span class="p">],</span>
-<span class="gp">... </span>    <span class="p">]</span>
-<span class="gp">... </span><span class="p">)</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="n">dip</span> <span class="o">=</span> <span class="n">DistressInsurancePremium</span><span class="p">(</span><span class="n">default_probabilities</span><span class="p">,</span> <span class="n">correlations</span><span class="p">)</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="n">dip</span><span class="o">.</span><span class="n">estimate</span><span class="p">()</span>
-<span class="go">0.2865733550799999</span>
-</pre></div>
-</div>
-</section>
-<section id="algorithm">
-<h3>Algorithm<a class="headerlink" href="#algorithm" title="Link to this heading">¶</a></h3>
-<p>Use <a class="reference internal" href="algorithms/garch/#frds.algorithms.GARCHModel" title="frds.algorithms.GARCHModel"><code class="xref py py-class docutils literal notranslate"><span class="pre">frds.algorithms.GARCHModel</span></code></a> to estimate a <a class="reference internal" href="algorithms/garch/"><span class="doc">GARCH(1,1)</span></a> model.
-The results are as good as those obtained from other software or libraries.</p>
-<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">pprint</span><span class="w"> </span><span class="kn">import</span> <span class="n">pprint</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">frds.algorithms</span><span class="w"> </span><span class="kn">import</span> <span class="n">GARCHModel</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="n">data_url</span> <span class="o">=</span> <span class="s2">&quot;https://www.stata-press.com/data/r18/stocks.dta&quot;</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_stata</span><span class="p">(</span><span class="n">data_url</span><span class="p">,</span> <span class="n">convert_dates</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;date&quot;</span><span class="p">])</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="n">nissan</span> <span class="o">=</span> <span class="n">df</span><span class="p">[</span><span class="s2">&quot;nissan&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span> <span class="o">*</span> <span class="mi">100</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="n">model</span> <span class="o">=</span> <span class="n">GARCHModel</span><span class="p">(</span><span class="n">nissan</span><span class="p">)</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="n">res</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">fit</span><span class="p">()</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="n">pprint</span><span class="p">(</span><span class="n">res</span><span class="p">)</span>
-<span class="go">Parameters(mu=0.019315543596552513,</span>
-<span class="go">           omega=0.05701047522984261,</span>
-<span class="go">           alpha=0.0904653253307871,</span>
-<span class="go">           beta=0.8983752570013462,</span>
-<span class="go">           loglikelihood=-4086.487358003049)</span>
-</pre></div>
-</div>
-<p>Use <a class="reference internal" href="algorithms/garch-ccc/#frds.algorithms.GARCHModel_CCC" title="frds.algorithms.GARCHModel_CCC"><code class="xref py py-class docutils literal notranslate"><span class="pre">frds.algorithms.GARCHModel_CCC</span></code></a> to estimate a bivariate <a class="reference internal" href="algorithms/garch-ccc/"><span class="doc">GARCH(1,1) - CCC</span></a> model.
-The results are as good as those obtained in Stata, if not better (based on loglikelihood).</p>
-<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">frds.algorithms</span><span class="w"> </span><span class="kn">import</span> <span class="n">GARCHModel_CCC</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="n">toyota</span> <span class="o">=</span> <span class="n">df</span><span class="p">[</span><span class="s2">&quot;toyota&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span> <span class="o">*</span> <span class="mi">100</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="n">model_ccc</span> <span class="o">=</span> <span class="n">GARCHModel_CCC</span><span class="p">(</span><span class="n">toyota</span><span class="p">,</span> <span class="n">nissan</span><span class="p">)</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="n">res</span> <span class="o">=</span> <span class="n">model_ccc</span><span class="o">.</span><span class="n">fit</span><span class="p">()</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="n">pprint</span><span class="p">(</span><span class="n">res</span><span class="p">)</span>
-<span class="go">Parameters(mu1=0.02745814255283541,</span>
-<span class="go">           omega1=0.03401400758840226,</span>
-<span class="go">           alpha1=0.06593379740524756,</span>
-<span class="go">           beta1=0.9219575443861723,</span>
-<span class="go">           mu2=0.009390068254041505,</span>
-<span class="go">           omega2=0.058694325049554734,</span>
-<span class="go">           alpha2=0.0830561828957614,</span>
-<span class="go">           beta2=0.9040961791372522,</span>
-<span class="go">           rho=0.6506770477876749,</span>
-<span class="go">           loglikelihood=-7281.321453218112)</span>
-</pre></div>
-</div>
-<p>Use <a class="reference internal" href="algorithms/garch-dcc/#frds.algorithms.GARCHModel_DCC" title="frds.algorithms.GARCHModel_DCC"><code class="xref py py-class docutils literal notranslate"><span class="pre">frds.algorithms.GARCHModel_DCC</span></code></a> to estimate a bivariate <a class="reference internal" href="algorithms/garch-dcc/"><span class="doc">GARCH(1,1) - DCC</span></a> model.
-The results are as good as those obtained in Stata/R, if not better (based on loglikelihood).</p>
-<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">frds.algorithms</span><span class="w"> </span><span class="kn">import</span> <span class="n">GARCHModel_DCC</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="n">model_dcc</span> <span class="o">=</span> <span class="n">GARCHModel_DCC</span><span class="p">(</span><span class="n">toyota</span><span class="p">,</span> <span class="n">nissan</span><span class="p">)</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="n">res</span> <span class="o">=</span> <span class="n">model_dcc</span><span class="o">.</span><span class="n">fit</span><span class="p">()</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">pprint</span><span class="w"> </span><span class="kn">import</span> <span class="n">pprint</span>
-<span class="gp">&gt;&gt;&gt; </span><span class="n">pprint</span><span class="p">(</span><span class="n">res</span><span class="p">)</span>
-<span class="go">Parameters(mu1=0.039598837827953585,</span>
-<span class="go">           omega1=0.027895534722110118,</span>
-<span class="go">           alpha1=0.06942955278530698,</span>
-<span class="go">           beta1=0.9216715294923623,</span>
-<span class="go">           mu2=0.019315543596552513,</span>
-<span class="go">           omega2=0.05701047522984261,</span>
-<span class="go">           alpha2=0.0904653253307871,</span>
-<span class="go">           beta2=0.8983752570013462,</span>
-<span class="go">           a=0.04305972552559641,</span>
-<span class="go">           b=0.894147940765443,</span>
-<span class="go">           loglikelihood=-7256.572183143142)</span>
-</pre></div>
-</div>
-</section>
-</section>
-</section>
-
-        </article>
-      </div>
-      <footer>
-        
-        <div class="related-pages">
-          <a class="next-page" href="measures/">
-              <div class="page-info">
-                <div class="context">
-                  <span>Next</span>
-                </div>
-                <div class="title">Supported Measures</div>
-              </div>
-              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
-            </a>
-          
-        </div>
-        <div class="bottom-of-page">
-          <div class="left-details">
-            <div class="copyright">
-                Copyright &#169; 2023 - 2024, Mingze Gao
-            </div>
-            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
-            
-            <a href="https://github.com/pradyunsg/furo">Furo</a>
-            
-          </div>
-          <div class="right-details">
-            <div class="icons">
-              <a class="muted-link " href="https://github.com/mgao6767/frds" aria-label="GitHub">
-                <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 16 16">
-                    <path fill-rule="evenodd" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"></path>
-                </svg>
-            </a>
-              
-            </div>
-          </div>
-        </div>
-        
-      </footer>
-    </div>
-    <aside class="toc-drawer">
-      
-      
-      <div class="toc-sticky toc-scroll">
-        <div class="toc-title-container">
-          <span class="toc-title">
-            On this page
-          </span>
-        </div>
-        <div class="toc-tree-container">
-          <div class="toc-tree">
-            <ul>
-<li><a class="reference internal" href="#">Financial Research Data Services</a><ul>
-<li><a class="reference internal" href="#quick-start">Quick start</a></li>
-<li><a class="reference internal" href="#read-more">Read more</a><ul>
-</ul>
-</li>
-<li><a class="reference internal" href="#examples">Examples</a><ul>
-<li><a class="reference internal" href="#measure">Measure</a></li>
-<li><a class="reference internal" href="#algorithm">Algorithm</a></li>
-</ul>
-</li>
-</ul>
-</li>
-</ul>
-
-          </div>
-        </div>
-      </div>
-      
-      
-    </aside>
+    <p class="meta">Free and open source · Windows today, macOS on the way · Runs on your computer, no account</p>
   </div>
-</div><script src="_static/documentation_options.js?v=187304be"></script>
-    <script src="_static/doctools.js?v=9bcbadda"></script>
-    <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
-    <script src="_static/scripts/furo.js?v=5fa4622c"></script>
-    <script src="_static/clipboard.min.js?v=a7894cd8"></script>
-    <script src="_static/copybutton.js?v=35a8b989"></script>
-    <script async="async" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
-    </body>
+  <figure class="wrap hero-figure">
+    <div class="shot">
+<button class="shot-open" type="button" popovertarget="zoom-search-5" aria-label="Enlarge: frds searching a demo project for leverage: two datasets with the variable, four scripts, a table, the paper and a note to a referee, with choices to narrow the results."><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/img/search-dark-1280.webp 1280w, /img/search-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw">
+  <img src="/img/search-light-1280.webp" srcset="/img/search-light-1280.webp 1280w, /img/search-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="frds searching a demo project for leverage: two datasets with the variable, four scripts, a table, the paper and a note to a referee, with choices to narrow the results." fetchpriority="high">
+</picture></button>
+<span class="shot-hint" aria-hidden="true">Click to enlarge</span>
+<div id="zoom-search-5" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-search-5" popovertargetaction="hide">Close</button>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/img/search-dark-1280.webp 1280w, /img/search-dark-2560.webp 2560w" sizes="96vw">
+  <img src="/img/search-light-1280.webp" srcset="/img/search-light-1280.webp 1280w, /img/search-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="frds searching a demo project for leverage: two datasets with the variable, four scripts, a table, the paper and a note to a referee, with choices to narrow the results." loading="lazy" decoding="async">
+</picture>
+</div>
+</div>
+    <figcaption>One search across a demo project: datasets with the variable, the scripts that build it, the table, the paper and the reply to a referee.</figcaption>
+  </figure>
+</section>
+
+<section id="questions" class="questions">
+  <div class="wrap">
+    <header class="section-head">
+      <p class="eyebrow">Sound familiar?</p>
+      <h2>The questions every project asks, answered at a glance.</h2>
+    </header>
+    <ol class="question-list">
+      <li>
+        <blockquote>“Which script made Table&nbsp;3?”</blockquote>
+        <p>Lineage traces every table, figure and dataset back through the scripts and files behind it.</p>
+        <a href="#lineage">Lineage</a>
+      </li>
+      <li>
+        <blockquote>“Is <code>firm_financials_old.dta</code> the one we used?”</blockquote>
+        <p>frds spots data saved twice, the same variable under two names, and files no script touches.</p>
+        <a href="#health">Project health</a>
+      </li>
+      <li>
+        <blockquote>“Where does <code>book_leverage</code> come from?”</blockquote>
+        <p>Ctrl+click any name in a script to jump to where it was created, in that script or another.</p>
+        <a href="#code">Code</a>
+      </li>
+      <li>
+        <blockquote>“Which file had the analyst forecasts?”</blockquote>
+        <p>One search covers file names, every variable and label, every line of code, your notes and your PDFs.</p>
+        <a href="#search">Search</a>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<div id="features" class="features">
+
+  <section id="lineage" class="feature">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Lineage</p>
+        <h2>Trace every result back to its source.</h2>
+        <p>frds understands Stata, Python, R, SQL, Julia, notebooks and LaTeX, and links every script to the files it uses and makes. Pick a dataset, a script, a table or a single column, and see what leads to it and everything that depends on it.</p>
+        <ul class="ticks">
+          <li>“If this changes, 2 scripts and 3 outputs are affected”</li>
+          <li>Follow one variable across every file and script</li>
+          <li>Stata globals, <code>os.path.join</code>, <code>here()</code> and master do-files worked out</li>
+        </ul>
+      </div>
+      <div class="shot">
+<button class="shot-open" type="button" popovertarget="zoom-lineage-6" aria-label="Enlarge: The lineage of a Python script: the two datasets it reads and the panel it writes."><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/img/lineage-dark-1280.webp 1280w, /img/lineage-dark-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw">
+  <img src="/img/lineage-light-1280.webp" srcset="/img/lineage-light-1280.webp 1280w, /img/lineage-light-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw" width="1280" height="800" alt="The lineage of a Python script: the two datasets it reads and the panel it writes." loading="lazy" decoding="async">
+</picture></button>
+<span class="shot-hint" aria-hidden="true">Click to enlarge</span>
+<div id="zoom-lineage-6" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-lineage-6" popovertargetaction="hide">Close</button>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/img/lineage-dark-1280.webp 1280w, /img/lineage-dark-2560.webp 2560w" sizes="96vw">
+  <img src="/img/lineage-light-1280.webp" srcset="/img/lineage-light-1280.webp 1280w, /img/lineage-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The lineage of a Python script: the two datasets it reads and the panel it writes." loading="lazy" decoding="async">
+</picture>
+</div>
+</div>
+    </div>
+  </section>
+
+  <section id="health" class="feature health">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Project health</p>
+        <h2>Catch problems before a referee does.</h2>
+        <p>Projects grow messy: copies of the same file, variables renamed halfway through, scripts reading files that no longer exist. frds checks the whole project and lists what needs a look.</p>
+        <dl class="checks">
+          <dt>Possible duplicates</dt><dd>Datasets with the same variables, rows and size: the same data saved twice.</dd>
+          <dt>Same variable, different names</dt><dd><code>book_leverage</code> here, <code>lev</code> there, with the same label.</dd>
+          <dt>Orphans</dt><dd>Datasets no script reads or writes.</dd>
+          <dt>Broken links</dt><dd>Scripts that read files that are not there.</dd>
+        </dl>
+      </div>
+      <figure class="health-figure">
+        <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/img/health-dark-2x.webp">
+  <img src="/img/health-light-2x.webp" width="319" height="540" alt="The project panel in frds listing broken links, orphan datasets, possible duplicates and the same variable under different names." loading="lazy" decoding="async">
+</picture>
+      </figure>
+    </div>
+  </section>
+
+  <section id="search" class="feature">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Search</p>
+        <h2>Search the whole project at once.</h2>
+        <p>File names, every variable and label in every dataset, the code and comments of every script, your notes, and the text of every PDF, ranked so the best match comes first.</p>
+        <ul class="ticks">
+          <li>Finds <code>lag</code> inside <code>ret_lag</code>, and the line it is on</li>
+          <li>Narrow by kind, file type, folder, or where the words were found</li>
+          <li>Opens the file with your words highlighted</li>
+        </ul>
+      </div>
+      <div class="shot">
+<button class="shot-open" type="button" popovertarget="zoom-search-kind-7" aria-label="Enlarge: Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size."><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/img/search-kind-dark-1280.webp 1280w, /img/search-kind-dark-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw">
+  <img src="/img/search-kind-light-1280.webp" srcset="/img/search-kind-light-1280.webp 1280w, /img/search-kind-light-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw" width="1280" height="800" alt="Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size." loading="lazy" decoding="async">
+</picture></button>
+<span class="shot-hint" aria-hidden="true">Click to enlarge</span>
+<div id="zoom-search-kind-7" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-search-kind-7" popovertargetaction="hide">Close</button>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/img/search-kind-dark-1280.webp 1280w, /img/search-kind-dark-2560.webp 2560w" sizes="96vw">
+  <img src="/img/search-kind-light-1280.webp" srcset="/img/search-kind-light-1280.webp 1280w, /img/search-kind-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size." loading="lazy" decoding="async">
+</picture>
+</div>
+</div>
+    </div>
+  </section>
+
+  <section id="datasets" class="feature">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Viewer</p>
+        <h2>Look inside any file, instantly.</h2>
+        <p>Stata, SAS, SPSS, Parquet, Feather, Excel, CSV and JSON open in one grid, millions of rows included, with no statistics package to launch. Variable labels, dates and missing values come through as they should, and PDFs, notebooks, Quarto and LaTeX open right beside them.</p>
+        <ul class="ticks">
+          <li>Each column's type, missing values, summary statistics and most common values</li>
+          <li>Filter rows with a condition, sort with a click</li>
+          <li>The scripts that create the file, and the scripts that use it</li>
+        </ul>
+      </div>
+      <div class="shot">
+<button class="shot-open" type="button" popovertarget="zoom-dataset-8" aria-label="Enlarge: A Stata dataset in frds, with variable labels and the statistics of one column in the schema panel."><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/img/dataset-dark-1280.webp 1280w, /img/dataset-dark-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw">
+  <img src="/img/dataset-light-1280.webp" srcset="/img/dataset-light-1280.webp 1280w, /img/dataset-light-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw" width="1280" height="800" alt="A Stata dataset in frds, with variable labels and the statistics of one column in the schema panel." loading="lazy" decoding="async">
+</picture></button>
+<span class="shot-hint" aria-hidden="true">Click to enlarge</span>
+<div id="zoom-dataset-8" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-dataset-8" popovertargetaction="hide">Close</button>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/img/dataset-dark-1280.webp 1280w, /img/dataset-dark-2560.webp 2560w" sizes="96vw">
+  <img src="/img/dataset-light-1280.webp" srcset="/img/dataset-light-1280.webp 1280w, /img/dataset-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Stata dataset in frds, with variable labels and the statistics of one column in the schema panel." loading="lazy" decoding="async">
+</picture>
+</div>
+</div>
+    </div>
+  </section>
+
+  <section id="code" class="feature">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Code</p>
+        <h2>Read scripts the way you think about them.</h2>
+        <p>Every script lists what it reads, what it writes, what it defines and the columns it creates. Ctrl+click a name to go to where it was set, in the same script or another.</p>
+        <ul class="ticks">
+          <li>Syntax colouring for Stata, SAS, Python, R, SQL, Julia, MATLAB and more</li>
+          <li>Go to definition across files</li>
+          <li>Comments searchable on their own, or left out of search</li>
+        </ul>
+      </div>
+      <div class="shot">
+<button class="shot-open" type="button" popovertarget="zoom-script-9" aria-label="Enlarge: A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets."><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/img/script-dark-1280.webp 1280w, /img/script-dark-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw">
+  <img src="/img/script-light-1280.webp" srcset="/img/script-light-1280.webp 1280w, /img/script-light-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw" width="1280" height="800" alt="A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets." loading="lazy" decoding="async">
+</picture></button>
+<span class="shot-hint" aria-hidden="true">Click to enlarge</span>
+<div id="zoom-script-9" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-script-9" popovertargetaction="hide">Close</button>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/img/script-dark-1280.webp 1280w, /img/script-dark-2560.webp 2560w" sizes="96vw">
+  <img src="/img/script-light-1280.webp" srcset="/img/script-light-1280.webp 1280w, /img/script-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets." loading="lazy" decoding="async">
+</picture>
+</div>
+</div>
+    </div>
+  </section>
+
+  <section id="query" class="feature">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Query</p>
+        <h2>Ask your data a question in SQL.</h2>
+        <p>Check merge keys before writing the merge, or summarise a panel without opening a statistics package. DuckDB reads CSV, Parquet and JSON straight from your folders.</p>
+<pre class="code" tabindex="0" role="region" aria-label="An example query"><code><b>SELECT</b> industry, <b>count</b>(*) <b>AS</b> firm_months,
+       <b>round</b>(<b>avg</b>(ret), 4) <b>AS</b> mean_ret
+<b>FROM</b> <i>'data/raw/stock_returns_monthly.parquet'</i>
+<b>GROUP BY</b> industry</code></pre>
+      </div>
+      <div class="shot">
+<button class="shot-open" type="button" popovertarget="zoom-query-10" aria-label="Enlarge: The Query tab with the result of a SQL query over a Parquet file."><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/img/query-dark-1280.webp 1280w, /img/query-dark-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw">
+  <img src="/img/query-light-1280.webp" srcset="/img/query-light-1280.webp 1280w, /img/query-light-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw" width="1280" height="800" alt="The Query tab with the result of a SQL query over a Parquet file." loading="lazy" decoding="async">
+</picture></button>
+<span class="shot-hint" aria-hidden="true">Click to enlarge</span>
+<div id="zoom-query-10" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-query-10" popovertargetaction="hide">Close</button>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/img/query-dark-1280.webp 1280w, /img/query-dark-2560.webp 2560w" sizes="96vw">
+  <img src="/img/query-light-1280.webp" srcset="/img/query-light-1280.webp 1280w, /img/query-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Query tab with the result of a SQL query over a Parquet file." loading="lazy" decoding="async">
+</picture>
+</div>
+</div>
+    </div>
+  </section>
+
+  <section id="papers" class="feature">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Papers</p>
+        <h2>The paper is part of the project.</h2>
+        <p>A LaTeX file is linked to the tables, figures and bibliography it includes, so lineage runs from raw data to the PDF. PDFs open with find, notebooks with their saved outputs, and Quarto and Markdown formatted.</p>
+        <ul class="ticks">
+          <li>PDFs listed with their title, authors and journal</li>
+          <li>Jupyter notebooks with tables and plots</li>
+          <li>Tag any file and keep notes on it</li>
+        </ul>
+      </div>
+      <div class="shot">
+<button class="shot-open" type="button" popovertarget="zoom-latex-11" aria-label="Enlarge: The LaTeX source of a paper in frds, with the tables and figure it includes."><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/img/latex-dark-1280.webp 1280w, /img/latex-dark-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw">
+  <img src="/img/latex-light-1280.webp" srcset="/img/latex-light-1280.webp 1280w, /img/latex-light-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw" width="1280" height="800" alt="The LaTeX source of a paper in frds, with the tables and figure it includes." loading="lazy" decoding="async">
+</picture></button>
+<span class="shot-hint" aria-hidden="true">Click to enlarge</span>
+<div id="zoom-latex-11" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-latex-11" popovertargetaction="hide">Close</button>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="/img/latex-dark-1280.webp 1280w, /img/latex-dark-2560.webp 2560w" sizes="96vw">
+  <img src="/img/latex-light-1280.webp" srcset="/img/latex-light-1280.webp 1280w, /img/latex-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The LaTeX source of a paper in frds, with the tables and figure it includes." loading="lazy" decoding="async">
+</picture>
+</div>
+</div>
+    </div>
+  </section>
+
+</div>
+
+<section class="more">
+  <div class="wrap">
+    <header class="section-head">
+      <p class="eyebrow">Made for real projects</p>
+      <h2>The details that make it fit how research is done.</h2>
+    </header>
+    <ul class="more-grid">
+      <li><h3>Folders anywhere</h3><p>Code on one drive, data on another, drafts in Dropbox. A project is a set of folders, kept indexed as files change.</p></li>
+      <li><h3>Co-authors' paths</h3><p>Tell frds once what <code>$root</code> means on your computer, and every path built from it resolves.</p></li>
+      <li><h3>Big files</h3><p>Millions of rows open instantly: DuckDB reads only the rows on screen.</p></li>
+      <li><h3>Cloud-aware</h3><p>Files that OneDrive or Dropbox keep online only are marked, and opening one asks first.</p></li>
+      <li><h3>Picks up where you left off</h3><p>Your project and tabs come back when you start frds, or start fresh if you prefer.</p></li>
+      <li><h3>Jobs at a glance</h3><p>Running Stata, Python, R and Julia jobs show in the status bar, with a notification when they finish.</p></li>
+      <li><h3>Multilingual by design</h3><p>Every word of the interface is translatable. English and 简体中文 ship today; more languages can be added.</p></li>
+      <li><h3>Extensible</h3><p>Viewers and language support are plugins that update without reinstalling, and frds Pro will build on them.</p></li>
+      <li><h3>Open source</h3><p>frds Lite is MIT licensed, with its source on GitHub for anyone to read, build and improve.</p></li>
+    </ul>
+    <div class="formats">
+      <h3>Reads the files of empirical research</h3>
+      <p><span>Stata</span><span>SAS</span><span>SPSS</span><span>Parquet</span><span>Feather</span><span>CSV</span><span>Excel</span><span>JSON</span><span>Python</span><span>R</span><span>Julia</span><span>SQL</span><span>MATLAB</span><span>Jupyter</span><span>Quarto</span><span>LaTeX</span><span>PDF</span></p>
+    </div>
+  </div>
+</section>
+
+<section id="editions" class="editions">
+  <div class="wrap">
+    <header class="section-head">
+      <p class="eyebrow">Editions</p>
+      <h2>Start with Lite, free. Pro is on the way.</h2>
+    </header>
+    <div class="editions-grid">
+      <article class="edition">
+        <h3>frds Lite</h3>
+        <p class="price">Free</p>
+        <p class="edition-note">Open source, MIT licence</p>
+        <ul class="ticks">
+          <li>Everything on this page</li>
+          <li>Source on GitHub to read, build and improve</li>
+          <li>Windows today, macOS on the way</li>
+        </ul>
+        <a class="button ink" href="/download.html">Download frds Lite</a>
+      </article>
+      <article class="edition pro">
+        <h3>frds Pro</h3>
+        <p class="price">Coming later</p>
+        <p class="edition-note">Lite, plus more</p>
+        <ul class="ticks">
+          <li>Everything in Lite</li>
+          <li>More features, delivered as plugins</li>
+          <li>Same platforms as Lite</li>
+        </ul>
+        <a class="text-link" href="https://github.com/mgao6767/frds">Follow on GitHub <span aria-hidden="true">→</span></a>
+      </article>
+    </div>
+</section>
+
+<section class="faq">
+  <div class="wrap narrow">
+    <header class="section-head">
+      <p class="eyebrow">Questions</p>
+      <h2>Before you download</h2>
+    </header>
+    <details name="faq">
+      <summary>What does FRDS stand for?</summary>
+      <p>Financial Research Data Services. The name comes from the frds Python package for financial research, by the same author. The app takes the same aim to a whole research project, in finance or any empirical field.</p>
+    </details>
+    <details name="faq">
+      <summary>Is the data in the screenshots real?</summary>
+      <p>No. The screenshots show a made-up project, and every number in it is random. Its file names are generic on purpose.</p>
+    </details>
+    <details name="faq">
+      <summary>Does frds run my code?</summary>
+      <p>No. frds works out the connections from your code as written; running the analysis stays with Stata, Python or R.</p>
+    </details>
+    <details name="faq">
+      <summary>Where do tags and notes go?</summary>
+      <p>Into frds's own data folder on your computer, next to its index, not into your project folders.</p>
+    </details>
+    <details name="faq">
+      <summary>Does it work on a Mac?</summary>
+      <p>Windows builds are available now. macOS builds are on the way; the app is built with Tauri, which runs on both.</p>
+    </details>
+    <details name="faq">
+      <summary>I used the frds Python package. Where did it go?</summary>
+      <p>It is still on PyPI, and its documentation has moved to Read the Docs. See <a href="/python.html">the frds Python package</a>.</p>
+    </details>
+  </div>
+</section>
+
+<section class="cta">
+  <div class="wrap cta-inner">
+    <h2>Open your next project in frds.</h2>
+    <p>Free, open source, and made for the way empirical research is actually done.</p>
+    <div class="actions center">
+      <a class="button paper large" href="/download.html">Download frds Lite</a>
+      <a class="text-link light" href="/docs/getting-started.html">Read the guide <span aria-hidden="true">→</span></a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-grid">
+    <div class="footer-brand">
+      <a class="brand" href="/index.html"><img src="/img/mark.png" alt="" width="30" height="30"><span class="brand-name">frds</span></a>
+      <p>Financial Research Data Services. A desktop workspace for empirical research projects.</p>
+    </div>
+    <nav aria-label="Product">
+      <h2>Product</h2>
+      <ul>
+        <li><a href="/index.html#features">Features</a></li>
+        <li><a href="/download.html">Download</a></li>
+        <li><a href="/index.html#editions">Lite and Pro</a></li>
+      </ul>
+    </nav>
+    <nav aria-label="Guide">
+      <h2>Guide</h2>
+      <ul>
+        <li><a href="/docs/getting-started.html">Getting started</a></li>
+        <li><a href="/docs/search.html">Search</a></li>
+        <li><a href="/docs/lineage.html">Lineage</a></li>
+        <li><a href="/docs/plugins.html">Plugins</a></li>
+      </ul>
+    </nav>
+    <nav aria-label="Project">
+      <h2>Project</h2>
+      <ul>
+        <li><a href="https://github.com/mgao6767/frds">Source on GitHub</a></li>
+        <li><a href="https://github.com/mgao6767/frds/issues">Report a problem</a></li>
+        <li><a href="/python.html">frds Python package</a></li>
+      </ul>
+    </nav>
+  </div>
+  <div class="wrap footer-base">
+    <p>© 2020–2026 Mingze Gao. frds Lite is open source under the MIT licence.</p>
+    <p>Screenshots show a made-up demo project. All data in them are synthetic.</p>
+  </div>
+</footer>
+</body>
 </html>
