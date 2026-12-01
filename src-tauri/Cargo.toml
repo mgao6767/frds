@@ -21,6 +21,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 duckdb = { version = "~1.4", features = ["bundled", "parquet", "json"] }
 thiserror = "2"
+rusqlite = { version = "0.32", features = ["bundled"] }
+calamine = "0.30"
+walkdir = "2"
 
 [dev-dependencies]
 tempfile = "3"

@@ -1,6 +1,8 @@
 mod engine;
 mod error;
 mod files;
+mod index;
+mod meta;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -8,8 +10,12 @@ use std::sync::Arc;
 use engine::{ColumnStats, DatasetInfo, Engine};
 use error::{Error, Result};
 use files::{Entry, TextPreview};
+use index::{DatasetHit, Index, IndexSummary};
+use meta::DataMeta;
+use tauri::{Emitter, Manager};
 
 type State<'a> = tauri::State<'a, Arc<Engine>>;
+type IndexState<'a> = tauri::State<'a, Arc<Index>>;
 
 /// Run blocking work off the main thread so the window stays responsive.
 async fn blocking<T, F>(f: F) -> Result<T>
@@ -70,6 +76,53 @@ async fn column_stats(state: State<'_>, path: PathBuf) -> Result<Vec<ColumnStats
     blocking(move || engine.stats(&path)).await
 }
 
+#[derive(Clone, serde::Serialize)]
+struct IndexProgress {
+    root: String,
+    done: u64,
+    total: u64,
+}
+
+/// Index every dataset under `root`, reading only files that changed since last time.
+#[tauri::command]
+async fn index_folder(app: tauri::AppHandle, index: IndexState<'_>, root: PathBuf) -> Result<IndexSummary> {
+    let index = index.inner().clone();
+    blocking(move || {
+        let name = root.to_string_lossy().into_owned();
+        index.update(&root, |done, total| {
+            let _ = app.emit("index-progress", IndexProgress { root: name.clone(), done, total });
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn search_variables(index: IndexState<'_>, root: PathBuf, query: String) -> Result<Vec<DatasetHit>> {
+    let index = index.inner().clone();
+    blocking(move || index.search(&root, &query, 500)).await
+}
+
+#[derive(serde::Serialize)]
+struct DatasetMeta {
+    #[serde(flatten)]
+    meta: DataMeta,
+    error: Option<String>,
+}
+
+/// A dataset's variables, from the index when it is current or else from the file.
+#[tauri::command]
+async fn dataset_meta(index: IndexState<'_>, path: PathBuf) -> Result<DatasetMeta> {
+    let index = index.inner().clone();
+    blocking(move || match meta::read(&path, &engine::offline_connection()?) {
+        Ok(meta) => Ok(DatasetMeta { meta, error: None }),
+        Err(e) => match index.dataset(&path)? {
+            Some((meta, _)) if !meta.variables.is_empty() => Ok(DatasetMeta { meta, error: Some(e.to_string()) }),
+            _ => Err(e),
+        },
+    })
+    .await
+}
+
 #[tauri::command]
 async fn close_dataset(state: State<'_>, path: PathBuf) -> Result<()> {
     let engine = state.inner().clone();
@@ -81,6 +134,12 @@ pub fn run() {
     let engine = Arc::new(Engine::new(&spill_dir).expect("failed to start DuckDB"));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let dir = app.path().app_data_dir()?;
+            let index = Index::open(&dir.join("index.sqlite"))?;
+            app.manage(Arc::new(index));
+            Ok(())
+        })
         .manage(engine)
         .invoke_handler(tauri::generate_handler![
             launch_target,
@@ -89,7 +148,10 @@ pub fn run() {
             open_dataset,
             read_rows,
             column_stats,
-            close_dataset
+            close_dataset,
+            index_folder,
+            search_variables,
+            dataset_meta
         ])
         .run(tauri::generate_context!())
         .expect("error while running frds");

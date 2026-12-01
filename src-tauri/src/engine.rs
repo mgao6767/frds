@@ -84,6 +84,25 @@ pub struct Engine {
     next_id: Mutex<u64>,
 }
 
+/// The SQL that reads a file of the given format.
+pub fn source_sql(path: &Path, format: Format) -> String {
+    let p = literal(&path.to_string_lossy());
+    match format {
+        Format::Csv => format!("read_csv({p}, sample_size=20480)"),
+        Format::Tsv => format!("read_csv({p}, delim='\\t', sample_size=20480)"),
+        Format::Json => format!("read_json_auto({p})"),
+        Format::Parquet => format!("read_parquet({p})"),
+    }
+}
+
+/// A DuckDB connection that never downloads extensions. Parquet and JSON
+/// support is compiled in, and data and code stay on this machine.
+pub fn offline_connection() -> Result<Connection> {
+    let conn = Connection::open_in_memory()?;
+    conn.execute_batch("SET autoinstall_known_extensions = false; SET autoload_known_extensions = false;")?;
+    Ok(conn)
+}
+
 /// Quote a string as a SQL literal.
 fn literal(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
@@ -98,13 +117,8 @@ impl Engine {
     /// `spill_dir` is where DuckDB may write temporary files when data does not
     /// fit in memory. It must not be inside a user's project.
     pub fn new(spill_dir: &Path) -> Result<Engine> {
-        let conn = Connection::open_in_memory()?;
-        // Parquet and JSON support is compiled in. Never fetch extensions over
-        // the network: data and code stay on this machine.
-        conn.execute_batch(&format!(
-            "SET autoinstall_known_extensions = false;              SET autoload_known_extensions = false;              SET temp_directory = {};",
-            literal(&spill_dir.to_string_lossy())
-        ))?;
+        let conn = offline_connection()?;
+        conn.execute_batch(&format!("SET temp_directory = {};", literal(&spill_dir.to_string_lossy())))?;
         Ok(Engine {
             conn: Mutex::new(conn),
             opened: Mutex::new(HashMap::new()),
@@ -139,25 +153,15 @@ impl Engine {
         let conn = self.connection()?;
         let closes_before = self.close_count(path);
 
+        let source = source_sql(path, format);
         let relation = match format {
-            Format::Csv | Format::Tsv => {
+            // Text formats are loaded once so that any row can be reached quickly.
+            Format::Csv | Format::Tsv | Format::Json => {
                 let table = self.fresh_table_name();
-                let delim = if format == Format::Tsv { ", delim='\\t'" } else { "" };
-                conn.execute_batch(&format!(
-                    "CREATE OR REPLACE TABLE {table} AS SELECT * FROM read_csv({}{delim}, sample_size=20480)",
-                    literal(&path_str)
-                ))?;
+                conn.execute_batch(&format!("CREATE OR REPLACE TABLE {table} AS SELECT * FROM {source}"))?;
                 table
             }
-            Format::Json => {
-                let table = self.fresh_table_name();
-                conn.execute_batch(&format!(
-                    "CREATE OR REPLACE TABLE {table} AS SELECT * FROM read_json_auto({})",
-                    literal(&path_str)
-                ))?;
-                table
-            }
-            Format::Parquet => format!("read_parquet({})", literal(&path_str)),
+            Format::Parquet => source,
         };
 
         let summary = describe(&conn, &relation).and_then(|columns| {

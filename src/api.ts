@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 
 export type Kind = "dir" | "data" | "code" | "text" | "other";
 
@@ -6,6 +7,8 @@ export interface Entry {
   name: string;
   path: string;
   kind: Kind;
+  /** Whether rows can be previewed, not just variables. */
+  previewable: boolean;
   size: number;
   modified: number | null;
 }
@@ -75,3 +78,66 @@ export interface LaunchTarget {
 }
 
 export const launchTarget = () => invoke<LaunchTarget | null>("launch_target");
+
+export interface Variable {
+  name: string;
+  label: string | null;
+  dtype: string;
+}
+
+export interface DataMeta {
+  format: string;
+  rows: number | null;
+  label: string | null;
+  variables: Variable[];
+  /** Set when the file could not be read now and the last indexed copy is shown. */
+  error: string | null;
+}
+
+export interface IndexSummary {
+  datasets: number;
+  variables: number;
+  updated: number;
+  removed: number;
+  failed: number;
+}
+
+export interface DatasetHit {
+  path: string;
+  format: string | null;
+  rows: number | null;
+  label: string | null;
+  variableCount: number;
+  matches: Variable[];
+}
+
+export interface IndexProgress {
+  root: string;
+  done: number;
+  total: number;
+}
+
+export const indexFolder = (root: string) => invoke<IndexSummary>("index_folder", { root });
+export const searchVariables = (root: string, query: string) =>
+  invoke<DatasetHit[]>("search_variables", { root, query });
+export const datasetMeta = (path: string) => invoke<DataMeta>("dataset_meta", { path });
+export const onIndexProgress = (f: (p: IndexProgress) => void) =>
+  listen<IndexProgress>("index-progress", (e) => f(e.payload));
+
+const PREVIEWABLE = /\.(csv|tsv|tab|parquet|pq|json|jsonl|ndjson)$/i;
+
+/** An entry for a dataset path found by search rather than in the file tree. */
+export function datasetEntry(path: string): Entry {
+  return {
+    name: path.split(/[\\/]/).pop() ?? path,
+    path,
+    kind: "data",
+    previewable: PREVIEWABLE.test(path),
+    size: 0,
+    modified: null,
+  };
+}
+
+export function relativePath(root: string, path: string): string {
+  return path.startsWith(root) ? path.slice(root.length).replace(/^[\\/]/, "") : path;
+}

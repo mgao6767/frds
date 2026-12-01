@@ -15,9 +15,12 @@ Early development. What works today:
 - Open a project folder and browse it in a file tree that marks datasets and code
 - Preview CSV, TSV, Parquet and JSON files, including files with millions of rows. The grid fetches only the rows on screen. Parquet files are read in place; CSV and JSON files are loaded into memory once when opened
 - Schema panel with column names and types, plus missing values, unique counts and summary statistics
+- Variable index of every dataset in the folder, including Stata (.dta), SPSS (.sav, .zsav) and Excel files. Search by variable name or label, e.g. `permno ret` finds the datasets that have both. Only file headers are read, and only changed files are re-read
 - Plain-text preview of scripts, logs and notes
 
-Next on the roadmap: a variable index across all datasets (including Stata, SAS, SPSS and Excel), links between code and data, and a lineage graph.
+Not yet: SAS files, and row previews of Stata, SPSS and Excel files (their variables are shown). Next on the roadmap: links between code and data, then a lineage graph.
+
+The index is stored in the app's data folder, never inside your project.
 
 ## Building
 

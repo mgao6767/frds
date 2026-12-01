@@ -25,6 +25,8 @@ pub struct Entry {
     pub name: String,
     pub path: String,
     pub kind: Kind,
+    /// Whether rows can be previewed, not just variables.
+    pub previewable: bool,
     pub size: u64,
     /// Seconds since the Unix epoch.
     pub modified: Option<u64>,
@@ -37,7 +39,7 @@ pub fn kind_of(path: &Path) -> Kind {
     if path.is_dir() {
         return Kind::Dir;
     }
-    if Format::from_path(path).is_some() {
+    if crate::meta::is_dataset(path) {
         return Kind::Data;
     }
     let ext = path
@@ -71,6 +73,7 @@ pub fn list_dir(dir: &Path) -> Result<Vec<Entry>> {
         let meta = item.metadata().ok();
         entries.push(Entry {
             kind: kind_of(&path),
+            previewable: Format::from_path(&path).is_some(),
             size: meta.as_ref().map(|m| m.len()).unwrap_or(0),
             modified: meta
                 .and_then(|m| m.modified().ok())
