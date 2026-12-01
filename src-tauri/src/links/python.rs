@@ -82,11 +82,14 @@ pub(crate) struct Env {
     pub vars: HashMap<String, String>,
     /// This computer, when frds may use it to work out paths.
     pub machine: Option<super::Machine>,
+    /// How deeply `eval` is nested, so that absurdly nested code cannot
+    /// overflow the stack.
+    depth: std::cell::Cell<u32>,
 }
 
 impl Env {
     pub fn new(machine: Option<&super::Machine>) -> Env {
-        Env { vars: HashMap::new(), machine: machine.cloned() }
+        Env { vars: HashMap::new(), machine: machine.cloned(), depth: Default::default() }
     }
 
     /// A fact about this computer, or a `{NAME}` placeholder if frds may not
@@ -149,6 +152,18 @@ impl Env {
     /// Evaluate a path expression, returning the value and whether any part
     /// was unknown (and kept as `{name}`).
     pub fn eval(&self, expr: &str) -> Option<(String, bool)> {
+        /// Far deeper than any real path expression.
+        const MAX_DEPTH: u32 = 64;
+        if self.depth.get() >= MAX_DEPTH {
+            return None;
+        }
+        self.depth.set(self.depth.get() + 1);
+        let out = self.eval_inner(expr);
+        self.depth.set(self.depth.get() - 1);
+        out
+    }
+
+    fn eval_inner(&self, expr: &str) -> Option<(String, bool)> {
         let e = expr.trim();
         if e.is_empty() {
             return None;
@@ -510,6 +525,24 @@ pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Deeply nested code gives up instead of overflowing the indexer's stack.
+    #[test]
+    fn deep_nesting_does_not_overflow() {
+        let py = format!("pd.read_csv({}'a.csv'{})", "str(".repeat(5000), ")".repeat(5000));
+        let r = format!("read.csv({}'a.csv'{})", "paste0(".repeat(5000), ")".repeat(5000));
+        std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || {
+                extract(&py);
+                crate::links::r::extract(&r);
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        // Ordinary nesting still works.
+        assert_eq!(extract("pd.read_csv(str(str('a.csv')))")[0].target, "a.csv");
+    }
 
     fn found(src: &str) -> Vec<(Access, u32, String, bool)> {
         extract(src).into_iter().map(|r| (r.access, r.line, r.target, r.partial)).collect()
