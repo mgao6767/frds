@@ -2,13 +2,30 @@
 //
 //     node scripts/build-site.mjs [output-folder]
 //
-// Copies website/ to the output folder (default dist-site/), adds CNAME, and
-// for every page of the old site (website/legacy-paths.txt) that the new site
-// does not have, writes a small page that sends the visitor to the same path
-// in the documentation of the frds Python package.
+// Pages in website/ are HTML with a short header of settings:
+//
+//     ---
+//     title: Download frds
+//     description: One sentence for search engines and link previews.
+//     nav: download          (the menu entry to mark as current)
+//     layout: doc            (optional: a guide page, with the guide's menu)
+//     bodyClass: subpage     (optional)
+//     head: <link ...>       (optional: extra tags for <head>)
+//     ---
+//
+// They are wrapped in website/_layout.html (and _doc.html for guide pages).
+// `{{img:name|alt text}}` becomes a screenshot that follows the light or dark
+// theme, from img/<name>-<light|dark>-<1440|2880>.webp; `{{img:name|alt|hero}}`
+// is the dark one only, loaded first. Files starting with `_` are not
+// published.
+//
+// Then CNAME is added, and for every page of the old site
+// (website/legacy-paths.txt) that the new site does not have, a small page
+// sends the visitor to the same path in the frds Python package's
+// documentation.
 
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Where the documentation of the frds Python package lives now.
@@ -21,19 +38,86 @@ const out = resolve(process.argv[2] || join(root, "dist-site"));
 // Files in website/ that are used to build the site but not published.
 const NOT_PUBLISHED = new Set(["legacy-paths.txt"]);
 
-function copyDir(from, to, top = true) {
-  mkdirSync(to, { recursive: true });
-  for (const entry of readdirSync(from, { withFileTypes: true })) {
-    if (top && NOT_PUBLISHED.has(entry.name)) continue;
-    const src = join(from, entry.name);
-    const dst = join(to, entry.name);
-    if (entry.isDirectory()) copyDir(src, dst, false);
-    else copyFileSync(src, dst);
-  }
-}
+const layout = readFileSync(join(site, "_layout.html"), "utf8");
+const docLayout = readFileSync(join(site, "_doc.html"), "utf8");
 
 function escapeHtml(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/** A page's settings and body. */
+function parse(text) {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text);
+  if (!m) return null;
+  const meta = {};
+  for (const line of m[1].split(/\r?\n/)) {
+    const i = line.indexOf(":");
+    if (i > 0) meta[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+  }
+  return { meta, body: text.slice(m[0].length) };
+}
+
+/** A screenshot in the theme the visitor uses, sized for the screen. */
+function screenshot(rootPath, name, alt, hero) {
+  const src = (theme, w) => `${rootPath}img/${name}-${theme}-${w}.webp`;
+  const set = (theme) => `${src(theme, 1440)} 1440w, ${src(theme, 2880)} 2880w`;
+  const sizes = hero ? "(min-width: 1200px) 1120px, 92vw" : "(min-width: 1200px) 660px, 92vw";
+  const a = escapeHtml(alt);
+  if (hero) {
+    return `<img src="${src("dark", 1440)}" srcset="${set("dark")}" sizes="${sizes}" width="1440" height="880" alt="${a}" fetchpriority="high">`;
+  }
+  return `<div class="window"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="${set("dark")}" sizes="${sizes}">
+  <img src="${src("light", 1440)}" srcset="${set("light")}" sizes="${sizes}" width="1440" height="880" alt="${a}" loading="lazy" decoding="async">
+</picture></div>`;
+}
+
+/** Fill in `{{name}}` and `{{current:entry}}` placeholders. */
+function fill(template, values, current) {
+  return template
+    .replace(/\{\{current:([\w-]+)\}\}/g, (_, entry) => (entry === current ? ' aria-current="page"' : ""))
+    .replace(/\{\{(\w+)\}\}/g, (_, key) => values[key] ?? "");
+}
+
+function render(file, rel) {
+  const page = parse(readFileSync(file, "utf8"));
+  if (!page) return null;
+  const depth = rel.split(/[\\/]/).length - 1;
+  const rootPath = "../".repeat(depth);
+  const { meta } = page;
+  let body = page.body.replace(/\{\{img:([\w-]+)\|([^|}]*)(\|hero)?\}\}/g, (_, name, alt, hero) => screenshot(rootPath, name, alt, !!hero));
+  if (meta.layout === "doc") {
+    const here = rel.split(/[\\/]/).pop().replace(/\.html$/, "");
+    body = fill(docLayout, { content: body }, here);
+  }
+  const title = meta.layout === "doc" && !/frds/.test(meta.title) ? `${meta.title} · frds guide` : meta.title;
+  return fill(
+    layout,
+    {
+      title: escapeHtml(title ?? "frds"),
+      description: escapeHtml(meta.description ?? ""),
+      root: rootPath,
+      head: meta.head ?? "",
+      bodyClass: escapeHtml([meta.bodyClass, meta.layout === "doc" ? "docs" : ""].filter(Boolean).join(" ")),
+      content: body,
+    },
+    meta.layout === "doc" ? "docs" : meta.nav,
+  );
+}
+
+function build(from, to, top = true) {
+  mkdirSync(to, { recursive: true });
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    if (entry.name.startsWith("_") || (top && NOT_PUBLISHED.has(entry.name))) continue;
+    const src = join(from, entry.name);
+    const dst = join(to, entry.name);
+    if (entry.isDirectory()) build(src, dst, false);
+    else if (entry.name.endsWith(".html")) {
+      const html = render(src, relative(site, src));
+      if (html) writeFileSync(dst, html);
+      else copyFileSync(src, dst);
+    } else copyFileSync(src, dst);
+  }
 }
 
 // The old site and the new documentation use the same paths.
@@ -59,7 +143,7 @@ function redirectPage(url) {
 `;
 }
 
-if (out === site || out.startsWith(site + "\\") || out.startsWith(site + "/")) {
+if (out === site || out.startsWith(site + sep) || out.startsWith(site + "/")) {
   console.error("The output folder must be outside website/.");
   process.exit(1);
 }
@@ -70,7 +154,7 @@ mkdirSync(out, { recursive: true });
 for (const entry of readdirSync(out)) {
   if (entry !== ".git") rmSync(join(out, entry), { recursive: true, force: true });
 }
-copyDir(site, out);
+build(site, out);
 writeFileSync(join(out, "CNAME"), "frds.io\n");
 if (!existsSync(join(out, ".nojekyll"))) writeFileSync(join(out, ".nojekyll"), "");
 

@@ -1,40 +1,8 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lineage and go to definition | frds guide</title>
-<meta name="description" content="See which scripts read and write which files, follow a column, and go to where a name is defined.">
-<link rel="icon" type="image/png" href="../favicon.png">
-<link rel="stylesheet" href="../style.css">
-</head>
-<body>
-<header class="site-header">
-  <div class="wrap">
-    <a class="brand" href="../index.html"><img src="../img/logo.png" alt="" width="28" height="28">frds</a>
-    <nav class="site-nav" aria-label="Main">
-      <a href="../index.html#features">Features</a>
-      <a href="index.html" aria-current="page">Guide</a>
-      <a href="../download.html">Download</a>
-      <a href="https://github.com/mgao6767/frds">GitHub</a>
-    </nav>
-  </div>
-</header>
-
-<div class="wrap docs">
-  <nav class="docs-nav" aria-label="Guide">
-    <h2>Guide</h2>
-    <ul>
-      <li><a href="index.html">Overview</a></li>
-      <li><a href="getting-started.html">Getting started</a></li>
-      <li><a href="search.html">Search</a></li>
-      <li><a href="datasets.html">Datasets and queries</a></li>
-      <li><a href="lineage.html" aria-current="page">Lineage and go to definition</a></li>
-      <li><a href="languages.html">Languages</a></li>
-      <li><a href="plugins.html">Plugins</a></li>
-    </ul>
-  </nav>
-  <main class="docs-main prose">
+---
+title: Lineage and go to definition
+description: See which scripts read and write which files, follow a column, and go to where a name is defined.
+layout: doc
+---
 <h1>Lineage and go to definition</h1>
 
 <h2>Which scripts read and write which files</h2>
@@ -42,7 +10,7 @@
 <p>Each dataset shows the scripts that create and use it. Each script lists its inputs and outputs and the columns it sets, and flags files that don't exist.</p>
 
 <h2>The Lineage tab</h2>
-<figure class="shot"><img src="../img/lineage.png" width="1280" height="780" alt="The lineage graph centred on a Python script, with the files it reads and the file it writes."></figure>
+<figure class="shot">{{img:lineage|The lineage graph following the column ret: the files that have it, the scripts that pass it on or set it, and the files they write.}}</figure>
 <p>The Lineage button, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>, starts from the file in the active tab and draws what leads to it and what follows from it, one, two or all steps away. The side panel says what a change would affect ("if this changes, 2 scripts and 3 outputs are affected") and what the file depends on. <strong>Whole project</strong> draws everything, from raw data through scripts to tables, figures and the paper.</p>
 <p>The side panel also lists broken links (scripts reading files that don't exist), orphans (datasets no script uses), datasets that look like the same data saved twice, and variables that appear under different names.</p>
 
@@ -55,7 +23,7 @@
 <p>Master do-files often pick the folder by computer (<code>if c(username) == "..." global root ...</code>). With "Use this computer's details to work out paths" turned on in Settings, frds answers <code>c(username)</code>, <code>c(hostname)</code>, environment variables, <code>Path.home()</code>, <code>os.getenv</code>, <code>Sys.getenv</code> and <code>~</code> from this computer and follows the branch for it. It is off by default.</p>
 
 <h2 id="definition">Go to definition</h2>
-<figure class="shot"><img src="../img/script.png" width="1280" height="780" alt="A Stata do-file with the files it reads and writes and the column it sets listed beside the code."></figure>
+<figure class="shot">{{img:script|A Stata do-file with the files it reads and writes and the column it sets listed beside the code.}}</figure>
 <p>In a script, <kbd>Ctrl</kbd>+click a name, or click it and press <kbd>F12</kbd>, to open where it is defined:</p>
 <ol>
   <li>a function, program or table the script defines;</li>
@@ -64,17 +32,3 @@
 </ol>
 <p>Right-clicking a name also offers to show it in lineage or search for it.</p>
 <div class="pager"><a href="datasets.html">&larr; Datasets and queries</a><a href="languages.html">Languages &rarr;</a></div>
-  </main>
-</div>
-
-<footer class="site-footer">
-  <div class="wrap">
-    <p>© 2020–2026 Mingze Gao. frds Lite is open source under the MIT licence.</p>
-    <nav aria-label="Footer">
-      <a href="https://github.com/mgao6767/frds">GitHub</a>
-      <a href="../python.html">frds Python package</a>
-    </nav>
-  </div>
-</footer>
-</body>
-</html>

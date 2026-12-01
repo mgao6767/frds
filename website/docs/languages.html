@@ -1,40 +1,8 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Languages | frds guide</title>
-<meta name="description" content="frds is in English and Simplified Chinese.">
-<link rel="icon" type="image/png" href="../favicon.png">
-<link rel="stylesheet" href="../style.css">
-</head>
-<body>
-<header class="site-header">
-  <div class="wrap">
-    <a class="brand" href="../index.html"><img src="../img/logo.png" alt="" width="28" height="28">frds</a>
-    <nav class="site-nav" aria-label="Main">
-      <a href="../index.html#features">Features</a>
-      <a href="index.html" aria-current="page">Guide</a>
-      <a href="../download.html">Download</a>
-      <a href="https://github.com/mgao6767/frds">GitHub</a>
-    </nav>
-  </div>
-</header>
-
-<div class="wrap docs">
-  <nav class="docs-nav" aria-label="Guide">
-    <h2>Guide</h2>
-    <ul>
-      <li><a href="index.html">Overview</a></li>
-      <li><a href="getting-started.html">Getting started</a></li>
-      <li><a href="search.html">Search</a></li>
-      <li><a href="datasets.html">Datasets and queries</a></li>
-      <li><a href="lineage.html">Lineage and go to definition</a></li>
-      <li><a href="languages.html" aria-current="page">Languages</a></li>
-      <li><a href="plugins.html">Plugins</a></li>
-    </ul>
-  </nav>
-  <main class="docs-main prose">
+---
+title: Languages
+description: frds is in English and Simplified Chinese.
+layout: doc
+---
 <h1>Languages</h1>
 <p>frds is in English and Simplified Chinese (简体中文). It follows the computer's language unless one is chosen in <strong>Settings ▸ Appearance ▸ Language</strong>. Any Chinese locale gets Simplified Chinese.</p>
 <p>The language covers the window, the menu bar, notifications, error messages and the shipped viewers, and switches without a restart. Errors that come from Windows or DuckDB are shown as the system words them.</p>
@@ -51,17 +19,3 @@
 <h2>Adding a translation</h2>
 <p>The interface text is in <code>src/i18n/</code> for the window and <code>src-tauri/src/i18n.rs</code> for the menu bar, notifications and error messages. <a href="https://github.com/mgao6767/frds/blob/main/docs/translating.md">docs/translating.md</a> on GitHub describes how to add a language and how to check that nothing is left untranslated.</p>
 <div class="pager"><a href="lineage.html">&larr; Lineage and go to definition</a><a href="plugins.html">Plugins &rarr;</a></div>
-  </main>
-</div>
-
-<footer class="site-footer">
-  <div class="wrap">
-    <p>© 2020–2026 Mingze Gao. frds Lite is open source under the MIT licence.</p>
-    <nav aria-label="Footer">
-      <a href="https://github.com/mgao6767/frds">GitHub</a>
-      <a href="../python.html">frds Python package</a>
-    </nav>
-  </div>
-</footer>
-</body>
-</html>

@@ -1,61 +1,38 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Download frds</title>
-<meta name="description" content="Download frds Lite for Windows from GitHub, or build it from source.">
-<link rel="icon" type="image/png" href="favicon.png">
-<link rel="stylesheet" href="style.css">
-</head>
-<body>
-<header class="site-header">
-  <div class="wrap">
-    <a class="brand" href="index.html"><img src="img/logo.png" alt="" width="28" height="28">frds</a>
-    <nav class="site-nav" aria-label="Main">
-      <a href="index.html#features">Features</a>
-      <a href="docs/index.html">Guide</a>
-      <a href="download.html" aria-current="page">Download</a>
-      <a href="https://github.com/mgao6767/frds">GitHub</a>
-    </nav>
-  </div>
-</header>
-
-<main class="page">
-  <div class="wrap prose">
-    <h1>Download frds</h1>
-    <p>frds Lite is free and open source under the MIT licence. It is available for Windows for now.</p>
-    <p class="actions" style="justify-content:flex-start">
-      <a class="button primary" href="https://github.com/mgao6767/frds/releases">Get frds from GitHub Releases</a>
-    </p>
-    <p>Each release on GitHub lists its installers and what changed. The installers also add "Open with frds" for data files in File Explorer.</p>
-
-    <div class="callout">
-      <p><strong>Windows SmartScreen may show a warning.</strong> frds builds are not code-signed yet, so Windows may say it does not recognise the app. To go ahead, choose <em>More info</em> and then <em>Run anyway</em>.</p>
+---
+title: Download frds
+description: Download frds Lite for Windows, free and open source, or build it from source.
+nav: download
+bodyClass: subpage
+---
+<main id="main">
+<section class="page-hero">
+  <div class="wrap narrow center">
+    <img src="img/mark.png" alt="" width="80" height="80">
+    <h1>Get frds Lite</h1>
+    <p class="lede">Free and open source under the MIT licence. Windows 10 and 11.</p>
+    <div class="actions">
+      <a class="button primary large" href="https://github.com/mgao6767/frds/releases">Download from GitHub Releases</a>
     </div>
-
-    <p>Once it is installed, the <a href="docs/getting-started.html">getting started guide</a> shows how to open your first project.</p>
-
-    <h2>Build from source</h2>
-    <p>You need <a href="https://nodejs.org">Node.js</a> 20 or later, <a href="https://rustup.rs">Rust</a> and the <a href="https://tauri.app/start/prerequisites/">Tauri prerequisites</a> for your platform. Then, in a copy of the <a href="https://github.com/mgao6767/frds">repository</a>:</p>
-<pre><code>npm install
-npm run tauri dev      # run in development
-npm run tauri build    # build an installer</code></pre>
-    <p>The first build compiles DuckDB from source, which takes several minutes. The <a href="https://github.com/mgao6767/frds#building">README</a> has more on tests and checks.</p>
-
-    <h2>Looking for the Python package?</h2>
-    <p>The <code>frds</code> Python package for financial research is a separate, older project. See <a href="python.html">the frds Python package</a>.</p>
+    <p class="fineprint">Each release lists its installers and what changed.</p>
   </div>
+</section>
+
+<section class="wrap narrow prose">
+  <h2>Installing</h2>
+  <ol class="steps">
+    <li><strong>Run the installer.</strong> It also adds "Open with frds" for data files in File Explorer.</li>
+    <li><strong>If SmartScreen speaks up,</strong> choose <em>More info</em>, then <em>Run anyway</em>. frds builds are not code-signed yet, so Windows does not recognise them.</li>
+    <li><strong>Open a project.</strong> Choose a folder, and frds starts indexing it. The <a href="docs/getting-started.html">getting started guide</a> takes it from there.</li>
+  </ol>
+
+  <h2>Build from source</h2>
+  <p>You need <a href="https://nodejs.org">Node.js</a> 20 or later, <a href="https://rustup.rs">Rust</a> and the <a href="https://tauri.app/start/prerequisites/">Tauri prerequisites</a>. Then, in a copy of the <a href="https://github.com/mgao6767/frds">repository</a>:</p>
+<pre class="code" tabindex="0" role="region" aria-label="Build commands"><code>npm install
+npm run tauri dev      <i># run in development</i>
+npm run tauri build    <i># build an installer</i></code></pre>
+  <p>The first build compiles DuckDB from source, which takes several minutes. <a href="https://github.com/mgao6767/frds/blob/main/docs/development.md">docs/development.md</a> covers tests and checks.</p>
+
+  <h2>Looking for the Python package?</h2>
+  <p>The <code>frds</code> Python package is a separate, earlier project. See <a href="python.html">the frds Python package</a>.</p>
+</section>
 </main>
-
-<footer class="site-footer">
-  <div class="wrap">
-    <p>© 2020–2026 Mingze Gao. frds Lite is open source under the MIT licence.</p>
-    <nav aria-label="Footer">
-      <a href="https://github.com/mgao6767/frds">GitHub</a>
-      <a href="python.html">frds Python package</a>
-    </nav>
-  </div>
-</footer>
-</body>
-</html>
