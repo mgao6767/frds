@@ -217,7 +217,7 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
           setSelection(s);
           onRowsSelected?.(s.rows.toArray());
         }}
-        rowMarkers="number"
+        rowMarkers={onRowsSelected ? "clickable-number" : "number"}
         smoothScrollX
         smoothScrollY
         getCellsForSelection
