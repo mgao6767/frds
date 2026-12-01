@@ -120,6 +120,9 @@ def main(exe, scratch):
         open_result(app, "leverage", "01_clean.do")
         c("a script's side panel is in Chinese", app.wait(f"/设置的列/.test(document.querySelector('{BODY} .schema.io')?.innerText || '')", 20))
         app.screenshot(os.path.join(shots, "4-script.png"))
+        open_result(app, "name:main.pdf", "main.pdf")
+        c("viewers get the language too", app.wait(
+            f"document.querySelector('{BODY} .frds-pdf input.find')?.placeholder === '在文档中查找'", 30))
         menu(app, "open-lineage")
         c("lineage is in Chinese", app.wait(f"/整个项目|失效链接/.test(document.querySelector('{BODY} .lineage')?.innerText || '')", 20))
         app.screenshot(os.path.join(shots, "5-lineage.png"))
@@ -133,9 +136,25 @@ def main(exe, scratch):
         c("the menu bar too", app.wait("true") and menu_titles(app)[:2] == ["File", "Edit"])
     finally:
         app.close()
+    passes, failures = app.passes, list(app.failures)
+
+    # With no language chosen, frds follows the computer.
+    fresh = os.path.join(scratch, "language-system")
+    shutil.rmtree(fresh, ignore_errors=True)
+    os.makedirs(fresh)
+    with open(os.path.join(fresh, "settings.json"), "w") as f:
+        f.write("{}")
+    app = App(exe, args=[demo], data_dir=fresh)
+    try:
+        system = app.wait("!!window.__TAURI_INTERNALS__ && !!document.querySelector('.toolbar')", 30) and invoke(app, "system_language")
+        app.check(f"with no language chosen, the window follows the computer ({system})",
+                  app.wait(f"document.documentElement.lang === {json.dumps(system)}", 30))
+        passes, failures = passes + app.passes, failures + app.failures
+    finally:
+        app.close()
     print(f"\nscreenshots in {shots}")
-    print(f"\n{app.passes} passed, {len(app.failures)} failed")
-    return 1 if app.failures else 0
+    print(f"\n{passes} passed, {len(failures)} failed")
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":

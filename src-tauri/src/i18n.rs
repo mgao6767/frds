@@ -207,6 +207,22 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("error.plugin.notUser", "{id} is not a user plugin", "{id} 不是用户安装的插件"),
     ("plugin.needsVersion", "needs frds {version} or later", "需要 frds {version} 或更高版本"),
     ("plugin.badMinVersion", "has an unreadable minAppVersion", "minAppVersion 无法识别"),
+    // Reading delimited files.
+    ("csv.note.latin1", "Read as Latin-1 text, since the file is not valid UTF-8.", "此文件不是有效的 UTF-8，已按 Latin-1 文本读取。"),
+    (
+        "csv.note.text",
+        "Some rows do not match the header, so every column is shown as text and unreadable rows are skipped.",
+        "部分行与表头不一致，因此所有列都按文本显示，并跳过无法读取的行。",
+    ),
+    (
+        "csv.note.latin1Text",
+        "Some rows do not match the header, so every column is shown as Latin-1 text and unreadable rows are skipped.",
+        "部分行与表头不一致，因此所有列都按 Latin-1 文本显示，并跳过无法读取的行。",
+    ),
+    // The tray icon.
+    ("tray.show", "Show frds", "显示 frds"),
+    ("tray.runningOne", "frds: {job} running", "frds：{job} 正在运行"),
+    ("tray.runningMany", "frds: {count} jobs running", "frds：{count} 个任务正在运行"),
     // Notifications.
     ("jobs.finished", "{job} finished after {minutes}m {seconds}s", "{job} 已完成，用时 {minutes} 分 {seconds} 秒"),
 ];
@@ -249,6 +265,29 @@ mod tests {
             }
         }
         assert!(missing.is_empty(), "{missing:#?}");
+    }
+
+    #[test]
+    fn the_system_language_is_found() {
+        // Windows always has an interface language; elsewhere LANG may be unset.
+        if cfg!(windows) {
+            assert!(!system_locale().is_empty());
+        }
+    }
+
+    /// The window recognises a cloud-only file by this marker, in any language.
+    #[test]
+    fn the_cloud_marker_is_not_translated() {
+        set_current(Lang::En);
+        assert!(crate::error::Error::CloudOnly("x".into()).to_string().starts_with("cloud-only:"));
+    }
+
+    /// Keys kept in tables (CSV notes) rather than written as `t!("...")`.
+    #[test]
+    fn keys_in_tables_exist() {
+        for key in ["csv.note.latin1", "csv.note.text", "csv.note.latin1Text"] {
+            assert!(MESSAGES.iter().any(|m| m.0 == key), "{key}");
+        }
     }
 
     #[test]

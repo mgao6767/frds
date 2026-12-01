@@ -552,6 +552,12 @@ fn set_settings(app: tauri::AppHandle, state: AppState<'_>, settings: Settings) 
     if before.language != saved.language {
         i18n::set_current(saved.language.resolve());
         app_menu::refresh(&app, &state.library);
+        if let (Some(tray), Ok(menu)) = (app.tray_by_id("main"), tray_menu(&app)) {
+            let _ = tray.set_menu(Some(menu));
+        }
+        // Messages about files that could not be read were stored in the old language.
+        state.index.mark_stale_errors()?;
+        state.indexer.rescan();
     }
     if before.theme != saved.theme {
         native_theme::apply(&app, native_theme::parse(saved.theme));
@@ -623,8 +629,8 @@ fn track_jobs(app: tauri::AppHandle) {
                 if let Some(tray) = app.tray_by_id("main") {
                     let tip = match now.len() {
                         0 => "frds".to_string(),
-                        1 => format!("frds: {} running", describe_job(&now[0])),
-                        n => format!("frds: {n} jobs running"),
+                        1 => t!("tray.runningOne", job = describe_job(&now[0])),
+                        n => t!("tray.runningMany", count = n),
                     };
                     let _ = tray.set_tooltip(Some(tip));
                 }
@@ -635,12 +641,17 @@ fn track_jobs(app: tauri::AppHandle) {
     });
 }
 
-fn add_tray(app: &tauri::App) -> tauri::Result<()> {
+/// The tray icon's menu, in the current language.
+fn tray_menu<R: tauri::Runtime, M: tauri::Manager<R>>(app: &M) -> tauri::Result<tauri::menu::Menu<R>> {
     use tauri::menu::{Menu, MenuItem};
+    let show = MenuItem::with_id(app, "tray-show", t!("tray.show"), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "tray-quit", t!("menu.quit"), true, None::<&str>)?;
+    Menu::with_items(app, &[&show, &quit])
+}
+
+fn add_tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::tray::TrayIconBuilder;
-    let show = MenuItem::with_id(app, "tray-show", "Show frds", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "tray-quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &quit])?;
+    let menu = tray_menu(app)?;
     let mut tray = TrayIconBuilder::with_id("main").tooltip("frds").menu(&menu).on_menu_event(|app, event| match event.id.as_ref() {
         "tray-show" => {
             if let Some(w) = app.get_webview_window("main") {

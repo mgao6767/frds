@@ -53,6 +53,20 @@ node scripts/i18n-check.mjs
 It lists text in `src/` that is not looked up with `t()`. If a string is not
 for people (a key, a selector), mark its line with `// i18n-ignore`.
 
+## Adding a language
+
+1. **The window.** Copy `src/i18n/zh-CN/` to a folder named for the language, such as `src/i18n/ja/`, and translate each file. The type checker lists any key that is missing.
+2. Register it in `src/i18n/locale.ts`: add it to `Locale`, and to the check in `setSystemLocale`.
+3. Register it in `src/i18n/index.ts`: add it to `TABLES`, and its own name to `LANGUAGE_NAMES`.
+4. **The Rust side.** Add the language to `Lang` in `src-tauri/src/i18n.rs`, with its code and a `from_locale` match.
+   - Add it to `Language` in `src-tauri/src/settings.rs`.
+   - Add a column to `MESSAGES` (and a case to `tr`). The tests check that every entry has every language, with the same placeholders.
+5. **The shipped viewers.** Add the language to each `Words` table in `plugins/` (the HTML, image and PDF viewers, and `plugins/shared/words.ts`).
+6. **Check it.**
+   - Run `node scripts/i18n-check.mjs` and `npx tsc --noEmit -p .`.
+   - Run `cargo test` in `src-tauri`.
+   - Run `e2e/language_test.py` with the new language.
+
 ## Simplified Chinese glossary
 
 Use these words consistently. The style is plain and short, as in the

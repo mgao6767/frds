@@ -40,6 +40,10 @@ async function chooseFolder(title: string): Promise<string | null> {
 export default function App() {
   const [version, setVersion] = useState("");
   const [settings, setSettings] = useState<Settings | null>(null);
+  // The language, from the settings, set before anything below works out
+  // text; changing it redraws the window.
+  const lang = resolveLocale(settings?.language);
+  setLocale(lang);
   const [projects, setProjects] = useState<Project[]>([]);
   const [project, setProject] = useState<Project | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -429,10 +433,6 @@ export default function App() {
         : null,
     [project, settings, folders, indexVersion, notesVersion, show, openFile, openFolder, openSearch, openPage, notify],
   );
-
-  // The language, from the settings; changing it redraws the window below.
-  const lang = resolveLocale(settings?.language);
-  setLocale(lang);
 
   if (!settings || starting) return <div className="message">{error ?? t("app.starting")}</div>;
 

@@ -121,7 +121,8 @@ fn source_with(path: &Path, format: Format, options: &str) -> String {
 const FAST_CSV: &str =
     "sample_size=20480, ignore_errors=true, store_rejects=true, rejects_table='frds_rejects', rejects_scan='frds_reject_scans'";
 
-/// Ways to read a delimited file, tried in order until one works, with a note
+/// Ways to read a delimited file, tried in order until one works, with the
+/// message key of a note
 /// for the user when the result differs from what they might expect.
 ///
 /// The first, fast attempt guesses types from a sample and records rows that
@@ -131,14 +132,14 @@ const FAST_CSV: &str =
 const CSV_ATTEMPTS: &[(&str, Option<&str>)] = &[
     (FAST_CSV, None),
     ("sample_size=-1", None),
-    ("sample_size=-1, encoding='latin-1'", Some("Read as Latin-1 text, since the file is not valid UTF-8.")),
+    ("sample_size=-1, encoding='latin-1'", Some("csv.note.latin1")),
     (
         "all_varchar=true, null_padding=true, strict_mode=false, ignore_errors=true",
-        Some("Some rows do not match the header, so every column is shown as text and unreadable rows are skipped."),
+        Some("csv.note.text"),
     ),
     (
         "all_varchar=true, null_padding=true, strict_mode=false, ignore_errors=true, encoding='latin-1'",
-        Some("Some rows do not match the header, so every column is shown as Latin-1 text and unreadable rows are skipped."),
+        Some("csv.note.latin1Text"),
     ),
 ];
 
@@ -432,7 +433,7 @@ impl Engine {
                             last_err = Some(Error::Other(t!("error.csv.noColumns")));
                         }
                         Ok(_) => {
-                            note = attempt_note.map(String::from);
+                            note = attempt_note.map(|key| crate::i18n::t(key, &[]));
                             last_err = None;
                             break;
                         }

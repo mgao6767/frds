@@ -596,6 +596,13 @@ impl Index {
             .optional()?)
     }
 
+    /// Make the next scan read again the files that could not be read, so
+    /// their messages are in the language now shown.
+    pub fn mark_stale_errors(&self) -> Result<()> {
+        self.db.lock().unwrap().execute("UPDATE files SET mtime = -1 WHERE error IS NOT NULL", [])?;
+        Ok(())
+    }
+
     /// Make the next scan read every file again, after a setting that
     /// changes what is read from them.
     pub fn mark_stale(&self) -> Result<()> {
