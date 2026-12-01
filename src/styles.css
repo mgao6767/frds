@@ -992,3 +992,50 @@ button:disabled {
 button.primary.small {
   padding: 4px 10px;
 }
+
+.uses {
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.use {
+  display: flex;
+  flex-direction: column;
+  padding: 3px 0;
+  cursor: pointer;
+}
+
+.use:hover .use-where {
+  text-decoration: underline;
+}
+
+.use-where {
+  color: var(--accent);
+}
+
+.use.unlinked .use-where {
+  color: var(--muted);
+}
+
+.use-text {
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.var-row {
+  cursor: pointer;
+}
+
+.var-row:hover {
+  background: var(--bg-hover);
+}
+
+.dup {
+  padding: 4px 10px;
+}
+
+.dup .io-path {
+  display: block;
+}

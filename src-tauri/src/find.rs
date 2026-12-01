@@ -106,12 +106,19 @@ impl Index {
         for term in terms {
             let mut found: BTreeMap<String, Detail> = BTreeMap::new();
             let (op, arg) = match term.split_once(':') {
+                // Variable names are matched as written; Stata and Python are case-sensitive.
+                Some(("uses", arg)) if !arg.is_empty() => ("uses", arg.to_string()),
                 Some((op, arg)) if matches!(op, "tag" | "reads" | "writes" | "text") && !arg.is_empty() => {
                     (op, arg.to_lowercase())
                 }
                 _ => ("var", term.to_lowercase()),
             };
             match op {
+                "uses" => {
+                    for u in self.variable_uses(root, &arg, None)? {
+                        found.entry(u.script).or_default().snippets.push(Snippet { line: Some(u.line), text: u.text });
+                    }
+                }
                 "var" => {
                     for hit in self.search(root, &arg, usize::MAX)? {
                         found.entry(hit.path).or_default().matches = hit.matches;
@@ -283,10 +290,167 @@ impl Index {
     }
 }
 
+/// A line of a script that mentions a variable.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VariableUse {
+    pub script: String,
+    pub line: u32,
+    pub text: String,
+    /// Whether the script also reads or writes the dataset asked about.
+    pub linked: bool,
+}
+
+/// Datasets that look like the same data saved more than once.
+#[derive(Debug, Clone, Serialize)]
+pub struct DuplicateSet {
+    pub reason: String,
+    pub paths: Vec<String>,
+}
+
+/// One variable under different names in different datasets.
+#[derive(Debug, Clone, Serialize)]
+pub struct VariableAlias {
+    pub reason: String,
+    /// (variable name, dataset path)
+    pub names: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Duplicates {
+    pub datasets: Vec<DuplicateSet>,
+    pub variables: Vec<VariableAlias>,
+}
+
+impl Index {
+    /// Lines of scripts under `root` that mention variable `name` as a whole
+    /// word. With `dataset`, scripts that read or write it come first.
+    pub fn variable_uses(&self, root: &Path, name: &str, dataset: Option<&Path>) -> Result<Vec<VariableUse>> {
+        let word = regex::Regex::new(&format!(r"(^|[^A-Za-z0-9_]){}([^A-Za-z0-9_]|$)", regex::escape(name)))
+            .map_err(|e| crate::error::Error::Other(e.to_string()))?;
+        let linked: std::collections::HashSet<String> = match dataset {
+            Some(d) => {
+                let l = self.dataset_links(root, d)?;
+                l.read_by.into_iter().chain(l.written_by).map(|u| u.script).collect()
+            }
+            None => Default::default(),
+        };
+        let scripts: Vec<(String, String)> = {
+            let db = self.db.lock().unwrap();
+            let mut stmt = db.prepare(
+                "SELECT path, body FROM texts WHERE kind = 'script' AND substr(path, 1, length(?1)) = ?1 ORDER BY path",
+            )?;
+            let rows = stmt.query_map([prefix(root)], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect::<std::result::Result<_, _>>()?
+        };
+        let mut out = Vec::new();
+        for (script, body) in scripts {
+            let is_linked = linked.contains(&script);
+            for (i, line) in body.lines().enumerate().filter(|(_, l)| word.is_match(l)).take(20) {
+                out.push(VariableUse { script: script.clone(), line: i as u32 + 1, text: line.trim().chars().take(160).collect(), linked: is_linked });
+            }
+        }
+        out.sort_by_key(|u| !u.linked);
+        Ok(out)
+    }
+
+    /// Datasets saved twice, and variables that appear under different names.
+    pub fn duplicates(&self, root: &Path) -> Result<Duplicates> {
+        let db = self.db.lock().unwrap();
+        let p = prefix(root);
+        let mut out = Duplicates::default();
+
+        // Same variables in the same order and the same number of rows.
+        let mut stmt = db.prepare(
+            "SELECT d.path, d.size, d.nrows, group_concat(v.name, char(31)) FROM datasets d
+             JOIN (SELECT dataset_id, name FROM variables ORDER BY dataset_id, position) v ON v.dataset_id = d.id
+             WHERE substr(d.path, 1, length(?1)) = ?1 GROUP BY d.id",
+        )?;
+        let mut groups: BTreeMap<(String, Option<u64>), Vec<(String, u64)>> = BTreeMap::new();
+        for row in stmt.query_map([&p], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u64>(1)?, r.get::<_, Option<u64>>(2)?, r.get::<_, String>(3)?)))? {
+            let (path, size, rows, vars) = row?;
+            groups.entry((vars, rows)).or_default().push((path, size));
+        }
+        for ((vars, _), files) in groups {
+            if files.len() < 2 || vars.is_empty() {
+                continue;
+            }
+            let same_size = files.iter().all(|f| f.1 == files[0].1);
+            out.datasets.push(DuplicateSet {
+                reason: if same_size {
+                    "Same variables, rows and file size; probably the same data saved twice".into()
+                } else {
+                    "Same variables and number of rows".into()
+                },
+                paths: files.into_iter().map(|f| f.0).collect(),
+            });
+        }
+
+        // Variables with the same label, or names that differ only in case or
+        // underscores, under different names.
+        let mut stmt = db.prepare(
+            "SELECT v.name, v.label, d.path FROM variables v JOIN datasets d ON d.id = v.dataset_id
+             WHERE substr(d.path, 1, length(?1)) = ?1",
+        )?;
+        let mut by_label: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+        let mut by_shape: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+        for row in stmt.query_map([&p], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, String>(2)?)))? {
+            let (name, label, path) = row?;
+            // Excel labels are sheet names, not descriptions.
+            let is_excel = path.to_lowercase().ends_with(".xlsx") || path.to_lowercase().ends_with(".xls");
+            if let Some(l) = label.filter(|l| !l.trim().is_empty() && !is_excel) {
+                by_label.entry(l.trim().to_lowercase()).or_default().push((name.clone(), path.clone()));
+            }
+            by_shape.entry(name.to_lowercase().replace('_', "")).or_default().push((name, path));
+        }
+        let mut add = |reason: String, mut names: Vec<(String, String)>| {
+            let distinct: std::collections::BTreeSet<&String> = names.iter().map(|n| &n.0).collect();
+            if distinct.len() >= 2 {
+                names.sort();
+                names.dedup();
+                out.variables.push(VariableAlias { reason, names });
+            }
+        };
+        for (label, names) in by_label {
+            add(format!("Same label: “{label}”"), names);
+        }
+        for (_, names) in by_shape {
+            add("Names that differ only in case or underscores".into(), names);
+        }
+        out.variables.truncate(200);
+        Ok(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn variable_uses_and_duplicates() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(root, "raw/msf.csv", "permno,ret\n1,0.1\n");
+        write(root, "raw/msf_copy.csv", "permno,ret\n2,0.3\n");
+        write(root, "clean/other.csv", "PERMNO,total_ret\n1,0.1\n");
+        write(root, "a.py", "df = pd.read_csv('raw/msf.csv')\ndf['ret_lag'] = df.ret.shift()\nm = df['ret'].mean()\n");
+        write(root, "b.do", "gen excess_ret = ret - rf\n");
+        let index = Index::in_memory();
+        index.update(root, |_, _| {}).unwrap();
+
+        let uses = index.variable_uses(root, "ret", Some(&root.join("raw").join("msf.csv"))).unwrap();
+        let got: Vec<_> = uses.iter().map(|u| (Path::new(&u.script).file_name().unwrap().to_string_lossy().into_owned(), u.line, u.linked)).collect();
+        assert_eq!(got, [("a.py".into(), 2, true), ("a.py".into(), 3, true), ("b.do".into(), 1, false)]);
+        assert_eq!(names(&index.find(root, "uses:ret", 10).unwrap()), ["a.py", "b.do"]);
+        assert!(index.find(root, "uses:RET", 10).unwrap().is_empty(), "names are case-sensitive");
+
+        let d = index.duplicates(root).unwrap();
+        assert_eq!(d.datasets.len(), 1);
+        assert_eq!(d.datasets[0].paths.len(), 2);
+        assert!(d.variables.iter().any(|a| a.names.iter().any(|n| n.0 == "PERMNO") && a.names.iter().any(|n| n.0 == "permno")));
+    }
 
     fn write(root: &Path, rel: &str, text: &str) -> PathBuf {
         let p = root.join(rel);

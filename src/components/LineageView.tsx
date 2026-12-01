@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Background, Controls, Edge, MarkerType, Node, ReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { errorMessage, GraphNode, ProjectGraph, projectGraph, relativePath } from "../api";
+import { Duplicates, errorMessage, GraphNode, ProjectGraph, projectDuplicates, projectGraph, relativePath } from "../api";
 
 interface Props {
   root: string;
@@ -77,6 +77,11 @@ export default function LineageView({ root, indexVersion, onOpen }: Props) {
   const [graph, setGraph] = useState<ProjectGraph | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [dups, setDups] = useState<Duplicates | null>(null);
+
+  useEffect(() => {
+    projectDuplicates(root).then(setDups).catch(() => setDups(null));
+  }, [root, indexVersion]);
 
   useEffect(() => {
     let live = true;
@@ -243,6 +248,48 @@ export default function LineageView({ root, indexVersion, onOpen }: Props) {
                 </div>
               ))}
             </div>
+            {dups && (
+              <>
+                <div className="io-section">
+                  <div className="io-title">
+                    Possible duplicates <span className="muted">{dups.datasets.length}</span>
+                  </div>
+                  {dups.datasets.length === 0 && <div className="muted io-empty">None found</div>}
+                  {dups.datasets.map((d, i) => (
+                    <div key={i} className="dup">
+                      <div className="muted">{d.reason}</div>
+                      {d.paths.map((p) => (
+                        <div key={p} className="io-item openable" onClick={() => onOpen({ id: p, kind: "dataset", path: p })}>
+                          <span className="io-path">{relativePath(root, p)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+                <div className="io-section">
+                  <div className="io-title">
+                    Same variable, different names <span className="muted">{dups.variables.length}</span>
+                  </div>
+                  {dups.variables.length === 0 && <div className="muted io-empty">None found</div>}
+                  {dups.variables.slice(0, 50).map((a, i) => (
+                    <div key={i} className="dup">
+                      <div className="muted">{a.reason}</div>
+                      {a.names.map(([name, p]) => (
+                        <div
+                          key={name + p}
+                          className="io-item openable"
+                          onClick={() => onOpen({ id: p, kind: "dataset", path: p })}
+                        >
+                          <span className="io-path">
+                            <strong>{name}</strong> in {relativePath(root, p)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </>
         )}
       </aside>

@@ -25,9 +25,11 @@ interface Props {
   extra?: ReactNode;
   /** Changes when the file changes on disk. */
   diskVersion?: number;
+  root?: string;
+  onOpenScript?: (path: string, line: number) => void;
 }
 
-export default function DataView({ entry, extra, diskVersion = 0 }: Props) {
+export default function DataView({ entry, extra, diskVersion = 0, root, onOpenScript }: Props) {
   const [info, setInfo] = useState<DatasetInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showSchema, setShowSchema] = useState(true);
@@ -358,7 +360,7 @@ export default function DataView({ entry, extra, diskVersion = 0 }: Props) {
         ) : (
           <Grid key={shown.path} info={shown} sort={sort} onHeaderClick={onHeaderClick} />
         )}
-        {showSchema && <SchemaPanel info={info} />}
+        {showSchema && <SchemaPanel info={info} root={root} onOpenScript={onOpenScript} />}
       </div>
     </div>
   );

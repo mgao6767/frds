@@ -5,8 +5,10 @@
 //! where their values can be found in the same script; anything else is kept
 //! as written and matched by file name.
 
+mod julia;
 mod python;
 mod r;
+mod sql;
 mod stata;
 
 use std::path::{Component, Path, PathBuf};
@@ -49,6 +51,8 @@ pub enum Language {
     Python,
     Notebook,
     R,
+    Sql,
+    Julia,
 }
 
 pub fn language_of(path: &Path) -> Option<Language> {
@@ -58,6 +62,8 @@ pub fn language_of(path: &Path) -> Option<Language> {
         "py" => Some(Language::Python),
         "ipynb" => Some(Language::Notebook),
         "r" => Some(Language::R),
+        "sql" => Some(Language::Sql),
+        "jl" => Some(Language::Julia),
         _ => None,
     }
 }
@@ -69,6 +75,8 @@ pub fn extract(lang: Language, source: &str) -> Vec<FileRef> {
         Language::Python => python::extract(source),
         Language::Notebook => python::extract(&notebook_code(source)),
         Language::R => r::extract(source),
+        Language::Sql => sql::extract(source),
+        Language::Julia => julia::extract(source),
     };
     refs.into_iter()
         .filter(|r| {

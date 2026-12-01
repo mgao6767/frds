@@ -315,3 +315,20 @@ export const redoEdit = (key: string) => invoke<EditState>("redo_edit", { key })
 /** Save to the original file, or export to `target`. Returns the written path. */
 export const saveEdit = (key: string, target: string | null) => invoke<string>("save_edit", { key, target });
 export const discardEdit = (key: string) => invoke<void>("discard_edit", { key });
+
+export interface VariableUse {
+  script: string;
+  line: number;
+  text: string;
+  /** Whether the script also reads or writes the dataset. */
+  linked: boolean;
+}
+
+export interface Duplicates {
+  datasets: { reason: string; paths: string[] }[];
+  variables: { reason: string; names: [string, string][] }[];
+}
+
+export const variableUses = (root: string, name: string, dataset: string | null) =>
+  invoke<VariableUse[]>("variable_uses", { root, name, dataset });
+export const projectDuplicates = (root: string) => invoke<Duplicates>("project_duplicates", { root });

@@ -1,11 +1,20 @@
-import { ReactNode, useEffect, useState } from "react";
+import { Fragment, ReactNode, useEffect, useState } from "react";
 import { DataMeta, datasetMeta, Entry, errorMessage } from "../api";
+import VariableUses from "./VariableUses";
 
 /** The variables of a dataset whose rows frds cannot show yet (Stata, SPSS, Excel). */
-export default function MetaView({ entry, extra }: { entry: Entry; extra?: ReactNode }) {
+interface Props {
+  entry: Entry;
+  extra?: ReactNode;
+  root?: string;
+  onOpenScript?: (path: string, line: number) => void;
+}
+
+export default function MetaView({ entry, extra, root, onOpenScript }: Props) {
   const [meta, setMeta] = useState<DataMeta | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
+  const [expanded, setExpanded] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -61,12 +70,22 @@ export default function MetaView({ entry, extra }: { entry: Entry; extra?: React
           </thead>
           <tbody>
             {vars.map((v) => (
-              <tr key={v.position}>
-                <td className="num muted">{v.position}</td>
-                <td className="mono">{v.name}</td>
-                {hasTypes && <td className="mono muted">{v.dtype}</td>}
-                <td>{v.label}</td>
-              </tr>
+              <Fragment key={v.position}>
+                <tr className="var-row" onClick={() => setExpanded(expanded === v.name ? null : v.name)}>
+                  <td className="num muted">{v.position}</td>
+                  <td className="mono">{v.name}</td>
+                  {hasTypes && <td className="mono muted">{v.dtype}</td>}
+                  <td>{v.label}</td>
+                </tr>
+                {expanded === v.name && root && onOpenScript && (
+                  <tr>
+                    <td />
+                    <td colSpan={hasTypes ? 3 : 2}>
+                      <VariableUses root={root} name={v.name} dataset={entry.path} onOpenScript={onOpenScript} />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             ))}
           </tbody>
         </table>

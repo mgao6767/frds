@@ -295,9 +295,22 @@ export default function App() {
                 // Reopen the file when it changes on disk.
                 const version = reloads[selected.path.toLowerCase()] ?? 0;
                 return selected.previewable ? (
-                  <DataView key={selected.path} entry={selected} extra={links} diskVersion={version} />
+                  <DataView
+                    key={selected.path}
+                    entry={selected}
+                    extra={links}
+                    diskVersion={version}
+                    root={root}
+                    onOpenScript={(path, line) => select(scriptEntry(path), line)}
+                  />
                 ) : (
-                  <MetaView key={`${selected.path}#${version}`} entry={selected} extra={links} />
+                  <MetaView
+                    key={`${selected.path}#${version}`}
+                    entry={selected}
+                    extra={links}
+                    root={root}
+                    onOpenScript={(path, line) => select(scriptEntry(path), line)}
+                  />
                 );
               })()}
             {selected?.kind === "code" && (

@@ -147,6 +147,25 @@ async fn find_files(index: IndexState<'_>, root: PathBuf, query: String) -> Resu
     blocking(move || index.find(&root, &query, 500)).await
 }
 
+/// Script lines that mention a variable.
+#[tauri::command]
+async fn variable_uses(
+    index: IndexState<'_>,
+    root: PathBuf,
+    name: String,
+    dataset: Option<PathBuf>,
+) -> Result<Vec<find::VariableUse>> {
+    let index = index.inner().clone();
+    blocking(move || index.variable_uses(&root, &name, dataset.as_deref())).await
+}
+
+/// Datasets saved twice and variables under different names.
+#[tauri::command]
+async fn project_duplicates(index: IndexState<'_>, root: PathBuf) -> Result<find::Duplicates> {
+    let index = index.inner().clone();
+    blocking(move || index.duplicates(&root)).await
+}
+
 #[tauri::command]
 async fn get_note(index: IndexState<'_>, path: PathBuf) -> Result<find::Note> {
     let index = index.inner().clone();
@@ -418,7 +437,9 @@ pub fn run() {
             undo_edit,
             redo_edit,
             save_edit,
-            discard_edit
+            discard_edit,
+            variable_uses,
+            project_duplicates
         ])
         .run(tauri::generate_context!())
         .expect("error while running frds");
