@@ -1,6 +1,6 @@
 [package]
 name = "frds"
-version = "0.1.0"
+version = "0.2.0"
 description = "A data-aware file explorer for researchers and quants"
 authors = ["Mingze Gao"]
 license = "MIT"
