@@ -260,7 +260,7 @@ fn operand(s: &str) -> (String, &str) {
     (s[..end].to_string(), &s[end..])
 }
 
-/// A condition such as `"`c(username)'" == "adrian"`: whether it holds, if
+/// A condition such as `"`c(username)'" == "jane"`: whether it holds, if
 /// frds can tell, and the text after it.
 fn condition<'a>(s: &'a str, macros: &HashMap<String, String>) -> (Option<bool>, &'a str) {
     let (a, rest) = operand(s);

@@ -83,7 +83,7 @@ def close_window(hwnd):
 
 
 def main(exe, scratch):
-    # Long names, as the index stores them (not 8.3 names such as ADRIAN~1).
+    # Long names, as the index stores them (not 8.3 names such as JANEDO~1).
     scratch = os.path.realpath(scratch)
     demo = os.path.join(scratch, "shell-demo")
     shared = os.path.join(scratch, "shell-shared")

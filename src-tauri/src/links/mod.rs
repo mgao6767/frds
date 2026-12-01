@@ -401,9 +401,9 @@ pub(crate) fn join_parts(parts: &[String]) -> String {
 #[cfg(test)]
 pub(crate) fn test_machine() -> Machine {
     Machine {
-        user: "adrian".into(),
+        user: "jane".into(),
         host: "LAPTOP".into(),
-        home: "C:/Users/adrian".into(),
+        home: "C:/Users/jane".into(),
         os: "Windows".into(),
         env: [("DATA_DIR".to_string(), "D:/data".to_string())].into_iter().collect(),
     }
@@ -421,9 +421,9 @@ mod machine_tests {
     fn stata_master_do_file() {
         let src = r#"
 if "`c(username)'" == "coauthor" global root "/Users/coauthor/Dropbox/proj"
-if "`c(username)'" == "adrian" global root "D:/Dropbox/proj"
+if "`c(username)'" == "jane" global root "D:/Dropbox/proj"
 use "$root/raw/a.dta"
-if c(username) == "adrian" {
+if c(username) == "jane" {
     global out "D:/out"
 }
 else {
@@ -456,7 +456,7 @@ use "`: env DATA_DIR'/d.dta"
         let py = r#"
 import os, getpass
 from pathlib import Path
-if getpass.getuser() == "adrian":
+if getpass.getuser() == "jane":
     ROOT = "D:/proj"
 elif getpass.getuser() == "coauthor":
     ROOT = "/Users/c/proj"
@@ -470,7 +470,7 @@ pd.read_csv(os.environ["DATA_DIR"] + "/e.csv")
 "#;
         let m = test_machine();
         let on: Vec<String> = targets(Language::Python, py, Some(&m)).into_iter().map(|t| t.0).collect();
-        assert_eq!(on, ["D:/proj/a.csv", "D:/data/b.csv", "C:/Users/adrian/Dropbox/c.parquet", "C:/Users/adrian/d.csv", "D:/data/e.csv"]);
+        assert_eq!(on, ["D:/proj/a.csv", "D:/data/b.csv", "C:/Users/jane/Dropbox/c.parquet", "C:/Users/jane/d.csv", "D:/data/e.csv"]);
         // Off: placeholders that path variables can fill, never guesses.
         let off = targets(Language::Python, py, None);
         assert!(off.iter().all(|(_, partial)| *partial), "{off:?}");
@@ -483,7 +483,7 @@ df <- read.csv(file.path(data, "f.csv"))
 x <- readRDS(path.expand("~/g.rds"))
 "#;
         let on: Vec<String> = targets(Language::R, r, Some(&m)).into_iter().map(|t| t.0).collect();
-        assert_eq!(on, ["D:/data/f.csv", "C:/Users/adrian/g.rds"]);
+        assert_eq!(on, ["D:/data/f.csv", "C:/Users/jane/g.rds"]);
     }
 }
 

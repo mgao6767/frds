@@ -128,7 +128,7 @@ impl Env {
         }
     }
 
-    /// Whether a condition such as `getpass.getuser() == "adrian"` holds on
+    /// Whether a condition such as `getpass.getuser() == "jane"` holds on
     /// this computer; None when that cannot be known.
     pub fn condition(&self, cond: &str) -> Option<bool> {
         self.machine.as_ref()?;

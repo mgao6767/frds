@@ -44,7 +44,7 @@ fn program_of(name: &str) -> Option<&'static str> {
 }
 
 /// The full, long form of a path where it exists, so that a short Windows
-/// name such as `ADRIAN~1` or a symbolic link compares equal to the real path.
+/// name such as `JANEDO~1` or a symbolic link compares equal to the real path.
 fn full(p: &Path) -> String {
     std::fs::canonicalize(p)
         .map(crate::files::strip_verbatim)
