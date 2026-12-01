@@ -3,6 +3,7 @@
 
 pub(crate) mod excel;
 pub(crate) mod feather;
+pub(crate) mod sas;
 pub(crate) mod spss;
 pub(crate) mod stata;
 
@@ -37,6 +38,7 @@ enum Reader {
     Spss,
     Excel,
     Feather,
+    Sas,
 }
 
 fn reader_for(path: &Path) -> Option<Reader> {
@@ -49,6 +51,7 @@ fn reader_for(path: &Path) -> Option<Reader> {
         "sav" | "zsav" => Some(Reader::Spss),
         "xlsx" | "xlsm" | "xls" | "xlsb" | "ods" => Some(Reader::Excel),
         "feather" | "arrow" | "ipc" => Some(Reader::Feather),
+        "sas7bdat" | "xpt" | "xport" => Some(Reader::Sas),
         _ => None,
     }
 }
@@ -66,6 +69,7 @@ pub fn read(path: &Path, duck: &Connection) -> Result<DataMeta> {
         Reader::Spss => spss::read(path),
         Reader::Excel => excel::read(path),
         Reader::Feather => feather::read(path),
+        Reader::Sas => sas::read(path),
     }
 }
 
@@ -87,7 +91,7 @@ fn read_with_duckdb(path: &Path, format: Format, duck: &Connection) -> Result<Da
         Format::Tsv => "TSV",
         Format::Parquet => "Parquet",
         Format::Json => "JSON",
-        Format::Query | Format::Stata | Format::Spss | Format::Excel | Format::Feather => "Other",
+        Format::Query | Format::Stata | Format::Spss | Format::Excel | Format::Feather | Format::Sas => "Other",
     };
     Ok(DataMeta { format: name.into(), rows, label: None, variables })
 }
@@ -115,10 +119,10 @@ pub(crate) mod tests {
 
     #[test]
     fn recognises_dataset_extensions() {
-        for f in ["a.csv", "a.PARQUET", "a.dta", "a.sav", "a.xlsx"] {
+        for f in ["a.csv", "a.PARQUET", "a.dta", "a.sav", "a.xlsx", "a.sas7bdat", "a.xpt", "a.feather"] {
             assert!(is_dataset(Path::new(f)), "{f}");
         }
-        for f in ["a.do", "a.py", "a.txt", "a.sas7bdat"] {
+        for f in ["a.do", "a.py", "a.txt", "a.sas"] {
             assert!(!is_dataset(Path::new(f)), "{f}");
         }
     }

@@ -29,6 +29,7 @@ pub enum Format {
     Spss,
     Excel,
     Feather,
+    Sas,
 }
 
 impl Format {
@@ -112,7 +113,7 @@ fn source_with(path: &Path, format: Format, options: &str) -> String {
         Format::Tsv => format!("read_csv({p}, delim='\\t', {options})"),
         Format::Json => format!("read_json_auto({p})"),
         Format::Parquet => format!("read_parquet({p})"),
-        Format::Query | Format::Stata | Format::Spss | Format::Excel | Format::Feather => String::new(),
+        Format::Query | Format::Stata | Format::Spss | Format::Excel | Format::Feather | Format::Sas => String::new(),
     }
 }
 
@@ -318,7 +319,7 @@ impl Engine {
                 table
             }
             Format::Parquet => source_sql(path, format),
-            Format::Stata | Format::Spss | Format::Excel | Format::Feather => {
+            Format::Stata | Format::Spss | Format::Excel | Format::Feather | Format::Sas => {
                 let table = self.fresh_table_name();
                 if let Err(e) = crate::rows::load(&conn, &table, path) {
                     drop_relation(&conn, &table);
@@ -596,7 +597,7 @@ mod tests {
             Format::Tsv => "FORMAT csv, DELIMITER '\\t', HEADER",
             Format::Json => "FORMAT json",
             Format::Csv => "FORMAT csv, HEADER",
-            Format::Query | Format::Stata | Format::Spss | Format::Excel | Format::Feather => unreachable!(),
+            Format::Query | Format::Stata | Format::Spss | Format::Excel | Format::Feather | Format::Sas => unreachable!(),
         };
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(&format!(
@@ -863,6 +864,8 @@ mod loaded_formats {
         let fx = |n: &str| crate::meta::tests::fixture(n);
         for (file, format, rows) in [
             ("prices.feather", Format::Feather, 3),
+            ("funda.sas7bdat", Format::Sas, 3),
+            ("funda.xpt", Format::Sas, 3),
             ("funda_v118.dta", Format::Stata, 5),
             ("dates_strl_v118.dta", Format::Stata, 2),
             ("funda_long.sav", Format::Spss, 5),

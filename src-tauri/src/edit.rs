@@ -172,13 +172,14 @@ impl Editor {
         let mut overwrite_blocked = info.note.as_ref().map(|n| {
             format!("{n} Saving over the file would change more than your edits, so export to a new file instead.")
         });
-        if matches!(info.format, Format::Stata | Format::Spss | Format::Excel | Format::Feather) {
+        if matches!(info.format, Format::Stata | Format::Spss | Format::Excel | Format::Feather | Format::Sas) {
             overwrite_blocked = Some(format!(
                 "frds cannot write {} files, so export the edits to a CSV, Parquet, TSV or JSON file instead.",
                 match info.format {
                     Format::Stata => "Stata",
                     Format::Spss => "SPSS",
                     Format::Feather => "Feather",
+                    Format::Sas => "SAS",
                     _ => "Excel",
                 }
             ));
@@ -413,7 +414,7 @@ impl Editor {
                 Format::Parquet => "FORMAT parquet".to_string(),
                 Format::Json if lines => "FORMAT json".to_string(),
                 Format::Json => "FORMAT json, ARRAY true".to_string(),
-                Format::Query | Format::Stata | Format::Spss | Format::Excel | Format::Feather => unreachable!(),
+                Format::Query | Format::Stata | Format::Spss | Format::Excel | Format::Feather | Format::Sas => unreachable!(),
             };
             if style.is_some_and(|st| st.all_quoted) {
                 options.push_str(", FORCE_QUOTE *");
