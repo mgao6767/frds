@@ -193,7 +193,11 @@ impl Index {
             }
             let mut hits = files.iter().filter(|(lower, _)| lower.ends_with(&rest));
             if let (Some((_, path)), None) = (hits.next(), hits.next()) {
-                let value = path[..path.len() - rest.len()].to_string();
+                // Drop as many trailing components as `rest` has. Lowercasing
+                // can change a name's length in bytes, but never its separators.
+                let n = rest.matches('/').count();
+                let Some(cut) = path.rmatch_indices(['/', '\\']).nth(n - 1).map(|(i, _)| i) else { continue };
+                let value = path[..cut].to_string();
                 *votes.entry(name.clone()).or_default().entry(value).or_default() += 1;
             }
         }
@@ -398,6 +402,27 @@ mod tests {
         let links = index.dataset_links(&scope, &csv).unwrap();
         assert!(links.read_by.iter().any(|u| u.certain), "{links:?}");
         assert_eq!(index.unresolved_vars(&scope).unwrap().len(), 1);
+    }
+
+    /// Letters whose lowercase is longer or shorter in bytes (İ, the Kelvin
+    /// sign) once cut the suggested folder in the wrong place, or panicked.
+    #[test]
+    fn suggestions_survive_letters_that_change_length() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::files::strip_verbatim(dir.path().canonicalize().unwrap());
+        let data = root.join("café");
+        std::fs::create_dir_all(data.join("raw")).unwrap();
+        std::fs::write(data.join("raw").join("İ.csv"), "x\n1\n").unwrap();
+        std::fs::write(data.join("raw").join("\u{212A}.csv"), "x\n1\n").unwrap();
+        std::fs::write(root.join("a.do"), "use \"$root/raw/İ.csv\"\nuse \"$k/raw/\u{212A}.csv\"\n").unwrap();
+        let index = Index::in_memory();
+        let scope = index.scope(&[root.to_string_lossy().into_owned()]).unwrap();
+        index.scan((scope.folders[0].0, &root), &crate::settings::Settings::default(), &|_| String::new(), |_, _| {}).unwrap();
+        let u = index.unresolved_vars(&scope).unwrap();
+        for name in ["root", "k"] {
+            let v = u.iter().find(|v| v.name == name).unwrap();
+            assert!(links::same_path(Path::new(v.suggestion.as_deref().unwrap()), &data), "{name}: {:?}", v.suggestion);
+        }
     }
 
     #[test]
