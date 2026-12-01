@@ -1,0 +1,150 @@
+import { useEffect, useState } from "react";
+import { approveDownload, baseName, entryFor, Entry, isCloudOnly } from "../api";
+import CodeView from "../components/CodeView";
+import DataView from "../components/DataView";
+import DatasetLinksBar from "../components/DatasetLinksBar";
+import MetaView from "../components/MetaView";
+import NotesBar from "../components/NotesBar";
+import PaperView from "../components/PaperView";
+import PluginView from "../components/PluginView";
+import TextView from "../components/TextView";
+import { useProject } from "./project";
+
+interface Props {
+  path: string;
+  line: number | null;
+  /** Bumped when the same tab is asked to show a line again. */
+  nonce: number;
+  /** Bumped when the file changes on disk. */
+  diskVersion: number;
+}
+
+/**
+ * Asks before reading a file that is only in the cloud: reading it makes
+ * OneDrive, Dropbox or iCloud download it.
+ */
+function CloudGate({ path, children }: { path: string; children: JSX.Element }) {
+  const { settings } = useProject();
+  const [state, setState] = useState<"checking" | "local" | "cloud" | "approved">("checking");
+
+  useEffect(() => {
+    let live = true;
+    setState("checking");
+    isCloudOnly(path)
+      .then((cloud) => {
+        if (!live) return;
+        if (cloud && settings.cloudFiles === "open") approveDownload(path);
+        setState(cloud && settings.cloudFiles !== "open" ? "cloud" : "local");
+      })
+      .catch(() => live && setState("local"));
+    return () => {
+      live = false;
+    };
+  }, [path, settings.cloudFiles]);
+
+  if (state === "checking") return <div className="message">Opening {baseName(path)}…</div>;
+  if (state === "cloud") {
+    return (
+      <div className="message cloud-prompt">
+        <div className="cloud-big">☁</div>
+        <strong>{baseName(path)}</strong> is only in the cloud.
+        <p className="muted">
+          {settings.cloudFiles === "never"
+            ? "Downloading cloud-only files is turned off in Settings."
+            : "Opening it downloads it to this computer through your sync app (OneDrive, Dropbox, iCloud…)."}
+        </p>
+        {settings.cloudFiles === "ask" && (
+          <button
+            className="primary"
+            onClick={() => {
+              approveDownload(path);
+              setState("approved");
+            }}
+          >
+            Download and open
+          </button>
+        )}
+      </div>
+    );
+  }
+  return children;
+}
+
+export default function FileTab({ path, line, nonce, diskVersion }: Props) {
+  const { openFile, bumpNotes, indexVersion } = useProject();
+  const [entry] = useState<Entry>(() => entryFor(path));
+  const openScript = (p: string, l: number) => openFile(p, { line: l });
+  const notes = <NotesBar path={path} onSaved={bumpNotes} />;
+  const links = (
+    <DatasetLinksBar path={path} indexVersion={indexVersion} onOpenScript={openScript} />
+  );
+  const key = `${path}#${diskVersion}`;
+
+  let view: JSX.Element;
+  switch (entry.kind) {
+    case "data":
+      view = entry.previewable ? (
+        <DataView key={path} entry={entry} extra={<>{links}{notes}</>} diskVersion={diskVersion} onOpenScript={openScript} />
+      ) : (
+        <MetaView key={key} entry={entry} extra={<>{links}{notes}</>} onOpenScript={openScript} />
+      );
+      break;
+    case "code":
+      view = (
+        <CodeView
+          key={key}
+          entry={entry}
+          indexVersion={indexVersion}
+          focusLine={line}
+          focusNonce={nonce}
+          onOpenDataset={(p) => openFile(p)}
+          extra={notes}
+        />
+      );
+      break;
+    case "paper":
+      view = <PaperView key={key} entry={entry} extra={<>{links}{notes}</>} onOpenFile={(p, l) => openFile(p, { line: l })} />;
+      break;
+    default:
+      view = (
+        <div className="data-view" key={key}>
+          <div className="data-header">
+            <div className="data-title">
+              <strong>{entry.name}</strong>
+            </div>
+          </div>
+          {notes}
+          <div className="viewer-body">
+            <PluginView
+              path={path}
+              focusLine={line}
+              onOpenFile={(p, l) => openFile(p, { line: l })}
+              fallback={
+                entry.kind === "text" ? (
+                  <TextView entry={entry} focusLine={line} />
+                ) : (
+                  <OtherFile path={path} />
+                )
+              }
+            />
+          </div>
+        </div>
+      );
+  }
+  return <CloudGate path={path}>{view}</CloudGate>;
+}
+
+/** A file frds has no viewer for: offer to show it as text anyway. */
+function OtherFile({ path }: { path: string }) {
+  const [asText, setAsText] = useState(false);
+  if (asText) return <TextView entry={entryFor(path, "text")} />;
+  return (
+    <div className="message">
+      No viewer for this kind of file.
+      <br />
+      <button className="link" onClick={() => setAsText(true)}>
+        Show it as text
+      </button>
+    </div>
+  );
+}

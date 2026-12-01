@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { diskSpace, formatBytes, Job, onJobFinished, onJobs, relativePath } from "../api";
+import { diskSpace, formatBytes, Job, onJobFinished, onJobs } from "../api";
+import { useProject } from "../shell/project";
 
 function elapsed(started: number): string {
   const s = Math.max(0, Math.floor(Date.now() / 1000) - started);
@@ -9,12 +10,12 @@ function elapsed(started: number): string {
 }
 
 interface Props {
-  root: string;
   onFinished: (message: string) => void;
 }
 
 /** Running Python, Stata, R and Julia jobs in the project, and free disk space. */
-export default function JobsIndicator({ root, onFinished }: Props) {
+export default function JobsIndicator({ onFinished }: Props) {
+  const { show, scope } = useProject();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [open, setOpen] = useState(false);
   const [disk, setDisk] = useState<{ available: number; total: number } | null>(null);
@@ -24,7 +25,7 @@ export default function JobsIndicator({ root, onFinished }: Props) {
     setJobs([]);
     const a = onJobs(setJobs);
     const b = onJobFinished((_, message) => onFinished(message));
-    const refreshDisk = () => diskSpace(root).then(setDisk).catch(() => setDisk(null));
+    const refreshDisk = () => diskSpace().then(setDisk).catch(() => setDisk(null));
     refreshDisk();
     const timer = setInterval(() => {
       tick((t) => t + 1); // keep run times current
@@ -37,7 +38,7 @@ export default function JobsIndicator({ root, onFinished }: Props) {
     };
     // onFinished is stable enough; re-subscribing on each render would drop events.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [root]);
+  }, [scope]);
 
   return (
     <div className="jobs">
@@ -59,7 +60,7 @@ export default function JobsIndicator({ root, onFinished }: Props) {
           ) : (
             jobs.map((j) => (
               <div key={j.pid} className="job">
-                <strong>{j.program}</strong> {j.script ? relativePath(root, j.script) : ""}
+                <strong>{j.program}</strong> {j.script ? show(j.script) : ""}
                 <div className="muted">
                   running {elapsed(j.started)} · {formatBytes(j.memory)} memory · pid {j.pid}
                 </div>

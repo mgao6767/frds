@@ -10,6 +10,9 @@ pub enum Error {
     Unsupported(String),
     #[error("file is not open: {0}")]
     NotOpen(String),
+    /// The file is a cloud placeholder and reading it would download it.
+    #[error("cloud-only: {0}")]
+    CloudOnly(String),
     #[error("{0}")]
     Other(String),
 }

@@ -73,6 +73,18 @@ Web workers must be started from the app's own origin. Fetch the worker script w
 
 `registerHighlighter({ id, languages, extensions, highlight })`. `extensions` maps file extensions to language names (`{ "py": "python" }`); `highlight(text, language)` returns one array of `{ text, kind }` tokens per line, where `kind` is `comment`, `string`, `number`, `keyword` or `plain`.
 
+## The shipped plugins
+
+| id | What it does |
+| --- | --- |
+| `frds.pdf` | PDF pages with zoom, page navigation and find (pdf.js) |
+| `frds.highlight` | Colours Stata, Python, R, SQL, Julia, LaTeX and shell |
+| `frds.markdown` | Formatted Markdown (marked, sanitised with DOMPurify) |
+| `frds.notebook` | Jupyter notebooks: cells, saved text, tables and images; nothing is run |
+| `frds.image` | PNG, JPEG, GIF, WebP, BMP and SVG (as images, so SVG scripts do not run) |
+
+Viewers style themselves with the app's CSS variables (`--bg`, `--fg`, `--muted`, `--border`, `--accent` and so on), so they follow the light and dark themes.
+
 ## Building the shipped plugins
 
 The plugins shipped with frds are in `plugins/` and are built with `npm run build:plugins`, which bundles each `index.ts` with its dependencies into one module and copies the files listed under `assets` in its manifest. `tauri dev` and `tauri build` run it first.

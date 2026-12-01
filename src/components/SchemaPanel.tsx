@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { ColumnStats, columnStats, DatasetInfo, errorMessage } from "../api";
+import { useProject } from "../shell/project";
 import VariableUses from "./VariableUses";
 import ValueCounts from "./ValueCounts";
 
 // Statistics are computed automatically for files up to this many rows.
-const AUTO_STATS_ROWS = 2_000_000;
 
 function trimNumber(v: string | null): string {
   if (v === null) return "";
@@ -17,11 +17,11 @@ function trimNumber(v: string | null): string {
 interface Props {
   info: DatasetInfo;
   /** With these, an expanded column also lists the scripts that mention it. */
-  root?: string;
   onOpenScript?: (path: string, line: number) => void;
 }
 
-export default function SchemaPanel({ info, root, onOpenScript }: Props) {
+export default function SchemaPanel({ info, onOpenScript }: Props) {
+  const { settings } = useProject();
   const [stats, setStats] = useState<Record<string, ColumnStats> | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +48,7 @@ export default function SchemaPanel({ info, root, onOpenScript }: Props) {
     setError(null);
     setExpanded(null);
     setLoading(false);
-    if (info.rowCount <= AUTO_STATS_ROWS) compute();
+    if (info.rowCount <= settings.autoStatsRows) compute();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info.path]);
 
@@ -117,8 +117,8 @@ export default function SchemaPanel({ info, root, onOpenScript }: Props) {
                 </table>
               )}
               {open && <ValueCounts path={info.path} column={c.name} rows={info.rowCount} />}
-              {open && root && onOpenScript && (
-                <VariableUses root={root} name={c.name} dataset={info.path} onOpenScript={onOpenScript} />
+              {open && onOpenScript && (
+                <VariableUses name={c.name} dataset={info.path} onOpenScript={onOpenScript} />
               )}
             </div>
           );

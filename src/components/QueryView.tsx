@@ -14,7 +14,7 @@ function loadLastQuery(): string {
 }
 
 /** SQL over the files of a project, including joins across files. */
-export default function QueryView({ root }: { root: string }) {
+export default function QueryView() {
   const [sql, setSql] = useState(loadLastQuery);
   const [result, setResult] = useState<DatasetInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -39,7 +39,7 @@ export default function QueryView({ root }: { root: string }) {
     }
     const started = performance.now();
     try {
-      const r = await runQuery(root, sql);
+      const r = await runQuery(sql);
       if (resultKey.current) closeDataset(resultKey.current).catch(() => {});
       resultKey.current = r.path;
       setResult(r);

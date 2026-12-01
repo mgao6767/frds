@@ -376,10 +376,13 @@ impl Engine {
     /// Run a SQL query over files. File names in it resolve against `root`,
     /// so `SELECT * FROM 'raw/crsp_*.parquet'` works. The result can be paged
     /// with `rows` under the key in the returned `path`.
-    pub fn query(&self, root: &Path, sql: &str) -> Result<DatasetInfo> {
+    pub fn query(&self, root: &Path, folders: &[String], sql: &str) -> Result<DatasetInfo> {
         let sql = single_query(sql)?;
         let conn = self.connection()?;
-        conn.execute_batch(&format!("SET file_search_path = {}", literal(&root.to_string_lossy())))?;
+        // Relative file names are looked up in each project folder in turn.
+        let mut search: Vec<String> = vec![root.to_string_lossy().into_owned()];
+        search.extend(folders.iter().filter(|f| Path::new(f) != root).cloned());
+        conn.execute_batch(&format!("SET file_search_path = {}", literal(&search.join(","))))?;
         match self.store_result(&conn, &sql, Format::Query) {
             // A CSV column changed type after the rows DuckDB sampled: read
             // the CSV files again, guessing types from all their rows.
@@ -696,7 +699,7 @@ mod tests {
         write_fixture(&dir.path().join("raw"), "a_2021.parquet", 5);
         std::fs::write(dir.path().join("raw").join("names.csv"), "permno,company\n1,Alpha\n2,Beta\n").unwrap();
 
-        let info = e.query(dir.path(), "SELECT * FROM 'raw/a_*.parquet' WHERE permno < 3;").unwrap();
+        let info = e.query(dir.path(), &[], "SELECT * FROM 'raw/a_*.parquet' WHERE permno < 3;").unwrap();
         assert_eq!(info.row_count, 6);
         assert_eq!(info.format, Format::Query);
 
@@ -704,6 +707,7 @@ mod tests {
         let info = e
             .query(
                 dir.path(),
+                &[],
                 "SELECT n.company, count(*) AS n FROM 'raw/a_2020.parquet' a JOIN 'raw/names.csv' n USING (permno) GROUP BY 1 ORDER BY 1",
             )
             .unwrap();
@@ -720,11 +724,11 @@ mod tests {
         let e = engine();
         let out = dir.path().join("out.csv");
         let copy = format!("COPY (SELECT 1) TO '{}'", out.display());
-        assert!(e.query(dir.path(), &copy).is_err());
-        assert!(e.query(dir.path(), &format!("SELECT 1; {copy}")).is_err());
-        assert!(e.query(dir.path(), "INSTALL httpfs").is_err());
+        assert!(e.query(dir.path(), &[], &copy).is_err());
+        assert!(e.query(dir.path(), &[], &format!("SELECT 1; {copy}")).is_err());
+        assert!(e.query(dir.path(), &[], "INSTALL httpfs").is_err());
         assert!(!out.exists());
-        assert!(e.query(dir.path(), "SELECT ';' AS semicolon").is_ok());
+        assert!(e.query(dir.path(), &[], "SELECT ';' AS semicolon").is_ok());
     }
 
     #[test]
@@ -836,7 +840,7 @@ mod query_safety {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let e = Engine::new(&std::env::temp_dir().join("frds-test-spill")).unwrap();
-            let r = e.query(&root, "SELECT count(*) AS n, count(TRY_CAST(ret AS DOUBLE)) AS numeric FROM 'late.csv'");
+            let r = e.query(&root, &[], "SELECT count(*) AS n, count(TRY_CAST(ret AS DOUBLE)) AS numeric FROM 'late.csv'");
             let rows = r.and_then(|i| e.rows(Path::new(&i.path), 0, 1));
             let _ = tx.send(rows.map_err(|e| e.to_string()));
         });

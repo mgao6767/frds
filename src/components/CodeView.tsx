@@ -1,27 +1,29 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
-import { Entry, FileUse, relativePath, ScriptLinks, scriptLinks } from "../api";
+import { Entry, FileUse, ScriptLinks, scriptLinks } from "../api";
+import { useProject } from "../shell/project";
+import PluginView from "./PluginView";
 import TextView from "./TextView";
 
 interface Props {
-  root: string;
   entry: Entry;
   indexVersion: number;
   focusLine: number | null;
+  /** Changes when the same line is asked for again. */
+  focusNonce?: number;
   onOpenDataset: (path: string) => void;
   extra?: ReactNode;
 }
 
 function FileList({
-  root,
   title,
   uses,
   onPick,
 }: {
-  root: string;
   title: string;
   uses: FileUse[];
   onPick: (u: FileUse) => void;
 }) {
+  const { show } = useProject();
   return (
     <div className="io-section">
       <div className="io-title">
@@ -29,7 +31,7 @@ function FileList({
       </div>
       {uses.length === 0 && <div className="muted io-empty">None found</div>}
       {uses.map((u, i) => {
-        const shown = u.path && u.exists ? relativePath(root, u.path) : u.target;
+        const shown = u.path && u.exists ? show(u.path) : u.target;
         const state = u.exists ? "" : u.partial ? " unresolved" : " missing";
         return (
           <div
@@ -55,22 +57,23 @@ function FileList({
 }
 
 /** A script with the files it reads and writes. */
-export default function CodeView({ root, entry, indexVersion, focusLine, onOpenDataset, extra }: Props) {
+export default function CodeView({ entry, indexVersion, focusLine, focusNonce, onOpenDataset, extra }: Props) {
+  const { scope, openFile } = useProject();
   const [links, setLinks] = useState<ScriptLinks | null>(null);
   const [line, setLine] = useState<number | null>(focusLine);
 
-  useEffect(() => setLine(focusLine), [focusLine, entry.path]);
+  useEffect(() => setLine(focusLine), [focusLine, focusNonce, entry.path]);
 
   useEffect(() => {
     let live = true;
     setLinks(null);
-    scriptLinks(root, entry.path)
+    scriptLinks(entry.path)
       .then((l) => live && setLinks(l))
       .catch(() => live && setLinks({ reads: [], writes: [] }));
     return () => {
       live = false;
     };
-  }, [root, entry.path, indexVersion]);
+  }, [scope, entry.path, indexVersion]);
 
   const marks = useMemo(() => {
     const m = new Map<number, "read" | "write">();
@@ -98,11 +101,23 @@ export default function CodeView({ root, entry, indexVersion, focusLine, onOpenD
       </div>
       {extra}
       <div className="data-body">
-        <TextView entry={entry} marks={marks} focusLine={line} />
+        <div className="viewer-body">
+          {links ? (
+            <PluginView
+              path={entry.path}
+              focusLine={line}
+              marks={marks}
+              onOpenFile={(p, l) => openFile(p, { line: l })}
+              fallback={<TextView entry={entry} marks={marks} focusLine={line} />}
+            />
+          ) : (
+            <div className="message">Loading…</div>
+          )}
+        </div>
         {links && (links.reads.length > 0 || links.writes.length > 0) && (
           <aside className="schema io">
-            <FileList root={root} title="Reads" uses={links.reads} onPick={pick} />
-            <FileList root={root} title="Writes" uses={links.writes} onPick={pick} />
+            <FileList title="Reads" uses={links.reads} onPick={pick} />
+            <FileList title="Writes" uses={links.writes} onPick={pick} />
           </aside>
         )}
       </div>

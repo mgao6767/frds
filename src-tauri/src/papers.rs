@@ -192,9 +192,6 @@ pub fn read(path: &Path) -> Result<Paper> {
     Ok(Paper { title, authors, journal, year, doi, pages: pages.len() as u32, excerpt })
 }
 
-pub fn is_paper(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
-}
 
 #[cfg(test)]
 mod tests {

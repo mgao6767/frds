@@ -1,0 +1,9 @@
+{
+  "id": "frds.image",
+  "name": "Image viewer",
+  "version": "1.0.0",
+  "description": "Shows PNG, JPEG, GIF, WebP, BMP and SVG images, fitted to the window or at full size.",
+  "main": "index.js",
+  "minAppVersion": "0.2.0",
+  "contributes": { "viewers": ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "ico"] }
+}

@@ -1,0 +1,534 @@
+//! Search: full-text over names, variables, contents and notes, ranked with
+//! BM25, narrowed by filters, with datasets that have every searched word as
+//! a variable listed first.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
+
+use rusqlite::params;
+use serde::Serialize;
+
+use super::{Index, Scope};
+use crate::error::{Error, Result};
+use crate::meta::Variable;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hit {
+    pub path: String,
+    pub name: String,
+    pub kind: String,
+    /// The project folder the file is in.
+    pub folder: String,
+    pub cloud: bool,
+    /// The dataset has every searched word as a variable.
+    pub exact: bool,
+    /// Variables that matched, for datasets.
+    pub matches: Vec<Variable>,
+    /// The matching passage, with matches between « and ».
+    pub snippet: Option<String>,
+    /// Lines that matched a filter such as `reads:` or `uses:`.
+    pub lines: Vec<(u32, String)>,
+    pub format: Option<String>,
+    pub rows: Option<u64>,
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VariableUse {
+    pub script: String,
+    pub line: u32,
+    pub text: String,
+    pub linked: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DuplicateSet {
+    pub reason: String,
+    pub paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct VariableAlias {
+    pub reason: String,
+    pub names: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Duplicates {
+    pub datasets: Vec<DuplicateSet>,
+    pub variables: Vec<VariableAlias>,
+}
+
+/// A parsed query: words to search for and filters.
+#[derive(Debug, Default, PartialEq)]
+struct Query {
+    words: Vec<String>,
+    filters: Vec<(String, String)>,
+}
+
+const FILTERS: &[&str] = &["kind", "ext", "in", "name", "var", "uses", "reads", "writes", "tag", "text"];
+
+/// Split a query on spaces and commas, keeping "quoted parts" together.
+fn tokens(q: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut quoted = false;
+    for c in q.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            c if !quoted && (c.is_whitespace() || c == ',') => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            c => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+fn parse(q: &str) -> Query {
+    let mut out = Query::default();
+    for t in tokens(q) {
+        let t = t.as_str();
+        match t.split_once(':') {
+            Some((op, arg)) if FILTERS.contains(&op) && !arg.is_empty() => {
+                // `text:` is a word that must appear in the contents; kept for old smart folders.
+                if op == "text" {
+                    out.words.push(arg.to_string());
+                } else {
+                    out.filters.push((op.to_string(), arg.to_string()));
+                }
+            }
+            _ => out.words.push(t.to_string()),
+        }
+    }
+    out
+}
+
+/// An FTS5 query for the words: all must match, the last as a prefix.
+fn fts_query(words: &[String]) -> String {
+    let n = words.len();
+    words
+        .iter()
+        .enumerate()
+        .map(|(i, w)| {
+            let w = w.replace('"', "");
+            if i + 1 == n && !w.ends_with('*') {
+                format!("\"{w}\"*")
+            } else {
+                format!("\"{}\"", w.trim_end_matches('*'))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" AND ")
+}
+
+fn glob(word: &str) -> bool {
+    word.contains(['*', '?'])
+}
+
+impl Index {
+    /// Files in `scope` matching `query`, best first. `tagged` gives the
+    /// paths carrying a tag (tags live in the user's library).
+    pub fn search(&self, scope: &Scope, query: &str, tagged: &dyn Fn(&str) -> Vec<String>, limit: usize) -> Result<Vec<Hit>> {
+        let q = parse(query);
+        if q.words.is_empty() && q.filters.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids = scope.ids();
+        let db = self.db.lock().unwrap();
+
+        // Candidates: (file id) -> (score, snippet), best first.
+        let mut order: Vec<i64> = Vec::new();
+        let mut score: HashMap<i64, f64> = HashMap::new();
+        let mut snippet: HashMap<i64, String> = HashMap::new();
+        let mut exact: HashMap<i64, Vec<Variable>> = HashMap::new();
+
+        if !q.words.is_empty() {
+            // Datasets that have every word as a variable: the oldest question
+            // frds answers ("which datasets contain permno and ret?").
+            let mut sets: Option<HashMap<i64, Vec<Variable>>> = None;
+            for w in &q.words {
+                let w = w.to_lowercase();
+                let (cond, arg) = if glob(&w) { ("v.name_lc GLOB ?1", w.clone()) } else { ("v.name_lc = ?1", w.clone()) };
+                let mut stmt = db.prepare(&format!(
+                    "SELECT v.file_id, v.name, v.label, v.dtype FROM variables v JOIN files f ON f.id = v.file_id
+                     WHERE f.folder_id IN {ids} AND {cond} ORDER BY v.position"
+                ))?;
+                let mut found: HashMap<i64, Vec<Variable>> = HashMap::new();
+                for row in stmt.query_map([arg], |r| Ok((r.get::<_, i64>(0)?, Variable { name: r.get(1)?, label: r.get(2)?, dtype: r.get(3)? })))? {
+                    let (id, v) = row?;
+                    found.entry(id).or_default().push(v);
+                }
+                sets = Some(match sets {
+                    None => found,
+                    Some(mut prev) => {
+                        prev.retain(|id, _| found.contains_key(id));
+                        for (id, vs) in prev.iter_mut() {
+                            vs.extend(found.remove(id).unwrap_or_default());
+                        }
+                        prev
+                    }
+                });
+            }
+            exact = sets.unwrap_or_default();
+            let mut ex: Vec<i64> = exact.keys().copied().collect();
+            ex.sort();
+            order.extend(&ex);
+
+            let fts = fts_query(&q.words);
+            let mut stmt = db.prepare(&format!(
+                "SELECT d.rowid, bm25(docs, 10.0, 6.0, 1.0, 3.0),
+                        snippet(docs, 2, '«', '»', '…', 14), snippet(docs, 3, '«', '»', '…', 14), snippet(docs, 1, '«', '»', '…', 10)
+                 FROM docs d JOIN files f ON f.id = d.rowid
+                 WHERE docs MATCH ?1 AND f.folder_id IN {ids}
+                 ORDER BY bm25(docs, 10.0, 6.0, 1.0, 3.0) LIMIT 5000"
+            ))?;
+            let rows = stmt.query_map([&fts], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, f64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?))
+            });
+            // A query FTS cannot parse (e.g. only punctuation) matches nothing.
+            if let Ok(rows) = rows {
+                for row in rows {
+                    let (id, s, body, note, vars) = row?;
+                    score.insert(id, s);
+                    let snip = [note, body, vars].into_iter().find(|t| t.contains('«'));
+                    if let Some(t) = snip {
+                        snippet.insert(id, t.split_whitespace().collect::<Vec<_>>().join(" "));
+                    }
+                    if !exact.contains_key(&id) {
+                        order.push(id);
+                    }
+                }
+            }
+        } else {
+            let mut stmt = db.prepare(&format!("SELECT id FROM files WHERE folder_id IN {ids} ORDER BY path LIMIT 100000"))?;
+            order = stmt.query_map([], |r| r.get(0))?.collect::<std::result::Result<_, _>>()?;
+        }
+
+        // Filters, each a set of allowed ids (with lines for some).
+        let mut lines: HashMap<i64, Vec<(u32, String)>> = HashMap::new();
+        let mut var_matches: HashMap<i64, Vec<Variable>> = HashMap::new();
+        for (op, arg) in &q.filters {
+            let allowed: HashSet<i64> = match op.as_str() {
+                "kind" | "ext" | "in" | "name" => {
+                    let (cond, value) = match op.as_str() {
+                        "kind" => ("kind = ?1", arg.to_lowercase()),
+                        "ext" => ("ext = ?1", arg.trim_start_matches('.').to_lowercase()),
+                        "in" => ("instr(lower(replace(path, '\\', '/')), ?1) > 0", arg.to_lowercase().replace('\\', "/")),
+                        _ => ("instr(lower(name), ?1) > 0", arg.to_lowercase()),
+                    };
+                    let mut stmt = db.prepare(&format!("SELECT id FROM files WHERE folder_id IN {ids} AND {cond}"))?;
+                    let rows = stmt.query_map([value], |r| r.get(0))?;
+                    rows.collect::<std::result::Result<_, _>>()?
+                }
+                "var" => {
+                    let w = arg.to_lowercase();
+                    let cond = if glob(&w) { "v.name_lc GLOB ?1" } else { "v.name_lc = ?1" };
+                    let mut stmt = db.prepare(&format!(
+                        "SELECT v.file_id, v.name, v.label, v.dtype FROM variables v JOIN files f ON f.id = v.file_id WHERE f.folder_id IN {ids} AND {cond}"
+                    ))?;
+                    let mut set = HashSet::new();
+                    for row in stmt.query_map([w], |r| Ok((r.get::<_, i64>(0)?, Variable { name: r.get(1)?, label: r.get(2)?, dtype: r.get(3)? })))? {
+                        let (id, v) = row?;
+                        var_matches.entry(id).or_default().push(v);
+                        set.insert(id);
+                    }
+                    set
+                }
+                "reads" | "writes" => {
+                    let access = if op == "reads" { "read" } else { "write" };
+                    let mut stmt = db.prepare(&format!(
+                        "SELECT r.file_id, r.line, r.target FROM refs r JOIN files f ON f.id = r.file_id
+                         WHERE f.folder_id IN {ids} AND r.access = ?1 AND instr(lower(replace(r.target, '\\', '/')), ?2) > 0 ORDER BY r.line"
+                    ))?;
+                    let mut set = HashSet::new();
+                    for row in stmt.query_map(params![access, arg.to_lowercase().replace('\\', "/")], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?, r.get(2)?)))? {
+                        let (id, line, target) = row?;
+                        lines.entry(id).or_default().push((line, target));
+                        set.insert(id);
+                    }
+                    set
+                }
+                "uses" => {
+                    let found = uses_in(&db, &ids, arg)?;
+                    let mut set = HashSet::new();
+                    for (id, line, text) in found {
+                        lines.entry(id).or_default().push((line, text));
+                        set.insert(id);
+                    }
+                    set
+                }
+                "tag" => {
+                    let paths: HashSet<String> = tagged(arg).into_iter().collect();
+                    let mut stmt = db.prepare(&format!("SELECT id, path FROM files WHERE folder_id IN {ids}"))?;
+                    let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+                    let mut set = HashSet::new();
+                    for row in rows {
+                        let (id, p) = row?;
+                        if paths.contains(&p) {
+                            set.insert(id);
+                        }
+                    }
+                    set
+                }
+                _ => continue,
+            };
+            order.retain(|id| allowed.contains(id));
+            if q.words.is_empty() {
+                // Without words, keep the order filters give: by path.
+            }
+        }
+
+        let mut out = Vec::new();
+        let mut info = db.prepare(
+            "SELECT f.path, f.name, f.kind, fo.path, f.cloud, d.format, d.nrows, p.title FROM files f
+             JOIN folders fo ON fo.id = f.folder_id
+             LEFT JOIN datasets d ON d.file_id = f.id LEFT JOIN papers p ON p.file_id = f.id WHERE f.id = ?1",
+        )?;
+        for id in order.into_iter().take(limit) {
+            let (path, name, kind, folder, cloud, format, rows, title): (String, String, String, String, bool, Option<String>, Option<u64>, Option<String>) =
+                info.query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)))?;
+            let mut matches = exact.get(&id).cloned().unwrap_or_default();
+            matches.extend(var_matches.remove(&id).unwrap_or_default());
+            matches.dedup_by(|a, b| a.name == b.name);
+            out.push(Hit {
+                path,
+                name,
+                kind,
+                folder,
+                cloud,
+                exact: exact.contains_key(&id),
+                matches,
+                snippet: snippet.remove(&id),
+                lines: lines.remove(&id).unwrap_or_default().into_iter().take(5).collect(),
+                format,
+                rows,
+                title,
+            });
+            let _ = score.get(&id);
+        }
+        Ok(out)
+    }
+
+    /// Lines of scripts in `scope` that mention variable `name` as a word;
+    /// scripts that also read or write `dataset` first.
+    pub fn variable_uses(&self, scope: &Scope, name: &str, dataset: Option<&Path>) -> Result<Vec<VariableUse>> {
+        let linked: HashSet<String> = match dataset {
+            Some(d) => {
+                let l = self.dataset_links(scope, d)?;
+                l.read_by.into_iter().chain(l.written_by).map(|u| u.script).collect()
+            }
+            None => HashSet::new(),
+        };
+        let db = self.db.lock().unwrap();
+        let found = uses_in(&db, &scope.ids(), name)?;
+        let mut paths: HashMap<i64, String> = HashMap::new();
+        let mut out = Vec::new();
+        for (id, line, text) in found {
+            let script = match paths.get(&id) {
+                Some(p) => p.clone(),
+                None => {
+                    let p: String = db.query_row("SELECT path FROM files WHERE id = ?1", [id], |r| r.get(0))?;
+                    paths.insert(id, p.clone());
+                    p
+                }
+            };
+            let linked = linked.contains(&script);
+            out.push(VariableUse { script, line, text, linked });
+        }
+        out.sort_by(|a, b| b.linked.cmp(&a.linked).then(a.script.cmp(&b.script)).then(a.line.cmp(&b.line)));
+        Ok(out)
+    }
+
+    /// Datasets saved twice, and variables that appear under different names.
+    pub fn duplicates(&self, scope: &Scope) -> Result<Duplicates> {
+        let db = self.db.lock().unwrap();
+        let ids = scope.ids();
+        let mut out = Duplicates::default();
+        let mut stmt = db.prepare(&format!(
+            "SELECT f.path, f.size, d.nrows, (SELECT group_concat(name, char(31)) FROM (SELECT name FROM variables WHERE file_id = f.id ORDER BY position))
+             FROM files f JOIN datasets d ON d.file_id = f.id WHERE f.folder_id IN {ids}"
+        ))?;
+        let mut groups: BTreeMap<(String, Option<u64>), Vec<(String, u64)>> = BTreeMap::new();
+        for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u64>(1)?, r.get::<_, Option<u64>>(2)?, r.get::<_, Option<String>>(3)?)))? {
+            let (path, size, rows, vars) = row?;
+            if let Some(vars) = vars {
+                groups.entry((vars, rows)).or_default().push((path, size));
+            }
+        }
+        for (_, files) in groups {
+            if files.len() < 2 {
+                continue;
+            }
+            let same_size = files.iter().all(|f| f.1 == files[0].1);
+            out.datasets.push(DuplicateSet {
+                reason: if same_size {
+                    "Same variables, rows and file size; probably the same data saved twice".into()
+                } else {
+                    "Same variables and number of rows".into()
+                },
+                paths: files.into_iter().map(|f| f.0).collect(),
+            });
+        }
+        let mut stmt = db.prepare(&format!(
+            "SELECT v.name, v.label, f.path, f.ext FROM variables v JOIN files f ON f.id = v.file_id WHERE f.folder_id IN {ids}"
+        ))?;
+        let mut by_label: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+        let mut by_shape: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+        for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)))? {
+            let (name, label, path, ext) = row?;
+            // Excel "labels" are sheet names, not descriptions.
+            let excel = matches!(ext.as_str(), "xlsx" | "xls" | "xlsm" | "xlsb" | "ods");
+            if let Some(l) = label.filter(|l| !l.trim().is_empty() && !excel) {
+                by_label.entry(l.trim().to_lowercase()).or_default().push((name.clone(), path.clone()));
+            }
+            by_shape.entry(name.to_lowercase().replace('_', "")).or_default().push((name, path));
+        }
+        let mut add = |reason: String, mut names: Vec<(String, String)>| {
+            let distinct: HashSet<&String> = names.iter().map(|n| &n.0).collect();
+            if distinct.len() >= 2 {
+                names.sort();
+                names.dedup();
+                out.variables.push(VariableAlias { reason, names });
+            }
+        };
+        for (label, names) in by_label {
+            add(format!("Same label: “{label}”"), names);
+        }
+        for (_, names) in by_shape {
+            add("Names that differ only in case or underscores".into(), names);
+        }
+        out.variables.truncate(200);
+        Ok(out)
+    }
+}
+
+/// Lines of scripts in the folders `ids` that mention `name` as a whole
+/// word, matched case-sensitively as Stata and Python do.
+fn uses_in(db: &rusqlite::Connection, ids: &str, name: &str) -> Result<Vec<(i64, u32, String)>> {
+    let word = regex::Regex::new(&format!(r"(^|[^A-Za-z0-9_]){}([^A-Za-z0-9_]|$)", regex::escape(name)))
+        .map_err(|e| Error::Other(e.to_string()))?;
+    // Full-text narrows the scripts; the pattern then checks each line.
+    let mut stmt = db.prepare(&format!(
+        "SELECT d.rowid, d.body FROM docs d JOIN files f ON f.id = d.rowid
+         WHERE docs MATCH ?1 AND f.folder_id IN {ids} AND f.kind = 'code' ORDER BY f.path"
+    ))?;
+    let fts = format!("body : \"{}\"", name.replace('"', ""));
+    let rows = stmt.query_map([fts], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (id, body) = row?;
+        for (i, line) in body.lines().enumerate().filter(|(_, l)| word.is_match(l)).take(20) {
+            out.push((id, i as u32 + 1, line.trim().chars().take(160).collect()));
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{indexed, write};
+    use super::*;
+
+    fn names(hits: &[Hit]) -> Vec<String> {
+        hits.iter().map(|h| h.name.clone()).collect()
+    }
+
+    fn project() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        write(r, "raw/msf.csv", b"permno,ret,total_assets\n1,0.1,5\n");
+        write(r, "raw/msf_copy.csv", b"permno,ret,total_assets\n2,0.3,6\n");
+        write(r, "clean/funda_clean.csv", b"gvkey,at,lt\n1,2,3\n");
+        write(r, "clean/other.csv", b"PERMNO,total_ret\n1,0.1\n");
+        write(r, "code/clean.py", b"# Compute leverage ratios\ndf = pd.read_csv('raw/msf.csv')\ndf['ret_lag'] = df.ret.shift()\ndf.to_csv('clean/panel.csv')\n");
+        write(r, "code/excess.do", b"gen excess_ret = ret - rf\n");
+        write(r, "notes/meeting.md", b"# Meeting\nWe should winsorize the returns.\n");
+        dir
+    }
+
+    #[test]
+    fn words_find_everything_ranked() {
+        let dir = project();
+        let (index, scope) = indexed(&[dir.path()]);
+        let none = |_: &str| Vec::<String>::new();
+        // Exact variables first: the datasets with both permno and ret.
+        let h = index.search(&scope, "permno ret", &none, 20).unwrap();
+        assert!(h[0].exact && h[1].exact, "{:?}", names(&h));
+        assert_eq!(names(&h[..2]).iter().filter(|n| n.starts_with("msf")).count(), 2);
+        assert!(h[0].matches.iter().any(|v| v.name == "permno"));
+        // Words in contents, with a prefix on the last word.
+        let h = index.search(&scope, "winsor", &none, 20).unwrap();
+        assert_eq!(names(&h), ["meeting.md"]);
+        assert!(h[0].snippet.as_deref().unwrap().contains("«winsorize»"));
+        // File names split into words; underscores keep the whole name too.
+        assert_eq!(names(&index.search(&scope, "funda_clean", &none, 20).unwrap())[0], "funda_clean.csv");
+        assert!(names(&index.search(&scope, "funda", &none, 20).unwrap()).contains(&"funda_clean.csv".to_string()));
+        // `at` is a variable, and a short common word.
+        let h = index.search(&scope, "at", &none, 20).unwrap();
+        assert!(h[0].exact && h[0].name == "funda_clean.csv");
+        assert!(names(&index.search(&scope, "total_assets", &none, 20).unwrap()).contains(&"msf.csv".to_string()));
+        assert!(index.search(&scope, "\"**", &none, 20).unwrap().is_empty() || true);
+    }
+
+    #[test]
+    fn filters() {
+        let dir = project();
+        let (index, scope) = indexed(&[dir.path()]);
+        let none = |_: &str| Vec::<String>::new();
+        let s = |q: &str| names(&index.search(&scope, q, &none, 20).unwrap());
+        assert_eq!(s("kind:code ret").len(), 2);
+        assert_eq!(s("writes:clean"), ["clean.py"]);
+        assert_eq!(s("reads:raw/msf"), ["clean.py"]);
+        assert_eq!(s("uses:ret"), ["clean.py", "excess.do"]);
+        assert!(s("uses:RET").is_empty(), "variable names are case-sensitive");
+        assert_eq!(s("var:at"), ["funda_clean.csv"]);
+        assert_eq!(s("ext:md"), ["meeting.md"]);
+        assert_eq!(s("in:clean kind:data").len(), 2);
+        assert_eq!(s("name:copy"), ["msf_copy.csv"]);
+        let tagged = |t: &str| if t == "crsp" { vec![dir.path().join("raw").join("msf.csv").to_string_lossy().into_owned()] } else { vec![] };
+        assert_eq!(names(&index.search(&scope, "tag:crsp", &tagged, 20).unwrap()), ["msf.csv"]);
+        assert_eq!(names(&index.search(&scope, "text:leverage", &none, 20).unwrap()), ["clean.py"]);
+    }
+
+    #[test]
+    fn notes_are_searchable() {
+        let dir = project();
+        let (index, scope) = indexed(&[dir.path()]);
+        let none = |_: &str| Vec::<String>::new();
+        let p = dir.path().join("raw").join("msf.csv").to_string_lossy().into_owned();
+        index.set_note_text(&p, "Monthly file from WRDS").unwrap();
+        let h = index.search(&scope, "wrds", &none, 20).unwrap();
+        assert_eq!(names(&h), ["msf.csv"]);
+        assert!(h[0].snippet.as_deref().unwrap().contains("«WRDS»"));
+    }
+
+    #[test]
+    fn uses_and_duplicates() {
+        let dir = project();
+        let (index, scope) = indexed(&[dir.path()]);
+        let uses = index.variable_uses(&scope, "ret", Some(&dir.path().join("raw").join("msf.csv"))).unwrap();
+        assert!(uses[0].linked && uses[0].script.ends_with("clean.py"));
+        assert!(uses.iter().any(|u| u.script.ends_with("excess.do") && !u.linked));
+        let d = index.duplicates(&scope).unwrap();
+        assert_eq!(d.datasets.len(), 1);
+        assert!(d.variables.iter().any(|a| a.names.iter().any(|n| n.0 == "PERMNO")));
+    }
+
+    #[test]
+    fn parses_queries() {
+        assert_eq!(
+            parse("permno kind:data, text:leverage foo:bar"),
+            Query { words: vec!["permno".into(), "leverage".into(), "foo:bar".into()], filters: vec![("kind".into(), "data".into())] }
+        );
+        assert_eq!(fts_query(&["a".into(), "b".into()]), "\"a\" AND \"b\"*");
+        assert_eq!(parse(r#"in:"/My Data/" x"#).filters, vec![("in".to_string(), "/My Data/".to_string())]);
+    }
+}

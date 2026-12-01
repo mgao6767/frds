@@ -1,7 +1,9 @@
 // Loads plugins and keeps the viewers and highlighters they register.
 
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
+import { readFileBytes } from "../api";
 import type { FileRef, Highlighter, PluginApi, PluginModule, Token, Viewer, ViewerContext } from "./types";
 
 export interface PluginInfo {
@@ -127,20 +129,29 @@ export function notifyThemeChanged() {
 }
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", notifyThemeChanged);
 
+export function onThemeChange(l: (t: "light" | "dark") => void): () => void {
+  themeListeners.add(l);
+  return () => themeListeners.delete(l);
+}
+
+/** The theme in use, updated when it changes. */
+export function useTheme(): "light" | "dark" {
+  const [theme, setTheme] = useState(currentTheme);
+  useEffect(() => onThemeChange(setTheme), []);
+  return theme;
+}
+
 export function makeContext(
   plugin: string,
   path: string,
   opts: { focusLine?: number | null; marks?: Map<number, "read" | "write">; openFile: (path: string, line?: number) => void },
 ): ViewerContext {
   return {
-    readBytes: async () => new Uint8Array(await invoke<ArrayBuffer>("read_file_bytes", { path })),
-    readText: async () => new TextDecoder().decode(await invoke<ArrayBuffer>("read_file_bytes", { path })),
+    readBytes: async () => new Uint8Array(await readFileBytes(path)),
+    readText: async () => new TextDecoder().decode(await readFileBytes(path)),
     assetUrl: (relative) => pluginUrl(plugin, relative),
     theme: currentTheme,
-    onThemeChange: (l) => {
-      themeListeners.add(l);
-      return () => themeListeners.delete(l);
-    },
+    onThemeChange,
     highlight,
     languageOf,
     openFile: opts.openFile,

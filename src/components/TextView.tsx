@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Entry, errorMessage, readText, TextPreview } from "../api";
-import { highlight, langOf } from "../highlight";
+import { highlight, languageOf, loadPlugins } from "../plugins/host";
+import type { Token } from "../plugins/types";
 
 interface Props {
   entry: Entry;
@@ -19,8 +20,9 @@ export default function TextView({ entry, marks, focusLine }: Props) {
     let live = true;
     setPreview(null);
     setError(null);
-    readText(entry.path)
-      .then((p) => live && setPreview(p))
+    // Highlighters come from plugins, so wait for them before showing the text.
+    Promise.all([readText(entry.path), loadPlugins().catch(() => {})])
+      .then(([p]) => live && setPreview(p))
       .catch((e) => live && setError(errorMessage(e)));
     return () => {
       live = false;
@@ -33,7 +35,13 @@ export default function TextView({ entry, marks, focusLine }: Props) {
     el?.scrollIntoView({ block: "center" });
   }, [preview, focusLine]);
 
-  const lines = useMemo(() => (preview ? highlight(preview.text, langOf(entry.path)) : []), [preview, entry.path]);
+  const lines = useMemo((): Token[][] => {
+    if (!preview) return [];
+    return (
+      highlight(preview.text, languageOf(entry.path)) ??
+      preview.text.split("\n").map((l) => [{ text: l, kind: "plain" as const }])
+    );
+  }, [preview, entry.path]);
 
   if (error) return <div className="message error">{error}</div>;
   if (!preview) return <div className="message">Loading…</div>;

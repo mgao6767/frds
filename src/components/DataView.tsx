@@ -8,12 +8,11 @@ interface Props {
   extra?: ReactNode;
   /** Changes when the file changes on disk. */
   diskVersion?: number;
-  root?: string;
   onOpenScript?: (path: string, line: number) => void;
 }
 
 /** A dataset in a read-only grid, with filtering, sorting and its schema. */
-export default function DataView({ entry, extra, diskVersion = 0, root, onOpenScript }: Props) {
+export default function DataView({ entry, extra, diskVersion = 0, onOpenScript }: Props) {
   const [info, setInfo] = useState<DatasetInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showSchema, setShowSchema] = useState(true);
@@ -39,6 +38,13 @@ export default function DataView({ entry, extra, diskVersion = 0, root, onOpenSc
       live = false;
     };
   }, [path, reloadTick]);
+
+  // View ▸ Toggle Schema Panel.
+  useEffect(() => {
+    const toggle = () => setShowSchema((v) => !v);
+    window.addEventListener("frds:toggle-schema", toggle);
+    return () => window.removeEventListener("frds:toggle-schema", toggle);
+  }, []);
 
   // When the file changes on disk, show the new contents.
   const firstDisk = useRef(true);
@@ -154,7 +160,7 @@ export default function DataView({ entry, extra, diskVersion = 0, root, onOpenSc
       {viewError && <div className="banner error">{viewError}</div>}
       <div className="data-body">
         <Grid key={shown.path} info={shown} sort={sort} onHeaderClick={onHeaderClick} />
-        {showSchema && <SchemaPanel info={info} root={root} onOpenScript={onOpenScript} />}
+        {showSchema && <SchemaPanel info={info} onOpenScript={onOpenScript} />}
       </div>
     </div>
   );

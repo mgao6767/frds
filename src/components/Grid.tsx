@@ -1,3 +1,4 @@
+import { useTheme } from "../plugins/host";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import DataEditor, {
   CompactSelection,
@@ -15,18 +16,6 @@ import { DatasetInfo, errorMessage, isNumeric, readRows, Row } from "../api";
 const PAGE = 500;
 
 const textWidth = (chars: number) => Math.min(Math.max(64, chars * 8 + 28), 360);
-
-function useDarkMode(): boolean {
-  const query = "(prefers-color-scheme: dark)";
-  const [dark, setDark] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const m = window.matchMedia(query);
-    const on = (e: MediaQueryListEvent) => setDark(e.matches);
-    m.addEventListener("change", on);
-    return () => m.removeEventListener("change", on);
-  }, []);
-  return dark;
-}
 
 const darkTheme: Partial<Theme> = {
   accentColor: "#5b8def",
@@ -87,7 +76,7 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
     rows: CompactSelection.empty(),
     columns: CompactSelection.empty(),
   });
-  const dark = useDarkMode();
+  const dark = useTheme() === "dark";
   const path = info.path;
 
   const columns: GridColumn[] = useMemo(

@@ -1,0 +1,679 @@
+//! The index: every file in the folders of the user's projects, what is in
+//! it, and a full-text index over all of it.
+//!
+//! The index can always be rebuilt from the files, so it lives in local app
+//! data and is recreated when its schema changes. Everything is keyed by a
+//! file id; the full-text row of a file has the same id.
+
+mod graph;
+mod search;
+
+pub use graph::{DatasetLinks, ProjectGraph, ScriptLinks};
+pub use search::{Duplicates, Hit, VariableUse};
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::UNIX_EPOCH;
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::Serialize;
+
+use crate::error::{Error, Result};
+use crate::files::{self, Kind};
+use crate::links::{self, Access, FileRef, Language};
+use crate::meta::{self, DataMeta, Variable};
+use crate::settings::Settings;
+
+/// Bump when the schema changes; an older index is then rebuilt from scratch.
+const VERSION: i64 = 3;
+
+const SCHEMA: &str = "
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS folders (
+    id INTEGER PRIMARY KEY,
+    path TEXT NOT NULL UNIQUE,
+    available INTEGER NOT NULL DEFAULT 1,
+    scanned INTEGER
+);
+CREATE TABLE IF NOT EXISTS files (
+    id INTEGER PRIMARY KEY,
+    folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+    path TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    ext TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    mtime INTEGER NOT NULL,
+    cloud INTEGER NOT NULL,
+    error TEXT
+);
+CREATE INDEX IF NOT EXISTS files_folder ON files(folder_id, kind);
+CREATE INDEX IF NOT EXISTS files_name ON files(name);
+CREATE TABLE IF NOT EXISTS datasets (
+    file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+    format TEXT,
+    nrows INTEGER,
+    label TEXT
+);
+CREATE TABLE IF NOT EXISTS variables (
+    file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    name_lc TEXT NOT NULL,
+    label TEXT,
+    dtype TEXT
+);
+CREATE INDEX IF NOT EXISTS variables_name ON variables(name_lc);
+CREATE INDEX IF NOT EXISTS variables_file ON variables(file_id);
+CREATE TABLE IF NOT EXISTS refs (
+    file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    access TEXT NOT NULL,
+    line INTEGER NOT NULL,
+    target TEXT NOT NULL,
+    base TEXT,
+    partial INTEGER NOT NULL,
+    name_key TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS refs_name ON refs(name_key);
+CREATE INDEX IF NOT EXISTS refs_file ON refs(file_id);
+CREATE TABLE IF NOT EXISTS papers (
+    file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+    title TEXT,
+    authors TEXT,
+    journal TEXT,
+    year INTEGER,
+    doi TEXT,
+    pages INTEGER
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5(
+    name, vars, body, note,
+    tokenize = \"porter unicode61 tokenchars '_'\"
+);
+";
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Summary {
+    pub files: u64,
+    pub datasets: u64,
+    pub variables: u64,
+    pub scripts: u64,
+    pub papers: u64,
+    pub texts: u64,
+    pub links: u64,
+    pub cloud: u64,
+    /// Folders that could not be read last time, e.g. an unplugged drive.
+    pub unavailable: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanResult {
+    pub updated: u64,
+    pub removed: u64,
+    pub failed: u64,
+    pub available: bool,
+}
+
+/// The folders a query covers: one project's folders, as (id, path).
+#[derive(Debug, Clone, Default)]
+pub struct Scope {
+    pub folders: Vec<(i64, PathBuf)>,
+}
+
+impl Scope {
+    /// `(1,2,3)` for SQL; ids are integers from the index.
+    fn ids(&self) -> String {
+        let ids: Vec<String> = self.folders.iter().map(|f| f.0.to_string()).collect();
+        format!("({})", if ids.is_empty() { "-1".to_string() } else { ids.join(",") })
+    }
+
+    fn root_of(&self, folder: i64) -> Option<&Path> {
+        self.folders.iter().find(|f| f.0 == folder).map(|f| f.1.as_path())
+    }
+
+    fn contains(&self, path: &Path) -> bool {
+        self.folders.iter().any(|f| links::normalize(path).starts_with(&f.1))
+    }
+
+    pub fn paths(&self) -> Vec<String> {
+        self.folders.iter().map(|f| f.1.to_string_lossy().into_owned()).collect()
+    }
+}
+
+pub struct Index {
+    pub(crate) db: Mutex<Connection>,
+}
+
+impl From<rusqlite::Error> for Error {
+    fn from(e: rusqlite::Error) -> Self {
+        Error::Other(format!("index: {e}"))
+    }
+}
+
+fn mtime_ms(m: &std::fs::Metadata) -> i64 {
+    m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+fn kind_name(k: Kind) -> &'static str {
+    match k {
+        Kind::Dir => "dir",
+        Kind::Data => "data",
+        Kind::Code => "code",
+        Kind::Paper => "paper",
+        Kind::Text => "text",
+        Kind::Other => "other",
+    }
+}
+
+/// Text for the name column: the name as written and split into words, so
+/// that `funda_clean.dta` is found by `funda_clean`, `funda` and `clean`.
+fn words_of(s: &str) -> String {
+    let split = s.replace(['_', '.', '-', '/', '\\'], " ");
+    format!("{s} {split}")
+}
+
+/// A file found on disk.
+struct Found {
+    path: PathBuf,
+    name: String,
+    kind: Kind,
+    size: u64,
+    mtime: i64,
+    cloud: bool,
+}
+
+/// Every file under `root`, skipping folders the settings exclude and
+/// `nested` folders, which are indexed on their own.
+fn walk(root: &Path, settings: &Settings, nested: &[PathBuf]) -> Vec<Found> {
+    walkdir::WalkDir::new(root)
+        .into_iter()
+        .filter_entry(|e| {
+            e.depth() == 0
+                || !(e.file_type().is_dir()
+                    && (settings.skips(&e.file_name().to_string_lossy()) || nested.iter().any(|n| e.path() == n)))
+        })
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+        .filter_map(|e| {
+            // Metadata from the directory listing: this never opens the file.
+            let m = e.metadata().ok()?;
+            let raw = e.file_name().to_string_lossy().into_owned();
+            let (name, path, stub) = match crate::cloud::icloud_stub(e.path()) {
+                Some(real) => (real.clone(), e.path().with_file_name(&real), true),
+                None => (raw.clone(), e.path().to_path_buf(), false),
+            };
+            if !stub && !settings.show_hidden_files && name.starts_with('.') {
+                return None;
+            }
+            Some(Found {
+                kind: files::kind_of_name(&path),
+                cloud: stub || crate::cloud::metadata_online_only(&m),
+                size: m.len(),
+                mtime: mtime_ms(&m),
+                name,
+                path,
+            })
+        })
+        .collect()
+}
+
+/// What was read from one file.
+#[derive(Default)]
+struct Content {
+    dataset: Option<std::result::Result<DataMeta, String>>,
+    refs: Vec<FileRef>,
+    paper: Option<crate::papers::Paper>,
+    vars_text: String,
+    body: String,
+    error: Option<String>,
+}
+
+fn read_content(f: &Found, settings: &Settings, duck: &duckdb::Connection) -> Content {
+    let mut c = Content::default();
+    // Never read a cloud-only file while indexing: that would download it.
+    if f.cloud {
+        return c;
+    }
+    let small = f.size <= settings.max_index_mb as u64 * 1024 * 1024;
+    let read_text = |p: &Path| -> std::result::Result<String, String> {
+        std::fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).map_err(|e| e.to_string())
+    };
+    match f.kind {
+        Kind::Data => {
+            // Headers only; they are small even for large files.
+            let r = meta::read(&f.path, duck).map_err(|e| e.to_string());
+            if let Ok(m) = &r {
+                c.vars_text = m
+                    .variables
+                    .iter()
+                    .map(|v| format!("{} {}", words_of(&v.name), v.label.clone().unwrap_or_default()))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+            }
+            if let Err(e) = &r {
+                c.error = Some(e.clone());
+            }
+            c.dataset = Some(r);
+        }
+        Kind::Code if small => match read_text(&f.path) {
+            Ok(src) => {
+                let lang = links::language_of(&f.path);
+                if let Some(lang) = lang {
+                    c.refs = links::extract(lang, &src);
+                    // A LaTeX document compiles to the PDF of the same name.
+                    if lang == Language::Tex && src.contains(r"\documentclass") {
+                        if let Some(stem) = f.path.file_stem() {
+                            c.refs.push(FileRef {
+                                access: Access::Write,
+                                line: 1,
+                                target: format!("{}.pdf", stem.to_string_lossy()),
+                                base: None,
+                                partial: false,
+                            });
+                        }
+                    }
+                }
+                if settings.index_contents {
+                    c.body = if lang == Some(Language::Notebook) { links::notebook_code(&src) } else { src };
+                }
+            }
+            Err(e) => c.error = Some(e),
+        },
+        Kind::Paper if small && settings.index_contents => match crate::papers::read(&f.path) {
+            Ok(p) => {
+                c.body = [p.title.clone().unwrap_or_default(), p.authors.join(" "), p.journal.clone().unwrap_or_default(), p.doi.clone().unwrap_or_default(), p.excerpt.clone()].join("\n");
+                c.paper = Some(p);
+            }
+            Err(e) => c.error = Some(e.to_string()),
+        },
+        Kind::Text if small && settings.index_contents => match read_text(&f.path) {
+            Ok(t) => c.body = t,
+            Err(e) => c.error = Some(e),
+        },
+        _ => {}
+    }
+    c
+}
+
+impl Index {
+    pub fn open(file: &Path) -> Result<Index> {
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let db = Connection::open(file)?;
+        let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version != VERSION {
+            // The index is a cache: start again rather than migrate.
+            drop(db);
+            for suffix in ["", "-wal", "-shm"] {
+                let _ = std::fs::remove_file(format!("{}{suffix}", file.display()));
+            }
+            return Self::init(Connection::open(file)?);
+        }
+        Self::init(db)
+    }
+
+    #[cfg(test)]
+    pub fn in_memory() -> Index {
+        Self::init(Connection::open_in_memory().unwrap()).unwrap()
+    }
+
+    fn init(db: Connection) -> Result<Index> {
+        db.execute_batch(SCHEMA)?;
+        db.execute_batch(&format!("PRAGMA user_version = {VERSION}"))?;
+        Ok(Index { db: Mutex::new(db) })
+    }
+
+    /// The folder rows for `paths`, created when new.
+    pub fn scope(&self, paths: &[String]) -> Result<Scope> {
+        let db = self.db.lock().unwrap();
+        let mut folders = Vec::new();
+        for p in paths {
+            db.execute("INSERT OR IGNORE INTO folders (path) VALUES (?1)", [p])?;
+            let id: i64 = db.query_row("SELECT id FROM folders WHERE path = ?1", [p], |r| r.get(0))?;
+            folders.push((id, PathBuf::from(p)));
+        }
+        Ok(Scope { folders })
+    }
+
+    /// Forget folders no project uses any more.
+    pub fn prune(&self, keep: &[String]) -> Result<u64> {
+        let db = self.db.lock().unwrap();
+        let mut stmt = db.prepare("SELECT id, path FROM folders")?;
+        let all: Vec<(i64, String)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<std::result::Result<_, _>>()?;
+        let mut removed = 0;
+        for (id, path) in all {
+            if !keep.contains(&path) {
+                db.execute("DELETE FROM docs WHERE rowid IN (SELECT id FROM files WHERE folder_id = ?1)", [id])?;
+                db.execute("DELETE FROM folders WHERE id = ?1", [id])?;
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }
+
+    /// Bring one folder's files up to date. Only new and changed files are
+    /// read. A folder that cannot be listed is marked unavailable and its
+    /// files are kept.
+    pub fn scan(
+        &self,
+        folder: (i64, &Path),
+        settings: &Settings,
+        note_of: &dyn Fn(&str) -> String,
+        mut progress: impl FnMut(u64, u64),
+    ) -> Result<ScanResult> {
+        let (folder_id, root) = folder;
+        let mut result = ScanResult::default();
+        if std::fs::read_dir(root).is_err() {
+            self.db.lock().unwrap().execute("UPDATE folders SET available = 0 WHERE id = ?1", [folder_id])?;
+            return Ok(result);
+        }
+        result.available = true;
+
+        // Other indexed folders inside this one are scanned on their own.
+        let nested: Vec<PathBuf> = {
+            let db = self.db.lock().unwrap();
+            let mut stmt = db.prepare("SELECT path FROM folders WHERE id != ?1")?;
+            let rows = stmt.query_map([folder_id], |r| r.get::<_, String>(0))?;
+            rows.filter_map(|r| r.ok()).map(PathBuf::from).filter(|p| p.starts_with(root) && p != root).collect()
+        };
+        let found = walk(root, settings, &nested);
+
+        let known: HashMap<String, (i64, u64, i64, bool)> = {
+            let db = self.db.lock().unwrap();
+            let mut stmt = db.prepare("SELECT path, id, size, mtime, cloud FROM files WHERE folder_id = ?1")?;
+            let rows = stmt.query_map([folder_id], |r| Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))))?;
+            rows.collect::<std::result::Result<_, _>>()?
+        };
+        let seen: HashSet<String> = found.iter().map(|f| f.path.to_string_lossy().into_owned()).collect();
+        let gone: Vec<i64> = known.iter().filter(|(p, _)| !seen.contains(*p)).map(|(_, v)| v.0).collect();
+        if !gone.is_empty() {
+            let mut db = self.db.lock().unwrap();
+            let tx = db.transaction()?;
+            for id in &gone {
+                tx.execute("DELETE FROM docs WHERE rowid = ?1", [id])?;
+                tx.execute("DELETE FROM files WHERE id = ?1", [id])?;
+            }
+            tx.commit()?;
+            result.removed = gone.len() as u64;
+        }
+
+        let changed: Vec<&Found> = found
+            .iter()
+            .filter(|f| known.get(f.path.to_string_lossy().as_ref()).map(|k| (k.1, k.2, k.3)) != Some((f.size, f.mtime, f.cloud)))
+            .collect();
+        let total = changed.len() as u64;
+        progress(0, total);
+        let duck = crate::engine::offline_connection()?;
+        for (i, f) in changed.iter().enumerate() {
+            let content = read_content(f, settings, &duck);
+            if content.error.is_some() {
+                result.failed += 1;
+            }
+            self.store(folder_id, root, f, content, &note_of(&f.path.to_string_lossy()))?;
+            result.updated += 1;
+            progress(i as u64 + 1, total);
+        }
+        self.db.lock().unwrap().execute(
+            "UPDATE folders SET available = 1, scanned = strftime('%s','now') WHERE id = ?1",
+            [folder_id],
+        )?;
+        Ok(result)
+    }
+
+    fn store(&self, folder_id: i64, root: &Path, f: &Found, c: Content, note: &str) -> Result<()> {
+        let path = f.path.to_string_lossy();
+        let ext = f.path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        let old: Option<i64> = tx.query_row("SELECT id FROM files WHERE path = ?1", [&path], |r| r.get(0)).optional()?;
+        if let Some(id) = old {
+            tx.execute("DELETE FROM docs WHERE rowid = ?1", [id])?;
+            tx.execute("DELETE FROM files WHERE id = ?1", [id])?;
+        }
+        tx.execute(
+            "INSERT INTO files (folder_id, path, name, ext, kind, size, mtime, cloud, error) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![folder_id, path, f.name, ext, kind_name(f.kind), f.size, f.mtime, f.cloud, c.error],
+        )?;
+        let id = tx.last_insert_rowid();
+        if let Some(Ok(m)) = &c.dataset {
+            tx.execute("INSERT INTO datasets (file_id, format, nrows, label) VALUES (?1, ?2, ?3, ?4)", params![id, m.format, m.rows, m.label])?;
+            let mut stmt = tx.prepare("INSERT INTO variables (file_id, position, name, name_lc, label, dtype) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+            for (i, v) in m.variables.iter().enumerate() {
+                stmt.execute(params![id, i, v.name, v.name.to_lowercase(), v.label, v.dtype])?;
+            }
+        } else if matches!(c.dataset, Some(Err(_))) {
+            tx.execute("INSERT INTO datasets (file_id) VALUES (?1)", [id])?;
+        }
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO refs (file_id, access, line, target, base, partial, name_key) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            for r in &c.refs {
+                stmt.execute(params![id, r.access.as_str(), r.line, r.target, r.base, r.partial, links::file_name_key(&r.target)])?;
+            }
+        }
+        if let Some(p) = &c.paper {
+            tx.execute(
+                "INSERT INTO papers (file_id, title, authors, journal, year, doi, pages) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![id, p.title, p.authors.join("; "), p.journal, p.year, p.doi, p.pages],
+            )?;
+        }
+        let rel = f.path.strip_prefix(root).unwrap_or(&f.path).to_string_lossy().into_owned();
+        tx.execute(
+            "INSERT INTO docs (rowid, name, vars, body, note) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, words_of(&rel), c.vars_text, c.body, note],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Keep a file's note searchable after it changes.
+    pub fn set_note_text(&self, path: &str, note: &str) -> Result<()> {
+        let db = self.db.lock().unwrap();
+        if let Some(id) = db.query_row("SELECT id FROM files WHERE path = ?1", [path], |r| r.get::<_, i64>(0)).optional()? {
+            let (name, vars, body): (String, String, String) =
+                db.query_row("SELECT name, vars, body FROM docs WHERE rowid = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            db.execute("DELETE FROM docs WHERE rowid = ?1", [id])?;
+            db.execute("INSERT INTO docs (rowid, name, vars, body, note) VALUES (?1, ?2, ?3, ?4, ?5)", params![id, name, vars, body, note])?;
+        }
+        Ok(())
+    }
+
+    pub fn summary(&self, scope: &Scope) -> Result<Summary> {
+        let db = self.db.lock().unwrap();
+        let ids = scope.ids();
+        let count = |sql: String| db.query_row(&sql, [], |r| r.get::<_, u64>(0));
+        let by_kind = |k: &str| format!("SELECT count(*) FROM files WHERE folder_id IN {ids} AND kind = '{k}'");
+        let mut s = Summary {
+            files: count(format!("SELECT count(*) FROM files WHERE folder_id IN {ids}"))?,
+            datasets: count(by_kind("data"))?,
+            scripts: count(by_kind("code"))?,
+            papers: count(by_kind("paper"))?,
+            texts: count(by_kind("text"))?,
+            variables: count(format!("SELECT count(*) FROM variables v JOIN files f ON f.id = v.file_id WHERE f.folder_id IN {ids}"))?,
+            links: count(format!("SELECT count(*) FROM refs r JOIN files f ON f.id = r.file_id WHERE f.folder_id IN {ids}"))?,
+            cloud: count(format!("SELECT count(*) FROM files WHERE folder_id IN {ids} AND cloud = 1"))?,
+            unavailable: Vec::new(),
+        };
+        let mut stmt = db.prepare(&format!("SELECT path FROM folders WHERE id IN {ids} AND available = 0"))?;
+        s.unavailable = stmt.query_map([], |r| r.get(0))?.collect::<std::result::Result<_, _>>()?;
+        Ok(s)
+    }
+
+    /// A dataset's variables as indexed, and why it could not be read, if so.
+    pub fn dataset(&self, path: &Path) -> Result<Option<(DataMeta, Option<String>)>> {
+        let db = self.db.lock().unwrap();
+        let row = db
+            .query_row(
+                "SELECT f.id, d.format, d.nrows, d.label, f.error FROM files f JOIN datasets d ON d.file_id = f.id WHERE f.path = ?1",
+                [path.to_string_lossy()],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<u64>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?)),
+            )
+            .optional()?;
+        let Some((id, format, rows, label, error)) = row else { return Ok(None) };
+        let mut stmt = db.prepare("SELECT name, label, dtype FROM variables WHERE file_id = ?1 ORDER BY position")?;
+        let variables = stmt
+            .query_map([id], |r| Ok(Variable { name: r.get(0)?, label: r.get(1)?, dtype: r.get(2)? }))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(Some((DataMeta { format: format.unwrap_or_default(), rows, label, variables }, error)))
+    }
+
+    pub fn paper(&self, path: &Path) -> Result<Option<crate::papers::Paper>> {
+        let db = self.db.lock().unwrap();
+        Ok(db
+            .query_row(
+                "SELECT p.title, p.authors, p.journal, p.year, p.doi, p.pages, d.body FROM files f
+                 JOIN papers p ON p.file_id = f.id JOIN docs d ON d.rowid = f.id WHERE f.path = ?1",
+                [path.to_string_lossy()],
+                |r| {
+                    Ok(crate::papers::Paper {
+                        title: r.get(0)?,
+                        authors: r.get::<_, Option<String>>(1)?.map(|a| a.split("; ").filter(|s| !s.is_empty()).map(String::from).collect()).unwrap_or_default(),
+                        journal: r.get(2)?,
+                        year: r.get(3)?,
+                        doi: r.get(4)?,
+                        pages: r.get::<_, Option<u32>>(5)?.unwrap_or(0),
+                        excerpt: r.get::<_, String>(6)?.lines().skip(4).collect::<Vec<_>>().join(" "),
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Whether the index lists a file as cloud-only.
+    #[cfg(test)]
+    pub fn is_cloud(&self, path: &Path) -> Result<bool> {
+        let db = self.db.lock().unwrap();
+        Ok(db
+            .query_row("SELECT cloud FROM files WHERE path = ?1", [path.to_string_lossy()], |r| r.get::<_, bool>(0))
+            .optional()?
+            .unwrap_or(false))
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub fn write(root: &Path, rel: &str, text: &[u8]) -> PathBuf {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, text).unwrap();
+        p
+    }
+
+    /// Index every folder of `roots` with default settings.
+    pub fn indexed(roots: &[&Path]) -> (Index, Scope) {
+        let index = Index::in_memory();
+        let paths: Vec<String> = roots.iter().map(|r| r.to_string_lossy().into_owned()).collect();
+        let scope = index.scope(&paths).unwrap();
+        for (id, p) in &scope.folders {
+            index.scan((*id, p), &Settings::default(), &|_| String::new(), |_, _| {}).unwrap();
+        }
+        (index, scope)
+    }
+
+    pub fn rescan(index: &Index, scope: &Scope) -> Vec<ScanResult> {
+        scope
+            .folders
+            .iter()
+            .map(|(id, p)| index.scan((*id, p), &Settings::default(), &|_| String::new(), |_, _| {}).unwrap())
+            .collect()
+    }
+
+    fn project() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        std::fs::copy(crate::meta::tests::fixture("funda_v118.dta"), {
+            std::fs::create_dir_all(r.join("raw")).unwrap();
+            r.join("raw").join("funda.dta")
+        })
+        .unwrap();
+        write(r, "raw/msf.csv", b"permno,date,ret\n1,2020-01-31,0.1\n");
+        write(r, "raw/broken.dta", b"not stata");
+        write(r, "code/clean.py", b"import pandas as pd\npd.read_csv('raw/msf.csv')\n");
+        write(r, "notes/meeting.md", b"# Notes\nUse winsorized returns.\n");
+        write(r, "node_modules/x.csv", b"a\n1\n");
+        write(r, ".git/y.csv", b"a\n1\n");
+        write(r, "report.docx", b"binary");
+        dir
+    }
+
+    #[test]
+    fn indexes_every_kind_of_file() {
+        let dir = project();
+        let (index, scope) = indexed(&[dir.path()]);
+        let s = index.summary(&scope).unwrap();
+        assert_eq!((s.files, s.datasets, s.scripts, s.texts), (6, 3, 1, 1), "{s:?}");
+        assert_eq!(s.variables, 7 + 3);
+        assert_eq!(s.links, 1);
+        let (m, err) = index.dataset(&dir.path().join("raw").join("broken.dta")).unwrap().unwrap();
+        assert!(m.variables.is_empty() && err.unwrap().contains("Stata"));
+    }
+
+    #[test]
+    fn rescans_read_only_what_changed() {
+        let dir = project();
+        let (index, scope) = indexed(&[dir.path()]);
+        assert_eq!(rescan(&index, &scope)[0].updated, 0);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        write(dir.path(), "raw/msf.csv", b"permno,prc\n1,2\n");
+        std::fs::remove_file(dir.path().join("notes").join("meeting.md")).unwrap();
+        let r = rescan(&index, &scope);
+        assert_eq!((r[0].updated, r[0].removed), (1, 1));
+        assert_eq!(index.summary(&scope).unwrap().texts, 0);
+    }
+
+    #[test]
+    fn an_unreadable_folder_keeps_its_files() {
+        let dir = project();
+        let (index, _) = indexed(&[dir.path()]);
+        let moved = dir.path().with_extension("away");
+        std::fs::rename(dir.path(), &moved).unwrap();
+        let scope = index.scope(&[dir.path().to_string_lossy().into_owned()]).unwrap();
+        let r = rescan(&index, &scope);
+        assert!(!r[0].available);
+        let s = index.summary(&scope).unwrap();
+        assert_eq!(s.files, 6, "nothing is purged while the folder is away");
+        assert_eq!(s.unavailable.len(), 1);
+        std::fs::rename(&moved, dir.path()).unwrap();
+        assert!(rescan(&index, &scope)[0].available);
+        assert!(index.summary(&scope).unwrap().unavailable.is_empty());
+    }
+
+    #[test]
+    fn nested_folders_are_owned_by_the_deepest() {
+        let dir = project();
+        let outer = dir.path().to_path_buf();
+        let inner = outer.join("raw");
+        let (index, scope) = indexed(&[&inner, &outer]);
+        let counts: Vec<u64> = scope.folders.iter().map(|f| index.summary(&Scope { folders: vec![f.clone()] }).unwrap().files).collect();
+        assert_eq!(counts, [3, 3], "raw's files belong to raw only");
+        assert_eq!(index.summary(&scope).unwrap().files, 6);
+        // Forgetting the inner folder removes only its files.
+        assert_eq!(index.prune(&[outer.to_string_lossy().into_owned()]).unwrap(), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cloud_only_files_are_listed_but_not_read() {
+        use std::os::windows::ffi::OsStrExt;
+        let dir = project();
+        let f = dir.path().join("raw").join("msf.csv");
+        let wide: Vec<u16> = f.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        unsafe { windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(wide.as_ptr(), 0x20 | 0x1000) };
+        let (index, scope) = indexed(&[dir.path()]);
+        let s = index.summary(&scope).unwrap();
+        assert_eq!(s.cloud, 1);
+        assert_eq!(s.variables, 7, "the cloud-only CSV's header was not read");
+        assert!(index.is_cloud(&f).unwrap());
+        unsafe { windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(wide.as_ptr(), 0x20) };
+        // Once downloaded, the next scan reads it.
+        rescan(&index, &scope);
+        assert_eq!(index.summary(&scope).unwrap().variables, 10);
+    }
+}

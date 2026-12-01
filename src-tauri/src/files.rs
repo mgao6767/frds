@@ -31,15 +31,17 @@ pub struct Entry {
     pub size: u64,
     /// Seconds since the Unix epoch.
     pub modified: Option<u64>,
+    /// Lower-case extension without the dot.
+    pub ext: String,
+    /// The contents are only in the cloud (OneDrive, Dropbox, iCloud...).
+    pub cloud: bool,
 }
 
 const CODE_EXTS: &[&str] = &["do", "tex", "ado", "py", "r", "sql", "ipynb", "jl", "sas", "m", "sh", "ps1"];
 const TEXT_EXTS: &[&str] = &["txt", "md", "log", "smcl", "bib", "yaml", "yml", "toml", "ini", "cfg", "xml", "html"];
 
-pub fn kind_of(path: &Path) -> Kind {
-    if path.is_dir() {
-        return Kind::Dir;
-    }
+/// A file's kind from its name alone, without touching the disk.
+pub fn kind_of_name(path: &Path) -> Kind {
     if crate::meta::is_dataset(path) {
         return Kind::Data;
     }
@@ -59,23 +61,34 @@ pub fn kind_of(path: &Path) -> Kind {
     }
 }
 
-fn is_hidden(name: &str) -> bool {
+fn is_hidden(name: &str, show_hidden: bool) -> bool {
+    if show_hidden {
+        return name == ".git" || name == "node_modules" || name == "__pycache__";
+    }
     name.starts_with('.') || name == "__pycache__" || name == "node_modules"
 }
 
 /// The entries of one directory: folders first, then files, each sorted by name.
-pub fn list_dir(dir: &Path) -> Result<Vec<Entry>> {
+pub fn list_dir(dir: &Path, show_hidden: bool) -> Result<Vec<Entry>> {
     let mut entries = Vec::new();
     for item in std::fs::read_dir(dir)? {
         let Ok(item) = item else { continue };
-        let name = item.file_name().to_string_lossy().into_owned();
-        if is_hidden(&name) {
+        let raw = item.file_name().to_string_lossy().into_owned();
+        // iCloud shows a file that is not downloaded as `.name.icloud`.
+        let (name, path, stub) = match crate::cloud::icloud_stub(&item.path()) {
+            Some(real) => (real.clone(), item.path().with_file_name(real), true),
+            None => (raw, item.path(), false),
+        };
+        if !stub && is_hidden(&name, show_hidden) {
             continue;
         }
-        let path = item.path();
+        // Metadata from the directory listing; the file is not opened.
         let meta = item.metadata().ok();
+        let is_dir = item.file_type().is_ok_and(|t| t.is_dir());
         entries.push(Entry {
-            kind: kind_of(&path),
+            kind: if is_dir { Kind::Dir } else { kind_of_name(&path) },
+            ext: if is_dir { String::new() } else { path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase() },
+            cloud: stub || meta.as_ref().is_some_and(crate::cloud::metadata_online_only),
             previewable: Format::from_path(&path).is_some() || crate::rows::loadable(&path).is_some(),
             size: meta.as_ref().map(|m| m.len()).unwrap_or(0),
             modified: meta
@@ -160,7 +173,7 @@ mod tests {
         std::fs::write(dir.path().join("a.do"), "use b.dta").unwrap();
         std::fs::write(dir.path().join(".hidden"), "").unwrap();
         std::fs::create_dir(dir.path().join("z_raw")).unwrap();
-        let entries = list_dir(dir.path()).unwrap();
+        let entries = list_dir(dir.path(), false).unwrap();
         let names: Vec<_> = entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, ["z_raw", "a.do", "b.csv"]);
         assert_eq!(entries[0].kind, Kind::Dir);

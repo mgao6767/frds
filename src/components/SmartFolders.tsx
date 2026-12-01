@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { addSmartFolder, listSmartFolders, listTags, removeSmartFolder, SmartFolder } from "../api";
+import { listSmartFolders, listTags, removeSmartFolder, SmartFolder } from "../api";
+import { useProject } from "../shell/project";
 
 interface Props {
-  root: string;
   query: string;
   onQuery: (q: string) => void;
   /** Changes when tags may have changed. */
@@ -10,53 +10,22 @@ interface Props {
 }
 
 /** Saved searches and tags for the open project. */
-export default function SmartFolders({ root, query, onQuery, version }: Props) {
+export default function SmartFolders({ query, onQuery, version }: Props) {
+  const { scope } = useProject();
   const [folders, setFolders] = useState<SmartFolder[]>([]);
   const [tags, setTags] = useState<[string, number][]>([]);
-  const [naming, setNaming] = useState(false);
-  const [name, setName] = useState("");
 
   useEffect(() => {
-    listSmartFolders(root).then(setFolders).catch(() => setFolders([]));
-  }, [root]);
+    listSmartFolders().then(setFolders).catch(() => setFolders([]));
+  }, [scope, version]);
 
   useEffect(() => {
-    listTags(root).then(setTags).catch(() => setTags([]));
-  }, [root, version]);
-
-  const save = async () => {
-    if (!name.trim() || !query.trim()) return;
-    const f = await addSmartFolder(root, name, query);
-    setFolders((x) => [...x, f].sort((a, b) => a.name.localeCompare(b.name)));
-    setNaming(false);
-    setName("");
-  };
+    listTags().then(setTags).catch(() => setTags([]));
+  }, [scope, version]);
 
   const q = query.trim();
   return (
     <div className="smart">
-      {q && !folders.some((f) => f.query === q) && (
-        <div className="smart-save">
-          {naming ? (
-            <input
-              className="search"
-              autoFocus
-              placeholder="Name this smart folder, then press Enter"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") save();
-                if (e.key === "Escape") setNaming(false);
-              }}
-              onBlur={() => !name && setNaming(false)}
-            />
-          ) : (
-            <button className="link" onClick={() => setNaming(true)}>
-              Save as smart folder
-            </button>
-          )}
-        </div>
-      )}
       {folders.length > 0 && <div className="sidebar-title">Smart folders</div>}
       {folders.map((f) => (
         <div

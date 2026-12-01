@@ -1,32 +1,41 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Entry, errorMessage, listDir } from "../api";
+import { FileIcon } from "../icons";
 
 interface Props {
   root: string;
   /** Changes when files may have been added or removed. */
   version?: number;
   selected: string | null;
-  onSelect: (entry: Entry) => void;
+  /** A single click previews a file; a double click keeps it open. */
+  onOpen: (entry: Entry, opts: { preview: boolean }) => void;
+  onOpenFolder: (path: string) => void;
+  icons: boolean;
+  /** Re-list folders when hidden files are shown or hidden. */
+  showHidden: boolean;
 }
 
-const BADGE: Record<Entry["kind"], string> = {
-  dir: "",
-  data: "data",
-  code: "code",
-  paper: "paper",
-  text: "text",
-  other: "",
-};
+interface Row {
+  entry: Entry;
+  depth: number;
+}
 
-export default function FileTree({ root, selected, onSelect, version = 0 }: Props) {
+/** One project folder as an expandable tree, like the side bar of a code editor. */
+export default function FileTree({ root, selected, onOpen, onOpenFolder, version = 0, icons, showHidden }: Props) {
   const [children, setChildren] = useState<Record<string, Entry[]>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [cursor, setCursor] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async (dir: string) => {
     try {
       const entries = await listDir(dir);
       setChildren((c) => ({ ...c, [dir]: entries }));
+      setErrors((x) => {
+        const { [dir]: _, ...rest } = x;
+        return rest;
+      });
     } catch (e) {
       setErrors((x) => ({ ...x, [dir]: errorMessage(e) }));
     }
@@ -48,41 +57,94 @@ export default function FileTree({ root, selected, onSelect, version = 0 }: Prop
     }
     for (const dir of Object.keys(children)) load(dir);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [version]);
+  }, [version, showHidden]);
 
-  const toggle = (entry: Entry) => {
+  const toggle = (path: string, open?: boolean) => {
     const next = new Set(expanded);
-    if (next.has(entry.path)) {
-      next.delete(entry.path);
+    const willOpen = open ?? !next.has(path);
+    if (willOpen) {
+      next.add(path);
+      if (!children[path]) load(path);
     } else {
-      next.add(entry.path);
-      if (!children[entry.path]) load(entry.path);
+      next.delete(path);
     }
     setExpanded(next);
   };
 
+  // The rows on screen, in order, for keyboard navigation.
+  const rows: Row[] = [];
+  const walk = (dir: string, depth: number) => {
+    for (const e of children[dir] ?? []) {
+      rows.push({ entry: e, depth });
+      if (e.kind === "dir" && expanded.has(e.path)) walk(e.path, depth + 1);
+    }
+  };
+  walk(root, 0);
+
+  const onKey = (ev: KeyboardEvent) => {
+    const i = rows.findIndex((r) => r.entry.path === (cursor ?? selected));
+    const row = rows[i];
+    const move = (j: number) => {
+      const r = rows[Math.max(0, Math.min(rows.length - 1, j))];
+      if (!r) return;
+      setCursor(r.entry.path);
+      if (r.entry.kind !== "dir") onOpen(r.entry, { preview: true });
+      box.current?.querySelector(`[data-path="${CSS.escape(r.entry.path)}"]`)?.scrollIntoView({ block: "nearest" });
+    };
+    if (ev.key === "ArrowDown") move(i + 1);
+    else if (ev.key === "ArrowUp") move(i < 0 ? 0 : i - 1);
+    else if (ev.key === "Home") move(0);
+    else if (ev.key === "End") move(rows.length - 1);
+    else if (ev.key === "ArrowRight" && row?.entry.kind === "dir") toggle(row.entry.path, true);
+    else if (ev.key === "ArrowLeft" && row) {
+      if (row.entry.kind === "dir" && expanded.has(row.entry.path)) toggle(row.entry.path, false);
+      else {
+        const parent = rows.slice(0, i).reverse().find((r) => r.depth === row.depth - 1);
+        if (parent) setCursor(parent.entry.path);
+      }
+    } else if (ev.key === "Enter" && row) {
+      if (row.entry.kind === "dir") onOpenFolder(row.entry.path);
+      else onOpen(row.entry, { preview: false });
+    } else return;
+    ev.preventDefault();
+  };
+
   const renderDir = (dir: string, depth: number): JSX.Element => {
-    if (errors[dir]) return <div className="tree-note" style={{ paddingLeft: 12 + depth * 14 }}>{errors[dir]}</div>;
+    const pad = { paddingLeft: 26 + depth * 14 };
+    if (errors[dir]) return <div className="tree-note error" style={pad}>{errors[dir]}</div>;
     const entries = children[dir];
-    if (!entries) return <div className="tree-note" style={{ paddingLeft: 12 + depth * 14 }}>Loading…</div>;
-    if (entries.length === 0)
-      return <div className="tree-note" style={{ paddingLeft: 12 + depth * 14 }}>Empty folder</div>;
+    if (!entries) return <div className="tree-note" style={pad}>Loading…</div>;
+    if (entries.length === 0) return <div className="tree-note" style={pad}>Empty folder</div>;
     return (
       <>
         {entries.map((e) => {
           const isDir = e.kind === "dir";
           const open = expanded.has(e.path);
+          const cls = [
+            "tree-row",
+            `kind-${e.kind}`,
+            selected === e.path ? "selected" : "",
+            cursor === e.path ? "cursor" : "",
+            e.cloud ? "cloud" : "",
+          ].join(" ");
           return (
             <div key={e.path}>
               <div
-                className={`tree-row kind-${e.kind}${selected === e.path ? " selected" : ""}`}
-                style={{ paddingLeft: 8 + depth * 14 }}
-                onClick={() => (isDir ? toggle(e) : onSelect(e))}
-                title={e.path}
+                className={cls}
+                data-path={e.path}
+                style={{ paddingLeft: 6 + depth * 14 }}
+                onClick={() => {
+                  setCursor(e.path);
+                  if (isDir) toggle(e.path);
+                  else onOpen(e, { preview: true });
+                }}
+                onDoubleClick={() => (isDir ? onOpenFolder(e.path) : onOpen(e, { preview: false }))}
+                title={e.cloud ? `${e.path}\nOnly in the cloud; opening it downloads it` : e.path}
               >
                 <span className="tree-caret">{isDir ? (open ? "▾" : "▸") : ""}</span>
+                {icons && <FileIcon name={e.name} dir={isDir} open={open} cloud={e.cloud} />}
                 <span className="tree-name">{e.name}</span>
-                {BADGE[e.kind] && <span className={`badge badge-${e.kind}`}>{BADGE[e.kind]}</span>}
+                {!icons && e.cloud && <span className="cloud-badge">☁</span>}
               </div>
               {isDir && open && renderDir(e.path, depth + 1)}
             </div>
@@ -92,5 +154,9 @@ export default function FileTree({ root, selected, onSelect, version = 0 }: Prop
     );
   };
 
-  return <div className="tree">{renderDir(root, 0)}</div>;
+  return (
+    <div className="tree" tabIndex={0} ref={box} onKeyDown={onKey}>
+      {renderDir(root, 0)}
+    </div>
+  );
 }

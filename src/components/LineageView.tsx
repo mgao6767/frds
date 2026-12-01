@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Background, Controls, Edge, MarkerType, Node, ReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { Duplicates, errorMessage, GraphNode, ProjectGraph, projectDuplicates, projectGraph, relativePath } from "../api";
+import { Duplicates, errorMessage, GraphNode, ProjectGraph, projectDuplicates, projectGraph } from "../api";
+import { useTheme } from "../plugins/host";
+import { useProject } from "../shell/project";
 
 interface Props {
-  root: string;
   indexVersion: number;
   onOpen: (node: GraphNode, line?: number) => void;
 }
@@ -73,25 +74,27 @@ function reach(g: ProjectGraph, start: string, forward: boolean): Set<string> {
 
 const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
-export default function LineageView({ root, indexVersion, onOpen }: Props) {
+export default function LineageView({ indexVersion, onOpen }: Props) {
+  const { show, scope } = useProject();
+  const theme = useTheme();
   const [graph, setGraph] = useState<ProjectGraph | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [dups, setDups] = useState<Duplicates | null>(null);
 
   useEffect(() => {
-    projectDuplicates(root).then(setDups).catch(() => setDups(null));
-  }, [root, indexVersion]);
+    projectDuplicates().then(setDups).catch(() => setDups(null));
+  }, [scope, indexVersion]);
 
   useEffect(() => {
     let live = true;
-    projectGraph(root)
+    projectGraph()
       .then((g) => live && setGraph(g))
       .catch((e) => live && setError(errorMessage(e)));
     return () => {
       live = false;
     };
-  }, [root, indexVersion]);
+  }, [scope, indexVersion]);
 
   const byId = useMemo(() => new Map((graph?.nodes ?? []).map((n) => [n.id, n])), [graph]);
   const downstream = useMemo(() => (graph && selected ? reach(graph, selected, true) : new Set<string>()), [graph, selected]);
@@ -115,7 +118,7 @@ export default function LineageView({ root, indexVersion, onOpen }: Props) {
       return {
         id: n.id,
         position: pos.get(n.id)!,
-        data: { label: relativePath(root, n.path) },
+        data: { label: show(n.path) },
         className: `lineage-node kind-${n.kind}${role}`,
         sourcePosition: "right" as Node["sourcePosition"],
         targetPosition: "left" as Node["targetPosition"],
@@ -133,7 +136,7 @@ export default function LineageView({ root, indexVersion, onOpen }: Props) {
       };
     });
     return { nodes, edges };
-  }, [graph, root, selected, downstream, upstream]);
+  }, [graph, selected, downstream, upstream]);
 
   if (error) return <div className="message error">{error}</div>;
   if (!graph) return <div className="message">Building the project graph…</div>;
@@ -153,6 +156,7 @@ export default function LineageView({ root, indexVersion, onOpen }: Props) {
           </div>
         ) : (
           <ReactFlow
+            colorMode={theme}
             nodes={nodes}
             edges={edges}
             fitView
@@ -176,7 +180,7 @@ export default function LineageView({ root, indexVersion, onOpen }: Props) {
         {sel ? (
           <div className="io-section">
             <div className="io-title">{fileName(sel.path)}</div>
-            <div className="lineage-path muted">{relativePath(root, sel.path)}</div>
+            <div className="lineage-path muted">{show(sel.path)}</div>
             {sel.kind !== "missing" && (
               <button className="link" onClick={() => onOpen(sel)}>
                 Open
@@ -191,7 +195,7 @@ export default function LineageView({ root, indexVersion, onOpen }: Props) {
             </p>
             {[...impactedScripts, ...impactedOutputs].map((n) => (
               <div key={n.id} className={`io-item${n.kind === "missing" ? " missing" : " openable"}`} onClick={() => setSelected(n.id)}>
-                <span className="io-path">{relativePath(root, n.path)}</span>
+                <span className="io-path">{show(n.path)}</span>
                 <span className={`badge badge-${n.kind === "script" ? "code" : n.kind === "dataset" ? "data" : "text"}`}>
                   {n.kind === "missing" ? "not found" : n.kind}
                 </span>
@@ -202,7 +206,7 @@ export default function LineageView({ root, indexVersion, onOpen }: Props) {
                 <div className="io-title upstream-title">Depends on {upstream.size}</div>
                 {[...upstream].map((id) => byId.get(id)!).filter(Boolean).map((n) => (
                   <div key={n.id} className="io-item openable" onClick={() => setSelected(n.id)}>
-                    <span className="io-path">{relativePath(root, n.path)}</span>
+                    <span className="io-path">{show(n.path)}</span>
                   </div>
                 ))}
               </>
@@ -232,7 +236,7 @@ export default function LineageView({ root, indexVersion, onOpen }: Props) {
                 >
                   <span className="io-path">{b.target}</span>
                   <span className="muted io-line">
-                    {relativePath(root, b.script)}:{b.line}
+                    {show(b.script)}:{b.line}
                   </span>
                 </div>
               ))}
@@ -244,7 +248,7 @@ export default function LineageView({ root, indexVersion, onOpen }: Props) {
               <div className="muted io-empty">Datasets that no script reads or writes.</div>
               {graph.orphans.map((p) => (
                 <div key={p} className="io-item openable" onClick={() => onOpen({ id: p, kind: "dataset", path: p })}>
-                  <span className="io-path">{relativePath(root, p)}</span>
+                  <span className="io-path">{show(p)}</span>
                 </div>
               ))}
             </div>
@@ -260,7 +264,7 @@ export default function LineageView({ root, indexVersion, onOpen }: Props) {
                       <div className="muted">{d.reason}</div>
                       {d.paths.map((p) => (
                         <div key={p} className="io-item openable" onClick={() => onOpen({ id: p, kind: "dataset", path: p })}>
-                          <span className="io-path">{relativePath(root, p)}</span>
+                          <span className="io-path">{show(p)}</span>
                         </div>
                       ))}
                     </div>
@@ -281,7 +285,7 @@ export default function LineageView({ root, indexVersion, onOpen }: Props) {
                           onClick={() => onOpen({ id: p, kind: "dataset", path: p })}
                         >
                           <span className="io-path">
-                            <strong>{name}</strong> in {relativePath(root, p)}
+                            <strong>{name}</strong> in {show(p)}
                           </span>
                         </div>
                       ))}

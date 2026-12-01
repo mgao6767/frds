@@ -11,14 +11,17 @@
   --badge-data: #1a7f37;
   --badge-code: #8250df;
   --badge-text: #6b7280;
+  --number: #b35c00;
+  --tok-type: #267f99;
+  color-scheme: light;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  font-size: 13px;
+  font-size: var(--font-size, 13px);
   color: var(--fg);
   background: var(--bg);
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #1e1e1e;
     --bg-alt: #252526;
     --bg-hover: #2d2e30;
@@ -31,8 +34,29 @@
     --badge-data: #4cc477;
     --badge-code: #b392f0;
     --badge-text: #9a9a9a;
-  }
+    --number: #e0a060;
+    --tok-type: #4ec9b0;
+    color-scheme: dark;
 }
+}
+
+:root[data-theme="dark"] {
+  --bg: #1e1e1e;
+  --bg-alt: #252526;
+  --bg-hover: #2d2e30;
+  --bg-selected: #264f78;
+  --fg: #e6e6e6;
+  --muted: #9a9a9a;
+  --border: #333436;
+  --accent: #5b8def;
+  --error: #ef6b6b;
+  --badge-data: #4cc477;
+  --badge-code: #b392f0;
+  --badge-text: #9a9a9a;
+  --number: #e0a060;
+  --tok-type: #4ec9b0;
+  color-scheme: dark;
+  }
 
 * {
   box-sizing: border-box;
@@ -1056,7 +1080,7 @@ button.primary.small {
 }
 
 .tok-number {
-  color: #b35c00;
+  color: var(--number);
 }
 
 .tok-keyword {
@@ -1064,11 +1088,6 @@ button.primary.small {
   font-weight: 600;
 }
 
-@media (prefers-color-scheme: dark) {
-  .tok-number {
-    color: #e0a060;
-  }
-}
 
 .counts {
   margin-top: 6px;
@@ -1102,7 +1121,7 @@ button.primary.small {
 }
 
 .badge-paper {
-  color: #b35c00;
+  color: var(--number);
 }
 
 .paper {

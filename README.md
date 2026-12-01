@@ -10,9 +10,13 @@ Everything runs on your machine, and frds never changes your files.
 
 ## What it does
 
-**Look inside data.** Open a project folder and click a file. CSV, TSV, Parquet, JSON, Feather, Stata, SPSS (.sav and .zsav), SAS (.sas7bdat and .xpt) and Excel files open in the same grid, including files with millions of rows; the grid fetches only the rows on screen. Stata, SPSS and SAS dates and missing values are read as such, and variable labels show in the schema panel. Compressed .sas7bdat files are supported, but have only been tested against small hand-made samples. The schema panel lists each column's type, missing values, unique count, summary statistics and most common values. Filter rows with a SQL condition such as `ret > 0.05 AND ticker = 'IBM'`, and click a column header to sort. Messy CSV files still open: a column that turns to text halfway down is read as text, and Latin-1 files and files with ragged rows are read with relaxed settings and a note saying so.
+**Browse like a file manager.** A project is a set of folders, which can be on different drives or in Dropbox and OneDrive, like a media library. The side bar shows each folder as a tree with file icons. A single click previews a file in a tab that the next click replaces; a double click keeps it open. Back and forward (Alt+Left and Alt+Right, or the mouse's side buttons) move through everything you opened, including closed tabs. A folder opens as a sortable list with sizes, kinds and dates. The menu bar, keyboard shortcuts, light and dark themes (or follow the system) and a Settings page cover the rest. The window title shows the version.
 
-**Search by variable.** frds indexes the variables of every dataset in the folder, including Feather, Stata (.dta), SPSS (.sav, .zsav), SAS and Excel files. `permno ret` finds the datasets that have both. The same box also takes `tag:crsp`, `reads:raw`, `writes:clean`, `uses:leverage` (scripts that mention a variable) and `text:winsorize` (words in scripts and notes). Terms combine, and a search can be saved as a smart folder. Indexing reads file headers only, except for Excel workbooks, and later runs re-read only the files that changed.
+**Files in the cloud.** Files that OneDrive, Dropbox or iCloud keep online only are marked with a cloud. frds never reads them while indexing, so it never makes your sync app download a whole project; opening one asks first, or not, as set in Settings.
+
+**Look inside data.** Click a file. CSV, TSV, Parquet, JSON, Feather, Stata, SPSS (.sav and .zsav), SAS (.sas7bdat and .xpt) and Excel files open in the same grid, including files with millions of rows; the grid fetches only the rows on screen. Stata, SPSS and SAS dates and missing values are read as such, and variable labels show in the schema panel. Compressed .sas7bdat files are supported, but have only been tested against small hand-made samples. The schema panel lists each column's type, missing values, unique count, summary statistics and most common values. Filter rows with a SQL condition such as `ret > 0.05 AND ticker = 'IBM'`, and click a column header to sort. Messy CSV files still open: a column that turns to text halfway down is read as text, and Latin-1 files and files with ragged rows are read with relaxed settings and a note saying so.
+
+**Search everything.** frds indexes every file in the project's folders in the background: file names, the variables and labels of every dataset (including Feather, Stata, SPSS, SAS and Excel files), and the text of scripts, notebooks, notes, text files and PDFs. Results are ranked with BM25 and show the matching lines. `permno ret` finds the datasets that have both variables first, then files that mention both words. Narrow a search with `kind:data`, `ext:do`, `in:raw`, `name:`, `var:`, `tag:crsp`, `reads:raw`, `writes:clean` and `uses:leverage`, and save it as a smart folder. The index follows changes as they happen; Index ▸ Rescan (F5) and a periodic rescan catch anything missed, and indexing can be paused. Datasets are read for their headers only, and a rescan re-reads only files that changed.
 
 **Link code and data.** frds reads Stata do-files, Python scripts, Jupyter notebooks, R, SQL, Julia and LaTeX files and finds the files they read and write (`use`, `merge`, `save`, `pd.read_csv`, `to_parquet`, `fread`, `saveRDS`, `COPY ... TO`, `CSV.write` and many more). Each dataset shows the scripts that create and use it, and each script lists its inputs and outputs and flags the ones that don't exist. Expand a column to see the script lines that mention it.
 
@@ -22,11 +26,13 @@ Paths are worked out from literal strings, Stata globals, locals and `cd`, and s
 
 **Query without code.** The Query tab runs SQL over the project's files: `SELECT * FROM 'raw/crsp_*.parquet'`, or a join of two files to check merge keys before writing the merge. Queries can only read.
 
-**Papers.** PDFs show their title, authors, journal, year and DOI, read from the file's metadata or, failing that, its first page, and their text is searchable with `text:`. LaTeX files are linked like scripts: a `.tex` file reads the tables, figures and bibliographies it includes and produces the PDF of the same name, so the lineage graph runs from raw data to the paper.
+**Read papers, code and notes.** PDFs open in a viewer with pages, zoom and find, under their title, authors, journal, year and DOI. Scripts are colour-coded, notebooks show their cells and saved outputs (tables and plots included), Markdown is formatted, and images open too. LaTeX files are linked like scripts: a `.tex` file reads the tables, figures and bibliographies it includes and produces the PDF of the same name, so the lineage graph runs from raw data to the paper.
 
 **Keep notes.** Tag any dataset or script and write notes on it. Tags and notes are stored with the index in the app's data folder, not in the project.
 
-**Watch the project.** frds re-indexes files as they change. When a dataset that other files depend on changes, it says how many scripts and outputs are affected. The toolbar shows Python, Stata, R and Julia jobs running in the folder, with their run time and memory, and free disk space. A system notification tells you when a job finishes, and a tray icon stays available while frds runs.
+**Watch the project.** frds re-indexes files as they change. When a dataset that other files depend on changes, it says how many scripts and outputs are affected. The status bar shows Python, Stata, R and Julia jobs running in the folder, with their run time and memory, and free disk space. A system notification tells you when a job finishes, and a tray icon stays available while frds runs.
+
+**Plugins.** Viewers and syntax highlighting are plugins, shipped with the app and updatable on their own: a newer plugin placed in the plugin folder replaces the shipped one without reinstalling frds. See [docs/plugins.md](docs/plugins.md).
 
 ## Not done yet
 
@@ -47,6 +53,13 @@ npm run tauri build    # build an installer
 
 The first build compiles DuckDB from source, which takes several minutes.
 
+End-to-end checks drive a built app through WebView2's DevTools protocol (Windows; needs Python with pandas, duckdb and websocket-client):
+
+```bash
+npx tauri build --debug --no-bundle
+python -X utf8 e2e/shell_test.py src-tauri/target/debug/frds.exe <scratch-folder>
+```
+
 Rust tests:
 
 ```bash
@@ -57,7 +70,7 @@ cargo test --release -- --ignored --nocapture   # timing on multi-million-row fi
 
 ## Built with
 
-[Tauri](https://tauri.app), [DuckDB](https://duckdb.org), [React](https://react.dev), [React Flow](https://reactflow.dev) and [Glide Data Grid](https://grid.glideapps.com).
+[Tauri](https://tauri.app), [DuckDB](https://duckdb.org), [SQLite FTS5](https://sqlite.org/fts5.html), [React](https://react.dev), [React Flow](https://reactflow.dev), [Glide Data Grid](https://grid.glideapps.com), [pdf.js](https://mozilla.github.io/pdf.js/), [marked](https://marked.js.org), [DOMPurify](https://github.com/cure53/DOMPurify) and icons from [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT).
 
 ## The frds Python package
 

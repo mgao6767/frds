@@ -1,28 +1,43 @@
+mod app_menu;
+mod cloud;
 mod engine;
 mod error;
 mod files;
-mod find;
-mod index;
+mod indexer;
 mod jobs;
+mod library;
 mod links;
 mod meta;
 mod papers;
 mod plugins;
 mod rows;
-mod watch;
+mod settings;
+mod store;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use engine::{ColumnStats, DatasetInfo, Engine};
 use error::{Error, Result};
 use files::{Entry, TextPreview};
-use index::{DatasetHit, DatasetLinks, Index, IndexSummary, ProjectGraph, ScriptLinks};
+use library::{Library, Note, Project, SmartFolder};
 use meta::DataMeta;
+use settings::Settings;
+use store::{DatasetLinks, Duplicates, Hit, Index, ProjectGraph, ScriptLinks, Summary, VariableUse};
 use tauri::{Emitter, Manager};
 
-type State<'a> = tauri::State<'a, Arc<Engine>>;
-type IndexState<'a> = tauri::State<'a, Arc<Index>>;
+/// Everything the commands share.
+struct App {
+    engine: Arc<Engine>,
+    index: Arc<Index>,
+    library: Arc<Library>,
+    settings: Arc<settings::Store>,
+    indexer: Arc<indexer::Indexer>,
+    /// The project that is open, if any.
+    project: std::sync::Mutex<Option<i64>>,
+}
+
+type AppState<'a> = tauri::State<'a, Arc<App>>;
 
 /// Run blocking work off the main thread so the window stays responsive.
 async fn blocking<T, F>(f: F) -> Result<T>
@@ -30,271 +45,385 @@ where
     T: Send + 'static,
     F: FnOnce() -> Result<T> + Send + 'static,
 {
-    tauri::async_runtime::spawn_blocking(f)
-        .await
-        .map_err(|e| Error::Other(e.to_string()))?
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| Error::Other(e.to_string()))?
 }
 
-#[derive(serde::Serialize)]
-struct LaunchTarget {
-    root: String,
-    file: Option<Entry>,
-}
-
-/// A folder or file passed on the command line, e.g. `frds ~/projects/thesis`.
-#[tauri::command]
-fn launch_target() -> Option<LaunchTarget> {
-    let arg = std::env::args_os().skip(1).find(|a| !a.to_string_lossy().starts_with('-'))?;
-    let path = std::fs::canonicalize(PathBuf::from(arg)).ok()?;
-    let path = files::strip_verbatim(path);
-    if path.is_dir() {
-        return Some(LaunchTarget { root: path.to_string_lossy().into_owned(), file: None });
+impl App {
+    fn gate(&self, path: &Path, allow: bool) -> Result<()> {
+        cloud::check_read(path, self.settings.get().cloud_files, allow)
     }
-    let parent = path.parent()?;
-    let file = files::list_dir(parent).ok()?.into_iter().find(|e| PathBuf::from(&e.path) == path);
-    let root = files::project_root(parent).unwrap_or(parent);
-    Some(LaunchTarget { root: root.to_string_lossy().into_owned(), file })
+
+    fn folders(&self) -> Vec<String> {
+        self.indexer.scope().paths()
+    }
+
+    fn current(&self) -> Result<i64> {
+        self.project.lock().unwrap().ok_or_else(|| Error::Other("no project is open".into()))
+    }
+
+    /// Point the indexer, job monitor and index at a project's folders.
+    fn activate(&self, app: &tauri::AppHandle, project: &Project) -> Result<()> {
+        let scope = self.index.scope(&project.folders)?;
+        *self.project.lock().unwrap() = Some(project.id);
+        *app.state::<JobRoot>().0.lock().unwrap() = scope.folders.iter().map(|f| f.1.clone()).collect();
+        self.indexer.set_scope(scope);
+        Ok(())
+    }
+}
+
+// --- Projects --------------------------------------------------------------
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OpenedProject {
+    project: Project,
+    summary: Summary,
 }
 
 #[tauri::command]
-async fn list_dir(path: PathBuf) -> Result<Vec<Entry>> {
-    blocking(move || files::list_dir(&path)).await
+fn list_projects(state: AppState<'_>) -> Result<Vec<Project>> {
+    state.library.projects()
 }
 
 #[tauri::command]
-async fn read_text(path: PathBuf, max_bytes: Option<usize>) -> Result<TextPreview> {
-    blocking(move || files::read_text(&path, max_bytes.unwrap_or(512 * 1024))).await
+fn create_project(app: tauri::AppHandle, state: AppState<'_>, name: String) -> Result<Project> {
+    let p = state.library.create_project(&name)?;
+    app_menu::refresh(&app, &state.library);
+    Ok(p)
 }
 
 #[tauri::command]
-async fn open_dataset(state: State<'_>, path: PathBuf) -> Result<DatasetInfo> {
-    let engine = state.inner().clone();
-    blocking(move || engine.open(&path)).await
+fn rename_project(app: tauri::AppHandle, state: AppState<'_>, id: i64, name: String) -> Result<()> {
+    state.library.rename_project(id, &name)?;
+    app_menu::refresh(&app, &state.library);
+    Ok(())
 }
 
 #[tauri::command]
-async fn read_rows(state: State<'_>, path: PathBuf, offset: u64, limit: u64) -> Result<Vec<Vec<Option<String>>>> {
-    let engine = state.inner().clone();
-    blocking(move || engine.rows(&path, offset, limit.min(10_000))).await
+fn delete_project(app: tauri::AppHandle, state: AppState<'_>, id: i64) -> Result<()> {
+    state.library.delete_project(id)?;
+    state.index.prune(&state.library.all_folders()?)?;
+    app_menu::refresh(&app, &state.library);
+    Ok(())
 }
 
+/// Open a project: its folders are watched and indexed in the background.
 #[tauri::command]
-async fn column_stats(state: State<'_>, path: PathBuf) -> Result<Vec<ColumnStats>> {
-    let engine = state.inner().clone();
-    blocking(move || engine.stats(&path)).await
-}
-
-#[derive(Clone, serde::Serialize)]
-struct IndexProgress {
-    root: String,
-    done: u64,
-    total: u64,
-}
-
-/// Index every dataset under `root`, reading only files that changed since last time.
-#[tauri::command]
-async fn index_folder(app: tauri::AppHandle, index: IndexState<'_>, root: PathBuf) -> Result<IndexSummary> {
-    let index = index.inner().clone();
+async fn open_project(app: tauri::AppHandle, state: AppState<'_>, id: i64) -> Result<OpenedProject> {
+    let s = state.inner().clone();
     blocking(move || {
-        let name = root.to_string_lossy().into_owned();
-        index.update(&root, |done, total| {
-            let _ = app.emit("index-progress", IndexProgress { root: name.clone(), done, total });
-        })
+        let project = s.library.project(id)?;
+        s.library.touch_project(id)?;
+        s.activate(&app, &project)?;
+        app_menu::refresh(&app, &s.library);
+        let summary = s.index.summary(&s.indexer.scope())?;
+        Ok(OpenedProject { project, summary })
     })
     .await
 }
 
 #[tauri::command]
-async fn search_variables(index: IndexState<'_>, root: PathBuf, query: String) -> Result<Vec<DatasetHit>> {
-    let index = index.inner().clone();
-    blocking(move || index.search(&root, &query, 500)).await
-}
-
-/// The scripts that read and write a dataset.
-#[tauri::command]
-async fn dataset_links(index: IndexState<'_>, root: PathBuf, path: PathBuf) -> Result<DatasetLinks> {
-    let index = index.inner().clone();
-    blocking(move || index.dataset_links(&root, &path)).await
-}
-
-#[derive(Clone, serde::Serialize)]
-struct FolderChanged {
-    root: String,
-    changed: Vec<String>,
-    summary: IndexSummary,
-}
-
-/// Keep the index of `root` current as files change, sending `folder-changed`
-/// after each update. Watching a new folder stops watching the last one.
-#[tauri::command]
-async fn watch_folder(
-    app: tauri::AppHandle,
-    index: IndexState<'_>,
-    watcher: tauri::State<'_, watch::FolderWatch>,
-    root: PathBuf,
-) -> Result<()> {
-    let index = index.inner().clone();
-    *app.state::<JobRoot>().0.lock().unwrap() = Some(root.clone());
-    watcher.watch(root, index, move |root, changed, summary| {
-        let root = root.to_string_lossy().into_owned();
-        let _ = app.emit("folder-changed", FolderChanged { root, changed, summary });
-    })
-}
-
-/// Files matching a query of variable names and `tag:`, `reads:`, `writes:`
-/// and `text:` terms.
-#[tauri::command]
-async fn find_files(index: IndexState<'_>, root: PathBuf, query: String) -> Result<Vec<find::FileHit>> {
-    let index = index.inner().clone();
-    blocking(move || index.find(&root, &query, 500)).await
-}
-
-/// Script lines that mention a variable.
-#[tauri::command]
-async fn variable_uses(
-    index: IndexState<'_>,
-    root: PathBuf,
-    name: String,
-    dataset: Option<PathBuf>,
-) -> Result<Vec<find::VariableUse>> {
-    let index = index.inner().clone();
-    blocking(move || index.variable_uses(&root, &name, dataset.as_deref())).await
-}
-
-/// A paper's title, authors, journal, year and DOI.
-#[tauri::command]
-async fn paper_info(index: IndexState<'_>, path: PathBuf) -> Result<papers::Paper> {
-    let index = index.inner().clone();
-    blocking(move || match index.paper(&path)? {
-        Some(p) => Ok(p),
-        None => papers::read(&path),
+async fn add_folder(app: tauri::AppHandle, state: AppState<'_>, project: i64, path: PathBuf) -> Result<Project> {
+    let s = state.inner().clone();
+    blocking(move || {
+        let p = s.library.add_folder(project, &path)?;
+        s.index.prune(&s.library.all_folders()?)?;
+        if *s.project.lock().unwrap() == Some(project) {
+            s.activate(&app, &p)?;
+        }
+        Ok(p)
     })
     .await
 }
 
-/// Datasets saved twice and variables under different names.
 #[tauri::command]
-async fn project_duplicates(index: IndexState<'_>, root: PathBuf) -> Result<find::Duplicates> {
-    let index = index.inner().clone();
-    blocking(move || index.duplicates(&root)).await
-}
-
-#[tauri::command]
-async fn get_note(index: IndexState<'_>, path: PathBuf) -> Result<find::Note> {
-    let index = index.inner().clone();
-    blocking(move || index.note(&path)).await
-}
-
-#[tauri::command]
-async fn set_note(index: IndexState<'_>, path: PathBuf, note: find::Note) -> Result<find::Note> {
-    let index = index.inner().clone();
-    blocking(move || index.set_note(&path, &note)).await
-}
-
-#[tauri::command]
-async fn list_tags(index: IndexState<'_>, root: PathBuf) -> Result<Vec<(String, u64)>> {
-    let index = index.inner().clone();
-    blocking(move || index.tags(&root)).await
-}
-
-#[tauri::command]
-async fn list_smart_folders(index: IndexState<'_>, root: PathBuf) -> Result<Vec<find::SmartFolder>> {
-    let index = index.inner().clone();
-    blocking(move || index.smart_folders(&root)).await
-}
-
-#[tauri::command]
-async fn add_smart_folder(index: IndexState<'_>, root: PathBuf, name: String, query: String) -> Result<find::SmartFolder> {
-    let index = index.inner().clone();
-    blocking(move || index.add_smart_folder(&root, &name, &query)).await
-}
-
-#[tauri::command]
-async fn remove_smart_folder(index: IndexState<'_>, id: i64) -> Result<()> {
-    let index = index.inner().clone();
-    blocking(move || index.remove_smart_folder(id)).await
-}
-
-/// Run a SQL query over the files of a project.
-#[tauri::command]
-async fn run_query(state: State<'_>, root: PathBuf, sql: String) -> Result<DatasetInfo> {
-    let engine = state.inner().clone();
-    blocking(move || engine.query(&root, &sql)).await
-}
-
-/// The rows of an open file that match a filter, optionally sorted.
-#[tauri::command]
-async fn view_dataset(
-    state: State<'_>,
-    path: PathBuf,
-    filter: Option<String>,
-    sort: Option<String>,
-    descending: bool,
-) -> Result<DatasetInfo> {
-    let engine = state.inner().clone();
-    blocking(move || engine.view(&path, filter.as_deref(), sort.as_deref().map(|c| (c, descending)))).await
-}
-
-/// How data flows between the scripts and files of a project.
-#[tauri::command]
-async fn project_graph(index: IndexState<'_>, root: PathBuf) -> Result<ProjectGraph> {
-    let index = index.inner().clone();
-    blocking(move || index.graph(&root)).await
-}
-
-/// The files a script reads and writes.
-#[tauri::command]
-async fn script_links(index: IndexState<'_>, root: PathBuf, path: PathBuf) -> Result<ScriptLinks> {
-    let index = index.inner().clone();
-    blocking(move || index.script_links(&root, &path)).await
+async fn remove_folder(app: tauri::AppHandle, state: AppState<'_>, project: i64, path: String) -> Result<Project> {
+    let s = state.inner().clone();
+    blocking(move || {
+        let p = s.library.remove_folder(project, &path)?;
+        s.index.prune(&s.library.all_folders()?)?;
+        if *s.project.lock().unwrap() == Some(project) {
+            s.activate(&app, &p)?;
+        }
+        Ok(p)
+    })
+    .await
 }
 
 #[derive(serde::Serialize)]
-struct DatasetMeta {
-    #[serde(flatten)]
-    meta: DataMeta,
-    error: Option<String>,
+#[serde(rename_all = "camelCase")]
+struct LaunchTarget {
+    project: Project,
+    file: Option<String>,
 }
 
-/// A dataset's variables, from the index when it is current or else from the file.
+/// A folder or file passed on the command line (e.g. "Open with frds"):
+/// opens the project that contains it, or makes one for its folder.
 #[tauri::command]
-async fn dataset_meta(index: IndexState<'_>, path: PathBuf) -> Result<DatasetMeta> {
-    let index = index.inner().clone();
-    blocking(move || match meta::read(&path, &engine::offline_connection()?) {
-        Ok(meta) => Ok(DatasetMeta { meta, error: None }),
-        Err(e) => match index.dataset(&path)? {
-            Some((meta, _)) if !meta.variables.is_empty() => Ok(DatasetMeta { meta, error: Some(e.to_string()) }),
-            _ => Err(e),
-        },
+fn launch_target(state: AppState<'_>) -> Result<Option<LaunchTarget>> {
+    let Some(arg) = std::env::args_os().skip(1).find(|a| !a.to_string_lossy().starts_with('-')) else { return Ok(None) };
+    let Ok(path) = std::fs::canonicalize(PathBuf::from(arg)) else { return Ok(None) };
+    let path = files::strip_verbatim(path);
+    let (dir, file) = if path.is_dir() { (path.clone(), None) } else { (path.parent().unwrap_or(&path).to_path_buf(), Some(path.clone())) };
+    if let Some(p) = state.library.projects()?.into_iter().find(|p| p.folders.iter().any(|f| path.starts_with(f))) {
+        return Ok(Some(LaunchTarget { project: p, file: file.map(|f| f.to_string_lossy().into_owned()) }));
+    }
+    let root = files::project_root(&dir).unwrap_or(&dir).to_path_buf();
+    let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Project".into());
+    let p = state.library.create_project(&name)?;
+    let p = state.library.add_folder(p.id, &root)?;
+    Ok(Some(LaunchTarget { project: p, file: file.map(|f| f.to_string_lossy().into_owned()) }))
+}
+
+// --- Files -----------------------------------------------------------------
+
+#[tauri::command]
+async fn list_dir(state: AppState<'_>, path: PathBuf) -> Result<Vec<Entry>> {
+    let show_hidden = state.settings.get().show_hidden_files;
+    blocking(move || files::list_dir(&path, show_hidden)).await
+}
+
+#[tauri::command]
+async fn read_text(state: AppState<'_>, path: PathBuf, allow_download: Option<bool>) -> Result<TextPreview> {
+    let s = state.inner().clone();
+    blocking(move || {
+        s.gate(&path, allow_download.unwrap_or(false))?;
+        files::read_text(&path, 512 * 1024)
     })
     .await
 }
 
-/// The most common values of a column, with counts.
+/// A file's bytes, for viewers that render them (PDF, images).
 #[tauri::command]
-async fn value_counts(state: State<'_>, path: PathBuf, column: String) -> Result<Vec<(Option<String>, u64)>> {
-    let engine = state.inner().clone();
-    blocking(move || engine.value_counts(&path, &column, 20)).await
+async fn read_file_bytes(state: AppState<'_>, path: PathBuf, allow_download: Option<bool>) -> Result<tauri::ipc::Response> {
+    let s = state.inner().clone();
+    blocking(move || {
+        s.gate(&path, allow_download.unwrap_or(false))?;
+        Ok(tauri::ipc::Response::new(std::fs::read(&path)?))
+    })
+    .await
+}
+
+/// Whether a file is only in the cloud, from its metadata alone.
+#[tauri::command]
+fn is_cloud_only(path: PathBuf) -> bool {
+    cloud::is_online_only(&path)
+}
+
+// --- Data ------------------------------------------------------------------
+
+#[tauri::command]
+async fn open_dataset(state: AppState<'_>, path: PathBuf, allow_download: Option<bool>) -> Result<DatasetInfo> {
+    let s = state.inner().clone();
+    blocking(move || {
+        s.gate(&path, allow_download.unwrap_or(false))?;
+        s.engine.open(&path)
+    })
+    .await
 }
 
 #[tauri::command]
-async fn close_dataset(state: State<'_>, path: PathBuf) -> Result<()> {
-    let engine = state.inner().clone();
-    blocking(move || engine.close(&path)).await
+async fn read_rows(state: AppState<'_>, path: PathBuf, offset: u64, limit: u64) -> Result<Vec<Vec<Option<String>>>> {
+    let e = state.engine.clone();
+    blocking(move || e.rows(&path, offset, limit.min(10_000))).await
 }
 
-/// The folder whose jobs are being tracked.
+#[tauri::command]
+async fn column_stats(state: AppState<'_>, path: PathBuf) -> Result<Vec<ColumnStats>> {
+    let e = state.engine.clone();
+    blocking(move || e.stats(&path)).await
+}
+
+#[tauri::command]
+async fn value_counts(state: AppState<'_>, path: PathBuf, column: String) -> Result<Vec<(Option<String>, u64)>> {
+    let e = state.engine.clone();
+    blocking(move || e.value_counts(&path, &column, 20)).await
+}
+
+#[tauri::command]
+async fn close_dataset(state: AppState<'_>, path: PathBuf) -> Result<()> {
+    let e = state.engine.clone();
+    blocking(move || e.close(&path)).await
+}
+
+#[tauri::command]
+async fn view_dataset(state: AppState<'_>, path: PathBuf, filter: Option<String>, sort: Option<String>, descending: bool) -> Result<DatasetInfo> {
+    let e = state.engine.clone();
+    blocking(move || e.view(&path, filter.as_deref(), sort.as_deref().map(|c| (c, descending)))).await
+}
+
+/// Run a SQL query over the project's files.
+#[tauri::command]
+async fn run_query(state: AppState<'_>, sql: String) -> Result<DatasetInfo> {
+    let s = state.inner().clone();
+    blocking(move || {
+        let folders = s.folders();
+        let first = folders.first().ok_or_else(|| Error::Other("open a project first".into()))?;
+        s.engine.query(Path::new(first), &folders, &sql)
+    })
+    .await
+}
+
+/// A dataset's variables, from the file or else from the index.
+#[tauri::command]
+async fn dataset_meta(state: AppState<'_>, path: PathBuf) -> Result<DataMeta> {
+    let s = state.inner().clone();
+    blocking(move || {
+        if s.gate(&path, false).is_ok() {
+            if let Ok(m) = meta::read(&path, &engine::offline_connection()?) {
+                return Ok(m);
+            }
+        }
+        s.index.dataset(&path)?.map(|(m, _)| m).ok_or_else(|| Error::Other("this file cannot be read".into()))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn paper_info(state: AppState<'_>, path: PathBuf, allow_download: Option<bool>) -> Result<papers::Paper> {
+    let s = state.inner().clone();
+    blocking(move || match s.index.paper(&path)? {
+        Some(p) => Ok(p),
+        None => {
+            s.gate(&path, allow_download.unwrap_or(false))?;
+            papers::read(&path)
+        }
+    })
+    .await
+}
+
+// --- Index, search and links --------------------------------------------
+
+#[tauri::command]
+async fn index_summary(state: AppState<'_>) -> Result<Summary> {
+    let s = state.inner().clone();
+    blocking(move || s.index.summary(&s.indexer.scope())).await
+}
+
+#[tauri::command]
+fn rescan(state: AppState<'_>) {
+    state.indexer.rescan();
+}
+
+#[tauri::command]
+fn pause_indexing(state: AppState<'_>, paused: bool) {
+    state.indexer.set_paused(paused);
+}
+
+#[tauri::command]
+async fn search(state: AppState<'_>, query: String, limit: Option<usize>) -> Result<Vec<Hit>> {
+    let s = state.inner().clone();
+    blocking(move || {
+        let scope = s.indexer.scope();
+        let folders = scope.paths();
+        let lib = s.library.clone();
+        let tagged = move |t: &str| lib.tagged(&folders, t).unwrap_or_default();
+        s.index.search(&scope, &query, &tagged, limit.unwrap_or(200))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn dataset_links(state: AppState<'_>, path: PathBuf) -> Result<DatasetLinks> {
+    let s = state.inner().clone();
+    blocking(move || s.index.dataset_links(&s.indexer.scope(), &path)).await
+}
+
+#[tauri::command]
+async fn script_links(state: AppState<'_>, path: PathBuf) -> Result<ScriptLinks> {
+    let s = state.inner().clone();
+    blocking(move || s.index.script_links(&s.indexer.scope(), &path)).await
+}
+
+#[tauri::command]
+async fn project_graph(state: AppState<'_>) -> Result<ProjectGraph> {
+    let s = state.inner().clone();
+    blocking(move || s.index.graph(&s.indexer.scope())).await
+}
+
+#[tauri::command]
+async fn variable_uses(state: AppState<'_>, name: String, dataset: Option<PathBuf>) -> Result<Vec<VariableUse>> {
+    let s = state.inner().clone();
+    blocking(move || s.index.variable_uses(&s.indexer.scope(), &name, dataset.as_deref())).await
+}
+
+#[tauri::command]
+async fn project_duplicates(state: AppState<'_>) -> Result<Duplicates> {
+    let s = state.inner().clone();
+    blocking(move || s.index.duplicates(&s.indexer.scope())).await
+}
+
+// --- Notes, tags, smart folders ----------------------------------------
+
+#[tauri::command]
+fn get_note(state: AppState<'_>, path: String) -> Result<Note> {
+    state.library.note(&path)
+}
+
+#[tauri::command]
+fn set_note(state: AppState<'_>, path: String, note: Note) -> Result<Note> {
+    let saved = state.library.set_note(&path, &note)?;
+    state.index.set_note_text(&path, &format!("{} {}", saved.tags.join(" "), saved.note))?;
+    Ok(saved)
+}
+
+#[tauri::command]
+fn list_tags(state: AppState<'_>) -> Result<Vec<(String, u64)>> {
+    state.library.tags(&state.folders())
+}
+
+#[tauri::command]
+fn list_smart_folders(state: AppState<'_>) -> Result<Vec<SmartFolder>> {
+    state.library.smart_folders(state.current()?)
+}
+
+#[tauri::command]
+fn add_smart_folder(state: AppState<'_>, name: String, query: String) -> Result<SmartFolder> {
+    state.library.add_smart_folder(state.current()?, &name, &query)
+}
+
+#[tauri::command]
+fn remove_smart_folder(state: AppState<'_>, id: i64) -> Result<()> {
+    state.library.remove_smart_folder(id)
+}
+
+// --- Settings ------------------------------------------------------------
+
+#[tauri::command]
+fn get_settings(state: AppState<'_>) -> Settings {
+    state.settings.get()
+}
+
+#[tauri::command]
+fn set_settings(app: tauri::AppHandle, state: AppState<'_>, settings: Settings) -> Result<Settings> {
+    let before = state.settings.get();
+    let saved = state.settings.set(settings)?;
+    if before.watch_folders != saved.watch_folders {
+        state.indexer.rewatch();
+    }
+    let indexing = |s: &Settings| (s.index_contents, s.max_index_mb, s.skip_folders.clone(), s.show_hidden_files);
+    if indexing(&before) != indexing(&saved) {
+        state.indexer.rescan();
+    }
+    let _ = app.emit("settings-changed", &saved);
+    Ok(saved)
+}
+
+// --- Jobs ----------------------------------------------------------------
+
+/// The folders whose jobs are tracked.
 #[derive(Default)]
-struct JobRoot(std::sync::Mutex<Option<PathBuf>>);
+struct JobRoot(std::sync::Mutex<Vec<PathBuf>>);
 
 #[tauri::command]
-async fn disk_space(root: PathBuf) -> Result<Option<jobs::DiskSpace>> {
-    blocking(move || Ok(jobs::disk_space(&root))).await
+async fn disk_space(state: AppState<'_>) -> Result<Option<jobs::DiskSpace>> {
+    let folders = state.folders();
+    blocking(move || Ok(folders.first().and_then(|f| jobs::disk_space(Path::new(f))))).await
 }
 
 fn describe_job(j: &jobs::Job) -> String {
     match &j.script {
-        Some(s) => format!("{} {}", j.program, std::path::Path::new(s).file_name().unwrap_or_default().to_string_lossy()),
+        Some(s) => format!("{} {}", j.program, Path::new(s).file_name().unwrap_or_default().to_string_lossy()),
         None => j.program.clone(),
     }
 }
@@ -306,38 +435,38 @@ fn track_jobs(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         let mut monitor = jobs::Monitor::default();
         let mut running: Vec<jobs::Job> = Vec::new();
-        let mut last_root: Option<PathBuf> = None;
+        let mut last: Vec<PathBuf> = Vec::new();
         loop {
-            let root = app.state::<JobRoot>().0.lock().unwrap().clone();
-            if root != last_root {
+            let roots = app.state::<JobRoot>().0.lock().unwrap().clone();
+            if roots != last {
                 running.clear();
-                last_root = root.clone();
+                last = roots.clone();
             }
-            if let Some(root) = root {
-                let now = monitor.jobs(&root);
-                for j in jobs::finished(&running, &now) {
-                    let secs = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_secs())
-                        .unwrap_or(0)
-                        .saturating_sub(j.started);
-                    let body = format!("{} finished after {}m {}s", describe_job(&j), secs / 60, secs % 60);
-                    let _ = app.emit("job-finished", (&j, &body));
-                    let _ = app.notification().builder().title("frds").body(&body).show();
-                }
-                if now != running {
-                    let _ = app.emit("jobs", &now);
-                    if let Some(tray) = app.tray_by_id("main") {
-                        let tip = match now.len() {
-                            0 => "frds".to_string(),
-                            1 => format!("frds: {} running", describe_job(&now[0])),
-                            n => format!("frds: {n} jobs running"),
-                        };
-                        let _ = tray.set_tooltip(Some(tip));
-                    }
-                }
-                running = now;
+            let mut now: Vec<jobs::Job> = roots.iter().flat_map(|r| monitor.jobs(r)).collect();
+            now.sort_by_key(|j| j.pid);
+            now.dedup_by_key(|j| j.pid);
+            for j in jobs::finished(&running, &now) {
+                let secs = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0)
+                    .saturating_sub(j.started);
+                let body = format!("{} finished after {}m {}s", describe_job(&j), secs / 60, secs % 60);
+                let _ = app.emit("job-finished", (&j, &body));
+                let _ = app.notification().builder().title("frds").body(&body).show();
             }
+            if now != running {
+                let _ = app.emit("jobs", &now);
+                if let Some(tray) = app.tray_by_id("main") {
+                    let tip = match now.len() {
+                        0 => "frds".to_string(),
+                        1 => format!("frds: {} running", describe_job(&now[0])),
+                        n => format!("frds: {n} jobs running"),
+                    };
+                    let _ = tray.set_tooltip(Some(tip));
+                }
+            }
+            running = now;
             std::thread::sleep(std::time::Duration::from_secs(2));
         }
     });
@@ -346,21 +475,19 @@ fn track_jobs(app: tauri::AppHandle) {
 fn add_tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem};
     use tauri::tray::TrayIconBuilder;
-    let show = MenuItem::with_id(app, "show", "Show frds", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, "tray-show", "Show frds", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "tray-quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &quit])?;
-    let mut tray = TrayIconBuilder::with_id("main").tooltip("frds").menu(&menu).on_menu_event(|app, event| {
-        match event.id.as_ref() {
-            "show" => {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.unminimize();
-                    let _ = w.show();
-                    let _ = w.set_focus();
-                }
+    let mut tray = TrayIconBuilder::with_id("main").tooltip("frds").menu(&menu).on_menu_event(|app, event| match event.id.as_ref() {
+        "tray-show" => {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
             }
-            "quit" => app.exit(0),
-            _ => {}
         }
+        "tray-quit" => app.exit(0),
+        _ => {}
     });
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
@@ -368,6 +495,8 @@ fn add_tray(app: &tauri::App) -> tauri::Result<()> {
     tray.build(app)?;
     Ok(())
 }
+
+// --- Plugins ---------------------------------------------------------------
 
 /// Where plugins come from, and the plugins found there.
 struct PluginState {
@@ -379,10 +508,7 @@ struct PluginState {
 
 impl PluginState {
     fn disabled(&self) -> std::collections::HashSet<String> {
-        std::fs::read_to_string(&self.disabled_file)
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default()
+        std::fs::read_to_string(&self.disabled_file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
     }
 
     fn refresh(&self, app_version: &str) -> Vec<plugins::Plugin> {
@@ -392,7 +518,6 @@ impl PluginState {
     }
 }
 
-/// Every plugin, shipped and user-installed, with the copy that is used.
 #[tauri::command]
 fn list_plugins(app: tauri::AppHandle, state: tauri::State<'_, PluginState>) -> Vec<plugins::Plugin> {
     state.refresh(&app.package_info().version.to_string())
@@ -413,7 +538,6 @@ fn set_plugin_enabled(state: tauri::State<'_, PluginState>, id: String, enabled:
     Ok(())
 }
 
-/// Install a plugin by copying its folder into the user plugin folder.
 #[tauri::command]
 fn install_plugin(state: tauri::State<'_, PluginState>, from: PathBuf) -> Result<plugins::Manifest> {
     plugins::install(&from, &state.user)
@@ -424,10 +548,10 @@ fn uninstall_plugin(state: tauri::State<'_, PluginState>, id: String) -> Result<
     plugins::uninstall(&id, &state.user)
 }
 
-/// A file's bytes, for viewers that render them (PDF, images).
+/// The folder user plugins go in, to show people where to put them.
 #[tauri::command]
-async fn read_file_bytes(path: PathBuf) -> Result<tauri::ipc::Response> {
-    blocking(move || Ok(tauri::ipc::Response::new(std::fs::read(&path)?))).await
+fn plugin_folder(state: tauri::State<'_, PluginState>) -> String {
+    state.user.to_string_lossy().into_owned()
 }
 
 /// Serve plugin files at frds-plugin://localhost/<id>/<path>.
@@ -436,11 +560,21 @@ fn serve_plugin(app: &tauri::AppHandle, request: &tauri::http::Request<Vec<u8>>)
     let found = state.found.read().unwrap();
     let response = tauri::http::Response::builder().header("Access-Control-Allow-Origin", "*");
     match plugins::resolve(&found, request.uri().path()).and_then(|f| std::fs::read(&f).ok().map(|b| (f, b))) {
-        Some((file, bytes)) => response
-            .header("Content-Type", plugins::mime_of(&file))
-            .body(bytes)
-            .unwrap_or_default(),
+        Some((file, bytes)) => response.header("Content-Type", plugins::mime_of(&file)).body(bytes).unwrap_or_default(),
         None => response.status(404).body(Vec::new()).unwrap_or_default(),
+    }
+}
+
+// --- Indexing reports -----------------------------------------------------
+
+struct WindowReport(tauri::AppHandle);
+
+impl indexer::Report for WindowReport {
+    fn progress(&self, p: indexer::Progress) {
+        let _ = self.0.emit("index-progress", p);
+    }
+    fn done(&self, d: indexer::Done) {
+        let _ = self.0.emit("index-done", d);
     }
 }
 
@@ -451,14 +585,24 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .register_uri_scheme_protocol("frds-plugin", |ctx, request| serve_plugin(ctx.app_handle(), &request))
-        .setup(|app| {
+        .setup(move |app| {
             // FRDS_DATA_DIR keeps test runs away from a user's real data.
-            let dir = match std::env::var_os("FRDS_DATA_DIR") {
-                Some(d) => PathBuf::from(d),
-                None => app.path().app_data_dir()?,
+            let (data, local) = match std::env::var_os("FRDS_DATA_DIR") {
+                Some(d) => (PathBuf::from(&d), PathBuf::from(d).join("local")),
+                None => (app.path().app_data_dir()?, app.path().app_local_data_dir()?),
             };
-            let index = Index::open(&dir.join("index.sqlite"))?;
-            app.manage(Arc::new(index));
+            let library = Arc::new(Library::open(&data.join("library.sqlite"))?);
+            let settings = Arc::new(settings::Store::open(&data.join("settings.json")));
+            let index = Arc::new(Index::open(&local.join("index.sqlite"))?);
+            index.prune(&library.all_folders()?)?;
+            let notes = library.clone();
+            let note_of = Box::new(move |p: &str| {
+                notes.note(p).map(|n| format!("{} {}", n.tags.join(" "), n.note)).unwrap_or_default()
+            });
+            let indexer = indexer::Indexer::start(index.clone(), settings.clone(), note_of, Arc::new(WindowReport(app.handle().clone())));
+            let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default() });
+            app.manage(state);
+
             // Shipped plugins are app resources. Development builds read them
             // from the source tree, where `npm run build:plugins` puts them.
             let builtin = match std::env::var_os("FRDS_BUILTIN_PLUGINS") {
@@ -466,55 +610,62 @@ pub fn run() {
                 None if cfg!(debug_assertions) => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("plugins"),
                 None => app.path().resource_dir()?.join("plugins"),
             };
-            let plugins = PluginState {
-                builtin,
-                user: dir.join("plugins"),
-                disabled_file: dir.join("plugins-disabled.json"),
-                found: Default::default(),
-            };
+            let plugins = PluginState { builtin, user: data.join("plugins"), disabled_file: data.join("plugins-disabled.json"), found: Default::default() };
             plugins.refresh(&app.package_info().version.to_string());
             app.manage(plugins);
+
+            app_menu::install(app.handle(), &library)?;
             add_tray(app)?;
             track_jobs(app.handle().clone());
             Ok(())
         })
         .manage(JobRoot::default())
-        .manage(engine)
-        .manage(watch::FolderWatch::default())
+        .on_menu_event(|app, event| app_menu::handle(app, event.id.as_ref()))
         .invoke_handler(tauri::generate_handler![
+            list_projects,
+            create_project,
+            rename_project,
+            delete_project,
+            open_project,
+            add_folder,
+            remove_folder,
             launch_target,
-            list_plugins,
-            set_plugin_enabled,
-            install_plugin,
-            uninstall_plugin,
-            read_file_bytes,
             list_dir,
             read_text,
+            read_file_bytes,
+            is_cloud_only,
             open_dataset,
             read_rows,
             column_stats,
             value_counts,
             close_dataset,
-            index_folder,
-            search_variables,
+            view_dataset,
+            run_query,
             dataset_meta,
+            paper_info,
+            index_summary,
+            rescan,
+            pause_indexing,
+            search,
             dataset_links,
             script_links,
             project_graph,
-            run_query,
-            view_dataset,
-            watch_folder,
-            find_files,
+            variable_uses,
+            project_duplicates,
             get_note,
             set_note,
             list_tags,
             list_smart_folders,
             add_smart_folder,
             remove_smart_folder,
+            get_settings,
+            set_settings,
             disk_space,
-            variable_uses,
-            project_duplicates,
-            paper_info
+            list_plugins,
+            set_plugin_enabled,
+            install_plugin,
+            uninstall_plugin,
+            plugin_folder,
         ])
         .run(tauri::generate_context!())
         .expect("error while running frds");

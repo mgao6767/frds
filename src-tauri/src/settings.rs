@@ -1,0 +1,161 @@
+//! User settings, kept as JSON in the data folder.
+
+use std::path::{Path, PathBuf};
+use std::sync::RwLock;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::Result;
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// Whether frds may read files that are only in the cloud, which makes the
+/// sync client download them.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum CloudFiles {
+    /// Never read them.
+    Never,
+    /// Ask each time a file is opened; never read them while indexing.
+    #[default]
+    Ask,
+    /// Read them when opened; never while indexing.
+    Open,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    // Appearance
+    pub theme: Theme,
+    /// Interface font size in pixels.
+    pub font_size: u32,
+    pub show_hidden_files: bool,
+    pub file_icons: bool,
+    // Tabs
+    /// Single click opens a preview tab that the next single click replaces.
+    pub preview_tabs: bool,
+    /// Tabs kept open before the oldest unpinned one is closed.
+    pub max_tabs: u32,
+    // Indexing
+    pub watch_folders: bool,
+    /// Minutes between full rescans; 0 turns them off.
+    pub rescan_minutes: u32,
+    /// Read the text of scripts, notes, documents and PDFs for search.
+    pub index_contents: bool,
+    /// Files larger than this are indexed by name only.
+    pub max_index_mb: u32,
+    /// Folder names to skip, e.g. "node_modules".
+    pub skip_folders: Vec<String>,
+    pub cloud_files: CloudFiles,
+    // Data
+    /// Compute column statistics automatically up to this many rows.
+    pub auto_stats_rows: u64,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            theme: Theme::System,
+            font_size: 13,
+            show_hidden_files: false,
+            file_icons: true,
+            preview_tabs: true,
+            max_tabs: 12,
+            watch_folders: true,
+            rescan_minutes: 30,
+            index_contents: true,
+            max_index_mb: 5,
+            skip_folders: ["node_modules", "__pycache__", "venv", ".venv", "site-packages", ".git", ".ipynb_checkpoints"]
+                .map(String::from)
+                .to_vec(),
+            cloud_files: CloudFiles::Ask,
+            auto_stats_rows: 2_000_000,
+        }
+    }
+}
+
+impl Settings {
+    /// Keep values in sensible ranges.
+    fn clamped(mut self) -> Self {
+        self.font_size = self.font_size.clamp(10, 22);
+        self.max_tabs = self.max_tabs.clamp(1, 50);
+        self.max_index_mb = self.max_index_mb.clamp(1, 500);
+        self.rescan_minutes = self.rescan_minutes.min(24 * 60);
+        self.skip_folders.retain(|s| !s.trim().is_empty());
+        self
+    }
+
+    pub fn skips(&self, name: &str) -> bool {
+        (!self.show_hidden_files && name.starts_with('.')) || self.skip_folders.iter().any(|s| s.eq_ignore_ascii_case(name))
+    }
+}
+
+pub struct Store {
+    file: PathBuf,
+    current: RwLock<Settings>,
+}
+
+impl Store {
+    pub fn open(file: &Path) -> Store {
+        // A missing or unreadable file means the defaults; unknown or missing
+        // keys take their defaults too.
+        let current = std::fs::read_to_string(file)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Settings>(&t).ok())
+            .unwrap_or_default()
+            .clamped();
+        Store { file: file.to_path_buf(), current: RwLock::new(current) }
+    }
+
+    pub fn get(&self) -> Settings {
+        self.current.read().unwrap().clone()
+    }
+
+    pub fn set(&self, s: Settings) -> Result<Settings> {
+        let s = s.clamped();
+        if let Some(dir) = self.file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&self.file, serde_json::to_string_pretty(&s).unwrap_or_default())?;
+        *self.current.write().unwrap() = s.clone();
+        Ok(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_fill_gaps_and_values_are_clamped() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("settings.json");
+        std::fs::write(&f, r#"{"theme": "dark", "fontSize": 99, "unknown": 1}"#).unwrap();
+        let s = Store::open(&f);
+        let got = s.get();
+        assert_eq!(got.theme, Theme::Dark);
+        assert_eq!(got.font_size, 22);
+        assert!(got.watch_folders, "missing keys take defaults");
+        let mut next = got.clone();
+        next.cloud_files = CloudFiles::Never;
+        s.set(next).unwrap();
+        assert_eq!(Store::open(&f).get().cloud_files, CloudFiles::Never);
+    }
+
+    #[test]
+    fn skipped_folders() {
+        let s = Settings::default();
+        assert!(s.skips("node_modules") && s.skips(".git") && s.skips(".hidden"));
+        assert!(!s.skips("raw"));
+        let s = Settings { show_hidden_files: true, ..Settings::default() };
+        assert!(!s.skips(".hidden") && s.skips(".git"));
+    }
+}

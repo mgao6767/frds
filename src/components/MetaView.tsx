@@ -6,11 +6,10 @@ import VariableUses from "./VariableUses";
 interface Props {
   entry: Entry;
   extra?: ReactNode;
-  root?: string;
   onOpenScript?: (path: string, line: number) => void;
 }
 
-export default function MetaView({ entry, extra, root, onOpenScript }: Props) {
+export default function MetaView({ entry, extra, onOpenScript }: Props) {
   const [meta, setMeta] = useState<DataMeta | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
@@ -51,7 +50,6 @@ export default function MetaView({ entry, extra, root, onOpenScript }: Props) {
         </div>
       </div>
       {extra}
-      {meta.error && <div className="banner">Showing the last indexed variables. {meta.error}</div>}
       <div className="meta-body">
         <input
           className="search"
@@ -77,11 +75,11 @@ export default function MetaView({ entry, extra, root, onOpenScript }: Props) {
                   {hasTypes && <td className="mono muted">{v.dtype}</td>}
                   <td>{v.label}</td>
                 </tr>
-                {expanded === v.name && root && onOpenScript && (
+                {expanded === v.name && onOpenScript && (
                   <tr>
                     <td />
                     <td colSpan={hasTypes ? 3 : 2}>
-                      <VariableUses root={root} name={v.name} dataset={entry.path} onOpenScript={onOpenScript} />
+                      <VariableUses name={v.name} dataset={entry.path} onOpenScript={onOpenScript} />
                     </td>
                   </tr>
                 )}

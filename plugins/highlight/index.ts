@@ -1,23 +1,28 @@
-// A small syntax highlighter for the script languages frds links to data.
+// The syntax highlighter shipped with frds, as a plugin.
 // It colours comments, strings, numbers and keywords line by line, carrying
 // block comments and multi-line strings from one line to the next.
 
-export type Lang = "stata" | "python" | "r" | "sql" | "julia" | "plain";
+import type { PluginApi, Token } from "../../src/plugins/types";
 
-export interface Token {
-  text: string;
-  kind: "comment" | "string" | "number" | "keyword" | "plain";
-}
+type Lang = "stata" | "python" | "r" | "sql" | "julia" | "tex" | "shell" | "plain";
 
-export function langOf(path: string): Lang {
-  const ext = path.split(".").pop()?.toLowerCase() ?? "";
-  if (ext === "do" || ext === "ado") return "stata";
-  if (ext === "py" || ext === "ipynb") return "python";
-  if (ext === "r") return "r";
-  if (ext === "sql") return "sql";
-  if (ext === "jl") return "julia";
-  return "plain";
-}
+const EXTENSIONS: Record<string, Lang> = {
+  do: "stata",
+  ado: "stata",
+  py: "python",
+  ipynb: "python",
+  r: "r",
+  rmd: "r",
+  sql: "sql",
+  jl: "julia",
+  tex: "tex",
+  sty: "tex",
+  cls: "tex",
+  bib: "tex",
+  sh: "shell",
+  bash: "shell",
+  zsh: "shell",
+};
 
 const words = (s: string) => new Set(s.split(/\s+/));
 
@@ -35,6 +40,10 @@ const KEYWORDS: Record<Exclude<Lang, "plain">, Set<string>> = {
   julia: words(
     "function end if elseif else for while in return using import module struct mutable begin let do try catch finally true false nothing const global local break continue",
   ),
+  tex: words(""),
+  shell: words(
+    "if then else elif fi for while until do done case esac in function return export local readonly set unset source echo exit cd shift",
+  ),
 };
 
 interface Rules {
@@ -50,10 +59,12 @@ const RULES: Record<Exclude<Lang, "plain">, Rules> = {
   r: { line: ["#"], quotes: ['"', "'"] },
   sql: { line: ["--"], block: ["/*", "*/"], quotes: ["'", '"'], caseInsensitive: true },
   julia: { line: ["#"], block: ["#=", "=#"], quotes: ['"'] },
+  tex: { line: ["%"], quotes: [] },
+  shell: { line: ["#"], quotes: ['"', "'"] },
 };
 
 /** Tokens for each line of `text`. */
-export function highlight(text: string, lang: Lang): Token[][] {
+function highlight(text: string, lang: Lang): Token[][] {
   const lines = text.split("\n");
   if (lang === "plain") return lines.map((l) => [{ text: l, kind: "plain" }]);
   const rules = RULES[lang];
@@ -92,6 +103,13 @@ export function highlight(text: string, lang: Lang): Token[][] {
         break;
       }
       const c = line[i];
+      // LaTeX commands such as \section or \cite.
+      if (lang === "tex" && c === "\\") {
+        const m = /^\\([A-Za-z@]+\*?|.)?/.exec(rest)!;
+        push(m[0], "keyword");
+        i += m[0].length;
+        continue;
+      }
       if (rules.quotes.includes(c)) {
         let j = i + 1;
         while (j < line.length && line[j] !== c) j += line[j] === "\\" ? 2 : 1;
@@ -119,5 +137,14 @@ export function highlight(text: string, lang: Lang): Token[][] {
     }
     push("", "plain");
     return out;
+  });
+}
+
+export function activate(api: PluginApi) {
+  api.registerHighlighter({
+    id: "frds.highlight",
+    languages: ["stata", "python", "r", "sql", "julia", "tex", "shell"],
+    extensions: EXTENSIONS,
+    highlight: (text, language) => highlight(text, (language in RULES ? language : "plain") as Lang),
   });
 }

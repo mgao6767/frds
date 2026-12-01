@@ -1,0 +1,287 @@
+"""End-to-end checks of the app shell, run against a built frds.exe.
+
+    python -X utf8 e2e/shell_test.py <frds.exe> <scratch-folder>
+
+Builds the demo project and a second folder in the scratch folder, starts
+frds with its own data folder, and drives it through the WebView2 DevTools
+protocol. Windows only: it marks a file "offline" to stand in for a file
+that OneDrive or Dropbox keeps in the cloud.
+"""
+
+import json
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import time
+import zlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from driver import App  # noqa: E402
+
+ALT, CTRL, SHIFT = 1, 2, 8
+
+
+def png(path, w=40, h=24):
+    """A small striped PNG, written without any imaging library."""
+    rows = b"".join(
+        b"\x00" + b"".join(bytes((x * 6 % 256, y * 10 % 256, 160)) for x in range(w)) for y in range(h)
+    )
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def invoke(app, cmd, args=None):
+    return app.js(f"window.__TAURI_INTERNALS__.invoke({json.dumps(cmd)}, {json.dumps(args or {})})")
+
+
+def menu(app, item):
+    """What choosing a menu item does: the native menu sends this same event."""
+    app.js(f"window.__TAURI_INTERNALS__.invoke('plugin:event|emit', {{event: 'menu', payload: {json.dumps(item)}}})")
+
+
+def active_tab(app):
+    return app.js("(document.querySelector('.tab.active .tab-title') || {}).innerText || ''")
+
+
+def tab_titles(app):
+    return app.js("[...document.querySelectorAll('.tab .tab-title')].map(t => t.innerText)")
+
+
+def tree_click(app, name, double=False):
+    """Click a row in the side bar's file tree by its name."""
+    kind = "dblclick" if double else "click"
+    return app.js(
+        f"""(() => {{ const r = [...document.querySelectorAll('.tree-row')].find(r => r.querySelector('.tree-name')?.innerText === {json.dumps(name)});
+           if (!r) return false; r.dispatchEvent(new MouseEvent({json.dumps(kind)}, {{bubbles: true}})); return true; }})()"""
+    )
+
+
+def root_title(app, name, kind="click"):
+    """Click the heading of one of the project's folders in the side bar."""
+    return app.js(
+        f"""(() => {{ const r = [...document.querySelectorAll('.root-title')].find(r => r.querySelector('.tree-name')?.textContent === {json.dumps(name)});
+           if (!r) return false; r.dispatchEvent(new MouseEvent({json.dumps(kind)}, {{bubbles: true}})); return true; }})()"""
+    )
+
+
+def main(exe, scratch):
+    demo = os.path.join(scratch, "shell-demo")
+    shared = os.path.join(scratch, "shell-shared")
+    data = os.path.join(scratch, "shell-data")
+    for d in (demo, shared, data):
+        shutil.rmtree(d, ignore_errors=True)
+    subprocess.run([sys.executable, os.path.join(HERE, "make_demo.py"), demo], check=True)
+    os.makedirs(os.path.join(shared, "figures"))
+    png(os.path.join(shared, "figures", "returns.png"))
+    with open(os.path.join(shared, "lookup.csv"), "w") as f:
+        f.write("code,meaning\n1,alpha\n2,beta\n")
+    cloud = os.path.join(shared, "in_the_cloud.csv")
+    with open(cloud, "w") as f:
+        f.write("x,y\n1,2\n")
+    with open(os.path.join(shared, ".hidden_note.txt"), "w") as f:
+        f.write("hidden\n")
+    # Stand in for a OneDrive online-only file.
+    subprocess.run(["attrib", "+O", cloud], check=False, capture_output=True)
+    if not subprocess.run(["attrib", cloud], capture_output=True, text=True).stdout[:20].count("O"):
+        subprocess.run(["powershell", "-NoProfile", "-Command",
+                        f"$f = Get-Item -LiteralPath '{cloud}'; $f.Attributes = $f.Attributes -bor [IO.FileAttributes]::Offline"],
+                       check=False)
+
+    app = App(exe, args=[demo], data_dir=data)
+    try:
+        run(app, demo, shared)
+    finally:
+        app.close()
+        subprocess.run(["attrib", "-O", cloud], check=False, capture_output=True)
+    print(f"\n{app.passes} passed, {len(app.failures)} failed")
+    for f in app.failures:
+        print(f"  FAIL {f}")
+    return 1 if app.failures else 0
+
+
+def run(app, demo, shared):
+    c = app.check
+    c("starts on the project passed on the command line", app.wait("document.querySelector('.project-name')?.innerText.includes('shell-demo')", 30))
+    c("the version is in the title", app.wait("/frds 0\\.2\\.0/.test(document.title)") and "shell-demo" in app.js("document.title"))
+    c("indexing finishes and the status bar counts files", app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText)", 60))
+    c("file tree has icons", app.wait("document.querySelectorAll('.tree-row .file-icon img').length >= 4"))
+    app.js("window.__marker = 42")
+
+    # Tabs: single click previews, the next preview replaces it, double click keeps it.
+    tree_click(app, "raw")
+    app.wait("[...document.querySelectorAll('.tree-name')].some(n => n.innerText === 'crsp_msf.csv')")
+    tree_click(app, "crsp_msf.csv")
+    c("single click opens a preview tab", app.wait("document.querySelector('.tab.preview .tab-title')?.innerText === 'crsp_msf.csv'"))
+    tree_click(app, "funda.dta")
+    app.wait("document.querySelector('.tab.preview .tab-title')?.innerText === 'funda.dta'")
+    c("the next preview replaces it", tab_titles(app) == ["funda.dta"])
+    tree_click(app, "funda.dta", double=True)
+    c("double click keeps it open", app.wait("document.querySelectorAll('.tab.preview').length === 0") and tab_titles(app) == ["funda.dta"])
+    c("a dataset opens in the grid", app.wait("!!document.querySelector('.tab-body:not([hidden]) canvas')", 20))
+
+    # Code is coloured by the highlight plugin.
+    tree_click(app, "code")
+    app.wait("[...document.querySelectorAll('.tree-name')].some(n => n.innerText === '02_merge.py')")
+    tree_click(app, "02_merge.py", double=True)
+    c("python is highlighted by the plugin", app.wait("document.querySelectorAll('.tab-body:not([hidden]) .tok-keyword').length >= 2", 20))
+    tree_click(app, "01_clean.do", double=True)
+    c("stata is highlighted too", app.wait("document.querySelectorAll('.tab-body:not([hidden]) .tok-keyword').length > 3", 20))
+    c("a script shows what it reads and writes", app.wait("/Reads/.test(document.querySelector('.tab-body:not([hidden]) .io')?.innerText || '')"))
+
+    # Notebook, Markdown and PDF viewers are plugins.
+    tree_click(app, "06_explore.ipynb", double=True)
+    c("notebook viewer shows cells", app.wait("document.querySelectorAll('.tab-body:not([hidden]) .fx-cell').length >= 2", 20))
+    c("notebook code cells are highlighted", app.js("document.querySelectorAll('.tab-body:not([hidden]) .fx-cell .tok-keyword').length > 0"))
+    tree_click(app, "README.md", double=True)
+    c("markdown is formatted", app.wait("!!document.querySelector('.tab-body:not([hidden]) .fx-prose h1, .tab-body:not([hidden]) .fx-prose h2')", 20))
+    tree_click(app, "paper")
+    app.wait("[...document.querySelectorAll('.tree-name')].some(n => n.innerText === 'main.pdf')")
+    tree_click(app, "main.pdf", double=True)
+    c("pdf pages render", app.wait("!!document.querySelector('.tab-body:not([hidden]) .page canvas, .tab-body:not([hidden]) .canvasWrapper canvas')", 30))
+    tree_click(app, "main.tex", double=True)
+    c("latex is highlighted", app.wait("document.querySelectorAll('.tab-body:not([hidden]) .tok-keyword').length > 3", 20))
+
+    # Back and forward, with the keyboard and with the toolbar.
+    before = active_tab(app)
+    app.press("ArrowLeft", "ArrowLeft", 37, ALT)
+    c("Alt+Left goes back", app.wait(f"document.querySelector('.tab.active .tab-title')?.innerText !== {json.dumps(before)}") and active_tab(app) == "main.pdf")
+    app.press("ArrowRight", "ArrowRight", 39, ALT)
+    c("Alt+Right goes forward", app.wait(f"document.querySelector('.tab.active .tab-title')?.innerText === {json.dumps(before)}"))
+    app.click(".toolbar .icon-button[title^='Back']")
+    c("the Back button goes back", app.wait("document.querySelector('.tab.active .tab-title')?.innerText === 'main.pdf'"))
+    n = len(tab_titles(app))
+    app.press("w", "KeyW", 87, CTRL)
+    c("Ctrl+W closes the tab", app.wait(f"document.querySelectorAll('.tab').length === {n - 1}"))
+    app.press("T", "KeyT", 84, CTRL | SHIFT)
+    c("Ctrl+Shift+T reopens it", app.wait(f"document.querySelectorAll('.tab').length === {n}") and "main.pdf" in tab_titles(app))
+    app.press("w", "KeyW", 87, CTRL)
+    app.press("ArrowLeft", "ArrowLeft", 37, ALT)
+    c("Back reaches a closed tab again", app.wait("[...document.querySelectorAll('.tab .tab-title')].some(t => t.innerText === 'main.pdf')"))
+    c("breadcrumbs show the path", "paper" in app.text(".breadcrumbs"))
+
+    # Search: BM25 over names, variables and file contents.
+    app.type(".toolbar-search", "permno")
+    app.key(".toolbar-search", "Enter")
+    c("search finds datasets by variable", app.wait("document.querySelectorAll('.tab-body:not([hidden]) .hit').length >= 2", 20))
+    app.type(".search.big", "merge")
+    c("search finds words inside scripts", app.wait("[...document.querySelectorAll('.tab-body:not([hidden]) .hit')].some(h => /\\.(do|py|R|sql)/.test(h.innerText))", 20))
+    app.type(".search.big", "kind:paper")
+    c("filters narrow the search", app.wait("[...document.querySelectorAll('.tab-body:not([hidden]) .hit')].every(h => /\\.pdf/.test(h.innerText)) && document.querySelectorAll('.tab-body:not([hidden]) .hit').length >= 1", 20))
+
+    # A second folder, elsewhere on disk.
+    project = invoke(app, "list_projects")[0]
+    invoke(app, "add_folder", {"project": project["id"], "path": shared})
+    app.click(".project-name")
+    app.click(".project-menu .menu-row", "shell-demo")
+    c("a project can hold several folders", app.wait("document.querySelectorAll('.root-folder').length === 2", 20))
+    c("the second folder is indexed", app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText) && !/Indexing/.test(document.querySelector('.status-index')?.innerText)", 60))
+    app.type(".toolbar-search", "lookup")
+    app.key(".toolbar-search", "Enter")
+    c("search covers the second folder", app.wait("[...document.querySelectorAll('.tab-body:not([hidden]) .hit')].some(h => h.innerText.includes('lookup.csv'))", 20))
+
+    # Cloud-only files are marked, never read while indexing, and need consent to open.
+    c("cloud-only files are marked in the tree", app.wait("[...document.querySelectorAll('.tree-row.cloud .tree-name')].some(n => n.innerText === 'in_the_cloud.csv')", 20))
+    c("the status bar counts cloud-only files", "only in the cloud" in app.text(".status-index"))
+    tree_click(app, "in_the_cloud.csv", double=True)
+    c("opening one asks first", app.wait("!!document.querySelector('.tab-body:not([hidden]) .cloud-prompt button')", 20))
+    app.click(".tab-body:not([hidden]) .cloud-prompt button")
+    c("after consent it opens", app.wait("!!document.querySelector('.tab-body:not([hidden]) canvas')", 20))
+
+    tree_click(app, "figures")
+    app.wait("[...document.querySelectorAll('.tree-name')].some(n => n.innerText === 'returns.png')")
+    tree_click(app, "returns.png", double=True)
+    c("images open in the image viewer", app.wait("document.querySelector('.tab-body:not([hidden]) .plugin-host img')?.naturalWidth === 40", 20))
+
+    # Folder details view.
+    root_title(app, "shell-demo", "dblclick")
+    c("a folder opens as a details list", app.wait("document.querySelectorAll('.tab-body:not([hidden]) .folder-table tbody tr').length >= 4", 20))
+    app.js("[...document.querySelectorAll('.tab-body:not([hidden]) .folder-table tbody tr')].find(r => r.innerText.includes('raw')).dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))")
+    c("double click goes into a subfolder", app.wait("document.querySelector('.tab.active .tab-title')?.innerText === 'raw'"))
+    c("folder view shows sizes and kinds", app.wait("/Dataset/.test(document.querySelector('.tab-body:not([hidden]) .folder-table')?.innerText)"))
+
+    # The menu bar's items run through the `menu` event.
+    menu(app, "open-lineage")
+    c("menu: Lineage opens", app.wait("document.querySelector('.tab.active .tab-title')?.innerText === 'Lineage'"))
+    c("lineage graph has nodes", app.wait("document.querySelectorAll('.tab-body:not([hidden]) .react-flow__node').length >= 5", 20))
+    menu(app, "open-query")
+    c("menu: Query opens", app.wait("document.querySelector('.tab.active .tab-title')?.innerText === 'Query'"))
+    menu(app, "toggle-sidebar")
+    c("menu: Toggle Sidebar hides it", app.wait("document.querySelector('.sidebar').hidden"))
+    menu(app, "toggle-sidebar")
+    c("and shows it again with folders still open", app.wait("!document.querySelector('.sidebar').hidden") and tree_click(app, "crsp_msf.csv"))
+
+    # Theme: follows the system, or is forced either way.
+    app.emulate_dark(True)
+    c("follows the system's dark mode", app.wait("getComputedStyle(document.body).backgroundColor === 'rgb(30, 30, 30)'"))
+    c("the lineage graph follows it", app.wait("!!document.querySelector('.react-flow.dark')"))
+    app.screenshot(os.path.join(os.path.dirname(demo), "shell-dark.png"))
+    menu(app, "theme-light")
+    c("menu: Light theme overrides the system", app.wait("document.documentElement.dataset.theme === 'light' && getComputedStyle(document.body).backgroundColor === 'rgb(255, 255, 255)'"))
+    app.emulate_dark(False)
+    menu(app, "theme-dark")
+    c("menu: Dark theme overrides the system", app.wait("getComputedStyle(document.body).backgroundColor === 'rgb(30, 30, 30)'"))
+    c("the theme is saved in settings", app.wait("true") and invoke(app, "get_settings")["theme"] == "dark")
+    menu(app, "theme-system")
+    app.wait("!document.documentElement.dataset.theme")
+
+    # Keys the page must not take: F5 and Ctrl+R rescan instead of reloading.
+    app.press("F5", "F5", 116)
+    app.press("r", "KeyR", 82, CTRL)
+    time.sleep(1)
+    c("F5 and Ctrl+R do not reload the page", app.js("window.__marker === 42"))
+    c("F5 rescans", app.wait("[...document.querySelectorAll('.alert')].some(a => a.innerText.includes('Looking for changes'))"))
+
+    # Settings.
+    app.press(",", "Comma", 188, CTRL)
+    c("Ctrl+, opens Settings", app.wait("document.querySelector('.tab.active .tab-title')?.innerText === 'Settings'"))
+    c("settings list the plugins", app.wait("document.querySelectorAll('.plugin-table tr').length >= 5"))
+    s = invoke(app, "get_settings")
+
+    def setting(**kw):
+        invoke(app, "set_settings", {"settings": {**invoke(app, "get_settings"), **kw}})
+
+    setting(fileIcons=False)
+    c("file icons can be turned off", app.wait("document.querySelectorAll('.tree .file-icon').length === 0"))
+    setting(fileIcons=True)
+    setting(showHiddenFiles=True)
+    c("hidden files can be shown", app.wait("[...document.querySelectorAll('.tree-name')].some(n => n.innerText === '.hidden_note.txt')", 20))
+    setting(showHiddenFiles=False)
+    setting(fontSize=16)
+    c("text size changes", app.wait("getComputedStyle(document.documentElement).fontSize === '16px'"))
+    app.press("0", "Digit0", 48, CTRL)
+    c("Ctrl+0 resets text size", app.wait("getComputedStyle(document.documentElement).fontSize === '13px'"))
+    setting(previewTabs=False)
+    tree_click(app, "lookup.csv")
+    c("with preview tabs off a click keeps the tab", app.wait("[...document.querySelectorAll('.tab')].some(t => t.innerText.includes('lookup.csv') && !t.classList.contains('preview'))"))
+    setting(previewTabs=True, maxTabs=3)
+    for name in ("crsp_msf.csv", "funda.json", "survey.sav", "prices.feather"):
+        tree_click(app, name, double=True)
+        time.sleep(0.3)
+    c("the number of open tabs is capped", app.wait("document.querySelectorAll('.tab').length === 3"))
+    setting(maxTabs=12, rescanMinutes=0, watchFolders=False)
+    c("settings are clamped and saved", invoke(app, "get_settings")["rescanMinutes"] == 0)
+    setting(watchFolders=True)
+    setting(maxTabs=999)
+    c("out-of-range settings are clamped", invoke(app, "get_settings")["maxTabs"] <= 50)
+    setting(**{k: s[k] for k in s})
+
+    # Watching: a new file shows up without a rescan.
+    with open(os.path.join(demo, "raw", "brand_new.csv"), "w") as f:
+        f.write("a,b\n1,2\n")
+    c("new files appear in the tree", app.wait("[...document.querySelectorAll('.tree-name')].some(n => n.innerText === 'brand_new.csv')", 30))
+    app.type(".toolbar-search", "brand_new")
+    app.key(".toolbar-search", "Enter")
+    c("and in search", app.wait("[...document.querySelectorAll('.tab-body:not([hidden]) .hit')].some(h => h.innerText.includes('brand_new.csv'))", 20))
+
+    app.screenshot(os.path.join(os.path.dirname(demo), "shell-final.png"))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1], sys.argv[2]))
