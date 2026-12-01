@@ -7,6 +7,7 @@
 //! Nothing here fails: a file that does not parse is all code with no
 //! definitions.
 
+use std::collections::HashSet;
 use std::ops::{ControlFlow, Range};
 use std::path::Path;
 use std::sync::OnceLock;
@@ -58,6 +59,11 @@ pub enum DefKind {
     Column,
     /// A column the script changes (Stata `replace`, `+=`).
     Change,
+    /// A name given a value in the script: an assignment, a parameter, a
+    /// loop variable or an import's alias.
+    Variable,
+    /// A Stata macro: `local`, `global`, `tempfile` and loop variables.
+    Macro,
 }
 
 impl DefKind {
@@ -69,8 +75,13 @@ impl DefKind {
             DefKind::Table => "table",
             DefKind::Column => "column",
             DefKind::Change => "change",
+            DefKind::Variable => "variable",
+            DefKind::Macro => "macro",
         }
     }
+
+    /// Kinds that only matter inside the script, left out of search.
+    pub const LOCAL: &'static str = "('variable', 'macro')";
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -195,6 +206,16 @@ const PYTHON: &str = r#"
       arguments: (argument_list (keyword_argument name: (identifier) @_k
                                                   value: (dictionary (pair value: (string (string_content) @column)))))
       (#eq? @_m "rename") (#eq? @_k "columns"))
+(assignment left: (identifier) @variable)
+(assignment left: [(pattern_list (identifier) @variable) (tuple_pattern (identifier) @variable)])
+(for_statement left: (identifier) @variable)
+(for_statement left: [(pattern_list (identifier) @variable) (tuple_pattern (identifier) @variable)])
+(parameters (identifier) @variable)
+(parameters (default_parameter name: (identifier) @variable))
+(parameters (typed_parameter . (identifier) @variable))
+(parameters (typed_default_parameter name: (identifier) @variable))
+(aliased_import alias: (identifier) @variable)
+(import_statement name: (dotted_name . (identifier) @variable))
 "#;
 
 const R: &str = r#"
@@ -207,6 +228,10 @@ const R: &str = r#"
 (call function: [(identifier) @_f (namespace_operator rhs: (identifier) @_f)]
       arguments: (arguments argument: (argument name: (identifier) @column))
       (#any-of? @_f "mutate" "transmute" "summarise" "summarize" "rename" "add_column"))
+(binary_operator lhs: (identifier) @variable operator: ["<-" "=" "<<-"])
+(binary_operator operator: ["->" "->>"] rhs: (identifier) @variable)
+(for_statement variable: (identifier) @variable)
+(parameters (parameter name: (identifier) @variable))
 "#;
 
 const SQL: &str = include_str!("queries/sql.scm");
@@ -281,6 +306,7 @@ fn read_tree(lang: Lang, src: &str) -> Reading {
                 "table" => DefKind::Table,
                 "column" => DefKind::Column,
                 "change" => DefKind::Change,
+                "variable" => DefKind::Variable,
                 _ => continue,
             };
             if let Ok(text) = node.utf8_text(bytes) {
@@ -288,6 +314,10 @@ fn read_tree(lang: Lang, src: &str) -> Reading {
             }
         }
     }
+    // `f <- function(x)` is a function, not also a variable.
+    let named: HashSet<(String, u32)> =
+        out.defs.iter().filter(|d| d.kind != DefKind::Variable).map(|d| (d.name.clone(), d.line)).collect();
+    out.defs.retain(|d| d.kind != DefKind::Variable || !named.contains(&(d.name.clone(), d.line)));
     out.defs.sort_by_key(|d| d.line);
     out
 }
@@ -424,6 +454,19 @@ fn read_stata(src: &str) -> Reading {
             if stata_name(name) && !reserved.iter().any(|r| stata::is_abbrev(name, r, 2)) {
                 defs.push(def(DefKind::Program, name.to_string()));
             }
+        } else if stata::is_abbrev(&head, "local", 3) || stata::is_abbrev(&head, "global", 2) {
+            // `local name ...`, `local ++i`, `global name: ...`
+            let name = rest.trim_start_matches(['+', '-']).split(|c: char| c.is_whitespace() || c == '=' || c == ':').next().unwrap_or("");
+            if stata_name(name) {
+                defs.push(def(DefKind::Macro, name.to_string()));
+            }
+        } else if matches!(head.as_str(), "tempvar" | "tempname" | "tempfile") {
+            defs.extend(rest.split_whitespace().filter(|w| stata_name(w)).map(|w| def(DefKind::Macro, w.to_string())));
+        } else if head == "foreach" || stata::is_abbrev(&head, "forvalues", 4) {
+            let name = rest.split(|c: char| c.is_whitespace() || c == '=').next().unwrap_or("");
+            if stata_name(name) {
+                defs.push(def(DefKind::Macro, name.to_string()));
+            }
         }
     }
     Reading { comments: stata_comments(src), defs }
@@ -482,7 +525,18 @@ mod tests {
         assert_eq!(comments(Lang::Python, src), ["# load", "\"\"\"Module notes.\"\"\"", "'''Drop bad rows.'''", "# lag"]);
         assert_eq!(
             defs(Lang::Python, src),
-            [d("clean", "function", 4), d("ret_lag", "column", 6), d("ret", "change", 7), d("size", "column", 8), d("bm", "column", 8), d("lev", "column", 8), d("Model", "class", 9)]
+            [
+                d("pd", "variable", 2),
+                d("clean", "function", 4),
+                d("df", "variable", 4),
+                d("ret_lag", "column", 6),
+                d("ret", "change", 7),
+                d("size", "column", 8),
+                d("bm", "column", 8),
+                d("lev", "column", 8),
+                d("Model", "class", 9),
+                d("x", "variable", 11),
+            ]
         );
     }
 
@@ -492,7 +546,16 @@ mod tests {
         assert_eq!(comments(Lang::R, src), ["# setup"]);
         assert_eq!(
             defs(Lang::R, src),
-            [d("clean", "function", 2), d("ret_lag", "column", 3), d("size", "column", 4), d("bm", "column", 5), d("lev", "column", 6), d("new", "column", 8)]
+            [
+                d("clean", "function", 2),
+                d("df", "variable", 2),
+                d("ret_lag", "column", 3),
+                d("size", "column", 4),
+                d("df", "variable", 5),
+                d("bm", "column", 5),
+                d("lev", "column", 6),
+                d("new", "column", 8),
+            ]
         );
     }
 
@@ -558,10 +621,71 @@ mod tests {
         // Julia: `#` in a string, transposes, nested block comments.
         let src = "s = \"# no\"\nm = x' * y'\n#= a #= b =# c =#\nf!(x) = x\nif a == b end\n";
         assert_eq!(comments(Lang::Julia, src), ["#= a #= b =# c =#"]);
-        assert_eq!(defs(Lang::Julia, src), [d("f!", "function", 4)]);
+        assert_eq!(defs(Lang::Julia, src), [d("s", "variable", 1), d("m", "variable", 2), d("f!", "function", 4)]);
         // Shell: `$#`, `${#x}` and quoted `#` are not comments.
         let src = "n=$# m=${#x} s='# no' t=\"a#b\" # yes\n";
         assert_eq!(comments(Lang::Shell, src), ["# yes"]);
+    }
+
+    /// Names given a value, for going to where a variable was set.
+    #[test]
+    fn variables() {
+        let src = "import numpy as np, os.path
+from a import b as c
+a, (b, e) = 1, (2, 3)
+for i, j in x:
+    pass
+def f(p, q=1, *rest, r: int, s: int = 2):
+    t += 1
+";
+        assert_eq!(
+            defs(Lang::Python, src),
+            [
+                d("np", "variable", 1),
+                d("os", "variable", 1),
+                d("c", "variable", 2),
+                d("a", "variable", 3),
+                d("i", "variable", 4),
+                d("j", "variable", 4),
+                d("f", "function", 6),
+                d("p", "variable", 6),
+                d("q", "variable", 6),
+                d("r", "variable", 6),
+                d("s", "variable", 6),
+            ]
+        );
+        let src = "x = 1
+2 -> y
+for (k in 1:3) k
+f <- function(a, b = 2) a
+";
+        assert_eq!(defs(Lang::R, src), [d("x", "variable", 1), d("y", "variable", 2), d("k", "variable", 3), d("f", "function", 4), d("a", "variable", 4), d("b", "variable", 4)]);
+        let src = "DIR=/tmp
+export OUT=x
+for f in *.csv; do echo $f; done
+";
+        assert_eq!(defs(Lang::Shell, src), [d("DIR", "variable", 1), d("OUT", "variable", 2), d("f", "variable", 3)]);
+        let src = "local controls size lev
+gl root \"C:/data\"
+local ++i
+tempfile a b
+foreach v of varlist x y {
+forv k = 1/3 {
+loc n: word count `controls'
+";
+        assert_eq!(
+            defs(Lang::Stata, src),
+            [
+                d("controls", "macro", 1),
+                d("root", "macro", 2),
+                d("i", "macro", 3),
+                d("a", "macro", 4),
+                d("b", "macro", 4),
+                d("v", "macro", 5),
+                d("k", "macro", 6),
+                d("n", "macro", 7),
+            ]
+        );
     }
 
     #[test]

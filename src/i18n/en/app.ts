@@ -25,7 +25,7 @@ export const app = {
   "app.back": "Back (Alt+Left)",
   "app.forward": "Forward (Alt+Right)",
   "app.searchProject": "Search the project (Ctrl+Shift+F)",
-  "app.lineageHint": "How data flows through the scripts (Ctrl+Shift+L)",
+  "app.lineageHint": "How data flows through the scripts, around the open file (Ctrl+Shift+L)",
   "app.queryHint": "SQL over the project files (Ctrl+Shift+Q)",
   "app.search": "Search",
   "app.lineage": "Lineage",

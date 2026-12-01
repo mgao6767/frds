@@ -3,7 +3,7 @@
 import type { common as en } from "../en/common";
 import type { Translation } from "../types";
 
-const KINDS = { function: "函数", class: "类", program: "程序", table: "表" } as const;
+const KINDS = { function: "函数", class: "类", program: "程序", table: "表", variable: "变量", macro: "宏" } as const;
 
 export const common: Translation<typeof en> = {
   "common.def": (kind, name) =>

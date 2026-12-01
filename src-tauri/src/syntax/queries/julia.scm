@@ -4,3 +4,5 @@
 (assignment . (call_expression . (identifier) @function))
 (assignment . (field_expression (identifier) @column .))
 (assignment . (index_expression (vector_expression (quote_expression (identifier) @column) .)))
+(assignment . (identifier) @variable)
+(for_binding . (identifier) @variable)

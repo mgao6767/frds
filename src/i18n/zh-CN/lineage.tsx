@@ -31,6 +31,7 @@ export const lineage: Translation<typeof en> = {
   "lineage.noLinks": "此文件夹中尚未发现脚本与文件之间的链接。frds 会在 Stata、Python、R、SQL 和 notebook 文件中查找它们。",
   "lineage.columnNote":
     "按名称匹配，不区分大小写；重命名后视为新名称。虚线链接经过的脚本从未引用该列，可能会丢弃它。",
+  "lineage.fileAlone": (name) => `项目中没有找到读取或写入 ${name} 的脚本。frds 无法追踪脚本在运行时才拼出的路径，例如在循环中生成的文件名。`,
   "lineage.noScriptNames": "没有脚本引用它。",
   "lineage.open": "打开",
   "lineage.nothingDepends": "项目中没有内容依赖于它。",

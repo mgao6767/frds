@@ -287,8 +287,9 @@ impl Index {
         let db = self.db.lock().unwrap();
         let mut stmt = db.prepare(&format!(
             "SELECT d.name, d.kind, d.line FROM defs d JOIN files f ON f.id = d.file_id
-             WHERE f.path = ?1 AND f.folder_id IN {} ORDER BY d.line",
-            scope.ids()
+             WHERE f.path = ?1 AND f.folder_id IN {} AND d.kind NOT IN {} ORDER BY d.line",
+            scope.ids(),
+            crate::syntax::DefKind::LOCAL
         ))?;
         let rows = stmt.query_map([&key], |r| Ok(Definition { name: r.get(0)?, kind: r.get(1)?, line: r.get(2)? }))?;
         out.defines = rows.collect::<std::result::Result<_, _>>()?;

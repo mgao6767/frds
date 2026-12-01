@@ -376,6 +376,38 @@ def run(app, demo, shared):
     c("right-click on a name offers to go to its definition", app.wait(
         "[...document.querySelectorAll('.context-menu button, .context-menu [role=menuitem], .context-menu div')].some(b => b.innerText.startsWith('Go to definition of leverage'))", 10))
     app.key(".context-menu", "Escape")
+    # A variable goes to where the script last gave it a value: click `crsp`
+    # on line 4 and press F12 (dev tools are off, so the page gets the key).
+    tree_click(app, "02_merge.py", double=True)
+    at = lambda line, w: f"""(() => {{
+        const l = document.querySelector('.tab-body:not([hidden]) .line[data-line="{line}"] .line-text');
+        if (!l) return null;
+        const t = document.createTreeWalker(l, NodeFilter.SHOW_TEXT);
+        for (let n = t.nextNode(); n; n = t.nextNode()) {{
+            const i = n.data.indexOf({json.dumps(w)});
+            if (i >= 0) {{ const r = document.createRange(); r.setStart(n, i + 1); r.setEnd(n, i + 2);
+                           const b = r.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }}
+        }}
+        return null; }})()"""
+    app.wait(f"!!{at(4, 'crsp')}", 20)
+    app.mouse(*app.js(at(4, "crsp")))
+    app.press("F12", "F12", 0x7B)
+    c("clicking a variable and pressing F12 goes to where it was set", app.wait(
+        "!!document.querySelector('.tab-body:not([hidden]) .line.focus[data-line=\"3\"]')", 10))
+    for kind in ("mousePressed", "mouseReleased"):
+        app.cdp("Input.dispatchMouseEvent", {"type": kind, "x": app.js(at(3, "pd"))[0], "y": app.js(at(3, "pd"))[1],
+                                             "button": "left", "clickCount": 1, "modifiers": CTRL})
+    c("Ctrl+click on an import's name goes to the import", app.wait(
+        "!!document.querySelector('.tab-body:not([hidden]) .line.focus[data-line=\"1\"]')", 10))
+    # The Lineage button centres on the open file.
+    app.js("[...document.querySelectorAll('.toolbar-button')].find(b => b.innerText.includes('Lineage')).click()")
+    c("the Lineage button shows the open file's lineage", app.wait(
+        "document.querySelector('.tab-body:not([hidden]) .lineage-title')?.innerText === '02_merge.py'", 20))
+    context(app, row("survey.sav"))
+    choose(app, "Show in lineage")
+    c("a file no script reads or writes says so", app.wait(
+        "document.querySelector('.tab-body:not([hidden]) .lineage-title')?.innerText === 'survey.sav'"
+        " && /No script in the project was found to read or write survey.sav/.test(document.querySelector('.tab-body:not([hidden]) .lineage-graph')?.innerText || '')", 20))
     app.type(".toolbar-search", "var:permno")
     app.key(".toolbar-search", "Enter")
     app.wait("[...document.querySelectorAll('.hit strong')].some(s => s.innerText === 'crsp_msf.csv')", 20)

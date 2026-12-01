@@ -11,6 +11,8 @@ const DEF_WORDS: Record<Definition["kind"], string> = {
   table: "表",
   column: "设置",
   change: "修改",
+  variable: "变量",
+  macro: "宏",
 };
 
 export const files: Translation<typeof en> = {
@@ -109,7 +111,7 @@ export const files: Translation<typeof en> = {
   "files.text.prevMatch": "上一处",
   "files.text.nextMatch": "下一处",
   "files.text.stopHighlighting": "停止突出显示",
-  "files.text.ctrlClickHint": "按住 Ctrl 单击名称，或选中名称后按 F12，即可转到其定义",
+  "files.text.ctrlClickHint": "按住 Ctrl 单击名称，或单击名称后按 F12，即可转到其定义",
   "files.text.truncated": "仅显示此文件的前 512 KB。",
 
   "files.paper.reading": (name) => `正在读取 ${name}…`,

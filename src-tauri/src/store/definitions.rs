@@ -18,11 +18,40 @@ pub struct DefSite {
 }
 
 impl Index {
-    /// Where `name` is defined, best first: the same spelling before other
-    /// cases; functions, programs and tables before columns set; and, seen
-    /// from the script `from`, that script, then the files it reads or
-    /// writes, then its folder, then the rest of the project.
-    pub fn definitions(&self, scope: &Scope, name: &str, from: Option<&Path>) -> Result<Vec<DefSite>> {
+    /// Where `name` is defined, seen from `line` of the script `from`.
+    ///
+    /// A function, program, class or table that script defines is the one
+    /// answer, and so is the last place before `line` where the script gives
+    /// the name a value (a variable, macro or column). Otherwise every
+    /// definition in the project, best first: the same spelling before other
+    /// cases; functions, programs and tables, then columns, then variables;
+    /// and that script, the files it reads or writes, its folder, then the
+    /// rest of the project.
+    pub fn definitions(&self, scope: &Scope, name: &str, from: Option<&Path>, line: Option<u32>) -> Result<Vec<DefSite>> {
+        let mut all = self.all_definitions(scope, name, from)?;
+        if let Some(here) = from.map(path_key) {
+            let mut mine: Vec<DefSite> = all.iter().filter(|d| d.name == name && path_key(Path::new(&d.path)) == here).cloned().collect();
+            mine.sort_by_key(|d| d.line);
+            let above = |d: &DefSite| line.is_none_or(|l| d.line <= l);
+            // A function or program here: the nearest one above, or the first.
+            let real: Vec<&DefSite> = mine.iter().filter(|d| tier(&d.kind) == 0).collect();
+            if let Some(d) = real.iter().rev().find(|d| above(d)).or(real.first()) {
+                return Ok(vec![(*d).clone()]);
+            }
+            // The value it has at `line`: the last assignment above, preferring
+            // where it was created to where it was changed.
+            if line.is_some() {
+                let set: Vec<&DefSite> = mine.iter().filter(|d| tier(&d.kind) > 0 && above(d)).collect();
+                if let Some(d) = set.iter().rev().find(|d| d.kind != "change").or(set.last()) {
+                    return Ok(vec![(*d).clone()]);
+                }
+            }
+        }
+        all.truncate(50);
+        Ok(all)
+    }
+
+    fn all_definitions(&self, scope: &Scope, name: &str, from: Option<&Path>) -> Result<Vec<DefSite>> {
         let near: Vec<String> = match from {
             Some(f) => {
                 let l = self.script_links(scope, f)?;
@@ -51,11 +80,20 @@ impl Index {
             } else {
                 3
             };
-            (d.name != name, matches!(d.kind.as_str(), "column" | "change"), place)
+            (d.name != name, tier(&d.kind), place)
         };
         out.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.path.cmp(&b.path)).then(a.line.cmp(&b.line)));
-        out.truncate(50);
         Ok(out)
+    }
+}
+
+/// Functions, programs, classes and tables first, then columns, then
+/// variables and macros.
+fn tier(kind: &str) -> u8 {
+    match kind {
+        "column" | "change" => 1,
+        "variable" | "macro" => 2,
+        _ => 0,
     }
 }
 
@@ -76,7 +114,7 @@ mod tests {
         let main = write(r, "code/main.do", b"do \"lib/winsor.do\"\nwinsor x\ngen winsor = 1\n");
         write(r, "other/x.py", b"def winsor(x):\n    return x\n");
         let (index, scope) = indexed(&[r]);
-        let sites = index.definitions(&scope, "winsor", Some(&main)).unwrap();
+        let sites = index.definitions(&scope, "winsor", Some(&main), None).unwrap();
         let got: Vec<(&str, u32, &str)> = sites.iter().map(|d| (file(&d.path), d.line, d.kind.as_str())).collect();
         assert_eq!(
             got,
@@ -88,6 +126,40 @@ mod tests {
                 ("winsor.do", 3, "program"), // another spelling comes last
             ]
         );
-        assert!(index.definitions(&scope, "nothing", None).unwrap().is_empty());
+        assert!(index.definitions(&scope, "nothing", None, None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_name_set_in_the_same_script_goes_to_its_value_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        write(r, "lib.py", b"def load():
+    pass
+df = 0
+");
+        let main = write(
+            r,
+            "main.py",
+            b"import pandas as pd
+df = pd.read_csv('a.csv')
+print(df)
+df = df.dropna()
+print(df)
+def load():
+    pass
+load()
+",
+        );
+        let (index, scope) = indexed(&[r]);
+        let at = |name: &str, line| -> Vec<(String, u32)> {
+            index.definitions(&scope, name, Some(&main), Some(line)).unwrap().into_iter().map(|d| (file(&d.path).to_string(), d.line)).collect()
+        };
+        assert_eq!(at("df", 3), [("main.py".to_string(), 2)]);
+        assert_eq!(at("df", 5), [("main.py".to_string(), 4)]);
+        assert_eq!(at("pd", 4), [("main.py".to_string(), 1)]);
+        // A function defined here wins over one elsewhere, even below the use.
+        assert_eq!(at("load", 1), [("main.py".to_string(), 6)]);
+        // Used before any assignment here: the project's definitions.
+        assert_eq!(at("df", 1), [("main.py".to_string(), 2), ("main.py".to_string(), 4), ("lib.py".to_string(), 3)]);
     }
 }

@@ -230,7 +230,7 @@ export interface FileUse {
 
 export interface Definition {
   name: string;
-  kind: "function" | "class" | "program" | "table" | "column" | "change";
+  kind: "function" | "class" | "program" | "table" | "column" | "change" | "variable" | "macro";
   line: number;
 }
 
@@ -298,7 +298,8 @@ export interface DefSite {
 }
 
 /** Where a name is defined in the project, nearest to the script `from` first. */
-export const definitions = (name: string, from: string | null) => invoke<DefSite[]>("definitions", { name, from });
+/** Where `name` is defined, seen from `line` of the script `from`. */
+export const definitions = (name: string, from: string | null, line: number | null) => invoke<DefSite[]>("definitions", { name, from, line });
 
 export interface ColumnTouch {
   script: string;

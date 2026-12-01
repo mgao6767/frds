@@ -370,7 +370,7 @@ impl Index {
             // column does not, as any assignment by name looks like one.
             let mut defining: HashSet<i64> = HashSet::new();
             for w in &q.words {
-                for (id, line, kind, name) in defs_named(&db, &ids, w)? {
+                for (id, line, kind, name) in defs_named(&db, &ids, w, false)? {
                     lines.entry(id).or_default().push(HitLine { line, text: name, def: Some(kind.clone()) });
                     found_in.entry(id).or_default().push("definitions");
                     if kind != "column" && kind != "change" {
@@ -667,7 +667,7 @@ fn filter_ids(
         }
         "def" => {
             let mut set = HashSet::new();
-            for (id, line, kind, name) in defs_named(db, ids, arg)? {
+            for (id, line, kind, name) in defs_named(db, ids, arg, true)? {
                 lines.entry(id).or_default().push(HitLine { line, text: name, def: Some(kind) });
                 set.insert(id);
             }
@@ -749,12 +749,15 @@ fn count_facets(order: &[i64], info: &HashMap<i64, (String, String, String)>, fo
 
 /// Definitions named `word` (a glob with `*` or `?`) in the folders `ids`,
 /// as (file id, line, kind, name), in line order.
-fn defs_named(db: &rusqlite::Connection, ids: &str, word: &str) -> Result<Vec<(i64, u32, String, String)>> {
+/// Variables and macros count only when `locals` is set, as every script
+/// assigns names like `df`.
+fn defs_named(db: &rusqlite::Connection, ids: &str, word: &str, locals: bool) -> Result<Vec<(i64, u32, String, String)>> {
     let w = word.to_lowercase();
     let cond = if glob(&w) { "d.name_lc GLOB ?1" } else { "d.name_lc = ?1" };
+    let kinds = if locals { String::new() } else { format!("AND d.kind NOT IN {}", crate::syntax::DefKind::LOCAL) };
     let mut stmt = db.prepare(&format!(
         "SELECT d.file_id, d.line, d.kind, d.name FROM defs d JOIN files f ON f.id = d.file_id
-         WHERE f.folder_id IN {ids} AND {cond} ORDER BY d.file_id, d.line"
+         WHERE f.folder_id IN {ids} AND {cond} {kinds} ORDER BY d.file_id, d.line"
     ))?;
     let rows = stmt.query_map([w], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, u32>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)))?;
     let mut out = Vec::new();

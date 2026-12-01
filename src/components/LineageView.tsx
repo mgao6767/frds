@@ -201,6 +201,8 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
   const [depth, setDepth] = useState<Depth>(0);
   const [column, setColumn] = useState<ColumnLineage | null>(null);
   const [dups, setDups] = useState<Duplicates | null>(null);
+  /** A file asked for that is not in the graph: no script reads or writes it. */
+  const [alone, setAlone] = useState<string | null>(null);
 
   useEffect(() => {
     projectDuplicates().then(setDups).catch(() => setDups(null));
@@ -221,12 +223,20 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
   // Focus on what was asked for, once the graph has loaded.
   useEffect(() => {
     const { file, column } = parseFocus(focus);
-    if (column) setCurrent({ kind: "column", name: column });
-    else if (file && graph) {
+    if (column) {
+      setCurrent({ kind: "column", name: column });
+      setAlone(null);
+    } else if (file && graph) {
       const n = graph.nodes.find((n) => n.path.toLowerCase() === file.toLowerCase());
-      if (n) setCurrent({ kind: "file", id: n.id });
+      setCurrent(n ? { kind: "file", id: n.id } : null);
+      setAlone(n ? null : file);
     }
   }, [graph, focus, focusNonce]);
+
+  const pick = (f: Focus) => {
+    setCurrent(f);
+    setAlone(null);
+  };
 
   const columnName = current?.kind === "column" ? current.name : null;
   useEffect(() => {
@@ -304,13 +314,22 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
   const impacted = [...downstream].map((id) => byId.get(id)!).filter(Boolean);
   const impactedScripts = impacted.filter((n) => n.kind === "script");
   const impactedOutputs = impacted.filter((n) => n.kind !== "script");
-  const title = current?.kind === "column" ? t("lineage.columnTitle", current.name) : sel ? fileName(sel.path) : t("lineage.wholeProject");
+  const title =
+    current?.kind === "column"
+      ? t("lineage.columnTitle", current.name)
+      : sel
+        ? fileName(sel.path)
+        : alone
+          ? fileName(alone)
+          : t("lineage.wholeProject");
+  // The file in focus, when nothing leads to it or follows from it.
+  const lonely = alone ?? (sel && edges.length === 0 ? sel.path : null);
 
   return (
     <div className="lineage">
       <div className="lineage-main">
         <div className="lineage-bar">
-          <FocusPicker graph={graph} onPick={setCurrent} />
+          <FocusPicker graph={graph} onPick={pick} />
           <strong className="lineage-title">{title}</strong>
           {current?.kind === "file" && (
             <label className="muted">
@@ -323,8 +342,8 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
             </label>
           )}
           <span className="spacer" />
-          {current && (
-            <button onClick={() => setCurrent(null)} title={t("lineage.wholeProjectHint")}>
+          {(current || alone) && (
+            <button onClick={() => pick(null)} title={t("lineage.wholeProjectHint")}>
               {t("lineage.wholeProject")}
             </button>
           )}
@@ -332,6 +351,8 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
         <div className="lineage-graph">
           {current?.kind === "column" && !column ? (
             <div className="message">{t("lineage.following", current.name)}</div>
+          ) : lonely ? (
+            <div className="message">{t("lineage.fileAlone", fileName(lonely))}</div>
           ) : edges.length === 0 && nodes.length === 0 ? (
             <div className="message">
               {current?.kind === "column"
@@ -348,7 +369,7 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
               minZoom={0.1}
               nodesConnectable={false}
               nodesDraggable
-              onNodeClick={(_, n) => setCurrent({ kind: "file", id: n.id })}
+              onNodeClick={(_, n) => pick({ kind: "file", id: n.id })}
               onNodeDoubleClick={(_, n) => {
                 const node = shown?.nodes.find((x) => x.id === n.id);
                 if (node) open(node);
@@ -403,7 +424,7 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
               <div
                 key={n.id}
                 className={`io-item${n.kind === "missing" ? " missing" : " openable"}`}
-                onClick={() => setCurrent({ kind: "file", id: n.id })}
+                onClick={() => pick({ kind: "file", id: n.id })}
               >
                 <span className="io-path">{show(n.path)}</span>
                 <span className={`badge badge-${n.kind === "script" ? "code" : n.kind === "dataset" ? "data" : "text"}`}>
@@ -418,7 +439,7 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
                   .map((id) => byId.get(id)!)
                   .filter(Boolean)
                   .map((n) => (
-                    <div key={n.id} className="io-item openable" onClick={() => setCurrent({ kind: "file", id: n.id })}>
+                    <div key={n.id} className="io-item openable" onClick={() => pick({ kind: "file", id: n.id })}>
                       <span className="io-path">{show(n.path)}</span>
                     </div>
                   ))}

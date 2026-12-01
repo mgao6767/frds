@@ -32,6 +32,9 @@ export const lineage = {
   "lineage.columnNote":
     "Matched by name, ignoring case; a rename starts a new name. Dashed links go through a script that never names the column, which may drop it.",
   "lineage.noScriptNames": "No script names it.",
+  /** A file in focus that no script was found to read or write. */
+  "lineage.fileAlone": (name: string) =>
+    `No script in the project was found to read or write ${name}. frds cannot follow paths a script builds while it runs, such as names made in a loop.`,
   "lineage.open": "Open",
   "lineage.nothingDepends": "Nothing in the project depends on this.",
   /** `depth` is how many steps are drawn, 0 for all. */

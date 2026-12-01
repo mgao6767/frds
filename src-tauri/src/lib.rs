@@ -438,9 +438,9 @@ async fn column_lineage(state: AppState<'_>, name: String) -> Result<ColumnLinea
 }
 
 #[tauri::command]
-async fn definitions(state: AppState<'_>, name: String, from: Option<PathBuf>) -> Result<Vec<DefSite>> {
+async fn definitions(state: AppState<'_>, name: String, from: Option<PathBuf>, line: Option<u32>) -> Result<Vec<DefSite>> {
     let s = state.inner().clone();
-    blocking(move || s.index.definitions(&s.indexer.scope(), &name, from.as_deref())).await
+    blocking(move || s.index.definitions(&s.indexer.scope(), &name, from.as_deref(), line)).await
 }
 
 #[tauri::command]

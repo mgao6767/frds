@@ -10,6 +10,8 @@ const DEF_WORDS: Record<Definition["kind"], string> = {
   table: "table",
   column: "sets",
   change: "changes",
+  variable: "variable",
+  macro: "macro",
 };
 
 export const files = {
@@ -117,7 +119,7 @@ export const files = {
   "files.text.prevMatch": "Previous match",
   "files.text.nextMatch": "Next match",
   "files.text.stopHighlighting": "Stop highlighting",
-  "files.text.ctrlClickHint": "Ctrl+click a name, or select it and press F12, to go to its definition",
+  "files.text.ctrlClickHint": "Ctrl+click a name, or click it and press F12, to go to where it is defined",
   "files.text.truncated": "Showing the first 512 KB of this file.",
 
   // Papers

@@ -25,7 +25,7 @@ export const app: Translation<typeof en> = {
   "app.back": "后退（Alt+Left）",
   "app.forward": "前进（Alt+Right）",
   "app.searchProject": "搜索项目（Ctrl+Shift+F）",
-  "app.lineageHint": "数据如何在脚本之间流转（Ctrl+Shift+L）",
+  "app.lineageHint": "数据如何在脚本之间流转，以当前打开的文件为中心（Ctrl+Shift+L）",
   "app.queryHint": "用 SQL 查询项目文件（Ctrl+Shift+Q）",
   "app.search": "搜索",
   "app.lineage": "数据血缘",

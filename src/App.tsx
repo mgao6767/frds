@@ -224,7 +224,7 @@ export default function App() {
           if (c.scripts + c.outputs === 0) continue;
           notify(
             t("app.datasetChanged", baseName(n.path), c.scripts, c.outputs),
-            { label: t("app.showLineage"), run: () => navOpen({ kind: "lineage" }) },
+            { label: t("app.showLineage"), run: () => navOpen({ kind: "lineage", query: n.path }) },
           );
         }
       } catch {
@@ -292,7 +292,8 @@ export default function App() {
       "toggle-sidebar": () => setSidebar((s) => !s),
       "toggle-schema": () => window.dispatchEvent(new Event("frds:toggle-schema")),
       "open-search": () => openSearch(""),
-      "open-lineage": () => nav.open({ kind: "lineage" }),
+      // Around the file in the active tab, if there is one.
+      "open-lineage": () => nav.open({ kind: "lineage", query: active?.kind === "file" ? active.path : undefined }),
       "open-query": () => nav.open({ kind: "query" }),
       "split-right": () => active && nav.split(nav.focused.id, active.id),
       "zoom-in": () => zoom(1),
@@ -493,7 +494,7 @@ export default function App() {
           <button className="toolbar-button" onClick={() => openSearch("")} title={t("app.searchProject")}>
             ⌕ {t("app.search")}
           </button>
-          <button className="toolbar-button" onClick={() => openPage("lineage")} title={t("app.lineageHint")}>
+          <button className="toolbar-button" onClick={() => run("open-lineage")} title={t("app.lineageHint")}>
             ⇄ {t("app.lineage")}
           </button>
           <button className="toolbar-button" onClick={() => openPage("query")} title={t("app.queryHint")}>

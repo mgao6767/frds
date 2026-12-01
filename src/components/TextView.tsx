@@ -31,24 +31,40 @@ function nameAround(line: string, offset: number): string | null {
   return IDENT.test(w) ? w : null;
 }
 
-/** The name under the pointer in a text view. */
-function nameAt(container: HTMLElement, x: number, y: number): string | null {
-  const pos = document.caretRangeFromPoint?.(x, y);
-  if (!pos) return null;
-  const node = pos.startContainer;
+/** A name in a text view and the line it is on. */
+interface Spot {
+  name: string;
+  line: number | null;
+}
+
+/** The name at a place in the text, and its line. */
+function nameAtNode(container: HTMLElement, node: Node, offset: number): Spot | null {
   const el = node.nodeType === Node.TEXT_NODE ? node.parentElement : (node as Element);
   const text = el?.closest(".line-text");
   if (!text || !container.contains(text)) return null;
   const before = document.createRange();
   before.setStart(text, 0);
-  before.setEnd(node, pos.startOffset);
-  return nameAround(text.textContent ?? "", before.toString().length);
+  before.setEnd(node, offset);
+  const name = nameAround(text.textContent ?? "", before.toString().length);
+  const line = Number((text.closest(".line") as HTMLElement | null)?.dataset.line) || null;
+  return name ? { name, line } : null;
 }
 
-/** The selected text, if it is one name. */
-function selectedName(): string | null {
-  const s = window.getSelection()?.toString().trim() ?? "";
-  return IDENT.test(s) ? s : null;
+/** The name under the pointer in a text view. */
+function nameAt(container: HTMLElement, x: number, y: number): Spot | null {
+  const pos = document.caretRangeFromPoint?.(x, y);
+  return pos ? nameAtNode(container, pos.startContainer, pos.startOffset) : null;
+}
+
+/** The selected name, or the name where the text was last clicked. */
+function selectedName(container: HTMLElement): Spot | null {
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return null;
+  const s = sel.toString().trim();
+  if (s && !IDENT.test(s)) return null;
+  const r = sel.getRangeAt(0);
+  const spot = nameAtNode(container, r.startContainer, r.startOffset);
+  return s ? { name: s, line: spot?.line ?? null } : spot;
 }
 
 /** Where the words occur in a line, as [start, end) pairs. */
@@ -117,8 +133,14 @@ export default function TextView({ entry, marks, focusLine, find = NONE }: Props
   const isCode = entry.kind === "code";
 
   /** Open where `name` is defined: the only place, or a choice of several. */
-  const goToDefinition = async (name: string, x: number, y: number) => {
-    const sites = await definitions(name, entry.path).catch(() => []);
+  const goToDefinition = async ({ name, line }: Spot, x: number, y: number) => {
+    let sites;
+    try {
+      sites = await definitions(name, entry.path, line);
+    } catch (e) {
+      notify(errorMessage(e));
+      return;
+    }
     if (sites.length === 0) notify(t("files.text.noDefinition", name));
     else if (sites.length === 1) openFile(sites[0].path, { line: sites[0].line });
     else
@@ -133,19 +155,20 @@ export default function TextView({ entry, marks, focusLine, find = NONE }: Props
 
   const onClick = (e: ReactMouseEvent) => {
     if (!isCode || !(e.ctrlKey || e.metaKey) || !container.current) return;
-    const name = nameAt(container.current, e.clientX, e.clientY);
-    if (!name) return;
+    const spot = nameAt(container.current, e.clientX, e.clientY);
+    if (!spot) return;
     e.preventDefault();
-    goToDefinition(name, e.clientX, e.clientY);
+    goToDefinition(spot, e.clientX, e.clientY);
   };
 
   const onContextMenu = (e: ReactMouseEvent) => {
     if (!isCode || !container.current) return;
-    const name = selectedName() ?? nameAt(container.current, e.clientX, e.clientY);
-    if (!name) return;
+    const spot = (window.getSelection()?.toString().trim() ? selectedName(container.current) : null) ?? nameAt(container.current, e.clientX, e.clientY);
+    if (!spot) return;
+    const { name } = spot;
     const { clientX: x, clientY: y } = e;
     menu.show(e, [
-      { label: t("files.text.goToDefinition", name), shortcut: "F12", onClick: () => goToDefinition(name, x, y) },
+      { label: t("files.text.goToDefinition", name), shortcut: "F12", onClick: () => goToDefinition(spot, x, y) },
       { label: t("files.text.showInLineage", name), onClick: () => openPage("lineage", `column:${name}`) },
       { label: t("files.text.searchProject", name), onClick: () => openSearch(name) },
       ...(window.getSelection()?.toString()
@@ -155,12 +178,12 @@ export default function TextView({ entry, marks, focusLine, find = NONE }: Props
   };
 
   const onKeyDown = (e: ReactKeyboardEvent) => {
-    if (!isCode || e.key !== "F12") return;
-    const name = selectedName();
-    if (!name) return;
+    if (!isCode || e.key !== "F12" || !container.current) return;
+    const spot = selectedName(container.current);
+    if (!spot) return;
     e.preventDefault();
     const r = window.getSelection()?.getRangeAt(0).getBoundingClientRect();
-    goToDefinition(name, r?.left ?? 0, r?.bottom ?? 0);
+    goToDefinition(spot, r?.left ?? 0, r?.bottom ?? 0);
   };
 
   const findKey = find.join(" ");
