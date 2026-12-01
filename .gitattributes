@@ -1,0 +1,5 @@
+src-tauri/tests/fixtures/** binary
+*.pdf binary
+*.png binary
+*.ico binary
+*.icns binary
