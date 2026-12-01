@@ -17,7 +17,7 @@ copyright = "2023 - 2024, Mingze Gao"
 author = "Mingze Gao"
 html_title = "frds"
 html_shorttitle = "frds"
-html_baseurl = "https://frds.io"
+html_baseurl = "https://frds.readthedocs.io/en/latest/"
 html_favicon = "images/frds.png"
 html_logo = "images/frds_icon.png"
 

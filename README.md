@@ -1,4 +1,6 @@
-![frds](https://github.com/mgao6767/frds/raw/main/docs/source/images/frds_logo.png)
+![frds](https://github.com/mgao6767/frds/raw/python-legacy/docs/source/images/frds_logo.png)
+
+> This branch holds the frds Python package, which is no longer developed. Its documentation is on [Read the Docs](https://frds.readthedocs.io), and `pip install frds` still installs it. The `main` branch and [frds.io](https://frds.io) are now the frds desktop app.
 
 # FRDS - Financial Research Data Services
 
@@ -22,9 +24,9 @@ If there's any issue (likely), please contact me at [mingze.gao@mq.edu.au](mailt
 
 ## Supported measures and algorithms
 
-For a complete list of supported built-in measures, please check [frds.io/measures/](https://frds.io/measures/) and [frds.io/algorithms](https://frds.io/algorithms/).
+For a complete list of supported built-in measures, please check [the measures](https://frds.readthedocs.io/en/latest/measures/) and [the algorithms](https://frds.readthedocs.io/en/latest/algorithms/).
 
-[Supported Measures](https://frds.io/measures/)
+[Supported Measures](https://frds.readthedocs.io/en/latest/measures/)
 
 - Absorption Ratio
 - Contingent Claim Analysis
@@ -37,7 +39,7 @@ For a complete list of supported built-in measures, please check [frds.io/measur
 - Systemic Expected Shortfall
 - Z-score
 
-[Algorithms](https://frds.io/algorithems/)
+[Algorithms](https://frds.readthedocs.io/en/latest/algorithms/)
 
 - GARCH(1,1)
 - GARCH(1,1) - CCC
@@ -51,7 +53,7 @@ Some simple examples.
 
 ### Absorption Ratio
 
-For example, Kritzman, Li, Page, and Rigobon (2010) propose an [Absorption Ratio](https://frds.io/measures/absorption_ratio/) that measures the fraction of the total variance of a set of asset returns explained or absorbed by a fixed number of eigenvectors. It captures the extent to which markets are unified or tightly coupled.
+For example, Kritzman, Li, Page, and Rigobon (2010) propose an [Absorption Ratio](https://frds.readthedocs.io/en/latest/measures/absorption_ratio/) that measures the fraction of the total variance of a set of asset returns explained or absorbed by a fixed number of eigenvectors. It captures the extent to which markets are unified or tightly coupled.
 
 ``` python
 >>> import numpy as np
@@ -70,7 +72,7 @@ ar.estimate()
 
 ### Bivariate GARCH-CCC
 
-Use [`frds.algorithms.GARCHModel_CCC`](https://frds.io/algorithms/garch-ccc) to estimate a bivariate Constant Conditional Correlation (CCC) GARCH model. The results are as good as those obtained in Stata, marginally better based on log-likelihood.
+Use [`frds.algorithms.GARCHModel_CCC`](https://frds.readthedocs.io/en/latest/algorithms/garch-ccc) to estimate a bivariate Constant Conditional Correlation (CCC) GARCH model. The results are as good as those obtained in Stata, marginally better based on log-likelihood.
 
 ``` python 
 >>> import pandas as pd

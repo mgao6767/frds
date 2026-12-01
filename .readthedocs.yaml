@@ -1,0 +1,19 @@
+# Read the Docs builds the documentation of the frds Python package from
+# this branch. The pages keep the folder-style paths of the old frds.io site
+# (dirhtml), so links to it still land on the right page.
+version: 2
+
+build:
+  os: ubuntu-24.04
+  tools:
+    python: "3.11"
+
+sphinx:
+  configuration: docs/source/conf.py
+  builder: dirhtml
+
+python:
+  install:
+    - requirements: docs/requirements.txt
+    - method: pip
+      path: .

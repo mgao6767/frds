@@ -1,9 +1,12 @@
 name: documentation
 
+# Builds the docs as a check. They are published by Read the Docs from this
+# branch; frds.io now hosts the frds desktop app.
+
 on: [push, pull_request, workflow_dispatch]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   docs:
@@ -19,11 +22,3 @@ jobs:
       - name: Sphinx build
         run: |
           sphinx-build -b dirhtml docs/source docs/build
-      - name: Deploy to GitHub Pages
-        uses: peaceiris/actions-gh-pages@v3
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-        with:
-          publish_branch: gh-pages
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: docs/build/
-          force_orphan: true

@@ -25,7 +25,7 @@ dependencies = ["arch", "numpy", "pandas", "scipy", "matplotlib"]
 
 [project.urls]
 homepage = "https://github.com/mgao6767/frds"
-documentation = "https://frds.io"
+documentation = "https://frds.readthedocs.io"
 
 
 [build-system]
