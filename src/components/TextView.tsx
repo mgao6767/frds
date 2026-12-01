@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Entry, errorMessage, readText, TextPreview } from "../api";
+import { highlight, langOf } from "../highlight";
 
 interface Props {
   entry: Entry;
@@ -32,9 +33,10 @@ export default function TextView({ entry, marks, focusLine }: Props) {
     el?.scrollIntoView({ block: "center" });
   }, [preview, focusLine]);
 
+  const lines = useMemo(() => (preview ? highlight(preview.text, langOf(entry.path)) : []), [preview, entry.path]);
+
   if (error) return <div className="message error">{error}</div>;
   if (!preview) return <div className="message">Loading…</div>;
-  const lines = preview.text.split("\n");
   return (
     <div className="text-view" ref={container}>
       <pre>
@@ -45,7 +47,17 @@ export default function TextView({ entry, marks, focusLine }: Props) {
           return (
             <div key={i} className={cls} data-line={n}>
               <span className="lineno">{n}</span>
-              <span>{line}</span>
+              <span>
+                {line.map((t, j) =>
+                  t.kind === "plain" ? (
+                    t.text
+                  ) : (
+                    <span key={j} className={`tok-${t.kind}`}>
+                      {t.text}
+                    </span>
+                  ),
+                )}
+              </span>
             </div>
           );
         })}

@@ -1045,3 +1045,27 @@ button.primary.small {
   color: var(--muted);
   margin-top: 1px;
 }
+
+.tok-comment {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.tok-string {
+  color: var(--badge-data);
+}
+
+.tok-number {
+  color: #b35c00;
+}
+
+.tok-keyword {
+  color: var(--badge-code);
+  font-weight: 600;
+}
+
+@media (prefers-color-scheme: dark) {
+  .tok-number {
+    color: #e0a060;
+  }
+}
