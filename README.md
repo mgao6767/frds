@@ -33,7 +33,7 @@ Paths are worked out from literal strings, Stata globals, locals and `cd`, and s
 ## Not done yet
 
 - Semantic search; search matches words, not meaning
-- Quick Look and Explorer previews, automatic updates and signed installers
+- Quick Look and Explorer preview panes, automatic updates and signed installers. The installers do register frds for opening data files, so they get "Open with frds" in Explorer
 
 Queries, filters and edits copy their results into memory, so very large results need enough RAM.
 

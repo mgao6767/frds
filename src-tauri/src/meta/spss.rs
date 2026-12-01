@@ -284,7 +284,7 @@ impl<R: Read> Slots<R> {
 
 /// The bytecode of a `.zsav` file: zlib blocks listed in a trailer.
 fn zsav_bytecode<R: Read>(r: &mut Reader<R>) -> Result<Vec<u8>> {
-    let mut i64_ = |r: &mut Reader<R>| -> Result<i64> {
+    let i64_ = |r: &mut Reader<R>| -> Result<i64> {
         let b: [u8; 8] = r.bytes(8)?.try_into().unwrap();
         Ok(if r.little { i64::from_le_bytes(b) } else { i64::from_be_bytes(b) })
     };

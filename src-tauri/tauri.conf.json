@@ -32,6 +32,59 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "csv",
+          "tsv"
+        ],
+        "name": "Delimited data",
+        "description": "Data file",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "parquet"
+        ],
+        "name": "Parquet data",
+        "description": "Data file",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "dta"
+        ],
+        "name": "Stata data",
+        "description": "Data file",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "sav",
+          "zsav"
+        ],
+        "name": "SPSS data",
+        "description": "Data file",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "sas7bdat",
+          "xpt"
+        ],
+        "name": "SAS data",
+        "description": "Data file",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "feather"
+        ],
+        "name": "Feather data",
+        "description": "Data file",
+        "role": "Viewer"
+      }
     ]
   }
 }
