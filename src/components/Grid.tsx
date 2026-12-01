@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import DataEditor, {
+  CompactSelection,
   DataEditorRef,
   GridCell,
+  GridSelection,
   GridCellKind,
   GridColumn,
   Item,
@@ -61,19 +63,30 @@ interface Props {
   info: DatasetInfo;
   sort?: Sort | null;
   onHeaderClick?: (column: string) => void;
+  /** When set, cells can be edited; an empty value means missing. */
+  onCellEdit?: (row: number, column: string, value: string | null) => void;
+  /** Called with the selected row positions. */
+  onRowsSelected?: (rows: number[]) => void;
+  /** Change to refetch the rows in place, keeping the scroll position. */
+  version?: number;
 }
 
 /**
  * A read-only grid over a dataset, fetching rows in pages as they scroll into
  * view. Give it a new `key` for each dataset so its caches start empty.
  */
-export default function Grid({ info, sort, onHeaderClick }: Props) {
+export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSelected, version = 0 }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [widths, setWidths] = useState<Record<string, number>>({});
   const [autoWidths, setAutoWidths] = useState<number[]>([]);
   const pages = useRef(new Map<number, Row[]>());
   const pending = useRef(new Set<number>());
   const grid = useRef<DataEditorRef>(null);
+  const region = useRef<Rectangle>({ x: 0, y: 0, width: 1, height: 50 });
+  const [selection, setSelection] = useState<GridSelection>({
+    rows: CompactSelection.empty(),
+    columns: CompactSelection.empty(),
+  });
   const dark = useDarkMode();
   const path = info.path;
 
@@ -121,8 +134,23 @@ export default function Grid({ info, sort, onHeaderClick }: Props) {
     fetchPage(0);
   }, [fetchPage]);
 
+  // After an edit, drop cached rows and fetch what is on screen again.
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    pages.current = new Map();
+    pending.current = new Set();
+    const r = region.current;
+    for (let p = Math.floor(r.y / PAGE); p <= Math.floor((r.y + r.height) / PAGE); p++) fetchPage(p);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version]);
+
   const onVisibleRegionChanged = useCallback(
     (r: Rectangle) => {
+      region.current = r;
       const first = Math.floor(r.y / PAGE);
       const last = Math.floor((r.y + r.height) / PAGE);
       for (let p = first; p <= last; p++) fetchPage(p);
@@ -146,7 +174,8 @@ export default function Grid({ info, sort, onHeaderClick }: Props) {
           kind: GridCellKind.Text,
           data: "",
           displayData: "·",
-          allowOverlay: false,
+          allowOverlay: !!onCellEdit,
+          readonly: !onCellEdit,
           themeOverride: { textDark: dark ? "#666" : "#bbb" },
           contentAlign: "center",
         };
@@ -155,11 +184,11 @@ export default function Grid({ info, sort, onHeaderClick }: Props) {
         data: value,
         displayData: value,
         allowOverlay: true,
-        readonly: true,
+        readonly: !onCellEdit,
         contentAlign: numeric[col] ? "right" : "left",
       };
     },
-    [numeric, dark],
+    [numeric, dark, onCellEdit],
   );
 
   if (error) return <div className="message error">{error}</div>;
@@ -175,6 +204,19 @@ export default function Grid({ info, sort, onHeaderClick }: Props) {
         onVisibleRegionChanged={onVisibleRegionChanged}
         onColumnResize={(c, w) => setWidths((x) => ({ ...x, [c.id as string]: w }))}
         onHeaderClicked={onHeaderClick ? (col) => onHeaderClick(info.columns[col].name) : undefined}
+        onCellEdited={
+          onCellEdit
+            ? ([col, row], v) => {
+                if (v.kind !== GridCellKind.Text) return;
+                onCellEdit(row, info.columns[col].name, v.data === "" ? null : v.data);
+              }
+            : undefined
+        }
+        gridSelection={selection}
+        onGridSelectionChange={(s) => {
+          setSelection(s);
+          onRowsSelected?.(s.rows.toArray());
+        }}
         rowMarkers="number"
         smoothScrollX
         smoothScrollY

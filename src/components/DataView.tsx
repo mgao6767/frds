@@ -1,5 +1,22 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { closeDataset, DatasetInfo, Entry, errorMessage, formatBytes, openDataset, viewDataset } from "../api";
+import { save as saveDialog } from "@tauri-apps/plugin-dialog";
+import {
+  applyEdit,
+  beginEdit,
+  closeDataset,
+  DatasetInfo,
+  discardEdit,
+  EditRequest,
+  EditState,
+  Entry,
+  errorMessage,
+  formatBytes,
+  openDataset,
+  redoEdit,
+  saveEdit,
+  undoEdit,
+  viewDataset,
+} from "../api";
 import Grid, { Sort } from "./Grid";
 import SchemaPanel from "./SchemaPanel";
 
@@ -15,6 +32,15 @@ export default function DataView({ entry, extra }: { entry: Entry; extra?: React
   const [viewError, setViewError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const viewKey = useRef<string | null>(null);
+  // Editing happens in a working copy; the file changes only on Save.
+  const [editing, setEditing] = useState<EditState | null>(null);
+  const [editVersion, setEditVersion] = useState(0);
+  const [selectedRows, setSelectedRows] = useState<number[]>([]);
+  const [column, setColumn] = useState<string | null>(null);
+  const [renameTo, setRenameTo] = useState("");
+  const [confirm, setConfirm] = useState<"save" | "discard" | null>(null);
+  const [editMessage, setEditMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const editKey = useRef<string | null>(null);
   const path = entry.path;
 
   useEffect(() => {
@@ -29,10 +55,11 @@ export default function DataView({ entry, extra }: { entry: Entry; extra?: React
     };
   }, [path]);
 
-  // Free the last filtered view when leaving.
+  // Free the last filtered view and any working copy when leaving.
   useEffect(
     () => () => {
       if (viewKey.current) closeDataset(viewKey.current).catch(() => {});
+      if (editKey.current) discardEdit(editKey.current).catch(() => {});
     },
     [],
   );
@@ -70,10 +97,80 @@ export default function DataView({ entry, extra }: { entry: Entry; extra?: React
     apply(applied, next);
   };
 
+  const startEditing = async () => {
+    try {
+      if (viewKey.current) {
+        setFilter("");
+        await apply("", null);
+      }
+      const st = await beginEdit(path);
+      editKey.current = st.info.path;
+      setEditing(st);
+      setEditMessage(null);
+    } catch (e) {
+      setEditMessage({ text: errorMessage(e), error: true });
+    }
+  };
+
+  const edit = async (run: (key: string) => Promise<EditState>) => {
+    if (!editKey.current) return;
+    try {
+      const st = await run(editKey.current);
+      setEditing(st);
+      setEditVersion((v) => v + 1);
+      setEditMessage(null);
+    } catch (e) {
+      setEditMessage({ text: errorMessage(e), error: true });
+    }
+  };
+  const request = (r: EditRequest) => edit((k) => applyEdit(k, r));
+
+  const stopEditing = async () => {
+    if (editKey.current) await discardEdit(editKey.current).catch(() => {});
+    editKey.current = null;
+    setEditing(null);
+    setConfirm(null);
+    setColumn(null);
+    setSelectedRows([]);
+  };
+
+  const saveToFile = async () => {
+    if (!editKey.current) return;
+    setConfirm(null);
+    try {
+      await saveEdit(editKey.current, null);
+      setEditing((st) => st && { ...st, edits: 0, canUndo: false, canRedo: false });
+      setEditMessage({ text: `Saved to ${entry.name}.`, error: false });
+    } catch (e) {
+      setEditMessage({ text: errorMessage(e), error: true });
+    }
+  };
+
+  const exportTo = async () => {
+    if (!editKey.current) return;
+    const dot = path.lastIndexOf(".");
+    const target = await saveDialog({
+      defaultPath: `${path.slice(0, dot)}-edited${path.slice(dot)}`,
+      filters: [
+        { name: "CSV", extensions: ["csv"] },
+        { name: "Parquet", extensions: ["parquet"] },
+        { name: "TSV", extensions: ["tsv"] },
+        { name: "JSON", extensions: ["json"] },
+      ],
+    });
+    if (!target) return;
+    try {
+      const written = await saveEdit(editKey.current, target);
+      setEditMessage({ text: `Exported to ${written}.`, error: false });
+    } catch (e) {
+      setEditMessage({ text: errorMessage(e), error: true });
+    }
+  };
+
   if (error) return <div className="message error">{error}</div>;
   if (!info) return <div className="message">Opening {entry.name}…</div>;
 
-  const shown = view ?? info;
+  const shown = editing ? editing.info : (view ?? info);
   return (
     <div className="data-view">
       <div className="data-header">
@@ -83,49 +180,143 @@ export default function DataView({ entry, extra }: { entry: Entry; extra?: React
             {info.format.toUpperCase()} ·{" "}
             {view && applied
               ? `${view.rowCount.toLocaleString()} of ${info.rowCount.toLocaleString()} rows`
-              : `${info.rowCount.toLocaleString()} rows`}{" "}
-            · {info.columns.length} columns · {formatBytes(info.fileSize)}
+              : `${shown.rowCount.toLocaleString()} rows`}{" "}
+            · {shown.columns.length} columns · {formatBytes(info.fileSize)}
           </span>
         </div>
-        <button className="link" onClick={() => setShowSchema((s) => !s)}>
-          {showSchema ? "Hide schema" : "Show schema"}
-        </button>
+        <div className="header-actions">
+          {!editing && (
+            <button className="link" onClick={startEditing}>
+              Edit
+            </button>
+          )}
+          <button className="link" onClick={() => setShowSchema((s) => !s)}>
+            {showSchema ? "Hide schema" : "Show schema"}
+          </button>
+        </div>
       </div>
       {extra}
       {info.note && <div className="banner">{info.note}</div>}
-      <form
-        className="filter-bar"
-        onSubmit={(e) => {
-          e.preventDefault();
-          apply(filter, sort);
-        }}
-      >
-        <input
-          className="search mono"
-          placeholder="Filter rows, e.g. ret > 0.05 AND ticker = 'IBM'. Click a column header to sort."
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          spellCheck={false}
-        />
-        <button type="submit" disabled={busy}>
-          {busy ? "Filtering…" : "Filter"}
-        </button>
-        {(applied || sort) && (
-          <button
-            type="button"
-            className="link"
-            onClick={() => {
-              setFilter("");
-              apply("", null);
-            }}
-          >
-            Clear
+      {editing && (
+        <div className="edit-bar">
+          <button onClick={() => edit(undoEdit)} disabled={!editing.canUndo}>
+            Undo
           </button>
-        )}
-      </form>
+          <button onClick={() => edit(redoEdit)} disabled={!editing.canRedo}>
+            Redo
+          </button>
+          <button onClick={() => request({ kind: "insertRow" })}>Add row</button>
+          <button
+            onClick={() => {
+              request({ kind: "deleteRows", rows: selectedRows });
+              setSelectedRows([]);
+            }}
+            disabled={selectedRows.length === 0}
+            title="Select rows by clicking their numbers"
+          >
+            Delete {selectedRows.length || ""} row{selectedRows.length === 1 ? "" : "s"}
+          </button>
+          {column ? (
+            <form
+              className="rename"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (renameTo.trim() && renameTo !== column) request({ kind: "renameColumn", from: column, to: renameTo });
+                setColumn(null);
+                setRenameTo("");
+              }}
+            >
+              <input
+                className="tag-input"
+                autoFocus
+                placeholder={`Rename ${column}`}
+                value={renameTo}
+                onChange={(e) => setRenameTo(e.target.value)}
+              />
+              <button type="submit">Rename</button>
+            </form>
+          ) : (
+            <span className="muted">Double-click a cell to edit it, or click a column header to rename it.</span>
+          )}
+          <span className="edit-spacer" />
+          <span className="muted">
+            {editing.edits} unsaved edit{editing.edits === 1 ? "" : "s"}
+          </span>
+          {confirm === "save" ? (
+            <>
+              <span>Overwrite {entry.name}?</span>
+              <button className="primary small" onClick={saveToFile}>
+                Overwrite
+              </button>
+              <button onClick={() => setConfirm(null)}>Cancel</button>
+            </>
+          ) : confirm === "discard" ? (
+            <>
+              <span>Discard {editing.edits} edits?</span>
+              <button onClick={stopEditing}>Discard</button>
+              <button onClick={() => setConfirm(null)}>Keep editing</button>
+            </>
+          ) : (
+            <>
+              <button onClick={() => setConfirm("save")} disabled={editing.edits === 0}>
+                Save
+              </button>
+              <button onClick={exportTo}>Export…</button>
+              <button onClick={() => (editing.edits ? setConfirm("discard") : stopEditing())}>Done</button>
+            </>
+          )}
+        </div>
+      )}
+      {editMessage && <div className={`banner${editMessage.error ? " error" : ""}`}>{editMessage.text}</div>}
+      {!editing && (
+        <form
+          className="filter-bar"
+          onSubmit={(e) => {
+            e.preventDefault();
+            apply(filter, sort);
+          }}
+        >
+          <input
+            className="search mono"
+            placeholder="Filter rows, e.g. ret > 0.05 AND ticker = 'IBM'. Click a column header to sort."
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            spellCheck={false}
+          />
+          <button type="submit" disabled={busy}>
+            {busy ? "Filtering…" : "Filter"}
+          </button>
+          {(applied || sort) && (
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                setFilter("");
+                apply("", null);
+              }}
+            >
+              Clear
+            </button>
+          )}
+        </form>
+      )}
       {viewError && <div className="banner error">{viewError}</div>}
       <div className="data-body">
-        <Grid key={shown.path} info={shown} sort={sort} onHeaderClick={onHeaderClick} />
+        {editing ? (
+          <Grid
+            key={editing.info.path}
+            info={editing.info}
+            version={editVersion}
+            onHeaderClick={(c) => {
+              setColumn(c);
+              setRenameTo(c);
+            }}
+            onCellEdit={(row, column, value) => request({ kind: "setCell", row, column, value })}
+            onRowsSelected={setSelectedRows}
+          />
+        ) : (
+          <Grid key={shown.path} info={shown} sort={sort} onHeaderClick={onHeaderClick} />
+        )}
         {showSchema && <SchemaPanel info={info} />}
       </div>
     </div>

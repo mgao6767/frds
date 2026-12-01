@@ -175,12 +175,12 @@ fn single_query(sql: &str) -> Result<String> {
 }
 
 /// Quote a string as a SQL literal.
-fn literal(s: &str) -> String {
+pub(crate) fn literal(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
 /// Quote a column name as a SQL identifier.
-fn ident(s: &str) -> String {
+pub(crate) fn ident(s: &str) -> String {
     format!("\"{}\"", s.replace('"', "\"\""))
 }
 
@@ -199,11 +199,11 @@ impl Engine {
     }
 
     /// A connection to the shared database for use on the current thread.
-    fn connection(&self) -> Result<Connection> {
+    pub(crate) fn connection(&self) -> Result<Connection> {
         Ok(self.conn.lock().unwrap().try_clone()?)
     }
 
-    fn fresh_table_name(&self) -> String {
+    pub(crate) fn fresh_table_name(&self) -> String {
         let mut id = self.next_id.lock().unwrap();
         *id += 1;
         format!("ds_{}", *id)
@@ -369,7 +369,17 @@ impl Engine {
         Ok(info)
     }
 
-    fn relation(&self, path: &Path) -> Result<(String, DatasetInfo)> {
+    /// Make `relation` readable through `rows` and `stats` under `key`.
+    pub(crate) fn register(&self, key: &str, relation: String, info: DatasetInfo) {
+        self.opened.lock().unwrap().insert(PathBuf::from(key), Opened { relation, info, modified: None });
+    }
+
+    /// Stop serving `key`, without dropping any table.
+    pub(crate) fn unregister(&self, key: &str) {
+        self.opened.lock().unwrap().remove(Path::new(key));
+    }
+
+    pub(crate) fn relation(&self, path: &Path) -> Result<(String, DatasetInfo)> {
         let opened = self.opened.lock().unwrap();
         let o = opened.get(path).ok_or_else(|| Error::NotOpen(path.display().to_string()))?;
         Ok((o.relation.clone(), o.info.clone()))
@@ -453,7 +463,7 @@ impl Engine {
     }
 }
 
-fn describe(conn: &Connection, relation: &str) -> Result<Vec<Column>> {
+pub(crate) fn describe(conn: &Connection, relation: &str) -> Result<Vec<Column>> {
     let mut stmt = conn.prepare(&format!("DESCRIBE SELECT * FROM {relation}"))?;
     let cols = stmt
         .query_map([], |r| Ok(Column { name: r.get(0)?, dtype: r.get(1)? }))?
@@ -461,7 +471,7 @@ fn describe(conn: &Connection, relation: &str) -> Result<Vec<Column>> {
     Ok(cols)
 }
 
-fn drop_relation(conn: &Connection, relation: &str) {
+pub(crate) fn drop_relation(conn: &Connection, relation: &str) {
     if relation.starts_with("ds_") {
         let _ = conn.execute_batch(&format!("DROP TABLE IF EXISTS {relation}"));
     }

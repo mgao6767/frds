@@ -6,7 +6,7 @@ A file explorer for researchers and quants that can see inside data files and th
 
 A research project is a folder of CSV, Parquet, Stata, SAS and Excel files, plus the scripts, notebooks and logs that read and write them. frds lets you look inside the data without opening a stats package, and shows which scripts read and write which datasets.
 
-Everything runs on your machine. frds reads your files and never changes them.
+Everything runs on your machine. frds reads your files and changes them only when you edit a file and choose Save.
 
 ## Status
 
@@ -16,6 +16,7 @@ Early development. What works now:
 - Preview CSV, TSV, Parquet and JSON files with millions of rows. The grid fetches only the rows on screen. Parquet files are read in place, while CSV and JSON files are loaded into memory once when you open them. Messy CSV files still open: a column that switches to text halfway down becomes a text column, and Latin-1 files and files with ragged rows are read with relaxed settings and a note saying so.
 - See each file's columns and types, with missing values, unique counts and summary statistics.
 - Filter any open file with a SQL condition such as `ret > 0.05 AND ticker = 'IBM'`, and sort by clicking a column header.
+- Edit CSV, TSV, Parquet and JSON files: change cells, add and delete rows, rename columns. Edits go to a working copy with unlimited undo and redo. The file stays as it was until you save, and you can export to a new CSV, Parquet, TSV or JSON file instead.
 - Run SQL over the project's files in the Query tab, for example `SELECT * FROM 'raw/crsp_*.parquet'`, or join two files to check merge keys before writing the merge in code. Queries can only read data.
 - Search every dataset in the folder by variable name or label, including Stata (.dta), SPSS (.sav, .zsav) and Excel files. `permno ret` finds the datasets that have both. Indexing reads only file headers, except for Excel workbooks, which are read whole, and it re-reads only files that changed.
 - See which scripts create and use each dataset. frds reads Stata do-files, Python scripts, Jupyter notebooks and R scripts and finds the files they read and write (`use`, `merge`, `save`, `pd.read_csv`, `to_parquet`, `fread`, `saveRDS` and many more). A script's view lists its inputs and outputs, flags the ones that don't exist, and marks the lines that touch files.

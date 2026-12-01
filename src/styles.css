@@ -959,3 +959,36 @@ button.tag {
 .job {
   font-size: 12px;
 }
+
+.header-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.edit-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-selected);
+}
+
+.edit-bar .rename {
+  display: flex;
+  gap: 4px;
+}
+
+.edit-spacer {
+  flex: 1;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.primary.small {
+  padding: 4px 10px;
+}

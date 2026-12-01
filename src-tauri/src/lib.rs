@@ -1,3 +1,4 @@
+mod edit;
 mod engine;
 mod error;
 mod files;
@@ -243,6 +244,46 @@ async fn close_dataset(state: State<'_>, path: PathBuf) -> Result<()> {
     blocking(move || engine.close(&path)).await
 }
 
+type EditorState<'a> = tauri::State<'a, Arc<edit::Editor>>;
+
+/// Start editing an open file in a working copy.
+#[tauri::command]
+async fn begin_edit(state: State<'_>, editor: EditorState<'_>, path: PathBuf) -> Result<edit::EditState> {
+    let (engine, editor) = (state.inner().clone(), editor.inner().clone());
+    blocking(move || editor.begin(&engine, &path)).await
+}
+
+#[tauri::command]
+async fn apply_edit(state: State<'_>, editor: EditorState<'_>, key: String, edit: edit::EditRequest) -> Result<edit::EditState> {
+    let (engine, editor) = (state.inner().clone(), editor.inner().clone());
+    blocking(move || editor.apply(&engine, &key, edit)).await
+}
+
+#[tauri::command]
+async fn undo_edit(state: State<'_>, editor: EditorState<'_>, key: String) -> Result<edit::EditState> {
+    let (engine, editor) = (state.inner().clone(), editor.inner().clone());
+    blocking(move || editor.undo(&engine, &key)).await
+}
+
+#[tauri::command]
+async fn redo_edit(state: State<'_>, editor: EditorState<'_>, key: String) -> Result<edit::EditState> {
+    let (engine, editor) = (state.inner().clone(), editor.inner().clone());
+    blocking(move || editor.redo(&engine, &key)).await
+}
+
+/// Write the edits to the original file, or to `target` to export them.
+#[tauri::command]
+async fn save_edit(state: State<'_>, editor: EditorState<'_>, key: String, target: Option<PathBuf>) -> Result<String> {
+    let (engine, editor) = (state.inner().clone(), editor.inner().clone());
+    blocking(move || editor.save(&engine, &key, target.as_deref()).map(|p| p.to_string_lossy().into_owned())).await
+}
+
+#[tauri::command]
+async fn discard_edit(state: State<'_>, editor: EditorState<'_>, key: String) -> Result<()> {
+    let (engine, editor) = (state.inner().clone(), editor.inner().clone());
+    blocking(move || editor.discard(&engine, &key)).await
+}
+
 /// The folder whose jobs are being tracked.
 #[derive(Default)]
 struct JobRoot(std::sync::Mutex<Option<PathBuf>>);
@@ -344,6 +385,7 @@ pub fn run() {
             Ok(())
         })
         .manage(JobRoot::default())
+        .manage(Arc::new(edit::Editor::default()))
         .manage(engine)
         .manage(watch::FolderWatch::default())
         .invoke_handler(tauri::generate_handler![
@@ -370,7 +412,13 @@ pub fn run() {
             list_smart_folders,
             add_smart_folder,
             remove_smart_folder,
-            disk_space
+            disk_space,
+            begin_edit,
+            apply_edit,
+            undo_edit,
+            redo_edit,
+            save_edit,
+            discard_edit
         ])
         .run(tauri::generate_context!())
         .expect("error while running frds");
