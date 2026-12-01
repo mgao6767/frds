@@ -1,0 +1,15 @@
+{
+  "id": "frds.pdf",
+  "name": "PDF viewer",
+  "version": "1.0.0",
+  "description": "Shows PDF pages with zoom, page navigation, text selection and find. Built on pdf.js (Apache 2.0).",
+  "main": "index.js",
+  "minAppVersion": "0.2.0",
+  "contributes": { "viewers": ["pdf"] },
+  "assets": [
+    ["node_modules/pdfjs-dist/build/pdf.worker.min.mjs", "pdf.worker.min.mjs"],
+    ["node_modules/pdfjs-dist/cmaps", "cmaps"],
+    ["node_modules/pdfjs-dist/standard_fonts", "standard_fonts"],
+    ["node_modules/pdfjs-dist/LICENSE", "LICENSE-pdfjs.txt"]
+  ]
+}

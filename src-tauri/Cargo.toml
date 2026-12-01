@@ -34,6 +34,7 @@ arrow-cast = "=58.4.2"
 arrow-schema = "=58.4.2"
 lopdf = { version = "0.38", default-features = false }
 flate2 = "1"
+semver = "1"
 
 [dev-dependencies]
 tempfile = "3"

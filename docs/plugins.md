@@ -1,0 +1,78 @@
+# Writing frds plugins
+
+Viewers and language support in frds are plugins. A plugin is a folder:
+
+```
+my-plugin/
+  manifest.json
+  index.js        an ES module
+  ...             anything else it needs: workers, fonts, styles
+```
+
+## manifest.json
+
+```json
+{
+  "id": "example.markdown",
+  "name": "Markdown viewer",
+  "version": "1.2.0",
+  "description": "Renders Markdown files.",
+  "main": "index.js",
+  "minAppVersion": "0.2.0"
+}
+```
+
+`id` may contain letters, digits, `.`, `-` and `_`. `version` and `minAppVersion` are [semantic versions](https://semver.org); a plugin that needs a newer frds is listed but not loaded.
+
+## Where plugins live
+
+- **Shipped with frds**, in the app's `plugins` resource folder. Read-only.
+- **Installed by the user**, in the `plugins` folder of frds's data folder (Settings › Plugins › Install from folder copies one there).
+
+When both have a plugin with the same `id`, the higher version is used, and a user copy wins a tie. A fix to a shipped plugin is delivered by giving the user a folder with a higher version: no reinstall, only a restart of frds.
+
+Plugins run with the same rights as frds's own interface. Install only plugins you trust.
+
+## The module
+
+`index.js` exports `activate(api)`. The types are in [`src/plugins/types.ts`](../src/plugins/types.ts).
+
+```js
+export function activate(api) {
+  api.registerViewer({
+    id: "markdown",
+    title: "Markdown",
+    extensions: ["md", "markdown"],
+    async mount(element, file, ctx) {
+      const text = await ctx.readText();
+      element.textContent = text;
+      return { dispose() { element.replaceChildren(); } };
+    },
+  });
+}
+```
+
+### Viewers
+
+`registerViewer({ id, title, extensions, priority, mount })`. When a file is opened, the viewer with the highest `priority` for its extension is used. `mount(element, file, ctx)` draws into `element` and returns `{ dispose, setFocusLine? }`. If it throws, frds shows its plain view instead.
+
+`ctx` gives the viewer:
+
+| | |
+|---|---|
+| `readBytes()`, `readText()` | the file's contents |
+| `assetUrl(path)` | a URL for a file inside the plugin's folder; use it with `fetch` or `import` |
+| `theme()`, `onThemeChange(fn)` | `"light"` or `"dark"` |
+| `highlight(text, language)`, `languageOf(path)` | syntax colouring from whichever highlighter plugin handles the language |
+| `openFile(path, line?)` | open another file in frds |
+| `focusLine`, `marks` | a line to show, and the lines where a script reads or writes files |
+
+Web workers must be started from the app's own origin. Fetch the worker script with `assetUrl` and start it from a `Blob` URL.
+
+### Highlighters
+
+`registerHighlighter({ id, languages, extensions, highlight })`. `extensions` maps file extensions to language names (`{ "py": "python" }`); `highlight(text, language)` returns one array of `{ text, kind }` tokens per line, where `kind` is `comment`, `string`, `number`, `keyword` or `plain`.
+
+## Building the shipped plugins
+
+The plugins shipped with frds are in `plugins/` and are built with `npm run build:plugins`, which bundles each `index.ts` with its dependencies into one module and copies the files listed under `assets` in its manifest. `tauri dev` and `tauri build` run it first.

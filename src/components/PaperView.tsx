@@ -1,8 +1,15 @@
 import { ReactNode, useEffect, useState } from "react";
 import { Entry, errorMessage, Paper, paperInfo } from "../api";
+import PluginView from "./PluginView";
 
 /** A paper's title, authors, journal and DOI, with the start of its text. */
-export default function PaperView({ entry, extra }: { entry: Entry; extra?: ReactNode }) {
+interface Props {
+  entry: Entry;
+  extra?: ReactNode;
+  onOpenFile?: (path: string, line?: number) => void;
+}
+
+export default function PaperView({ entry, extra, onOpenFile }: Props) {
   const [paper, setPaper] = useState<Paper | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,8 +38,8 @@ export default function PaperView({ entry, extra }: { entry: Entry; extra?: Reac
         </div>
       </div>
       {extra}
-      <div className="paper">
-        <h2 className="paper-title">{paper.title ?? entry.name}</h2>
+      <div className="paper-meta">
+        <div className="paper-title">{paper.title ?? entry.name}</div>
         {paper.authors.length > 0 && <div className="paper-authors">{paper.authors.join(", ")}</div>}
         <div className="muted">
           {[paper.journal, paper.year].filter(Boolean).join(", ")}
@@ -43,7 +50,13 @@ export default function PaperView({ entry, extra }: { entry: Entry; extra?: Reac
             </>
           )}
         </div>
-        {paper.excerpt && <p className="paper-excerpt">{paper.excerpt.slice(0, 1500)}…</p>}
+      </div>
+      <div className="viewer-body">
+        <PluginView
+          path={entry.path}
+          onOpenFile={onOpenFile ?? (() => {})}
+          fallback={paper.excerpt && <p className="paper paper-excerpt">{paper.excerpt.slice(0, 1500)}…</p>}
+        />
       </div>
     </div>
   );

@@ -1498,6 +1498,7 @@ dependencies = [
  "notify-debouncer-mini",
  "regex",
  "rusqlite",
+ "semver",
  "serde",
  "serde_json",
  "sysinfo",

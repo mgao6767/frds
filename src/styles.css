@@ -1129,3 +1129,27 @@ button.primary.small {
 .selectable {
   user-select: text;
 }
+
+.paper-meta {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.paper-meta .paper-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.viewer-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.plugin-host {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}

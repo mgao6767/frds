@@ -7,6 +7,7 @@ mod jobs;
 mod links;
 mod meta;
 mod papers;
+mod plugins;
 mod rows;
 mod watch;
 
@@ -368,12 +369,88 @@ fn add_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Where plugins come from, and the plugins found there.
+struct PluginState {
+    builtin: PathBuf,
+    user: PathBuf,
+    disabled_file: PathBuf,
+    found: std::sync::RwLock<Vec<plugins::Plugin>>,
+}
+
+impl PluginState {
+    fn disabled(&self) -> std::collections::HashSet<String> {
+        std::fs::read_to_string(&self.disabled_file)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default()
+    }
+
+    fn refresh(&self, app_version: &str) -> Vec<plugins::Plugin> {
+        let found = plugins::discover(&self.builtin, &self.user, &self.disabled(), app_version);
+        *self.found.write().unwrap() = found.clone();
+        found
+    }
+}
+
+/// Every plugin, shipped and user-installed, with the copy that is used.
+#[tauri::command]
+fn list_plugins(app: tauri::AppHandle, state: tauri::State<'_, PluginState>) -> Vec<plugins::Plugin> {
+    state.refresh(&app.package_info().version.to_string())
+}
+
+#[tauri::command]
+fn set_plugin_enabled(state: tauri::State<'_, PluginState>, id: String, enabled: bool) -> Result<()> {
+    let mut disabled = state.disabled();
+    if enabled {
+        disabled.remove(&id);
+    } else {
+        disabled.insert(id);
+    }
+    if let Some(dir) = state.disabled_file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&state.disabled_file, serde_json::to_string(&disabled).unwrap_or_default())?;
+    Ok(())
+}
+
+/// Install a plugin by copying its folder into the user plugin folder.
+#[tauri::command]
+fn install_plugin(state: tauri::State<'_, PluginState>, from: PathBuf) -> Result<plugins::Manifest> {
+    plugins::install(&from, &state.user)
+}
+
+#[tauri::command]
+fn uninstall_plugin(state: tauri::State<'_, PluginState>, id: String) -> Result<()> {
+    plugins::uninstall(&id, &state.user)
+}
+
+/// A file's bytes, for viewers that render them (PDF, images).
+#[tauri::command]
+async fn read_file_bytes(path: PathBuf) -> Result<tauri::ipc::Response> {
+    blocking(move || Ok(tauri::ipc::Response::new(std::fs::read(&path)?))).await
+}
+
+/// Serve plugin files at frds-plugin://localhost/<id>/<path>.
+fn serve_plugin(app: &tauri::AppHandle, request: &tauri::http::Request<Vec<u8>>) -> tauri::http::Response<Vec<u8>> {
+    let state = app.state::<PluginState>();
+    let found = state.found.read().unwrap();
+    let response = tauri::http::Response::builder().header("Access-Control-Allow-Origin", "*");
+    match plugins::resolve(&found, request.uri().path()).and_then(|f| std::fs::read(&f).ok().map(|b| (f, b))) {
+        Some((file, bytes)) => response
+            .header("Content-Type", plugins::mime_of(&file))
+            .body(bytes)
+            .unwrap_or_default(),
+        None => response.status(404).body(Vec::new()).unwrap_or_default(),
+    }
+}
+
 pub fn run() {
     let spill_dir = std::env::temp_dir().join("frds").join("duckdb");
     let engine = Arc::new(Engine::new(&spill_dir).expect("failed to start DuckDB"));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .register_uri_scheme_protocol("frds-plugin", |ctx, request| serve_plugin(ctx.app_handle(), &request))
         .setup(|app| {
             // FRDS_DATA_DIR keeps test runs away from a user's real data.
             let dir = match std::env::var_os("FRDS_DATA_DIR") {
@@ -382,6 +459,21 @@ pub fn run() {
             };
             let index = Index::open(&dir.join("index.sqlite"))?;
             app.manage(Arc::new(index));
+            // Shipped plugins are app resources. Development builds read them
+            // from the source tree, where `npm run build:plugins` puts them.
+            let builtin = match std::env::var_os("FRDS_BUILTIN_PLUGINS") {
+                Some(d) => PathBuf::from(d),
+                None if cfg!(debug_assertions) => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("plugins"),
+                None => app.path().resource_dir()?.join("plugins"),
+            };
+            let plugins = PluginState {
+                builtin,
+                user: dir.join("plugins"),
+                disabled_file: dir.join("plugins-disabled.json"),
+                found: Default::default(),
+            };
+            plugins.refresh(&app.package_info().version.to_string());
+            app.manage(plugins);
             add_tray(app)?;
             track_jobs(app.handle().clone());
             Ok(())
@@ -391,6 +483,11 @@ pub fn run() {
         .manage(watch::FolderWatch::default())
         .invoke_handler(tauri::generate_handler![
             launch_target,
+            list_plugins,
+            set_plugin_enabled,
+            install_plugin,
+            uninstall_plugin,
+            read_file_bytes,
             list_dir,
             read_text,
             open_dataset,
