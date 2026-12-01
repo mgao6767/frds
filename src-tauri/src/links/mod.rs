@@ -9,7 +9,7 @@ mod julia;
 mod python;
 mod r;
 mod sql;
-mod stata;
+pub(crate) mod stata;
 mod tex;
 
 use std::path::{Component, Path, PathBuf};

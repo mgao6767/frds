@@ -14,6 +14,7 @@ mod plugins;
 mod rows;
 mod settings;
 mod store;
+mod syntax;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

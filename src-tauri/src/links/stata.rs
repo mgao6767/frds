@@ -6,7 +6,7 @@ use super::{Access, FileRef};
 
 /// Join `///` continuations and remove comments, keeping each command on the
 /// line where it starts.
-fn logical_lines(src: &str) -> Vec<(u32, String)> {
+pub(crate) fn logical_lines(src: &str) -> Vec<(u32, String)> {
     let mut out = Vec::new();
     let mut in_block = false;
     let mut pending: Option<(u32, String)> = None;
@@ -58,7 +58,7 @@ fn logical_lines(src: &str) -> Vec<(u32, String)> {
 }
 
 /// Remove prefixes such as `capture` and `quietly:`.
-fn strip_prefixes(mut s: &str) -> &str {
+pub(crate) fn strip_prefixes(mut s: &str) -> &str {
     loop {
         let t = s.trim_start();
         let word_end = t.find(|c: char| c.is_whitespace() || c == ':').unwrap_or(t.len());
@@ -223,7 +223,7 @@ fn env_re() -> &'static regex::Regex {
     RE.get_or_init(|| regex::Regex::new(r"`:\s*env\s+(\w+)\s*'").unwrap())
 }
 
-fn is_abbrev(word: &str, full: &str, min: usize) -> bool {
+pub(crate) fn is_abbrev(word: &str, full: &str, min: usize) -> bool {
     word.len() >= min && full.starts_with(word)
 }
 
