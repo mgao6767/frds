@@ -39,6 +39,7 @@ Paths are worked out from literal strings, Stata globals, locals and `cd`, and s
 ## Not done yet
 
 - Semantic search. Search matches words, not meaning. It is planned as an optional feature: you choose whether to download a small on-device model to turn it on
+- Reading which files a script reads and writes with tree-sitter. It is done today by hand-written rules per language, which lineage depends on and which are well tested; moving them to syntax trees is under consideration, one language at a time
 - Quick Look and Explorer preview panes, automatic updates and signed installers. The installers do register frds for opening data files, so they get "Open with frds" in Explorer
 
 Queries and filters copy their results into memory, so very large results need enough RAM.
