@@ -656,7 +656,7 @@ fn filter_ids(
         }
         "def" => {
             let mut set = HashSet::new();
-            for (id, line, _, text) in defs_named(&db, &ids, arg)? {
+            for (id, line, _, text) in defs_named(db, ids, arg)? {
                 let l = lines.entry(id).or_default();
                 if !l.contains(&(line, text.clone())) {
                     l.push((line, text));
@@ -666,7 +666,7 @@ fn filter_ids(
             set
         }
         "uses" => {
-            let found = uses_in(&db, &ids, arg)?;
+            let found = uses_in(db, ids, arg)?;
             let mut set = HashSet::new();
             for (id, line, text) in found {
                 lines.entry(id).or_default().push((line, text));
@@ -710,8 +710,10 @@ fn file_info(db: &rusqlite::Connection, order: &[i64]) -> Result<HashMap<i64, (S
 
 /// Counts of the results by kind, place found, extension and folder.
 fn count_facets(order: &[i64], info: &HashMap<i64, (String, String, String)>, found_in: &HashMap<i64, Vec<&'static str>>) -> Facets {
-    let (mut kinds, mut places, mut exts, mut folders): (HashMap<&str, usize>, HashMap<&str, usize>, HashMap<&str, usize>, HashMap<&str, usize>) =
-        Default::default();
+    let mut kinds: HashMap<&str, usize> = HashMap::new();
+    let mut places: HashMap<&str, usize> = HashMap::new();
+    let mut exts: HashMap<&str, usize> = HashMap::new();
+    let mut folders: HashMap<&str, usize> = HashMap::new();
     for id in order {
         if let Some((kind, ext, folder)) = info.get(id) {
             *kinds.entry(kind).or_default() += 1;
