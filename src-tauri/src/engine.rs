@@ -498,6 +498,7 @@ impl Engine {
     /// Run a SQL query over files. File names in it resolve against `root`,
     /// so `SELECT * FROM 'raw/crsp_*.parquet'` works. The result can be paged
     /// with `rows` under the key in the returned `path`.
+    #[cfg(test)]
     pub fn query(&self, root: &Path, folders: &[String], sql: &str) -> Result<DatasetInfo> {
         self.query_with(root, folders, sql, &|_| Ok(()))
     }
@@ -526,6 +527,7 @@ impl Engine {
 
     /// The rows of an open file that match `filter` (a SQL condition), sorted
     /// by a column. The result can be paged under the key in `path`.
+    #[cfg(test)]
     pub fn view(&self, path: &Path, filter: Option<&str>, sort: Option<(&str, bool)>) -> Result<DatasetInfo> {
         self.view_with(path, filter, sort, &|_| Ok(()))
     }
