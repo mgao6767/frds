@@ -13,6 +13,7 @@ const BADGE: Record<Entry["kind"], string> = {
   dir: "",
   data: "data",
   code: "code",
+  paper: "paper",
   text: "text",
   other: "",
 };

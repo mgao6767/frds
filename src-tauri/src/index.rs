@@ -61,6 +61,18 @@ CREATE TABLE IF NOT EXISTS notes (
     updated INTEGER
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS texts USING fts5(path UNINDEXED, kind UNINDEXED, body, tokenize='porter unicode61');
+CREATE TABLE IF NOT EXISTS papers (
+    path TEXT PRIMARY KEY,
+    size INTEGER NOT NULL,
+    mtime INTEGER NOT NULL,
+    title TEXT,
+    authors TEXT,
+    journal TEXT,
+    year INTEGER,
+    doi TEXT,
+    pages INTEGER,
+    error TEXT
+);
 CREATE TABLE IF NOT EXISTS smart_folders (
     id INTEGER PRIMARY KEY,
     root TEXT NOT NULL,
@@ -75,6 +87,7 @@ pub struct IndexSummary {
     pub datasets: u64,
     pub variables: u64,
     pub scripts: u64,
+    pub papers: u64,
     pub links: u64,
     pub updated: u64,
     pub removed: u64,
@@ -107,6 +120,7 @@ fn skip_dir(name: &str) -> bool {
 enum FileKind {
     Dataset,
     Script(Language),
+    Paper,
 }
 
 impl FileKind {
@@ -114,7 +128,7 @@ impl FileKind {
         if meta::is_dataset(path) {
             Some(FileKind::Dataset)
         } else {
-            links::language_of(path).map(FileKind::Script)
+            links::language_of(path).map(FileKind::Script).or_else(|| crate::papers::is_paper(path).then_some(FileKind::Paper))
         }
     }
 }
@@ -183,7 +197,7 @@ impl Index {
         let mut known: HashMap<String, (u64, i64)> = HashMap::new();
         {
             let db = self.db.lock().unwrap();
-            for table in ["datasets", "scripts"] {
+            for table in ["datasets", "scripts", "papers"] {
                 let mut stmt = db.prepare(&format!("SELECT path, size, mtime FROM {table} WHERE {UNDER_ROOT}"))?;
                 let rows = stmt.query_map([&prefix], |r| Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?))))?;
                 for row in rows {
@@ -202,6 +216,8 @@ impl Index {
                 tx.execute("DELETE FROM datasets WHERE path = ?1", [p])?;
                 tx.execute("DELETE FROM scripts WHERE path = ?1", [p])?;
                 tx.execute("DELETE FROM texts WHERE path = ?1 AND kind = 'script'", [p])?;
+                tx.execute("DELETE FROM papers WHERE path = ?1", [p])?;
+                tx.execute("DELETE FROM texts WHERE path = ?1 AND kind = 'paper'", [p])?;
             }
             tx.commit()?;
             summary.removed = gone.len() as u64;
@@ -223,6 +239,7 @@ impl Index {
                     ok
                 }
                 FileKind::Script(lang) => self.store_script(&f.path, lang, f.size, f.mtime)?,
+                FileKind::Paper => self.store_paper(&f.path, f.size, f.mtime)?,
             };
             if !ok {
                 summary.failed += 1;
@@ -237,8 +254,65 @@ impl Index {
         summary.variables =
             count(&format!("SELECT count(*) FROM variables JOIN datasets ON id = dataset_id WHERE {UNDER_ROOT}"))?;
         summary.scripts = count(&format!("SELECT count(*) FROM scripts WHERE {UNDER_ROOT}"))?;
+        summary.papers = count(&format!("SELECT count(*) FROM papers WHERE {UNDER_ROOT}"))?;
         summary.links = count(&format!("SELECT count(*) FROM refs JOIN scripts ON id = script_id WHERE {UNDER_ROOT}"))?;
         Ok(summary)
+    }
+
+    /// Read a paper's metadata and keep its text for search. Returns whether
+    /// the PDF could be read.
+    fn store_paper(&self, path: &Path, size: u64, mtime: i64) -> Result<bool> {
+        let paper = crate::papers::read(path);
+        let p = path.to_string_lossy();
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        tx.execute("DELETE FROM papers WHERE path = ?1", [&p])?;
+        tx.execute("DELETE FROM texts WHERE path = ?1 AND kind = 'paper'", [&p])?;
+        match &paper {
+            Ok(m) => {
+                tx.execute(
+                    "INSERT INTO papers (path, size, mtime, title, authors, journal, year, doi, pages) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    params![p, size, mtime, m.title, m.authors.join("; "), m.journal, m.year, m.doi, m.pages],
+                )?;
+                let body = [
+                    m.title.clone().unwrap_or_default(),
+                    m.authors.join(" "),
+                    m.journal.clone().unwrap_or_default(),
+                    m.doi.clone().unwrap_or_default(),
+                    m.excerpt.clone(),
+                ]
+                .join("\n");
+                tx.execute("INSERT INTO texts (path, kind, body) VALUES (?1, 'paper', ?2)", params![p, body])?;
+            }
+            Err(e) => {
+                tx.execute("INSERT INTO papers (path, size, mtime, error) VALUES (?1, ?2, ?3, ?4)", params![p, size, mtime, e.to_string()])?;
+            }
+        }
+        tx.commit()?;
+        Ok(paper.is_ok())
+    }
+
+    /// A paper's metadata from the index.
+    pub fn paper(&self, path: &Path) -> Result<Option<crate::papers::Paper>> {
+        let db = self.db.lock().unwrap();
+        let row = db
+            .query_row(
+                "SELECT title, authors, journal, year, doi, pages, (SELECT body FROM texts WHERE texts.path = papers.path AND kind = 'paper') FROM papers WHERE path = ?1 AND error IS NULL",
+                [path.to_string_lossy()],
+                |r| {
+                    Ok(crate::papers::Paper {
+                        title: r.get(0)?,
+                        authors: r.get::<_, Option<String>>(1)?.map(|a| a.split("; ").filter(|s| !s.is_empty()).map(String::from).collect()).unwrap_or_default(),
+                        journal: r.get(2)?,
+                        year: r.get(3)?,
+                        doi: r.get(4)?,
+                        pages: r.get::<_, Option<u32>>(5)?.unwrap_or(0),
+                        excerpt: r.get::<_, Option<String>>(6)?.unwrap_or_default().lines().skip(4).collect::<Vec<_>>().join(" "),
+                    })
+                },
+            )
+            .optional()?;
+        Ok(row)
     }
 
     /// Parse a script and store the files it reads and writes. Returns whether
@@ -268,7 +342,20 @@ impl Index {
                 "INSERT INTO refs (script_id, access, line, target, base, partial, name_key)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             )?;
-            for r in links::extract(lang, src) {
+            let mut refs = links::extract(lang, src);
+            // A LaTeX document compiles to the PDF of the same name.
+            if lang == Language::Tex && src.contains(r"\documentclass") {
+                if let Some(stem) = path.file_stem() {
+                    refs.push(FileRef {
+                        access: Access::Write,
+                        line: 1,
+                        target: format!("{}.pdf", stem.to_string_lossy()),
+                        base: None,
+                        partial: false,
+                    });
+                }
+            }
+            for r in refs {
                 stmt.execute(params![
                     id,
                     r.access.as_str(),
@@ -647,6 +734,24 @@ impl Index {
             add(&mut g, NodeKind::Script, s.clone(), path_key(Path::new(s)));
         }
 
+        // A file that does not exist yet can be named from several scripts,
+        // each resolving it differently. Count how many references could mean
+        // each path, so they can all agree on the most likely one.
+        let mut votes: HashMap<String, usize> = HashMap::new();
+        for row in &rows {
+            let r = ref_from_row(row);
+            if r.partial {
+                continue;
+            }
+            let cands = links::candidates(&r, Path::new(&row.0), root);
+            if cands.iter().any(|c| c.exists()) {
+                continue;
+            }
+            for c in cands.iter().filter(|c| links::normalize(c).starts_with(root)) {
+                *votes.entry(path_key(c)).or_default() += 1;
+            }
+        }
+
         let mut seen_edges: HashSet<(String, String)> = HashSet::new();
         for row in &rows {
             let r = ref_from_row(row);
@@ -671,7 +776,11 @@ impl Index {
                 if r.access == Access::Read && !r.partial {
                     g.broken.push(BrokenLink { script: row.0.clone(), line: r.line, target: r.target.clone() });
                 }
-                let shown = if r.partial { r.target.clone() } else { cands.last().unwrap().to_string_lossy().into_owned() };
+                let likely = cands
+                    .iter()
+                    .max_by_key(|c| (votes.get(&path_key(c)).copied().unwrap_or(0), links::normalize(c).starts_with(root)))
+                    .unwrap();
+                let shown = if r.partial { r.target.clone() } else { likely.to_string_lossy().into_owned() };
                 let id = if r.partial { format!("?{}", r.target) } else { path_key(Path::new(&shown)) };
                 (add(&mut g, NodeKind::Missing, shown, id), !r.partial)
             };
@@ -921,5 +1030,55 @@ mod link_tests {
         let s = index.update(root, |_, _| {}).unwrap();
         assert_eq!(s.scripts, 0);
         assert_eq!(s.links, 0);
+    }
+}
+
+#[cfg(test)]
+mod paper_tests {
+    use super::*;
+
+    #[test]
+    fn papers_join_the_lineage() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let w = |rel: &str, text: &[u8]| {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, text).unwrap();
+            p
+        };
+        w("raw/msf.csv", b"permno,ret\n1,0.1\n");
+        w("analysis.do", b"import delimited using raw/msf.csv\nesttab m1 using tables/t1.tex, replace\n");
+        w("tables/t1.tex", br"\begin{tabular}\end{tabular}");
+        w("paper/main.tex", br"\documentclass{article} \begin{document}\input{../tables/t1}\end{document}");
+        w("paper/main.pdf", &std::fs::read(crate::meta::tests::fixture("paper_xmp.pdf")).unwrap());
+
+        let index = Index::in_memory();
+        let s = index.update(root, |_, _| {}).unwrap();
+        assert_eq!(s.papers, 1);
+        let p = index.paper(&root.join("paper").join("main.pdf")).unwrap().unwrap();
+        assert_eq!(p.journal.as_deref(), Some("Journal of Finance"));
+        assert!(p.excerpt.contains("Compustat"));
+
+        let g = index.graph(root).unwrap();
+        let name = |id: &str| Path::new(&g.nodes.iter().find(|n| n.id == id).unwrap().path).file_name().unwrap().to_string_lossy().into_owned();
+        let edges: std::collections::HashSet<(String, String)> = g.edges.iter().map(|e| (name(&e.from), name(&e.to))).collect();
+        for e in [("msf.csv", "analysis.do"), ("analysis.do", "t1.tex"), ("t1.tex", "main.tex"), ("main.tex", "main.pdf")] {
+            assert!(edges.contains(&(e.0.to_string(), e.1.to_string())), "missing {e:?} in {edges:?}");
+        }
+        // A figure not made yet, written by one script and read by the paper.
+        w("plot.R", b"ggsave(\"figures/f1.pdf\")\n");
+        w("paper/main.tex", br"\documentclass{article} \input{../tables/t1} \includegraphics{../figures/f1}");
+        index.update(root, |_, _| {}).unwrap();
+        let g = index.graph(root).unwrap();
+        let name = |id: &str| Path::new(&g.nodes.iter().find(|n| n.id == id).unwrap().path).file_name().unwrap().to_string_lossy().into_owned();
+        let edges: std::collections::HashSet<(String, String)> = g.edges.iter().map(|e| (name(&e.from), name(&e.to))).collect();
+        assert!(edges.contains(&("plot.R".into(), "f1.pdf".into())) && edges.contains(&("f1.pdf".into(), "main.tex".into())), "{edges:?}");
+        let f1 = g.nodes.iter().filter(|n| n.path.ends_with("f1.pdf")).count();
+        assert_eq!(f1, 1, "one node for the missing figure");
+
+        let hits = index.find(root, "text:compustat", 10).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].kind, crate::find::HitKind::Paper);
     }
 }

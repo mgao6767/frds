@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-export type Kind = "dir" | "data" | "code" | "text" | "other";
+export type Kind = "dir" | "data" | "code" | "paper" | "text" | "other";
 
 export interface Entry {
   name: string;
@@ -104,6 +104,7 @@ export interface IndexSummary {
   datasets: number;
   variables: number;
   scripts: number;
+  papers: number;
   links: number;
   updated: number;
   removed: number;
@@ -253,7 +254,7 @@ export function downstreamCounts(g: ProjectGraph, ids: string[]): Map<string, { 
 
 export interface FileHit {
   path: string;
-  kind: "dataset" | "script" | "file";
+  kind: "dataset" | "script" | "paper" | "file";
   format: string | null;
   rows: number | null;
   variableCount: number | null;
@@ -328,6 +329,23 @@ export interface VariableUse {
   text: string;
   /** Whether the script also reads or writes the dataset. */
   linked: boolean;
+}
+
+export interface Paper {
+  title: string | null;
+  authors: string[];
+  journal: string | null;
+  year: number | null;
+  doi: string | null;
+  pages: number;
+  excerpt: string;
+}
+
+export const paperInfo = (path: string) => invoke<Paper>("paper_info", { path });
+
+/** An entry for a PDF reached through search or the lineage graph. */
+export function paperEntry(path: string): Entry {
+  return { name: path.split(/[\\/]/).pop() ?? path, path, kind: "paper", previewable: false, size: 0, modified: null };
 }
 
 export interface Duplicates {

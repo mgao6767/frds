@@ -18,6 +18,7 @@ import {
   downstreamCounts,
   watchFolder,
   relativePath,
+  paperEntry,
 } from "./api";
 import CodeView from "./components/CodeView";
 import DatasetLinksBar from "./components/DatasetLinksBar";
@@ -29,6 +30,7 @@ import MetaView from "./components/MetaView";
 import TextView from "./components/TextView";
 import VariableSearch from "./components/VariableSearch";
 import NotesBar from "./components/NotesBar";
+import PaperView from "./components/PaperView";
 import JobsIndicator from "./components/JobsIndicator";
 import SmartFolders from "./components/SmartFolders";
 
@@ -67,7 +69,7 @@ function IndexLine({ status }: { status: IndexStatus | null }) {
   return (
     <div className="index-line muted" title={s.failed ? `${s.failed} files could not be read` : undefined}>
       {s.datasets.toLocaleString()} datasets · {s.variables.toLocaleString()} variables · {s.scripts.toLocaleString()}{" "}
-      scripts
+      scripts{s.papers ? ` · ${s.papers.toLocaleString()} papers` : ""}
       {s.failed > 0 && ` · ${s.failed} unreadable`}
     </div>
   );
@@ -236,6 +238,7 @@ export default function App() {
               setQuery("");
               if (node.kind === "script") select(scriptEntry(node.path), line ?? null);
               else if (node.kind === "dataset") select(datasetEntry(node.path));
+              else if (/\.pdf$/i.test(node.path)) select(paperEntry(node.path));
               else select({ ...scriptEntry(node.path), kind: "other" });
             }}
           />
@@ -263,6 +266,7 @@ export default function App() {
                 onOpen={(hit) => {
                   if (hit.kind === "dataset") select(datasetEntry(hit.path));
                   else if (hit.kind === "script") select(scriptEntry(hit.path), hit.snippets[0]?.line ?? null);
+                  else if (hit.kind === "paper") select(paperEntry(hit.path));
                   else select({ ...scriptEntry(hit.path), kind: "other" });
                 }}
               />
@@ -322,6 +326,23 @@ export default function App() {
                 focusLine={focusLine}
                 onOpenDataset={(path) => select(datasetEntry(path))}
                 extra={<NotesBar path={selected.path} onSaved={() => setTagsVersion((v) => v + 1)} />}
+              />
+            )}
+            {selected?.kind === "paper" && (
+              <PaperView
+                key={selected.path}
+                entry={selected}
+                extra={
+                  <>
+                    <DatasetLinksBar
+                      root={root}
+                      path={selected.path}
+                      indexVersion={indexVersion}
+                      onOpenScript={(path, line) => select(scriptEntry(path), line)}
+                    />
+                    <NotesBar path={selected.path} onSaved={() => setTagsVersion((v) => v + 1)} />
+                  </>
+                }
               />
             )}
             {selected?.kind === "text" && (

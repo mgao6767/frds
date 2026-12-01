@@ -15,6 +15,7 @@ pub enum Kind {
     Dir,
     Data,
     Code,
+    Paper,
     Text,
     Other,
 }
@@ -32,8 +33,8 @@ pub struct Entry {
     pub modified: Option<u64>,
 }
 
-const CODE_EXTS: &[&str] = &["do", "ado", "py", "r", "sql", "ipynb", "jl", "sas", "m", "sh", "ps1"];
-const TEXT_EXTS: &[&str] = &["txt", "md", "log", "smcl", "tex", "bib", "yaml", "yml", "toml", "ini", "cfg", "xml", "html"];
+const CODE_EXTS: &[&str] = &["do", "tex", "ado", "py", "r", "sql", "ipynb", "jl", "sas", "m", "sh", "ps1"];
+const TEXT_EXTS: &[&str] = &["txt", "md", "log", "smcl", "bib", "yaml", "yml", "toml", "ini", "cfg", "xml", "html"];
 
 pub fn kind_of(path: &Path) -> Kind {
     if path.is_dir() {
@@ -47,7 +48,9 @@ pub fn kind_of(path: &Path) -> Kind {
         .and_then(|e| e.to_str())
         .map(|e| e.to_ascii_lowercase())
         .unwrap_or_default();
-    if CODE_EXTS.contains(&ext.as_str()) {
+    if ext == "pdf" {
+        Kind::Paper
+    } else if CODE_EXTS.contains(&ext.as_str()) {
         Kind::Code
     } else if TEXT_EXTS.contains(&ext.as_str()) {
         Kind::Text

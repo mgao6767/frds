@@ -10,6 +10,7 @@ mod python;
 mod r;
 mod sql;
 mod stata;
+mod tex;
 
 use std::path::{Component, Path, PathBuf};
 
@@ -53,6 +54,7 @@ pub enum Language {
     R,
     Sql,
     Julia,
+    Tex,
 }
 
 pub fn language_of(path: &Path) -> Option<Language> {
@@ -64,6 +66,7 @@ pub fn language_of(path: &Path) -> Option<Language> {
         "r" => Some(Language::R),
         "sql" => Some(Language::Sql),
         "jl" => Some(Language::Julia),
+        "tex" => Some(Language::Tex),
         _ => None,
     }
 }
@@ -77,6 +80,7 @@ pub fn extract(lang: Language, source: &str) -> Vec<FileRef> {
         Language::R => r::extract(source),
         Language::Sql => sql::extract(source),
         Language::Julia => julia::extract(source),
+        Language::Tex => tex::extract(source),
     };
     refs.into_iter()
         .filter(|r| {

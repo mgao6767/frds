@@ -16,6 +16,7 @@ use crate::meta::Variable;
 pub enum HitKind {
     Dataset,
     Script,
+    Paper,
     File,
 }
 
@@ -194,11 +195,14 @@ impl Index {
                 .optional()?;
             let is_script: bool =
                 db.query_row("SELECT count(*) FROM scripts WHERE path = ?1", [&path], |r| r.get::<_, i64>(0))? > 0;
+            let paper_title: Option<Option<String>> =
+                db.query_row("SELECT title FROM papers WHERE path = ?1", [&path], |r| r.get(0)).optional()?;
             let tags: Option<String> =
                 db.query_row("SELECT tags FROM notes WHERE path = ?1", [&path], |r| r.get(0)).optional()?;
             let (kind, format, rows, variable_count) = match dataset {
                 Some((f, n, v)) => (HitKind::Dataset, f, n, Some(v)),
                 None if is_script => (HitKind::Script, None, None, None),
+                None if paper_title.is_some() => (HitKind::Paper, paper_title.clone().flatten(), None, None),
                 None => (HitKind::File, None, None, None),
             };
             out.push(FileHit {

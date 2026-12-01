@@ -57,11 +57,12 @@ export default function VariableSearch({ root, query, indexVersion, selected, on
           <div className="hit-path">
             {relativePath(root, h.path)}
             {h.kind !== "file" && (
-              <span className={`badge badge-${h.kind === "dataset" ? "data" : "code"}`}>
-                {h.kind === "dataset" ? "data" : "code"}
+              <span className={`badge badge-${h.kind === "dataset" ? "data" : h.kind === "paper" ? "paper" : "code"}`}>
+                {h.kind === "dataset" ? "data" : h.kind === "paper" ? "paper" : "code"}
               </span>
             )}
           </div>
+          {h.kind === "paper" && h.format && <div className="hit-meta muted">{h.format}</div>}
           {h.kind === "dataset" && (
             <div className="hit-meta muted">
               {h.format}

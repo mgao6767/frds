@@ -7,6 +7,7 @@ mod index;
 mod jobs;
 mod links;
 mod meta;
+mod papers;
 mod rows;
 mod watch;
 
@@ -158,6 +159,17 @@ async fn variable_uses(
 ) -> Result<Vec<find::VariableUse>> {
     let index = index.inner().clone();
     blocking(move || index.variable_uses(&root, &name, dataset.as_deref())).await
+}
+
+/// A paper's title, authors, journal, year and DOI.
+#[tauri::command]
+async fn paper_info(index: IndexState<'_>, path: PathBuf) -> Result<papers::Paper> {
+    let index = index.inner().clone();
+    blocking(move || match index.paper(&path)? {
+        Some(p) => Ok(p),
+        None => papers::read(&path),
+    })
+    .await
 }
 
 /// Datasets saved twice and variables under different names.
@@ -448,7 +460,8 @@ pub fn run() {
             save_edit,
             discard_edit,
             variable_uses,
-            project_duplicates
+            project_duplicates,
+            paper_info
         ])
         .run(tauri::generate_context!())
         .expect("error while running frds");

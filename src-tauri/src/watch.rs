@@ -19,7 +19,7 @@ pub fn is_relevant(root: &Path, path: &Path) -> bool {
         let s = c.as_os_str().to_string_lossy();
         s.starts_with('.') || s == "node_modules" || s == "__pycache__"
     });
-    !hidden && (meta::is_dataset(path) || links::language_of(path).is_some())
+    !hidden && (meta::is_dataset(path) || links::language_of(path).is_some() || crate::papers::is_paper(path))
 }
 
 /// Watches one folder at a time. Dropping the watcher stops it.

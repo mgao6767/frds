@@ -14,13 +14,15 @@ Everything runs on your machine. frds only changes a file when you edit it and c
 
 **Search by variable.** frds indexes the variables of every dataset in the folder, including Feather, Stata (.dta), SPSS (.sav, .zsav), SAS and Excel files. `permno ret` finds the datasets that have both. The same box also takes `tag:crsp`, `reads:raw`, `writes:clean`, `uses:leverage` (scripts that mention a variable) and `text:winsorize` (words in scripts and notes). Terms combine, and a search can be saved as a smart folder. Indexing reads file headers only, except for Excel workbooks, and later runs re-read only the files that changed.
 
-**Link code and data.** frds reads Stata do-files, Python scripts, Jupyter notebooks, R, SQL and Julia scripts and finds the files they read and write (`use`, `merge`, `save`, `pd.read_csv`, `to_parquet`, `fread`, `saveRDS`, `COPY ... TO`, `CSV.write` and many more). Each dataset shows the scripts that create and use it, and each script lists its inputs and outputs and flags the ones that don't exist. Expand a column to see the script lines that mention it.
+**Link code and data.** frds reads Stata do-files, Python scripts, Jupyter notebooks, R, SQL, Julia and LaTeX files and finds the files they read and write (`use`, `merge`, `save`, `pd.read_csv`, `to_parquet`, `fread`, `saveRDS`, `COPY ... TO`, `CSV.write` and many more). Each dataset shows the scripts that create and use it, and each script lists its inputs and outputs and flags the ones that don't exist. Expand a column to see the script lines that mention it.
 
 Paths are worked out from literal strings, Stata globals, locals and `cd`, and simple Python, R and Julia variables, `os.path.join`, `pathlib`, `file.path`, `joinpath` and `here()`. When a path can't be fully resolved, for example a `global root` pointing at a co-author's Dropbox, frds links on the trailing folder and file name and marks the link as uncertain. Stata tempfiles are ignored.
 
 **See the whole project.** The Lineage tab draws the project as a graph from raw data through scripts to tables and figures. Click a file to see what depends on it ("if this changes, 2 scripts and 3 outputs are affected") and what it depends on. The side panel lists broken links (scripts reading files that don't exist), orphans (datasets no script uses), datasets that look like the same data saved twice, and variables that appear under different names.
 
 **Query without code.** The Query tab runs SQL over the project's files: `SELECT * FROM 'raw/crsp_*.parquet'`, or a join of two files to check merge keys before writing the merge. Queries can only read.
+
+**Papers.** PDFs show their title, authors, journal, year and DOI, read from the file's metadata or, failing that, its first page, and their text is searchable with `text:`. LaTeX files are linked like scripts: a `.tex` file reads the tables, figures and bibliographies it includes and produces the PDF of the same name, so the lineage graph runs from raw data to the paper.
 
 **Keep notes.** Tag any dataset or script and write notes on it. Tags and notes are stored with the index in the app's data folder, not in the project.
 
@@ -31,7 +33,6 @@ Paths are worked out from literal strings, Stata globals, locals and `cd`, and s
 ## Not done yet
 
 - Rows of compressed SPSS .zsav files (their variables are shown)
-- Papers: titles, authors and DOIs from PDFs, linked to data and code
 - Semantic search; search matches words, not meaning
 - Quick Look and Explorer previews, automatic updates and signed installers
 

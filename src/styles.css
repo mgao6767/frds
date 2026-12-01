@@ -1100,3 +1100,32 @@ button.primary.small {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.badge-paper {
+  color: #b35c00;
+}
+
+.paper {
+  padding: 16px 20px;
+  overflow: auto;
+  max-width: 820px;
+}
+
+.paper-title {
+  font-size: 20px;
+  margin: 0 0 6px;
+}
+
+.paper-authors {
+  margin-bottom: 4px;
+}
+
+.paper-excerpt {
+  margin-top: 16px;
+  line-height: 1.5;
+  color: var(--fg);
+}
+
+.selectable {
+  user-select: text;
+}
