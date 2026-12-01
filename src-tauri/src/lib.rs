@@ -11,7 +11,7 @@ use std::sync::Arc;
 use engine::{ColumnStats, DatasetInfo, Engine};
 use error::{Error, Result};
 use files::{Entry, TextPreview};
-use index::{DatasetHit, DatasetLinks, Index, IndexSummary, ScriptLinks};
+use index::{DatasetHit, DatasetLinks, Index, IndexSummary, ProjectGraph, ScriptLinks};
 use meta::DataMeta;
 use tauri::{Emitter, Manager};
 
@@ -111,6 +111,13 @@ async fn dataset_links(index: IndexState<'_>, root: PathBuf, path: PathBuf) -> R
     blocking(move || index.dataset_links(&root, &path)).await
 }
 
+/// How data flows between the scripts and files of a project.
+#[tauri::command]
+async fn project_graph(index: IndexState<'_>, root: PathBuf) -> Result<ProjectGraph> {
+    let index = index.inner().clone();
+    blocking(move || index.graph(&root)).await
+}
+
 /// The files a script reads and writes.
 #[tauri::command]
 async fn script_links(index: IndexState<'_>, root: PathBuf, path: PathBuf) -> Result<ScriptLinks> {
@@ -169,7 +176,8 @@ pub fn run() {
             search_variables,
             dataset_meta,
             dataset_links,
-            script_links
+            script_links,
+            project_graph
         ])
         .run(tauri::generate_context!())
         .expect("error while running frds");

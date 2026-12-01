@@ -17,6 +17,7 @@ import {
 import CodeView from "./components/CodeView";
 import DatasetLinksBar from "./components/DatasetLinksBar";
 import FileTree from "./components/FileTree";
+import LineageView from "./components/LineageView";
 import DataView from "./components/DataView";
 import MetaView from "./components/MetaView";
 import TextView from "./components/TextView";
@@ -71,6 +72,7 @@ export default function App() {
   const [indexVersion, setIndexVersion] = useState(0);
   const [focusLine, setFocusLine] = useState<number | null>(null);
   const [rootError, setRootError] = useState<string | null>(null);
+  const [view, setView] = useState<"files" | "lineage">("files");
 
   useEffect(() => {
     launchTarget()
@@ -159,12 +161,36 @@ export default function App() {
         <span className="brand">frds</span>
         <button onClick={chooseFolder}>{root ? "Change folder…" : "Open folder…"}</button>
         {root && (
+          <div className="tabs">
+            <button className={view === "files" ? "active" : ""} onClick={() => setView("files")}>
+              Files
+            </button>
+            <button className={view === "lineage" ? "active" : ""} onClick={() => setView("lineage")}>
+              Lineage
+            </button>
+          </div>
+        )}
+        {root && (
           <span className="muted path" title={root}>
             {root}
           </span>
         )}
       </header>
-      {root ? (
+      {root && view === "lineage" ? (
+        <main className="main">
+          <LineageView
+            root={root}
+            indexVersion={indexVersion}
+            onOpen={(node, line) => {
+              setView("files");
+              setQuery("");
+              if (node.kind === "script") select(scriptEntry(node.path), line ?? null);
+              else if (node.kind === "dataset") select(datasetEntry(node.path));
+              else select({ ...scriptEntry(node.path), kind: "other" });
+            }}
+          />
+        </main>
+      ) : root ? (
         <main className="main">
           <nav className="sidebar">
             <div className="sidebar-search">

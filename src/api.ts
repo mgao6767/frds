@@ -180,3 +180,34 @@ export const scriptLinks = (root: string, path: string) => invoke<ScriptLinks>("
 export function scriptEntry(path: string): Entry {
   return { name: path.split(/[\\/]/).pop() ?? path, path, kind: "code", previewable: false, size: 0, modified: null };
 }
+
+export type NodeKind = "dataset" | "script" | "file" | "missing";
+
+export interface GraphNode {
+  id: string;
+  kind: NodeKind;
+  path: string;
+}
+
+/** Data flows from `from` to `to`. */
+export interface GraphEdge {
+  from: string;
+  to: string;
+  line: number;
+  certain: boolean;
+}
+
+export interface BrokenLink {
+  script: string;
+  line: number;
+  target: string;
+}
+
+export interface ProjectGraph {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  orphans: string[];
+  broken: BrokenLink[];
+}
+
+export const projectGraph = (root: string) => invoke<ProjectGraph>("project_graph", { root });

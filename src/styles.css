@@ -617,3 +617,131 @@ code {
 .text-view .line.focus {
   background: var(--bg-selected);
 }
+
+.tabs {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  flex: none;
+}
+
+.tabs button {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.tabs button.active {
+  background: var(--bg-selected);
+}
+
+.lineage {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+}
+
+.lineage-graph {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+}
+
+.lineage-side {
+  overflow: auto;
+  width: 320px;
+}
+
+.lineage-path {
+  padding: 0 10px 4px;
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.lineage-side .link {
+  margin: 0 6px;
+}
+
+.impact {
+  padding: 0 10px;
+  margin: 8px 0;
+}
+
+.upstream-title {
+  margin-top: 12px;
+}
+
+.io-item.missing .io-path {
+  color: var(--error);
+}
+
+.io-item .badge {
+  margin-left: auto;
+}
+
+.react-flow {
+  --xy-background-color: var(--bg);
+  --xy-edge-stroke: var(--muted);
+  --xy-controls-button-background-color: var(--bg-alt);
+  --xy-controls-button-color: var(--fg);
+}
+
+.react-flow__node.lineage-node {
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  font-size: 11px;
+  width: 210px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.lineage-node.kind-dataset {
+  border-left-color: var(--badge-data);
+}
+
+.lineage-node.kind-script {
+  border-left-color: var(--badge-code);
+}
+
+.lineage-node.kind-file {
+  border-left-color: var(--badge-text);
+}
+
+.lineage-node.kind-missing {
+  border-style: dashed;
+  border-left-color: var(--error);
+  color: var(--error);
+}
+
+.lineage-node.is-selected {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.lineage-node.is-downstream {
+  background: var(--bg-selected);
+}
+
+.lineage-node.is-dimmed {
+  opacity: 0.35;
+}
+
+.react-flow__edge.uncertain path {
+  stroke-dasharray: 4 3;
+}
+
+.react-flow__edge.active path {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.react-flow__edge.dimmed {
+  opacity: 0.25;
+}

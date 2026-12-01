@@ -527,6 +527,149 @@ impl Index {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NodeKind {
+    Dataset,
+    Script,
+    /// A file that exists but is not a dataset, such as a figure or table.
+    File,
+    /// A file a script names that does not exist.
+    Missing,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GraphNode {
+    pub id: String,
+    pub kind: NodeKind,
+    /// Full path, or the path as written when it could not be resolved.
+    pub path: String,
+}
+
+/// Data flows along an edge: from an input file to the script that reads it,
+/// or from a script to the file it writes.
+#[derive(Debug, Clone, Serialize)]
+pub struct GraphEdge {
+    pub from: String,
+    pub to: String,
+    pub line: u32,
+    pub certain: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BrokenLink {
+    pub script: String,
+    pub line: u32,
+    pub target: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ProjectGraph {
+    pub nodes: Vec<GraphNode>,
+    pub edges: Vec<GraphEdge>,
+    /// Datasets that no script reads or writes.
+    pub orphans: Vec<String>,
+    /// Inputs that scripts read but that do not exist.
+    pub broken: Vec<BrokenLink>,
+}
+
+/// A key that is equal for paths that name the same file.
+fn path_key(p: &Path) -> String {
+    let s = links::normalize(p).to_string_lossy().into_owned();
+    if cfg!(windows) || cfg!(target_os = "macos") {
+        s.to_lowercase()
+    } else {
+        s
+    }
+}
+
+impl Index {
+    /// How data flows through the project under `root`.
+    pub fn graph(&self, root: &Path) -> Result<ProjectGraph> {
+        let prefix = root_prefix(root);
+        let (datasets, scripts, rows) = {
+            let db = self.db.lock().unwrap();
+            let datasets: Vec<String> = db
+                .prepare(&format!("SELECT path FROM datasets WHERE {UNDER_ROOT}"))?
+                .query_map([&prefix], |r| r.get(0))?
+                .collect::<std::result::Result<_, _>>()?;
+            let scripts: Vec<String> = db
+                .prepare(&format!("SELECT path FROM scripts WHERE {UNDER_ROOT}"))?
+                .query_map([&prefix], |r| r.get(0))?
+                .collect::<std::result::Result<_, _>>()?;
+            let rows: Vec<RefRow> = db
+                .prepare(
+                    "SELECT s.path, r.access, r.line, r.target, r.base, r.partial
+                     FROM refs r JOIN scripts s ON s.id = r.script_id
+                     WHERE substr(s.path, 1, length(?1)) = ?1 ORDER BY s.path, r.line",
+                )?
+                .query_map([&prefix], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?
+                .collect::<std::result::Result<_, _>>()?;
+            (datasets, scripts, rows)
+        };
+
+        let mut g = ProjectGraph::default();
+        let mut nodes: HashMap<String, usize> = HashMap::new();
+        let mut add = |g: &mut ProjectGraph, kind: NodeKind, path: String, id: String| -> String {
+            if !nodes.contains_key(&id) {
+                nodes.insert(id.clone(), g.nodes.len());
+                g.nodes.push(GraphNode { id: id.clone(), kind, path });
+            }
+            id
+        };
+        // Datasets by lower-case file name, for links that rest on the name alone.
+        let mut by_name: HashMap<String, Vec<String>> = HashMap::new();
+        for d in &datasets {
+            add(&mut g, NodeKind::Dataset, d.clone(), path_key(Path::new(d)));
+            by_name.entry(links::file_name_key(d)).or_default().push(d.clone());
+        }
+        for s in &scripts {
+            add(&mut g, NodeKind::Script, s.clone(), path_key(Path::new(s)));
+        }
+
+        let mut seen_edges: HashSet<(String, String)> = HashSet::new();
+        for row in &rows {
+            let r = ref_from_row(row);
+            let script = Path::new(&row.0);
+            let script_id = path_key(script);
+            let cands = links::candidates(&r, script, root);
+            let (file_id, certain) = if let Some(found) = cands.iter().find(|c| c.exists()) {
+                let kind = if meta::is_dataset(found) {
+                    NodeKind::Dataset
+                } else if links::language_of(found).is_some() {
+                    NodeKind::Script
+                } else {
+                    NodeKind::File
+                };
+                (add(&mut g, kind, found.to_string_lossy().into_owned(), path_key(found)), true)
+            } else if let Some(d) = by_name
+                .get(&links::file_name_key(&r.target))
+                .and_then(|ds| ds.iter().find(|d| links::tail_matches(&r.target, Path::new(d))))
+            {
+                (path_key(Path::new(d)), false)
+            } else {
+                if r.access == Access::Read && !r.partial {
+                    g.broken.push(BrokenLink { script: row.0.clone(), line: r.line, target: r.target.clone() });
+                }
+                let shown = if r.partial { r.target.clone() } else { cands.last().unwrap().to_string_lossy().into_owned() };
+                let id = if r.partial { format!("?{}", r.target) } else { path_key(Path::new(&shown)) };
+                (add(&mut g, NodeKind::Missing, shown, id), !r.partial)
+            };
+            let (from, to) = match r.access {
+                Access::Read => (file_id, script_id),
+                Access::Write => (script_id, file_id),
+            };
+            if from != to && seen_edges.insert((from.clone(), to.clone())) {
+                g.edges.push(GraphEdge { from, to, line: r.line, certain });
+            }
+        }
+
+        let linked: HashSet<&String> = g.edges.iter().flat_map(|e| [&e.from, &e.to]).collect();
+        g.orphans = datasets.iter().filter(|d| !linked.contains(&path_key(Path::new(d)))).cloned().collect();
+        Ok(g)
+    }
+}
+
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {
         Error::Other(format!("index: {e}"))
@@ -674,6 +817,48 @@ mod link_tests {
         assert!(!s.reads[1].exists, "broken link to a file that is gone");
         assert_eq!(s.writes.len(), 1);
         assert!(!s.writes[0].exists);
+    }
+
+    #[test]
+    fn builds_the_project_graph() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(root, "raw/msf.csv", "permno,ret\n1,0.1\n");
+        write(root, "raw/unused.csv", "x\n1\n");
+        write(root, "clean/panel.csv", "permno\n1\n");
+        write(root, "figs/f1.png", "png");
+        write(root, "01_clean.py", "pd.read_csv('raw/msf.csv').to_csv('clean/panel.csv')\npd.read_csv('raw/gone.csv')\n");
+        write(root, "02_plot.py", "df = pd.read_csv('clean/panel.csv')\nplt.savefig('figs/f1.png')\nplt.savefig('figs/f2.png')\n");
+        let index = Index::in_memory();
+        index.update(root, |_, _| {}).unwrap();
+        let g = index.graph(root).unwrap();
+
+        let name = |id: &str| {
+            let n = g.nodes.iter().find(|n| n.id == id).unwrap();
+            Path::new(&n.path).file_name().unwrap().to_string_lossy().into_owned()
+        };
+        let mut edges: Vec<(String, String)> = g.edges.iter().map(|e| (name(&e.from), name(&e.to))).collect();
+        edges.sort();
+        assert_eq!(
+            edges,
+            [
+                ("01_clean.py", "panel.csv"),
+                ("02_plot.py", "f1.png"),
+                ("02_plot.py", "f2.png"),
+                ("gone.csv", "01_clean.py"),
+                ("msf.csv", "01_clean.py"),
+                ("panel.csv", "02_plot.py"),
+            ]
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+        );
+        let kind = |file: &str| g.nodes.iter().find(|n| n.path.ends_with(file)).unwrap().kind;
+        assert_eq!(kind("f1.png"), NodeKind::File);
+        assert_eq!(kind("f2.png"), NodeKind::Missing);
+        assert_eq!(kind("panel.csv"), NodeKind::Dataset);
+        assert_eq!(g.orphans.len(), 1);
+        assert!(g.orphans[0].ends_with("unused.csv"));
+        assert_eq!(g.broken.len(), 1);
+        assert_eq!(g.broken[0].target, "raw/gone.csv");
     }
 
     #[test]
