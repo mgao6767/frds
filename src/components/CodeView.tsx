@@ -4,6 +4,7 @@ import { formatNumber, t } from "../i18n";
 import { useProject } from "../shell/project";
 import PluginView from "./PluginView";
 import TextView from "./TextView";
+import SidePanel from "./SidePanel";
 
 interface Props {
   entry: Entry;
@@ -137,7 +138,7 @@ export default function CodeView({ entry, indexVersion, focusLine, focusNonce, f
           )}
         </div>
         {links && (links.reads.length > 0 || links.writes.length > 0 || links.defines.length > 0) && (
-          <aside className="schema io">
+          <SidePanel className="schema io" name="script">
             <FileList title={t("files.io.reads")} uses={links.reads} onPick={pick} />
             <FileList title={t("files.io.writes")} uses={links.writes} onPick={pick} />
             <DefList
@@ -150,7 +151,7 @@ export default function CodeView({ entry, indexVersion, focusLine, focusNonce, f
               defs={links.defines.filter((d) => d.kind === "column" || d.kind === "change")}
               onPick={setLine}
             />
-          </aside>
+          </SidePanel>
         )}
       </div>
     </div>

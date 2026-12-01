@@ -224,6 +224,20 @@ def run(app, demo, shared):
     focused = len(drawn())
     app.js(f"[...document.querySelectorAll('{lin}.lineage-bar button')].find(b => b.innerText === 'Whole project').click()")
     c("Whole project draws everything again", app.wait(f"document.querySelectorAll('{lin}.react-flow__node').length > {focused}", 20))
+    c("and its button stays in view", app.js(
+        f"(() => {{ const b = [...document.querySelectorAll('{lin}.lineage-bar button')].find(b => b.innerText === 'Whole project');"
+        f" const r = b.getBoundingClientRect(), g = document.querySelector('{lin}.lineage-main').getBoundingClientRect();"
+        f" return b.disabled && r.width > 0 && r.right <= g.right + 1; }})()"))
+    # The side panel is resized by dragging its left edge.
+    side = f"document.querySelector('{lin}.lineage-side')"
+    w0 = app.js(f"{side}.getBoundingClientRect().width")
+    hx, hy = app.center(f"{side}.querySelector('.side-panel-handle')")
+    app.cdp("Input.dispatchMouseEvent", {"type": "mousePressed", "x": hx, "y": hy, "button": "left", "buttons": 1, "clickCount": 1})
+    for i in range(1, 6):
+        app.cdp("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": hx - 30 * i, "y": hy, "button": "left", "buttons": 1})
+    app.cdp("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": hx - 150, "y": hy, "button": "left", "buttons": 0, "clickCount": 1})
+    c("the side panel widens when its edge is dragged", app.wait(f"{side}.getBoundingClientRect().width > {w0} + 100", 5))
+    c("and nothing in it scrolls sideways", app.js(f"{side}.scrollWidth <= {side}.clientWidth + 1"))
     app.js(f"document.querySelector('{lin}.focus-picker input').focus()")
     app.type(f"{lin}.focus-picker input", "ret")
     is_ret = "c.querySelector('.focus-choice-label').innerText === 'ret' && c.innerText.includes('column')"

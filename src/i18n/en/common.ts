@@ -3,6 +3,7 @@
 import type { Definition } from "../../api";
 
 export const common = {
+  "common.dragToResize": "Drag to resize; double-click to reset",
   /** A line that defines a name, in search results and lists of definitions. */
   "common.def": (kind: Definition["kind"], name: string) =>
     kind === "column"

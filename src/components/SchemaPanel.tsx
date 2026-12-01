@@ -4,6 +4,7 @@ import { formatNumber, t } from "../i18n";
 import { useProject } from "../shell/project";
 import VariableUses from "./VariableUses";
 import ValueCounts from "./ValueCounts";
+import SidePanel from "./SidePanel";
 
 // Statistics are computed automatically for files up to this many rows.
 
@@ -66,7 +67,7 @@ export default function SchemaPanel({ info, onOpenScript, find = [] }: Props) {
   );
 
   return (
-    <aside className="schema">
+    <SidePanel className="schema" name="dataset" width={300}>
       <div className="schema-head">
         <input
           className="search"
@@ -136,6 +137,6 @@ export default function SchemaPanel({ info, onOpenScript, find = [] }: Props) {
           );
         })}
       </div>
-    </aside>
+    </SidePanel>
   );
 }

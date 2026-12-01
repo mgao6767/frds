@@ -679,13 +679,16 @@ code {
 
 .lineage-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 6px 10px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--border);
 }
 
 .lineage-title {
+  min-width: 0;
+  flex: 0 1 auto;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -767,8 +770,40 @@ code {
 }
 
 .lineage-side {
-  overflow: auto;
-  width: 320px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.lineage-bar .whole-project {
+  flex: none;
+  white-space: nowrap;
+}
+
+.lineage-bar .whole-project.active {
+  opacity: 0.6;
+}
+
+/* A right-hand panel, resized by its left edge. */
+.side-panel {
+  position: relative;
+  min-width: 220px;
+}
+
+.side-panel-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 5;
+  touch-action: none;
+}
+
+.side-panel-handle:hover,
+.side-panel-handle:active {
+  background: var(--accent);
+  opacity: 0.4;
 }
 
 .lineage-path {

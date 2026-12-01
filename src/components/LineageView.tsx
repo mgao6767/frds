@@ -18,6 +18,7 @@ import { t } from "../i18n";
 import { useTheme } from "../plugins/host";
 import PathVariables from "../shell/PathVariables";
 import { useProject } from "../shell/project";
+import SidePanel from "./SidePanel";
 
 interface Props {
   /** What to focus on: a file's path, or `column:<name>`. */
@@ -342,11 +343,14 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
             </label>
           )}
           <span className="spacer" />
-          {(current || alone) && (
-            <button onClick={() => pick(null)} title={t("lineage.wholeProjectHint")}>
-              {t("lineage.wholeProject")}
-            </button>
-          )}
+          <button
+            className={`whole-project${current || alone ? "" : " active"}`}
+            disabled={!current && !alone}
+            onClick={() => pick(null)}
+            title={t("lineage.wholeProjectHint")}
+          >
+            {t("lineage.wholeProject")}
+          </button>
         </div>
         <div className="lineage-graph">
           {current?.kind === "column" && !column ? (
@@ -382,7 +386,7 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
           )}
         </div>
       </div>
-      <aside className="schema lineage-side">
+      <SidePanel className="schema lineage-side" name="lineage">
         <div className="io-section">
           <PathVariables compact />
         </div>
@@ -535,7 +539,7 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
             )}
           </>
         )}
-      </aside>
+      </SidePanel>
     </div>
   );
 }
