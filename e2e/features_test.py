@@ -11,6 +11,7 @@ checked for being offered, and the commands behind them for what they refuse.
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 
@@ -68,6 +69,12 @@ def explorer_windows():
 
     u.EnumWindows(each, 0)
     return out
+
+
+def openwith_pids():
+    """Process ids of Windows' "How do you want to open this file?" picker."""
+    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq OpenWith.exe", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
+    return {int(line.split('","')[1]) for line in out.splitlines() if line.startswith('"OpenWith.exe"')}
 
 
 def close_window(hwnd):
@@ -164,6 +171,26 @@ def run(app, demo, shared):
     c("Reveal in File Explorer opens the file's folder", any(t.split(" - ")[0] == "raw" for t in new.values()))
     for h in new:
         close_window(h)
+
+    # Open in default app goes through the system's file associations. A type
+    # no program is registered for makes Windows ask which program to use
+    # (OpenWith.exe), which shows the launch happened without starting any
+    # of the person's programs; that one new process is closed again.
+    probe = os.path.join(shared, "sample.frdsprobe")
+    with open(probe, "w") as f:
+        f.write("probe\n")
+    unassociated = subprocess.run(["cmd", "/c", "assoc", ".frdsprobe"], capture_output=True).returncode != 0
+    before = openwith_pids()
+    err = invoke_error(app, "open_with_default", {"path": probe})
+    started = set()
+    for _ in range(40):
+        time.sleep(0.25)
+        started = openwith_pids() - before
+        if started:
+            break
+    c("Open in default app hands the file to Windows", unassociated and err is None and bool(started))
+    for pid in started:
+        subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
 
     # Query and lineage from a file.
     c("Query this file is offered only where the Query tab can read the file", "Query this file" not in context(app, row("funda.dta")))
