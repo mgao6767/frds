@@ -3,6 +3,7 @@ mod error;
 mod files;
 mod find;
 mod index;
+mod jobs;
 mod links;
 mod meta;
 mod watch;
@@ -130,6 +131,7 @@ async fn watch_folder(
     root: PathBuf,
 ) -> Result<()> {
     let index = index.inner().clone();
+    *app.state::<JobRoot>().0.lock().unwrap() = Some(root.clone());
     watcher.watch(root, index, move |root, changed, summary| {
         let root = root.to_string_lossy().into_owned();
         let _ = app.emit("folder-changed", FolderChanged { root, changed, summary });
@@ -241,17 +243,107 @@ async fn close_dataset(state: State<'_>, path: PathBuf) -> Result<()> {
     blocking(move || engine.close(&path)).await
 }
 
+/// The folder whose jobs are being tracked.
+#[derive(Default)]
+struct JobRoot(std::sync::Mutex<Option<PathBuf>>);
+
+#[tauri::command]
+async fn disk_space(root: PathBuf) -> Result<Option<jobs::DiskSpace>> {
+    blocking(move || Ok(jobs::disk_space(&root))).await
+}
+
+fn describe_job(j: &jobs::Job) -> String {
+    match &j.script {
+        Some(s) => format!("{} {}", j.program, std::path::Path::new(s).file_name().unwrap_or_default().to_string_lossy()),
+        None => j.program.clone(),
+    }
+}
+
+/// Check for jobs every two seconds, sending `jobs` with the running ones and
+/// a notification when one finishes.
+fn track_jobs(app: tauri::AppHandle) {
+    use tauri_plugin_notification::NotificationExt;
+    std::thread::spawn(move || {
+        let mut monitor = jobs::Monitor::default();
+        let mut running: Vec<jobs::Job> = Vec::new();
+        let mut last_root: Option<PathBuf> = None;
+        loop {
+            let root = app.state::<JobRoot>().0.lock().unwrap().clone();
+            if root != last_root {
+                running.clear();
+                last_root = root.clone();
+            }
+            if let Some(root) = root {
+                let now = monitor.jobs(&root);
+                for j in jobs::finished(&running, &now) {
+                    let secs = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0)
+                        .saturating_sub(j.started);
+                    let body = format!("{} finished after {}m {}s", describe_job(&j), secs / 60, secs % 60);
+                    let _ = app.emit("job-finished", (&j, &body));
+                    let _ = app.notification().builder().title("frds").body(&body).show();
+                }
+                if now != running {
+                    let _ = app.emit("jobs", &now);
+                    if let Some(tray) = app.tray_by_id("main") {
+                        let tip = match now.len() {
+                            0 => "frds".to_string(),
+                            1 => format!("frds: {} running", describe_job(&now[0])),
+                            n => format!("frds: {n} jobs running"),
+                        };
+                        let _ = tray.set_tooltip(Some(tip));
+                    }
+                }
+                running = now;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+    });
+}
+
+fn add_tray(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem};
+    use tauri::tray::TrayIconBuilder;
+    let show = MenuItem::with_id(app, "show", "Show frds", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &quit])?;
+    let mut tray = TrayIconBuilder::with_id("main").tooltip("frds").menu(&menu).on_menu_event(|app, event| {
+        match event.id.as_ref() {
+            "show" => {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.unminimize();
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        }
+    });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
 pub fn run() {
     let spill_dir = std::env::temp_dir().join("frds").join("duckdb");
     let engine = Arc::new(Engine::new(&spill_dir).expect("failed to start DuckDB"));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             let index = Index::open(&dir.join("index.sqlite"))?;
             app.manage(Arc::new(index));
+            add_tray(app)?;
+            track_jobs(app.handle().clone());
             Ok(())
         })
+        .manage(JobRoot::default())
         .manage(engine)
         .manage(watch::FolderWatch::default())
         .invoke_handler(tauri::generate_handler![
@@ -277,7 +369,8 @@ pub fn run() {
             list_tags,
             list_smart_folders,
             add_smart_folder,
-            remove_smart_folder
+            remove_smart_folder,
+            disk_space
         ])
         .run(tauri::generate_context!())
         .expect("error while running frds");

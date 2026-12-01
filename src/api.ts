@@ -277,3 +277,17 @@ export const listSmartFolders = (root: string) => invoke<SmartFolder[]>("list_sm
 export const addSmartFolder = (root: string, name: string, query: string) =>
   invoke<SmartFolder>("add_smart_folder", { root, name, query });
 export const removeSmartFolder = (id: number) => invoke<void>("remove_smart_folder", { id });
+
+export interface Job {
+  pid: number;
+  program: string;
+  script: string | null;
+  /** Seconds since the Unix epoch. */
+  started: number;
+  memory: number;
+}
+
+export const diskSpace = (root: string) => invoke<{ available: number; total: number } | null>("disk_space", { root });
+export const onJobs = (f: (jobs: Job[]) => void) => listen<Job[]>("jobs", (e) => f(e.payload));
+export const onJobFinished = (f: (job: Job, message: string) => void) =>
+  listen<[Job, string]>("job-finished", (e) => f(e.payload[0], e.payload[1]));

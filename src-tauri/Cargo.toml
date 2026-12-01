@@ -15,7 +15,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "~2.11", features = [] }
+tauri = { version = "~2.11", features = ["tray-icon"] }
 tauri-plugin-dialog = "~2.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -26,6 +26,8 @@ calamine = "0.30"
 walkdir = "2"
 regex = "1"
 notify-debouncer-mini = "0.6"
+sysinfo = { version = "0.35", default-features = false, features = ["system", "disk"] }
+tauri-plugin-notification = "~2.3"
 
 [dev-dependencies]
 tempfile = "3"

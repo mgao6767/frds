@@ -27,6 +27,8 @@ frds works out paths from literal strings, Stata globals, locals and `cd`, simpl
 
 Not done yet: SAS files, row previews for Stata, SPSS and Excel (their variables are shown), SQL and Julia scripts, and semantic search (search is by words, not meaning).
 
+frds notices Python, Stata, R and Julia jobs working in the open folder. The toolbar shows them with their run time and memory, along with free disk space, and frds sends a system notification when a job finishes. A tray icon stays available while frds runs.
+
 The index lives in the app's data folder, not in your project. frds watches the open folder and re-indexes files as they change. When a dataset that other files depend on changes, it tells you how many scripts and outputs are affected, and an open file reloads.
 
 ## Building

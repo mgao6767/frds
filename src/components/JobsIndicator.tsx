@@ -1,0 +1,73 @@
+import { useEffect, useState } from "react";
+import { diskSpace, formatBytes, Job, onJobFinished, onJobs, relativePath } from "../api";
+
+function elapsed(started: number): string {
+  const s = Math.max(0, Math.floor(Date.now() / 1000) - started);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`;
+}
+
+interface Props {
+  root: string;
+  onFinished: (message: string) => void;
+}
+
+/** Running Python, Stata, R and Julia jobs in the project, and free disk space. */
+export default function JobsIndicator({ root, onFinished }: Props) {
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [open, setOpen] = useState(false);
+  const [disk, setDisk] = useState<{ available: number; total: number } | null>(null);
+  const [, tick] = useState(0);
+
+  useEffect(() => {
+    setJobs([]);
+    const a = onJobs(setJobs);
+    const b = onJobFinished((_, message) => onFinished(message));
+    const refreshDisk = () => diskSpace(root).then(setDisk).catch(() => setDisk(null));
+    refreshDisk();
+    const timer = setInterval(() => {
+      tick((t) => t + 1); // keep run times current
+      refreshDisk();
+    }, 15000);
+    return () => {
+      a.then((f) => f());
+      b.then((f) => f());
+      clearInterval(timer);
+    };
+    // onFinished is stable enough; re-subscribing on each render would drop events.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [root]);
+
+  return (
+    <div className="jobs">
+      {disk && (
+        <span className="muted disk" title={`${formatBytes(disk.available)} free of ${formatBytes(disk.total)}`}>
+          {formatBytes(disk.available)} free
+        </span>
+      )}
+      <button className={`jobs-button${jobs.length ? " busy" : ""}`} onClick={() => setOpen((o) => !o)}>
+        {jobs.length ? `${jobs.length} job${jobs.length === 1 ? "" : "s"} running` : "No jobs"}
+      </button>
+      {open && (
+        <div className="jobs-popover">
+          {jobs.length === 0 ? (
+            <div className="muted">
+              No Python, Stata, R or Julia process is working in this folder. Jobs started from here appear
+              automatically, and frds tells you when they finish.
+            </div>
+          ) : (
+            jobs.map((j) => (
+              <div key={j.pid} className="job">
+                <strong>{j.program}</strong> {j.script ? relativePath(root, j.script) : ""}
+                <div className="muted">
+                  running {elapsed(j.started)} · {formatBytes(j.memory)} memory · pid {j.pid}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

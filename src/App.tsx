@@ -29,6 +29,7 @@ import MetaView from "./components/MetaView";
 import TextView from "./components/TextView";
 import VariableSearch from "./components/VariableSearch";
 import NotesBar from "./components/NotesBar";
+import JobsIndicator from "./components/JobsIndicator";
 import SmartFolders from "./components/SmartFolders";
 
 const LAST_FOLDER = "frds.lastFolder";
@@ -84,6 +85,7 @@ export default function App() {
   // How many times each file (lower-case path) changed on disk while open.
   const [reloads, setReloads] = useState<Record<string, number>>({});
   const [tagsVersion, setTagsVersion] = useState(0);
+  const [notices, setNotices] = useState<string[]>([]);
   const [alerts, setAlerts] = useState<{ path: string; scripts: number; outputs: number }[]>([]);
 
   useEffect(() => {
@@ -218,6 +220,7 @@ export default function App() {
             {root}
           </span>
         )}
+        {root && <JobsIndicator root={root} onFinished={(m) => setNotices((n) => [m, ...n].slice(0, 4))} />}
       </header>
       {root && view === "query" ? (
         <main className="main">
@@ -334,8 +337,18 @@ export default function App() {
           </button>
         </div>
       )}
-      {root && alerts.length > 0 && (
+      {root && (alerts.length > 0 || notices.length > 0) && (
         <div className="alerts">
+          {notices.map((m, i) => (
+            <div key={`n${i}`} className="alert">
+              <div>{m}</div>
+              <div className="alert-actions">
+                <button className="link" onClick={() => setNotices((x) => x.filter((_, j) => j !== i))}>
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          ))}
           {alerts.slice(0, 4).map((a) => (
             <div key={a.path} className="alert">
               <div>
