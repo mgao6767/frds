@@ -1,6 +1,7 @@
 mod engine;
 mod error;
 mod files;
+mod find;
 mod index;
 mod links;
 mod meta;
@@ -135,6 +136,50 @@ async fn watch_folder(
     })
 }
 
+/// Files matching a query of variable names and `tag:`, `reads:`, `writes:`
+/// and `text:` terms.
+#[tauri::command]
+async fn find_files(index: IndexState<'_>, root: PathBuf, query: String) -> Result<Vec<find::FileHit>> {
+    let index = index.inner().clone();
+    blocking(move || index.find(&root, &query, 500)).await
+}
+
+#[tauri::command]
+async fn get_note(index: IndexState<'_>, path: PathBuf) -> Result<find::Note> {
+    let index = index.inner().clone();
+    blocking(move || index.note(&path)).await
+}
+
+#[tauri::command]
+async fn set_note(index: IndexState<'_>, path: PathBuf, note: find::Note) -> Result<find::Note> {
+    let index = index.inner().clone();
+    blocking(move || index.set_note(&path, &note)).await
+}
+
+#[tauri::command]
+async fn list_tags(index: IndexState<'_>, root: PathBuf) -> Result<Vec<(String, u64)>> {
+    let index = index.inner().clone();
+    blocking(move || index.tags(&root)).await
+}
+
+#[tauri::command]
+async fn list_smart_folders(index: IndexState<'_>, root: PathBuf) -> Result<Vec<find::SmartFolder>> {
+    let index = index.inner().clone();
+    blocking(move || index.smart_folders(&root)).await
+}
+
+#[tauri::command]
+async fn add_smart_folder(index: IndexState<'_>, root: PathBuf, name: String, query: String) -> Result<find::SmartFolder> {
+    let index = index.inner().clone();
+    blocking(move || index.add_smart_folder(&root, &name, &query)).await
+}
+
+#[tauri::command]
+async fn remove_smart_folder(index: IndexState<'_>, id: i64) -> Result<()> {
+    let index = index.inner().clone();
+    blocking(move || index.remove_smart_folder(id)).await
+}
+
 /// Run a SQL query over the files of a project.
 #[tauri::command]
 async fn run_query(state: State<'_>, root: PathBuf, sql: String) -> Result<DatasetInfo> {
@@ -225,7 +270,14 @@ pub fn run() {
             project_graph,
             run_query,
             view_dataset,
-            watch_folder
+            watch_folder,
+            find_files,
+            get_note,
+            set_note,
+            list_tags,
+            list_smart_folders,
+            add_smart_folder,
+            remove_smart_folder
         ])
         .run(tauri::generate_context!())
         .expect("error while running frds");

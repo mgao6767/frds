@@ -28,6 +28,8 @@ import DataView from "./components/DataView";
 import MetaView from "./components/MetaView";
 import TextView from "./components/TextView";
 import VariableSearch from "./components/VariableSearch";
+import NotesBar from "./components/NotesBar";
+import SmartFolders from "./components/SmartFolders";
 
 const LAST_FOLDER = "frds.lastFolder";
 
@@ -81,6 +83,7 @@ export default function App() {
   const [view, setView] = useState<"files" | "lineage" | "query">("files");
   // How many times each file (lower-case path) changed on disk while open.
   const [reloads, setReloads] = useState<Record<string, number>>({});
+  const [tagsVersion, setTagsVersion] = useState(0);
   const [alerts, setAlerts] = useState<{ path: string; scripts: number; outputs: number }[]>([]);
 
   useEffect(() => {
@@ -240,7 +243,7 @@ export default function App() {
             <div className="sidebar-search">
               <input
                 className="search"
-                placeholder="Find datasets by variable, e.g. permno ret"
+                placeholder="Find: permno ret · tag:crsp · writes:clean · text:leverage"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => e.key === "Escape" && setQuery("")}
@@ -254,9 +257,15 @@ export default function App() {
                 query={query}
                 indexVersion={indexVersion}
                 selected={selected?.path ?? null}
-                onOpen={(path) => select(datasetEntry(path))}
+                onOpen={(hit) => {
+                  if (hit.kind === "dataset") select(datasetEntry(hit.path));
+                  else if (hit.kind === "script") select(scriptEntry(hit.path), hit.snippets[0]?.line ?? null);
+                  else select({ ...scriptEntry(hit.path), kind: "other" });
+                }}
               />
-            ) : (
+            ) : null}
+            <SmartFolders root={root} query={query} onQuery={setQuery} version={tagsVersion} />
+            {!query.trim() && (
               <>
                 <div className="sidebar-title" title={root}>
                   {folderName}
@@ -270,12 +279,15 @@ export default function App() {
             {selected?.kind === "data" &&
               (() => {
                 const links = (
-                  <DatasetLinksBar
-                    root={root}
-                    path={selected.path}
-                    indexVersion={indexVersion}
-                    onOpenScript={(path, line) => select(scriptEntry(path), line)}
-                  />
+                  <>
+                    <DatasetLinksBar
+                      root={root}
+                      path={selected.path}
+                      indexVersion={indexVersion}
+                      onOpenScript={(path, line) => select(scriptEntry(path), line)}
+                    />
+                    <NotesBar path={selected.path} onSaved={() => setTagsVersion((v) => v + 1)} />
+                  </>
                 );
                 // Reopen the file when it changes on disk.
                 const version = reloads[selected.path.toLowerCase()] ?? 0;
@@ -293,6 +305,7 @@ export default function App() {
                 indexVersion={indexVersion}
                 focusLine={focusLine}
                 onOpenDataset={(path) => select(datasetEntry(path))}
+                extra={<NotesBar path={selected.path} onSaved={() => setTagsVersion((v) => v + 1)} />}
               />
             )}
             {selected?.kind === "text" && (

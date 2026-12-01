@@ -825,3 +825,98 @@ code {
   gap: 8px;
   margin-top: 6px;
 }
+
+.hit-path {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.hit-snippet {
+  font-size: 11px;
+  color: var(--fg);
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag {
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--bg-hover);
+  color: var(--fg);
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+button.tag {
+  cursor: pointer;
+}
+
+.tag.active {
+  border-color: var(--accent);
+}
+
+.tag-remove {
+  border: none;
+  background: none;
+  padding: 0 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.smart-row .tag-remove {
+  margin-left: auto;
+  visibility: hidden;
+}
+
+.smart-row:hover .tag-remove {
+  visibility: visible;
+}
+
+.tag-cloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 2px 12px 8px;
+}
+
+.smart-save {
+  padding: 4px 8px;
+}
+
+.notes-bar {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-alt);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tag-input {
+  font: inherit;
+  font-size: 12px;
+  width: 100px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0 8px;
+}
+
+.note-input {
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  min-height: 48px;
+  resize: vertical;
+}

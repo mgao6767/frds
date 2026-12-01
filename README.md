@@ -19,11 +19,13 @@ Early development. What works now:
 - Run SQL over the project's files in the Query tab, for example `SELECT * FROM 'raw/crsp_*.parquet'`, or join two files to check merge keys before writing the merge in code. Queries can only read data.
 - Search every dataset in the folder by variable name or label, including Stata (.dta), SPSS (.sav, .zsav) and Excel files. `permno ret` finds the datasets that have both. Indexing reads only file headers, except for Excel workbooks, which are read whole, and it re-reads only files that changed.
 - See which scripts create and use each dataset. frds reads Stata do-files, Python scripts, Jupyter notebooks and R scripts and finds the files they read and write (`use`, `merge`, `save`, `pd.read_csv`, `to_parquet`, `fread`, `saveRDS` and many more). A script's view lists its inputs and outputs, flags the ones that don't exist, and marks the lines that touch files.
+- Find files with one search box. Plain words match variable names and labels; `tag:crsp` finds tagged files, `reads:raw` and `writes:clean` find scripts by what they read and write, and `text:leverage` searches the text of scripts and notes. Terms combine, and a search can be saved as a smart folder.
+- Tag any dataset or script and keep notes on it. Tags and notes are stored with the index on your machine, not in the project folder.
 - Follow the data through the project in the Lineage view, a graph from raw data through scripts to tables and figures. Click a file to see what depends on it ("if this changes, 2 scripts and 3 outputs are affected") and what it depends on. The view also lists broken links (scripts reading files that don't exist) and orphans (datasets no script uses).
 
 frds works out paths from literal strings, Stata globals, locals and `cd`, simple Python and R variables, `os.path.join`, `pathlib`, `file.path` and `here()`. If it can't resolve a path fully, for example a `global root` pointing at a co-author's Dropbox, it links on the trailing folder and file name and marks the link as uncertain. Stata `tempfile`s are ignored.
 
-Not done yet: SAS files, row previews for Stata, SPSS and Excel (their variables are shown), SQL and Julia scripts, and smart folders and tags.
+Not done yet: SAS files, row previews for Stata, SPSS and Excel (their variables are shown), SQL and Julia scripts, and semantic search (search is by words, not meaning).
 
 The index lives in the app's data folder, not in your project. frds watches the open folder and re-indexes files as they change. When a dataset that other files depend on changes, it tells you how many scripts and outputs are affected, and an open file reloads.
 

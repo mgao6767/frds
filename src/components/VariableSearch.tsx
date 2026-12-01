@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { DatasetHit, errorMessage, relativePath, searchVariables } from "../api";
+import { errorMessage, FileHit, findFiles, relativePath } from "../api";
 
 interface Props {
   root: string;
@@ -7,17 +7,18 @@ interface Props {
   /** Changes whenever the index is updated, so results are refreshed. */
   indexVersion: number;
   selected: string | null;
-  onOpen: (path: string) => void;
+  onOpen: (hit: FileHit) => void;
 }
 
+/** Files matching a search: variable names plus tag:, reads:, writes: and text: terms. */
 export default function VariableSearch({ root, query, indexVersion, selected, onOpen }: Props) {
-  const [hits, setHits] = useState<DatasetHit[] | null>(null);
+  const [hits, setHits] = useState<FileHit[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
     const timer = setTimeout(() => {
-      searchVariables(root, query)
+      findFiles(root, query)
         .then((h) => {
           if (!live) return;
           setHits(h);
@@ -36,36 +37,64 @@ export default function VariableSearch({ root, query, indexVersion, selected, on
   if (hits.length === 0)
     return (
       <div className="tree-note">
-        No dataset has every variable in “{query}”. Use <code>*</code> for patterns, e.g. <code>ret*</code>.
+        Nothing matches every term of “{query}”. Plain words match variable names and labels (<code>ret*</code> for
+        patterns). Also try <code>tag:</code>, <code>reads:</code>, <code>writes:</code> and <code>text:</code>.
       </div>
     );
 
   return (
     <div className="hits">
       <div className="hits-count muted">
-        {hits.length === 500 ? "500+" : hits.length} dataset{hits.length === 1 ? "" : "s"}
+        {hits.length === 500 ? "500+" : hits.length} file{hits.length === 1 ? "" : "s"}
       </div>
       {hits.map((h) => (
         <div
           key={h.path}
           className={`hit${selected === h.path ? " selected" : ""}`}
-          onClick={() => onOpen(h.path)}
+          onClick={() => onOpen(h)}
           title={h.path}
         >
-          <div className="hit-path">{relativePath(root, h.path)}</div>
-          <div className="hit-meta muted">
-            {h.format}
-            {h.rows !== null && ` · ${h.rows.toLocaleString()} rows`} · {h.variableCount} variables
-          </div>
-          <div className="hit-vars">
-            {h.matches.slice(0, 8).map((v) => (
-              <span key={v.name} className="chip" title={v.label ?? undefined}>
-                {v.name}
-                {v.label && <span className="chip-label"> {v.label}</span>}
+          <div className="hit-path">
+            {relativePath(root, h.path)}
+            {h.kind !== "file" && (
+              <span className={`badge badge-${h.kind === "dataset" ? "data" : "code"}`}>
+                {h.kind === "dataset" ? "data" : "code"}
               </span>
-            ))}
-            {h.matches.length > 8 && <span className="muted">+{h.matches.length - 8} more</span>}
+            )}
           </div>
+          {h.kind === "dataset" && (
+            <div className="hit-meta muted">
+              {h.format}
+              {h.rows !== null && ` · ${h.rows.toLocaleString()} rows`}
+              {h.variableCount !== null && ` · ${h.variableCount} variables`}
+            </div>
+          )}
+          {h.matches.length > 0 && (
+            <div className="hit-vars">
+              {h.matches.slice(0, 8).map((v) => (
+                <span key={v.name} className="chip" title={v.label ?? undefined}>
+                  {v.name}
+                  {v.label && <span className="chip-label"> {v.label}</span>}
+                </span>
+              ))}
+              {h.matches.length > 8 && <span className="muted">+{h.matches.length - 8} more</span>}
+            </div>
+          )}
+          {h.snippets.map((s, i) => (
+            <div key={i} className="hit-snippet mono">
+              {s.line !== null && <span className="muted">{s.line}: </span>}
+              {s.text}
+            </div>
+          ))}
+          {h.tags.length > 0 && (
+            <div className="hit-vars">
+              {h.tags.map((t) => (
+                <span key={t} className="tag">
+                  #{t}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       ))}
     </div>

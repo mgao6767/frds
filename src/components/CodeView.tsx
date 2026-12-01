@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { ReactNode, useEffect, useMemo, useState } from "react";
 import { Entry, FileUse, relativePath, ScriptLinks, scriptLinks } from "../api";
 import TextView from "./TextView";
 
@@ -8,6 +8,7 @@ interface Props {
   indexVersion: number;
   focusLine: number | null;
   onOpenDataset: (path: string) => void;
+  extra?: ReactNode;
 }
 
 function FileList({
@@ -54,7 +55,7 @@ function FileList({
 }
 
 /** A script with the files it reads and writes. */
-export default function CodeView({ root, entry, indexVersion, focusLine, onOpenDataset }: Props) {
+export default function CodeView({ root, entry, indexVersion, focusLine, onOpenDataset, extra }: Props) {
   const [links, setLinks] = useState<ScriptLinks | null>(null);
   const [line, setLine] = useState<number | null>(focusLine);
 
@@ -95,6 +96,7 @@ export default function CodeView({ root, entry, indexVersion, focusLine, onOpenD
           )}
         </div>
       </div>
+      {extra}
       <div className="data-body">
         <TextView entry={entry} marks={marks} focusLine={line} />
         {links && (links.reads.length > 0 || links.writes.length > 0) && (

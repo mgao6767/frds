@@ -246,3 +246,34 @@ export function downstreamCounts(g: ProjectGraph, ids: string[]): Map<string, { 
   }
   return out;
 }
+
+export interface FileHit {
+  path: string;
+  kind: "dataset" | "script" | "file";
+  format: string | null;
+  rows: number | null;
+  variableCount: number | null;
+  matches: Variable[];
+  snippets: { line: number | null; text: string }[];
+  tags: string[];
+}
+
+export interface Note {
+  tags: string[];
+  note: string;
+}
+
+export interface SmartFolder {
+  id: number;
+  name: string;
+  query: string;
+}
+
+export const findFiles = (root: string, query: string) => invoke<FileHit[]>("find_files", { root, query });
+export const getNote = (path: string) => invoke<Note>("get_note", { path });
+export const setNote = (path: string, note: Note) => invoke<Note>("set_note", { path, note });
+export const listTags = (root: string) => invoke<[string, number][]>("list_tags", { root });
+export const listSmartFolders = (root: string) => invoke<SmartFolder[]>("list_smart_folders", { root });
+export const addSmartFolder = (root: string, name: string, query: string) =>
+  invoke<SmartFolder>("add_smart_folder", { root, name, query });
+export const removeSmartFolder = (id: number) => invoke<void>("remove_smart_folder", { id });

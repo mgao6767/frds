@@ -54,6 +54,19 @@ CREATE TABLE IF NOT EXISTS refs (
 );
 CREATE INDEX IF NOT EXISTS refs_name ON refs(name_key);
 CREATE INDEX IF NOT EXISTS refs_script ON refs(script_id);
+CREATE TABLE IF NOT EXISTS notes (
+    path TEXT PRIMARY KEY,
+    tags TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    updated INTEGER
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS texts USING fts5(path UNINDEXED, kind UNINDEXED, body, tokenize='porter unicode61');
+CREATE TABLE IF NOT EXISTS smart_folders (
+    id INTEGER PRIMARY KEY,
+    root TEXT NOT NULL,
+    name TEXT NOT NULL,
+    query TEXT NOT NULL
+);
 ";
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -81,7 +94,7 @@ pub struct DatasetHit {
 }
 
 pub struct Index {
-    db: Mutex<Connection>,
+    pub(crate) db: Mutex<Connection>,
 }
 
 /// Folders that never hold project data worth indexing.
@@ -188,6 +201,7 @@ impl Index {
             for p in &gone {
                 tx.execute("DELETE FROM datasets WHERE path = ?1", [p])?;
                 tx.execute("DELETE FROM scripts WHERE path = ?1", [p])?;
+                tx.execute("DELETE FROM texts WHERE path = ?1 AND kind = 'script'", [p])?;
             }
             tx.commit()?;
             summary.removed = gone.len() as u64;
@@ -243,7 +257,12 @@ impl Index {
             params![path.to_string_lossy(), size, mtime, source.as_ref().err()],
         )?;
         let id = tx.last_insert_rowid();
+        tx.execute("DELETE FROM texts WHERE path = ?1 AND kind = 'script'", [path.to_string_lossy()])?;
         if let Ok(src) = &source {
+            tx.execute(
+                "INSERT INTO texts (path, kind, body) VALUES (?1, 'script', ?2)",
+                params![path.to_string_lossy(), src],
+            )?;
             let mut stmt = tx.prepare(
                 "INSERT INTO refs (script_id, access, line, target, base, partial, name_key)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
