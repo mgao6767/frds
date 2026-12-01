@@ -385,6 +385,10 @@ button.link {
   overflow: auto;
 }
 
+.text-view:focus {
+  outline: none;
+}
+
 .text-view pre {
   margin: 0;
   padding: 8px 0;

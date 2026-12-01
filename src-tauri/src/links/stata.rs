@@ -208,13 +208,14 @@ fn using_only(ws: &[String]) -> Vec<String> {
     ws.iter().position(|w| w == "using").and_then(|p| ws.get(p + 1)).cloned().into_iter().collect()
 }
 
-/// Stata adds `.dta` when a data file is named without an extension.
-fn with_dta(f: String) -> String {
+/// Stata adds an extension, such as `.dta` to a data file, when a file is
+/// named without one.
+fn with_ext(f: String, ext: &str) -> String {
     let name = f.rsplit(['/', '\\']).next().unwrap_or(&f);
     if name.contains('.') {
         f
     } else {
-        format!("{f}.dta")
+        format!("{f}.{ext}")
     }
 }
 
@@ -392,7 +393,8 @@ pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
             continue;
         }
 
-        let (files, access, add_dta): (Vec<String>, Access, bool) = if first == "cd" {
+        // The files, how they are used, and the extension Stata adds when there is none.
+        let (files, access, ext): (Vec<String>, Access, Option<&str>) = if first == "cd" {
             if let Some(dir) = rest.first() {
                 let (dir, _) = expand(&unquote(dir), &macros);
                 base = Some(match &base {
@@ -401,28 +403,31 @@ pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
                 });
             }
             continue;
+        } else if matches!(first, "do" | "run" | "include") {
+            // Running another do-file reads it.
+            (before_comma(rest).iter().take(1).cloned().collect(), Access::Read, Some("do"))
         } else if is_abbrev(first, "use", 1) {
-            (using_or_first(rest, false), Access::Read, true)
+            (using_or_first(rest, false), Access::Read, Some("dta"))
         } else if is_abbrev(first, "append", 2) {
             // append using a b c
-            (using_or_first(rest, true), Access::Read, true)
+            (using_or_first(rest, true), Access::Read, Some("dta"))
         } else if is_abbrev(first, "merge", 3) || first == "joinby" || first == "cross" {
-            (using_only(rest), Access::Read, true)
+            (using_only(rest), Access::Read, Some("dta"))
         } else if is_abbrev(first, "save", 2) || first == "saveold" {
-            (before_comma(rest).iter().take(1).cloned().collect(), Access::Write, true)
+            (before_comma(rest).iter().take(1).cloned().collect(), Access::Write, Some("dta"))
         } else if first == "import" && rest.len() > 1 {
-            (using_or_first(&rest[1..], false), Access::Read, false)
+            (using_or_first(&rest[1..], false), Access::Read, None)
         } else if first == "export" && rest.len() > 1 {
-            (using_only(&rest[1..]), Access::Write, false)
+            (using_only(&rest[1..]), Access::Write, None)
         } else if matches!(first, "insheet" | "infile" | "infix") {
-            (using_only(rest), Access::Read, false)
+            (using_only(rest), Access::Read, None)
         } else if matches!(first, "outsheet" | "esttab" | "estout" | "outreg2" | "outreg" | "texsave" | "putdocx") {
-            (using_only(rest), Access::Write, false)
+            (using_only(rest), Access::Write, None)
         } else if matches!(
             (first, rest.first().map(|s| s.as_str())),
             ("graph" | "gr", Some("export")) | ("putexcel", Some("set")) | ("log", Some("using"))
         ) {
-            (before_comma(&rest[1..]).iter().take(1).cloned().collect(), Access::Write, false)
+            (before_comma(&rest[1..]).iter().take(1).cloned().collect(), Access::Write, None)
         } else {
             continue;
         };
@@ -432,7 +437,10 @@ pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
                 continue;
             }
             let (target, partial) = expand(&unquote(&f), &macros);
-            let target = if add_dta { with_dta(target) } else { target };
+            let target = match ext {
+                Some(e) => with_ext(target, e),
+                None => target,
+            };
             out.push(FileRef { access, line, target, base: base.clone(), partial });
         }
     }
@@ -445,6 +453,19 @@ mod tests {
 
     fn found(src: &str) -> Vec<(Access, u32, String, bool)> {
         extract(src).into_iter().map(|r| (r.access, r.line, r.target, r.partial)).collect()
+    }
+
+    #[test]
+    fn runs_other_do_files() {
+        let src = "do \"code/clean\"\nqui run lib/winsor.ado, nostop\ninclude settings.doh\ndoedit x.do\n";
+        assert_eq!(
+            found(src),
+            [
+                (Access::Read, 1, "code/clean.do".into(), false),
+                (Access::Read, 2, "lib/winsor.ado".into(), false),
+                (Access::Read, 3, "settings.doh".into(), false),
+            ]
+        );
     }
 
     #[test]

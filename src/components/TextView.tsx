@@ -1,5 +1,7 @@
-import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Entry, errorMessage, readText, TextPreview } from "../api";
+import { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { definitions, Entry, errorMessage, readText, TextPreview } from "../api";
+import { useContextMenu } from "../shell/ContextMenu";
+import { useProject } from "../shell/project";
 import { highlight, languageOf, loadPlugins } from "../plugins/host";
 import type { Token } from "../plugins/types";
 
@@ -14,6 +16,48 @@ interface Props {
 }
 
 const NONE: string[] = [];
+
+const KIND_WORDS: Record<string, string> = {
+  function: "function",
+  class: "class",
+  program: "program",
+  table: "table",
+  column: "sets",
+  change: "changes",
+};
+
+const IDENT = /^[\p{L}_][\p{L}\p{N}_]*$/u;
+const IDENT_CHAR = /[\p{L}\p{N}_]/u;
+
+/** The name around `offset` in `line`, if there is one. */
+function nameAround(line: string, offset: number): string | null {
+  let s = offset;
+  let e = offset;
+  while (s > 0 && IDENT_CHAR.test(line[s - 1])) s--;
+  while (e < line.length && IDENT_CHAR.test(line[e])) e++;
+  const w = line.slice(s, e);
+  return IDENT.test(w) ? w : null;
+}
+
+/** The name under the pointer in a text view. */
+function nameAt(container: HTMLElement, x: number, y: number): string | null {
+  const pos = document.caretRangeFromPoint?.(x, y);
+  if (!pos) return null;
+  const node = pos.startContainer;
+  const el = node.nodeType === Node.TEXT_NODE ? node.parentElement : (node as Element);
+  const text = el?.closest(".line-text");
+  if (!text || !container.contains(text)) return null;
+  const before = document.createRange();
+  before.setStart(text, 0);
+  before.setEnd(node, pos.startOffset);
+  return nameAround(text.textContent ?? "", before.toString().length);
+}
+
+/** The selected text, if it is one name. */
+function selectedName(): string | null {
+  const s = window.getSelection()?.toString().trim() ?? "";
+  return IDENT.test(s) ? s : null;
+}
 
 /** Where the words occur in a line, as [start, end) pairs. */
 function matches(text: string, re: RegExp | null): [number, number][] {
@@ -76,6 +120,56 @@ export default function TextView({ entry, marks, focusLine, find = NONE }: Props
   const [words, setWords] = useState(find);
   const [current, setCurrent] = useState(0);
   const container = useRef<HTMLDivElement>(null);
+  const { openFile, openPage, openSearch, notify, show } = useProject();
+  const menu = useContextMenu();
+  const isCode = entry.kind === "code";
+
+  /** Open where `name` is defined: the only place, or a choice of several. */
+  const goToDefinition = async (name: string, x: number, y: number) => {
+    const sites = await definitions(name, entry.path).catch(() => []);
+    if (sites.length === 0) notify(`No definition of ${name} found in the project`);
+    else if (sites.length === 1) openFile(sites[0].path, { line: sites[0].line });
+    else
+      menu.show(
+        new MouseEvent("contextmenu", { clientX: x, clientY: y }),
+        sites.map((d) => ({
+          label: `${KIND_WORDS[d.kind] ?? d.kind} ${d.name}  ${show(d.path)}:${d.line}`,
+          onClick: () => openFile(d.path, { line: d.line }),
+        })),
+      );
+  };
+
+  const onClick = (e: ReactMouseEvent) => {
+    if (!isCode || !(e.ctrlKey || e.metaKey) || !container.current) return;
+    const name = nameAt(container.current, e.clientX, e.clientY);
+    if (!name) return;
+    e.preventDefault();
+    goToDefinition(name, e.clientX, e.clientY);
+  };
+
+  const onContextMenu = (e: ReactMouseEvent) => {
+    if (!isCode || !container.current) return;
+    const name = selectedName() ?? nameAt(container.current, e.clientX, e.clientY);
+    if (!name) return;
+    const { clientX: x, clientY: y } = e;
+    menu.show(e, [
+      { label: `Go to definition of ${name}`, shortcut: "F12", onClick: () => goToDefinition(name, x, y) },
+      { label: `Show ${name} in lineage`, onClick: () => openPage("lineage", `column:${name}`) },
+      { label: `Search the project for ${name}`, onClick: () => openSearch(name) },
+      ...(window.getSelection()?.toString()
+        ? ["separator" as const, { label: "Copy", onClick: () => navigator.clipboard.writeText(window.getSelection()?.toString() ?? "") }]
+        : []),
+    ]);
+  };
+
+  const onKeyDown = (e: ReactKeyboardEvent) => {
+    if (!isCode || e.key !== "F12") return;
+    const name = selectedName();
+    if (!name) return;
+    e.preventDefault();
+    const r = window.getSelection()?.getRangeAt(0).getBoundingClientRect();
+    goToDefinition(name, r?.left ?? 0, r?.bottom ?? 0);
+  };
 
   const findKey = find.join(" ");
   useEffect(() => {
@@ -148,7 +242,15 @@ export default function TextView({ entry, marks, focusLine, find = NONE }: Props
           </button>
         </div>
       )}
-      <div className="text-view" ref={container}>
+      <div
+        className={`text-view${isCode ? " code-names" : ""}`}
+        ref={container}
+        tabIndex={-1}
+        onClick={onClick}
+        onContextMenu={onContextMenu}
+        onKeyDown={onKeyDown}
+        title={isCode ? "Ctrl+click a name, or select it and press F12, to go to its definition" : undefined}
+      >
         <pre>
           {lines.map((line, i) => {
             const n = i + 1;
@@ -159,7 +261,7 @@ export default function TextView({ entry, marks, focusLine, find = NONE }: Props
             return (
               <div key={i} className={cls} data-line={n}>
                 <span className="lineno">{n}</span>
-                <span>{hits[i].length ? renderLine(line, hits[i], first) : line.map((t, j) => (t.kind === "plain" ? t.text : <span key={j} className={`tok-${t.kind}`}>{t.text}</span>))}</span>
+                <span className="line-text">{hits[i].length ? renderLine(line, hits[i], first) : line.map((t, j) => (t.kind === "plain" ? t.text : <span key={j} className={`tok-${t.kind}`}>{t.text}</span>))}</span>
               </div>
             );
           })}

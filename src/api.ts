@@ -245,6 +245,16 @@ export interface ProjectGraph {
 
 export const projectGraph = () => invoke<ProjectGraph>("project_graph");
 
+export interface DefSite {
+  path: string;
+  line: number;
+  kind: Definition["kind"];
+  name: string;
+}
+
+/** Where a name is defined in the project, nearest to the script `from` first. */
+export const definitions = (name: string, from: string | null) => invoke<DefSite[]>("definitions", { name, from });
+
 export interface ColumnTouch {
   script: string;
   line: number;

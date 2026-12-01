@@ -18,7 +18,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from driver import App  # noqa: E402
-from shell_test import active_tab, invoke, invoke_error, menu, root_title, tab_titles, tree_click  # noqa: E402
+from shell_test import CTRL, active_tab, invoke, invoke_error, menu, root_title, tab_titles, tree_click  # noqa: E402
 
 BODY = ".pane.focused .tab-body:not([hidden]), .pane:only-child .tab-body:not([hidden])"
 
@@ -340,6 +340,31 @@ def run(app, demo, shared):
         "[...document.querySelectorAll('.tab-body:not([hidden]) .def-item')].some(d => d.innerText.includes('leverage') && d.innerText.includes('line 7'))", 20))
     app.js("[...document.querySelectorAll('.tab-body:not([hidden]) .def-item')].find(d => d.innerText.includes('leverage')).click()")
     c("and clicking one goes to its line", app.wait("!!document.querySelector('.tab-body:not([hidden]) .line.focus[data-line=\"7\"]')"))
+    # Go to definition: Ctrl+click a name in one script opens where another sets it.
+    tree_click(app, "04_tables.do", double=True)
+    word_at = """(() => {
+        const l = [...document.querySelectorAll('.tab-body:not([hidden]) .line-text')].find(l => l.innerText.includes('reg leverage'));
+        if (!l) return null;
+        const w = document.createTreeWalker(l, NodeFilter.SHOW_TEXT);
+        for (let n = w.nextNode(); n; n = w.nextNode()) {
+            const i = n.data.indexOf('leverage');
+            if (i >= 0) { const r = document.createRange(); r.setStart(n, i + 2); r.setEnd(n, i + 3);
+                          const b = r.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }
+        }
+        return null; })()"""
+    app.wait(f"!!{word_at}", 20)
+    x, y = app.js(word_at)
+    for kind in ("mousePressed", "mouseReleased"):
+        app.cdp("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1, "modifiers": CTRL})
+    c("Ctrl+click on a name goes to where it is set", app.wait(
+        "document.querySelector('.tab.active .tab-title')?.innerText === '01_clean.do' && !!document.querySelector('.tab-body:not([hidden]) .line.focus[data-line=\"7\"]')", 20))
+    tree_click(app, "04_tables.do", double=True)
+    app.wait(f"!!{word_at}", 20)
+    x, y = app.js(word_at)
+    app.mouse(x, y, button="right")
+    c("right-click on a name offers to go to its definition", app.wait(
+        "[...document.querySelectorAll('.context-menu button, .context-menu [role=menuitem], .context-menu div')].some(b => b.innerText.startsWith('Go to definition of leverage'))", 10))
+    app.key(".context-menu", "Escape")
     app.type(".toolbar-search", "var:permno")
     app.key(".toolbar-search", "Enter")
     app.wait("[...document.querySelectorAll('.hit strong')].some(s => s.innerText === 'crsp_msf.csv')", 20)

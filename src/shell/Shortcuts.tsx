@@ -10,6 +10,7 @@ const SHORTCUTS: [string, string][] = [
   ["Ctrl+Shift+Q", "Query"],
   ["Ctrl+Shift+C", "Copy the path of the open file"],
   ["F5", "Rescan the project"],
+  ["F12 or Ctrl+click", "Go to where the selected name is defined, in a script"],
   ["Ctrl+= / Ctrl+- / Ctrl+0", "Larger, smaller and normal text"],
   ["Ctrl+,", "Settings"],
   ["Arrow keys, Enter", "Move through the file tree and open files"],

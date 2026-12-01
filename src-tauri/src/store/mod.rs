@@ -8,9 +8,11 @@
 mod graph;
 mod search;
 mod columns;
+mod definitions;
 
 pub use graph::{DatasetLinks, ProjectGraph, ScriptLinks, UnresolvedVar};
 pub use columns::ColumnLineage;
+pub use definitions::DefSite;
 pub use search::{Duplicates, Hit, VariableUse};
 
 use std::collections::{HashMap, HashSet};
