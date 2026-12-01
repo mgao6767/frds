@@ -34,6 +34,8 @@ Paths are worked out from literal strings, Stata globals, locals and `cd`, and s
 
 **Watch the project.** frds re-indexes files as they change. When a dataset that other files depend on changes, it says how many scripts and outputs are affected. The status bar shows Python, Stata, R and Julia jobs running in the folder, with their run time and memory, and free disk space. A system notification tells you when a job finishes, and a tray icon stays available while frds runs.
 
+**Languages.** frds is in English and Simplified Chinese (简体中文), following the computer's language or the one chosen in Settings: the window, the menu bar, messages and the shipped viewers. Translating into another language is described in [docs/translating.md](docs/translating.md).
+
 **Plugins.** Viewers and syntax highlighting are plugins, shipped with the app and updatable on their own: a newer plugin placed in the plugin folder replaces the shipped one without reinstalling frds. See [docs/plugins.md](docs/plugins.md).
 
 ## Not done yet
@@ -63,7 +65,10 @@ npx tauri build --debug --no-bundle
 python -X utf8 e2e/shell_test.py src-tauri/target/debug/frds.exe <scratch-folder>
 python -X utf8 e2e/features_test.py src-tauri/target/debug/frds.exe <scratch-folder>
 python -X utf8 e2e/menu_test.py src-tauri/target/debug/frds.exe <scratch-folder>
+python -X utf8 e2e/language_test.py src-tauri/target/debug/frds.exe <scratch-folder>
 ```
+
+`node scripts/i18n-check.mjs` lists any interface text that is not translated; see [docs/translating.md](docs/translating.md).
 
 Rust tests:
 

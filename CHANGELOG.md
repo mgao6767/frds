@@ -5,6 +5,7 @@ frds follows [semantic versioning](https://semver.org). The version is set in `p
 ## 0.2.0 (in progress)
 
 - frds is read-only: editing datasets is removed for now.
+- English and Simplified Chinese (简体中文). The language follows the computer, or is chosen in Settings ▸ Appearance; it covers the window, the menu bar, notifications, error messages and the shipped viewers, and switches without a restart. Errors from Windows or DuckDB are shown as the system words them.
 - Projects hold several folders, anywhere on disk, and frds remembers them.
 - Tabs with preview tabs, back and forward history, reopening closed tabs, breadcrumbs and a folder details view.
 - A menu bar, keyboard shortcuts, a status bar and a Settings page.

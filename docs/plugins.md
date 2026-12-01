@@ -73,6 +73,10 @@ Web workers must be started from the app's own origin. Fetch the worker script w
 
 `registerHighlighter({ id, languages, extensions, highlight })`. `extensions` maps file extensions to language names (`{ "py": "python" }`); `highlight(text, language)` returns one array of `{ text, kind }` tokens per line, where `kind` is `comment`, `string`, `number`, `keyword` or `plain`.
 
+### The language frds shows
+
+`ctx.locale` is the language of frds's interface, such as `en` or `zh-CN` (added in 0.2.0; treat a missing value as `en`). A viewer with words of its own, such as button labels, should show them in that language when it has them, and in English otherwise.
+
 ### Highlighting what a search found
 
 `ctx.find` holds the words of the search that opened the file (lower case, possibly empty; treat a missing value as empty, since it was added in 0.2.0). A viewer that can show them should, and can return `setFind(words)` on its handle to be told when they change.
