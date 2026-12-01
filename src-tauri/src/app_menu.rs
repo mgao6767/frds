@@ -29,6 +29,7 @@ fn build<R: Runtime>(app: &AppHandle<R>, library: &Library) -> tauri::Result<Men
         .item(&item("new-project", &t!("menu.new-project"), Some("CmdOrCtrl+Shift+N"))?)
         .item(&projects.build()?)
         .item(&item("add-folder", &t!("menu.add-folder"), None)?)
+        .item(&item("close-project", &t!("menu.close-project"), None)?)
         .separator()
         .item(&item("close-tab", &t!("menu.close-tab"), Some("CmdOrCtrl+W"))?)
         .item(&item("reopen-tab", &t!("menu.reopen-tab"), Some("CmdOrCtrl+Shift+T"))?)

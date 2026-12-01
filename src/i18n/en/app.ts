@@ -42,14 +42,21 @@ export const app = {
 
   // Welcome
   "app.welcome.tagline": "Browse a research project's datasets, code and papers, and see how they connect.",
-  "app.welcome.projects": "Projects",
+  "app.welcome.projects": "Recent projects",
+  /** When a project was last opened, on the welcome screen. */
+  "app.welcome.opened": (when: string) => `Opened ${when}`,
   "app.welcome.noFolders": "No folders",
   "app.welcome.folders": (n: number) => `${formatNumber(n)} folders`,
-  "app.welcome.forgetHint": "Forget this project (its files are not touched)",
+  "app.welcome.forgetHint": "Remove this project from the list",
   "app.welcome.forget": "Forget",
   "app.welcome.newProject": "New project from a folder…",
-  "app.welcome.about":
-    "A project can hold several folders, for example code on one drive and data on another. frds only reads them: it never changes, moves or deletes your files.",
+  "app.welcome.about": "A project can hold several folders, for example code on one drive and data on another.",
+
+  // About
+  "app.about.edition": "Lite",
+  "app.about.purpose": "frds is a desktop app for finding your way around research projects: browse datasets, code and papers, search across them, and see which scripts read and write which files.",
+  "app.about.licence": "frds Lite is free and open source under the MIT licence, and is provided as is, without warranty.",
+  "app.about.close": "Close",
 
   // Status bar
   "app.status.paused": "Indexing paused",

@@ -19,6 +19,10 @@ export const settings = {
   "settings.showHidden": "Show hidden files",
   "settings.showHiddenHint": "Files and folders whose names start with a dot",
 
+  "settings.startup": "When frds starts",
+  "settings.startupHint": "Open the project you had open, with its tabs, or start on the welcome screen with no tabs",
+  "settings.startupRestore": "Pick up where I left off",
+  "settings.startupFresh": "Start fresh",
   "settings.tabs": "Tabs",
   "settings.previewTabs": "Preview tabs",
   "settings.previewTabsHint": "A single click shows a file in a tab that the next single click replaces",
@@ -76,10 +80,8 @@ export const settings = {
   "settings.pluginFolderHint": "Plugins are copied here",
 
   "settings.about": "About",
-  "settings.aboutText":
-    "A read-only file browser for research projects: datasets, code, papers and how they connect. frds never changes your files.",
   "settings.thirdParty":
-    "Third-party: DuckDB (MIT), pdf.js (Apache 2.0), marked (MIT), DOMPurify (Apache 2.0), Material Icon Theme icons (MIT), Glide Data Grid (MIT), React Flow (MIT).",
+    "Built with open-source software: Tauri (MIT or Apache 2.0), DuckDB (MIT), SQLite (public domain), tree-sitter and its grammars (MIT), Apache Arrow (Apache 2.0), calamine (MIT), pdf.js (Apache 2.0), highlight.js (BSD 3-Clause), marked (MIT), DOMPurify (Apache 2.0), React (MIT), Glide Data Grid (MIT), React Flow (MIT) and Material Icon Theme icons (MIT).",
 
   // Path variables
   "settings.pathVarPick": (name: string) => `What folder does ${name} stand for?`,

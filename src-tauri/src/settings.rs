@@ -53,9 +53,22 @@ pub enum CloudFiles {
     Open,
 }
 
+/// What frds shows when it starts.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Startup {
+    /// The project that was open when frds quit, with its tabs.
+    #[default]
+    Restore,
+    /// The welcome screen, and projects open with no tabs.
+    Fresh,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
+    /// What frds shows when it starts.
+    pub startup: Startup,
     // Appearance
     pub language: Language,
     pub theme: Theme,
@@ -93,6 +106,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            startup: Startup::Restore,
             language: Language::System,
             theme: Theme::System,
             font_size: 13,

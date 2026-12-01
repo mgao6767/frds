@@ -114,6 +114,7 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("menu.open-project", "Open Project", "打开项目"),
     ("menu.no-projects", "No projects yet", "还没有项目"),
     ("menu.add-folder", "Add Folder to Project…", "将文件夹添加到项目…"),
+    ("menu.close-project", "Close Project", "关闭项目"),
     ("menu.close-tab", "Close Tab", "关闭标签页"),
     ("menu.reopen-tab", "Reopen Closed Tab", "重新打开关闭的标签页"),
     ("menu.settings", "Settings…", "设置…"),

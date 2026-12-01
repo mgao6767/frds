@@ -47,6 +47,8 @@ export interface Project {
   id: number;
   name: string;
   folders: string[];
+  /** When it was last opened, in seconds since 1970; 0 if never. */
+  opened: number;
 }
 
 export interface Summary {
@@ -65,7 +67,12 @@ export const listProjects = () => invoke<Project[]>("list_projects");
 export const createProject = (name: string) => invoke<Project>("create_project", { name });
 export const renameProject = (id: number, name: string) => invoke<void>("rename_project", { id, name });
 export const deleteProject = (id: number) => invoke<void>("delete_project", { id });
-export const openProject = (id: number) => invoke<{ project: Project; summary: Summary }>("open_project", { id });
+/** `tabs` are the tabs it had open last time, as `saveTabs` kept them. */
+export const openProject = (id: number) => invoke<{ project: Project; summary: Summary; tabs: string | null }>("open_project", { id });
+export const closeProject = () => invoke<void>("close_project");
+/** The project that was open when frds last quit. */
+export const lastProject = () => invoke<number | null>("last_project");
+export const saveTabs = (project: number, tabs: string) => invoke<void>("save_tabs", { project, tabs });
 export const addFolder = (project: number, path: string) => invoke<Project>("add_folder", { project, path });
 export const removeFolder = (project: number, path: string) => invoke<Project>("remove_folder", { project, path });
 export const launchTarget = () => invoke<{ project: Project; file: string | null } | null>("launch_target");
@@ -394,6 +401,8 @@ export const removeSmartFolder = (id: number) => invoke<void>("remove_smart_fold
 // --- Settings ----------------------------------------------------------------
 
 export interface Settings {
+  /** On start: the project and tabs open when frds quit, or the welcome screen. */
+  startup: "restore" | "fresh";
   language: LanguageSetting;
   theme: "system" | "light" | "dark";
   fontSize: number;

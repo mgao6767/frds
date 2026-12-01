@@ -920,3 +920,47 @@ mark.find-hit.current {
   font-size: 0.9em;
   white-space: nowrap;
 }
+
+/* About */
+
+.about-dialog {
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+}
+
+.about-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.about-body {
+  padding: 24px 28px 20px;
+  line-height: 1.5;
+}
+
+.about-icon {
+  width: 56px;
+  height: 56px;
+}
+
+.about-body h2 {
+  margin: 8px 0 12px;
+}
+
+.about-credits {
+  font-size: 12px;
+}
+
+.about-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+.welcome-opened {
+  font-size: 12px;
+}

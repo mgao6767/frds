@@ -82,6 +82,7 @@ type Action =
   | { type: "move"; from: string; id: string; to: Drop }
   | { type: "split"; group: string; id: string }
   | { type: "reset" }
+  | { type: "load"; saved: SavedTabs }
   | { type: "back" }
   | { type: "forward" }
   | { type: "reopen" }
@@ -239,6 +240,21 @@ function reducer(s: NavState, a: Action): NavState {
       const g = newGroup();
       return { groups: [g], focus: g.id, history: [], at: -1, closed: [] };
     }
+    case "load": {
+      const groups = a.saved.groups
+        .slice(0, MAX_GROUPS)
+        .map((saved) => {
+          const g = newGroup();
+          const tabs = saved.tabs.filter((l) => KINDS.includes(l.kind)).map((l) => ({ ...l, id: `t${++seq}`, preview: false, nonce: 0 }));
+          return { ...g, tabs, active: (tabs[saved.active] ?? tabs[0])?.id ?? null };
+        })
+        .filter((g) => g.tabs.length);
+      if (!groups.length) return reducer(s, { type: "reset" });
+      const focus = groups[Math.min(a.saved.focus, groups.length - 1)] ?? groups[0];
+      const here = focus.tabs.find((t) => t.id === focus.active);
+      const history = here ? [{ kind: here.kind, path: here.path, query: here.query, line: here.line }] : [];
+      return { groups, focus: focus.id, history, at: history.length - 1, closed: [] };
+    }
     case "back":
     case "forward": {
       const at = s.at + (a.type === "back" ? -1 : 1);
@@ -264,6 +280,26 @@ function reducer(s: NavState, a: Action): NavState {
   }
 }
 
+const KINDS: TabKind[] = ["file", "folder", "lineage", "query", "search", "settings", "about", "shortcuts"];
+
+/** The tabs kept between sessions: each group's tabs, its active one, and
+ * the group with the focus. Lines and searches are kept; highlighted words
+ * and previews are not. */
+export interface SavedTabs {
+  groups: { tabs: Location[]; active: number }[];
+  focus: number;
+}
+
+export function savedTabs(s: NavState): SavedTabs {
+  return {
+    groups: s.groups.map((g) => ({
+      tabs: g.tabs.map(({ kind, path, query, line }) => ({ kind, path, query, line })),
+      active: Math.max(0, g.tabs.findIndex((t) => t.id === g.active)),
+    })),
+    focus: Math.max(0, s.groups.findIndex((g) => g.id === s.focus)),
+  };
+}
+
 export function useNavigation(maxTabs: number) {
   const [state, dispatch] = useReducer(reducer, initial);
   const focused = groupOf(state, state.focus);
@@ -277,6 +313,7 @@ export function useNavigation(maxTabs: number) {
       move: (from: string, id: string, to: Drop) => dispatch({ type: "move", from, id, to }),
       split: (group: string, id: string) => dispatch({ type: "split", group, id }),
       reset: () => dispatch({ type: "reset" }),
+      load: (saved: SavedTabs) => dispatch({ type: "load", saved }),
       back: () => dispatch({ type: "back" }),
       forward: () => dispatch({ type: "forward" }),
       reopen: () => dispatch({ type: "reopen" }),

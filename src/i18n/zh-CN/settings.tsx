@@ -20,6 +20,10 @@ export const settings: Translation<typeof en> = {
   "settings.showHidden": "显示隐藏文件",
   "settings.showHiddenHint": "名称以点开头的文件和文件夹",
 
+  "settings.startup": "frds 启动时",
+  "settings.startupHint": "打开上次打开的项目及其标签页，或从欢迎页开始、不打开标签页",
+  "settings.startupRestore": "从上次离开的地方继续",
+  "settings.startupFresh": "重新开始",
   "settings.tabs": "标签页",
   "settings.previewTabs": "预览标签页",
   "settings.previewTabsHint": "单击文件时在一个标签页中显示，下次单击会替换它",
@@ -75,9 +79,8 @@ export const settings: Translation<typeof en> = {
   "settings.pluginFolderHint": "插件会复制到这里",
 
   "settings.about": "关于",
-  "settings.aboutText": "面向研究项目的只读文件浏览器：数据集、代码、论文以及它们之间的关系。frds 从不修改你的文件。",
   "settings.thirdParty":
-    "第三方组件：DuckDB (MIT)、pdf.js (Apache 2.0)、marked (MIT)、DOMPurify (Apache 2.0)、Material Icon Theme 图标 (MIT)、Glide Data Grid (MIT)、React Flow (MIT)。",
+    "使用的开源软件：Tauri（MIT 或 Apache 2.0）、DuckDB (MIT)、SQLite（公有领域）、tree-sitter 及其语法 (MIT)、Apache Arrow (Apache 2.0)、calamine (MIT)、pdf.js (Apache 2.0)、highlight.js（BSD 3-Clause）、marked (MIT)、DOMPurify (Apache 2.0)、React (MIT)、Glide Data Grid (MIT)、React Flow (MIT) 以及 Material Icon Theme 图标 (MIT)。",
 
   "settings.pathVarPick": (name) => `${name} 代表哪个文件夹？`,
   "settings.pathVarsUnresolved": "frds 无法推算的路径",

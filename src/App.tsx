@@ -12,7 +12,7 @@ import { loadPlugins, notifyThemeChanged } from "./plugins/host";
 import FileTab from "./shell/FileTab";
 import FolderView from "./shell/FolderView";
 import { ContextMenuProvider } from "./shell/ContextMenu";
-import { keyOf, Tab, TabKind, useNavigation } from "./shell/navigation";
+import { keyOf, SavedTabs, savedTabs, Tab, TabKind, useNavigation } from "./shell/navigation";
 import Pane from "./shell/Pane";
 import { makeShow, OpenOptions, ProjectContext, ProjectProvider } from "./shell/project";
 import SearchView from "./shell/SearchView";
@@ -22,6 +22,7 @@ import Sidebar from "./shell/Sidebar";
 import StatusBar from "./shell/StatusBar";
 import { tabTitle } from "./shell/TabBar";
 import Welcome from "./shell/Welcome";
+import AboutDialog from "./shell/AboutDialog";
 
 interface Notice {
   id: number;
@@ -55,12 +56,17 @@ export default function App() {
   const [notices, setNotices] = useState<Notice[]>([]);
   const [sidebar, setSidebar] = useState(true);
   const [starting, setStarting] = useState(true);
+  const [about, setAbout] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nav = useNavigation(settings?.maxTabs ?? 12);
   const { state } = nav;
   // These keep their identity between renders; `nav` itself does not.
-  const { open: navOpen, reset: resetNav } = nav;
+  const { open: navOpen, reset: resetNav, load: loadNav } = nav;
   const projectId = useRef<number | null>(null);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const stateRef = useRef(state);
+  stateRef.current = state;
   const active = nav.active;
   // The latest groups, for callbacks that must not change on every render.
   const groupsRef = useRef(state.groups);
@@ -113,12 +119,29 @@ export default function App() {
 
   const refreshProjects = useCallback(() => api.listProjects().then(setProjects).catch(() => {}), []);
 
+  /** Keep the open project's tabs, to open them again next time. */
+  const saveTabsNow = useCallback(() => {
+    const id = projectId.current;
+    if (id !== null) api.saveTabs(id, JSON.stringify(savedTabs(stateRef.current))).catch(() => {});
+  }, []);
+
   const openProject = useCallback(
     async (id: number, file?: string | null) => {
       try {
+        if (projectId.current !== id) saveTabsNow();
         const opened = await api.openProject(id);
-        // Another project starts with no tabs and no history.
-        if (projectId.current !== id) resetNav();
+        // Another project starts with the tabs it had, or none if frds is
+        // set to start fresh; its history starts empty.
+        if (projectId.current !== id) {
+          let saved: SavedTabs | null = null;
+          try {
+            saved = settingsRef.current?.startup !== "fresh" && opened.tabs ? JSON.parse(opened.tabs) : null;
+          } catch {
+            saved = null;
+          }
+          if (saved) loadNav(saved);
+          else resetNav();
+        }
         projectId.current = id;
         setProject(opened.project);
         setSummary(opened.summary);
@@ -130,11 +153,34 @@ export default function App() {
         notify(t("app.openProjectFailed", errorMessage(e)));
       }
     },
-    [navOpen, resetNav, notify, refreshProjects],
+    [navOpen, resetNav, loadNav, saveTabsNow, notify, refreshProjects],
   );
 
-  // On start: a folder or file passed on the command line, else the project
-  // opened last (the library lists the most recently opened first).
+  const closeProject = useCallback(async () => {
+    saveTabsNow();
+    try {
+      await api.closeProject();
+    } catch (e) {
+      notify(errorMessage(e));
+      return;
+    }
+    projectId.current = null;
+    setProject(null);
+    setSummary(null);
+    setProgress(null);
+    resetNav();
+    refreshProjects();
+  }, [saveTabsNow, resetNav, notify, refreshProjects]);
+
+  // Tabs are kept as they change, a moment after the last change.
+  useEffect(() => {
+    if (projectId.current === null) return;
+    const timer = setTimeout(saveTabsNow, 400);
+    return () => clearTimeout(timer);
+  }, [state.groups, state.focus, saveTabsNow]);
+
+  // On start: a folder or file passed on the command line; else, unless frds
+  // is set to start fresh, the project that was open when it quit.
   useEffect(() => {
     (async () => {
       try {
@@ -142,8 +188,9 @@ export default function App() {
         const target = await api.launchTarget().catch(() => null);
         if (target) await openProject(target.project.id, target.file);
         else {
-          const [last] = await api.listProjects();
-          if (last) await openProject(last.id);
+          const s = await api.getSettings().catch(() => null);
+          const last = s?.startup === "fresh" ? null : await api.lastProject().catch(() => null);
+          if (last !== null) await openProject(last);
         }
       } finally {
         setStarting(false);
@@ -280,6 +327,7 @@ export default function App() {
     () => ({
       "new-project": newProject,
       "add-folder": addFolder,
+      "close-project": closeProject,
       "close-tab": () => active && nav.close(nav.focused.id, active.id),
       "reopen-tab": nav.reopen,
       settings: () => openSettings(),
@@ -308,10 +356,10 @@ export default function App() {
       "resume-indexing": () => api.pauseIndexing(false).then(() => setPaused(false)),
       plugins: () => openSettings("plugins"),
       "path-variables": () => openSettings("project"),
-      about: () => openSettings("about"),
+      about: () => setAbout(true),
       shortcuts: () => nav.open({ kind: "shortcuts" }),
     }),
-    [newProject, addFolder, nav, openSettings, active, notify, openSearch, settings, saveSettings, zoom],
+    [newProject, addFolder, closeProject, nav, openSettings, active, notify, openSearch, settings, saveSettings, zoom],
   );
 
   // A shortcut can arrive both from the menu bar's accelerator and from the
@@ -448,8 +496,12 @@ export default function App() {
 
   if (!settings || starting) return <div className="message">{error ?? t("app.starting")}</div>;
 
+  const aboutDialog = about && <AboutDialog version={version} onClose={() => setAbout(false)} />;
+
   if (!project || !ctx) {
     return (
+      <>
+      {aboutDialog}
       <Welcome
         version={version}
         projects={projects}
@@ -458,6 +510,7 @@ export default function App() {
         onDelete={(id) => api.deleteProject(id).then(refreshProjects)}
         notices={notices}
       />
+      </>
     );
   }
 
@@ -493,6 +546,7 @@ export default function App() {
   return (
     <ProjectProvider value={ctx}>
       <ContextMenuProvider>
+      {aboutDialog}
       <div className="app" key={lang}>
         <header className="toolbar">
           <button className="icon-button" onClick={nav.back} disabled={!nav.canBack} title={t("app.back")}>
@@ -531,6 +585,7 @@ export default function App() {
             searchQuery={active?.kind === "search" ? (active.query ?? "") : ""}
             unavailable={summary?.unavailable ?? []}
             onSwitchProject={(id) => openProject(id)}
+            onCloseProject={closeProject}
             onNewProject={newProject}
             onAddFolder={addFolder}
             onRemoveFolder={removeFolder}

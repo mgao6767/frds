@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::t;
 
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 
 const SCHEMA: &str = "
 PRAGMA foreign_keys = ON;
@@ -40,6 +40,16 @@ CREATE TABLE IF NOT EXISTS path_vars (
     value TEXT NOT NULL,
     PRIMARY KEY (project_id, name)
 );
+-- Added in version 3: the tabs each project had open, and which project
+-- was open when frds last quit, to pick up from there.
+CREATE TABLE IF NOT EXISTS project_tabs (
+    project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    tabs TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS session (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS smart_folders (
     id INTEGER PRIMARY KEY,
     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -60,6 +70,8 @@ pub struct Project {
     pub id: i64,
     pub name: String,
     pub folders: Vec<String>,
+    /// When it was last opened, in seconds since 1970; 0 if never.
+    pub opened: i64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -123,19 +135,28 @@ impl Library {
             return Err(Error::Other(t!("error.newerLibrary")));
         }
         db.execute_batch(SCHEMA)?;
+        if version > 0 && version < 3 {
+            // Before version 3 frds reopened the project opened last; keep doing
+            // so the first time after the update.
+            db.execute(
+                "INSERT OR IGNORE INTO session (key, value) SELECT 'project', id FROM projects ORDER BY opened DESC LIMIT 1",
+                [],
+            )?;
+        }
         db.execute_batch(&format!("PRAGMA user_version = {VERSION}"))?;
         Ok(Library { db: Mutex::new(db) })
     }
 
     pub fn projects(&self) -> Result<Vec<Project>> {
         let db = self.db.lock().unwrap();
-        let mut stmt = db.prepare("SELECT id, name FROM projects ORDER BY opened DESC, name")?;
-        let rows: Vec<(i64, String)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<std::result::Result<_, _>>()?;
+        let mut stmt = db.prepare("SELECT id, name, opened FROM projects ORDER BY opened DESC, name")?;
+        let rows: Vec<(i64, String, i64)> =
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<std::result::Result<_, _>>()?;
         let mut folders = db.prepare("SELECT path FROM project_folders WHERE project_id = ?1 ORDER BY added, path")?;
         rows.into_iter()
-            .map(|(id, name)| {
+            .map(|(id, name, opened)| {
                 let f = folders.query_map([id], |r| r.get(0))?.collect::<std::result::Result<_, _>>()?;
-                Ok(Project { id, name, folders: f })
+                Ok(Project { id, name, folders: f, opened })
             })
             .collect()
     }
@@ -151,8 +172,9 @@ impl Library {
         let name = name.trim();
         let name = if name.is_empty() { "Untitled project" } else { name };
         let db = self.db.lock().unwrap();
-        db.execute("INSERT INTO projects (name, created, opened) VALUES (?1, ?2, ?2)", params![name, now()])?;
-        Ok(Project { id: db.last_insert_rowid(), name: name.into(), folders: Vec::new() })
+        let at = now();
+        db.execute("INSERT INTO projects (name, created, opened) VALUES (?1, ?2, ?2)", params![name, at])?;
+        Ok(Project { id: db.last_insert_rowid(), name: name.into(), folders: Vec::new(), opened: at })
     }
 
     pub fn rename_project(&self, id: i64, name: &str) -> Result<()> {
@@ -201,9 +223,37 @@ impl Library {
         Ok(())
     }
 
-    /// Remember that a project was opened, so it is listed first next time.
+    /// Remember that a project was opened, so it is listed first next time
+    /// and opened again when frds starts.
     pub fn touch_project(&self, id: i64) -> Result<()> {
-        self.db.lock().unwrap().execute("UPDATE projects SET opened = ?2 WHERE id = ?1", params![id, now()])?;
+        let db = self.db.lock().unwrap();
+        db.execute("UPDATE projects SET opened = ?2 WHERE id = ?1", params![id, now()])?;
+        db.execute("INSERT OR REPLACE INTO session (key, value) VALUES ('project', ?1)", [id.to_string()])?;
+        Ok(())
+    }
+
+    /// Remember that no project is open, as after Close Project.
+    pub fn close_project(&self) -> Result<()> {
+        self.db.lock().unwrap().execute("DELETE FROM session WHERE key = 'project'", [])?;
+        Ok(())
+    }
+
+    /// The project that was open when frds last quit, if it still exists.
+    pub fn open_project_id(&self) -> Result<Option<i64>> {
+        let db = self.db.lock().unwrap();
+        let id: Option<String> = db.query_row("SELECT value FROM session WHERE key = 'project'", [], |r| r.get(0)).optional()?;
+        let Some(id) = id.and_then(|v| v.parse::<i64>().ok()) else { return Ok(None) };
+        let exists: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?1)", [id], |r| r.get(0))?;
+        Ok(exists.then_some(id))
+    }
+
+    /// The tabs a project had open, as the window saved them (JSON).
+    pub fn tabs(&self, project: i64) -> Result<Option<String>> {
+        Ok(self.db.lock().unwrap().query_row("SELECT tabs FROM project_tabs WHERE project_id = ?1", [project], |r| r.get(0)).optional()?)
+    }
+
+    pub fn save_tabs(&self, project: i64, tabs: &str) -> Result<()> {
+        self.db.lock().unwrap().execute("INSERT OR REPLACE INTO project_tabs (project_id, tabs) VALUES (?1, ?2)", params![project, tabs])?;
         Ok(())
     }
 
@@ -355,6 +405,30 @@ mod tests {
     }
 
     #[test]
+    fn the_open_project_and_its_tabs_are_remembered() {
+        let lib = Library::in_memory();
+        let p = lib.create_project("P").unwrap();
+        let q = lib.create_project("Q").unwrap();
+        assert_eq!(lib.open_project_id().unwrap(), None);
+        lib.touch_project(p.id).unwrap();
+        lib.touch_project(q.id).unwrap();
+        assert_eq!(lib.open_project_id().unwrap(), Some(q.id));
+        assert!(lib.projects().unwrap()[0].opened > 0);
+        lib.close_project().unwrap();
+        assert_eq!(lib.open_project_id().unwrap(), None);
+
+        assert_eq!(lib.tabs(p.id).unwrap(), None);
+        lib.save_tabs(p.id, "[1]").unwrap();
+        lib.save_tabs(p.id, "[2]").unwrap();
+        assert_eq!(lib.tabs(p.id).unwrap().as_deref(), Some("[2]"));
+        // A deleted project is not reopened, and its tabs go with it.
+        lib.touch_project(p.id).unwrap();
+        lib.delete_project(p.id).unwrap();
+        assert_eq!(lib.open_project_id().unwrap(), None);
+        assert_eq!(lib.tabs(p.id).unwrap(), None);
+    }
+
+    #[test]
     fn notes_tags_and_smart_folders() {
         let lib = Library::in_memory();
         let p = lib.create_project("P").unwrap();
@@ -394,6 +468,8 @@ mod tests {
         let lib = Library::init(db).unwrap();
         lib.set_path_var(1, "root", "D:/x").unwrap();
         assert_eq!(lib.projects().unwrap()[0].name, "old");
+        // The project opened last is opened again after the update.
+        assert_eq!(lib.open_project_id().unwrap(), Some(1));
     }
 
     #[test]

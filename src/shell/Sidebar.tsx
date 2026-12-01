@@ -17,6 +17,7 @@ interface Props {
   unavailable: string[];
   onSwitchProject: (id: number) => void;
   onNewProject: () => void;
+  onCloseProject: () => void;
   onAddFolder: () => void;
   onRemoveFolder: (path: string) => void;
   onOpen: (entry: Entry, opts: { preview: boolean }) => void;
@@ -62,6 +63,15 @@ export default function Sidebar(p: Props) {
               }}
             >
               {t("files.sidebar.newProject")}
+            </div>
+            <div
+              className="menu-row"
+              onClick={() => {
+                setMenu(false);
+                p.onCloseProject();
+              }}
+            >
+              {t("files.sidebar.closeProject")}
             </div>
           </div>
         )}

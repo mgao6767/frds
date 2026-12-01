@@ -1,4 +1,4 @@
-import { Project } from "../api";
+import { formatDate, Project } from "../api";
 import { t } from "../i18n";
 
 interface Props {
@@ -33,6 +33,7 @@ export default function Welcome({ version, projects, onOpen, onNew, onDelete, no
                 <div className="muted">
                   {p.folders.length === 0 ? t("app.welcome.noFolders") : p.folders.length === 1 ? p.folders[0] : t("app.welcome.folders", p.folders.length)}
                 </div>
+                {p.opened > 0 && <div className="muted welcome-opened">{t("app.welcome.opened", formatDate(p.opened))}</div>}
               </div>
               <button
                 className="link"

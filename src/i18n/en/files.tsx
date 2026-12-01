@@ -39,6 +39,7 @@ export const files = {
   "files.sidebar.switchProject": "Switch project",
   "files.sidebar.addFolder": "Add a folder to this project",
   "files.sidebar.folderCount": (n: number, count: string) => `${count} folder${n === 1 ? "" : "s"}`,
+  "files.sidebar.closeProject": "Close project",
   "files.sidebar.newProject": "New project…",
   "files.sidebar.noFolders": "This project has no folders yet.",
   "files.sidebar.addFolderLink": "Add a folder…",

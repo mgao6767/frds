@@ -173,6 +173,12 @@ export default function SettingsView({ settings, onChange, version, section }: P
 
       <section className="settings-section">
         <h2>{t("settings.tabs")}</h2>
+        <Row label={t("settings.startup")} hint={t("settings.startupHint")}>
+          <select value={settings.startup} onChange={(e) => set("startup", e.target.value as Settings["startup"])}>
+            <option value="restore">{t("settings.startupRestore")}</option>
+            <option value="fresh">{t("settings.startupFresh")}</option>
+          </select>
+        </Row>
         <Row label={t("settings.previewTabs")} hint={t("settings.previewTabsHint")}>
           <input type="checkbox" checked={settings.previewTabs} onChange={(e) => set("previewTabs", e.target.checked)} />
         </Row>
@@ -278,9 +284,10 @@ export default function SettingsView({ settings, onChange, version, section }: P
       <section className="settings-section" id="about">
         <h2>{t("settings.about")}</h2>
         <p>
-          <strong>frds</strong> {version}{/* i18n-ignore: the app name */}
+          <strong>frds</strong> {t("app.about.edition")} {version}{/* i18n-ignore: the app name */}
         </p>
-        <p className="muted">{t("settings.aboutText")}</p>
+        <p>{t("app.about.purpose")}</p>
+        <p className="muted">{t("app.about.licence")}</p>
         <p className="muted">{t("settings.thirdParty")}</p>
       </section>
     </div>

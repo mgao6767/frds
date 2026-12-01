@@ -42,14 +42,19 @@ export const app: Translation<typeof en> = {
 
   // Welcome
   "app.welcome.tagline": "浏览研究项目的数据集、代码和论文，并查看它们之间的联系。",
-  "app.welcome.projects": "项目",
+  "app.welcome.projects": "最近的项目",
+  "app.welcome.opened": (when) => `打开于 ${when}`,
   "app.welcome.noFolders": "没有文件夹",
   "app.welcome.folders": (n) => `${formatNumber(n)} 个文件夹`,
-  "app.welcome.forgetHint": "从列表中移除此项目（不会改动其中的文件）",
+  "app.welcome.forgetHint": "从列表中移除此项目",
   "app.welcome.forget": "移除",
   "app.welcome.newProject": "从文件夹新建项目…",
-  "app.welcome.about":
-    "一个项目可以包含多个文件夹，例如代码在一个磁盘上，数据在另一个磁盘上。frds 只读取它们，从不修改、移动或删除你的文件。",
+  "app.welcome.about": "一个项目可以包含多个文件夹，例如代码在一个磁盘上、数据在另一个磁盘上。",
+
+  "app.about.edition": "Lite",
+  "app.about.purpose": "frds 是一款帮助你理清研究项目的桌面应用：浏览数据集、代码和论文，在其中搜索，并查看哪些脚本读取和写入哪些文件。",
+  "app.about.licence": "frds Lite 免费开源，采用 MIT 许可证，按“原样”提供，不附带任何担保。",
+  "app.about.close": "关闭",
 
   // Status bar
   "app.status.paused": "索引已暂停",

@@ -114,6 +114,8 @@ impl App {
 struct OpenedProject {
     project: Project,
     summary: Summary,
+    /// The tabs it had open last time, as the window saved them.
+    tabs: Option<String>,
 }
 
 #[tauri::command]
@@ -153,9 +155,34 @@ async fn open_project(app: tauri::AppHandle, state: AppState<'_>, id: i64) -> Re
         s.activate(&app, &project)?;
         app_menu::refresh(&app, &s.library);
         let summary = s.index.summary(&s.indexer.scope())?;
-        Ok(OpenedProject { project, summary })
+        let tabs = s.library.tabs(id)?;
+        Ok(OpenedProject { project, summary, tabs })
     })
     .await
+}
+
+/// Close the open project: its folders are no longer watched or indexed,
+/// and frds starts on the welcome screen next time.
+#[tauri::command]
+fn close_project(app: tauri::AppHandle, state: AppState<'_>) -> Result<()> {
+    state.library.close_project()?;
+    *state.project.lock().unwrap() = None;
+    app.state::<JobRoot>().0.lock().unwrap().clear();
+    state.indexer.set_scope(state.index.scope(&[])?);
+    app_menu::refresh(&app, &state.library);
+    Ok(())
+}
+
+/// The project that was open when frds last quit.
+#[tauri::command]
+fn last_project(state: AppState<'_>) -> Result<Option<i64>> {
+    state.library.open_project_id()
+}
+
+/// Keep a project's open tabs, to open them again next time.
+#[tauri::command]
+fn save_tabs(state: AppState<'_>, project: i64, tabs: String) -> Result<()> {
+    state.library.save_tabs(project, &tabs)
 }
 
 #[tauri::command]
@@ -806,6 +833,9 @@ pub fn run() {
             rename_project,
             delete_project,
             open_project,
+            close_project,
+            last_project,
+            save_tabs,
             add_folder,
             remove_folder,
             launch_target,
