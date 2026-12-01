@@ -21,6 +21,7 @@ frds follows [semantic versioning](https://semver.org). The version is set in `p
 - Opening a search result highlights the words searched for: in code and text (with a bar to step through them), in PDFs, Markdown, notebooks and HTML, and the matching columns of a dataset.
 - HTML files are rendered, without scripts, forms or anything from the internet.
 - Path variables: links built from macros or variables such as Stata's `$root` resolve once frds is told what they stand for, and frds suggests a value from the files that exist. Scripts are never run.
+- Optionally, paths chosen by user name, host name or environment variables (Stata `c(username)` and `: env`, Python `getpass`, `os.getenv`, `Path.home()`, R `Sys.getenv`, `~`) are worked out from this computer, following only the branch of a script meant for it. Off by default; scripts are never run. Changing what is read from files (this, "search inside files" or the size limit) now re-reads every file.
 - Lineage and Query have toolbar buttons and a start page; the address bar is a box of its own; the data grid is more compact; the side bar indents a folder's contents under it; menus follow the dark theme.
 
 ## 0.1.0

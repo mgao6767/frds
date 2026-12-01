@@ -253,6 +253,16 @@ export default function SettingsView({ settings, onChange, version, section }: P
           do-file. Give each one the folder it stands for on this computer and links through it resolve. frds never runs
           your scripts to find out.
         </p>
+        <Row
+          label="Use this computer's details to work out paths"
+          hint="Answers c(username), c(hostname), `: env X', os.getenv, Path.home(), ~ and similar from this computer, so a master do-file's branch for this computer is followed. Scripts are only read, never run."
+        >
+          <input
+            type="checkbox"
+            checked={settings.resolveWithComputer}
+            onChange={(e) => set("resolveWithComputer", e.target.checked)}
+          />
+        </Row>
         <PathVariables />
       </section>
 

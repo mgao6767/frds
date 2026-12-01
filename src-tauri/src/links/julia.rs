@@ -1,6 +1,5 @@
 //! Pattern rules for Julia scripts.
 
-use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -82,9 +81,14 @@ fn prepare(src: &str) -> String {
     out.replace("joinpath(", "os.path.join(")
 }
 
+#[cfg(test)]
 pub fn extract(src: &str) -> Vec<FileRef> {
+    extract_on(src, None)
+}
+
+pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
     let src = prepare(src);
-    let mut env = Env { vars: HashMap::new() };
+    let mut env = Env::new(machine);
     let mut assignments: Vec<(usize, String, String)> = assignment_re()
         .captures_iter(&src)
         .map(|c| (c.get(0).unwrap().start(), c[1].to_string(), c[2].trim().to_string()))

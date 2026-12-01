@@ -233,7 +233,7 @@ struct Content {
     error: Option<String>,
 }
 
-fn read_content(f: &Found, settings: &Settings, duck: &duckdb::Connection) -> Content {
+fn read_content(f: &Found, settings: &Settings, machine: Option<&links::Machine>, duck: &duckdb::Connection) -> Content {
     let mut c = Content::default();
     // Never read a cloud-only file while indexing: that would download it.
     if f.cloud {
@@ -264,7 +264,7 @@ fn read_content(f: &Found, settings: &Settings, duck: &duckdb::Connection) -> Co
             Ok(src) => {
                 let lang = links::language_of(&f.path);
                 if let Some(lang) = lang {
-                    c.refs = links::extract(lang, &src);
+                    c.refs = links::extract_on(lang, &src, machine);
                     // A LaTeX document compiles to the PDF of the same name.
                     if lang == Language::Tex && src.contains(r"\documentclass") {
                         if let Some(stem) = f.path.file_stem() {
@@ -410,8 +410,9 @@ impl Index {
         let total = changed.len() as u64;
         progress(0, total);
         let duck = crate::engine::offline_connection()?;
+        let machine = settings.resolve_with_computer.then(links::Machine::current);
         for (i, f) in changed.iter().enumerate() {
-            let content = read_content(f, settings, &duck);
+            let content = read_content(f, settings, machine.as_ref(), &duck);
             if content.error.is_some() {
                 result.failed += 1;
             }
@@ -544,6 +545,13 @@ impl Index {
                 },
             )
             .optional()?)
+    }
+
+    /// Make the next scan read every file again, after a setting that
+    /// changes what is read from them.
+    pub fn mark_stale(&self) -> Result<()> {
+        self.db.lock().unwrap().execute("UPDATE files SET mtime = -1", [])?;
+        Ok(())
     }
 
     /// Every file the index lists in the scope's folders.

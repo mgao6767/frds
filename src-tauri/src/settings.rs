@@ -54,6 +54,9 @@ pub struct Settings {
     pub max_index_mb: u32,
     /// Folder names to skip, e.g. "node_modules".
     pub skip_folders: Vec<String>,
+    /// Work out paths that depend on this computer: its user name, host
+    /// name, home folder and environment variables. Scripts are only read.
+    pub resolve_with_computer: bool,
     pub cloud_files: CloudFiles,
     // Data
     /// Compute column statistics automatically up to this many rows.
@@ -76,6 +79,7 @@ impl Default for Settings {
             skip_folders: ["node_modules", "__pycache__", "venv", ".venv", "site-packages", ".git", ".ipynb_checkpoints"]
                 .map(String::from)
                 .to_vec(),
+            resolve_with_computer: false,
             cloud_files: CloudFiles::Ask,
             auto_stats_rows: 2_000_000,
         }

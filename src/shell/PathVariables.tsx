@@ -10,7 +10,7 @@ import { useProject } from "./project";
  * path matches exactly one file, and otherwise asks.
  */
 export default function PathVariables({ compact = false }: { compact?: boolean }) {
-  const { indexVersion, openFile } = useProject();
+  const { indexVersion, openFile, settings, openPage } = useProject();
   const [data, setData] = useState<{ set: [string, string][]; unresolved: UnresolvedVar[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -51,6 +51,16 @@ export default function PathVariables({ compact = false }: { compact?: boolean }
           <p className="muted setting-hint">
             Scripts build these paths from macros or variables set elsewhere. Tell frds what each stands for; scripts are
             never run to find out.
+            {!settings.resolveWithComputer && (
+              <>
+                {" "}
+                Paths chosen by user name or environment variables can be worked out from this computer instead:{" "}
+                <span className="link-like" onClick={() => openPage("settings", "project")}>
+                  turn that on in Settings
+                </span>
+                .
+              </>
+            )}
           </p>
           {data.unresolved.map((u) => (
             <div key={u.name} className="path-var">

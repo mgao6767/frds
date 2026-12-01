@@ -49,6 +49,32 @@ def drag(app, source_js, target_js, at="center"):
     }})()""")
 
 
+def explorer_windows():
+    """Open File Explorer windows, as {handle: title}."""
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.WinDLL("user32")
+    out = {}
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _):
+        cls = ctypes.create_unicode_buffer(64)
+        u.GetClassNameW(hwnd, cls, 64)
+        if cls.value == "CabinetWClass" and u.IsWindowVisible(hwnd):
+            title = ctypes.create_unicode_buffer(260)
+            u.GetWindowTextW(hwnd, title, 260)
+            out[hwnd] = title.value
+        return True
+
+    u.EnumWindows(each, 0)
+    return out
+
+
+def close_window(hwnd):
+    import ctypes
+    ctypes.WinDLL("user32").PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+
+
 def main(exe, scratch):
     # Long names, as the index stores them (not 8.3 names such as ADRIAN~1).
     scratch = os.path.realpath(scratch)
@@ -63,6 +89,13 @@ def main(exe, scratch):
 <a href="https://example.invalid/">vendor</a></body></html>""")
     with open(os.path.join(shared, "master.do"), "w") as f:
         f.write('global root "C:/somewhere/else"\nuse "$base/raw/crsp_msf.csv", clear\nuse "$base/raw/funda.dta", clear\n')
+
+    # A master do-file that picks the project folder by user name, as many do.
+    me = os.environ.get("USERNAME") or os.environ.get("USER") or "me"
+    with open(os.path.join(shared, "master_by_user.do"), "w") as f:
+        f.write('if "`c(username)\'" == "someone_else" global proj "X:/not/here"\n'
+                f'if "`c(username)\'" == "{me}" global proj "{demo.replace(os.sep, "/")}"\n'
+                'use "$proj/raw/funda.dta", clear\n')
 
     app = App(exe, args=[demo], data_dir=data)
     try:
@@ -119,6 +152,19 @@ def run(app, demo, shared):
     c("right-click on a tab offers close, split and copy", all(x in items for x in ["Close", "Split right", "Copy path"]) and any("Close others" in x for x in items))
     app.key(".context-menu", "Escape")
 
+    # Reveal opens File Explorer at the file; the new window is closed again.
+    before = explorer_windows()
+    invoke(app, "reveal_in_folder", {"path": os.path.join(demo, "raw", "funda.dta")})
+    new = {}
+    for _ in range(40):
+        time.sleep(0.25)
+        new = {h: t for h, t in explorer_windows().items() if h not in before}
+        if new:
+            break
+    c("Reveal in File Explorer opens the file's folder", any(t.split(" - ")[0] == "raw" for t in new.values()))
+    for h in new:
+        close_window(h)
+
     # Query and lineage from a file.
     c("Query this file is offered only where the Query tab can read the file", "Query this file" not in context(app, row("funda.dta")))
     app.key(".context-menu", "Escape")
@@ -151,6 +197,25 @@ def run(app, demo, shared):
     context(app, row("survey.sav"))
     choose(app, "Open to the side")
     c("Open to the side opens beside the focused pane", app.wait("[...document.querySelectorAll('.pane')].slice(1).some(p => [...p.querySelectorAll('.tab')].some(t => t.innerText.includes('survey.sav')))"))
+    # The same, with the mouse through the browser's own drag handling.
+    for _ in range(10):
+        if app.js("document.querySelectorAll('.pane').length") == 1:
+            break
+        app.js("document.querySelectorAll('.pane')[1].querySelector('.tab .tab-close').click()")
+        time.sleep(0.2)
+    app.wait("document.querySelectorAll('.pane').length === 1")
+    titles = tab_titles(app)
+    first, last = titles[0], titles[-1]
+    x0, y0 = app.center(tab(last))
+    x1, y1 = app.center(tab(first))
+    started = app.drag(x0, y0, x1 - 30, y1)
+    c("a mouse drag of a tab starts a real drag", started)
+    c("and drops it in its new place", app.wait(f"[...document.querySelectorAll('.tab .tab-title')][0]?.innerText === {json.dumps(last)}"))
+    x0, y0 = app.center(row("prices.feather"))
+    x1, y1 = app.center("document.querySelector('.tab-bodies')", at="right")
+    app.drag(x0, y0, x1, y1)
+    c("a file dragged from the tree with the mouse to the right edge opens beside", app.wait(
+        "document.querySelectorAll('.pane').length === 2 && [...document.querySelectorAll('.pane')[1].querySelectorAll('.tab')].some(t => t.innerText.includes('prices.feather'))"))
     # Closing a pane's last tab removes the pane.
     for _ in range(10):
         n = app.js("document.querySelectorAll('.pane').length")
@@ -205,6 +270,20 @@ def run(app, demo, shared):
     after = invoke(app, "script_links", {"path": master})
     c("once set, the script's reads resolve to real files", not any(r["exists"] for r in before["reads"]) and all(r["exists"] for r in after["reads"]))
     c("and the variable is saved", ["base", sugg.replace("Use ", "")] in [list(x) for x in invoke(app, "path_variables")["set"]])
+
+    # Paths chosen by user name: unknown until frds may use this computer's details.
+    by_user = os.path.join(shared, "master_by_user.do")
+    links = invoke(app, "script_links", {"path": by_user})
+    c("a path chosen by user name is not guessed", links["reads"] and not links["reads"][0]["exists"] and "$proj" in links["reads"][0]["target"])
+    c("its macro is listed as unresolved", any(u["name"] == "proj" for u in invoke(app, "path_variables")["unresolved"]))
+    s = invoke(app, "get_settings")
+    invoke(app, "set_settings", {"settings": {**s, "resolveWithComputer": True}})
+    ok = app.wait("window.__TAURI_INTERNALS__.invoke('script_links', {path: " + json.dumps(by_user) + "}).then(l => l.reads.length > 0 && l.reads[0].exists)", 60)
+    c("with this computer's details, its branch for this computer is followed", ok)
+    c("and the link points at the real file", (invoke(app, "script_links", {"path": by_user})["reads"] or [{}])[0].get("path", "").lower().replace("\\", "/").endswith("shell-demo/raw/funda.dta"))
+    invoke(app, "set_settings", {"settings": {**s, "resolveWithComputer": False}})
+    ok = app.wait("window.__TAURI_INTERNALS__.invoke('script_links', {path: " + json.dumps(by_user) + "}).then(l => l.reads.length > 0 && !l.reads[0].exists)", 60)
+    c("turning it off again forgets it", ok)
 
     app.screenshot(os.path.join(os.path.dirname(demo), "features-final.png"))
 

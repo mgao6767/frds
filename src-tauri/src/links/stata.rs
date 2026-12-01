@@ -218,18 +218,150 @@ fn with_dta(f: String) -> String {
     }
 }
 
+fn env_re() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r"`:\s*env\s+(\w+)\s*'").unwrap())
+}
+
 fn is_abbrev(word: &str, full: &str, min: usize) -> bool {
     word.len() >= min && full.starts_with(word)
 }
 
+/// One `{ ... }` block: whether it runs on this computer (as far as frds
+/// can tell), and whether that is uncertain.
+#[derive(Clone, Copy)]
+struct Block {
+    runs: bool,
+    uncertain: bool,
+    /// For if/else chains: whether an earlier branch was taken (None: unknown).
+    taken: Option<bool>,
+}
+
+/// Read one side of a condition: a quoted string, `c(name)` or a word.
+fn operand(s: &str) -> (String, &str) {
+    let s = s.trim_start();
+    if let Some(r) = s.strip_prefix("`\"") {
+        if let Some(end) = r.find("\"'") {
+            return (r[..end].to_string(), &r[end + 2..]);
+        }
+    }
+    if let Some(r) = s.strip_prefix('"') {
+        if let Some(end) = r.find('"') {
+            return (r[..end].to_string(), &r[end + 1..]);
+        }
+    }
+    if s.starts_with("c(") {
+        if let Some(end) = s.find(')') {
+            return (format!("`{}'", &s[..=end]), &s[end + 1..]);
+        }
+    }
+    let end = s.find(|c: char| c.is_whitespace() || "=!<>{".contains(c)).unwrap_or(s.len());
+    (s[..end].to_string(), &s[end..])
+}
+
+/// A condition such as `"`c(username)'" == "adrian"`: whether it holds, if
+/// frds can tell, and the text after it.
+fn condition<'a>(s: &'a str, macros: &HashMap<String, String>) -> (Option<bool>, &'a str) {
+    let (a, rest) = operand(s);
+    let rest = rest.trim_start();
+    let (want, rest) = if let Some(r) = rest.strip_prefix("==") {
+        (true, r)
+    } else if let Some(r) = rest.strip_prefix("!=").or_else(|| rest.strip_prefix("~=")) {
+        (false, r)
+    } else {
+        return (None, rest);
+    };
+    let (b, rest) = operand(rest);
+    let (a, pa) = expand(&a, macros);
+    let (b, pb) = expand(&b, macros);
+    if pa || pb || a.contains('$') || b.contains('$') {
+        return (None, rest);
+    }
+    (Some((a == b) == want), rest)
+}
+
+#[cfg(test)]
 pub fn extract(src: &str) -> Vec<FileRef> {
+    extract_on(src, None)
+}
+
+/// With `machine`, `c(username)`, `c(hostname)`, `c(os)` and `: env` are
+/// answered from this computer, so conditions on them can be decided.
+pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
     let mut macros: HashMap<String, String> = HashMap::new();
+    if let Some(m) = machine {
+        for (k, v) in [("username", &m.user), ("hostname", &m.host), ("os", &m.os)] {
+            macros.insert(format!("`c({k})"), v.clone());
+        }
+    }
     let mut base: Option<String> = None;
     let mut temps: Vec<String> = Vec::new();
     let mut out = Vec::new();
+    let mut blocks: Vec<Block> = Vec::new();
+    // The block just closed, for an `else` that follows it.
+    let mut closed: Option<Block> = None;
 
     for (line, text) in logical_lines(src) {
-        let cmd = strip_prefixes(&text);
+        let mut text = text;
+        if let Some(m) = machine {
+            text = env_re().replace_all(&text, |c: &regex::Captures| m.var(&c[1]).unwrap_or_default().replace('\\', "/")).into_owned();
+        }
+        // Blocks: `}` closes one; `if ... {`, `else {` and loops open one.
+        let mut cmd = text.trim();
+        while let Some(r) = cmd.strip_prefix('}') {
+            closed = blocks.pop();
+            cmd = r.trim_start();
+        }
+        let parent = blocks.last().copied().unwrap_or(Block { runs: true, uncertain: false, taken: None });
+        let opens = cmd.ends_with('{');
+        let mut uncertain = parent.uncertain;
+        let mut cmd_text: &str = cmd;
+        let head = cmd.split_whitespace().next().unwrap_or("");
+        if head == "else" {
+            let prev = closed.take().unwrap_or(Block { runs: true, uncertain: true, taken: None });
+            let after = cmd["else".len()..].trim_start();
+            let (v, _) = match after.strip_prefix("if ") {
+                Some(c) => condition(c, &macros),
+                None => (Some(true), ""),
+            };
+            let v = match prev.taken {
+                Some(true) => Some(false),
+                Some(false) => v,
+                None => None,
+            };
+            blocks.push(Block {
+                runs: parent.runs && v != Some(false),
+                uncertain: parent.uncertain || v.is_none(),
+                taken: match (prev.taken, v) {
+                    (Some(true), _) | (_, Some(true)) => Some(true),
+                    (Some(false), Some(false)) => Some(false),
+                    _ => None,
+                },
+            });
+            continue;
+        }
+        if head == "if" {
+            let (v, rest) = condition(&cmd[2..], &macros);
+            if opens {
+                blocks.push(Block { runs: parent.runs && v != Some(false), uncertain: parent.uncertain || v.is_none(), taken: v });
+                continue;
+            }
+            // `if cond command` on one line.
+            if v == Some(false) || v.is_none() && rest.trim().is_empty() {
+                continue;
+            }
+            uncertain |= v.is_none();
+            cmd_text = rest.trim();
+        } else if opens {
+            // foreach, forvalues, while, program blocks: run, as far as frds knows.
+            blocks.push(Block { runs: parent.runs, uncertain: parent.uncertain, taken: None });
+            cmd_text = cmd.trim_end_matches('{').trim_end();
+        }
+        if !parent.runs {
+            continue;
+        }
+
+        let cmd = strip_prefixes(cmd_text);
         let ws = words(cmd);
         let Some(first) = ws.first().map(|s| s.as_str()) else { continue };
         let rest = &ws[1..];
@@ -237,9 +369,19 @@ pub fn extract(src: &str) -> Vec<FileRef> {
         // Macro definitions: global name "value" / local name value
         let is_global = is_abbrev(first, "global", 2);
         let is_local = is_abbrev(first, "local", 3);
-        if (is_global || is_local) && rest.len() >= 2 && rest[1] != "=" && rest[1] != ":" {
-            let (value, _) = expand(&rest[1..].iter().map(|w| unquote(w)).collect::<Vec<_>>().join(" "), &macros);
+        let env_def = machine.is_some() && rest.len() >= 3 && rest[1] == ":" && rest[2] == "env";
+        if (is_global || is_local) && rest.len() >= 2 && ((rest[1] != "=" && rest[1] != ":") || env_def) {
             let key = if is_global { format!("${}", rest[0]) } else { format!("`{}", rest[0]) };
+            // Set in a branch frds cannot decide: its value is unknown here.
+            if uncertain {
+                macros.remove(&key);
+                continue;
+            }
+            let value = if env_def {
+                machine.and_then(|m| m.var(rest.get(3).map(|s| s.as_str()).unwrap_or(""))).unwrap_or_default().replace('\\', "/")
+            } else {
+                expand(&rest[1..].iter().map(|w| unquote(w)).collect::<Vec<_>>().join(" "), &macros).0
+            };
             macros.insert(key, value);
             continue;
         }

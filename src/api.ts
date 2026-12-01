@@ -315,6 +315,8 @@ export interface Settings {
   indexContents: boolean;
   maxIndexMb: number;
   skipFolders: string[];
+  /** Work out paths from this computer's user name, home folder and environment. */
+  resolveWithComputer: boolean;
   cloudFiles: "never" | "ask" | "open";
   autoStatsRows: number;
 }

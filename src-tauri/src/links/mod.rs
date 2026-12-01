@@ -72,14 +72,56 @@ pub fn language_of(path: &Path) -> Option<Language> {
 }
 
 /// The files a script reads and writes.
+/// What frds may know about this computer when working out paths: the
+/// user name, host name, home folder, operating system and environment
+/// variables. Used only when the person turns it on in Settings; scripts are
+/// read, never run.
+#[derive(Debug, Clone, Default)]
+pub struct Machine {
+    pub user: String,
+    pub host: String,
+    pub home: String,
+    /// As Stata's c(os) says it: Windows, MacOSX or Unix.
+    pub os: String,
+    pub env: std::collections::HashMap<String, String>,
+}
+
+impl Machine {
+    pub fn current() -> Machine {
+        let env: std::collections::HashMap<String, String> = std::env::vars().collect();
+        let get = |k: &str| env.iter().find(|(n, _)| n.eq_ignore_ascii_case(k)).map(|(_, v)| v.clone());
+        Machine {
+            user: get("USERNAME").or_else(|| get("USER")).unwrap_or_default(),
+            host: get("COMPUTERNAME").or_else(|| get("HOSTNAME")).unwrap_or_default(),
+            home: get("USERPROFILE").or_else(|| get("HOME")).unwrap_or_default().replace('\\', "/"),
+            os: if cfg!(windows) { "Windows" } else if cfg!(target_os = "macos") { "MacOSX" } else { "Unix" }.into(),
+            env,
+        }
+    }
+
+    /// An environment variable; names ignore case on Windows.
+    pub fn var(&self, name: &str) -> Option<String> {
+        self.env.get(name).cloned().or_else(|| {
+            cfg!(windows).then(|| self.env.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.clone())).flatten()
+        })
+    }
+}
+
+#[cfg(test)]
 pub fn extract(lang: Language, source: &str) -> Vec<FileRef> {
+    extract_on(lang, source, None)
+}
+
+/// Like `extract`, answering questions about this computer (`c(username)`,
+/// `os.getenv`, `Path.home()`…) from `machine` when given.
+pub fn extract_on(lang: Language, source: &str, machine: Option<&Machine>) -> Vec<FileRef> {
     let refs = match lang {
-        Language::Stata => stata::extract(source),
-        Language::Python => python::extract(source),
-        Language::Notebook => python::extract(&notebook_code(source)),
-        Language::R => r::extract(source),
+        Language::Stata => stata::extract_on(source, machine),
+        Language::Python => python::extract_on(source, machine),
+        Language::Notebook => python::extract_on(&notebook_code(source), machine),
+        Language::R => r::extract_on(source, machine),
         Language::Sql => sql::extract(source),
-        Language::Julia => julia::extract(source),
+        Language::Julia => julia::extract_on(source, machine),
         Language::Tex => tex::extract(source),
     };
     refs.into_iter()
@@ -334,6 +376,95 @@ pub(crate) fn join_parts(parts: &[String]) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+pub(crate) fn test_machine() -> Machine {
+    Machine {
+        user: "adrian".into(),
+        host: "LAPTOP".into(),
+        home: "C:/Users/adrian".into(),
+        os: "Windows".into(),
+        env: [("DATA_DIR".to_string(), "D:/data".to_string())].into_iter().collect(),
+    }
+}
+
+#[cfg(test)]
+mod machine_tests {
+    use super::*;
+
+    fn targets(lang: Language, src: &str, m: Option<&Machine>) -> Vec<(String, bool)> {
+        extract_on(lang, src, m).into_iter().map(|r| (r.target, r.partial)).collect()
+    }
+
+    #[test]
+    fn stata_master_do_file() {
+        let src = r#"
+if "`c(username)'" == "coauthor" global root "/Users/coauthor/Dropbox/proj"
+if "`c(username)'" == "adrian" global root "D:/Dropbox/proj"
+use "$root/raw/a.dta"
+if c(username) == "adrian" {
+    global out "D:/out"
+}
+else {
+    global out "/home/x/out"
+}
+save "$out/b.dta"
+local home : env DATA_DIR
+use "`home'/c.dta"
+use "`: env DATA_DIR'/d.dta"
+"#;
+        let m = test_machine();
+        assert_eq!(
+            targets(Language::Stata, src, Some(&m)),
+            [
+                ("D:/Dropbox/proj/raw/a.dta".to_string(), false),
+                ("D:/out/b.dta".to_string(), false),
+                ("D:/data/c.dta".to_string(), false),
+                ("D:/data/d.dta".to_string(), false),
+            ]
+        );
+        // Without this computer's details, the branch cannot be chosen: the
+        // macros stay unexpanded rather than taking a co-author's folder.
+        let off = targets(Language::Stata, src, None);
+        assert_eq!(off[0], ("$root/raw/a.dta".to_string(), true));
+        assert_eq!(off[1], ("$out/b.dta".to_string(), true));
+    }
+
+    #[test]
+    fn python_and_r_on_this_computer() {
+        let py = r#"
+import os, getpass
+from pathlib import Path
+if getpass.getuser() == "adrian":
+    ROOT = "D:/proj"
+elif getpass.getuser() == "coauthor":
+    ROOT = "/Users/c/proj"
+DATA = os.getenv("DATA_DIR", "data")
+HOME = Path.home() / "Dropbox"
+pd.read_csv(ROOT + "/a.csv")
+pd.read_csv(os.path.join(DATA, "b.csv"))
+pd.read_parquet(HOME / "c.parquet")
+pd.read_csv(os.path.expanduser("~/d.csv"))
+pd.read_csv(os.environ["DATA_DIR"] + "/e.csv")
+"#;
+        let m = test_machine();
+        let on: Vec<String> = targets(Language::Python, py, Some(&m)).into_iter().map(|t| t.0).collect();
+        assert_eq!(on, ["D:/proj/a.csv", "D:/data/b.csv", "C:/Users/adrian/Dropbox/c.parquet", "C:/Users/adrian/d.csv", "D:/data/e.csv"]);
+        // Off: placeholders that path variables can fill, never guesses.
+        let off = targets(Language::Python, py, None);
+        assert!(off.iter().all(|(_, partial)| *partial), "{off:?}");
+        assert!(off.iter().any(|(t, _)| t == "{DATA_DIR}/e.csv"), "{off:?}");
+        assert!(off.iter().any(|(t, _)| t == "{HOME}/d.csv"), "{off:?}");
+
+        let r = r#"
+data <- Sys.getenv("DATA_DIR")
+df <- read.csv(file.path(data, "f.csv"))
+x <- readRDS(path.expand("~/g.rds"))
+"#;
+        let on: Vec<String> = targets(Language::R, r, Some(&m)).into_iter().map(|t| t.0).collect();
+        assert_eq!(on, ["D:/data/f.csv", "C:/Users/adrian/g.rds"]);
+    }
 }
 
 #[cfg(test)]

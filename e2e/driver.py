@@ -29,6 +29,8 @@ class App:
         self.proc = subprocess.Popen([exe, *args], env=e)
         self.ws = websocket.create_connection(self._target(), suppress_origin=True)
         self._id = 0
+        # DevTools events received while waiting for replies, oldest first.
+        self.events = []
         self.failures = []
         self.passes = 0
 
@@ -58,6 +60,8 @@ class App:
             r = json.loads(self.ws.recv())
             if r.get("id") == self._id:
                 return r
+            if "method" in r:
+                self.events.append(r)
 
     def js(self, expr):
         r = self.cdp("Runtime.evaluate", {"expression": expr, "awaitPromise": True, "returnByValue": True})["result"]
@@ -126,6 +130,33 @@ class App:
         for n in range(1, clicks + 1):
             for kind in ("mousePressed", "mouseReleased"):
                 self.cdp("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": button, "clickCount": n})
+
+    def drag(self, x0, y0, x1, y1):
+        """Drag with the mouse, through the browser's own input and drag
+        handling: press, move until a drag starts, then drop at (x1, y1).
+        The real cursor is not moved."""
+        self.cdp("Input.setInterceptDrags", {"enabled": True})
+        self.events.clear()
+        self.cdp("Input.dispatchMouseEvent", {"type": "mousePressed", "x": x0, "y": y0, "button": "left", "buttons": 1, "clickCount": 1})
+        data = None
+        for i in range(1, 16):
+            x, y = x0 + (x1 - x0) * i / 15, y0 + (y1 - y0) * i / 15
+            self.cdp("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y, "button": "left", "buttons": 1})
+            hit = [e for e in self.events if e["method"] == "Input.dragIntercepted"]
+            if hit:
+                data = hit[-1]["params"]["data"]
+                break
+        if data:
+            for kind in ("dragEnter", "dragOver", "drop"):
+                self.cdp("Input.dispatchDragEvent", {"type": kind, "x": x1, "y": y1, "data": data})
+        self.cdp("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": x1, "y": y1, "button": "left", "buttons": 0, "clickCount": 1})
+        self.cdp("Input.setInterceptDrags", {"enabled": False})
+        return data is not None
+
+    def center(self, js_element, at="center"):
+        """Where an element is on the page, for the mouse."""
+        return self.js(f"""(() => {{ const r = ({js_element}).getBoundingClientRect();
+            return [{'r.right - 12' if at == 'right' else 'r.left + r.width / 2'}, r.top + r.height / 2]; }})()""")
 
     def screenshot(self, path):
         data = self.cdp("Page.captureScreenshot", {"format": "png"})["result"]["data"]

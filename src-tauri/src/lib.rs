@@ -474,8 +474,13 @@ fn set_settings(app: tauri::AppHandle, state: AppState<'_>, settings: Settings) 
     if before.watch_folders != saved.watch_folders {
         state.indexer.rewatch();
     }
-    let indexing = |s: &Settings| (s.index_contents, s.max_index_mb, s.skip_folders.clone(), s.show_hidden_files);
-    if indexing(&before) != indexing(&saved) {
+    // Settings that change what is read from files: read them all again.
+    let reading = |s: &Settings| (s.index_contents, s.max_index_mb, s.resolve_with_computer);
+    let walking = |s: &Settings| (s.skip_folders.clone(), s.show_hidden_files);
+    if reading(&before) != reading(&saved) {
+        state.index.mark_stale()?;
+    }
+    if reading(&before) != reading(&saved) || walking(&before) != walking(&saved) {
         state.indexer.rescan();
     }
     let _ = app.emit("settings-changed", &saved);
