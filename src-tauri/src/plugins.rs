@@ -59,8 +59,16 @@ pub struct Plugin {
 fn read_manifest(dir: &Path) -> Option<Manifest> {
     let text = std::fs::read_to_string(dir.join("manifest.json")).ok()?;
     let m: Manifest = serde_json::from_str(&text).ok()?;
-    let valid_id = !m.id.is_empty() && m.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.' || c == '_');
-    (valid_id && semver::Version::parse(&m.version).is_ok()).then_some(m)
+    (valid_id(&m.id) && semver::Version::parse(&m.version).is_ok()).then_some(m)
+}
+
+/// A plugin id names a folder of its own: letters, digits, `-`, `_` and
+/// `.`, never starting with a dot, so `.` and `..` cannot reach elsewhere.
+fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && !id.starts_with('.')
+        && !id.contains("..")
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.' || c == '_')
 }
 
 fn scan(dir: &Path, source: Source) -> Vec<(Manifest, Source, PathBuf)> {
@@ -163,6 +171,9 @@ pub fn mime_of(path: &Path) -> &'static str {
 pub fn install(from: &Path, user: &Path) -> Result<Manifest> {
     let m = read_manifest(from).ok_or_else(|| Error::Other("the folder has no valid manifest.json".into()))?;
     let dest = user.join(&m.id);
+    if dest.parent() != Some(user) {
+        return Err(Error::Other(format!("{} is not a valid plugin id", m.id)));
+    }
     if dest.exists() {
         std::fs::remove_dir_all(&dest)?;
     }
@@ -187,7 +198,7 @@ fn copy_dir(from: &Path, to: &Path) -> Result<()> {
 /// Remove a user-installed plugin. Shipped plugins can only be disabled.
 pub fn uninstall(id: &str, user: &Path) -> Result<()> {
     let dir = user.join(id);
-    if read_manifest(&dir).is_none() {
+    if !valid_id(id) || read_manifest(&dir).is_none() {
         return Err(Error::Other(format!("{id} is not a user plugin")));
     }
     std::fs::remove_dir_all(dir)?;
@@ -197,6 +208,27 @@ pub fn uninstall(id: &str, user: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plugin_ids_stay_in_their_folder() {
+        for id in ["pdf", "my-viewer", "org.example.csv_2"] {
+            assert!(valid_id(id), "{id}");
+        }
+        for id in ["", ".", "..", ".hidden", "a..b", "a/b", r"a", "C:"] {
+            assert!(!valid_id(id), "{id}");
+        }
+        // Installing a plugin whose id is `..` must not touch the data folder.
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("plugins");
+        std::fs::create_dir(&user).unwrap();
+        std::fs::write(dir.path().join("settings.json"), "{}").unwrap();
+        let bad = dir.path().join("bad");
+        std::fs::create_dir(&bad).unwrap();
+        std::fs::write(bad.join("manifest.json"), r#"{"id": "..", "name": "x", "version": "1.0.0"}"#).unwrap();
+        assert!(install(&bad, &user).is_err());
+        assert!(uninstall("..", &user).is_err());
+        assert!(dir.path().join("settings.json").exists());
+    }
 
     fn make(dir: &Path, id: &str, version: &str, extra: &str) -> PathBuf {
         let d = dir.join(format!("{id}-{version}"));
