@@ -294,13 +294,16 @@ impl Index {
             ex.sort();
             order.extend(&ex);
 
-            // Scripts that define one of the words: functions, programs,
-            // tables, and columns they set.
+            // Where the words are defined, shown with the line. Defining a
+            // function, program or table ranks a script first; setting a
+            // column does not, as any assignment by name looks like one.
             let mut defining: HashSet<i64> = HashSet::new();
             for w in &q.words {
-                for (id, line, text) in defs_named(&db, &ids, w)? {
+                for (id, line, kind, text) in defs_named(&db, &ids, w)? {
                     lines.entry(id).or_default().push((line, text));
-                    defining.insert(id);
+                    if kind != "column" && kind != "change" {
+                        defining.insert(id);
+                    }
                 }
             }
 
@@ -395,7 +398,7 @@ impl Index {
                 }
                 "def" => {
                     let mut set = HashSet::new();
-                    for (id, line, text) in defs_named(&db, &ids, arg)? {
+                    for (id, line, _, text) in defs_named(&db, &ids, arg)? {
                         let l = lines.entry(id).or_default();
                         if !l.contains(&(line, text.clone())) {
                             l.push((line, text));
@@ -597,8 +600,8 @@ impl Index {
 }
 
 /// Definitions named `word` (a glob with `*` or `?`) in the folders `ids`,
-/// as (file id, line, description), in line order.
-fn defs_named(db: &rusqlite::Connection, ids: &str, word: &str) -> Result<Vec<(i64, u32, String)>> {
+/// as (file id, line, kind, description), in line order.
+fn defs_named(db: &rusqlite::Connection, ids: &str, word: &str) -> Result<Vec<(i64, u32, String, String)>> {
     let w = word.to_lowercase();
     let cond = if glob(&w) { "d.name_lc GLOB ?1" } else { "d.name_lc = ?1" };
     let mut stmt = db.prepare(&format!(
@@ -609,7 +612,8 @@ fn defs_named(db: &rusqlite::Connection, ids: &str, word: &str) -> Result<Vec<(i
     let mut out = Vec::new();
     for row in rows {
         let (id, line, kind, name) = row?;
-        out.push((id, line, describe_def(&kind, &name)));
+        let text = describe_def(&kind, &name);
+        out.push((id, line, kind, text));
     }
     Ok(out)
 }
@@ -723,6 +727,23 @@ mod tests {
         assert!(h[0].snippet.as_deref().unwrap().contains("«CRSP»"), "{:?}", h[0].snippet);
         // `uses:` looks at code only.
         assert_eq!(s("uses:ret", true), ["clean.py", "excess.do"]);
+        // Words and comment words together: `mcap` in code, `crsp` in a comment.
+        assert_eq!(s("mcap comment:crsp", true), ["size.do"]);
+        assert_eq!(s("mcap comment:crsp", false), ["size.do"]);
+        assert!(s("crsp comment:crsp", false).is_empty(), "with comments left out, the plain word needs code");
+        assert_eq!(s("crsp comment:crsp", true), ["size.do"]);
+    }
+
+    #[test]
+    fn setting_a_column_does_not_rank_a_script_first() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "a.py", b"cfg = {}\ncfg['alpha'] = 1\n");
+        write(dir.path(), "b.py", b"alpha = 1\nprint(alpha, alpha, alpha, alpha)\n");
+        let (index, scope) = indexed(&[dir.path()]);
+        let none = |_: &str| Vec::<String>::new();
+        let h = index.search(&scope, "alpha", &none, true, 20).unwrap();
+        assert_eq!(names(&h), ["b.py", "a.py"], "ranked by the words alone");
+        assert_eq!(h[1].lines, [(2, "sets alpha".to_string())], "but the line is still shown");
     }
 
     #[test]

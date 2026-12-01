@@ -504,6 +504,9 @@ mod tests {
             defs(Lang::Sql, src),
             [d("xi", "column", 1), d("Label Name", "column", 2), d("one", "column", 2), d("sub", "column", 2), d("out", "table", 3)]
         );
+        // Letters of several bytes in comments and text do not shift lines.
+        let src = format!("-- {}\nSELECT 'São Paulo' AS city;\n/* {} */ CREATE TABLE t AS\nSELECT 1 AS n;\n", "é".repeat(40), "ü".repeat(40));
+        assert_eq!(defs(Lang::Sql, &src), [d("city", "column", 2), d("t", "table", 3), d("n", "column", 4)]);
         // Julia: `#` in a string, transposes, nested block comments.
         let src = "s = \"# no\"\nm = x' * y'\n#= a #= b =# c =#\nf!(x) = x\nif a == b end\n";
         assert_eq!(comments(Lang::Julia, src), ["#= a #= b =# c =#"]);

@@ -88,7 +88,7 @@ const SQL_CLAUSES: &[&str] = &[
 
 /// Tables and views an SQL script creates, and the columns its SELECTs name
 /// with `AS` (not table aliases, not `CAST(x AS type)`).
-fn sql_defs(src: &str, code: &str) -> Vec<Def> {
+fn sql_defs(code: &str) -> Vec<Def> {
     let b = code.as_bytes();
     let mut tokens: Vec<(usize, String)> = Vec::new();
     let mut i = 0;
@@ -145,7 +145,7 @@ fn sql_defs(src: &str, code: &str) -> Vec<Def> {
                     }
                     if let Some((at, name)) = tokens.get(j) {
                         if is_name(name) {
-                            out.push(Def { name: name.clone(), kind: DefKind::Table, line: line_of(src, *at) });
+                            out.push(Def { name: name.clone(), kind: DefKind::Table, line: line_of(code, *at) });
                         }
                     }
                 }
@@ -156,7 +156,7 @@ fn sql_defs(src: &str, code: &str) -> Vec<Def> {
                 if let Some((at, name)) = tokens.get(k + 1) {
                     let lower = name.to_ascii_lowercase();
                     if !in_cast && top.1 == "select" && is_name(name) && !SQL_CLAUSES.contains(&lower.as_str()) && lower != "with" {
-                        out.push(Def { name: name.clone(), kind: DefKind::Column, line: line_of(src, *at) });
+                        out.push(Def { name: name.clone(), kind: DefKind::Column, line: line_of(code, *at) });
                     }
                 }
             }
@@ -170,7 +170,7 @@ fn sql_defs(src: &str, code: &str) -> Vec<Def> {
 
 pub(super) fn read_sql(src: &str) -> Reading {
     let lexed = lex_sql(src);
-    let defs = sql_defs(src, &lexed.code_only(src));
+    let defs = sql_defs(&lexed.code_only(src));
     Reading { comments: lexed.comments, defs }
 }
 
