@@ -4,7 +4,10 @@ frds follows [semantic versioning](https://semver.org). The version is set in `p
 
 ## 0.2.0 (in progress)
 
-- frds is read-only: editing datasets is removed for now.
+- Editing datasets is removed for now; frds is for browsing and understanding a project.
+- This is frds Lite, free and open source under the MIT licence. A paid frds Pro, adding features through plugins, is planned.
+- File ▸ Close Project returns to the welcome screen, which lists recent projects with when each was last opened. frds starts by picking up the project and tabs that were open (panes included), or on the welcome screen if Settings ▸ Startup and tabs says to start fresh.
+- About frds opens a dialog saying what frds is for, its licence and the open-source software it is built with.
 - English and Simplified Chinese (简体中文). The language follows the computer, or is chosen in Settings ▸ Appearance; it covers the window, the menu bar, notifications, error messages and the shipped viewers, and switches without a restart. Errors from Windows or DuckDB are shown as the system words them.
 - Projects hold several folders, anywhere on disk, and frds remembers them.
 - Tabs with preview tabs, back and forward history, reopening closed tabs, breadcrumbs and a folder details view.
@@ -13,7 +16,7 @@ frds follows [semantic versioning](https://semver.org). The version is set in `p
 - File icons from Material Icon Theme.
 - Search covers every file: names, variables, and the text of scripts, notes, text files and PDFs, ranked with BM25.
 - Background indexing of all of a project's folders, with watching, a periodic rescan, Rescan and Pause.
-- Files that are only in the cloud (OneDrive, Dropbox, iCloud) are marked and never read while indexing; opening one asks first.
+- Files that are only in the cloud (OneDrive, Dropbox, iCloud) are marked and left out of indexing; opening one asks first.
 - Plugins: viewers and highlighting ship as plugins that can be updated without reinstalling. Shipped: PDF viewer, syntax highlighting (Stata, SAS, Python, R, SQL, Julia, MATLAB, LaTeX, shell and PowerShell), Markdown, Jupyter notebooks and images.
 - Highlighting uses highlight.js's grammars in place of frds's own rules, so each language is coloured as an established, maintained grammar reads it.
 - The right-hand panels of scripts and lineage are laid out like the side bar: section headings that fold away (remembered), and files shown with their icon, name, folder and line.
@@ -36,10 +39,10 @@ frds follows [semantic versioning](https://semver.org). The version is set in `p
 - Words highlighted in a file opened from search include their other forms, as search matches them: `returns` also marks `returned`.
 - Opening a search result highlights the words searched for: in code and text (with a bar to step through them), in PDFs, Markdown, notebooks and HTML, and the matching columns of a dataset.
 - HTML files are rendered, without scripts, forms or anything from the internet.
-- Path variables: links built from macros or variables such as Stata's `$root` resolve once frds is told what they stand for, and frds suggests a value from the files that exist. Scripts are never run.
-- Optionally, paths chosen by user name, host name or environment variables (Stata `c(username)` and `: env`, Python `getpass`, `os.getenv`, `Path.home()`, R `Sys.getenv`, `~`) are worked out from this computer, following only the branch of a script meant for it. Off by default; scripts are never run. Changing what is read from files (this, "search inside files" or the size limit) now re-reads every file.
-- Queries are checked with DuckDB's own parser: only one read-only query runs at a time, every file it reads (quoted or not, by glob, in any project folder) goes through the cloud-file gate, and network shares and URLs are not read. A file name a table function computes, such as `read_csv('a' || '.csv')`, is refused, and PIVOT needs its values listed (`ON year IN (2020, 2021)`). A dataset filter can use the file's columns but not read other files. Agreeing to download a cloud Parquet file lasts until it is closed.
-- Links to network shares in scripts are not looked up unless the project is on that share, so indexing a project never contacts another computer.
+- Path variables: links built from macros or variables such as Stata's `$root` resolve once frds is told what they stand for, and frds suggests a value from the files that exist. Scripts are read, not run.
+- Optionally, paths chosen by user name, host name or environment variables (Stata `c(username)` and `: env`, Python `getpass`, `os.getenv`, `Path.home()`, R `Sys.getenv`, `~`) are worked out from this computer, following only the branch of a script meant for it. Off by default; scripts are read, not run. Changing what is read from files (this, "search inside files" or the size limit) now re-reads every file.
+- Queries are checked with DuckDB's own parser: only one query runs at a time, it may only read, every file it reads (quoted or not, by glob, in any project folder) goes through the cloud-file gate, and network shares and URLs are not read. A file name a table function computes, such as `read_csv('a' || '.csv')`, is refused, and PIVOT needs its values listed (`ON year IN (2020, 2021)`). A dataset filter can use the file's columns but not read other files. Agreeing to download a cloud Parquet file lasts until it is closed.
+- Links to network shares in scripts are not looked up unless the project is on that share, so indexing a project does not reach out to another computer.
 - The window refuses to load anything but the app's own pages, and links in image maps and SVG no longer navigate it.
 - Deeply nested path expressions no longer crash indexing, and plugin ids that could name another folder are refused.
 - Lineage and Query have toolbar buttons and a start page; the address bar is a box of its own; the data grid is more compact; the side bar indents a folder's contents under it; menus follow the dark theme.

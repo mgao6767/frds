@@ -1,9 +1,11 @@
 [package]
 name = "frds"
 version = "0.2.0"
-description = "A data-aware file explorer for researchers and quants"
+description = "A desktop app for finding your way around research projects"
 authors = ["Mingze Gao"]
 license = "MIT"
+homepage = "https://frds.io"
+repository = "https://github.com/mgao6767/frds"
 edition = "2021"
 rust-version = "1.85.1"
 

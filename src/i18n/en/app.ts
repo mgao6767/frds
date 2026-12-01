@@ -35,7 +35,7 @@ export const app = {
   // An open project with no tabs
   "app.start.search": "Find files, variables and words in code, notes and papers.",
   "app.start.lineage": "See which scripts read and write which data, from raw files to the paper.",
-  "app.start.query": "Run SQL over the project files, joins included. Read-only.",
+  "app.start.query": "Run SQL over the project files, joins included, to read and summarise them.",
   "app.empty.intro": "Open a file from the side bar, or start with one of these.",
   "app.empty.hint": (files: number) =>
     `${formatNumber(files)} files indexed. Single-click previews a file, double-click keeps it open, and files or tabs dragged to the right edge open side by side.`,

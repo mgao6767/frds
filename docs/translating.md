@@ -61,11 +61,12 @@ for people (a key, a selector), mark its line with `// i18n-ignore`.
 4. **The Rust side.** Add the language to `Lang` in `src-tauri/src/i18n.rs`, with its code and a `from_locale` match.
    - Add it to `Language` in `src-tauri/src/settings.rs`.
    - Add a column to `MESSAGES` (and a case to `tr`). The tests check that every entry has every language, with the same placeholders.
-5. **The shipped viewers.** Add the language to each `Words` table in `plugins/` (the HTML, image and PDF viewers, and `plugins/shared/words.ts`).
+5. **The shipped viewers.** Add the language to each `Words` table in `plugins/` (`grep -rn "Words<" plugins` lists them: the HTML, image, Markdown and PDF viewers, and `plugins/shared/words.ts`).
 6. **Check it.**
    - Run `node scripts/i18n-check.mjs` and `npx tsc --noEmit -p .`.
    - Run `cargo test` in `src-tauri`.
    - Run `e2e/language_test.py` with the new language.
+   - Run `npm run build:plugins` and look at a Quarto file, a PDF and an HTML file in the new language.
 
 ## Simplified Chinese glossary
 
@@ -126,3 +127,7 @@ each side between Chinese and Latin text or numbers.
 | theme | 主题 |
 | light / dark | 浅色 / 深色 |
 | follow the system | 跟随系统 |
+| close project | 关闭项目 |
+| recent projects | 最近的项目 |
+| start fresh / pick up where I left off | 重新开始 / 从上次离开的地方继续 |
+| callout (Quarto) | 标注框 |

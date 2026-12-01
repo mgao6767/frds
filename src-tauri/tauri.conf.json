@@ -27,6 +27,11 @@
   },
   "bundle": {
     "active": true,
+    "publisher": "Mingze Gao",
+    "copyright": "Copyright (c) 2020-2026 Mingze Gao",
+    "homepage": "https://frds.io",
+    "shortDescription": "frds Lite: find your way around research projects",
+    "longDescription": "Browse a research project's datasets, code and papers, search across them, and see which scripts read and write which files.",
     "targets": "all",
     "icon": [
       "icons/32x32.png",

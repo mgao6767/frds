@@ -17,3 +17,6 @@ Thumbs.db
 *.swp
 src-tauri/plugins/
 __pycache__/
+
+# The website, as built by scripts/build-site.mjs
+dist-site/

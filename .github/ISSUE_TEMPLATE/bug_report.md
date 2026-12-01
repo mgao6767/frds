@@ -19,9 +19,12 @@ A clear and concise description of what you expected to happen.
 **Screenshots**
 If applicable, add screenshots to help explain your problem.
 
-**Desktop (please complete the following information):**
- - OS: [e.g. Windows, Mac]
- - Python version [e.g. Python3.8]
+**About your setup:**
+ - frds version (Help ▸ About frds): [e.g. Lite 0.2.0]
+ - Windows version: [e.g. Windows 11 24H2]
+ - The kind of file involved, if any: [e.g. a Stata .dta file, a Python script]
+
+If the problem is with a particular file, please describe it rather than attaching it, unless it holds nothing private.
 
 **Additional context**
 Add any other context about the problem here.

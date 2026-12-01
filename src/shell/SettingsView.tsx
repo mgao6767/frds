@@ -191,6 +191,10 @@ export default function SettingsView({ settings, onChange, version, section }: P
             onChange={(e) => set("maxTabs", Number(e.target.value) || 12)}
           />
         </Row>
+      </section>
+
+      <section className="settings-section">
+        <h2>{t("settings.datasets")}</h2>
         <Row label={t("settings.autoStats")} hint={t("settings.autoStatsHint")}>
           <input
             type="number"

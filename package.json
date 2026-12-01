@@ -2,6 +2,9 @@
   "name": "frds",
   "private": true,
   "version": "0.2.0",
+  "description": "frds Lite: a desktop app for finding your way around research projects",
+  "license": "MIT",
+  "homepage": "https://frds.io",
   "type": "module",
   "scripts": {
     "dev": "vite",

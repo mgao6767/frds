@@ -73,7 +73,7 @@ export const data = {
   "data.queryHint": (): ReactNode => (
     <>
       Ctrl+Enter to run. File names are relative to the project folder; use <code>*</code> to read many files at once and{" "}
-      <code>JOIN</code> to combine them. Queries only read files.
+      <code>JOIN</code> to combine them. Queries read files and show the result here.
     </>
   ),
   "data.result": "Result",

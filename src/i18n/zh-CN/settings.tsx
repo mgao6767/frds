@@ -24,7 +24,8 @@ export const settings: Translation<typeof en> = {
   "settings.startupHint": "打开上次打开的项目及其标签页，或从欢迎页开始、不打开标签页",
   "settings.startupRestore": "从上次离开的地方继续",
   "settings.startupFresh": "重新开始",
-  "settings.tabs": "标签页",
+  "settings.tabs": "启动与标签页",
+  "settings.datasets": "数据集",
   "settings.previewTabs": "预览标签页",
   "settings.previewTabsHint": "单击文件时在一个标签页中显示，下次单击会替换它",
   "settings.maxTabs": "最多打开的标签页",
@@ -48,7 +49,7 @@ export const settings: Translation<typeof en> = {
 
   "settings.cloud": "云端文件",
   "settings.cloudOnly": "仅在云端的文件",
-  "settings.cloudOnlyHint": "OneDrive、Dropbox 和 iCloud 会将部分文件只保存在云端。frds 建立索引时从不读取它们。",
+  "settings.cloudOnlyHint": "OneDrive、Dropbox 和 iCloud 会将部分文件只保存在云端。frds 建立索引时会跳过它们。",
   "settings.cloudAsk": "下载前询问",
   "settings.cloudOpen": "打开时下载",
   "settings.cloudNever": "从不下载",
@@ -57,12 +58,12 @@ export const settings: Translation<typeof en> = {
   "settings.projectIntro": () => (
     <>
       脚本常用在别处设置的宏或变量来构建路径，例如主 do-file 中的 <code>global root</code>
-      。为每个宏或变量指定它在这台电脑上代表的文件夹，经由它的链接即可解析。frds 从不运行你的脚本来获取这些值。
+      。为每个宏或变量指定它在这台电脑上代表的文件夹，经由它的链接即可解析。frds 通过阅读脚本来推算，不会运行它们。
     </>
   ),
   "settings.resolveWithComputer": "用这台电脑的信息推算路径",
   "settings.resolveWithComputerHint":
-    "用这台电脑的信息回答 c(username)、c(hostname)、`: env X'、os.getenv、Path.home()、~ 等，从而沿着主 do-file 中针对这台电脑的分支推算路径。脚本只会被读取，从不运行。",
+    "用这台电脑的信息回答 c(username)、c(hostname)、`: env X'、os.getenv、Path.home()、~ 等，从而沿着主 do-file 中针对这台电脑的分支推算路径。脚本只被读取，不被运行。",
 
   "settings.plugins": "插件",
   "settings.pluginsIntro":
@@ -85,7 +86,7 @@ export const settings: Translation<typeof en> = {
   "settings.pathVarPick": (name) => `${name} 代表哪个文件夹？`,
   "settings.pathVarsUnresolved": "frds 无法推算的路径",
   "settings.pathVarsUnresolvedHint":
-    "脚本用在别处设置的宏或变量构建这些路径。请告诉 frds 每个宏或变量代表什么；frds 从不运行脚本来获取这些值。",
+    "脚本用在别处设置的宏或变量构建这些路径。请告诉 frds 每个宏或变量代表什么；frds 读取脚本，但不运行它们。",
   "settings.pathVarsUseComputer": (link) => <>按用户名或环境变量选择的路径也可以根据这台电脑推算：{link("在设置中开启")}。</>,
   "settings.pathVarUses": (n, example) => (
     <>

@@ -1,6 +1,6 @@
 # Writing frds plugins
 
-Viewers and language support in frds are plugins. A plugin is a folder:
+Viewers and language support in frds are plugins, and features beyond frds Lite (such as those planned for frds Pro) are meant to be plugins too. A plugin is a folder:
 
 ```
 my-plugin/
@@ -18,11 +18,13 @@ my-plugin/
   "version": "1.2.0",
   "description": "Renders Markdown files.",
   "main": "index.js",
-  "minAppVersion": "0.2.0"
+  "minAppVersion": "0.2.0",
+  "contributes": { "viewers": ["md", "markdown"] },
+  "assets": [["node_modules/marked/LICENSE.md", "LICENSE-marked.md"]]
 }
 ```
 
-`id` may contain letters, digits, `.`, `-` and `_`. `version` and `minAppVersion` are [semantic versions](https://semver.org); a plugin that needs a newer frds is listed but not loaded.
+`id` may contain letters, digits, `.`, `-` and `_`. `version` and `minAppVersion` are [semantic versions](https://semver.org); a plugin that needs a newer frds is listed but not loaded. `contributes` lists what the plugin adds (`viewers` by file extension, `highlighters` by language), for Settings to show before the plugin is loaded. `assets` is used only when building the shipped plugins: files copied next to the module, as `[from, to]` pairs.
 
 ## Where plugins live
 

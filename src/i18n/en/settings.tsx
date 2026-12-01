@@ -23,7 +23,8 @@ export const settings = {
   "settings.startupHint": "Open the project you had open, with its tabs, or start on the welcome screen with no tabs",
   "settings.startupRestore": "Pick up where I left off",
   "settings.startupFresh": "Start fresh",
-  "settings.tabs": "Tabs",
+  "settings.tabs": "Startup and tabs",
+  "settings.datasets": "Datasets",
   "settings.previewTabs": "Preview tabs",
   "settings.previewTabsHint": "A single click shows a file in a tab that the next single click replaces",
   "settings.maxTabs": "Most open tabs",
@@ -35,7 +36,7 @@ export const settings = {
   "settings.watchFolders": "Watch folders for changes",
   "settings.watchFoldersHint": "Update the index as soon as files change",
   "settings.rescanMinutes": "Rescan every (minutes)",
-  "settings.rescanMinutesHint": "0 turns the periodic rescan off; Index ▸ Rescan works any time",
+  "settings.rescanMinutesHint": "0 turns the periodic rescan off; Index ▸ Rescan Project works any time",
   "settings.indexContents": "Search inside files",
   "settings.indexContentsHint": "Index the text of scripts, notes, text files and PDFs",
   "settings.searchComments": "Search comments",
@@ -47,7 +48,7 @@ export const settings = {
 
   "settings.cloud": "Cloud files",
   "settings.cloudOnly": "Files that are only in the cloud",
-  "settings.cloudOnlyHint": "OneDrive, Dropbox and iCloud keep some files online only. frds never reads them while indexing.",
+  "settings.cloudOnlyHint": "OneDrive, Dropbox and iCloud keep some files online only. frds leaves them out of indexing.",
   "settings.cloudAsk": "Ask before downloading",
   "settings.cloudOpen": "Download when opened",
   "settings.cloudNever": "Never download",
@@ -57,13 +58,13 @@ export const settings = {
   "settings.projectIntro": (): ReactNode => (
     <>
       Scripts often build paths from a macro or variable set elsewhere, such as <code>global root</code> in a master
-      do-file. Give each one the folder it stands for on this computer and links through it resolve. frds never runs
-      your scripts to find out.
+      do-file. Give each one the folder it stands for on this computer and links through it resolve. frds works this out
+      by reading your scripts; it does not run them.
     </>
   ),
   "settings.resolveWithComputer": "Use this computer's details to work out paths",
   "settings.resolveWithComputerHint":
-    "Answers c(username), c(hostname), `: env X', os.getenv, Path.home(), ~ and similar from this computer, so a master do-file's branch for this computer is followed. Scripts are only read, never run.",
+    "Answers c(username), c(hostname), `: env X', os.getenv, Path.home(), ~ and similar from this computer, so a master do-file's branch for this computer is followed. The scripts are read, not run.",
 
   "settings.plugins": "Plugins",
   "settings.pluginsIntro":
@@ -87,7 +88,7 @@ export const settings = {
   "settings.pathVarPick": (name: string) => `What folder does ${name} stand for?`,
   "settings.pathVarsUnresolved": "Paths frds could not work out",
   "settings.pathVarsUnresolvedHint":
-    "Scripts build these paths from macros or variables set elsewhere. Tell frds what each stands for; scripts are never run to find out.",
+    "Scripts build these paths from macros or variables set elsewhere. Tell frds what each stands for; frds reads scripts but does not run them.",
   /** `link` draws its text as a link to the setting. */
   "settings.pathVarsUseComputer": (link: (text: string) => ReactNode): ReactNode => (
     <>
