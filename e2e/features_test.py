@@ -152,7 +152,7 @@ def run(app, demo, shared):
     c("a project folder offers removal from the project", "Remove from project" in items and "Open as list" in items)
     app.key(".context-menu", "Escape")
     err = invoke_error(app, "open_with_default", {"path": os.path.join(demo, "code", "01_clean.do")})
-    c("the backend refuses to open a script", bool(err) and "would run" in err)
+    c("the backend refuses to open a script", bool(err) and "only opens" in err)
     err = invoke_error(app, "reveal_in_folder", {"path": os.environ.get("WINDIR", "C:\\Windows")})
     c("and to show files outside the project", bool(err) and "not in the open project" in err)
     items = context(app, "document.querySelector('.tab')")
