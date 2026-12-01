@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { approveDownload, baseName, entryFor, Entry, isCloudOnly } from "../api";
+import { useEffect, useMemo, useState } from "react";
+import { approveDownload, baseName, entryFor, Entry, findWords, isCloudOnly } from "../api";
 import CodeView from "../components/CodeView";
 import DataView from "../components/DataView";
 import DatasetLinksBar from "../components/DatasetLinksBar";
@@ -13,6 +13,8 @@ import { useProject } from "./project";
 interface Props {
   path: string;
   line: number | null;
+  /** The search that opened the file; its words are highlighted. */
+  find: string | null;
   /** Bumped when the same tab is asked to show a line again. */
   nonce: number;
   /** Bumped when the file changes on disk. */
@@ -70,8 +72,9 @@ function CloudGate({ path, children }: { path: string; children: JSX.Element }) 
   return children;
 }
 
-export default function FileTab({ path, line, nonce, diskVersion }: Props) {
+export default function FileTab({ path, line, find: query, nonce, diskVersion }: Props) {
   const { openFile, bumpNotes, indexVersion } = useProject();
+  const find = useMemo(() => (query ? findWords(query) : []), [query]);
   const [entry] = useState<Entry>(() => entryFor(path));
   const openScript = (p: string, l: number) => openFile(p, { line: l });
   const notes = <NotesBar path={path} onSaved={bumpNotes} />;
@@ -84,9 +87,9 @@ export default function FileTab({ path, line, nonce, diskVersion }: Props) {
   switch (entry.kind) {
     case "data":
       view = entry.previewable ? (
-        <DataView key={path} entry={entry} extra={<>{links}{notes}</>} diskVersion={diskVersion} onOpenScript={openScript} />
+        <DataView key={path} entry={entry} extra={<>{links}{notes}</>} diskVersion={diskVersion} onOpenScript={openScript} find={find} />
       ) : (
-        <MetaView key={key} entry={entry} extra={<>{links}{notes}</>} onOpenScript={openScript} />
+        <MetaView key={key} entry={entry} extra={<>{links}{notes}</>} onOpenScript={openScript} find={find} />
       );
       break;
     case "code":
@@ -97,13 +100,14 @@ export default function FileTab({ path, line, nonce, diskVersion }: Props) {
           indexVersion={indexVersion}
           focusLine={line}
           focusNonce={nonce}
+          find={find}
           onOpenDataset={(p) => openFile(p)}
           extra={notes}
         />
       );
       break;
     case "paper":
-      view = <PaperView key={key} entry={entry} extra={<>{links}{notes}</>} onOpenFile={(p, l) => openFile(p, { line: l })} />;
+      view = <PaperView key={key} entry={entry} extra={<>{links}{notes}</>} onOpenFile={(p, l) => openFile(p, { line: l })} find={find} />;
       break;
     default:
       view = (
@@ -118,10 +122,11 @@ export default function FileTab({ path, line, nonce, diskVersion }: Props) {
             <PluginView
               path={path}
               focusLine={line}
+              find={find}
               onOpenFile={(p, l) => openFile(p, { line: l })}
               fallback={
                 entry.kind === "text" ? (
-                  <TextView entry={entry} focusLine={line} />
+                  <TextView entry={entry} focusLine={line} find={find} />
                 ) : (
                   <OtherFile path={path} />
                 )

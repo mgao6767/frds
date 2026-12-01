@@ -1,15 +1,17 @@
 import { Fragment, ReactNode, useEffect, useState } from "react";
-import { DataMeta, datasetMeta, Entry, errorMessage } from "../api";
+import { DataMeta, datasetMeta, Entry, errorMessage, matchesFind } from "../api";
 import VariableUses from "./VariableUses";
 
 /** The variables of a dataset whose rows frds cannot show yet (Stata, SPSS, Excel). */
 interface Props {
+  /** Words whose variables to highlight, e.g. from a search. */
+  find?: string[];
   entry: Entry;
   extra?: ReactNode;
   onOpenScript?: (path: string, line: number) => void;
 }
 
-export default function MetaView({ entry, extra, onOpenScript }: Props) {
+export default function MetaView({ entry, extra, onOpenScript, find = [] }: Props) {
   const [meta, setMeta] = useState<DataMeta | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
@@ -69,7 +71,7 @@ export default function MetaView({ entry, extra, onOpenScript }: Props) {
           <tbody>
             {vars.map((v) => (
               <Fragment key={v.position}>
-                <tr className="var-row" onClick={() => setExpanded(expanded === v.name ? null : v.name)}>
+                <tr className={`var-row${matchesFind(find, v.name, v.label) ? " found" : ""}`} onClick={() => setExpanded(expanded === v.name ? null : v.name)}>
                   <td className="num muted">{v.position}</td>
                   <td className="mono">{v.name}</td>
                   {hasTypes && <td className="mono muted">{v.dtype}</td>}

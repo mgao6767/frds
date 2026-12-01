@@ -144,7 +144,12 @@ export function useTheme(): "light" | "dark" {
 export function makeContext(
   plugin: string,
   path: string,
-  opts: { focusLine?: number | null; marks?: Map<number, "read" | "write">; openFile: (path: string, line?: number) => void },
+  opts: {
+    focusLine?: number | null;
+    marks?: Map<number, "read" | "write">;
+    find?: string[];
+    openFile: (path: string, line?: number) => void;
+  },
 ): ViewerContext {
   return {
     readBytes: async () => new Uint8Array(await readFileBytes(path)),
@@ -157,5 +162,6 @@ export function makeContext(
     openFile: opts.openFile,
     focusLine: opts.focusLine ?? null,
     marks: opts.marks ?? new Map(),
+    find: opts.find ?? [],
   };
 }

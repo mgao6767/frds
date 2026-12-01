@@ -79,7 +79,24 @@ export async function activate(api: PluginApi) {
       linkService.setDocument(doc);
       ($(".count") as HTMLElement).textContent = `of ${doc.numPages}`;
 
-      eventBus.on("pagesinit", () => (viewer.currentScaleValue = "page-width"));
+      const findWords = (words: string[]) => {
+        if (!words.length) return;
+        ($(".find") as HTMLInputElement).value = words.join(" ");
+        eventBus.dispatch("find", {
+          source: null,
+          type: "",
+          query: words,
+          caseSensitive: false,
+          entireWord: false,
+          highlightAll: true,
+          findPrevious: false,
+          matchDiacritics: false,
+        });
+      };
+      eventBus.on("pagesinit", () => {
+        viewer.currentScaleValue = "page-width";
+        findWords(ctx.find ?? []);
+      });
       eventBus.on("pagechanging", (e: { pageNumber: number }) => (($(".page") as HTMLInputElement).value = String(e.pageNumber)));
       eventBus.on("scalechanging", (e: { scale: number }) => ($(".zoom").textContent = `${Math.round(e.scale * 100)}%`));
 
@@ -120,6 +137,7 @@ export async function activate(api: PluginApi) {
           doc.destroy();
           root.remove();
         },
+        setFind: findWords,
       };
     },
   });

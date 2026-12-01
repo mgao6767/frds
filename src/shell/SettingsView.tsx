@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { errorMessage, Settings } from "../api";
 import { pluginList, PluginInfo } from "../plugins/host";
+import PathVariables from "./PathVariables";
 
 interface Props {
   settings: Settings;
@@ -243,6 +244,16 @@ export default function SettingsView({ settings, onChange, version, section }: P
             <option value="never">Never download</option>
           </select>
         </Row>
+      </section>
+
+      <section className="settings-section" id="project">
+        <h2>This project: path variables</h2>
+        <p className="muted">
+          Scripts often build paths from a macro or variable set elsewhere, such as <code>global root</code> in a master
+          do-file. Give each one the folder it stands for on this computer and links through it resolve. frds never runs
+          your scripts to find out.
+        </p>
+        <PathVariables />
       </section>
 
       <Plugins />

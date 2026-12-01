@@ -15,6 +15,13 @@ frds follows [semantic versioning](https://semver.org). The version is set in `p
 - Files that are only in the cloud (OneDrive, Dropbox, iCloud) are marked and never read while indexing; opening one asks first.
 - Plugins: viewers and highlighting ship as plugins that can be updated without reinstalling. Shipped: PDF viewer, syntax highlighting (now also LaTeX and shell), Markdown, Jupyter notebooks and images.
 - The version is shown in the window title.
+- Right-click menus on files, folders, tabs and search results: open to the side, show in lineage, query a file, reveal in File Explorer, open in the default app (never for programs or scripts, which that would run), copy paths.
+- Tabs can be dragged to reorder them, into another pane, or to a pane's right edge to split the window (up to three panes). Files can be dragged from the side bar too.
+- Search results can be grouped by kind, folder, file type or project folder, and sorted by relevance, name, date or size.
+- Opening a search result highlights the words searched for: in code and text (with a bar to step through them), in PDFs, Markdown, notebooks and HTML, and the matching columns of a dataset.
+- HTML files are rendered, without scripts, forms or anything from the internet.
+- Path variables: links built from macros or variables such as Stata's `$root` resolve once frds is told what they stand for, and frds suggests a value from the files that exist. Scripts are never run.
+- Lineage and Query have toolbar buttons and a start page; the address bar is a box of its own; the data grid is more compact; the side bar indents a folder's contents under it; menus follow the dark theme.
 
 ## 0.1.0
 

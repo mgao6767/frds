@@ -192,3 +192,61 @@ mod tests {
         assert!(!read_text(&path, 10).unwrap().truncated);
     }
 }
+
+/// File types whose default action runs them instead of showing them.
+const RUNS: &[&str] = &[
+    "exe", "com", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "msi", "msp", "lnk", "url",
+    "scr", "pif", "cpl", "hta", "jar", "py", "pyw", "pyc", "reg", "sh", "command", "app", "appimage", "desktop",
+    // Analysis scripts: some installs run them when opened.
+    "do", "ado", "r", "jl", "sas", "m", "sps", "ipynb",
+];
+
+/// Whether the system's default action for a file would run it.
+pub fn would_run(path: &Path) -> bool {
+    path.is_dir()
+        || path.extension().and_then(|e| e.to_str()).is_some_and(|e| RUNS.contains(&e.to_ascii_lowercase().as_str()))
+        || path.extension().is_none()
+}
+
+/// Show a file selected in the system's file manager.
+pub fn reveal(path: &Path) -> Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", path.display())).spawn()?;
+    }
+    #[cfg(target_os = "macos")]
+    std::process::Command::new("open").arg("-R").arg(path).spawn()?;
+    #[cfg(all(unix, not(target_os = "macos")))]
+    std::process::Command::new("xdg-open").arg(path.parent().unwrap_or(path)).spawn()?;
+    Ok(())
+}
+
+/// Open a document in the program the system uses for its type.
+pub fn open_default(path: &Path) -> Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("explorer.exe").raw_arg(format!("\"{}\"", path.display())).spawn()?;
+    }
+    #[cfg(target_os = "macos")]
+    std::process::Command::new("open").arg(path).spawn()?;
+    #[cfg(all(unix, not(target_os = "macos")))]
+    std::process::Command::new("xdg-open").arg(path).spawn()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod run_tests {
+    use super::*;
+
+    #[test]
+    fn programs_and_scripts_are_not_opened() {
+        for f in ["a.exe", "b.PY", "c.bat", "d.ps1", "e.lnk", "f.sh", "Makefile", "g.do", "h.R"] {
+            assert!(would_run(Path::new(f)), "{f}");
+        }
+        for f in ["a.csv", "b.dta", "c.pdf", "d.xlsx", "e.md", "f.tex", "g.png"] {
+            assert!(!would_run(Path::new(f)), "{f}");
+        }
+    }
+}

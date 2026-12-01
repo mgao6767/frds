@@ -152,6 +152,10 @@ export interface Hit {
   format: string | null;
   rows: number | null;
   title: string | null;
+  ext: string;
+  size: number;
+  /** Seconds since the Unix epoch. */
+  modified: number;
 }
 
 export const search = (query: string, limit = 200) => invoke<Hit[]>("search", { query, limit });
@@ -261,6 +265,21 @@ export function downstreamCounts(g: ProjectGraph, ids: string[]): Map<string, { 
   }
   return out;
 }
+
+// --- Path variables ----------------------------------------------------------
+
+export interface UnresolvedVar {
+  name: string;
+  uses: number;
+  script: string;
+  line: number;
+  target: string;
+  suggestion: string | null;
+  agree: number;
+}
+
+export const pathVariables = () => invoke<{ set: [string, string][]; unresolved: UnresolvedVar[] }>("path_variables");
+export const setPathVariable = (name: string, value: string | null) => invoke<void>("set_path_variable", { name, value });
 
 // --- Notes, tags, smart folders -----------------------------------------
 
@@ -372,7 +391,32 @@ export function displayPath(folders: string[], path: string): string {
 
 const PREVIEWABLE = /\.(csv|tsv|tab|parquet|pq|json|jsonl|ndjson|dta|sav|zsav|xlsx|xlsm|xls|xlsb|ods|feather|arrow|ipc|sas7bdat|xpt|xport)$/i;
 const CODE = /\.(do|ado|py|r|sql|ipynb|jl|sas|m|sh|ps1|tex)$/i;
-const TEXT = /\.(txt|md|log|smcl|bib|yaml|yml|toml|ini|cfg|xml|html)$/i;
+const TEXT = /\.(txt|md|log|smcl|bib|yaml|yml|toml|ini|cfg|xml|html|htm)$/i;
+
+/**
+ * The words of a search worth highlighting in a file it found: plain words
+ * (without a trailing `*`) and the arguments of var:, uses:, reads: and
+ * writes:. Lower case, longest first.
+ */
+export function findWords(query: string): string[] {
+  const out = new Set<string>();
+  for (const m of query.matchAll(/(\w+:)?("[^"]*"|\S+)/g)) {
+    const op = m[1]?.slice(0, -1).toLowerCase();
+    const arg = m[2].replace(/^"|"$/g, "").replace(/\*+$/, "").toLowerCase();
+    if (arg.length < 2) continue;
+    if (!op || op === "text" || op === "var" || op === "uses") out.add(arg);
+    else if (op === "reads" || op === "writes") out.add(baseName(arg));
+  }
+  return [...out].sort((a, b) => b.length - a.length);
+}
+
+/** Whether a variable's name or label contains one of the words. */
+export function matchesFind(words: string[], name: string, label?: string | null): boolean {
+  if (!words.length) return false;
+  const n = name.toLowerCase();
+  const l = (label ?? "").toLowerCase();
+  return words.some((w) => n.includes(w) || (l !== "" && l.includes(w)));
+}
 
 /** What kind of file a path is, from its name. */
 export function kindOf(path: string): Kind {

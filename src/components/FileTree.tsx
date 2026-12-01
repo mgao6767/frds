@@ -1,6 +1,10 @@
 import { KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Entry, errorMessage, listDir } from "../api";
 import { FileIcon } from "../icons";
+import { useContextMenu } from "../shell/ContextMenu";
+import { fileMenu } from "../shell/menus";
+import { useProject } from "../shell/project";
+import { PATH_DRAG } from "../shell/TabBar";
 
 interface Props {
   root: string;
@@ -27,6 +31,8 @@ export default function FileTree({ root, selected, onOpen, onOpenFolder, version
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [cursor, setCursor] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const ctx = useProject();
+  const menu = useContextMenu();
 
   const load = useCallback(async (dir: string) => {
     try {
@@ -110,7 +116,7 @@ export default function FileTree({ root, selected, onOpen, onOpenFolder, version
   };
 
   const renderDir = (dir: string, depth: number): JSX.Element => {
-    const pad = { paddingLeft: 26 + depth * 14 };
+    const pad = { paddingLeft: 40 + depth * 14 };
     if (errors[dir]) return <div className="tree-note error" style={pad}>{errors[dir]}</div>;
     const entries = children[dir];
     if (!entries) return <div className="tree-note" style={pad}>Loading…</div>;
@@ -132,7 +138,19 @@ export default function FileTree({ root, selected, onOpen, onOpenFolder, version
               <div
                 className={cls}
                 data-path={e.path}
-                style={{ paddingLeft: 6 + depth * 14 }}
+                draggable
+                onDragStart={(ev) => {
+                  // Drop it on the tabs to open it there, or on a pane's right edge to split.
+                  ev.dataTransfer.setData(PATH_DRAG, e.path);
+                  ev.dataTransfer.setData("text/plain", e.path);
+                  ev.dataTransfer.effectAllowed = "copy";
+                }}
+                onContextMenu={(ev) => {
+                  setCursor(e.path);
+                  menu.show(ev, fileMenu(ctx, e.path, e.kind));
+                }}
+                // One step in from the project folder heading above.
+                style={{ paddingLeft: 20 + depth * 14 }}
                 onClick={() => {
                   setCursor(e.path);
                   if (isDir) toggle(e.path);

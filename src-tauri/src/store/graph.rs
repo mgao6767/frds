@@ -72,6 +72,22 @@ pub struct GraphEdge {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnresolvedVar {
+    pub name: String,
+    /// How many links in scripts use it.
+    pub uses: u32,
+    /// One of those links, as an example.
+    pub script: String,
+    pub line: u32,
+    pub target: String,
+    /// A value worked out from the files that exist, if any.
+    pub suggestion: Option<String>,
+    /// How many links agree on that value.
+    pub agree: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct BrokenLink {
     pub script: String,
     pub line: u32,
@@ -127,10 +143,68 @@ impl Index {
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (script, folder, r) = row?;
+            let (script, folder, mut r) = row?;
+            // Fill in path variables the project has set.
+            if r.partial && !scope.vars.is_empty() {
+                let t = links::substitute(&r.target, &scope.vars);
+                if t != r.target {
+                    r.partial = !links::placeholders(&t).is_empty() || t.contains('*');
+                    r.target = t;
+                }
+            }
             let root = scope.root_of(folder).map(Path::to_path_buf).unwrap_or_default();
             out.push(Ref { script: PathBuf::from(script), root, r });
         }
+        Ok(out)
+    }
+
+    /// Macros and variables that paths in the project's scripts depend on
+    /// but frds could not expand, with a value worked out from the files
+    /// that exist when the rest of a path identifies one file.
+    pub fn unresolved_vars(&self, scope: &Scope) -> Result<Vec<UnresolvedVar>> {
+        let files: Vec<(String, String)> = self
+            .file_paths(scope)?
+            .into_iter()
+            .map(|p| (p.replace('\\', "/").to_lowercase(), p))
+            .collect();
+        let mut by_name: std::collections::BTreeMap<String, UnresolvedVar> = Default::default();
+        let mut votes: HashMap<String, HashMap<String, u32>> = HashMap::new();
+        for x in self.refs(scope, "AND r.partial = 1 AND ?1 = ?1", "")? {
+            let names = links::placeholders(&x.r.target);
+            for name in &names {
+                let v = by_name.entry(name.clone()).or_insert_with(|| UnresolvedVar {
+                    name: name.clone(),
+                    uses: 0,
+                    script: x.script.to_string_lossy().into_owned(),
+                    line: x.r.line,
+                    target: x.r.target.clone(),
+                    suggestion: None,
+                    agree: 0,
+                });
+                v.uses += 1;
+            }
+            // `$root/raw/x.dta`: if exactly one file ends in /raw/x.dta, root is the rest.
+            let [name] = names.as_slice() else { continue };
+            let t = x.r.target.replace('\\', "/");
+            let Some(m) = links::placeholder_at_start(&t) else { continue };
+            let rest = t[m..].to_lowercase();
+            if !rest.starts_with('/') || rest.len() < 2 || rest.contains('*') {
+                continue;
+            }
+            let mut hits = files.iter().filter(|(lower, _)| lower.ends_with(&rest));
+            if let (Some((_, path)), None) = (hits.next(), hits.next()) {
+                let value = path[..path.len() - rest.len()].to_string();
+                *votes.entry(name.clone()).or_default().entry(value).or_default() += 1;
+            }
+        }
+        for (name, vs) in votes {
+            if let (Some(v), Some((value, n))) = (by_name.get_mut(&name), vs.into_iter().max_by_key(|(_, n)| *n)) {
+                v.suggestion = Some(value);
+                v.agree = n;
+            }
+        }
+        let mut out: Vec<UnresolvedVar> = by_name.into_values().collect();
+        out.sort_by(|a, b| b.uses.cmp(&a.uses).then_with(|| a.name.cmp(&b.name)));
         Ok(out)
     }
 
@@ -295,6 +369,35 @@ mod tests {
         let g = index.graph(&scope).unwrap();
         assert!(g.orphans.is_empty());
         assert_eq!(g.edges.len(), 2);
+    }
+
+    #[test]
+    fn path_variables_resolve_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::files::strip_verbatim(dir.path().canonicalize().unwrap());
+        let code = root.join("code");
+        let data = root.join("elsewhere").join("data");
+        std::fs::create_dir_all(&code).unwrap();
+        std::fs::create_dir_all(data.join("raw")).unwrap();
+        std::fs::write(data.join("raw").join("crsp.csv"), "permno\n1\n").unwrap();
+        std::fs::write(code.join("a.do"), "use \"$root/raw/crsp.csv\", clear\nuse \"$other/x.dta\"\n").unwrap();
+        let index = Index::in_memory();
+        let mut scope = index.scope(&[root.to_string_lossy().into_owned()]).unwrap();
+        index.scan((scope.folders[0].0, &root), &crate::settings::Settings::default(), &|_| String::new(), |_, _| {}).unwrap();
+
+        // Unresolved: both macros are listed, and $root's value is worked out.
+        let u = index.unresolved_vars(&scope).unwrap();
+        assert_eq!(u.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(), ["other", "root"]);
+        let r = u.iter().find(|v| v.name == "root").unwrap();
+        assert!(links::same_path(Path::new(r.suggestion.as_deref().unwrap()), &data), "{:?}", r.suggestion);
+
+        // Once set, the link resolves to the file.
+        let csv = data.join("raw").join("crsp.csv");
+        assert!(index.dataset_links(&scope, &csv).unwrap().read_by.iter().all(|u| !u.certain));
+        scope.vars = vec![("root".into(), data.to_string_lossy().into_owned())];
+        let links = index.dataset_links(&scope, &csv).unwrap();
+        assert!(links.read_by.iter().any(|u| u.certain), "{links:?}");
+        assert_eq!(index.unresolved_vars(&scope).unwrap().len(), 1);
     }
 
     #[test]

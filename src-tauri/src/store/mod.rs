@@ -8,7 +8,7 @@
 mod graph;
 mod search;
 
-pub use graph::{DatasetLinks, ProjectGraph, ScriptLinks};
+pub use graph::{DatasetLinks, ProjectGraph, ScriptLinks, UnresolvedVar};
 pub use search::{Duplicates, Hit, VariableUse};
 
 use std::collections::{HashMap, HashSet};
@@ -121,6 +121,8 @@ pub struct ScanResult {
 #[derive(Debug, Clone, Default)]
 pub struct Scope {
     pub folders: Vec<(i64, PathBuf)>,
+    /// Path variables set for the project, as (name, value).
+    pub vars: Vec<(String, String)>,
 }
 
 impl Scope {
@@ -336,7 +338,7 @@ impl Index {
             let id: i64 = db.query_row("SELECT id FROM folders WHERE path = ?1", [p], |r| r.get(0))?;
             folders.push((id, PathBuf::from(p)));
         }
-        Ok(Scope { folders })
+        Ok(Scope { folders, vars: Vec::new() })
     }
 
     /// Forget folders no project uses any more.
@@ -659,7 +661,7 @@ pub(crate) mod tests {
         let outer = dir.path().to_path_buf();
         let inner = outer.join("raw");
         let (index, scope) = indexed(&[&inner, &outer]);
-        let counts: Vec<u64> = scope.folders.iter().map(|f| index.summary(&Scope { folders: vec![f.clone()] }).unwrap().files).collect();
+        let counts: Vec<u64> = scope.folders.iter().map(|f| index.summary(&Scope { folders: vec![f.clone()], vars: Vec::new() }).unwrap().files).collect();
         assert_eq!(counts, [3, 3], "raw's files belong to raw only");
         assert_eq!(index.summary(&scope).unwrap().files, 6);
         // Forgetting the inner folder removes only its files.

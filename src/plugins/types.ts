@@ -32,12 +32,19 @@ export interface ViewerContext {
   /** A line to scroll to, and lines to mark (where a script reads or writes). */
   focusLine: number | null;
   marks: Map<number, "read" | "write">;
+  /**
+   * Words to highlight, e.g. from the search that opened the file. Lower
+   * case; may be empty. Added in frds 0.2.0; treat a missing value as empty.
+   */
+  find: string[];
 }
 
 export interface ViewerHandle {
   dispose(): void;
   /** Called when the app wants to show a different line of the same file. */
   setFocusLine?(line: number | null): void;
+  /** Called when the words to highlight change. */
+  setFind?(words: string[]): void;
 }
 
 export interface Viewer {

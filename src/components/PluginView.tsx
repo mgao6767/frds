@@ -6,13 +6,17 @@ interface Props {
   path: string;
   focusLine?: number | null;
   marks?: Map<number, "read" | "write">;
+  /** Words to highlight. */
+  find?: string[];
   onOpenFile: (path: string, line?: number) => void;
   /** Shown when no plugin handles the file, or the plugin fails. */
   fallback: ReactNode;
 }
 
+const NONE: string[] = [];
+
 /** The plugin viewer for a file, or the fallback. */
-export default function PluginView({ path, focusLine = null, marks, onOpenFile, fallback }: Props) {
+export default function PluginView({ path, focusLine = null, marks, find = NONE, onOpenFile, fallback }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const handle = useRef<ViewerHandle | null>(null);
   const [state, setState] = useState<"loading" | "plugin" | "fallback">("loading");
@@ -32,7 +36,7 @@ export default function PluginView({ path, focusLine = null, marks, onOpenFile, 
       }
       setState("plugin");
       try {
-        const ctx = makeContext(found.plugin, path, { focusLine, marks, openFile: onOpenFile });
+        const ctx = makeContext(found.plugin, path, { focusLine, marks, find, openFile: onOpenFile });
         const h = await found.viewer.mount(host.current, fileRef(path), ctx);
         if (!live) h.dispose();
         else handle.current = h;
@@ -56,6 +60,12 @@ export default function PluginView({ path, focusLine = null, marks, onOpenFile, 
   useEffect(() => {
     handle.current?.setFocusLine?.(focusLine);
   }, [focusLine]);
+
+  const findKey = find.join(" ");
+  useEffect(() => {
+    handle.current?.setFind?.(find);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [findKey]);
 
   return (
     <>

@@ -8,6 +8,7 @@ mod jobs;
 mod library;
 mod links;
 mod meta;
+mod native_theme;
 mod papers;
 mod plugins;
 mod rows;
@@ -23,7 +24,7 @@ use files::{Entry, TextPreview};
 use library::{Library, Note, Project, SmartFolder};
 use meta::DataMeta;
 use settings::Settings;
-use store::{DatasetLinks, Duplicates, Hit, Index, ProjectGraph, ScriptLinks, Summary, VariableUse};
+use store::{DatasetLinks, Duplicates, Hit, Index, ProjectGraph, ScriptLinks, Summary, UnresolvedVar, VariableUse};
 use tauri::{Emitter, Manager};
 
 /// Everything the commands share.
@@ -63,7 +64,8 @@ impl App {
 
     /// Point the indexer, job monitor and index at a project's folders.
     fn activate(&self, app: &tauri::AppHandle, project: &Project) -> Result<()> {
-        let scope = self.index.scope(&project.folders)?;
+        let mut scope = self.index.scope(&project.folders)?;
+        scope.vars = self.library.path_vars(project.id)?;
         *self.project.lock().unwrap() = Some(project.id);
         *app.state::<JobRoot>().0.lock().unwrap() = scope.folders.iter().map(|f| f.1.clone()).collect();
         self.indexer.set_scope(scope);
@@ -202,6 +204,34 @@ async fn read_file_bytes(state: AppState<'_>, path: PathBuf, allow_download: Opt
         Ok(tauri::ipc::Response::new(std::fs::read(&path)?))
     })
     .await
+}
+
+/// Only files inside the open project may be shown or opened from frds.
+fn in_project(s: &App, path: &Path) -> Result<PathBuf> {
+    let p = files::strip_verbatim(std::fs::canonicalize(path)?);
+    if s.folders().iter().any(|f| p.starts_with(f)) {
+        Ok(p)
+    } else {
+        Err(Error::Other("that file is not in the open project".into()))
+    }
+}
+
+/// Show a file or folder in the system's file manager.
+#[tauri::command]
+fn reveal_in_folder(state: AppState<'_>, path: PathBuf) -> Result<()> {
+    let p = in_project(&state, &path)?;
+    files::reveal(&p)
+}
+
+/// Open a file in the program the system uses for it (Stata, Excel, a PDF
+/// reader…). Programs and scripts are refused: opening them would run them.
+#[tauri::command]
+fn open_with_default(state: AppState<'_>, path: PathBuf) -> Result<()> {
+    let p = in_project(&state, &path)?;
+    if files::would_run(&p) {
+        return Err(Error::Other("frds does not open programs or scripts, because that would run them".into()));
+    }
+    files::open_default(&p)
 }
 
 /// Whether a file is only in the cloud, from its metadata alone.
@@ -356,6 +386,43 @@ async fn project_duplicates(state: AppState<'_>) -> Result<Duplicates> {
     blocking(move || s.index.duplicates(&s.indexer.scope())).await
 }
 
+// --- Path variables --------------------------------------------------------
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PathVariables {
+    /// The values set for this project, as (name, value).
+    set: Vec<(String, String)>,
+    /// Macros and variables paths still depend on.
+    unresolved: Vec<UnresolvedVar>,
+}
+
+/// Path variables let links like `"$root/raw/x.dta"` resolve without frds
+/// ever running the script that sets `$root`.
+#[tauri::command]
+async fn path_variables(state: AppState<'_>) -> Result<PathVariables> {
+    let s = state.inner().clone();
+    blocking(move || {
+        let id = s.current()?;
+        Ok(PathVariables { set: s.library.path_vars(id)?, unresolved: s.index.unresolved_vars(&s.indexer.scope())? })
+    })
+    .await
+}
+
+#[tauri::command]
+fn set_path_variable(app: tauri::AppHandle, state: AppState<'_>, name: String, value: Option<String>) -> Result<()> {
+    let id = state.current()?;
+    match value {
+        Some(v) => state.library.set_path_var(id, &name, &v)?,
+        None => state.library.remove_path_var(id, &name)?,
+    }
+    state.indexer.set_vars(state.library.path_vars(id)?);
+    // Links change, so views that show them reload as after indexing.
+    let summary = state.index.summary(&state.indexer.scope())?;
+    let _ = app.emit("index-done", indexer::Done { summary, changed: Vec::new() });
+    Ok(())
+}
+
 // --- Notes, tags, smart folders ----------------------------------------
 
 #[tauri::command]
@@ -401,6 +468,9 @@ fn get_settings(state: AppState<'_>) -> Settings {
 fn set_settings(app: tauri::AppHandle, state: AppState<'_>, settings: Settings) -> Result<Settings> {
     let before = state.settings.get();
     let saved = state.settings.set(settings)?;
+    if before.theme != saved.theme {
+        native_theme::apply(&app, native_theme::parse(saved.theme));
+    }
     if before.watch_folders != saved.watch_folders {
         state.indexer.rewatch();
     }
@@ -596,6 +666,7 @@ pub fn run() {
             };
             let library = Arc::new(Library::open(&data.join("library.sqlite"))?);
             let settings = Arc::new(settings::Store::open(&data.join("settings.json")));
+            let settings_theme = settings.get().theme;
             let index = Arc::new(Index::open(&local.join("index.sqlite"))?);
             index.prune(&library.all_folders()?)?;
             let notes = library.clone();
@@ -617,7 +688,9 @@ pub fn run() {
             plugins.refresh(&app.package_info().version.to_string());
             app.manage(plugins);
 
+            app.manage(native_theme::Chosen::default());
             app_menu::install(app.handle(), &library)?;
+            native_theme::apply(app.handle(), native_theme::parse(settings_theme));
             add_tray(app)?;
             track_jobs(app.handle().clone());
             Ok(())
@@ -637,6 +710,8 @@ pub fn run() {
             read_text,
             read_file_bytes,
             is_cloud_only,
+            reveal_in_folder,
+            open_with_default,
             open_dataset,
             read_rows,
             column_stats,
@@ -655,6 +730,8 @@ pub fn run() {
             project_graph,
             variable_uses,
             project_duplicates,
+            path_variables,
+            set_path_variable,
             get_note,
             set_note,
             list_tags,

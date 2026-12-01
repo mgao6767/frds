@@ -6,7 +6,7 @@
 
 import DOMPurify from "dompurify";
 import type { PluginApi, ViewerContext } from "../../src/plugins/types";
-import { codeLines, el, markdown, PROSE_CSS, style } from "../shared/dom";
+import { codeLines, el, markdown, markWords, PROSE_CSS, style } from "../shared/dom";
 
 type Source = string | string[];
 interface Output {
@@ -149,8 +149,10 @@ export function activate(api: PluginApi) {
           focused.scrollIntoView({ block: "center" });
         }
       };
-      focus(ctx.focusLine);
-      return { dispose: () => root.remove(), setFocusLine: focus };
+      // A line to show wins over words to find.
+      if (ctx.focusLine) focus(ctx.focusLine);
+      else markWords(root, ctx.find ?? []);
+      return { dispose: () => root.remove(), setFocusLine: focus, setFind: (words) => markWords(root, words) };
     },
   });
 }

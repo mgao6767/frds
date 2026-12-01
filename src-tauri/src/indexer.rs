@@ -100,6 +100,12 @@ impl Indexer {
         self.rescan();
     }
 
+    /// New path variables for the current project; nothing needs rescanning,
+    /// since they are applied when links are looked up.
+    pub fn set_vars(&self, vars: Vec<(String, String)>) {
+        self.scope.lock().unwrap().vars = vars;
+    }
+
     /// Queue every folder of the current project.
     pub fn rescan(&self) {
         for (id, path) in self.scope().folders {

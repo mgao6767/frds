@@ -116,6 +116,38 @@ pub fn notebook_code(json: &str) -> String {
     code
 }
 
+fn placeholder_re() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    // Stata $name, ${name} and `name'; Python, R and Julia {name}.
+    RE.get_or_init(|| regex::Regex::new(r"\$\{(\w+)\}|\$(\w+)|`(\w+)'|\{(\w+)\}").unwrap())
+}
+
+/// The names of the macros or variables left unexpanded in a target.
+pub fn placeholders(target: &str) -> Vec<String> {
+    placeholder_re()
+        .captures_iter(target)
+        .filter_map(|c| (1..=4).find_map(|i| c.get(i)).map(|m| m.as_str().to_string()))
+        .collect()
+}
+
+/// Where the text after a placeholder at the very start of `target` begins.
+pub fn placeholder_at_start(target: &str) -> Option<usize> {
+    placeholder_re().find(target).filter(|m| m.start() == 0).map(|m| m.end())
+}
+
+/// Put the values of known path variables in place of their placeholders.
+pub fn substitute(target: &str, vars: &[(String, String)]) -> String {
+    placeholder_re()
+        .replace_all(target, |c: &regex::Captures| {
+            let name = (1..=4).find_map(|i| c.get(i)).map(|m| m.as_str()).unwrap_or("");
+            match vars.iter().find(|(n, _)| n == name) {
+                Some((_, v)) => v.replace('\\', "/"),
+                None => c[0].to_string(),
+            }
+        })
+        .into_owned()
+}
+
 /// The lower-case file name of a target, used to find candidate links quickly.
 pub fn file_name_key(target: &str) -> String {
     target.rsplit(['/', '\\']).next().unwrap_or(target).to_lowercase()

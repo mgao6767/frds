@@ -7,9 +7,11 @@ interface Props {
   entry: Entry;
   extra?: ReactNode;
   onOpenFile?: (path: string, line?: number) => void;
+  /** Words to highlight, e.g. from a search. */
+  find?: string[];
 }
 
-export default function PaperView({ entry, extra, onOpenFile }: Props) {
+export default function PaperView({ entry, extra, onOpenFile, find }: Props) {
   const [paper, setPaper] = useState<Paper | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,6 +56,7 @@ export default function PaperView({ entry, extra, onOpenFile }: Props) {
       <div className="viewer-body">
         <PluginView
           path={entry.path}
+          find={find}
           onOpenFile={onOpenFile ?? (() => {})}
           fallback={paper.excerpt && <p className="paper paper-excerpt">{paper.excerpt.slice(0, 1500)}…</p>}
         />

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ColumnStats, columnStats, DatasetInfo, errorMessage } from "../api";
+import { ColumnStats, columnStats, DatasetInfo, errorMessage, matchesFind } from "../api";
 import { useProject } from "../shell/project";
 import VariableUses from "./VariableUses";
 import ValueCounts from "./ValueCounts";
@@ -18,9 +18,16 @@ interface Props {
   info: DatasetInfo;
   /** With these, an expanded column also lists the scripts that mention it. */
   onOpenScript?: (path: string, line: number) => void;
+  /** Words whose columns to highlight, e.g. from a search. */
+  find?: string[];
 }
 
-export default function SchemaPanel({ info, onOpenScript }: Props) {
+export default function SchemaPanel({ info, onOpenScript, find = [] }: Props) {
+  const list = useRef<HTMLDivElement>(null);
+  const findKey = find.join(" ");
+  useEffect(() => {
+    list.current?.querySelector(".schema-item.found")?.scrollIntoView({ block: "center" });
+  }, [findKey, info.path]);
   const { settings } = useProject();
   const [stats, setStats] = useState<Record<string, ColumnStats> | null>(null);
   const [loading, setLoading] = useState(false);
@@ -74,13 +81,15 @@ export default function SchemaPanel({ info, onOpenScript }: Props) {
         {loading && <span className="muted">Computing statistics…</span>}
         {error && <span className="error">{error}</span>}
       </div>
-      <div className="schema-list">
+      <div className="schema-list" ref={list}>
         {cols.map((c) => {
           const s = stats?.[c.name];
           const missing = s?.nullPercentage ? Number(s.nullPercentage) : null;
           const open = expanded === c.name;
           return (
-            <div key={c.name} className={`schema-item${open ? " open" : ""}`} onClick={() => setExpanded(open ? null : c.name)}>
+            <div
+              key={c.name}
+              className={`schema-item${open ? " open" : ""}${matchesFind(find, c.name, c.label) ? " found" : ""}`} onClick={() => setExpanded(open ? null : c.name)}>
               <div className="schema-row">
                 <span className="col-name" title={c.name}>{c.name}</span>
                 <span className="col-type">{c.dtype}</span>

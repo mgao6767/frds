@@ -1,10 +1,12 @@
-// Tabs and the back/forward history.
+// Tabs, split panes and the back/forward history.
 //
-// A location is anything that can be shown in a tab: a file (optionally at
-// a line), a folder, or one of the app's own pages. Every visit is recorded
-// in one history, so Back can return to a tab that has since been closed.
+// The window holds one or more groups of tabs side by side; one group has
+// the focus, and new tabs open there. A location is anything a tab can show:
+// a file (optionally at a line), a folder, or one of the app's own pages.
+// Every visit is recorded in one history, so Back can return to a tab that
+// has since been closed.
 
-import { useCallback, useReducer } from "react";
+import { useCallback, useMemo, useReducer } from "react";
 
 export type TabKind = "file" | "folder" | "lineage" | "query" | "search" | "settings" | "about" | "shortcuts";
 
@@ -13,6 +15,8 @@ export interface Location {
   path?: string;
   query?: string;
   line?: number | null;
+  /** Words to highlight in the file, e.g. from a search. */
+  find?: string | null;
 }
 
 export interface Tab extends Location {
@@ -23,14 +27,22 @@ export interface Tab extends Location {
   nonce: number;
 }
 
-export interface NavState {
+export interface Group {
+  id: string;
   tabs: Tab[];
   active: string | null;
+}
+
+export interface NavState {
+  groups: Group[];
+  focus: string;
   history: Location[];
   /** Position in `history` of the location shown now. */
   at: number;
   closed: Location[];
 }
+
+export const MAX_GROUPS = 3;
 
 /** Tabs that show the same thing share a key; pages have one tab each. */
 export function keyOf(l: Location): string {
@@ -39,12 +51,36 @@ export function keyOf(l: Location): string {
   return l.kind;
 }
 
+/** Where a tab is dropped: before another tab, or at the end of a group. */
+export interface Drop {
+  group: string;
+  before: string | null;
+  /** Make a new group to the right of `group` and drop there instead. */
+  split?: boolean;
+}
+
+/** Resolve a drop target, adding the new group a split asks for. */
+function target(s: NavState, d: Drop): [NavState, string] {
+  if (!d.split) return [s, d.group];
+  if (s.groups.length >= MAX_GROUPS) {
+    // No room for another group: use the one to the right, or this one.
+    const i = s.groups.findIndex((g) => g.id === d.group);
+    return [s, (s.groups[i + 1] ?? s.groups[i] ?? s.groups[0]).id];
+  }
+  const g = newGroup();
+  const i = s.groups.findIndex((x) => x.id === d.group);
+  return [{ ...s, groups: [...s.groups.slice(0, i + 1), g, ...s.groups.slice(i + 1)] }, g.id];
+}
+
 type Action =
-  | { type: "open"; loc: Location; preview: boolean; record: boolean; maxTabs: number }
-  | { type: "activate"; id: string }
+  | { type: "open"; loc: Location; preview: boolean; maxTabs: number; group?: string; drop?: Drop }
+  | { type: "activate"; group: string; id: string }
+  | { type: "focus"; group: string }
   | { type: "pin"; id: string }
-  | { type: "close"; id: string }
-  | { type: "closeAll" }
+  | { type: "close"; group: string; id: string }
+  | { type: "closeOthers"; group: string; id: string; right?: boolean }
+  | { type: "move"; from: string; id: string; to: Drop }
+  | { type: "split"; group: string; id: string }
   | { type: "reset" }
   | { type: "back" }
   | { type: "forward" }
@@ -53,10 +89,30 @@ type Action =
   | { type: "retitle"; key: string; query: string };
 
 let seq = 0;
+const newGroup = (): Group => ({ id: `g${++seq}`, tabs: [], active: null });
+const first = newGroup();
+const initial: NavState = { groups: [first], focus: first.id, history: [], at: -1, closed: [] };
 
-function open(s: NavState, loc: Location, preview: boolean, record: boolean, maxTabs: number): NavState {
+const groupOf = (s: NavState, id: string) => s.groups.find((g) => g.id === id) ?? s.groups[0];
+const withGroup = (s: NavState, g: Group): NavState => ({ ...s, groups: s.groups.map((x) => (x.id === g.id ? g : x)) });
+
+function record(s: NavState, loc: Location): NavState {
+  const here = s.history[s.at];
+  if (here && keyOf(here) === keyOf(loc) && here.line === loc.line) return s;
+  const history = [...s.history.slice(0, s.at + 1), { ...loc }].slice(-200);
+  return { ...s, history, at: history.length - 1 };
+}
+
+/** Show `loc` in a group: the tab already showing it, or a new one. */
+function show(s: NavState, loc: Location, preview: boolean, maxTabs: number, target?: string, rec = true): NavState {
   const key = keyOf(loc);
-  let tabs = s.tabs;
+  // Without a group named, a tab already open in another group is reused.
+  let g = groupOf(s, target ?? s.focus);
+  if (!target && !g.tabs.some((t) => keyOf(t) === key)) {
+    const elsewhere = s.groups.find((x) => x.tabs.some((t) => keyOf(t) === key));
+    if (elsewhere) g = elsewhere;
+  }
+  let tabs = g.tabs;
   let tab = tabs.find((t) => keyOf(t) === key);
   if (tab) {
     // Same tab: show the new line or query; opening it for real pins it.
@@ -68,95 +124,180 @@ function open(s: NavState, loc: Location, preview: boolean, record: boolean, max
     if (replace >= 0) {
       tabs = tabs.map((t, i) => (i === replace ? tab! : t));
     } else {
-      const i = tabs.findIndex((t) => t.id === s.active);
+      const i = tabs.findIndex((t) => t.id === g.active);
       tabs = [...tabs.slice(0, i + 1), tab, ...tabs.slice(i + 1)];
     }
-    // Keep the number of tabs bounded: close the oldest others first.
+    // Keep the number of tabs in a group bounded: close the oldest others first.
     while (tabs.length > maxTabs) {
       const victim = tabs.find((t) => t.id !== tab!.id);
       if (!victim) break;
       tabs = tabs.filter((t) => t.id !== victim.id);
     }
   }
-  let { history, at } = s;
-  if (record) {
-    const here = history[at];
-    if (!here || keyOf(here) !== key || here.line !== loc.line) {
-      history = [...history.slice(0, at + 1), { ...loc }].slice(-200);
-      at = history.length - 1;
-    }
-  }
-  return { ...s, tabs, active: tab.id, history, at };
+  const next = { ...withGroup(s, { ...g, tabs, active: tab.id }), focus: g.id };
+  return rec ? record(next, loc) : next;
+}
+
+/** Remove a group that has no tabs left, unless it is the only one. */
+function prune(s: NavState): NavState {
+  if (s.groups.length === 1) return s;
+  const groups = s.groups.filter((g) => g.tabs.length > 0);
+  if (groups.length === 0) return { ...s, groups: [s.groups[0]], focus: s.groups[0].id };
+  const focus = groups.some((g) => g.id === s.focus)
+    ? s.focus
+    : groups[Math.max(0, s.groups.findIndex((g) => g.id === s.focus) - 1)]?.id ?? groups[0].id;
+  return { ...s, groups, focus };
+}
+
+function close(s: NavState, gid: string, id: string): NavState {
+  const g = groupOf(s, gid);
+  const i = g.tabs.findIndex((t) => t.id === id);
+  if (i < 0) return s;
+  const closing = g.tabs[i];
+  const tabs = g.tabs.filter((t) => t.id !== id);
+  const closed = [...s.closed, closing].slice(-30);
+  if (g.active !== id) return { ...withGroup(s, { ...g, tabs }), closed };
+  const next = tabs[i] ?? tabs[i - 1];
+  const after = { ...withGroup(s, { ...g, tabs, active: next?.id ?? null }), closed };
+  // Showing the neighbour is a visit, so Back returns to the closed tab.
+  if (next && s.focus === g.id) return record(after, next);
+  return prune(after);
 }
 
 function reducer(s: NavState, a: Action): NavState {
   switch (a.type) {
-    case "open":
-      return open(s, a.loc, a.preview, a.record, a.maxTabs);
+    case "open": {
+      if (!a.drop) return show(s, a.loc, a.preview, a.maxTabs, a.group);
+      const [s2, gid] = target(s, a.drop);
+      const s3 = show(s2, a.loc, a.preview, a.maxTabs, gid);
+      // Put the new tab where it was dropped.
+      const g = groupOf(s3, gid);
+      const tab = g.tabs.find((t) => t.id === g.active);
+      if (!tab || !a.drop.before) return s3;
+      const rest = g.tabs.filter((t) => t.id !== tab.id);
+      const at = rest.findIndex((t) => t.id === a.drop!.before);
+      return withGroup(s3, { ...g, tabs: at < 0 ? [...rest, tab] : [...rest.slice(0, at), tab, ...rest.slice(at)] });
+    }
     case "activate": {
-      const t = s.tabs.find((t) => t.id === a.id);
-      return t ? open(s, t, t.preview, true, Infinity) : s;
+      const t = groupOf(s, a.group).tabs.find((t) => t.id === a.id);
+      return t ? show(s, t, t.preview, Infinity, a.group) : s;
     }
+    case "focus":
+      return s.groups.some((g) => g.id === a.group) ? { ...s, focus: a.group } : s;
     case "pin":
-      return { ...s, tabs: s.tabs.map((t) => (t.id === a.id ? { ...t, preview: false } : t)) };
-    case "close": {
-      const i = s.tabs.findIndex((t) => t.id === a.id);
-      if (i < 0) return s;
-      const closing = s.tabs[i];
-      const tabs = s.tabs.filter((t) => t.id !== a.id);
-      const closed = [...s.closed, closing].slice(-30);
-      if (s.active !== a.id) return { ...s, tabs, closed };
-      const next = tabs[i] ?? tabs[i - 1];
-      if (!next) return { ...s, tabs, active: null, closed };
-      // Showing the neighbour is a visit, so Back returns to the closed tab.
-      return open({ ...s, tabs, closed }, next, next.preview, true, Infinity);
+      return { ...s, groups: s.groups.map((g) => ({ ...g, tabs: g.tabs.map((t) => (t.id === a.id ? { ...t, preview: false } : t)) })) };
+    case "close":
+      return close(s, a.group, a.id);
+    case "closeOthers": {
+      const g = groupOf(s, a.group);
+      const i = g.tabs.findIndex((t) => t.id === a.id);
+      const gone = g.tabs.filter((t, j) => (a.right ? j > i : t.id !== a.id));
+      return {
+        ...withGroup(s, { ...g, tabs: g.tabs.filter((t) => !gone.includes(t)), active: a.id }),
+        closed: [...s.closed, ...gone].slice(-30),
+      };
     }
-    case "closeAll":
-      return { ...s, tabs: [], active: null, closed: [...s.closed, ...s.tabs].slice(-30) };
-    case "reset":
-      return initial;
+    case "move": {
+      if (a.to.split) {
+        // Dragging a group's only tab into a split of itself changes nothing.
+        if (a.from === a.to.group && groupOf(s, a.from).tabs.length < 2) return s;
+        const [s1, gid] = target(s, a.to);
+        return reducer(s1, { ...a, to: { group: gid, before: null } });
+      }
+      const from = groupOf(s, a.from);
+      const tab = from.tabs.find((t) => t.id === a.id);
+      if (!tab || (a.from === a.to.group && a.to.before === a.id)) return s;
+      // A group may hold one tab per key: drop a duplicate already there.
+      let s2 = withGroup(s, {
+        ...from,
+        tabs: from.tabs.filter((t) => t.id !== a.id),
+        active: from.active === a.id ? (from.tabs.find((t) => t.id !== a.id)?.id ?? null) : from.active,
+      });
+      const to = groupOf(s2, a.to.group);
+      const rest = to.tabs.filter((t) => keyOf(t) !== keyOf(tab) || t.id === tab.id);
+      const at = a.to.before ? rest.findIndex((t) => t.id === a.to.before) : -1;
+      const tabs = at < 0 ? [...rest, tab] : [...rest.slice(0, at), tab, ...rest.slice(at)];
+      s2 = withGroup(s2, { ...to, tabs, active: tab.id });
+      return prune({ ...s2, focus: to.id });
+    }
+    case "split": {
+      const g = groupOf(s, a.group);
+      const tab = g.tabs.find((t) => t.id === a.id);
+      if (!tab) return s;
+      const i = s.groups.findIndex((x) => x.id === g.id);
+      // Into the group on the right, or a new one if there is room.
+      let right = s.groups[i + 1];
+      let groups = s.groups;
+      if (!right) {
+        if (s.groups.length >= MAX_GROUPS) return s;
+        right = newGroup();
+        groups = [...groups.slice(0, i + 1), right, ...groups.slice(i + 1)];
+      }
+      return show({ ...s, groups }, { ...tab }, false, Infinity, right.id);
+    }
+    case "reset": {
+      const g = newGroup();
+      return { groups: [g], focus: g.id, history: [], at: -1, closed: [] };
+    }
     case "back":
     case "forward": {
       const at = s.at + (a.type === "back" ? -1 : 1);
       const loc = s.history[at];
-      return loc ? { ...open(s, loc, false, false, Infinity), at } : s;
+      return loc ? { ...show(s, loc, false, Infinity, undefined, false), at } : s;
     }
     case "reopen": {
       const loc = s.closed[s.closed.length - 1];
-      return loc ? { ...open({ ...s, closed: s.closed.slice(0, -1) }, loc, false, true, Infinity) } : s;
+      return loc ? show({ ...s, closed: s.closed.slice(0, -1) }, loc, false, Infinity) : s;
     }
     case "cycle": {
-      if (!s.tabs.length) return s;
-      const i = s.tabs.findIndex((t) => t.id === s.active);
-      const next = s.tabs[(i + a.step + s.tabs.length) % s.tabs.length];
-      return open(s, next, next.preview, true, Infinity);
+      const g = groupOf(s, s.focus);
+      if (!g.tabs.length) return s;
+      const i = g.tabs.findIndex((t) => t.id === g.active);
+      const next = g.tabs[(i + a.step + g.tabs.length) % g.tabs.length];
+      return show(s, next, next.preview, Infinity, g.id);
     }
     case "retitle":
-      return { ...s, tabs: s.tabs.map((t) => (keyOf(t) === a.key ? { ...t, query: a.query } : t)) };
+      return {
+        ...s,
+        groups: s.groups.map((g) => ({ ...g, tabs: g.tabs.map((t) => (keyOf(t) === a.key ? { ...t, query: a.query } : t)) })),
+      };
   }
 }
 
-const initial: NavState = { tabs: [], active: null, history: [], at: -1, closed: [] };
-
 export function useNavigation(maxTabs: number) {
   const [state, dispatch] = useReducer(reducer, initial);
+  const focused = groupOf(state, state.focus);
+  const actions = useMemo(
+    () => ({
+      activate: (group: string, id: string) => dispatch({ type: "activate", group, id }),
+      focus: (group: string) => dispatch({ type: "focus", group }),
+      pin: (id: string) => dispatch({ type: "pin", id }),
+      close: (group: string, id: string) => dispatch({ type: "close", group, id }),
+      closeOthers: (group: string, id: string, right = false) => dispatch({ type: "closeOthers", group, id, right }),
+      move: (from: string, id: string, to: Drop) => dispatch({ type: "move", from, id, to }),
+      split: (group: string, id: string) => dispatch({ type: "split", group, id }),
+      reset: () => dispatch({ type: "reset" }),
+      back: () => dispatch({ type: "back" }),
+      forward: () => dispatch({ type: "forward" }),
+      reopen: () => dispatch({ type: "reopen" }),
+      cycle: (step: number) => dispatch({ type: "cycle", step }),
+      setQuery: (key: string, query: string) => dispatch({ type: "retitle", key, query }),
+    }),
+    [],
+  );
+  const open = useCallback(
+    (loc: Location, opts: { preview?: boolean; group?: string; drop?: Drop } = {}) =>
+      dispatch({ type: "open", loc, preview: opts.preview ?? false, maxTabs, group: opts.group, drop: opts.drop }),
+    [maxTabs],
+  );
   return {
     state,
-    open: useCallback(
-      (loc: Location, opts: { preview?: boolean } = {}) =>
-        dispatch({ type: "open", loc, preview: opts.preview ?? false, record: true, maxTabs }),
-      [maxTabs],
-    ),
-    activate: useCallback((id: string) => dispatch({ type: "activate", id }), []),
-    pin: useCallback((id: string) => dispatch({ type: "pin", id }), []),
-    close: useCallback((id: string) => dispatch({ type: "close", id }), []),
-    closeAll: useCallback(() => dispatch({ type: "closeAll" }), []),
-    reset: useCallback(() => dispatch({ type: "reset" }), []),
-    back: useCallback(() => dispatch({ type: "back" }), []),
-    forward: useCallback(() => dispatch({ type: "forward" }), []),
-    reopen: useCallback(() => dispatch({ type: "reopen" }), []),
-    cycle: useCallback((step: number) => dispatch({ type: "cycle", step }), []),
-    setQuery: useCallback((key: string, query: string) => dispatch({ type: "retitle", key, query }), []),
+    focused,
+    /** The tab the person is looking at: the focused group's active tab. */
+    active: focused.tabs.find((t) => t.id === focused.active) ?? null,
+    allTabs: state.groups.flatMap((g) => g.tabs),
+    open,
+    ...actions,
     canBack: state.at > 0,
     canForward: state.at < state.history.length - 1,
   };

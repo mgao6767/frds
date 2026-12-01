@@ -5,18 +5,21 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import * as api from "./api";
 import { baseName, Entry, errorMessage, IndexProgress, Project, Settings, Summary } from "./api";
 import LineageView from "./components/LineageView";
+import { FileIcon } from "./icons";
 import QueryView from "./components/QueryView";
 import { loadPlugins, notifyThemeChanged } from "./plugins/host";
 import FileTab from "./shell/FileTab";
 import FolderView from "./shell/FolderView";
-import { keyOf, Tab, useNavigation } from "./shell/navigation";
-import { makeShow, ProjectContext, ProjectProvider } from "./shell/project";
+import { ContextMenuProvider } from "./shell/ContextMenu";
+import { keyOf, Tab, TabKind, useNavigation } from "./shell/navigation";
+import Pane from "./shell/Pane";
+import { makeShow, OpenOptions, ProjectContext, ProjectProvider } from "./shell/project";
 import SearchView from "./shell/SearchView";
 import SettingsView from "./shell/SettingsView";
 import Shortcuts from "./shell/Shortcuts";
 import Sidebar from "./shell/Sidebar";
 import StatusBar from "./shell/StatusBar";
-import TabBar, { tabTitle } from "./shell/TabBar";
+import { tabTitle } from "./shell/TabBar";
 import Welcome from "./shell/Welcome";
 
 interface Notice {
@@ -53,7 +56,12 @@ export default function App() {
   // These keep their identity between renders; `nav` itself does not.
   const { open: navOpen, reset: resetNav } = nav;
   const projectId = useRef<number | null>(null);
-  const active = state.tabs.find((t) => t.id === state.active) ?? null;
+  const active = nav.active;
+  // The latest groups, for callbacks that must not change on every render.
+  const groupsRef = useRef(state.groups);
+  groupsRef.current = state.groups;
+  const focusRef = useRef(state.focus);
+  focusRef.current = state.focus;
 
   const notify = useCallback((text: string, action?: Notice["action"]) => {
     const n = { id: ++noticeSeq, text, action };
@@ -85,9 +93,7 @@ export default function App() {
     if (settings.theme === "system") delete root.dataset.theme;
     else root.dataset.theme = settings.theme;
     root.style.setProperty("--font-size", `${settings.fontSize}px`);
-    getCurrentWindow()
-      .setTheme(settings.theme === "system" ? null : settings.theme)
-      .catch(() => {});
+    // The title bar and menus follow through the backend (set_settings).
     notifyThemeChanged();
   }, [settings]);
 
@@ -226,25 +232,36 @@ export default function App() {
     };
   }, [navOpen, notify]);
 
-  // Free the memory of datasets whose tabs closed.
+  // Free the memory of datasets whose last tab closed (a split can show one twice).
   const lastTabs = useRef<Tab[]>([]);
+  const allTabs = nav.allTabs;
   useEffect(() => {
-    const now = new Set(state.tabs.map((t) => t.id));
+    const ids = new Set(allTabs.map((t) => t.id));
+    const paths = new Set(allTabs.filter((t) => t.path).map((t) => t.path!.toLowerCase()));
     for (const t of lastTabs.current) {
-      if (!now.has(t.id) && t.kind === "file" && t.path && api.kindOf(t.path) === "data") {
+      if (!ids.has(t.id) && t.kind === "file" && t.path && api.kindOf(t.path) === "data" && !paths.has(t.path.toLowerCase())) {
         api.closeDataset(t.path).catch(() => {});
       }
     }
-    lastTabs.current = state.tabs;
-  }, [state.tabs]);
+    lastTabs.current = allTabs;
+  }, [allTabs]);
 
   // --- Actions, from the menu bar and the keyboard -----------------------------
 
   const openFile = useCallback(
-    (path: string, opts: { line?: number | null; preview?: boolean } = {}) =>
-      navOpen({ kind: "file", path, line: opts.line ?? null }, { preview: !!opts.preview && !!settings?.previewTabs }),
+    (path: string, opts: OpenOptions = {}) => {
+      const loc = { kind: "file" as const, path, line: opts.line ?? null, find: opts.find ?? null };
+      const preview = !!opts.preview && !!settings?.previewTabs;
+      if (!opts.side) return navOpen(loc, { preview });
+      // To the side: the pane on the right, or a new one.
+      const groups = groupsRef.current;
+      const right = groups[groups.findIndex((g) => g.id === focusRef.current) + 1];
+      if (right) navOpen(loc, { preview, group: right.id });
+      else navOpen(loc, { preview, drop: { group: focusRef.current, before: null, split: true } });
+    },
     [navOpen, settings?.previewTabs],
   );
+  const openPage = useCallback((kind: TabKind, query?: string) => navOpen({ kind, query }), [navOpen]);
   const openFolder = useCallback((path: string) => navOpen({ kind: "folder", path }), [navOpen]);
   const openSearch = useCallback((query: string) => navOpen({ kind: "search", query }), [navOpen]);
   const openSettings = useCallback((section?: string) => navOpen({ kind: "settings", query: section }), [navOpen]);
@@ -258,7 +275,7 @@ export default function App() {
     () => ({
       "new-project": newProject,
       "add-folder": addFolder,
-      "close-tab": () => state.active && nav.close(state.active),
+      "close-tab": () => active && nav.close(nav.focused.id, active.id),
       "reopen-tab": nav.reopen,
       settings: () => openSettings(),
       "copy-path": () => active?.path && navigator.clipboard.writeText(active.path).then(() => notify("Path copied.")),
@@ -272,6 +289,7 @@ export default function App() {
       "open-search": () => openSearch(""),
       "open-lineage": () => nav.open({ kind: "lineage" }),
       "open-query": () => nav.open({ kind: "query" }),
+      "split-right": () => active && nav.split(nav.focused.id, active.id),
       "zoom-in": () => zoom(1),
       "zoom-out": () => zoom(-1),
       "zoom-reset": () => zoom(0),
@@ -283,10 +301,11 @@ export default function App() {
       "pause-indexing": () => api.pauseIndexing(true).then(() => setPaused(true)),
       "resume-indexing": () => api.pauseIndexing(false).then(() => setPaused(false)),
       plugins: () => openSettings("plugins"),
+      "path-variables": () => openSettings("project"),
       about: () => openSettings("about"),
       shortcuts: () => nav.open({ kind: "shortcuts" }),
     }),
-    [newProject, addFolder, state.active, nav, openSettings, active, notify, openSearch, settings, saveSettings, zoom],
+    [newProject, addFolder, nav, openSettings, active, notify, openSearch, settings, saveSettings, zoom],
   );
 
   // A shortcut can arrive both from the menu bar's accelerator and from the
@@ -337,6 +356,7 @@ export default function App() {
       else if (mod && !e.shiftKey && k === "w") id = "close-tab";
       else if (mod && !e.shiftKey && k === "p") id = "go-to-file";
       else if (mod && !e.shiftKey && k === "b") id = "toggle-sidebar";
+      else if (mod && e.key === "\\") id = "split-right";
       else if (mod && k === ",") id = "settings";
       else if (mod && (k === "=" || k === "+")) id = "zoom-in";
       else if (mod && k === "-") id = "zoom-out";
@@ -353,9 +373,12 @@ export default function App() {
       }
     };
     // Links in documents (Markdown, notebook output, plugins) must never
-    // navigate the window away from the app.
+    // navigate the window away from the app. The event's path is searched so
+    // that links inside a plugin's shadow root are caught too.
     const link = (e: MouseEvent) => {
-      const a = (e.target as HTMLElement | null)?.closest?.("a[href]");
+      const a = e
+        .composedPath()
+        .find((n): n is HTMLAnchorElement => n instanceof HTMLAnchorElement && n.hasAttribute("href"));
       if (a && !a.getAttribute("href")!.startsWith("#")) e.preventDefault();
     };
     window.addEventListener("click", link, true);
@@ -397,9 +420,11 @@ export default function App() {
             openFile,
             openFolder,
             openSearch,
+            openPage,
+            notify,
           }
         : null,
-    [project, settings, folders, indexVersion, notesVersion, show, openFile, openFolder, openSearch],
+    [project, settings, folders, indexVersion, notesVersion, show, openFile, openFolder, openSearch, openPage, notify],
   );
 
   if (!settings || starting) return <div className="message">{error ?? "Starting…"}</div>;
@@ -421,18 +446,20 @@ export default function App() {
     const diskVersion = t.path ? (disk[t.path.toLowerCase()] ?? 0) : 0;
     switch (t.kind) {
       case "file":
-        return <FileTab path={t.path!} line={t.line ?? null} nonce={t.nonce} diskVersion={diskVersion} />;
+        return <FileTab path={t.path!} line={t.line ?? null} find={t.find ?? null} nonce={t.nonce} diskVersion={diskVersion} />;
       case "folder":
         return <FolderView path={t.path!} diskVersion={indexVersion} />;
       case "lineage":
         return (
           <LineageView
+            focus={t.query ?? null}
+            focusNonce={t.nonce}
             indexVersion={indexVersion}
             onOpen={(node, line) => (node.kind === "missing" ? undefined : openFile(node.path, { line }))}
           />
         );
       case "query":
-        return <QueryView />;
+        return <QueryView sql={t.query ?? null} nonce={t.nonce} />;
       case "search":
         return <SearchView query={t.query ?? ""} onQuery={(q) => nav.setQuery(keyOf(t), q)} />;
       case "settings":
@@ -446,6 +473,7 @@ export default function App() {
 
   return (
     <ProjectProvider value={ctx}>
+      <ContextMenuProvider>
       <div className="app">
         <header className="toolbar">
           <button className="icon-button" onClick={nav.back} disabled={!nav.canBack} title="Back (Alt+Left)">
@@ -455,6 +483,15 @@ export default function App() {
             →
           </button>
           <Breadcrumbs tab={active} folders={folders} onFolder={openFolder} />
+          <button className="toolbar-button" onClick={() => openSearch("")} title="Search the project (Ctrl+Shift+F)">
+            ⌕ Search
+          </button>
+          <button className="toolbar-button" onClick={() => openPage("lineage")} title="How data flows through the scripts (Ctrl+Shift+L)">
+            ⇄ Lineage
+          </button>
+          <button className="toolbar-button" onClick={() => openPage("query")} title="SQL over the project files (Ctrl+Shift+Q)">
+            ⌨ Query
+          </button>
           <input
             className="search toolbar-search"
             placeholder="Search the project (Ctrl+Shift+F)"
@@ -481,22 +518,25 @@ export default function App() {
             onOpen={(e: Entry, o) => openFile(e.path, o)}
           />
           <section className="content">
-            <TabBar
-              tabs={state.tabs}
-              active={state.active}
-              icons={settings.fileIcons}
-              onActivate={nav.activate}
-              onClose={nav.close}
-              onPin={nav.pin}
-            />
-            <div className="tab-bodies">
-              {state.tabs.length === 0 && <EmptyProject summary={summary} onSearch={() => openSearch("")} />}
-              {state.tabs.map((t) => (
-                <div key={t.id} className="tab-body" hidden={t.id !== state.active} aria-label={tabTitle(t)}>
-                  {renderTab(t)}
-                </div>
-              ))}
-            </div>
+            {state.groups.map((g, i) => (
+              <Pane
+                key={g.id}
+                group={g}
+                groups={state.groups.length}
+                isLast={i === state.groups.length - 1}
+                focused={g.id === state.focus && state.groups.length > 1}
+                render={renderTab}
+                empty={i === 0 ? <EmptyProject summary={summary} onOpen={openPage} /> : null}
+                onFocus={() => g.id !== state.focus && nav.focus(g.id)}
+                onActivate={(id) => nav.activate(g.id, id)}
+                onClose={(id) => nav.close(g.id, id)}
+                onCloseOthers={(id, right) => nav.closeOthers(g.id, id, right)}
+                onPin={nav.pin}
+                onSplit={(id) => nav.split(g.id, id)}
+                onMove={nav.move}
+                onDropPath={(path, drop) => navOpen({ kind: kindOfPath(path), path }, { drop })}
+              />
+            ))}
           </section>
         </main>
         <StatusBar
@@ -511,6 +551,7 @@ export default function App() {
         />
         <Notices notices={notices} onDismiss={(id) => setNotices((x) => x.filter((n) => n.id !== id))} />
       </div>
+      </ContextMenuProvider>
     </ProjectProvider>
   );
 }
@@ -532,6 +573,7 @@ function Breadcrumbs({ tab, folders, onFolder }: { tab: Tab | null; folders: str
   }
   return (
     <div className="breadcrumbs" title={path}>
+      <FileIcon name={crumbs[0].name} dir />
       {crumbs.map((c, i) => (
         <span key={c.path}>
           {i > 0 && <span className="crumb-sep">›</span>}
@@ -548,16 +590,32 @@ function Breadcrumbs({ tab, folders, onFolder }: { tab: Tab | null; folders: str
   );
 }
 
-function EmptyProject({ summary, onSearch }: { summary: Summary | null; onSearch: () => void }) {
+/** A path dragged in from the side bar: a folder when it has no extension. */
+const kindOfPath = (path: string): "file" | "folder" => (api.kindOf(path) === "other" && !api.extOf(path) ? "folder" : "file");
+
+const STARTS: { kind: TabKind; glyph: string; title: string; text: string }[] = [
+  { kind: "search", glyph: "⌕", title: "Search", text: "Find files, variables and words in code, notes and papers." },
+  { kind: "lineage", glyph: "⇄", title: "Lineage", text: "See which scripts read and write which data, from raw files to the paper." },
+  { kind: "query", glyph: "⌨", title: "Query", text: "Run SQL over the project files, joins included. Read-only." },
+];
+
+function EmptyProject({ summary, onOpen }: { summary: Summary | null; onOpen: (kind: TabKind) => void }) {
   return (
-    <div className="message empty-project">
-      <p>Open a file from the side bar, or search the whole project.</p>
-      <button className="primary" onClick={onSearch}>
-        Search
-      </button>
+    <div className="empty-project">
+      <p>Open a file from the side bar, or start with one of these.</p>
+      <div className="start-cards">
+        {STARTS.map((s) => (
+          <button key={s.kind} className="start-card" onClick={() => onOpen(s.kind)}>
+            <span className="start-glyph">{s.glyph}</span>
+            <strong>{s.title}</strong>
+            <span className="muted">{s.text}</span>
+          </button>
+        ))}
+      </div>
       {summary && (
         <p className="muted">
-          {summary.files.toLocaleString()} files indexed. Single-click previews a file; double-click keeps it open.
+          {summary.files.toLocaleString()} files indexed. Single-click previews a file, double-click keeps it open, and
+          files or tabs dragged to the right edge open side by side.
         </p>
       )}
     </div>

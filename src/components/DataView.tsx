@@ -9,10 +9,12 @@ interface Props {
   /** Changes when the file changes on disk. */
   diskVersion?: number;
   onOpenScript?: (path: string, line: number) => void;
+  /** Words whose columns to highlight, e.g. from a search. */
+  find?: string[];
 }
 
 /** A dataset in a read-only grid, with filtering, sorting and its schema. */
-export default function DataView({ entry, extra, diskVersion = 0, onOpenScript }: Props) {
+export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, find }: Props) {
   const [info, setInfo] = useState<DatasetInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showSchema, setShowSchema] = useState(true);
@@ -159,8 +161,8 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript }
       </form>
       {viewError && <div className="banner error">{viewError}</div>}
       <div className="data-body">
-        <Grid key={shown.path} info={shown} sort={sort} onHeaderClick={onHeaderClick} />
-        {showSchema && <SchemaPanel info={info} onOpenScript={onOpenScript} />}
+        <Grid key={shown.path} info={shown} sort={sort} onHeaderClick={onHeaderClick} find={find} />
+        {showSchema && <SchemaPanel info={info} onOpenScript={onOpenScript} find={find} />}
       </div>
     </div>
   );

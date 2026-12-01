@@ -2,7 +2,7 @@
 //! the window, which runs the same action as the toolbar or shortcut.
 
 use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
-use tauri::{AppHandle, Emitter, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::library::Library;
 
@@ -54,6 +54,7 @@ fn build<R: Runtime>(app: &AppHandle<R>, library: &Library) -> tauri::Result<Men
         .separator()
         .item(&item("toggle-sidebar", "Toggle Sidebar", Some("CmdOrCtrl+B"))?)
         .item(&item("toggle-schema", "Toggle Schema Panel", None)?)
+        .item(&item("split-right", "Split Right", Some("CmdOrCtrl+\\"))?)
         .separator()
         .item(&item("open-search", "Search", None)?)
         .item(&item("open-lineage", "Lineage", Some("CmdOrCtrl+Shift+L"))?)
@@ -74,6 +75,8 @@ fn build<R: Runtime>(app: &AppHandle<R>, library: &Library) -> tauri::Result<Men
         .item(&item("rescan", "Rescan Project", Some("F5"))?)
         .item(&item("pause-indexing", "Pause Indexing", None)?)
         .item(&item("resume-indexing", "Resume Indexing", None)?)
+        .separator()
+        .item(&item("path-variables", "Path Variables…", None)?)
         .build()?;
     let help = SubmenuBuilder::new(app, "Help")
         .item(&item("plugins", "Plugins…", None)?)
@@ -84,14 +87,25 @@ fn build<R: Runtime>(app: &AppHandle<R>, library: &Library) -> tauri::Result<Men
     MenuBuilder::new(app).items(&[&file, &edit, &view, &go, &index, &help]).build()
 }
 
+/// The menu belongs to the main window, so that the window's theme (light
+/// or dark) applies to its menu bar too.
 pub fn install<R: Runtime>(app: &AppHandle<R>, library: &Library) -> tauri::Result<()> {
-    app.set_menu(build(app, library)?)?;
+    let menu = build(app, library)?;
+    match app.get_webview_window("main") {
+        Some(w) => {
+            w.set_menu(menu)?;
+        }
+        None => {
+            app.set_menu(menu)?;
+        }
+    }
     Ok(())
 }
 
 /// Rebuild the menu, e.g. after the list of projects changes.
-pub fn refresh<R: Runtime>(app: &AppHandle<R>, library: &Library) {
+pub fn refresh(app: &AppHandle, library: &Library) {
     let _ = install(app, library);
+    crate::native_theme::reapply(app);
 }
 
 pub fn handle<R: Runtime>(app: &AppHandle<R>, id: &str) {

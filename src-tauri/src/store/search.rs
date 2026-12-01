@@ -32,6 +32,10 @@ pub struct Hit {
     pub format: Option<String>,
     pub rows: Option<u64>,
     pub title: Option<String>,
+    pub ext: String,
+    pub size: u64,
+    /// Seconds since the Unix epoch.
+    pub modified: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -288,30 +292,38 @@ impl Index {
 
         let mut out = Vec::new();
         let mut info = db.prepare(
-            "SELECT f.path, f.name, f.kind, fo.path, f.cloud, d.format, d.nrows, p.title FROM files f
+            "SELECT f.path, f.name, f.kind, fo.path, f.cloud, d.format, d.nrows, p.title, f.ext, f.size, f.mtime FROM files f
              JOIN folders fo ON fo.id = f.folder_id
              LEFT JOIN datasets d ON d.file_id = f.id LEFT JOIN papers p ON p.file_id = f.id WHERE f.id = ?1",
         )?;
         for id in order.into_iter().take(limit) {
-            let (path, name, kind, folder, cloud, format, rows, title): (String, String, String, String, bool, Option<String>, Option<u64>, Option<String>) =
-                info.query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)))?;
+            let mut hit = info.query_row([id], |r| {
+                Ok(Hit {
+                    path: r.get(0)?,
+                    name: r.get(1)?,
+                    kind: r.get(2)?,
+                    folder: r.get(3)?,
+                    cloud: r.get(4)?,
+                    exact: false,
+                    matches: Vec::new(),
+                    snippet: None,
+                    lines: Vec::new(),
+                    format: r.get(5)?,
+                    rows: r.get(6)?,
+                    title: r.get(7)?,
+                    ext: r.get(8)?,
+                    size: r.get(9)?,
+                    modified: (r.get::<_, i64>(10)?.max(0) / 1000) as u64,
+                })
+            })?;
             let mut matches = exact.get(&id).cloned().unwrap_or_default();
             matches.extend(var_matches.remove(&id).unwrap_or_default());
             matches.dedup_by(|a, b| a.name == b.name);
-            out.push(Hit {
-                path,
-                name,
-                kind,
-                folder,
-                cloud,
-                exact: exact.contains_key(&id),
-                matches,
-                snippet: snippet.remove(&id),
-                lines: lines.remove(&id).unwrap_or_default().into_iter().take(5).collect(),
-                format,
-                rows,
-                title,
-            });
+            hit.exact = exact.contains_key(&id);
+            hit.matches = matches;
+            hit.snippet = snippet.remove(&id);
+            hit.lines = lines.remove(&id).unwrap_or_default().into_iter().take(5).collect();
+            out.push(hit);
             let _ = score.get(&id);
         }
         Ok(out)

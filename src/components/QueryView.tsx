@@ -13,9 +13,16 @@ function loadLastQuery(): string {
   }
 }
 
+interface Props {
+  /** SQL to show and run, e.g. from "Query this file". */
+  sql?: string | null;
+  /** Changes when the same SQL is asked for again. */
+  nonce?: number;
+}
+
 /** SQL over the files of a project, including joins across files. */
-export default function QueryView() {
-  const [sql, setSql] = useState(loadLastQuery);
+export default function QueryView({ sql: asked = null, nonce = 0 }: Props) {
+  const [sql, setSql] = useState(() => asked ?? loadLastQuery());
   const [result, setResult] = useState<DatasetInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
@@ -29,17 +36,25 @@ export default function QueryView() {
     [],
   );
 
-  const run = async () => {
+  // A query handed in from elsewhere replaces the text and runs.
+  useEffect(() => {
+    if (!asked) return;
+    setSql(asked);
+    run(asked);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked, nonce]);
+
+  const run = async (text: string = sql) => {
     setRunning(true);
     setError(null);
     try {
-      localStorage.setItem(LAST_QUERY, sql);
+      localStorage.setItem(LAST_QUERY, text);
     } catch {
       // Remembering the query is a convenience only.
     }
     const started = performance.now();
     try {
-      const r = await runQuery(sql);
+      const r = await runQuery(text);
       if (resultKey.current) closeDataset(resultKey.current).catch(() => {});
       resultKey.current = r.path;
       setResult(r);
@@ -67,7 +82,7 @@ export default function QueryView() {
           spellCheck={false}
         />
         <div className="query-actions">
-          <button className="primary" onClick={run} disabled={running}>
+          <button className="primary" onClick={() => run()} disabled={running}>
             {running ? "Running…" : "Run"}
           </button>
           <span className="muted">

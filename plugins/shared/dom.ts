@@ -69,7 +69,43 @@ export function markdown(ctx: ViewerContext, source: string): DocumentFragment {
   return frag;
 }
 
+/**
+ * Wrap each occurrence of the words in `<mark>` and scroll to the first.
+ * Earlier marks are removed first, so this can run again with new words.
+ */
+export function markWords(root: HTMLElement, words: string[]): number {
+  root.querySelectorAll("mark.fx-find").forEach((m) => m.replaceWith(...Array.from(m.childNodes)));
+  root.normalize();
+  const ws = words.map((w) => w.toLowerCase()).filter((w) => w.length > 1);
+  if (!ws.length) return 0;
+  const re = new RegExp(ws.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "gi");
+  const texts: Text[] = [];
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) texts.push(n as Text);
+  let count = 0;
+  for (const t of texts) {
+    const s = t.data;
+    re.lastIndex = 0;
+    if (!re.test(s)) continue;
+    re.lastIndex = 0;
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    for (let m = re.exec(s); m; m = re.exec(s)) {
+      frag.append(s.slice(last, m.index));
+      const mark = el("mark", "fx-find", m[0]);
+      frag.append(mark);
+      last = m.index + m[0].length;
+      count++;
+    }
+    frag.append(s.slice(last));
+    t.replaceWith(frag);
+  }
+  root.querySelector("mark.fx-find")?.scrollIntoView({ block: "center" });
+  return count;
+}
+
 export const PROSE_CSS = `
+mark.fx-find { background: color-mix(in srgb, var(--accent) 35%, transparent); color: inherit; border-radius: 2px; }
 .fx-prose { padding: 16px 24px 40px; max-width: 860px; line-height: 1.55; color: var(--fg); user-select: text; }
 .fx-prose h1, .fx-prose h2 { border-bottom: 1px solid var(--border); padding-bottom: 4px; }
 .fx-prose code { font-family: ui-monospace, Consolas, monospace; font-size: 0.92em; background: var(--bg-alt); padding: 1px 4px; border-radius: 4px; }

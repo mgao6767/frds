@@ -11,11 +11,21 @@ import DataEditor, {
   Rectangle,
   Theme,
 } from "@glideapps/glide-data-grid";
-import { DatasetInfo, errorMessage, isNumeric, readRows, Row } from "../api";
+import { DatasetInfo, errorMessage, isNumeric, matchesFind, readRows, Row } from "../api";
 
 const PAGE = 500;
 
-const textWidth = (chars: number) => Math.min(Math.max(64, chars * 8 + 28), 360);
+const textWidth = (chars: number) => Math.min(Math.max(56, chars * 7 + 20), 320);
+
+// Denser than the grid's defaults, closer to a spreadsheet.
+const compact: Partial<Theme> = {
+  baseFontStyle: "12px",
+  headerFontStyle: "600 12px",
+  markerFontStyle: "10px",
+  cellHorizontalPadding: 6,
+  cellVerticalPadding: 2,
+  headerIconSize: 16,
+};
 
 const darkTheme: Partial<Theme> = {
   accentColor: "#5b8def",
@@ -42,6 +52,8 @@ const darkTheme: Partial<Theme> = {
   headerBottomBorderColor: "rgba(255, 255, 255, 0.15)",
 };
 
+const NO_WORDS: string[] = [];
+
 export interface Sort {
   column: string;
   descending: boolean;
@@ -58,13 +70,15 @@ interface Props {
   onRowsSelected?: (rows: number[]) => void;
   /** Change to refetch the rows in place, keeping the scroll position. */
   version?: number;
+  /** Words whose columns to tint and scroll to, e.g. from a search. */
+  find?: string[];
 }
 
 /**
  * A read-only grid over a dataset, fetching rows in pages as they scroll into
  * view. Give it a new `key` for each dataset so its caches start empty.
  */
-export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSelected, version = 0 }: Props) {
+export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSelected, version = 0, find = NO_WORDS }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [widths, setWidths] = useState<Record<string, number>>({});
   const [autoWidths, setAutoWidths] = useState<number[]>([]);
@@ -77,6 +91,14 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
     columns: CompactSelection.empty(),
   });
   const dark = useTheme() === "dark";
+  const found = useMemo(
+    () => info.columns.flatMap((c, i) => (matchesFind(find, c.name, c.label) ? [i] : [])),
+    [info, find],
+  );
+  // Bring the first matching column into view.
+  useEffect(() => {
+    if (found.length) grid.current?.scrollTo(found[0], 0, "horizontal", 0, 0, { hAlign: "center" });
+  }, [found]);
   const path = info.path;
 
   const columns: GridColumn[] = useMemo(
@@ -212,7 +234,13 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
         getCellsForSelection
         width="100%"
         height="100%"
-        theme={dark ? darkTheme : undefined}
+        theme={dark ? { ...compact, ...darkTheme } : compact}
+        rowHeight={24}
+        highlightRegions={found.map((x) => ({
+          color: dark ? "rgba(91, 141, 239, 0.18)" : "rgba(47, 111, 223, 0.12)",
+          range: { x, y: 0, width: 1, height: info.rowCount },
+        }))}
+        headerHeight={28}
       />
     </div>
   );

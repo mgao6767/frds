@@ -54,7 +54,7 @@ export function activate(api) {
 
 ### Viewers
 
-`registerViewer({ id, title, extensions, priority, mount })`. When a file is opened, the viewer with the highest `priority` for its extension is used. `mount(element, file, ctx)` draws into `element` and returns `{ dispose, setFocusLine? }`. If it throws, frds shows its plain view instead.
+`registerViewer({ id, title, extensions, priority, mount })`. When a file is opened, the viewer with the highest `priority` for its extension is used. `mount(element, file, ctx)` draws into `element` and returns `{ dispose, setFocusLine?, setFind? }`. If it throws, frds shows its plain view instead.
 
 `ctx` gives the viewer:
 
@@ -73,6 +73,10 @@ Web workers must be started from the app's own origin. Fetch the worker script w
 
 `registerHighlighter({ id, languages, extensions, highlight })`. `extensions` maps file extensions to language names (`{ "py": "python" }`); `highlight(text, language)` returns one array of `{ text, kind }` tokens per line, where `kind` is `comment`, `string`, `number`, `keyword` or `plain`.
 
+### Highlighting what a search found
+
+`ctx.find` holds the words of the search that opened the file (lower case, possibly empty; treat a missing value as empty, since it was added in 0.2.0). A viewer that can show them should, and can return `setFind(words)` on its handle to be told when they change.
+
 ## The shipped plugins
 
 | id | What it does |
@@ -81,6 +85,7 @@ Web workers must be started from the app's own origin. Fetch the worker script w
 | `frds.highlight` | Colours Stata, Python, R, SQL, Julia, LaTeX and shell |
 | `frds.markdown` | Formatted Markdown (marked, sanitised with DOMPurify) |
 | `frds.notebook` | Jupyter notebooks: cells, saved text, tables and images; nothing is run |
+| `frds.html` | HTML rendered in a shadow root, without scripts, forms, frames or remote content (DOMPurify) |
 | `frds.image` | PNG, JPEG, GIF, WebP, BMP and SVG (as images, so SVG scripts do not run) |
 
 Viewers style themselves with the app's CSS variables (`--bg`, `--fg`, `--muted`, `--border`, `--accent` and so on), so they follow the light and dark themes.

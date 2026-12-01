@@ -10,6 +10,8 @@ interface Props {
   focusLine: number | null;
   /** Changes when the same line is asked for again. */
   focusNonce?: number;
+  /** Words to highlight, e.g. from a search. */
+  find?: string[];
   onOpenDataset: (path: string) => void;
   extra?: ReactNode;
 }
@@ -57,7 +59,7 @@ function FileList({
 }
 
 /** A script with the files it reads and writes. */
-export default function CodeView({ entry, indexVersion, focusLine, focusNonce, onOpenDataset, extra }: Props) {
+export default function CodeView({ entry, indexVersion, focusLine, focusNonce, find, onOpenDataset, extra }: Props) {
   const { scope, openFile } = useProject();
   const [links, setLinks] = useState<ScriptLinks | null>(null);
   const [line, setLine] = useState<number | null>(focusLine);
@@ -107,8 +109,9 @@ export default function CodeView({ entry, indexVersion, focusLine, focusNonce, o
               path={entry.path}
               focusLine={line}
               marks={marks}
+              find={find}
               onOpenFile={(p, l) => openFile(p, { line: l })}
-              fallback={<TextView entry={entry} marks={marks} focusLine={line} />}
+              fallback={<TextView entry={entry} marks={marks} focusLine={line} find={find} />}
             />
           ) : (
             <div className="message">Loading…</div>

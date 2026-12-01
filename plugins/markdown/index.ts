@@ -1,7 +1,7 @@
 // Markdown files, formatted.
 
 import type { PluginApi } from "../../src/plugins/types";
-import { el, markdown, PROSE_CSS, style } from "../shared/dom";
+import { el, markdown, markWords, PROSE_CSS, style } from "../shared/dom";
 
 export function activate(api: PluginApi) {
   api.registerViewer({
@@ -14,7 +14,8 @@ export function activate(api: PluginApi) {
       root.style.cssText = "position:absolute;inset:0;overflow:auto";
       root.append(markdown(ctx, await ctx.readText()));
       element.append(root);
-      return { dispose: () => root.remove() };
+      markWords(root, ctx.find ?? []);
+      return { dispose: () => root.remove(), setFind: (words) => markWords(root, words) };
     },
   });
 }

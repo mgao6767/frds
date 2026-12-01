@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Entry, errorMessage, formatBytes, formatDate, listDir } from "../api";
 import { FileIcon } from "../icons";
+import { useContextMenu } from "./ContextMenu";
+import { fileMenu } from "./menus";
 import { useProject } from "./project";
+import { PATH_DRAG } from "./TabBar";
 
 const KIND: Record<Entry["kind"], string> = {
   dir: "Folder",
@@ -16,7 +19,9 @@ type SortKey = "name" | "kind" | "size" | "modified";
 
 /** A folder's contents as a sortable list, like a file manager's details view. */
 export default function FolderView({ path, diskVersion }: { path: string; diskVersion: number }) {
-  const { openFile, openFolder, settings } = useProject();
+  const ctx = useProject();
+  const { openFile, openFolder, settings } = ctx;
+  const menu = useContextMenu();
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -88,6 +93,15 @@ export default function FolderView({ path, diskVersion }: { path: string; diskVe
                 className={selected === e.path ? "selected" : ""}
                 onClick={() => setSelected(e.path)}
                 onDoubleClick={() => open(e)}
+                onContextMenu={(ev) => {
+                  setSelected(e.path);
+                  menu.show(ev, fileMenu(ctx, e.path, e.kind));
+                }}
+                draggable
+                onDragStart={(ev) => {
+                  ev.dataTransfer.setData(PATH_DRAG, e.path);
+                  ev.dataTransfer.setData("text/plain", e.path);
+                }}
                 onKeyDown={(k) => k.key === "Enter" && open(e)}
                 tabIndex={0}
                 title={e.path}

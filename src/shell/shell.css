@@ -28,6 +28,7 @@
   cursor: default;
 }
 
+/* The address bar: a box like a file manager's, holding the path of the open tab. */
 .breadcrumbs {
   flex: 1;
   min-width: 0;
@@ -35,13 +36,20 @@
   align-items: center;
   overflow: hidden;
   white-space: nowrap;
+  height: 28px;
+  padding: 0 6px;
+  margin: 0 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
 }
 
 .crumb {
   background: none;
   border: none;
-  padding: 2px 4px;
+  padding: 1px 4px;
   color: var(--fg);
+  border-radius: 4px;
 }
 
 .crumb:hover {
@@ -50,12 +58,24 @@
 
 .crumb.current {
   font-weight: 600;
-  padding: 2px 4px;
+  padding: 1px 4px;
 }
 
 .crumb-sep {
   color: var(--muted);
   padding: 0 1px;
+}
+
+.toolbar-button {
+  background: none;
+  border: 1px solid transparent;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+
+.toolbar-button:hover {
+  background: var(--bg-hover);
+  border-color: var(--border);
 }
 
 .toolbar-search {
@@ -215,7 +235,8 @@
   background: var(--bg-alt);
   border-bottom: 1px solid var(--border);
   flex: none;
-  scrollbar-width: thin;
+  /* Tabs scroll sideways with the mouse wheel; no bar takes up room. */
+  scrollbar-width: none;
 }
 
 .tab {
@@ -613,10 +634,279 @@ kbd {
   bottom: 34px;
 }
 
-.tab-bar::-webkit-scrollbar {
-  height: 3px;
+
+/* Path variables */
+
+.path-vars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
-.tab-bar::-webkit-scrollbar-thumb {
-  background: var(--border);
+.path-var {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 4px 0;
+  border-top: 1px solid var(--border);
+}
+
+.path-var.add {
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+}
+
+.path-var.add .search:first-child {
+  width: 150px;
+  flex: none;
+}
+
+.path-var .search.wide {
+  flex: 1;
+  min-width: 200px;
+}
+
+.path-var-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.path-var-actions button {
+  font-size: 0.92em;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.link-like {
+  color: var(--accent);
+  cursor: pointer;
+  word-break: break-all;
+}
+
+/* Right-click menus */
+
+.context-menu {
+  position: fixed;
+  min-width: 200px;
+  z-index: 50;
+  outline: none;
+  font-size: 0.95em;
+}
+
+.context-menu .menu-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 4px 12px;
+}
+
+.context-menu .menu-row.cursor {
+  background: var(--bg-selected);
+}
+
+.context-menu .menu-row:hover {
+  background: var(--bg-selected);
+}
+
+.context-menu .menu-row.disabled {
+  color: var(--muted);
+  opacity: 0.6;
+  background: none;
+}
+
+.menu-shortcut {
+  font-size: 0.9em;
+}
+
+/* Split panes */
+
+.content {
+  flex-direction: row;
+}
+
+.pane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Nothing inside may make the window itself scroll sideways. */
+.app,
+.main {
+  overflow: hidden;
+  min-width: 0;
+}
+
+/* In a narrow pane the schema panel gives way to the data. */
+.pane .schema {
+  flex-shrink: 1;
+  min-width: 180px;
+}
+
+.pane + .pane {
+  border-left: 1px solid var(--border);
+}
+
+.pane.focused .tab.active {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.pane:not(.focused) .tab.active {
+  box-shadow: inset 0 2px 0 var(--border);
+}
+
+.tab.drop-before {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.tab-bar.drop-end {
+  box-shadow: inset -3px 0 0 var(--accent);
+}
+
+.drop-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border: 2px dashed var(--accent);
+  z-index: 30;
+}
+
+.drop-zone.here {
+  left: 0;
+  right: 0;
+}
+
+.drop-zone.split {
+  right: 0;
+  width: 50%;
+}
+
+/* Start page of a project */
+
+.empty-project {
+  margin: 8vh auto 0;
+  max-width: 760px;
+  padding: 0 24px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.start-cards {
+  display: flex;
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.start-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  padding: 14px;
+  border-radius: 8px;
+  background: var(--bg-alt);
+}
+
+.start-card:hover {
+  border-color: var(--accent);
+}
+
+.start-glyph {
+  font-size: 22px;
+  color: var(--accent);
+}
+
+/* Highlighting what a search found */
+
+.text-view-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.find-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-alt);
+  font-size: 0.92em;
+}
+
+.find-bar span {
+  margin-right: auto;
+}
+
+mark.find-hit {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: inherit;
+  border-radius: 2px;
+}
+
+mark.find-hit.current {
+  background: color-mix(in srgb, #f5b800 70%, transparent);
+  outline: 1px solid #c99400;
+}
+
+.schema-item.found,
+.var-row.found td {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.schema-item.found .col-name {
+  font-weight: 700;
+}
+
+/* Search results */
+
+.hits-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.92em;
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  z-index: 1;
+}
+
+.hits-head select {
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 1px 4px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.hit-group-title {
+  padding: 6px 10px 4px;
+  font-weight: 600;
+  background: var(--bg-alt);
+  border-bottom: 1px solid var(--border);
+  cursor: default;
+}
+
+.hit-facts {
+  font-weight: 400;
+  font-size: 0.9em;
+  white-space: nowrap;
 }

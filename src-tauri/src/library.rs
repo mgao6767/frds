@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 
 const SCHEMA: &str = "
 PRAGMA foreign_keys = ON;
@@ -30,6 +30,14 @@ CREATE TABLE IF NOT EXISTS notes (
     tags TEXT NOT NULL DEFAULT '',
     note TEXT NOT NULL DEFAULT '',
     updated INTEGER
+);
+-- Added in version 2: values for the macros and variables scripts build
+-- paths from, such as Stata's $root, that frds cannot work out itself.
+CREATE TABLE IF NOT EXISTS path_vars (
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (project_id, name)
 );
 CREATE TABLE IF NOT EXISTS smart_folders (
     id INTEGER PRIMARY KEY,
@@ -158,6 +166,37 @@ impl Library {
     /// Delete a project. Its folders and files are untouched.
     pub fn delete_project(&self, id: i64) -> Result<()> {
         self.db.lock().unwrap().execute("DELETE FROM projects WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// The path variables set for a project, as (name, value).
+    pub fn path_vars(&self, project: i64) -> Result<Vec<(String, String)>> {
+        let db = self.db.lock().unwrap();
+        let mut stmt = db.prepare("SELECT name, value FROM path_vars WHERE project_id = ?1 ORDER BY name")?;
+        let rows = stmt.query_map([project], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Set what a macro or variable such as `root` stands for in a project's paths.
+    pub fn set_path_var(&self, project: i64, name: &str, value: &str) -> Result<()> {
+        let name = name.trim().trim_start_matches('$').trim_matches(|c| c == '{' || c == '}' || c == '`' || c == '\'');
+        if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            return Err(Error::Other("a path variable's name is letters, digits and _ only".into()));
+        }
+        let value = value.trim().trim_end_matches(['/', '\\']);
+        if value.is_empty() {
+            return Err(Error::Other("give the folder the variable stands for".into()));
+        }
+        self.db.lock().unwrap().execute(
+            "INSERT INTO path_vars (project_id, name, value) VALUES (?1, ?2, ?3)
+             ON CONFLICT (project_id, name) DO UPDATE SET value = excluded.value",
+            params![project, name, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_path_var(&self, project: i64, name: &str) -> Result<()> {
+        self.db.lock().unwrap().execute("DELETE FROM path_vars WHERE project_id = ?1 AND name = ?2", params![project, name])?;
         Ok(())
     }
 
@@ -332,6 +371,28 @@ mod tests {
         assert_eq!(lib.smart_folders(p.id).unwrap().len(), 1);
         lib.remove_smart_folder(f.id).unwrap();
         assert!(lib.smart_folders(p.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn path_variables() {
+        let lib = Library::in_memory();
+        let p = lib.create_project("p").unwrap();
+        lib.set_path_var(p.id, "$root", "D:/data/").unwrap();
+        lib.set_path_var(p.id, "{base}", "C:\\x").unwrap();
+        lib.set_path_var(p.id, "root", "E:/moved").unwrap();
+        assert_eq!(lib.path_vars(p.id).unwrap(), [("base".to_string(), "C:\\x".to_string()), ("root".to_string(), "E:/moved".to_string())]);
+        assert!(lib.set_path_var(p.id, "a b", "x").is_err());
+        lib.remove_path_var(p.id, "base").unwrap();
+        assert_eq!(lib.path_vars(p.id).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn upgrades_a_version_1_library() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL, created INTEGER NOT NULL, opened INTEGER NOT NULL DEFAULT 0); INSERT INTO projects VALUES (1, 'old', 0, 0); PRAGMA user_version = 1;").unwrap();
+        let lib = Library::init(db).unwrap();
+        lib.set_path_var(1, "root", "D:/x").unwrap();
+        assert_eq!(lib.projects().unwrap()[0].name, "old");
     }
 
     #[test]

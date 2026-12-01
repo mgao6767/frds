@@ -3,6 +3,8 @@ import { baseName, Entry, Project } from "../api";
 import FileTree from "../components/FileTree";
 import SmartFolders from "../components/SmartFolders";
 import { FileIcon } from "../icons";
+import { useContextMenu } from "./ContextMenu";
+import { fileMenu } from "./menus";
 import { useProject } from "./project";
 
 interface Props {
@@ -20,7 +22,9 @@ interface Props {
 }
 
 export default function Sidebar(p: Props) {
-  const { project, folders, indexVersion, notesVersion, openFolder, openSearch, settings } = useProject();
+  const ctx = useProject();
+  const { project, folders, indexVersion, notesVersion, openFolder, openSearch, settings } = ctx;
+  const contextMenu = useContextMenu();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [menu, setMenu] = useState(false);
 
@@ -88,6 +92,14 @@ export default function Sidebar(p: Props) {
                   })
                 }
                 onDoubleClick={() => openFolder(f)}
+                onContextMenu={(e) =>
+                  contextMenu.show(e, [
+                    ...fileMenu(ctx, f, "dir"),
+                    "separator",
+                    { label: "Add another folder…", onClick: p.onAddFolder },
+                    { label: "Remove from project", hint: "Nothing on disk is changed", onClick: () => p.onRemoveFolder(f) },
+                  ])
+                }
               >
                 <span className="tree-caret">{closed ? "▸" : "▾"}</span>
                 {settings.fileIcons && <FileIcon name={baseName(f)} dir open={!closed} />}
@@ -99,7 +111,7 @@ export default function Sidebar(p: Props) {
                     title="Search in this folder"
                     onClick={(e) => {
                       e.stopPropagation();
-                      openSearch(`in:"/${baseName(f)}/" `);
+                      openSearch(`in:"${f.replace(/\\/g, "/")}/" `);
                     }}
                   >
                     ⌕

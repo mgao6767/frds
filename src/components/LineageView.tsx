@@ -3,9 +3,13 @@ import { Background, Controls, Edge, MarkerType, Node, ReactFlow } from "@xyflow
 import "@xyflow/react/dist/style.css";
 import { Duplicates, errorMessage, GraphNode, ProjectGraph, projectDuplicates, projectGraph } from "../api";
 import { useTheme } from "../plugins/host";
+import PathVariables from "../shell/PathVariables";
 import { useProject } from "../shell/project";
 
 interface Props {
+  /** A file to select, e.g. from "Show in lineage". */
+  focus?: string | null;
+  focusNonce?: number;
   indexVersion: number;
   onOpen: (node: GraphNode, line?: number) => void;
 }
@@ -74,7 +78,7 @@ function reach(g: ProjectGraph, start: string, forward: boolean): Set<string> {
 
 const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
-export default function LineageView({ indexVersion, onOpen }: Props) {
+export default function LineageView({ focus = null, focusNonce = 0, indexVersion, onOpen }: Props) {
   const { show, scope } = useProject();
   const theme = useTheme();
   const [graph, setGraph] = useState<ProjectGraph | null>(null);
@@ -97,6 +101,13 @@ export default function LineageView({ indexVersion, onOpen }: Props) {
   }, [scope, indexVersion]);
 
   const byId = useMemo(() => new Map((graph?.nodes ?? []).map((n) => [n.id, n])), [graph]);
+  // Select the file asked for once the graph has loaded.
+  useEffect(() => {
+    if (!graph || !focus) return;
+    const n = graph.nodes.find((n) => n.path.toLowerCase() === focus.toLowerCase());
+    if (n) setSelected(n.id);
+  }, [graph, focus, focusNonce]);
+
   const downstream = useMemo(() => (graph && selected ? reach(graph, selected, true) : new Set<string>()), [graph, selected]);
   const upstream = useMemo(() => (graph && selected ? reach(graph, selected, false) : new Set<string>()), [graph, selected]);
 
@@ -177,6 +188,9 @@ export default function LineageView({ indexVersion, onOpen }: Props) {
         )}
       </div>
       <aside className="schema lineage-side">
+        <div className="io-section">
+          <PathVariables compact />
+        </div>
         {sel ? (
           <div className="io-section">
             <div className="io-title">{fileName(sel.path)}</div>
