@@ -409,7 +409,7 @@ async fn search(state: AppState<'_>, query: String, limit: Option<usize>) -> Res
         let folders = scope.paths();
         let lib = s.library.clone();
         let tagged = move |t: &str| lib.tagged(&folders, t).unwrap_or_default();
-        s.index.search(&scope, &query, &tagged, limit.unwrap_or(200))
+        s.index.search(&scope, &query, &tagged, s.settings.get().search_comments, limit.unwrap_or(200))
     })
     .await
 }

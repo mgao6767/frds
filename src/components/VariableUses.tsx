@@ -32,7 +32,8 @@ export default function VariableUses({ name, dataset, onOpenScript }: Props) {
       <div className="muted">
         Mentioned in {scripts} script{scripts === 1 ? "" : "s"}
       </div>
-      {uses.slice(0, 30).map((u, i) => (
+      {/* Where the variable is made comes before where it is only used. */}
+      {[...uses.filter((u) => u.sets), ...uses.filter((u) => !u.sets)].slice(0, 30).map((u, i) => (
         <div
           key={i}
           className={`use${u.linked ? "" : " unlinked"}`}
@@ -44,6 +45,7 @@ export default function VariableUses({ name, dataset, onOpenScript }: Props) {
         >
           <span className="use-where">
             {show(u.script)}:{u.line}
+            {u.sets && <span className="use-sets">{u.sets}</span>}
           </span>
           <span className="mono use-text">{u.text}</span>
         </div>

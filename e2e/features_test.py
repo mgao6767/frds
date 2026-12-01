@@ -301,6 +301,26 @@ def run(app, demo, shared):
     app.js("[...document.querySelectorAll('.hit')].find(h => h.querySelector('strong').innerText === '02_merge.py').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))")
     c("and highlighted in the file", app.wait(
         "[...document.querySelectorAll('.tab-body:not([hidden]) mark.find-hit')].some(m => m.innerText === 'stata')", 20))
+    # Read by syntax: comments on their own, definitions, and what a script sets.
+    app.type(".toolbar-search", "comment:compustat")
+    app.key(".toolbar-search", "Enter")
+    c("comment: finds words in comments", app.wait(
+        "[...document.querySelectorAll('.hit')].some(h => h.innerText.includes('01_clean.do') && /Compustat/.test(h.querySelector('.hit-snippet mark')?.innerText || ''))", 20))
+    app.type(box, "def:leverage")
+    c("def: finds where a column is set, with the line", app.wait(
+        "[...document.querySelectorAll('.hit')].some(h => h.innerText.includes('01_clean.do') && h.innerText.includes('sets leverage'))", 20))
+    settings = invoke(app, "get_settings")
+    invoke(app, "set_settings", {"settings": {**settings, "searchComments": False}})
+    app.type(box, "compustat")
+    c("comments can be left out of search", app.wait(
+        "!!document.querySelector('.tab-body:not([hidden]) .hits') && ![...document.querySelectorAll('.hit strong')].some(s => s.innerText === '01_clean.do')", 20))
+    invoke(app, "set_settings", {"settings": {**settings, "searchComments": True}})
+    c("and put back", app.wait("[...document.querySelectorAll('.hit strong')].some(s => s.innerText === '01_clean.do')", 20))
+    app.js("[...document.querySelectorAll('.hit')].find(h => h.querySelector('strong').innerText === '01_clean.do').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))")
+    c("a script lists the columns it sets", app.wait(
+        "[...document.querySelectorAll('.tab-body:not([hidden]) .def-item')].some(d => d.innerText.includes('leverage') && d.innerText.includes('line 7'))", 20))
+    app.js("[...document.querySelectorAll('.tab-body:not([hidden]) .def-item')].find(d => d.innerText.includes('leverage')).click()")
+    c("and clicking one goes to its line", app.wait("!!document.querySelector('.tab-body:not([hidden]) .line.focus[data-line=\"7\"]')"))
     app.type(".toolbar-search", "var:permno")
     app.key(".toolbar-search", "Enter")
     app.wait("[...document.querySelectorAll('.hit strong')].some(s => s.innerText === 'crsp_msf.csv')", 20)

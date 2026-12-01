@@ -5,7 +5,7 @@ import { useContextMenu } from "./ContextMenu";
 import { fileMenu } from "./menus";
 import { useProject } from "./project";
 
-const EXAMPLES = ["permno ret", "kind:data var:gvkey", "reads:crsp", "tag:draft", "ext:do merge", "in:code winsor*"];
+const EXAMPLES = ["permno ret", "kind:data var:gvkey", "reads:crsp", "def:lev*", "comment:todo", "in:code winsor*"];
 
 type GroupBy = "none" | "kind" | "folder" | "type" | "root";
 type SortBy = "relevance" | "name" | "modified" | "size" | "path";
@@ -111,7 +111,7 @@ export default function SearchView({ query, onQuery }: Props) {
       clearTimeout(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft, indexVersion, notesVersion]);
+  }, [draft, indexVersion, notesVersion, settings.searchComments]);
 
   useEffect(() => setSaved(false), [draft]);
 
@@ -186,8 +186,9 @@ export default function SearchView({ query, onQuery }: Props) {
           </p>
           <p>
             Narrow it with <code>kind:</code> (data, code, paper, text), <code>ext:</code>, <code>in:</code> (a folder),{" "}
-            <code>name:</code>, <code>var:</code>, <code>tag:</code>, <code>reads:</code>, <code>writes:</code> and{" "}
-            <code>uses:</code>. Put names with spaces in quotes.
+            <code>name:</code>, <code>var:</code>, <code>tag:</code>, <code>reads:</code>, <code>writes:</code>,{" "}
+            <code>uses:</code> (code that mentions a variable), <code>def:</code> (where a function, program, table or
+            column is defined or set) and <code>comment:</code> (words in comments). Put names with spaces in quotes.
           </p>
           <div className="examples">
             {EXAMPLES.map((e) => (

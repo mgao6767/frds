@@ -205,6 +205,9 @@ export default function SettingsView({ settings, onChange, version, section }: P
         <Row label="Search inside files" hint="Index the text of scripts, notes, text files and PDFs">
           <input type="checkbox" checked={settings.indexContents} onChange={(e) => set("indexContents", e.target.checked)} />
         </Row>
+        <Row label="Search comments" hint="Let words match in scripts' comments. comment: searches them either way">
+          <input type="checkbox" checked={settings.searchComments} onChange={(e) => set("searchComments", e.target.checked)} />
+        </Row>
         <Row label="Largest file to read (MB)" hint="Bigger text files are listed by name only">
           <input
             type="number"

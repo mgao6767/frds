@@ -195,9 +195,17 @@ export interface FileUse {
   partial: boolean;
 }
 
+export interface Definition {
+  name: string;
+  kind: "function" | "class" | "program" | "table" | "column" | "change";
+  line: number;
+}
+
 export interface ScriptLinks {
   reads: FileUse[];
   writes: FileUse[];
+  /** Functions, programs and tables the script defines, and columns it sets. */
+  defines: Definition[];
 }
 
 export const datasetLinks = (path: string) => invoke<DatasetLinks>("dataset_links", { path });
@@ -238,6 +246,8 @@ export interface VariableUse {
   line: number;
   text: string;
   linked: boolean;
+  /** Whether the line creates or changes the variable. */
+  sets: "creates" | "changes" | null;
 }
 
 export const variableUses = (name: string, dataset: string | null) => invoke<VariableUse[]>("variable_uses", { name, dataset });
@@ -313,6 +323,7 @@ export interface Settings {
   watchFolders: boolean;
   rescanMinutes: number;
   indexContents: boolean;
+  searchComments: boolean;
   maxIndexMb: number;
   skipFolders: string[];
   /** Work out paths from this computer's user name, home folder and environment. */
@@ -421,8 +432,8 @@ export function findWords(query: string): string[] {
     const op = m[1]?.slice(0, -1).toLowerCase();
     const arg = m[2].replace(/^"|"$/g, "").replace(/\*+$/, "").toLowerCase();
     if (arg.length < 2) continue;
-    if (!op || op === "text") out.add(stem(arg));
-    else if (op === "var" || op === "uses") out.add(arg);
+    if (!op || op === "text" || op === "comment") out.add(stem(arg));
+    else if (op === "var" || op === "uses" || op === "def") out.add(arg);
     else if (op === "reads" || op === "writes") out.add(baseName(arg));
   }
   return [...out].sort((a, b) => b.length - a.length);

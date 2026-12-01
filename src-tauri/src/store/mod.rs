@@ -26,7 +26,7 @@ use crate::meta::{self, DataMeta, Variable};
 use crate::settings::Settings;
 
 /// Bump when the schema changes; an older index is then rebuilt from scratch.
-const VERSION: i64 = 4;
+const VERSION: i64 = 5;
 
 const SCHEMA: &str = "
 PRAGMA journal_mode = WAL;
@@ -87,8 +87,17 @@ CREATE TABLE IF NOT EXISTS papers (
     doi TEXT,
     pages INTEGER
 );
+CREATE TABLE IF NOT EXISTS defs (
+    file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    name_lc TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    line INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS defs_name ON defs(name_lc);
+CREATE INDEX IF NOT EXISTS defs_file ON defs(file_id);
 CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5(
-    name, vars, body, note, parts,
+    name, vars, body, note, parts, comments,
     tokenize = \"porter unicode61 tokenchars '_'\"
 );
 ";
@@ -239,7 +248,11 @@ struct Content {
     refs: Vec<FileRef>,
     paper: Option<crate::papers::Paper>,
     vars_text: String,
+    /// Searchable text; for scripts, the code with comments blanked out.
     body: String,
+    /// A script's comments, at the same places in the text as in the file.
+    comments: String,
+    defs: Vec<crate::syntax::Def>,
     error: Option<String>,
 }
 
@@ -288,8 +301,17 @@ fn read_content(f: &Found, settings: &Settings, machine: Option<&links::Machine>
                         }
                     }
                 }
-                if settings.index_contents {
-                    c.body = if lang == Some(Language::Notebook) { links::notebook_code(&src) } else { src };
+                let code = if lang == Some(Language::Notebook) { links::notebook_code(&src) } else { src };
+                match crate::syntax::lang_of(&f.path) {
+                    Some(l) => {
+                        let reading = crate::syntax::read(l, &code);
+                        c.defs = reading.defs;
+                        if settings.index_contents {
+                            (c.body, c.comments) = crate::syntax::split_comments(&code, &reading.comments);
+                        }
+                    }
+                    None if settings.index_contents => c.body = code,
+                    None => {}
                 }
             }
             Err(e) => c.error = Some(e),
@@ -476,10 +498,16 @@ impl Index {
             )?;
         }
         let rel = f.path.strip_prefix(root).unwrap_or(&f.path).to_string_lossy().into_owned();
+        {
+            let mut stmt = tx.prepare("INSERT INTO defs (file_id, name, name_lc, kind, line) VALUES (?1, ?2, ?3, ?4, ?5)")?;
+            for d in &c.defs {
+                stmt.execute(params![id, d.name, d.name.to_lowercase(), d.kind.as_str(), d.line])?;
+            }
+        }
         let parts = search::parts_of(&format!("{rel}\n{}\n{}", c.vars_text, c.body));
         tx.execute(
-            "INSERT INTO docs (rowid, name, vars, body, note, parts) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![id, words_of(&rel), c.vars_text, c.body, note, parts],
+            "INSERT INTO docs (rowid, name, vars, body, note, parts, comments) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![id, words_of(&rel), c.vars_text, c.body, note, parts, c.comments],
         )?;
         tx.commit()?;
         Ok(())
@@ -489,15 +517,15 @@ impl Index {
     pub fn set_note_text(&self, path: &str, note: &str) -> Result<()> {
         let db = self.db.lock().unwrap();
         if let Some(id) = db.query_row("SELECT id FROM files WHERE path = ?1", [path], |r| r.get::<_, i64>(0)).optional()? {
-            let (name, vars, body, parts): (String, String, String, String) = db.query_row(
-                "SELECT name, vars, body, parts FROM docs WHERE rowid = ?1",
+            let (name, vars, body, parts, comments): (String, String, String, String, String) = db.query_row(
+                "SELECT name, vars, body, parts, comments FROM docs WHERE rowid = ?1",
                 [id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )?;
             db.execute("DELETE FROM docs WHERE rowid = ?1", [id])?;
             db.execute(
-                "INSERT INTO docs (rowid, name, vars, body, note, parts) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![id, name, vars, body, note, parts],
+                "INSERT INTO docs (rowid, name, vars, body, note, parts, comments) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![id, name, vars, body, note, parts, comments],
             )?;
         }
         Ok(())

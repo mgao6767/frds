@@ -50,6 +50,9 @@ pub struct Settings {
     pub rescan_minutes: u32,
     /// Read the text of scripts, notes, documents and PDFs for search.
     pub index_contents: bool,
+    /// Let plain words match in scripts' comments. `comment:` searches
+    /// them either way.
+    pub search_comments: bool,
     /// Files larger than this are indexed by name only.
     pub max_index_mb: u32,
     /// Folder names to skip, e.g. "node_modules".
@@ -75,6 +78,7 @@ impl Default for Settings {
             watch_folders: true,
             rescan_minutes: 30,
             index_contents: true,
+            search_comments: true,
             max_index_mb: 5,
             skip_folders: ["node_modules", "__pycache__", "venv", ".venv", "site-packages", ".git", ".ipynb_checkpoints"]
                 .map(String::from)

@@ -45,6 +45,16 @@ pub struct FileUse {
 pub struct ScriptLinks {
     pub reads: Vec<FileUse>,
     pub writes: Vec<FileUse>,
+    /// What the script defines: functions, programs, tables and the columns it sets.
+    pub defines: Vec<Definition>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Definition {
+    pub name: String,
+    /// function, class, program, table, column or change.
+    pub kind: String,
+    pub line: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -255,6 +265,14 @@ impl Index {
                 Access::Write => out.writes.push(entry),
             }
         }
+        let db = self.db.lock().unwrap();
+        let mut stmt = db.prepare(&format!(
+            "SELECT d.name, d.kind, d.line FROM defs d JOIN files f ON f.id = d.file_id
+             WHERE f.path = ?1 AND f.folder_id IN {} ORDER BY d.line",
+            scope.ids()
+        ))?;
+        let rows = stmt.query_map([&key], |r| Ok(Definition { name: r.get(0)?, kind: r.get(1)?, line: r.get(2)? }))?;
+        out.defines = rows.collect::<std::result::Result<_, _>>()?;
         Ok(out)
     }
 
@@ -388,13 +406,14 @@ mod tests {
         let b = tempfile::tempdir().unwrap();
         let data = write(b.path(), "msf.csv", b"permno,ret\n1,0.1\n");
         let abs = data.to_string_lossy().replace('\\', "/");
-        let script = write(a.path(), "clean.do", format!("import delimited using \"{abs}\"\nexport delimited using out.csv\n").as_bytes());
+        let script = write(a.path(), "clean.do", format!("import delimited using \"{abs}\"\ngen lev = 1\nexport delimited using out.csv\n").as_bytes());
         let (index, scope) = indexed(&[a.path(), b.path()]);
         let l = index.dataset_links(&scope, &data).unwrap();
         assert_eq!(l.read_by.len(), 1);
         assert!(l.read_by[0].certain);
         let s = index.script_links(&scope, &script).unwrap();
         assert!(s.reads[0].exists && s.reads[0].dataset);
+        assert_eq!(s.defines.iter().map(|d| (d.name.as_str(), d.kind.as_str(), d.line)).collect::<Vec<_>>(), [("lev", "column", 2)]);
         let g = index.graph(&scope).unwrap();
         assert!(g.orphans.is_empty());
         assert_eq!(g.edges.len(), 2);
