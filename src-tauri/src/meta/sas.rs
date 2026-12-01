@@ -601,7 +601,7 @@ mod xport {
         let data = &b[at + 80..];
         let row_len: usize = columns.iter().map(|c| c.length).sum();
         // Trailing spaces pad the last record; a row of only spaces is padding.
-        let mut rows = if row_len == 0 { 0 } else { data.len() / row_len };
+        let mut rows = data.len().checked_div(row_len).unwrap_or(0);
         while rows > 0 && data[(rows - 1) * row_len..rows * row_len].iter().all(|&c| c == b' ') {
             rows -= 1;
         }

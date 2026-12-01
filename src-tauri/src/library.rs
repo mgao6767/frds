@@ -361,9 +361,9 @@ mod tests {
         let root = if cfg!(windows) { r"C:\p" } else { "/p" }.to_string();
         let saved = lib.set_note(path, &Note { tags: vec!["CRSP".into(), " licensed, #raw ".into()], note: "From WRDS".into() }).unwrap();
         assert_eq!(saved.tags, ["crsp", "licensed", "raw"]);
-        assert_eq!(lib.tagged(&[root.clone()], "crsp").unwrap(), [path]);
+        assert_eq!(lib.tagged(std::slice::from_ref(&root), "crsp").unwrap(), [path]);
         assert!(lib.tagged(&["/elsewhere".into()], "crsp").unwrap().is_empty());
-        assert_eq!(lib.tags(&[root.clone()]).unwrap().len(), 3);
+        assert_eq!(lib.tags(std::slice::from_ref(&root)).unwrap().len(), 3);
         lib.set_note(path, &Note::default()).unwrap();
         assert!(lib.tagged(&[root], "crsp").unwrap().is_empty());
 

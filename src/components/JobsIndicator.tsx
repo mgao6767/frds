@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { diskSpace, formatBytes, Job, onJobFinished, onJobs } from "../api";
 import { useProject } from "../shell/project";
 
@@ -20,11 +20,14 @@ export default function JobsIndicator({ onFinished }: Props) {
   const [open, setOpen] = useState(false);
   const [disk, setDisk] = useState<{ available: number; total: number } | null>(null);
   const [, tick] = useState(0);
+  // The latest callback, so a new one never needs a new subscription.
+  const finished = useRef(onFinished);
+  finished.current = onFinished;
 
   useEffect(() => {
     setJobs([]);
     const a = onJobs(setJobs);
-    const b = onJobFinished((_, message) => onFinished(message));
+    const b = onJobFinished((_, message) => finished.current(message));
     const refreshDisk = () => diskSpace().then(setDisk).catch(() => setDisk(null));
     refreshDisk();
     const timer = setInterval(() => {
@@ -36,8 +39,6 @@ export default function JobsIndicator({ onFinished }: Props) {
       b.then((f) => f());
       clearInterval(timer);
     };
-    // onFinished is stable enough; re-subscribing on each render would drop events.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope]);
 
   return (

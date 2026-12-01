@@ -418,11 +418,10 @@ pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
             (using_only(rest), Access::Read, false)
         } else if matches!(first, "outsheet" | "esttab" | "estout" | "outreg2" | "outreg" | "texsave" | "putdocx") {
             (using_only(rest), Access::Write, false)
-        } else if (first == "graph" || first == "gr") && rest.first().map(|s| s.as_str()) == Some("export") {
-            (before_comma(&rest[1..]).iter().take(1).cloned().collect(), Access::Write, false)
-        } else if first == "putexcel" && rest.first().map(|s| s.as_str()) == Some("set") {
-            (before_comma(&rest[1..]).iter().take(1).cloned().collect(), Access::Write, false)
-        } else if first == "log" && rest.first().map(|s| s.as_str()) == Some("using") {
+        } else if matches!(
+            (first, rest.first().map(|s| s.as_str())),
+            ("graph" | "gr", Some("export")) | ("putexcel", Some("set")) | ("log", Some("using"))
+        ) {
             (before_comma(&rest[1..]).iter().take(1).cloned().collect(), Access::Write, false)
         } else {
             continue;

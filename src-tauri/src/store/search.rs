@@ -368,7 +368,9 @@ impl Index {
             "SELECT f.path, f.size, d.nrows, (SELECT group_concat(name, char(31)) FROM (SELECT name FROM variables WHERE file_id = f.id ORDER BY position))
              FROM files f JOIN datasets d ON d.file_id = f.id WHERE f.folder_id IN {ids}"
         ))?;
-        let mut groups: BTreeMap<(String, Option<u64>), Vec<(String, u64)>> = BTreeMap::new();
+        // Files keyed by (variable list, row count), each with its size.
+        type Groups = BTreeMap<(String, Option<u64>), Vec<(String, u64)>>;
+        let mut groups = Groups::new();
         for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u64>(1)?, r.get::<_, Option<u64>>(2)?, r.get::<_, Option<String>>(3)?)))? {
             let (path, size, rows, vars) = row?;
             if let Some(vars) = vars {
