@@ -6,10 +6,13 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("{0}")]
     DuckDb(#[from] duckdb::Error),
-    #[error("unsupported file type: {0}")]
+    #[error("{}", crate::t!("error.unsupported", path = .0))]
     Unsupported(String),
-    #[error("file is not open: {0}")]
+    #[error("{}", crate::t!("error.notOpen", path = .0))]
     NotOpen(String),
+    /// A query or filter with more than one statement.
+    #[error("{}", crate::t!("error.query.oneAtATime"))]
+    ManyStatements,
     /// The file is a cloud placeholder and reading it would download it.
     #[error("cloud-only: {0}")]
     CloudOnly(String),

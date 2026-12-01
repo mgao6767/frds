@@ -8,10 +8,11 @@ use std::path::Path;
 
 use super::{DataMeta, Variable};
 use crate::error::{Error, Result};
+use crate::t;
 use crate::rows::{ColType, Sink, Value};
 
 fn bad(msg: impl Into<String>) -> Error {
-    Error::Other(format!("not a readable SAS file: {}", msg.into()))
+    Error::Other(t!("error.unreadableFormat", format = "SAS", error = msg.into()))
 }
 
 /// Days from 1960-01-01, SAS's origin, to 1970-01-01.

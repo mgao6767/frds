@@ -9,10 +9,11 @@ use calamine::{open_workbook_auto, Data, Reader};
 
 use super::{DataMeta, Variable};
 use crate::error::{Error, Result};
+use crate::t;
 use crate::rows::{ColType, Sink, Value};
 
 pub fn read(path: &Path) -> Result<DataMeta> {
-    let mut book = open_workbook_auto(path).map_err(|e| Error::Other(format!("not a readable workbook: {e}")))?;
+    let mut book = open_workbook_auto(path).map_err(|e| Error::Other(t!("error.workbook", error = e)))?;
     let mut variables = Vec::new();
     let mut rows = None;
     for sheet in book.sheet_names().to_owned() {
@@ -82,7 +83,7 @@ fn column_type(values: impl Iterator<Item = Value>) -> ColType {
 /// Read the rows of the first sheet that has any, taking its first row as
 /// the column names.
 pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
-    let mut book = open_workbook_auto(path).map_err(|e| Error::Other(format!("not a readable workbook: {e}")))?;
+    let mut book = open_workbook_auto(path).map_err(|e| Error::Other(t!("error.workbook", error = e)))?;
     for sheet in book.sheet_names().to_owned() {
         let Ok(range) = book.worksheet_range(&sheet) else { continue };
         let mut it = range.rows();
@@ -96,7 +97,7 @@ pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
         }
         return Ok(());
     }
-    Err(Error::Other("the workbook has no data".into()))
+    Err(Error::Other(t!("error.workbookEmpty")))
 }
 
 #[cfg(test)]

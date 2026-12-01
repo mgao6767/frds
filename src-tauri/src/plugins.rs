@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
+use crate::t;
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -99,8 +100,8 @@ pub fn discover(builtin: &Path, user: &Path, disabled: &HashSet<String>, app_ver
             let (manifest, source, dir) = copies.remove(0);
             let problem = match (&manifest.min_app_version, &app) {
                 (Some(min), Some(app)) => match semver::Version::parse(min) {
-                    Ok(min) if &min > app => Some(format!("needs frds {min} or later")),
-                    Err(_) => Some("has an unreadable minAppVersion".into()),
+                    Ok(min) if &min > app => Some(t!("plugin.needsVersion", version = min)),
+                    Err(_) => Some(t!("plugin.badMinVersion")),
                     _ => None,
                 },
                 _ => None,
@@ -169,10 +170,10 @@ pub fn mime_of(path: &Path) -> &'static str {
 /// Copy a plugin folder into the user plugin folder, replacing any older
 /// copy with the same id.
 pub fn install(from: &Path, user: &Path) -> Result<Manifest> {
-    let m = read_manifest(from).ok_or_else(|| Error::Other("the folder has no valid manifest.json".into()))?;
+    let m = read_manifest(from).ok_or_else(|| Error::Other(t!("error.plugin.manifest")))?;
     let dest = user.join(&m.id);
     if dest.parent() != Some(user) {
-        return Err(Error::Other(format!("{} is not a valid plugin id", m.id)));
+        return Err(Error::Other(t!("error.plugin.id", id = m.id)));
     }
     if dest.exists() {
         std::fs::remove_dir_all(&dest)?;
@@ -199,7 +200,7 @@ fn copy_dir(from: &Path, to: &Path) -> Result<()> {
 pub fn uninstall(id: &str, user: &Path) -> Result<()> {
     let dir = user.join(id);
     if !valid_id(id) || read_manifest(&dir).is_none() {
-        return Err(Error::Other(format!("{id} is not a user plugin")));
+        return Err(Error::Other(t!("error.plugin.notUser", id = id)));
     }
     std::fs::remove_dir_all(dir)?;
     Ok(())

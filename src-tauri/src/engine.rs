@@ -14,6 +14,7 @@ use duckdb::Connection;
 use serde::Serialize;
 
 use crate::error::{Error, Result};
+use crate::t;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -163,18 +164,19 @@ pub(crate) fn query_sources(conn: &Connection, sql: &str) -> Result<Vec<String>>
     let json: String = conn.query_row("SELECT json_serialize_sql(?::VARCHAR)", [sql], |r| r.get(0))?;
     let v: serde_json::Value = serde_json::from_str(&json).map_err(|e| Error::Other(e.to_string()))?;
     if v["error"].as_bool() == Some(true) {
-        let m = v["error_message"].as_str().unwrap_or("frds could not read this query");
+        let unreadable = t!("error.query.unreadable");
+        let m = v["error_message"].as_str().unwrap_or(&unreadable);
         let pivot = sql.trim_start().get(..5).is_some_and(|w| w.eq_ignore_ascii_case("pivot"));
         return Err(Error::Other(if m.contains("Only SELECT") && pivot {
-            "PIVOT needs the values to make columns of, as in PIVOT t ON year IN (2020, 2021) USING sum(x).".into()
+            t!("error.query.pivot")
         } else if m.contains("Only SELECT") {
-            "Only queries that read data can run here. Start with SELECT, WITH or FROM.".into()
+            t!("error.query.readOnly")
         } else {
             m.to_string()
         }));
     }
     if v["statements"].as_array().map_or(0, Vec::len) != 1 {
-        return Err(Error::Other("Run one query at a time.".into()));
+        return Err(Error::ManyStatements);
     }
     let mut out = Vec::new();
     collect_sources(&v["statements"], &mut out)?;
@@ -207,13 +209,11 @@ fn collect_sources(v: &serde_json::Value, out: &mut Vec<String>) -> Result<()> {
                     let f = &o["function"];
                     let name = f["function_name"].as_str().unwrap_or("").to_ascii_lowercase();
                     if matches!(name.as_str(), "query" | "query_table") {
-                        return Err(Error::Other(format!("{name}() is not available here. Write the query out instead.")));
+                        return Err(Error::Other(t!("error.query.noQueryFunction", name = name)));
                     }
                     if let Some(first) = f["children"].get(0) {
                         if !constant_strings(first, out) && !NO_FILES.contains(&name.as_str()) {
-                            return Err(Error::Other(format!(
-                                "Name the files {name}() reads as plain quoted text, such as '{name}('raw/data.csv')'."
-                            )));
+                            return Err(Error::Other(t!("error.query.plainNames", name = name)));
                         }
                     }
                 }
@@ -279,7 +279,7 @@ fn source_files(conn: &Connection, name: &str, search: &[String]) -> Result<Vec<
             key == f || key.starts_with(&format!("{f}/"))
         });
         if !inside {
-            return Err(Error::Other(format!("frds only reads files on this computer or in the project, not {name}.")));
+            return Err(Error::Other(t!("error.query.outside", name = name)));
         }
     }
     let p = Path::new(name);
@@ -341,13 +341,11 @@ fn protect_csv_scans(sql: &str) -> String {
 fn single_query(sql: &str) -> Result<String> {
     let sql = sql.trim().trim_end_matches(';').trim();
     if sql.is_empty() {
-        return Err(Error::Other("the query is empty".into()));
+        return Err(Error::Other(t!("error.query.empty")));
     }
     let first = sql.trim_start_matches('(').split_whitespace().next().unwrap_or("").to_ascii_uppercase();
     if !matches!(first.as_str(), "SELECT" | "WITH" | "FROM" | "VALUES" | "PIVOT" | "UNPIVOT" | "TABLE") {
-        return Err(Error::Other(
-            "Only queries that read data can run here. Start with SELECT, WITH or FROM.".into(),
-        ));
+        return Err(Error::Other(t!("error.query.readOnly")));
     }
     Ok(sql.to_string())
 }
@@ -421,7 +419,7 @@ impl Engine {
                                 let rejected: i64 =
                                     conn.query_row("SELECT count(*) FROM frds_rejects", [], |r| r.get(0))?;
                                 if rejected > 0 {
-                                    return Err(Error::Other(format!("{rejected} rows did not fit the sampled types")));
+                                    return Err(Error::Other(t!("error.csv.rejected", rows = rejected)));
                                 }
                             }
                             describe(&conn, &table)
@@ -431,7 +429,7 @@ impl Engine {
                         // sniffer may give up on the delimiter and return each
                         // line as one column. Try the next way instead.
                         Ok(cols) if cols.len() == 1 && cols[0].name.contains(delim) => {
-                            last_err = Some(Error::Other("could not find the columns of this file".into()));
+                            last_err = Some(Error::Other(t!("error.csv.noColumns")));
                         }
                         Ok(_) => {
                             note = attempt_note.map(String::from);
@@ -575,11 +573,11 @@ impl Engine {
         // which it would look for in a folder of DuckDB's choosing.
         let own = query_sources(&conn, &format!("SELECT * FROM {relation}"))?;
         let all = query_sources(&conn, &sql).map_err(|e| match e {
-            Error::Other(m) if m.contains("one query") => Error::Other("A filter is a single condition, without semicolons.".into()),
+            Error::ManyStatements => Error::Other(t!("error.filter.single")),
             e => e,
         })?;
         if all.iter().any(|n| !own.contains(n)) {
-            return Err(Error::Other("A filter can use this file's columns, but not read other files.".into()));
+            return Err(Error::Other(t!("error.filter.otherFiles")));
         }
         // A Parquet file is read in place, so reading it again needs leave.
         for name in own.iter().filter(|n| Path::new(n).is_absolute()) {

@@ -12,11 +12,12 @@ use arrow_schema::{DataType, TimeUnit};
 
 use super::{DataMeta, Variable};
 use crate::error::{Error, Result};
+use crate::t;
 use crate::rows::{ColType, Sink, Value};
 
 fn open(path: &Path) -> Result<FileReader<BufReader<File>>> {
     FileReader::try_new(BufReader::new(File::open(path)?), None)
-        .map_err(|e| Error::Other(format!("not a readable Feather file: {e}")))
+        .map_err(|e| Error::Other(t!("error.unreadableFormat", format = "Feather", error = e)))
 }
 
 fn kind_of(t: &DataType) -> ColType {
@@ -59,7 +60,7 @@ pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
     sink.columns(&columns)?;
     let mut values = Vec::with_capacity(kinds.len());
     for batch in reader {
-        let batch = batch.map_err(|e| Error::Other(format!("not a readable Feather file: {e}")))?;
+        let batch = batch.map_err(|e| Error::Other(t!("error.unreadableFormat", format = "Feather", error = e)))?;
         // Bring every column to one of the few types rows are made of;
         // categoricals (dictionaries) become text.
         let cols: Vec<_> = batch

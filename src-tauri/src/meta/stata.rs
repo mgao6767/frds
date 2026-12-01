@@ -11,10 +11,11 @@ use std::path::Path;
 
 use super::{DataMeta, Variable};
 use crate::error::{Error, Result};
+use crate::t;
 use crate::rows::{ColType, Sink, Value};
 
 fn bad(msg: impl Into<String>) -> Error {
-    Error::Other(format!("not a readable Stata file: {}", msg.into()))
+    Error::Other(t!("error.unreadableFormat", format = "Stata", error = msg.into()))
 }
 
 struct Reader<R> {

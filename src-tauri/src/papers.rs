@@ -11,6 +11,7 @@ use regex::Regex;
 use serde::Serialize;
 
 use crate::error::{Error, Result};
+use crate::t;
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -147,9 +148,9 @@ fn first_page_lines(doc: &Document, page: lopdf::ObjectId) -> Vec<String> {
 
 pub fn read(path: &Path) -> Result<Paper> {
     if std::fs::metadata(path)?.len() > MAX_BYTES {
-        return Err(Error::Other("the PDF is too large to read".into()));
+        return Err(Error::Other(t!("error.pdfTooLarge")));
     }
-    let doc = Document::load(path).map_err(|e| Error::Other(format!("not a readable PDF: {e}")))?;
+    let doc = Document::load(path).map_err(|e| Error::Other(t!("error.pdf", error = e)))?;
     let pages = doc.get_pages();
     let first: Vec<u32> = pages.keys().copied().take(2).collect();
     let excerpt = doc.extract_text(&first).unwrap_or_default();

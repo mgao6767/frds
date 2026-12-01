@@ -8,6 +8,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
+use crate::t;
 
 const VERSION: i64 = 2;
 
@@ -96,9 +97,9 @@ fn split_tags(s: &str) -> Vec<String> {
 
 /// A folder path as stored: absolute, without Windows' `\\?\` prefix.
 pub fn canonical_folder(path: &Path) -> Result<PathBuf> {
-    let p = std::fs::canonicalize(path).map_err(|e| Error::Other(format!("cannot open {}: {e}", path.display())))?;
+    let p = std::fs::canonicalize(path).map_err(|e| Error::Other(t!("error.cannotOpen", path = path.display(), error = e)))?;
     if !p.is_dir() {
-        return Err(Error::Other(format!("{} is not a folder", path.display())));
+        return Err(Error::Other(t!("error.notFolder", path = path.display())));
     }
     Ok(crate::files::strip_verbatim(p))
 }
@@ -119,7 +120,7 @@ impl Library {
     fn init(db: Connection) -> Result<Library> {
         let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version > VERSION {
-            return Err(Error::Other("this library was written by a newer frds".into()));
+            return Err(Error::Other(t!("error.newerLibrary")));
         }
         db.execute_batch(SCHEMA)?;
         db.execute_batch(&format!("PRAGMA user_version = {VERSION}"))?;
@@ -143,7 +144,7 @@ impl Library {
         self.projects()?
             .into_iter()
             .find(|p| p.id == id)
-            .ok_or_else(|| Error::Other(format!("no project {id}")))
+            .ok_or_else(|| Error::Other(t!("error.noSuchProject", id = id)))
     }
 
     pub fn create_project(&self, name: &str) -> Result<Project> {
@@ -157,7 +158,7 @@ impl Library {
     pub fn rename_project(&self, id: i64, name: &str) -> Result<()> {
         let name = name.trim();
         if name.is_empty() {
-            return Err(Error::Other("a project needs a name".into()));
+            return Err(Error::Other(t!("error.projectName")));
         }
         self.db.lock().unwrap().execute("UPDATE projects SET name = ?2 WHERE id = ?1", params![id, name])?;
         Ok(())
@@ -181,11 +182,11 @@ impl Library {
     pub fn set_path_var(&self, project: i64, name: &str, value: &str) -> Result<()> {
         let name = name.trim().trim_start_matches('$').trim_matches(|c| c == '{' || c == '}' || c == '`' || c == '\'');
         if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
-            return Err(Error::Other("a path variable's name is letters, digits and _ only".into()));
+            return Err(Error::Other(t!("error.variableName")));
         }
         let value = value.trim().trim_end_matches(['/', '\\']);
         if value.is_empty() {
-            return Err(Error::Other("give the folder the variable stands for".into()));
+            return Err(Error::Other(t!("error.variableValue")));
         }
         self.db.lock().unwrap().execute(
             "INSERT INTO path_vars (project_id, name, value) VALUES (?1, ?2, ?3)

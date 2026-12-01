@@ -93,7 +93,7 @@ impl App {
     }
 
     fn current(&self) -> Result<i64> {
-        self.project.lock().unwrap().ok_or_else(|| Error::Other("no project is open".into()))
+        self.project.lock().unwrap().ok_or_else(|| Error::Other(t!("error.noProject")))
     }
 
     /// Point the indexer, job monitor and index at a project's folders.
@@ -246,7 +246,7 @@ fn in_project(s: &App, path: &Path) -> Result<PathBuf> {
     if s.folders().iter().any(|f| p.starts_with(f)) {
         Ok(p)
     } else {
-        Err(Error::Other("that file is not in the open project".into()))
+        Err(Error::Other(t!("error.notInProject")))
     }
 }
 
@@ -264,9 +264,7 @@ fn reveal_in_folder(state: AppState<'_>, path: PathBuf) -> Result<()> {
 fn open_with_default(state: AppState<'_>, path: PathBuf) -> Result<()> {
     let p = in_project(&state, &path)?;
     if !files::may_open(&p) {
-        return Err(Error::Other(
-            "frds only opens data, documents and images in other programs. Programs, scripts and other files could run code when opened.".into(),
-        ));
+        return Err(Error::Other(t!("error.mayNotOpen")));
     }
     files::open_default(&p)
 }
@@ -349,7 +347,7 @@ async fn run_query(state: AppState<'_>, sql: String) -> Result<DatasetInfo> {
     let s = state.inner().clone();
     blocking(move || {
         let folders = s.folders();
-        let first = folders.first().ok_or_else(|| Error::Other("open a project first".into()))?;
+        let first = folders.first().ok_or_else(|| Error::Other(t!("error.openProjectFirst")))?;
         // DuckDB would read a cloud-only file and so make it download.
         s.engine.query_with(Path::new(first), &folders, &sql, &|f| s.gate(f, false))
     })
@@ -366,7 +364,7 @@ async fn dataset_meta(state: AppState<'_>, path: PathBuf) -> Result<DataMeta> {
                 return Ok(m);
             }
         }
-        s.index.dataset(&path)?.map(|(m, _)| m).ok_or_else(|| Error::Other("this file cannot be read".into()))
+        s.index.dataset(&path)?.map(|(m, _)| m).ok_or_else(|| Error::Other(t!("error.unreadable")))
     })
     .await
 }
