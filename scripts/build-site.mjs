@@ -64,7 +64,12 @@ if (out === site || out.startsWith(site + "\\") || out.startsWith(site + "/")) {
   process.exit(1);
 }
 
-rmSync(out, { recursive: true, force: true });
+// Empty the output folder, but keep `.git`: the output is often a checkout
+// of the gh-pages branch.
+mkdirSync(out, { recursive: true });
+for (const entry of readdirSync(out)) {
+  if (entry !== ".git") rmSync(join(out, entry), { recursive: true, force: true });
+}
 copyDir(site, out);
 writeFileSync(join(out, "CNAME"), "frds.io\n");
 if (!existsSync(join(out, ".nojekyll"))) writeFileSync(join(out, ".nojekyll"), "");
