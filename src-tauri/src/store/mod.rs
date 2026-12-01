@@ -30,7 +30,7 @@ use crate::meta::{self, DataMeta, Variable};
 use crate::settings::Settings;
 
 /// Bump when the schema changes; an older index is then rebuilt from scratch.
-const VERSION: i64 = 5;
+const VERSION: i64 = 6;
 
 const SCHEMA: &str = "
 PRAGMA journal_mode = WAL;

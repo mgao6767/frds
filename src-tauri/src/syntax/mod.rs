@@ -1,10 +1,9 @@
 //! Reading scripts by their syntax: where the comments are, and what a
 //! script defines (functions, programs, tables) or sets (dataset columns).
 //!
-//! Python and R scripts are parsed with tree-sitter. Stata has no tree-sitter
-//! grammar mature and licensed for use, and the SQL, Julia and shell grammars
-//! would add about 21 MB to the app, so those languages and LaTeX are read by
-//! small hand-written lexers behind the same interface.
+//! Python, R, SQL, Julia and shell scripts are parsed with tree-sitter.
+//! Stata has no tree-sitter grammar mature and licensed for use, so Stata and
+//! LaTeX are read by small hand-written lexers behind the same interface.
 //! Nothing here fails: a file that does not parse is all code with no
 //! definitions.
 
@@ -18,8 +17,6 @@ use streaming_iterator::StreamingIterator;
 use tree_sitter::{Language, Parser, Query, QueryCursor};
 
 use crate::links::stata;
-
-mod lex;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lang {
@@ -98,10 +95,17 @@ pub fn read(lang: Lang, src: &str) -> Reading {
     let mut r = match lang {
         Lang::Stata => read_stata(src),
         Lang::Tex => Reading { comments: tex_comments(src), defs: Vec::new() },
-        Lang::Sql => lex::read_sql(src),
-        Lang::Julia => lex::read_julia(src),
-        Lang::Shell => lex::read_shell(src),
-        Lang::Python | Lang::R => read_tree(lang, src),
+        Lang::Sql => {
+            let mut r = read_tree(lang, src);
+            for t in sql_tables(src, &r.comments) {
+                if !r.defs.iter().any(|d| d.kind == DefKind::Table && d.line == t.line) {
+                    r.defs.push(t);
+                }
+            }
+            r.defs.sort_by_key(|d| d.line);
+            r
+        }
+        _ => read_tree(lang, src),
     };
     r.comments.sort_by_key(|c| c.start);
     // Merge overlaps, e.g. a docstring inside a captured statement.
@@ -113,6 +117,12 @@ pub fn read(lang: Lang, src: &str) -> Reading {
         }
     }
     r.comments = merged;
+    // Quoted names, as SQL allows: "Label Name".
+    for d in &mut r.defs {
+        if d.name.len() >= 2 && (d.name.starts_with('"') && d.name.ends_with('"') || d.name.starts_with('`') && d.name.ends_with('`')) {
+            d.name = d.name[1..d.name.len() - 1].to_string();
+        }
+    }
     r.defs.retain(|d| !d.name.is_empty() && !d.name.starts_with('.'));
     r.defs.dedup();
     r
@@ -139,6 +149,27 @@ pub fn split_comments(src: &str, comments: &[Range<usize>]) -> (String, String) 
     code.push_str(&src[at..]);
     notes.push_str(&blank(&src[at..]));
     (code, notes)
+}
+
+/// Tables and views an SQL script creates, found by pattern in its code.
+/// tree-sitter-sequel does not parse `CREATE OR REPLACE TABLE`, common in
+/// DuckDB scripts, and reads names such as `out` as keywords.
+fn sql_tables(src: &str, comments: &[Range<usize>]) -> Vec<Def> {
+    static RE: OnceLock<regex::Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        regex::Regex::new(
+            r#"(?i)\bcreate\s+(?:or\s+replace\s+)?(?:(?:temp|temporary)\s+)?(?:table|view)\s+(?:if\s+not\s+exists\s+)?((?:"[^"\n]+"|\w+)(?:\s*\.\s*(?:"[^"\n]+"|\w+))*)"#,
+        )
+        .unwrap()
+    });
+    let code = split_comments(src, comments).0;
+    re.captures_iter(&code)
+        .filter_map(|c| {
+            let m = c.get(1)?;
+            let last = m.as_str().rsplit('.').next()?.trim().trim_matches('"');
+            Some(Def { name: last.to_string(), kind: DefKind::Table, line: crate::links::line_of(&code, m.start()) })
+        })
+        .collect()
 }
 
 /// Spaces in place of text, keeping line breaks.
@@ -178,6 +209,10 @@ const R: &str = r#"
       (#any-of? @_f "mutate" "transmute" "summarise" "summarize" "rename" "add_column"))
 "#;
 
+const SQL: &str = include_str!("queries/sql.scm");
+const JULIA: &str = include_str!("queries/julia.scm");
+const SHELL: &str = include_str!("queries/shell.scm");
+
 struct Grammar {
     language: Language,
     query: Query,
@@ -196,10 +231,16 @@ fn grammar(lang: Lang) -> Option<&'static Grammar> {
     }
     static PY: OnceLock<Option<Grammar>> = OnceLock::new();
     static RR: OnceLock<Option<Grammar>> = OnceLock::new();
+    static SQ: OnceLock<Option<Grammar>> = OnceLock::new();
+    static JL: OnceLock<Option<Grammar>> = OnceLock::new();
+    static SH: OnceLock<Option<Grammar>> = OnceLock::new();
     match lang {
         Lang::Python => PY.get_or_init(|| make(tree_sitter_python::LANGUAGE.into(), PYTHON)).as_ref(),
         Lang::R => RR.get_or_init(|| make(tree_sitter_r::LANGUAGE.into(), R)).as_ref(),
-        _ => None,
+        Lang::Sql => SQ.get_or_init(|| make(tree_sitter_sequel::LANGUAGE.into(), SQL)).as_ref(),
+        Lang::Julia => JL.get_or_init(|| make(tree_sitter_julia::LANGUAGE.into(), JULIA)).as_ref(),
+        Lang::Shell => SH.get_or_init(|| make(tree_sitter_bash::LANGUAGE.into(), SHELL)).as_ref(),
+        Lang::Stata | Lang::Tex => None,
     }
 }
 
@@ -237,6 +278,7 @@ fn read_tree(lang: Lang, src: &str) -> Reading {
                 }
                 "function" => DefKind::Function,
                 "class" => DefKind::Class,
+                "table" => DefKind::Table,
                 "column" => DefKind::Column,
                 "change" => DefKind::Change,
                 _ => continue,
@@ -429,7 +471,7 @@ mod tests {
 
     #[test]
     fn every_query_compiles() {
-        for lang in [Lang::Python, Lang::R] {
+        for lang in [Lang::Python, Lang::R, Lang::Sql, Lang::Julia, Lang::Shell] {
             assert!(grammar(lang).is_some(), "{lang:?}");
         }
     }
@@ -496,13 +538,19 @@ mod tests {
     }
 
     #[test]
-    fn lexers_skip_what_only_looks_like_code() {
+    fn what_only_looks_like_code_is_skipped() {
         // SQL: casts, table aliases, CTE names and text are not columns.
         let src = "WITH m AS (SELECT CAST(x AS INTEGER) AS xi FROM t AS a)\nSELECT 'b -- as c' AS \"Label Name\", (SELECT 1 AS one) AS sub FROM m AS mm JOIN s AS ss ON true;\nCREATE OR REPLACE TEMP TABLE IF NOT EXISTS db.main.out AS SELECT 1;\n";
         assert!(comments(Lang::Sql, src).is_empty());
         assert_eq!(
             defs(Lang::Sql, src),
             [d("xi", "column", 1), d("Label Name", "column", 2), d("one", "column", 2), d("sub", "column", 2), d("out", "table", 3)]
+        );
+        // DuckDB's CREATE OR REPLACE, which the grammar does not parse, and a
+        // column named without AS, which only a grammar can tell from an alias.
+        assert_eq!(
+            defs(Lang::Sql, "CREATE OR REPLACE TABLE out AS\nSELECT avg(ret) mret FROM t;\n-- create table not_this\n"),
+            [d("out", "table", 1), d("mret", "column", 2)]
         );
         // Letters of several bytes in comments and text do not shift lines.
         let src = format!("-- {}\nSELECT 'São Paulo' AS city;\n/* {} */ CREATE TABLE t AS\nSELECT 1 AS n;\n", "é".repeat(40), "ü".repeat(40));
