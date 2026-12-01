@@ -78,6 +78,9 @@ struct Opened {
 pub struct Engine {
     conn: Mutex<Connection>,
     opened: Mutex<HashMap<PathBuf, Opened>>,
+    /// How many times each path has been closed, so that an open that finishes
+    /// after its file was closed can tell, and free what it loaded.
+    closes: Mutex<HashMap<PathBuf, u64>>,
     next_id: Mutex<u64>,
 }
 
@@ -92,16 +95,20 @@ fn ident(s: &str) -> String {
 }
 
 impl Engine {
-    pub fn new() -> Result<Engine> {
+    /// `spill_dir` is where DuckDB may write temporary files when data does not
+    /// fit in memory. It must not be inside a user's project.
+    pub fn new(spill_dir: &Path) -> Result<Engine> {
         let conn = Connection::open_in_memory()?;
         // Parquet and JSON support is compiled in. Never fetch extensions over
         // the network: data and code stay on this machine.
-        conn.execute_batch(
-            "SET autoinstall_known_extensions = false; SET autoload_known_extensions = false;",
-        )?;
+        conn.execute_batch(&format!(
+            "SET autoinstall_known_extensions = false;              SET autoload_known_extensions = false;              SET temp_directory = {};",
+            literal(&spill_dir.to_string_lossy())
+        ))?;
         Ok(Engine {
             conn: Mutex::new(conn),
             opened: Mutex::new(HashMap::new()),
+            closes: Mutex::new(HashMap::new()),
             next_id: Mutex::new(0),
         })
     }
@@ -130,6 +137,7 @@ impl Engine {
         let format = Format::from_path(path).ok_or_else(|| Error::Unsupported(path.display().to_string()))?;
         let path_str = path.to_string_lossy();
         let conn = self.connection()?;
+        let closes_before = self.close_count(path);
 
         let relation = match format {
             Format::Csv | Format::Tsv => {
@@ -152,8 +160,17 @@ impl Engine {
             Format::Parquet => format!("read_parquet({})", literal(&path_str)),
         };
 
-        let columns = describe(&conn, &relation)?;
-        let row_count: i64 = conn.query_row(&format!("SELECT count(*) FROM {relation}"), [], |r| r.get(0))?;
+        let summary = describe(&conn, &relation).and_then(|columns| {
+            let n: i64 = conn.query_row(&format!("SELECT count(*) FROM {relation}"), [], |r| r.get(0))?;
+            Ok((columns, n))
+        });
+        let (columns, row_count) = match summary {
+            Ok(x) => x,
+            Err(e) => {
+                drop_relation(&conn, &relation);
+                return Err(e);
+            }
+        };
 
         let info = DatasetInfo {
             path: path_str.into_owned(),
@@ -163,10 +180,15 @@ impl Engine {
             file_size: meta.len(),
         };
 
-        let previous = self.opened.lock().unwrap().insert(
-            path.to_path_buf(),
-            Opened { relation, info: info.clone(), modified },
-        );
+        let previous = {
+            let mut opened = self.opened.lock().unwrap();
+            if self.close_count(path) != closes_before {
+                drop(opened);
+                drop_relation(&conn, &relation);
+                return Ok(info);
+            }
+            opened.insert(path.to_path_buf(), Opened { relation, info: info.clone(), modified })
+        };
         if let Some(prev) = previous {
             drop_relation(&conn, &prev.relation);
         }
@@ -177,6 +199,10 @@ impl Engine {
         let opened = self.opened.lock().unwrap();
         let o = opened.get(path).ok_or_else(|| Error::NotOpen(path.display().to_string()))?;
         Ok((o.relation.clone(), o.info.clone()))
+    }
+
+    fn close_count(&self, path: &Path) -> u64 {
+        self.closes.lock().unwrap().get(path).copied().unwrap_or(0)
     }
 
     /// Rows `offset..offset+limit`, with every value rendered as text.
@@ -241,7 +267,12 @@ impl Engine {
 
     /// Forget a file and free any memory it used.
     pub fn close(&self, path: &Path) -> Result<()> {
-        if let Some(o) = self.opened.lock().unwrap().remove(path) {
+        let removed = {
+            let mut opened = self.opened.lock().unwrap();
+            *self.closes.lock().unwrap().entry(path.to_path_buf()).or_insert(0) += 1;
+            opened.remove(path)
+        };
+        if let Some(o) = removed {
             drop_relation(&self.connection()?, &o.relation);
         }
         Ok(())
@@ -267,6 +298,36 @@ mod tests {
     use super::*;
     use std::time::Instant;
 
+    fn engine() -> Engine {
+        Engine::new(&std::env::temp_dir().join("frds-test-spill")).unwrap()
+    }
+
+    #[test]
+    fn spills_outside_the_working_directory() {
+        let e = engine();
+        let conn = e.connection().unwrap();
+        let dir: String = conn.query_row("SELECT current_setting('temp_directory')", [], |r| r.get(0)).unwrap();
+        assert!(dir.contains("frds-test-spill"), "{dir}");
+    }
+
+    #[test]
+    fn close_during_open_frees_the_table() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = std::sync::Arc::new(engine());
+        let path = write_fixture(dir.path(), "race.csv", 300_000);
+        let opener = {
+            let (e, path) = (e.clone(), path.clone());
+            std::thread::spawn(move || e.open(&path).unwrap())
+        };
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        e.close(&path).unwrap();
+        opener.join().unwrap();
+        let conn = e.connection().unwrap();
+        let tables: i64 = conn.query_row("SELECT count(*) FROM duckdb_tables()", [], |r| r.get(0)).unwrap();
+        let open = e.opened.lock().unwrap().len() as i64;
+        assert_eq!(tables, open, "every loaded table belongs to an open file");
+    }
+
     fn write_fixture(dir: &Path, name: &str, n: u64) -> PathBuf {
         let path = dir.join(name);
         let format = match Format::from_path(&path).unwrap() {
@@ -290,7 +351,7 @@ mod tests {
     #[test]
     fn opens_each_format() {
         let dir = tempfile::tempdir().unwrap();
-        let engine = Engine::new().unwrap();
+        let engine = engine();
         for name in ["a.csv", "a.tsv", "a.parquet", "a.json"] {
             let path = write_fixture(dir.path(), name, 1000);
             let info = engine.open(&path).unwrap();
@@ -309,7 +370,7 @@ mod tests {
     #[test]
     fn stats_report_nulls() {
         let dir = tempfile::tempdir().unwrap();
-        let engine = Engine::new().unwrap();
+        let engine = engine();
         let path = write_fixture(dir.path(), "s.parquet", 1000);
         engine.open(&path).unwrap();
         let stats = engine.stats(&path).unwrap();
@@ -323,7 +384,7 @@ mod tests {
     #[test]
     fn reopens_after_change() {
         let dir = tempfile::tempdir().unwrap();
-        let engine = Engine::new().unwrap();
+        let engine = engine();
         let path = write_fixture(dir.path(), "c.csv", 10);
         assert_eq!(engine.open(&path).unwrap().row_count, 10);
         std::thread::sleep(std::time::Duration::from_millis(50));
@@ -336,7 +397,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("notes.txt");
         std::fs::write(&path, "hello").unwrap();
-        assert!(matches!(Engine::new().unwrap().open(&path), Err(Error::Unsupported(_))));
+        assert!(matches!(engine().open(&path), Err(Error::Unsupported(_))));
     }
 
     #[test]
@@ -345,7 +406,7 @@ mod tests {
         let sub = dir.path().join("O'Brien data");
         std::fs::create_dir(&sub).unwrap();
         let path = write_fixture(&sub, "x y.csv", 3);
-        assert_eq!(Engine::new().unwrap().open(&path).unwrap().row_count, 3);
+        assert_eq!(engine().open(&path).unwrap().row_count, 3);
     }
 
     /// Run with `cargo test --release -- --ignored` to check speed on large files.
@@ -353,7 +414,7 @@ mod tests {
     #[ignore]
     fn large_files_page_quickly() {
         let dir = tempfile::tempdir().unwrap();
-        let engine = Engine::new().unwrap();
+        let engine = engine();
         for name in ["big.parquet", "big.csv"] {
             let path = write_fixture(dir.path(), name, 5_000_000);
             let t = Instant::now();

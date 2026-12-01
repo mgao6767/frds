@@ -13,6 +13,8 @@ import SchemaPanel from "./SchemaPanel";
 
 const PAGE = 500;
 
+const textWidth = (chars: number) => Math.min(Math.max(64, chars * 8 + 28), 360);
+
 function useDarkMode(): boolean {
   const query = "(prefers-color-scheme: dark)";
   const [dark, setDark] = useState(() => window.matchMedia(query).matches);
@@ -55,6 +57,7 @@ export default function DataView({ entry }: { entry: Entry }) {
   const [error, setError] = useState<string | null>(null);
   const [showSchema, setShowSchema] = useState(true);
   const [widths, setWidths] = useState<Record<string, number>>({});
+  const [autoWidths, setAutoWidths] = useState<number[]>([]);
   const pages = useRef(new Map<number, Row[]>());
   const pending = useRef(new Set<number>());
   const grid = useRef<DataEditorRef>(null);
@@ -66,6 +69,7 @@ export default function DataView({ entry }: { entry: Entry }) {
     setInfo(null);
     setError(null);
     setWidths({});
+    setAutoWidths([]);
     pages.current = new Map();
     pending.current = new Set();
     const started = performance.now();
@@ -83,12 +87,12 @@ export default function DataView({ entry }: { entry: Entry }) {
 
   const columns: GridColumn[] = useMemo(
     () =>
-      (info?.columns ?? []).map((c) => ({
+      (info?.columns ?? []).map((c, i) => ({
         id: c.name,
         title: c.name,
-        width: widths[c.name] ?? Math.min(Math.max(80, c.name.length * 9 + 24), 240),
+        width: widths[c.name] ?? autoWidths[i] ?? textWidth(c.name.length),
       })),
-    [info, widths],
+    [info, widths, autoWidths],
   );
 
   const fetchPage = useCallback(
@@ -102,6 +106,14 @@ export default function DataView({ entry }: { entry: Entry }) {
         const rows = await readRows(path, page * PAGE, PAGE);
         if (store !== pages.current) return;
         store.set(page, rows);
+        if (page === 0 && info) {
+          // Size columns to fit the header and the first rows of data.
+          setAutoWidths(
+            info.columns.map((c, i) =>
+              textWidth(Math.max(c.name.length, ...rows.slice(0, 200).map((r) => r[i]?.length ?? 0))),
+            ),
+          );
+        }
         const ncol = info?.columns.length ?? 0;
         const cells: { cell: Item }[] = [];
         for (let r = 0; r < rows.length; r++)

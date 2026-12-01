@@ -13,7 +13,7 @@ Everything runs locally. frds reads your files and never changes them.
 Early development. What works today:
 
 - Open a project folder and browse it in a file tree that marks datasets and code
-- Preview CSV, TSV, Parquet and JSON files, including files with millions of rows; only the rows on screen are fetched
+- Preview CSV, TSV, Parquet and JSON files, including files with millions of rows. The grid fetches only the rows on screen. Parquet files are read in place; CSV and JSON files are loaded into memory once when opened
 - Schema panel with column names and types, plus missing values, unique counts and summary statistics
 - Plain-text preview of scripts, logs and notes
 

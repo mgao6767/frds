@@ -77,7 +77,8 @@ async fn close_dataset(state: State<'_>, path: PathBuf) -> Result<()> {
 }
 
 pub fn run() {
-    let engine = Arc::new(Engine::new().expect("failed to start DuckDB"));
+    let spill_dir = std::env::temp_dir().join("frds").join("duckdb");
+    let engine = Arc::new(Engine::new(&spill_dir).expect("failed to start DuckDB"));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(engine)
