@@ -13,6 +13,11 @@ import {
   listDir,
   onIndexProgress,
   scriptEntry,
+  onFolderChanged,
+  projectGraph,
+  downstreamCounts,
+  watchFolder,
+  relativePath,
 } from "./api";
 import CodeView from "./components/CodeView";
 import DatasetLinksBar from "./components/DatasetLinksBar";
@@ -74,6 +79,9 @@ export default function App() {
   const [focusLine, setFocusLine] = useState<number | null>(null);
   const [rootError, setRootError] = useState<string | null>(null);
   const [view, setView] = useState<"files" | "lineage" | "query">("files");
+  // How many times each file (lower-case path) changed on disk while open.
+  const [reloads, setReloads] = useState<Record<string, number>>({});
+  const [alerts, setAlerts] = useState<{ path: string; scripts: number; outputs: number }[]>([]);
 
   useEffect(() => {
     launchTarget()
@@ -124,16 +132,44 @@ export default function App() {
     const unlisten = onIndexProgress((p) => {
       if (live && p.root === root) setIndex({ state: "running", progress: p });
     });
+    // Afterwards, keep the index current as files change.
+    const unlistenChanges = onFolderChanged(async (c) => {
+      if (!live || c.root !== root) return;
+      setIndex({ state: "done", summary: c.summary });
+      setIndexVersion((v) => v + 1);
+      setReloads((r) => {
+        const next = { ...r };
+        for (const p of c.changed) next[p.toLowerCase()] = (next[p.toLowerCase()] ?? 0) + 1;
+        return next;
+      });
+      // Warn about changed datasets that other files depend on.
+      try {
+        const g = await projectGraph(root);
+        const ids = c.changed
+          .map((p) => g.nodes.find((n) => n.kind === "dataset" && n.path.toLowerCase() === p.toLowerCase()))
+          .filter((n): n is NonNullable<typeof n> => !!n);
+        const counts = downstreamCounts(g, ids.map((n) => n.id));
+        const fresh = ids
+          .map((n) => ({ path: n.path, ...counts.get(n.id)! }))
+          .filter((a) => a.scripts + a.outputs > 0);
+        if (live && fresh.length) setAlerts((a) => [...fresh, ...a.filter((x) => !fresh.some((f) => f.path === x.path))]);
+      } catch {
+        // The alert is a convenience; the index is already up to date.
+      }
+    });
     indexFolder(root)
       .then((summary) => {
         if (!live) return;
         setIndex({ state: "done", summary });
         setIndexVersion((v) => v + 1);
+        return watchFolder(root);
       })
       .catch((e) => live && setIndex({ state: "failed", error: errorMessage(e) }));
     return () => {
       live = false;
       unlisten.then((f) => f());
+      unlistenChanges.then((f) => f());
+      setAlerts([]);
     };
   }, [root]);
 
@@ -241,14 +277,17 @@ export default function App() {
                     onOpenScript={(path, line) => select(scriptEntry(path), line)}
                   />
                 );
+                // Reopen the file when it changes on disk.
+                const version = reloads[selected.path.toLowerCase()] ?? 0;
                 return selected.previewable ? (
-                  <DataView key={selected.path} entry={selected} extra={links} />
+                  <DataView key={`${selected.path}#${version}`} entry={selected} extra={links} />
                 ) : (
-                  <MetaView entry={selected} extra={links} />
+                  <MetaView key={`${selected.path}#${version}`} entry={selected} extra={links} />
                 );
               })()}
             {selected?.kind === "code" && (
               <CodeView
+                key={`${selected.path}#${reloads[selected.path.toLowerCase()] ?? 0}`}
                 root={root}
                 entry={selected}
                 indexVersion={indexVersion}
@@ -256,7 +295,9 @@ export default function App() {
                 onOpenDataset={(path) => select(datasetEntry(path))}
               />
             )}
-            {selected?.kind === "text" && <TextView entry={selected} />}
+            {selected?.kind === "text" && (
+              <TextView key={`${selected.path}#${reloads[selected.path.toLowerCase()] ?? 0}`} entry={selected} />
+            )}
             {selected?.kind === "other" && (
               <div className="message">
                 <strong>{selected.name}</strong>
@@ -278,6 +319,32 @@ export default function App() {
           <button className="primary" onClick={chooseFolder}>
             Open folder…
           </button>
+        </div>
+      )}
+      {root && alerts.length > 0 && (
+        <div className="alerts">
+          {alerts.slice(0, 4).map((a) => (
+            <div key={a.path} className="alert">
+              <div>
+                <strong>{relativePath(root, a.path)}</strong> changed. {a.scripts} script{a.scripts === 1 ? "" : "s"} and{" "}
+                {a.outputs} other file{a.outputs === 1 ? "" : "s"} depend on it.
+              </div>
+              <div className="alert-actions">
+                <button
+                  className="link"
+                  onClick={() => {
+                    setView("lineage");
+                    setAlerts((x) => x.filter((y) => y.path !== a.path));
+                  }}
+                >
+                  Show lineage
+                </button>
+                <button className="link" onClick={() => setAlerts((x) => x.filter((y) => y.path !== a.path))}>
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </div>

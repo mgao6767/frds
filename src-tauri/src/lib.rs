@@ -4,6 +4,7 @@ mod files;
 mod index;
 mod links;
 mod meta;
+mod watch;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -111,6 +112,29 @@ async fn dataset_links(index: IndexState<'_>, root: PathBuf, path: PathBuf) -> R
     blocking(move || index.dataset_links(&root, &path)).await
 }
 
+#[derive(Clone, serde::Serialize)]
+struct FolderChanged {
+    root: String,
+    changed: Vec<String>,
+    summary: IndexSummary,
+}
+
+/// Keep the index of `root` current as files change, sending `folder-changed`
+/// after each update. Watching a new folder stops watching the last one.
+#[tauri::command]
+async fn watch_folder(
+    app: tauri::AppHandle,
+    index: IndexState<'_>,
+    watcher: tauri::State<'_, watch::FolderWatch>,
+    root: PathBuf,
+) -> Result<()> {
+    let index = index.inner().clone();
+    watcher.watch(root, index, move |root, changed, summary| {
+        let root = root.to_string_lossy().into_owned();
+        let _ = app.emit("folder-changed", FolderChanged { root, changed, summary });
+    })
+}
+
 /// Run a SQL query over the files of a project.
 #[tauri::command]
 async fn run_query(state: State<'_>, root: PathBuf, sql: String) -> Result<DatasetInfo> {
@@ -184,6 +208,7 @@ pub fn run() {
             Ok(())
         })
         .manage(engine)
+        .manage(watch::FolderWatch::default())
         .invoke_handler(tauri::generate_handler![
             launch_target,
             list_dir,
@@ -199,7 +224,8 @@ pub fn run() {
             script_links,
             project_graph,
             run_query,
-            view_dataset
+            view_dataset,
+            watch_folder
         ])
         .run(tauri::generate_context!())
         .expect("error while running frds");

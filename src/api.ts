@@ -218,3 +218,31 @@ export const runQuery = (root: string, sql: string) => invoke<DatasetInfo>("run_
 /** The rows of an open file matching `filter`, sorted by `sort`; page them with the result's `path`. */
 export const viewDataset = (path: string, filter: string | null, sort: string | null, descending: boolean) =>
   invoke<DatasetInfo>("view_dataset", { path, filter, sort, descending });
+
+export interface FolderChanged {
+  root: string;
+  changed: string[];
+  summary: IndexSummary;
+}
+
+/** Keep the index of `root` current as files change. */
+export const watchFolder = (root: string) => invoke<void>("watch_folder", { root });
+export const onFolderChanged = (f: (c: FolderChanged) => void) =>
+  listen<FolderChanged>("folder-changed", (e) => f(e.payload));
+
+/** How many scripts and other files depend, directly or not, on each node. */
+export function downstreamCounts(g: ProjectGraph, ids: string[]): Map<string, { scripts: number; outputs: number }> {
+  const next = new Map<string, string[]>();
+  for (const e of g.edges) next.set(e.from, [...(next.get(e.from) ?? []), e.to]);
+  const kind = new Map(g.nodes.map((n) => [n.id, n.kind]));
+  const out = new Map<string, { scripts: number; outputs: number }>();
+  for (const id of ids) {
+    const seen = new Set<string>();
+    const stack = [id];
+    while (stack.length) for (const n of next.get(stack.pop()!) ?? []) if (!seen.has(n)) seen.add(n), stack.push(n);
+    let scripts = 0;
+    for (const n of seen) if (kind.get(n) === "script") scripts++;
+    out.set(id, { scripts, outputs: seen.size - scripts });
+  }
+  return out;
+}

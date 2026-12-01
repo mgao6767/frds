@@ -799,3 +799,29 @@ code {
 .query-actions .primary {
   padding: 4px 16px;
 }
+
+.alerts {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 380px;
+  z-index: 10;
+}
+
+.alert {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 6px;
+  padding: 10px 12px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+}
+
+.alert-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}

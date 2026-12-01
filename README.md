@@ -23,9 +23,9 @@ Early development. What works now:
 
 frds works out paths from literal strings, Stata globals, locals and `cd`, simple Python and R variables, `os.path.join`, `pathlib`, `file.path` and `here()`. If it can't resolve a path fully, for example a `global root` pointing at a co-author's Dropbox, it links on the trailing folder and file name and marks the link as uncertain. Stata `tempfile`s are ignored.
 
-Not done yet: SAS files, row previews for Stata, SPSS and Excel (their variables are shown), SQL and Julia scripts, smart folders and tags, and watching folders for changes.
+Not done yet: SAS files, row previews for Stata, SPSS and Excel (their variables are shown), SQL and Julia scripts, and smart folders and tags.
 
-The index lives in the app's data folder, not in your project. It is refreshed each time you open a folder.
+The index lives in the app's data folder, not in your project. frds watches the open folder and re-indexes files as they change. When a dataset that other files depend on changes, it tells you how many scripts and outputs are affected, and an open file reloads.
 
 ## Building
 
