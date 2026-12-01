@@ -5,6 +5,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import * as api from "./api";
 import { baseName, Entry, errorMessage, IndexProgress, Project, Settings, Summary } from "./api";
 import LineageView from "./components/LineageView";
+import { resolveLocale, setLocale } from "./i18n";
 import { FileIcon } from "./icons";
 import QueryView from "./components/QueryView";
 import { loadPlugins, notifyThemeChanged } from "./plugins/host";
@@ -429,6 +430,10 @@ export default function App() {
     [project, settings, folders, indexVersion, notesVersion, show, openFile, openFolder, openSearch, openPage, notify],
   );
 
+  // The language, from the settings; changing it redraws the window below.
+  const lang = resolveLocale(settings?.language);
+  setLocale(lang);
+
   if (!settings || starting) return <div className="message">{error ?? "Starting…"}</div>;
 
   if (!project || !ctx) {
@@ -476,7 +481,7 @@ export default function App() {
   return (
     <ProjectProvider value={ctx}>
       <ContextMenuProvider>
-      <div className="app">
+      <div className="app" key={lang}>
         <header className="toolbar">
           <button className="icon-button" onClick={nav.back} disabled={!nav.canBack} title="Back (Alt+Left)">
             ←

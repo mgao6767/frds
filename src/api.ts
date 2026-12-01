@@ -2,6 +2,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { formatNumber, LanguageSetting, locale } from "./i18n";
 
 // --- Files -----------------------------------------------------------------
 
@@ -139,6 +140,15 @@ export const paperInfo = (path: string) => invoke<Paper>("paper_info", { path, a
 
 // --- Index, search and links ----------------------------------------------
 
+/** A line of a script that matched a search. */
+export interface HitLine {
+  line: number;
+  /** The line's text, the file it reads or writes, or the name it defines. */
+  text: string;
+  /** What the line defines, when it does. */
+  def?: Definition["kind"];
+}
+
 export interface Hit {
   path: string;
   name: string;
@@ -148,7 +158,7 @@ export interface Hit {
   exact: boolean;
   matches: Variable[];
   snippet: string | null;
-  lines: [number, string][];
+  lines: HitLine[];
   /** Where the words were found: name, variables, definitions, contents, comments or notes. */
   foundIn: string[];
   format: string | null;
@@ -240,10 +250,22 @@ export interface GraphNode {
   id: string;
   kind: NodeKind;
   path: string;
-  /** What the node does with the column in focus, e.g. "sets at 3". */
-  note?: string;
+  /** What the node does with the column in focus, when following one. */
+  column?: ColumnRole;
   /** The line to open a script at. */
   line?: number;
+}
+
+/** What a file does with a column. */
+export interface ColumnRole {
+  sets: number[];
+  changes: number[];
+  /** How many lines use it. */
+  uses: number;
+  /** A dataset that has it. */
+  has: boolean;
+  /** A script that reads and writes datasets with it without naming it. */
+  passes: boolean;
 }
 
 export interface GraphEdge {
@@ -308,8 +330,10 @@ export interface VariableUse {
 export const variableUses = (name: string, dataset: string | null) => invoke<VariableUse[]>("variable_uses", { name, dataset });
 
 export interface Duplicates {
-  datasets: { reason: string; paths: string[] }[];
-  variables: { reason: string; names: [string, string][] }[];
+  /** same-file: same variables, rows and size; same-shape: same variables and rows. */
+  datasets: { reason: "same-file" | "same-shape"; paths: string[] }[];
+  /** same-label (with the label), or same-name: names that differ only in case or underscores. */
+  variables: { reason: "same-label" | "same-name"; label?: string; names: [string, string][] }[];
 }
 
 export const projectDuplicates = () => invoke<Duplicates>("project_duplicates");
@@ -369,6 +393,7 @@ export const removeSmartFolder = (id: number) => invoke<void>("remove_smart_fold
 // --- Settings ----------------------------------------------------------------
 
 export interface Settings {
+  language: LanguageSetting;
   theme: "system" | "light" | "dark";
   fontSize: number;
   showHiddenFiles: boolean;
@@ -419,16 +444,16 @@ export function formatBytes(n: number): string {
     n /= 1024;
     i++;
   }
-  return `${i === 0 ? n : n.toFixed(1)} ${units[i]}`;
+  return `${formatNumber(n, { maximumFractionDigits: i === 0 ? 0 : 1, minimumFractionDigits: i === 0 ? 0 : 1 })} ${units[i]}`;
 }
 
 export function formatDate(secs: number | null): string {
   if (!secs) return "";
   const d = new Date(secs * 1000);
   return (
-    d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) +
+    d.toLocaleDateString(locale(), { year: "numeric", month: "short", day: "numeric" }) +
     " " +
-    d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
+    d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })
   );
 }
 

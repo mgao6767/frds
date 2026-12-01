@@ -27,8 +27,9 @@ pub struct Hit {
     pub matches: Vec<Variable>,
     /// The matching passage, with matches between « and ».
     pub snippet: Option<String>,
-    /// Lines that matched a filter such as `reads:` or `uses:`.
-    pub lines: Vec<(u32, String)>,
+    /// Lines that matched a filter such as `reads:` or `uses:`, or that
+    /// define a searched name.
+    pub lines: Vec<HitLine>,
     /// Where the words were found: name, variables, contents, comments,
     /// notes or definitions.
     pub found_in: Vec<&'static str>,
@@ -82,13 +83,19 @@ pub struct VariableUse {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DuplicateSet {
-    pub reason: String,
+    /// "same-file": same variables, rows and size; "same-shape": same
+    /// variables and rows.
+    pub reason: &'static str,
     pub paths: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct VariableAlias {
-    pub reason: String,
+    /// "same-label", with the label; "same-name": names that differ only in
+    /// case or underscores.
+    pub reason: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     pub names: Vec<(String, String)>,
 }
 
@@ -173,13 +180,21 @@ fn fts_query(q: &Query, comments: bool) -> String {
     parts.join(" AND ")
 }
 
-/// How a definition reads in a search result.
-fn describe_def(kind: &str, name: &str) -> String {
-    match kind {
-        "column" => format!("sets {name}"),
-        "change" => format!("changes {name}"),
-        "table" => format!("creates table {name}"),
-        _ => format!("{kind} {name}"),
+/// A line of a script that matched, worded by the window in its language.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct HitLine {
+    pub line: u32,
+    /// The line's text, the file it reads or writes, or the name it defines.
+    pub text: String,
+    /// What the line defines, when it does: function, class, program,
+    /// table, column or change.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub def: Option<String>,
+}
+
+impl HitLine {
+    fn plain(line: u32, text: String) -> HitLine {
+        HitLine { line, text, def: None }
     }
 }
 
@@ -312,7 +327,7 @@ impl Index {
         let mut score: HashMap<i64, f64> = HashMap::new();
         let mut snippet: HashMap<i64, String> = HashMap::new();
         let mut exact: HashMap<i64, Vec<Variable>> = HashMap::new();
-        let mut lines: HashMap<i64, Vec<(u32, String)>> = HashMap::new();
+        let mut lines: HashMap<i64, Vec<HitLine>> = HashMap::new();
         let mut found_in: HashMap<i64, Vec<&'static str>> = HashMap::new();
 
         if !q.words.is_empty() || !q.comment_words.is_empty() {
@@ -355,8 +370,8 @@ impl Index {
             // column does not, as any assignment by name looks like one.
             let mut defining: HashSet<i64> = HashSet::new();
             for w in &q.words {
-                for (id, line, kind, text) in defs_named(&db, &ids, w)? {
-                    lines.entry(id).or_default().push((line, text));
+                for (id, line, kind, name) in defs_named(&db, &ids, w)? {
+                    lines.entry(id).or_default().push(HitLine { line, text: name, def: Some(kind.clone()) });
                     found_in.entry(id).or_default().push("definitions");
                     if kind != "column" && kind != "change" {
                         defining.insert(id);
@@ -418,7 +433,7 @@ impl Index {
 
         // Filters, each a set of allowed ids (with lines for some).
         let mut var_matches: HashMap<i64, Vec<Variable>> = HashMap::new();
-        let mut filter = |order: &mut Vec<i64>, op: &str, arg: &str, lines: &mut HashMap<i64, Vec<(u32, String)>>| -> Result<()> {
+        let mut filter = |order: &mut Vec<i64>, op: &str, arg: &str, lines: &mut HashMap<i64, Vec<HitLine>>| -> Result<()> {
             if op == "found" {
                 order.retain(|id| found_in.get(id).is_some_and(|p| p.contains(&arg)));
             } else if let Some(allowed) = filter_ids(&db, &ids, op, arg, tagged, lines, &mut var_matches)? {
@@ -562,11 +577,7 @@ impl Index {
             }
             let same_size = files.iter().all(|f| f.1 == files[0].1);
             out.datasets.push(DuplicateSet {
-                reason: if same_size {
-                    "Same variables, rows and file size; probably the same data saved twice".into()
-                } else {
-                    "Same variables and number of rows".into()
-                },
+                reason: if same_size { "same-file" } else { "same-shape" },
                 paths: files.into_iter().map(|f| f.0).collect(),
             });
         }
@@ -584,19 +595,19 @@ impl Index {
             }
             by_shape.entry(name.to_lowercase().replace('_', "")).or_default().push((name, path));
         }
-        let mut add = |reason: String, mut names: Vec<(String, String)>| {
+        let mut add = |reason: &'static str, label: Option<String>, mut names: Vec<(String, String)>| {
             let distinct: HashSet<&String> = names.iter().map(|n| &n.0).collect();
             if distinct.len() >= 2 {
                 names.sort();
                 names.dedup();
-                out.variables.push(VariableAlias { reason, names });
+                out.variables.push(VariableAlias { reason, label, names });
             }
         };
         for (label, names) in by_label {
-            add(format!("Same label: “{label}”"), names);
+            add("same-label", Some(label), names);
         }
         for (_, names) in by_shape {
-            add("Names that differ only in case or underscores".into(), names);
+            add("same-name", None, names);
         }
         out.variables.truncate(200);
         Ok(out)
@@ -611,7 +622,7 @@ fn filter_ids(
     op: &str,
     arg: &str,
     tagged: &dyn Fn(&str) -> Vec<String>,
-    lines: &mut HashMap<i64, Vec<(u32, String)>>,
+    lines: &mut HashMap<i64, Vec<HitLine>>,
     var_matches: &mut HashMap<i64, Vec<Variable>>,
 ) -> Result<Option<HashSet<i64>>> {
     let allowed: HashSet<i64> = match op {
@@ -649,18 +660,15 @@ fn filter_ids(
             let mut set = HashSet::new();
             for row in stmt.query_map(params![access, arg.to_lowercase().replace('\\', "/")], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?, r.get(2)?)))? {
                 let (id, line, target) = row?;
-                lines.entry(id).or_default().push((line, target));
+                lines.entry(id).or_default().push(HitLine::plain(line, target));
                 set.insert(id);
             }
             set
         }
         "def" => {
             let mut set = HashSet::new();
-            for (id, line, _, text) in defs_named(db, ids, arg)? {
-                let l = lines.entry(id).or_default();
-                if !l.contains(&(line, text.clone())) {
-                    l.push((line, text));
-                }
+            for (id, line, kind, name) in defs_named(db, ids, arg)? {
+                lines.entry(id).or_default().push(HitLine { line, text: name, def: Some(kind) });
                 set.insert(id);
             }
             set
@@ -669,7 +677,7 @@ fn filter_ids(
             let found = uses_in(db, ids, arg)?;
             let mut set = HashSet::new();
             for (id, line, text) in found {
-                lines.entry(id).or_default().push((line, text));
+                lines.entry(id).or_default().push(HitLine::plain(line, text));
                 set.insert(id);
             }
             set
@@ -740,7 +748,7 @@ fn count_facets(order: &[i64], info: &HashMap<i64, (String, String, String)>, fo
 }
 
 /// Definitions named `word` (a glob with `*` or `?`) in the folders `ids`,
-/// as (file id, line, kind, description), in line order.
+/// as (file id, line, kind, name), in line order.
 fn defs_named(db: &rusqlite::Connection, ids: &str, word: &str) -> Result<Vec<(i64, u32, String, String)>> {
     let w = word.to_lowercase();
     let cond = if glob(&w) { "d.name_lc GLOB ?1" } else { "d.name_lc = ?1" };
@@ -751,9 +759,7 @@ fn defs_named(db: &rusqlite::Connection, ids: &str, word: &str) -> Result<Vec<(i
     let rows = stmt.query_map([w], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, u32>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)))?;
     let mut out = Vec::new();
     for row in rows {
-        let (id, line, kind, name) = row?;
-        let text = describe_def(&kind, &name);
-        out.push((id, line, kind, text));
+        out.push(row?);
     }
     Ok(out)
 }
@@ -784,6 +790,23 @@ pub(super) fn uses_in(db: &rusqlite::Connection, ids: &str, name: &str) -> Resul
 mod tests {
     use super::super::tests::{indexed, write};
     use super::*;
+
+    /// A hit's lines as the window words them in English.
+    fn worded(h: &Hit) -> Vec<(u32, String)> {
+        h.lines
+            .iter()
+            .map(|l| {
+                let text = match l.def.as_deref() {
+                    Some("column") => format!("sets {}", l.text),
+                    Some("change") => format!("changes {}", l.text),
+                    Some("table") => format!("creates table {}", l.text),
+                    Some(kind) => format!("{kind} {}", l.text),
+                    None => l.text.clone(),
+                };
+                (l.line, text)
+            })
+            .collect()
+    }
 
     fn names(hits: &[Hit]) -> Vec<String> {
         hits.iter().map(|h| h.name.clone()).collect()
@@ -912,7 +935,7 @@ mod tests {
         let none = |_: &str| Vec::<String>::new();
         let h = index.search(&scope, "alpha", &none, true, 20).unwrap();
         assert_eq!(names(&h), ["b.py", "a.py"], "ranked by the words alone");
-        assert_eq!(h[1].lines, [(2, "sets alpha".to_string())], "but the line is still shown");
+        assert_eq!(worded(&h[1]), [(2, "sets alpha".to_string())], "but the line is still shown");
     }
 
     #[test]
@@ -924,13 +947,13 @@ mod tests {
         let none = |_: &str| Vec::<String>::new();
         let h = index.search(&scope, "winsor", &none, true, 20).unwrap();
         assert_eq!(names(&h)[0], "size.do", "the script defining it comes first");
-        assert_eq!(h[0].lines, [(1, "program winsor".to_string())]);
+        assert_eq!(worded(&h[0]), [(1, "program winsor".to_string())]);
         let h = index.search(&scope, "def:size", &none, true, 20).unwrap();
         assert_eq!(names(&h), ["size.do"]);
-        assert_eq!(h[0].lines, [(3, "sets size".to_string()), (4, "changes size".to_string())]);
+        assert_eq!(worded(&h[0]), [(3, "sets size".to_string()), (4, "changes size".to_string())]);
         let h = index.search(&scope, "def:ret_*", &none, true, 20).unwrap();
         assert_eq!(names(&h), ["clean.py"]);
-        assert_eq!(h[0].lines, [(3, "sets ret_lag".to_string())]);
+        assert_eq!(worded(&h[0]), [(3, "sets ret_lag".to_string())]);
         // Where a variable is created or changed.
         let uses = index.variable_uses(&scope, "excess_ret", None).unwrap();
         assert_eq!(uses.iter().map(|u| (u.line, u.sets)).collect::<Vec<_>>(), [(1, Some("creates"))]);

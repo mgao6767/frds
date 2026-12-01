@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addSmartFolder, baseName, Count, errorMessage, Facets, formatBytes, formatDate, Hit, Kind, search } from "../api";
+import { t } from "../i18n";
 import { FileIcon } from "../icons";
 import { useContextMenu } from "./ContextMenu";
 import { fileMenu } from "./menus";
@@ -219,7 +220,7 @@ export default function SearchView({ query, onQuery }: Props) {
   };
 
   const open = (h: Hit, opts: { line?: number | null; preview?: boolean; side?: boolean } = {}) =>
-    openFile(h.path, { line: opts.line ?? h.lines[0]?.[0] ?? null, preview: opts.preview, side: opts.side, find: draft.trim() });
+    openFile(h.path, { line: opts.line ?? h.lines[0]?.line ?? null, preview: opts.preview, side: opts.side, find: draft.trim() });
 
   return (
     <div className="search-view">
@@ -414,17 +415,17 @@ export default function SearchView({ query, onQuery }: Props) {
                         {h.matches.length > 10 && <span className="muted">+{h.matches.length - 10} more</span>}
                       </div>
                     )}
-                    {h.lines.slice(0, 5).map(([n, text]) => (
+                    {h.lines.slice(0, 5).map((l) => (
                       <div
-                        key={n}
+                        key={`${l.line}-${l.text}`}
                         className="hit-snippet mono"
                         onClick={(e) => {
                           e.stopPropagation();
-                          open(h, { line: n });
+                          open(h, { line: l.line });
                         }}
                       >
-                        <span className="muted">{n}: </span>
-                        {text}
+                        <span className="muted">{l.line}: </span>
+                        {l.def ? t("common.def", l.def, l.text) : l.text}
                       </div>
                     ))}
                     {h.snippet && h.lines.length === 0 && (

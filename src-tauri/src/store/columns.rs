@@ -9,7 +9,7 @@ use std::path::Path;
 use rusqlite::OptionalExtension;
 use serde::Serialize;
 
-use super::graph::{path_key, GraphNode, NodeKind, ProjectGraph};
+use super::graph::{path_key, ColumnRole, GraphNode, NodeKind, ProjectGraph};
 use super::search::uses_in;
 use super::{Index, Scope};
 use crate::error::Result;
@@ -147,13 +147,13 @@ impl Index {
             if !keep.contains(&n.id) {
                 continue;
             }
-            let (note, line) = match named.get(&n.id) {
-                Some(ts) => (Some(describe(ts)), ts.iter().find(|t| t.how != "uses").or(ts.first()).map(|t| t.line)),
-                None if has.contains(&n.id) => (Some(format!("has {name}")), None),
-                None if n.kind == NodeKind::Script => (Some(format!("passes {name} on without naming it")), None),
+            let (column, line) = match named.get(&n.id) {
+                Some(ts) => (Some(role(ts)), ts.iter().find(|t| t.how != "uses").or(ts.first()).map(|t| t.line)),
+                None if has.contains(&n.id) => (Some(ColumnRole { has: true, ..Default::default() }), None),
+                None if n.kind == NodeKind::Script => (Some(ColumnRole { passes: true, ..Default::default() }), None),
                 None => (None, None),
             };
-            graph.nodes.push(GraphNode { note, line, ..n.clone() });
+            graph.nodes.push(GraphNode { column, line, ..n.clone() });
         }
         Ok(ColumnLineage {
             name: name.to_string(),
@@ -180,26 +180,16 @@ impl Index {
     }
 }
 
-/// "sets at 7 · uses on 3 lines".
-fn describe(ts: &[&ColumnTouch]) -> String {
-    let lines = |how: &str| ts.iter().filter(|t| t.how == how).map(|t| t.line.to_string()).collect::<Vec<_>>();
-    let mut parts = Vec::new();
-    for how in ["sets", "changes"] {
-        let l = lines(how);
-        if !l.is_empty() {
-            parts.push(format!("{how} at {}", l.join(", ")));
-        }
-    }
-    let uses = lines("uses").len();
-    if uses > 0 {
-        parts.push(format!("uses on {uses} line{}", if uses == 1 { "" } else { "s" }));
-    }
-    parts.join(" · ")
+/// What a script's lines do with the column.
+fn role(ts: &[&ColumnTouch]) -> ColumnRole {
+    let lines = |how: &str| ts.iter().filter(|t| t.how == how).map(|t| t.line).collect::<Vec<_>>();
+    ColumnRole { sets: lines("sets"), changes: lines("changes"), uses: lines("uses").len(), ..Default::default() }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::tests::{indexed, write};
+    use super::ColumnRole;
 
     fn file(path: &str) -> String {
         path.rsplit(['/', '\\']).next().unwrap().to_string()
@@ -235,10 +225,10 @@ mod tests {
             ["clean.py", "copy.csv", "copy.py", "model.do", "other.py", "panel.csv"],
             "msf.csv has no ret_lag"
         );
-        assert_eq!(node("clean.py").unwrap().note.as_deref(), Some("sets at 3"));
+        assert_eq!(node("clean.py").unwrap().column, Some(ColumnRole { sets: vec![3], ..Default::default() }));
         assert_eq!(node("clean.py").unwrap().line, Some(3));
-        assert_eq!(node("panel.csv").unwrap().note.as_deref(), Some("has ret_lag"));
-        assert_eq!(node("copy.py").unwrap().note.as_deref(), Some("passes ret_lag on without naming it"));
+        assert!(node("panel.csv").unwrap().column.unwrap().has);
+        assert!(node("copy.py").unwrap().column.unwrap().passes);
         let edge = |a: &str, b: &str| {
             c.graph.edges.iter().find(|e| {
                 let n = |id: &str| c.graph.nodes.iter().find(|n| n.id == id).map(|n| file(&n.path)).unwrap_or_default();

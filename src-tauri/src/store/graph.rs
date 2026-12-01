@@ -71,12 +71,25 @@ pub struct GraphNode {
     pub id: String,
     pub kind: NodeKind,
     pub path: String,
-    /// What the node does with the thing in focus, e.g. "sets ret_lag".
+    /// What the node does with the column in focus, when following one.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
+    pub column: Option<ColumnRole>,
     /// The line to open a script at.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<u32>,
+}
+
+/// What a file does with a column: a script's lines that set, change or
+/// use it; whether a dataset has it; whether a script passes it on.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ColumnRole {
+    pub sets: Vec<u32>,
+    pub changes: Vec<u32>,
+    /// How many lines use it.
+    pub uses: usize,
+    pub has: bool,
+    /// Reads and writes datasets that have it without naming it.
+    pub passes: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -300,7 +313,7 @@ impl Index {
         let mut add = |g: &mut ProjectGraph, kind: NodeKind, path: String, id: String| -> String {
             if !nodes.contains_key(&id) {
                 nodes.insert(id.clone(), g.nodes.len());
-                g.nodes.push(GraphNode { id: id.clone(), kind, path, note: None, line: None });
+                g.nodes.push(GraphNode { id: id.clone(), kind, path, column: None, line: None });
             }
             id
         };

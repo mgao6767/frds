@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { errorMessage, Settings } from "../api";
+import { LANGUAGE_NAMES, Locale, t } from "../i18n";
 import { pluginList, PluginInfo } from "../plugins/host";
 import PathVariables from "./PathVariables";
 
@@ -135,6 +136,16 @@ export default function SettingsView({ settings, onChange, version, section }: P
     <div className="settings-view">
       <section className="settings-section">
         <h2>Appearance</h2>
+        <Row label={t("settings.language")} hint={t("settings.languageHint")}>
+          <select value={settings.language} onChange={(e) => set("language", e.target.value as Settings["language"])}>
+            <option value="system">{t("settings.languageSystem")}</option>
+            {(Object.keys(LANGUAGE_NAMES) as Locale[]).map((l) => (
+              <option key={l} value={l}>
+                {LANGUAGE_NAMES[l]}
+              </option>
+            ))}
+          </select>
+        </Row>
         <Row label="Theme">
           <select value={settings.theme} onChange={(e) => set("theme", e.target.value as Settings["theme"])}>
             <option value="system">Follow the system</option>

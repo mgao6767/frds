@@ -16,6 +16,29 @@ pub enum Theme {
     Dark,
 }
 
+/// The language of the interface.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub enum Language {
+    /// The computer's language, if frds is translated into it; English if not.
+    #[default]
+    #[serde(rename = "system")]
+    System,
+    #[serde(rename = "en")]
+    En,
+    #[serde(rename = "zh-CN")]
+    ZhCn,
+}
+
+impl Language {
+    pub fn resolve(self) -> crate::i18n::Lang {
+        match self {
+            Language::System => crate::i18n::Lang::system(),
+            Language::En => crate::i18n::Lang::En,
+            Language::ZhCn => crate::i18n::Lang::ZhCn,
+        }
+    }
+}
+
 /// Whether frds may read files that are only in the cloud, which makes the
 /// sync client download them.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -34,6 +57,7 @@ pub enum CloudFiles {
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     // Appearance
+    pub language: Language,
     pub theme: Theme,
     /// Interface font size in pixels.
     pub font_size: u32,
@@ -69,6 +93,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            language: Language::System,
             theme: Theme::System,
             font_size: 13,
             show_hidden_files: false,

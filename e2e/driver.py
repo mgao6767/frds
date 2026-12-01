@@ -25,6 +25,12 @@ class App:
             e["FRDS_DATA_DIR"] = data_dir
             # A browser profile of its own, so page storage never mixes with a real one.
             e["WEBVIEW2_USER_DATA_FOLDER"] = os.path.join(data_dir, "webview")
+            # The checks read English text, whatever the computer's language.
+            settings = os.path.join(data_dir, "settings.json")
+            if not os.path.exists(settings):
+                os.makedirs(data_dir, exist_ok=True)
+                with open(settings, "w", encoding="utf-8") as f:
+                    json.dump({"language": "en"}, f)
         e.update(env or {})
         self.proc = subprocess.Popen([exe, *args], env=e)
         self.ws = websocket.create_connection(self._target(), suppress_origin=True)

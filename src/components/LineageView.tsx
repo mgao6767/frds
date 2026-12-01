@@ -3,6 +3,7 @@ import { Background, Controls, Edge, MarkerType, Node, ReactFlow } from "@xyflow
 import "@xyflow/react/dist/style.css";
 import {
   ColumnLineage,
+  ColumnRole,
   columnLineage,
   columnNames,
   Duplicates,
@@ -12,6 +13,7 @@ import {
   projectDuplicates,
   projectGraph,
 } from "../api";
+import { t } from "../i18n";
 import { useTheme } from "../plugins/host";
 import PathVariables from "../shell/PathVariables";
 import { useProject } from "../shell/project";
@@ -93,6 +95,17 @@ function reach(g: ProjectGraph, start: string, forward: boolean, steps = 0): Set
     frontier = after;
   }
   return seen;
+}
+
+/** What a file does with the column in focus: "sets at 3 · uses on 2 lines". */
+function describeRole(r: ColumnRole, name: string): string {
+  if (r.has) return t("lineage.role.has", name);
+  if (r.passes) return t("lineage.role.passes", name);
+  const parts: string[] = [];
+  if (r.sets.length) parts.push(t("lineage.role.sets", r.sets.join(", ")));
+  if (r.changes.length) parts.push(t("lineage.role.changes", r.changes.join(", ")));
+  if (r.uses) parts.push(t("lineage.role.uses", r.uses));
+  return parts.join(" · ");
 }
 
 const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
@@ -262,11 +275,11 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
           label: (
             <>
               <div className="node-name">{show(n.path)}</div>
-              {n.note && <div className="node-note">{n.note}</div>}
+              {n.column && <div className="node-note">{describeRole(n.column, current?.kind === "column" ? current.name : "")}</div>}
             </>
           ),
         },
-        className: `lineage-node kind-${n.kind}${role}${n.note ? " has-note" : ""}`,
+        className: `lineage-node kind-${n.kind}${role}${n.column ? " has-note" : ""}`,
         sourcePosition: "right" as Node["sourcePosition"],
         targetPosition: "left" as Node["targetPosition"],
       };
@@ -464,7 +477,7 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
                   {dups.datasets.length === 0 && <div className="muted io-empty">None found</div>}
                   {dups.datasets.map((d, i) => (
                     <div key={i} className="dup">
-                      <div className="muted">{d.reason}</div>
+                      <div className="muted">{d.reason === "same-file" ? t("lineage.dup.sameFile") : t("lineage.dup.sameShape")}</div>
                       {d.paths.map((p) => (
                         <div key={p} className="io-item openable" onClick={() => onOpen({ id: p, kind: "dataset", path: p })}>
                           <span className="io-path">{show(p)}</span>
@@ -480,7 +493,9 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
                   {dups.variables.length === 0 && <div className="muted io-empty">None found</div>}
                   {dups.variables.slice(0, 50).map((a, i) => (
                     <div key={i} className="dup">
-                      <div className="muted">{a.reason}</div>
+                      <div className="muted">
+                        {a.reason === "same-label" ? t("lineage.dup.sameLabel", a.label ?? "") : t("lineage.dup.sameName")}
+                      </div>
                       {a.names.map(([name, p]) => (
                         <div
                           key={name + p}

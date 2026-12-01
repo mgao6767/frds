@@ -3,6 +3,7 @@ mod cloud;
 mod engine;
 mod error;
 mod files;
+mod i18n;
 mod indexer;
 mod jobs;
 mod library;
@@ -535,6 +536,12 @@ fn remove_smart_folder(state: AppState<'_>, id: i64) -> Result<()> {
 
 // --- Settings ------------------------------------------------------------
 
+/// The computer's language as frds would show it: "en" or "zh-CN".
+#[tauri::command]
+fn system_language() -> &'static str {
+    i18n::Lang::system().code()
+}
+
 #[tauri::command]
 fn get_settings(state: AppState<'_>) -> Settings {
     state.settings.get()
@@ -544,6 +551,10 @@ fn get_settings(state: AppState<'_>) -> Settings {
 fn set_settings(app: tauri::AppHandle, state: AppState<'_>, settings: Settings) -> Result<Settings> {
     let before = state.settings.get();
     let saved = state.settings.set(settings)?;
+    if before.language != saved.language {
+        i18n::set_current(saved.language.resolve());
+        app_menu::refresh(&app, &state.library);
+    }
     if before.theme != saved.theme {
         native_theme::apply(&app, native_theme::parse(saved.theme));
     }
@@ -605,7 +616,7 @@ fn track_jobs(app: tauri::AppHandle) {
                     .map(|d| d.as_secs())
                     .unwrap_or(0)
                     .saturating_sub(j.started);
-                let body = format!("{} finished after {}m {}s", describe_job(&j), secs / 60, secs % 60);
+                let body = t!("jobs.finished", job = describe_job(&j), minutes = secs / 60, seconds = secs % 60);
                 let _ = app.emit("job-finished", (&j, &body));
                 let _ = app.notification().builder().title("frds").body(&body).show();
             }
@@ -748,6 +759,7 @@ pub fn run() {
             };
             let library = Arc::new(Library::open(&data.join("library.sqlite"))?);
             let settings = Arc::new(settings::Store::open(&data.join("settings.json")));
+            i18n::set_current(settings.get().language.resolve());
             let settings_theme = settings.get().theme;
             let index = Arc::new(Index::open(&local.join("index.sqlite"))?);
             index.prune(&library.all_folders()?)?;
@@ -824,6 +836,7 @@ pub fn run() {
             add_smart_folder,
             remove_smart_folder,
             get_settings,
+            system_language,
             set_settings,
             disk_space,
             list_plugins,
