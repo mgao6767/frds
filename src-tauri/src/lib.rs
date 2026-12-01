@@ -249,12 +249,15 @@ fn reveal_in_folder(state: AppState<'_>, path: PathBuf) -> Result<()> {
 }
 
 /// Open a file in the program the system uses for it (Stata, Excel, a PDF
-/// reader…). Programs and scripts are refused: opening them would run them.
+/// reader…). Only data, documents and images are opened; programs, scripts
+/// and other types whose program could run code are refused.
 #[tauri::command]
 fn open_with_default(state: AppState<'_>, path: PathBuf) -> Result<()> {
     let p = in_project(&state, &path)?;
-    if files::would_run(&p) {
-        return Err(Error::Other("frds does not open programs or scripts, because that would run them".into()));
+    if !files::may_open(&p) {
+        return Err(Error::Other(
+            "frds only opens data, documents and images in other programs. Programs, scripts and other files could run code when opened.".into(),
+        ));
     }
     files::open_default(&p)
 }

@@ -193,19 +193,25 @@ mod tests {
     }
 }
 
-/// File types whose default action runs them instead of showing them.
-const RUNS: &[&str] = &[
-    "exe", "com", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "msi", "msp", "lnk", "url",
-    "scr", "pif", "cpl", "hta", "jar", "py", "pyw", "pyc", "reg", "sh", "command", "app", "appimage", "desktop",
-    // Analysis scripts: some installs run them when opened.
-    "do", "ado", "r", "jl", "sas", "m", "sps", "ipynb",
+/// File types frds hands to the program the system uses for them: data,
+/// documents and images, whose default program shows them. Anything else
+/// may be a program, a script, or a type whose program runs code or reaches
+/// the network when it opens one (`.msc`, `.chm`, `.RData`, `.html`...), so
+/// it is refused. Mirrored in `src/shell/menus.ts`.
+const OPENS: &[&str] = &[
+    // Data
+    "csv", "tsv", "tab", "txt", "dat", "parquet", "feather", "arrow", "json", "dta", "sav", "por", "sas7bdat", "xpt",
+    "xlsx", "xls", "ods",
+    // Documents
+    "pdf", "docx", "doc", "pptx", "ppt", "odt", "rtf", "md", "tex", "bib", "log",
+    // Images
+    "png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "webp", "eps",
 ];
 
-/// Whether the system's default action for a file would run it.
-pub fn would_run(path: &Path) -> bool {
-    path.is_dir()
-        || path.extension().and_then(|e| e.to_str()).is_some_and(|e| RUNS.contains(&e.to_ascii_lowercase().as_str()))
-        || path.extension().is_none()
+/// Whether frds may hand a file to the system's default program for it.
+pub fn may_open(path: &Path) -> bool {
+    path.is_file()
+        && path.extension().and_then(|e| e.to_str()).is_some_and(|e| OPENS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 /// Show a file selected in the system's file manager.
@@ -241,12 +247,19 @@ mod run_tests {
     use super::*;
 
     #[test]
-    fn programs_and_scripts_are_not_opened() {
-        for f in ["a.exe", "b.PY", "c.bat", "d.ps1", "e.lnk", "f.sh", "Makefile", "g.do", "h.R"] {
-            assert!(would_run(Path::new(f)), "{f}");
+    fn only_documents_are_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let ok = |f: &str| {
+            let p = dir.path().join(f);
+            std::fs::write(&p, "x").unwrap();
+            may_open(&p)
+        };
+        for f in ["a.exe", "b.PY", "c.bat", "d.ps1", "e.lnk", "f.sh", "Makefile", "g.do", "h.R", "i.msc", "j.chm", "k.RData", "l.html", "m.svg", "n.settingcontent-ms", "o.frdsprobe"] {
+            assert!(!ok(f), "{f}");
         }
-        for f in ["a.csv", "b.dta", "c.pdf", "d.xlsx", "e.md", "f.tex", "g.png"] {
-            assert!(!would_run(Path::new(f)), "{f}");
+        for f in ["a.csv", "b.dta", "c.pdf", "d.XLSX", "e.md", "f.tex", "g.png"] {
+            assert!(ok(f), "{f}");
         }
+        assert!(!may_open(dir.path()));
     }
 }

@@ -15,13 +15,17 @@ frds follows [semantic versioning](https://semver.org). The version is set in `p
 - Files that are only in the cloud (OneDrive, Dropbox, iCloud) are marked and never read while indexing; opening one asks first.
 - Plugins: viewers and highlighting ship as plugins that can be updated without reinstalling. Shipped: PDF viewer, syntax highlighting (now also LaTeX and shell), Markdown, Jupyter notebooks and images.
 - The version is shown in the window title.
-- Right-click menus on files, folders, tabs and search results: open to the side, show in lineage, query a file, reveal in File Explorer, open in the default app (never for programs or scripts, which that would run), copy paths.
+- Right-click menus on files, folders, tabs and search results: open to the side, show in lineage, query a file, reveal in File Explorer, open in the default app (only for data, documents and images; other types could run code), copy paths.
 - Tabs can be dragged to reorder them, into another pane, or to a pane's right edge to split the window (up to three panes). Files can be dragged from the side bar too.
 - Search results can be grouped by kind, folder, file type or project folder, and sorted by relevance, name, date or size.
 - Opening a search result highlights the words searched for: in code and text (with a bar to step through them), in PDFs, Markdown, notebooks and HTML, and the matching columns of a dataset.
 - HTML files are rendered, without scripts, forms or anything from the internet.
 - Path variables: links built from macros or variables such as Stata's `$root` resolve once frds is told what they stand for, and frds suggests a value from the files that exist. Scripts are never run.
 - Optionally, paths chosen by user name, host name or environment variables (Stata `c(username)` and `: env`, Python `getpass`, `os.getenv`, `Path.home()`, R `Sys.getenv`, `~`) are worked out from this computer, following only the branch of a script meant for it. Off by default; scripts are never run. Changing what is read from files (this, "search inside files" or the size limit) now re-reads every file.
+- Queries are checked with DuckDB's own parser: only one read-only query runs at a time, every file it reads goes through the cloud-file gate (including dataset filters, globs and other project folders), and network shares and URLs are not read. A file name a table function computes, such as `read_csv('a' || '.csv')`, is refused.
+- Links to network shares in scripts are not looked up unless the project is on that share, so indexing a project never contacts another computer.
+- The window refuses to load anything but the app's own pages, and links in image maps and SVG no longer navigate it.
+- Deeply nested path expressions no longer crash indexing, and plugin ids that could name another folder are refused.
 - Lineage and Query have toolbar buttons and a start page; the address bar is a box of its own; the data grid is more compact; the side bar indents a folder's contents under it; menus follow the dark theme.
 
 ## 0.1.0

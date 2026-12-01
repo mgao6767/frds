@@ -172,25 +172,40 @@ def run(app, demo, shared):
     for h in new:
         close_window(h)
 
-    # Open in default app goes through the system's file associations. A type
-    # no program is registered for makes Windows ask which program to use
-    # (OpenWith.exe), which shows the launch happened without starting any
-    # of the person's programs; that one new process is closed again.
-    probe = os.path.join(shared, "sample.frdsprobe")
-    with open(probe, "w") as f:
+    # Open in default app goes through the system's file associations, and
+    # only for data, documents and images. An allowed type no program is
+    # registered for makes Windows ask which program to use (OpenWith.exe),
+    # which shows the launch happened without starting any of the person's
+    # programs; that one new process is closed again.
+    def has_program(ext):
+        if subprocess.run(["cmd", "/c", "assoc", "." + ext], capture_output=True).returncode == 0:
+            return True
+        key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\." + ext + "\\UserChoice"
+        return subprocess.run(["reg", "query", key], capture_output=True).returncode == 0
+
+    odd = os.path.join(shared, "sample.frdsprobe")
+    with open(odd, "w") as f:
         f.write("probe\n")
-    unassociated = subprocess.run(["cmd", "/c", "assoc", ".frdsprobe"], capture_output=True).returncode != 0
-    before = openwith_pids()
-    err = invoke_error(app, "open_with_default", {"path": probe})
-    started = set()
-    for _ in range(40):
-        time.sleep(0.25)
-        started = openwith_pids() - before
-        if started:
-            break
-    c("Open in default app hands the file to Windows", unassociated and err is None and bool(started))
-    for pid in started:
-        subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
+    err = invoke_error(app, "open_with_default", {"path": odd})
+    c("Open in default app refuses types that are not data, documents or images", err is not None and "only opens" in err)
+    free = next((e for e in ("feather", "arrow", "por") if not has_program(e)), None)
+    if free is None:
+        print("  SKIPPED: every probe type has a program here, so the hand-off to Windows is not checked")
+    else:
+        probe = os.path.join(shared, "sample." + free)
+        with open(probe, "w") as f:
+            f.write("probe\n")
+        before = openwith_pids()
+        err = invoke_error(app, "open_with_default", {"path": probe})
+        started = set()
+        for _ in range(40):
+            time.sleep(0.25)
+            started = openwith_pids() - before
+            if started:
+                break
+        c(f"Open in default app hands a .{free} file to Windows", err is None and bool(started))
+        for pid in started:
+            subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
 
     # Query and lineage from a file.
     c("Query this file is offered only where the Query tab can read the file", "Query this file" not in context(app, row("funda.dta")))

@@ -5,9 +5,10 @@ import { baseName, errorMessage, extOf, Kind, kindOf } from "../api";
 import type { MenuItem } from "./ContextMenu";
 import type { ProjectContext } from "./project";
 
-// Types whose default program would run them (mirrors files::would_run).
-const RUNS = new Set(
-  "exe com bat cmd ps1 psm1 vbs vbe js jse wsf wsh msi msp lnk url scr pif cpl hta jar py pyw pyc reg sh command app appimage desktop do ado r jl sas m sps ipynb".split(
+// Types frds hands to the system's program for them (mirrors files::OPENS
+// in Rust). Anything else might run code when opened.
+const OPENS = new Set(
+  "csv tsv tab txt dat parquet feather arrow json dta sav por sas7bdat xpt xlsx xls ods pdf docx doc pptx ppt odt rtf md tex bib log png jpg jpeg gif bmp tif tiff webp eps".split(
     " ",
   ),
 );
@@ -25,7 +26,7 @@ async function copy(ctx: ProjectContext, text: string, what: string) {
 
 function system(ctx: ProjectContext, path: string, isDir: boolean): MenuItem[] {
   const ext = extOf(path);
-  const runs = !isDir && (RUNS.has(ext) || !ext);
+  const refused = !isDir && !OPENS.has(ext);
   return [
     {
       label: navigator.userAgent.includes("Mac") ? "Reveal in Finder" : "Reveal in File Explorer",
@@ -36,8 +37,8 @@ function system(ctx: ProjectContext, path: string, isDir: boolean): MenuItem[] {
       : [
           {
             label: "Open in default app",
-            disabled: runs,
-            hint: runs ? "Programs and scripts are not opened from frds, because that would run them" : undefined,
+            disabled: refused,
+            hint: refused ? "frds only opens data, documents and images in other programs, since other files could run code" : undefined,
             onClick: () => invoke("open_with_default", { path }).catch((e) => ctx.notify(errorMessage(e))),
           },
         ]),
