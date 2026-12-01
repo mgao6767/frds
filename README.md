@@ -39,7 +39,7 @@ Queries, filters and edits copy their results into memory, so very large results
 
 ## Building
 
-You need [Node.js](https://nodejs.org) 20+, [Rust](https://rustup.rs) 1.85+ and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your platform.
+You need [Node.js](https://nodejs.org) 20+, [Rust](https://rustup.rs) 1.85.1+ and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your platform.
 
 ```bash
 npm install

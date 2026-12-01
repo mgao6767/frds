@@ -117,8 +117,7 @@ const FAST_CSV: &str =
 /// The first, fast attempt guesses types from a sample and records rows that
 /// do not fit instead of failing on them; if any were recorded, types are
 /// guessed again from the whole file, so a column that changes type late
-/// (CRSP return codes, say) becomes text. Conversion errors must never be
-/// raised: the bundled DuckDB 1.4 does not return from a CSV conversion error.
+/// (CRSP return codes, say) becomes text instead of stopping the load.
 const CSV_ATTEMPTS: &[(&str, Option<&str>)] = &[
     (FAST_CSV, None),
     ("sample_size=-1", None),
@@ -158,9 +157,8 @@ fn has_statement_break(sql: &str) -> bool {
 
 /// Make every CSV read in `sql` guess column types from the whole file.
 ///
-/// The bundled DuckDB 1.4 never returns when a CSV value fails to convert to
-/// the type guessed from a sample, so a query must not let that happen. Plain
-/// file names such as `'raw/a.csv'` become `read_csv('raw/a.csv', sample_size=-1)`,
+/// Otherwise a CSV value that does not fit the type guessed from a sample
+/// stops the whole query. Plain file names such as `'raw/a.csv'` become `read_csv('raw/a.csv', sample_size=-1)`,
 /// and `read_csv(...)` calls without a `sample_size` get one.
 fn protect_csv_scans(sql: &str) -> String {
     static NAMED: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
@@ -759,6 +757,30 @@ mod query_safety {
         );
         assert_eq!(protect_csv_scans("FROM read_csv_auto('x.csv', sample_size=100)"), "FROM read_csv_auto('x.csv', sample_size=100)");
         assert_eq!(protect_csv_scans("SELECT 'a.csv' AS name"), "SELECT 'a.csv' AS name");
+    }
+
+    /// DuckDB 1.4 never returned from a CSV conversion error; 1.5 does. The
+    /// protections above stay, since they also avoid the error altogether.
+    #[test]
+    fn csv_conversion_errors_return() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("late.csv");
+        let mut s = String::from("a
+");
+        for i in 0..30_000 {
+            s.push_str(if i == 25_000 { "C
+" } else { "1.5
+" });
+        }
+        std::fs::write(&f, s).unwrap();
+        let sql = format!("SELECT avg(a) FROM read_csv({}, sample_size=20480)", literal(&f.to_string_lossy()));
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let c = offline_connection().unwrap();
+            let r: std::result::Result<f64, _> = c.query_row(&sql, [], |r| r.get(0));
+            let _ = tx.send(r.is_err());
+        });
+        assert!(rx.recv_timeout(Duration::from_secs(30)).expect("DuckDB did not return"));
     }
 
     #[test]
