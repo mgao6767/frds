@@ -36,6 +36,9 @@ struct App {
     indexer: Arc<indexer::Indexer>,
     /// The project that is open, if any.
     project: std::sync::Mutex<Option<i64>>,
+    /// Cloud files the user agreed to download when opening them. Parquet is
+    /// read again on each scroll, sort or filter, which must not ask again.
+    agreed: std::sync::Mutex<std::collections::HashSet<PathBuf>>,
 }
 
 type AppState<'a> = tauri::State<'a, Arc<App>>;
@@ -74,9 +77,13 @@ impl App {
     /// again without asking.
     fn gate_in_place(&self, path: &Path) -> Result<()> {
         match engine::Format::from_path(path) {
-            Some(engine::Format::Parquet) => self.gate(path, false),
+            Some(engine::Format::Parquet) => self.gate(path, self.agreed(path)),
             _ => Ok(()),
         }
+    }
+
+    fn agreed(&self, path: &Path) -> bool {
+        self.agreed.lock().is_ok_and(|a| a.contains(path))
     }
 
     fn folders(&self) -> Vec<String> {
@@ -274,8 +281,13 @@ fn is_cloud_only(path: PathBuf) -> bool {
 async fn open_dataset(state: AppState<'_>, path: PathBuf, allow_download: Option<bool>) -> Result<DatasetInfo> {
     let s = state.inner().clone();
     blocking(move || {
-        s.gate(&path, allow_download.unwrap_or(false))?;
-        s.engine.open(&path)
+        let allow = allow_download.unwrap_or(false);
+        s.gate(&path, allow)?;
+        let info = s.engine.open(&path)?;
+        if allow {
+            s.agreed.lock().map_err(|e| Error::Other(e.to_string()))?.insert(path);
+        }
+        Ok(info)
     })
     .await
 }
@@ -315,14 +327,18 @@ async fn value_counts(state: AppState<'_>, path: PathBuf, column: String) -> Res
 
 #[tauri::command]
 async fn close_dataset(state: AppState<'_>, path: PathBuf) -> Result<()> {
-    let e = state.engine.clone();
-    blocking(move || e.close(&path)).await
+    let s = state.inner().clone();
+    blocking(move || {
+        s.agreed.lock().map_err(|e| Error::Other(e.to_string()))?.remove(&path);
+        s.engine.close(&path)
+    })
+    .await
 }
 
 #[tauri::command]
 async fn view_dataset(state: AppState<'_>, path: PathBuf, filter: Option<String>, sort: Option<String>, descending: bool) -> Result<DatasetInfo> {
     let s = state.inner().clone();
-    blocking(move || s.engine.view_with(&path, filter.as_deref(), sort.as_deref().map(|c| (c, descending)), &|f| s.gate(f, false))).await
+    blocking(move || s.engine.view_with(&path, filter.as_deref(), sort.as_deref().map(|c| (c, descending)), &|f| s.gate(f, s.agreed(f)))).await
 }
 
 /// Run a SQL query over the project's files.
@@ -721,7 +737,7 @@ pub fn run() {
                 notes.note(p).map(|n| format!("{} {}", n.tags.join(" "), n.note)).unwrap_or_default()
             });
             let indexer = indexer::Indexer::start(index.clone(), settings.clone(), note_of, Arc::new(WindowReport(app.handle().clone())));
-            let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default() });
+            let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default(), agreed: Default::default() });
             app.manage(state);
 
             // Shipped plugins are app resources. Development builds read them

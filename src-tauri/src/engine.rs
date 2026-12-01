@@ -164,7 +164,10 @@ pub(crate) fn query_sources(conn: &Connection, sql: &str) -> Result<Vec<String>>
     let v: serde_json::Value = serde_json::from_str(&json).map_err(|e| Error::Other(e.to_string()))?;
     if v["error"].as_bool() == Some(true) {
         let m = v["error_message"].as_str().unwrap_or("frds could not read this query");
-        return Err(Error::Other(if m.contains("Only SELECT") {
+        let pivot = sql.trim_start().get(..5).is_some_and(|w| w.eq_ignore_ascii_case("pivot"));
+        return Err(Error::Other(if m.contains("Only SELECT") && pivot {
+            "PIVOT needs the values to make columns of, as in PIVOT t ON year IN (2020, 2021) USING sum(x).".into()
+        } else if m.contains("Only SELECT") {
             "Only queries that read data can run here. Start with SELECT, WITH or FROM.".into()
         } else {
             m.to_string()
@@ -186,8 +189,18 @@ fn collect_sources(v: &serde_json::Value, out: &mut Vec<String>) -> Result<()> {
         Value::Object(o) => {
             match o.get("type").and_then(Value::as_str) {
                 Some("BASE_TABLE") => {
-                    if let Some(n) = o.get("table_name").and_then(Value::as_str) {
+                    // `FROM data.csv` without quotes parses as table `csv` in
+                    // schema `data`, and DuckDB reads the file `data.csv`.
+                    let parts: Vec<&str> = ["catalog_name", "schema_name", "table_name"]
+                        .iter()
+                        .filter_map(|k| o.get(*k).and_then(Value::as_str))
+                        .filter(|p| !p.is_empty())
+                        .collect();
+                    if let Some(n) = parts.last() {
                         out.push(n.to_string());
+                    }
+                    if parts.len() > 1 {
+                        out.push(parts.join("."));
                     }
                 }
                 Some("TABLE_FUNCTION") => {
@@ -511,16 +524,24 @@ impl Engine {
         // Relative file names are looked up in each project folder in turn.
         let mut search: Vec<String> = vec![root.to_string_lossy().into_owned()];
         search.extend(folders.iter().filter(|f| Path::new(f) != root).cloned());
-        for name in query_sources(&conn, &sql)? {
-            for f in source_files(&conn, &name, &search)? {
+        let sources = query_sources(&conn, &sql)?;
+        for name in &sources {
+            for f in source_files(&conn, name, &search)? {
                 allow(&f)?;
             }
         }
         conn.execute_batch(&format!("SET file_search_path = {}", literal(&search.join(","))))?;
         match self.store_result(&conn, &sql, Format::Query) {
             // A CSV column changed type after the rows DuckDB sampled: read
-            // the CSV files again, guessing types from all their rows.
-            Err(e) if is_csv_conversion_error(&e) => self.store_result(&conn, &protect_csv_scans(&sql), Format::Query),
+            // the CSV files again, guessing types from all their rows. The
+            // rewritten query must read exactly the files already allowed.
+            Err(e) if is_csv_conversion_error(&e) => {
+                let again = protect_csv_scans(&sql);
+                if query_sources(&conn, &again).ok().as_ref() != Some(&sources) {
+                    return Err(e);
+                }
+                self.store_result(&conn, &again, Format::Query)
+            }
             other => other,
         }
     }
@@ -550,14 +571,19 @@ impl Engine {
             sql.push_str(&format!(" ORDER BY {} {} NULLS LAST", ident(col), if desc { "DESC" } else { "ASC" }));
         }
         let conn = self.connection()?;
-        let search = path.parent().map(|d| vec![d.to_string_lossy().into_owned()]).unwrap_or_default();
-        for name in query_sources(&conn, &sql).map_err(|e| match e {
+        // A filter is about this file's rows: it may not read other files,
+        // which it would look for in a folder of DuckDB's choosing.
+        let own = query_sources(&conn, &format!("SELECT * FROM {relation}"))?;
+        let all = query_sources(&conn, &sql).map_err(|e| match e {
             Error::Other(m) if m.contains("one query") => Error::Other("A filter is a single condition, without semicolons.".into()),
             e => e,
-        })? {
-            for f in source_files(&conn, &name, &search)? {
-                allow(&f)?;
-            }
+        })?;
+        if all.iter().any(|n| !own.contains(n)) {
+            return Err(Error::Other("A filter can use this file's columns, but not read other files.".into()));
+        }
+        // A Parquet file is read in place, so reading it again needs leave.
+        for name in own.iter().filter(|n| Path::new(n).is_absolute()) {
+            allow(Path::new(name))?;
         }
         let mut out = self.store_result(&conn, &sql, info.format)?;
         out.file_size = info.file_size;
@@ -566,10 +592,12 @@ impl Engine {
 
     /// Materialise a query as a table and register it like an opened file.
     fn store_result(&self, conn: &Connection, sql: &str, format: Format) -> Result<DatasetInfo> {
+        // DuckDB's prepare runs every statement but the last, so make sure
+        // there is only one, a query, whoever called this.
+        query_sources(conn, sql)?;
         let table = self.fresh_table_name();
         // Wrapping the query in CREATE TABLE AS means only a query is accepted,
-        // never a statement that writes files or changes settings, and a
-        // prepared statement is only ever one statement.
+        // never a statement that writes files or changes settings.
         conn.execute(&format!("CREATE TABLE {table} AS {sql}"), [])?;
         let summary = describe(conn, &table).and_then(|columns| {
             let n: i64 = conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))?;
@@ -913,6 +941,41 @@ mod tests {
         assert!(sources("SELECT * FROM read_csv('raw/x' || '.csv')").is_err());
         assert!(sources("SELECT * FROM read_text(concat('a', '.txt'))").is_err());
         assert!(sources("SELECT 1; SELECT 2").is_err());
+        assert_eq!(sources("FROM raw.csv").unwrap(), ["csv", "raw.csv"]);
+        assert!(sources("PIVOT (SELECT 1 AS a, 2 AS b) ON a USING sum(b)").unwrap_err().to_string().contains("IN ("));
+    }
+
+    #[test]
+    fn running_two_statements_is_refused_even_unchecked() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out.csv");
+        let e = engine();
+        let conn = e.connection().unwrap();
+        let copy = format!("SELECT 1; COPY (SELECT 1) TO '{}'", out.display());
+        assert!(e.store_result(&conn, &copy, Format::Query).is_err());
+        assert!(!out.exists());
+    }
+
+    #[test]
+    fn filters_read_only_the_open_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        let data = write_fixture(dir.path(), "d.parquet", 5);
+        write_fixture(dir.path(), "other.csv", 5);
+        e.open(&data).unwrap();
+        assert_eq!(e.view(&data, Some("permno < 2"), None).unwrap().row_count, 2);
+        for f in ["permno IN (FROM 'other.csv' SELECT permno)", "EXISTS (FROM other.csv)", "EXISTS (FROM read_csv($$other.csv$$))"] {
+            let err = e.view(&data, Some(f), None).unwrap_err();
+            assert!(err.to_string().contains("not read other files"), "{f}: {err}");
+        }
+        // Reading the Parquet file again goes through the gate.
+        let seen = Mutex::new(Vec::new());
+        e.view_with(&data, None, None, &|p| {
+            seen.lock().unwrap().push(p.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(seen.into_inner().unwrap().len(), 1);
     }
 
     /// A file that is only in the cloud is refused by name, by glob, in
@@ -926,23 +989,36 @@ mod tests {
         let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         std::fs::create_dir(b.path().join("raw")).unwrap();
         let f = b.path().join("raw").join("c.csv");
-        std::fs::write(&f, "x
-1
-").unwrap();
+        let top = b.path().join("top.csv");
+        for p in [&f, &top] {
+            std::fs::write(p, "x\n1\n").unwrap();
+        }
         let e = engine();
         let folders = vec![b.path().to_string_lossy().into_owned()];
         let run = |sql: &str, policy| e.query_with(a.path(), &folders, sql, &|p| check_read(p, policy, false));
         assert!(run("SELECT * FROM 'raw/c.csv'", CloudFiles::Ask).is_ok());
-        let wide: Vec<u16> = f.as_os_str().encode_wide().chain([0]).collect();
-        unsafe { windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(wide.as_ptr(), 0x1000) };
-        for sql in ["SELECT * FROM 'raw/c.csv'", r"FROM read_csv($$RAW\C.CSV$$)", "FROM \"**/*.csv\"", "SELECT 1 WHERE EXISTS (FROM 'raw/*.csv')"] {
+        assert!(run("FROM top.csv", CloudFiles::Ask).is_ok());
+        let flag = |p: &Path, attrs: u32| {
+            let wide: Vec<u16> = p.as_os_str().encode_wide().chain([0]).collect();
+            unsafe { windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(wide.as_ptr(), attrs) };
+        };
+        flag(&f, 0x1000);
+        flag(&top, 0x1000);
+        for sql in [
+            "SELECT * FROM 'raw/c.csv'",
+            r"FROM read_csv($$RAW\C.CSV$$)",
+            "FROM top.csv",
+            "FROM \"**/*.csv\"",
+            "SELECT 1 WHERE EXISTS (FROM 'raw/*.csv')",
+        ] {
             for policy in [CloudFiles::Ask, CloudFiles::Never] {
                 let err = run(sql, policy).unwrap_err();
                 assert!(err.to_string().starts_with("cloud-only:"), "{sql}: {err}");
             }
         }
         assert!(run("SELECT * FROM 'raw/c.csv'", CloudFiles::Open).is_ok());
-        unsafe { windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(wide.as_ptr(), 0x80) };
+        flag(&f, 0x80);
+        flag(&top, 0x80);
     }
 
     #[test]
