@@ -2,28 +2,27 @@
 
 # frds
 
-A data-aware file explorer for researchers and quants.
+A file explorer for researchers and quants that can see inside data files and the code that uses them.
 
-Research projects are folders full of datasets and the code that uses them: CSV, Parquet, Stata, SAS, Excel, scripts, notebooks and logs. frds lets you look inside them without opening a stats package, and (in progress) tracks which scripts read and write which datasets.
+A research project is a folder of CSV, Parquet, Stata, SAS and Excel files, plus the scripts, notebooks and logs that read and write them. frds lets you look inside the data without opening a stats package, and shows which scripts read and write which datasets.
 
-Everything runs locally. frds reads your files and never changes them.
+Everything runs on your machine. frds reads your files and never changes them.
 
 ## Status
 
-Early development. What works today:
+Early development. What works now:
 
-- Open a project folder and browse it in a file tree that marks datasets and code
-- Preview CSV, TSV, Parquet and JSON files, including files with millions of rows. The grid fetches only the rows on screen. Parquet files are read in place; CSV and JSON files are loaded into memory once when opened
-- Schema panel with column names and types, plus missing values, unique counts and summary statistics
-- Variable index of every dataset in the folder, including Stata (.dta), SPSS (.sav, .zsav) and Excel files. Search by variable name or label, e.g. `permno ret` finds the datasets that have both. Only file headers are read, and only changed files are re-read
-- Links between code and data. frds reads Stata do-files, Python scripts, Jupyter notebooks and R scripts to find the files they read and write (`use`, `merge`, `save`, `pd.read_csv`, `to_parquet`, `fread`, `saveRDS` and many more). Every dataset shows the scripts that create and use it; every script lists its inputs and outputs and flags the ones that do not exist
-- Plain-text preview of scripts, logs and notes, with the lines that read or write files marked
+- Open a project folder and browse it in a file tree that marks datasets and code.
+- Preview CSV, TSV, Parquet and JSON files with millions of rows. The grid fetches only the rows on screen. Parquet files are read in place, while CSV and JSON files are loaded into memory once when you open them. Messy CSV files still open: a column that switches to text halfway down becomes a text column, and Latin-1 files and files with ragged rows are read with relaxed settings and a note saying so.
+- See each file's columns and types, with missing values, unique counts and summary statistics.
+- Search every dataset in the folder by variable name or label, including Stata (.dta), SPSS (.sav, .zsav) and Excel files. `permno ret` finds the datasets that have both. Indexing reads only file headers, except for Excel workbooks, which are read whole, and it re-reads only files that changed.
+- See which scripts create and use each dataset. frds reads Stata do-files, Python scripts, Jupyter notebooks and R scripts and finds the files they read and write (`use`, `merge`, `save`, `pd.read_csv`, `to_parquet`, `fread`, `saveRDS` and many more). A script's view lists its inputs and outputs, flags the ones that don't exist, and marks the lines that touch files.
 
-Paths in scripts are resolved from literal strings, Stata globals, locals and `cd`, and simple Python and R variables, `os.path.join`, `pathlib`, `file.path` and `here()`. When a path cannot be fully worked out, frds links on the file name and marks the link as uncertain.
+frds works out paths from literal strings, Stata globals, locals and `cd`, simple Python and R variables, `os.path.join`, `pathlib`, `file.path` and `here()`. If it can't resolve a path fully, for example a `global root` pointing at a co-author's Dropbox, it links on the trailing folder and file name and marks the link as uncertain. Stata `tempfile`s are ignored.
 
-Not yet: SAS files, row previews of Stata, SPSS and Excel files (their variables are shown), and SQL and Julia scripts. Next on the roadmap: a lineage graph with impact analysis, orphans and broken links.
+Not done yet: SAS files, row previews for Stata, SPSS and Excel (their variables are shown), SQL and Julia scripts, and the lineage graph with impact analysis, orphans and broken links.
 
-The index is stored in the app's data folder, never inside your project.
+The index lives in the app's data folder, not in your project. It is refreshed each time you open a folder.
 
 ## Building
 
@@ -35,7 +34,7 @@ npm run tauri dev      # run in development
 npm run tauri build    # build an installer
 ```
 
-The first build compiles DuckDB from source and takes several minutes.
+The first build compiles DuckDB from source, which takes several minutes.
 
 Rust tests:
 
@@ -51,7 +50,7 @@ cargo test --release -- --ignored --nocapture   # timing on multi-million-row fi
 
 ## The frds Python package
 
-frds used to be a Python library of measures and algorithms for financial research. It is no longer developed here. The last version is kept on the [`python-legacy`](https://github.com/mgao6767/frds/tree/python-legacy) branch, and `pip install frds` still installs it from PyPI.
+frds used to be a Python library of measures and algorithms for financial research. It is no longer developed here. The last version is on the [`python-legacy`](https://github.com/mgao6767/frds/tree/python-legacy) branch, and `pip install frds` still installs it from PyPI.
 
 ## License
 

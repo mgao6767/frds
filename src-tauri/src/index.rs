@@ -87,7 +87,7 @@ pub struct Index {
 /// Folders that never hold project data worth indexing.
 fn skip_dir(name: &str) -> bool {
     name.starts_with('.')
-        || matches!(name, "node_modules" | "__pycache__" | "venv" | "env" | "site-packages" | "target")
+        || matches!(name, "node_modules" | "__pycache__" | "venv" | "site-packages")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -674,6 +674,29 @@ mod link_tests {
         assert!(!s.reads[1].exists, "broken link to a file that is gone");
         assert_eq!(s.writes.len(), 1);
         assert!(!s.writes[0].exists);
+    }
+
+    #[test]
+    fn absolute_root_globals() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let funda = write(root, "data/raw/funda.csv", "gvkey\n1\n");
+        let mine = root.to_string_lossy().replace('\\', "/");
+        write(root, "mine.do", &format!("global root \"{mine}\"\nimport delimited using \"$root/data/raw/funda.csv\"\n"));
+        write(
+            root,
+            "coauthor.do",
+            "global root \"D:/Dropbox/Someone Else/project\"\nimport delimited using \"$root/data/raw/funda.csv\"\n",
+        );
+        let index = Index::in_memory();
+        index.update(root, |_, _| {}).unwrap();
+        let mut uses = index.dataset_links(root, &funda).unwrap().read_by;
+        uses.sort_by(|a, b| a.script.cmp(&b.script));
+        let got: Vec<_> = uses
+            .iter()
+            .map(|u| (Path::new(&u.script).file_name().unwrap().to_string_lossy().into_owned(), u.certain))
+            .collect();
+        assert_eq!(got, [("coauthor.do".to_string(), false), ("mine.do".to_string(), true)]);
     }
 
     #[test]

@@ -192,6 +192,7 @@ export default function DataView({ entry, extra }: { entry: Entry; extra?: React
         </button>
       </div>
       {extra}
+      {info.note && <div className="banner">{info.note}</div>}
       <div className="data-body">
         <div className="grid-wrap">
           <DataEditor

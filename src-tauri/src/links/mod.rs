@@ -171,8 +171,13 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
     fold(a) == fold(b)
 }
 
-/// Whether `path` ends with the literal tail of `target` (the part after any
-/// unexpanded macro), comparing whole path components.
+/// Whether `path` plausibly is the file `target` names, judged by their
+/// trailing path components (ignoring case).
+///
+/// Either the whole literal tail of `target` (the part after any unexpanded
+/// macro) matches, or, for a path that cannot be fully matched, such as an
+/// absolute path on a co-author's machine, at least the file name and the
+/// folder holding it match.
 pub fn tail_matches(target: &str, path: &Path) -> bool {
     let tail: Vec<String> = target
         .rsplit(['/', '\\'])
@@ -182,13 +187,9 @@ pub fn tail_matches(target: &str, path: &Path) -> bool {
     if tail.is_empty() {
         return false;
     }
-    let comps: Vec<String> = path
-        .components()
-        .rev()
-        .take(tail.len())
-        .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
-        .collect();
-    comps == tail
+    let comps = path.components().rev().map(|c| c.as_os_str().to_string_lossy().to_lowercase());
+    let matched = tail.iter().zip(comps).take_while(|(t, c)| *t == c).count();
+    matched == tail.len() || matched >= 2
 }
 
 // ---------------------------------------------------------------------------

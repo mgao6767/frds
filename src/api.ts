@@ -24,6 +24,8 @@ export interface DatasetInfo {
   rowCount: number;
   columns: Column[];
   fileSize: number;
+  /** Set when the file could only be read with relaxed settings. */
+  note: string | null;
 }
 
 export interface ColumnStats {

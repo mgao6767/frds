@@ -225,6 +225,7 @@ fn is_abbrev(word: &str, full: &str, min: usize) -> bool {
 pub fn extract(src: &str) -> Vec<FileRef> {
     let mut macros: HashMap<String, String> = HashMap::new();
     let mut base: Option<String> = None;
+    let mut temps: Vec<String> = Vec::new();
     let mut out = Vec::new();
 
     for (line, text) in logical_lines(src) {
@@ -240,6 +241,12 @@ pub fn extract(src: &str) -> Vec<FileRef> {
             let (value, _) = expand(&rest[1..].iter().map(|w| unquote(w)).collect::<Vec<_>>().join(" "), &macros);
             let key = if is_global { format!("${}", rest[0]) } else { format!("`{}", rest[0]) };
             macros.insert(key, value);
+            continue;
+        }
+
+        // Temporary files live only while the do-file runs.
+        if first == "tempfile" {
+            temps.extend(before_comma(rest).iter().map(|n| format!("`{n}'")));
             continue;
         }
 
@@ -280,6 +287,9 @@ pub fn extract(src: &str) -> Vec<FileRef> {
         };
 
         for f in files {
+            if temps.iter().any(|t| f.contains(t.as_str())) {
+                continue;
+            }
             let (target, partial) = expand(&unquote(&f), &macros);
             let target = if add_dta { with_dta(target) } else { target };
             out.push(FileRef { access, line, target, base: base.clone(), partial });
@@ -354,6 +364,13 @@ use "$unknown/x.dta"
         let src = "* use \"no.dta\"\n// use no2\n/* use no3\n */ use yes1\nmerge 1:1 id ///\n  using yes2 // trailing\nuse \"http://x//y.dta\"\n";
         let got: Vec<_> = found(src).into_iter().map(|(_, l, t, _)| (l, t)).collect();
         assert_eq!(got, [(4, "yes1.dta".into()), (5, "yes2.dta".into()), (7, "http://x//y.dta".into())]);
+    }
+
+    #[test]
+    fn skips_tempfiles() {
+        let src = "tempfile names t2\nsave `names'\nmerge 1:1 id using \"`t2'\"\nsave real\n";
+        let got: Vec<_> = found(src).into_iter().map(|(_, _, t, _)| t).collect();
+        assert_eq!(got, ["real.dta"]);
     }
 
     #[test]

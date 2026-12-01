@@ -51,6 +51,8 @@ pub struct DatasetInfo {
     pub row_count: u64,
     pub columns: Vec<Column>,
     pub file_size: u64,
+    /// Set when the file could only be read with relaxed settings.
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -85,15 +87,48 @@ pub struct Engine {
 }
 
 /// The SQL that reads a file of the given format.
+///
+/// For delimited files the column types are guessed from the first rows,
+/// which is enough to describe the columns but not to load every row.
 pub fn source_sql(path: &Path, format: Format) -> String {
+    source_with(path, format, "sample_size=20480")
+}
+
+/// `options` are extra `read_csv` settings; other formats ignore them.
+fn source_with(path: &Path, format: Format, options: &str) -> String {
     let p = literal(&path.to_string_lossy());
     match format {
-        Format::Csv => format!("read_csv({p}, sample_size=20480)"),
-        Format::Tsv => format!("read_csv({p}, delim='\\t', sample_size=20480)"),
+        Format::Csv => format!("read_csv({p}, {options})"),
+        Format::Tsv => format!("read_csv({p}, delim='\\t', {options})"),
         Format::Json => format!("read_json_auto({p})"),
         Format::Parquet => format!("read_parquet({p})"),
     }
 }
+
+const FAST_CSV: &str =
+    "sample_size=20480, ignore_errors=true, store_rejects=true, rejects_table='frds_rejects', rejects_scan='frds_reject_scans'";
+
+/// Ways to read a delimited file, tried in order until one works, with a note
+/// for the user when the result differs from what they might expect.
+///
+/// The first, fast attempt guesses types from a sample and records rows that
+/// do not fit instead of failing on them; if any were recorded, types are
+/// guessed again from the whole file, so a column that changes type late
+/// (CRSP return codes, say) becomes text. Conversion errors must never be
+/// raised: the bundled DuckDB 1.4 does not return from a CSV conversion error.
+const CSV_ATTEMPTS: &[(&str, Option<&str>)] = &[
+    (FAST_CSV, None),
+    ("sample_size=-1", None),
+    ("sample_size=-1, encoding='latin-1'", Some("Read as Latin-1 text, since the file is not valid UTF-8.")),
+    (
+        "all_varchar=true, null_padding=true, strict_mode=false, ignore_errors=true",
+        Some("Some rows do not match the header, so every column is shown as text and unreadable rows are skipped."),
+    ),
+    (
+        "all_varchar=true, null_padding=true, strict_mode=false, ignore_errors=true, encoding='latin-1'",
+        Some("Some rows do not match the header, so every column is shown as Latin-1 text and unreadable rows are skipped."),
+    ),
+];
 
 /// A DuckDB connection that never downloads extensions. Parquet and JSON
 /// support is compiled in, and data and code stay on this machine.
@@ -153,15 +188,56 @@ impl Engine {
         let conn = self.connection()?;
         let closes_before = self.close_count(path);
 
-        let source = source_sql(path, format);
+        let mut note = None;
         let relation = match format {
             // Text formats are loaded once so that any row can be reached quickly.
-            Format::Csv | Format::Tsv | Format::Json => {
+            Format::Csv | Format::Tsv => {
                 let table = self.fresh_table_name();
+                let delim = if format == Format::Tsv { '\t' } else { ',' };
+                let mut last_err: Option<Error> = None;
+                for (options, attempt_note) in CSV_ATTEMPTS {
+                    let source = source_with(path, format, options);
+                    let loaded = conn
+                        .execute_batch(&format!("CREATE OR REPLACE TABLE {table} AS SELECT * FROM {source}"))
+                        .map_err(Error::from)
+                        .and_then(|()| {
+                            if *options == FAST_CSV {
+                                let rejected: i64 =
+                                    conn.query_row("SELECT count(*) FROM frds_rejects", [], |r| r.get(0))?;
+                                if rejected > 0 {
+                                    return Err(Error::Other(format!("{rejected} rows did not fit the sampled types")));
+                                }
+                            }
+                            describe(&conn, &table)
+                        });
+                    match loaded {
+                        // When rows disagree on their number of fields, the
+                        // sniffer may give up on the delimiter and return each
+                        // line as one column. Try the next way instead.
+                        Ok(cols) if cols.len() == 1 && cols[0].name.contains(delim) => {
+                            last_err = Some(Error::Other("could not find the columns of this file".into()));
+                        }
+                        Ok(_) => {
+                            note = attempt_note.map(String::from);
+                            last_err = None;
+                            break;
+                        }
+                        Err(e) => last_err = Some(e),
+                    }
+                }
+                if let Some(e) = last_err {
+                    drop_relation(&conn, &table);
+                    return Err(e);
+                }
+                table
+            }
+            Format::Json => {
+                let table = self.fresh_table_name();
+                let source = source_sql(path, format);
                 conn.execute_batch(&format!("CREATE OR REPLACE TABLE {table} AS SELECT * FROM {source}"))?;
                 table
             }
-            Format::Parquet => source,
+            Format::Parquet => source_sql(path, format),
         };
 
         let summary = describe(&conn, &relation).and_then(|columns| {
@@ -182,6 +258,7 @@ impl Engine {
             row_count: row_count as u64,
             columns,
             file_size: meta.len(),
+            note,
         };
 
         let previous = {
@@ -394,6 +471,48 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(50));
         write_fixture(dir.path(), "c.csv", 20);
         assert_eq!(engine.open(&path).unwrap().row_count, 20);
+    }
+
+    #[test]
+    fn opens_messy_csv_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+
+        // A numeric column that turns to letter codes after the sampled rows,
+        // like CRSP returns with "C" and "B" codes.
+        let mut late = String::from("permno,ret\n");
+        for i in 0..30_000 {
+            late.push_str(&format!("{i},{}\n", if i == 25_000 { "C".to_string() } else { format!("0.{i}") }));
+        }
+        let path = dir.path().join("late.csv");
+        std::fs::write(&path, late).unwrap();
+        let info = e.open(&path).unwrap();
+        assert_eq!(info.row_count, 30_000);
+        assert_eq!(e.rows(&path, 25_000, 1).unwrap()[0][1].as_deref(), Some("C"));
+    }
+
+    #[test]
+    fn opens_ragged_csv_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        // A row with too many fields.
+        let path = dir.path().join("ragged.csv");
+        std::fs::write(&path, "a,b\n1,2\n3,4,5\n6,7\n").unwrap();
+        let info = e.open(&path).unwrap();
+        assert!(info.row_count >= 2, "{info:?}");
+        assert!(info.note.is_some());
+    }
+
+    #[test]
+    fn opens_latin1_csv_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        // Latin-1 text.
+        let path = dir.path().join("latin1.csv");
+        std::fs::write(&path, b"name,city\nJos\xe9,Montr\xe9al\n").unwrap();
+        let info = e.open(&path).unwrap();
+        assert_eq!(info.row_count, 1);
+        assert_eq!(e.rows(&path, 0, 1).unwrap()[0][0].as_deref(), Some("José"));
     }
 
     #[test]

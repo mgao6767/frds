@@ -10,6 +10,7 @@ import {
   IndexProgress,
   IndexSummary,
   launchTarget,
+  listDir,
   onIndexProgress,
   scriptEntry,
 } from "./api";
@@ -69,6 +70,7 @@ export default function App() {
   const [index, setIndex] = useState<IndexStatus | null>(null);
   const [indexVersion, setIndexVersion] = useState(0);
   const [focusLine, setFocusLine] = useState<number | null>(null);
+  const [rootError, setRootError] = useState<string | null>(null);
 
   useEffect(() => {
     launchTarget()
@@ -89,6 +91,26 @@ export default function App() {
     } catch {
       // Remembering the folder is a convenience only.
     }
+  }, [root]);
+
+  // A remembered folder may have been moved or deleted since.
+  useEffect(() => {
+    if (!root) return;
+    let live = true;
+    listDir(root).catch((e) => {
+      if (!live) return;
+      setRootError(`Could not open ${root}: ${errorMessage(e)}`);
+      setRoot(null);
+      setSelected(null);
+      try {
+        localStorage.removeItem(LAST_FOLDER);
+      } catch {
+        // Nothing to forget.
+      }
+    });
+    return () => {
+      live = false;
+    };
   }, [root]);
 
   // Index the folder in the background whenever it is opened.
@@ -122,6 +144,7 @@ export default function App() {
   const chooseFolder = async () => {
     const dir = await open({ directory: true, multiple: false, defaultPath: root ?? undefined });
     if (typeof dir === "string") {
+      setRootError(null);
       setRoot(dir);
       setQuery("");
       select(null);
@@ -212,6 +235,7 @@ export default function App() {
       ) : (
         <div className="welcome">
           <h1>frds</h1>
+          {rootError && <p className="error">{rootError}</p>}
           <p>Open a project folder to browse its datasets and code.</p>
           <p className="muted">
             Previews CSV, TSV, Parquet and JSON files, and indexes the variables of Stata, SPSS and Excel files too.
