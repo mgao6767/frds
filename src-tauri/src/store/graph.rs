@@ -217,7 +217,7 @@ impl Index {
         let key = dataset.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
         let mut out = DatasetLinks::default();
         for x in self.refs(scope, "AND r.name_key = ?1", &key)? {
-            let cands = links::candidates(&x.r, &x.script, &x.root);
+            let cands = candidates(scope, &x.r, &x.script, &x.root);
             let certain = if cands.iter().any(|c| links::same_path(c, dataset)) {
                 true
             } else if !cands.iter().any(|c| c.exists()) && links::tail_matches(&x.r.target, dataset) {
@@ -239,7 +239,7 @@ impl Index {
         let mut out = ScriptLinks::default();
         let key = links::normalize(script).to_string_lossy().into_owned();
         for x in self.refs(scope, "AND f.path = ?1", &key)? {
-            let cands = links::candidates(&x.r, &x.script, &x.root);
+            let cands = candidates(scope, &x.r, &x.script, &x.root);
             let found = cands.iter().find(|c| c.exists());
             let path = if x.r.partial { found } else { found.or(cands.last()) };
             let entry = FileUse {
@@ -293,7 +293,7 @@ impl Index {
         // each resolving it differently; let them agree on the likeliest path.
         let mut votes: HashMap<String, usize> = HashMap::new();
         for x in refs.iter().filter(|x| !x.r.partial) {
-            let cands = links::candidates(&x.r, &x.script, &x.root);
+            let cands = candidates(scope, &x.r, &x.script, &x.root);
             if cands.iter().any(|c| c.exists()) {
                 continue;
             }
@@ -309,7 +309,7 @@ impl Index {
         for x in &refs {
             let r = &x.r;
             let script_id = path_key(&x.script);
-            let cands = links::candidates(r, &x.script, &x.root);
+            let cands = candidates(scope, r, &x.script, &x.root);
             let (file_id, certain) = if let Some(found) = cands.iter().find(|c| c.exists()) {
                 let kind = if meta::is_dataset(found) {
                     NodeKind::Dataset
@@ -352,10 +352,35 @@ impl Index {
     }
 }
 
+/// Where a reference may point, leaving out network shares the project
+/// does not use.
+fn candidates(scope: &Scope, r: &FileRef, script: &Path, root: &Path) -> Vec<PathBuf> {
+    links::candidates(r, script, root).into_iter().filter(|c| scope.may_look_at(c)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::{indexed, write};
     use super::*;
+
+    /// Shares a script names are never looked at, unless a project folder
+    /// or a path variable is on that share.
+    #[cfg(windows)]
+    #[test]
+    fn network_shares_are_looked_at_only_when_the_project_uses_them() {
+        let r = |t: &str| FileRef { access: Access::Read, line: 1, target: t.into(), base: None, partial: false };
+        let (root, script) = (PathBuf::from(r"C:\p"), PathBuf::from(r"C:\p\a.py"));
+        let mut scope = Scope { folders: vec![(1, root.clone()), (2, PathBuf::from(r"\\Server\Team\data"))], vars: vec![] };
+        for t in ["//attacker/s/x.csv", r"\\attacker\s\x.csv", r"\\.\pipe\x"] {
+            assert!(candidates(&scope, &r(t), &script, &root).is_empty(), "{t}");
+        }
+        let x = r("x.csv");
+        assert!(candidates(&scope, &FileRef { base: Some("//attacker/s".into()), ..x }, &script, &root).iter().all(|c| c.starts_with(&root)));
+        assert_eq!(candidates(&scope, &r("//server/team/data/x.csv"), &script, &root).len(), 1);
+        assert!(candidates(&scope, &r("//other/s/x.csv"), &script, &root).is_empty());
+        scope.vars = vec![("root".into(), r"\\other\s".into())];
+        assert_eq!(candidates(&scope, &r("//other/s/x.csv"), &script, &root).len(), 1);
+    }
 
     #[test]
     fn links_across_folders() {

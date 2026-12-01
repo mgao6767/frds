@@ -222,18 +222,6 @@ pub fn is_absolute(s: &str) -> bool {
     s.starts_with('/') || s.starts_with('\\') || s.starts_with('~') || (b.len() > 2 && b[1] == b':')
 }
 
-/// Where a reference may point, most likely first: relative to a `cd`
-/// directory, to the script's folder, then to the project root.
-///
-/// Places on a network share outside the project are left out: looking for
-/// a file there would contact that computer, and Windows would send it this
-/// user's sign-in, just because a script named it.
-pub fn candidates(r: &FileRef, script: &Path, root: &Path) -> Vec<PathBuf> {
-    let mut out = candidates_anywhere(r, script, root);
-    out.retain(|c| !on_network(c) || c.starts_with(root));
-    out
-}
-
 /// Whether a path is on another computer, as `\\server\share\...` is.
 pub fn on_network(p: &Path) -> bool {
     if !cfg!(windows) {
@@ -244,7 +232,11 @@ pub fn on_network(p: &Path) -> bool {
     (s.starts_with(r"\\") && !s.starts_with(r"\\?\")) || upper.starts_with(r"\\?\UNC\")
 }
 
-fn candidates_anywhere(r: &FileRef, script: &Path, root: &Path) -> Vec<PathBuf> {
+/// Where a reference may point, most likely first: relative to a `cd`
+/// directory, to the script's folder, then to the project root.
+///
+/// Some may be on a network share; see `on_network` before looking at one.
+pub fn candidates(r: &FileRef, script: &Path, root: &Path) -> Vec<PathBuf> {
     let target = to_path(&r.target);
     if is_absolute(&r.target) {
         return vec![normalize(&target)];
@@ -265,20 +257,28 @@ fn candidates_anywhere(r: &FileRef, script: &Path, root: &Path) -> Vec<PathBuf> 
 /// Compare paths component by component, ignoring case where the file
 /// system usually does.
 pub fn same_path(a: &Path, b: &Path) -> bool {
-    let fold = |p: &Path| -> Vec<String> {
-        normalize(p)
-            .components()
-            .map(|c| {
-                let s = c.as_os_str().to_string_lossy();
-                if cfg!(windows) || cfg!(target_os = "macos") {
-                    s.to_lowercase()
-                } else {
-                    s.into_owned()
-                }
-            })
-            .collect()
-    };
     fold(a) == fold(b)
+}
+
+/// Whether `p` is `dir` or inside it, ignoring case where the file system
+/// usually does.
+pub fn is_under(p: &Path, dir: &Path) -> bool {
+    let (p, dir) = (fold(p), fold(dir));
+    !dir.is_empty() && p.starts_with(&dir)
+}
+
+fn fold(p: &Path) -> Vec<String> {
+    normalize(p)
+        .components()
+        .map(|c| {
+            let s = c.as_os_str().to_string_lossy();
+            if cfg!(windows) || cfg!(target_os = "macos") {
+                s.to_lowercase()
+            } else {
+                s.into_owned()
+            }
+        })
+        .collect()
 }
 
 /// Whether `path` plausibly is the file `target` names, judged by their
@@ -505,19 +505,16 @@ mod tests {
         assert_eq!(c[0], PathBuf::from("/p/clean/x.dta"));
     }
 
-    /// A share a script names is never looked at, unless the project is there.
     #[cfg(windows)]
     #[test]
-    fn network_shares_are_not_candidates() {
-        let (root, script) = (Path::new(r"C:\p"), Path::new(r"C:\p\a.py"));
-        for t in ["//attacker/s/x.csv", r"\\attacker\s\x.csv", r"\\.\pipe\x", r"\\?\UNC\attacker\s\x.csv"] {
-            assert!(candidates(&r(t, None), script, root).is_empty(), "{t}");
+    fn network_paths() {
+        for p in ["//attacker/s/x.csv", r"\\attacker\s\x.csv", r"\\.\pipe\x", r"\\?\UNC\attacker\s\x.csv"] {
+            assert!(on_network(Path::new(p)), "{p}");
         }
-        assert!(candidates(&r("x.csv", Some("//attacker/s")), script, root).iter().all(|c| c.starts_with(root)));
         assert!(!on_network(Path::new(r"\\?\C:\p\x.csv")));
-        let share = Path::new(r"\\server\team\proj");
-        let c = candidates(&r("raw/x.csv", None), &share.join("a.py"), share);
-        assert_eq!(c, [share.join(r"raw\x.csv")]);
+        assert!(!on_network(Path::new(r"C:\p\x.csv")));
+        assert!(is_under(Path::new(r"\\Server\Team\proj\raw\x.csv"), Path::new(r"\\server\team")));
+        assert!(!is_under(Path::new(r"\\server\teamx\x.csv"), Path::new(r"\\server\team")));
     }
 
     #[test]

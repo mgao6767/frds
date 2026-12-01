@@ -140,6 +140,16 @@ impl Scope {
         self.folders.iter().any(|f| links::normalize(path).starts_with(&f.1))
     }
 
+    /// Whether frds may look for `path` on disk. A network share is looked
+    /// at only when a project folder or a path variable the user set is on
+    /// it: otherwise a script naming `\\host\share` would make Windows
+    /// contact that computer and offer it this user's sign-in.
+    pub fn may_look_at(&self, path: &Path) -> bool {
+        !links::on_network(path)
+            || self.folders.iter().any(|f| links::is_under(path, &f.1))
+            || self.vars.iter().any(|(_, v)| links::is_under(path, Path::new(v)))
+    }
+
     pub fn paths(&self) -> Vec<String> {
         self.folders.iter().map(|f| f.1.to_string_lossy().into_owned()).collect()
     }
