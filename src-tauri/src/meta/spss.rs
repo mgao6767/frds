@@ -1,7 +1,5 @@
-//! Variable names, labels and types from SPSS `.sav` and `.zsav` files.
-//!
-//! Reads the dictionary records at the start of the file and stops at the
-//! first data byte.
+//! SPSS `.sav` and `.zsav` files: variable names, labels and types, and the
+//! rows of `.sav` files (uncompressed or bytecode-compressed).
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -10,6 +8,7 @@ use std::path::Path;
 
 use super::{DataMeta, Variable};
 use crate::error::{Error, Result};
+use crate::rows::{ColType, Sink, Value};
 
 fn bad(msg: impl Into<String>) -> Error {
     Error::Other(format!("not a readable SPSS file: {}", msg.into()))
@@ -32,6 +31,11 @@ impl<R: Read> Reader<R> {
         Ok(if self.little { i32::from_le_bytes(b) } else { i32::from_be_bytes(b) })
     }
 
+    fn f64(&mut self) -> Result<f64> {
+        let b: [u8; 8] = self.bytes(8)?.try_into().unwrap();
+        Ok(if self.little { f64::from_le_bytes(b) } else { f64::from_be_bytes(b) })
+    }
+
     fn count(&mut self, what: &str) -> Result<usize> {
         let n = self.i32()?;
         usize::try_from(n).map_err(|_| bad(format!("negative {what}")))
@@ -42,14 +46,37 @@ fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).trim_end_matches([' ', '\0']).to_string()
 }
 
+/// One variable record, before long names and very long strings are applied.
 struct RawVar {
     short_name: String,
     width: i32,
     label: Option<String>,
+    /// The display format type (5 is F, 20 DATE, 22 DATETIME and so on).
+    format: u8,
+    /// How many 8-byte slots the variable takes in a row.
+    slots: usize,
 }
 
-pub fn read(path: &Path) -> Result<DataMeta> {
-    let mut r = Reader { inner: BufReader::new(File::open(path)?), little: true };
+/// A variable as people see it, made of one or more raw variables.
+struct Var {
+    name: String,
+    width: i32,
+    label: Option<String>,
+    format: u8,
+    /// Raw variables (segments) it spans, each with its slot count.
+    segments: Vec<usize>,
+}
+
+struct Header {
+    compressed_z: bool,
+    compression: i32,
+    bias: f64,
+    rows: Option<u64>,
+    label: String,
+    vars: Vec<Var>,
+}
+
+fn header<R: Read>(r: &mut Reader<R>) -> Result<Header> {
     let magic = r.bytes(4)?;
     let compressed_z = match &magic[..] {
         b"$FL2" => false,
@@ -63,14 +90,16 @@ pub fn read(path: &Path) -> Result<DataMeta> {
         (0, 2 | 3) => false,
         _ => return Err(bad("unknown byte order")),
     };
-    r.bytes(8)?; // nominal case size, compression
+    r.i32()?; // nominal case size
+    let compression = r.i32()?;
     r.i32()?; // weight index
     let ncases = r.i32()?;
-    r.bytes(8 + 9 + 8)?; // bias, creation date and time
-    let file_label = text(&r.bytes(64)?);
+    let bias = r.f64()?;
+    r.bytes(9 + 8)?; // creation date and time
+    let label = text(&r.bytes(64)?);
     r.bytes(3)?;
 
-    let mut vars: Vec<RawVar> = Vec::new();
+    let mut raw: Vec<RawVar> = Vec::new();
     let mut long_names: HashMap<String, String> = HashMap::new();
     let mut long_widths: HashMap<String, i32> = HashMap::new();
 
@@ -80,20 +109,22 @@ pub fn read(path: &Path) -> Result<DataMeta> {
                 let width = r.i32()?;
                 let has_label = r.i32()?;
                 let n_missing = r.i32()?;
-                r.bytes(8)?; // print and write formats
+                let print = r.i32()?;
+                r.i32()?; // write format
                 let short_name = text(&r.bytes(8)?);
                 let label = if has_label == 1 {
                     let len = r.count("label length")?;
-                    let padded = len.div_ceil(4) * 4;
-                    let b = r.bytes(padded)?;
+                    let b = r.bytes(len.div_ceil(4) * 4)?;
                     Some(text(&b[..len])).filter(|l| !l.is_empty())
                 } else {
                     None
                 };
                 r.bytes(n_missing.unsigned_abs() as usize * 8)?;
-                // Width -1 marks the continuation of a long string variable.
+                // Width -1 continues the previous string variable by one slot.
                 if width >= 0 {
-                    vars.push(RawVar { short_name, width, label });
+                    raw.push(RawVar { short_name, width, label, format: ((print >> 16) & 0xff) as u8, slots: 1 });
+                } else if let Some(last) = raw.last_mut() {
+                    last.slots += 1;
                 }
             }
             3 => {
@@ -117,63 +148,209 @@ pub fn read(path: &Path) -> Result<DataMeta> {
                 let size = r.count("record size")?;
                 let count = r.count("record count")?;
                 let data = r.bytes(size * count)?;
+                let pairs = |data: &[u8]| -> Vec<(String, String)> {
+                    text(data)
+                        .split(['\t', '\0'])
+                        .filter_map(|p| p.split_once('=').map(|(a, b)| (a.to_string(), b.to_string())))
+                        .collect()
+                };
                 match subtype {
-                    13 => {
-                        for pair in text(&data).split('\t') {
-                            if let Some((short, long)) = pair.split_once('=') {
-                                long_names.insert(short.to_string(), long.to_string());
-                            }
-                        }
-                    }
+                    13 => long_names.extend(pairs(&data)),
                     14 => {
-                        for pair in text(&data).split('\t') {
-                            if let Some((short, w)) = pair.split_once('=') {
-                                if let Ok(w) = w.trim_end_matches('\0').parse() {
-                                    long_widths.insert(short.to_string(), w);
-                                }
+                        for (short, w) in pairs(&data) {
+                            if let Ok(w) = w.trim_end_matches('\0').parse() {
+                                long_widths.insert(short, w);
                             }
                         }
                     }
                     _ => {}
                 }
             }
-            999 => break,
+            999 => {
+                r.i32()?; // filler before the data
+                break;
+            }
             other => return Err(bad(format!("unexpected record type {other}"))),
         }
     }
 
     // Very long strings are stored as several segment variables; the first
-    // keeps the real name and width, and the rest are dropped here.
-    let mut variables = Vec::with_capacity(vars.len());
-    let mut skip = 0usize;
-    for v in vars {
-        if skip > 0 {
-            skip -= 1;
+    // keeps the real name and width.
+    let mut vars: Vec<Var> = Vec::new();
+    let mut pending = 0usize;
+    for v in raw {
+        if pending > 0 {
+            pending -= 1;
+            vars.last_mut().unwrap().segments.push(v.slots);
             continue;
         }
         let width = long_widths.get(&v.short_name).copied().unwrap_or(v.width);
         if width > 255 {
-            skip = (width as usize).div_ceil(252) - 1;
+            pending = (width as usize).div_ceil(252) - 1;
         }
-        variables.push(Variable {
+        vars.push(Var {
             name: long_names.get(&v.short_name).cloned().unwrap_or(v.short_name),
-            dtype: if width == 0 { "numeric".into() } else { format!("string({width})") },
+            width,
             label: v.label,
+            format: v.format,
+            segments: vec![v.slots],
         });
     }
 
+    Ok(Header { compressed_z, compression, bias, rows: u64::try_from(ncases).ok(), label, vars })
+}
+
+pub fn read(path: &Path) -> Result<DataMeta> {
+    let mut r = Reader { inner: BufReader::new(File::open(path)?), little: true };
+    let h = header(&mut r)?;
     Ok(DataMeta {
-        format: if compressed_z { "SPSS (zsav)".into() } else { "SPSS".into() },
-        rows: u64::try_from(ncases).ok(),
-        label: Some(file_label).filter(|l| !l.is_empty()),
-        variables,
+        format: if h.compressed_z { "SPSS (zsav)".into() } else { "SPSS".into() },
+        rows: h.rows,
+        label: Some(h.label).filter(|l| !l.is_empty()),
+        variables: h
+            .vars
+            .into_iter()
+            .map(|v| Variable {
+                name: v.name,
+                dtype: if v.width == 0 { "numeric".into() } else { format!("string({})", v.width) },
+                label: v.label,
+            })
+            .collect(),
     })
+}
+
+/// Days from 1582-10-14, SPSS's origin, to 1970-01-01.
+const DAYS_1582_TO_1970: i64 = 141_428;
+
+fn kind_of(v: &Var) -> ColType {
+    match (v.width, v.format) {
+        (w, _) if w > 0 => ColType::Text,
+        (_, 20 | 23 | 24 | 28 | 29 | 30 | 38 | 39) => ColType::Date,
+        (_, 22) => ColType::Timestamp,
+        _ => ColType::Float,
+    }
+}
+
+/// The 8-byte slots of the data, decompressing bytecode when needed.
+struct Slots<R> {
+    r: Reader<R>,
+    compressed: bool,
+    bias: f64,
+    commands: Vec<u8>,
+}
+
+enum Slot {
+    Bytes([u8; 8]),
+    Number(f64),
+    Missing,
+    End,
+}
+
+impl<R: Read> Slots<R> {
+    fn next(&mut self) -> Result<Slot> {
+        if !self.compressed {
+            let mut b = [0u8; 8];
+            return match self.r.inner.read_exact(&mut b) {
+                Ok(()) => Ok(Slot::Bytes(b)),
+                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(Slot::End),
+                Err(e) => Err(e.into()),
+            };
+        }
+        loop {
+            if self.commands.is_empty() {
+                let mut b = [0u8; 8];
+                match self.r.inner.read_exact(&mut b) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(Slot::End),
+                    Err(e) => return Err(e.into()),
+                }
+                self.commands = b.iter().rev().copied().collect();
+            }
+            match self.commands.pop().unwrap() {
+                0 => continue,
+                252 => return Ok(Slot::End),
+                253 => {
+                    let mut b = [0u8; 8];
+                    self.r.inner.read_exact(&mut b)?;
+                    return Ok(Slot::Bytes(b));
+                }
+                254 => return Ok(Slot::Bytes(*b"        ")),
+                255 => return Ok(Slot::Missing),
+                code => return Ok(Slot::Number(code as f64 - self.bias)),
+            }
+        }
+    }
+}
+
+/// Read every row of a `.sav` file into `sink`.
+pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
+    let mut r = Reader { inner: BufReader::new(File::open(path)?), little: true };
+    let h = header(&mut r)?;
+    if h.compressed_z || h.compression > 1 {
+        return Err(Error::Other("rows of compressed .zsav files cannot be shown yet".into()));
+    }
+    let kinds: Vec<ColType> = h.vars.iter().map(kind_of).collect();
+    let columns: Vec<(String, ColType)> = h.vars.iter().map(|v| v.name.clone()).zip(kinds.iter().copied()).collect();
+    sink.columns(&columns)?;
+
+    let little = r.little;
+    let mut slots = Slots { r, compressed: h.compression == 1, bias: h.bias, commands: Vec::new() };
+    let mut values = Vec::with_capacity(h.vars.len());
+    'rows: loop {
+        values.clear();
+        for (v, kind) in h.vars.iter().zip(&kinds) {
+            if v.width == 0 {
+                let value = match slots.next()? {
+                    Slot::End => break 'rows,
+                    Slot::Missing => None,
+                    Slot::Number(n) => Some(n),
+                    Slot::Bytes(b) => Some(if little { f64::from_le_bytes(b) } else { f64::from_be_bytes(b) })
+                        .filter(|n| *n != -f64::MAX),
+                };
+                values.push(match (value, kind) {
+                    (None, _) => Value::Null,
+                    (Some(s), ColType::Date) => Value::Date(((s / 86_400.0).floor() as i64 - DAYS_1582_TO_1970) as i32),
+                    (Some(s), ColType::Timestamp) => {
+                        Value::Timestamp(((s - DAYS_1582_TO_1970 as f64 * 86_400.0) * 1_000_000.0) as i64)
+                    }
+                    (Some(n), _) => Value::Float(n),
+                });
+            } else {
+                // Very long strings are split over several segments.
+                let last = v.segments.len() - 1;
+                let mut bytes = Vec::new();
+                for (i, &n) in v.segments.iter().enumerate() {
+                    let mut seg = Vec::with_capacity(n * 8);
+                    for _ in 0..n {
+                        match slots.next()? {
+                            Slot::End => break 'rows,
+                            Slot::Bytes(b) => seg.extend_from_slice(&b),
+                            _ => seg.extend_from_slice(b"        "),
+                        }
+                    }
+                    if i < last {
+                        // SPSS puts 252 bytes in each segment and pads it to
+                        // 255 with spaces; ReadStat fills all 255.
+                        seg.truncate(255);
+                        if seg.len() == 255 && seg[252..].iter().all(|&b| b == b' ') {
+                            seg.truncate(252);
+                        }
+                    }
+                    bytes.extend(seg);
+                }
+                values.push(Value::Text(text(&bytes)));
+            }
+        }
+        sink.row(&values)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::meta::tests::fixture;
+    use crate::rows::Collect;
 
     #[test]
     fn reads_names_labels_and_types() {
@@ -197,5 +374,41 @@ mod tests {
         }
         let m = read(&fixture("funda_long.sav")).unwrap();
         assert_eq!(m.variables[2].label.as_deref(), Some("Total assets"));
+    }
+
+    #[test]
+    fn reads_rows_plain_and_compressed() {
+        for f in ["funda.sav", "funda_long.sav"] {
+            let mut c = Collect::default();
+            rows(&fixture(f), &mut c).unwrap();
+            assert_eq!(c.rows.len(), 5, "{f}");
+            assert_eq!(
+                c.rows[1],
+                [
+                    Value::Text("001045".into()),
+                    Value::Float(2019.0),
+                    Value::Float(200.25),
+                    Value::Float(80.0),
+                    Value::Float(2834.0),
+                    Value::Float(1.0),
+                    Value::Text("AMERICAN AIRLINES".into()),
+                ],
+                "{f}"
+            );
+        }
+        assert!(rows(&fixture("funda_compressed.zsav"), &mut Collect::default()).is_err());
+    }
+
+    #[test]
+    fn reads_dates_missing_and_long_strings() {
+        let mut c = Collect::default();
+        rows(&fixture("dates_long.sav"), &mut c).unwrap();
+        let kinds: Vec<_> = c.columns.iter().map(|c| c.1).collect();
+        assert_eq!(kinds, [ColType::Float, ColType::Date, ColType::Timestamp, ColType::Text, ColType::Float]);
+        assert_eq!(c.rows[0][1], Value::Date(18292));
+        assert_eq!(c.rows[0][2], Value::Timestamp(1_580_473_800_000_000));
+        assert_eq!(c.rows[0][3], Value::Text("x".repeat(300)));
+        assert_eq!(c.rows[1][4], Value::Null);
+        assert_eq!(c.rows[1][3], Value::Text("short".into()));
     }
 }

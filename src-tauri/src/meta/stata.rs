@@ -1,14 +1,17 @@
-//! Variable names, labels and types from Stata `.dta` files.
+//! Stata `.dta` files: variable names, labels and types, and the rows.
 //!
 //! Supports format 113 to 115 (Stata 8 to 12) and 117 to 119 (Stata 13 and
-//! later). Only the header and variable descriptors are read, never the data.
+//! later), including strL values, Stata's missing values and `%td`/`%tc`
+//! dates.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use super::{DataMeta, Variable};
 use crate::error::{Error, Result};
+use crate::rows::{ColType, Sink, Value};
 
 fn bad(msg: impl Into<String>) -> Error {
     Error::Other(format!("not a readable Stata file: {}", msg.into()))
@@ -35,17 +38,7 @@ impl<R: Read + Seek> Reader<R> {
 
     fn uint(&mut self, n: usize) -> Result<u64> {
         let b = self.bytes(n)?;
-        let mut v = 0u64;
-        if self.little {
-            for &x in b.iter().rev() {
-                v = (v << 8) | x as u64;
-            }
-        } else {
-            for &x in &b {
-                v = (v << 8) | x as u64;
-            }
-        }
-        Ok(v)
+        Ok(uint_of(&b, self.little))
     }
 
     fn seek(&mut self, pos: u64) -> Result<()> {
@@ -53,11 +46,29 @@ impl<R: Read + Seek> Reader<R> {
         Ok(())
     }
 
+    fn pos(&mut self) -> Result<u64> {
+        Ok(self.inner.stream_position()?)
+    }
+
     /// `count` fixed-width, nul-terminated strings.
     fn strings(&mut self, count: usize, width: usize, utf8: bool) -> Result<Vec<String>> {
         let buf = self.bytes(count * width)?;
         Ok(buf.chunks(width).map(|c| cstr(c, utf8)).collect())
     }
+}
+
+fn uint_of(b: &[u8], little: bool) -> u64 {
+    let mut v = 0u64;
+    if little {
+        for &x in b.iter().rev() {
+            v = (v << 8) | x as u64;
+        }
+    } else {
+        for &x in b {
+            v = (v << 8) | x as u64;
+        }
+    }
+    v
 }
 
 /// Text up to the first nul byte. Formats before 118 use Latin-1.
@@ -71,40 +82,92 @@ fn cstr(b: &[u8], utf8: bool) -> String {
     }
 }
 
-fn type_name_old(t: u8) -> String {
-    match t {
-        251 => "byte".into(),
-        252 => "int".into(),
-        253 => "long".into(),
-        254 => "float".into(),
-        255 => "double".into(),
-        n => format!("str{n}"),
+/// A storage type, the same in old and new formats.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Ty {
+    Str(usize),
+    StrL,
+    Byte,
+    Int,
+    Long,
+    Float,
+    Double,
+}
+
+impl Ty {
+    fn old(t: u8) -> Ty {
+        match t {
+            251 => Ty::Byte,
+            252 => Ty::Int,
+            253 => Ty::Long,
+            254 => Ty::Float,
+            255 => Ty::Double,
+            n => Ty::Str(n as usize),
+        }
+    }
+
+    fn new(t: u64) -> Ty {
+        match t {
+            32768 => Ty::StrL,
+            65526 => Ty::Double,
+            65527 => Ty::Float,
+            65528 => Ty::Long,
+            65529 => Ty::Int,
+            65530 => Ty::Byte,
+            n => Ty::Str(n as usize),
+        }
+    }
+
+    fn name(self) -> String {
+        match self {
+            Ty::Str(n) => format!("str{n}"),
+            Ty::StrL => "strL".into(),
+            Ty::Byte => "byte".into(),
+            Ty::Int => "int".into(),
+            Ty::Long => "long".into(),
+            Ty::Float => "float".into(),
+            Ty::Double => "double".into(),
+        }
+    }
+
+    fn width(self) -> usize {
+        match self {
+            Ty::Str(n) => n,
+            Ty::StrL => 8,
+            Ty::Byte => 1,
+            Ty::Int => 2,
+            Ty::Long | Ty::Float => 4,
+            Ty::Double => 8,
+        }
     }
 }
 
-fn type_name_new(t: u64) -> String {
-    match t {
-        32768 => "strL".into(),
-        65526 => "double".into(),
-        65527 => "float".into(),
-        65528 => "long".into(),
-        65529 => "int".into(),
-        65530 => "byte".into(),
-        n => format!("str{n}"),
-    }
+struct Header {
+    release: u32,
+    little: bool,
+    rows: u64,
+    label: String,
+    names: Vec<String>,
+    types: Vec<Ty>,
+    formats: Vec<String>,
+    labels: Vec<String>,
+    utf8: bool,
+    /// Where the first record starts.
+    data: u64,
+    /// Where strL values are stored (format 117 and later).
+    strls: Option<u64>,
 }
 
-pub fn read(path: &Path) -> Result<DataMeta> {
-    let mut r = Reader { inner: BufReader::new(File::open(path)?), little: true };
+fn header<R: Read + Seek>(r: &mut Reader<R>) -> Result<Header> {
     let first = r.bytes(1)?[0];
     if first == b'<' {
-        read_xml(&mut r)
+        header_xml(r)
     } else {
-        read_old(&mut r, first)
+        header_old(r, first)
     }
 }
 
-fn read_old<R: Read + Seek>(r: &mut Reader<R>, release: u8) -> Result<DataMeta> {
+fn header_old<R: Read + Seek>(r: &mut Reader<R>, release: u8) -> Result<Header> {
     if !(113..=115).contains(&release) {
         return Err(bad(format!("format {release} is not supported")));
     }
@@ -118,20 +181,28 @@ fn read_old<R: Read + Seek>(r: &mut Reader<R>, release: u8) -> Result<DataMeta> 
     let n = r.uint(4)?;
     let label = cstr(&r.bytes(81)?, false);
     r.bytes(18)?; // timestamp
-    let types = r.bytes(k)?;
+    let types: Vec<Ty> = r.bytes(k)?.into_iter().map(Ty::old).collect();
     let names = r.strings(k, 33, false)?;
     r.bytes(2 * (k + 1))?; // sort order
-    r.bytes(k * if release == 113 { 12 } else { 49 })?; // display formats
+    let formats = r.strings(k, if release == 113 { 12 } else { 49 }, false)?;
     r.bytes(k * 33)?; // value label names
     let labels = r.strings(k, 81, false)?;
-    Ok(meta(release as u32, n, label, names, types.iter().map(|&t| type_name_old(t)), labels))
+    // Expansion fields end with a zero type and length.
+    loop {
+        let ty = r.bytes(1)?[0];
+        let len = r.uint(4)?;
+        if ty == 0 && len == 0 {
+            break;
+        }
+        r.bytes(len as usize)?;
+    }
+    let data = r.pos()?;
+    Ok(Header { release: release as u32, little: r.little, rows: n, label, names, types, formats, labels, utf8: false, data, strls: None })
 }
 
-fn read_xml<R: Read + Seek>(r: &mut Reader<R>) -> Result<DataMeta> {
+fn header_xml<R: Read + Seek>(r: &mut Reader<R>) -> Result<Header> {
     r.expect("stata_dta><header><release>")?;
-    let release: u32 = String::from_utf8_lossy(&r.bytes(3)?)
-        .parse()
-        .map_err(|_| bad("unreadable release"))?;
+    let release: u32 = String::from_utf8_lossy(&r.bytes(3)?).parse().map_err(|_| bad("unreadable release"))?;
     if !(117..=119).contains(&release) {
         return Err(bad(format!("format {release} is not supported")));
     }
@@ -158,54 +229,158 @@ fn read_xml<R: Read + Seek>(r: &mut Reader<R>) -> Result<DataMeta> {
         *m = r.uint(8)?;
     }
 
-    let name_width = if utf8 { 129 } else { 33 };
-    let label_width = if utf8 { 321 } else { 81 };
-
     r.seek(map[2])?;
     r.expect("<variable_types>")?;
     let mut types = Vec::with_capacity(k);
     for _ in 0..k {
-        types.push(type_name_new(r.uint(2)?));
+        types.push(Ty::new(r.uint(2)?));
     }
     r.seek(map[3])?;
     r.expect("<varnames>")?;
-    let names = r.strings(k, name_width, utf8)?;
+    let names = r.strings(k, if utf8 { 129 } else { 33 }, utf8)?;
+    r.seek(map[5])?;
+    r.expect("<formats>")?;
+    let formats = r.strings(k, if utf8 { 57 } else { 49 }, utf8)?;
     r.seek(map[7])?;
     r.expect("<variable_labels>")?;
-    let labels = r.strings(k, label_width, utf8)?;
-    Ok(meta(release, n, label, names, types.into_iter(), labels))
+    let labels = r.strings(k, if utf8 { 321 } else { 81 }, utf8)?;
+    Ok(Header {
+        release,
+        little: r.little,
+        rows: n,
+        label,
+        names,
+        types,
+        formats,
+        labels,
+        utf8,
+        data: map[9] + "<data>".len() as u64,
+        strls: Some(map[10]),
+    })
 }
 
-fn meta(
-    release: u32,
-    rows: u64,
-    label: String,
-    names: Vec<String>,
-    types: impl Iterator<Item = String>,
-    labels: Vec<String>,
-) -> DataMeta {
-    let variables = names
+pub fn read(path: &Path) -> Result<DataMeta> {
+    let mut r = Reader { inner: BufReader::new(File::open(path)?), little: true };
+    let h = header(&mut r)?;
+    let variables = h
+        .names
         .into_iter()
-        .zip(types)
-        .zip(labels)
-        .map(|((name, dtype), label)| Variable {
-            name,
-            dtype,
-            label: Some(label).filter(|l| !l.is_empty()),
-        })
+        .zip(h.types)
+        .zip(h.labels)
+        .map(|((name, ty), label)| Variable { name, dtype: ty.name(), label: Some(label).filter(|l| !l.is_empty()) })
         .collect();
-    DataMeta {
-        format: format!("Stata (format {release})"),
-        rows: Some(rows),
-        label: Some(label).filter(|l| !l.is_empty()),
+    Ok(DataMeta {
+        format: format!("Stata (format {})", h.release),
+        rows: Some(h.rows),
+        label: Some(h.label).filter(|l| !l.is_empty()),
         variables,
+    })
+}
+
+/// Days from 1960-01-01, Stata's origin, to 1970-01-01.
+const DAYS_1960_TO_1970: i64 = 3653;
+
+/// How a numeric column is shown, from its display format.
+fn kind_of(ty: Ty, format: &str) -> ColType {
+    let f = format.trim_start_matches('%').trim_start_matches('-');
+    match ty {
+        Ty::Str(_) | Ty::StrL => ColType::Text,
+        _ if f.starts_with("td") || f.starts_with('d') => ColType::Date,
+        _ if f.starts_with("tc") || f.starts_with("tC") => ColType::Timestamp,
+        Ty::Byte | Ty::Int | Ty::Long => ColType::Int,
+        Ty::Float | Ty::Double => ColType::Float,
     }
+}
+
+/// strL values by their (variable, observation) key.
+fn read_strls<R: Read + Seek>(r: &mut Reader<R>, at: u64, release: u32, utf8: bool) -> Result<HashMap<(u64, u64), String>> {
+    let mut out = HashMap::new();
+    r.seek(at)?;
+    r.expect("<strls>")?;
+    loop {
+        let tag = r.bytes(3)?;
+        if tag != b"GSO" {
+            break; // "</s" of </strls>
+        }
+        let v = r.uint(4)?;
+        let o = r.uint(if release == 117 { 4 } else { 8 })?;
+        let t = r.bytes(1)?[0];
+        let len = r.uint(4)? as usize;
+        let data = r.bytes(len)?;
+        // Type 130 is text ending in a nul; 129 is binary.
+        let text = if t == 130 { cstr(&data, utf8) } else { String::from_utf8_lossy(&data).into_owned() };
+        out.insert((v, o), text);
+    }
+    Ok(out)
+}
+
+/// Read every row into `sink`.
+pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
+    let mut r = Reader { inner: BufReader::new(File::open(path)?), little: true };
+    let h = header(&mut r)?;
+    let kinds: Vec<ColType> = h.types.iter().zip(&h.formats).map(|(t, f)| kind_of(*t, f)).collect();
+    let columns: Vec<(String, ColType)> = h.names.iter().cloned().zip(kinds.iter().copied()).collect();
+    sink.columns(&columns)?;
+
+    let strls = match (h.strls, h.types.contains(&Ty::StrL)) {
+        (Some(at), true) => read_strls(&mut r, at, h.release, h.utf8)?,
+        _ => HashMap::new(),
+    };
+    r.seek(h.data)?;
+    let width: usize = h.types.iter().map(|t| t.width()).sum();
+    let little = h.little;
+    let mut record = vec![0u8; width];
+    let mut values = Vec::with_capacity(h.types.len());
+    for _ in 0..h.rows {
+        r.inner.read_exact(&mut record)?;
+        values.clear();
+        let mut at = 0;
+        for (ty, kind) in h.types.iter().zip(&kinds) {
+            let b = &record[at..at + ty.width()];
+            at += ty.width();
+            let number = match ty {
+                Ty::Str(_) => {
+                    values.push(Value::Text(cstr(b, h.utf8)));
+                    continue;
+                }
+                Ty::StrL => {
+                    let (v, o) = match h.release {
+                        117 => (uint_of(&b[..4], little), uint_of(&b[4..], little)),
+                        118 => (uint_of(&b[..2], little), uint_of(&b[2..], little)),
+                        _ => (uint_of(&b[..3], little), uint_of(&b[3..], little)),
+                    };
+                    values.push(if v == 0 && o == 0 {
+                        Value::Text(String::new())
+                    } else {
+                        strls.get(&(v, o)).map(|s| Value::Text(s.clone())).unwrap_or(Value::Null)
+                    });
+                    continue;
+                }
+                // Values above these limits are Stata's missing values . and .a to .z
+                Ty::Byte => Some(b[0] as i8 as f64).filter(|v| *v <= 100.0),
+                Ty::Int => Some(uint_of(b, little) as u16 as i16 as f64).filter(|v| *v <= 32740.0),
+                Ty::Long => Some(uint_of(b, little) as u32 as i32 as f64).filter(|v| *v <= 2147483620.0),
+                Ty::Float => Some(f32::from_bits(uint_of(b, little) as u32) as f64).filter(|v| *v <= 1.701e38),
+                Ty::Double => Some(f64::from_bits(uint_of(b, little))).filter(|v| *v <= 8.988e307),
+            };
+            values.push(match (number, kind) {
+                (None, _) => Value::Null,
+                (Some(v), ColType::Date) => Value::Date((v as i64 - DAYS_1960_TO_1970) as i32),
+                (Some(v), ColType::Timestamp) => Value::Timestamp((v as i64 - DAYS_1960_TO_1970 * 86_400_000) * 1000),
+                (Some(v), ColType::Int) => Value::Int(v as i64),
+                (Some(v), _) => Value::Float(v),
+            });
+        }
+        sink.row(&values)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::meta::tests::fixture;
+    use crate::rows::Collect;
 
     #[test]
     fn reads_every_supported_format() {
@@ -231,5 +406,43 @@ mod tests {
     #[test]
     fn rejects_other_files() {
         assert!(read(&fixture("crsp.xlsx")).is_err());
+    }
+
+    #[test]
+    fn reads_rows_of_every_format() {
+        for v in [114, 117, 118, 119] {
+            let mut c = Collect::default();
+            rows(&fixture(&format!("funda_v{v}.dta")), &mut c).unwrap();
+            assert_eq!(c.rows.len(), 5, "v{v}");
+            assert_eq!(
+                c.rows[1],
+                [
+                    Value::Text("001045".into()),
+                    Value::Int(2019),
+                    Value::Float(200.25),
+                    Value::Float(80.0),
+                    Value::Int(2834),
+                    Value::Int(1),
+                    Value::Text("AMERICAN AIRLINES".into()),
+                ],
+                "v{v}"
+            );
+        }
+    }
+
+    #[test]
+    fn reads_strls_dates_and_missing_values() {
+        for v in [117, 118, 119] {
+            let mut c = Collect::default();
+            rows(&fixture(&format!("dates_strl_v{v}.dta")), &mut c).unwrap();
+            let kinds: Vec<_> = c.columns.iter().map(|c| c.1).collect();
+            assert_eq!(kinds, [ColType::Int, ColType::Date, ColType::Timestamp, ColType::Text, ColType::Float], "v{v}");
+            // 2020-01-31 is 18292 days after 1970-01-01.
+            assert_eq!(c.rows[0][1], Value::Date(18292), "v{v}");
+            assert_eq!(c.rows[0][2], Value::Timestamp(1_580_473_800_000_000), "v{v}");
+            assert_eq!(c.rows[0][3], Value::Text("A long note that is stored as a strL value".into()), "v{v}");
+            assert_eq!(c.rows[1][4], Value::Null, "v{v}: missing");
+            assert_eq!(c.rows[1][3], Value::Text("short".into()), "v{v}");
+        }
     }
 }

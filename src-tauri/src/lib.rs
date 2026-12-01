@@ -7,6 +7,7 @@ mod index;
 mod jobs;
 mod links;
 mod meta;
+mod rows;
 mod watch;
 
 use std::path::PathBuf;

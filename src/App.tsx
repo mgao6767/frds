@@ -342,8 +342,8 @@ export default function App() {
           {rootError && <p className="error">{rootError}</p>}
           <p>Open a project folder to browse its datasets and code.</p>
           <p className="muted">
-            Previews CSV, TSV, Parquet and JSON files, and indexes the variables of Stata, SPSS and Excel files too.
-            Files are only read, never changed.
+            Opens CSV, TSV, Parquet, JSON, Stata, SPSS and Excel files. Files are only changed when you edit one and
+            save.
           </p>
           <button className="primary" onClick={chooseFolder}>
             Open folder…

@@ -24,6 +24,10 @@ pub enum Format {
     Json,
     /// The result of a query rather than a file.
     Query,
+    /// Formats frds reads itself and loads into DuckDB.
+    Stata,
+    Spss,
+    Excel,
 }
 
 impl Format {
@@ -43,6 +47,9 @@ impl Format {
 pub struct Column {
     pub name: String,
     pub dtype: String,
+    /// The variable label, for formats that have them (Stata, SPSS).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -104,7 +111,7 @@ fn source_with(path: &Path, format: Format, options: &str) -> String {
         Format::Tsv => format!("read_csv({p}, delim='\\t', {options})"),
         Format::Json => format!("read_json_auto({p})"),
         Format::Parquet => format!("read_parquet({p})"),
-        Format::Query => String::new(),
+        Format::Query | Format::Stata | Format::Spss | Format::Excel => String::new(),
     }
 }
 
@@ -253,7 +260,9 @@ impl Engine {
             }
         }
 
-        let format = Format::from_path(path).ok_or_else(|| Error::Unsupported(path.display().to_string()))?;
+        let format = Format::from_path(path)
+            .or_else(|| crate::rows::loadable(path))
+            .ok_or_else(|| Error::Unsupported(path.display().to_string()))?;
         let path_str = path.to_string_lossy();
         let conn = self.connection()?;
         let closes_before = self.close_count(path);
@@ -308,6 +317,14 @@ impl Engine {
                 table
             }
             Format::Parquet => source_sql(path, format),
+            Format::Stata | Format::Spss | Format::Excel => {
+                let table = self.fresh_table_name();
+                if let Err(e) = crate::rows::load(&conn, &table, path) {
+                    drop_relation(&conn, &table);
+                    return Err(e);
+                }
+                table
+            }
             Format::Query => return Err(Error::Unsupported(path.display().to_string())),
         };
 
@@ -315,13 +332,20 @@ impl Engine {
             let n: i64 = conn.query_row(&format!("SELECT count(*) FROM {relation}"), [], |r| r.get(0))?;
             Ok((columns, n))
         });
-        let (columns, row_count) = match summary {
+        let (mut columns, row_count) = match summary {
             Ok(x) => x,
             Err(e) => {
                 drop_relation(&conn, &relation);
                 return Err(e);
             }
         };
+        if matches!(format, Format::Stata | Format::Spss) {
+            if let Ok(m) = crate::meta::read(path, &conn) {
+                for (c, v) in columns.iter_mut().zip(m.variables) {
+                    c.label = v.label;
+                }
+            }
+        }
 
         let info = DatasetInfo {
             path: path_str.into_owned(),
@@ -505,7 +529,7 @@ impl Engine {
 pub(crate) fn describe(conn: &Connection, relation: &str) -> Result<Vec<Column>> {
     let mut stmt = conn.prepare(&format!("DESCRIBE SELECT * FROM {relation}"))?;
     let cols = stmt
-        .query_map([], |r| Ok(Column { name: r.get(0)?, dtype: r.get(1)? }))?
+        .query_map([], |r| Ok(Column { name: r.get(0)?, dtype: r.get(1)?, label: None }))?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     Ok(cols)
 }
@@ -558,7 +582,7 @@ mod tests {
             Format::Tsv => "FORMAT csv, DELIMITER '\\t', HEADER",
             Format::Json => "FORMAT json",
             Format::Csv => "FORMAT csv, HEADER",
-            Format::Query => unreachable!(),
+            Format::Query | Format::Stata | Format::Spss | Format::Excel => unreachable!(),
         };
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(&format!(
@@ -813,5 +837,34 @@ mod query_safety {
         });
         let rows = rx.recv_timeout(Duration::from_secs(30)).expect("query did not return").unwrap();
         assert_eq!(rows[0], [Some("30000".to_string()), Some("29999".to_string())]);
+    }
+}
+#[cfg(test)]
+mod loaded_formats {
+    use super::*;
+
+    #[test]
+    fn opens_stata_spss_and_excel() {
+        let e = Engine::new(&std::env::temp_dir().join("frds-test-spill")).unwrap();
+        let fx = |n: &str| crate::meta::tests::fixture(n);
+        for (file, format, rows) in [
+            ("funda_v118.dta", Format::Stata, 5),
+            ("dates_strl_v118.dta", Format::Stata, 2),
+            ("funda_long.sav", Format::Spss, 5),
+            ("dates_long.sav", Format::Spss, 2),
+            ("crsp.xlsx", Format::Excel, 4),
+        ] {
+            let info = e.open(&fx(file)).unwrap();
+            assert_eq!((info.format, info.row_count), (format, rows), "{file}");
+        }
+        let info = e.open(&fx("funda_v118.dta")).unwrap();
+        assert_eq!(info.columns[1].label.as_deref(), Some("Fiscal year"));
+        let r = e.rows(&fx("dates_strl_v118.dta"), 0, 1).unwrap();
+        assert_eq!(r[0][1].as_deref(), Some("2020-01-31"));
+        assert_eq!(r[0][2].as_deref(), Some("2020-01-31 12:30:00"));
+        let stats = e.stats(&fx("funda_v118.dta")).unwrap();
+        assert_eq!(stats.iter().find(|s| s.name == "fyear").unwrap().max.as_deref(), Some("2021"));
+        let v = e.view(&fx("crsp.xlsx"), Some("ret > 0.015"), None).unwrap();
+        assert_eq!(v.row_count, 2);
     }
 }

@@ -52,7 +52,9 @@ export default function SchemaPanel({ info, root, onOpenScript }: Props) {
   }, [info.path]);
 
   const f = filter.trim().toLowerCase();
-  const cols = info.columns.filter((c) => !f || c.name.toLowerCase().includes(f));
+  const cols = info.columns.filter(
+    (c) => !f || c.name.toLowerCase().includes(f) || (c.label ?? "").toLowerCase().includes(f),
+  );
 
   return (
     <aside className="schema">
@@ -82,6 +84,7 @@ export default function SchemaPanel({ info, root, onOpenScript }: Props) {
                 <span className="col-name" title={c.name}>{c.name}</span>
                 <span className="col-type">{c.dtype}</span>
               </div>
+              {c.label && <div className="schema-label">{c.label}</div>}
               {s && (
                 <div className="schema-sub muted">
                   {missing !== null && missing > 0 ? `${missing.toFixed(1)}% missing` : "no missing"}

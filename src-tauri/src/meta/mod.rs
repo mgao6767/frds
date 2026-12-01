@@ -1,9 +1,9 @@
 //! Dataset metadata: variable names, labels and types, read from file headers
 //! without loading the data.
 
-mod excel;
-mod spss;
-mod stata;
+pub(crate) mod excel;
+pub(crate) mod spss;
+pub(crate) mod stata;
 
 use std::path::Path;
 
@@ -83,7 +83,7 @@ fn read_with_duckdb(path: &Path, format: Format, duck: &Connection) -> Result<Da
         Format::Tsv => "TSV",
         Format::Parquet => "Parquet",
         Format::Json => "JSON",
-        Format::Query => "Query",
+        Format::Query | Format::Stata | Format::Spss | Format::Excel => "Other",
     };
     Ok(DataMeta { format: name.into(), rows, label: None, variables })
 }

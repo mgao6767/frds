@@ -16,11 +16,13 @@ export interface Entry {
 export interface Column {
   name: string;
   dtype: string;
+  /** The variable label, for Stata and SPSS files. */
+  label?: string;
 }
 
 export interface DatasetInfo {
   path: string;
-  format: "csv" | "tsv" | "parquet" | "json" | "query";
+  format: "csv" | "tsv" | "parquet" | "json" | "query" | "stata" | "spss" | "excel";
   rowCount: number;
   columns: Column[];
   fileSize: number;
@@ -128,7 +130,7 @@ export const datasetMeta = (path: string) => invoke<DataMeta>("dataset_meta", { 
 export const onIndexProgress = (f: (p: IndexProgress) => void) =>
   listen<IndexProgress>("index-progress", (e) => f(e.payload));
 
-const PREVIEWABLE = /\.(csv|tsv|tab|parquet|pq|json|jsonl|ndjson)$/i;
+const PREVIEWABLE = /\.(csv|tsv|tab|parquet|pq|json|jsonl|ndjson|dta|sav|xlsx|xlsm|xls|xlsb|ods)$/i;
 
 /** An entry for a dataset path found by search rather than in the file tree. */
 export function datasetEntry(path: string): Entry {

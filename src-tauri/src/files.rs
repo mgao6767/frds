@@ -73,7 +73,7 @@ pub fn list_dir(dir: &Path) -> Result<Vec<Entry>> {
         let meta = item.metadata().ok();
         entries.push(Entry {
             kind: kind_of(&path),
-            previewable: Format::from_path(&path).is_some(),
+            previewable: Format::from_path(&path).is_some() || crate::rows::loadable(&path).is_some(),
             size: meta.as_ref().map(|m| m.len()).unwrap_or(0),
             modified: meta
                 .and_then(|m| m.modified().ok())

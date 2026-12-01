@@ -1039,3 +1039,9 @@ button.primary.small {
 .dup .io-path {
   display: block;
 }
+
+.schema-label {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 1px;
+}
