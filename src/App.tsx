@@ -376,10 +376,12 @@ export default function App() {
     // navigate the window away from the app. The event's path is searched so
     // that links inside a plugin's shadow root are caught too.
     const link = (e: MouseEvent) => {
+      // <area> in image maps and SVG <a> are links too.
       const a = e
         .composedPath()
-        .find((n): n is HTMLAnchorElement => n instanceof HTMLAnchorElement && n.hasAttribute("href"));
-      if (a && !a.getAttribute("href")!.startsWith("#")) e.preventDefault();
+        .find((n): n is Element => n instanceof Element && (n.matches("a[href], area[href]") || (n instanceof SVGAElement && !!n.href.baseVal)));
+      const href = a instanceof SVGAElement ? a.href.baseVal : a?.getAttribute("href");
+      if (href && !href.startsWith("#")) e.preventDefault();
     };
     window.addEventListener("click", link, true);
     window.addEventListener("auxclick", link, true);

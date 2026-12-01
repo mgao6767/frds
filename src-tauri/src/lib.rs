@@ -49,6 +49,21 @@ where
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| Error::Other(e.to_string()))?
 }
 
+/// Whether the window may go to `url`. Only the app's own pages qualify, so
+/// a link in a document can never take the window to a website.
+fn stays_in_app(url: &tauri::Url) -> bool {
+    match url.scheme() {
+        "tauri" | "frds-plugin" | "about" | "data" | "blob" => true,
+        // Windows serves the app from http://tauri.localhost; development
+        // builds from the Vite server on localhost.
+        "http" | "https" => match url.host_str() {
+            Some(h) => h == "tauri.localhost" || h == "frds-plugin.localhost" || (cfg!(debug_assertions) && h == "localhost"),
+            None => false,
+        },
+        _ => false,
+    }
+}
+
 impl App {
     fn gate(&self, path: &Path, allow: bool) -> Result<()> {
         cloud::check_read(path, self.settings.get().cloud_files, allow)
@@ -685,6 +700,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri::plugin::Builder::<tauri::Wry>::new("stay-in-app").on_navigation(|_, url| stays_in_app(url)).build())
         .register_uri_scheme_protocol("frds-plugin", |ctx, request| serve_plugin(ctx.app_handle(), &request))
         .setup(move |app| {
             // FRDS_DATA_DIR keeps test runs away from a user's real data.
@@ -788,5 +804,21 @@ mod version_tests {
         let pkg = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../package.json")).unwrap();
         let v: serde_json::Value = serde_json::from_str(&pkg).unwrap();
         assert_eq!(v["version"].as_str(), Some(env!("CARGO_PKG_VERSION")));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_stays_in_the_app() {
+        let ok = |u: &str| stays_in_app(&tauri::Url::parse(u).unwrap());
+        assert!(ok("http://tauri.localhost/index.html"));
+        assert!(ok("tauri://localhost/"));
+        assert!(ok("http://frds-plugin.localhost/pdf/index.js"));
+        assert!(!ok("https://example.com/"));
+        assert!(!ok("http://tauri.localhost.example.com/"));
+        assert!(!ok("file:///C:/Windows/"));
     }
 }
