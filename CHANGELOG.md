@@ -17,6 +17,9 @@ frds follows [semantic versioning](https://semver.org). The version is set in `p
 - Plugins: viewers and highlighting ship as plugins that can be updated without reinstalling. Shipped: PDF viewer, syntax highlighting (Stata, SAS, Python, R, SQL, Julia, MATLAB, LaTeX, shell and PowerShell), Markdown, Jupyter notebooks and images.
 - Highlighting uses highlight.js's grammars in place of frds's own rules, so each language is coloured as an established, maintained grammar reads it.
 - The right-hand panels of scripts and lineage are laid out like the side bar: section headings that fold away (remembered), and files shown with their icon, name, folder and line.
+- Quarto (.qmd) and R Markdown (.Rmd) files are searched as text and shown like Markdown: the YAML header as a title line, code chunks as coloured code in their language, and callouts as boxes. The code is shown, not run; Quarto or R would be needed to run it. The index is rebuilt once to add them.
+- Markdown fills the pane instead of stopping at a fixed width.
+- Tabs and files can be dragged with the mouse on Windows: the window's own drag and drop was off while Tauri handled dropping files from Explorer, which frds does not use. Files dropped from Explorer are refused.
 - The app icon is sharp in the taskbar: the window used the 16-pixel image from the icon file, enlarged.
 - The version is shown in the window title.
 - Right-click menus on files, folders, tabs and search results: open to the side, show in lineage, query a file, reveal in File Explorer, open in the default app (only for data, documents and images; other types could run code), copy paths.

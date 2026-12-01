@@ -39,7 +39,6 @@ const EXTENSIONS: Record<string, Lang> = {
   py: "python",
   ipynb: "python",
   r: "r",
-  rmd: "r",
   sql: "sql",
   jl: "julia",
   m: "matlab",

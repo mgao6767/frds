@@ -15,3 +15,9 @@ export const IMAGE: Words<(what: string) => string> = {
   en: (what) => `[image: ${what}]`,
   "zh-CN": (what) => `[图片：${what}]`,
 };
+
+/** Headings of Quarto callouts without their own title. */
+export const CALLOUT: Words<Record<string, string>> = {
+  en: { note: "Note", tip: "Tip", warning: "Warning", important: "Important", caution: "Caution" },
+  "zh-CN": { note: "注意", tip: "提示", warning: "警告", important: "重要", caution: "小心" },
+};

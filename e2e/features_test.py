@@ -94,6 +94,9 @@ def main(exe, scratch):
 <h1>Regression table</h1><table><tr><td>beta</td><td>0.42</td></tr></table>
 <script>window.__pwned = 1</script><img src="x" onerror="window.__pwned = 2">
 <a href="https://example.invalid/">vendor</a></body></html>""")
+    with open(os.path.join(shared, "report.qmd"), "w", encoding="utf-8") as f:
+        f.write('---\ntitle: "Leverage report"\nauthor:\n  - name: A. Author\ndate: 2026-01-01\n---\n\n## Data\n\n'
+                '::: {.callout-note}\nRead from `raw/crsp_msf.csv`.\n:::\n\n```{python}\n#| echo: false\nimport pandas as pd\n```\n')
     with open(os.path.join(shared, "master.do"), "w") as f:
         f.write('global root "C:/somewhere/else"\nuse "$base/raw/crsp_msf.csv", clear\nuse "$base/raw/funda.dta", clear\n')
 
@@ -434,6 +437,15 @@ def run(app, demo, shared):
     app.wait("[...document.querySelectorAll('.hit strong')].some(s => s.innerText === 'crsp_msf.csv')", 20)
     app.js("[...document.querySelectorAll('.hit')].find(h => h.querySelector('strong').innerText === 'crsp_msf.csv').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))")
     c("opening a dataset marks the matching column", app.wait("[...document.querySelectorAll('.tab-body:not([hidden]) .schema-item.found .col-name')].some(n => n.innerText === 'permno')", 20))
+
+    # Quarto: the text formatted and the code shown, without running anything.
+    tree_click(app, "report.qmd", double=True)
+    qmd = "document.querySelector('.tab-body:not([hidden]) .fx-prose')"
+    c("a Quarto file is shown formatted", app.wait(f"{qmd}?.querySelector('.fx-front h1')?.innerText === 'Leverage report'", 20))
+    c("with its callouts", app.wait(f"{qmd}.querySelector('.fx-callout-note .fx-callout-title')?.innerText === 'Note'"))
+    c("and its code chunks coloured as code", app.wait(f"[...{qmd}.querySelectorAll('.fx-code .tok-keyword')].some(k => k.innerText === 'import')"))
+    c("and says the code was not run", app.wait(f"/not run/.test({qmd}.querySelector('.fx-notice')?.innerText || '')"))
+    c("Markdown fills the pane", app.js(f"{qmd}.querySelector('h2').getBoundingClientRect().width > 900"))
 
     # HTML, rendered without its scripts.
     tree_click(app, "report.html", double=True)

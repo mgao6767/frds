@@ -4,7 +4,7 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import type { Token, ViewerContext } from "../../src/plugins/types";
-import { IMAGE, wordsFor } from "./words";
+import { CALLOUT, IMAGE, wordsFor } from "./words";
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -37,7 +37,24 @@ export function codeLines(ctx: ViewerContext, text: string, language: string): H
   });
 }
 
-const LANGS: Record<string, string> = { py: "python", python: "python", r: "r", stata: "stata", sql: "sql", julia: "julia", jl: "julia", tex: "tex", latex: "tex", sh: "shell", bash: "shell", shell: "shell" };
+const LANGS: Record<string, string> = {
+  py: "python",
+  python: "python",
+  r: "r",
+  stata: "stata",
+  sas: "sas",
+  sql: "sql",
+  julia: "julia",
+  jl: "julia",
+  matlab: "matlab",
+  tex: "tex",
+  latex: "tex",
+  sh: "shell",
+  bash: "shell",
+  shell: "shell",
+  powershell: "powershell",
+  ps1: "powershell",
+};
 
 /**
  * Markdown as safe HTML: scripts, event handlers and remote images are
@@ -62,6 +79,11 @@ export function markdown(ctx: ViewerContext, source: string): DocumentFragment {
     if (!/^data:image\//.test(img.getAttribute("src") ?? "")) {
       img.replaceWith(el("span", "fx-muted", wordsFor(ctx, IMAGE)(img.getAttribute("alt") || img.getAttribute("src") || "")));
     }
+  });
+  // Quarto callouts: a heading of their own title, or of their kind.
+  frag.querySelectorAll<HTMLElement>(".fx-callout").forEach((box) => {
+    const kind = /fx-callout-(\w+)/.exec(box.className)?.[1] ?? "note";
+    box.prepend(el("div", "fx-callout-title", box.dataset.title || wordsFor(ctx, CALLOUT)[kind] || kind));
   });
   frag.querySelectorAll("a").forEach((a) => {
     a.setAttribute("title", a.getAttribute("href") ?? "");
@@ -107,7 +129,7 @@ export function markWords(root: HTMLElement, words: string[]): number {
 
 export const PROSE_CSS = `
 mark.fx-find { background: color-mix(in srgb, var(--accent) 35%, transparent); color: inherit; border-radius: 2px; }
-.fx-prose { padding: 16px 24px 40px; max-width: 860px; line-height: 1.55; color: var(--fg); user-select: text; }
+.fx-prose { padding: 16px 28px 40px; line-height: 1.55; color: var(--fg); user-select: text; }
 .fx-prose h1, .fx-prose h2 { border-bottom: 1px solid var(--border); padding-bottom: 4px; }
 .fx-prose code { font-family: ui-monospace, Consolas, monospace; font-size: 0.92em; background: var(--bg-alt); padding: 1px 4px; border-radius: 4px; }
 .fx-prose table { border-collapse: collapse; }
@@ -117,4 +139,102 @@ mark.fx-find { background: color-mix(in srgb, var(--accent) 35%, transparent); c
 .fx-code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; background: var(--bg-alt); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; overflow-x: auto; white-space: pre; margin: 8px 0; user-select: text; }
 .fx-line { min-height: 1.4em; line-height: 1.4em; }
 .fx-muted { color: var(--muted); }
+.fx-callout { margin: 12px 0; padding: 6px 14px; border-left: 4px solid var(--accent); background: var(--bg-alt); border-radius: 4px; }
+.fx-callout-tip { border-left-color: var(--badge-data); }
+.fx-callout-warning, .fx-callout-caution { border-left-color: #d97706; }
+.fx-callout-important { border-left-color: var(--error); }
+.fx-callout-title { font-weight: 600; margin: 4px 0; }
+.fx-front { border-bottom: 1px solid var(--border); margin-bottom: 12px; padding-bottom: 8px; }
+.fx-front h1 { border: 0; margin: 8px 0 2px; }
+.fx-front .fx-subtitle { font-size: 1.15em; margin: 0 0 4px; }
+.fx-notice { font-size: 12px; color: var(--muted); background: var(--bg-alt); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; margin-bottom: 12px; }
 `;
+
+/** The front matter of a Quarto or R Markdown file that is shown. */
+export interface FrontMatter {
+  title?: string;
+  subtitle?: string;
+  /** Author and date, as written. */
+  byline: string[];
+}
+
+/** Read the simple `key: value` lines of a YAML header. */
+function frontMatter(yaml: string): FrontMatter {
+  const get = (key: string) => {
+    const m = new RegExp(`^${key}:\\s*(.+)$`, "m").exec(yaml);
+    const v = m?.[1].trim().replace(/^(["'])(.*)\1$/, "$2");
+    return v && v !== "|" && v !== ">" ? v : undefined;
+  };
+  // `author:` may be a list of names.
+  let author = get("author");
+  if (!author) {
+    const list = /^author:\s*\n((?:[ \t]+-.*\n?)+)/m.exec(yaml);
+    author = list?.[1]
+      .split("\n")
+      .map((l) => /^\s*-\s*(?:name:\s*)?(.+)$/.exec(l)?.[1].replace(/^(["'])(.*)\1$/, "$2"))
+      .filter(Boolean)
+      .join(", ");
+  }
+  return { title: get("title"), subtitle: get("subtitle"), byline: [author, get("date")].filter((x): x is string => !!x) };
+}
+
+const CALLOUTS = ["note", "tip", "warning", "important", "caution"];
+
+/**
+ * Quarto (.qmd) and R Markdown (.Rmd) as plain Markdown, without running
+ * anything: the YAML header is taken off and returned, code chunks such as
+ * ```{python} become code blocks in their language, `:::` blocks become
+ * divs (callouts are marked as such), and shortcodes are shown as code.
+ */
+export function literate(source: string): { body: string; front: FrontMatter | null } {
+  let front: FrontMatter | null = null;
+  let text = source.replace(/\r\n/g, "\n");
+  const head = /^---\n([\s\S]*?)\n(?:---|\.\.\.)\s*(?:\n|$)/.exec(text);
+  if (head) {
+    front = frontMatter(head[1]);
+    text = text.slice(head[0].length);
+  }
+  const out: string[] = [];
+  let fence: string | null = null;
+  for (const line of text.split("\n")) {
+    if (fence) {
+      out.push(line);
+      if (line.trim().startsWith(fence) && line.trim().replace(/[`~]/g, "") === "") fence = null;
+      continue;
+    }
+    const chunk = /^(\s*)(`{3,}|~{3,})\s*\{\s*([^}]*)\}\s*$/.exec(line);
+    if (chunk) {
+      // {python}, {r setup, echo=FALSE}, {.python} (shown, not run), {=html} (raw).
+      const lang = (chunk[3].split(/[\s,]+/)[0] ?? "").replace(/^[.=]/, "");
+      out.push(`${chunk[1]}${chunk[2]}${lang}`);
+      fence = chunk[2];
+      continue;
+    }
+    const plain = /^(\s*)(`{3,}|~{3,})/.exec(line);
+    if (plain) {
+      out.push(line);
+      fence = plain[2];
+      continue;
+    }
+    const div = /^\s*:{3,}\s*(.*?)\s*$/.exec(line);
+    if (div) {
+      const attrs = div[1].replace(/^\{|\}$/g, "");
+      if (!attrs) {
+        out.push("", "</div>", "");
+        continue;
+      }
+      const type = CALLOUTS.find((c) => new RegExp(`\\.callout-${c}\\b`).test(attrs));
+      const title = /title="([^"]*)"/.exec(attrs)?.[1];
+      const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+      if (type) {
+        out.push("", `<div class="fx-callout fx-callout-${type}" data-title="${esc(title ?? "")}">`, "");
+      } else {
+        out.push("", "<div>", "");
+      }
+      continue;
+    }
+    // {{< include x.qmd >}} and other shortcodes, shown as written.
+    out.push(line.replace(/\{\{<\s*([^>]*?)\s*>\}\}/g, (_, s) => `\`{{< ${s} >}}\``));
+  }
+  return { body: out.join("\n"), front };
+}

@@ -399,10 +399,21 @@ export default function App() {
       const selected = !!window.getSelection()?.toString();
       if (!editable && !selected) e.preventDefault();
     };
+    // Files dragged in from Explorer are refused: the window's own drag and
+    // drop (tabs, the file tree) is for frds's own items.
+    const outsideFiles = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "none";
+    };
     window.addEventListener("keydown", key);
     window.addEventListener("mouseup", mouse);
     window.addEventListener("contextmenu", contextMenu);
+    window.addEventListener("dragover", outsideFiles);
+    window.addEventListener("drop", outsideFiles);
     return () => {
+      window.removeEventListener("dragover", outsideFiles);
+      window.removeEventListener("drop", outsideFiles);
       window.removeEventListener("keydown", key);
       window.removeEventListener("mouseup", mouse);
       window.removeEventListener("contextmenu", contextMenu);
