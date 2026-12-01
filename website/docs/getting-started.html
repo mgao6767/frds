@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Getting started | frds guide</title>
+<meta name="description" content="Open a project in frds: folders, tabs, indexing and settings.">
+<link rel="icon" type="image/png" href="../favicon.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><img src="../img/logo.png" alt="" width="28" height="28">frds</a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="../index.html#features">Features</a>
+      <a href="index.html" aria-current="page">Guide</a>
+      <a href="../download.html">Download</a>
+      <a href="https://github.com/mgao6767/frds">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap docs">
+  <nav class="docs-nav" aria-label="Guide">
+    <h2>Guide</h2>
+    <ul>
+      <li><a href="index.html">Overview</a></li>
+      <li><a href="getting-started.html" aria-current="page">Getting started</a></li>
+      <li><a href="search.html">Search</a></li>
+      <li><a href="datasets.html">Datasets and queries</a></li>
+      <li><a href="lineage.html">Lineage and go to definition</a></li>
+      <li><a href="languages.html">Languages</a></li>
+      <li><a href="plugins.html">Plugins</a></li>
+    </ul>
+  </nav>
+  <main class="docs-main prose">
+<h1>Getting started</h1>
+<p>frds runs on your computer and needs no account. <a href="../download.html">Download it</a>, install it and open it.</p>
+
+<h2>Projects and folders</h2>
+<p>A project in frds is a set of folders, like a media library. The folders can be anywhere: on different drives, or in Dropbox and OneDrive. frds remembers each project and its folders.</p>
+<ul>
+  <li><strong>File ▸ New Project…</strong> starts a project from a folder.</li>
+  <li><strong>File ▸ Add Folder to Project…</strong> adds another folder to the open project.</li>
+  <li><strong>File ▸ Open Project</strong> switches between projects.</li>
+  <li><strong>File ▸ Close Project</strong> returns to the welcome screen, which lists recent projects.</li>
+</ul>
+<p>When frds starts, it picks up the project and tabs you had open. To start on the welcome screen instead, choose <strong>Start fresh</strong> under <strong>Settings ▸ Startup and tabs</strong>.</p>
+<p>You can also start frds on a folder or a file. The installers add "Open with frds" for data files in File Explorer.</p>
+
+<h2>The side bar and tabs</h2>
+<p>The side bar shows each folder of the project as a tree. A single click previews a file in a tab that the next click replaces; a double click keeps it open. A folder opens as a list with sizes, kinds and dates that you can sort.</p>
+<ul>
+  <li><kbd>Alt</kbd>+<kbd>Left</kbd> and <kbd>Alt</kbd>+<kbd>Right</kbd>, or the mouse's side buttons, go back and forward through everything you opened, including closed tabs.</li>
+  <li>Drag tabs to reorder them, into another pane, or to a pane's right edge to split the window into up to three panes.</li>
+  <li>Right-click a file, folder or tab for what you can do with it: open it to the side, show it in lineage, query it, reveal it in File Explorer, or copy its path.</li>
+</ul>
+
+<h2>Indexing</h2>
+<p>When a project opens, frds indexes its folders in the background: file names, the variables of every dataset, and the text of scripts, notebooks, notes and PDFs. The status bar shows how many files, datasets, variables, scripts and papers it found. The index follows changes as they happen. <strong>Index ▸ Rescan Project</strong> (<kbd>F5</kbd>) and a periodic rescan catch anything missed, and indexing can be paused.</p>
+<p>Datasets are read for their headers only while indexing, and a rescan reads again only the files that changed.</p>
+<p>Files that OneDrive, Dropbox or iCloud keep online only are marked with a cloud. frds leaves them out of indexing, and opening one asks first, or not, as set in Settings.</p>
+
+<h2>Settings</h2>
+<p><strong>File ▸ Settings…</strong> covers the theme (light, dark or follow the system), the interface language, what frds does when it starts, what search reads, cloud files and plugins. <strong>Help ▸ About frds</strong> shows the version and licence. <strong>Help ▸ Keyboard Shortcuts</strong> lists the shortcuts.</p>
+
+<h2>Tags and notes</h2>
+<p>Tag any dataset or script and write notes on it, from the bar at the top of the file. Tags and notes are kept with the index in frds's data folder, not in the project, and search finds them (<code>tag:crsp</code>).</p>
+<div class="pager"><a href="index.html">&larr; Overview</a><a href="search.html">Search &rarr;</a></div>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <p>© 2020–2026 Mingze Gao. frds Lite is open source under the MIT licence.</p>
+    <nav aria-label="Footer">
+      <a href="https://github.com/mgao6767/frds">GitHub</a>
+      <a href="../python.html">frds Python package</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

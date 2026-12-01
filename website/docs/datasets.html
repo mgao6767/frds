@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Datasets and queries | frds guide</title>
+<meta name="description" content="Look inside datasets in frds and run SQL over the project's files.">
+<link rel="icon" type="image/png" href="../favicon.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><img src="../img/logo.png" alt="" width="28" height="28">frds</a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="../index.html#features">Features</a>
+      <a href="index.html" aria-current="page">Guide</a>
+      <a href="../download.html">Download</a>
+      <a href="https://github.com/mgao6767/frds">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap docs">
+  <nav class="docs-nav" aria-label="Guide">
+    <h2>Guide</h2>
+    <ul>
+      <li><a href="index.html">Overview</a></li>
+      <li><a href="getting-started.html">Getting started</a></li>
+      <li><a href="search.html">Search</a></li>
+      <li><a href="datasets.html" aria-current="page">Datasets and queries</a></li>
+      <li><a href="lineage.html">Lineage and go to definition</a></li>
+      <li><a href="languages.html">Languages</a></li>
+      <li><a href="plugins.html">Plugins</a></li>
+    </ul>
+  </nav>
+  <main class="docs-main prose">
+<h1>Datasets and queries</h1>
+<figure class="shot"><img src="../img/dataset.png" width="1280" height="780" alt="A CSV file open in frds, with the schema panel on the right."></figure>
+
+<h2>Opening a dataset</h2>
+<p>Click a data file to open it in the grid. These formats open the same way:</p>
+<ul>
+  <li>CSV and TSV, JSON, Parquet and Feather</li>
+  <li>Stata (.dta), SPSS (.sav and .zsav) and SAS (.sas7bdat and .xpt)</li>
+  <li>Excel</li>
+</ul>
+<p>Files with millions of rows open too: the grid fetches only the rows on screen. Stata, SPSS and SAS dates and missing values are read as such. Messy CSV files still open: a column that turns to text halfway down is read as text, and Latin-1 files and files with ragged rows are read with relaxed settings and a note saying so.</p>
+
+<h2>Filter and sort</h2>
+<p>Type a SQL condition in the filter box, such as <code>ret &gt; 0.05 AND ticker = 'IBM'</code>, to show only the rows that match. Click a column header to sort.</p>
+
+<h2>The schema panel</h2>
+<p>The schema panel lists each column's type, missing values, unique count, summary statistics and most common values, and the variable labels of Stata, SPSS and SAS files. <strong>View ▸ Toggle Schema Panel</strong> shows or hides it.</p>
+<p>Above the grid, frds lists the scripts that create the dataset and the scripts that use it. Expand a column to see the script lines that mention it.</p>
+
+<h2>The Query tab</h2>
+<p>The Query tab runs DuckDB SQL over the project's files. Name a file or a glob as a table:</p>
+<pre><code>SELECT * FROM 'raw/crsp_*.parquet'</code></pre>
+<p>or join two files to check merge keys before writing the merge in your own code. Right-click a data file and choose to query it to start from that file. The Query tab is for reading and summarising data, one query at a time.</p>
+<p>Queries and filters hold their results in memory, so very large results need enough RAM.</p>
+<div class="pager"><a href="search.html">&larr; Search</a><a href="lineage.html">Lineage and go to definition &rarr;</a></div>
+  </main>
+</div>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <p>© 2020–2026 Mingze Gao. frds Lite is open source under the MIT licence.</p>
+    <nav aria-label="Footer">
+      <a href="https://github.com/mgao6767/frds">GitHub</a>
+      <a href="../python.html">frds Python package</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

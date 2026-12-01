@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>frds: a file explorer for research projects</title>
+<meta name="description" content="frds is a Windows app for browsing research projects: look inside datasets, search code, notes and papers, and see which scripts read and write which files.">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html"><img src="img/logo.png" alt="" width="28" height="28">frds</a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="#features">Features</a>
+      <a href="docs/index.html">Guide</a>
+      <a href="download.html">Download</a>
+      <a href="https://github.com/mgao6767/frds">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wrap">
+      <h1>A file explorer for research projects</h1>
+      <p class="lead">A research project is a folder of datasets, the scripts that read and write them, and the papers and notes around them. frds lets you look inside the data, search all of it from one box, and see which scripts make which files.</p>
+      <div class="actions">
+        <a class="button primary" href="download.html">Download for Windows</a>
+        <a class="button" href="docs/index.html">Read the guide</a>
+      </div>
+      <p class="note">frds Lite is free and open source. It runs on your computer and needs no account.</p>
+      <figure class="shot">
+        <img src="img/dataset.png" width="1280" height="780" alt="frds showing a CSV file of 200,000 rows in a grid, with the scripts that use it above and a schema panel listing each column's type, missing values and unique count.">
+      </figure>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="wrap">
+      <h2 class="section-title">What it does</h2>
+      <p class="section-intro">frds is for browsing, searching and understanding the files of a research project: data, code, papers and notes, side by side.</p>
+
+      <div class="grid">
+        <div class="card"><h3>Look inside data</h3><p>CSV, TSV, Parquet, JSON, Feather, Stata, SPSS, SAS and Excel files open in one grid, including files with millions of rows. Filter rows with a SQL condition and sort by a column. <a href="docs/datasets.html">More</a></p></div>
+        <div class="card"><h3>Know each column</h3><p>The schema panel lists each column's type, missing values, unique count, summary statistics and most common values, with Stata, SPSS and SAS variable labels.</p></div>
+        <div class="card"><h3>See where it came from</h3><p>Each dataset shows the scripts that create it and the scripts that use it, with the line numbers.</p></div>
+      </div>
+
+      <div class="feature">
+        <div class="feature-text">
+          <h3>Search everything from one box</h3>
+          <p>File names, the variables of every dataset, and the text of scripts, notebooks, notes and PDFs. Choices with counts under the box narrow the results by kind, where the words were found, file type and folder.</p>
+          <p><a href="docs/search.html">Search</a></p>
+        </div>
+        <figure class="shot"><img src="img/search.png" width="1280" height="780" loading="lazy" alt="Search results for leverage, with choices to narrow them by kind, where the word was found and file type."></figure>
+      </div>
+
+      <div class="feature">
+        <div class="feature-text">
+          <h3>See how code and data connect</h3>
+          <p>frds reads Stata, Python, notebooks, R, SQL, Julia and LaTeX files and finds the files they read and write. The Lineage tab draws what leads to a file and what follows from it, and says how many scripts and outputs a change would affect.</p>
+          <p><a href="docs/lineage.html">Lineage and go to definition</a></p>
+        </div>
+        <figure class="shot"><img src="img/lineage.png" width="1280" height="780" loading="lazy" alt="The lineage graph centred on a Python script, with the three files it reads on the left and the file it writes on the right."></figure>
+      </div>
+
+      <div class="feature">
+        <div class="feature-text">
+          <h3>Read scripts in context</h3>
+          <p>Scripts are colour-coded and list what they read, what they write and the columns they set. Ctrl+click a name, or press F12, to go to where it is defined.</p>
+          <p><a href="docs/lineage.html#definition">Go to definition</a></p>
+        </div>
+        <figure class="shot"><img src="img/script.png" width="1280" height="780" loading="lazy" alt="A Stata do-file in frds, with the files it reads and writes and the column it sets listed beside the code."></figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="section-soft">
+    <div class="wrap">
+      <h2 class="section-title">And more</h2>
+      <div class="grid">
+        <div class="card"><h3>Query tab</h3><p>Run DuckDB SQL over the project's files, such as <code>SELECT * FROM 'raw/crsp_*.parquet'</code>, or join two files to check merge keys.</p></div>
+        <div class="card"><h3>Projects of many folders</h3><p>A project is a set of folders on any drive, or in Dropbox and OneDrive. frds remembers them and indexes them in the background.</p></div>
+        <div class="card"><h3>Path variables</h3><p>Tell frds what <code>$root</code> stands for on your computer and links built from it resolve. frds suggests a value from the files that exist.</p></div>
+        <div class="card"><h3>Tags and notes</h3><p>Tag any dataset or script and write notes on it. Search finds them too.</p></div>
+        <div class="card"><h3>Papers and notebooks</h3><p>PDFs open with pages, zoom and find. Notebooks show their cells and saved outputs. Markdown, Quarto and R Markdown are formatted.</p></div>
+        <div class="card"><h3>English and 简体中文</h3><p>The window, menus and messages follow the computer's language, or the one chosen in Settings.</p></div>
+        <div class="card"><h3>Plugins</h3><p>Viewers and syntax highlighting are plugins that can be updated without reinstalling frds.</p></div>
+        <div class="card"><h3>Jobs in the status bar</h3><p>Python, Stata, R and Julia jobs running in the project show with their run time and memory, and a notification says when one finishes.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="editions">
+    <div class="wrap">
+      <h2 class="section-title">frds Lite and frds Pro</h2>
+      <p class="section-intro">frds Lite is what you can download today. frds Pro is planned for later.</p>
+      <div class="plans">
+        <div class="plan current">
+          <h3>frds Lite</h3>
+          <p class="tag">Free and open source, MIT licence</p>
+          <ul>
+            <li>Everything in the current version of frds</li>
+            <li>Source code on <a href="https://github.com/mgao6767/frds">GitHub</a></li>
+            <li><a href="download.html">Download for Windows</a></li>
+          </ul>
+        </div>
+        <div class="plan">
+          <h3>frds Pro</h3>
+          <p class="tag">Planned</p>
+          <ul>
+            <li>Will add more features through plugins</li>
+            <li>Not available yet</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="cta">
+    <div class="wrap">
+      <h2>Try frds</h2>
+      <p class="note">frds is available for Windows for now.</p>
+      <div class="actions">
+        <a class="button primary" href="download.html">Download</a>
+        <a class="button" href="https://github.com/mgao6767/frds">View on GitHub</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <p>© 2020–2026 Mingze Gao. frds Lite is open source under the MIT licence.</p>
+    <nav aria-label="Footer">
+      <a href="https://github.com/mgao6767/frds">GitHub</a>
+      <a href="python.html">frds Python package</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>
