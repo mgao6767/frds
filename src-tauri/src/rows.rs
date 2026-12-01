@@ -133,6 +133,7 @@ pub fn loadable(path: &Path) -> Option<Format> {
         "dta" => Some(Format::Stata),
         "sav" => Some(Format::Spss),
         "xlsx" | "xlsm" | "xls" | "xlsb" | "ods" => Some(Format::Excel),
+        "feather" | "arrow" | "ipc" => Some(Format::Feather),
         _ => None,
     }
 }
@@ -144,6 +145,7 @@ pub fn load(conn: &Connection, table: &str, path: &Path) -> Result<()> {
         Some(Format::Stata) => crate::meta::stata::rows(path, &mut sink)?,
         Some(Format::Spss) => crate::meta::spss::rows(path, &mut sink)?,
         Some(Format::Excel) => crate::meta::excel::rows(path, &mut sink)?,
+        Some(Format::Feather) => crate::meta::feather::rows(path, &mut sink)?,
         _ => return Err(Error::Unsupported(path.display().to_string())),
     }
     sink.finish()

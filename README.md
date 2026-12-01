@@ -10,9 +10,9 @@ Everything runs on your machine. frds only changes a file when you edit it and c
 
 ## What it does
 
-**Look inside data.** Open a project folder and click a file. CSV, TSV, Parquet, JSON, Stata, SPSS and Excel files open in the same grid, including files with millions of rows; the grid fetches only the rows on screen. Stata and SPSS dates and missing values are read as such, and variable labels show in the schema panel. The schema panel lists each column's type, missing values, unique count and summary statistics. Filter rows with a SQL condition such as `ret > 0.05 AND ticker = 'IBM'`, and click a column header to sort. Messy CSV files still open: a column that turns to text halfway down is read as text, and Latin-1 files and files with ragged rows are read with relaxed settings and a note saying so.
+**Look inside data.** Open a project folder and click a file. CSV, TSV, Parquet, JSON, Feather, Stata, SPSS and Excel files open in the same grid, including files with millions of rows; the grid fetches only the rows on screen. Stata and SPSS dates and missing values are read as such, and variable labels show in the schema panel. The schema panel lists each column's type, missing values, unique count and summary statistics. Filter rows with a SQL condition such as `ret > 0.05 AND ticker = 'IBM'`, and click a column header to sort. Messy CSV files still open: a column that turns to text halfway down is read as text, and Latin-1 files and files with ragged rows are read with relaxed settings and a note saying so.
 
-**Search by variable.** frds indexes the variables of every dataset in the folder, including Stata (.dta), SPSS (.sav, .zsav) and Excel files. `permno ret` finds the datasets that have both. The same box also takes `tag:crsp`, `reads:raw`, `writes:clean`, `uses:leverage` (scripts that mention a variable) and `text:winsorize` (words in scripts and notes). Terms combine, and a search can be saved as a smart folder. Indexing reads file headers only, except for Excel workbooks, and later runs re-read only the files that changed.
+**Search by variable.** frds indexes the variables of every dataset in the folder, including Feather, Stata (.dta), SPSS (.sav, .zsav) and Excel files. `permno ret` finds the datasets that have both. The same box also takes `tag:crsp`, `reads:raw`, `writes:clean`, `uses:leverage` (scripts that mention a variable) and `text:winsorize` (words in scripts and notes). Terms combine, and a search can be saved as a smart folder. Indexing reads file headers only, except for Excel workbooks, and later runs re-read only the files that changed.
 
 **Link code and data.** frds reads Stata do-files, Python scripts, Jupyter notebooks, R, SQL and Julia scripts and finds the files they read and write (`use`, `merge`, `save`, `pd.read_csv`, `to_parquet`, `fread`, `saveRDS`, `COPY ... TO`, `CSV.write` and many more). Each dataset shows the scripts that create and use it, and each script lists its inputs and outputs and flags the ones that don't exist. Expand a column to see the script lines that mention it.
 
@@ -26,12 +26,12 @@ Paths are worked out from literal strings, Stata globals, locals and `cd`, and s
 
 **Watch the project.** frds re-indexes files as they change. When a dataset that other files depend on changes, it says how many scripts and outputs are affected. The toolbar shows Python, Stata, R and Julia jobs running in the folder, with their run time and memory, and free disk space. A system notification tells you when a job finishes, and a tray icon stays available while frds runs.
 
-**Edit, carefully.** CSV, TSV, Parquet and JSON files can be edited: change cells, add and delete rows, rename columns. Edits go to a working copy with unlimited undo and redo, and the file stays as it was until you save. In CSV and TSV files, untouched values, quoting, line endings and any byte-order mark are written back as they were; for other formats the save prompt says what else changes. Files read with relaxed settings, Parquet files written by pandas, and Stata, SPSS and Excel files can only be exported to a new file.
+**Edit, carefully.** CSV, TSV, Parquet and JSON files can be edited: change cells, add and delete rows, rename columns. Edits go to a working copy with unlimited undo and redo, and the file stays as it was until you save. In CSV and TSV files, untouched values, quoting, line endings and any byte-order mark are written back as they were; for other formats the save prompt says what else changes. Files read with relaxed settings, Parquet files written by pandas, and Feather, Stata, SPSS and Excel files can only be exported to a new file.
 
 ## Not done yet
 
 - SAS files
-- Rows of compressed SPSS .zsav files (their variables are shown), and Feather files
+- Rows of compressed SPSS .zsav files (their variables are shown)
 - Papers: titles, authors and DOIs from PDFs, linked to data and code
 - Semantic search; search matches words, not meaning
 - Syntax highlighting for scripts, and group-by from column headers

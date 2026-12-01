@@ -22,7 +22,7 @@ export interface Column {
 
 export interface DatasetInfo {
   path: string;
-  format: "csv" | "tsv" | "parquet" | "json" | "query" | "stata" | "spss" | "excel";
+  format: "csv" | "tsv" | "parquet" | "json" | "query" | "stata" | "spss" | "excel" | "feather";
   rowCount: number;
   columns: Column[];
   fileSize: number;
@@ -130,7 +130,7 @@ export const datasetMeta = (path: string) => invoke<DataMeta>("dataset_meta", { 
 export const onIndexProgress = (f: (p: IndexProgress) => void) =>
   listen<IndexProgress>("index-progress", (e) => f(e.payload));
 
-const PREVIEWABLE = /\.(csv|tsv|tab|parquet|pq|json|jsonl|ndjson|dta|sav|xlsx|xlsm|xls|xlsb|ods)$/i;
+const PREVIEWABLE = /\.(csv|tsv|tab|parquet|pq|json|jsonl|ndjson|dta|sav|xlsx|xlsm|xls|xlsb|ods|feather|arrow|ipc)$/i;
 
 /** An entry for a dataset path found by search rather than in the file tree. */
 export function datasetEntry(path: string): Entry {

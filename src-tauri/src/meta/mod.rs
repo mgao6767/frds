@@ -2,6 +2,7 @@
 //! without loading the data.
 
 pub(crate) mod excel;
+pub(crate) mod feather;
 pub(crate) mod spss;
 pub(crate) mod stata;
 
@@ -35,6 +36,7 @@ enum Reader {
     Stata,
     Spss,
     Excel,
+    Feather,
 }
 
 fn reader_for(path: &Path) -> Option<Reader> {
@@ -46,6 +48,7 @@ fn reader_for(path: &Path) -> Option<Reader> {
         "dta" => Some(Reader::Stata),
         "sav" | "zsav" => Some(Reader::Spss),
         "xlsx" | "xlsm" | "xls" | "xlsb" | "ods" => Some(Reader::Excel),
+        "feather" | "arrow" | "ipc" => Some(Reader::Feather),
         _ => None,
     }
 }
@@ -62,6 +65,7 @@ pub fn read(path: &Path, duck: &Connection) -> Result<DataMeta> {
         Reader::Stata => stata::read(path),
         Reader::Spss => spss::read(path),
         Reader::Excel => excel::read(path),
+        Reader::Feather => feather::read(path),
     }
 }
 
@@ -83,7 +87,7 @@ fn read_with_duckdb(path: &Path, format: Format, duck: &Connection) -> Result<Da
         Format::Tsv => "TSV",
         Format::Parquet => "Parquet",
         Format::Json => "JSON",
-        Format::Query | Format::Stata | Format::Spss | Format::Excel => "Other",
+        Format::Query | Format::Stata | Format::Spss | Format::Excel | Format::Feather => "Other",
     };
     Ok(DataMeta { format: name.into(), rows, label: None, variables })
 }
