@@ -1,4 +1,3 @@
-mod edit;
 mod engine;
 mod error;
 mod files;
@@ -283,46 +282,6 @@ async fn close_dataset(state: State<'_>, path: PathBuf) -> Result<()> {
     blocking(move || engine.close(&path)).await
 }
 
-type EditorState<'a> = tauri::State<'a, Arc<edit::Editor>>;
-
-/// Start editing an open file in a working copy.
-#[tauri::command]
-async fn begin_edit(state: State<'_>, editor: EditorState<'_>, path: PathBuf) -> Result<edit::EditState> {
-    let (engine, editor) = (state.inner().clone(), editor.inner().clone());
-    blocking(move || editor.begin(&engine, &path)).await
-}
-
-#[tauri::command]
-async fn apply_edit(state: State<'_>, editor: EditorState<'_>, key: String, edit: edit::EditRequest) -> Result<edit::EditState> {
-    let (engine, editor) = (state.inner().clone(), editor.inner().clone());
-    blocking(move || editor.apply(&engine, &key, edit)).await
-}
-
-#[tauri::command]
-async fn undo_edit(state: State<'_>, editor: EditorState<'_>, key: String) -> Result<edit::EditState> {
-    let (engine, editor) = (state.inner().clone(), editor.inner().clone());
-    blocking(move || editor.undo(&engine, &key)).await
-}
-
-#[tauri::command]
-async fn redo_edit(state: State<'_>, editor: EditorState<'_>, key: String) -> Result<edit::EditState> {
-    let (engine, editor) = (state.inner().clone(), editor.inner().clone());
-    blocking(move || editor.redo(&engine, &key)).await
-}
-
-/// Write the edits to the original file, or to `target` to export them.
-#[tauri::command]
-async fn save_edit(state: State<'_>, editor: EditorState<'_>, key: String, target: Option<PathBuf>) -> Result<String> {
-    let (engine, editor) = (state.inner().clone(), editor.inner().clone());
-    blocking(move || editor.save(&engine, &key, target.as_deref()).map(|p| p.to_string_lossy().into_owned())).await
-}
-
-#[tauri::command]
-async fn discard_edit(state: State<'_>, editor: EditorState<'_>, key: String) -> Result<()> {
-    let (engine, editor) = (state.inner().clone(), editor.inner().clone());
-    blocking(move || editor.discard(&engine, &key)).await
-}
-
 /// The folder whose jobs are being tracked.
 #[derive(Default)]
 struct JobRoot(std::sync::Mutex<Option<PathBuf>>);
@@ -416,7 +375,11 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
-            let dir = app.path().app_data_dir()?;
+            // FRDS_DATA_DIR keeps test runs away from a user's real data.
+            let dir = match std::env::var_os("FRDS_DATA_DIR") {
+                Some(d) => PathBuf::from(d),
+                None => app.path().app_data_dir()?,
+            };
             let index = Index::open(&dir.join("index.sqlite"))?;
             app.manage(Arc::new(index));
             add_tray(app)?;
@@ -424,7 +387,6 @@ pub fn run() {
             Ok(())
         })
         .manage(JobRoot::default())
-        .manage(Arc::new(edit::Editor::default()))
         .manage(engine)
         .manage(watch::FolderWatch::default())
         .invoke_handler(tauri::generate_handler![
@@ -453,16 +415,22 @@ pub fn run() {
             add_smart_folder,
             remove_smart_folder,
             disk_space,
-            begin_edit,
-            apply_edit,
-            undo_edit,
-            redo_edit,
-            save_edit,
-            discard_edit,
             variable_uses,
             project_duplicates,
             paper_info
         ])
         .run(tauri::generate_context!())
         .expect("error while running frds");
+}
+
+#[cfg(test)]
+mod version_tests {
+    /// The app's version lives in package.json (which tauri.conf.json reads);
+    /// Cargo.toml must say the same.
+    #[test]
+    fn versions_agree() {
+        let pkg = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../package.json")).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&pkg).unwrap();
+        assert_eq!(v["version"].as_str(), Some(env!("CARGO_PKG_VERSION")));
+    }
 }

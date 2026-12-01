@@ -6,7 +6,7 @@ A file explorer for researchers and quants that can see inside data files and th
 
 A research project is a folder of CSV, Parquet, Stata, SPSS and Excel files, plus the scripts, notebooks and logs that read and write them. frds shows what is inside the data without opening a stats package, and which scripts read and write which datasets.
 
-Everything runs on your machine. frds only changes a file when you edit it and choose Save.
+Everything runs on your machine, and frds never changes your files.
 
 ## What it does
 
@@ -28,14 +28,12 @@ Paths are worked out from literal strings, Stata globals, locals and `cd`, and s
 
 **Watch the project.** frds re-indexes files as they change. When a dataset that other files depend on changes, it says how many scripts and outputs are affected. The toolbar shows Python, Stata, R and Julia jobs running in the folder, with their run time and memory, and free disk space. A system notification tells you when a job finishes, and a tray icon stays available while frds runs.
 
-**Edit, carefully.** CSV, TSV, Parquet and JSON files can be edited: change cells, add and delete rows, rename columns. Edits go to a working copy with unlimited undo and redo, and the file stays as it was until you save. In CSV and TSV files, untouched values, quoting, line endings and any byte-order mark are written back as they were; for other formats the save prompt says what else changes. Files read with relaxed settings, Parquet files written by pandas, and Feather, Stata, SPSS, SAS and Excel files can only be exported to a new file.
-
 ## Not done yet
 
 - Semantic search. Search matches words, not meaning. It is planned as an optional feature: you choose whether to download a small on-device model to turn it on
 - Quick Look and Explorer preview panes, automatic updates and signed installers. The installers do register frds for opening data files, so they get "Open with frds" in Explorer
 
-Queries, filters and edits copy their results into memory, so very large results need enough RAM.
+Queries and filters copy their results into memory, so very large results need enough RAM.
 
 ## Building
 

@@ -434,16 +434,6 @@ impl Engine {
         Ok(info)
     }
 
-    /// Make `relation` readable through `rows` and `stats` under `key`.
-    pub(crate) fn register(&self, key: &str, relation: String, info: DatasetInfo) {
-        self.opened.lock().unwrap().insert(PathBuf::from(key), Opened { relation, info, modified: None });
-    }
-
-    /// Stop serving `key`, without dropping any table.
-    pub(crate) fn unregister(&self, key: &str) {
-        self.opened.lock().unwrap().remove(Path::new(key));
-    }
-
     pub(crate) fn relation(&self, path: &Path) -> Result<(String, DatasetInfo)> {
         let opened = self.opened.lock().unwrap();
         let o = opened.get(path).ok_or_else(|| Error::NotOpen(path.display().to_string()))?;

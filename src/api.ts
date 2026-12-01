@@ -297,31 +297,6 @@ export const onJobs = (f: (jobs: Job[]) => void) => listen<Job[]>("jobs", (e) =>
 export const onJobFinished = (f: (job: Job, message: string) => void) =>
   listen<[Job, string]>("job-finished", (e) => f(e.payload[0], e.payload[1]));
 
-export type EditRequest =
-  | { kind: "setCell"; row: number; column: string; value: string | null }
-  | { kind: "insertRow" }
-  | { kind: "deleteRows"; rows: number[] }
-  | { kind: "renameColumn"; from: string; to: string };
-
-export interface EditState {
-  /** The working copy; read its rows with `info.path`. */
-  info: DatasetInfo;
-  edits: number;
-  canUndo: boolean;
-  canRedo: boolean;
-  /** Set when edits can only be exported, with the reason. */
-  saveBlocked: string | null;
-  /** What else changes when saving over the file, besides the edits. */
-  saveNote: string | null;
-}
-
-export const beginEdit = (path: string) => invoke<EditState>("begin_edit", { path });
-export const applyEdit = (key: string, edit: EditRequest) => invoke<EditState>("apply_edit", { key, edit });
-export const undoEdit = (key: string) => invoke<EditState>("undo_edit", { key });
-export const redoEdit = (key: string) => invoke<EditState>("redo_edit", { key });
-/** Save to the original file, or export to `target`. Returns the written path. */
-export const saveEdit = (key: string, target: string | null) => invoke<string>("save_edit", { key, target });
-export const discardEdit = (key: string) => invoke<void>("discard_edit", { key });
 
 export interface VariableUse {
   script: string;
