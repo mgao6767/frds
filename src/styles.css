@@ -1,0 +1,385 @@
+:root {
+  --bg: #ffffff;
+  --bg-alt: #f6f7f9;
+  --bg-hover: #eceef2;
+  --bg-selected: #dce6fb;
+  --fg: #1f2328;
+  --muted: #6b7280;
+  --border: #e3e5e8;
+  --accent: #2f6fdf;
+  --error: #c62828;
+  --badge-data: #1a7f37;
+  --badge-code: #8250df;
+  --badge-text: #6b7280;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+  color: var(--fg);
+  background: var(--bg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1e1e1e;
+    --bg-alt: #252526;
+    --bg-hover: #2d2e30;
+    --bg-selected: #264f78;
+    --fg: #e6e6e6;
+    --muted: #9a9a9a;
+    --border: #333436;
+    --accent: #5b8def;
+    --error: #ef6b6b;
+    --badge-data: #4cc477;
+    --badge-code: #b392f0;
+    --badge-text: #9a9a9a;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+}
+
+button {
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--bg-hover);
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  padding: 8px 16px;
+}
+
+button.link {
+  background: none;
+  border: none;
+  color: var(--accent);
+  padding: 2px 4px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.error {
+  color: var(--error);
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-alt);
+  min-height: 40px;
+}
+
+.brand {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.main {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.sidebar {
+  width: 280px;
+  min-width: 200px;
+  max-width: 50%;
+  resize: horizontal;
+  overflow: auto;
+  border-right: 1px solid var(--border);
+  background: var(--bg-alt);
+}
+
+.sidebar-title {
+  font-weight: 600;
+  padding: 8px 12px 4px;
+  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  cursor: default;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.tree-row:hover {
+  background: var(--bg-hover);
+}
+
+.tree-row.selected {
+  background: var(--bg-selected);
+}
+
+.tree-row.kind-other .tree-name {
+  color: var(--muted);
+}
+
+.tree-caret {
+  width: 12px;
+  color: var(--muted);
+  flex: none;
+}
+
+.tree-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tree-note {
+  padding: 3px 8px;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.badge {
+  margin-left: auto;
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: 8px;
+  border: 1px solid currentColor;
+  flex: none;
+}
+
+.badge-data {
+  color: var(--badge-data);
+}
+
+.badge-code {
+  color: var(--badge-code);
+}
+
+.badge-text {
+  color: var(--badge-text);
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.message {
+  padding: 24px;
+  color: var(--muted);
+}
+
+.message.error {
+  color: var(--error);
+  white-space: pre-wrap;
+}
+
+.welcome {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.welcome h1 {
+  font-size: 40px;
+  margin: 0 0 8px;
+}
+
+.welcome p {
+  margin: 0 0 8px;
+}
+
+.data-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.data-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  gap: 12px;
+}
+
+.data-title {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.data-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.grid-wrap {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+}
+
+.schema {
+  width: 300px;
+  flex: none;
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg-alt);
+}
+
+.schema-head {
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+  border-bottom: 1px solid var(--border);
+}
+
+.search {
+  width: 100%;
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+
+.schema-list {
+  overflow: auto;
+  flex: 1;
+}
+
+.schema-item {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  cursor: default;
+}
+
+.schema-item:hover {
+  background: var(--bg-hover);
+}
+
+.schema-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.col-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.col-type {
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.schema-sub {
+  font-size: 11px;
+  margin-top: 2px;
+}
+
+.stats {
+  margin-top: 6px;
+  font-size: 12px;
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.stats th {
+  text-align: left;
+  font-weight: normal;
+  color: var(--muted);
+  padding: 1px 8px 1px 0;
+  width: 60px;
+}
+
+.stats td {
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  word-break: break-all;
+}
+
+.text-view {
+  flex: 1;
+  overflow: auto;
+}
+
+.text-view pre {
+  margin: 0;
+  padding: 8px 0;
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.text-view .line {
+  display: flex;
+  white-space: pre;
+}
+
+.text-view .lineno {
+  display: inline-block;
+  min-width: 48px;
+  padding-right: 12px;
+  text-align: right;
+  color: var(--muted);
+  user-select: none;
+  flex: none;
+}

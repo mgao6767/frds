@@ -1,96 +1,52 @@
-![frds](https://github.com/mgao6767/frds/raw/main/docs/source/images/frds_logo.png)
+<p align="center"><img src="src-tauri/icons/128x128.png" width="96" alt="frds"></p>
 
-# FRDS - Financial Research Data Services
+# frds
 
-![LICENSE](https://img.shields.io/github/license/mgao6767/frds?color=blue) ![DOWNLOADS](https://img.shields.io/pypi/dm/frds?label=PyPI%20downloads) [![Test](https://github.com/mgao6767/frds/actions/workflows/test.yml/badge.svg)](https://github.com/mgao6767/frds/actions/workflows/test.yml) [![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
+A data-aware file explorer for researchers and quants.
 
-[frds](https://github.com/mgao6767/frds/) is a Python library to simplify the complexities often encountered in financial research. It provides a collection of ready-to-use methods for computing a wide array of measures in the literature. 
+Research projects are folders full of datasets and the code that uses them: CSV, Parquet, Stata, SAS, Excel, scripts, notebooks and logs. frds lets you look inside them without opening a stats package, and (in progress) tracks which scripts read and write which datasets.
 
-It is developed by Dr. [Mingze Gao](https://mingze-gao.com) from the Macquarie University, initially started as as a personal project during his postdoctoral research fellowship at the University of Sydney.
+Everything runs locally. frds reads your files and never changes them.
 
-## Installation
+## Status
+
+Early development. What works today:
+
+- Open a project folder and browse it in a file tree that marks datasets and code
+- Preview CSV, TSV, Parquet and JSON files, including files with millions of rows; only the rows on screen are fetched
+- Schema panel with column names and types, plus missing values, unique counts and summary statistics
+- Plain-text preview of scripts, logs and notes
+
+Next on the roadmap: a variable index across all datasets (including Stata, SAS, SPSS and Excel), links between code and data, and a lineage graph.
+
+## Building
+
+You need [Node.js](https://nodejs.org) 20+, [Rust](https://rustup.rs) 1.85+ and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your platform.
 
 ```bash
-pip install frds
+npm install
+npm run tauri dev      # run in development
+npm run tauri build    # build an installer
 ```
 
-## Note
+The first build compiles DuckDB from source and takes several minutes.
 
-This library is still under development and breaking changes may be expected.
+Rust tests:
 
-If there's any issue (likely), please contact me at [mingze.gao@mq.edu.au](mailto:mingze.gao@mq.edu.au)
-
-## Supported measures and algorithms
-
-For a complete list of supported built-in measures, please check [frds.io/measures/](https://frds.io/measures/) and [frds.io/algorithms](https://frds.io/algorithms/).
-
-[Supported Measures](https://frds.io/measures/)
-
-- Absorption Ratio
-- Contingent Claim Analysis
-- Distress Insurance Premium
-- Lerner Index (Banks)
-- Long-Run Marginal Expected Shortfall (LRMES)
-- Marginal Expected Shortfall
-- Option Prices
-- SRISK
-- Systemic Expected Shortfall
-- Z-score
-
-[Algorithms](https://frds.io/algorithems/)
-
-- GARCH(1,1)
-- GARCH(1,1) - CCC
-- GARCH(1,1) - DCC
-- GJR-GARCH(1,1)
-- GJR-GARCH(1,1) - DCC
-
-## Examples
-
-Some simple examples.
-
-### Absorption Ratio
-
-For example, Kritzman, Li, Page, and Rigobon (2010) propose an [Absorption Ratio](https://frds.io/measures/absorption_ratio/) that measures the fraction of the total variance of a set of asset returns explained or absorbed by a fixed number of eigenvectors. It captures the extent to which markets are unified or tightly coupled.
-
-``` python
->>> import numpy as np
-from frds.measures import AbsorptionRatio
->>> data = np.array( # Hypothetical 6 daily returns of 3 assets.
-...             [
-...                 [0.015, 0.031, 0.007, 0.034, 0.014, 0.011],
-...                 [0.012, 0.063, 0.027, 0.023, 0.073, 0.055],
-...                 [0.072, 0.043, 0.097, 0.078, 0.036, 0.083],
-...             ]
-...         )
-ar = AbsorptionRatio(data)
-ar.estimate()
-0.7746543307660252
+```bash
+cd src-tauri
+cargo test
+cargo test --release -- --ignored --nocapture   # timing on multi-million-row files
 ```
 
-### Bivariate GARCH-CCC
+## Built with
 
-Use [`frds.algorithms.GARCHModel_CCC`](https://frds.io/algorithms/garch-ccc) to estimate a bivariate Constant Conditional Correlation (CCC) GARCH model. The results are as good as those obtained in Stata, marginally better based on log-likelihood.
+[Tauri](https://tauri.app), [DuckDB](https://duckdb.org), [React](https://react.dev) and [Glide Data Grid](https://grid.glideapps.com).
 
-``` python 
->>> import pandas as pd
->>> from pprint import pprint
->>> from frds.algorithms import GARCHModel_CCC
->>> data_url = "https://www.stata-press.com/data/r18/stocks.dta"
->>> df = pd.read_stata(data_url, convert_dates=["date"])
->>> nissan = df["nissan"].to_numpy() * 100
->>> toyota = df["toyota"].to_numpy() * 100
->>> model_ccc = GARCHModel_CCC(toyota, nissan)
->>> res = model_ccc.fit()
->>> pprint(res)
-Parameters(mu1=0.02745814255283541,
-           omega1=0.03401400758840226,
-           alpha1=0.06593379740524756,
-           beta1=0.9219575443861723,
-           mu2=0.009390068254041505,
-           omega2=0.058694325049554734,
-           alpha2=0.0830561828957614,
-           beta2=0.9040961791372522,
-           rho=0.6506770477876749,
-           loglikelihood=-7281.321453218112)
-```
+## The frds Python package
+
+frds used to be a Python library of measures and algorithms for financial research. It is no longer developed here. The last version is kept on the [`python-legacy`](https://github.com/mgao6767/frds/tree/python-legacy) branch, and `pip install frds` still installs it from PyPI.
+
+## License
+
+MIT

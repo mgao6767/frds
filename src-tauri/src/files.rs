@@ -1,0 +1,146 @@
+//! Directory listing and plain-text previews.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use serde::Serialize;
+
+use crate::engine::Format;
+use crate::error::Result;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Dir,
+    Data,
+    Code,
+    Text,
+    Other,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    pub name: String,
+    pub path: String,
+    pub kind: Kind,
+    pub size: u64,
+    /// Seconds since the Unix epoch.
+    pub modified: Option<u64>,
+}
+
+const CODE_EXTS: &[&str] = &["do", "ado", "py", "r", "sql", "ipynb", "jl", "sas", "m", "sh", "ps1"];
+const TEXT_EXTS: &[&str] = &["txt", "md", "log", "smcl", "tex", "bib", "yaml", "yml", "toml", "ini", "cfg", "xml", "html"];
+
+pub fn kind_of(path: &Path) -> Kind {
+    if path.is_dir() {
+        return Kind::Dir;
+    }
+    if Format::from_path(path).is_some() {
+        return Kind::Data;
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    if CODE_EXTS.contains(&ext.as_str()) {
+        Kind::Code
+    } else if TEXT_EXTS.contains(&ext.as_str()) {
+        Kind::Text
+    } else {
+        Kind::Other
+    }
+}
+
+fn is_hidden(name: &str) -> bool {
+    name.starts_with('.') || name == "__pycache__" || name == "node_modules"
+}
+
+/// The entries of one directory: folders first, then files, each sorted by name.
+pub fn list_dir(dir: &Path) -> Result<Vec<Entry>> {
+    let mut entries = Vec::new();
+    for item in std::fs::read_dir(dir)? {
+        let Ok(item) = item else { continue };
+        let name = item.file_name().to_string_lossy().into_owned();
+        if is_hidden(&name) {
+            continue;
+        }
+        let path = item.path();
+        let meta = item.metadata().ok();
+        entries.push(Entry {
+            kind: kind_of(&path),
+            size: meta.as_ref().map(|m| m.len()).unwrap_or(0),
+            modified: meta
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_secs()),
+            path: path.to_string_lossy().into_owned(),
+            name,
+        });
+    }
+    entries.sort_by(|a, b| {
+        (a.kind != Kind::Dir)
+            .cmp(&(b.kind != Kind::Dir))
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    Ok(entries)
+}
+
+/// Remove the `\\?\` prefix that `canonicalize` adds on Windows.
+pub fn strip_verbatim(path: PathBuf) -> PathBuf {
+    let s = path.to_string_lossy();
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) if !rest.starts_with(r"UNC\") => PathBuf::from(rest),
+        _ => path,
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextPreview {
+    pub text: String,
+    pub truncated: bool,
+}
+
+/// The first `max_bytes` of a file as text.
+pub fn read_text(path: &Path, max_bytes: usize) -> Result<TextPreview> {
+    let mut buf = Vec::with_capacity(max_bytes.min(1 << 20));
+    let file = std::fs::File::open(path)?;
+    file.take(max_bytes as u64 + 1).read_to_end(&mut buf)?;
+    let truncated = buf.len() > max_bytes;
+    buf.truncate(max_bytes);
+    Ok(TextPreview { text: String::from_utf8_lossy(&buf).into_owned(), truncated })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lists_folders_first_and_skips_hidden() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("b.csv"), "x\n1\n").unwrap();
+        std::fs::write(dir.path().join("a.do"), "use b.dta").unwrap();
+        std::fs::write(dir.path().join(".hidden"), "").unwrap();
+        std::fs::create_dir(dir.path().join("z_raw")).unwrap();
+        let entries = list_dir(dir.path()).unwrap();
+        let names: Vec<_> = entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["z_raw", "a.do", "b.csv"]);
+        assert_eq!(entries[0].kind, Kind::Dir);
+        assert_eq!(entries[1].kind, Kind::Code);
+        assert_eq!(entries[2].kind, Kind::Data);
+    }
+
+    #[test]
+    fn truncates_long_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("log.txt");
+        std::fs::write(&path, "abcdef").unwrap();
+        let p = read_text(&path, 4).unwrap();
+        assert_eq!(p.text, "abcd");
+        assert!(p.truncated);
+        assert!(!read_text(&path, 10).unwrap().truncated);
+    }
+}

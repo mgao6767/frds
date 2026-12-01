@@ -1,0 +1,113 @@
+import { useEffect, useRef, useState } from "react";
+import { ColumnStats, columnStats, DatasetInfo, errorMessage } from "../api";
+
+// Statistics are computed automatically for files up to this many rows.
+const AUTO_STATS_ROWS = 2_000_000;
+
+function trimNumber(v: string | null): string {
+  if (v === null) return "";
+  const n = Number(v);
+  if (v.trim() === "" || Number.isNaN(n)) return v;
+  if (Number.isInteger(n)) return v;
+  return Math.abs(n) >= 1e6 || Math.abs(n) < 1e-3 ? n.toPrecision(4) : n.toFixed(4).replace(/0+$/, "");
+}
+
+export default function SchemaPanel({ info }: { info: DatasetInfo }) {
+  const [stats, setStats] = useState<Record<string, ColumnStats> | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const current = useRef(info.path);
+  current.current = info.path;
+
+  const compute = () => {
+    const path = info.path;
+    setLoading(true);
+    setError(null);
+    columnStats(path)
+      .then((s) => {
+        if (path !== current.current) return;
+        setStats(Object.fromEntries(s.map((c) => [c.name, c])));
+      })
+      .catch((e) => path === current.current && setError(errorMessage(e)))
+      .finally(() => path === current.current && setLoading(false));
+  };
+
+  useEffect(() => {
+    setStats(null);
+    setError(null);
+    setExpanded(null);
+    setLoading(false);
+    if (info.rowCount <= AUTO_STATS_ROWS) compute();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [info.path]);
+
+  const f = filter.trim().toLowerCase();
+  const cols = info.columns.filter((c) => !f || c.name.toLowerCase().includes(f));
+
+  return (
+    <aside className="schema">
+      <div className="schema-head">
+        <input
+          className="search"
+          placeholder={`Filter ${info.columns.length} columns`}
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+        {!stats && !loading && (
+          <button className="link" onClick={compute}>
+            Compute statistics
+          </button>
+        )}
+        {loading && <span className="muted">Computing statistics…</span>}
+        {error && <span className="error">{error}</span>}
+      </div>
+      <div className="schema-list">
+        {cols.map((c) => {
+          const s = stats?.[c.name];
+          const missing = s?.nullPercentage ? Number(s.nullPercentage) : null;
+          const open = expanded === c.name;
+          return (
+            <div key={c.name} className={`schema-item${open ? " open" : ""}`} onClick={() => setExpanded(open ? null : c.name)}>
+              <div className="schema-row">
+                <span className="col-name" title={c.name}>{c.name}</span>
+                <span className="col-type">{c.dtype}</span>
+              </div>
+              {s && (
+                <div className="schema-sub muted">
+                  {missing !== null && missing > 0 ? `${missing.toFixed(1)}% missing` : "no missing"}
+                  {s.approxUnique !== null && ` · ~${Number(s.approxUnique).toLocaleString()} unique`}
+                </div>
+              )}
+              {s && open && (
+                <table className="stats">
+                  <tbody>
+                    {(
+                      [
+                        ["min", s.min],
+                        ["max", s.max],
+                        ["mean", s.mean],
+                        ["std", s.std],
+                        ["p25", s.q25],
+                        ["median", s.q50],
+                        ["p75", s.q75],
+                      ] as const
+                    )
+                      .filter(([, v]) => v !== null)
+                      .map(([k, v]) => (
+                        <tr key={k}>
+                          <th>{k}</th>
+                          <td>{trimNumber(v)}</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </aside>
+  );
+}

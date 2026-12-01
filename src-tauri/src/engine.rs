@@ -1,0 +1,370 @@
+//! Read-only access to tabular files through DuckDB.
+//!
+//! Each opened file gets a relation that later queries select from. CSV and
+//! TSV files are loaded once into an in-memory table so that scrolling to any
+//! row is cheap. Parquet files are queried in place, since DuckDB can read
+//! them selectively.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::SystemTime;
+
+use duckdb::Connection;
+use serde::Serialize;
+
+use crate::error::{Error, Result};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Format {
+    Csv,
+    Tsv,
+    Parquet,
+    Json,
+}
+
+impl Format {
+    pub fn from_path(path: &Path) -> Option<Format> {
+        let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+        match ext.as_str() {
+            "csv" => Some(Format::Csv),
+            "tsv" | "tab" => Some(Format::Tsv),
+            "parquet" | "pq" => Some(Format::Parquet),
+            "json" | "jsonl" | "ndjson" => Some(Format::Json),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Column {
+    pub name: String,
+    pub dtype: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DatasetInfo {
+    pub path: String,
+    pub format: Format,
+    pub row_count: u64,
+    pub columns: Vec<Column>,
+    pub file_size: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColumnStats {
+    pub name: String,
+    pub dtype: String,
+    pub min: Option<String>,
+    pub max: Option<String>,
+    pub approx_unique: Option<String>,
+    pub mean: Option<String>,
+    pub std: Option<String>,
+    pub q25: Option<String>,
+    pub q50: Option<String>,
+    pub q75: Option<String>,
+    pub null_percentage: Option<String>,
+}
+
+struct Opened {
+    relation: String,
+    info: DatasetInfo,
+    modified: Option<SystemTime>,
+}
+
+pub struct Engine {
+    conn: Mutex<Connection>,
+    opened: Mutex<HashMap<PathBuf, Opened>>,
+    next_id: Mutex<u64>,
+}
+
+/// Quote a string as a SQL literal.
+fn literal(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+
+/// Quote a column name as a SQL identifier.
+fn ident(s: &str) -> String {
+    format!("\"{}\"", s.replace('"', "\"\""))
+}
+
+impl Engine {
+    pub fn new() -> Result<Engine> {
+        let conn = Connection::open_in_memory()?;
+        // Parquet and JSON support is compiled in. Never fetch extensions over
+        // the network: data and code stay on this machine.
+        conn.execute_batch(
+            "SET autoinstall_known_extensions = false; SET autoload_known_extensions = false;",
+        )?;
+        Ok(Engine {
+            conn: Mutex::new(conn),
+            opened: Mutex::new(HashMap::new()),
+            next_id: Mutex::new(0),
+        })
+    }
+
+    /// A connection to the shared database for use on the current thread.
+    fn connection(&self) -> Result<Connection> {
+        Ok(self.conn.lock().unwrap().try_clone()?)
+    }
+
+    fn fresh_table_name(&self) -> String {
+        let mut id = self.next_id.lock().unwrap();
+        *id += 1;
+        format!("ds_{}", *id)
+    }
+
+    /// Open a file, or return the cached result if it has not changed on disk.
+    pub fn open(&self, path: &Path) -> Result<DatasetInfo> {
+        let meta = std::fs::metadata(path)?;
+        let modified = meta.modified().ok();
+        if let Some(o) = self.opened.lock().unwrap().get(path) {
+            if o.modified == modified {
+                return Ok(o.info.clone());
+            }
+        }
+
+        let format = Format::from_path(path).ok_or_else(|| Error::Unsupported(path.display().to_string()))?;
+        let path_str = path.to_string_lossy();
+        let conn = self.connection()?;
+
+        let relation = match format {
+            Format::Csv | Format::Tsv => {
+                let table = self.fresh_table_name();
+                let delim = if format == Format::Tsv { ", delim='\\t'" } else { "" };
+                conn.execute_batch(&format!(
+                    "CREATE OR REPLACE TABLE {table} AS SELECT * FROM read_csv({}{delim}, sample_size=20480)",
+                    literal(&path_str)
+                ))?;
+                table
+            }
+            Format::Json => {
+                let table = self.fresh_table_name();
+                conn.execute_batch(&format!(
+                    "CREATE OR REPLACE TABLE {table} AS SELECT * FROM read_json_auto({})",
+                    literal(&path_str)
+                ))?;
+                table
+            }
+            Format::Parquet => format!("read_parquet({})", literal(&path_str)),
+        };
+
+        let columns = describe(&conn, &relation)?;
+        let row_count: i64 = conn.query_row(&format!("SELECT count(*) FROM {relation}"), [], |r| r.get(0))?;
+
+        let info = DatasetInfo {
+            path: path_str.into_owned(),
+            format,
+            row_count: row_count as u64,
+            columns,
+            file_size: meta.len(),
+        };
+
+        let previous = self.opened.lock().unwrap().insert(
+            path.to_path_buf(),
+            Opened { relation, info: info.clone(), modified },
+        );
+        if let Some(prev) = previous {
+            drop_relation(&conn, &prev.relation);
+        }
+        Ok(info)
+    }
+
+    fn relation(&self, path: &Path) -> Result<(String, DatasetInfo)> {
+        let opened = self.opened.lock().unwrap();
+        let o = opened.get(path).ok_or_else(|| Error::NotOpen(path.display().to_string()))?;
+        Ok((o.relation.clone(), o.info.clone()))
+    }
+
+    /// Rows `offset..offset+limit`, with every value rendered as text.
+    pub fn rows(&self, path: &Path, offset: u64, limit: u64) -> Result<Vec<Vec<Option<String>>>> {
+        let (relation, info) = self.relation(path)?;
+        let ncol = info.columns.len();
+        if ncol == 0 {
+            return Ok(Vec::new());
+        }
+        let select = info
+            .columns
+            .iter()
+            .map(|c| format!("CAST({} AS VARCHAR)", ident(&c.name)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = format!("SELECT {select} FROM {relation} LIMIT {limit} OFFSET {offset}");
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare(&sql)?;
+        let mut rows = stmt.query([])?;
+        let mut out = Vec::with_capacity(limit as usize);
+        while let Some(row) = rows.next()? {
+            let mut values = Vec::with_capacity(ncol);
+            for i in 0..ncol {
+                values.push(row.get::<_, Option<String>>(i)?);
+            }
+            out.push(values);
+        }
+        Ok(out)
+    }
+
+    /// Summary statistics for every column.
+    pub fn stats(&self, path: &Path) -> Result<Vec<ColumnStats>> {
+        let (relation, _) = self.relation(path)?;
+        let conn = self.connection()?;
+        let sql = format!(
+            "SELECT column_name, column_type, \
+             CAST(min AS VARCHAR), CAST(max AS VARCHAR), CAST(approx_unique AS VARCHAR), \
+             CAST(avg AS VARCHAR), CAST(std AS VARCHAR), CAST(q25 AS VARCHAR), \
+             CAST(q50 AS VARCHAR), CAST(q75 AS VARCHAR), CAST(null_percentage AS VARCHAR) \
+             FROM (SUMMARIZE SELECT * FROM {relation})"
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let stats = stmt
+            .query_map([], |r| {
+                Ok(ColumnStats {
+                    name: r.get(0)?,
+                    dtype: r.get(1)?,
+                    min: r.get(2)?,
+                    max: r.get(3)?,
+                    approx_unique: r.get(4)?,
+                    mean: r.get(5)?,
+                    std: r.get(6)?,
+                    q25: r.get(7)?,
+                    q50: r.get(8)?,
+                    q75: r.get(9)?,
+                    null_percentage: r.get(10)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(stats)
+    }
+
+    /// Forget a file and free any memory it used.
+    pub fn close(&self, path: &Path) -> Result<()> {
+        if let Some(o) = self.opened.lock().unwrap().remove(path) {
+            drop_relation(&self.connection()?, &o.relation);
+        }
+        Ok(())
+    }
+}
+
+fn describe(conn: &Connection, relation: &str) -> Result<Vec<Column>> {
+    let mut stmt = conn.prepare(&format!("DESCRIBE SELECT * FROM {relation}"))?;
+    let cols = stmt
+        .query_map([], |r| Ok(Column { name: r.get(0)?, dtype: r.get(1)? }))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(cols)
+}
+
+fn drop_relation(conn: &Connection, relation: &str) {
+    if relation.starts_with("ds_") {
+        let _ = conn.execute_batch(&format!("DROP TABLE IF EXISTS {relation}"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    fn write_fixture(dir: &Path, name: &str, n: u64) -> PathBuf {
+        let path = dir.join(name);
+        let format = match Format::from_path(&path).unwrap() {
+            Format::Parquet => "FORMAT parquet",
+            Format::Tsv => "FORMAT csv, DELIMITER '\\t', HEADER",
+            Format::Json => "FORMAT json",
+            Format::Csv => "FORMAT csv, HEADER",
+        };
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(&format!(
+            "COPY (SELECT i AS permno, i % 100 AS gvkey, i * 0.5 AS ret, \
+                   CASE WHEN i % 10 = 0 THEN NULL ELSE 'firm ' || i END AS name, \
+                   DATE '2000-01-01' + CAST(i % 5000 AS INTEGER) AS date \
+             FROM range({n}) t(i)) TO {} ({format})",
+            literal(&path.to_string_lossy())
+        ))
+        .unwrap();
+        path
+    }
+
+    #[test]
+    fn opens_each_format() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new().unwrap();
+        for name in ["a.csv", "a.tsv", "a.parquet", "a.json"] {
+            let path = write_fixture(dir.path(), name, 1000);
+            let info = engine.open(&path).unwrap();
+            assert_eq!(info.row_count, 1000, "{name}");
+            let names: Vec<_> = info.columns.iter().map(|c| c.name.as_str()).collect();
+            assert_eq!(names, ["permno", "gvkey", "ret", "name", "date"], "{name}");
+
+            let rows = engine.rows(&path, 10, 5).unwrap();
+            assert_eq!(rows.len(), 5);
+            assert_eq!(rows[0][0].as_deref(), Some("10"));
+            assert_eq!(rows[0][3], None, "{name}: null is preserved");
+            assert_eq!(rows[1][3].as_deref(), Some("firm 11"));
+        }
+    }
+
+    #[test]
+    fn stats_report_nulls() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new().unwrap();
+        let path = write_fixture(dir.path(), "s.parquet", 1000);
+        engine.open(&path).unwrap();
+        let stats = engine.stats(&path).unwrap();
+        let name = stats.iter().find(|s| s.name == "name").unwrap();
+        assert!(name.null_percentage.as_deref().unwrap().starts_with("10"));
+        let permno = stats.iter().find(|s| s.name == "permno").unwrap();
+        assert_eq!(permno.min.as_deref(), Some("0"));
+        assert_eq!(permno.max.as_deref(), Some("999"));
+    }
+
+    #[test]
+    fn reopens_after_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new().unwrap();
+        let path = write_fixture(dir.path(), "c.csv", 10);
+        assert_eq!(engine.open(&path).unwrap().row_count, 10);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        write_fixture(dir.path(), "c.csv", 20);
+        assert_eq!(engine.open(&path).unwrap().row_count, 20);
+    }
+
+    #[test]
+    fn rejects_unknown_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.txt");
+        std::fs::write(&path, "hello").unwrap();
+        assert!(matches!(Engine::new().unwrap().open(&path), Err(Error::Unsupported(_))));
+    }
+
+    #[test]
+    fn handles_awkward_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("O'Brien data");
+        std::fs::create_dir(&sub).unwrap();
+        let path = write_fixture(&sub, "x y.csv", 3);
+        assert_eq!(Engine::new().unwrap().open(&path).unwrap().row_count, 3);
+    }
+
+    /// Run with `cargo test --release -- --ignored` to check speed on large files.
+    #[test]
+    #[ignore]
+    fn large_files_page_quickly() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new().unwrap();
+        for name in ["big.parquet", "big.csv"] {
+            let path = write_fixture(dir.path(), name, 5_000_000);
+            let t = Instant::now();
+            let info = engine.open(&path).unwrap();
+            let opened = t.elapsed();
+            assert_eq!(info.row_count, 5_000_000);
+            let t = Instant::now();
+            let rows = engine.rows(&path, 4_900_000, 200).unwrap();
+            let paged = t.elapsed();
+            assert_eq!(rows[0][0].as_deref(), Some("4900000"));
+            println!("{name}: open {opened:?}, deep page {paged:?}");
+        }
+    }
+}
