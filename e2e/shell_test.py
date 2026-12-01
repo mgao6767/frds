@@ -251,6 +251,31 @@ def run(app, demo, shared):
     c("with downloads off, queries are refused too", "cloud-only" in err)
     invoke(app, "set_settings", {"settings": s0})
 
+    # Parquet is read in place on every scroll, sort and filter, so consent
+    # given when opening it must last until it is closed.
+    try:
+        import duckdb
+    except ImportError:
+        duckdb = None
+    if duckdb is None:
+        print("  SKIPPED: Python has no duckdb module to write a Parquet file, so Parquet consent is not checked")
+    else:
+        pq = os.path.join(os.path.dirname(shared), "cloud_check.parquet")
+        if os.path.exists(pq):
+            subprocess.run(["attrib", "-O", pq], check=False, capture_output=True)
+            os.remove(pq)
+        duckdb.connect().execute(f"COPY (SELECT range AS x FROM range(10)) TO '{pq}' (FORMAT parquet)")
+        subprocess.run(["attrib", "+O", pq], check=False, capture_output=True)
+        try:
+            c("a cloud Parquet file is refused without consent", "cloud-only" in (invoke_error(app, "open_dataset", {"path": pq}) or ""))
+            c("and opens with it", invoke_error(app, "open_dataset", {"path": pq, "allowDownload": True}) is None)
+            c("then its rows can be read", invoke_error(app, "read_rows", {"path": pq, "offset": 0, "limit": 5}) is None)
+            c("filtered and sorted", invoke_error(app, "view_dataset", {"path": pq, "filter": "x > 3", "sort": "x", "descending": True}) is None)
+            c("a filter may not read other files", "not read other files" in (invoke_error(app, "view_dataset", {"path": pq, "filter": "x IN (FROM 'lookup.csv' SELECT code)", "sort": None, "descending": False}) or ""))
+            invoke(app, "close_dataset", {"path": pq})
+        finally:
+            subprocess.run(["attrib", "-O", pq], check=False, capture_output=True)
+
     # Links in documents do not navigate the window, and nothing remote loads.
     href = app.js("location.href")
     tree_click(app, "links.md", double=True)
