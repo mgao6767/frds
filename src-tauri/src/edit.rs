@@ -48,6 +48,10 @@ struct Session {
     json_lines: bool,
     /// Why saving over the source is not allowed, if it is not.
     overwrite_blocked: Option<String>,
+    /// What else changes when saving over the source, besides the edits.
+    save_note: Option<String>,
+    /// How a delimited source is laid out, so that saving can keep it.
+    style: Option<TextStyle>,
     /// For files edited as text, the type detected for each column when the
     /// file was opened. New values must fit it, so the column keeps its type.
     detected: HashMap<String, String>,
@@ -75,6 +79,63 @@ pub struct EditState {
     pub can_redo: bool,
     /// Set when the edits can only be exported, not saved over the file.
     pub save_blocked: Option<String>,
+    /// What else changes when saving over the file, besides the edits.
+    pub save_note: Option<String>,
+}
+
+/// The layout details of a delimited text file that DuckDB does not keep.
+#[derive(Debug, Clone, Copy, Default)]
+struct TextStyle {
+    bom: bool,
+    crlf: bool,
+    /// Every field is quoted, judging by the header.
+    all_quoted: bool,
+    /// Some fields are quoted and some are not.
+    mixed_quotes: bool,
+}
+
+impl TextStyle {
+    fn of(path: &Path) -> TextStyle {
+        let mut buf = vec![0u8; 64 * 1024];
+        let n = std::fs::File::open(path).and_then(|mut f| std::io::Read::read(&mut f, &mut buf)).unwrap_or(0);
+        let head = &buf[..n];
+        let bom = head.starts_with(&[0xEF, 0xBB, 0xBF]);
+        let body = if bom { &head[3..] } else { head };
+        let crlf = body.windows(2).any(|w| w == b"\r\n");
+        let all_quoted = body.first() == Some(&b'"');
+        let mixed_quotes = !all_quoted && body.contains(&b'"');
+        TextStyle { bom, crlf, all_quoted, mixed_quotes }
+    }
+
+    /// Put back the byte-order mark and CRLF line endings DuckDB wrote without.
+    fn restore(&self, file: &Path) -> Result<()> {
+        use std::io::{BufRead, BufReader, BufWriter, Write};
+        let fixed = file.with_extension("frds-style");
+        {
+            let mut r = BufReader::new(std::fs::File::open(file)?);
+            let mut w = BufWriter::new(std::fs::File::create(&fixed)?);
+            if self.bom {
+                w.write_all(&[0xEF, 0xBB, 0xBF])?;
+            }
+            let mut line = Vec::new();
+            loop {
+                line.clear();
+                if r.read_until(b'\n', &mut line)? == 0 {
+                    break;
+                }
+                if self.crlf && line.ends_with(b"\n") && !line.ends_with(b"\r\n") {
+                    line.pop();
+                    line.extend_from_slice(b"\r\n");
+                }
+                w.write_all(&line)?;
+            }
+            w.flush()?;
+        }
+        std::fs::rename(&fixed, file).inspect_err(|_| {
+            let _ = std::fs::remove_file(&fixed);
+        })?;
+        Ok(())
+    }
 }
 
 /// Whether a JSON file holds one record per line rather than an array.
@@ -108,19 +169,67 @@ impl Editor {
         let table = engine.fresh_table_name();
         // A file read with relaxed settings would lose rows or its encoding if
         // written back, so it can only be exported.
-        let overwrite_blocked = info.note.as_ref().map(|n| {
+        let mut overwrite_blocked = info.note.as_ref().map(|n| {
             format!("{n} Saving over the file would change more than your edits, so export to a new file instead.")
         });
+        let mut save_note = None;
+        let mut style = None;
+        let delimited = matches!(info.format, Format::Csv | Format::Tsv);
+
         // Delimited files are edited as text so that every untouched value is
         // written back exactly as it was (leading zeros, 100.50, 1e3).
-        let source = match info.format {
-            Format::Csv | Format::Tsv if overwrite_blocked.is_none() => {
-                let delim = if info.format == Format::Tsv { ", delim='\\t'" } else { "" };
-                format!("read_csv({}, all_varchar=true{delim})", literal(&path.to_string_lossy()))
+        let mut as_text = false;
+        if delimited && overwrite_blocked.is_none() {
+            let delim = if info.format == Format::Tsv { ", delim='\\t'" } else { "" };
+            let source = format!("read_csv({}, all_varchar=true{delim})", literal(&path.to_string_lossy()));
+            conn.execute_batch(&format!("CREATE TABLE {table} AS SELECT row_number() OVER () AS {ROW}, * FROM {source}"))?;
+            // The text copy must line up with what the grid showed, or saving
+            // could shift values between columns or rows.
+            let names: Vec<String> = describe(&conn, &table)?.into_iter().map(|c| c.name).filter(|n| n != ROW).collect();
+            let rows: i64 = conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))?;
+            let expected: Vec<String> = info.columns.iter().map(|c| c.name.clone()).collect();
+            if names == expected && rows as u64 == info.row_count {
+                as_text = true;
+                let s = TextStyle::of(path);
+                if s.mixed_quotes {
+                    save_note = Some("Quotes will be kept only where a value needs them.".to_string());
+                }
+                style = Some(s);
+            } else {
+                conn.execute_batch(&format!("DROP TABLE {table}"))?;
+                overwrite_blocked = Some(
+                    "frds could not read this file the same way twice, so saving over it could move values. Export to a new file instead."
+                        .into(),
+                );
             }
-            _ => relation,
-        };
-        conn.execute_batch(&format!("CREATE TABLE {table} AS SELECT row_number() OVER () AS {ROW}, * FROM {source}"))?;
+        }
+        if !as_text {
+            conn.execute_batch(&format!("CREATE TABLE {table} AS SELECT row_number() OVER () AS {ROW}, * FROM {relation}"))?;
+        }
+        match info.format {
+            Format::Parquet if overwrite_blocked.is_none() => {
+                let pandas: i64 = conn.query_row(
+                    &format!(
+                        "SELECT count(*) FROM parquet_kv_metadata({}) WHERE decode(key) = 'pandas'",
+                        literal(&path.to_string_lossy())
+                    ),
+                    [],
+                    |r| r.get(0),
+                )?;
+                if pandas > 0 {
+                    overwrite_blocked = Some(
+                        "This Parquet file was written by pandas. Saving over it would drop details pandas keeps, such as the index and categorical columns, so export to a new file instead."
+                            .into(),
+                    );
+                } else {
+                    save_note = Some("The file is rewritten, so its compression and row groups may differ.".into());
+                }
+            }
+            Format::Json => {
+                save_note = Some("The file is rewritten, so spacing and number formatting may differ.".into());
+            }
+            _ => {}
+        }
         let next_id: i64 = conn.query_row(&format!("SELECT coalesce(max({ROW}), 0) + 1 FROM {table}"), [], |r| r.get(0))?;
         let session = Session {
             source: path.to_path_buf(),
@@ -130,12 +239,14 @@ impl Editor {
             undone: Vec::new(),
             next_id,
             json_lines: info.format == Format::Json && json_is_lines(path),
-            detected: if matches!(info.format, Format::Csv | Format::Tsv) && overwrite_blocked.is_none() {
+            detected: if as_text {
                 info.columns.iter().map(|c| (c.name.clone(), c.dtype.clone())).collect()
             } else {
                 HashMap::new()
             },
             overwrite_blocked,
+            save_note,
+            style,
         };
         let state = self.publish(engine, &session)?;
         self.sessions.lock().unwrap().insert(key_of(&table), session);
@@ -164,6 +275,7 @@ impl Editor {
             can_undo: !s.done.is_empty(),
             can_redo: !s.undone.is_empty(),
             save_blocked: s.overwrite_blocked.clone(),
+            save_note: s.save_note.clone(),
         })
     }
 
@@ -281,25 +393,39 @@ impl Editor {
             };
             let format = Format::from_path(&dest)
                 .ok_or_else(|| Error::Other("save as .csv, .tsv, .parquet or .json".into()))?;
-            let options = match format {
-                Format::Csv => "FORMAT csv, HEADER",
-                Format::Tsv => "FORMAT csv, HEADER, DELIMITER '\t'",
-                Format::Parquet => "FORMAT parquet",
-                Format::Json if lines => "FORMAT json",
-                Format::Json => "FORMAT json, ARRAY true",
+            // Saving over a delimited file keeps its byte-order mark, line
+            // endings and quoting.
+            let style = if target.is_none() { s.style } else { None };
+            let mut options = match format {
+                Format::Csv => "FORMAT csv, HEADER".to_string(),
+                Format::Tsv => "FORMAT csv, HEADER, DELIMITER '\t'".to_string(),
+                Format::Parquet => "FORMAT parquet".to_string(),
+                Format::Json if lines => "FORMAT json".to_string(),
+                Format::Json => "FORMAT json, ARRAY true".to_string(),
                 Format::Query => unreachable!(),
             };
+            if style.is_some_and(|st| st.all_quoted) {
+                options.push_str(", FORCE_QUOTE *");
+            }
             let name = dest.file_name().ok_or_else(|| Error::Other("not a file name".into()))?;
             let tmp = dest.with_file_name(format!(".{}.frds-saving", name.to_string_lossy()));
             let conn = engine.connection()?;
-            conn.execute_batch(&format!(
-                "COPY (SELECT * EXCLUDE ({ROW}) FROM {} ORDER BY {ROW}) TO {} ({options})",
-                s.table,
-                literal(&tmp.to_string_lossy())
-            ))?;
-            std::fs::rename(&tmp, &dest).inspect_err(|_| {
+            let written = conn
+                .execute_batch(&format!(
+                    "COPY (SELECT * EXCLUDE ({ROW}) FROM {} ORDER BY {ROW}) TO {} ({options})",
+                    s.table,
+                    literal(&tmp.to_string_lossy())
+                ))
+                .map_err(Error::from)
+                .and_then(|()| match style {
+                    Some(st) if st.bom || st.crlf => st.restore(&tmp),
+                    _ => Ok(()),
+                })
+                .and_then(|()| Ok(std::fs::rename(&tmp, &dest)?));
+            if let Err(e) = written {
                 let _ = std::fs::remove_file(&tmp);
-            })?;
+                return Err(e);
+            }
             if target.is_none() {
                 // The file now matches the working copy.
                 s.done.clear();
@@ -548,5 +674,96 @@ mod fidelity {
         std::fs::write(&latin, b"name\nJos\xe9\n").unwrap();
         assert!(edit_one(&latin, 0, "name", "Ana").is_err());
         assert_eq!(std::fs::read(&latin).unwrap(), b"name\nJos\xe9\n");
+    }
+}
+
+#[cfg(test)]
+mod layout {
+    use super::*;
+
+    fn engine() -> Engine {
+        Engine::new(&std::env::temp_dir().join("frds-test-spill")).unwrap()
+    }
+
+    fn edit_and_save(file: &Path, row: u64, column: &str, value: &str) -> (EditState, Result<PathBuf>) {
+        let e = engine();
+        e.open(file).unwrap();
+        let ed = Editor::default();
+        let st = ed.begin(&e, file).unwrap();
+        let key = st.info.path.clone();
+        ed.apply(&e, &key, EditRequest::SetCell { row, column: column.into(), value: Some(value.into()) }).unwrap();
+        let saved = ed.save(&e, &key, None);
+        (st, saved)
+    }
+
+    #[test]
+    fn keeps_bom_crlf_and_quotes() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("q.csv");
+        let original = b"\xEF\xBB\xBF\"gvkey\",\"name\"\r\n\"001004\",\"AAR, Corp\"\r\n\"001045\",\"American\"\r\n".to_vec();
+        std::fs::write(&f, &original).unwrap();
+        let (st, saved) = edit_and_save(&f, 1, "name", "AMERICAN");
+        saved.unwrap();
+        assert!(st.save_note.is_none());
+        let expected = String::from_utf8(original).unwrap().replace("\"American\"", "\"AMERICAN\"");
+        assert_eq!(String::from_utf8(std::fs::read(&f).unwrap()).unwrap(), expected);
+    }
+
+    #[test]
+    fn edits_odd_but_regular_files() {
+        let dir = tempfile::tempdir().unwrap();
+        // Every column text, and a single column.
+        for (name, text, col, new, expect) in [
+            ("text.csv", "a,b\nx,y\nz,w\n", "b", "Q", "a,b\nx,Q\nz,w\n"),
+            ("one.csv", "ticker\nIBM\nGE\n", "ticker", "F", "ticker\nF\nGE\n"),
+        ] {
+            let f = dir.path().join(name);
+            std::fs::write(&f, text).unwrap();
+            let row = if name == "one.csv" { 0 } else { 0 };
+            let (_, saved) = edit_and_save(&f, row, col, new);
+            saved.unwrap();
+            assert_eq!(std::fs::read_to_string(&f).unwrap(), expect, "{name}");
+        }
+        // A file whose types only show up in a full scan.
+        let f = dir.path().join("late.csv");
+        let mut s = String::from("permno,ret\n");
+        for i in 0..30_000 {
+            s.push_str(&format!("{i},{}\n", if i == 25_000 { "C".to_string() } else { format!("0.{i}") }));
+        }
+        std::fs::write(&f, &s).unwrap();
+        let (_, saved) = edit_and_save(&f, 0, "ret", "B");
+        saved.unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), s.replacen("0,0.0\n", "0,B\n", 1));
+    }
+
+    #[test]
+    fn pandas_parquet_is_export_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("p.parquet");
+        let c = duckdb::Connection::open_in_memory().unwrap();
+        c.execute_batch(&format!(
+            "COPY (SELECT 1 AS a) TO {} (FORMAT parquet, KV_METADATA {{pandas: '{{\"index_columns\": []}}'}})",
+            literal(&f.to_string_lossy())
+        ))
+        .unwrap();
+        let before = std::fs::read(&f).unwrap();
+        let (st, saved) = edit_and_save(&f, 0, "a", "2");
+        assert!(st.save_blocked.is_some());
+        assert!(saved.is_err());
+        assert_eq!(std::fs::read(&f).unwrap(), before);
+    }
+
+    #[test]
+    fn failed_saves_leave_no_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("d.csv");
+        std::fs::write(&f, "a\n1\n").unwrap();
+        let e = engine();
+        e.open(&f).unwrap();
+        let ed = Editor::default();
+        let key = ed.begin(&e, &f).unwrap().info.path;
+        // Writing into a folder that does not exist fails.
+        assert!(ed.save(&e, &key, Some(&dir.path().join("missing").join("x.csv"))).is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

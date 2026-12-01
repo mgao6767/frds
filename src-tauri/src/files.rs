@@ -125,6 +125,19 @@ pub struct TextPreview {
 
 /// The first `max_bytes` of a file as text.
 pub fn read_text(path: &Path, max_bytes: usize) -> Result<TextPreview> {
+    // Notebooks are shown as their code, the text that links point into.
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ipynb")) {
+        let mut code = crate::links::notebook_code(&std::fs::read_to_string(path)?);
+        let truncated = code.len() > max_bytes;
+        if truncated {
+            let mut end = max_bytes;
+            while !code.is_char_boundary(end) {
+                end -= 1;
+            }
+            code.truncate(end);
+        }
+        return Ok(TextPreview { text: code, truncated });
+    }
     let mut buf = Vec::with_capacity(max_bytes.min(1 << 20));
     let file = std::fs::File::open(path)?;
     file.take(max_bytes as u64 + 1).read_to_end(&mut buf)?;

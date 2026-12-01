@@ -86,14 +86,15 @@ pub fn extract(lang: Language, source: &str) -> Vec<FileRef> {
         .collect()
 }
 
-/// The code cells of a Jupyter notebook, one after another.
-fn notebook_code(json: &str) -> String {
+/// The code cells of a notebook as one script, each headed `# In[n]:` as
+/// Jupyter exports them. Previews, the index and links all use this text, so
+/// line numbers agree.
+pub fn notebook_code(json: &str) -> String {
     let Ok(nb) = serde_json::from_str::<serde_json::Value>(json) else { return String::new() };
     let mut code = String::new();
-    for cell in nb["cells"].as_array().into_iter().flatten() {
-        if cell["cell_type"] != "code" {
-            continue;
-        }
+    let cells = nb["cells"].as_array().into_iter().flatten().filter(|c| c["cell_type"] == "code");
+    for (n, cell) in cells.enumerate() {
+        code.push_str(&format!("# In[{}]:\n", n + 1));
         match &cell["source"] {
             serde_json::Value::String(s) => code.push_str(s),
             serde_json::Value::Array(lines) => {
@@ -102,6 +103,9 @@ fn notebook_code(json: &str) -> String {
                 }
             }
             _ => {}
+        }
+        if !code.ends_with('\n') {
+            code.push('\n');
         }
         code.push('\n');
     }
@@ -328,6 +332,9 @@ mod tests {
         let refs = extract(Language::Notebook, nb);
         assert_eq!(refs.len(), 1);
         assert_eq!(refs[0].target, "yes.csv");
+        // The line number points into the code shown for the notebook.
+        let code = notebook_code(nb);
+        assert_eq!(code.lines().nth(refs[0].line as usize - 1), Some("df = pd.read_csv('yes.csv')"));
     }
 
     #[test]

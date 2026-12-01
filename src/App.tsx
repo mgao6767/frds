@@ -273,7 +273,7 @@ export default function App() {
                 <div className="sidebar-title" title={root}>
                   {folderName}
                 </div>
-                <FileTree root={root} selected={selected?.path ?? null} onSelect={select} />
+                <FileTree root={root} selected={selected?.path ?? null} onSelect={select} version={indexVersion} />
               </>
             )}
           </nav>

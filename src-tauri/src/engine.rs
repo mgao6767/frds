@@ -155,6 +155,11 @@ fn has_statement_break(sql: &str) -> bool {
     false
 }
 
+fn is_csv_conversion_error(e: &Error) -> bool {
+    let m = e.to_string();
+    m.contains("CSV Error") && m.contains("convert")
+}
+
 /// Make every CSV read in `sql` guess column types from the whole file.
 ///
 /// Otherwise a CSV value that does not fit the type guessed from a sample
@@ -346,10 +351,15 @@ impl Engine {
     /// so `SELECT * FROM 'raw/crsp_*.parquet'` works. The result can be paged
     /// with `rows` under the key in the returned `path`.
     pub fn query(&self, root: &Path, sql: &str) -> Result<DatasetInfo> {
-        let sql = protect_csv_scans(&single_query(sql)?);
+        let sql = single_query(sql)?;
         let conn = self.connection()?;
         conn.execute_batch(&format!("SET file_search_path = {}", literal(&root.to_string_lossy())))?;
-        self.store_result(&conn, &sql, Format::Query)
+        match self.store_result(&conn, &sql, Format::Query) {
+            // A CSV column changed type after the rows DuckDB sampled: read
+            // the CSV files again, guessing types from all their rows.
+            Err(e) if is_csv_conversion_error(&e) => self.store_result(&conn, &protect_csv_scans(&sql), Format::Query),
+            other => other,
+        }
     }
 
     /// The rows of an open file that match `filter` (a SQL condition), sorted

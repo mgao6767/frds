@@ -26,11 +26,13 @@ Paths are worked out from literal strings, Stata globals, locals and `cd`, and s
 
 **Watch the project.** frds re-indexes files as they change. When a dataset that other files depend on changes, it says how many scripts and outputs are affected. The toolbar shows Python, Stata, R and Julia jobs running in the folder, with their run time and memory, and free disk space. A system notification tells you when a job finishes, and a tray icon stays available while frds runs.
 
-**Edit, carefully.** CSV, TSV, Parquet and JSON files can be edited: change cells, add and delete rows, rename columns. Edits go to a working copy with unlimited undo and redo. The file stays as it was until you save, and untouched values are written back exactly as they were. Files that were read with relaxed settings can only be exported to a new file.
+**Edit, carefully.** CSV, TSV, Parquet and JSON files can be edited: change cells, add and delete rows, rename columns. Edits go to a working copy with unlimited undo and redo, and the file stays as it was until you save. In CSV and TSV files, untouched values, quoting, line endings and any byte-order mark are written back as they were; for other formats the save prompt says what else changes. Files read with relaxed settings, and Parquet files written by pandas, can only be exported to a new file.
 
 ## Not done yet
 
-- SAS files, and row previews for Stata, SPSS and Excel files (their variables are shown)
+- SAS files
+- Row previews for Stata, SPSS and Excel files (their variables are shown), and Feather files
+- Papers: titles, authors and DOIs from PDFs, linked to data and code
 - Semantic search; search matches words, not meaning
 - Syntax highlighting for scripts, and group-by from column headers
 - Quick Look and Explorer previews, automatic updates and signed installers
@@ -39,7 +41,7 @@ Queries, filters and edits copy their results into memory, so very large results
 
 ## Building
 
-You need [Node.js](https://nodejs.org) 20+, [Rust](https://rustup.rs) 1.85.1+ and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your platform.
+You need [Node.js](https://nodejs.org) 20+, [Rust](https://rustup.rs) (tested with 1.100) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your platform.
 
 ```bash
 npm install

@@ -259,9 +259,10 @@ impl Index {
         let id = tx.last_insert_rowid();
         tx.execute("DELETE FROM texts WHERE path = ?1 AND kind = 'script'", [path.to_string_lossy()])?;
         if let Ok(src) = &source {
+            let text = if lang == Language::Notebook { links::notebook_code(src) } else { src.clone() };
             tx.execute(
                 "INSERT INTO texts (path, kind, body) VALUES (?1, 'script', ?2)",
-                params![path.to_string_lossy(), src],
+                params![path.to_string_lossy(), text],
             )?;
             let mut stmt = tx.prepare(
                 "INSERT INTO refs (script_id, access, line, target, base, partial, name_key)

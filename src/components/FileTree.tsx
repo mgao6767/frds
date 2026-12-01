@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Entry, errorMessage, listDir } from "../api";
 
 interface Props {
   root: string;
+  /** Changes when files may have been added or removed. */
+  version?: number;
   selected: string | null;
   onSelect: (entry: Entry) => void;
 }
@@ -15,7 +17,7 @@ const BADGE: Record<Entry["kind"], string> = {
   other: "",
 };
 
-export default function FileTree({ root, selected, onSelect }: Props) {
+export default function FileTree({ root, selected, onSelect, version = 0 }: Props) {
   const [children, setChildren] = useState<Record<string, Entry[]>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -35,6 +37,17 @@ export default function FileTree({ root, selected, onSelect }: Props) {
     setErrors({});
     load(root);
   }, [root, load]);
+
+  // Re-list the folders already shown, keeping which ones are open.
+  const firstVersion = useRef(true);
+  useEffect(() => {
+    if (firstVersion.current) {
+      firstVersion.current = false;
+      return;
+    }
+    for (const dir of Object.keys(children)) load(dir);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version]);
 
   const toggle = (entry: Entry) => {
     const next = new Set(expanded);

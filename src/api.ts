@@ -306,6 +306,8 @@ export interface EditState {
   canRedo: boolean;
   /** Set when edits can only be exported, with the reason. */
   saveBlocked: string | null;
+  /** What else changes when saving over the file, besides the edits. */
+  saveNote: string | null;
 }
 
 export const beginEdit = (path: string) => invoke<EditState>("begin_edit", { path });

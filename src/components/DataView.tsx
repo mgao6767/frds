@@ -168,6 +168,8 @@ export default function DataView({ entry, extra, diskVersion = 0, root, onOpenSc
     setConfirm(null);
     setColumn(null);
     setSelectedRows([]);
+    // The file may have been saved or changed meanwhile; show it as it is now.
+    setReloadTick((t) => t + 1);
   };
 
   const saveToFile = async () => {
@@ -281,7 +283,9 @@ export default function DataView({ entry, extra, diskVersion = 0, root, onOpenSc
           </span>
           {confirm === "save" ? (
             <>
-              <span>Overwrite {entry.name}?</span>
+              <span title={editing.saveNote ?? undefined}>
+                Overwrite {entry.name}?{editing.saveNote ? ` ${editing.saveNote}` : ""}
+              </span>
               <button className="primary small" onClick={saveToFile}>
                 Overwrite
               </button>
