@@ -10,7 +10,7 @@ interface Props {
 
 /** The script lines that mention a variable. */
 export default function VariableUses({ name, dataset, onOpenScript }: Props) {
-  const { show, scope } = useProject();
+  const { show, scope, openPage } = useProject();
   const [uses, setUses] = useState<VariableUse[] | null>(null);
 
   useEffect(() => {
@@ -30,7 +30,16 @@ export default function VariableUses({ name, dataset, onOpenScript }: Props) {
   return (
     <div className="uses">
       <div className="muted">
-        Mentioned in {scripts} script{scripts === 1 ? "" : "s"}
+        Mentioned in {scripts} script{scripts === 1 ? "" : "s"} ·{" "}
+        <button
+          className="link"
+          onClick={(e) => {
+            e.stopPropagation();
+            openPage("lineage", `column:${name}`);
+          }}
+        >
+          Show in lineage
+        </button>
       </div>
       {/* Where the variable is made comes before where it is only used. */}
       {[...uses.filter((u) => u.sets), ...uses.filter((u) => !u.sets)].slice(0, 30).map((u, i) => (

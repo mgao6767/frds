@@ -25,7 +25,7 @@ use files::{Entry, TextPreview};
 use library::{Library, Note, Project, SmartFolder};
 use meta::DataMeta;
 use settings::Settings;
-use store::{DatasetLinks, Duplicates, Hit, Index, ProjectGraph, ScriptLinks, Summary, UnresolvedVar, VariableUse};
+use store::{ColumnLineage, DatasetLinks, Duplicates, Hit, Index, ProjectGraph, ScriptLinks, Summary, UnresolvedVar, VariableUse};
 use tauri::{Emitter, Manager};
 
 /// Everything the commands share.
@@ -433,6 +433,18 @@ async fn project_graph(state: AppState<'_>) -> Result<ProjectGraph> {
 }
 
 #[tauri::command]
+async fn column_lineage(state: AppState<'_>, name: String) -> Result<ColumnLineage> {
+    let s = state.inner().clone();
+    blocking(move || s.index.column_lineage(&s.indexer.scope(), &name)).await
+}
+
+#[tauri::command]
+async fn column_names(state: AppState<'_>, prefix: String) -> Result<Vec<String>> {
+    let s = state.inner().clone();
+    blocking(move || s.index.column_names(&s.indexer.scope(), &prefix, 20)).await
+}
+
+#[tauri::command]
 async fn variable_uses(state: AppState<'_>, name: String, dataset: Option<PathBuf>) -> Result<Vec<VariableUse>> {
     let s = state.inner().clone();
     blocking(move || s.index.variable_uses(&s.indexer.scope(), &name, dataset.as_deref())).await
@@ -792,6 +804,8 @@ pub fn run() {
             dataset_links,
             script_links,
             project_graph,
+            column_lineage,
+            column_names,
             variable_uses,
             project_duplicates,
             path_variables,

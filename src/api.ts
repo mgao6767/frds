@@ -217,6 +217,10 @@ export interface GraphNode {
   id: string;
   kind: NodeKind;
   path: string;
+  /** What the node does with the column in focus, e.g. "sets at 3". */
+  note?: string;
+  /** The line to open a script at. */
+  line?: number;
 }
 
 export interface GraphEdge {
@@ -240,6 +244,24 @@ export interface ProjectGraph {
 }
 
 export const projectGraph = () => invoke<ProjectGraph>("project_graph");
+
+export interface ColumnTouch {
+  script: string;
+  line: number;
+  how: "sets" | "changes" | "uses";
+  text: string;
+}
+
+export interface ColumnLineage {
+  name: string;
+  graph: ProjectGraph;
+  touches: ColumnTouch[];
+}
+
+/** Where a column is, and the scripts that set, change, use or pass it on. */
+export const columnLineage = (name: string) => invoke<ColumnLineage>("column_lineage", { name });
+/** Column names starting with `prefix`, for picking one. */
+export const columnNames = (prefix: string) => invoke<string[]>("column_names", { prefix });
 
 export interface VariableUse {
   script: string;

@@ -71,6 +71,12 @@ pub struct GraphNode {
     pub id: String,
     pub kind: NodeKind,
     pub path: String,
+    /// What the node does with the thing in focus, e.g. "sets ret_lag".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// The line to open a script at.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -120,7 +126,7 @@ struct Ref {
 }
 
 /// Equal for paths that name the same file.
-fn path_key(p: &Path) -> String {
+pub(super) fn path_key(p: &Path) -> String {
     let s = links::normalize(p).to_string_lossy().into_owned();
     if cfg!(windows) || cfg!(target_os = "macos") {
         s.to_lowercase()
@@ -294,7 +300,7 @@ impl Index {
         let mut add = |g: &mut ProjectGraph, kind: NodeKind, path: String, id: String| -> String {
             if !nodes.contains_key(&id) {
                 nodes.insert(id.clone(), g.nodes.len());
-                g.nodes.push(GraphNode { id: id.clone(), kind, path });
+                g.nodes.push(GraphNode { id: id.clone(), kind, path, note: None, line: None });
             }
             id
         };

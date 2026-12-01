@@ -620,7 +620,7 @@ fn defs_named(db: &rusqlite::Connection, ids: &str, word: &str) -> Result<Vec<(i
 
 /// Lines of scripts in the folders `ids` that mention `name` as a whole
 /// word, matched case-sensitively as Stata and Python do.
-fn uses_in(db: &rusqlite::Connection, ids: &str, name: &str) -> Result<Vec<(i64, u32, String)>> {
+pub(super) fn uses_in(db: &rusqlite::Connection, ids: &str, name: &str) -> Result<Vec<(i64, u32, String)>> {
     let word = regex::Regex::new(&format!(r"(^|[^A-Za-z0-9_]){}([^A-Za-z0-9_]|$)", regex::escape(name)))
         .map_err(|e| Error::Other(e.to_string()))?;
     // Full-text narrows the scripts; the pattern then checks each line.

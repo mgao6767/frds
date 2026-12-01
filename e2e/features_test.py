@@ -216,6 +216,25 @@ def run(app, demo, shared):
     context(app, row("02_merge.py"))
     choose(app, "Show in lineage")
     c("Show in lineage selects the file", app.wait("!!document.querySelector('.react-flow__node.is-selected, .react-flow__node .is-selected')", 20))
+    lin = ".tab-body:not([hidden]) "
+    drawn = lambda: app.js(f"[...document.querySelectorAll('{lin}.react-flow__node .node-name')].map(n => n.innerText)") or []
+    c("and draws only what leads to it and follows from it", app.wait(
+        f"[...document.querySelectorAll('{lin}.react-flow__node .node-name')].some(n => n.innerText.endsWith('crsp.parquet'))", 20)
+      and not any(n.endswith("04_tables.do") for n in drawn()))
+    focused = len(drawn())
+    app.js(f"[...document.querySelectorAll('{lin}.lineage-bar button')].find(b => b.innerText === 'Whole project').click()")
+    c("Whole project draws everything again", app.wait(f"document.querySelectorAll('{lin}.react-flow__node').length > {focused}", 20))
+    app.js(f"document.querySelector('{lin}.focus-picker input').focus()")
+    app.type(f"{lin}.focus-picker input", "ret")
+    is_ret = "c.querySelector('.focus-choice-label').innerText === 'ret' && c.innerText.includes('column')"
+    app.wait(f"[...document.querySelectorAll('{lin}.focus-choice')].some(c => {is_ret})", 20)
+    app.js(f"[...document.querySelectorAll('{lin}.focus-choice')].find(c => {is_ret}).click()")
+    c("a column can be picked to follow", app.wait(f"document.querySelector('{lin}.lineage-title')?.innerText === 'Column ret'", 20))
+    c("which draws the datasets that have it", app.wait(
+        f"[...document.querySelectorAll('{lin}.react-flow__node')].some(n => n.innerText.includes('crsp_msf.csv') && n.innerText.includes('has ret'))", 20))
+    c("and the scripts that set it", app.wait(
+        f"[...document.querySelectorAll('{lin}.react-flow__node')].some(n => n.innerText.includes('05_summary.sql') && n.innerText.includes('sets at 2'))", 20))
+    c("and lists the lines that name it", app.wait(f"[...document.querySelectorAll('{lin}.column-side .touch')].some(t => t.innerText.includes('05_summary.sql:2'))", 20))
     c("the toolbar has Lineage and Query buttons", app.js("[...document.querySelectorAll('.toolbar-button')].map(b => b.innerText).join(' ')").count("Lineage") == 1)
 
     # Tabs: reorder by dragging, split by dropping on the right edge.

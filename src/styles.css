@@ -666,10 +666,100 @@ code {
   min-width: 0;
 }
 
-.lineage-graph {
+.lineage-main {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.lineage-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.lineage-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.focus-picker {
   position: relative;
+  width: 280px;
+  flex: none;
+}
+
+.focus-picker input {
+  width: 100%;
+}
+
+.focus-choices {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  right: 0;
+  z-index: 10;
+  max-height: 320px;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
+}
+
+.focus-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.focus-choice:hover {
+  background: var(--bg-selected);
+}
+
+.focus-choice-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lineage-graph {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+}
+
+.node-note {
+  margin-top: 2px;
+  font-family: system-ui, sans-serif;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.touch {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.touch-text {
+  font-size: 11px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.use-sets.how-uses {
+  border-color: var(--muted);
+  color: var(--muted);
 }
 
 .lineage-side {
