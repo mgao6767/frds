@@ -22,6 +22,8 @@ pub enum Format {
     Tsv,
     Parquet,
     Json,
+    /// The result of a query rather than a file.
+    Query,
 }
 
 impl Format {
@@ -102,6 +104,7 @@ fn source_with(path: &Path, format: Format, options: &str) -> String {
         Format::Tsv => format!("read_csv({p}, delim='\\t', {options})"),
         Format::Json => format!("read_json_auto({p})"),
         Format::Parquet => format!("read_parquet({p})"),
+        Format::Query => String::new(),
     }
 }
 
@@ -136,6 +139,39 @@ pub fn offline_connection() -> Result<Connection> {
     let conn = Connection::open_in_memory()?;
     conn.execute_batch("SET autoinstall_known_extensions = false; SET autoload_known_extensions = false;")?;
     Ok(conn)
+}
+
+/// Whether `sql` has a `;` outside quotes, i.e. more than one statement.
+fn has_statement_break(sql: &str) -> bool {
+    let mut quote: Option<char> = None;
+    for c in sql.chars() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '\'' || c == '"' => quote = Some(c),
+            None if c == ';' => return true,
+            None => {}
+        }
+    }
+    false
+}
+
+/// A single query, without a trailing semicolon.
+fn single_query(sql: &str) -> Result<String> {
+    let sql = sql.trim().trim_end_matches(';').trim();
+    if sql.is_empty() {
+        return Err(Error::Other("the query is empty".into()));
+    }
+    if has_statement_break(sql) {
+        return Err(Error::Other("Run one query at a time.".into()));
+    }
+    let first = sql.trim_start_matches('(').split_whitespace().next().unwrap_or("").to_ascii_uppercase();
+    if !matches!(first.as_str(), "SELECT" | "WITH" | "FROM" | "VALUES" | "PIVOT" | "UNPIVOT" | "TABLE") {
+        return Err(Error::Other(
+            "Only queries that read data can run here. Start with SELECT, WITH or FROM.".into(),
+        ));
+    }
+    Ok(sql.to_string())
 }
 
 /// Quote a string as a SQL literal.
@@ -238,6 +274,7 @@ impl Engine {
                 table
             }
             Format::Parquet => source_sql(path, format),
+            Format::Query => return Err(Error::Unsupported(path.display().to_string())),
         };
 
         let summary = describe(&conn, &relation).and_then(|columns| {
@@ -273,6 +310,62 @@ impl Engine {
         if let Some(prev) = previous {
             drop_relation(&conn, &prev.relation);
         }
+        Ok(info)
+    }
+
+    /// Run a SQL query over files. File names in it resolve against `root`,
+    /// so `SELECT * FROM 'raw/crsp_*.parquet'` works. The result can be paged
+    /// with `rows` under the key in the returned `path`.
+    pub fn query(&self, root: &Path, sql: &str) -> Result<DatasetInfo> {
+        let sql = single_query(sql)?;
+        let conn = self.connection()?;
+        conn.execute_batch(&format!("SET file_search_path = {}", literal(&root.to_string_lossy())))?;
+        self.store_result(&conn, &sql, Format::Query)
+    }
+
+    /// The rows of an open file that match `filter` (a SQL condition), sorted
+    /// by a column. The result can be paged under the key in `path`.
+    pub fn view(&self, path: &Path, filter: Option<&str>, sort: Option<(&str, bool)>) -> Result<DatasetInfo> {
+        let (relation, info) = self.relation(path)?;
+        let mut sql = format!("SELECT * FROM {relation}");
+        if let Some(f) = filter.map(str::trim).filter(|f| !f.is_empty()) {
+            if has_statement_break(f) {
+                return Err(Error::Other("a filter is a single condition, without semicolons".into()));
+            }
+            sql.push_str(&format!(" WHERE ({f})"));
+        }
+        if let Some((col, desc)) = sort {
+            sql.push_str(&format!(" ORDER BY {} {} NULLS LAST", ident(col), if desc { "DESC" } else { "ASC" }));
+        }
+        let conn = self.connection()?;
+        let mut out = self.store_result(&conn, &sql, info.format)?;
+        out.file_size = info.file_size;
+        Ok(out)
+    }
+
+    /// Materialise a query as a table and register it like an opened file.
+    fn store_result(&self, conn: &Connection, sql: &str, format: Format) -> Result<DatasetInfo> {
+        let table = self.fresh_table_name();
+        // Wrapping the query in CREATE TABLE AS means only a query is accepted,
+        // never a statement that writes files or changes settings.
+        conn.execute_batch(&format!("CREATE TABLE {table} AS {sql}"))?;
+        let summary = describe(conn, &table).and_then(|columns| {
+            let n: i64 = conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))?;
+            Ok((columns, n))
+        });
+        let (columns, row_count) = match summary {
+            Ok(x) => x,
+            Err(e) => {
+                drop_relation(conn, &table);
+                return Err(e);
+            }
+        };
+        let key = format!("result:{table}");
+        let info = DatasetInfo { path: key.clone(), format, row_count: row_count as u64, columns, file_size: 0, note: None };
+        self.opened
+            .lock()
+            .unwrap()
+            .insert(PathBuf::from(&key), Opened { relation: table, info: info.clone(), modified: None });
         Ok(info)
     }
 
@@ -416,6 +509,7 @@ mod tests {
             Format::Tsv => "FORMAT csv, DELIMITER '\\t', HEADER",
             Format::Json => "FORMAT json",
             Format::Csv => "FORMAT csv, HEADER",
+            Format::Query => unreachable!(),
         };
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(&format!(
@@ -513,6 +607,60 @@ mod tests {
         let info = e.open(&path).unwrap();
         assert_eq!(info.row_count, 1);
         assert_eq!(e.rows(&path, 0, 1).unwrap()[0][0].as_deref(), Some("José"));
+    }
+
+    #[test]
+    fn queries_files_relative_to_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        std::fs::create_dir(dir.path().join("raw")).unwrap();
+        write_fixture(&dir.path().join("raw"), "a_2020.parquet", 10);
+        write_fixture(&dir.path().join("raw"), "a_2021.parquet", 5);
+        std::fs::write(dir.path().join("raw").join("names.csv"), "permno,company\n1,Alpha\n2,Beta\n").unwrap();
+
+        let info = e.query(dir.path(), "SELECT * FROM 'raw/a_*.parquet' WHERE permno < 3;").unwrap();
+        assert_eq!(info.row_count, 6);
+        assert_eq!(info.format, Format::Query);
+
+        // Join across files, as when checking merge keys.
+        let info = e
+            .query(
+                dir.path(),
+                "SELECT n.company, count(*) AS n FROM 'raw/a_2020.parquet' a JOIN 'raw/names.csv' n USING (permno) GROUP BY 1 ORDER BY 1",
+            )
+            .unwrap();
+        let key = PathBuf::from(&info.path);
+        let rows = e.rows(&key, 0, 10).unwrap();
+        assert_eq!(rows, [vec![Some("Alpha".into()), Some("1".into())], vec![Some("Beta".into()), Some("1".into())]]);
+        e.close(&key).unwrap();
+        assert!(e.rows(&key, 0, 1).is_err());
+    }
+
+    #[test]
+    fn queries_cannot_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        let out = dir.path().join("out.csv");
+        let copy = format!("COPY (SELECT 1) TO '{}'", out.display());
+        assert!(e.query(dir.path(), &copy).is_err());
+        assert!(e.query(dir.path(), &format!("SELECT 1; {copy}")).is_err());
+        assert!(e.query(dir.path(), "INSTALL httpfs").is_err());
+        assert!(!out.exists());
+        assert!(e.query(dir.path(), "SELECT ';' AS semicolon").is_ok());
+    }
+
+    #[test]
+    fn filters_and_sorts_an_open_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        let path = write_fixture(dir.path(), "f.parquet", 100);
+        e.open(&path).unwrap();
+        let v = e.view(&path, Some("gvkey = 7"), Some(("permno", true))).unwrap();
+        assert_eq!(v.row_count, 1);
+        assert_eq!(e.rows(Path::new(&v.path), 0, 1).unwrap()[0][0].as_deref(), Some("7"));
+        let v = e.view(&path, Some("permno < 10"), Some(("permno", true))).unwrap();
+        assert_eq!(e.rows(Path::new(&v.path), 0, 1).unwrap()[0][0].as_deref(), Some("9"));
+        assert!(e.view(&path, Some("1=1; DROP TABLE x"), None).is_err());
     }
 
     #[test]

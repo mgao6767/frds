@@ -18,6 +18,7 @@ import CodeView from "./components/CodeView";
 import DatasetLinksBar from "./components/DatasetLinksBar";
 import FileTree from "./components/FileTree";
 import LineageView from "./components/LineageView";
+import QueryView from "./components/QueryView";
 import DataView from "./components/DataView";
 import MetaView from "./components/MetaView";
 import TextView from "./components/TextView";
@@ -72,7 +73,7 @@ export default function App() {
   const [indexVersion, setIndexVersion] = useState(0);
   const [focusLine, setFocusLine] = useState<number | null>(null);
   const [rootError, setRootError] = useState<string | null>(null);
-  const [view, setView] = useState<"files" | "lineage">("files");
+  const [view, setView] = useState<"files" | "lineage" | "query">("files");
 
   useEffect(() => {
     launchTarget()
@@ -168,6 +169,9 @@ export default function App() {
             <button className={view === "lineage" ? "active" : ""} onClick={() => setView("lineage")}>
               Lineage
             </button>
+            <button className={view === "query" ? "active" : ""} onClick={() => setView("query")}>
+              Query
+            </button>
           </div>
         )}
         {root && (
@@ -176,7 +180,11 @@ export default function App() {
           </span>
         )}
       </header>
-      {root && view === "lineage" ? (
+      {root && view === "query" ? (
+        <main className="main">
+          <QueryView root={root} />
+        </main>
+      ) : root && view === "lineage" ? (
         <main className="main">
           <LineageView
             root={root}

@@ -1,0 +1,188 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import DataEditor, {
+  DataEditorRef,
+  GridCell,
+  GridCellKind,
+  GridColumn,
+  Item,
+  Rectangle,
+  Theme,
+} from "@glideapps/glide-data-grid";
+import { DatasetInfo, errorMessage, isNumeric, readRows, Row } from "../api";
+
+const PAGE = 500;
+
+const textWidth = (chars: number) => Math.min(Math.max(64, chars * 8 + 28), 360);
+
+function useDarkMode(): boolean {
+  const query = "(prefers-color-scheme: dark)";
+  const [dark, setDark] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const m = window.matchMedia(query);
+    const on = (e: MediaQueryListEvent) => setDark(e.matches);
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  return dark;
+}
+
+const darkTheme: Partial<Theme> = {
+  accentColor: "#5b8def",
+  accentLight: "rgba(91, 141, 239, 0.2)",
+  textDark: "#e6e6e6",
+  textMedium: "#b0b0b0",
+  textLight: "#8a8a8a",
+  textBubble: "#ffffff",
+  bgIconHeader: "#b0b0b0",
+  fgIconHeader: "#1e1e1e",
+  textHeader: "#c8c8c8",
+  textHeaderSelected: "#000000",
+  bgCell: "#1e1e1e",
+  bgCellMedium: "#262626",
+  bgHeader: "#252526",
+  bgHeaderHasFocus: "#333333",
+  bgHeaderHovered: "#2d2d2d",
+  bgBubble: "#333333",
+  bgBubbleSelected: "#444444",
+  bgSearchResult: "#423c24",
+  borderColor: "rgba(255, 255, 255, 0.08)",
+  drilldownBorder: "rgba(255, 255, 255, 0.2)",
+  linkColor: "#5b8def",
+  headerBottomBorderColor: "rgba(255, 255, 255, 0.15)",
+};
+
+export interface Sort {
+  column: string;
+  descending: boolean;
+}
+
+interface Props {
+  /** What to show; `info.path` is the key rows are fetched with. */
+  info: DatasetInfo;
+  sort?: Sort | null;
+  onHeaderClick?: (column: string) => void;
+}
+
+/**
+ * A read-only grid over a dataset, fetching rows in pages as they scroll into
+ * view. Give it a new `key` for each dataset so its caches start empty.
+ */
+export default function Grid({ info, sort, onHeaderClick }: Props) {
+  const [error, setError] = useState<string | null>(null);
+  const [widths, setWidths] = useState<Record<string, number>>({});
+  const [autoWidths, setAutoWidths] = useState<number[]>([]);
+  const pages = useRef(new Map<number, Row[]>());
+  const pending = useRef(new Set<number>());
+  const grid = useRef<DataEditorRef>(null);
+  const dark = useDarkMode();
+  const path = info.path;
+
+  const columns: GridColumn[] = useMemo(
+    () =>
+      info.columns.map((c, i) => ({
+        id: c.name,
+        title: sort?.column === c.name ? `${c.name} ${sort.descending ? "▼" : "▲"}` : c.name,
+        width: widths[c.name] ?? autoWidths[i] ?? textWidth(c.name.length),
+      })),
+    [info, widths, autoWidths, sort],
+  );
+
+  const fetchPage = useCallback(
+    async (page: number) => {
+      const store = pages.current;
+      const inflight = pending.current;
+      if (store.has(page) || inflight.has(page)) return;
+      inflight.add(page);
+      try {
+        const rows = await readRows(path, page * PAGE, PAGE);
+        store.set(page, rows);
+        if (page === 0) {
+          // Size columns to fit the header and the first rows of data.
+          setAutoWidths(
+            info.columns.map((c, i) =>
+              textWidth(Math.max(c.name.length + 2, ...rows.slice(0, 200).map((r) => r[i]?.length ?? 0))),
+            ),
+          );
+        }
+        const cells: { cell: Item }[] = [];
+        for (let r = 0; r < rows.length; r++)
+          for (let c = 0; c < info.columns.length; c++) cells.push({ cell: [c, page * PAGE + r] });
+        grid.current?.updateCells(cells);
+      } catch (e) {
+        setError(errorMessage(e));
+      } finally {
+        inflight.delete(page);
+      }
+    },
+    [path, info],
+  );
+
+  useEffect(() => {
+    fetchPage(0);
+  }, [fetchPage]);
+
+  const onVisibleRegionChanged = useCallback(
+    (r: Rectangle) => {
+      const first = Math.floor(r.y / PAGE);
+      const last = Math.floor((r.y + r.height) / PAGE);
+      for (let p = first; p <= last; p++) fetchPage(p);
+      // Keep memory bounded on very long scrolls.
+      if (pages.current.size > 40) {
+        for (const p of pages.current.keys()) if (Math.abs(p - first) > 10) pages.current.delete(p);
+      }
+    },
+    [fetchPage],
+  );
+
+  const numeric = useMemo(() => info.columns.map((c) => isNumeric(c.dtype)), [info]);
+
+  const getCellContent = useCallback(
+    ([col, row]: Item): GridCell => {
+      const page = pages.current.get(Math.floor(row / PAGE));
+      if (!page) return { kind: GridCellKind.Loading, allowOverlay: false };
+      const value = page[row % PAGE]?.[col];
+      if (value === null || value === undefined)
+        return {
+          kind: GridCellKind.Text,
+          data: "",
+          displayData: "·",
+          allowOverlay: false,
+          themeOverride: { textDark: dark ? "#666" : "#bbb" },
+          contentAlign: "center",
+        };
+      return {
+        kind: GridCellKind.Text,
+        data: value,
+        displayData: value,
+        allowOverlay: true,
+        readonly: true,
+        contentAlign: numeric[col] ? "right" : "left",
+      };
+    },
+    [numeric, dark],
+  );
+
+  if (error) return <div className="message error">{error}</div>;
+  if (info.columns.length === 0) return <div className="message">No columns.</div>;
+
+  return (
+    <div className="grid-wrap">
+      <DataEditor
+        ref={grid}
+        columns={columns}
+        rows={info.rowCount}
+        getCellContent={getCellContent}
+        onVisibleRegionChanged={onVisibleRegionChanged}
+        onColumnResize={(c, w) => setWidths((x) => ({ ...x, [c.id as string]: w }))}
+        onHeaderClicked={onHeaderClick ? (col) => onHeaderClick(info.columns[col].name) : undefined}
+        rowMarkers="number"
+        smoothScrollX
+        smoothScrollY
+        getCellsForSelection
+        width="100%"
+        height="100%"
+        theme={dark ? darkTheme : undefined}
+      />
+    </div>
+  );
+}

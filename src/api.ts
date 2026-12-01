@@ -20,7 +20,7 @@ export interface Column {
 
 export interface DatasetInfo {
   path: string;
-  format: "csv" | "tsv" | "parquet" | "json";
+  format: "csv" | "tsv" | "parquet" | "json" | "query";
   rowCount: number;
   columns: Column[];
   fileSize: number;
@@ -211,3 +211,10 @@ export interface ProjectGraph {
 }
 
 export const projectGraph = (root: string) => invoke<ProjectGraph>("project_graph", { root });
+
+/** Run a SQL query over the project's files; page the result with its `path`. */
+export const runQuery = (root: string, sql: string) => invoke<DatasetInfo>("run_query", { root, sql });
+
+/** The rows of an open file matching `filter`, sorted by `sort`; page them with the result's `path`. */
+export const viewDataset = (path: string, filter: string | null, sort: string | null, descending: boolean) =>
+  invoke<DatasetInfo>("view_dataset", { path, filter, sort, descending });

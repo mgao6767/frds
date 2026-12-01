@@ -15,13 +15,15 @@ Early development. What works now:
 - Open a project folder and browse it in a file tree that marks datasets and code.
 - Preview CSV, TSV, Parquet and JSON files with millions of rows. The grid fetches only the rows on screen. Parquet files are read in place, while CSV and JSON files are loaded into memory once when you open them. Messy CSV files still open: a column that switches to text halfway down becomes a text column, and Latin-1 files and files with ragged rows are read with relaxed settings and a note saying so.
 - See each file's columns and types, with missing values, unique counts and summary statistics.
+- Filter any open file with a SQL condition such as `ret > 0.05 AND ticker = 'IBM'`, and sort by clicking a column header.
+- Run SQL over the project's files in the Query tab, for example `SELECT * FROM 'raw/crsp_*.parquet'`, or join two files to check merge keys before writing the merge in code. Queries can only read data.
 - Search every dataset in the folder by variable name or label, including Stata (.dta), SPSS (.sav, .zsav) and Excel files. `permno ret` finds the datasets that have both. Indexing reads only file headers, except for Excel workbooks, which are read whole, and it re-reads only files that changed.
 - See which scripts create and use each dataset. frds reads Stata do-files, Python scripts, Jupyter notebooks and R scripts and finds the files they read and write (`use`, `merge`, `save`, `pd.read_csv`, `to_parquet`, `fread`, `saveRDS` and many more). A script's view lists its inputs and outputs, flags the ones that don't exist, and marks the lines that touch files.
 - Follow the data through the project in the Lineage view, a graph from raw data through scripts to tables and figures. Click a file to see what depends on it ("if this changes, 2 scripts and 3 outputs are affected") and what it depends on. The view also lists broken links (scripts reading files that don't exist) and orphans (datasets no script uses).
 
 frds works out paths from literal strings, Stata globals, locals and `cd`, simple Python and R variables, `os.path.join`, `pathlib`, `file.path` and `here()`. If it can't resolve a path fully, for example a `global root` pointing at a co-author's Dropbox, it links on the trailing folder and file name and marks the link as uncertain. Stata `tempfile`s are ignored.
 
-Not done yet: SAS files, row previews for Stata, SPSS and Excel (their variables are shown), SQL and Julia scripts, SQL queries over files, and watching folders for changes.
+Not done yet: SAS files, row previews for Stata, SPSS and Excel (their variables are shown), SQL and Julia scripts, smart folders and tags, and watching folders for changes.
 
 The index lives in the app's data folder, not in your project. It is refreshed each time you open a folder.
 

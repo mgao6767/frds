@@ -83,6 +83,7 @@ fn read_with_duckdb(path: &Path, format: Format, duck: &Connection) -> Result<Da
         Format::Tsv => "TSV",
         Format::Parquet => "Parquet",
         Format::Json => "JSON",
+        Format::Query => "Query",
     };
     Ok(DataMeta { format: name.into(), rows, label: None, variables })
 }

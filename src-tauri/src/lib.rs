@@ -111,6 +111,26 @@ async fn dataset_links(index: IndexState<'_>, root: PathBuf, path: PathBuf) -> R
     blocking(move || index.dataset_links(&root, &path)).await
 }
 
+/// Run a SQL query over the files of a project.
+#[tauri::command]
+async fn run_query(state: State<'_>, root: PathBuf, sql: String) -> Result<DatasetInfo> {
+    let engine = state.inner().clone();
+    blocking(move || engine.query(&root, &sql)).await
+}
+
+/// The rows of an open file that match a filter, optionally sorted.
+#[tauri::command]
+async fn view_dataset(
+    state: State<'_>,
+    path: PathBuf,
+    filter: Option<String>,
+    sort: Option<String>,
+    descending: bool,
+) -> Result<DatasetInfo> {
+    let engine = state.inner().clone();
+    blocking(move || engine.view(&path, filter.as_deref(), sort.as_deref().map(|c| (c, descending)))).await
+}
+
 /// How data flows between the scripts and files of a project.
 #[tauri::command]
 async fn project_graph(index: IndexState<'_>, root: PathBuf) -> Result<ProjectGraph> {
@@ -177,7 +197,9 @@ pub fn run() {
             dataset_meta,
             dataset_links,
             script_links,
-            project_graph
+            project_graph,
+            run_query,
+            view_dataset
         ])
         .run(tauri::generate_context!())
         .expect("error while running frds");

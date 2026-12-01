@@ -745,3 +745,57 @@ code {
 .react-flow__edge.dimmed {
   opacity: 0.25;
 }
+
+.filter-bar {
+  display: flex;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  align-items: center;
+}
+
+.filter-bar .search {
+  flex: 1;
+}
+
+.banner.error {
+  color: var(--error);
+  white-space: pre-wrap;
+}
+
+.query-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.query-editor {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.query-editor textarea {
+  width: 100%;
+  min-height: 110px;
+  resize: vertical;
+  font-size: 12px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+}
+
+.query-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.query-actions .primary {
+  padding: 4px 16px;
+}
