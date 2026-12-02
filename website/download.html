@@ -1,46 +1,136 @@
 ---
 title: Download frds
-description: Download frds Lite, free and open source, or build it from source.
+description: Download frds Lite for Windows, free. macOS is on the way.
 nav: download
 bodyClass: subpage
 ---
-<main id="main">
-<section class="page-hero">
-  <div class="wrap narrow center">
-    <p class="eyebrow">Download</p>
-    <h1>Get frds Lite</h1>
-    <p class="lede">Free and open source under the MIT licence. Point it at a project folder and start exploring.</p>
-    <div class="platforms">
-      <article class="platform">
-        <h2>Windows</h2>
-        <p>Windows 10 and 11. An installer for each release.</p>
-        <a class="button ink" href="https://github.com/mgao6767/frds/releases">Download for Windows</a>
-      </article>
-      <article class="platform soon">
-        <h2>macOS</h2>
-        <p>Builds for Apple silicon and Intel Macs are on the way.</p>
-        <a class="text-link" href="https://github.com/mgao6767/frds/releases">Watch for them on GitHub <span aria-hidden="true">→</span></a>
-      </article>
+<main id="main" class="download">
+<svg class="symbols" aria-hidden="true">
+  <symbol id="os-windows" viewBox="0 0 24 24"><path d="M3 5.2 10.4 4v7.4H3zM11.6 3.8 21 2.5v8.9h-9.4zM3 12.6h7.4V20L3 18.8zM11.6 12.6H21v8.9l-9.4-1.3z"/></symbol>
+  <symbol id="os-mac" viewBox="0 0 24 24"><path d="M4.5 5.5a1.5 1.5 0 0 1 1.5-1.5h12a1.5 1.5 0 0 1 1.5 1.5V15h-15zM2 16.5h20l-1 2.2a1.5 1.5 0 0 1-1.4.8H4.4a1.5 1.5 0 0 1-1.4-.8z"/></symbol>
+  <symbol id="os-linux" viewBox="0 0 24 24"><path d="M3.5 4.5h17a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1zm3 4.5 3 2.8-3 2.8m5 .4h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 4v13m-5.5-5.5L12 17l5.5-5.5M5 20.5h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<section class="dl-hero">
+  <div class="wrap dl-grid">
+    <div class="dl-copy">
+      <h1>Download <em>frds</em></h1>
+      <p class="lede">Free, for Windows today. Open a project folder and see how everything in it connects.</p>
+
+      <!-- One of these shows, for the visitor's computer. Windows is the default. -->
+      <div class="dl-card" data-for="windows">
+        <p class="dl-detected" hidden>For your Windows PC</p>
+        <a class="button ink large dl-button" href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds_{{version}}_x64-setup.exe">
+          <svg aria-hidden="true"><use href="#os-windows"/></svg>Download for Windows
+        </a>
+        <p class="dl-fine">frds Lite {{version}} · 64-bit installer · Windows 10 and 11</p>
+        <p class="dl-alt"><a href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds_{{version}}_x64_en-US.msi">MSI package</a><a href="https://github.com/mgao6767/frds/releases">All releases</a><a href="https://github.com/mgao6767/frds/blob/main/CHANGELOG.md">What's new</a></p>
+      </div>
+
+      <div class="dl-card" data-for="mac" hidden>
+        <p class="dl-detected">You're on a Mac</p>
+        <h2>frds for Mac is on the way.</h2>
+        <p>Builds for Apple silicon and Intel Macs are being tested. Follow the project on GitHub to hear when they are out.</p>
+        <a class="button ink large" href="https://github.com/mgao6767/frds">Follow on GitHub</a>
+        <p class="dl-alt"><span>Also on Windows?</span><a href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds_{{version}}_x64-setup.exe">Download for Windows</a></p>
+      </div>
+
+      <div class="dl-card" data-for="linux" hidden>
+        <p class="dl-detected">You're on Linux</p>
+        <h2>frds isn't available for Linux yet.</h2>
+        <p>It runs on Windows today, with macOS on the way.</p>
+        <a class="button ink large" href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds_{{version}}_x64-setup.exe">
+          <svg aria-hidden="true"><use href="#os-windows"/></svg>Download for Windows
+        </a>
+      </div>
+
+      <div class="dl-card" data-for="mobile" hidden>
+        <p class="dl-detected">You're on a phone or tablet</p>
+        <h2>frds is a desktop app.</h2>
+        <p>Open this page on your Windows computer to download it.</p>
+        <button class="button ink large dl-copy-link" type="button">Copy the link</button>
+      </div>
     </div>
-    <p class="meta">Every release on GitHub lists its installers and what changed.</p>
+
+    <figure class="dl-shot">
+      {{shot:dataset|A Stata dataset from a demo project in frds, with variable labels and the statistics of one column.}}
+    </figure>
   </div>
 </section>
 
-<section class="wrap narrow prose">
-  <h2>Installing on Windows</h2>
-  <ol class="steps">
-    <li><strong>Run the installer.</strong> It also adds "Open with frds" for data files in File Explorer.</li>
-    <li><strong>If SmartScreen speaks up,</strong> choose <em>More info</em>, then <em>Run anyway</em>. frds builds are not code-signed yet, so Windows does not recognise them.</li>
-    <li><strong>Open a project.</strong> Choose a folder and frds starts indexing it. The <a href="docs/getting-started.html">getting started guide</a> takes it from there.</li>
-  </ol>
+<section class="dl-all">
+  <div class="wrap">
+    <header class="section-head">
+      <h2>Every <em>platform</em></h2>
+    </header>
+    <div class="os-grid">
+      <article class="os" data-os="windows">
+        <header><svg aria-hidden="true"><use href="#os-windows"/></svg><h3>Windows</h3><span class="os-yours" hidden>Your system</span></header>
+        <p class="os-req">Windows 10 and 11, 64-bit</p>
+        <ul class="os-files">
+          <li><span>Installer <small>.exe</small></span><a class="button ink small" href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds_{{version}}_x64-setup.exe"><svg aria-hidden="true"><use href="#i-arrow-down"/></svg>Download</a></li>
+          <li><span>MSI package <small>.msi</small></span><a class="button line small" href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds_{{version}}_x64_en-US.msi"><svg aria-hidden="true"><use href="#i-arrow-down"/></svg>Download</a></li>
+        </ul>
+      </article>
+      <article class="os" data-os="mac">
+        <header><svg aria-hidden="true"><use href="#os-mac"/></svg><h3>macOS</h3><span class="os-yours" hidden>Your system</span></header>
+        <p class="os-req">macOS 11 or later</p>
+        <ul class="os-files">
+          <li><span>Apple silicon <small>.dmg</small></span><span class="os-soon">On the way</span></li>
+          <li><span>Intel <small>.dmg</small></span><span class="os-soon">On the way</span></li>
+        </ul>
+      </article>
+      <article class="os" data-os="linux">
+        <header><svg aria-hidden="true"><use href="#os-linux"/></svg><h3>Linux</h3><span class="os-yours" hidden>Your system</span></header>
+        <p class="os-req">Not available yet</p>
+        <ul class="os-files">
+          <li><span>Interested? Say so on GitHub.</span><a class="text-link" href="https://github.com/mgao6767/frds/issues">Issues <span aria-hidden="true">→</span></a></li>
+        </ul>
+      </article>
+    </div>
+  </div>
+</section>
 
-  <h2>Build from source</h2>
-  <p>You need <a href="https://nodejs.org">Node.js</a> 20 or later, <a href="https://rustup.rs">Rust</a> and the <a href="https://tauri.app/start/prerequisites/">Tauri prerequisites</a>. Then, in a copy of the <a href="https://github.com/mgao6767/frds">repository</a>:</p>
-<pre class="code" tabindex="0" role="region" aria-label="Build commands"><code>npm install
-npm run tauri build    <i># build an installer</i></code></pre>
-  <p>The first build compiles DuckDB from source, which takes several minutes. <a href="https://github.com/mgao6767/frds/blob/main/docs/development.md">docs/development.md</a> covers development, tests and checks.</p>
-
-  <h2>Looking for the Python package?</h2>
-  <p>The <code>frds</code> Python package is a separate, earlier project by the same author. See <a href="python.html">the frds Python package</a>.</p>
+<section class="dl-steps">
+  <div class="wrap">
+    <header class="section-head">
+      <h2>Up and running in <em>three steps</em></h2>
+    </header>
+    <ol class="step-row">
+      <li><h3>Run the installer</h3><p>It also adds "Open with frds" for data files in File Explorer.</p></li>
+      <li><h3>If SmartScreen asks</h3><p>Choose <em>More info</em>, then <em>Run anyway</em>. frds is not code-signed yet, so Windows does not recognise it.</p></li>
+      <li><h3>Open a project</h3><p>Choose a folder and frds starts indexing it. The <a href="docs/getting-started.html">getting started guide</a> takes it from there.</p></li>
+    </ol>
+    <p class="dl-footnote">Looking for the <code>frds</code> Python package? It is a separate, earlier project: see <a href="python.html">the frds Python package</a>.</p>
+  </div>
 </section>
 </main>
+<script>
+  // Show the download for the visitor's computer. ?os=windows|mac|linux|mobile overrides.
+  (() => {
+    const ua = navigator.userAgent;
+    const platform = navigator.userAgentData?.platform || navigator.platform || "";
+    const touchMac = /Mac/i.test(platform) && navigator.maxTouchPoints > 1;
+    const detected =
+      navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod/i.test(ua) || touchMac ? "mobile"
+      : /Win/i.test(platform) ? "windows"
+      : /Mac/i.test(platform) ? "mac"
+      : /Linux|X11|CrOS/i.test(platform + ua) ? "linux"
+      : null;
+    const os = new URLSearchParams(location.search).get("os") || detected;
+    if (!os) return;
+    for (const card of document.querySelectorAll(".dl-card")) {
+      card.hidden = card.dataset.for !== os;
+      card.querySelector(".dl-detected")?.removeAttribute("hidden");
+    }
+    for (const col of document.querySelectorAll(".os")) {
+      const yours = col.dataset.os === os;
+      col.classList.toggle("is-yours", yours);
+      col.querySelector(".os-yours").hidden = !yours;
+    }
+    document.querySelector(".dl-copy-link")?.addEventListener("click", async (e) => {
+      try { await navigator.clipboard.writeText(location.origin + location.pathname); e.target.textContent = "Link copied"; } catch {}
+    });
+  })();
+</script>

@@ -184,6 +184,8 @@
     &.large { padding: 0.95rem 1.6rem; font-size: 1.08rem; }
     &.ink { background: var(--ink); color: var(--paper); &:hover { background: var(--accent-ink); color: #fff; } }
     &.paper { background: var(--night-ink); color: var(--night); &:hover { background: #fff; } }
+    &.line { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--rule-strong); &:hover { box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent-ink); } }
+    svg { inline-size: 1.15em; block-size: 1.15em; fill: currentColor; flex: none; }
   }
   .text-link {
     font-weight: 650; color: var(--ink); text-decoration: none; border-block-end: 1.5px solid var(--rule-strong);
@@ -438,22 +440,73 @@
     .meta { margin-block-start: 1rem; color: var(--muted); font-size: 0.95rem; }
   }
   .page-hero + section { padding-block-start: 1.5rem; }
-  .platforms { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); margin-block: 2rem 1rem; }
-  .platform {
-    padding: 1.5rem; border: 1px solid var(--rule-strong); border-radius: var(--radius); background: var(--card); text-align: start;
-    h2 { font-size: 1.5rem; margin-block-end: 0.5rem; }
-    p { color: var(--ink-soft); margin-block-end: 1rem; }
-    &.soon { background: transparent; border-style: dashed; }
-  }
-  .steps {
-    counter-reset: step; display: grid; gap: 0.75rem; padding: 0; list-style: none;
-    li { counter-increment: step; position: relative; padding: 1rem 1.25rem 1rem 3.75rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--card); }
-    li::before {
-      content: counter(step); position: absolute; inset-inline-start: 1.1rem; inset-block-start: 0.95rem;
-      inline-size: 1.75rem; block-size: 1.75rem; display: grid; place-items: center; border-radius: 50%;
-      background: var(--ink); color: var(--paper); font-weight: 700; font-size: 0.9rem;
+  .symbols { position: absolute; inline-size: 0; block-size: 0; overflow: hidden; }
+
+  /* Download: the right download for the visitor's computer, then every platform. */
+  .dl-hero {
+    position: relative; isolation: isolate; padding-block: clamp(3.5rem, 2rem + 5vw, 6.5rem); overflow: clip;
+    /* The dotted canvas of the lineage graph, fading out. */
+    &::before {
+      content: ""; position: absolute; inset: 0; z-index: -1;
+      background-image: radial-gradient(var(--rule-strong) 1.1px, transparent 1.4px); background-size: 22px 22px;
+      mask-image: radial-gradient(ellipse 80% 70% at 70% 40%, #000 20%, transparent 75%);
     }
   }
+  .dl-grid {
+    display: grid; gap: clamp(2.5rem, 5vw, 4.5rem); align-items: center;
+    @media (width > 62rem) { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
+  }
+  .dl-copy {
+    h1 { font-size: clamp(2.8rem, 1.6rem + 4.4vw, 5rem); letter-spacing: -0.025em; line-height: 1.02; }
+    h1 em { font-style: italic; font-weight: 500; color: var(--accent-display, var(--accent-ink)); }
+    .lede { margin-block: 1.25rem 2rem; font-size: clamp(1.15rem, 1rem + 0.5vw, 1.35rem); color: var(--ink-soft); max-inline-size: 30rem; }
+  }
+  .dl-card {
+    display: grid; justify-items: start; gap: 0.9rem; padding: 1.6rem 1.75rem; max-inline-size: 32rem;
+    border: 1px solid var(--rule-strong); border-radius: calc(var(--radius) + 4px); background: var(--card); box-shadow: var(--shadow);
+    &[hidden] { display: none; }
+    h2 { font-size: 1.6rem; line-height: 1.15; }
+    > p:not([class]) { color: var(--ink-soft); }
+    .dl-button { font-size: 1.15rem; padding: 1.05rem 1.7rem; }
+  }
+  .dl-detected {
+    display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent-ink);
+    &::before { content: ""; inline-size: 0.5rem; block-size: 0.5rem; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px var(--accent-wash); }
+    &[hidden] { display: none; }
+  }
+  .dl-fine { color: var(--muted); font-size: 0.92rem; }
+  .dl-alt {
+    display: flex; flex-wrap: wrap; gap: 0.35rem 1.25rem; padding-block-start: 0.9rem; border-block-start: 1px solid var(--rule); inline-size: 100%;
+    font-size: 0.95rem; color: var(--muted);
+    a { color: var(--ink-soft); font-weight: 600; text-decoration: none; &:hover { color: var(--accent-ink); text-decoration: underline; } }
+  }
+  .dl-shot { margin: 0; }
+
+  .dl-all { background: var(--paper-deep); border-block: 1px solid var(--rule); }
+  .os-grid { display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); }
+  .os {
+    display: grid; align-content: start; gap: 1rem; padding: 1.5rem; border: 1px solid var(--rule-strong); border-radius: var(--radius); background: var(--card);
+    header { display: flex; align-items: center; gap: 0.7rem; }
+    header svg { inline-size: 1.6rem; block-size: 1.6rem; fill: var(--ink); }
+    h3 { font-family: var(--serif); font-size: 1.45rem; font-weight: 600; }
+    .os-yours { margin-inline-start: auto; padding: 0.2rem 0.6rem; border-radius: 999px; background: var(--accent-wash); color: var(--accent-ink); font-size: 0.78rem; font-weight: 700; }
+    .os-yours[hidden] { display: none; }
+    .os-req { color: var(--muted); font-size: 0.95rem; }
+    .os-files { display: grid; padding: 0; list-style: none; }
+    .os-files li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: 0.75rem; border-block-start: 1px solid var(--rule); font-weight: 600; }
+    small { font-family: var(--mono); font-size: 0.8rem; font-weight: 500; color: var(--muted); margin-inline-start: 0.3rem; }
+    .os-soon { font-size: 0.85rem; font-weight: 600; color: var(--muted); padding: 0.25rem 0.65rem; border: 1px dashed var(--rule-strong); border-radius: 999px; white-space: nowrap; }
+    &.is-yours { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--shadow); }
+  }
+
+  .step-row {
+    display: grid; gap: 1.25rem 2rem; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); padding: 0; list-style: none; counter-reset: step;
+    li { counter-increment: step; padding-block-start: 1.25rem; border-block-start: 2px solid var(--ink); }
+    li::before { content: counter(step, decimal-leading-zero); display: block; font-family: var(--serif); font-size: 2.6rem; font-weight: 600; line-height: 1; color: var(--accent-display, var(--accent-ink)); margin-block-end: 0.9rem; }
+    h3 { font-size: 1.2rem; margin-block-end: 0.4rem; }
+    p { color: var(--ink-soft); }
+  }
+  .dl-footnote { margin-block-start: 3.5rem; color: var(--muted); }
 
   /* Prose */
   .prose {

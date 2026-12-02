@@ -18,7 +18,8 @@
 // previous and next pages (the order is GUIDE below). `{{shot:name|alt}}`
 // becomes a screenshot from img/<name>-<light|dark>-<1280|2560>.webp that
 // follows the visitor's theme and opens larger when clicked; add `|hero` to
-// load it first. `{{crop:name|alt}}` is a close-up, img/<name>-<theme>-2x.webp.
+// load it first. `{{crop:name|alt}}` is a close-up, img/<name>-<theme>-2x.webp,
+// and `{{version}}` is the app's version from package.json.
 // Files starting with `_` are not published.
 //
 // Then CNAME is added, and for every page of the old site
@@ -42,6 +43,9 @@ const flag = (name) => {
   return i < 0 ? null : args[i + 1] && !args[i + 1].startsWith("--") ? args[i + 1] : "";
 };
 const out = resolve(args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--serve") || join(root, "dist-site"));
+
+// The app's version, for the download links: release v<version> must be published.
+const VERSION = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
 
 // Files in website/ that are used to build the site but not published.
 const NOT_PUBLISHED = new Set(["legacy-paths.txt"]);
@@ -158,7 +162,8 @@ function render(file, rel) {
   const { meta } = page;
   let body = page.body
     .replace(/\{\{shot:([\w-]+)\|([^|}]*)(\|hero)?\}\}/g, (_, name, alt, hero) => screenshot(rootPath, name, alt, !!hero))
-    .replace(/\{\{crop:([\w-]+)\|([^|}]*)\}\}/g, (_, name, alt) => crop(rootPath, name, alt));
+    .replace(/\{\{crop:([\w-]+)\|([^|}]*)\}\}/g, (_, name, alt) => crop(rootPath, name, alt))
+    .replace(/\{\{version\}\}/g, VERSION);
   if (meta.layout === "doc") body = guidePage(body, rel.split(/[\\/]/).pop().replace(/\.html$/, ""));
   const title = meta.layout === "doc" && !/frds/.test(meta.title) ? `${meta.title} · frds guide` : meta.title;
   return absolute(fill(
