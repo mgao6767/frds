@@ -32,7 +32,8 @@ layout: doc
 <p>Statistics of Stata, SAS, SPSS and Feather files are worked out the way SAS's own <code>PROC MEANS</code> does: one pass over the file, read in order (the fastest way for any disk, a hard disk above all) and decoded on every core, each keeping a small summary of every column, merged at the end. On a hard disk, the disk sets the pace. Nothing is copied or loaded. Quartiles and distinct counts are close estimates; the rest are exact.</p>
 <p>For example, on a 20-thread Windows PC with an SSD:</p>
 <ul>
-  <li>A 16 GB CSV of 200 million rows opens in 0.13 s, using 70 MB of memory. Any row is a millisecond away; all 200 million are counted in 5 s.</li>
+  <li>A 47 GB SAS dataset of 33 million rows and 163 columns opens in 0.03 s, and any row is a millisecond away.</li>
+  <li>A 16 GB CSV of 200 million rows opens in 0.15 s, using 70 MB of memory. Any row is a millisecond away; all 200 million are counted in 5 s.</li>
   <li>A 2.7 GB SAS dataset of 2 million rows and 160 columns shows the statistics of every column in 3 s.</li>
   <li>Filtering a 1.5 GB Stata dataset takes a fraction of a second, and sorting its 40 million rows 3 s, once it has been read for the first such request.</li>
 </ul>

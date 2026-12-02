@@ -1535,7 +1535,8 @@ mod tests {
         e.rows(&path, 0, 200).unwrap();
         println!("first page {:>6} ms", t.elapsed().as_millis());
         let t = Instant::now();
-        let n = rx.recv().unwrap();
+        // Formats with the count in their header have it at once.
+        let n = if info.counting { rx.recv().unwrap() } else { info.row_count };
         println!("counted {n} rows in {:>6} ms", t.elapsed().as_millis());
         for at in [n / 2, n - 100] {
             let t = Instant::now();

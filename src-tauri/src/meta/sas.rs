@@ -598,6 +598,11 @@ mod sas7bdat {
         pub fn new(path: &Path, f: File, d: Dataset, l: Layout) -> Result<SasWindow> {
             let kinds = columns_of(&d).iter().map(|c| c.1).collect();
             let marks = Marks::new();
+            if let Some(full) = full_pages(&f, &d, &l)? {
+                marks.push(full);
+                marks.finish(Ok(d.rows));
+                return Ok(SasWindow { path: path.to_path_buf(), d, l, kinds, marks });
+            }
             let (m, layout, total) = (marks.clone(), l.clone(), d.rows);
             std::thread::spawn(move || {
                 let mut first = 0u64;
@@ -628,6 +633,70 @@ mod sas7bdat {
             });
             Ok(SasWindow { path: path.to_path_buf(), d, l, kinds, marks })
         }
+    }
+
+    /// The first row of every page with rows, worked out without reading
+    /// them all, when the file is laid out as SAS writes it uncompressed:
+    /// description pages, then data pages that are all full but the last,
+    /// then perhaps pages without rows.
+    /// The rows before the first data page, a full page's rows and the last
+    /// page's must add up to the row count in the header; if they do not,
+    /// `None`, and the pages are read.
+    fn full_pages(f: &File, d: &Dataset, l: &Layout) -> Result<Option<Vec<(u64, usize)>>> {
+        if l.compression.is_some() || l.page_count < 2 {
+            return Ok(None);
+        }
+        let bit = if l.u64 { 32 } else { 16 };
+        let data_page = |p: usize| -> Result<bool> {
+            let at = l.header_length + p * l.page_length;
+            let mut head = vec![0u8; bit + 2];
+            if read_at(f, at as u64, &mut head)? < head.len() {
+                return Ok(false);
+            }
+            let r = Bytes { b: head, base: at, little: l.little };
+            Ok(is_data(r.uint(at + bit, 2)? as u16))
+        };
+        // The description pages, and any mixed ones, before the data.
+        let mut marks = Vec::new();
+        let mut row = 0u64;
+        let mut p = 0;
+        while p < l.page_count && !data_page(p)? {
+            if p > 64 {
+                return Ok(None);
+            }
+            match page_rows(f, l, p, d.rows - row)? {
+                Some(0) => {}
+                Some(n) => {
+                    marks.push((row, p));
+                    row += n;
+                }
+                None => return Ok(None),
+            }
+            p += 1;
+        }
+        // Pages without rows may follow the data, as one at the end of files
+        // SAS 9.4 writes.
+        let mut last = l.page_count - 1;
+        while last > p && !data_page(last)? {
+            if l.page_count - last > 64 {
+                return Ok(None);
+            }
+            last -= 1;
+        }
+        if p >= last {
+            return Ok(None);
+        }
+        let (Some(per_page), Some(on_last)) = (page_rows(f, l, p, u64::MAX)?, page_rows(f, l, last, u64::MAX)?) else {
+            return Ok(None);
+        };
+        if per_page == 0 || on_last > per_page || row + (last - p) as u64 * per_page + on_last != d.rows {
+            return Ok(None);
+        }
+        for q in p..=last {
+            marks.push((row, q));
+            row += per_page;
+        }
+        Ok(Some(marks))
     }
 
     /// The number of rows on page `p`, reading only its header when that is
@@ -815,6 +884,32 @@ mod sas7bdat {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        /// For FRDS_SAS_FILE: the first rows of pages worked out from the
+        /// layout are those found by reading every page's header.
+        #[test]
+        #[ignore]
+        fn full_pages_agree_with_a_scan() {
+            let Ok(f) = std::env::var("FRDS_SAS_FILE") else { return };
+            let file = File::open(&f).unwrap();
+            let (d, l) = parse(&file).unwrap();
+            let quick = full_pages(&file, &d, &l).unwrap().expect("laid out as SAS writes it");
+            let mut scanned = Vec::new();
+            let mut row = 0u64;
+            for p in 0..l.page_count {
+                match page_rows(&file, &l, p, d.rows - row).unwrap() {
+                    Some(0) => {}
+                    Some(n) => {
+                        scanned.push((row, p));
+                        row += n;
+                    }
+                    None => break,
+                }
+            }
+            assert_eq!(row, d.rows);
+            assert_eq!(quick, scanned);
+            println!("{} pages agree", quick.len());
+        }
 
         #[test]
         fn finds_size_subheaders_in_either_half() {
