@@ -18,7 +18,7 @@
 
 <p align="center">
   <img alt="MIT licence" src="https://img.shields.io/github/license/mgao6767/frds?color=0088ff">
-  <img alt="Windows and Linux, macOS on the way" src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20soon-1b1814">
+  <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-1b1814">
   <img alt="Built with Tauri, Rust and DuckDB" src="https://img.shields.io/badge/built%20with-Tauri%20%C2%B7%20Rust%20%C2%B7%20DuckDB-6f675d">
 </p>
 
@@ -39,7 +39,7 @@ Datasets, scripts, tables and drafts only make sense together. **frds** maps how
 
 ## Get it
 
-Download the Windows installer or the Linux AppImage, .deb or .rpm from [Releases](https://github.com/mgao6767/frds/releases) (macOS builds are on the way), or build it yourself:
+Download it for Windows, macOS (Apple silicon or Intel) or Linux (AppImage, .deb or .rpm) from [Releases](https://github.com/mgao6767/frds/releases), or build it yourself:
 
 ```bash
 npm install

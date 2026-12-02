@@ -1,7 +1,8 @@
 name: Release
 
 # Builds the installers and puts them on a draft GitHub release. Nothing is
-# published until someone publishes the draft. The installers are not signed.
+# published until someone publishes the draft. The Mac app is signed and
+# notarised when the Apple secrets are set; see docs/development.md.
 
 on:
   push:
@@ -105,6 +106,36 @@ jobs:
           key: ${{ matrix.target }}
 
       - run: npm ci --legacy-peer-deps
+
+      # With the Apple secrets set (see docs/development.md), Tauri signs the
+      # app with the Developer ID certificate and has Apple notarise it.
+      # Without them it stays signed ad hoc, as tauri.conf.json says.
+      - name: macOS signing
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$APPLE_CERTIFICATE" ]; then
+            echo "::warning::No Apple certificate: the Mac app is not signed with a Developer ID or notarised."
+            exit 0
+          fi
+          # Tauri reads these from the environment; an empty one would make it
+          # try to sign or notarise with nothing, so only set ones are passed.
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [ -n "${!v}" ]; then
+              { echo "$v<<END_$v"; printf '%s\n' "${!v}"; echo "END_$v"; } >> "$GITHUB_ENV"
+            fi
+          done
+          # Sign with the certificate instead of ad hoc ("-").
+          node -e '
+            const fs = require("fs"), f = "src-tauri/tauri.conf.json", c = JSON.parse(fs.readFileSync(f, "utf8"));
+            c.bundle.macOS.signingIdentity = process.env.APPLE_SIGNING_IDENTITY;
+            fs.writeFileSync(f, JSON.stringify(c, null, 2));'
 
       # beforeBuildCommand in tauri.conf.json builds the plugins and the window.
       - uses: tauri-apps/tauri-action@v0

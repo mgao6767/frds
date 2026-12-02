@@ -494,7 +494,6 @@
     .os-files { display: grid; padding: 0; list-style: none; }
     .os-files li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: 0.75rem; border-block-start: 1px solid var(--rule); font-weight: 600; }
     small { font-family: var(--mono); font-size: 0.8rem; font-weight: 500; color: var(--muted); margin-inline-start: 0.3rem; }
-    .os-soon { font-size: 0.85rem; font-weight: 600; color: var(--muted); padding: 0.25rem 0.65rem; border: 1px dashed var(--rule-strong); border-radius: 999px; white-space: nowrap; }
     &.is-yours { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--shadow); }
   }
 

@@ -1,6 +1,6 @@
 ---
 title: Download frds
-description: Download frds Lite for Windows and Linux, free. macOS is on the way.
+description: Download frds Lite for Windows, macOS and Linux, free.
 nav: download
 bodyClass: subpage
 ---
@@ -16,7 +16,7 @@ bodyClass: subpage
   <div class="wrap dl-grid">
     <div class="dl-copy">
       <h1>Download <em>frds</em></h1>
-      <p class="lede">Free, for Windows and Linux. Open a project folder and see how everything in it connects.</p>
+      <p class="lede">Free, for Windows, macOS and Linux. Open a project folder and see how everything in it connects.</p>
 
       <!-- One of these shows, for the visitor's computer. Windows is the default. -->
       <div class="dl-card" data-for="windows">
@@ -29,11 +29,12 @@ bodyClass: subpage
       </div>
 
       <div class="dl-card" data-for="mac" hidden>
-        <p class="dl-detected">You're on a Mac</p>
-        <h2>frds for Mac is on the way.</h2>
-        <p>Builds for Apple silicon and Intel Macs are being tested. Follow the project on GitHub to hear when they are out.</p>
-        <a class="button ink large" href="https://github.com/mgao6767/frds">Follow on GitHub</a>
-        <p class="dl-alt"><span>On another computer?</span><a href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds_{{version}}_x64-setup.exe">Download for Windows</a><a href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds_{{version}}_amd64.AppImage">Download for Linux</a></p>
+        <p class="dl-detected">For your Mac</p>
+        <a class="button ink large dl-button" href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds_{{version}}_aarch64.dmg">
+          <svg aria-hidden="true"><use href="#os-mac"/></svg>Download for Mac
+        </a>
+        <p class="dl-fine">frds Lite {{version}} · Apple silicon (M1 and later) · macOS 11 or later</p>
+        <p class="dl-alt"><a href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds_{{version}}_x64.dmg">Intel Mac</a><a href="https://github.com/mgao6767/frds/releases">All releases</a><a href="https://github.com/mgao6767/frds/blob/main/CHANGELOG.md">What's new</a></p>
       </div>
 
       <div class="dl-card" data-for="linux" hidden>
@@ -48,7 +49,7 @@ bodyClass: subpage
       <div class="dl-card" data-for="mobile" hidden>
         <p class="dl-detected">You're on a phone or tablet</p>
         <h2>frds is a desktop app.</h2>
-        <p>Open this page on your Windows or Linux computer to download it.</p>
+        <p>Open this page on your computer to download it.</p>
         <button class="button ink large dl-copy-link" type="button">Copy the link</button>
       </div>
     </div>
@@ -77,8 +78,8 @@ bodyClass: subpage
         <header><svg aria-hidden="true"><use href="#os-mac"/></svg><h3>macOS</h3><span class="os-yours" hidden>Your system</span></header>
         <p class="os-req">macOS 11 or later</p>
         <ul class="os-files">
-          <li><span>Apple silicon <small>.dmg</small></span><span class="os-soon">On the way</span></li>
-          <li><span>Intel <small>.dmg</small></span><span class="os-soon">On the way</span></li>
+          <li><span>Apple silicon <small>.dmg</small></span><a class="button ink small" href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds_{{version}}_aarch64.dmg"><svg aria-hidden="true"><use href="#i-arrow-down"/></svg>Download</a></li>
+          <li><span>Intel <small>.dmg</small></span><a class="button line small" href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds_{{version}}_x64.dmg"><svg aria-hidden="true"><use href="#i-arrow-down"/></svg>Download</a></li>
         </ul>
       </article>
       <article class="os" data-os="linux">
@@ -102,6 +103,8 @@ bodyClass: subpage
     <ol class="step-row">
       <li data-steps="windows"><h3>Run the installer</h3><p>It also adds "Open with frds" for data files in File Explorer.</p></li>
       <li data-steps="windows"><h3>If SmartScreen asks</h3><p>Choose <em>More info</em>, then <em>Run anyway</em>. frds is not code-signed yet, so Windows does not recognise it.</p></li>
+      <li data-steps="mac" hidden><h3>Install it</h3><p>Open the disk image and drag frds to Applications.</p></li>
+      <li data-steps="mac" hidden><h3>If macOS won't open it</h3><p>Right-click frds in Applications and choose <em>Open</em>. On macOS 15 and later, open it once, then choose <em>Open Anyway</em> in System Settings ▸ Privacy &amp; Security. frds is not notarised yet.</p></li>
       <li data-steps="linux" hidden><h3>Install it</h3><p>Open the .deb or .rpm with your software centre or package manager. Or make the AppImage executable (<code>chmod +x</code>) and run it.</p></li>
       <li data-steps="linux" hidden><h3>If the AppImage won't start</h3><p>It needs FUSE 2. On Ubuntu 22.04 and later, install it with <code>sudo apt install libfuse2</code>, or use the .deb instead.</p></li>
       <li><h3>Open a project</h3><p>Choose a folder and frds starts indexing it. The <a href="docs/getting-started.html">getting started guide</a> takes it from there.</p></li>
@@ -133,8 +136,9 @@ bodyClass: subpage
       col.classList.toggle("is-yours", yours);
       col.querySelector(".os-yours").hidden = !yours;
     }
-    // The install steps for Linux, or else for Windows.
-    for (const step of document.querySelectorAll("[data-steps]")) step.hidden = step.dataset.steps !== (os === "linux" ? "linux" : "windows");
+    // The install steps for the visitor's system (Windows for phones).
+    const steps = os === "mac" || os === "linux" ? os : "windows";
+    for (const step of document.querySelectorAll("[data-steps]")) step.hidden = step.dataset.steps !== steps;
     document.querySelector(".dl-copy-link")?.addEventListener("click", async (e) => {
       try { await navigator.clipboard.writeText(location.origin + location.pathname); e.target.textContent = "Link copied"; } catch {}
     });
