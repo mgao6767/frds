@@ -502,11 +502,10 @@ pub fn window(path: &Path, on_counted: OnCounted) -> Result<Option<Paged>> {
     Ok(Some(Paged { columns, rows, window: Box::new(SpssWindow { path: path.to_path_buf(), h, marks }) }))
 }
 
-/// An uncompressed file in about `n` ranges of rows, to read at once on
-/// different threads; `None` for one part (compressed files are read from
-/// the start).
-pub fn parts(path: &Path, n: usize) -> Result<Option<Vec<crate::profile::Part>>> {
-    use crate::profile::{split, Part};
+/// An uncompressed file read front to back in blocks of whole rows; `None`
+/// for a compressed or small one, read in one go.
+pub fn blocks(path: &Path) -> Result<Option<crate::profile::Blocks>> {
+    use crate::profile::{Blocks, BLOCK_BYTES};
     let mut r = Reader { inner: BufReader::new(File::open(path)?), little: true };
     let h = header(&mut r)?;
     if h.compressed_z || h.compression != 0 {
@@ -516,33 +515,34 @@ pub fn parts(path: &Path, n: usize) -> Result<Option<Vec<crate::profile::Part>>>
     let width = row_slots(&h) * 8;
     let size = r.inner.get_ref().metadata()?.len();
     let rows = h.rows.unwrap_or_else(|| (size - data).checked_div(width).unwrap_or(0));
-    if rows < 100_000 {
+    if rows < 100_000 || width == 0 {
         return Ok(None);
     }
+    let little = r.little;
     let columns: Vec<(String, ColType)> = h.vars.iter().map(|v| (v.name.clone(), kind_of(v))).collect();
-    let shared = Arc::new((h, columns));
-    let p = path.to_path_buf();
-    let parts = split(rows, n)
-        .into_iter()
-        .map(|(from, count)| {
-            let (s, p) = (shared.clone(), p.clone());
-            Box::new(move |sink: &mut dyn Sink| {
-                let (h, columns) = &*s;
-                sink.columns(columns)?;
-                let at = Resume { row: from, pos: data + from * width, commands: [0; 8], used: 8 };
-                let mut slots = slots_at(&p, h, &at)?;
-                let mut row = RowReader::new(h, slots.r.little);
-                for _ in 0..count {
-                    if !row.next(&mut slots)? {
-                        break;
-                    }
-                    sink.row(&row.values)?;
-                }
-                Ok(())
-            }) as Part
-        })
-        .collect();
-    Ok(Some(parts))
+    let f = File::open(path)?;
+    let per_block = (BLOCK_BYTES as u64 / width).max(1);
+    let mut next = 0u64;
+    let read = Box::new(move || -> Result<Option<Vec<u8>>> {
+        if next >= rows {
+            return Ok(None);
+        }
+        let n = per_block.min(rows - next);
+        let mut block = vec![0u8; (n * width) as usize];
+        let got = crate::window::read_at(&f, data + next * width, &mut block)?;
+        block.truncate(got - got % width as usize);
+        next += n;
+        Ok((!block.is_empty()).then_some(block))
+    });
+    let decode = Box::new(move |block: &[u8], sink: &mut dyn Sink| -> Result<()> {
+        let mut slots = Slots { r: Reader { inner: block, little }, compressed: false, bias: h.bias, commands: [0; 8], used: 8 };
+        let mut row = RowReader::new(&h, little);
+        while row.next(&mut slots)? {
+            sink.row(&row.values)?;
+        }
+        Ok(())
+    });
+    Ok(Some(Blocks { columns, read, decode }))
 }
 
 fn slots_at(path: &Path, h: &Header, at: &Resume) -> Result<Slots<Counting<BufReader<File>>>> {

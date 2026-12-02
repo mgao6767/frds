@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 use super::{DataMeta, Variable};
 use crate::error::{Error, Result};
@@ -396,47 +396,41 @@ pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
 /// nothing, and a part could not tell where the file's rows end.
 const ONE_PART_ROWS: u64 = 100_000;
 
-/// The file in about `n` ranges of records, to read at once on different
-/// threads; `None` for one part.
-pub fn parts(path: &Path, n: usize) -> Result<Option<Vec<crate::profile::Part>>> {
-    use crate::profile::{split, Part};
+/// The file read front to back in blocks of whole records; `None` for a
+/// small file, read in one go.
+pub fn blocks(path: &Path) -> Result<Option<crate::profile::Blocks>> {
+    use crate::profile::{Blocks, BLOCK_BYTES};
     let mut r = Reader { inner: BufReader::new(File::open(path)?), little: true };
     let h = header(&mut r)?;
-    if h.rows < ONE_PART_ROWS {
+    let width: usize = h.types.iter().map(|t| t.width()).sum();
+    if h.rows < ONE_PART_ROWS || width == 0 {
         return Ok(None);
     }
     let kinds = kinds_of(&h);
     let columns: Vec<(String, ColType)> = h.names.iter().cloned().zip(kinds.iter().copied()).collect();
     let strls = strls_of(&mut r, &h)?;
-    let width: usize = h.types.iter().map(|t| t.width()).sum();
-    let rows = h.rows;
-    let shared = Arc::new((h, kinds, columns, strls));
-    let p = path.to_path_buf();
-    let parts = split(rows, n)
-        .into_iter()
-        .map(|(from, count)| {
-            let (s, p) = (shared.clone(), p.clone());
-            Box::new(move |sink: &mut dyn Sink| {
-                let (h, kinds, columns, strls) = &*s;
-                sink.columns(columns)?;
-                let f = File::open(&p)?;
-                let block = ((4 << 20) / width.max(1)).max(1) as u64;
-                let mut values = Vec::with_capacity(h.types.len());
-                let mut at = from;
-                while at < from + count {
-                    let k = block.min(from + count - at);
-                    let buf = bytes_at(&f, h.data + at * width as u64, k as usize * width)?;
-                    for record in buf.chunks_exact(width.max(1)) {
-                        decode(h, kinds, record, strls, &mut values);
-                        sink.row(&values)?;
-                    }
-                    at += k;
-                }
-                Ok(())
-            }) as Part
-        })
-        .collect();
-    Ok(Some(parts))
+    let f = File::open(path)?;
+    let (data, rows) = (h.data, h.rows);
+    let per_block = (BLOCK_BYTES / width).max(1) as u64;
+    let mut next = 0u64;
+    let read = Box::new(move || -> Result<Option<Vec<u8>>> {
+        if next >= rows {
+            return Ok(None);
+        }
+        let n = per_block.min(rows - next);
+        let block = bytes_at(&f, data + next * width as u64, n as usize * width)?;
+        next += n;
+        Ok(Some(block))
+    });
+    let decode = Box::new(move |block: &[u8], sink: &mut dyn Sink| -> Result<()> {
+        let mut values = Vec::with_capacity(h.types.len());
+        for record in block.chunks_exact(width) {
+            decode(&h, &kinds, record, &strls, &mut values);
+            sink.row(&values)?;
+        }
+        Ok(())
+    });
+    Ok(Some(Blocks { columns, read, decode }))
 }
 
 /// Records are all the same width, so row `i` is found by arithmetic.

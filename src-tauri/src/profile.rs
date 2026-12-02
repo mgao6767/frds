@@ -1,9 +1,13 @@
 //! Column statistics in one pass over a file, on as many threads as asked,
-//! the way SAS's PROC MEANS does it: the file is cut into parts that can be
-//! read on their own (pages of a .sas7bdat file, ranges of fixed-width
-//! records, Feather batches), each thread keeps a small summary per column
-//! of the parts it reads, and the summaries are merged at the end. Nothing
-//! is loaded or written.
+//! the way SAS's PROC MEANS does it: each thread keeps a small summary per
+//! column of the rows it reads, and the summaries are merged at the end.
+//! Nothing is loaded or written.
+//!
+//! The file is read front to back by one thread, in blocks of whole pages or
+//! records of about 8 MB, which the other threads decode. A disk reads
+//! fastest that way, a hard disk above all: threads each reading a part of
+//! their own would send its head back and forth between the parts. Feather
+//! files, read by batch, are cut into ranges of batches instead.
 //!
 //! Per column: count and missing values, minimum and maximum, mean and
 //! standard deviation (Welford's method, merged with Chan's formula), an
@@ -11,6 +15,8 @@
 //! every k-th value, k doubling as the sample fills.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::sync_channel;
 use std::sync::Mutex;
 
 use crate::engine::{ColumnStats, Format};
@@ -20,6 +26,23 @@ use crate::rows::{ColType, Sink, Value};
 /// A part of a file whose rows can be read on their own, into a sink that
 /// is first given the columns.
 pub type Part = Box<dyn FnOnce(&mut dyn Sink) -> Result<()> + Send>;
+
+/// Reads the next block of a file; `None` at the end.
+pub type ReadBlock = Box<dyn FnMut() -> Result<Option<Vec<u8>>> + Send>;
+/// Turns a block into rows.
+pub type DecodeBlock = Box<dyn Fn(&[u8], &mut dyn Sink) -> Result<()> + Send + Sync>;
+
+/// A file read front to back in blocks, each decoded on its own.
+pub struct Blocks {
+    pub columns: Vec<(String, ColType)>,
+    /// The next block of whole pages or records; `None` at the end.
+    pub read: ReadBlock,
+    /// The rows of a block, into a sink already given the columns.
+    pub decode: DecodeBlock,
+}
+
+/// About how much is read at a time.
+pub const BLOCK_BYTES: usize = 8 << 20;
 
 /// Split `0..total` into at most `n` ranges of (start, count).
 pub fn split(total: u64, n: usize) -> Vec<(u64, u64)> {
@@ -32,10 +55,7 @@ pub fn split(total: u64, n: usize) -> Vec<(u64, u64)> {
 /// be read from the start.
 fn parts(path: &Path, n: usize) -> Result<Vec<Part>> {
     let parts = match crate::rows::loadable(path) {
-        Some(Format::Sas) => crate::meta::sas::parts(path, n)?,
-        Some(Format::Stata) => crate::meta::stata::parts(path, n)?,
         Some(Format::Feather) => crate::meta::feather::parts(path, n)?,
-        Some(Format::Spss) => crate::meta::spss::parts(path, n)?,
         _ => None,
     };
     Ok(parts.unwrap_or_else(|| {
@@ -48,11 +68,99 @@ fn parts(path: &Path, n: usize) -> Result<Vec<Part>> {
 /// is asked now and then; once it says so, the work ends with an error.
 pub fn profile(path: &Path, threads: usize, stop: &(dyn Fn() -> bool + Sync)) -> Result<Vec<ColumnStats>> {
     let threads = threads.max(1);
-    // More parts than threads, so a thread that finishes early takes another.
-    let queue = Mutex::new(parts(path, threads * 4)?);
+    let blocks = match crate::rows::loadable(path) {
+        Some(Format::Sas) => crate::meta::sas::blocks(path)?,
+        Some(Format::Stata) => crate::meta::stata::blocks(path)?,
+        Some(Format::Spss) => crate::meta::spss::blocks(path)?,
+        _ => None,
+    };
+    let results = match blocks {
+        Some(b) => run_blocks(b, threads, stop),
+        None => run_parts(parts(path, threads * 4)?, threads, stop),
+    };
+    let mut merged: Option<Summary> = None;
+    for r in results {
+        if let Some(s) = r? {
+            match &mut merged {
+                None => merged = Some(s),
+                Some(m) => m.merge(s),
+            }
+        }
+    }
+    let m = merged.ok_or_else(|| Error::Other("the file has no columns".into()))?;
+    Ok(m.finish())
+}
+
+/// One thread reads blocks in order; `threads` others decode them.
+fn run_blocks<'a>(b: Blocks, threads: usize, stop: &'a (dyn Fn() -> bool + Sync)) -> Vec<Result<Option<Summary<'a>>>> {
+    let Blocks { columns, mut read, decode } = b;
     let per_thread = (SAMPLE / threads).max(4096);
     let background = crate::stats::in_background();
-    let results: Vec<Result<Option<Summary>>> = std::thread::scope(|s| {
+    // A few blocks ahead of the decoders, so the disk never waits for them.
+    let (tx, rx) = sync_channel::<Vec<u8>>(threads * 2);
+    let rx = Mutex::new(rx);
+    let failed = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        let (failed, rx, decode, columns) = (&failed, &rx, &decode, &columns);
+        let reader = s.spawn(move || -> Result<()> {
+            if background {
+                crate::stats::background_priority();
+            }
+            while !failed.load(Ordering::Relaxed) {
+                if stop() {
+                    return Err(Error::Other("Interrupted".into()));
+                }
+                match read()? {
+                    Some(block) => {
+                        if tx.send(block).is_err() {
+                            break;
+                        }
+                    }
+                    None => break,
+                }
+            }
+            Ok(())
+        });
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                s.spawn(move || -> Result<Option<Summary>> {
+                    if background {
+                        crate::stats::background_priority();
+                    }
+                    let mut sum = Summary { cols: Vec::new(), rows: 0, target: per_thread, stop };
+                    sum.columns(columns)?;
+                    let mut result = Ok(());
+                    loop {
+                        let Ok(block) = rx.lock().unwrap().recv() else { break };
+                        // After a failure, keep taking blocks so the reader,
+                        // which stops on seeing it, is never left waiting.
+                        if result.is_ok() {
+                            result = decode(&block, &mut sum);
+                            if result.is_err() {
+                                failed.store(true, Ordering::Relaxed);
+                            }
+                        }
+                    }
+                    result.map(|()| Some(sum))
+                })
+            })
+            .collect();
+        let mut out: Vec<Result<Option<Summary>>> =
+            workers.into_iter().map(|h| h.join().unwrap_or_else(|_| Err(Error::Other("statistics stopped".into())))).collect();
+        if let Err(e) = reader.join().unwrap_or_else(|_| Err(Error::Other("statistics stopped".into()))) {
+            out.push(Err(e));
+        }
+        out
+    })
+}
+
+/// Each of `threads` threads reads parts of its own.
+fn run_parts<'a>(parts: Vec<Part>, threads: usize, stop: &'a (dyn Fn() -> bool + Sync)) -> Vec<Result<Option<Summary<'a>>>> {
+    // More parts than threads, so a thread that finishes early takes another.
+    let queue = Mutex::new(parts);
+    let per_thread = (SAMPLE / threads).max(4096);
+    let background = crate::stats::in_background();
+    std::thread::scope(|s| {
         let handles: Vec<_> = (0..threads)
             .map(|_| {
                 let queue = &queue;
@@ -70,18 +178,7 @@ pub fn profile(path: &Path, threads: usize, stop: &(dyn Fn() -> bool + Sync)) ->
             })
             .collect();
         handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err(Error::Other("statistics stopped".into())))).collect()
-    });
-    let mut merged: Option<Summary> = None;
-    for r in results {
-        if let Some(s) = r? {
-            match &mut merged {
-                None => merged = Some(s),
-                Some(m) => m.merge(s),
-            }
-        }
-    }
-    let m = merged.ok_or_else(|| Error::Other("the file has no columns".into()))?;
-    Ok(m.finish())
+    })
 }
 
 /// The sample kept for quartiles, across all threads.
@@ -436,6 +533,102 @@ mod tests {
             let s = profile(&path, threads, &stop).unwrap();
             println!("one pass, {threads:>2} threads: {:.1}s ({} columns; {} {:?} {:?})", t.elapsed().as_secs_f64(), s.len(), s[0].name, s[0].mean, s[0].q50);
         }
+    }
+
+    /// For each file in FRDS_BENCH_DIR read in blocks: the same statistics,
+    /// but for quartiles, as a single sequential read; and the time each takes.
+    #[test]
+    #[ignore]
+    fn blocks_match_a_plain_read() {
+        let Ok(dir) = std::env::var("FRDS_BENCH_DIR") else { return };
+        let stop = || false;
+        for e in std::fs::read_dir(dir).unwrap() {
+            let path = e.unwrap().path();
+            if !matches!(crate::rows::loadable(&path), Some(Format::Sas | Format::Stata | Format::Spss)) {
+                continue;
+            }
+            let t = std::time::Instant::now();
+            let fast = profile(&path, 20, &stop).unwrap();
+            let fast_t = t.elapsed();
+            let t = std::time::Instant::now();
+            let plain = run_parts(parts(&path, 1).unwrap(), 1, &stop).into_iter().flat_map(|r| r.unwrap()).next().unwrap().finish();
+            let plain_t = t.elapsed();
+            // Standard deviations agree to rounding: threads' sums merge in another order.
+            let strip = |v: &[ColumnStats]| v.iter().map(|c| ColumnStats { q25: None, q50: None, q75: None, std: None, ..c.clone() }).collect::<Vec<_>>();
+            assert_eq!(strip(&fast), strip(&plain), "{path:?}");
+            for (a, b) in fast.iter().zip(&plain) {
+                let (x, y) = (a.std.as_deref().map(|s| s.parse::<f64>().unwrap()), b.std.as_deref().map(|s| s.parse::<f64>().unwrap()));
+                assert!(x.zip(y).is_none_or(|(x, y)| (x - y).abs() <= 1e-9 * y.abs()), "{path:?} {}", a.name);
+            }
+            println!("{:?}: blocks {:.2}s, plain {:.2}s", path.file_name().unwrap(), fast_t.as_secs_f64(), plain_t.as_secs_f64());
+        }
+    }
+
+    /// How fast FRDS_DISK_FILE reads for 20 s each: in order, in 8 MB
+    /// blocks, and as 80 parts read at once in 1 MB pieces.
+    #[test]
+    #[ignore]
+    fn bench_disk_patterns() {
+        let Ok(f) = std::env::var("FRDS_DISK_FILE") else { return };
+        let file = std::fs::File::open(&f).unwrap();
+        let size = file.metadata().unwrap().len();
+        let secs = 20.0;
+        // In order, from a third of the way in.
+        let t = std::time::Instant::now();
+        let (mut at, mut read) = (size / 3, 0u64);
+        let mut buf = vec![0u8; BLOCK_BYTES];
+        while t.elapsed().as_secs_f64() < secs {
+            let n = crate::window::read_at(&file, at, &mut buf).unwrap() as u64;
+            at += n;
+            read += n;
+        }
+        println!("in order: {:.0} MB/s", read as f64 / t.elapsed().as_secs_f64() / 1e6);
+        // 80 parts of the last third, read at once.
+        let total = std::sync::atomic::AtomicU64::new(0);
+        let t = std::time::Instant::now();
+        std::thread::scope(|s| {
+            for i in 0..80u64 {
+                let (file, total) = (&file, &total);
+                s.spawn(move || {
+                    let mut at = size * 2 / 3 + i * (size / 3 / 80);
+                    let mut buf = vec![0u8; 1 << 20];
+                    while t.elapsed().as_secs_f64() < secs {
+                        let n = crate::window::read_at(file, at, &mut buf).unwrap() as u64;
+                        at += n;
+                        total.fetch_add(n, Ordering::Relaxed);
+                    }
+                });
+            }
+        });
+        println!("80 parts at once: {:.0} MB/s", total.load(Ordering::Relaxed) as f64 / t.elapsed().as_secs_f64() / 1e6);
+    }
+
+    /// Statistics of FRDS_PROFILE_FILE on all threads, with what frds uses
+    /// every 10 s.
+    #[test]
+    #[ignore]
+    fn bench_profile_watched() {
+        let Ok(f) = std::env::var("FRDS_PROFILE_FILE") else { return };
+        let path = std::path::PathBuf::from(f);
+        let done = AtomicBool::new(false);
+        let stop = || false;
+        let t = std::time::Instant::now();
+        let stats = std::thread::scope(|s| {
+            s.spawn(|| {
+                let mut m = crate::jobs::UsageMonitor::default();
+                m.sample();
+                while !done.load(Ordering::Relaxed) {
+                    std::thread::sleep(std::time::Duration::from_secs(10));
+                    let u = m.sample();
+                    println!("{:>4.0}s  CPU {:>3.0}%  read {:>4.0} MB/s", t.elapsed().as_secs_f64(), u.cpu, u.read as f64 / 1e6);
+                }
+            });
+            let r = profile(&path, std::thread::available_parallelism().unwrap().get(), &stop);
+            done.store(true, Ordering::Relaxed);
+            r
+        })
+        .unwrap();
+        println!("{} columns in {:.0}s; first: {:?}", stats.len(), t.elapsed().as_secs_f64(), stats[0]);
     }
 
     #[test]

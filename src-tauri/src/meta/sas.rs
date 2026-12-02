@@ -137,12 +137,11 @@ pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
 /// nothing, and a part could not tell where the file's rows end.
 const ONE_PART_ROWS: u64 = 100_000;
 
-/// The file in about `n` parts that can be read at once on different
-/// threads: ranges of pages, or of transport records; `None` for one part.
-pub fn parts(path: &Path, n: usize) -> Result<Option<Vec<crate::profile::Part>>> {
-    use crate::profile::{split, Part};
+/// The file read front to back in blocks of whole pages, or of transport
+/// records; `None` for a small file, read in one go.
+pub fn blocks(path: &Path) -> Result<Option<crate::profile::Blocks>> {
+    use crate::profile::{Blocks, BLOCK_BYTES};
     let f = File::open(path)?;
-    let p = path.to_path_buf();
     if is_xport(path) {
         let (d, data) = xport::parse(&f)?;
         if d.rows < ONE_PART_ROWS {
@@ -150,19 +149,27 @@ pub fn parts(path: &Path, n: usize) -> Result<Option<Vec<crate::profile::Part>>>
         }
         let columns = columns_of(&d);
         let kinds: Vec<ColType> = columns.iter().map(|c| c.1).collect();
-        let rows = d.rows;
-        let shared = Arc::new((d, data, kinds, columns));
-        let parts = split(rows, n)
-            .into_iter()
-            .map(|(from, count)| {
-                let (s, p) = (shared.clone(), p.clone());
-                Box::new(move |sink: &mut dyn Sink| {
-                    sink.columns(&s.3)?;
-                    xport::rows(&File::open(&p)?, &s.0, &s.1, &s.2, from, count, sink)
-                }) as Part
-            })
-            .collect();
-        return Ok(Some(parts));
+        let (at, row_len, rows) = (data.at(), data.row_len().max(1), d.rows);
+        let per_block = (BLOCK_BYTES / row_len).max(1) as u64;
+        let mut next = 0u64;
+        let read = Box::new(move || -> Result<Option<Vec<u8>>> {
+            if next >= rows {
+                return Ok(None);
+            }
+            let n = per_block.min(rows - next);
+            let block = bytes_at(&f, at + next * row_len as u64, n as usize * row_len)?;
+            next += n;
+            Ok(Some(block))
+        });
+        let decode = Box::new(move |block: &[u8], sink: &mut dyn Sink| -> Result<()> {
+            let mut values = Vec::with_capacity(d.columns.len());
+            for row in block.chunks_exact(row_len) {
+                xport::decode(&d, &kinds, row, &mut values)?;
+                sink.row(&values)?;
+            }
+            Ok(())
+        });
+        return Ok(Some(Blocks { columns, read, decode }));
     }
     let (d, l) = sas7bdat::parse(&f)?;
     if d.rows < ONE_PART_ROWS {
@@ -170,19 +177,23 @@ pub fn parts(path: &Path, n: usize) -> Result<Option<Vec<crate::profile::Part>>>
     }
     let columns = columns_of(&d);
     let kinds: Vec<ColType> = columns.iter().map(|c| c.1).collect();
-    let pages = l.page_count() as u64;
-    let shared = Arc::new((d, l, kinds, columns));
-    let parts = split(pages, n)
-        .into_iter()
-        .map(|(from, count)| {
-            let (s, p) = (shared.clone(), p.clone());
-            Box::new(move |sink: &mut dyn Sink| {
-                sink.columns(&s.3)?;
-                sas7bdat::pages(&File::open(&p)?, &s.0, &s.1, &s.2, from as usize..(from + count) as usize, sink)
-            }) as Part
-        })
-        .collect();
-    Ok(Some(parts))
+    let page = l.page_length();
+    let (first, count) = (l.header_length(), l.page_count());
+    let per_block = (BLOCK_BYTES / page.max(1)).max(1);
+    let mut next = 0usize;
+    let read = Box::new(move || -> Result<Option<Vec<u8>>> {
+        if next >= count {
+            return Ok(None);
+        }
+        let n = per_block.min(count - next);
+        let mut block = vec![0u8; n * page];
+        let got = read_at(&f, (first + next * page) as u64, &mut block)?;
+        block.truncate(got - got % page);
+        next += n;
+        Ok((!block.is_empty()).then_some(block))
+    });
+    let decode = Box::new(move |block: &[u8], sink: &mut dyn Sink| sas7bdat::pages_in(block, &d, &l, &kinds, sink));
+    Ok(Some(Blocks { columns, read, decode }))
 }
 
 /// The columns and rows of a file, to read a page at a time.
@@ -548,13 +559,22 @@ mod sas7bdat {
         pub fn page_count(&self) -> usize {
             self.page_count
         }
+
+        pub fn page_length(&self) -> usize {
+            self.page_length
+        }
+
+        pub fn header_length(&self) -> usize {
+            self.header_length
+        }
     }
 
-    /// The rows of pages `range` into `sink`.
-    pub fn pages(f: &File, d: &Dataset, l: &Layout, kinds: &[ColType], range: std::ops::Range<usize>, sink: &mut dyn Sink) -> Result<()> {
+    /// The rows of the whole pages in `block` into `sink`.
+    pub fn pages_in(block: &[u8], d: &Dataset, l: &Layout, kinds: &[ColType], sink: &mut dyn Sink) -> Result<()> {
         let mut values = Vec::with_capacity(d.columns.len());
-        for p in range {
-            let Some(r) = page(f, l, p)? else { break };
+        for p in block.chunks_exact(l.page_length) {
+            // Offsets within a page are relative to its start.
+            let r = Bytes { b: p.to_vec(), base: 0, little: l.little };
             for rec in records(&r, l, d.rows)? {
                 decode(&rec, d, l.little, kinds, &mut values)?;
                 sink.row(&values)?;
@@ -913,6 +933,26 @@ mod xport {
         let exp = (full[0] & 0x7F) as i32 - 64;
         let mantissa = full[1..].iter().fold(0u64, |m, &x| (m << 8) | x as u64) as f64 / (1u64 << 56) as f64;
         Some(sign * mantissa * 16f64.powi(exp))
+    }
+
+    impl Data {
+        pub fn at(&self) -> u64 {
+            self.at
+        }
+
+        pub fn row_len(&self) -> usize {
+            self.row_len
+        }
+    }
+
+    /// One record's values.
+    pub fn decode(d: &Dataset, kinds: &[ColType], row: &[u8], values: &mut Vec<Value>) -> Result<()> {
+        values.clear();
+        for (c, k) in d.columns.iter().zip(kinds) {
+            let cell = row.get(c.offset..c.offset + c.length).ok_or_else(|| bad("row too short"))?;
+            values.push(if c.numeric { ibm(cell).map(|v| number_value(v, *k)).unwrap_or(Value::Null) } else { text_value(cell) });
+        }
+        Ok(())
     }
 
     /// Rows `from..from+count` into `sink`, read a block at a time.

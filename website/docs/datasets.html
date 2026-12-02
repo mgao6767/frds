@@ -29,7 +29,7 @@ layout: doc
 <p>or join two files to check merge keys before writing the merge in your own code. Right-click a data file and choose to query it to start from that file. The Query tab is for reading and summarising data, one query at a time.</p>
 <h2>Large files</h2>
 <p>Files of 1 GB or more are not loaded. frds reads the rows on screen straight from the file, so they open at once and scroll to any row, using little memory. A CSV's rows are counted in the background, and the count shows as an estimate until then. Filters and sorts read the whole file when you ask for them, and write their results to a temporary file. The size is set in <strong>Settings ▸ Datasets</strong>. R and Excel files are always loaded.</p>
-<p>Statistics of Stata, SAS, SPSS and Feather files are worked out the way SAS's own <code>PROC MEANS</code> does: one pass over the file, split into parts read at once on every core, each keeping a small summary of every column, merged at the end. Nothing is copied or loaded. Quartiles and distinct counts are close estimates; the rest are exact.</p>
+<p>Statistics of Stata, SAS, SPSS and Feather files are worked out the way SAS's own <code>PROC MEANS</code> does: one pass over the file, read in order (the fastest way for any disk, a hard disk above all) and decoded on every core, each keeping a small summary of every column, merged at the end. On a hard disk, the disk sets the pace. Nothing is copied or loaded. Quartiles and distinct counts are close estimates; the rest are exact.</p>
 <p>For example, on a 20-thread Windows PC with an SSD:</p>
 <ul>
   <li>A 16 GB CSV of 200 million rows opens in 0.13 s, using 70 MB of memory. Any row is a millisecond away; all 200 million are counted in 5 s.</li>
