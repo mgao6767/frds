@@ -1,6 +1,7 @@
 // English messages: lineage. See docs/translating.md.
 
 import type { ReactNode } from "react";
+import { formatNumber } from "../locale";
 import type { ColumnTouch, NodeKind } from "../../api";
 
 export const lineage = {
@@ -28,7 +29,7 @@ export const lineage = {
   "lineage.following": (name: string) => `Following ${name}…`,
   "lineage.columnNowhere": (name: string) => `No dataset or script in the project has ${name}.`,
   "lineage.noLinks":
-    "No links between scripts and files were found in this folder yet. frds finds them in Stata, Python, R, SQL and notebook files.",
+    "There are no scripts or datasets in this project yet. Lineage draws Stata, Python, R, SQL and notebook files and the data they read and write.",
   "lineage.columnNote":
     "Matched by name, ignoring case; a rename starts a new name. Dashed links go through a script that never names the column, which may drop it.",
   "lineage.noScriptNames": "No script names it.",
@@ -36,6 +37,9 @@ export const lineage = {
   "lineage.fileAlone": (name: string) =>
     `No script in the project was found to read or write ${name}. frds cannot follow paths a script builds while it runs, such as names made in a loop.`,
   "lineage.open": "Open",
+  /** The heading over files with no link; `drawn` of `n` are drawn. */
+  "lineage.unlinked": (n: number, drawn: number) =>
+    `No links found (${formatNumber(n)})${drawn < n ? `: the first ${formatNumber(drawn)}, by path` : ""}`,
   "lineage.nothingDepends": "Nothing in the project depends on this.",
   /** `depth` is how many steps are drawn, 0 for all. */
   "lineage.impact": (scripts: number, outputs: number, depth: number) =>

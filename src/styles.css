@@ -893,6 +893,39 @@ code {
   background: var(--bg-selected);
 }
 
+/* The heading over the files with no link. */
+.react-flow__node.lineage-label {
+  width: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: default;
+  pointer-events: none;
+}
+
+.react-flow__node.lineage-label .react-flow__handle {
+  display: none;
+}
+
+/* Said over the drawing of a file nothing links to. */
+.lineage-note {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(560px, calc(100% - 32px));
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-alt);
+  color: var(--muted);
+  z-index: 5;
+}
+
 .lineage-node.is-dimmed {
   opacity: 0.35;
 }

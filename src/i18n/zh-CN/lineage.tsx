@@ -1,6 +1,7 @@
 // Simplified Chinese messages: lineage. See docs/translating.md.
 
 import type { lineage as en } from "../en/lineage";
+import { formatNumber } from "../locale";
 import type { Translation } from "../types";
 
 const KINDS = { dataset: "数据集", script: "脚本", file: "文件", missing: "未找到", column: "列" };
@@ -28,12 +29,13 @@ export const lineage: Translation<typeof en> = {
   "lineage.stepsAll": "全部",
   "lineage.following": (name) => `正在追踪 ${name}…`,
   "lineage.columnNowhere": (name) => `项目中没有含有 ${name} 的数据集或脚本。`,
-  "lineage.noLinks": "此文件夹中尚未发现脚本与文件之间的链接。frds 会在 Stata、Python、R、SQL 和 notebook 文件中查找它们。",
+  "lineage.noLinks": "此项目中还没有脚本或数据集。数据血缘会绘制 Stata、Python、R、SQL 和 notebook 文件以及它们读写的数据。",
   "lineage.columnNote":
     "按名称匹配，不区分大小写；重命名后视为新名称。虚线链接经过的脚本从未引用该列，可能会丢弃它。",
   "lineage.fileAlone": (name) => `项目中没有找到读取或写入 ${name} 的脚本。frds 无法追踪脚本在运行时才拼出的路径，例如在循环中生成的文件名。`,
   "lineage.noScriptNames": "没有脚本引用它。",
   "lineage.open": "打开",
+  "lineage.unlinked": (n, drawn) => `未发现链接（${formatNumber(n)}）${drawn < n ? `：按路径显示前 ${formatNumber(drawn)} 个` : ""}`,
   "lineage.nothingDepends": "项目中没有内容依赖于它。",
   "lineage.impact": (scripts, outputs, depth) =>
     `如果它发生变化，${depth ? `${depth} 步之内` : ""}会影响 ${scripts} 个脚本和 ${outputs} 个输出。`,

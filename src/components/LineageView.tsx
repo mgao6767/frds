@@ -38,6 +38,10 @@ type Depth = 1 | 2 | 0;
 
 const COLUMN = 260;
 const ROW = 64;
+/** Files with no link drawn at most; the rest are counted. */
+const MAX_UNLINKED = 300;
+/** The id of the heading over the files with no link. */
+const UNLINKED_LABEL = "label:unlinked";
 
 /** Place nodes in columns so that data flows left to right. */
 function layout(g: ProjectGraph): Map<string, { x: number; y: number }> {
@@ -75,6 +79,21 @@ function layout(g: ProjectGraph): Map<string, { x: number; y: number }> {
     nodes.forEach((n, i) => pos.set(n.id, { x: d * COLUMN, y: top + i * ROW }));
   }
   return pos;
+}
+
+/** Place files with no link in a grid under the linked ones (or alone). */
+function layoutUnlinked(
+  linked: Map<string, { x: number; y: number }>,
+  ids: string[],
+): { label: { x: number; y: number }; pos: Map<string, { x: number; y: number }> } {
+  const ys = [...linked.values()].map((p) => p.y);
+  const xs = [...linked.values()].map((p) => p.x);
+  const top = ys.length ? Math.max(...ys) + ROW * 2 : 0;
+  const left = xs.length ? Math.min(...xs) : 0;
+  const across = Math.max(4, Math.ceil(Math.sqrt(ids.length)));
+  const pos = new Map<string, { x: number; y: number }>();
+  ids.forEach((id, i) => pos.set(id, { x: left + (i % across) * COLUMN, y: top + ROW * 0.75 + Math.floor(i / across) * ROW }));
+  return { label: { x: left, y: top }, pos };
 }
 
 /** Nodes reachable from `start` in one direction, at most `steps` away (0: any). */
@@ -204,8 +223,8 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
   const [depth, setDepth] = useState<Depth>(0);
   const [column, setColumn] = useState<ColumnLineage | null>(null);
   const [dups, setDups] = useState<Duplicates | null>(null);
-  /** A file asked for that is not in the graph: no script reads or writes it. */
-  const [alone, setAlone] = useState<string | null>(null);
+  /** A file asked for that is not in the graph (not a script or dataset), drawn on its own. */
+  const [extra, setExtra] = useState<GraphNode | null>(null);
 
   useEffect(() => {
     projectDuplicates().then(setDups).catch(() => setDups(null));
@@ -221,25 +240,32 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
     };
   }, [scope, indexVersion]);
 
-  const byId = useMemo(() => new Map((graph?.nodes ?? []).map((n) => [n.id, n])), [graph]);
+  // The graph with the file asked for added, if it is not in it.
+  const full = useMemo(
+    (): ProjectGraph | null =>
+      graph && extra && !graph.nodes.some((n) => n.id === extra.id) ? { ...graph, nodes: [...graph.nodes, extra] } : graph,
+    [graph, extra],
+  );
+  const byId = useMemo(() => new Map((full?.nodes ?? []).map((n) => [n.id, n])), [full]);
 
   // Focus on what was asked for, once the graph has loaded.
   useEffect(() => {
     const { file, column } = parseFocus(focus);
     if (column) {
       setCurrent({ kind: "column", name: column });
-      setAlone(null);
     } else if (file && graph) {
       const n = graph.nodes.find((n) => n.path.toLowerCase() === file.toLowerCase());
-      setCurrent(n ? { kind: "file", id: n.id } : null);
-      setAlone(n ? null : file);
+      if (n) {
+        setCurrent({ kind: "file", id: n.id });
+      } else {
+        const id = `file:${file.toLowerCase()}`; // i18n-ignore: an id
+        setExtra({ id, kind: "file", path: file });
+        setCurrent({ kind: "file", id });
+      }
     }
   }, [graph, focus, focusNonce]);
 
-  const pick = (f: Focus) => {
-    setCurrent(f);
-    setAlone(null);
-  };
+  const pick = (f: Focus) => setCurrent(f);
 
   const columnName = current?.kind === "column" ? current.name : null;
   useEffect(() => {
@@ -258,29 +284,40 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
   }, [columnName, scope, indexVersion]);
 
   const selected = current?.kind === "file" ? current.id : null;
-  const downstream = useMemo(() => (graph && selected ? reach(graph, selected, true, depth) : new Set<string>()), [graph, selected, depth]);
-  const upstream = useMemo(() => (graph && selected ? reach(graph, selected, false, depth) : new Set<string>()), [graph, selected, depth]);
+  const downstream = useMemo(() => (full && selected ? reach(full, selected, true, depth) : new Set<string>()), [full, selected, depth]);
+  const upstream = useMemo(() => (full && selected ? reach(full, selected, false, depth) : new Set<string>()), [full, selected, depth]);
 
   // The part of the project to draw: all of it, around a file, or a column's path.
   const shown = useMemo((): ProjectGraph | null => {
     if (!graph) return null;
     if (current?.kind === "column") return column?.graph ?? null;
-    if (selected) {
+    if (selected && full) {
       const keep = new Set([selected, ...upstream, ...downstream]);
       return {
-        ...graph,
-        nodes: graph.nodes.filter((n) => keep.has(n.id)),
-        edges: graph.edges.filter((e) => keep.has(e.from) && keep.has(e.to)),
+        ...full,
+        nodes: full.nodes.filter((n) => keep.has(n.id)),
+        edges: full.edges.filter((e) => keep.has(e.from) && keep.has(e.to)),
       };
     }
-    const linked = new Set(graph.edges.flatMap((e) => [e.from, e.to]));
-    return { ...graph, nodes: graph.nodes.filter((n) => linked.has(n.id)) };
-  }, [graph, current, column, selected, upstream, downstream]);
+    return graph;
+  }, [graph, full, current, column, selected, upstream, downstream]);
+
+  // In the whole project, the scripts and datasets no link was found for.
+  const unlinked = useMemo(() => {
+    if (!shown || current) return [] as GraphNode[];
+    const linked = new Set(shown.edges.flatMap((e) => [e.from, e.to]));
+    return shown.nodes.filter((n) => !linked.has(n.id)).sort((a, b) => a.path.localeCompare(b.path));
+  }, [shown, current]);
 
   const { nodes, edges } = useMemo(() => {
     if (!shown) return { nodes: [] as Node[], edges: [] as Edge[] };
-    const pos = layout(shown);
-    const nodes: Node[] = shown.nodes.map((n) => {
+    // Linked files flow left to right; the others sit in a grid below.
+    const alone = new Set(unlinked.map((n) => n.id));
+    const pos = layout({ ...shown, nodes: shown.nodes.filter((n) => !alone.has(n.id)) });
+    const drawn = unlinked.slice(0, MAX_UNLINKED);
+    const grid = layoutUnlinked(pos, drawn.map((n) => n.id));
+    grid.pos.forEach((p, id) => pos.set(id, p));
+    const nodes: Node[] = shown.nodes.filter((n) => pos.has(n.id)).map((n) => {
       const role = n.id === selected ? " is-selected" : downstream.has(n.id) ? " is-downstream" : upstream.has(n.id) ? " is-upstream" : "";
       return {
         id: n.id,
@@ -306,8 +343,19 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
       className: e.certain ? "" : "uncertain",
       markerEnd: { type: MarkerType.ArrowClosed },
     }));
+    if (unlinked.length) {
+      nodes.push({
+        id: UNLINKED_LABEL,
+        position: grid.label,
+        data: { label: t("lineage.unlinked", unlinked.length, drawn.length) },
+        className: "lineage-label",
+        selectable: false,
+        draggable: false,
+        connectable: false,
+      });
+    }
     return { nodes, edges };
-  }, [shown, selected, downstream, upstream, show]);
+  }, [shown, unlinked, selected, downstream, upstream, show]);
 
   if (error) return <div className="message error">{error}</div>;
   if (!graph) return <div className="message">{t("lineage.building")}</div>;
@@ -317,16 +365,9 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
   const impacted = [...downstream].map((id) => byId.get(id)!).filter(Boolean);
   const impactedScripts = impacted.filter((n) => n.kind === "script");
   const impactedOutputs = impacted.filter((n) => n.kind !== "script");
-  const title =
-    current?.kind === "column"
-      ? t("lineage.columnTitle", current.name)
-      : sel
-        ? fileName(sel.path)
-        : alone
-          ? fileName(alone)
-          : t("lineage.wholeProject");
+  const title = current?.kind === "column" ? t("lineage.columnTitle", current.name) : sel ? fileName(sel.path) : t("lineage.wholeProject");
   // The file in focus, when nothing leads to it or follows from it.
-  const lonely = alone ?? (sel && edges.length === 0 ? sel.path : null);
+  const lonely = sel && edges.length === 0 ? sel.path : null;
 
   return (
     <div className="lineage">
@@ -346,8 +387,8 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
           )}
           <span className="spacer" />
           <button
-            className={`whole-project${current || alone ? "" : " active"}`}
-            disabled={!current && !alone}
+            className={`whole-project${current ? "" : " active"}`}
+            disabled={!current}
             onClick={() => pick(null)}
             title={t("lineage.wholeProjectHint")}
           >
@@ -357,9 +398,7 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
         <div className="lineage-graph">
           {current?.kind === "column" && !column ? (
             <div className="message">{t("lineage.following", current.name)}</div>
-          ) : lonely ? (
-            <div className="message">{t("lineage.fileAlone", fileName(lonely))}</div>
-          ) : edges.length === 0 && nodes.length === 0 ? (
+          ) : nodes.length === 0 ? (
             <div className="message">
               {current?.kind === "column"
                 ? t("lineage.columnNowhere", current.name)
@@ -372,10 +411,12 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
               nodes={nodes}
               edges={edges}
               fitView
+              // One file on its own would otherwise fill the pane.
+              fitViewOptions={{ maxZoom: 1 }}
               minZoom={0.1}
               nodesConnectable={false}
               nodesDraggable
-              onNodeClick={(_, n) => pick({ kind: "file", id: n.id })}
+              onNodeClick={(_, n) => n.id !== UNLINKED_LABEL && pick({ kind: "file", id: n.id })}
               onNodeDoubleClick={(_, n) => {
                 const node = shown?.nodes.find((x) => x.id === n.id);
                 if (node) open(node);
@@ -386,6 +427,7 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
               <Controls showInteractive={false} />
             </ReactFlow>
           )}
+          {lonely && <div className="lineage-note">{t("lineage.fileAlone", fileName(lonely))}</div>}
         </div>
       </div>
       <SidePanel className="schema lineage-side" name="lineage">
