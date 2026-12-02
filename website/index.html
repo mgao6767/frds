@@ -3,7 +3,6 @@ title: frds · Financial Research Data Services
 description: frds maps the connections in an empirical research project: which scripts make which datasets, which data feeds which table, and where every variable comes from.
 nav: home
 bodyClass: home
-head: <link rel="preload" as="image" href="img/search-light-1280.webp" imagesrcset="img/search-light-1280.webp 1280w, img/search-light-2560.webp 2560w" imagesizes="(min-width: 1240px) 1180px, 94vw" media="(prefers-color-scheme: light)" fetchpriority="high"><link rel="preload" as="image" href="img/search-dark-1280.webp" imagesrcset="img/search-dark-1280.webp 1280w, img/search-dark-2560.webp 2560w" imagesizes="(min-width: 1240px) 1180px, 94vw" media="(prefers-color-scheme: dark)" fetchpriority="high">
 ---
 <main id="main">
 
@@ -21,10 +20,6 @@ head: <link rel="preload" as="image" href="img/search-light-1280.webp" imagesrcs
     </div>
     <div id="hero-flow" class="hero-flow" role="group" aria-label="A lineage graph of a made-up project: three raw datasets, the scripts that build a panel from them, and the tables, figure and paper that come out of it."></div>
   </div>
-  <figure class="wrap hero-figure">
-    {{shot:search|frds searching a demo project for leverage: two datasets with the variable, four scripts, a table, the paper and a note to a referee, with choices to narrow the results.|hero}}
-    <figcaption>One search across a demo project: datasets with the variable, the scripts that build it, the table, the paper and the reply to a referee.</figcaption>
-  </figure>
 </section>
 <script type="module">
   // The interactive graph is for screens wide enough to show it beside the title.
@@ -35,7 +30,7 @@ head: <link rel="preload" as="image" href="img/search-light-1280.webp" imagesrcs
   <div class="wrap">
     <header class="section-head">
       <p class="eyebrow">Sound familiar?</p>
-      <h2>The questions every project asks, answered at a glance.</h2>
+      <h2>The questions every project asks, answered <em>at a glance</em>.</h2>
     </header>
     <ol class="question-list">
       <li>
@@ -68,7 +63,7 @@ head: <link rel="preload" as="image" href="img/search-light-1280.webp" imagesrcs
     <div class="wrap feature-grid">
       <div class="feature-text">
         <p class="eyebrow">Lineage</p>
-        <h2>Trace every result back to its source.</h2>
+        <h2>Trace every result back to its <em>source</em>.</h2>
         <p>frds understands Stata, Python, R, SQL, Julia, notebooks and LaTeX, and links every script to the files it uses and makes. Pick a dataset, a script, a table or a single column, and see what leads to it and everything that depends on it.</p>
         <ul class="ticks">
           <li>“If this changes, 2 scripts and 3 outputs are affected”</li>
@@ -84,7 +79,7 @@ head: <link rel="preload" as="image" href="img/search-light-1280.webp" imagesrcs
     <div class="wrap feature-grid">
       <div class="feature-text">
         <p class="eyebrow">Project health</p>
-        <h2>Catch problems before a referee does.</h2>
+        <h2>Catch problems <em>before</em> a referee does.</h2>
         <p>Projects grow messy: copies of the same file, variables renamed halfway through, scripts reading files that no longer exist. frds checks the whole project and lists what needs a look.</p>
         <dl class="checks">
           <dt>Possible duplicates</dt><dd>Datasets with the same variables, rows and size: the same data saved twice.</dd>
@@ -103,7 +98,7 @@ head: <link rel="preload" as="image" href="img/search-light-1280.webp" imagesrcs
     <div class="wrap feature-grid">
       <div class="feature-text">
         <p class="eyebrow">Search</p>
-        <h2>Search the whole project at once.</h2>
+        <h2>Search the whole project <em>at once</em>.</h2>
         <p>File names, every variable and label in every dataset, the code and comments of every script, your notes, and the text of every PDF, ranked so the best match comes first.</p>
         <ul class="ticks">
           <li>Finds <code>lag</code> inside <code>ret_lag</code>, and the line it is on</li>
@@ -119,7 +114,7 @@ head: <link rel="preload" as="image" href="img/search-light-1280.webp" imagesrcs
     <div class="wrap feature-grid">
       <div class="feature-text">
         <p class="eyebrow">Viewer</p>
-        <h2>Look inside any file, instantly.</h2>
+        <h2>Look inside any file, <em>instantly</em>.</h2>
         <p>Stata, SAS, SPSS, Parquet, Feather, Excel, CSV and JSON open in one grid, millions of rows included, with no statistics package to launch. Variable labels, dates and missing values come through as they should, and PDFs, notebooks, Quarto and LaTeX open right beside them.</p>
         <ul class="ticks">
           <li>Each column's type, missing values, summary statistics and most common values</li>
@@ -135,7 +130,7 @@ head: <link rel="preload" as="image" href="img/search-light-1280.webp" imagesrcs
     <div class="wrap feature-grid">
       <div class="feature-text">
         <p class="eyebrow">Code</p>
-        <h2>Read scripts the way you think about them.</h2>
+        <h2>Read scripts the way you <em>think</em> about them.</h2>
         <p>Every script lists what it reads, what it writes, what it defines and the columns it creates. Ctrl+click a name to go to where it was set, in the same script or another.</p>
         <ul class="ticks">
           <li>Syntax colouring for Stata, SAS, Python, R, SQL, Julia, MATLAB and more</li>
@@ -151,7 +146,7 @@ head: <link rel="preload" as="image" href="img/search-light-1280.webp" imagesrcs
     <div class="wrap feature-grid">
       <div class="feature-text">
         <p class="eyebrow">Query</p>
-        <h2>Ask your data a question in SQL.</h2>
+        <h2>Ask your data a question <em>in SQL</em>.</h2>
         <p>Check merge keys before writing the merge, or summarise a panel without opening a statistics package. DuckDB reads CSV, Parquet and JSON straight from your folders.</p>
 <pre class="code" tabindex="0" role="region" aria-label="An example query"><code><b>SELECT</b> industry, <b>count</b>(*) <b>AS</b> firm_months,
        <b>round</b>(<b>avg</b>(ret), 4) <b>AS</b> mean_ret
@@ -166,7 +161,7 @@ head: <link rel="preload" as="image" href="img/search-light-1280.webp" imagesrcs
     <div class="wrap feature-grid">
       <div class="feature-text">
         <p class="eyebrow">Papers</p>
-        <h2>The paper is part of the project.</h2>
+        <h2>The paper is <em>part of the project</em>.</h2>
         <p>A LaTeX file is linked to the tables, figures and bibliography it includes, so lineage runs from raw data to the PDF. PDFs open with find, notebooks with their saved outputs, and Quarto and Markdown formatted.</p>
         <ul class="ticks">
           <li>PDFs listed with their title, authors and journal</li>
@@ -184,7 +179,7 @@ head: <link rel="preload" as="image" href="img/search-light-1280.webp" imagesrcs
   <div class="wrap">
     <header class="section-head">
       <p class="eyebrow">Made for real projects</p>
-      <h2>The details that make it fit how research is done.</h2>
+      <h2>The details that make it fit how research is <em>really</em> done.</h2>
     </header>
     <ul class="more-grid">
       <li><h3>Folders anywhere</h3><p>Code on one drive, data on another, drafts in Dropbox. A project is a set of folders, kept indexed as files change.</p></li>
@@ -199,7 +194,16 @@ head: <link rel="preload" as="image" href="img/search-light-1280.webp" imagesrcs
     </ul>
     <div class="formats">
       <h3>Reads the files of empirical research</h3>
-      <p><span>Stata</span><span>SAS</span><span>SPSS</span><span>Parquet</span><span>Feather</span><span>CSV</span><span>Excel</span><span>JSON</span><span>Python</span><span>R</span><span>Julia</span><span>SQL</span><span>MATLAB</span><span>Jupyter</span><span>Quarto</span><span>LaTeX</span><span>PDF</span></p>
+      <svg class="symbols" aria-hidden="true">
+        <symbol id="i-data" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/></symbol>
+        <symbol id="i-code" viewBox="0 0 24 24"><path d="M8.5 7.5 4 12l4.5 4.5M15.5 7.5 20 12l-4.5 4.5M13.5 5.5l-3 13"/></symbol>
+        <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4 4v13h-11z"/><path d="M13.5 3.5v4h4M9 12h6M9 15.5h6"/></symbol>
+      </svg>
+      <dl class="format-groups">
+        <div class="kind-data"><dt>Data</dt><dd><span><svg><use href="#i-data"/></svg>Stata</span><span><svg><use href="#i-data"/></svg>SAS</span><span><svg><use href="#i-data"/></svg>SPSS</span><span><svg><use href="#i-data"/></svg>Parquet</span><span><svg><use href="#i-data"/></svg>Feather</span><span><svg><use href="#i-data"/></svg>CSV</span><span><svg><use href="#i-data"/></svg>Excel</span><span><svg><use href="#i-data"/></svg>JSON</span></dd></div>
+        <div class="kind-code"><dt>Code</dt><dd><span><svg><use href="#i-code"/></svg>Stata</span><span><svg><use href="#i-code"/></svg>Python</span><span><svg><use href="#i-code"/></svg>R</span><span><svg><use href="#i-code"/></svg>Julia</span><span><svg><use href="#i-code"/></svg>SQL</span><span><svg><use href="#i-code"/></svg>SAS</span><span><svg><use href="#i-code"/></svg>MATLAB</span><span><svg><use href="#i-code"/></svg>Jupyter</span></dd></div>
+        <div class="kind-doc"><dt>Writing</dt><dd><span><svg><use href="#i-doc"/></svg>LaTeX</span><span><svg><use href="#i-doc"/></svg>PDF</span><span><svg><use href="#i-doc"/></svg>Quarto</span><span><svg><use href="#i-doc"/></svg>R Markdown</span><span><svg><use href="#i-doc"/></svg>Markdown</span></dd></div>
+      </dl>
     </div>
   </div>
 </section>
@@ -208,7 +212,7 @@ head: <link rel="preload" as="image" href="img/search-light-1280.webp" imagesrcs
   <div class="wrap">
     <header class="section-head">
       <p class="eyebrow">Editions</p>
-      <h2>Start with Lite, free. Pro is on the way.</h2>
+      <h2>Start with Lite, <em>free</em>. Pro is on the way.</h2>
     </header>
     <div class="editions-grid">
       <article class="edition">
@@ -271,7 +275,7 @@ head: <link rel="preload" as="image" href="img/search-light-1280.webp" imagesrcs
 
 <section class="cta">
   <div class="wrap cta-inner">
-    <h2>Open your next project in frds.</h2>
+    <h2>Open your next project in <em>frds</em>.</h2>
     <p>Free, open source, and made for the way empirical research is actually done.</p>
     <div class="actions center">
       <a class="button paper large" href="download.html">Download frds Lite</a>

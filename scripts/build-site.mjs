@@ -80,7 +80,7 @@ const GUIDE = [
 
 let zooms = 0;
 
-/** A screenshot in the theme the visitor uses, sized for the screen, that
+/** A screenshot in the site's theme (light or dark), sized for the screen, that
  * opens larger when clicked. */
 function screenshot(rootPath, name, alt, hero) {
   const src = (theme, w) => `${rootPath}img/${name}-${theme}-${w}.webp`;
@@ -88,11 +88,10 @@ function screenshot(rootPath, name, alt, hero) {
   const sizes = hero ? "(min-width: 1240px) 1180px, 94vw" : "(min-width: 1240px) 700px, 94vw";
   const a = escapeHtml(alt);
   const id = `zoom-${name}-${++zooms}`;
-  const loading = hero ? 'fetchpriority="high"' : 'loading="lazy" decoding="async"';
-  const picture = (attrs, sz) => `<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="${set("dark")}" sizes="${sz}">
-  <img src="${src("light", 1280)}" srcset="${set("light")}" sizes="${sz}" width="1280" height="800" alt="${a}" ${attrs}>
-</picture>`;
+  const loading = 'loading="lazy" decoding="async"';
+  // One image per theme; the stylesheet hides the other, so it never loads.
+  const picture = (attrs, sz) => ["dark", "light"].map((theme) =>
+    `<img class="for-${theme}" src="${src(theme, 1280)}" srcset="${set(theme)}" sizes="${sz}" width="1280" height="800" alt="${a}" ${attrs}>`).join("\n");
   return `<div class="shot">
 <button class="shot-open" type="button" popovertarget="${id}" aria-label="Enlarge: ${a}">${picture(loading, sizes)}</button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
@@ -106,10 +105,8 @@ ${picture('loading="lazy" decoding="async"', "96vw")}
 /** A close-up from a screenshot, at twice its size, in the visitor's theme. */
 function crop(rootPath, name, alt) {
   const src = (theme) => `${rootPath}img/${name}-${theme}-2x.webp`;
-  return `<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="${src("dark")}">
-  <img src="${src("light")}" width="319" height="540" alt="${escapeHtml(alt)}" loading="lazy" decoding="async">
-</picture>`;
+  return ["dark", "light"].map((theme) =>
+    `<img class="for-${theme}" src="${src(theme)}" width="319" height="540" alt="${escapeHtml(alt)}" loading="lazy" decoding="async">`).join("\n");
 }
 
 /** Fill in `{{name}}` and `{{current:entry}}` placeholders. */

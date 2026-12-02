@@ -149,7 +149,6 @@ function HeroFlow() {
     <div className="hf" onPointerEnter={hold} onPointerLeave={release} onFocus={hold} onBlur={release}>
       <div className="hf-bar">
         <span className="hf-title">Lineage <span>· momentum-leverage</span></span>
-        <span className="hf-hint">Drag a file, or click one to trace it</span>
       </div>
       <div className="hf-canvas">
       <ReactFlow<FileNode>

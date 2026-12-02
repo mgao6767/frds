@@ -36,7 +36,7 @@
 @layer tokens {
   /* Shared by every palette. */
   :root {
-    color-scheme: light dark;
+    color-scheme: dark;
     --serif: "Source Serif 4", "Iowan Old Style", "Charter", Georgia, serif;
     --sans: "Source Sans 3", "Segoe UI", system-ui, -apple-system, sans-serif;
     --mono: "JetBrains Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
@@ -45,6 +45,9 @@
     --night-ink: #f2f2f0;
     --shadow: 0 1px 0 light-dark(#0000000a, #00000040), 0 18px 50px -24px light-dark(#10182033, #00000099);
   }
+
+  /* Dark unless the visitor picks light with the toggle in the header. */
+  :root[data-theme="light"] { color-scheme: light; }
 
   /* Palettes: the build picks one with --palette. Each is white paper and
      near-black ink with one accent, and its own dark theme. */
@@ -195,6 +198,16 @@
     a[aria-current]:not(.button) { color: var(--ink); border-color: var(--accent); }
   }
   .menu-button { display: none; }
+  .theme-toggle {
+    order: 3; display: grid; place-items: center; inline-size: 2.5rem; block-size: 2.5rem; padding: 0;
+    border: 1px solid var(--rule-strong); border-radius: 999px; background: transparent; color: var(--ink-soft); cursor: pointer;
+    svg { grid-area: 1 / 1; inline-size: 1.15rem; block-size: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .icon-moon { fill: currentColor; stroke: none; }
+    &:hover { color: var(--ink); border-color: var(--ink-soft); }
+  }
+  :root:not([data-theme="light"]) .theme-toggle .icon-moon, :root[data-theme="light"] .theme-toggle .icon-sun { display: none; }
+  /* Screenshots come in both themes; only the one in use is shown (and loaded). */
+  :root:not([data-theme="light"]) .for-light, :root[data-theme="light"] .for-dark { display: none; }
   @media (width >= 48rem) {
     .site-menu[popover] {
       position: static; inset: auto; margin: 0; padding: 0; border: 0;
@@ -202,8 +215,9 @@
     }
   }
   @media (width < 48rem) {
+    .theme-toggle { order: 0; margin-inline-start: auto; }
     .menu-button {
-      display: grid; place-items: center; margin-inline-start: auto;
+      display: grid; place-items: center;
       inline-size: 2.75rem; block-size: 2.75rem; border: 1px solid var(--rule-strong);
       border-radius: 8px; background: transparent; cursor: pointer; anchor-name: --menu-button;
     }
@@ -306,7 +320,7 @@
 
   /* Hero */
   .hero {
-    padding-block: clamp(3.5rem, 2rem + 6vw, 7rem) 0;
+    padding-block: clamp(3.5rem, 2rem + 6vw, 7rem) clamp(4rem, 2rem + 6vw, 7rem);
     h1 {
       font-size: clamp(2.8rem, 1.2rem + 6.2vw, 6.2rem); font-weight: 600; letter-spacing: -0.025em; line-height: 1.02;
       margin-block: 1.4rem 1.6rem; max-inline-size: 14ch;
@@ -371,10 +385,6 @@
     padding: 0.65rem 0.9rem; border-block-start: 1px solid var(--rule); background: var(--card);
     font-size: 0.88rem; color: var(--ink-soft); line-height: 1.4; min-block-size: 3.2em;
   }
-  .hero-figure {
-    margin-block-start: clamp(3rem, 5vw, 4.5rem); padding-block-end: clamp(4rem, 8vw, 7rem);
-    figcaption { margin-block-start: 1rem; color: var(--muted); font-size: 0.98rem; font-style: italic; font-family: var(--serif); }
-  }
 
   /* Questions */
   .questions { background: var(--paper-deep); border-block: 1px solid var(--rule); }
@@ -435,8 +445,19 @@
     margin-block-start: 3.5rem; display: grid; gap: 1rem; grid-template-columns: minmax(12rem, 1fr) 3fr; align-items: baseline;
     @media (width < 52rem) { grid-template-columns: 1fr; }
     h3 { font-family: var(--serif); font-size: 1.3rem; font-weight: 600; }
-    p { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-    span { padding: 0.25rem 0.7rem; border: 1px solid var(--rule-strong); border-radius: 999px; font-size: 0.95rem; font-weight: 550; background: var(--card); }
+    .symbols { display: none; }
+    .format-groups { display: grid; gap: 1rem; margin: 0; }
+    .format-groups > div { display: grid; grid-template-columns: 5.5rem 1fr; gap: 0.75rem; align-items: baseline; }
+    dt { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+    dd { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0; }
+    span {
+      display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.3rem 0.75rem 0.3rem 0.55rem;
+      border: 1px solid var(--rule-strong); border-radius: 999px; font-size: 0.95rem; font-weight: 550; background: var(--card);
+    }
+    span svg { inline-size: 1.05rem; block-size: 1.05rem; fill: none; stroke: var(--kind); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .kind-data { --kind: var(--accent); }
+    .kind-code { --kind: light-dark(#c98a12, #e7b04d); }
+    .kind-doc { --kind: light-dark(#7a5fc0, #a993ea); }
   }
 
   /* Editions */
@@ -521,8 +542,13 @@
     .card {
       padding: 1.25rem 1.35rem; border-radius: var(--radius); border: 1px solid var(--rule-strong); background: var(--card);
       h3 { margin: 0 0 0.3rem; } p { margin: 0; font-size: 1rem; }
+      position: relative;
       h3 a { text-decoration: none; color: var(--ink); } h3 a::after { content: " →"; color: var(--accent); }
-      &:hover { border-color: var(--accent); }
+      /* The whole card is the link. */
+      h3 a::before { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+      &:hover { border-color: var(--accent); h3 a { color: var(--accent-ink); } }
+      &:has(a:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
+      h3 a:focus-visible { outline: none; }
     }
     figure.shot { margin-block: 1.75rem; }
   }
@@ -575,6 +601,7 @@
   .site-footer { background: var(--night); color: var(--night-muted); padding-block: 4rem 2rem; font-size: 0.98rem; }
   .cta + .site-footer, .cta ~ .site-footer { border-block-start: 1px solid #ffffff1a; }
   .site-footer .brand { color: var(--night-ink); }
+  .footer-base a { color: var(--night-ink); text-decoration: none; &:hover { text-decoration: underline; } }
   .footer-grid {
     display: grid; gap: 2.5rem; grid-template-columns: 2fr repeat(3, 1fr);
     @media (width < 52rem) { grid-template-columns: repeat(2, 1fr); }
@@ -589,6 +616,14 @@
   }
 }
 
+@layer pages {
+  h2 em {
+    font-style: italic; font-weight: 500; color: var(--accent-display, var(--accent-ink));
+    background: linear-gradient(currentColor, currentColor) no-repeat 0 94% / 100% 0.07em;
+    padding-block-end: 0.04em;
+  }
+}
+
 @layer motion {
   @view-transition { navigation: auto; }
   @media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
@@ -600,6 +635,15 @@
         animation: rise linear backwards;
         animation-timeline: view();
         animation-range: entry 0% entry 35%;
+      }
+    }
+    @supports (animation-timeline: view()) {
+      @keyframes underline { from { background-size: 0 0.07em; } }
+      @keyframes lean { from { letter-spacing: 0.04em; opacity: 0.4; } }
+      h2 em {
+        animation: underline linear both, lean linear both;
+        animation-timeline: view(), view();
+        animation-range: entry 60% cover 40%, entry 40% cover 32%;
       }
     }
     .site-menu[popover], .zoom-view {
