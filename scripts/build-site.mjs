@@ -13,11 +13,13 @@
 //     head: <link ...>       (optional: extra tags for <head>)
 //     ---
 //
-// They are wrapped in website/_layout.html (and _doc.html for guide pages).
-// `{{img:name|alt text}}` becomes a screenshot that follows the light or dark
-// theme, from img/<name>-<light|dark>-<1440|2880>.webp; `{{img:name|alt|hero}}`
-// is the dark one only, loaded first. Files starting with `_` are not
-// published.
+// They are wrapped in website/_layout.html, and guide pages also in
+// _doc.html with the guide's menu, a breadcrumb, the page's contents and the
+// previous and next pages (the order is GUIDE below). `{{shot:name|alt}}`
+// becomes a screenshot from img/<name>-<light|dark>-<1280|2560>.webp that
+// follows the visitor's theme and opens larger when clicked; add `|hero` to
+// load it first. `{{crop:name|alt}}` is a close-up, img/<name>-<theme>-2x.webp.
+// Files starting with `_` are not published.
 //
 // Then CNAME is added, and for every page of the old site
 // (website/legacy-paths.txt) that the new site does not have, a small page
@@ -57,19 +59,49 @@ function parse(text) {
   return { meta, body: text.slice(m[0].length) };
 }
 
-/** A screenshot in the theme the visitor uses, sized for the screen. */
+/** The guide's pages, in reading order. */
+const GUIDE = [
+  ["index", "Overview"],
+  ["getting-started", "Getting started"],
+  ["search", "Search"],
+  ["datasets", "Datasets and queries"],
+  ["lineage", "Lineage and go to definition"],
+  ["languages", "Languages"],
+  ["plugins", "Plugins"],
+];
+
+let zooms = 0;
+
+/** A screenshot in the theme the visitor uses, sized for the screen, that
+ * opens larger when clicked. */
 function screenshot(rootPath, name, alt, hero) {
   const src = (theme, w) => `${rootPath}img/${name}-${theme}-${w}.webp`;
-  const set = (theme) => `${src(theme, 1440)} 1440w, ${src(theme, 2880)} 2880w`;
-  const sizes = hero ? "(min-width: 1200px) 1120px, 92vw" : "(min-width: 1200px) 660px, 92vw";
+  const set = (theme) => `${src(theme, 1280)} 1280w, ${src(theme, 2560)} 2560w`;
+  const sizes = hero ? "(min-width: 1240px) 1180px, 94vw" : "(min-width: 1240px) 700px, 94vw";
   const a = escapeHtml(alt);
-  if (hero) {
-    return `<img src="${src("dark", 1440)}" srcset="${set("dark")}" sizes="${sizes}" width="1440" height="880" alt="${a}" fetchpriority="high">`;
-  }
-  return `<div class="window"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="${set("dark")}" sizes="${sizes}">
-  <img src="${src("light", 1440)}" srcset="${set("light")}" sizes="${sizes}" width="1440" height="880" alt="${a}" loading="lazy" decoding="async">
-</picture></div>`;
+  const id = `zoom-${name}-${++zooms}`;
+  const loading = hero ? 'fetchpriority="high"' : 'loading="lazy" decoding="async"';
+  const picture = (attrs, sz) => `<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="${set("dark")}" sizes="${sz}">
+  <img src="${src("light", 1280)}" srcset="${set("light")}" sizes="${sz}" width="1280" height="800" alt="${a}" ${attrs}>
+</picture>`;
+  return `<div class="shot">
+<button class="shot-open" type="button" popovertarget="${id}" aria-label="Enlarge: ${a}">${picture(loading, sizes)}</button>
+<span class="shot-hint" aria-hidden="true">Click to enlarge</span>
+<div id="${id}" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="${id}" popovertargetaction="hide">Close</button>
+${picture('loading="lazy" decoding="async"', "96vw")}
+</div>
+</div>`;
+}
+
+/** A close-up from a screenshot, at twice its size, in the visitor's theme. */
+function crop(rootPath, name, alt) {
+  const src = (theme) => `${rootPath}img/${name}-${theme}-2x.webp`;
+  return `<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="${src("dark")}">
+  <img src="${src("light")}" width="319" height="540" alt="${escapeHtml(alt)}" loading="lazy" decoding="async">
+</picture>`;
 }
 
 /** Fill in `{{name}}` and `{{current:entry}}` placeholders. */
@@ -79,17 +111,50 @@ function fill(template, values, current) {
     .replace(/\{\{(\w+)\}\}/g, (_, key) => values[key] ?? "");
 }
 
+const slug = (text) =>
+  text
+    .replace(/<[^>]+>/g, "")
+    .toLowerCase()
+    .replace(/&[a-z]+;/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+
+/** A guide page: its menu, breadcrumb, contents and previous and next pages. */
+function guidePage(body, here) {
+  const toc = [];
+  body = body.replace(/<h2>([\s\S]*?)<\/h2>/g, (_, text) => {
+    const id = slug(text);
+    toc.push(`<li><a href="#${id}">${text.replace(/<[^>]+>/g, "")}</a></li>`);
+    return `<h2 id="${id}">${text}</h2>`;
+  });
+  const i = GUIDE.findIndex(([page]) => page === here);
+  const nav = GUIDE.map(
+    ([page, title]) => `      <li><a href="${page}.html"${page === here ? ' aria-current="page"' : ""}>${title}</a></li>`,
+  ).join("\n");
+  const prev = GUIDE[i - 1];
+  const next = GUIDE[i + 1];
+  const pager =
+    (prev ? `<a class="prev" href="${prev[0]}.html"><small>Previous</small>${prev[1]}</a>` : "") +
+    (next ? `<a class="next" href="${next[0]}.html"><small>Next</small>${next[1]}</a>` : "");
+  return fill(docLayout, {
+    content: body,
+    guideNav: nav,
+    crumb: here === "index" ? "" : `<span>${GUIDE[i]?.[1] ?? ""}</span>`,
+    pager,
+    toc: toc.length > 1 ? `<h2>On this page</h2><ul>${toc.join("")}</ul>` : "",
+  });
+}
+
 function render(file, rel) {
   const page = parse(readFileSync(file, "utf8"));
   if (!page) return null;
   const depth = rel.split(/[\\/]/).length - 1;
   const rootPath = "../".repeat(depth);
   const { meta } = page;
-  let body = page.body.replace(/\{\{img:([\w-]+)\|([^|}]*)(\|hero)?\}\}/g, (_, name, alt, hero) => screenshot(rootPath, name, alt, !!hero));
-  if (meta.layout === "doc") {
-    const here = rel.split(/[\\/]/).pop().replace(/\.html$/, "");
-    body = fill(docLayout, { content: body }, here);
-  }
+  let body = page.body
+    .replace(/\{\{shot:([\w-]+)\|([^|}]*)(\|hero)?\}\}/g, (_, name, alt, hero) => screenshot(rootPath, name, alt, !!hero))
+    .replace(/\{\{crop:([\w-]+)\|([^|}]*)\}\}/g, (_, name, alt) => crop(rootPath, name, alt));
+  if (meta.layout === "doc") body = guidePage(body, rel.split(/[\\/]/).pop().replace(/\.html$/, ""));
   const title = meta.layout === "doc" && !/frds/.test(meta.title) ? `${meta.title} · frds guide` : meta.title;
   return fill(
     layout,

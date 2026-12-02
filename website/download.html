@@ -1,38 +1,46 @@
 ---
 title: Download frds
-description: Download frds Lite for Windows, free and open source, or build it from source.
+description: Download frds Lite, free and open source, or build it from source.
 nav: download
 bodyClass: subpage
 ---
 <main id="main">
 <section class="page-hero">
   <div class="wrap narrow center">
-    <img src="img/mark.png" alt="" width="80" height="80">
+    <p class="eyebrow">Download</p>
     <h1>Get frds Lite</h1>
-    <p class="lede">Free and open source under the MIT licence. Windows 10 and 11.</p>
-    <div class="actions">
-      <a class="button primary large" href="https://github.com/mgao6767/frds/releases">Download from GitHub Releases</a>
+    <p class="lede">Free and open source under the MIT licence. Point it at a project folder and start exploring.</p>
+    <div class="platforms">
+      <article class="platform">
+        <h2>Windows</h2>
+        <p>Windows 10 and 11. An installer for each release.</p>
+        <a class="button ink" href="https://github.com/mgao6767/frds/releases">Download for Windows</a>
+      </article>
+      <article class="platform soon">
+        <h2>macOS</h2>
+        <p>Builds for Apple silicon and Intel Macs are on the way.</p>
+        <a class="text-link" href="https://github.com/mgao6767/frds/releases">Watch for them on GitHub <span aria-hidden="true">→</span></a>
+      </article>
     </div>
-    <p class="fineprint">Each release lists its installers and what changed.</p>
+    <p class="meta">Every release on GitHub lists its installers and what changed.</p>
   </div>
 </section>
 
 <section class="wrap narrow prose">
-  <h2>Installing</h2>
+  <h2>Installing on Windows</h2>
   <ol class="steps">
     <li><strong>Run the installer.</strong> It also adds "Open with frds" for data files in File Explorer.</li>
     <li><strong>If SmartScreen speaks up,</strong> choose <em>More info</em>, then <em>Run anyway</em>. frds builds are not code-signed yet, so Windows does not recognise them.</li>
-    <li><strong>Open a project.</strong> Choose a folder, and frds starts indexing it. The <a href="docs/getting-started.html">getting started guide</a> takes it from there.</li>
+    <li><strong>Open a project.</strong> Choose a folder and frds starts indexing it. The <a href="docs/getting-started.html">getting started guide</a> takes it from there.</li>
   </ol>
 
   <h2>Build from source</h2>
   <p>You need <a href="https://nodejs.org">Node.js</a> 20 or later, <a href="https://rustup.rs">Rust</a> and the <a href="https://tauri.app/start/prerequisites/">Tauri prerequisites</a>. Then, in a copy of the <a href="https://github.com/mgao6767/frds">repository</a>:</p>
 <pre class="code" tabindex="0" role="region" aria-label="Build commands"><code>npm install
-npm run tauri dev      <i># run in development</i>
 npm run tauri build    <i># build an installer</i></code></pre>
-  <p>The first build compiles DuckDB from source, which takes several minutes. <a href="https://github.com/mgao6767/frds/blob/main/docs/development.md">docs/development.md</a> covers tests and checks.</p>
+  <p>The first build compiles DuckDB from source, which takes several minutes. <a href="https://github.com/mgao6767/frds/blob/main/docs/development.md">docs/development.md</a> covers development, tests and checks.</p>
 
   <h2>Looking for the Python package?</h2>
-  <p>The <code>frds</code> Python package is a separate, earlier project. See <a href="python.html">the frds Python package</a>.</p>
+  <p>The <code>frds</code> Python package is a separate, earlier project by the same author. See <a href="python.html">the frds Python package</a>.</p>
 </section>
 </main>

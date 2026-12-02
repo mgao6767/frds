@@ -10,6 +10,8 @@
 <meta property="og:description" content="{{description}}">
 <meta property="og:image" content="https://frds.io/img/banner-light.png">
 <link rel="icon" href="{{root}}favicon.png" type="image/png">
+<link rel="preload" href="{{root}}fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{{root}}fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{{root}}style.css">
 {{head}}
 </head>
@@ -17,9 +19,10 @@
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header">
   <div class="wrap header-row">
-    <a class="brand" href="{{root}}index.html" aria-label="frds home">
-      <img src="{{root}}img/mark.png" alt="" width="28" height="28">
-      <span>frds</span>
+    <a class="brand" href="{{root}}index.html" aria-label="frds, Financial Research Data Services, home">
+      <img src="{{root}}img/mark.png" alt="" width="30" height="30">
+      <span class="brand-name">frds</span>
+      <span class="brand-full">Financial Research<br>Data Services</span>
     </a>
     <button class="menu-button" type="button" popovertarget="site-menu" aria-controls="site-menu">
       <span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span>
@@ -28,9 +31,9 @@
       <ul id="site-menu" class="site-menu" popover="auto">
         <li><a href="{{root}}index.html#features"{{current:features}}>Features</a></li>
         <li><a href="{{root}}docs/index.html"{{current:docs}}>Guide</a></li>
-        <li><a href="{{root}}download.html"{{current:download}}>Download</a></li>
+        <li><a href="{{root}}index.html#editions"{{current:editions}}>Lite &amp; Pro</a></li>
         <li><a href="https://github.com/mgao6767/frds">GitHub</a></li>
-        <li class="menu-cta"><a class="button small" href="{{root}}download.html">Get frds</a></li>
+        <li class="menu-cta"><a class="button ink small" href="{{root}}download.html"{{current:download}}>Download</a></li>
       </ul>
     </nav>
   </div>
@@ -39,8 +42,8 @@
 <footer class="site-footer">
   <div class="wrap footer-grid">
     <div class="footer-brand">
-      <a class="brand" href="{{root}}index.html"><img src="{{root}}img/mark.png" alt="" width="28" height="28"><span>frds</span></a>
-      <p>Financial Research Data Services. The workspace for research projects.</p>
+      <a class="brand" href="{{root}}index.html"><img src="{{root}}img/mark.png" alt="" width="30" height="30"><span class="brand-name">frds</span></a>
+      <p>Financial Research Data Services. A desktop workspace for empirical research projects.</p>
     </div>
     <nav aria-label="Product">
       <h2>Product</h2>
@@ -54,12 +57,13 @@
       <h2>Guide</h2>
       <ul>
         <li><a href="{{root}}docs/getting-started.html">Getting started</a></li>
+        <li><a href="{{root}}docs/search.html">Search</a></li>
         <li><a href="{{root}}docs/lineage.html">Lineage</a></li>
         <li><a href="{{root}}docs/plugins.html">Plugins</a></li>
       </ul>
     </nav>
-    <nav aria-label="More">
-      <h2>More</h2>
+    <nav aria-label="Project">
+      <h2>Project</h2>
       <ul>
         <li><a href="https://github.com/mgao6767/frds">Source on GitHub</a></li>
         <li><a href="https://github.com/mgao6767/frds/issues">Report a problem</a></li>
@@ -69,6 +73,7 @@
   </div>
   <div class="wrap footer-base">
     <p>© 2020–2026 Mingze Gao. frds Lite is open source under the MIT licence.</p>
+    <p>Screenshots show a made-up demo project. All data in them are synthetic.</p>
   </div>
 </footer>
 </body>

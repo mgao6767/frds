@@ -4,7 +4,7 @@ description: Look inside datasets in frds and run SQL over the project's files.
 layout: doc
 ---
 <h1>Datasets and queries</h1>
-<figure class="shot">{{img:dataset|A CSV file open in frds, with the schema panel on the right.}}</figure>
+<figure class="shot">{{shot:dataset|A CSV file open in frds, with the schema panel on the right.}}</figure>
 
 <h2>Opening a dataset</h2>
 <p>Click a data file to open it in the grid. These formats open the same way:</p>
@@ -27,4 +27,3 @@ layout: doc
 <pre><code>SELECT * FROM 'raw/crsp_*.parquet'</code></pre>
 <p>or join two files to check merge keys before writing the merge in your own code. Right-click a data file and choose to query it to start from that file. The Query tab is for reading and summarising data, one query at a time.</p>
 <p>Queries and filters hold their results in memory, so very large results need enough RAM.</p>
-<div class="pager"><a href="search.html">&larr; Search</a><a href="lineage.html">Lineage and go to definition &rarr;</a></div>

@@ -7,7 +7,7 @@
 
 <h3 align="center">Financial Research Data Services</h3>
 
-<p align="center"><b>From raw data to Table 3. See all of it.</b></p>
+<p align="center"><b>Your research project, understood.</b></p>
 
 <p align="center">
   <a href="https://frds.io">Website</a> ·
@@ -17,14 +17,15 @@
 </p>
 
 <p align="center">
-  <img alt="MIT licence" src="https://img.shields.io/github/license/mgao6767/frds?color=5b3df5">
-  <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-4f8ef7">
-  <img alt="Built with Tauri, Rust and DuckDB" src="https://img.shields.io/badge/built%20with-Tauri%20%C2%B7%20Rust%20%C2%B7%20DuckDB-62cdf0">
+  <img alt="MIT licence" src="https://img.shields.io/github/license/mgao6767/frds?color=a8321e">
+  <img alt="Windows, macOS on the way" src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20soon-1b1814">
+  <img alt="Built with Tauri, Rust and DuckDB" src="https://img.shields.io/badge/built%20with-Tauri%20%C2%B7%20Rust%20%C2%B7%20DuckDB-6f675d">
 </p>
 
-A research project is hundreds of datasets, scripts, logs and drafts that only make sense together. **frds** opens every dataset, reads every script and paper, and maps how they connect, so you can find anything, follow any variable, and trust what feeds your results.
+**frds** is a desktop workspace for empirical research. It opens every dataset, reads every script, notebook and paper in your project, and shows how they fit together. Find anything in seconds, see where every number comes from, and hand the project over with confidence.
 
-<p align="center"><img src="website/img/readme-lineage.png" alt="frds following the column ret across the raw files that have it and the scripts that use it" width="860"></p>
+<p align="center"><img src="website/img/readme-search.png" alt="frds searching a demo project: datasets, scripts, a table, the paper and notes in one list" width="860"></p>
+<p align="center"><sub>A made-up demo project; all data in the screenshots are synthetic.</sub></p>
 
 ## What it does
 
@@ -32,12 +33,13 @@ A research project is hundreds of datasets, scripts, logs and drafts that only m
 - **Search the whole project from one box.** File names, every variable of every dataset, code and comments, your notes, and the text of every PDF.
 - **Follow a variable from raw file to result.** Lineage across Stata, Python, R, SQL, Julia, notebooks and LaTeX, down to a single column, with what a change would affect.
 - **Read scripts like an IDE.** What each script reads, writes and defines, syntax colouring for ten languages, and Ctrl+click to go to a definition.
+- **Catch problems before a referee does.** Data saved twice, the same variable under two names, datasets no script uses, and scripts reading files that are not there.
 - **Ask your files in SQL.** DuckDB over the CSV, Parquet and JSON files in your folders.
-- **Made for real projects.** Folders across drives and Dropbox, co-authors' path macros, cloud-only files, tags and notes, running jobs, English and 简体中文, and plugins.
+- **Made for real projects.** Folders across drives and Dropbox, co-authors' path macros, cloud-only files, tags and notes, running jobs, and plugins. Multilingual by design: English and 简体中文 today, with more languages easy to add.
 
 ## Get it
 
-Download the Windows installer from [Releases](https://github.com/mgao6767/frds/releases), or build it yourself:
+Download the Windows installer from [Releases](https://github.com/mgao6767/frds/releases) (macOS builds are on the way), or build it yourself:
 
 ```bash
 npm install

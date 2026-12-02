@@ -1,10 +1,10 @@
 ---
 title: Languages
-description: frds is in English and Simplified Chinese.
+description: frds is built to be translated. It follows your computer's language, and new languages can be added.
 layout: doc
 ---
 <h1>Languages</h1>
-<p>frds is in English and Simplified Chinese (简体中文). It follows the computer's language unless one is chosen in <strong>Settings ▸ Appearance ▸ Language</strong>. Any Chinese locale gets Simplified Chinese.</p>
+<p>frds is built to be translated. Every word of the interface comes from translation tables, and the app follows your computer's language, or the one chosen in <strong>Settings ▸ Appearance ▸ Language</strong>. Today it ships in English and Simplified Chinese (简体中文); any Chinese locale gets Simplified Chinese for now, and other languages fall back to English until they are translated.</p>
 <p>The language covers the window, the menu bar, notifications, error messages and the shipped viewers, and switches without a restart. Errors that come from Windows or DuckDB are shown as the system words them.</p>
 <p>Filter words in the search box, such as <code>kind:</code> and <code>def:</code>, stay in English in every language.</p>
 
@@ -16,6 +16,5 @@ layout: doc
   <li><strong>Shown formatted:</strong> Markdown, Quarto (.qmd) and R Markdown (.Rmd), with code chunks coloured in their language. The code is shown, not run.</li>
 </ul>
 
-<h2>Adding a translation</h2>
-<p>The interface text is in <code>src/i18n/</code> for the window and <code>src-tauri/src/i18n.rs</code> for the menu bar, notifications and error messages. <a href="https://github.com/mgao6767/frds/blob/main/docs/translating.md">docs/translating.md</a> on GitHub describes how to add a language and how to check that nothing is left untranslated.</p>
-<div class="pager"><a href="lineage.html">&larr; Lineage and go to definition</a><a href="plugins.html">Plugins &rarr;</a></div>
+<h2>Adding a language</h2>
+<p>The interface text is in <code>src/i18n/</code> for the window and <code>src-tauri/src/i18n.rs</code> for the menu bar, notifications and error messages. <a href="https://github.com/mgao6767/frds/blob/main/docs/translating.md">docs/translating.md</a> on GitHub describes how to add a language and how to check that nothing is left untranslated. Translations are welcome.</p>

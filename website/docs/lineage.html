@@ -10,7 +10,7 @@ layout: doc
 <p>Each dataset shows the scripts that create and use it. Each script lists its inputs and outputs and the columns it sets, and flags files that don't exist.</p>
 
 <h2>The Lineage tab</h2>
-<figure class="shot">{{img:lineage|The lineage graph following the column ret: the files that have it, the scripts that pass it on or set it, and the files they write.}}</figure>
+<figure class="shot">{{shot:lineage|The lineage graph following the column ret: the files that have it, the scripts that pass it on or set it, and the files they write.}}</figure>
 <p>The Lineage button, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>, starts from the file in the active tab and draws what leads to it and what follows from it, one, two or all steps away. The side panel says what a change would affect ("if this changes, 2 scripts and 3 outputs are affected") and what the file depends on. <strong>Whole project</strong> draws everything, from raw data through scripts to tables, figures and the paper.</p>
 <p>The side panel also lists broken links (scripts reading files that don't exist), orphans (datasets no script uses), datasets that look like the same data saved twice, and variables that appear under different names.</p>
 
@@ -23,7 +23,7 @@ layout: doc
 <p>Master do-files often pick the folder by computer (<code>if c(username) == "..." global root ...</code>). With "Use this computer's details to work out paths" turned on in Settings, frds answers <code>c(username)</code>, <code>c(hostname)</code>, environment variables, <code>Path.home()</code>, <code>os.getenv</code>, <code>Sys.getenv</code> and <code>~</code> from this computer and follows the branch for it. It is off by default.</p>
 
 <h2 id="definition">Go to definition</h2>
-<figure class="shot">{{img:script|A Stata do-file with the files it reads and writes and the column it sets listed beside the code.}}</figure>
+<figure class="shot">{{shot:script|A Stata do-file with the files it reads and writes and the column it sets listed beside the code.}}</figure>
 <p>In a script, <kbd>Ctrl</kbd>+click a name, or click it and press <kbd>F12</kbd>, to open where it is defined:</p>
 <ol>
   <li>a function, program or table the script defines;</li>
@@ -31,4 +31,3 @@ layout: doc
   <li>otherwise, every definition in the project, nearest first.</li>
 </ol>
 <p>Right-clicking a name also offers to show it in lineage or search for it.</p>
-<div class="pager"><a href="datasets.html">&larr; Datasets and queries</a><a href="languages.html">Languages &rarr;</a></div>

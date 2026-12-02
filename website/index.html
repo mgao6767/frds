@@ -1,234 +1,267 @@
 ---
 title: frds · Financial Research Data Services
-description: frds opens every dataset, reads every script and paper, and maps how they connect, so you can see a research project from raw data to the tables in your paper.
+description: frds is a desktop workspace for empirical research. It opens every dataset, reads every script and paper, and shows how they fit together.
 nav: home
 bodyClass: home
-head: <link rel="preload" as="image" href="img/lineage-dark-1440.webp" imagesrcset="img/lineage-dark-1440.webp 1440w, img/lineage-dark-2880.webp 2880w" imagesizes="(min-width: 1200px) 1120px, 92vw" fetchpriority="high">
+head: <link rel="preload" as="image" href="img/search-light-1280.webp" imagesrcset="img/search-light-1280.webp 1280w, img/search-light-2560.webp 2560w" imagesizes="(min-width: 1240px) 1180px, 94vw" media="(prefers-color-scheme: light)" fetchpriority="high"><link rel="preload" as="image" href="img/search-dark-1280.webp" imagesrcset="img/search-dark-1280.webp 1280w, img/search-dark-2560.webp 2560w" imagesizes="(min-width: 1240px) 1180px, 94vw" media="(prefers-color-scheme: dark)" fetchpriority="high">
 ---
 <main id="main">
 
 <section class="hero">
-  <div class="wrap hero-inner">
-    <p class="eyebrow"><span class="dot" aria-hidden="true"></span>FRDS · Financial Research Data Services</p>
-    <h1>From raw data to Table&nbsp;3. <span class="gradient-text">See all of it.</span></h1>
-    <p class="lede">A research project is hundreds of datasets, scripts, logs and drafts that only make sense together. frds opens every dataset, reads every script and paper, and draws how they connect, so you can find anything, follow any variable and trust what feeds your results.</p>
+  <div class="wrap">
+    <p class="eyebrow">For empirical researchers</p>
+    <h1>Your research project, <em>understood.</em></h1>
+    <p class="lede">frds is a desktop workspace for empirical research. It opens every dataset, reads every script, notebook and paper in your project, and shows how they fit together. Find anything in seconds, see where every number comes from, and hand the project over with confidence.</p>
     <div class="actions">
-      <a class="button primary large" href="download.html">Download for Windows</a>
-      <a class="button ghost large" href="#features">See what it does</a>
+      <a class="button ink large" href="download.html">Download frds Lite</a>
+      <a class="text-link" href="#questions">See what it answers <span aria-hidden="true">↓</span></a>
     </div>
-    <p class="fineprint">frds Lite is free and open source · Runs on your computer · No account</p>
+    <p class="meta">Free and open source · Windows today, macOS on the way · Runs on your computer, no account</p>
   </div>
-  <figure class="hero-shot wrap">
-    <div class="window">
-      <div class="window-bar" aria-hidden="true"><span></span><span></span><span></span><em>Lineage · following the column ret</em></div>
-      {{img:lineage|frds following the column ret: three raw files that have it, the Python and SQL scripts that pass it on or set it, and the files they write.|hero}}
-    </div>
-    <ul class="floating-notes" aria-hidden="true">
-      <li class="note-a"><strong>05_summary.sql</strong> sets <code>ret</code> at line 2</li>
-      <li class="note-b"><strong>crsp_msf.csv</strong> · 200,000 rows · 6 columns</li>
-      <li class="note-c"><strong>out/by_ticker.parquet</strong> not found</li>
-    </ul>
+  <figure class="wrap hero-figure">
+    {{shot:search|frds searching a demo project for leverage: two datasets with the variable, four scripts, a table, the paper and a note to a referee, with choices to narrow the results.|hero}}
+    <figcaption>One search across a demo project: datasets with the variable, the scripts that build it, the table, the paper and the reply to a referee.</figcaption>
   </figure>
 </section>
 
-<section class="formats" aria-labelledby="formats-title">
+<section id="questions" class="questions">
   <div class="wrap">
-    <h2 id="formats-title" class="kicker">Speaks the languages of empirical research</h2>
-    <ul class="chips">
-      <li><img src="img/icons/console.svg" alt="" width="18" height="18">Stata</li>
-      <li><img src="img/icons/sas.svg" alt="" width="18" height="18">SAS</li>
-      <li><img src="img/icons/table.svg" alt="" width="18" height="18">SPSS</li>
-      <li><img src="img/icons/python.svg" alt="" width="18" height="18">Python</li>
-      <li><img src="img/icons/r.svg" alt="" width="18" height="18">R</li>
-      <li><img src="img/icons/julia.svg" alt="" width="18" height="18">Julia</li>
-      <li><img src="img/icons/database.svg" alt="" width="18" height="18">SQL</li>
-      <li><img src="img/icons/matlab.svg" alt="" width="18" height="18">MATLAB</li>
-      <li><img src="img/icons/database.svg" alt="" width="18" height="18">Parquet</li>
-      <li><img src="img/icons/table.svg" alt="" width="18" height="18">CSV</li>
-      <li><img src="img/icons/table.svg" alt="" width="18" height="18">Excel</li>
-      <li><img src="img/icons/json.svg" alt="" width="18" height="18">JSON</li>
-      <li><img src="img/icons/jupyter.svg" alt="" width="18" height="18">Jupyter</li>
-      <li><img src="img/icons/markdown.svg" alt="" width="18" height="18">Quarto</li>
-      <li><img src="img/icons/tex.svg" alt="" width="18" height="18">LaTeX</li>
-      <li><img src="img/icons/pdf.svg" alt="" width="18" height="18">PDF</li>
-    </ul>
+    <header class="section-head">
+      <p class="eyebrow">Sound familiar?</p>
+      <h2>The questions every project asks, answered in seconds.</h2>
+    </header>
+    <ol class="question-list">
+      <li>
+        <blockquote>“Which script made Table&nbsp;3?”</blockquote>
+        <p>Lineage traces every table, figure and dataset back through the scripts and files behind it.</p>
+        <a href="#lineage">Lineage</a>
+      </li>
+      <li>
+        <blockquote>“Is <code>firm_financials_old.dta</code> the one we used?”</blockquote>
+        <p>frds spots data saved twice, the same variable under two names, and files no script touches.</p>
+        <a href="#health">Project health</a>
+      </li>
+      <li>
+        <blockquote>“Where does <code>book_leverage</code> come from?”</blockquote>
+        <p>Ctrl+click any name in a script to jump to where it was created, in that script or another.</p>
+        <a href="#code">Code</a>
+      </li>
+      <li>
+        <blockquote>“Which file had the analyst forecasts?”</blockquote>
+        <p>One search covers file names, every variable and label, every line of code, your notes and your PDFs.</p>
+        <a href="#search">Search</a>
+      </li>
+    </ol>
   </div>
 </section>
 
-<section id="features" class="stories">
-  <article class="story reveal">
-    <div class="story-text">
-      <p class="kicker">Datasets</p>
-      <h2>Open any dataset. Instantly.</h2>
-      <p>Stata, SAS, SPSS, Parquet, Feather, Excel, CSV and JSON open in one grid, millions of rows included, without starting a stats package. Labels, dates and missing values come through as they should.</p>
-      <ul class="ticks">
-        <li>Each column's type, missing values, distribution and most common values</li>
-        <li>Filter with a SQL condition, sort with a click</li>
-        <li>See which scripts create the file and which use it</li>
-      </ul>
-    </div>
-    <div class="story-media">{{img:dataset|A CRSP monthly file in frds, with the statistics of the ret column in the schema panel.}}</div>
-  </article>
+<div id="features" class="features">
 
-  <article class="story reveal">
-    <div class="story-text">
-      <p class="kicker">Search</p>
-      <h2>One box for the whole project.</h2>
-      <p>File names, every variable of every dataset, the code and comments of every script, your notes, and the text of every PDF. Type <code>permno ret</code> and the datasets that have both come first.</p>
-      <ul class="ticks">
-        <li>Finds <code>lag</code> inside <code>ret_lag</code> and <code>mkt</code> inside <code>logMktCap</code></li>
-        <li>Narrow by kind, file type, folder, or where the words were found</li>
-        <li>Opens the file with the words highlighted</li>
-      </ul>
+  <section id="datasets" class="feature">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Datasets</p>
+        <h2>Open any dataset in a second.</h2>
+        <p>Stata, SAS, SPSS, Parquet, Feather, Excel, CSV and JSON open in one grid, millions of rows included, without launching a statistics package. Variable labels, dates and missing values come through as they should.</p>
+        <ul class="ticks">
+          <li>Each column's type, missing values, summary statistics and most common values</li>
+          <li>Filter rows with a condition, sort with a click</li>
+          <li>The scripts that create the file, and the scripts that use it</li>
+        </ul>
+      </div>
+      {{shot:dataset|A Stata dataset in frds, with variable labels and the statistics of one column in the schema panel.}}
     </div>
-    <div class="story-media">{{img:search|Search results for leverage, with choices to narrow them by kind, where the words were found and file type.}}</div>
-  </article>
+  </section>
 
-  <article class="story reveal">
-    <div class="story-text">
-      <p class="kicker">Lineage</p>
-      <h2>Follow a variable from raw file to result.</h2>
-      <p>frds reads Stata, Python, R, SQL, Julia, notebooks and LaTeX and finds every file they read and write. Pick a dataset, a script or a single column and see what leads to it and everything it feeds.</p>
-      <ul class="ticks">
-        <li>"If this changes, 2 scripts and 3 outputs are affected"</li>
-        <li>Broken links, orphan datasets and copies of the same data</li>
-        <li>Stata globals, <code>os.path.join</code>, <code>here()</code> and master do-files worked out</li>
-      </ul>
+  <section id="search" class="feature">
+    <div class="wrap feature-grid flip">
+      <div class="feature-text">
+        <p class="eyebrow">Search</p>
+        <h2>Search the whole project at once.</h2>
+        <p>File names, every variable and label in every dataset, the code and comments of every script, your notes, and the text of every PDF, ranked so the best match comes first.</p>
+        <ul class="ticks">
+          <li>Finds <code>lag</code> inside <code>ret_lag</code>, and the line it is on</li>
+          <li>Narrow by kind, file type, folder, or where the words were found</li>
+          <li>Opens the file with your words highlighted</li>
+        </ul>
+      </div>
+      {{shot:search-kind|Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size.}}
     </div>
-    <div class="story-media">{{img:lineage|The lineage graph following the column ret across files and scripts.}}</div>
-  </article>
+  </section>
 
-  <article class="story reveal">
-    <div class="story-text">
-      <p class="kicker">Code</p>
-      <h2>Read scripts like an IDE.</h2>
-      <p>Every script shows what it reads, what it writes, what it defines and the columns it creates. Ctrl+click any name to jump to where it was set, in this script or another.</p>
-      <ul class="ticks">
-        <li>Syntax colouring for ten languages</li>
-        <li>Go to definition, across files</li>
-        <li>Comments searchable on their own, or left out</li>
-      </ul>
+  <section id="lineage" class="feature">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Lineage</p>
+        <h2>Trace every result back to its source.</h2>
+        <p>frds reads Stata, Python, R, SQL, Julia, notebooks and LaTeX and finds every file they read and write. Pick a dataset, a script, a table or a single column, and see what leads to it and everything that depends on it.</p>
+        <ul class="ticks">
+          <li>“If this changes, 2 scripts and 3 outputs are affected”</li>
+          <li>Follow one variable across every file and script</li>
+          <li>Stata globals, <code>os.path.join</code>, <code>here()</code> and master do-files worked out</li>
+        </ul>
+      </div>
+      {{shot:lineage|The lineage of a Python script: the two datasets it reads and the panel it writes.}}
     </div>
-    <div class="story-media">{{img:script|A Stata do-file in frds, with the files it reads and writes and the columns it sets beside the code.}}</div>
-  </article>
+  </section>
 
-  <article class="story reveal">
-    <div class="story-text">
-      <p class="kicker">Query</p>
-      <h2>Ask your files in SQL.</h2>
-      <p>Join two files to check merge keys before you write the merge. Summarise a panel without writing a script. DuckDB reads CSV, Parquet and JSON straight from your folders.</p>
-<pre class="code" tabindex="0" role="region" aria-label="An example query"><code><b>SELECT</b> ticker, <b>count</b>(*) <b>AS</b> months,
+  <section id="health" class="feature health">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Project health</p>
+        <h2>Catch problems before a referee does.</h2>
+        <p>Projects grow messy: copies of the same file, variables renamed halfway through, scripts reading files that no longer exist. frds checks the whole project and lists what needs a look.</p>
+        <dl class="checks">
+          <dt>Possible duplicates</dt><dd>Datasets with the same variables, rows and size: the same data saved twice.</dd>
+          <dt>Same variable, different names</dt><dd><code>book_leverage</code> here, <code>lev</code> there, with the same label.</dd>
+          <dt>Orphans</dt><dd>Datasets no script reads or writes.</dd>
+          <dt>Broken links</dt><dd>Scripts that read files that are not there.</dd>
+        </dl>
+      </div>
+      <figure class="health-figure">
+        {{crop:health|The project panel in frds listing broken links, orphan datasets, possible duplicates and the same variable under different names.}}
+      </figure>
+    </div>
+  </section>
+
+  <section id="code" class="feature">
+    <div class="wrap feature-grid flip">
+      <div class="feature-text">
+        <p class="eyebrow">Code</p>
+        <h2>Read scripts the way you think about them.</h2>
+        <p>Every script lists what it reads, what it writes, what it defines and the columns it creates. Ctrl+click a name to go to where it was set, in the same script or another.</p>
+        <ul class="ticks">
+          <li>Syntax colouring for Stata, SAS, Python, R, SQL, Julia, MATLAB and more</li>
+          <li>Go to definition across files</li>
+          <li>Comments searchable on their own, or left out of search</li>
+        </ul>
+      </div>
+      {{shot:script|A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets.}}
+    </div>
+  </section>
+
+  <section id="query" class="feature">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Query</p>
+        <h2>Ask your data a question in SQL.</h2>
+        <p>Check merge keys before writing the merge, or summarise a panel without opening a statistics package. DuckDB reads CSV, Parquet and JSON straight from your folders.</p>
+<pre class="code" tabindex="0" role="region" aria-label="An example query"><code><b>SELECT</b> industry, <b>count</b>(*) <b>AS</b> firm_months,
        <b>round</b>(<b>avg</b>(ret), 4) <b>AS</b> mean_ret
-<b>FROM</b> <i>'raw/crsp_msf.csv'</i>
-<b>GROUP BY</b> ticker <b>ORDER BY</b> mean_ret <b>DESC</b></code></pre>
+<b>FROM</b> <i>'data/raw/stock_returns_monthly.parquet'</i>
+<b>GROUP BY</b> industry</code></pre>
+      </div>
+      {{shot:query|The Query tab with the result of a SQL query over a Parquet file.}}
     </div>
-    <div class="story-media">{{img:query|The Query tab with the result of a SQL query over a CSV file.}}</div>
-  </article>
-</section>
+  </section>
 
-<section class="bento-section" aria-labelledby="details-title">
+  <section id="papers" class="feature">
+    <div class="wrap feature-grid flip">
+      <div class="feature-text">
+        <p class="eyebrow">Papers</p>
+        <h2>The paper is part of the project.</h2>
+        <p>A LaTeX file is linked to the tables, figures and bibliography it includes, so lineage runs from raw data to the PDF. PDFs open with find, notebooks with their saved outputs, and Quarto and Markdown formatted.</p>
+        <ul class="ticks">
+          <li>PDFs listed with their title, authors and journal</li>
+          <li>Jupyter notebooks with tables and plots</li>
+          <li>Tag any file and keep notes on it</li>
+        </ul>
+      </div>
+      {{shot:latex|The LaTeX source of a paper in frds, with the tables and figure it includes.}}
+    </div>
+  </section>
+
+</div>
+
+<section class="more">
   <div class="wrap">
-    <p class="kicker center">And the details that matter</p>
-    <h2 id="details-title" class="center">Made for the way research projects really are.</h2>
-    <ul class="bento">
-      <li class="tile wide reveal">
-        <h3>Projects that span drives</h3>
-        <p>Code on one drive, data on another, drafts in Dropbox. A project is a set of folders, and frds keeps them indexed in the background as files change.</p>
-      </li>
-      <li class="tile reveal">
-        <h3>Co-authors' paths</h3>
-        <p>Tell frds what <code>$root</code> means on your computer once, and every link built from it resolves.</p>
-      </li>
-      <li class="tile reveal">
-        <h3>Cloud-aware</h3>
-        <p>Files that OneDrive or Dropbox keep online only are marked, and opening one asks first.</p>
-      </li>
-      <li class="tile wide reveal">
-        <h3>Papers and notebooks</h3>
-        <p>PDFs with find, LaTeX linked to its tables and figures, Jupyter notebooks with their outputs, Quarto and Markdown formatted.</p>
-      </li>
-      <li class="tile reveal">
-        <h3>Tags and notes</h3>
-        <p>Note why a dataset exists or which version is final. Search finds your notes too.</p>
-      </li>
-      <li class="tile reveal">
-        <h3>Jobs at a glance</h3>
-        <p>Stata, Python, R and Julia runs in the project show in the status bar, with a notification when they finish.</p>
-      </li>
-      <li class="tile wide reveal">
-        <h3>English and 简体中文</h3>
-        <p>The whole interface, menus and messages included, follows your computer's language or the one you choose.</p>
-      </li>
-      <li class="tile wide reveal">
-        <h3>Built to grow</h3>
-        <p>Viewers and language support are plugins that update without reinstalling.</p>
-      </li>
+    <header class="section-head">
+      <p class="eyebrow">Made for real projects</p>
+      <h2>The details that make it fit how research is done.</h2>
+    </header>
+    <ul class="more-grid">
+      <li><h3>Folders anywhere</h3><p>Code on one drive, data on another, drafts in Dropbox. A project is a set of folders, kept indexed as files change.</p></li>
+      <li><h3>Co-authors' paths</h3><p>Tell frds once what <code>$root</code> means on your computer, and every path built from it resolves.</p></li>
+      <li><h3>Big files</h3><p>Millions of rows open quickly: only the rows on screen are read, by DuckDB.</p></li>
+      <li><h3>Cloud-aware</h3><p>Files that OneDrive or Dropbox keep online only are marked, and opening one asks first.</p></li>
+      <li><h3>Picks up where you left off</h3><p>Your project and tabs come back when you start frds, or start fresh if you prefer.</p></li>
+      <li><h3>Jobs at a glance</h3><p>Running Stata, Python, R and Julia jobs show in the status bar, with a notification when they finish.</p></li>
+      <li><h3>Multilingual by design</h3><p>Every word of the interface is translatable. English and 简体中文 ship today; more languages can be added.</p></li>
+      <li><h3>Extensible</h3><p>Viewers and language support are plugins that update without reinstalling, and frds Pro will build on them.</p></li>
+      <li><h3>Open source</h3><p>frds Lite is MIT licensed, with its source on GitHub for anyone to read, build and improve.</p></li>
     </ul>
-  </div>
-</section>
-
-<section id="editions" class="editions" aria-labelledby="editions-title">
-  <div class="wrap">
-    <p class="kicker center">Editions</p>
-    <h2 id="editions-title" class="center">Start free. Grow with Pro.</h2>
-    <div class="edition-grid">
-      <article class="edition reveal">
-        <h3>frds Lite</h3>
-        <p class="price">Free <span>and open source</span></p>
-        <ul class="ticks">
-          <li>Everything on this page</li>
-          <li>MIT licence, source on GitHub</li>
-          <li>Windows today</li>
-        </ul>
-        <a class="button primary" href="download.html">Download frds Lite</a>
-      </article>
-      <article class="edition pro reveal">
-        <h3>frds Pro</h3>
-        <p class="price">Coming later</p>
-        <ul class="ticks">
-          <li>Everything in Lite</li>
-          <li>More features, delivered as plugins</li>
-        </ul>
-        <a class="button ghost" href="https://github.com/mgao6767/frds">Follow on GitHub</a>
-      </article>
+    <div class="formats">
+      <h3>Reads the files of empirical research</h3>
+      <p><span>Stata</span><span>SAS</span><span>SPSS</span><span>Parquet</span><span>Feather</span><span>CSV</span><span>Excel</span><span>JSON</span><span>Python</span><span>R</span><span>Julia</span><span>SQL</span><span>MATLAB</span><span>Jupyter</span><span>Quarto</span><span>LaTeX</span><span>PDF</span></p>
     </div>
   </div>
 </section>
 
-<section class="faq" aria-labelledby="faq-title">
+<section id="editions" class="editions">
+  <div class="wrap">
+    <header class="section-head">
+      <p class="eyebrow">Editions</p>
+      <h2>Start with Lite, free. Pro is on the way.</h2>
+    </header>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="frds editions">
+      <table class="compare">
+        <thead><tr><th scope="col"><span class="visually-hidden">Feature</span></th><th scope="col">frds Lite</th><th scope="col">frds Pro</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Price</th><td><strong>Free</strong></td><td>Coming later</td></tr>
+          <tr><th scope="row">Everything on this page</th><td>✓</td><td>✓</td></tr>
+          <tr><th scope="row">Source code</th><td>Open, MIT licence</td><td>Lite, plus Pro plugins</td></tr>
+          <tr><th scope="row">More features, delivered as plugins</th><td><span aria-label="No">–</span></td><td>✓</td></tr>
+          <tr><th scope="row">Platforms</th><td>Windows; macOS on the way</td><td>Same as Lite</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="actions center">
+      <a class="button ink large" href="download.html">Download frds Lite</a>
+      <a class="text-link" href="https://github.com/mgao6767/frds">Follow on GitHub <span aria-hidden="true">→</span></a>
+    </div>
+  </div>
+</section>
+
+<section class="faq">
   <div class="wrap narrow">
-    <h2 id="faq-title" class="center">Questions</h2>
+    <header class="section-head">
+      <p class="eyebrow">Questions</p>
+      <h2>Before you download</h2>
+    </header>
     <details name="faq">
       <summary>What does FRDS stand for?</summary>
-      <p>Financial Research Data Services. The name comes from the earlier frds Python package for financial research; the app carries the same aim, for any empirical project.</p>
+      <p>Financial Research Data Services. The name comes from the frds Python package for financial research, by the same author. The app takes the same aim to a whole research project, in finance or any empirical field.</p>
+    </details>
+    <details name="faq">
+      <summary>Is the data in the screenshots real?</summary>
+      <p>No. The screenshots show a made-up project, and every number in it is random. Its file names are generic on purpose.</p>
     </details>
     <details name="faq">
       <summary>Does frds run my code?</summary>
-      <p>frds is not where code runs. It reads scripts to find the files they use and the names they define; running your analysis stays with Stata, Python or R.</p>
+      <p>frds is not where code runs. It reads scripts to find the files they use and the names they define; running the analysis stays with Stata, Python or R.</p>
     </details>
     <details name="faq">
-      <summary>Where do my tags and notes go?</summary>
+      <summary>Where do tags and notes go?</summary>
       <p>Into frds's own data folder on your computer, next to its index, not into your project folders.</p>
     </details>
     <details name="faq">
-      <summary>Which systems does it run on?</summary>
-      <p>Windows for now. frds is built with Tauri, so other systems can follow.</p>
+      <summary>Does it work on a Mac?</summary>
+      <p>Windows builds are available now. macOS builds are on the way; the app is built with Tauri, which runs on both.</p>
     </details>
     <details name="faq">
       <summary>I used the frds Python package. Where did it go?</summary>
-      <p>It is still on PyPI, and its documentation has moved. See <a href="python.html">the frds Python package</a>.</p>
+      <p>It is still on PyPI, and its documentation has moved to Read the Docs. See <a href="python.html">the frds Python package</a>.</p>
     </details>
   </div>
 </section>
 
 <section class="cta">
-  <div class="wrap cta-inner reveal">
-    <img src="img/mark.png" alt="" width="72" height="72" loading="lazy">
-    <h2>Open your project in frds.</h2>
-    <p>frds Lite is free and open source. Point it at a folder and start exploring.</p>
-    <div class="actions">
-      <a class="button primary large" href="download.html">Download for Windows</a>
-      <a class="button ghost large" href="docs/getting-started.html">Read the guide</a>
+  <div class="wrap cta-inner">
+    <h2>Open your next project in frds.</h2>
+    <p>Free, open source, and made for the way empirical research is actually done.</p>
+    <div class="actions center">
+      <a class="button paper large" href="download.html">Download frds Lite</a>
+      <a class="text-link light" href="docs/getting-started.html">Read the guide <span aria-hidden="true">→</span></a>
     </div>
   </div>
 </section>
