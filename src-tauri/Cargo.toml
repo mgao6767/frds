@@ -34,7 +34,7 @@ arrow-ipc = { version = "=58.4.2", features = ["lz4", "zstd"] }
 arrow-array = "=58.4.2"
 arrow-cast = "=58.4.2"
 arrow-schema = "=58.4.2"
-lopdf = { version = "0.38", default-features = false }
+lopdf = { version = "0.42", default-features = false }
 flate2 = "1"
 semver = "1"
 tree-sitter = "0.26"
