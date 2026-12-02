@@ -106,6 +106,7 @@ export const app: Translation<typeof en> = {
   "app.tab.copyPath": "复制路径",
   "app.tab.revealFinder": "在 Finder 中显示",
   "app.tab.revealExplorer": "在文件资源管理器中显示",
+  "app.tab.revealFolder": "打开所在文件夹",
 
   // File icons
   "app.cloudOnly": "仅在云端：打开时会下载",

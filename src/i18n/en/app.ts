@@ -108,6 +108,7 @@ export const app = {
   "app.tab.copyPath": "Copy path",
   "app.tab.revealFinder": "Reveal in Finder",
   "app.tab.revealExplorer": "Reveal in File Explorer",
+  "app.tab.revealFolder": "Open Containing Folder",
 
   // File icons
   "app.cloudOnly": "Only in the cloud: opening it downloads it",

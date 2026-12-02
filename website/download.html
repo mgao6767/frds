@@ -1,6 +1,6 @@
 ---
 title: Download frds
-description: Download frds Lite for Windows, free. macOS is on the way.
+description: Download frds Lite for Windows and Linux, free. macOS is on the way.
 nav: download
 bodyClass: subpage
 ---
@@ -16,7 +16,7 @@ bodyClass: subpage
   <div class="wrap dl-grid">
     <div class="dl-copy">
       <h1>Download <em>frds</em></h1>
-      <p class="lede">Free, for Windows today. Open a project folder and see how everything in it connects.</p>
+      <p class="lede">Free, for Windows and Linux. Open a project folder and see how everything in it connects.</p>
 
       <!-- One of these shows, for the visitor's computer. Windows is the default. -->
       <div class="dl-card" data-for="windows">
@@ -33,22 +33,22 @@ bodyClass: subpage
         <h2>frds for Mac is on the way.</h2>
         <p>Builds for Apple silicon and Intel Macs are being tested. Follow the project on GitHub to hear when they are out.</p>
         <a class="button ink large" href="https://github.com/mgao6767/frds">Follow on GitHub</a>
-        <p class="dl-alt"><span>Also on Windows?</span><a href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds_{{version}}_x64-setup.exe">Download for Windows</a></p>
+        <p class="dl-alt"><span>On another computer?</span><a href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds_{{version}}_x64-setup.exe">Download for Windows</a><a href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds_{{version}}_amd64.AppImage">Download for Linux</a></p>
       </div>
 
       <div class="dl-card" data-for="linux" hidden>
-        <p class="dl-detected">You're on Linux</p>
-        <h2>frds isn't available for Linux yet.</h2>
-        <p>It runs on Windows today, with macOS on the way.</p>
-        <a class="button ink large" href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds_{{version}}_x64-setup.exe">
-          <svg aria-hidden="true"><use href="#os-windows"/></svg>Download for Windows
+        <p class="dl-detected">For your Linux PC</p>
+        <a class="button ink large dl-button" href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds_{{version}}_amd64.AppImage">
+          <svg aria-hidden="true"><use href="#os-linux"/></svg>Download for Linux
         </a>
+        <p class="dl-fine">frds Lite {{version}} · AppImage · 64-bit (x86-64)</p>
+        <p class="dl-alt"><a href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds_{{version}}_amd64.deb">.deb for Debian and Ubuntu</a><a href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds-{{version}}-1.x86_64.rpm">.rpm for Fedora</a><a href="https://github.com/mgao6767/frds/releases">All releases</a></p>
       </div>
 
       <div class="dl-card" data-for="mobile" hidden>
         <p class="dl-detected">You're on a phone or tablet</p>
         <h2>frds is a desktop app.</h2>
-        <p>Open this page on your Windows computer to download it.</p>
+        <p>Open this page on your Windows or Linux computer to download it.</p>
         <button class="button ink large dl-copy-link" type="button">Copy the link</button>
       </div>
     </div>
@@ -83,9 +83,11 @@ bodyClass: subpage
       </article>
       <article class="os" data-os="linux">
         <header><svg aria-hidden="true"><use href="#os-linux"/></svg><h3>Linux</h3><span class="os-yours" hidden>Your system</span></header>
-        <p class="os-req">Not available yet</p>
+        <p class="os-req">Ubuntu 22.04 or later and similar, 64-bit</p>
         <ul class="os-files">
-          <li><span>Interested? Say so on GitHub.</span><a class="text-link" href="https://github.com/mgao6767/frds/issues">Issues <span aria-hidden="true">→</span></a></li>
+          <li><span>AppImage <small>.AppImage</small></span><a class="button ink small" href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds_{{version}}_amd64.AppImage"><svg aria-hidden="true"><use href="#i-arrow-down"/></svg>Download</a></li>
+          <li><span>Debian, Ubuntu <small>.deb</small></span><a class="button line small" href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds_{{version}}_amd64.deb"><svg aria-hidden="true"><use href="#i-arrow-down"/></svg>Download</a></li>
+          <li><span>Fedora, openSUSE <small>.rpm</small></span><a class="button line small" href="https://github.com/mgao6767/frds/releases/download/v{{version}}/frds-{{version}}-1.x86_64.rpm"><svg aria-hidden="true"><use href="#i-arrow-down"/></svg>Download</a></li>
         </ul>
       </article>
     </div>
@@ -98,8 +100,10 @@ bodyClass: subpage
       <h2>Up and running in <em>three steps</em></h2>
     </header>
     <ol class="step-row">
-      <li><h3>Run the installer</h3><p>It also adds "Open with frds" for data files in File Explorer.</p></li>
-      <li><h3>If SmartScreen asks</h3><p>Choose <em>More info</em>, then <em>Run anyway</em>. frds is not code-signed yet, so Windows does not recognise it.</p></li>
+      <li data-steps="windows"><h3>Run the installer</h3><p>It also adds "Open with frds" for data files in File Explorer.</p></li>
+      <li data-steps="windows"><h3>If SmartScreen asks</h3><p>Choose <em>More info</em>, then <em>Run anyway</em>. frds is not code-signed yet, so Windows does not recognise it.</p></li>
+      <li data-steps="linux" hidden><h3>Install it</h3><p>Open the .deb or .rpm with your software centre or package manager. Or make the AppImage executable (<code>chmod +x</code>) and run it.</p></li>
+      <li data-steps="linux" hidden><h3>If the AppImage won't start</h3><p>It needs FUSE 2. On Ubuntu 22.04 and later, install it with <code>sudo apt install libfuse2</code>, or use the .deb instead.</p></li>
       <li><h3>Open a project</h3><p>Choose a folder and frds starts indexing it. The <a href="docs/getting-started.html">getting started guide</a> takes it from there.</p></li>
     </ol>
     <p class="dl-footnote">Looking for the <code>frds</code> Python package? It is a separate, earlier project: see <a href="python.html">the frds Python package</a>.</p>
@@ -129,6 +133,8 @@ bodyClass: subpage
       col.classList.toggle("is-yours", yours);
       col.querySelector(".os-yours").hidden = !yours;
     }
+    // The install steps for Linux, or else for Windows.
+    for (const step of document.querySelectorAll("[data-steps]")) step.hidden = step.dataset.steps !== (os === "linux" ? "linux" : "windows");
     document.querySelector(".dl-copy-link")?.addEventListener("click", async (e) => {
       try { await navigator.clipboard.writeText(location.origin + location.pathname); e.target.textContent = "Link copied"; } catch {}
     });

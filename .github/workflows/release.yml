@@ -71,6 +71,12 @@ jobs:
             os: macos-latest
             target: x86_64-apple-darwin
             args: --target x86_64-apple-darwin
+          # The oldest supported Ubuntu, so the AppImage runs on as many
+          # distributions as possible (it needs their glibc to be as new).
+          - name: Linux
+            os: ubuntu-22.04
+            target: ""
+            args: ""
     runs-on: ${{ matrix.os }}
     env:
       CARGO_TERM_COLOR: always
@@ -85,6 +91,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+
+      # Tauri's system libraries on Linux (WebKitGTK and friends).
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
 
       - uses: Swatinem/rust-cache@v2
         with:

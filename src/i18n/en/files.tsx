@@ -18,6 +18,7 @@ export const files = {
   // Right-click menus
   "files.menu.revealFinder": "Reveal in Finder",
   "files.menu.revealExplorer": "Reveal in File Explorer",
+  "files.menu.revealFolder": "Open Containing Folder",
   "files.menu.openDefault": "Open in default app",
   "files.menu.openDefaultRefused": "frds only opens data, documents and images in other programs, since other files could run code",
   "files.menu.copyPath": "Copy path",

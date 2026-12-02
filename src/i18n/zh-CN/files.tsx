@@ -18,6 +18,7 @@ const DEF_WORDS: Record<Definition["kind"], string> = {
 export const files: Translation<typeof en> = {
   "files.menu.revealFinder": "在访达中显示",
   "files.menu.revealExplorer": "在文件资源管理器中显示",
+  "files.menu.revealFolder": "打开所在文件夹",
   "files.menu.openDefault": "用默认程序打开",
   "files.menu.openDefaultRefused": "frds 只用其他程序打开数据、文档和图片，因为其他文件可能会运行代码",
   "files.menu.copyPath": "复制路径",

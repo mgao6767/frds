@@ -30,7 +30,7 @@ function system(ctx: ProjectContext, path: string, isDir: boolean): MenuItem[] {
   const refused = !isDir && !OPENS.has(ext);
   return [
     {
-      label: navigator.userAgent.includes("Mac") ? t("files.menu.revealFinder") : t("files.menu.revealExplorer"),
+      label: navigator.userAgent.includes("Mac") ? t("files.menu.revealFinder") : navigator.userAgent.includes("Windows") ? t("files.menu.revealExplorer") : t("files.menu.revealFolder"),
       onClick: () => invoke("reveal_in_folder", { path }).catch((e) => ctx.notify(errorMessage(e))),
     },
     ...(isDir

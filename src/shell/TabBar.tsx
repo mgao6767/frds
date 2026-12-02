@@ -81,7 +81,7 @@ export default function TabBar(p: Props) {
           "separator" as const,
           { label: tr("app.tab.copyPath"), onClick: () => navigator.clipboard.writeText(t.path!).then(() => ctx.notify(tr("app.pathCopied"))) },
           {
-            label: navigator.userAgent.includes("Mac") ? tr("app.tab.revealFinder") : tr("app.tab.revealExplorer"),
+            label: navigator.userAgent.includes("Mac") ? tr("app.tab.revealFinder") : navigator.userAgent.includes("Windows") ? tr("app.tab.revealExplorer") : tr("app.tab.revealFolder"),
             onClick: () => invoke("reveal_in_folder", { path: t.path }).catch((e) => ctx.notify(errorMessage(e))),
           },
         ]
