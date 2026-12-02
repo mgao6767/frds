@@ -41,7 +41,7 @@ cargo test --release -- --ignored --nocapture   # timing on multi-million-row fi
 
 Two workflows in `.github/workflows/`:
 
-- `ci.yml` runs on each push to `main` and each pull request, on Windows and macOS: the type check, `i18n-check.mjs`, the plugin build and `highlight-check.mjs`, the build of the window, then `cargo test` and `cargo clippy --all-targets -- -D warnings`. The first run compiles DuckDB and takes a while; later runs use the cache.
+- `ci.yml` runs on each push to `main` and each pull request that changes the app (changes to Markdown, `docs/`, `website/` and `e2e/` alone do not run it). One Linux job runs `i18n-check.mjs`, the plugin build, `highlight-check.mjs` and the build of the window (which type checks). Then Windows and macOS run `cargo test` and `cargo clippy --all-targets --profile test -- -D warnings` on that build. Clippy uses the test profile so the bundled DuckDB, the slowest part, is compiled once. Only `main` saves the Rust cache; pull requests start from it. With a cold cache a run takes about 25 minutes on Windows; with a warm one, Cargo recompiles only frds itself.
 - `release.yml` runs when a `v*` tag is pushed, or by hand from the Actions tab. It builds the Windows installers (NSIS and MSI) and macOS disk images for Apple silicon and Intel, and uploads them to a draft release named after the tag (by hand: `v` and the version in `package.json`). Publish the draft to release it; the notes point to `CHANGELOG.md`.
 
 The installers are not signed, so the first time frds is opened:

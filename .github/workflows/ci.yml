@@ -1,10 +1,26 @@
 name: CI
 
+# Checks the app: the window (TypeScript) once, then the Rust tests and Clippy
+# on Windows and macOS. It builds no installers; the Release workflow does.
+# Changes to the docs, the website and other text alone do not run it.
+
 on:
   push:
     branches: [main]
+    paths-ignore: &text-only
+      - "**/*.md"
+      - "docs/**"
+      - "website/**"
+      - "e2e/**"
+      - "scripts/build-site.mjs"
+      - "scripts/site-demo.py"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/workflows/release.yml"
+      - "LICENSE"
   pull_request:
     branches: [main]
+    paths-ignore: *text-only
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,8 +30,46 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: Check (${{ matrix.os }})
+  window:
+    name: Window
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      # --legacy-peer-deps: @glideapps/glide-data-grid asks for an older marked.
+      - run: npm ci --legacy-peer-deps
+
+      - name: Untranslated text
+        run: node scripts/i18n-check.mjs
+
+      - name: Build plugins
+        run: npm run build:plugins
+
+      - name: Syntax highlighting
+        run: node scripts/highlight-check.mjs
+
+      # Type checks, then builds.
+      - name: Build the window
+        run: npm run build
+
+      # The app bundles the built plugins and the built window; Rust will not
+      # compile without them.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: window
+          path: |
+            dist
+            src-tauri/plugins
+          retention-days: 1
+
+  rust:
+    name: Rust (${{ matrix.os }})
+    needs: window
     strategy:
       fail-fast: false
       matrix:
@@ -23,46 +77,32 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       CARGO_TERM_COLOR: always
+      # No debug info: faster to compile and link, and a smaller cache.
+      CARGO_PROFILE_TEST_DEBUG: 0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v8
         with:
-          node-version: 20
-          cache: npm
+          name: window
 
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
 
+      # Only main saves the cache (each is ~2 GB, and GitHub keeps 10 GB per
+      # repository); pull requests start from main's.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
-
-      # --legacy-peer-deps: @glideapps/glide-data-grid asks for an older marked.
-      - run: npm ci --legacy-peer-deps
-
-      - name: Type check
-        run: npx tsc --noEmit -p .
-
-      - name: Untranslated text
-        run: node scripts/i18n-check.mjs
-
-      # The app bundles the built plugins (src-tauri/plugins) and the built
-      # window (dist); Rust will not compile without them.
-      - name: Build plugins
-        run: npm run build:plugins
-
-      - name: Syntax highlighting
-        run: node scripts/highlight-check.mjs
-
-      - name: Build the window
-        run: npm run build
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Rust tests
         working-directory: src-tauri
         run: cargo test
 
+      # The same profile as the tests, so the bundled DuckDB (C++, the slowest
+      # part of the build) is compiled once, not twice.
       - name: Clippy
         working-directory: src-tauri
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --all-targets --profile test -- -D warnings
