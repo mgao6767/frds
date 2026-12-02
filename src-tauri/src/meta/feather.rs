@@ -3,6 +3,7 @@
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
+use std::sync::Mutex;
 
 use arrow_ipc::reader::FileReader;
 use arrow_schema::{DataType, TimeUnit};
@@ -10,7 +11,8 @@ use arrow_schema::{DataType, TimeUnit};
 use super::{DataMeta, Variable};
 use crate::error::{Error, Result};
 use crate::t;
-use crate::rows::{ColType, Sink};
+use crate::rows::{value_at, ColType, Sink};
+use crate::window::{bytes_at, Page, Paged, Window};
 
 fn open(path: &Path) -> Result<FileReader<BufReader<File>>> {
     FileReader::try_new(BufReader::new(File::open(path)?), None)
@@ -48,6 +50,90 @@ pub fn read(path: &Path) -> Result<DataMeta> {
         .map(|f| Variable { name: f.name().clone(), label: None, dtype: f.data_type().to_string() })
         .collect();
     Ok(DataMeta { format: "Feather".into(), rows: None, label: None, variables })
+}
+
+fn bad(e: impl std::fmt::Display) -> Error {
+    Error::Other(t!("error.unreadableFormat", format = "Feather", error = e))
+}
+
+/// The number of rows in each record batch, from the batches' metadata
+/// without their data.
+fn batch_rows(path: &Path) -> Result<Vec<u64>> {
+    let f = File::open(path)?;
+    let size = f.metadata()?.len();
+    let tail = bytes_at(&f, size.checked_sub(10).ok_or_else(|| bad("too short"))?, 10)?;
+    if &tail[4..] != b"ARROW1" {
+        return Err(bad("missing footer"));
+    }
+    let len = i32::from_le_bytes(tail[..4].try_into().unwrap()) as u64;
+    let footer = bytes_at(&f, size.checked_sub(10 + len).ok_or_else(|| bad("bad footer"))?, len as usize)?;
+    let footer = arrow_ipc::root_as_footer(&footer).map_err(bad)?;
+    let mut out = Vec::new();
+    for block in footer.recordBatches().iter().flatten() {
+        let meta = bytes_at(&f, block.offset() as u64, block.metaDataLength() as usize)?;
+        // A message starts with 0xFFFFFFFF and its length, or in older
+        // files with the length alone.
+        let skip = if meta.starts_with(&[0xFF; 4]) { 8 } else { 4 };
+        let message = arrow_ipc::root_as_message(meta.get(skip..).ok_or_else(|| bad("bad batch"))?).map_err(bad)?;
+        let batch = message.header_as_record_batch().ok_or_else(|| bad("bad batch"))?;
+        out.push(batch.length().max(0) as u64);
+    }
+    Ok(out)
+}
+
+/// Record batches are read whole, the one a page falls in found from the
+/// row counts in the batches' metadata.
+pub struct FeatherWindow {
+    reader: Mutex<FileReader<BufReader<File>>>,
+    kinds: Vec<ColType>,
+    /// The first row of each batch, and the total at the end.
+    starts: Vec<u64>,
+}
+
+/// The columns and rows of a file, to read a page at a time.
+pub fn window(path: &Path) -> Result<Paged> {
+    let reader = open(path)?;
+    let schema = reader.schema();
+    let kinds: Vec<ColType> = schema.fields().iter().map(|f| kind_of(f.data_type())).collect();
+    let columns = schema.fields().iter().map(|f| f.name().clone()).zip(kinds.iter().copied()).collect();
+    let mut starts = vec![0];
+    for n in batch_rows(path)? {
+        starts.push(starts.last().unwrap() + n);
+    }
+    let rows = *starts.last().unwrap();
+    Ok(Paged { columns, rows: Some(rows), window: Box::new(FeatherWindow { reader: Mutex::new(reader), kinds, starts }) })
+}
+
+impl Window for FeatherWindow {
+    fn rows(&self, offset: u64, limit: u64) -> Result<Page> {
+        let total = *self.starts.last().unwrap();
+        let end = (offset + limit).min(total);
+        let mut out = Vec::new();
+        let mut reader = self.reader.lock().unwrap();
+        let mut at = offset;
+        while at < end {
+            let b = self.starts.partition_point(|&s| s <= at) - 1;
+            reader.set_index(b).map_err(bad)?;
+            let batch = reader.next().ok_or_else(|| bad("missing batch"))?.map_err(bad)?;
+            let from = (at - self.starts[b]) as usize;
+            let n = ((end - at) as usize).min(batch.num_rows() - from);
+            let cols: Vec<_> = batch
+                .columns()
+                .iter()
+                .zip(&self.kinds)
+                .map(|(c, k)| arrow_cast::cast(&c.slice(from, n), &target(*k)).map_err(bad))
+                .collect::<Result<_>>()?;
+            for i in 0..n {
+                out.push(cols.iter().map(|c| crate::window::text(&value_at(c, i))).collect());
+            }
+            at += n.max(1) as u64;
+        }
+        Ok(out)
+    }
+
+    fn count(&self) -> Option<u64> {
+        self.starts.last().copied()
+    }
 }
 
 /// Read every row into `sink`.

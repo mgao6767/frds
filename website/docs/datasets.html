@@ -27,4 +27,6 @@ layout: doc
 <p>The Query tab runs DuckDB SQL over the project's files. Name a file or a glob as a table:</p>
 <pre><code>SELECT * FROM 'raw/crsp_*.parquet'</code></pre>
 <p>or join two files to check merge keys before writing the merge in your own code. Right-click a data file and choose to query it to start from that file. The Query tab is for reading and summarising data, one query at a time.</p>
-<p>Queries and filters hold their results in memory, so very large results need enough RAM.</p>
+<h2>Large files</h2>
+<p>Files of 1 GB or more are not loaded. frds reads the rows on screen straight from the file, so a 16 GB CSV opens in a quarter of a second and scrolls to any row at once, using little memory. A CSV's rows are counted in the background, and the count shows as an estimate until then. Filters, sorts and statistics read the whole file when you ask for them, and write their results to a temporary file. The size is set in <strong>Settings ▸ Datasets</strong>. R and Excel files are always loaded.</p>
+<p>Queries, and filters of files small enough to load, hold their results in memory, so very large results need enough RAM.</p>

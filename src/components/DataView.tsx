@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { closeDataset, DatasetInfo, Entry, errorMessage, formatBytes, openDataset, viewDataset } from "../api";
+import { closeDataset, DatasetInfo, Entry, errorMessage, formatBytes, onDatasetCounted, openDataset, viewDataset } from "../api";
 import { formatNumber, t } from "../i18n";
 import Grid, { Sort } from "./Grid";
 import SchemaPanel from "./SchemaPanel";
@@ -41,6 +41,16 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
       live = false;
     };
   }, [path, reloadTick]);
+
+  // A large file's rows are counted after it opens.
+  useEffect(() => {
+    const stop = onDatasetCounted((p, rows) => {
+      if (p === path) setInfo((i) => i && { ...i, rowCount: rows, counting: false, atLeast: false });
+    });
+    return () => {
+      stop.then((f) => f());
+    };
+  }, [path]);
 
   // View ▸ Toggle Schema Panel.
   useEffect(() => {
@@ -116,9 +126,13 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
           <strong>{entry.name}</strong>
           <span className="muted">
             {info.format.toUpperCase()} ·{" "}
-            {view && applied
-              ? t("data.rowsOf", formatNumber(view.rowCount), formatNumber(info.rowCount))
-              : t("data.rows", formatNumber(info.rowCount))}{" "}
+            <span title={info.large ? t("data.largeHint") : undefined}>
+              {view && applied
+                ? t("data.rowsOf", formatNumber(view.rowCount), formatNumber(info.rowCount))
+                : info.counting
+                  ? t(info.atLeast ? "data.rowsCountingAtLeast" : "data.rowsCounting", formatNumber(info.rowCount))
+                  : t("data.rows", formatNumber(info.rowCount))}
+            </span>{" "}
             · {t("data.columns", info.columns.length)} · {formatBytes(info.fileSize)}
           </span>
         </div>

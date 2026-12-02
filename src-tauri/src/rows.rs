@@ -29,7 +29,7 @@ pub enum ColType {
 }
 
 impl ColType {
-    fn sql(self) -> &'static str {
+    pub(crate) fn sql(self) -> &'static str {
         match self {
             ColType::Int => "BIGINT",
             ColType::Float => "DOUBLE",
@@ -100,7 +100,7 @@ pub trait Sink {
 }
 
 /// The value in row `i` of a column of one of the types rows are made of.
-fn value_at(c: &ArrayRef, i: usize) -> Value {
+pub(crate) fn value_at(c: &ArrayRef, i: usize) -> Value {
     if c.is_null(i) {
         return Value::Null;
     }

@@ -33,6 +33,9 @@ export const settings = {
   "settings.maxTabsHint": "The oldest tab closes when another opens; each open dataset uses memory",
   "settings.autoStats": "Compute column statistics automatically",
   "settings.autoStatsHint": "For datasets up to this many rows; larger ones on request",
+  "settings.largeFile": "Read large data files in place (MB)",
+  "settings.largeFileHint":
+    "Files this size or larger are not loaded: rows are read from the file as you scroll, and filters, sorts and statistics read the whole file. R and Excel files are always loaded.",
 
   "settings.indexing": "Indexing and search",
   "settings.watchFolders": "Watch folders for changes",

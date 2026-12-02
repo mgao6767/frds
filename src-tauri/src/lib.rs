@@ -16,6 +16,7 @@ mod rows;
 mod settings;
 mod store;
 mod syntax;
+mod window;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -323,6 +324,7 @@ async fn open_dataset(state: AppState<'_>, path: PathBuf, allow_download: Option
     blocking(move || {
         let allow = allow_download.unwrap_or(false);
         s.gate(&path, allow)?;
+        s.engine.set_large_bytes(s.settings.get().large_file_mb.saturating_mul(1 << 20));
         let info = s.engine.open(&path)?;
         if allow {
             s.agreed.lock().map_err(|e| Error::Other(e.to_string()))?.insert(path);
@@ -817,6 +819,10 @@ pub fn run() {
                 notes.note(p).map(|n| format!("{} {}", n.tags.join(" "), n.note)).unwrap_or_default()
             });
             let indexer = indexer::Indexer::start(index.clone(), settings.clone(), note_of, Arc::new(WindowReport(app.handle().clone())));
+            let counted = app.handle().clone();
+            engine.on_counted(Arc::new(move |path: &Path, rows: u64| {
+                let _ = counted.emit("dataset-counted", serde_json::json!({ "path": path, "rows": rows }));
+            }));
             let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default(), agreed: Default::default() });
             app.manage(state);
 

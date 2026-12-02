@@ -3,22 +3,26 @@
 //! Each opened file gets a relation that later queries select from. CSV and
 //! TSV files are loaded once into an in-memory table so that scrolling to any
 //! row is cheap. Parquet files are queried in place, since DuckDB can read
-//! them selectively.
+//! them selectively. Files larger than a set size are not loaded: their
+//! pages are read from the file as they are shown (see `window`), and
+//! filters, sorts and statistics read the file as they go.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
-use duckdb::Connection;
+use duckdb::{Connection, InterruptHandle};
 use serde::Serialize;
 
 use crate::error::{Error, Result};
 use crate::t;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Format {
+    #[default]
     Csv,
     Tsv,
     Parquet,
@@ -64,7 +68,7 @@ pub struct Column {
     pub label: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DatasetInfo {
     pub path: String,
@@ -74,6 +78,13 @@ pub struct DatasetInfo {
     pub file_size: u64,
     /// Set when the file could only be read with relaxed settings.
     pub note: Option<String>,
+    /// The file is too large to load: its rows are read as they are shown.
+    pub large: bool,
+    /// `row_count` is a guess while the rows are being counted.
+    pub counting: bool,
+    /// While counting, `row_count` is the rows read so far rather than an
+    /// estimate: there are at least that many.
+    pub at_least: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -96,6 +107,128 @@ struct Opened {
     relation: String,
     info: DatasetInfo,
     modified: Option<SystemTime>,
+    large: Option<Arc<Large>>,
+    /// A file holding the rows, removed when they are closed.
+    file: Option<PathBuf>,
+}
+
+impl Opened {
+    fn info(&self) -> DatasetInfo {
+        let mut info = self.info.clone();
+        if let Some(n) = self.large.as_ref().and_then(|l| l.window.count()) {
+            info.row_count = n;
+            info.counting = false;
+            info.at_least = false;
+        }
+        info
+    }
+}
+
+/// A file read a page at a time.
+struct Large {
+    window: Box<dyn crate::window::Window>,
+    /// What filters, sorts and statistics read: DuckDB reading the file, or
+    /// for formats DuckDB cannot read, a table loaded when first needed
+    /// (empty until then).
+    relation: Mutex<String>,
+    /// For a CSV file, the relation to use instead when a value late in the
+    /// file does not fit the type guessed from its first rows.
+    exact: Option<String>,
+    /// Held while the rows are loaded, so they are loaded once.
+    loading: Mutex<()>,
+    /// The database file the rows were loaded into, detached and removed
+    /// with the file.
+    attached: Mutex<Option<(Connection, String, PathBuf)>>,
+}
+
+impl Large {
+    fn new(window: Box<dyn crate::window::Window>, relation: String, exact: Option<String>) -> Large {
+        Large { window, relation: Mutex::new(relation), exact, loading: Mutex::new(()), attached: Mutex::new(None) }
+    }
+}
+
+impl Drop for Large {
+    fn drop(&mut self) {
+        if let Some((conn, name, file)) = self.attached.lock().unwrap().take() {
+            let _ = conn.execute_batch(&format!("DETACH {name}"));
+            let _ = std::fs::remove_file(&file);
+            let _ = std::fs::remove_file(file.with_extension("duckdb.wal"));
+        }
+    }
+}
+
+/// Called with a file and its number of rows when they have been counted.
+pub type OnCounted = Arc<dyn Fn(&Path, u64) + Send + Sync>;
+
+/// Files of this size and larger are read a page at a time by default.
+const DEFAULT_LARGE_BYTES: u64 = 1 << 30;
+
+/// Rows read from a large file that cannot be entered in the middle when it
+/// is opened, to show while it is counted.
+const FIRST_ROWS: u64 = 10_000;
+
+/// Ways to read a large delimited file, tried in order until one works.
+/// Types are guessed from the first rows only: guessing from all of them
+/// would mean reading the whole file before showing any.
+const LARGE_CSV_ATTEMPTS: &[(&str, Option<&str>)] = &[
+    ("sample_size=20480", None),
+    ("sample_size=20480, encoding='latin-1'", Some("csv.note.latin1")),
+    ("sample_size=20480, all_varchar=true, null_padding=true, strict_mode=false, ignore_errors=true", Some("csv.note.text")),
+    (
+        "sample_size=20480, all_varchar=true, null_padding=true, strict_mode=false, ignore_errors=true, encoding='latin-1'",
+        Some("csv.note.latin1Text"),
+    ),
+];
+
+/// How DuckDB would split a delimited file read with `options`, or `None`
+/// for a delimiter of more than one character.
+fn sniff(conn: &Connection, path: &Path, format: Format, options: &str) -> Result<Option<crate::window::csv::Dialect>> {
+    let delim = if format == Format::Tsv { "delim='\\t', " } else { "" };
+    let sql = format!(
+        "SELECT Delimiter, Quote, Escape, SkipRows, HasHeader FROM sniff_csv({}, {delim}{options})",
+        literal(&path.to_string_lossy())
+    );
+    let (delim, quote, escape, skip, header): (String, String, String, i64, bool) =
+        conn.query_row(&sql, [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
+    let one = |s: &str| (s.len() == 1).then(|| s.as_bytes()[0]);
+    let Some(delim) = one(&delim) else { return Ok(None) };
+    let quote = one(&quote);
+    Ok(Some(crate::window::csv::Dialect {
+        delim,
+        quote,
+        escape: one(&escape).filter(|e| Some(*e) != quote),
+        skip: skip.max(0) as u64,
+        header,
+        latin1: options.contains("latin-1"),
+    }))
+}
+
+/// A connection doing work on an open file; see `Engine::work`.
+struct Work<'a> {
+    engine: &'a Engine,
+    path: PathBuf,
+    handle: Arc<InterruptHandle>,
+    conn: Connection,
+}
+
+impl Drop for Work<'_> {
+    fn drop(&mut self) {
+        let mut busy = self.engine.busy.lock().unwrap();
+        if let Some(v) = busy.get_mut(&self.path) {
+            v.retain(|h| !Arc::ptr_eq(h, &self.handle));
+            if v.is_empty() {
+                busy.remove(&self.path);
+            }
+        }
+    }
+}
+
+/// Free what an opened file holds.
+fn forget(conn: &Connection, o: Opened) {
+    drop_relation(conn, &o.relation);
+    if let Some(f) = o.file {
+        let _ = std::fs::remove_file(f);
+    }
 }
 
 pub struct Engine {
@@ -105,6 +238,12 @@ pub struct Engine {
     /// after its file was closed can tell, and free what it loaded.
     closes: Mutex<HashMap<PathBuf, u64>>,
     next_id: Mutex<u64>,
+    spill: PathBuf,
+    /// Queries running on each open file, to stop when it is closed.
+    busy: Mutex<HashMap<PathBuf, Vec<Arc<InterruptHandle>>>>,
+    /// Files of at least this many bytes are read a page at a time.
+    large_bytes: AtomicU64,
+    on_counted: Mutex<Option<OnCounted>>,
 }
 
 /// The SQL that reads a file of the given format.
@@ -381,7 +520,37 @@ impl Engine {
             opened: Mutex::new(HashMap::new()),
             closes: Mutex::new(HashMap::new()),
             next_id: Mutex::new(0),
+            spill: spill_dir.to_path_buf(),
+            busy: Mutex::new(HashMap::new()),
+            large_bytes: AtomicU64::new(DEFAULT_LARGE_BYTES),
+            on_counted: Mutex::new(None),
         })
+    }
+
+    /// Files of at least `bytes` are read a page at a time instead of loaded.
+    pub fn set_large_bytes(&self, bytes: u64) {
+        self.large_bytes.store(bytes.max(1), Ordering::Relaxed);
+    }
+
+    /// Call `f` when the rows of a large file have been counted.
+    pub fn on_counted(&self, f: OnCounted) {
+        *self.on_counted.lock().unwrap() = Some(f);
+    }
+
+    /// Whether a file is read a page at a time. Excel and R files are
+    /// always loaded: neither can be read in pieces.
+    fn is_large(&self, format: Format, size: u64) -> bool {
+        size >= self.large_bytes.load(Ordering::Relaxed)
+            && matches!(format, Format::Csv | Format::Tsv | Format::Json | Format::Stata | Format::Spss | Format::Sas | Format::Feather)
+    }
+
+    /// A connection for work on an open file, stopped if the file is closed
+    /// before it ends.
+    fn work(&self, path: &Path) -> Result<Work<'_>> {
+        let conn = self.connection()?;
+        let handle = conn.interrupt_handle();
+        self.busy.lock().unwrap().entry(path.to_path_buf()).or_default().push(handle.clone());
+        Ok(Work { engine: self, path: path.to_path_buf(), handle, conn })
     }
 
     /// A connection to the shared database for use on the current thread.
@@ -401,7 +570,7 @@ impl Engine {
         let modified = meta.modified().ok();
         if let Some(o) = self.opened.lock().unwrap().get(path) {
             if o.modified == modified {
-                return Ok(o.info.clone());
+                return Ok(o.info());
             }
         }
 
@@ -411,6 +580,13 @@ impl Engine {
         let path_str = path.to_string_lossy();
         let conn = self.connection()?;
         let closes_before = self.close_count(path);
+
+        if self.is_large(format, meta.len()) {
+            if let Some((info, large)) = self.open_large(&conn, path, format, meta.len())? {
+                let opened = Opened { relation: String::new(), info, modified, large: Some(Arc::new(large)), file: None };
+                return Ok(self.keep(&conn, path, closes_before, opened));
+            }
+        }
 
         let mut note = None;
         let mut labels: Option<Vec<Option<String>>> = None;
@@ -495,7 +671,7 @@ impl Engine {
             for (c, l) in columns.iter_mut().zip(labels) {
                 c.label = l;
             }
-        } else if matches!(format, Format::Stata | Format::Spss) {
+        } else if matches!(format, Format::Stata | Format::Spss | Format::Sas) {
             // Their headers are small; the labels are read from there.
             if let Ok(m) = crate::meta::read(path, &conn) {
                 for (c, v) in columns.iter_mut().zip(m.variables) {
@@ -511,21 +687,159 @@ impl Engine {
             columns,
             file_size: meta.len(),
             note,
+            large: false,
+            counting: false,
+            at_least: false,
         };
+        Ok(self.keep(&conn, path, closes_before, Opened { relation, info, modified, large: None, file: None }))
+    }
 
+    /// Remember an opened file, unless it was closed while it was opening.
+    fn keep(&self, conn: &Connection, path: &Path, closes_before: u64, o: Opened) -> DatasetInfo {
+        let info = o.info();
         let previous = {
             let mut opened = self.opened.lock().unwrap();
             if self.close_count(path) != closes_before {
                 drop(opened);
-                drop_relation(&conn, &relation);
-                return Ok(info);
+                forget(conn, o);
+                return info;
             }
-            opened.insert(path.to_path_buf(), Opened { relation, info: info.clone(), modified })
+            opened.insert(path.to_path_buf(), o)
         };
         if let Some(prev) = previous {
-            drop_relation(&conn, &prev.relation);
+            forget(conn, prev);
         }
-        Ok(info)
+        info
+    }
+
+    /// Open a file too large to load: describe it from its first rows and
+    /// read pages from it as they are shown.
+    /// `None` when the file cannot be read in pieces after all.
+    fn open_large(&self, conn: &Connection, path: &Path, format: Format, size: u64) -> Result<Option<(DatasetInfo, Large)>> {
+        let notify = self.on_counted.lock().unwrap().clone();
+        let key = path.to_path_buf();
+        let on_counted: crate::window::OnCounted = Box::new(move |n| {
+            if let Some(f) = notify {
+                f(&key, n)
+            }
+        });
+        if matches!(format, Format::Stata | Format::Spss | Format::Sas | Format::Feather) {
+            let opened = match format {
+                Format::Stata => crate::meta::stata::window(path).map(Some),
+                Format::Sas => crate::meta::sas::window(path).map(Some),
+                Format::Feather => crate::meta::feather::window(path).map(Some),
+                _ => crate::meta::spss::window(path, on_counted),
+            };
+            let Some(crate::window::Paged { columns: cols, rows, window }) = opened? else { return Ok(None) };
+            let labels: Vec<Option<String>> = match crate::meta::read(path, conn) {
+                Ok(m) if format != Format::Feather => m.variables.into_iter().map(|v| v.label).collect(),
+                _ => Vec::new(),
+            };
+            let columns = cols
+                .into_iter()
+                .enumerate()
+                .map(|(i, (name, ty))| Column { name, dtype: ty.sql().to_string(), label: labels.get(i).cloned().flatten() })
+                .collect();
+            let info = DatasetInfo {
+                path: path.to_string_lossy().into_owned(),
+                format,
+                row_count: rows.unwrap_or(0),
+                columns,
+                file_size: size,
+                note: None,
+                large: true,
+                counting: rows.is_none(),
+                at_least: false,
+            };
+            return Ok(Some((info, Large::new(window, String::new(), None))));
+        }
+        let compressed = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gz") || e.eq_ignore_ascii_case("zst"));
+        let mut note = None;
+        let (source, exact, columns, dialect) = match format {
+            Format::Csv | Format::Tsv => {
+                let mut last_err = None;
+                let mut found = None;
+                for (options, attempt_note) in LARGE_CSV_ATTEMPTS {
+                    let source = source_with(path, format, options);
+                    let dialect = if compressed { Ok(None) } else { sniff(conn, path, format, options) };
+                    match describe(conn, &source).and_then(|cols| Ok((cols, dialect?))) {
+                        Ok((cols, _)) if cols.len() == 1 && cols[0].name.contains(if format == Format::Tsv { '\t' } else { ',' }) => {
+                            last_err = Some(Error::Other(t!("error.csv.noColumns")));
+                        }
+                        Ok((cols, dialect)) => {
+                            note = attempt_note.map(|key| crate::i18n::t(key, &[]));
+                            let exact = source_with(path, format, &options.replace("sample_size=20480", "sample_size=-1"));
+                            found = Some((source, Some(exact), cols, dialect));
+                            break;
+                        }
+                        Err(e) => last_err = Some(e),
+                    }
+                }
+                found.ok_or_else(|| last_err.unwrap_or_else(|| Error::Other(t!("error.csv.noColumns"))))?
+            }
+            _ => {
+                let source = source_sql(path, format);
+                let cols = describe(conn, &source)?;
+                (source, None, cols, None)
+            }
+        };
+        let at_least = dialect.is_none();
+        let (window, guess): (Box<dyn crate::window::Window>, u64) = match dialect {
+            Some(d) => {
+                let guess = crate::window::csv::CsvWindow::estimate(path, &d)?;
+                (Box::new(crate::window::csv::CsvWindow::new(path, d, columns.len(), on_counted)?), guess)
+            }
+            // Compressed, or a delimiter of several characters: DuckDB pages it.
+            None => {
+                let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
+                let w = crate::window::sql::SqlWindow::new(self.connection()?, &source, &names, on_counted)?;
+                let guess = crate::window::Window::rows(&w, 0, FIRST_ROWS)?.len() as u64;
+                (Box::new(w), guess)
+            }
+        };
+        let info = DatasetInfo {
+            path: path.to_string_lossy().into_owned(),
+            format,
+            row_count: guess,
+            columns,
+            file_size: size,
+            note,
+            large: true,
+            counting: true,
+            at_least,
+        };
+        Ok(Some((info, Large::new(window, source, exact))))
+    }
+
+    /// Load a large file's rows into a database file among DuckDB's
+    /// temporary files, for work that needs every row of a format DuckDB
+    /// cannot read itself. Only the first caller loads; others wait.
+    fn load_large(&self, path: &Path, l: &Large) -> Result<String> {
+        let _one = l.loading.lock().unwrap();
+        let current = l.relation.lock().unwrap().clone();
+        if !current.is_empty() {
+            return Ok(current);
+        }
+        std::fs::create_dir_all(&self.spill)?;
+        let name = self.fresh_table_name();
+        let file = self.spill.join(format!("{name}.duckdb"));
+        let conn = self.connection()?;
+        conn.execute_batch(&format!("ATTACH {} AS {name}", literal(&file.to_string_lossy())))?;
+        let loaded = conn
+            .execute_batch(&format!("USE {name}"))
+            .map_err(Error::from)
+            .and_then(|()| crate::rows::load(&conn, "t", path).map(|_| ()));
+        let _ = conn.execute_batch("USE memory");
+        if let Err(e) = loaded {
+            let _ = conn.execute_batch(&format!("DETACH {name}"));
+            let _ = std::fs::remove_file(&file);
+            let _ = std::fs::remove_file(file.with_extension("duckdb.wal"));
+            return Err(e);
+        }
+        *l.attached.lock().unwrap() = Some((self.connection()?, name.clone(), file));
+        let relation = format!("{name}.t");
+        *l.relation.lock().unwrap() = relation.clone();
+        Ok(relation)
     }
 
     /// Run a SQL query over files. File names in it resolve against `root`,
@@ -582,7 +896,18 @@ impl Engine {
         sort: Option<(&str, bool)>,
         allow: &dyn Fn(&Path) -> Result<()>,
     ) -> Result<DatasetInfo> {
-        let (relation, info) = self.relation(path)?;
+        self.whole(path, |relation, info| self.view_of(path, relation, info, filter, sort, allow))
+    }
+
+    fn view_of(
+        &self,
+        path: &Path,
+        relation: &str,
+        info: &DatasetInfo,
+        filter: Option<&str>,
+        sort: Option<(&str, bool)>,
+        allow: &dyn Fn(&Path) -> Result<()>,
+    ) -> Result<DatasetInfo> {
         let mut sql = format!("SELECT * FROM {relation}");
         if let Some(f) = filter.map(str::trim).filter(|f| !f.is_empty()) {
             sql.push_str(&format!(" WHERE ({f})"));
@@ -590,11 +915,12 @@ impl Engine {
         if let Some((col, desc)) = sort {
             sql.push_str(&format!(" ORDER BY {} {} NULLS LAST", ident(col), if desc { "DESC" } else { "ASC" }));
         }
-        let conn = self.connection()?;
+        let work = self.work(path)?;
+        let conn = &work.conn;
         // A filter is about this file's rows: it may not read other files,
         // which it would look for in a folder of DuckDB's choosing.
-        let own = query_sources(&conn, &format!("SELECT * FROM {relation}"))?;
-        let all = query_sources(&conn, &sql).map_err(|e| match e {
+        let own = query_sources(conn, &format!("SELECT * FROM {relation}"))?;
+        let all = query_sources(conn, &sql).map_err(|e| match e {
             Error::ManyStatements => Error::Other(t!("error.filter.single")),
             e => e,
         })?;
@@ -605,44 +931,86 @@ impl Engine {
         for name in own.iter().filter(|n| Path::new(n).is_absolute()) {
             allow(Path::new(name))?;
         }
-        let mut out = self.store_result(&conn, &sql, info.format)?;
+        // The rows of a large file may not fit in memory: they go to a file.
+        let mut out = self.store_result_in(conn, &sql, info.format, info.large)?;
         out.file_size = info.file_size;
         Ok(out)
     }
 
     /// Materialise a query as a table and register it like an opened file.
     fn store_result(&self, conn: &Connection, sql: &str, format: Format) -> Result<DatasetInfo> {
+        self.store_result_in(conn, sql, format, false)
+    }
+
+    /// `store_result`, in a Parquet file among DuckDB's temporary files
+    /// rather than in memory when `on_disk` is set.
+    fn store_result_in(&self, conn: &Connection, sql: &str, format: Format, on_disk: bool) -> Result<DatasetInfo> {
         // DuckDB's prepare runs every statement but the last, so make sure
         // there is only one, a query, whoever called this.
         query_sources(conn, sql)?;
         let table = self.fresh_table_name();
-        // Wrapping the query in CREATE TABLE AS means only a query is accepted,
-        // never a statement that writes files or changes settings.
-        conn.execute(&format!("CREATE TABLE {table} AS {sql}"), [])?;
-        let summary = describe(conn, &table).and_then(|columns| {
-            let n: i64 = conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))?;
+        // Wrapping the query in CREATE TABLE AS or COPY means only a query is
+        // accepted, never a statement that writes files or changes settings.
+        let (relation, file) = if on_disk {
+            std::fs::create_dir_all(&self.spill)?;
+            let file = self.spill.join(format!("{table}.parquet"));
+            let name = literal(&file.to_string_lossy());
+            let written = conn.execute(&format!("COPY ({sql}) TO {name} (FORMAT parquet)"), []);
+            if let Err(e) = written {
+                let _ = std::fs::remove_file(&file);
+                return Err(e.into());
+            }
+            (format!("read_parquet({name})"), Some(file))
+        } else {
+            conn.execute(&format!("CREATE TABLE {table} AS {sql}"), [])?;
+            (table.clone(), None)
+        };
+        let summary = describe(conn, &relation).and_then(|columns| {
+            let n: i64 = conn.query_row(&format!("SELECT count(*) FROM {relation}"), [], |r| r.get(0))?;
             Ok((columns, n))
         });
+        let key = format!("result:{table}");
+        let o = Opened { relation, info: DatasetInfo::default(), modified: None, large: None, file };
         let (columns, row_count) = match summary {
             Ok(x) => x,
             Err(e) => {
-                drop_relation(conn, &table);
+                forget(conn, o);
                 return Err(e);
             }
         };
-        let key = format!("result:{table}");
-        let info = DatasetInfo { path: key.clone(), format, row_count: row_count as u64, columns, file_size: 0, note: None };
-        self.opened
-            .lock()
-            .unwrap()
-            .insert(PathBuf::from(&key), Opened { relation: table, info: info.clone(), modified: None });
+        let info = DatasetInfo { path: key.clone(), format, row_count: row_count as u64, columns, ..DatasetInfo::default() };
+        self.opened.lock().unwrap().insert(PathBuf::from(&key), Opened { info: info.clone(), ..o });
         Ok(info)
     }
 
-    pub(crate) fn relation(&self, path: &Path) -> Result<(String, DatasetInfo)> {
+    fn relation_of(&self, path: &Path) -> Result<(String, DatasetInfo, Option<Arc<Large>>)> {
         let opened = self.opened.lock().unwrap();
         let o = opened.get(path).ok_or_else(|| Error::NotOpen(path.display().to_string()))?;
-        Ok((o.relation.clone(), o.info.clone()))
+        let relation = match &o.large {
+            Some(l) => l.relation.lock().unwrap().clone(),
+            None => o.relation.clone(),
+        };
+        Ok((relation, o.info(), o.large.clone()))
+    }
+
+    /// Run `f` on every row of an open file. A large CSV file is read again
+    /// with types guessed from all its rows if a value late in it does not
+    /// fit the type guessed from its first rows.
+    fn whole<T>(&self, path: &Path, f: impl Fn(&str, &DatasetInfo) -> Result<T>) -> Result<T> {
+        let (mut relation, info, large) = self.relation_of(path)?;
+        if let (true, Some(l)) = (relation.is_empty(), &large) {
+            relation = self.load_large(path, l)?;
+        }
+        match f(&relation, &info) {
+            Err(e) if is_csv_conversion_error(&e) => match large.as_ref().and_then(|l| l.exact.as_ref().map(|x| (l, x))) {
+                Some((l, exact)) if *exact != relation => {
+                    *l.relation.lock().unwrap() = exact.clone();
+                    f(exact, &info)
+                }
+                _ => Err(e),
+            },
+            r => r,
+        }
     }
 
     fn close_count(&self, path: &Path) -> u64 {
@@ -651,7 +1019,10 @@ impl Engine {
 
     /// Rows `offset..offset+limit`, with every value rendered as text.
     pub fn rows(&self, path: &Path, offset: u64, limit: u64) -> Result<Vec<Vec<Option<String>>>> {
-        let (relation, info) = self.relation(path)?;
+        let (relation, info, large) = self.relation_of(path)?;
+        if let Some(l) = large {
+            return l.window.rows(offset, limit);
+        }
         let ncol = info.columns.len();
         if ncol == 0 {
             return Ok(Vec::new());
@@ -681,19 +1052,25 @@ impl Engine {
     /// The most common values of a column with their counts, missing values
     /// included, most common first.
     pub fn value_counts(&self, path: &Path, column: &str, limit: u64) -> Result<Vec<(Option<String>, u64)>> {
-        let (relation, _) = self.relation(path)?;
-        let conn = self.connection()?;
-        let c = ident(column);
-        let mut stmt = conn.prepare(&format!(
-            "SELECT CAST({c} AS VARCHAR), count(*) AS n FROM {relation} GROUP BY 1 ORDER BY n DESC, 1 LIMIT {limit}"
-        ))?;
-        let rows = stmt.query_map([], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, i64>(1)? as u64)))?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        self.whole(path, |relation, _| {
+            let work = self.work(path)?;
+            let conn = &work.conn;
+            let c = ident(column);
+            let mut stmt = conn.prepare(&format!(
+                "SELECT CAST({c} AS VARCHAR), count(*) AS n FROM {relation} GROUP BY 1 ORDER BY n DESC, 1 LIMIT {limit}"
+            ))?;
+            let rows = stmt.query_map([], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, i64>(1)? as u64)))?;
+            Ok(rows.collect::<std::result::Result<_, _>>()?)
+        })
     }
 
     pub fn stats(&self, path: &Path) -> Result<Vec<ColumnStats>> {
-        let (relation, _) = self.relation(path)?;
-        let conn = self.connection()?;
+        self.whole(path, |relation, _| self.stats_of(path, relation))
+    }
+
+    fn stats_of(&self, path: &Path, relation: &str) -> Result<Vec<ColumnStats>> {
+        let work = self.work(path)?;
+        let conn = &work.conn;
         let sql = format!(
             "SELECT column_name, column_type, \
              CAST(min AS VARCHAR), CAST(max AS VARCHAR), CAST(approx_unique AS VARCHAR), \
@@ -724,13 +1101,18 @@ impl Engine {
 
     /// Forget a file and free any memory it used.
     pub fn close(&self, path: &Path) -> Result<()> {
+        if let Some(running) = self.busy.lock().unwrap().remove(path) {
+            for h in running {
+                h.interrupt();
+            }
+        }
         let removed = {
             let mut opened = self.opened.lock().unwrap();
             *self.closes.lock().unwrap().entry(path.to_path_buf()).or_insert(0) += 1;
             opened.remove(path)
         };
         if let Some(o) = removed {
-            drop_relation(&self.connection()?, &o.relation);
+            forget(&self.connection()?, o);
         }
         Ok(())
     }
@@ -804,6 +1186,163 @@ mod tests {
         ))
         .unwrap();
         path
+    }
+
+    #[test]
+    fn reads_large_files_where_they_are() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        e.set_large_bytes(1);
+        let (tx, rx) = std::sync::mpsc::channel();
+        e.on_counted(Arc::new(move |p: &Path, n| tx.send((p.to_path_buf(), n)).unwrap()));
+        for name in ["big.csv", "big.tsv", "big.json"] {
+            let path = write_fixture(dir.path(), name, 50_000);
+            let info = e.open(&path).unwrap();
+            assert!(info.large, "{name}");
+            assert_eq!(info.columns.len(), 5, "{name}");
+            let rows = e.rows(&path, 40_000, 2).unwrap();
+            assert_eq!(rows[0][0].as_deref(), Some("40000"), "{name}");
+            assert_eq!(rows[1][3].as_deref(), Some("firm 40001"), "{name}");
+            assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(20)).unwrap(), (path.clone(), 50_000), "{name}");
+            let info = e.open(&path).unwrap();
+            assert_eq!((info.row_count, info.counting), (50_000, false), "{name}");
+
+            // Whole-file work reads the file; its results go to disk.
+            let stats = e.stats(&path).unwrap();
+            assert_eq!(stats.iter().find(|s| s.name == "permno").unwrap().max.as_deref(), Some("49999"), "{name}");
+            let counts = e.value_counts(&path, "gvkey", 3).unwrap();
+            assert_eq!(counts[0].1, 500, "{name}");
+            let v = e.view(&path, Some("permno >= 49990"), Some(("permno", true))).unwrap();
+            assert_eq!(v.row_count, 10, "{name}");
+            assert_eq!(e.rows(Path::new(&v.path), 0, 1).unwrap()[0][0].as_deref(), Some("49999"), "{name}");
+            let file = e.opened.lock().unwrap()[Path::new(&v.path)].file.clone().unwrap();
+            assert!(file.exists());
+            e.close(Path::new(&v.path)).unwrap();
+            assert!(!file.exists(), "{name}: the result's file is removed with it");
+            e.close(&path).unwrap();
+        }
+    }
+
+    #[test]
+    fn reads_large_binary_files_where_they_are() {
+        let e = engine();
+        let small = engine();
+        e.set_large_bytes(1);
+        for name in ["funda_v118.dta", "funda.sav", "funda.sas7bdat", "funda.xpt", "prices.feather"] {
+            let path = crate::meta::tests::fixture(name);
+            let info = e.open(&path).unwrap();
+            let loaded = small.open(&path).unwrap();
+            assert!(info.large && !info.counting, "{name}");
+            // The same columns, labels and rows as when the file is loaded.
+            let cols = |i: &DatasetInfo| i.columns.iter().map(|c| (c.name.clone(), c.dtype.clone(), c.label.clone())).collect::<Vec<_>>();
+            assert_eq!(cols(&info), cols(&loaded), "{name}");
+            assert_eq!(info.row_count, loaded.row_count, "{name}");
+            assert_eq!(e.rows(&path, 0, 100).unwrap(), small.rows(&path, 0, 100).unwrap(), "{name}");
+            assert_eq!(e.relation_of(&path).unwrap().0, "", "{name}: nothing loaded to page");
+
+            // Work on every row loads them once, into a file that goes with them.
+            let stats = e.stats(&path).unwrap();
+            assert_eq!(stats.len(), info.columns.len(), "{name}");
+            let first = &info.columns[0].name;
+            let v = e.view(&path, None, Some((first, true))).unwrap();
+            assert_eq!(v.row_count, info.row_count, "{name}");
+            let file = e.opened.lock().unwrap()[&path].large.as_ref().unwrap().attached.lock().unwrap().as_ref().unwrap().2.clone();
+            assert!(file.exists(), "{name}");
+            e.close(Path::new(&v.path)).unwrap();
+            e.close(&path).unwrap();
+            assert!(!file.exists(), "{name}: the loaded rows are removed on close");
+        }
+    }
+
+    #[test]
+    fn closing_a_file_stops_its_statistics() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write_fixture(dir.path(), "slow.csv", 3_000_000);
+        let e = Arc::new(engine());
+        e.set_large_bytes(1);
+        e.open(&path).unwrap();
+        let (e2, p2) = (e.clone(), path.clone());
+        let stats = std::thread::spawn(move || e2.stats(&p2));
+        while e.busy.lock().unwrap().is_empty() {
+            std::thread::yield_now();
+        }
+        // An interrupt only reaches a query that has started.
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let t = Instant::now();
+        e.close(&path).unwrap();
+        let r = stats.join().unwrap();
+        assert!(r.as_ref().is_err_and(|e| e.to_string().contains("nterrupt")), "{:?}", r.map(|s| s.len()));
+        assert!(t.elapsed().as_millis() < 2000);
+        assert!(e.busy.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_large_csv_whose_type_changes_late_still_filters() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("late.csv");
+        let mut text = String::from("k,code\n");
+        for i in 0..60_000 {
+            text.push_str(&format!("{i},{}\n", if i == 59_000 { "B".to_string() } else { i.to_string() }));
+        }
+        std::fs::write(&path, text).unwrap();
+        let e = engine();
+        e.set_large_bytes(1);
+        let info = e.open(&path).unwrap();
+        assert_eq!(info.columns[1].dtype, "BIGINT", "typed from the first rows");
+        let v = e.view(&path, Some("k BETWEEN 58999 AND 59000"), None).unwrap();
+        assert_eq!(v.row_count, 2);
+        assert_eq!(e.rows(Path::new(&v.path), 1, 1).unwrap()[0][1].as_deref(), Some("B"));
+        assert_eq!(e.rows(&path, 59_000, 1).unwrap()[0][1].as_deref(), Some("B"));
+    }
+
+    /// How long the first page of FRDS_STATS_FILE takes while its statistics
+    /// are being computed, against on its own.
+    #[test]
+    #[ignore]
+    fn bench_stats_contention() {
+        let Ok(file) = std::env::var("FRDS_STATS_FILE") else { return };
+        let path = PathBuf::from(file);
+        let e = Arc::new(engine());
+        e.open(&path).unwrap();
+        let t = Instant::now();
+        e.rows(&path, 1000, 200).unwrap();
+        println!("page alone {:>6} us", t.elapsed().as_micros());
+        let (e2, p2) = (e.clone(), path.clone());
+        let stats = std::thread::spawn(move || {
+            let t = Instant::now();
+            e2.stats(&p2).unwrap();
+            t.elapsed()
+        });
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let t = Instant::now();
+        e.rows(&path, 5000, 200).unwrap();
+        println!("page during stats {:>6} us", t.elapsed().as_micros());
+        println!("stats took {:>6} ms", stats.join().unwrap().as_millis());
+    }
+
+    /// Time opening, paging and counting FRDS_LARGE_FILE read where it is.
+    #[test]
+    #[ignore]
+    fn bench_large_file() {
+        let Ok(file) = std::env::var("FRDS_LARGE_FILE") else { return };
+        let path = PathBuf::from(file);
+        let e = engine();
+        let (tx, rx) = std::sync::mpsc::channel();
+        e.on_counted(Arc::new(move |_: &Path, n| tx.send(n).unwrap()));
+        let t = Instant::now();
+        let info = e.open(&path).unwrap();
+        println!("open {:>6} ms  about {} rows x {} cols", t.elapsed().as_millis(), info.row_count, info.columns.len());
+        let t = Instant::now();
+        e.rows(&path, 0, 200).unwrap();
+        println!("first page {:>6} ms", t.elapsed().as_millis());
+        let t = Instant::now();
+        let n = rx.recv().unwrap();
+        println!("counted {n} rows in {:>6} ms", t.elapsed().as_millis());
+        for at in [n / 2, n - 100] {
+            let t = Instant::now();
+            let rows = e.rows(&path, at, 200).unwrap();
+            println!("page at {at} {:>6} ms ({} rows)", t.elapsed().as_millis(), rows.len());
+        }
     }
 
     #[test]

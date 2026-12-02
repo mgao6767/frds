@@ -13,6 +13,12 @@ export const data = {
   "data.opening": (name: string) => `Opening ${name}…`,
   "data.rows": (rows: string) => `${rows} rows`,
   "data.rowsOf": (shown: string, total: string) => `${shown} of ${total} rows`,
+  /** A large file's rows are being counted; `rows` is a guess so far. */
+  "data.rowsCounting": (rows: string) => `about ${rows} rows (counting)`,
+  /** A compressed or JSON file being counted; `rows` have been read so far. */
+  "data.rowsCountingAtLeast": (rows: string) => `${rows}+ rows (counting)`,
+  "data.largeHint":
+    "Too large to load: rows are read from the file as you scroll. Filters, sorts and statistics read the whole file.",
   "data.columns": (n: number) => `${n} columns`,
   "data.hideSchema": "Hide schema",
   "data.showSchema": "Show schema",
@@ -26,6 +32,7 @@ export const data = {
   "data.filterColumns": (n: number) => `Filter ${n} columns`,
   "data.computeStats": "Compute statistics",
   "data.computingStats": "Computing statistics…",
+  "data.computeStatsLarge": "Compute statistics (reads the whole file)",
   /** `percent` is already written with one decimal: "12.5". */
   "data.missingPercent": (percent: string) => `${percent}% missing`,
   "data.noMissing": "no missing",
@@ -34,6 +41,7 @@ export const data = {
 
   // Value counts.
   "data.countingValues": "Counting values…",
+  "data.countValuesLarge": "Count values (reads the whole file)",
   "data.mostCommon": "Most common values",
   /** `percent` is already written with one decimal. */
   "data.countTitle": (rows: string, percent: string) => `${rows} rows (${percent}%)`,

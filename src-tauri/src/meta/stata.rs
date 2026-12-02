@@ -7,12 +7,14 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use super::{DataMeta, Variable};
 use crate::error::{Error, Result};
 use crate::t;
 use crate::rows::{ColType, Sink, Value};
+use crate::window::{bytes_at, Page, Paged, Texts, Window};
 
 fn bad(msg: impl Into<String>) -> Error {
     Error::Other(t!("error.unreadableFormat", format = "Stata", error = msg.into()))
@@ -315,66 +317,131 @@ fn read_strls<R: Read + Seek>(r: &mut Reader<R>, at: u64, release: u32, utf8: bo
     Ok(out)
 }
 
+/// One record's values.
+fn decode(h: &Header, kinds: &[ColType], record: &[u8], strls: &HashMap<(u64, u64), String>, values: &mut Vec<Value>) {
+    let little = h.little;
+    values.clear();
+    let mut at = 0;
+    for (ty, kind) in h.types.iter().zip(kinds) {
+        let b = &record[at..at + ty.width()];
+        at += ty.width();
+        let number = match ty {
+            Ty::Str(_) => {
+                values.push(Value::Text(cstr(b, h.utf8)));
+                continue;
+            }
+            Ty::StrL => {
+                let (v, o) = match h.release {
+                    117 => (uint_of(&b[..4], little), uint_of(&b[4..], little)),
+                    118 => (uint_of(&b[..2], little), uint_of(&b[2..], little)),
+                    _ => (uint_of(&b[..3], little), uint_of(&b[3..], little)),
+                };
+                values.push(if v == 0 && o == 0 {
+                    Value::Text(String::new())
+                } else {
+                    strls.get(&(v, o)).map(|s| Value::Text(s.clone())).unwrap_or(Value::Null)
+                });
+                continue;
+            }
+            // Values above these limits are Stata's missing values . and .a to .z
+            Ty::Byte => Some(b[0] as i8 as f64).filter(|v| *v <= 100.0),
+            Ty::Int => Some(uint_of(b, little) as u16 as i16 as f64).filter(|v| *v <= 32740.0),
+            Ty::Long => Some(uint_of(b, little) as u32 as i32 as f64).filter(|v| *v <= 2147483620.0),
+            Ty::Float => Some(f32::from_bits(uint_of(b, little) as u32) as f64).filter(|v| *v <= 1.701e38),
+            Ty::Double => Some(f64::from_bits(uint_of(b, little))).filter(|v| *v <= 8.988e307),
+        };
+        values.push(match (number, kind) {
+            (None, _) => Value::Null,
+            (Some(v), ColType::Date) => Value::Date((v as i64 - DAYS_1960_TO_1970) as i32),
+            (Some(v), ColType::Timestamp) => Value::Timestamp((v as i64 - DAYS_1960_TO_1970 * 86_400_000) * 1000),
+            (Some(v), ColType::Int) => Value::Int(v as i64),
+            (Some(v), _) => Value::Float(v),
+        });
+    }
+}
+
+fn kinds_of(h: &Header) -> Vec<ColType> {
+    h.types.iter().zip(&h.formats).map(|(t, f)| kind_of(*t, f)).collect()
+}
+
+fn strls_of<R: Read + Seek>(r: &mut Reader<R>, h: &Header) -> Result<HashMap<(u64, u64), String>> {
+    match (h.strls, h.types.contains(&Ty::StrL)) {
+        (Some(at), true) => read_strls(r, at, h.release, h.utf8),
+        _ => Ok(HashMap::new()),
+    }
+}
+
 /// Read every row into `sink`.
 pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
     let mut r = Reader { inner: BufReader::new(File::open(path)?), little: true };
     let h = header(&mut r)?;
-    let kinds: Vec<ColType> = h.types.iter().zip(&h.formats).map(|(t, f)| kind_of(*t, f)).collect();
+    let kinds = kinds_of(&h);
     let columns: Vec<(String, ColType)> = h.names.iter().cloned().zip(kinds.iter().copied()).collect();
     sink.columns(&columns)?;
 
-    let strls = match (h.strls, h.types.contains(&Ty::StrL)) {
-        (Some(at), true) => read_strls(&mut r, at, h.release, h.utf8)?,
-        _ => HashMap::new(),
-    };
+    let strls = strls_of(&mut r, &h)?;
     r.seek(h.data)?;
     let width: usize = h.types.iter().map(|t| t.width()).sum();
-    let little = h.little;
     let mut record = vec![0u8; width];
     let mut values = Vec::with_capacity(h.types.len());
     for _ in 0..h.rows {
         r.inner.read_exact(&mut record)?;
-        values.clear();
-        let mut at = 0;
-        for (ty, kind) in h.types.iter().zip(&kinds) {
-            let b = &record[at..at + ty.width()];
-            at += ty.width();
-            let number = match ty {
-                Ty::Str(_) => {
-                    values.push(Value::Text(cstr(b, h.utf8)));
-                    continue;
-                }
-                Ty::StrL => {
-                    let (v, o) = match h.release {
-                        117 => (uint_of(&b[..4], little), uint_of(&b[4..], little)),
-                        118 => (uint_of(&b[..2], little), uint_of(&b[2..], little)),
-                        _ => (uint_of(&b[..3], little), uint_of(&b[3..], little)),
-                    };
-                    values.push(if v == 0 && o == 0 {
-                        Value::Text(String::new())
-                    } else {
-                        strls.get(&(v, o)).map(|s| Value::Text(s.clone())).unwrap_or(Value::Null)
-                    });
-                    continue;
-                }
-                // Values above these limits are Stata's missing values . and .a to .z
-                Ty::Byte => Some(b[0] as i8 as f64).filter(|v| *v <= 100.0),
-                Ty::Int => Some(uint_of(b, little) as u16 as i16 as f64).filter(|v| *v <= 32740.0),
-                Ty::Long => Some(uint_of(b, little) as u32 as i32 as f64).filter(|v| *v <= 2147483620.0),
-                Ty::Float => Some(f32::from_bits(uint_of(b, little) as u32) as f64).filter(|v| *v <= 1.701e38),
-                Ty::Double => Some(f64::from_bits(uint_of(b, little))).filter(|v| *v <= 8.988e307),
-            };
-            values.push(match (number, kind) {
-                (None, _) => Value::Null,
-                (Some(v), ColType::Date) => Value::Date((v as i64 - DAYS_1960_TO_1970) as i32),
-                (Some(v), ColType::Timestamp) => Value::Timestamp((v as i64 - DAYS_1960_TO_1970 * 86_400_000) * 1000),
-                (Some(v), ColType::Int) => Value::Int(v as i64),
-                (Some(v), _) => Value::Float(v),
-            });
-        }
+        decode(&h, &kinds, &record, &strls, &mut values);
         sink.row(&values)?;
     }
     Ok(())
+}
+
+/// Records are all the same width, so row `i` is found by arithmetic.
+pub struct StataWindow {
+    path: PathBuf,
+    h: Header,
+    kinds: Vec<ColType>,
+    width: usize,
+    /// strL values, read when first needed.
+    strls: OnceLock<HashMap<(u64, u64), String>>,
+}
+
+/// The columns and rows of a file, to read a page at a time.
+pub fn window(path: &Path) -> Result<Paged> {
+    let mut r = Reader { inner: BufReader::new(File::open(path)?), little: true };
+    let h = header(&mut r)?;
+    let kinds = kinds_of(&h);
+    let columns = h.names.iter().cloned().zip(kinds.iter().copied()).collect();
+    let width = h.types.iter().map(|t| t.width()).sum();
+    let rows = h.rows;
+    let window = Box::new(StataWindow { path: path.to_path_buf(), h, kinds, width, strls: OnceLock::new() });
+    Ok(Paged { columns, rows: Some(rows), window })
+}
+
+impl Window for StataWindow {
+    fn rows(&self, offset: u64, limit: u64) -> Result<Page> {
+        let n = limit.min(self.h.rows.saturating_sub(offset)) as usize;
+        if n == 0 || self.width == 0 {
+            return Ok(Vec::new());
+        }
+        let strls = match self.strls.get() {
+            Some(s) => s,
+            None => {
+                let mut r = Reader { inner: BufReader::new(File::open(&self.path)?), little: self.h.little };
+                let _ = self.strls.set(strls_of(&mut r, &self.h)?);
+                self.strls.get().unwrap()
+            }
+        };
+        let f = File::open(&self.path)?;
+        let buf = bytes_at(&f, self.h.data + offset * self.width as u64, n * self.width)?;
+        let mut out = Texts::default();
+        let mut values = Vec::with_capacity(self.h.types.len());
+        for record in buf.chunks_exact(self.width) {
+            decode(&self.h, &self.kinds, record, strls, &mut values);
+            out.row(&values)?;
+        }
+        Ok(out.0)
+    }
+
+    fn count(&self) -> Option<u64> {
+        Some(self.h.rows)
+    }
 }
 
 #[cfg(test)]

@@ -6,7 +6,6 @@ import VariableUses from "./VariableUses";
 import ValueCounts from "./ValueCounts";
 import SidePanel from "./SidePanel";
 
-// Statistics are computed automatically for files up to this many rows.
 
 function trimNumber(v: string | null): string {
   if (v === null) return "";
@@ -57,7 +56,11 @@ export default function SchemaPanel({ info, onOpenScript, find = [] }: Props) {
     setError(null);
     setExpanded(null);
     setLoading(false);
-    if (info.rowCount <= settings.autoStatsRows) compute();
+    // Statistics read every row: never by themselves for a file too large
+    // to load, and otherwise only once the first rows are on screen.
+    if (info.large || info.rowCount > settings.autoStatsRows) return;
+    const timer = setTimeout(compute, 300);
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info.path]);
 
@@ -77,7 +80,7 @@ export default function SchemaPanel({ info, onOpenScript, find = [] }: Props) {
         />
         {!stats && !loading && (
           <button className="link" onClick={compute}>
-            {t("data.computeStats")}
+            {info.large ? t("data.computeStatsLarge") : t("data.computeStats")}
           </button>
         )}
         {loading && <span className="muted">{t("data.computingStats")}</span>}
@@ -129,7 +132,7 @@ export default function SchemaPanel({ info, onOpenScript, find = [] }: Props) {
                   </tbody>
                 </table>
               )}
-              {open && <ValueCounts path={info.path} column={c.name} rows={info.rowCount} />}
+              {open && <ValueCounts path={info.path} column={c.name} rows={info.rowCount} onRequest={info.large} />}
               {open && onOpenScript && (
                 <VariableUses name={c.name} dataset={info.path} onOpenScript={onOpenScript} />
               )}

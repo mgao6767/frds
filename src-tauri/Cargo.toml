@@ -27,6 +27,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 calamine = "0.30"
 walkdir = "2"
 regex = "1"
+memchr = "2"
 notify-debouncer-mini = "0.6"
 sysinfo = { version = "0.35", default-features = false, features = ["system", "disk"] }
 tauri-plugin-notification = "~2.3"

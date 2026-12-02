@@ -34,6 +34,8 @@ export const settings: Translation<typeof en> = {
   "settings.maxTabsHint": "打开新标签页时关闭最早的一个；每个打开的数据集都会占用内存",
   "settings.autoStats": "自动计算列统计",
   "settings.autoStatsHint": "适用于行数不超过此值的数据集；更大的数据集需手动计算",
+  "settings.largeFile": "大数据文件不载入（MB）",
+  "settings.largeFileHint": "达到此大小的文件不整体载入：滚动时从文件读取所需的行，筛选、排序和统计会读取整个文件。R 和 Excel 文件始终整体载入。",
 
   "settings.indexing": "索引和搜索",
   "settings.watchFolders": "监视文件夹的变化",

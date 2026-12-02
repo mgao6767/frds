@@ -271,6 +271,9 @@ fn read_content(f: &Found, settings: &Settings, machine: Option<&links::Machine>
         std::fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).map_err(|e| e.to_string())
     };
     match f.kind {
+        // Listed by name only: their variables cannot be read without
+        // reading the whole file.
+        Kind::Data if meta::reads_whole(&f.path) && f.size >= settings.large_file_mb.saturating_mul(1 << 20) => {}
         Kind::Data => {
             // Headers only; they are small even for large files.
             let r = meta::read(&f.path, duck).map_err(|e| e.to_string());

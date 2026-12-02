@@ -207,6 +207,15 @@ export default function SettingsView({ settings, onChange, version, section }: P
             onChange={(e) => set("autoStatsRows", Number(e.target.value) || 0)}
           />
         </Row>
+        <Row label={t("settings.largeFile")} hint={t("settings.largeFileHint")}>
+          <input
+            type="number"
+            min={1}
+            step={256}
+            value={settings.largeFileMb}
+            onChange={(e) => set("largeFileMb", Number(e.target.value) || 1024)}
+          />
+        </Row>
       </section>
 
       <section className="settings-section">

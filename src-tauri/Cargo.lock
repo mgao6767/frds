@@ -1551,6 +1551,7 @@ dependencies = [
  "flate2",
  "lopdf",
  "lzma-rust2",
+ "memchr",
  "notify-debouncer-mini",
  "regex",
  "rusqlite",

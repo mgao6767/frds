@@ -3,13 +3,20 @@
 //! The `.sas7bdat` layout follows the published reverse-engineered
 //! description used by ReadStat and pandas, including RLE ("SASYZCRL") and
 //! RDC ("SASYZCR2") compressed rows.
+//!
+//! Files are read a page at a time, so a file of any size takes little
+//! memory, and its description comes from its first pages only.
 
-use std::path::Path;
+use std::borrow::Cow;
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::{DataMeta, Variable};
 use crate::error::{Error, Result};
-use crate::t;
 use crate::rows::{ColType, Sink, Value};
+use crate::t;
+use crate::window::{bytes_at, read_at, Marks, Page, Paged, Texts, Window};
 
 fn bad(msg: impl Into<String>) -> Error {
     Error::Other(t!("error.unreadableFormat", format = "SAS", error = msg.into()))
@@ -102,33 +109,51 @@ fn is_xport(path: &Path) -> bool {
 }
 
 pub fn read(path: &Path) -> Result<DataMeta> {
-    let bytes = std::fs::read(path)?;
+    let f = File::open(path)?;
     if is_xport(path) {
-        Ok(meta_of(xport::parse(&bytes)?.0, "SAS transport"))
+        Ok(meta_of(xport::parse(&f)?.0, "SAS transport"))
     } else {
-        Ok(meta_of(sas7bdat::parse(&bytes)?.0, "SAS"))
+        Ok(meta_of(sas7bdat::parse(&f)?.0, "SAS"))
     }
 }
 
 /// Read every row into `sink`.
 pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
-    let bytes = std::fs::read(path)?;
+    let f = File::open(path)?;
     if is_xport(path) {
-        let (d, data) = xport::parse(&bytes)?;
+        let (d, data) = xport::parse(&f)?;
         let kinds: Vec<ColType> = columns_of(&d).iter().map(|c| c.1).collect();
         sink.columns(&columns_of(&d))?;
-        xport::rows(&d, data, &kinds, sink)
+        xport::rows(&f, &d, &data, &kinds, 0, d.rows, sink)
     } else {
-        let (d, layout) = sas7bdat::parse(&bytes)?;
+        let (d, layout) = sas7bdat::parse(&f)?;
         let kinds: Vec<ColType> = columns_of(&d).iter().map(|c| c.1).collect();
         sink.columns(&columns_of(&d))?;
-        sas7bdat::rows(&bytes, &d, &layout, &kinds, sink)
+        sas7bdat::rows(&f, &d, &layout, &kinds, sink)
+    }
+}
+
+/// The columns and rows of a file, to read a page at a time.
+pub fn window(path: &Path) -> Result<Paged> {
+    let f = File::open(path)?;
+    if is_xport(path) {
+        let (d, data) = xport::parse(&f)?;
+        let columns = columns_of(&d);
+        let kinds = columns.iter().map(|c| c.1).collect();
+        let rows = d.rows;
+        Ok(Paged { columns, rows: Some(rows), window: Box::new(xport::XportWindow { path: path.to_path_buf(), d, data, kinds }) })
+    } else {
+        let (d, l) = sas7bdat::parse(&f)?;
+        let columns = columns_of(&d);
+        let rows = d.rows;
+        Ok(Paged { columns, rows: Some(rows), window: Box::new(sas7bdat::SasWindow::new(path, f, d, l)?) })
     }
 }
 
 mod sas7bdat {
     use super::*;
 
+    #[derive(Clone)]
     pub struct Layout {
         little: bool,
         u64: bool,
@@ -151,14 +176,21 @@ mod sas7bdat {
         0xc7, 0x31, 0x8c, 0x18, 0x1f, 0x10, 0x11,
     ];
 
-    struct Bytes<'a> {
-        b: &'a [u8],
+    /// Part of the file: its header or one page.
+    pub struct Bytes {
+        b: Vec<u8>,
+        /// Where in the file `b` starts.
+        base: usize,
         little: bool,
     }
 
-    impl Bytes<'_> {
+    impl Bytes {
+        fn get(&self, at: usize, n: usize) -> Result<&[u8]> {
+            at.checked_sub(self.base).and_then(|i| self.b.get(i..i + n)).ok_or_else(|| bad("truncated"))
+        }
+
         fn uint(&self, at: usize, n: usize) -> Result<u64> {
-            let s = self.b.get(at..at + n).ok_or_else(|| bad("truncated"))?;
+            let s = self.get(at, n)?;
             let mut v = 0u64;
             if self.little {
                 for &x in s.iter().rev() {
@@ -173,8 +205,18 @@ mod sas7bdat {
         }
 
         fn slice(&self, at: usize, n: usize) -> Result<&[u8]> {
-            self.b.get(at..at + n).ok_or_else(|| bad("truncated"))
+            self.get(at, n)
         }
+    }
+
+    /// Page `p`, or `None` past the end of the file.
+    fn page(f: &File, l: &Layout, p: usize) -> Result<Option<Bytes>> {
+        let at = l.header_length + p * l.page_length;
+        let mut b = vec![0u8; l.page_length];
+        if read_at(f, at as u64, &mut b)? < l.page_length {
+            return Ok(None);
+        }
+        Ok(Some(Bytes { b, base: at, little: l.little }))
     }
 
     // Subheader signatures, as 32-bit values in the file's byte order.
@@ -206,8 +248,8 @@ mod sas7bdat {
             out.push(Pointer {
                 offset: r.uint(p, int)? as usize,
                 length: r.uint(p + int, int)? as usize,
-                compression: r.b[p + 2 * int],
-                kind: r.b[p + 2 * int + 1],
+                compression: r.uint(p + 2 * int, 1)? as u8,
+                kind: r.uint(p + 2 * int + 1, 1)? as u8,
             });
         }
         Ok((ptype, out))
@@ -217,6 +259,18 @@ mod sas7bdat {
         // In 64-bit files the 32-bit signature sits in the half that is read
         // first in the file's byte order.
         let raw = r.slice(at, if u64 { 8 } else { 4 })?;
+        // The row and column size subheaders may sit in either half, next
+        // to zeros or to FE FB FF FF, as pandas also allows.
+        if u64 {
+            for half in [&raw[..4], &raw[4..]] {
+                if half == [0xF7; 4] {
+                    return Ok(ROW_SIZE);
+                }
+                if half == [0xF6; 4] {
+                    return Ok(COLUMN_SIZE);
+                }
+            }
+        }
         let four: [u8; 4] = if !u64 || r.little { raw[..4].try_into().unwrap() } else { raw[4..8].try_into().unwrap() };
         let v = if r.little { u32::from_le_bytes(four) } else { u32::from_be_bytes(four) };
         // Some 64-bit files repeat the signature as -1 in the other half.
@@ -235,15 +289,20 @@ mod sas7bdat {
         t & 0x0F00 == 0x0100
     }
 
-    pub fn parse(b: &[u8]) -> Result<(Dataset, Layout)> {
+    /// The dataset's description and layout, from the file's header and the
+    /// pages up to the first that holds rows, as pandas reads them.
+    pub fn parse(f: &File) -> Result<(Dataset, Layout)> {
+        let mut b = vec![0u8; 1024];
+        let n = read_at(f, 0, &mut b)?;
+        b.truncate(n);
         if b.len() < 288 || b[..32] != MAGIC {
             return Err(bad("missing SAS header"));
         }
         let u64 = b[32] == 0x33;
         let align1 = if b[35] == 0x33 { 4 } else { 0 };
         let little = b[37] == 0x01;
-        let r = Bytes { b, little };
-        let label_raw = r.slice(92, 64)?;
+        let r = Bytes { b, base: 0, little };
+        let label_raw = r.slice(92, 64)?.to_vec();
         let header_length = r.uint(196 + align1, 4)? as usize;
         let page_length = r.uint(200 + align1, 4)? as usize;
         let page_count = r.uint(204 + align1, if u64 { 8 } else { 4 })? as usize;
@@ -264,12 +323,15 @@ mod sas7bdat {
         };
 
         for p in 0..page_count {
-            let page = header_length + p * page_length;
-            if page + page_length > b.len() {
-                break;
-            }
+            let Some(r) = page(f, &l, p)? else { break };
+            let page = r.base;
             let (ptype, ptrs) = pointers(&r, page, &l)?;
+            // The description is complete once rows begin.
+            let mut rows_here = is_data(ptype) || is_mix(ptype);
             if !(is_meta(ptype) || is_mix(ptype)) {
+                if rows_here && l.row_length > 0 {
+                    break;
+                }
                 continue;
             }
             for ptr in ptrs {
@@ -277,8 +339,12 @@ mod sas7bdat {
                     continue; // empty or truncated
                 }
                 let at = page + ptr.offset;
-                if ptr.compression == 4 || at + int > b.len() {
+                if ptr.compression == 4 {
+                    rows_here = true;
                     continue; // compressed row data, read later
+                }
+                if at + int > page + page_length {
+                    continue;
                 }
                 match signature(&r, at, u64)? {
                     ROW_SIZE => {
@@ -326,8 +392,11 @@ mod sas7bdat {
                         formats.push((format, Some(label).filter(|l| !l.is_empty())));
                     }
                     COLUMN_SIZE | COUNTS | COLUMN_LIST => {}
-                    _ => {}
+                    _ => rows_here |= ptr.kind == 1 && ptr.compression == 0,
                 }
+            }
+            if rows_here && l.row_length > 0 {
+                break;
             }
         }
         if l.row_length == 0 {
@@ -341,84 +410,195 @@ mod sas7bdat {
                 Column { name: names.get(i).cloned().unwrap_or_else(|| format!("column{}", i + 1)), label, format, numeric, offset, length }
             })
             .collect();
-        let label = String::from_utf8_lossy(label_raw).trim_end_matches([' ', '\0']).to_string();
+        let label = String::from_utf8_lossy(&label_raw).trim_end_matches([' ', '\0']).to_string();
         Ok((Dataset { label: Some(label).filter(|l| !l.is_empty()), rows, columns }, l))
     }
 
-    pub fn rows(b: &[u8], d: &Dataset, l: &Layout, kinds: &[ColType], sink: &mut dyn Sink) -> Result<()> {
-        let r = Bytes { b, little: l.little };
-        let emitted = std::cell::Cell::new(0u64);
-        let mut values = Vec::with_capacity(d.columns.len());
-        let mut emit = |row: &[u8], sink: &mut dyn Sink| -> Result<bool> {
-            if emitted.get() >= d.rows {
-                return Ok(false);
-            }
-            values.clear();
-            for (c, k) in d.columns.iter().zip(kinds) {
-                let cell = row.get(c.offset..c.offset + c.length).ok_or_else(|| bad("row too short"))?;
-                values.push(if c.numeric {
-                    // Short numbers keep their most significant bytes.
-                    let mut full = [0u8; 8];
-                    if l.little {
-                        full[8 - cell.len()..].copy_from_slice(cell);
-                    } else {
-                        full[..cell.len()].copy_from_slice(cell);
-                    }
-                    let v = if l.little { f64::from_le_bytes(full) } else { f64::from_be_bytes(full) };
-                    number_value(v, *k)
-                } else {
-                    text_value(cell)
-                });
-            }
-            sink.row(&values)?;
-            emitted.set(emitted.get() + 1);
-            Ok(true)
-        };
-
+    /// The records on a page, at most `left` of them.
+    fn records<'a>(r: &'a Bytes, l: &Layout, left: u64) -> Result<Vec<Cow<'a, [u8]>>> {
+        let page = r.base;
         let bit = if l.u64 { 32 } else { 16 };
         let ptr_len = if l.u64 { 24 } else { 12 };
+        let left = usize::try_from(left).unwrap_or(usize::MAX);
+        let (ptype, ptrs) = pointers(r, page, l)?;
+        let mut out = Vec::new();
+        if is_data(ptype) {
+            let count = r.uint(page + bit + 2, 2)? as usize;
+            let start = page + bit + 8;
+            for i in 0..count.min(left) {
+                out.push(Cow::Borrowed(r.slice(start + i * l.row_length, l.row_length)?));
+            }
+        } else if is_mix(ptype) {
+            let base = bit + 8 + ptrs.len() * ptr_len;
+            let start = page + base + base % 8;
+            for i in 0..l.mix_page_rows.min(left) {
+                out.push(Cow::Borrowed(r.slice(start + i * l.row_length, l.row_length)?));
+            }
+        } else if is_meta(ptype) {
+            // Compressed files keep each row in its own subheader.
+            for ptr in ptrs.iter().filter(|p| p.kind == 1 && (p.compression == 4 || p.compression == 0) && p.length > 0) {
+                if out.len() >= left {
+                    break;
+                }
+                let raw = r.slice(page + ptr.offset, ptr.length)?;
+                if ptr.compression == 0 && signature(r, page + ptr.offset, l.u64).is_ok_and(is_known) {
+                    continue;
+                }
+                out.push(match (l.compression, ptr.length < l.row_length) {
+                    (Some(Compression::Rle), true) => Cow::Owned(rle(raw, l.row_length)?),
+                    (Some(Compression::Rdc), true) => Cow::Owned(rdc(raw, l.row_length)?),
+                    _ => Cow::Borrowed(raw),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    fn decode(row: &[u8], d: &Dataset, little: bool, kinds: &[ColType], values: &mut Vec<Value>) -> Result<()> {
+        values.clear();
+        for (c, k) in d.columns.iter().zip(kinds) {
+            let cell = row.get(c.offset..c.offset + c.length).ok_or_else(|| bad("row too short"))?;
+            values.push(if c.numeric {
+                // Short numbers keep their most significant bytes.
+                let mut full = [0u8; 8];
+                if little {
+                    full[8 - cell.len()..].copy_from_slice(cell);
+                } else {
+                    full[..cell.len()].copy_from_slice(cell);
+                }
+                let v = if little { f64::from_le_bytes(full) } else { f64::from_be_bytes(full) };
+                number_value(v, *k)
+            } else {
+                text_value(cell)
+            });
+        }
+        Ok(())
+    }
+
+    pub fn rows(f: &File, d: &Dataset, l: &Layout, kinds: &[ColType], sink: &mut dyn Sink) -> Result<()> {
+        let mut emitted = 0u64;
+        let mut values = Vec::with_capacity(d.columns.len());
         for p in 0..l.page_count {
-            let page = l.header_length + p * l.page_length;
-            if page + l.page_length > b.len() {
+            if emitted >= d.rows {
                 break;
             }
-            let (ptype, ptrs) = pointers(&r, page, l)?;
-            if is_data(ptype) {
-                let count = r.uint(page + bit + 2, 2)? as usize;
-                let start = page + bit + 8;
-                for i in 0..count {
-                    if !emit(r.slice(start + i * l.row_length, l.row_length)?, sink)? {
-                        return Ok(());
-                    }
-                }
-            } else if is_mix(ptype) {
-                let base = bit + 8 + ptrs.len() * ptr_len;
-                let start = page + base + base % 8;
-                let count = l.mix_page_rows.min((d.rows - emitted.get()) as usize);
-                for i in 0..count {
-                    if !emit(r.slice(start + i * l.row_length, l.row_length)?, sink)? {
-                        return Ok(());
-                    }
-                }
-            } else if is_meta(ptype) {
-                // Compressed files keep each row in its own subheader.
-                for ptr in ptrs.iter().filter(|p| p.kind == 1 && (p.compression == 4 || p.compression == 0) && p.length > 0) {
-                    let raw = r.slice(page + ptr.offset, ptr.length)?;
-                    if ptr.compression == 0 && signature(&r, page + ptr.offset, l.u64).is_ok_and(is_known) {
-                        continue;
-                    }
-                    let row = match (l.compression, ptr.length < l.row_length) {
-                        (Some(Compression::Rle), true) => rle(raw, l.row_length)?,
-                        (Some(Compression::Rdc), true) => rdc(raw, l.row_length)?,
-                        _ => raw.to_vec(),
-                    };
-                    if !emit(&row, sink)? {
-                        return Ok(());
-                    }
-                }
+            let Some(r) = page(f, l, p)? else { break };
+            for rec in records(&r, l, d.rows - emitted)? {
+                decode(&rec, d, l.little, kinds, &mut values)?;
+                sink.row(&values)?;
+                emitted += 1;
             }
         }
         Ok(())
+    }
+
+    /// Pages of rows, found through the first row of each page, which a
+    /// scan in the background reads from the page headers.
+    pub struct SasWindow {
+        path: PathBuf,
+        d: Dataset,
+        l: Layout,
+        kinds: Vec<ColType>,
+        /// (first row, page) for each page with rows.
+        marks: Arc<Marks<(u64, usize)>>,
+    }
+
+    impl SasWindow {
+        pub fn new(path: &Path, f: File, d: Dataset, l: Layout) -> Result<SasWindow> {
+            let kinds = columns_of(&d).iter().map(|c| c.1).collect();
+            let marks = Marks::new();
+            let (m, layout, total) = (marks.clone(), l.clone(), d.rows);
+            std::thread::spawn(move || {
+                let mut first = 0u64;
+                let mut pending = Vec::new();
+                let mut result = Ok(());
+                for p in 0..layout.page_count {
+                    if first >= total || m.stopped() {
+                        break;
+                    }
+                    match page_rows(&f, &layout, p, total - first) {
+                        Ok(Some(0)) => {}
+                        Ok(Some(n)) => {
+                            pending.push((first, p));
+                            first += n;
+                            if pending.len() == 256 {
+                                m.push(pending.drain(..));
+                            }
+                        }
+                        Ok(None) => break,
+                        Err(e) => {
+                            result = Err(e);
+                            break;
+                        }
+                    }
+                }
+                m.push(pending);
+                m.finish(result.map(|()| first));
+            });
+            Ok(SasWindow { path: path.to_path_buf(), d, l, kinds, marks })
+        }
+    }
+
+    /// The number of rows on page `p`, reading only its header when that is
+    /// enough.
+    fn page_rows(f: &File, l: &Layout, p: usize, left: u64) -> Result<Option<u64>> {
+        let at = l.header_length + p * l.page_length;
+        let bit = if l.u64 { 32 } else { 16 };
+        let mut head = vec![0u8; l.page_length.min(4096)];
+        if read_at(f, at as u64, &mut head)? < head.len() {
+            return Ok(None);
+        }
+        let r = Bytes { b: head, base: at, little: l.little };
+        let ptype = r.uint(at + bit, 2)? as u16;
+        if is_data(ptype) {
+            return Ok(Some((r.uint(at + bit + 2, 2)?).min(left)));
+        }
+        if is_mix(ptype) {
+            return Ok(Some((l.mix_page_rows as u64).min(left)));
+        }
+        if !is_meta(ptype) {
+            return Ok(Some(0));
+        }
+        let Some(r) = page(f, l, p)? else { return Ok(None) };
+        Ok(Some(records(&r, l, left)?.len() as u64))
+    }
+
+    impl Window for SasWindow {
+        fn rows(&self, offset: u64, limit: u64) -> Result<Page> {
+            let Some((first, mut p)) = self.marks.last_where(|&(first, _)| first <= offset)? else {
+                return Ok(Vec::new());
+            };
+            let f = File::open(&self.path)?;
+            let mut out = Texts::default();
+            let mut values = Vec::with_capacity(self.d.columns.len());
+            let mut row = first;
+            while (out.0.len() as u64) < limit && row < self.d.rows && p < self.l.page_count {
+                let Some(r) = page(&f, &self.l, p)? else { break };
+                for rec in records(&r, &self.l, self.d.rows - row)? {
+                    row += 1;
+                    if row <= offset {
+                        continue;
+                    }
+                    decode(&rec, &self.d, self.l.little, &self.kinds, &mut values)?;
+                    out.row(&values)?;
+                    if out.0.len() as u64 >= limit {
+                        break;
+                    }
+                }
+                p += 1;
+            }
+            Ok(out.0)
+        }
+
+        fn count(&self) -> Option<u64> {
+            Some(self.d.rows)
+        }
+    }
+
+    impl Drop for SasWindow {
+        fn drop(&mut self) {
+            self.marks.stop();
+        }
     }
 
     fn is_known(s: u32) -> bool {
@@ -540,6 +720,25 @@ mod sas7bdat {
         }
         Ok(out)
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn finds_size_subheaders_in_either_half() {
+            for (raw, little, want) in [
+                ([0xF7, 0xF7, 0xF7, 0xF7, 0, 0, 0, 0], true, ROW_SIZE),
+                ([0, 0, 0, 0, 0xF7, 0xF7, 0xF7, 0xF7], false, ROW_SIZE),
+                ([0xF7, 0xF7, 0xF7, 0xF7, 0xFF, 0xFF, 0xFB, 0xFE], false, ROW_SIZE),
+                ([0xFE, 0xFB, 0xFF, 0xFF, 0xF6, 0xF6, 0xF6, 0xF6], true, COLUMN_SIZE),
+                ([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFB, 0xFE], false, FORMAT_LABEL),
+            ] {
+                let r = Bytes { b: raw.to_vec(), base: 0, little };
+                assert_eq!(signature(&r, 0, true).unwrap(), want, "{raw:x?}");
+            }
+        }
+    }
 }
 
 mod xport {
@@ -561,25 +760,45 @@ mod xport {
         r.starts_with(b"HEADER RECORD*******") && kinds.iter().any(|k| r[20..].starts_with(k))
     }
 
-    /// The dataset and the bytes of its observations. Handles transport
+    /// Where the observations are.
+    pub struct Data {
+        at: u64,
+        row_len: usize,
+    }
+
+    /// The dataset and where its observations are. Handles transport
     /// versions 5 (LIBRARY, MEMBER, ...) and 8 (LIBV8, MEMBV8, ...).
-    pub fn parse(b: &[u8]) -> Result<(Dataset, &[u8])> {
-        if !header(record(b, 0)?, &[b"LIBRARY", b"LIBV8"]) {
+    pub fn parse(f: &File) -> Result<(Dataset, Data)> {
+        let size = f.metadata()?.len();
+        let mut b = Vec::new();
+        // The header is read as far as it is needed.
+        let need = |b: &mut Vec<u8>, len: usize| -> Result<()> {
+            if b.len() < len {
+                let from = b.len();
+                b.resize(len.max(from * 2).min(size as usize).max(from), 0);
+                let n = read_at(f, from as u64, &mut b[from..])?;
+                b.truncate(from + n);
+            }
+            Ok(())
+        };
+        need(&mut b, 720)?;
+        if !header(record(&b, 0)?, &[b"LIBRARY", b"LIBV8"]) {
             return Err(bad("missing library header"));
         }
-        let member = record(b, 240)?;
+        let member = record(&b, 240)?;
         if !header(member, &[b"MEMBER", b"MEMBV8"]) {
             return Err(bad("missing member header"));
         }
         let namestr_len: usize = text(&member[74..78]).parse().unwrap_or(140);
         // Records: member header, descriptor header, dataset name, label.
-        let label = text(&record(b, 480)?[32..72]);
-        let names_hdr = record(b, 560)?;
+        let label = text(&record(&b, 480)?[32..72]);
+        let names_hdr = record(&b, 560)?;
         if !header(names_hdr, &[b"NAMESTR", b"NAMSTV8"]) {
             return Err(bad("missing variable header"));
         }
         let count: usize = text(&names_hdr[48..58]).parse().map_err(|_| bad("unreadable variable count"))?;
         let start = 640;
+        need(&mut b, start + count * namestr_len + 80)?;
         let mut columns = Vec::with_capacity(count);
         for i in 0..count {
             let n = b.get(start + i * namestr_len..start + (i + 1) * namestr_len).ok_or_else(|| bad("truncated"))?;
@@ -596,17 +815,20 @@ mod xport {
         }
         // Long-label records may come before the observations.
         let mut at = (start + count * namestr_len).div_ceil(80) * 80;
-        while !header(record(b, at)?, &[b"OBS     ", b"OBSV8"]) {
+        loop {
+            need(&mut b, at + 80)?;
+            if header(record(&b, at)?, &[b"OBS     ", b"OBSV8"]) {
+                break;
+            }
             at += 80;
         }
-        let data = &b[at + 80..];
-        let row_len: usize = columns.iter().map(|c| c.length).sum();
+        let data = Data { at: (at + 80) as u64, row_len: columns.iter().map(|c| c.length).sum() };
         // Trailing spaces pad the last record; a row of only spaces is padding.
-        let mut rows = data.len().checked_div(row_len).unwrap_or(0);
-        while rows > 0 && data[(rows - 1) * row_len..rows * row_len].iter().all(|&c| c == b' ') {
+        let mut rows = (size - data.at).checked_div(data.row_len as u64).unwrap_or(0);
+        while rows > 0 && bytes_at(f, data.at + (rows - 1) * data.row_len as u64, data.row_len)?.iter().all(|&c| c == b' ') {
             rows -= 1;
         }
-        Ok((Dataset { label: Some(label).filter(|l| !l.is_empty()), rows: rows as u64, columns }, data))
+        Ok((Dataset { label: Some(label).filter(|l| !l.is_empty()), rows, columns }, data))
     }
 
     /// An IBM System/370 floating point number; `None` for SAS missing values.
@@ -622,19 +844,47 @@ mod xport {
         Some(sign * mantissa * 16f64.powi(exp))
     }
 
-    pub fn rows(d: &Dataset, data: &[u8], kinds: &[ColType], sink: &mut dyn Sink) -> Result<()> {
-        let row_len: usize = d.columns.iter().map(|c| c.length).sum();
+    /// Rows `from..from+count` into `sink`, read a block at a time.
+    pub fn rows(f: &File, d: &Dataset, data: &Data, kinds: &[ColType], from: u64, count: u64, sink: &mut dyn Sink) -> Result<()> {
+        let end = (from + count).min(d.rows);
+        let row_len = data.row_len.max(1);
+        let block = (1 << 20) / row_len + 1;
         let mut values = Vec::with_capacity(d.columns.len());
-        for r in 0..d.rows as usize {
-            let row = &data[r * row_len..(r + 1) * row_len];
-            values.clear();
-            for (c, k) in d.columns.iter().zip(kinds) {
-                let cell = &row[c.offset..c.offset + c.length];
-                values.push(if c.numeric { ibm(cell).map(|v| number_value(v, *k)).unwrap_or(Value::Null) } else { text_value(cell) });
+        let mut r = from;
+        while r < end {
+            let n = (block as u64).min(end - r);
+            let buf = bytes_at(f, data.at + r * data.row_len as u64, n as usize * data.row_len)?;
+            for row in buf.chunks_exact(row_len) {
+                values.clear();
+                for (c, k) in d.columns.iter().zip(kinds) {
+                    let cell = row.get(c.offset..c.offset + c.length).ok_or_else(|| bad("row too short"))?;
+                    values.push(if c.numeric { ibm(cell).map(|v| number_value(v, *k)).unwrap_or(Value::Null) } else { text_value(cell) });
+                }
+                sink.row(&values)?;
             }
-            sink.row(&values)?;
+            r += n;
         }
         Ok(())
+    }
+
+    /// Fixed-width rows, found by arithmetic.
+    pub struct XportWindow {
+        pub path: PathBuf,
+        pub d: Dataset,
+        pub data: Data,
+        pub kinds: Vec<ColType>,
+    }
+
+    impl Window for XportWindow {
+        fn rows(&self, offset: u64, limit: u64) -> Result<Page> {
+            let mut out = Texts::default();
+            rows(&File::open(&self.path)?, &self.d, &self.data, &self.kinds, offset, limit, &mut out)?;
+            Ok(out.0)
+        }
+
+        fn count(&self) -> Option<u64> {
+            Some(self.d.rows)
+        }
     }
 }
 
@@ -669,6 +919,40 @@ mod tests {
                 "{f}"
             );
             assert_eq!(c.rows.len(), 3, "{f}");
+        }
+    }
+
+    /// Every file in FRDS_SAS_DIR: write its rows to `<file>.frds.csv` to
+    /// compare with another reader, and check that pages read anywhere match.
+    #[test]
+    #[ignore]
+    fn dump_dir() {
+        let Ok(dir) = std::env::var("FRDS_SAS_DIR") else { return };
+        for e in std::fs::read_dir(dir).unwrap() {
+            let path = e.unwrap().path();
+            if !path.extension().is_some_and(|x| x == "sas7bdat" || x == "xpt") {
+                continue;
+            }
+            let mut all = Texts::default();
+            let mut c = Collect::default();
+            rows(&path, &mut c).unwrap();
+            for r in &c.rows {
+                all.row(r).unwrap();
+            }
+            let Paged { columns: cols, rows, window: w } = window(&path).unwrap();
+            let n = rows.unwrap();
+            assert_eq!(n, all.0.len() as u64, "{path:?}");
+            for at in [0, 1, n / 3, n / 2, n.saturating_sub(3)] {
+                let page = w.rows(at, 7).unwrap();
+                let end = (at as usize + 7).min(all.0.len());
+                assert_eq!(page, all.0[at as usize..end], "{path:?} at {at}");
+            }
+            let mut out = cols.iter().map(|c| c.0.clone()).collect::<Vec<_>>().join("\t") + "\n";
+            for r in &all.0 {
+                out += &(r.iter().map(|v| v.clone().unwrap_or_default()).collect::<Vec<_>>().join("\t") + "\n");
+            }
+            std::fs::write(path.with_extension("frds.tsv"), out).unwrap();
+            println!("{path:?}: {n} rows");
         }
     }
 

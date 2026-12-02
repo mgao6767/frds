@@ -3,13 +3,15 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{BufReader, Read};
-use std::path::Path;
+use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::{DataMeta, Variable};
 use crate::error::{Error, Result};
 use crate::t;
 use crate::rows::{ColType, Sink, Value};
+use crate::window::{Marks, OnCounted, Page, Paged, Texts, Window};
 
 fn bad(msg: impl Into<String>) -> Error {
     Error::Other(t!("error.unreadableFormat", format = "SPSS", error = msg.into()))
@@ -64,6 +66,7 @@ struct RawVar {
 }
 
 /// A variable as people see it, made of one or more raw variables.
+#[derive(Clone)]
 struct Var {
     name: String,
     width: i32,
@@ -73,6 +76,7 @@ struct Var {
     segments: Vec<usize>,
 }
 
+#[derive(Clone)]
 struct Header {
     compressed_z: bool,
     compression: i32,
@@ -332,6 +336,20 @@ fn zsav_bytecode<R: Read>(r: &mut Reader<R>) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// Counts the bytes read through it, so a place in the data can be noted.
+struct Counting<R> {
+    inner: R,
+    pos: u64,
+}
+
+impl<R: Read> Read for Counting<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
 /// Read every row of a `.sav` or `.zsav` file into `sink`.
 pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
     let mut r = Reader { inner: BufReader::new(File::open(path)?), little: true };
@@ -351,22 +369,43 @@ fn read_rows<R: Read>(h: &Header, mut slots: Slots<R>, little: bool, sink: &mut 
     let kinds: Vec<ColType> = h.vars.iter().map(kind_of).collect();
     let columns: Vec<(String, ColType)> = h.vars.iter().map(|v| v.name.clone()).zip(kinds.iter().copied()).collect();
     sink.columns(&columns)?;
-    let mut values = Vec::with_capacity(h.vars.len());
+    let mut row = RowReader::new(h, little);
+    while row.next(&mut slots)? {
+        sink.row(&row.values)?;
+    }
+    Ok(())
+}
+
+/// Turns slots into the values of one row at a time.
+struct RowReader<'h> {
+    h: &'h Header,
+    kinds: Vec<ColType>,
+    little: bool,
+    values: Vec<Value>,
     // Reused for every string, so a row allocates only the strings it keeps.
-    let mut bytes = Vec::new();
-    let mut seg = Vec::new();
-    'rows: loop {
-        values.clear();
-        for (v, kind) in h.vars.iter().zip(&kinds) {
+    bytes: Vec<u8>,
+    seg: Vec<u8>,
+}
+
+impl<'h> RowReader<'h> {
+    fn new(h: &'h Header, little: bool) -> RowReader<'h> {
+        RowReader { h, kinds: h.vars.iter().map(kind_of).collect(), little, values: Vec::with_capacity(h.vars.len()), bytes: Vec::new(), seg: Vec::new() }
+    }
+
+    /// Read the next row into `values`; false at the end of the data.
+    fn next<R: Read>(&mut self, slots: &mut Slots<R>) -> Result<bool> {
+        let little = self.little;
+        self.values.clear();
+        for (v, kind) in self.h.vars.iter().zip(&self.kinds) {
             if v.width == 0 {
                 let value = match slots.next()? {
-                    Slot::End => break 'rows,
+                    Slot::End => return Ok(false),
                     Slot::Missing => None,
                     Slot::Number(n) => Some(n),
                     Slot::Bytes(b) => Some(if little { f64::from_le_bytes(b) } else { f64::from_be_bytes(b) })
                         .filter(|n| *n != -f64::MAX),
                 };
-                values.push(match (value, kind) {
+                self.values.push(match (value, kind) {
                     (None, _) => Value::Null,
                     (Some(s), ColType::Date) => Value::Date(((s / 86_400.0).floor() as i64 - DAYS_1582_TO_1970) as i32),
                     (Some(s), ColType::Timestamp) => {
@@ -377,32 +416,174 @@ fn read_rows<R: Read>(h: &Header, mut slots: Slots<R>, little: bool, sink: &mut 
             } else {
                 // Very long strings are split over several segments.
                 let last = v.segments.len() - 1;
-                bytes.clear();
+                self.bytes.clear();
                 for (i, &n) in v.segments.iter().enumerate() {
-                    seg.clear();
+                    self.seg.clear();
                     for _ in 0..n {
                         match slots.next()? {
-                            Slot::End => break 'rows,
-                            Slot::Bytes(b) => seg.extend_from_slice(&b),
-                            _ => seg.extend_from_slice(b"        "),
+                            Slot::End => return Ok(false),
+                            Slot::Bytes(b) => self.seg.extend_from_slice(&b),
+                            _ => self.seg.extend_from_slice(b"        "),
                         }
                     }
                     if i < last {
                         // SPSS puts 252 bytes in each segment and pads it to
                         // 255 with spaces; ReadStat fills all 255.
-                        seg.truncate(255);
-                        if seg.len() == 255 && seg[252..].iter().all(|&b| b == b' ') {
-                            seg.truncate(252);
+                        self.seg.truncate(255);
+                        if self.seg.len() == 255 && self.seg[252..].iter().all(|&b| b == b' ') {
+                            self.seg.truncate(252);
                         }
                     }
-                    bytes.extend_from_slice(&seg);
+                    self.bytes.extend_from_slice(&self.seg);
                 }
-                values.push(Value::Text(text(&bytes)));
+                self.values.push(Value::Text(text(&self.bytes)));
             }
         }
-        sink.row(&values)?;
+        Ok(true)
     }
-    Ok(())
+}
+
+/// Slots per row.
+fn row_slots(h: &Header) -> u64 {
+    h.vars.iter().map(|v| if v.width == 0 { 1 } else { v.segments.iter().sum::<usize>() as u64 }).sum()
+}
+
+/// Where to start decoding at a row: the file position of the next data
+/// word, and the block of commands being used, with how many are used.
+#[derive(Clone)]
+struct Resume {
+    row: u64,
+    pos: u64,
+    commands: [u8; 8],
+    used: usize,
+}
+
+const STEP: u64 = 1024;
+
+/// Rows of a `.sav` file. Uncompressed rows are found by arithmetic;
+/// compressed ones from places a scan in the background notes every 1024
+/// rows.
+pub struct SpssWindow {
+    path: PathBuf,
+    h: Header,
+    marks: Arc<Marks<Resume>>,
+}
+
+/// The columns and rows of a file, to read a page at a time; `None` for a
+/// `.zsav` file, which is compressed as a whole.
+pub fn window(path: &Path, on_counted: OnCounted) -> Result<Option<Paged>> {
+    let mut r = Reader { inner: BufReader::new(File::open(path)?), little: true };
+    let h = header(&mut r)?;
+    if h.compressed_z || h.compression == 2 {
+        return Ok(None);
+    }
+    let data = r.inner.stream_position()?;
+    let columns = h.vars.iter().map(|v| (v.name.clone(), kind_of(v))).collect();
+    let marks = Marks::new();
+    let start = Resume { row: 0, pos: data, commands: [0; 8], used: 8 };
+    if h.compression == 0 {
+        let width = row_slots(&h) * 8;
+        let size = r.inner.get_ref().metadata()?.len();
+        let rows = h.rows.unwrap_or_else(|| (size - data).checked_div(width).unwrap_or(0));
+        marks.push([start]);
+        marks.finish(Ok(rows));
+    } else {
+        let (m, header, path) = (marks.clone(), h.clone(), path.to_path_buf());
+        std::thread::spawn(move || {
+            let r = scan(&path, &header, start, &m);
+            if let Ok(n) = r {
+                on_counted(n);
+            }
+            m.finish(r);
+        });
+    }
+    let total = marks.total();
+    let rows = total.or(h.rows);
+    Ok(Some(Paged { columns, rows, window: Box::new(SpssWindow { path: path.to_path_buf(), h, marks }) }))
+}
+
+fn slots_at(path: &Path, h: &Header, at: &Resume) -> Result<Slots<Counting<BufReader<File>>>> {
+    let mut f = BufReader::with_capacity(1 << 20, File::open(path)?);
+    f.seek(SeekFrom::Start(at.pos))?;
+    let r = Reader { inner: Counting { inner: f, pos: at.pos }, little: little_of(path)? };
+    Ok(Slots { r, compressed: h.compression == 1, bias: h.bias, commands: at.commands, used: at.used })
+}
+
+fn little_of(path: &Path) -> Result<bool> {
+    let mut r = Reader { inner: BufReader::new(File::open(path)?), little: true };
+    r.bytes(64)?;
+    let layout = r.bytes(4)?;
+    Ok(layout[0] != 0)
+}
+
+/// Note where every 1024th row starts, by stepping over slots.
+fn scan(path: &Path, h: &Header, start: Resume, m: &Marks<Resume>) -> Result<u64> {
+    let mut slots = slots_at(path, h, &start)?;
+    let per_row = row_slots(h);
+    let mut pending = vec![start];
+    let mut row = 0u64;
+    'rows: loop {
+        if m.stopped() {
+            return Err(Error::Other("stopped".into()));
+        }
+        for _ in 0..per_row {
+            if let Slot::End = slots.next()? {
+                break 'rows;
+            }
+        }
+        row += 1;
+        if row % STEP == 0 {
+            pending.push(Resume { row, pos: slots.r.inner.pos, commands: slots.commands, used: slots.used });
+            if pending.len() == 256 {
+                m.push(pending.drain(..));
+            }
+        }
+    }
+    m.push(pending);
+    Ok(row)
+}
+
+impl Window for SpssWindow {
+    fn rows(&self, offset: u64, limit: u64) -> Result<Page> {
+        let at = if self.h.compression == 0 {
+            let width = row_slots(&self.h) * 8;
+            let Some(first) = self.marks.get(0)? else { return Ok(Vec::new()) };
+            Resume { row: offset, pos: first.pos + offset * width, ..first }
+        } else {
+            match self.marks.last_where(|m| m.row <= offset)? {
+                Some(m) => m,
+                None => return Ok(Vec::new()),
+            }
+        };
+        let total = self.marks.total();
+        let mut slots = slots_at(&self.path, &self.h, &at)?;
+        let per_row = row_slots(&self.h);
+        for _ in at.row..offset {
+            for _ in 0..per_row {
+                if let Slot::End = slots.next()? {
+                    return Ok(Vec::new());
+                }
+            }
+        }
+        let mut row = RowReader::new(&self.h, slots.r.little);
+        let mut out = Texts::default();
+        let mut n = 0;
+        while n < limit && total.is_none_or(|t| offset + n < t) && row.next(&mut slots)? {
+            out.row(&row.values)?;
+            n += 1;
+        }
+        Ok(out.0)
+    }
+
+    fn count(&self) -> Option<u64> {
+        self.marks.total()
+    }
+}
+
+impl Drop for SpssWindow {
+    fn drop(&mut self) {
+        self.marks.stop();
+    }
 }
 
 #[cfg(test)]

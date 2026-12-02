@@ -103,6 +103,9 @@ pub struct Settings {
     // Data
     /// Compute column statistics automatically up to this many rows.
     pub auto_stats_rows: u64,
+    /// Data files of this many megabytes or more are read a page at a time
+    /// instead of loaded.
+    pub large_file_mb: u64,
 }
 
 impl Default for Settings {
@@ -128,6 +131,7 @@ impl Default for Settings {
             resolve_with_computer: false,
             cloud_files: CloudFiles::Ask,
             auto_stats_rows: 2_000_000,
+            large_file_mb: 1024,
         }
     }
 }
@@ -138,6 +142,7 @@ impl Settings {
         self.font_size = self.font_size.clamp(10, 22);
         self.max_tabs = self.max_tabs.clamp(1, 50);
         self.max_index_mb = self.max_index_mb.clamp(1, 500);
+        self.large_file_mb = self.large_file_mb.max(1);
         self.rescan_minutes = self.rescan_minutes.min(24 * 60);
         self.skip_folders.retain(|s| !s.trim().is_empty());
         self

@@ -78,6 +78,9 @@ export const removeFolder = (project: number, path: string) => invoke<Project>("
 export const launchTarget = () => invoke<{ project: Project; file: string | null } | null>("launch_target");
 /** macOS sends files opened from the Finder while frds runs; fetch each with `launchTarget`. */
 export const onLaunch = (f: () => void) => listen("launch", () => f());
+/** The rows of a large file have been counted. */
+export const onDatasetCounted = (f: (path: string, rows: number) => void) =>
+  listen<{ path: string; rows: number }>("dataset-counted", (e) => f(e.payload.path, e.payload.rows));
 
 // --- Data ----------------------------------------------------------------------
 
@@ -94,6 +97,13 @@ export interface DatasetInfo {
   columns: Column[];
   fileSize: number;
   note: string | null;
+  /** Too large to load: rows are read from the file as they are shown,
+   * and filters, sorts and statistics read the whole file. */
+  large: boolean;
+  /** `rowCount` is an estimate until the rows have been counted. */
+  counting: boolean;
+  /** While counting, `rowCount` is the rows read so far, not an estimate. */
+  atLeast: boolean;
 }
 
 export interface ColumnStats {
@@ -424,6 +434,7 @@ export interface Settings {
   resolveWithComputer: boolean;
   cloudFiles: "never" | "ask" | "open";
   autoStatsRows: number;
+  largeFileMb: number;
 }
 
 export const getSettings = () => invoke<Settings>("get_settings");

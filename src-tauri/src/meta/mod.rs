@@ -59,6 +59,13 @@ fn reader_for(path: &Path) -> Option<Reader> {
     }
 }
 
+/// Whether listing the variables of this file means reading all of it:
+/// R files are compressed as a whole and keep their names at the end, and
+/// Excel sheets are read whole.
+pub fn reads_whole(path: &Path) -> bool {
+    matches!(reader_for(path), Some(Reader::R | Reader::Excel))
+}
+
 /// Whether frds can read the variables of this file.
 pub fn is_dataset(path: &Path) -> bool {
     reader_for(path).is_some()
