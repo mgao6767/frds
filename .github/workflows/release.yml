@@ -105,7 +105,7 @@ jobs:
           workspaces: src-tauri -> target
           key: ${{ matrix.target }}
 
-      - run: npm ci --legacy-peer-deps
+      - run: npm ci
 
       # With the Apple secrets set (see docs/development.md), Tauri signs the
       # app with the Developer ID certificate and has Apple notarise it.

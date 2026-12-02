@@ -41,8 +41,7 @@ jobs:
           node-version: 24
           cache: npm
 
-      # --legacy-peer-deps: @glideapps/glide-data-grid asks for an older marked.
-      - run: npm ci --legacy-peer-deps
+      - run: npm ci
 
       - name: Untranslated text
         run: node scripts/i18n-check.mjs
