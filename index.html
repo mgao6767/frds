@@ -177,12 +177,16 @@
       <div class="feature-text">
         <p class="eyebrow">Viewer</p>
         <h2>Look inside any file, <em>instantly</em>.</h2>
-        <p>Stata, SAS, SPSS, Parquet, Feather, Excel, CSV and JSON open in one grid, millions of rows included, with no statistics package to launch. Variable labels, dates and missing values come through as they should, and PDFs, notebooks, Quarto and LaTeX open right beside them.</p>
+        <p>Stata, SAS, SPSS, R, Parquet, Feather, Excel, CSV and JSON open in one grid, millions of rows included, with no statistics package to launch. Variable labels, dates and missing values come through as they should, and PDFs, notebooks, Quarto and LaTeX open right beside them.</p>
         <ul class="ticks">
           <li>Each column's type, missing values, summary statistics and most common values</li>
           <li>Filter rows with a condition, sort with a click</li>
           <li>The scripts that create the file, and the scripts that use it</li>
         </ul>
+        <dl class="speed">
+          <div><dt>0.03 s</dt><dd>to open a 47 GB SAS dataset of 33 million rows</dd></div>
+          <div><dt>0.15 s</dt><dd>to open a 16 GB CSV of 200 million rows</dd></div>
+        </dl>
       </div>
       <div class="shot">
 <button class="shot-open" type="button" popovertarget="zoom-dataset-8" aria-label="Enlarge: A Stata dataset in frds, with variable labels and the statistics of one column in the schema panel."><img class="for-dark" src="/img/dataset-dark-1280.webp" srcset="/img/dataset-dark-1280.webp 1280w, /img/dataset-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Stata dataset in frds, with variable labels and the statistics of one column in the schema panel." loading="lazy" decoding="async">
@@ -281,7 +285,7 @@
     </header>
     <ul class="more-grid">
       <li><h3>Folders anywhere</h3><p>Code on one drive, data on another, drafts in Dropbox. A project is a set of folders, kept indexed as files change.</p></li>
-      <li><h3>Big files</h3><p>Millions of rows open instantly: DuckDB reads only the rows on screen.</p></li>
+      <li><h3>Big files</h3><p>Files of any size open at once: only the rows on screen are read, and statistics use every processor core.</p></li>
       <li><h3>Cloud-aware</h3><p>Files that OneDrive or Dropbox keep online only are marked, and opening one asks first.</p></li>
       <li><h3>Picks up where you left off</h3><p>Your project and tabs come back when you start frds, or start fresh if you prefer.</p></li>
       <li><h3>Multilingual by design</h3><p>Every word of the interface is translatable. English and 简体中文 ship today; more languages can be added.</p></li>
@@ -295,7 +299,7 @@
         <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4 4v13h-11z"/><path d="M13.5 3.5v4h4M9 12h6M9 15.5h6"/></symbol>
       </svg>
       <dl class="format-groups">
-        <div class="kind-data"><dt>Data</dt><dd><span><svg><use href="#i-data"/></svg>Stata</span><span><svg><use href="#i-data"/></svg>SAS</span><span><svg><use href="#i-data"/></svg>SPSS</span><span><svg><use href="#i-data"/></svg>Parquet</span><span><svg><use href="#i-data"/></svg>Feather</span><span><svg><use href="#i-data"/></svg>CSV</span><span><svg><use href="#i-data"/></svg>Excel</span><span><svg><use href="#i-data"/></svg>JSON</span></dd></div>
+        <div class="kind-data"><dt>Data</dt><dd><span><svg><use href="#i-data"/></svg>Stata</span><span><svg><use href="#i-data"/></svg>SAS</span><span><svg><use href="#i-data"/></svg>SPSS</span><span><svg><use href="#i-data"/></svg>R</span><span><svg><use href="#i-data"/></svg>Parquet</span><span><svg><use href="#i-data"/></svg>Feather</span><span><svg><use href="#i-data"/></svg>CSV</span><span><svg><use href="#i-data"/></svg>Excel</span><span><svg><use href="#i-data"/></svg>JSON</span></dd></div>
         <div class="kind-code"><dt>Code</dt><dd><span><svg><use href="#i-code"/></svg>Stata</span><span><svg><use href="#i-code"/></svg>Python</span><span><svg><use href="#i-code"/></svg>R</span><span><svg><use href="#i-code"/></svg>Julia</span><span><svg><use href="#i-code"/></svg>SQL</span><span><svg><use href="#i-code"/></svg>SAS</span><span><svg><use href="#i-code"/></svg>MATLAB</span><span><svg><use href="#i-code"/></svg>Jupyter</span></dd></div>
         <div class="kind-doc"><dt>Writing</dt><dd><span><svg><use href="#i-doc"/></svg>LaTeX</span><span><svg><use href="#i-doc"/></svg>PDF</span><span><svg><use href="#i-doc"/></svg>Quarto</span><span><svg><use href="#i-doc"/></svg>R Markdown</span><span><svg><use href="#i-doc"/></svg>Markdown</span></dd></div>
       </dl>

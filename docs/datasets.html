@@ -80,29 +80,40 @@
 <h2 id="opening-a-dataset">Opening a dataset</h2>
 <p>Click a data file to open it in the grid. These formats open the same way:</p>
 <ul>
-  <li>CSV and TSV, JSON, Parquet and Feather</li>
+  <li>CSV and TSV, JSON, Parquet and Feather, and CSV, TSV and JSON compressed with gzip or zstd (.csv.gz)</li>
   <li>Stata (.dta), SPSS (.sav and .zsav) and SAS (.sas7bdat and .xpt)</li>
+  <li>R (.rds, .RData and .rda): data frames, tibbles and data.tables, matrices and vectors, without R installed</li>
   <li>Excel</li>
 </ul>
-<p>Files with millions of rows open too: the grid fetches only the rows on screen. Stata, SPSS and SAS dates and missing values are read as such. Messy CSV files still open: a column that turns to text halfway down is read as text, and Latin-1 files and files with ragged rows are read with relaxed settings and a note saying so.</p>
+<p>Files with millions of rows open too: the grid fetches only the rows on screen. Stata, SPSS, SAS and R dates and missing values are read as such, and R factors show their labels. An .RData file with several objects shows its largest data frame and names the rest. Messy CSV files still open: a column that turns to text halfway down is read as text, and Latin-1 files and files with ragged rows are read with relaxed settings and a note saying so.</p>
 
 <h2 id="filter-and-sort">Filter and sort</h2>
 <p>Type a SQL condition in the filter box, such as <code>ret &gt; 0.05 AND ticker = 'IBM'</code>, to show only the rows that match. Click a column header to sort.</p>
 
 <h2 id="the-schema-panel">The schema panel</h2>
-<p>The schema panel lists each column's type, missing values, unique count, summary statistics and most common values, and the variable labels of Stata, SPSS and SAS files. <strong>View ▸ Toggle Schema Panel</strong> shows or hides it.</p>
+<p>The schema panel lists each column's type, missing values, unique count, summary statistics and most common values, and the variable labels of Stata, SPSS and SAS files. Statistics are worked out in the background: first, on every processor core, for the file you are looking at, and quietly for the other open files. <strong>View ▸ Toggle Schema Panel</strong> shows or hides it.</p>
 <p>Above the grid, frds lists the scripts that create the dataset and the scripts that use it. Expand a column to see the script lines that mention it.</p>
 
 <h2 id="the-query-tab">The Query tab</h2>
 <p>The Query tab runs DuckDB SQL over the project's files. Name a file or a glob as a table:</p>
 <pre><code>SELECT * FROM 'raw/crsp_*.parquet'</code></pre>
 <p>or join two files to check merge keys before writing the merge in your own code. Right-click a data file and choose to query it to start from that file. The Query tab is for reading and summarising data, one query at a time.</p>
-<p>Queries and filters hold their results in memory, so very large results need enough RAM.</p>
+<h2 id="large-files">Large files</h2>
+<p>Files of 1 GB or more are not loaded. frds reads the rows on screen straight from the file, so they open at once and scroll to any row, using little memory. A CSV's rows are counted in the background, and the count shows as an estimate until then. Filters and sorts read the whole file when you ask for them, and write their results to a temporary file. The size is set in <strong>Settings ▸ Datasets</strong>. R and Excel files are always loaded.</p>
+<p>Statistics of Stata, SAS, SPSS and Feather files are worked out the way SAS's own <code>PROC MEANS</code> does: one pass over the file, read in order (the fastest way for any disk, a hard disk above all) and decoded on every core, each keeping a small summary of every column, merged at the end. On a hard disk, the disk sets the pace. Nothing is copied or loaded. Quartiles and distinct counts are close estimates; the rest are exact.</p>
+<p>For example, on a 20-thread Windows PC with an SSD:</p>
+<ul>
+  <li>A 47 GB SAS dataset of 33 million rows and 163 columns opens in 0.03 s, and any row is a millisecond away.</li>
+  <li>A 16 GB CSV of 200 million rows opens in 0.15 s, using 70 MB of memory. Any row is a millisecond away; all 200 million are counted in 5 s.</li>
+  <li>A 2.7 GB SAS dataset of 2 million rows and 160 columns shows the statistics of every column in 3 s.</li>
+  <li>Filtering a 1.5 GB Stata dataset takes a fraction of a second, and sorting its 40 million rows 3 s, once it has been read for the first such request.</li>
+</ul>
+<p>Queries, and filters of files small enough to load, hold their results in memory, so very large results need enough RAM.</p>
 
     </article>
     <nav class="pager" aria-label="Previous and next page"><a class="prev" href="/docs/search.html"><small>Previous</small>Search</a><a class="next" href="/docs/lineage.html"><small>Next</small>Lineage and go to definition</a></nav>
   </main>
-  <aside class="docs-toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#opening-a-dataset">Opening a dataset</a></li><li><a href="#filter-and-sort">Filter and sort</a></li><li><a href="#the-schema-panel">The schema panel</a></li><li><a href="#the-query-tab">The Query tab</a></li></ul></aside>
+  <aside class="docs-toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#opening-a-dataset">Opening a dataset</a></li><li><a href="#filter-and-sort">Filter and sort</a></li><li><a href="#the-schema-panel">The schema panel</a></li><li><a href="#the-query-tab">The Query tab</a></li><li><a href="#large-files">Large files</a></li></ul></aside>
 </div>
 
 <footer class="site-footer">

@@ -347,7 +347,15 @@
       > h2 { grid-column: 1; grid-row: 2 / span 2; margin-block: 0.9rem 0; }
       > p:not(.eyebrow) { grid-column: 2; grid-row: 2; font-size: 1.15rem; margin-block-start: 0.9rem; }
       > :is(ul, pre, dl) { grid-column: 2; grid-row: 3; margin-block-start: 1.25rem; }
+      > .speed { grid-row: 4; }
     }
+  }
+  /* A few measured numbers under a feature's ticks. */
+  .speed {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 1.25rem;
+    margin-block-start: 1.75rem; padding-block-start: 1.25rem; border-block-start: 1px solid var(--rule);
+    dt { font-family: var(--serif); font-size: 2.2rem; font-weight: 600; line-height: 1; letter-spacing: -0.02em; color: var(--accent-display); font-variant-numeric: tabular-nums; }
+    dd { margin-block-start: 0.4rem; color: var(--muted); font-size: 0.95rem; line-height: 1.4; }
   }
   .feature .shot .shot-open { box-shadow: 0 1px 0 #0000000a, 0 30px 70px -30px light-dark(#3b2a1a66, #000000bb); }
   .health { background: var(--card); }
