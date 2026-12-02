@@ -1129,11 +1129,20 @@ button.tag {
 
 .usage {
   display: flex;
-  gap: 12px;
   font-size: 12px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   flex: none;
+}
+
+.usage-value {
+  display: inline-block;
+  text-align: right;
+}
+
+.usage-sep {
+  margin: 0 8px;
+  opacity: 0.5;
 }
 
 .jobs-button.busy {

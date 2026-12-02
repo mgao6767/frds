@@ -87,7 +87,7 @@ pub struct DatasetInfo {
     pub at_least: bool,
 }
 
-#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ColumnStats {
     pub name: String,

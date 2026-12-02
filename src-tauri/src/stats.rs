@@ -1,4 +1,4 @@
-//! Column statistics, worked out in the background and kept.
+//! Column statistics, worked out in the background and kept for the session.
 //!
 //! Every file that is opened gets a job. Jobs run one at a time, the most
 //! recently asked for first, on a DuckDB of their own limited to one thread
@@ -9,9 +9,10 @@
 //! The file being looked at is not left to wait: its job goes first, puts
 //! aside any other that is running, and runs at full speed.
 //!
-//! Results are kept on disk by file, with its size and modification time, so
-//! a file that has not changed shows its statistics at once the next time.
-//! The most common values of a column are kept the same way.
+//! Results are kept in memory with the file's size and modification time,
+//! so going back to a file that has not changed shows its statistics at
+//! once; so are the most common values of a column. Nothing is written to
+//! disk: worked out again, they take seconds even for large files.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -19,7 +20,6 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::UNIX_EPOCH;
 
 use duckdb::{Connection, InterruptHandle};
-use serde::{Deserialize, Serialize};
 
 use crate::engine::{literal, offline_connection, ColumnStats};
 use crate::error::{Error, Result};
@@ -35,7 +35,7 @@ pub enum Source {
 }
 
 /// A file as it was when its statistics were worked out.
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Stamp {
     size: u64,
     modified: u128,
@@ -51,12 +51,10 @@ impl Stamp {
 
 pub type Counts = Vec<(Option<String>, u64)>;
 
-#[derive(Clone, Serialize, Deserialize, Default)]
+#[derive(Clone, Default)]
 struct Entry {
-    path: PathBuf,
     stamp: Option<Stamp>,
     stats: Option<Vec<ColumnStats>>,
-    #[serde(default)]
     counts: HashMap<String, Counts>,
 }
 
@@ -94,8 +92,6 @@ pub struct Stats {
     wake: Condvar,
     /// Kept results, by file.
     cache: Mutex<HashMap<PathBuf, Entry>>,
-    /// Where results are kept between runs; memory only when unset.
-    dir: Mutex<Option<PathBuf>>,
     on_ready: Mutex<Option<OnReady>>,
     /// Where jobs load rows from frds's own readers, removed after each.
     work: PathBuf,
@@ -115,7 +111,6 @@ impl Stats {
             state: Mutex::new(State::default()),
             wake: Condvar::new(),
             cache: Mutex::new(HashMap::new()),
-            dir: Mutex::new(None),
             on_ready: Mutex::new(None),
             work,
         });
@@ -124,47 +119,19 @@ impl Stats {
         s
     }
 
-    /// Keep results in `dir` between runs.
-    pub fn keep_in(&self, dir: PathBuf) {
-        *self.dir.lock().unwrap() = Some(dir);
-    }
-
     pub fn on_ready(&self, f: OnReady) {
         *self.on_ready.lock().unwrap() = Some(f);
     }
 
-    fn file_of(dir: &Path, path: &Path) -> PathBuf {
-        use std::hash::{Hash, Hasher};
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        path.hash(&mut h);
-        dir.join(format!("{:016x}.json", h.finish()))
-    }
-
     /// The kept entry for a file, if it is for the file as it is now.
     fn entry(&self, path: &Path, stamp: Stamp) -> Option<Entry> {
-        let mut cache = self.cache.lock().unwrap();
-        if let Some(e) = cache.get(path) {
-            return (e.stamp == Some(stamp)).then(|| e.clone());
-        }
-        let dir = self.dir.lock().unwrap().clone()?;
-        let e: Entry = serde_json::from_slice(&std::fs::read(Self::file_of(&dir, path)).ok()?).ok()?;
-        if e.path != path {
-            return None;
-        }
-        cache.insert(path.to_path_buf(), e.clone());
-        (e.stamp == Some(stamp)).then_some(e)
+        let cache = self.cache.lock().unwrap();
+        cache.get(path).filter(|e| e.stamp == Some(stamp)).cloned()
     }
 
     fn update(&self, path: &Path, stamp: Stamp, f: impl FnOnce(&mut Entry)) {
-        let mut e = self.entry(path, stamp).unwrap_or_else(|| Entry { path: path.to_path_buf(), stamp: Some(stamp), ..Entry::default() });
+        let mut e = self.entry(path, stamp).unwrap_or_else(|| Entry { stamp: Some(stamp), ..Entry::default() });
         f(&mut e);
-        if let Some(dir) = self.dir.lock().unwrap().clone() {
-            if std::fs::create_dir_all(&dir).is_ok() {
-                if let Ok(json) = serde_json::to_vec(&e) {
-                    let _ = std::fs::write(Self::file_of(&dir, path), json);
-                }
-            }
-        }
         self.cache.lock().unwrap().insert(path.to_path_buf(), e);
     }
 
@@ -470,7 +437,6 @@ mod tests {
     #[test]
     fn works_out_statistics_in_the_background_and_keeps_them() {
         let dir = tempfile::tempdir().unwrap();
-        let keep = dir.path().join("kept");
         let csv = dir.path().join("a.csv");
         std::fs::write(&csv, "permno,ret,name
 1,0.5,x
@@ -483,7 +449,6 @@ mod tests {
         }
         let (tx, rx) = std::sync::mpsc::channel();
         let e = Engine::new(&dir.path().join("spill")).unwrap();
-        e.stats_jobs.keep_in(keep.clone());
         e.stats_jobs.on_ready(Arc::new(move |p: &Path| tx.send(p.to_path_buf()).unwrap()));
         for p in &paths {
             e.open(p).unwrap();
@@ -515,24 +480,22 @@ mod tests {
         // Value counts are kept too.
         let counts = e.value_counts(&csv, "name", 5).unwrap();
 
-        // Another run finds them kept, with no job to run.
-        let e2 = Engine::new(&dir.path().join("spill")).unwrap();
-        e2.stats_jobs.keep_in(keep.clone());
+        // Going back to a file finds them kept, with no job to run.
         for (p, s) in paths.iter().zip(&want) {
-            e2.open(p).unwrap();
-            assert_eq!(e2.background_stats(p).unwrap().as_ref(), Some(s), "{p:?}");
+            e.close(p).unwrap();
+            e.open(p).unwrap();
+            assert_eq!(e.background_stats(p).unwrap().as_ref(), Some(s), "{p:?}");
         }
-        assert_eq!(e2.stats_jobs.counts(&csv, "name"), Some(counts));
-
+        assert_eq!(e.stats_jobs.counts(&csv, "name"), Some(counts));
         // Until the file changes.
         std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::write(&csv, "permno,ret,name
 1,9.5,x
 ").unwrap();
-        e2.open(&csv).unwrap();
-        let s = wait_ready(&e2, &csv);
+        e.open(&csv).unwrap();
+        let s = wait_ready(&e, &csv);
         assert_eq!(s.iter().find(|c| c.name == "ret").unwrap().max.as_deref(), Some("9.5"));
-        assert_eq!(e2.stats_jobs.counts(&csv, "name"), None);
+        assert_eq!(e.stats_jobs.counts(&csv, "name"), None);
     }
 
     /// How much the background job slows paging, and how long it takes, on

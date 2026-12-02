@@ -838,7 +838,6 @@ pub fn run() {
                 notes.note(p).map(|n| format!("{} {}", n.tags.join(" "), n.note)).unwrap_or_default()
             });
             let indexer = indexer::Indexer::start(index.clone(), settings.clone(), note_of, Arc::new(WindowReport(app.handle().clone())));
-            engine.stats_jobs.keep_in(local.join("stats"));
             let ready = app.handle().clone();
             engine.stats_jobs.on_ready(Arc::new(move |path: &Path| {
                 let _ = ready.emit("stats-ready", serde_json::json!({ "path": path }));

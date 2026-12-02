@@ -20,7 +20,7 @@ layout: doc
 <p>Type a SQL condition in the filter box, such as <code>ret &gt; 0.05 AND ticker = 'IBM'</code>, to show only the rows that match. Click a column header to sort.</p>
 
 <h2>The schema panel</h2>
-<p>The schema panel lists each column's type, missing values, unique count, summary statistics and most common values, and the variable labels of Stata, SPSS and SAS files. Statistics are worked out quietly in the background and kept, so a file you open again shows them at once. <strong>View ▸ Toggle Schema Panel</strong> shows or hides it.</p>
+<p>The schema panel lists each column's type, missing values, unique count, summary statistics and most common values, and the variable labels of Stata, SPSS and SAS files. Statistics are worked out in the background: first, on every processor core, for the file you are looking at, and quietly for the other open files. <strong>View ▸ Toggle Schema Panel</strong> shows or hides it.</p>
 <p>Above the grid, frds lists the scripts that create the dataset and the scripts that use it. Expand a column to see the script lines that mention it.</p>
 
 <h2>The Query tab</h2>
@@ -28,5 +28,12 @@ layout: doc
 <pre><code>SELECT * FROM 'raw/crsp_*.parquet'</code></pre>
 <p>or join two files to check merge keys before writing the merge in your own code. Right-click a data file and choose to query it to start from that file. The Query tab is for reading and summarising data, one query at a time.</p>
 <h2>Large files</h2>
-<p>Files of 1 GB or more are not loaded. frds reads the rows on screen straight from the file, so a 16 GB CSV opens in a quarter of a second and scrolls to any row at once, using little memory. A CSV's rows are counted in the background, and the count shows as an estimate until then. Filters and sorts read the whole file when you ask for them, and write their results to a temporary file. Statistics are worked out quietly in the background, as for every file. The size is set in <strong>Settings ▸ Datasets</strong>. R and Excel files are always loaded.</p>
+<p>Files of 1 GB or more are not loaded. frds reads the rows on screen straight from the file, so they open at once and scroll to any row, using little memory. A CSV's rows are counted in the background, and the count shows as an estimate until then. Filters and sorts read the whole file when you ask for them, and write their results to a temporary file. The size is set in <strong>Settings ▸ Datasets</strong>. R and Excel files are always loaded.</p>
+<p>Statistics of Stata, SAS, SPSS and Feather files are worked out the way SAS's own <code>PROC MEANS</code> does: one pass over the file, split into parts read at once on every core, each keeping a small summary of every column, merged at the end. Nothing is copied or loaded. Quartiles and distinct counts are close estimates; the rest are exact.</p>
+<p>For example, on a 20-thread Windows PC with an SSD:</p>
+<ul>
+  <li>A 16 GB CSV of 200 million rows opens in 0.13 s, using 70 MB of memory. Any row is a millisecond away; all 200 million are counted in 5 s.</li>
+  <li>A 2.7 GB SAS dataset of 2 million rows and 160 columns shows the statistics of every column in 3 s.</li>
+  <li>Filtering a 1.5 GB Stata dataset takes a fraction of a second, and sorting its 40 million rows 3 s, once it has been read for the first such request.</li>
+</ul>
 <p>Queries, and filters of files small enough to load, hold their results in memory, so very large results need enough RAM.</p>
