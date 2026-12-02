@@ -618,6 +618,7 @@ export default function App() {
             onCloseProject={closeProject}
             onNewProject={newProject}
             onAddFolder={addFolder}
+            onRescan={() => run("rescan")}
             onRemoveFolder={removeFolder}
             onOpen={(e: Entry, o) => openFile(e.path, o)}
           />
@@ -647,10 +648,8 @@ export default function App() {
           summary={summary}
           progress={progress}
           paused={paused}
-          onRescan={() => run("rescan")}
           onPause={(p) => run(p ? "pause-indexing" : "resume-indexing")}
           onJobFinished={(m) => notify(m)}
-          version={version}
           show={show}
         />
         <Notices notices={notices} onDismiss={(id) => setNotices((x) => x.filter((n) => n.id !== id))} />

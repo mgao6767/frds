@@ -38,6 +38,7 @@ export const files: Translation<typeof en> = {
 
   "files.sidebar.switchProject": "切换项目",
   "files.sidebar.addFolder": "向此项目添加文件夹",
+  "files.sidebar.rescan": "检查项目中所有文件夹的更改（F5）",
   "files.sidebar.folderCount": (_n, count) => `${count} 个文件夹`,
   "files.sidebar.closeProject": "关闭项目",
   "files.sidebar.newProject": "新建项目…",

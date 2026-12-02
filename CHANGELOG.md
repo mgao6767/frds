@@ -17,7 +17,7 @@ frds follows [semantic versioning](https://semver.org). The version is set in `p
 - Light and dark themes, or follow the system.
 - File icons from Material Icon Theme.
 - Search covers every file: names, variables, and the text of scripts, notes, text files and PDFs, ranked with BM25.
-- Background indexing of all of a project's folders, with watching, a periodic rescan, Rescan and Pause.
+- Background indexing of all of a project's folders, with watching, a periodic rescan, Rescan and Pause. Rescan is the ↻ button beside the project's name in the side bar (and Index ▸ Rescan Project, F5); the status bar offers Pause only while indexing runs and Resume while it is paused, and lists running jobs only when there are some.
 - Files that are only in the cloud (OneDrive, Dropbox, iCloud) are marked and left out of indexing; opening one asks first.
 - Plugins: viewers and highlighting ship as plugins that can be updated without reinstalling. Shipped: PDF viewer, syntax highlighting (Stata, SAS, Python, R, SQL, Julia, MATLAB, LaTeX, shell and PowerShell), Markdown, Jupyter notebooks and images.
 - Highlighting uses highlight.js's grammars in place of frds's own rules, so each language is coloured as an established, maintained grammar reads it.

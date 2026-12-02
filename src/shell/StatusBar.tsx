@@ -6,14 +6,14 @@ interface Props {
   summary: Summary | null;
   progress: IndexProgress | null;
   paused: boolean;
-  onRescan: () => void;
   onPause: (paused: boolean) => void;
   onJobFinished: (message: string) => void;
-  version: string;
   show: (path: string) => string;
 }
 
-export default function StatusBar({ summary, progress, paused, onRescan, onPause, onJobFinished, version, show }: Props) {
+/** What the index holds, or what indexing is doing; running jobs and free
+ * disk space. Rescanning is in the side bar and the Index menu. */
+export default function StatusBar({ summary, progress, paused, onPause, onJobFinished, show }: Props) {
   const s = summary;
   return (
     <footer className="status-bar">
@@ -36,16 +36,14 @@ export default function StatusBar({ summary, progress, paused, onRescan, onPause
           <span>{t("app.status.indexing")}</span>
         )}
       </span>
-      <button className="link" onClick={onRescan} title={t("app.status.rescanHint")}>
-        {t("app.status.rescan")}
-      </button>
-      <button className="link" onClick={() => onPause(!paused)}>
-        {paused ? t("app.status.resume") : t("app.status.pause")}
-      </button>
+      {/* Pause only while indexing runs; Resume whenever it is paused. */}
+      {(paused || progress) && (
+        <button className="link" onClick={() => onPause(!paused)}>
+          {paused ? t("app.status.resume") : t("app.status.pause")}
+        </button>
+      )}
       <span className="status-spacer" />
       <JobsIndicator onFinished={onJobFinished} />
-      {/* The product name and version, the same in every language: i18n-ignore-next */}
-      <span className="muted status-version">frds {version}</span>
     </footer>
   );
 }

@@ -49,23 +49,20 @@ export default function JobsIndicator({ onFinished }: Props) {
           {t("app.jobs.free", formatBytes(disk.available))}
         </span>
       )}
-      <button className={`jobs-button${jobs.length ? " busy" : ""}`} onClick={() => setOpen((o) => !o)}>
-        {jobs.length ? t("app.jobs.running", jobs.length) : t("app.jobs.none")}
-      </button>
-      {open && (
+      {/* Only while jobs run: with none, there is nothing to open. */}
+      {jobs.length > 0 && (
+        <button className="jobs-button busy" onClick={() => setOpen((o) => !o)}>
+          {t("app.jobs.running", jobs.length)}
+        </button>
+      )}
+      {open && jobs.length > 0 && (
         <div className="jobs-popover">
-          {jobs.length === 0 ? (
-            <div className="muted">{t("app.jobs.empty")}</div>
-          ) : (
-            jobs.map((j) => (
-              <div key={j.pid} className="job">
-                <strong>{j.program}</strong> {j.script ? show(j.script) : ""}
-                <div className="muted">
-                  {t("app.jobs.detail", elapsed(j.started), formatBytes(j.memory), j.pid)}
-                </div>
-              </div>
-            ))
-          )}
+          {jobs.map((j) => (
+            <div key={j.pid} className="job">
+              <strong>{j.program}</strong> {j.script ? show(j.script) : ""}
+              <div className="muted">{t("app.jobs.detail", elapsed(j.started), formatBytes(j.memory), j.pid)}</div>
+            </div>
+          ))}
         </div>
       )}
     </div>

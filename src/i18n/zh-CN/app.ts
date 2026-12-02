@@ -68,8 +68,6 @@ export const app: Translation<typeof en> = {
   "app.status.papers": (n) => `${formatNumber(n)} 篇论文`,
   "app.status.cloud": (n) => `☁ ${formatNumber(n)} 个仅在云端的文件`,
   "app.status.indexing": "正在索引…",
-  "app.status.rescanHint": "检查项目中所有文件夹的更改（F5）",
-  "app.status.rescan": "重新扫描",
   "app.status.pause": "暂停",
   "app.status.resume": "继续",
 
@@ -115,8 +113,6 @@ export const app: Translation<typeof en> = {
   "app.jobs.diskHint": (free, total) => `可用 ${free}，共 ${total}`,
   "app.jobs.free": (free) => `可用 ${free}`,
   "app.jobs.running": (n) => `${formatNumber(n)} 个任务正在运行`,
-  "app.jobs.none": "没有任务",
-  "app.jobs.empty": "此文件夹中没有正在运行的 Python、Stata、R 或 Julia 进程。从这里启动的任务会自动显示，完成时 frds 会通知你。",
   "app.jobs.elapsed": (h, m, sec) => (h ? `${h} 小时 ${m} 分` : m ? `${m} 分 ${sec} 秒` : `${sec} 秒`),
   "app.jobs.detail": (elapsed, memory, pid) => `已运行 ${elapsed} · 内存 ${memory} · pid ${pid}`,
 };

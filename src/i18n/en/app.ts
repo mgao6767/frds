@@ -70,8 +70,6 @@ export const app = {
   "app.status.papers": (n: number) => `${formatNumber(n)} paper${s(n)}`,
   "app.status.cloud": (n: number) => `☁ ${formatNumber(n)} only in the cloud`,
   "app.status.indexing": "Indexing…",
-  "app.status.rescanHint": "Look for changes in every folder of the project (F5)",
-  "app.status.rescan": "Rescan",
   "app.status.pause": "Pause",
   "app.status.resume": "Resume",
 
@@ -117,9 +115,6 @@ export const app = {
   "app.jobs.diskHint": (free: string, total: string) => `${free} free of ${total}`,
   "app.jobs.free": (free: string) => `${free} free`,
   "app.jobs.running": (n: number) => `${formatNumber(n)} job${s(n)} running`,
-  "app.jobs.none": "No jobs",
-  "app.jobs.empty":
-    "No Python, Stata, R or Julia process is working in this folder. Jobs started from here appear automatically, and frds tells you when they finish.",
   "app.jobs.elapsed": (h: number, m: number, sec: number) => (h ? `${h}h ${m}m` : m ? `${m}m ${sec}s` : `${sec}s`),
   "app.jobs.detail": (elapsed: string, memory: string, pid: number) => `running ${elapsed} · ${memory} memory · pid ${pid}`,
 };

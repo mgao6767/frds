@@ -19,6 +19,7 @@ interface Props {
   onNewProject: () => void;
   onCloseProject: () => void;
   onAddFolder: () => void;
+  onRescan: () => void;
   onRemoveFolder: (path: string) => void;
   onOpen: (entry: Entry, opts: { preview: boolean }) => void;
 }
@@ -35,6 +36,9 @@ export default function Sidebar(p: Props) {
       <div className="project-header">
         <button className="project-name" onClick={() => setMenu((m) => !m)} title={t("files.sidebar.switchProject")}>
           {project.name} <span className="muted">▾</span>
+        </button>
+        <button className="icon-button" onClick={p.onRescan} title={t("files.sidebar.rescan")}>
+          ↻
         </button>
         <button className="icon-button" onClick={p.onAddFolder} title={t("files.sidebar.addFolder")}>
           +
