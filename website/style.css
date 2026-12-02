@@ -313,7 +313,6 @@
     display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap;
     padding: 0.6rem 0.9rem; border-block-end: 1px solid var(--rule); background: var(--card); font-size: 0.82rem;
     .hf-title { font-weight: 650; color: var(--ink); span { font-weight: 400; color: var(--muted); } }
-    .hf-hint { color: var(--muted); }
   }
   .hf-caption {
     padding: 0.65rem 0.9rem; border-block-start: 1px solid var(--rule); background: var(--card);
@@ -522,7 +521,6 @@
     table { inline-size: 100%; font-size: 1rem; }
     th, td { text-align: start; padding: 0.6rem 0.75rem; border-block-end: 1px solid var(--rule); vertical-align: top; }
     th { color: var(--ink); font-weight: 650; }
-    .callout { padding: 1rem 1.25rem; border-radius: 8px; background: var(--accent-wash); border-inline-start: 3px solid var(--accent); p { color: var(--ink); } }
     .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); margin-block: 2rem; }
     .card {
       padding: 1.25rem 1.35rem; border-radius: var(--radius); border: 1px solid var(--rule-strong); background: var(--card);

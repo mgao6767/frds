@@ -17,9 +17,9 @@
 // _doc.html with the guide's menu, a breadcrumb, the page's contents and the
 // previous and next pages (the order is GUIDE below). `{{shot:name|alt}}`
 // becomes a screenshot from img/<name>-<light|dark>-<1280|2560>.webp that
-// follows the visitor's theme and opens larger when clicked; add `|hero` to
-// load it first. `{{crop:name|alt}}` is a close-up, img/<name>-<theme>-2x.webp,
-// and `{{version}}` is the app's version from package.json.
+// follows the site's theme and opens larger when clicked, `{{crop:name|alt}}`
+// is a close-up from img/<name>-<theme>-2x.webp, and `{{version}}` is the
+// app's version from package.json.
 // Files starting with `_` are not published.
 //
 // Then CNAME is added, and for every page of the old site
@@ -84,10 +84,10 @@ let zooms = 0;
 
 /** A screenshot in the site's theme (light or dark), sized for the screen, that
  * opens larger when clicked. */
-function screenshot(rootPath, name, alt, hero) {
+function screenshot(rootPath, name, alt) {
   const src = (theme, w) => `${rootPath}img/${name}-${theme}-${w}.webp`;
   const set = (theme) => `${src(theme, 1280)} 1280w, ${src(theme, 2560)} 2560w`;
-  const sizes = hero ? "(min-width: 1240px) 1180px, 94vw" : "(min-width: 1240px) 700px, 94vw";
+  const sizes = "(min-width: 1240px) 1180px, 94vw";
   const a = escapeHtml(alt);
   const id = `zoom-${name}-${++zooms}`;
   const loading = 'loading="lazy" decoding="async"';
@@ -161,7 +161,7 @@ function render(file, rel) {
   const pageDir = "/" + rel.split(/[\\/]/).slice(0, -1).map((p) => p + "/").join("");
   const { meta } = page;
   let body = page.body
-    .replace(/\{\{shot:([\w-]+)\|([^|}]*)(\|hero)?\}\}/g, (_, name, alt, hero) => screenshot(rootPath, name, alt, !!hero))
+    .replace(/\{\{shot:([\w-]+)\|([^|}]*)\}\}/g, (_, name, alt) => screenshot(rootPath, name, alt))
     .replace(/\{\{crop:([\w-]+)\|([^|}]*)\}\}/g, (_, name, alt) => crop(rootPath, name, alt))
     .replace(/\{\{version\}\}/g, VERSION);
   if (meta.layout === "doc") body = guidePage(body, rel.split(/[\\/]/).pop().replace(/\.html$/, ""));
