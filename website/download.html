@@ -18,6 +18,16 @@ bodyClass: subpage
       <h1>Download <em>frds</em></h1>
       <p class="lede">Free, for Windows, macOS and Linux. Open a project folder and see how everything in it connects.</p>
 
+      {{^released}}
+      <div class="dl-card">
+        <p class="dl-detected">Coming soon</p>
+        <h2>The first release is on its way.</h2>
+        <p>frds Lite will be free for Windows, macOS and Linux. To hear when it is out, watch the project on GitHub and choose <em>Custom ▸ Releases</em>.</p>
+        <a class="button ink large" href="https://github.com/mgao6767/frds">Watch on GitHub</a>
+        <p class="dl-alt"><a href="docs/">Read the guide</a><a href="https://github.com/mgao6767/frds/blob/main/CHANGELOG.md">What's in it</a></p>
+      </div>
+      {{/released}}
+      {{#released}}
       <!-- One of these shows, for the visitor's computer. Windows is the default. -->
       <div class="dl-card" data-for="windows">
         <p class="dl-detected" hidden>For your Windows PC</p>
@@ -52,6 +62,7 @@ bodyClass: subpage
         <p>Open this page on your computer to download it.</p>
         <button class="button ink large dl-copy-link" type="button">Copy the link</button>
       </div>
+      {{/released}}
     </div>
 
     <figure class="dl-shot">
@@ -127,7 +138,7 @@ bodyClass: subpage
       : null;
     const os = new URLSearchParams(location.search).get("os") || detected;
     if (!os) return;
-    for (const card of document.querySelectorAll(".dl-card")) {
+    for (const card of document.querySelectorAll(".dl-card[data-for]")) {
       card.hidden = card.dataset.for !== os;
       card.querySelector(".dl-detected")?.removeAttribute("hidden");
     }

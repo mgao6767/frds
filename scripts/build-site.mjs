@@ -19,7 +19,9 @@
 // becomes a screenshot from img/<name>-<light|dark>-<1280|2560>.webp that
 // follows the site's theme and opens larger when clicked, `{{crop:name|alt}}`
 // is a close-up from img/<name>-<theme>-2x.webp, and `{{version}}` is the
-// app's version from package.json.
+// app's version from package.json. `{{#released}}…{{/released}}` is kept only
+// once that version is released (RELEASED below), `{{^released}}…{{/released}}`
+// only before; before, links to release downloads also become "Coming soon".
 // Files starting with `_` are not published.
 //
 // Then CNAME is added, and for every page of the old site
@@ -46,6 +48,22 @@ const out = resolve(args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "
 
 // The app's version, for the download links: release v<version> must be published.
 const VERSION = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
+// Set to true once release v<VERSION> is published on GitHub, so the download
+// page links to its files; until then downloads say "Coming soon".
+const RELEASED = false;
+
+// Keeps or drops the released and not-yet-released parts of a page, and
+// before a release turns links to its files into "Coming soon".
+function releaseState(html) {
+  html = html
+    .replace(/\{\{#released\}\}([\s\S]*?)\{\{\/released\}\}/g, (_, inner) => (RELEASED ? inner : ""))
+    .replace(/\{\{\^released\}\}([\s\S]*?)\{\{\/released\}\}/g, (_, inner) => (RELEASED ? "" : inner));
+  if (RELEASED) return html;
+  return html.replace(
+    /<a ([^>]*)href="https:\/\/github\.com\/mgao6767\/frds\/releases\/download\/[^"]*"([^>]*)>([\s\S]*?)<\/a>/g,
+    (_, before, after, inner) => (/class="[^"]*\bbutton\b/.test(before + after) ? `<span class="soon">Coming soon</span>` : `<span>${inner}</span>`),
+  );
+}
 
 // Files in website/ that are used to build the site but not published.
 const NOT_PUBLISHED = new Set(["legacy-paths.txt"]);
@@ -164,6 +182,7 @@ function render(file, rel) {
     .replace(/\{\{shot:([\w-]+)\|([^|}]*)\}\}/g, (_, name, alt) => screenshot(rootPath, name, alt))
     .replace(/\{\{crop:([\w-]+)\|([^|}]*)\}\}/g, (_, name, alt) => crop(rootPath, name, alt))
     .replace(/\{\{version\}\}/g, VERSION);
+  body = releaseState(body);
   if (meta.layout === "doc") body = guidePage(body, rel.split(/[\\/]/).pop().replace(/\.html$/, ""));
   const title = meta.layout === "doc" && !/frds/.test(meta.title) ? `${meta.title} · frds guide` : meta.title;
   return absolute(fill(
