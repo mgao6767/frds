@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Background, Controls, Edge, MarkerType, Node, ReactFlow } from "@xyflow/react";
+import { Background, Controls, Edge, FitViewOptions, MarkerType, Node, ReactFlow, useNodesInitialized, useReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import {
   ColumnLineage,
@@ -94,6 +94,21 @@ function layoutUnlinked(
   const pos = new Map<string, { x: number; y: number }>();
   ids.forEach((id, i) => pos.set(id, { x: left + (i % across) * COLUMN, y: top + ROW * 0.75 + Math.floor(i / across) * ROW }));
   return { label: { x: left, y: top }, pos };
+}
+
+/** Fit the view to some of its nodes once they are measured, after React
+ * Flow's own first fit (which fits them all). */
+function FitOnce({ options }: { options: FitViewOptions }) {
+  const flow = useReactFlow();
+  const ready = useNodesInitialized();
+  const done = useRef(false);
+  useEffect(() => {
+    if (!ready || done.current) return;
+    done.current = true;
+    const timer = setTimeout(() => flow.fitView(options), 0);
+    return () => clearTimeout(timer);
+  }, [ready, flow, options]);
+  return null;
 }
 
 /** Nodes reachable from `start` in one direction, at most `steps` away (0: any). */
@@ -357,6 +372,14 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
     return { nodes, edges };
   }, [shown, unlinked, selected, downstream, upstream, show]);
 
+  // Open on the linked files and the heading of the rest, when there are
+  // both: fitting hundreds of unlinked files too would make the flow unreadable.
+  const fitOptions = useMemo((): FitViewOptions => {
+    if (!unlinked.length || nodes.length <= unlinked.length + 1) return { maxZoom: 1 };
+    const alone = new Set(unlinked.map((n) => n.id));
+    return { maxZoom: 1, nodes: nodes.filter((n) => !alone.has(n.id)).map((n) => ({ id: n.id })) };
+  }, [nodes, unlinked]);
+
   if (error) return <div className="message error">{error}</div>;
   if (!graph) return <div className="message">{t("lineage.building")}</div>;
 
@@ -411,7 +434,6 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
               nodes={nodes}
               edges={edges}
               fitView
-              // One file on its own would otherwise fill the pane.
               fitViewOptions={{ maxZoom: 1 }}
               minZoom={0.1}
               nodesConnectable={false}
@@ -424,7 +446,9 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
               proOptions={{ hideAttribution: true }}
             >
               <Background gap={24} size={1} />
-              <Controls showInteractive={false} />
+              <Controls showInteractive={false} fitViewOptions={{ maxZoom: 1 }} />
+              {/* maxZoom: one file on its own would otherwise fill the pane. */}
+              <FitOnce options={fitOptions} />
             </ReactFlow>
           )}
           {lonely && <div className="lineage-note">{t("lineage.fileAlone", fileName(lonely))}</div>}
