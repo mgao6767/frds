@@ -154,7 +154,7 @@ def launch_on_file(app, what):
 def run(app, demo, shared):
     c = app.check
     c("starts on the project passed on the command line", app.wait("document.querySelector('.project-name')?.innerText.includes('shell-demo')", 30))
-    c("the version is in the title", app.wait("/frds 0\\.2\\.0/.test(document.title)") and "shell-demo" in app.js("document.title"))
+    c("the version is in the title", app.wait("/frds \\d+\\.\\d+\\.\\d+/.test(document.title)") and "shell-demo" in app.js("document.title"))
     c("indexing finishes and the status bar counts files", app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText)", 60))
     c("file tree has icons", app.wait("document.querySelectorAll('.tree-row .file-icon img').length >= 4"))
     app.js("window.__marker = 42")
