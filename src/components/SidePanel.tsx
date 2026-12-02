@@ -46,7 +46,9 @@ export default function SidePanel({ className, name, width = 320, children }: { 
   };
 
   return (
-    <aside className={`${className} side-panel`} style={{ width: w }}>
+    // A width remembered from a wider window or a single pane must still leave
+    // room for the view beside it.
+    <aside className={`${className} side-panel`} style={{ width: w, maxWidth: "calc(100% - 240px)" }}>
       <div className="side-panel-handle" onPointerDown={drag} onDoubleClick={() => setW(width)} title={t("common.dragToResize")} />
       {children}
     </aside>

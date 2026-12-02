@@ -111,6 +111,8 @@ export default function App() {
     if (settings.theme === "system") delete root.dataset.theme;
     else root.dataset.theme = settings.theme;
     root.style.setProperty("--font-size", `${settings.fontSize}px`);
+    // Read by the app's and the plugins' styles for code and text.
+    root.toggleAttribute("data-wrap", settings.wrapLines);
     // The title bar and menus follow through the backend (set_settings).
     notifyThemeChanged();
   }, [settings]);

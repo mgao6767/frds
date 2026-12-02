@@ -16,6 +16,8 @@ export const settings = {
   "settings.textSizeHint": "Also Ctrl + and Ctrl −",
   "settings.fileIcons": "File icons",
   "settings.fileIconsHint": "Icons from Material Icon Theme (MIT licence)",
+  "settings.wrapLines": "Wrap long lines",
+  "settings.wrapLinesHint": "In scripts, text files and code blocks. Off, long lines scroll sideways.",
   "settings.showHidden": "Show hidden files",
   "settings.showHiddenHint": "Files and folders whose names start with a dot",
 

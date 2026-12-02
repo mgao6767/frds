@@ -162,6 +162,9 @@ export default function SettingsView({ settings, onChange, version, section }: P
         <Row label={t("settings.fileIcons")} hint={t("settings.fileIconsHint")}>
           <input type="checkbox" checked={settings.fileIcons} onChange={(e) => set("fileIcons", e.target.checked)} />
         </Row>
+        <Row label={t("settings.wrapLines")} hint={t("settings.wrapLinesHint")}>
+          <input type="checkbox" checked={settings.wrapLines} onChange={(e) => set("wrapLines", e.target.checked)} />
+        </Row>
         <Row label={t("settings.showHidden")} hint={t("settings.showHiddenHint")}>
           <input
             type="checkbox"

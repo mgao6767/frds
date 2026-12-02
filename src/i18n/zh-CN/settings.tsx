@@ -17,6 +17,8 @@ export const settings: Translation<typeof en> = {
   "settings.textSizeHint": "也可用 Ctrl + 和 Ctrl − 调整",
   "settings.fileIcons": "文件图标",
   "settings.fileIconsHint": "图标来自 Material Icon Theme（MIT 许可）",
+  "settings.wrapLines": "长行自动换行",
+  "settings.wrapLinesHint": "适用于脚本、文本文件和代码块。关闭时，长行可横向滚动。",
   "settings.showHidden": "显示隐藏文件",
   "settings.showHiddenHint": "名称以点开头的文件和文件夹",
 

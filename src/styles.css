@@ -402,6 +402,17 @@ button.link {
   white-space: pre;
 }
 
+/* Settings ▸ Wrap long lines; .fx-code is the plugins' code blocks. */
+:root[data-wrap] .text-view .line,
+:root[data-wrap] .fx-code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+:root[data-wrap] .text-view .line-text {
+  min-width: 0;
+}
+
 .text-view .lineno {
   display: inline-block;
   min-width: 48px;
@@ -1300,6 +1311,9 @@ button.primary.small {
 .viewer-body {
   flex: 1;
   min-height: 0;
+  /* Without this a long unwrapped line widens the view past the window and
+     pushes the panel beside it out of sight. */
+  min-width: 0;
   position: relative;
   display: flex;
   flex-direction: column;

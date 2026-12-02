@@ -129,7 +129,7 @@ export function markWords(root: HTMLElement, words: string[]): number {
 
 export const PROSE_CSS = `
 mark.fx-find { background: color-mix(in srgb, var(--accent) 35%, transparent); color: inherit; border-radius: 2px; }
-.fx-prose { padding: 16px 28px 40px; line-height: 1.55; color: var(--fg); user-select: text; }
+.fx-prose { padding: 16px 28px 40px; line-height: 1.55; color: var(--fg); user-select: text; overflow-wrap: break-word; }
 .fx-prose h1, .fx-prose h2 { border-bottom: 1px solid var(--border); padding-bottom: 4px; }
 .fx-prose code { font-family: ui-monospace, Consolas, monospace; font-size: 0.92em; background: var(--bg-alt); padding: 1px 4px; border-radius: 4px; }
 .fx-prose table { border-collapse: collapse; }
