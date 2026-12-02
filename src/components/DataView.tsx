@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { closeDataset, DatasetInfo, Entry, errorMessage, formatBytes, onDatasetCounted, openDataset, viewDataset } from "../api";
+import { closeDataset, DatasetInfo, Entry, errorMessage, formatBytes, onDatasetCounted, openDataset, stopWork, viewDataset } from "../api";
 import { formatNumber, t } from "../i18n";
 import Grid, { Sort } from "./Grid";
 import SchemaPanel from "./SchemaPanel";
@@ -26,6 +26,10 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
   const [sort, setSort] = useState<Sort | null>(null);
   const [viewError, setViewError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The latest filter and sort asked for, which may still be running: a
+  // second click on a header goes on from it, and replaces it.
+  const asked = useRef(0);
+  const wanted = useRef<{ filter: string; sort: Sort | null } | null>(null);
   const viewKey = useRef<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const path = entry.path;
@@ -82,10 +86,16 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
     [],
   );
 
+  // Only the latest request counts: the backend stops one still running
+  // when the next begins, and an earlier result, if it comes, is dropped.
   const apply = async (nextFilter: string, nextSort: Sort | null) => {
+    const mine = ++asked.current;
     setViewError(null);
     const old = viewKey.current;
     if (!nextFilter.trim() && !nextSort) {
+      if (busy) stopWork(path, "view").catch(() => {});
+      wanted.current = null;
+      setBusy(false);
       setView(null);
       setApplied("");
       setSort(null);
@@ -93,26 +103,43 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
       if (old) closeDataset(old).catch(() => {});
       return;
     }
+    wanted.current = { filter: nextFilter.trim(), sort: nextSort };
     setBusy(true);
     try {
       const v = await viewDataset(path, nextFilter.trim() || null, nextSort?.column ?? null, nextSort?.descending ?? false);
+      if (mine !== asked.current) {
+        closeDataset(v.path).catch(() => {});
+        return;
+      }
       viewKey.current = v.path;
       setView(v);
       setApplied(nextFilter.trim());
       setSort(nextSort);
       if (old) closeDataset(old).catch(() => {});
     } catch (e) {
-      setViewError(errorMessage(e));
+      if (mine === asked.current) setViewError(errorMessage(e));
     } finally {
-      setBusy(false);
+      if (mine === asked.current) {
+        wanted.current = null;
+        setBusy(false);
+      }
     }
   };
 
+  const stop = () => {
+    asked.current++;
+    wanted.current = null;
+    setBusy(false);
+    stopWork(path, "view").catch(() => {});
+  };
+
   const onHeaderClick = (column: string) => {
-    // Ascending, then descending, then unsorted.
+    // Ascending, then descending, then unsorted, going on from a sort still
+    // running if there is one.
+    const current = wanted.current ? wanted.current.sort : sort;
     const next: Sort | null =
-      sort?.column !== column ? { column, descending: false } : !sort.descending ? { column, descending: true } : null;
-    apply(applied, next);
+      current?.column !== column ? { column, descending: false } : !current.descending ? { column, descending: true } : null;
+    apply(wanted.current ? wanted.current.filter : applied, next);
   };
 
   if (error) return <div className="message error">{error}</div>;
@@ -159,8 +186,13 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
           spellCheck={false}
         />
         <button type="submit" disabled={busy}>
-          {busy ? t("data.filtering") : t("data.filter")}
+          {busy ? (wanted.current?.filter ? t("data.filtering") : t("data.sorting")) : t("data.filter")}
         </button>
+        {busy && (
+          <button type="button" className="link" onClick={stop}>
+            {t("data.stop")}
+          </button>
+        )}
         {(applied || sort) && (
           <button
             type="button"
@@ -176,7 +208,7 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
       </form>
       {viewError && <div className="banner error">{viewError}</div>}
       <div className="data-body">
-        <Grid key={shown.path} info={shown} sort={sort} onHeaderClick={onHeaderClick} find={find} />
+        <Grid key={shown.path} info={shown} sort={busy ? (wanted.current?.sort ?? null) : sort} onHeaderClick={onHeaderClick} find={find} />
         {showSchema && <SchemaPanel info={info} onOpenScript={onOpenScript} find={find} />}
       </div>
     </div>

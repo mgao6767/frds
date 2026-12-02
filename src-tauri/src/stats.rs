@@ -6,6 +6,9 @@
 //! for both processor and disk. They keep out of the way of the grid,
 //! searching and whatever else the computer is doing.
 //!
+//! The file being looked at is not left to wait: its job goes first, puts
+//! aside any other that is running, and runs at full speed.
+//!
 //! Results are kept on disk by file, with its size and modification time, so
 //! a file that has not changed shows its statistics at once the next time.
 //! The most common values of a column are kept the same way.
@@ -57,10 +60,13 @@ struct Entry {
     counts: HashMap<String, Counts>,
 }
 
+#[derive(Clone)]
 struct Job {
     path: PathBuf,
     stamp: Stamp,
     source: Source,
+    /// Someone is waiting for it: run at full speed.
+    urgent: bool,
 }
 
 #[derive(Default)]
@@ -68,11 +74,17 @@ struct State {
     queue: VecDeque<Job>,
     /// The file being worked on and how to stop it.
     current: Option<(PathBuf, Arc<InterruptHandle>)>,
+    /// The running job, to start again.
+    running: Option<Job>,
     /// Why a file's statistics could not be worked out, until it changes.
     failed: HashMap<PathBuf, (Stamp, String)>,
     /// The running job's file was closed: an interrupt stops a query, but
     /// not rows being loaded, so the job checks this between the two.
     stop: bool,
+    /// The running job was put aside for an urgent one, to run again later.
+    put_aside: bool,
+    /// Whether the running job is urgent.
+    urgent: bool,
 }
 
 pub type OnReady = Arc<dyn Fn(&Path) + Send + Sync>;
@@ -167,7 +179,7 @@ impl Stats {
             return;
         }
         s.queue.retain(|j| j.path != path);
-        s.queue.push_front(Job { path: path.to_path_buf(), stamp, source });
+        s.queue.push_front(Job { path: path.to_path_buf(), stamp, source, urgent: false });
         drop(s);
         self.wake.notify_one();
     }
@@ -190,6 +202,38 @@ impl Stats {
             s.queue.push_front(job);
         }
         Known::Pending
+    }
+
+    /// Run the job for `path` next, at full speed, putting aside a quiet job
+    /// that is running for another file.
+    pub fn hurry(&self, path: &Path) {
+        let mut s = self.state.lock().unwrap();
+        if s.urgent {
+            return;
+        }
+        let mine = s.current.as_ref().is_some_and(|(p, _)| p == path);
+        let job = if mine {
+            // Its own job is running quietly: start it again at full speed.
+            s.running.clone()
+        } else {
+            s.queue.iter().position(|j| j.path == path).and_then(|i| s.queue.remove(i))
+        };
+        let Some(job) = job else { return };
+        s.queue.push_front(Job { urgent: true, ..job });
+        if s.current.is_some() {
+            s.stop = true;
+            s.put_aside = !mine;
+            if let Some((_, h)) = &s.current {
+                h.interrupt();
+            }
+        }
+    }
+
+    /// Keep statistics worked out elsewhere, dropping the file's job.
+    pub fn keep(&self, path: &Path, stats: &[ColumnStats]) {
+        let Some(stamp) = Stamp::of(path) else { return };
+        self.cancel(path);
+        self.update(path, stamp, |e| e.stats = Some(stats.to_vec()));
     }
 
     /// Kept most common values of a column.
@@ -242,14 +286,22 @@ impl Stats {
             {
                 let mut s = self.state.lock().unwrap();
                 s.current = Some((job.path.clone(), conn.interrupt_handle()));
+                s.running = Some(job.clone());
                 s.stop = false;
+                s.put_aside = false;
+                s.urgent = job.urgent;
             }
+            pace(&conn, job.urgent);
             let result = self.work_out(&conn, &job);
             let stopped = {
                 let mut s = self.state.lock().unwrap();
                 s.current = None;
+                s.running = None;
                 // A job stopped because its file closed is simply dropped.
                 let stopped = s.stop || result.as_ref().is_err_and(|e| e.to_string().contains("nterrupt"));
+                if stopped && s.put_aside && !s.queue.iter().any(|j| j.path == job.path) {
+                    s.queue.push_back(Job { urgent: false, ..job.clone() });
+                }
                 if let (Err(e), false) = (&result, stopped) {
                     s.failed.insert(job.path.clone(), (job.stamp, e.to_string()));
                 }
@@ -292,6 +344,19 @@ impl Stats {
     }
 }
 
+/// Full speed for a job someone waits for; otherwise one thread at
+/// background priority.
+fn pace(conn: &Connection, urgent: bool) {
+    let threads = if urgent { std::thread::available_parallelism().map_or(4, |n| n.get()) } else { 1 };
+    let memory = if urgent { "2GB" } else { "512MB" };
+    let _ = conn.execute_batch(&format!("SET threads = {threads}; SET memory_limit = '{memory}';"));
+    if urgent {
+        normal_priority();
+    } else {
+        background_priority();
+    }
+}
+
 /// A DuckDB of its own: one thread, a little memory, spilling to `work`.
 fn quiet_connection(work: &Path) -> Result<Connection> {
     let conn = offline_connection()?;
@@ -326,7 +391,8 @@ impl Stats {
         };
         remove();
         conn.execute_batch(&format!("ATTACH {} AS frds_stats; USE frds_stats;", literal(&file.to_string_lossy())))?;
-        let result = crate::rows::load(conn, "t", &job.path).and_then(|_| {
+        let stop = || self.state.lock().unwrap().stop;
+        let result = crate::rows::load_until(conn, "t", &job.path, &stop).and_then(|_| {
             if self.state.lock().unwrap().stop {
                 return Err(Error::Other("Interrupted".into()));
             }
@@ -378,10 +444,24 @@ pub fn in_background() -> bool {
     BACKGROUND.with(|b| b.get())
 }
 
+/// Undo `background_priority`.
+pub fn normal_priority() {
+    if !BACKGROUND.with(|b| b.replace(false)) {
+        return;
+    }
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_END};
+        SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
+    }
+}
+
 /// Run this thread at background priority: on Windows the processor, disk
 /// and memory all give way to other work.
 pub fn background_priority() {
-    BACKGROUND.with(|b| b.set(true));
+    if BACKGROUND.with(|b| b.replace(true)) {
+        return;
+    }
     #[cfg(windows)]
     unsafe {
         use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
@@ -423,9 +503,12 @@ mod tests {
         let e = Engine::new(&dir.path().join("spill")).unwrap();
         e.stats_jobs.keep_in(keep.clone());
         e.stats_jobs.on_ready(Arc::new(move |p: &Path| tx.send(p.to_path_buf()).unwrap()));
-        let mut want = Vec::new();
         for p in &paths {
             e.open(p).unwrap();
+        }
+        e.stats_jobs.idle();
+        let mut want = Vec::new();
+        for p in &paths {
             let s = wait_ready(&e, p);
             assert_eq!(s, e.stats(p).unwrap(), "{p:?}: the same as worked out at once");
             want.push(s);
@@ -493,6 +576,69 @@ mod tests {
         println!("job done {} ms after open; page median {} us during ({} pages), {} us after", job.as_millis(), median(&mut during), during.len(), median(&mut after));
     }
 
+    fn big_csv(dir: &Path, name: &str, rows: usize) -> std::path::PathBuf {
+        let p = dir.join(name);
+        let mut text = String::from("a,b,c
+");
+        for i in 0..rows {
+            text.push_str(&format!("{i},{},{}
+", i * 7 % 1000, i % 13));
+        }
+        std::fs::write(&p, text).unwrap();
+        p
+    }
+
+    #[test]
+    fn the_file_being_looked_at_goes_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = big_csv(dir.path(), "first.csv", 3_000_000);
+        let second = big_csv(dir.path(), "second.csv", 200_000);
+        let e = Engine::new(&dir.path().join("spill")).unwrap();
+        e.set_large_bytes(1);
+        let (tx, rx) = std::sync::mpsc::channel();
+        e.stats_jobs.on_ready(Arc::new(move |p: &Path| tx.send(p.to_path_buf()).unwrap()));
+        e.open(&first).unwrap();
+        e.stats_jobs.wait_running(&first);
+        e.open(&second).unwrap();
+        // Looking at the second puts the first, running quietly, aside.
+        assert!(e.background_stats(&second).unwrap().is_none());
+        assert_eq!(rx.recv().unwrap(), second);
+        assert!(e.background_stats(&second).unwrap().is_some());
+        // The first is worked out afterwards all the same.
+        assert_eq!(rx.recv().unwrap(), first);
+        assert!(e.background_stats(&first).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_loaded_file_being_looked_at_is_summarized_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = big_csv(dir.path(), "small.csv", 100_000);
+        let e = Engine::new(&dir.path().join("spill")).unwrap();
+        e.open(&p).unwrap();
+        let s = e.background_stats(&p).unwrap().expect("at once");
+        assert_eq!(s.len(), 3);
+        e.stats_jobs.idle();
+        assert_eq!(e.background_stats(&p).unwrap(), Some(s), "kept");
+    }
+
+    #[test]
+    fn a_new_sort_stops_the_one_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = big_csv(dir.path(), "sort.csv", 3_000_000);
+        let e = Arc::new(Engine::new(&dir.path().join("spill")).unwrap());
+        e.set_large_bytes(1);
+        e.open(&p).unwrap();
+        let (e2, p2) = (e.clone(), p.clone());
+        let slow = std::thread::spawn(move || e2.view(&p2, None, Some(("b", true))));
+        while e.busy_with(&p).is_empty() {
+            std::thread::yield_now();
+        }
+        let quick = e.view(&p, Some("a = 5"), None).unwrap();
+        assert_eq!(quick.row_count, 1);
+        let r = slow.join().unwrap();
+        assert!(r.as_ref().is_err_and(|e| e.to_string().contains("nterrupt")), "{:?}", r.map(|i| i.row_count));
+    }
+
     #[test]
     fn closing_a_file_stops_its_job() {
         let dir = tempfile::tempdir().unwrap();
@@ -505,6 +651,7 @@ mod tests {
         }
         std::fs::write(&csv, text).unwrap();
         let e = Engine::new(&dir.path().join("spill")).unwrap();
+        e.set_large_bytes(1);
         e.open(&csv).unwrap();
         e.stats_jobs.wait_running(&csv);
         e.close(&csv).unwrap();

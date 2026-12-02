@@ -27,6 +27,8 @@ export const data = {
     "Filter rows, e.g. ret > 0.05. Click a column header to sort. Both read the whole file, which takes a while for a file this size.",
   "data.filter": "Filter",
   "data.filtering": "Filtering…",
+  "data.sorting": "Sorting…",
+  "data.stop": "Stop",
   "data.clear": "Clear",
   "data.noColumns": "No columns.",
 
@@ -41,7 +43,8 @@ export const data = {
 
   // Value counts.
   "data.countingValues": "Counting values…",
-  "data.countValuesLarge": "Count values (reads the whole file)",
+  "data.showMostCommon": "Show most common values",
+  "data.mostCommonLargeHint": "counting them reads the whole file",
   "data.mostCommon": "Most common values",
   /** `percent` is already written with one decimal. */
   "data.countTitle": (rows: string, percent: string) => `${rows} rows (${percent}%)`,

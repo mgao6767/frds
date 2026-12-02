@@ -141,7 +141,12 @@ export const readRows = (path: string, offset: number, limit: number) => invoke<
  * (`onStatsReady` says when it has). */
 export const columnStats = (path: string) => invoke<ColumnStats[] | null>("column_stats", { path });
 export const onStatsReady = (f: (path: string) => void) => listen<{ path: string }>("stats-ready", (e) => f(e.payload.path));
-export const valueCounts = (path: string, column: string) => invoke<[string | null, number][]>("value_counts", { path, column });
+/** The most common values of a column. With `keptOnly`, only ones counted
+ * before (null if none), without counting. */
+export const valueCounts = (path: string, column: string, keptOnly = false) =>
+  invoke<[string | null, number][] | null>("value_counts", { path, column, keptOnly });
+/** Stop a filter or sort ("view"), or a count of values ("counts"), running on a file. */
+export const stopWork = (path: string, task: "view" | "counts") => invoke<void>("stop_work", { path, task });
 export const closeDataset = (path: string) => invoke<void>("close_dataset", { path });
 export const viewDataset = (path: string, filter: string | null, sort: string | null, descending: boolean) =>
   invoke<DatasetInfo>("view_dataset", { path, filter, sort, descending });

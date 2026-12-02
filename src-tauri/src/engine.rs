@@ -204,19 +204,46 @@ fn sniff(conn: &Connection, path: &Path, format: Format, options: &str) -> Resul
     }))
 }
 
+/// Work running on an open file: its kind, how to interrupt its query, and
+/// a flag that it was stopped.
+type Running = (Task, Arc<InterruptHandle>, Arc<std::sync::atomic::AtomicBool>);
+
+/// Kinds of work on an open file, which can be stopped on their own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Task {
+    /// A filter or sort.
+    View,
+    /// Counting a column's values.
+    Counts,
+    Stats,
+}
+
 /// A connection doing work on an open file; see `Engine::work`.
 struct Work<'a> {
     engine: &'a Engine,
     path: PathBuf,
     handle: Arc<InterruptHandle>,
+    /// Set when the work is stopped, which an interrupt alone misses if
+    /// its query has not started yet.
+    stopped: Arc<std::sync::atomic::AtomicBool>,
     conn: Connection,
+}
+
+impl Work<'_> {
+    fn check(&self) -> Result<()> {
+        if self.stopped.load(Ordering::Relaxed) {
+            return Err(Error::Other("Interrupted".into()));
+        }
+        Ok(())
+    }
 }
 
 impl Drop for Work<'_> {
     fn drop(&mut self) {
         let mut busy = self.engine.busy.lock().unwrap();
         if let Some(v) = busy.get_mut(&self.path) {
-            v.retain(|h| !Arc::ptr_eq(h, &self.handle));
+            v.retain(|(_, h, _)| !Arc::ptr_eq(h, &self.handle));
             if v.is_empty() {
                 busy.remove(&self.path);
             }
@@ -276,7 +303,7 @@ pub struct Engine {
     next_id: Mutex<u64>,
     spill: PathBuf,
     /// Queries running on each open file, to stop when it is closed.
-    busy: Mutex<HashMap<PathBuf, Vec<Arc<InterruptHandle>>>>,
+    busy: Mutex<HashMap<PathBuf, Vec<Running>>>,
     /// Files of at least this many bytes are read a page at a time.
     large_bytes: AtomicU64,
     on_counted: Mutex<Option<OnCounted>>,
@@ -592,11 +619,12 @@ impl Engine {
 
     /// A connection for work on an open file, stopped if the file is closed
     /// before it ends.
-    fn work(&self, path: &Path) -> Result<Work<'_>> {
+    fn work(&self, path: &Path, task: Task) -> Result<Work<'_>> {
         let conn = self.connection()?;
         let handle = conn.interrupt_handle();
-        self.busy.lock().unwrap().entry(path.to_path_buf()).or_default().push(handle.clone());
-        Ok(Work { engine: self, path: path.to_path_buf(), handle, conn })
+        let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.busy.lock().unwrap().entry(path.to_path_buf()).or_default().push((task, handle.clone(), stopped.clone()));
+        Ok(Work { engine: self, path: path.to_path_buf(), handle, stopped, conn })
     }
 
     /// A connection to the shared database for use on the current thread.
@@ -965,6 +993,8 @@ impl Engine {
         sort: Option<(&str, bool)>,
         allow: &dyn Fn(&Path) -> Result<()>,
     ) -> Result<DatasetInfo> {
+        // A new filter or sort replaces one still running.
+        self.stop(path, Task::View);
         self.whole(path, |relation, info| self.view_of(path, relation, info, filter, sort, allow))
     }
 
@@ -984,7 +1014,7 @@ impl Engine {
         if let Some((col, desc)) = sort {
             sql.push_str(&format!(" ORDER BY {} {} NULLS LAST", ident(col), if desc { "DESC" } else { "ASC" }));
         }
-        let work = self.work(path)?;
+        let work = self.work(path, Task::View)?;
         let conn = &work.conn;
         // A filter is about this file's rows: it may not read other files,
         // which it would look for in a folder of DuckDB's choosing.
@@ -1001,6 +1031,7 @@ impl Engine {
             allow(Path::new(name))?;
         }
         // The rows of a large file may not fit in memory: they go to a file.
+        work.check()?;
         let mut out = self.store_result_in(conn, &sql, info.format, info.large)?;
         out.file_size = info.file_size;
         Ok(out)
@@ -1137,9 +1168,14 @@ impl Engine {
         Ok(counts)
     }
 
+    /// A column's most common values, if they have been counted before.
+    pub fn kept_value_counts(&self, path: &Path, column: &str) -> Option<Vec<(Option<String>, u64)>> {
+        self.stats_jobs.counts(path, column)
+    }
+
     fn value_counts_of(&self, path: &Path, column: &str, limit: u64) -> Result<Vec<(Option<String>, u64)>> {
         self.whole(path, |relation, _| {
-            let work = self.work(path)?;
+            let work = self.work(path, Task::Counts)?;
             let conn = &work.conn;
             let c = ident(column);
             let mut stmt = conn.prepare(&format!(
@@ -1153,23 +1189,56 @@ impl Engine {
     /// Statistics worked out now, at full speed, on the app's own DuckDB.
     pub fn stats(&self, path: &Path) -> Result<Vec<ColumnStats>> {
         self.whole(path, |relation, _| {
-            let work = self.work(path)?;
+            let work = self.work(path, Task::Stats)?;
             crate::stats::summarize(&work.conn, relation)
         })
     }
 
-    /// A file's statistics if the background job has them, `None` while it
-    /// works them out (it says so through `Stats::on_ready`). Statistics of
-    /// a query result are worked out now.
+    /// The statistics of a file being looked at. Kept ones come at once. A
+    /// file small enough to be loaded is summarized now, at full speed, on
+    /// the rows already in memory (a fraction of a second for millions of
+    /// rows), and kept. A large file's background job goes ahead of the
+    /// others and runs at full speed; `None` until it is done (it says so
+    /// through `Stats::on_ready`). Statistics of a query result are worked
+    /// out now.
     pub fn background_stats(&self, path: &Path) -> Result<Option<Vec<ColumnStats>>> {
-        let file = self.opened.lock().unwrap().get(path).map(|o| o.stats.is_some()).ok_or_else(|| Error::NotOpen(path.display().to_string()))?;
+        let (file, large) = self
+            .opened
+            .lock()
+            .unwrap()
+            .get(path)
+            .map(|o| (o.stats.is_some(), o.large.is_some()))
+            .ok_or_else(|| Error::NotOpen(path.display().to_string()))?;
         if !file {
             return self.stats(path).map(Some);
         }
         match self.stats_jobs.get(path) {
             crate::stats::Known::Ready(s) => Ok(Some(s)),
             crate::stats::Known::Failed(e) => Err(Error::Other(e)),
-            crate::stats::Known::Pending => Ok(None),
+            crate::stats::Known::Pending if !large => {
+                let s = self.stats(path)?;
+                self.stats_jobs.keep(path, &s);
+                Ok(Some(s))
+            }
+            crate::stats::Known::Pending => {
+                self.stats_jobs.hurry(path);
+                Ok(None)
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub fn busy_with(&self, path: &Path) -> Vec<Task> {
+        self.busy.lock().unwrap().get(path).map(|v| v.iter().map(|(t, _, _)| *t).collect()).unwrap_or_default()
+    }
+
+    /// Stop work of one kind running on an open file.
+    pub fn stop(&self, path: &Path, task: Task) {
+        if let Some(running) = self.busy.lock().unwrap().get(path) {
+            for (_, h, stopped) in running.iter().filter(|(t, _, _)| *t == task) {
+                stopped.store(true, Ordering::Relaxed);
+                h.interrupt();
+            }
         }
     }
 
@@ -1177,7 +1246,8 @@ impl Engine {
     pub fn close(&self, path: &Path) -> Result<()> {
         self.stats_jobs.cancel(path);
         if let Some(running) = self.busy.lock().unwrap().remove(path) {
-            for h in running {
+            for (_, h, stopped) in running {
+                stopped.store(true, Ordering::Relaxed);
                 h.interrupt();
             }
         }

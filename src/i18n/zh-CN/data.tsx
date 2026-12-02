@@ -20,6 +20,8 @@ export const data: Translation<typeof en> = {
   "data.filterPlaceholderLarge": "筛选行，例如 ret > 0.05。点击列标题排序。两者都会读取整个文件，文件这么大需要一些时间。",
   "data.filter": "筛选",
   "data.filtering": "正在筛选…",
+  "data.sorting": "正在排序…",
+  "data.stop": "停止",
   "data.clear": "清除",
   "data.noColumns": "没有列。",
 
@@ -31,7 +33,8 @@ export const data: Translation<typeof en> = {
   "data.stat": (name) => STATS[name],
 
   "data.countingValues": "正在统计值…",
-  "data.countValuesLarge": "统计取值（读取整个文件）",
+  "data.showMostCommon": "显示最常见的值",
+  "data.mostCommonLargeHint": "统计需要读取整个文件",
   "data.mostCommon": "最常见的值",
   "data.countTitle": (rows, percent) => `${rows} 行（${percent}%）`,
   "data.missingValue": "缺失",

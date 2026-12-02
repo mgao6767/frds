@@ -357,14 +357,23 @@ async fn column_stats(state: AppState<'_>, path: PathBuf) -> Result<Option<Vec<C
 }
 
 #[tauri::command]
-async fn value_counts(state: AppState<'_>, path: PathBuf, column: String) -> Result<Vec<(Option<String>, u64)>> {
+async fn value_counts(state: AppState<'_>, path: PathBuf, column: String, kept_only: Option<bool>) -> Result<Option<stats::Counts>> {
     let s = state.inner().clone();
     blocking(move || {
+        if kept_only.unwrap_or(false) {
+            return Ok(s.engine.kept_value_counts(&path, &column));
+        }
         s.gate_in_place(&path)?;
-        let e = &s.engine;
-        e.value_counts(&path, &column, 20)
+        s.engine.value_counts(&path, &column, 20).map(Some)
     })
     .await
+}
+
+/// Stop a filter or sort, or a count of values, running on an open file.
+#[tauri::command]
+async fn stop_work(state: AppState<'_>, path: PathBuf, task: engine::Task) -> Result<()> {
+    state.engine.stop(&path, task);
+    Ok(())
 }
 
 #[tauri::command]
@@ -874,6 +883,7 @@ pub fn run() {
             read_rows,
             column_stats,
             value_counts,
+            stop_work,
             close_dataset,
             view_dataset,
             run_query,

@@ -334,6 +334,11 @@ pub struct Loaded {
 /// Load every row of `path` into a new table. The file is read on a thread
 /// of its own while this one writes the table, a batch of rows at a time.
 pub fn load(conn: &Connection, table: &str, path: &Path) -> Result<Loaded> {
+    load_until(conn, table, path, &|| false)
+}
+
+/// `load`, giving up between batches once `stop` says so.
+pub fn load_until(conn: &Connection, table: &str, path: &Path, stop: &dyn Fn() -> bool) -> Result<Loaded> {
     if loadable(path).is_none() {
         return Err(Error::Unsupported(path.display().to_string()));
     }
@@ -358,6 +363,7 @@ pub fn load(conn: &Connection, table: &str, path: &Path) -> Result<Loaded> {
                         create_table(conn, table, &columns)?;
                         appender = Some(conn.appender(table)?);
                     }
+                    Message::Batch(_) if stop() => return Err(Error::Other("Interrupted".into())),
                     Message::Batch(batch) => {
                         appender.as_mut().ok_or_else(|| Error::Other("columns not set".into()))?.append_record_batch(batch)?;
                     }
