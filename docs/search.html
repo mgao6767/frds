@@ -1,9 +1,20 @@
 <!doctype html>
-<html lang="en" data-palette="ivy">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<script>
+  // The theme the visitor picked, or the system's.
+  (() => {
+    let saved = null;
+    try { saved = localStorage.getItem("frds-theme"); } catch {}
+    const system = matchMedia("(prefers-color-scheme: dark)");
+    const set = () => { document.documentElement.dataset.theme = saved === "light" || saved === "dark" ? saved : system.matches ? "dark" : "light"; };
+    set();
+    system.addEventListener("change", () => { try { saved = localStorage.getItem("frds-theme"); } catch {} set(); });
+  })();
+</script>
 <title>Search · frds guide</title>
 <meta name="description" content="Search names, variables, code, comments, notes and PDFs in frds from one box.">
 <meta property="og:title" content="Search · frds guide">
@@ -24,6 +35,7 @@
       <span class="brand-name">frds</span>
       <span class="brand-full">Financial Research<br>Data Services</span>
     </a>
+    <button class="theme-toggle" type="button" aria-label="Use the light theme" title="Light or dark"><svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8.2 8.2 0 0 1 9.4 4a8.2 8.2 0 1 0 10.6 10.6z"/></svg></button>
     <button class="menu-button" type="button" popovertarget="site-menu" aria-controls="site-menu">
       <span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span>
     </button>
@@ -56,17 +68,13 @@
 <h1>Search</h1>
 <p>Search is one box for everything in the project: file names, the variables and labels of every dataset, and the text of scripts, notebooks, notes, text files and PDFs. Open it with the Search button or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>.</p>
 <figure class="shot"><div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-search-4" aria-label="Enlarge: Search results for leverage, with choices to narrow them by kind, where the word was found and file type."><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/img/search-dark-1280.webp 1280w, /img/search-dark-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw">
-  <img src="/img/search-light-1280.webp" srcset="/img/search-light-1280.webp 1280w, /img/search-light-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw" width="1280" height="800" alt="Search results for leverage, with choices to narrow them by kind, where the word was found and file type." loading="lazy" decoding="async">
-</picture></button>
+<button class="shot-open" type="button" popovertarget="zoom-search-4" aria-label="Enlarge: Search results for leverage, with choices to narrow them by kind, where the word was found and file type."><img class="for-dark" src="/img/search-dark-1280.webp" srcset="/img/search-dark-1280.webp 1280w, /img/search-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="Search results for leverage, with choices to narrow them by kind, where the word was found and file type." loading="lazy" decoding="async">
+<img class="for-light" src="/img/search-light-1280.webp" srcset="/img/search-light-1280.webp 1280w, /img/search-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="Search results for leverage, with choices to narrow them by kind, where the word was found and file type." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
 <div id="zoom-search-4" class="zoom-view" popover>
 <button class="zoom-close" type="button" popovertarget="zoom-search-4" popovertargetaction="hide">Close</button>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/img/search-dark-1280.webp 1280w, /img/search-dark-2560.webp 2560w" sizes="96vw">
-  <img src="/img/search-light-1280.webp" srcset="/img/search-light-1280.webp 1280w, /img/search-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="Search results for leverage, with choices to narrow them by kind, where the word was found and file type." loading="lazy" decoding="async">
-</picture>
+<img class="for-dark" src="/img/search-dark-1280.webp" srcset="/img/search-dark-1280.webp 1280w, /img/search-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="Search results for leverage, with choices to narrow them by kind, where the word was found and file type." loading="lazy" decoding="async">
+<img class="for-light" src="/img/search-light-1280.webp" srcset="/img/search-light-1280.webp 1280w, /img/search-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="Search results for leverage, with choices to narrow them by kind, where the word was found and file type." loading="lazy" decoding="async">
 </div>
 </div></figure>
 
@@ -141,9 +149,21 @@
     </nav>
   </div>
   <div class="wrap footer-base">
-    <p>© 2020–2026 Mingze Gao. frds Lite is open source under the MIT licence.</p>
-    <p>Screenshots show a made-up demo project. All data in them are synthetic.</p>
+    <p>© 2020–2026 <a href="https://mingze-gao.com">Mingze Gao</a></p>
   </div>
 </footer>
+<script>
+  // Light or dark, remembered on this device.
+  const toggle = document.querySelector(".theme-toggle");
+  const label = () => toggle.setAttribute("aria-label", document.documentElement.dataset.theme === "light" ? "Use the dark theme" : "Use the light theme");
+  label();
+  toggle.addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    const apply = () => { document.documentElement.dataset.theme = next; label(); };
+    if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(apply);
+    else apply();
+    try { localStorage.setItem("frds-theme", next); } catch {}
+  });
+</script>
 </body>
 </html>

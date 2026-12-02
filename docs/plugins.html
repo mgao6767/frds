@@ -1,9 +1,20 @@
 <!doctype html>
-<html lang="en" data-palette="ivy">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<script>
+  // The theme the visitor picked, or the system's.
+  (() => {
+    let saved = null;
+    try { saved = localStorage.getItem("frds-theme"); } catch {}
+    const system = matchMedia("(prefers-color-scheme: dark)");
+    const set = () => { document.documentElement.dataset.theme = saved === "light" || saved === "dark" ? saved : system.matches ? "dark" : "light"; };
+    set();
+    system.addEventListener("change", () => { try { saved = localStorage.getItem("frds-theme"); } catch {} set(); });
+  })();
+</script>
 <title>Plugins · frds guide</title>
 <meta name="description" content="Viewers and syntax highlighting in frds are plugins.">
 <meta property="og:title" content="Plugins · frds guide">
@@ -24,6 +35,7 @@
       <span class="brand-name">frds</span>
       <span class="brand-full">Financial Research<br>Data Services</span>
     </a>
+    <button class="theme-toggle" type="button" aria-label="Use the light theme" title="Light or dark"><svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8.2 8.2 0 0 1 9.4 4a8.2 8.2 0 1 0 10.6 10.6z"/></svg></button>
     <button class="menu-button" type="button" popovertarget="site-menu" aria-controls="site-menu">
       <span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span>
     </button>
@@ -125,9 +137,21 @@
     </nav>
   </div>
   <div class="wrap footer-base">
-    <p>© 2020–2026 Mingze Gao. frds Lite is open source under the MIT licence.</p>
-    <p>Screenshots show a made-up demo project. All data in them are synthetic.</p>
+    <p>© 2020–2026 <a href="https://mingze-gao.com">Mingze Gao</a></p>
   </div>
 </footer>
+<script>
+  // Light or dark, remembered on this device.
+  const toggle = document.querySelector(".theme-toggle");
+  const label = () => toggle.setAttribute("aria-label", document.documentElement.dataset.theme === "light" ? "Use the dark theme" : "Use the light theme");
+  label();
+  toggle.addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    const apply = () => { document.documentElement.dataset.theme = next; label(); };
+    if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(apply);
+    else apply();
+    try { localStorage.setItem("frds-theme", next); } catch {}
+  });
+</script>
 </body>
 </html>

@@ -1,9 +1,20 @@
 <!doctype html>
-<html lang="en" data-palette="ivy">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<script>
+  // The theme the visitor picked, or the system's.
+  (() => {
+    let saved = null;
+    try { saved = localStorage.getItem("frds-theme"); } catch {}
+    const system = matchMedia("(prefers-color-scheme: dark)");
+    const set = () => { document.documentElement.dataset.theme = saved === "light" || saved === "dark" ? saved : system.matches ? "dark" : "light"; };
+    set();
+    system.addEventListener("change", () => { try { saved = localStorage.getItem("frds-theme"); } catch {} set(); });
+  })();
+</script>
 <title>frds · Financial Research Data Services</title>
 <meta name="description" content="frds maps the connections in an empirical research project: which scripts make which datasets, which data feeds which table, and where every variable comes from.">
 <meta property="og:title" content="frds · Financial Research Data Services">
@@ -13,7 +24,7 @@
 <link rel="preload" href="/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
-<link rel="preload" as="image" href="/img/search-light-1280.webp" imagesrcset="/img/search-light-1280.webp 1280w, /img/search-light-2560.webp 2560w" imagesizes="(min-width: 1240px) 1180px, 94vw" media="(prefers-color-scheme: light)" fetchpriority="high"><link rel="preload" as="image" href="/img/search-dark-1280.webp" imagesrcset="/img/search-dark-1280.webp 1280w, /img/search-dark-2560.webp 2560w" imagesizes="(min-width: 1240px) 1180px, 94vw" media="(prefers-color-scheme: dark)" fetchpriority="high">
+
 </head>
 <body class="home">
 <a class="skip" href="#main">Skip to content</a>
@@ -24,6 +35,7 @@
       <span class="brand-name">frds</span>
       <span class="brand-full">Financial Research<br>Data Services</span>
     </a>
+    <button class="theme-toggle" type="button" aria-label="Use the light theme" title="Light or dark"><svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8.2 8.2 0 0 1 9.4 4a8.2 8.2 0 1 0 10.6 10.6z"/></svg></button>
     <button class="menu-button" type="button" popovertarget="site-menu" aria-controls="site-menu">
       <span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span>
     </button>
@@ -40,40 +52,28 @@
 <main id="main">
 
 <section class="hero">
-  <div class="wrap">
-    <p class="eyebrow">For empirical researchers</p>
+  <div class="wrap hero-grid">
+    <div class="hero-words">
     <h1>Your research project, <em>understood.</em></h1>
-    <p class="lede">A research project is hundreds of datasets, scripts, tables and drafts that only make sense together. frds maps the connections between them: which script makes which dataset, which data feeds which table, where every variable comes from. Search all of it at once, look inside any file instantly, and hand the project over with confidence.</p>
+    <p class="lede">Datasets, scripts, tables and drafts only make sense together. frds maps how they connect, so you can see where every number comes from, search everything at once and look inside any file instantly.</p>
     <div class="actions">
       <a class="button ink large" href="/download.html">Download frds Lite</a>
       <a class="text-link" href="#questions">See what it answers <span aria-hidden="true">↓</span></a>
     </div>
-    <p class="meta">Free and open source · Windows today, macOS on the way · Runs on your computer, no account</p>
+    </div>
+    <div id="hero-flow" class="hero-flow" role="group" aria-label="A lineage graph of a made-up project: three raw datasets, the scripts that build a panel from them, and the tables, figure and paper that come out of it."></div>
   </div>
-  <figure class="wrap hero-figure">
-    <div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-search-5" aria-label="Enlarge: frds searching a demo project for leverage: two datasets with the variable, four scripts, a table, the paper and a note to a referee, with choices to narrow the results."><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/img/search-dark-1280.webp 1280w, /img/search-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw">
-  <img src="/img/search-light-1280.webp" srcset="/img/search-light-1280.webp 1280w, /img/search-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="frds searching a demo project for leverage: two datasets with the variable, four scripts, a table, the paper and a note to a referee, with choices to narrow the results." fetchpriority="high">
-</picture></button>
-<span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-search-5" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-search-5" popovertargetaction="hide">Close</button>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/img/search-dark-1280.webp 1280w, /img/search-dark-2560.webp 2560w" sizes="96vw">
-  <img src="/img/search-light-1280.webp" srcset="/img/search-light-1280.webp 1280w, /img/search-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="frds searching a demo project for leverage: two datasets with the variable, four scripts, a table, the paper and a note to a referee, with choices to narrow the results." loading="lazy" decoding="async">
-</picture>
-</div>
-</div>
-    <figcaption>One search across a demo project: datasets with the variable, the scripts that build it, the table, the paper and the reply to a referee.</figcaption>
-  </figure>
 </section>
+<script type="module">
+  // The interactive graph is for screens wide enough to show it beside the title.
+  if (matchMedia("(min-width: 760px)").matches) import("/js/hero-flow.js");
+</script>
 
 <section id="questions" class="questions">
   <div class="wrap">
     <header class="section-head">
       <p class="eyebrow">Sound familiar?</p>
-      <h2>The questions every project asks, answered at a glance.</h2>
+      <h2>The questions every project asks, answered <em>at a glance</em>.</h2>
     </header>
     <ol class="question-list">
       <li>
@@ -106,7 +106,7 @@
     <div class="wrap feature-grid">
       <div class="feature-text">
         <p class="eyebrow">Lineage</p>
-        <h2>Trace every result back to its source.</h2>
+        <h2>Trace every result back to its <em>source</em>.</h2>
         <p>frds understands Stata, Python, R, SQL, Julia, notebooks and LaTeX, and links every script to the files it uses and makes. Pick a dataset, a script, a table or a single column, and see what leads to it and everything that depends on it.</p>
         <ul class="ticks">
           <li>“If this changes, 2 scripts and 3 outputs are affected”</li>
@@ -115,17 +115,13 @@
         </ul>
       </div>
       <div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-lineage-6" aria-label="Enlarge: The lineage of a Python script: the two datasets it reads and the panel it writes."><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/img/lineage-dark-1280.webp 1280w, /img/lineage-dark-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw">
-  <img src="/img/lineage-light-1280.webp" srcset="/img/lineage-light-1280.webp 1280w, /img/lineage-light-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw" width="1280" height="800" alt="The lineage of a Python script: the two datasets it reads and the panel it writes." loading="lazy" decoding="async">
-</picture></button>
+<button class="shot-open" type="button" popovertarget="zoom-lineage-6" aria-label="Enlarge: The lineage of a Python script: the two datasets it reads and the panel it writes."><img class="for-dark" src="/img/lineage-dark-1280.webp" srcset="/img/lineage-dark-1280.webp 1280w, /img/lineage-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The lineage of a Python script: the two datasets it reads and the panel it writes." loading="lazy" decoding="async">
+<img class="for-light" src="/img/lineage-light-1280.webp" srcset="/img/lineage-light-1280.webp 1280w, /img/lineage-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The lineage of a Python script: the two datasets it reads and the panel it writes." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
 <div id="zoom-lineage-6" class="zoom-view" popover>
 <button class="zoom-close" type="button" popovertarget="zoom-lineage-6" popovertargetaction="hide">Close</button>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/img/lineage-dark-1280.webp 1280w, /img/lineage-dark-2560.webp 2560w" sizes="96vw">
-  <img src="/img/lineage-light-1280.webp" srcset="/img/lineage-light-1280.webp 1280w, /img/lineage-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The lineage of a Python script: the two datasets it reads and the panel it writes." loading="lazy" decoding="async">
-</picture>
+<img class="for-dark" src="/img/lineage-dark-1280.webp" srcset="/img/lineage-dark-1280.webp 1280w, /img/lineage-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The lineage of a Python script: the two datasets it reads and the panel it writes." loading="lazy" decoding="async">
+<img class="for-light" src="/img/lineage-light-1280.webp" srcset="/img/lineage-light-1280.webp 1280w, /img/lineage-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The lineage of a Python script: the two datasets it reads and the panel it writes." loading="lazy" decoding="async">
 </div>
 </div>
     </div>
@@ -135,7 +131,7 @@
     <div class="wrap feature-grid">
       <div class="feature-text">
         <p class="eyebrow">Project health</p>
-        <h2>Catch problems before a referee does.</h2>
+        <h2>Catch problems <em>before</em> a referee does.</h2>
         <p>Projects grow messy: copies of the same file, variables renamed halfway through, scripts reading files that no longer exist. frds checks the whole project and lists what needs a look.</p>
         <dl class="checks">
           <dt>Possible duplicates</dt><dd>Datasets with the same variables, rows and size: the same data saved twice.</dd>
@@ -145,10 +141,8 @@
         </dl>
       </div>
       <figure class="health-figure">
-        <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/img/health-dark-2x.webp">
-  <img src="/img/health-light-2x.webp" width="319" height="540" alt="The project panel in frds listing broken links, orphan datasets, possible duplicates and the same variable under different names." loading="lazy" decoding="async">
-</picture>
+        <img class="for-dark" src="/img/health-dark-2x.webp" width="319" height="540" alt="The project panel in frds listing broken links, orphan datasets, possible duplicates and the same variable under different names." loading="lazy" decoding="async">
+<img class="for-light" src="/img/health-light-2x.webp" width="319" height="540" alt="The project panel in frds listing broken links, orphan datasets, possible duplicates and the same variable under different names." loading="lazy" decoding="async">
       </figure>
     </div>
   </section>
@@ -157,7 +151,7 @@
     <div class="wrap feature-grid">
       <div class="feature-text">
         <p class="eyebrow">Search</p>
-        <h2>Search the whole project at once.</h2>
+        <h2>Search the whole project <em>at once</em>.</h2>
         <p>File names, every variable and label in every dataset, the code and comments of every script, your notes, and the text of every PDF, ranked so the best match comes first.</p>
         <ul class="ticks">
           <li>Finds <code>lag</code> inside <code>ret_lag</code>, and the line it is on</li>
@@ -166,17 +160,13 @@
         </ul>
       </div>
       <div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-search-kind-7" aria-label="Enlarge: Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size."><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/img/search-kind-dark-1280.webp 1280w, /img/search-kind-dark-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw">
-  <img src="/img/search-kind-light-1280.webp" srcset="/img/search-kind-light-1280.webp 1280w, /img/search-kind-light-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw" width="1280" height="800" alt="Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size." loading="lazy" decoding="async">
-</picture></button>
+<button class="shot-open" type="button" popovertarget="zoom-search-kind-7" aria-label="Enlarge: Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size."><img class="for-dark" src="/img/search-kind-dark-1280.webp" srcset="/img/search-kind-dark-1280.webp 1280w, /img/search-kind-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size." loading="lazy" decoding="async">
+<img class="for-light" src="/img/search-kind-light-1280.webp" srcset="/img/search-kind-light-1280.webp 1280w, /img/search-kind-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
 <div id="zoom-search-kind-7" class="zoom-view" popover>
 <button class="zoom-close" type="button" popovertarget="zoom-search-kind-7" popovertargetaction="hide">Close</button>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/img/search-kind-dark-1280.webp 1280w, /img/search-kind-dark-2560.webp 2560w" sizes="96vw">
-  <img src="/img/search-kind-light-1280.webp" srcset="/img/search-kind-light-1280.webp 1280w, /img/search-kind-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size." loading="lazy" decoding="async">
-</picture>
+<img class="for-dark" src="/img/search-kind-dark-1280.webp" srcset="/img/search-kind-dark-1280.webp 1280w, /img/search-kind-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size." loading="lazy" decoding="async">
+<img class="for-light" src="/img/search-kind-light-1280.webp" srcset="/img/search-kind-light-1280.webp 1280w, /img/search-kind-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size." loading="lazy" decoding="async">
 </div>
 </div>
     </div>
@@ -186,7 +176,7 @@
     <div class="wrap feature-grid">
       <div class="feature-text">
         <p class="eyebrow">Viewer</p>
-        <h2>Look inside any file, instantly.</h2>
+        <h2>Look inside any file, <em>instantly</em>.</h2>
         <p>Stata, SAS, SPSS, Parquet, Feather, Excel, CSV and JSON open in one grid, millions of rows included, with no statistics package to launch. Variable labels, dates and missing values come through as they should, and PDFs, notebooks, Quarto and LaTeX open right beside them.</p>
         <ul class="ticks">
           <li>Each column's type, missing values, summary statistics and most common values</li>
@@ -195,17 +185,13 @@
         </ul>
       </div>
       <div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-dataset-8" aria-label="Enlarge: A Stata dataset in frds, with variable labels and the statistics of one column in the schema panel."><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/img/dataset-dark-1280.webp 1280w, /img/dataset-dark-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw">
-  <img src="/img/dataset-light-1280.webp" srcset="/img/dataset-light-1280.webp 1280w, /img/dataset-light-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw" width="1280" height="800" alt="A Stata dataset in frds, with variable labels and the statistics of one column in the schema panel." loading="lazy" decoding="async">
-</picture></button>
+<button class="shot-open" type="button" popovertarget="zoom-dataset-8" aria-label="Enlarge: A Stata dataset in frds, with variable labels and the statistics of one column in the schema panel."><img class="for-dark" src="/img/dataset-dark-1280.webp" srcset="/img/dataset-dark-1280.webp 1280w, /img/dataset-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Stata dataset in frds, with variable labels and the statistics of one column in the schema panel." loading="lazy" decoding="async">
+<img class="for-light" src="/img/dataset-light-1280.webp" srcset="/img/dataset-light-1280.webp 1280w, /img/dataset-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Stata dataset in frds, with variable labels and the statistics of one column in the schema panel." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
 <div id="zoom-dataset-8" class="zoom-view" popover>
 <button class="zoom-close" type="button" popovertarget="zoom-dataset-8" popovertargetaction="hide">Close</button>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/img/dataset-dark-1280.webp 1280w, /img/dataset-dark-2560.webp 2560w" sizes="96vw">
-  <img src="/img/dataset-light-1280.webp" srcset="/img/dataset-light-1280.webp 1280w, /img/dataset-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Stata dataset in frds, with variable labels and the statistics of one column in the schema panel." loading="lazy" decoding="async">
-</picture>
+<img class="for-dark" src="/img/dataset-dark-1280.webp" srcset="/img/dataset-dark-1280.webp 1280w, /img/dataset-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Stata dataset in frds, with variable labels and the statistics of one column in the schema panel." loading="lazy" decoding="async">
+<img class="for-light" src="/img/dataset-light-1280.webp" srcset="/img/dataset-light-1280.webp 1280w, /img/dataset-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Stata dataset in frds, with variable labels and the statistics of one column in the schema panel." loading="lazy" decoding="async">
 </div>
 </div>
     </div>
@@ -215,7 +201,7 @@
     <div class="wrap feature-grid">
       <div class="feature-text">
         <p class="eyebrow">Code</p>
-        <h2>Read scripts the way you think about them.</h2>
+        <h2>Read scripts the way you <em>think</em> about them.</h2>
         <p>Every script lists what it reads, what it writes, what it defines and the columns it creates. Ctrl+click a name to go to where it was set, in the same script or another.</p>
         <ul class="ticks">
           <li>Syntax colouring for Stata, SAS, Python, R, SQL, Julia, MATLAB and more</li>
@@ -224,17 +210,13 @@
         </ul>
       </div>
       <div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-script-9" aria-label="Enlarge: A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets."><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/img/script-dark-1280.webp 1280w, /img/script-dark-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw">
-  <img src="/img/script-light-1280.webp" srcset="/img/script-light-1280.webp 1280w, /img/script-light-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw" width="1280" height="800" alt="A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets." loading="lazy" decoding="async">
-</picture></button>
+<button class="shot-open" type="button" popovertarget="zoom-script-9" aria-label="Enlarge: A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets."><img class="for-dark" src="/img/script-dark-1280.webp" srcset="/img/script-dark-1280.webp 1280w, /img/script-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets." loading="lazy" decoding="async">
+<img class="for-light" src="/img/script-light-1280.webp" srcset="/img/script-light-1280.webp 1280w, /img/script-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
 <div id="zoom-script-9" class="zoom-view" popover>
 <button class="zoom-close" type="button" popovertarget="zoom-script-9" popovertargetaction="hide">Close</button>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/img/script-dark-1280.webp 1280w, /img/script-dark-2560.webp 2560w" sizes="96vw">
-  <img src="/img/script-light-1280.webp" srcset="/img/script-light-1280.webp 1280w, /img/script-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets." loading="lazy" decoding="async">
-</picture>
+<img class="for-dark" src="/img/script-dark-1280.webp" srcset="/img/script-dark-1280.webp 1280w, /img/script-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets." loading="lazy" decoding="async">
+<img class="for-light" src="/img/script-light-1280.webp" srcset="/img/script-light-1280.webp 1280w, /img/script-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets." loading="lazy" decoding="async">
 </div>
 </div>
     </div>
@@ -244,7 +226,7 @@
     <div class="wrap feature-grid">
       <div class="feature-text">
         <p class="eyebrow">Query</p>
-        <h2>Ask your data a question in SQL.</h2>
+        <h2>Ask your data a question <em>in SQL</em>.</h2>
         <p>Check merge keys before writing the merge, or summarise a panel without opening a statistics package. DuckDB reads CSV, Parquet and JSON straight from your folders.</p>
 <pre class="code" tabindex="0" role="region" aria-label="An example query"><code><b>SELECT</b> industry, <b>count</b>(*) <b>AS</b> firm_months,
        <b>round</b>(<b>avg</b>(ret), 4) <b>AS</b> mean_ret
@@ -252,17 +234,13 @@
 <b>GROUP BY</b> industry</code></pre>
       </div>
       <div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-query-10" aria-label="Enlarge: The Query tab with the result of a SQL query over a Parquet file."><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/img/query-dark-1280.webp 1280w, /img/query-dark-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw">
-  <img src="/img/query-light-1280.webp" srcset="/img/query-light-1280.webp 1280w, /img/query-light-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw" width="1280" height="800" alt="The Query tab with the result of a SQL query over a Parquet file." loading="lazy" decoding="async">
-</picture></button>
+<button class="shot-open" type="button" popovertarget="zoom-query-10" aria-label="Enlarge: The Query tab with the result of a SQL query over a Parquet file."><img class="for-dark" src="/img/query-dark-1280.webp" srcset="/img/query-dark-1280.webp 1280w, /img/query-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Query tab with the result of a SQL query over a Parquet file." loading="lazy" decoding="async">
+<img class="for-light" src="/img/query-light-1280.webp" srcset="/img/query-light-1280.webp 1280w, /img/query-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Query tab with the result of a SQL query over a Parquet file." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
 <div id="zoom-query-10" class="zoom-view" popover>
 <button class="zoom-close" type="button" popovertarget="zoom-query-10" popovertargetaction="hide">Close</button>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/img/query-dark-1280.webp 1280w, /img/query-dark-2560.webp 2560w" sizes="96vw">
-  <img src="/img/query-light-1280.webp" srcset="/img/query-light-1280.webp 1280w, /img/query-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Query tab with the result of a SQL query over a Parquet file." loading="lazy" decoding="async">
-</picture>
+<img class="for-dark" src="/img/query-dark-1280.webp" srcset="/img/query-dark-1280.webp 1280w, /img/query-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Query tab with the result of a SQL query over a Parquet file." loading="lazy" decoding="async">
+<img class="for-light" src="/img/query-light-1280.webp" srcset="/img/query-light-1280.webp 1280w, /img/query-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Query tab with the result of a SQL query over a Parquet file." loading="lazy" decoding="async">
 </div>
 </div>
     </div>
@@ -272,7 +250,7 @@
     <div class="wrap feature-grid">
       <div class="feature-text">
         <p class="eyebrow">Papers</p>
-        <h2>The paper is part of the project.</h2>
+        <h2>The paper is <em>part of the project</em>.</h2>
         <p>A LaTeX file is linked to the tables, figures and bibliography it includes, so lineage runs from raw data to the PDF. PDFs open with find, notebooks with their saved outputs, and Quarto and Markdown formatted.</p>
         <ul class="ticks">
           <li>PDFs listed with their title, authors and journal</li>
@@ -281,17 +259,13 @@
         </ul>
       </div>
       <div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-latex-11" aria-label="Enlarge: The LaTeX source of a paper in frds, with the tables and figure it includes."><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/img/latex-dark-1280.webp 1280w, /img/latex-dark-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw">
-  <img src="/img/latex-light-1280.webp" srcset="/img/latex-light-1280.webp 1280w, /img/latex-light-2560.webp 2560w" sizes="(min-width: 1240px) 700px, 94vw" width="1280" height="800" alt="The LaTeX source of a paper in frds, with the tables and figure it includes." loading="lazy" decoding="async">
-</picture></button>
+<button class="shot-open" type="button" popovertarget="zoom-latex-11" aria-label="Enlarge: The LaTeX source of a paper in frds, with the tables and figure it includes."><img class="for-dark" src="/img/latex-dark-1280.webp" srcset="/img/latex-dark-1280.webp 1280w, /img/latex-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The LaTeX source of a paper in frds, with the tables and figure it includes." loading="lazy" decoding="async">
+<img class="for-light" src="/img/latex-light-1280.webp" srcset="/img/latex-light-1280.webp 1280w, /img/latex-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The LaTeX source of a paper in frds, with the tables and figure it includes." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
 <div id="zoom-latex-11" class="zoom-view" popover>
 <button class="zoom-close" type="button" popovertarget="zoom-latex-11" popovertargetaction="hide">Close</button>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/img/latex-dark-1280.webp 1280w, /img/latex-dark-2560.webp 2560w" sizes="96vw">
-  <img src="/img/latex-light-1280.webp" srcset="/img/latex-light-1280.webp 1280w, /img/latex-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The LaTeX source of a paper in frds, with the tables and figure it includes." loading="lazy" decoding="async">
-</picture>
+<img class="for-dark" src="/img/latex-dark-1280.webp" srcset="/img/latex-dark-1280.webp 1280w, /img/latex-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The LaTeX source of a paper in frds, with the tables and figure it includes." loading="lazy" decoding="async">
+<img class="for-light" src="/img/latex-light-1280.webp" srcset="/img/latex-light-1280.webp 1280w, /img/latex-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The LaTeX source of a paper in frds, with the tables and figure it includes." loading="lazy" decoding="async">
 </div>
 </div>
     </div>
@@ -303,22 +277,28 @@
   <div class="wrap">
     <header class="section-head">
       <p class="eyebrow">Made for real projects</p>
-      <h2>The details that make it fit how research is done.</h2>
+      <h2>The details that make it fit how research is <em>really</em> done.</h2>
     </header>
     <ul class="more-grid">
       <li><h3>Folders anywhere</h3><p>Code on one drive, data on another, drafts in Dropbox. A project is a set of folders, kept indexed as files change.</p></li>
-      <li><h3>Co-authors' paths</h3><p>Tell frds once what <code>$root</code> means on your computer, and every path built from it resolves.</p></li>
       <li><h3>Big files</h3><p>Millions of rows open instantly: DuckDB reads only the rows on screen.</p></li>
       <li><h3>Cloud-aware</h3><p>Files that OneDrive or Dropbox keep online only are marked, and opening one asks first.</p></li>
       <li><h3>Picks up where you left off</h3><p>Your project and tabs come back when you start frds, or start fresh if you prefer.</p></li>
-      <li><h3>Jobs at a glance</h3><p>Running Stata, Python, R and Julia jobs show in the status bar, with a notification when they finish.</p></li>
       <li><h3>Multilingual by design</h3><p>Every word of the interface is translatable. English and 简体中文 ship today; more languages can be added.</p></li>
       <li><h3>Extensible</h3><p>Viewers and language support are plugins that update without reinstalling, and frds Pro will build on them.</p></li>
-      <li><h3>Open source</h3><p>frds Lite is MIT licensed, with its source on GitHub for anyone to read, build and improve.</p></li>
     </ul>
     <div class="formats">
       <h3>Reads the files of empirical research</h3>
-      <p><span>Stata</span><span>SAS</span><span>SPSS</span><span>Parquet</span><span>Feather</span><span>CSV</span><span>Excel</span><span>JSON</span><span>Python</span><span>R</span><span>Julia</span><span>SQL</span><span>MATLAB</span><span>Jupyter</span><span>Quarto</span><span>LaTeX</span><span>PDF</span></p>
+      <svg class="symbols" aria-hidden="true">
+        <symbol id="i-data" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/></symbol>
+        <symbol id="i-code" viewBox="0 0 24 24"><path d="M8.5 7.5 4 12l4.5 4.5M15.5 7.5 20 12l-4.5 4.5M13.5 5.5l-3 13"/></symbol>
+        <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4 4v13h-11z"/><path d="M13.5 3.5v4h4M9 12h6M9 15.5h6"/></symbol>
+      </svg>
+      <dl class="format-groups">
+        <div class="kind-data"><dt>Data</dt><dd><span><svg><use href="#i-data"/></svg>Stata</span><span><svg><use href="#i-data"/></svg>SAS</span><span><svg><use href="#i-data"/></svg>SPSS</span><span><svg><use href="#i-data"/></svg>Parquet</span><span><svg><use href="#i-data"/></svg>Feather</span><span><svg><use href="#i-data"/></svg>CSV</span><span><svg><use href="#i-data"/></svg>Excel</span><span><svg><use href="#i-data"/></svg>JSON</span></dd></div>
+        <div class="kind-code"><dt>Code</dt><dd><span><svg><use href="#i-code"/></svg>Stata</span><span><svg><use href="#i-code"/></svg>Python</span><span><svg><use href="#i-code"/></svg>R</span><span><svg><use href="#i-code"/></svg>Julia</span><span><svg><use href="#i-code"/></svg>SQL</span><span><svg><use href="#i-code"/></svg>SAS</span><span><svg><use href="#i-code"/></svg>MATLAB</span><span><svg><use href="#i-code"/></svg>Jupyter</span></dd></div>
+        <div class="kind-doc"><dt>Writing</dt><dd><span><svg><use href="#i-doc"/></svg>LaTeX</span><span><svg><use href="#i-doc"/></svg>PDF</span><span><svg><use href="#i-doc"/></svg>Quarto</span><span><svg><use href="#i-doc"/></svg>R Markdown</span><span><svg><use href="#i-doc"/></svg>Markdown</span></dd></div>
+      </dl>
     </div>
   </div>
 </section>
@@ -327,7 +307,7 @@
   <div class="wrap">
     <header class="section-head">
       <p class="eyebrow">Editions</p>
-      <h2>Start with Lite, free. Pro is on the way.</h2>
+      <h2>Start with Lite, <em>free</em>. Pro is on the way.</h2>
     </header>
     <div class="editions-grid">
       <article class="edition">
@@ -390,7 +370,7 @@
 
 <section class="cta">
   <div class="wrap cta-inner">
-    <h2>Open your next project in frds.</h2>
+    <h2>Open your next project in <em>frds</em>.</h2>
     <p>Free, open source, and made for the way empirical research is actually done.</p>
     <div class="actions center">
       <a class="button paper large" href="/download.html">Download frds Lite</a>
@@ -434,9 +414,21 @@
     </nav>
   </div>
   <div class="wrap footer-base">
-    <p>© 2020–2026 Mingze Gao. frds Lite is open source under the MIT licence.</p>
-    <p>Screenshots show a made-up demo project. All data in them are synthetic.</p>
+    <p>© 2020–2026 <a href="https://mingze-gao.com">Mingze Gao</a></p>
   </div>
 </footer>
+<script>
+  // Light or dark, remembered on this device.
+  const toggle = document.querySelector(".theme-toggle");
+  const label = () => toggle.setAttribute("aria-label", document.documentElement.dataset.theme === "light" ? "Use the dark theme" : "Use the light theme");
+  label();
+  toggle.addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    const apply = () => { document.documentElement.dataset.theme = next; label(); };
+    if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(apply);
+    else apply();
+    try { localStorage.setItem("frds-theme", next); } catch {}
+  });
+</script>
 </body>
 </html>
