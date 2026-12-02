@@ -3,7 +3,7 @@
    enlarging screenshots, scroll-driven reveals and cross-document view
    transitions where the browser has them. */
 
-@layer reset, fonts, tokens, base, layout, components, pages, motion;
+@layer reset, flow, fonts, tokens, base, layout, components, pages, motion;
 
 @layer reset {
   *, *::before, *::after { box-sizing: border-box; }
@@ -314,6 +314,62 @@
     }
     .lede { font-size: clamp(1.15rem, 1rem + 0.5vw, 1.4rem); color: var(--ink-soft); max-inline-size: 44rem; line-height: 1.55; }
     .meta { margin-block-start: 1.5rem; color: var(--muted); font-size: 0.95rem; }
+  }
+  /* The title on the left and a live lineage graph on the right. */
+  .hero-flow { display: none; }
+  @media (min-width: 760px) {
+    .hero-flow { display: block; aspect-ratio: 1 / 1.08; max-inline-size: 36rem; margin-block-start: 3rem; }
+  }
+  @media (min-width: 1100px) {
+    .hero-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: clamp(2rem, 4vw, 4rem); align-items: center; }
+    .hero h1 { font-size: clamp(3.4rem, 1rem + 4.4vw, 5.4rem); }
+    .hero-flow { max-inline-size: none; margin-block-start: 0; }
+  }
+  .hero-flow {
+    border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper-deep); overflow: clip;
+    opacity: 0; transition: opacity 0.4s ease;
+    &.is-ready { opacity: 1; }
+    .hf { inline-size: 100%; block-size: 100%; display: flex; flex-direction: column; }
+    .hf-canvas { flex: 1; min-block-size: 0; }
+    .react-flow {
+      --xy-background-color: transparent;
+      --xy-background-pattern-color: var(--rule-strong);
+      --xy-edge-stroke: var(--rule-strong);
+      --xy-edge-stroke-width: 1.4;
+      --xy-attribution-background-color: transparent;
+      font-family: var(--sans);
+    }
+    .react-flow__handle { opacity: 0; pointer-events: none; }
+    .react-flow__node { cursor: grab; &.dragging { cursor: grabbing; } }
+    .react-flow__edge.is-lit path { stroke: var(--accent); stroke-width: 2; }
+    .react-flow__edge.is-lit .react-flow__edge-path { stroke: var(--accent); }
+    .react-flow__edge.is-dimmed { opacity: 0.45; }
+    .react-flow__attribution a { color: var(--muted); }
+  }
+  .hf-node {
+    inline-size: 150px; padding: 0.45rem 0.6rem 0.45rem 0.7rem; border-radius: 7px;
+    background: var(--card); color: var(--ink); border: 1px solid var(--rule-strong); border-inline-start: 4px solid var(--kind);
+    box-shadow: 0 1px 2px light-dark(#0000000d, #00000040);
+    display: grid; gap: 0.1rem; text-align: start;
+    transition: opacity 0.35s ease, box-shadow 0.35s ease, background-color 0.35s ease;
+    &.kind-dataset { --kind: var(--accent); }
+    &.kind-script { --kind: light-dark(#c98a12, #e7b04d); }
+    &.kind-output { --kind: light-dark(#7a5fc0, #a993ea); }
+    .hf-name { font-family: var(--mono); font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hf-note { font-size: 11px; color: var(--muted); white-space: nowrap; }
+    &.is-selected { box-shadow: 0 0 0 2px var(--accent), 0 8px 24px -10px light-dark(#0064c855, #000c); }
+    &.is-upstream, &.is-downstream { background: var(--accent-wash); }
+    &.is-dimmed { opacity: 0.5; }
+  }
+  .hf-bar {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap;
+    padding: 0.6rem 0.9rem; border-block-end: 1px solid var(--rule); background: var(--card); font-size: 0.82rem;
+    .hf-title { font-weight: 650; color: var(--ink); span { font-weight: 400; color: var(--muted); } }
+    .hf-hint { color: var(--muted); }
+  }
+  .hf-caption {
+    padding: 0.65rem 0.9rem; border-block-start: 1px solid var(--rule); background: var(--card);
+    font-size: 0.88rem; color: var(--ink-soft); line-height: 1.4; min-block-size: 3.2em;
   }
   .hero-figure {
     margin-block-start: clamp(3rem, 5vw, 4.5rem); padding-block-end: clamp(4rem, 8vw, 7rem);

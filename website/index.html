@@ -8,7 +8,8 @@ head: <link rel="preload" as="image" href="img/search-light-1280.webp" imagesrcs
 <main id="main">
 
 <section class="hero">
-  <div class="wrap">
+  <div class="wrap hero-grid">
+    <div class="hero-words">
     <p class="eyebrow">For empirical researchers</p>
     <h1>Your research project, <em>understood.</em></h1>
     <p class="lede">A research project is hundreds of datasets, scripts, tables and drafts that only make sense together. frds maps the connections between them: which script makes which dataset, which data feeds which table, where every variable comes from. Search all of it at once, look inside any file instantly, and hand the project over with confidence.</p>
@@ -17,12 +18,18 @@ head: <link rel="preload" as="image" href="img/search-light-1280.webp" imagesrcs
       <a class="text-link" href="#questions">See what it answers <span aria-hidden="true">↓</span></a>
     </div>
     <p class="meta">Free and open source · Windows today, macOS on the way · Runs on your computer, no account</p>
+    </div>
+    <div id="hero-flow" class="hero-flow" role="group" aria-label="A lineage graph of a made-up project: three raw datasets, the scripts that build a panel from them, and the tables, figure and paper that come out of it."></div>
   </div>
   <figure class="wrap hero-figure">
     {{shot:search|frds searching a demo project for leverage: two datasets with the variable, four scripts, a table, the paper and a note to a referee, with choices to narrow the results.|hero}}
     <figcaption>One search across a demo project: datasets with the variable, the scripts that build it, the table, the paper and the reply to a referee.</figcaption>
   </figure>
 </section>
+<script type="module">
+  // The interactive graph is for screens wide enough to show it beside the title.
+  if (matchMedia("(min-width: 760px)").matches) import("/js/hero-flow.js");
+</script>
 
 <section id="questions" class="questions">
   <div class="wrap">

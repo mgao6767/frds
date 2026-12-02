@@ -209,6 +209,28 @@ function build(from, to, top = true) {
   }
 }
 
+/** Bundle the home page's lineage graph (website/_flow) into js/hero-flow.js. */
+async function bundleFlow() {
+  const { build: vite } = await import("vite");
+  const { default: react } = await import("@vitejs/plugin-react");
+  await vite({
+    configFile: false,
+    root,
+    logLevel: "warn",
+    publicDir: false,
+    plugins: [react()],
+    build: {
+      outDir: join(out, "js"),
+      emptyOutDir: false,
+      copyPublicDir: false,
+      rollupOptions: {
+        input: join(site, "_flow", "hero-flow.tsx"),
+        output: { entryFileNames: "hero-flow.js", inlineDynamicImports: true },
+      },
+    },
+  });
+}
+
 // The old site and the new documentation use the same paths.
 function target(path) {
   return PYTHON_DOCS + path;
@@ -244,6 +266,7 @@ for (const entry of readdirSync(out)) {
   if (entry !== ".git") rmSync(join(out, entry), { recursive: true, force: true });
 }
 build(site, out);
+await bundleFlow();
 writeFileSync(join(out, "CNAME"), "frds.io\n");
 if (!existsSync(join(out, ".nojekyll"))) writeFileSync(join(out, ".nojekyll"), "");
 
@@ -269,7 +292,7 @@ console.log(`${legacy.length} old pages listed, ${redirects} redirect pages writ
 if (flag("--serve") !== null) {
   const { createServer } = await import("node:http");
   const port = Number(flag("--serve")) || 4321;
-  const types = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2", ".txt": "text/plain" };
+  const types = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2", ".txt": "text/plain" };
   createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
     let file = join(out, ...path.split("/").filter((p) => p && p !== ".."));

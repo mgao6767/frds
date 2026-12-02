@@ -27,7 +27,7 @@ python -X utf8 e2e/session_test.py src-tauri/target/debug/frds.exe <scratch-fold
 
 `npm run build:plugins && node scripts/highlight-check.mjs` checks the syntax highlighter on a sample of each language.
 
-The website for [frds.io](https://frds.io) is in `website/`. `node scripts/build-site.mjs <folder>` builds it, with redirects from the old Python package pages to their new home; the folder can be a checkout of the `gh-pages` branch, whose `.git` is kept. Add `--serve` to preview it at http://localhost:4321/ (links are absolute from the site root, so open it through a server, not from disk), and `--palette azure|ivy|saffron|oxblood|berry` to try another colour scheme (azure is the default). `python scripts/site-demo.py <folder>` makes the synthetic demo project the screenshots show.
+The website for [frds.io](https://frds.io) is in `website/`. `node scripts/build-site.mjs <folder>` builds it, with redirects from the old Python package pages to their new home; the folder can be a checkout of the `gh-pages` branch, whose `.git` is kept. Add `--serve` to preview it at http://localhost:4321/ (links are absolute from the site root, so open it through a server, not from disk), and `--palette azure|ivy|saffron|oxblood|berry` to try another colour scheme (azure is the default). `python scripts/site-demo.py <folder>` makes the synthetic demo project the screenshots show. The lineage graph beside the home page's title is a small React Flow app in `website/_flow/`; the build bundles it with Vite into `js/hero-flow.js`, and the page loads it only on screens 760px wide or more.
 
 Rust tests:
 
