@@ -2,9 +2,12 @@
 // own copy, so plugins stay independent of each other.
 
 import DOMPurify from "dompurify";
-import { marked } from "marked";
+import { Marked } from "marked";
 import type { Token, ViewerContext } from "../../src/plugins/types";
+import { mathExtension, typeset } from "./math";
 import { CALLOUT, IMAGE, wordsFor } from "./words";
+
+const marked = new Marked({ async: false, gfm: true }, mathExtension);
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -58,10 +61,11 @@ const LANGS: Record<string, string> = {
 
 /**
  * Markdown as safe HTML: scripts, event handlers and remote images are
- * removed, links open nothing inside the app, and code blocks are coloured.
+ * removed, links open nothing inside the app, code blocks are coloured and
+ * maths is typeset.
  */
 export function markdown(ctx: ViewerContext, source: string): DocumentFragment {
-  const html = marked.parse(source, { async: false, gfm: true }) as string;
+  const html = marked.parse(source) as string;
   const clean = DOMPurify.sanitize(html, { FORBID_TAGS: ["style", "form", "input", "iframe"], FORBID_ATTR: ["style"] });
   const tpl = el("template");
   tpl.innerHTML = clean;
@@ -89,6 +93,7 @@ export function markdown(ctx: ViewerContext, source: string): DocumentFragment {
     a.setAttribute("title", a.getAttribute("href") ?? "");
     a.addEventListener("click", (e) => e.preventDefault());
   });
+  typeset(ctx, frag);
   return frag;
 }
 
@@ -103,7 +108,10 @@ export function markWords(root: HTMLElement, words: string[]): number {
   if (!ws.length) return 0;
   const re = new RegExp(ws.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "gi");
   const texts: Text[] = [];
-  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  // Typeset maths is left whole: a mark inside it would break its layout.
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.parentElement?.closest(".fx-math") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  });
   for (let n = walk.nextNode(); n; n = walk.nextNode()) texts.push(n as Text);
   let count = 0;
   for (const t of texts) {

@@ -1,8 +1,8 @@
 {
   "id": "frds.markdown",
   "name": "Markdown viewer",
-  "version": "1.3.1",
-  "description": "Shows Markdown, Quarto and R Markdown files formatted, with coloured code blocks. Code chunks are shown, not run. Built on marked (MIT) and DOMPurify (Apache 2.0).",
+  "version": "1.4.0",
+  "description": "Shows Markdown, Quarto and R Markdown files formatted, with coloured code blocks. Code chunks are shown, not run. Maths is typeset with KaTeX. Built on marked (MIT), DOMPurify (Apache 2.0) and KaTeX (MIT).",
   "main": "index.js",
   "minAppVersion": "3.0.0",
   "contributes": {
@@ -21,6 +21,15 @@
     [
       "node_modules/dompurify/LICENSE",
       "LICENSE-dompurify.txt"
+    ],
+    [
+      "node_modules/katex/LICENSE",
+      "LICENSE-katex.txt"
+    ],
+    [
+      "node_modules/katex/dist/fonts",
+      "katex-fonts",
+      ".woff2"
     ]
   ]
 }
