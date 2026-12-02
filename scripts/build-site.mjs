@@ -26,8 +26,8 @@
 // sends the visitor to the same path in the frds Python package's
 // documentation.
 
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Where the documentation of the frds Python package lives now.
@@ -35,7 +35,15 @@ const PYTHON_DOCS = "https://frds.readthedocs.io/en/latest/";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const site = join(root, "website");
-const out = resolve(process.argv[2] || join(root, "dist-site"));
+// node scripts/build-site.mjs [folder] [--palette name] [--serve [port]]
+const args = process.argv.slice(2);
+const flag = (name) => {
+  const i = args.indexOf(name);
+  return i < 0 ? null : args[i + 1] && !args[i + 1].startsWith("--") ? args[i + 1] : "";
+};
+const out = resolve(args.find((a, i) => !a.startsWith("--") && !["--palette", "--serve"].includes(args[i - 1])) || join(root, "dist-site"));
+// The colour scheme, one of the palettes in website/style.css.
+const PALETTE = flag("--palette") || "ivy";
 
 // Files in website/ that are used to build the site but not published.
 const NOT_PUBLISHED = new Set(["legacy-paths.txt"]);
@@ -148,26 +156,42 @@ function guidePage(body, here) {
 function render(file, rel) {
   const page = parse(readFileSync(file, "utf8"));
   if (!page) return null;
-  const depth = rel.split(/[\\/]/).length - 1;
-  const rootPath = "../".repeat(depth);
+  // Links are absolute from the site's root, so they work however the server
+  // spells the page's address (with or without .html or a trailing slash).
+  const rootPath = "/";
+  const pageDir = "/" + rel.split(/[\\/]/).slice(0, -1).map((p) => p + "/").join("");
   const { meta } = page;
   let body = page.body
     .replace(/\{\{shot:([\w-]+)\|([^|}]*)(\|hero)?\}\}/g, (_, name, alt, hero) => screenshot(rootPath, name, alt, !!hero))
     .replace(/\{\{crop:([\w-]+)\|([^|}]*)\}\}/g, (_, name, alt) => crop(rootPath, name, alt));
   if (meta.layout === "doc") body = guidePage(body, rel.split(/[\\/]/).pop().replace(/\.html$/, ""));
   const title = meta.layout === "doc" && !/frds/.test(meta.title) ? `${meta.title} · frds guide` : meta.title;
-  return fill(
+  return absolute(fill(
     layout,
     {
       title: escapeHtml(title ?? "frds"),
       description: escapeHtml(meta.description ?? ""),
       root: rootPath,
+      palette: PALETTE,
       head: meta.head ?? "",
       bodyClass: escapeHtml([meta.bodyClass, meta.layout === "doc" ? "docs" : ""].filter(Boolean).join(" ")),
       content: body,
     },
     meta.layout === "doc" ? "docs" : meta.nav,
-  );
+  ), pageDir);
+}
+
+/** Make the page's relative links absolute from the site's root. */
+function absolute(html, pageDir) {
+  const fix = (url) => {
+    if (/^(?:[a-z]+:|\/|#|$)/i.test(url)) return url;
+    const u = new URL(url, "https://frds.io" + pageDir);
+    return u.pathname + u.hash;
+  };
+  return html
+    .replace(/\b(href|src)="([^"]*)"/g, (_, attr, url) => `${attr}="${fix(url)}"`)
+    .replace(/\b(srcset|imagesrcset)="([^"]*)"/g, (_, attr, set) =>
+      `${attr}="${set.split(",").map((part) => part.trim().replace(/^\S+/, fix)).join(", ")}"`);
 }
 
 function build(from, to, top = true) {
@@ -240,3 +264,21 @@ for (const path of legacy) {
 
 console.log(`Built ${out}`);
 console.log(`${legacy.length} old pages listed, ${redirects} redirect pages written.`);
+
+// A preview at http://localhost:<port>/, served the way GitHub Pages does.
+if (flag("--serve") !== null) {
+  const { createServer } = await import("node:http");
+  const port = Number(flag("--serve")) || 4321;
+  const types = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2", ".txt": "text/plain" };
+  createServer((req, res) => {
+    const path = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
+    let file = join(out, ...path.split("/").filter((p) => p && p !== ".."));
+    if (existsSync(file) && statSync(file).isDirectory()) {
+      if (!path.endsWith("/")) return res.writeHead(301, { Location: path + "/" }).end();
+      file = join(file, "index.html");
+    }
+    if (!existsSync(file) && existsSync(file + ".html")) file += ".html";
+    if (!existsSync(file)) return res.writeHead(404).end("Not found");
+    res.writeHead(200, { "Content-Type": types[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));
+  }).listen(port, () => console.log(`Preview at http://localhost:${port}/`));
+}

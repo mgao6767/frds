@@ -27,7 +27,7 @@ python -X utf8 e2e/session_test.py src-tauri/target/debug/frds.exe <scratch-fold
 
 `npm run build:plugins && node scripts/highlight-check.mjs` checks the syntax highlighter on a sample of each language.
 
-The website for [frds.io](https://frds.io) is in `website/`. `node scripts/build-site.mjs <folder>` builds it, with redirects from the old Python package pages to their new home. The folder can be a checkout of the `gh-pages` branch: its `.git` is kept.
+The website for [frds.io](https://frds.io) is in `website/`. `node scripts/build-site.mjs <folder>` builds it, with redirects from the old Python package pages to their new home; the folder can be a checkout of the `gh-pages` branch, whose `.git` is kept. Add `--serve` to preview it at http://localhost:4321/ (links are absolute from the site root, so open it through a server, not from disk), and `--palette ivy|saffron|oxblood|berry` to try another colour scheme. `python scripts/site-demo.py <folder>` makes the synthetic demo project the screenshots show.
 
 Rust tests:
 
