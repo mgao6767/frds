@@ -44,7 +44,12 @@ impl<R: Read> Reader<R> {
 }
 
 fn text(b: &[u8]) -> String {
-    String::from_utf8_lossy(b).trim_end_matches([' ', '\0']).to_string()
+    // Trailing spaces and NULs are padding; trimmed before converting, once.
+    let end = b.iter().rposition(|&c| c != b' ' && c != 0).map_or(0, |i| i + 1);
+    match std::str::from_utf8(&b[..end]) {
+        Ok(s) => s.to_owned(),
+        Err(_) => String::from_utf8_lossy(&b[..end]).into_owned(),
+    }
 }
 
 /// One variable record, before long names and very long strings are applied.
@@ -237,7 +242,9 @@ struct Slots<R> {
     r: Reader<R>,
     compressed: bool,
     bias: f64,
-    commands: Vec<u8>,
+    /// The current block of 8 command bytes, and how many are used.
+    commands: [u8; 8],
+    used: usize,
 }
 
 enum Slot {
@@ -258,16 +265,16 @@ impl<R: Read> Slots<R> {
             };
         }
         loop {
-            if self.commands.is_empty() {
-                let mut b = [0u8; 8];
-                match self.r.inner.read_exact(&mut b) {
-                    Ok(()) => {}
+            if self.used == 8 {
+                match self.r.inner.read_exact(&mut self.commands) {
+                    Ok(()) => self.used = 0,
                     Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(Slot::End),
                     Err(e) => return Err(e.into()),
                 }
-                self.commands = b.iter().rev().copied().collect();
             }
-            match self.commands.pop().unwrap() {
+            let command = self.commands[self.used];
+            self.used += 1;
+            match command {
                 0 => continue,
                 252 => return Ok(Slot::End),
                 253 => {
@@ -332,11 +339,11 @@ pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
     if h.compressed_z || h.compression == 2 {
         let code = zsav_bytecode(&mut r)?;
         let little = r.little;
-        let slots = Slots { r: Reader { inner: std::io::Cursor::new(code), little }, compressed: true, bias: h.bias, commands: Vec::new() };
+        let slots = Slots { r: Reader { inner: std::io::Cursor::new(code), little }, compressed: true, bias: h.bias, commands: [0; 8], used: 8 };
         return read_rows(&h, slots, little, sink);
     }
     let little = r.little;
-    let slots = Slots { r, compressed: h.compression == 1, bias: h.bias, commands: Vec::new() };
+    let slots = Slots { r, compressed: h.compression == 1, bias: h.bias, commands: [0; 8], used: 8 };
     read_rows(&h, slots, little, sink)
 }
 
@@ -345,6 +352,9 @@ fn read_rows<R: Read>(h: &Header, mut slots: Slots<R>, little: bool, sink: &mut 
     let columns: Vec<(String, ColType)> = h.vars.iter().map(|v| v.name.clone()).zip(kinds.iter().copied()).collect();
     sink.columns(&columns)?;
     let mut values = Vec::with_capacity(h.vars.len());
+    // Reused for every string, so a row allocates only the strings it keeps.
+    let mut bytes = Vec::new();
+    let mut seg = Vec::new();
     'rows: loop {
         values.clear();
         for (v, kind) in h.vars.iter().zip(&kinds) {
@@ -367,9 +377,9 @@ fn read_rows<R: Read>(h: &Header, mut slots: Slots<R>, little: bool, sink: &mut 
             } else {
                 // Very long strings are split over several segments.
                 let last = v.segments.len() - 1;
-                let mut bytes = Vec::new();
+                bytes.clear();
                 for (i, &n) in v.segments.iter().enumerate() {
-                    let mut seg = Vec::with_capacity(n * 8);
+                    seg.clear();
                     for _ in 0..n {
                         match slots.next()? {
                             Slot::End => break 'rows,
@@ -385,7 +395,7 @@ fn read_rows<R: Read>(h: &Header, mut slots: Slots<R>, little: bool, sink: &mut 
                             seg.truncate(252);
                         }
                     }
-                    bytes.extend(seg);
+                    bytes.extend_from_slice(&seg);
                 }
                 values.push(Value::Text(text(&bytes)));
             }

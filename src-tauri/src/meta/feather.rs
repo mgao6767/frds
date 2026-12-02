@@ -4,16 +4,13 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
 
-use arrow_array::cast::AsArray;
-use arrow_array::types::{Date32Type, Float64Type, Int64Type, TimestampMicrosecondType};
-use arrow_array::Array;
 use arrow_ipc::reader::FileReader;
 use arrow_schema::{DataType, TimeUnit};
 
 use super::{DataMeta, Variable};
 use crate::error::{Error, Result};
 use crate::t;
-use crate::rows::{ColType, Sink, Value};
+use crate::rows::{ColType, Sink};
 
 fn open(path: &Path) -> Result<FileReader<BufReader<File>>> {
     FileReader::try_new(BufReader::new(File::open(path)?), None)
@@ -58,7 +55,6 @@ pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
     let kinds: Vec<ColType> = schema.fields().iter().map(|f| kind_of(f.data_type())).collect();
     let columns: Vec<(String, ColType)> = schema.fields().iter().map(|f| f.name().clone()).zip(kinds.iter().copied()).collect();
     sink.columns(&columns)?;
-    let mut values = Vec::with_capacity(kinds.len());
     for batch in reader {
         let batch = batch.map_err(|e| Error::Other(t!("error.unreadableFormat", format = "Feather", error = e)))?;
         // Bring every column to one of the few types rows are made of;
@@ -69,23 +65,8 @@ pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
             .zip(&kinds)
             .map(|(c, k)| arrow_cast::cast(c, &target(*k)).map_err(|e| Error::Other(e.to_string())))
             .collect::<Result<_>>()?;
-        for i in 0..batch.num_rows() {
-            values.clear();
-            for (c, k) in cols.iter().zip(&kinds) {
-                values.push(if c.is_null(i) {
-                    Value::Null
-                } else {
-                    match k {
-                        ColType::Int => Value::Int(c.as_primitive::<Int64Type>().value(i)),
-                        ColType::Float => Value::Float(c.as_primitive::<Float64Type>().value(i)),
-                        ColType::Date => Value::Date(c.as_primitive::<Date32Type>().value(i)),
-                        ColType::Timestamp => Value::Timestamp(c.as_primitive::<TimestampMicrosecondType>().value(i)),
-                        ColType::Text => Value::Text(c.as_string::<i32>().value(i).to_string()),
-                    }
-                });
-            }
-            sink.row(&values)?;
-        }
+        // Already columns: they go to the table as they are.
+        sink.batch(cols)?;
     }
     Ok(())
 }
@@ -94,7 +75,7 @@ pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
 mod tests {
     use super::*;
     use crate::meta::tests::fixture;
-    use crate::rows::Collect;
+    use crate::rows::{Collect, Value};
 
     #[test]
     fn reads_pandas_feather_files() {

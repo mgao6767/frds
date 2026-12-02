@@ -21,7 +21,7 @@ tauri = { version = "~2.11", features = ["tray-icon"] }
 tauri-plugin-dialog = "~2.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-duckdb = { version = "~1.10506", features = ["bundled", "parquet", "json"] }
+duckdb = { version = "~1.10506", features = ["bundled", "parquet", "json", "appender-arrow"] }
 thiserror = "2"
 rusqlite = { version = "0.32", features = ["bundled"] }
 calamine = "0.30"

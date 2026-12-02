@@ -1099,6 +1099,67 @@ mod tests {
             println!("{name}: open {opened:?}, deep page {paged:?}");
         }
     }
+
+    /// Time opening every data file in `FRDS_BENCH_DIR`, as frds does when
+    /// one is clicked: `cargo test --release bench_dir -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn bench_dir() {
+        let Ok(dir) = std::env::var("FRDS_BENCH_DIR") else { return };
+        let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+        files.sort();
+        struct Discard;
+        impl crate::rows::Sink for Discard {
+            fn columns(&mut self, _: &[(String, crate::rows::ColType)]) -> Result<()> {
+                Ok(())
+            }
+            fn row(&mut self, _: &[crate::rows::Value]) -> Result<()> {
+                Ok(())
+            }
+        }
+        for path in files {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            // How long reading takes on its own, without loading into DuckDB.
+            let t = Instant::now();
+            let parsed = match crate::rows::loadable(&path) {
+                Some(Format::Stata) => crate::meta::stata::rows(&path, &mut Discard),
+                Some(Format::Spss) => crate::meta::spss::rows(&path, &mut Discard),
+                Some(Format::Sas) => crate::meta::sas::rows(&path, &mut Discard),
+                Some(Format::Feather) => crate::meta::feather::rows(&path, &mut Discard),
+                Some(Format::Excel) => crate::meta::excel::rows(&path, &mut Discard),
+                _ => Err(Error::Other("-".into())),
+            };
+            if parsed.is_ok() {
+                println!("{name:<20} parse only {:>6} ms", t.elapsed().as_millis());
+                let conn = offline_connection().unwrap();
+                let t = Instant::now();
+                crate::rows::load(&conn, "t", &path).unwrap();
+                println!("{name:<20} load only  {:>6} ms", t.elapsed().as_millis());
+                let t = Instant::now();
+                let _ = crate::meta::read(&path, &conn);
+                println!("{name:<20} meta only  {:>6} ms", t.elapsed().as_millis());
+            }
+            let engine = engine();
+            let t = Instant::now();
+            match engine.open(&path) {
+                Ok(info) => {
+                    let opened = t.elapsed();
+                    let t = Instant::now();
+                    let deep = info.row_count.saturating_sub(200);
+                    let rows = engine.rows(&path, deep, 200).map(|r| r.len());
+                    println!(
+                        "{name:<20} open {:>6} ms  page {:>4} ms  {} rows x {} cols  {:?}",
+                        opened.as_millis(),
+                        t.elapsed().as_millis(),
+                        info.row_count,
+                        info.columns.len(),
+                        rows.err()
+                    );
+                }
+                Err(e) => println!("{name:<20} FAILED after {:?}: {e}", t.elapsed()),
+            }
+        }
+    }
 }
 #[cfg(test)]
 mod query_safety {
