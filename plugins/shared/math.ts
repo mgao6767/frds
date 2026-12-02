@@ -16,7 +16,9 @@ const tag = (tex: string, display: boolean) =>
   display ? `<div class="fx-math fx-math-display" data-tex="${escape(tex)}"></div>` : `<span class="fx-math" data-tex="${escape(tex)}"></span>`;
 
 /** Inline: $x$ (pandoc's rules) or \(x\). */
-const INLINE = /^(?:\$(?!\s)((?:\\.|[^\\$\n])+?)(?<!\s)\$(?!\d)|\\\(((?:\\.|[^\\])+?)\\\))/;
+// (No lookbehind: older Safari webviews cannot parse it. The last character
+// before the closing $ is matched as a non-space instead.)
+const INLINE = /^(?:\$(?!\s)((?:\\.|[^\\$\n])*?(?:\\.|[^\s\\$]))\$(?!\d)|\\\(((?:\\.|[^\\])+?)\\\))/;
 /** Display: $$…$$ or \[…\] starting a line, possibly over several. */
 const BLOCK = /^ {0,3}(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\])[ \t]*(?:\n|$)/;
 
