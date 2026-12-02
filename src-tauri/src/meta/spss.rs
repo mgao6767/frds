@@ -502,6 +502,49 @@ pub fn window(path: &Path, on_counted: OnCounted) -> Result<Option<Paged>> {
     Ok(Some(Paged { columns, rows, window: Box::new(SpssWindow { path: path.to_path_buf(), h, marks }) }))
 }
 
+/// An uncompressed file in about `n` ranges of rows, to read at once on
+/// different threads; `None` for one part (compressed files are read from
+/// the start).
+pub fn parts(path: &Path, n: usize) -> Result<Option<Vec<crate::profile::Part>>> {
+    use crate::profile::{split, Part};
+    let mut r = Reader { inner: BufReader::new(File::open(path)?), little: true };
+    let h = header(&mut r)?;
+    if h.compressed_z || h.compression != 0 {
+        return Ok(None);
+    }
+    let data = r.inner.stream_position()?;
+    let width = row_slots(&h) * 8;
+    let size = r.inner.get_ref().metadata()?.len();
+    let rows = h.rows.unwrap_or_else(|| (size - data).checked_div(width).unwrap_or(0));
+    if rows < 100_000 {
+        return Ok(None);
+    }
+    let columns: Vec<(String, ColType)> = h.vars.iter().map(|v| (v.name.clone(), kind_of(v))).collect();
+    let shared = Arc::new((h, columns));
+    let p = path.to_path_buf();
+    let parts = split(rows, n)
+        .into_iter()
+        .map(|(from, count)| {
+            let (s, p) = (shared.clone(), p.clone());
+            Box::new(move |sink: &mut dyn Sink| {
+                let (h, columns) = &*s;
+                sink.columns(columns)?;
+                let at = Resume { row: from, pos: data + from * width, commands: [0; 8], used: 8 };
+                let mut slots = slots_at(&p, h, &at)?;
+                let mut row = RowReader::new(h, slots.r.little);
+                for _ in 0..count {
+                    if !row.next(&mut slots)? {
+                        break;
+                    }
+                    sink.row(&row.values)?;
+                }
+                Ok(())
+            }) as Part
+        })
+        .collect();
+    Ok(Some(parts))
+}
+
 fn slots_at(path: &Path, h: &Header, at: &Resume) -> Result<Slots<Counting<BufReader<File>>>> {
     let mut f = BufReader::with_capacity(1 << 20, File::open(path)?);
     f.seek(SeekFrom::Start(at.pos))?;

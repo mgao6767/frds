@@ -442,6 +442,10 @@ export interface Settings {
   resolveWithComputer: boolean;
   cloudFiles: "never" | "ask" | "open";
   largeFileMb: number;
+  statusCpu: boolean;
+  statusMemory: boolean;
+  statusDiskIo: boolean;
+  statusDiskFree: boolean;
 }
 
 export const getSettings = () => invoke<Settings>("get_settings");
@@ -458,6 +462,9 @@ export interface Job {
   memory: number;
 }
 
+/** What frds itself uses: percent of the computer's processors, bytes of
+ * memory, and bytes read and written per second. */
+export const appUsage = () => invoke<{ cpu: number; memory: number; read: number; written: number }>("app_usage");
 export const diskSpace = () => invoke<{ available: number; total: number } | null>("disk_space");
 export const onJobs = (f: (jobs: Job[]) => void) => listen<Job[]>("jobs", (e) => f(e.payload));
 export const onJobFinished = (f: (job: Job, message: string) => void) =>

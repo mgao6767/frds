@@ -165,6 +165,26 @@ export default function SettingsView({ settings, onChange, version, section }: P
         <Row label={t("settings.wrapLines")} hint={t("settings.wrapLinesHint")}>
           <input type="checkbox" checked={settings.wrapLines} onChange={(e) => set("wrapLines", e.target.checked)} />
         </Row>
+        <div className="setting">
+          <div className="setting-text">
+            <div>{t("settings.statusBar")}</div>
+            <div className="muted setting-hint">{t("settings.statusBarHint")}</div>
+          </div>
+          <div className="setting-control setting-checks">
+            {(
+              [
+                ["statusCpu", "settings.statusCpu"],
+                ["statusMemory", "settings.statusMemory"],
+                ["statusDiskIo", "settings.statusDiskIo"],
+                ["statusDiskFree", "settings.statusDiskFree"],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key}>
+                <input type="checkbox" checked={settings[key]} onChange={(e) => set(key, e.target.checked)} /> {t(label)}
+              </label>
+            ))}
+          </div>
+        </div>
         <Row label={t("settings.showHidden")} hint={t("settings.showHiddenHint")}>
           <input
             type="checkbox"

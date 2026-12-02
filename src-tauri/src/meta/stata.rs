@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use super::{DataMeta, Variable};
 use crate::error::{Error, Result};
@@ -390,6 +390,53 @@ pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
         sink.row(&values)?;
     }
     Ok(())
+}
+
+/// Below this many rows a file is read as one part: splitting gains
+/// nothing, and a part could not tell where the file's rows end.
+const ONE_PART_ROWS: u64 = 100_000;
+
+/// The file in about `n` ranges of records, to read at once on different
+/// threads; `None` for one part.
+pub fn parts(path: &Path, n: usize) -> Result<Option<Vec<crate::profile::Part>>> {
+    use crate::profile::{split, Part};
+    let mut r = Reader { inner: BufReader::new(File::open(path)?), little: true };
+    let h = header(&mut r)?;
+    if h.rows < ONE_PART_ROWS {
+        return Ok(None);
+    }
+    let kinds = kinds_of(&h);
+    let columns: Vec<(String, ColType)> = h.names.iter().cloned().zip(kinds.iter().copied()).collect();
+    let strls = strls_of(&mut r, &h)?;
+    let width: usize = h.types.iter().map(|t| t.width()).sum();
+    let rows = h.rows;
+    let shared = Arc::new((h, kinds, columns, strls));
+    let p = path.to_path_buf();
+    let parts = split(rows, n)
+        .into_iter()
+        .map(|(from, count)| {
+            let (s, p) = (shared.clone(), p.clone());
+            Box::new(move |sink: &mut dyn Sink| {
+                let (h, kinds, columns, strls) = &*s;
+                sink.columns(columns)?;
+                let f = File::open(&p)?;
+                let block = ((4 << 20) / width.max(1)).max(1) as u64;
+                let mut values = Vec::with_capacity(h.types.len());
+                let mut at = from;
+                while at < from + count {
+                    let k = block.min(from + count - at);
+                    let buf = bytes_at(&f, h.data + at * width as u64, k as usize * width)?;
+                    for record in buf.chunks_exact(width.max(1)) {
+                        decode(h, kinds, record, strls, &mut values);
+                        sink.row(&values)?;
+                    }
+                    at += k;
+                }
+                Ok(())
+            }) as Part
+        })
+        .collect();
+    Ok(Some(parts))
 }
 
 /// Records are all the same width, so row `i` is found by arithmetic.

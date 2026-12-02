@@ -133,6 +133,58 @@ pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
     }
 }
 
+/// Below this many rows a file is read as one part: splitting gains
+/// nothing, and a part could not tell where the file's rows end.
+const ONE_PART_ROWS: u64 = 100_000;
+
+/// The file in about `n` parts that can be read at once on different
+/// threads: ranges of pages, or of transport records; `None` for one part.
+pub fn parts(path: &Path, n: usize) -> Result<Option<Vec<crate::profile::Part>>> {
+    use crate::profile::{split, Part};
+    let f = File::open(path)?;
+    let p = path.to_path_buf();
+    if is_xport(path) {
+        let (d, data) = xport::parse(&f)?;
+        if d.rows < ONE_PART_ROWS {
+            return Ok(None);
+        }
+        let columns = columns_of(&d);
+        let kinds: Vec<ColType> = columns.iter().map(|c| c.1).collect();
+        let rows = d.rows;
+        let shared = Arc::new((d, data, kinds, columns));
+        let parts = split(rows, n)
+            .into_iter()
+            .map(|(from, count)| {
+                let (s, p) = (shared.clone(), p.clone());
+                Box::new(move |sink: &mut dyn Sink| {
+                    sink.columns(&s.3)?;
+                    xport::rows(&File::open(&p)?, &s.0, &s.1, &s.2, from, count, sink)
+                }) as Part
+            })
+            .collect();
+        return Ok(Some(parts));
+    }
+    let (d, l) = sas7bdat::parse(&f)?;
+    if d.rows < ONE_PART_ROWS {
+        return Ok(None);
+    }
+    let columns = columns_of(&d);
+    let kinds: Vec<ColType> = columns.iter().map(|c| c.1).collect();
+    let pages = l.page_count() as u64;
+    let shared = Arc::new((d, l, kinds, columns));
+    let parts = split(pages, n)
+        .into_iter()
+        .map(|(from, count)| {
+            let (s, p) = (shared.clone(), p.clone());
+            Box::new(move |sink: &mut dyn Sink| {
+                sink.columns(&s.3)?;
+                sas7bdat::pages(&File::open(&p)?, &s.0, &s.1, &s.2, from as usize..(from + count) as usize, sink)
+            }) as Part
+        })
+        .collect();
+    Ok(Some(parts))
+}
+
 /// The columns and rows of a file, to read a page at a time.
 pub fn window(path: &Path) -> Result<Paged> {
     let f = File::open(path)?;
@@ -487,6 +539,25 @@ mod sas7bdat {
                 decode(&rec, d, l.little, kinds, &mut values)?;
                 sink.row(&values)?;
                 emitted += 1;
+            }
+        }
+        Ok(())
+    }
+
+    impl Layout {
+        pub fn page_count(&self) -> usize {
+            self.page_count
+        }
+    }
+
+    /// The rows of pages `range` into `sink`.
+    pub fn pages(f: &File, d: &Dataset, l: &Layout, kinds: &[ColType], range: std::ops::Range<usize>, sink: &mut dyn Sink) -> Result<()> {
+        let mut values = Vec::with_capacity(d.columns.len());
+        for p in range {
+            let Some(r) = page(f, l, p)? else { break };
+            for rec in records(&r, l, d.rows)? {
+                decode(&rec, d, l.little, kinds, &mut values)?;
+                sink.row(&values)?;
             }
         }
         Ok(())

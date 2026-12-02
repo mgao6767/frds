@@ -1,5 +1,6 @@
 import { IndexProgress, Summary } from "../api";
 import JobsIndicator from "../components/JobsIndicator";
+import UsageIndicator from "../components/UsageIndicator";
 import { t } from "../i18n";
 
 interface Props {
@@ -11,8 +12,9 @@ interface Props {
   show: (path: string) => string;
 }
 
-/** What the index holds, or what indexing is doing; running jobs and free
- * disk space. Rescanning is in the side bar and the Index menu. */
+/** What the index holds, or what indexing is doing; running jobs, and what
+ * frds uses of the computer. Rescanning is in the side bar and the Index
+ * menu. */
 export default function StatusBar({ summary, progress, paused, onPause, onJobFinished, show }: Props) {
   const s = summary;
   return (
@@ -43,6 +45,7 @@ export default function StatusBar({ summary, progress, paused, onPause, onJobFin
         </button>
       )}
       <span className="status-spacer" />
+      <UsageIndicator />
       <JobsIndicator onFinished={onJobFinished} />
     </footer>
   );

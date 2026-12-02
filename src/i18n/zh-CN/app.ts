@@ -112,6 +112,11 @@ export const app: Translation<typeof en> = {
   // Jobs and disk space
   "app.jobs.diskHint": (free, total) => `可用 ${free}，共 ${total}`,
   "app.jobs.free": (free) => `可用 ${free}`,
+  "app.usage.cpu": (percent) => `CPU ${percent}%`,
+  "app.usage.memory": (bytes) => `内存 ${bytes}`,
+  "app.usage.rate": (bytes) => `${bytes}/秒`,
+  "app.usage.io": (read, written) => `磁盘 ↓${read} ↑${written}`,
+  "app.usage.hint": "frds（含其网页视图）的占用：处理器（占整台电脑的比例）、内存，以及磁盘读写。可在“设置 ▸ 外观”中选择此处显示的内容。",
   "app.jobs.running": (n) => `${formatNumber(n)} 个任务正在运行`,
   "app.jobs.elapsed": (h, m, sec) => (h ? `${h} 小时 ${m} 分` : m ? `${m} 分 ${sec} 秒` : `${sec} 秒`),
   "app.jobs.detail": (elapsed, memory, pid) => `已运行 ${elapsed} · 内存 ${memory} · pid ${pid}`,

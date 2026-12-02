@@ -114,6 +114,12 @@ export const app = {
   // Jobs and disk space
   "app.jobs.diskHint": (free: string, total: string) => `${free} free of ${total}`,
   "app.jobs.free": (free: string) => `${free} free`,
+  // What frds uses of the computer, in the status bar.
+  "app.usage.cpu": (percent: string) => `CPU ${percent}%`,
+  "app.usage.memory": (bytes: string) => `${bytes} memory`,
+  "app.usage.rate": (bytes: string) => `${bytes}/s`,
+  "app.usage.io": (read: string, written: string) => `disk ↓${read} ↑${written}`,
+  "app.usage.hint": "What frds uses, its web view included: processor (share of the whole computer), memory, and disk reads and writes. Choose what shows here in Settings ▸ Appearance.",
   "app.jobs.running": (n: number) => `${formatNumber(n)} job${s(n)} running`,
   "app.jobs.elapsed": (h: number, m: number, sec: number) => (h ? `${h}h ${m}m` : m ? `${m}m ${sec}s` : `${sec}s`),
   "app.jobs.detail": (elapsed: string, memory: string, pid: number) => `running ${elapsed} · ${memory} memory · pid ${pid}`,

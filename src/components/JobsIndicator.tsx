@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { diskSpace, formatBytes, Job, onJobFinished, onJobs } from "../api";
+import { formatBytes, Job, onJobFinished, onJobs } from "../api";
 import { t } from "../i18n";
 import { useProject } from "../shell/project";
 
@@ -14,12 +14,11 @@ interface Props {
   onFinished: (message: string) => void;
 }
 
-/** Running Python, Stata, R and Julia jobs in the project, and free disk space. */
+/** Running Python, Stata, R and Julia jobs in the project. */
 export default function JobsIndicator({ onFinished }: Props) {
   const { show, scope } = useProject();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [open, setOpen] = useState(false);
-  const [disk, setDisk] = useState<{ available: number; total: number } | null>(null);
   const [, tick] = useState(0);
   // The latest callback, so a new one never needs a new subscription.
   const finished = useRef(onFinished);
@@ -29,12 +28,7 @@ export default function JobsIndicator({ onFinished }: Props) {
     setJobs([]);
     const a = onJobs(setJobs);
     const b = onJobFinished((_, message) => finished.current(message));
-    const refreshDisk = () => diskSpace().then(setDisk).catch(() => setDisk(null));
-    refreshDisk();
-    const timer = setInterval(() => {
-      tick((t) => t + 1); // keep run times current
-      refreshDisk();
-    }, 15000);
+    const timer = setInterval(() => tick((t) => t + 1), 15000); // keep run times current
     return () => {
       a.then((f) => f());
       b.then((f) => f());
@@ -44,11 +38,6 @@ export default function JobsIndicator({ onFinished }: Props) {
 
   return (
     <div className="jobs">
-      {disk && (
-        <span className="muted disk" title={t("app.jobs.diskHint", formatBytes(disk.available), formatBytes(disk.total))}>
-          {t("app.jobs.free", formatBytes(disk.available))}
-        </span>
-      )}
       {/* Only while jobs run: with none, there is nothing to open. */}
       {jobs.length > 0 && (
         <button className="jobs-button busy" onClick={() => setOpen((o) => !o)}>

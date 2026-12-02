@@ -19,6 +19,12 @@ export const settings: Translation<typeof en> = {
   "settings.fileIconsHint": "图标来自 Material Icon Theme（MIT 许可）",
   "settings.wrapLines": "长行自动换行",
   "settings.wrapLinesHint": "适用于脚本、文本文件和代码块。关闭时，长行可横向滚动。",
+  "settings.statusBar": "状态栏显示",
+  "settings.statusBarHint": "右侧显示 frds 自身对电脑的占用，以及项目所在磁盘的剩余空间",
+  "settings.statusCpu": "处理器占用",
+  "settings.statusMemory": "内存占用",
+  "settings.statusDiskIo": "磁盘读写",
+  "settings.statusDiskFree": "磁盘剩余空间",
   "settings.showHidden": "显示隐藏文件",
   "settings.showHiddenHint": "名称以点开头的文件和文件夹",
 

@@ -1127,9 +1127,13 @@ button.tag {
   flex: none;
 }
 
-.disk {
+.usage {
+  display: flex;
+  gap: 12px;
   font-size: 12px;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  flex: none;
 }
 
 .jobs-button.busy {
@@ -1556,4 +1560,11 @@ button.primary.small {
 .lineage-bar label {
   flex: none;
   white-space: nowrap;
+}
+
+.setting-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
 }

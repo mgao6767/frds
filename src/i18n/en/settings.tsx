@@ -18,6 +18,12 @@ export const settings = {
   "settings.fileIconsHint": "Icons from Material Icon Theme (MIT licence)",
   "settings.wrapLines": "Wrap long lines",
   "settings.wrapLinesHint": "In scripts, text files and code blocks. Off, long lines scroll sideways.",
+  "settings.statusBar": "Status bar shows",
+  "settings.statusBarHint": "On the right: what frds itself uses of the computer, and free space on the project's drive",
+  "settings.statusCpu": "Processor use",
+  "settings.statusMemory": "Memory use",
+  "settings.statusDiskIo": "Disk reads and writes",
+  "settings.statusDiskFree": "Free disk space",
   "settings.showHidden": "Show hidden files",
   "settings.showHiddenHint": "Files and folders whose names start with a dot",
 

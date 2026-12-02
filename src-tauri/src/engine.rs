@@ -1583,6 +1583,9 @@ mod tests {
         let engine = engine();
         let path = write_fixture(dir.path(), "c.csv", 10);
         assert_eq!(engine.open(&path).unwrap().row_count, 10);
+        // DuckDB writes the new file beside the old and moves it over, which
+        // Windows refuses while the statistics job is reading the old one.
+        engine.stats_jobs.idle();
         std::thread::sleep(std::time::Duration::from_millis(50));
         write_fixture(dir.path(), "c.csv", 20);
         assert_eq!(engine.open(&path).unwrap().row_count, 20);

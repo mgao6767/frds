@@ -81,6 +81,45 @@ fn batch_rows(path: &Path) -> Result<Vec<u64>> {
     Ok(out)
 }
 
+/// The file in about `n` ranges of record batches, to read at once on
+/// different threads; `None` for one part.
+pub fn parts(path: &Path, n: usize) -> Result<Option<Vec<crate::profile::Part>>> {
+    use crate::profile::{split, Part};
+    let batches = batch_rows(path)?.len() as u64;
+    if batches < 2 {
+        return Ok(None);
+    }
+    let reader = open(path)?;
+    let schema = reader.schema();
+    let kinds: std::sync::Arc<Vec<ColType>> = std::sync::Arc::new(schema.fields().iter().map(|f| kind_of(f.data_type())).collect());
+    let columns: std::sync::Arc<Vec<(String, ColType)>> =
+        std::sync::Arc::new(schema.fields().iter().map(|f| f.name().clone()).zip(kinds.iter().copied()).collect());
+    let p = path.to_path_buf();
+    let parts = split(batches, n)
+        .into_iter()
+        .map(|(from, count)| {
+            let (kinds, columns, p) = (kinds.clone(), columns.clone(), p.clone());
+            Box::new(move |sink: &mut dyn Sink| {
+                sink.columns(&columns)?;
+                let mut reader = open(&p)?;
+                for b in from..from + count {
+                    reader.set_index(b as usize).map_err(bad)?;
+                    let batch = reader.next().ok_or_else(|| bad("missing batch"))?.map_err(bad)?;
+                    let cols: Vec<_> = batch
+                        .columns()
+                        .iter()
+                        .zip(kinds.iter())
+                        .map(|(c, k)| arrow_cast::cast(c, &target(*k)).map_err(bad))
+                        .collect::<Result<_>>()?;
+                    sink.batch(cols)?;
+                }
+                Ok(())
+            }) as Part
+        })
+        .collect();
+    Ok(Some(parts))
+}
+
 /// Record batches are read whole, the one a page falls in found from the
 /// row counts in the batches' metadata.
 pub struct FeatherWindow {

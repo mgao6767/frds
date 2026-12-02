@@ -12,6 +12,7 @@ mod meta;
 mod native_theme;
 mod papers;
 mod plugins;
+mod profile;
 mod rows;
 mod settings;
 mod stats;
@@ -43,6 +44,7 @@ struct App {
     /// Cloud files the user agreed to download when opening them. Parquet is
     /// read again on each scroll, sort or filter, which must not ask again.
     agreed: std::sync::Mutex<std::collections::HashSet<PathBuf>>,
+    usage: std::sync::Mutex<jobs::UsageMonitor>,
 }
 
 type AppState<'a> = tauri::State<'a, Arc<App>>;
@@ -635,6 +637,14 @@ fn set_settings(app: tauri::AppHandle, state: AppState<'_>, settings: Settings) 
 #[derive(Default)]
 struct JobRoot(std::sync::Mutex<Vec<PathBuf>>);
 
+/// What frds itself uses of the computer.
+#[tauri::command]
+async fn app_usage(state: AppState<'_>) -> Result<jobs::Usage> {
+    let s = state.inner().clone();
+    blocking(move || Ok(s.usage.lock().map_err(|e| Error::Other(e.to_string()))?.sample())).await
+}
+
+/// Free space on the drive of the project's first folder.
 #[tauri::command]
 async fn disk_space(state: AppState<'_>) -> Result<Option<jobs::DiskSpace>> {
     let folders = state.folders();
@@ -837,7 +847,7 @@ pub fn run() {
             engine.on_counted(Arc::new(move |path: &Path, rows: u64| {
                 let _ = counted.emit("dataset-counted", serde_json::json!({ "path": path, "rows": rows }));
             }));
-            let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default(), agreed: Default::default() });
+            let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default(), agreed: Default::default(), usage: Default::default() });
             app.manage(state);
 
             // Shipped plugins are app resources. Development builds read them
@@ -913,6 +923,7 @@ pub fn run() {
             system_language,
             set_settings,
             disk_space,
+            app_usage,
             list_plugins,
             set_plugin_enabled,
             install_plugin,

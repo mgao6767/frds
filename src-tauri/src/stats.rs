@@ -369,7 +369,6 @@ fn quiet_connection(work: &Path) -> Result<Connection> {
 
 impl Stats {
     fn work_out(&self, conn: &Connection, job: &Job) -> Result<Vec<ColumnStats>> {
-        let work = &self.work;
         match &job.source {
             Source::Sql { relation, exact } => match summarize(conn, relation) {
                 Err(e) if exact.as_ref().is_some_and(|x| x != relation) && e.to_string().contains("onver") => {
@@ -377,30 +376,13 @@ impl Stats {
                 }
                 r => r,
             },
-            Source::Rows => self.summarize_rows(conn, work, job),
-        }
-    }
-
-    /// Load the rows into a database file of the job's own, then summarize.
-    fn summarize_rows(&self, conn: &Connection, work: &Path, job: &Job) -> Result<Vec<ColumnStats>> {
-        std::fs::create_dir_all(work)?;
-        let file = work.join("stats.duckdb");
-        let remove = || {
-            let _ = std::fs::remove_file(&file);
-            let _ = std::fs::remove_file(file.with_extension("duckdb.wal"));
-        };
-        remove();
-        conn.execute_batch(&format!("ATTACH {} AS frds_stats; USE frds_stats;", literal(&file.to_string_lossy())))?;
-        let stop = || self.state.lock().unwrap().stop;
-        let result = crate::rows::load_until(conn, "t", &job.path, &stop).and_then(|_| {
-            if self.state.lock().unwrap().stop {
-                return Err(Error::Other("Interrupted".into()));
+            // Read in one pass on as many threads as the job may use.
+            Source::Rows => {
+                let threads = if job.urgent { std::thread::available_parallelism().map_or(4, |n| n.get()) } else { 1 };
+                let stop = || self.state.lock().unwrap().stop;
+                crate::profile::profile(&job.path, threads, &stop)
             }
-            summarize(conn, "frds_stats.t")
-        });
-        let _ = conn.execute_batch("USE memory; DETACH frds_stats;");
-        remove();
-        result
+        }
     }
 }
 
@@ -510,7 +492,16 @@ mod tests {
         let mut want = Vec::new();
         for p in &paths {
             let s = wait_ready(&e, p);
-            assert_eq!(s, e.stats(p).unwrap(), "{p:?}: the same as worked out at once");
+            // As DuckDB works them out, but for quartiles: both estimate
+            // them, DuckDB between values and the job at one.
+            let duck = e.stats(p).unwrap();
+            let strip = |v: &[crate::engine::ColumnStats]| {
+                v.iter().map(|c| crate::engine::ColumnStats { q25: None, q50: None, q75: None, ..c.clone() }).collect::<Vec<_>>()
+            };
+            assert_eq!(strip(&s), strip(&duck), "{p:?}");
+            for (a, b) in s.iter().zip(&duck) {
+                assert_eq!(a.q50.is_some(), b.q50.is_some(), "{p:?} {}", a.name);
+            }
             want.push(s);
         }
         let mut told: Vec<_> = rx.try_iter().collect();

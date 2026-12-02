@@ -1,7 +1,8 @@
 //! Long-running Python, Stata, R and Julia jobs that work in a project.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use serde::Serialize;
 use sysinfo::{Disks, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
@@ -135,6 +136,72 @@ pub fn disk_space(path: &Path) -> Option<DiskSpace> {
         .map(|d| DiskSpace { available: d.available_space(), total: d.total_space() })
 }
 
+/// What frds itself uses of the computer: its own process and those it
+/// starts, such as the web view's.
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Usage {
+    /// Percent of the whole computer's processors, as Task Manager counts.
+    pub cpu: f32,
+    pub memory: u64,
+    /// Bytes per second since the last sample.
+    pub read: u64,
+    pub written: u64,
+}
+
+/// Samples `Usage`; processor time and bytes are measured between samples.
+pub struct UsageMonitor {
+    system: System,
+    last: Option<Instant>,
+}
+
+impl Default for UsageMonitor {
+    fn default() -> Self {
+        UsageMonitor { system: System::new(), last: None }
+    }
+}
+
+impl UsageMonitor {
+    pub fn sample(&mut self) -> Usage {
+        self.system.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing().with_cpu().with_memory().with_disk_usage(),
+        );
+        let now = Instant::now();
+        let seconds = self.last.map(|t| (now - t).as_secs_f64()).filter(|s| *s > 0.0);
+        self.last = Some(now);
+        // frds and every process started under it.
+        let mut ours: HashSet<sysinfo::Pid> = HashSet::from([sysinfo::Pid::from_u32(std::process::id())]);
+        loop {
+            let more: Vec<_> = self
+                .system
+                .processes()
+                .iter()
+                .filter(|(pid, p)| !ours.contains(*pid) && p.parent().is_some_and(|parent| ours.contains(&parent)))
+                .map(|(pid, _)| *pid)
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            ours.extend(more);
+        }
+        let cpus = std::thread::available_parallelism().map_or(1, |n| n.get()) as f32;
+        let mut u = Usage::default();
+        for pid in &ours {
+            let Some(p) = self.system.process(*pid) else { continue };
+            u.cpu += p.cpu_usage() / cpus;
+            u.memory += p.memory();
+            if let Some(s) = seconds {
+                let d = p.disk_usage();
+                u.read += (d.read_bytes as f64 / s) as u64;
+                u.written += (d.written_bytes as f64 / s) as u64;
+            }
+        }
+        u
+    }
+}
+
 /// Jobs that were running before and are not now.
 pub fn finished(before: &[Job], now: &[Job]) -> Vec<Job> {
     let alive: HashMap<u32, u64> = now.iter().map(|j| (j.pid, j.started)).collect();
@@ -184,5 +251,17 @@ mod tests {
         let done = finished(&running, &now);
         assert!(done.iter().any(|j| j.pid == job.pid));
         assert!(disk_space(&root).is_some_and(|d| d.total > 0));
+    }
+
+    #[test]
+    fn measures_what_frds_uses() {
+        let mut m = UsageMonitor::default();
+        m.sample();
+        let busy: u64 = (0..20_000_000u64).fold(0, |a, b| a.wrapping_add(b * b));
+        assert!(busy > 0);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let u = m.sample();
+        assert!(u.memory > 1 << 20, "{u:?}");
+        assert!(u.cpu >= 0.0 && u.cpu <= 100.0, "{u:?}");
     }
 }

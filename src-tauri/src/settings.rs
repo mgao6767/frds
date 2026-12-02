@@ -104,6 +104,11 @@ pub struct Settings {
     /// Data files of this many megabytes or more are read a page at a time
     /// instead of loaded.
     pub large_file_mb: u64,
+    /// What the right of the status bar shows.
+    pub status_cpu: bool,
+    pub status_memory: bool,
+    pub status_disk_io: bool,
+    pub status_disk_free: bool,
 }
 
 impl Default for Settings {
@@ -129,6 +134,10 @@ impl Default for Settings {
             resolve_with_computer: false,
             cloud_files: CloudFiles::Ask,
             large_file_mb: 1024,
+            status_cpu: true,
+            status_memory: true,
+            status_disk_io: false,
+            status_disk_free: false,
         }
     }
 }
