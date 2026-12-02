@@ -29,9 +29,11 @@ python -X utf8 e2e/session_test.py src-tauri/target/debug/frds.exe <scratch-fold
 
 The website for [frds.io](https://frds.io) is in `website/`. `node scripts/build-site.mjs <folder>` builds it, with redirects from the old Python package pages to their new home; the folder can be a checkout of the `gh-pages` branch, whose `.git` is kept. Add `--serve` to preview it at http://localhost:4321/ (links are absolute from the site root, so open it through a server, not from disk). `python scripts/site-demo.py <folder>` makes the synthetic demo project the screenshots show. The lineage graph beside the home page's title is a small React Flow app in `website/_flow/`; the build bundles it with Vite into `js/hero-flow.js`, and the page loads it only on screens 760px wide or more. Until the release for the version in `package.json` is published, `RELEASED` in the build script is `false` and the download page says the first release is coming soon; set it to `true` and rebuild once the release is out, so the page links to its files.
 
-Rust tests:
+Rust tests (the app bundles the built plugins and window, so build them first; `npm run tauri dev` or `build` does this for you):
 
 ```bash
+npm run build:plugins
+npm run build
 cd src-tauri
 cargo test
 cargo test --release -- --ignored --nocapture   # timing on multi-million-row files
