@@ -1,10 +1,20 @@
 <!doctype html>
-<html lang="en" data-palette="{{palette}}">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark light">
-<script>try { document.documentElement.dataset.theme = localStorage.getItem("frds-theme") === "light" ? "light" : "dark"; } catch { document.documentElement.dataset.theme = "dark"; }</script>
+<meta name="color-scheme" content="light dark">
+<script>
+  // The theme the visitor picked, or the system's.
+  (() => {
+    let saved = null;
+    try { saved = localStorage.getItem("frds-theme"); } catch {}
+    const system = matchMedia("(prefers-color-scheme: dark)");
+    const set = () => { document.documentElement.dataset.theme = saved === "light" || saved === "dark" ? saved : system.matches ? "dark" : "light"; };
+    set();
+    system.addEventListener("change", () => { try { saved = localStorage.getItem("frds-theme"); } catch {} set(); });
+  })();
+</script>
 <title>{{title}}</title>
 <meta name="description" content="{{description}}">
 <meta property="og:title" content="{{title}}">

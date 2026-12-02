@@ -22,7 +22,7 @@
   <img alt="Built with Tauri, Rust and DuckDB" src="https://img.shields.io/badge/built%20with-Tauri%20%C2%B7%20Rust%20%C2%B7%20DuckDB-6f675d">
 </p>
 
-A research project is hundreds of datasets, scripts, tables and drafts that only make sense together. **frds** maps the connections between them: which script makes which dataset, which data feeds which table, where every variable comes from. Search all of it at once, look inside any file instantly, and hand the project over with confidence.
+Datasets, scripts, tables and drafts only make sense together. **frds** maps how they connect, so you can see where every number comes from, search everything at once and look inside any file instantly.
 
 <p align="center"><img src="website/img/readme-search.png" alt="frds searching a demo project: datasets, scripts, a table, the paper and notes in one list" width="860"></p>
 <p align="center"><sub>A made-up demo project; all data in the screenshots are synthetic.</sub></p>

@@ -34,9 +34,8 @@
 }
 
 @layer tokens {
-  /* Shared by every palette. */
   :root {
-    color-scheme: dark;
+    color-scheme: light dark;
     --serif: "Source Serif 4", "Iowan Old Style", "Charter", Georgia, serif;
     --sans: "Source Sans 3", "Segoe UI", system-ui, -apple-system, sans-serif;
     --mono: "JetBrains Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
@@ -46,13 +45,13 @@
     --shadow: 0 1px 0 light-dark(#0000000a, #00000040), 0 18px 50px -24px light-dark(#10182033, #00000099);
   }
 
-  /* Dark unless the visitor picks light with the toggle in the header. */
+  /* The system's theme, unless the visitor picks one with the toggle in the header. */
   :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
 
-  /* Palettes: the build picks one with --palette. Each is white paper and
-     near-black ink with one accent, and its own dark theme. */
-  /* Azure: the blue of the M on mingze-gao.com (#0088ff). */
-  :root, [data-palette="azure"] {
+  /* White paper and near-black ink with one accent, the blue of the M on
+     mingze-gao.com (#0088ff), and a dark theme to match. */
+  :root {
     --paper: light-dark(#ffffff, #0d1117);
     --paper-deep: light-dark(#f3f6fa, #131a23);
     --card: light-dark(#ffffff, #18212c);
@@ -70,74 +69,7 @@
     --code-key: #7cbcff;
     --code-str: #e9d28f;
   }
-  [data-palette="ivy"] {
-    --paper: light-dark(#ffffff, #0f1412);
-    --paper-deep: light-dark(#f3f6f4, #151b18);
-    --card: light-dark(#ffffff, #1a211e);
-    --ink: light-dark(#121816, #e9efec);
-    --ink-soft: light-dark(#3d4744, #b9c4bf);
-    --muted: light-dark(#66716d, #8e9a95);
-    --rule: light-dark(#e1e7e4, #26302c);
-    --rule-strong: light-dark(#c5d0cb, #36423d);
-    --accent: light-dark(#1e6b4f, #5fc59a);
-    --accent-ink: light-dark(#17573f, #86d9b5);
-    --accent-wash: light-dark(#e5f2eb, #16352a);
-    --night: #0f1714;
-    --night-muted: #a9b8b1;
-    --code-key: #86d9b5;
-    --code-str: #e9d28f;
-  }
-  [data-palette="saffron"] {
-    --paper: light-dark(#ffffff, #121212);
-    --paper-deep: light-dark(#f5f5f2, #1a1a1a);
-    --card: light-dark(#ffffff, #202020);
-    --ink: light-dark(#141414, #eeeeee);
-    --ink-soft: light-dark(#444444, #bdbdbd);
-    --muted: light-dark(#6b6b6b, #8f8f8f);
-    --rule: light-dark(#e6e6e2, #2c2c2c);
-    --rule-strong: light-dark(#cdcdc6, #3d3d3d);
-    --accent: light-dark(#d99a00, #f5c542);
-    --accent-ink: light-dark(#7a5300, #f5c542);
-    --accent-wash: light-dark(#ffefb8, #3a3000);
-    --night: #141414;
-    --night-muted: #b3b3b3;
-    --code-key: #f5c542;
-    --code-str: #a9d3a0;
-  }
-  [data-palette="oxblood"] {
-    --paper: light-dark(#ffffff, #141012);
-    --paper-deep: light-dark(#f6f4f5, #1b1618);
-    --card: light-dark(#ffffff, #21191c);
-    --ink: light-dark(#1a1416, #efe9eb);
-    --ink-soft: light-dark(#463d40, #c4b9bd);
-    --muted: light-dark(#6f6467, #9a8e92);
-    --rule: light-dark(#e8e2e4, #30262a);
-    --rule-strong: light-dark(#d2c7cb, #44373c);
-    --accent: light-dark(#8e1b2e, #e57a8a);
-    --accent-ink: light-dark(#7a1525, #ee99a6);
-    --accent-wash: light-dark(#f7e4e7, #3a1a21);
-    --night: #170f12;
-    --night-muted: #bba9af;
-    --code-key: #ee99a6;
-    --code-str: #e9d28f;
-  }
-  [data-palette="berry"] {
-    --paper: light-dark(#ffffff, #121014);
-    --paper-deep: light-dark(#f6f5f7, #19161c);
-    --card: light-dark(#ffffff, #1f1b23);
-    --ink: light-dark(#151218, #eeeaf1);
-    --ink-soft: light-dark(#433d48, #c1b9c7);
-    --muted: light-dark(#6c6572, #9a92a0);
-    --rule: light-dark(#e7e3ea, #2d2832);
-    --rule-strong: light-dark(#d0c9d5, #413a47);
-    --accent: light-dark(#b0165f, #f06aa8);
-    --accent-ink: light-dark(#94114f, #f58ab9);
-    --accent-wash: light-dark(#fbe3ee, #3d1629);
-    --night: #160f15;
-    --night-muted: #b8aab6;
-    --code-key: #f58ab9;
-    --code-str: #e9d28f;
-  }
+
 }
 
 @layer base {

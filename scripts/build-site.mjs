@@ -35,15 +35,13 @@ const PYTHON_DOCS = "https://frds.readthedocs.io/en/latest/";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const site = join(root, "website");
-// node scripts/build-site.mjs [folder] [--palette name] [--serve [port]]
+// node scripts/build-site.mjs [folder] [--serve [port]]
 const args = process.argv.slice(2);
 const flag = (name) => {
   const i = args.indexOf(name);
   return i < 0 ? null : args[i + 1] && !args[i + 1].startsWith("--") ? args[i + 1] : "";
 };
-const out = resolve(args.find((a, i) => !a.startsWith("--") && !["--palette", "--serve"].includes(args[i - 1])) || join(root, "dist-site"));
-// The colour scheme, one of the palettes in website/style.css.
-const PALETTE = flag("--palette") || "azure";
+const out = resolve(args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--serve") || join(root, "dist-site"));
 
 // Files in website/ that are used to build the site but not published.
 const NOT_PUBLISHED = new Set(["legacy-paths.txt"]);
@@ -169,7 +167,6 @@ function render(file, rel) {
       title: escapeHtml(title ?? "frds"),
       description: escapeHtml(meta.description ?? ""),
       root: rootPath,
-      palette: PALETTE,
       head: meta.head ?? "",
       bodyClass: escapeHtml([meta.bodyClass, meta.layout === "doc" ? "docs" : ""].filter(Boolean).join(" ")),
       content: body,
