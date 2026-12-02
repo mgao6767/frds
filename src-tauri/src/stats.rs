@@ -1,0 +1,516 @@
+//! Column statistics, worked out in the background and kept.
+//!
+//! Every file that is opened gets a job. Jobs run one at a time, the most
+//! recently asked for first, on a DuckDB of their own limited to one thread
+//! and a little memory, on a thread that Windows runs at background priority
+//! for both processor and disk. They keep out of the way of the grid,
+//! searching and whatever else the computer is doing.
+//!
+//! Results are kept on disk by file, with its size and modification time, so
+//! a file that has not changed shows its statistics at once the next time.
+//! The most common values of a column are kept the same way.
+
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::UNIX_EPOCH;
+
+use duckdb::{Connection, InterruptHandle};
+use serde::{Deserialize, Serialize};
+
+use crate::engine::{literal, offline_connection, ColumnStats};
+use crate::error::{Error, Result};
+
+/// How a job reads the file's rows.
+#[derive(Clone)]
+pub enum Source {
+    /// A relation DuckDB reads the file through, and one to use instead if
+    /// a value does not fit the types guessed from the first rows.
+    Sql { relation: String, exact: Option<String> },
+    /// Rows from frds's own readers (Stata, SPSS, SAS, Feather, Excel, R).
+    Rows,
+}
+
+/// A file as it was when its statistics were worked out.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
+pub struct Stamp {
+    size: u64,
+    modified: u128,
+}
+
+impl Stamp {
+    pub fn of(path: &Path) -> Option<Stamp> {
+        let m = std::fs::metadata(path).ok()?;
+        let modified = m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
+        Some(Stamp { size: m.len(), modified })
+    }
+}
+
+pub type Counts = Vec<(Option<String>, u64)>;
+
+#[derive(Clone, Serialize, Deserialize, Default)]
+struct Entry {
+    path: PathBuf,
+    stamp: Option<Stamp>,
+    stats: Option<Vec<ColumnStats>>,
+    #[serde(default)]
+    counts: HashMap<String, Counts>,
+}
+
+struct Job {
+    path: PathBuf,
+    stamp: Stamp,
+    source: Source,
+}
+
+#[derive(Default)]
+struct State {
+    queue: VecDeque<Job>,
+    /// The file being worked on and how to stop it.
+    current: Option<(PathBuf, Arc<InterruptHandle>)>,
+    /// Why a file's statistics could not be worked out, until it changes.
+    failed: HashMap<PathBuf, (Stamp, String)>,
+    /// The running job's file was closed: an interrupt stops a query, but
+    /// not rows being loaded, so the job checks this between the two.
+    stop: bool,
+}
+
+pub type OnReady = Arc<dyn Fn(&Path) + Send + Sync>;
+
+pub struct Stats {
+    state: Mutex<State>,
+    wake: Condvar,
+    /// Kept results, by file.
+    cache: Mutex<HashMap<PathBuf, Entry>>,
+    /// Where results are kept between runs; memory only when unset.
+    dir: Mutex<Option<PathBuf>>,
+    on_ready: Mutex<Option<OnReady>>,
+    /// Where jobs load rows from frds's own readers, removed after each.
+    work: PathBuf,
+}
+
+/// What `Stats::get` knows of a file's statistics.
+pub enum Known {
+    Ready(Vec<ColumnStats>),
+    Failed(String),
+    /// Being worked out; `on_ready` is called when they are.
+    Pending,
+}
+
+impl Stats {
+    pub fn start(work: PathBuf) -> Arc<Stats> {
+        let s = Arc::new(Stats {
+            state: Mutex::new(State::default()),
+            wake: Condvar::new(),
+            cache: Mutex::new(HashMap::new()),
+            dir: Mutex::new(None),
+            on_ready: Mutex::new(None),
+            work,
+        });
+        let me = s.clone();
+        std::thread::Builder::new().name("frds-stats".into()).spawn(move || me.run()).expect("failed to start statistics");
+        s
+    }
+
+    /// Keep results in `dir` between runs.
+    pub fn keep_in(&self, dir: PathBuf) {
+        *self.dir.lock().unwrap() = Some(dir);
+    }
+
+    pub fn on_ready(&self, f: OnReady) {
+        *self.on_ready.lock().unwrap() = Some(f);
+    }
+
+    fn file_of(dir: &Path, path: &Path) -> PathBuf {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        path.hash(&mut h);
+        dir.join(format!("{:016x}.json", h.finish()))
+    }
+
+    /// The kept entry for a file, if it is for the file as it is now.
+    fn entry(&self, path: &Path, stamp: Stamp) -> Option<Entry> {
+        let mut cache = self.cache.lock().unwrap();
+        if let Some(e) = cache.get(path) {
+            return (e.stamp == Some(stamp)).then(|| e.clone());
+        }
+        let dir = self.dir.lock().unwrap().clone()?;
+        let e: Entry = serde_json::from_slice(&std::fs::read(Self::file_of(&dir, path)).ok()?).ok()?;
+        if e.path != path {
+            return None;
+        }
+        cache.insert(path.to_path_buf(), e.clone());
+        (e.stamp == Some(stamp)).then_some(e)
+    }
+
+    fn update(&self, path: &Path, stamp: Stamp, f: impl FnOnce(&mut Entry)) {
+        let mut e = self.entry(path, stamp).unwrap_or_else(|| Entry { path: path.to_path_buf(), stamp: Some(stamp), ..Entry::default() });
+        f(&mut e);
+        if let Some(dir) = self.dir.lock().unwrap().clone() {
+            if std::fs::create_dir_all(&dir).is_ok() {
+                if let Ok(json) = serde_json::to_vec(&e) {
+                    let _ = std::fs::write(Self::file_of(&dir, path), json);
+                }
+            }
+        }
+        self.cache.lock().unwrap().insert(path.to_path_buf(), e);
+    }
+
+    /// Work out a file's statistics in the background unless they are kept.
+    pub fn queue(&self, path: &Path, source: Source) {
+        let Some(stamp) = Stamp::of(path) else { return };
+        if self.entry(path, stamp).is_some_and(|e| e.stats.is_some()) {
+            return;
+        }
+        let mut s = self.state.lock().unwrap();
+        if s.failed.get(path).is_some_and(|(st, _)| *st == stamp) || s.current.as_ref().is_some_and(|(p, _)| p == path) {
+            return;
+        }
+        s.queue.retain(|j| j.path != path);
+        s.queue.push_front(Job { path: path.to_path_buf(), stamp, source });
+        drop(s);
+        self.wake.notify_one();
+    }
+
+    /// The statistics of a file, if they are ready; asking moves its job to
+    /// the front of the queue.
+    pub fn get(&self, path: &Path) -> Known {
+        let Some(stamp) = Stamp::of(path) else { return Known::Failed("the file is gone".into()) };
+        if let Some(stats) = self.entry(path, stamp).and_then(|e| e.stats) {
+            return Known::Ready(stats);
+        }
+        let mut s = self.state.lock().unwrap();
+        if let Some((st, e)) = s.failed.get(path) {
+            if *st == stamp {
+                return Known::Failed(e.clone());
+            }
+        }
+        if let Some(i) = s.queue.iter().position(|j| j.path == path) {
+            let job = s.queue.remove(i).unwrap();
+            s.queue.push_front(job);
+        }
+        Known::Pending
+    }
+
+    /// Kept most common values of a column.
+    pub fn counts(&self, path: &Path, column: &str) -> Option<Counts> {
+        self.entry(path, Stamp::of(path)?)?.counts.get(column).cloned()
+    }
+
+    pub fn keep_counts(&self, path: &Path, column: &str, counts: &Counts) {
+        if let Some(stamp) = Stamp::of(path) {
+            self.update(path, stamp, |e| {
+                e.counts.insert(column.to_string(), counts.clone());
+            });
+        }
+    }
+
+    /// Drop a closed file's job, stopping it if it is running.
+    pub fn cancel(&self, path: &Path) {
+        let mut s = self.state.lock().unwrap();
+        s.queue.retain(|j| j.path != path);
+        if s.current.as_ref().is_some_and(|(p, _)| p == path) {
+            s.stop = true;
+            if let Some((_, h)) = &s.current {
+                h.interrupt();
+            }
+        }
+    }
+
+    fn run(self: Arc<Stats>) {
+        background_priority();
+        let conn = match quiet_connection(&self.work) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("statistics are not available: {e}");
+                return;
+            }
+        };
+        loop {
+            let job = {
+                let mut s = self.state.lock().unwrap();
+                loop {
+                    if let Some(j) = s.queue.pop_front() {
+                        break j;
+                    }
+                    s = self.wake.wait(s).unwrap();
+                }
+            };
+            if Stamp::of(&job.path) != Some(job.stamp) || self.entry(&job.path, job.stamp).is_some_and(|e| e.stats.is_some()) {
+                continue;
+            }
+            {
+                let mut s = self.state.lock().unwrap();
+                s.current = Some((job.path.clone(), conn.interrupt_handle()));
+                s.stop = false;
+            }
+            let result = self.work_out(&conn, &job);
+            let stopped = {
+                let mut s = self.state.lock().unwrap();
+                s.current = None;
+                // A job stopped because its file closed is simply dropped.
+                let stopped = s.stop || result.as_ref().is_err_and(|e| e.to_string().contains("nterrupt"));
+                if let (Err(e), false) = (&result, stopped) {
+                    s.failed.insert(job.path.clone(), (job.stamp, e.to_string()));
+                }
+                stopped
+            };
+            if stopped {
+                continue;
+            }
+            if let Ok(stats) = result {
+                self.update(&job.path, job.stamp, |e| e.stats = Some(stats));
+            }
+            let notify = self.on_ready.lock().unwrap().clone();
+            if let Some(f) = notify {
+                f(&job.path);
+            }
+        }
+    }
+
+    /// Wait until the job for `path` is running (for tests).
+    #[cfg(test)]
+    pub fn wait_running(&self, path: &Path) {
+        while !self.state.lock().unwrap().current.as_ref().is_some_and(|(p, _)| p == path) {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+
+    /// Wait until no job is queued or running (for tests).
+    #[cfg(test)]
+    pub fn idle(&self) {
+        loop {
+            {
+                let s = self.state.lock().unwrap();
+                if s.queue.is_empty() && s.current.is_none() {
+                    return;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+}
+
+/// A DuckDB of its own: one thread, a little memory, spilling to `work`.
+fn quiet_connection(work: &Path) -> Result<Connection> {
+    let conn = offline_connection()?;
+    conn.execute_batch(&format!(
+        "SET threads = 1; SET memory_limit = '512MB'; SET preserve_insertion_order = false; SET temp_directory = {};",
+        literal(&work.join("stats").to_string_lossy())
+    ))?;
+    Ok(conn)
+}
+
+impl Stats {
+    fn work_out(&self, conn: &Connection, job: &Job) -> Result<Vec<ColumnStats>> {
+        let work = &self.work;
+        match &job.source {
+            Source::Sql { relation, exact } => match summarize(conn, relation) {
+                Err(e) if exact.as_ref().is_some_and(|x| x != relation) && e.to_string().contains("onver") => {
+                    summarize(conn, exact.as_ref().unwrap())
+                }
+                r => r,
+            },
+            Source::Rows => self.summarize_rows(conn, work, job),
+        }
+    }
+
+    /// Load the rows into a database file of the job's own, then summarize.
+    fn summarize_rows(&self, conn: &Connection, work: &Path, job: &Job) -> Result<Vec<ColumnStats>> {
+        std::fs::create_dir_all(work)?;
+        let file = work.join("stats.duckdb");
+        let remove = || {
+            let _ = std::fs::remove_file(&file);
+            let _ = std::fs::remove_file(file.with_extension("duckdb.wal"));
+        };
+        remove();
+        conn.execute_batch(&format!("ATTACH {} AS frds_stats; USE frds_stats;", literal(&file.to_string_lossy())))?;
+        let result = crate::rows::load(conn, "t", &job.path).and_then(|_| {
+            if self.state.lock().unwrap().stop {
+                return Err(Error::Other("Interrupted".into()));
+            }
+            summarize(conn, "frds_stats.t")
+        });
+        let _ = conn.execute_batch("USE memory; DETACH frds_stats;");
+        remove();
+        result
+    }
+}
+
+/// DuckDB's summary of every column of `relation`.
+pub fn summarize(conn: &Connection, relation: &str) -> Result<Vec<ColumnStats>> {
+    let sql = format!(
+        "SELECT column_name, column_type, \
+         CAST(min AS VARCHAR), CAST(max AS VARCHAR), CAST(approx_unique AS VARCHAR), \
+         CAST(avg AS VARCHAR), CAST(std AS VARCHAR), CAST(q25 AS VARCHAR), \
+         CAST(q50 AS VARCHAR), CAST(q75 AS VARCHAR), CAST(null_percentage AS VARCHAR) \
+         FROM (SUMMARIZE SELECT * FROM {relation})"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let stats = stmt
+        .query_map([], |r| {
+            Ok(ColumnStats {
+                name: r.get(0)?,
+                dtype: r.get(1)?,
+                min: r.get(2)?,
+                max: r.get(3)?,
+                approx_unique: r.get(4)?,
+                mean: r.get(5)?,
+                std: r.get(6)?,
+                q25: r.get(7)?,
+                q50: r.get(8)?,
+                q75: r.get(9)?,
+                null_percentage: r.get(10)?,
+            })
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(Error::from)?;
+    Ok(stats)
+}
+
+thread_local! {
+    static BACKGROUND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether this thread runs at background priority.
+pub fn in_background() -> bool {
+    BACKGROUND.with(|b| b.get())
+}
+
+/// Run this thread at background priority: on Windows the processor, disk
+/// and memory all give way to other work.
+pub fn background_priority() {
+    BACKGROUND.with(|b| b.set(true));
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
+        SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::engine::Engine;
+    use std::path::Path;
+    use std::sync::Arc;
+
+    fn wait_ready(e: &Engine, path: &Path) -> Vec<crate::engine::ColumnStats> {
+        for _ in 0..2000 {
+            if let Some(s) = e.background_stats(path).unwrap() {
+                return s;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("no statistics for {path:?}");
+    }
+
+    #[test]
+    fn works_out_statistics_in_the_background_and_keeps_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let keep = dir.path().join("kept");
+        let csv = dir.path().join("a.csv");
+        std::fs::write(&csv, "permno,ret,name
+1,0.5,x
+2,,y
+3,0.25,
+").unwrap();
+        let mut paths = vec![csv.clone()];
+        for f in ["funda_v118.dta", "funda.sas7bdat", "prices.feather", "kinds.rds"] {
+            paths.push(crate::meta::tests::fixture(f));
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let e = Engine::new(&dir.path().join("spill")).unwrap();
+        e.stats_jobs.keep_in(keep.clone());
+        e.stats_jobs.on_ready(Arc::new(move |p: &Path| tx.send(p.to_path_buf()).unwrap()));
+        let mut want = Vec::new();
+        for p in &paths {
+            e.open(p).unwrap();
+            let s = wait_ready(&e, p);
+            assert_eq!(s, e.stats(p).unwrap(), "{p:?}: the same as worked out at once");
+            want.push(s);
+        }
+        let mut told: Vec<_> = rx.try_iter().collect();
+        told.sort();
+        let mut sorted = paths.clone();
+        sorted.sort();
+        assert_eq!(told, sorted, "each is announced once");
+        let ret = want[0].iter().find(|c| c.name == "ret").unwrap();
+        assert_eq!(ret.max.as_deref(), Some("0.5"));
+
+        // Value counts are kept too.
+        let counts = e.value_counts(&csv, "name", 5).unwrap();
+
+        // Another run finds them kept, with no job to run.
+        let e2 = Engine::new(&dir.path().join("spill")).unwrap();
+        e2.stats_jobs.keep_in(keep.clone());
+        for (p, s) in paths.iter().zip(&want) {
+            e2.open(p).unwrap();
+            assert_eq!(e2.background_stats(p).unwrap().as_ref(), Some(s), "{p:?}");
+        }
+        assert_eq!(e2.stats_jobs.counts(&csv, "name"), Some(counts));
+
+        // Until the file changes.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&csv, "permno,ret,name
+1,9.5,x
+").unwrap();
+        e2.open(&csv).unwrap();
+        let s = wait_ready(&e2, &csv);
+        assert_eq!(s.iter().find(|c| c.name == "ret").unwrap().max.as_deref(), Some("9.5"));
+        assert_eq!(e2.stats_jobs.counts(&csv, "name"), None);
+    }
+
+    /// How much the background job slows paging, and how long it takes, on
+    /// FRDS_STATS_FILE.
+    #[test]
+    #[ignore]
+    fn bench_background_job() {
+        let Ok(f) = std::env::var("FRDS_STATS_FILE") else { return };
+        let path = std::path::PathBuf::from(f);
+        let dir = tempfile::tempdir().unwrap();
+        let e = Engine::new(&dir.path().join("spill")).unwrap();
+        let t = std::time::Instant::now();
+        e.open(&path).unwrap();
+        println!("open {} ms", t.elapsed().as_millis());
+        let mut during = Vec::new();
+        let mut at = 0u64;
+        while e.background_stats(&path).unwrap().is_none() {
+            let t = std::time::Instant::now();
+            e.rows(&path, at * 997 % 1_900_000, 200).unwrap();
+            during.push(t.elapsed().as_micros());
+            at += 1;
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let job = t.elapsed();
+        let mut after = Vec::new();
+        for i in 0..50 {
+            let t = std::time::Instant::now();
+            e.rows(&path, i * 997 % 1_900_000, 200).unwrap();
+            after.push(t.elapsed().as_micros());
+        }
+        let median = |v: &mut Vec<u128>| { v.sort(); v[v.len() / 2] };
+        println!("job done {} ms after open; page median {} us during ({} pages), {} us after", job.as_millis(), median(&mut during), during.len(), median(&mut after));
+    }
+
+    #[test]
+    fn closing_a_file_stops_its_job() {
+        let dir = tempfile::tempdir().unwrap();
+        let csv = dir.path().join("big.csv");
+        let mut text = String::from("a,b,c
+");
+        for i in 0..2_000_000 {
+            text.push_str(&format!("{i},{},{}
+", i * 7 % 1000, i % 13));
+        }
+        std::fs::write(&csv, text).unwrap();
+        let e = Engine::new(&dir.path().join("spill")).unwrap();
+        e.open(&csv).unwrap();
+        e.stats_jobs.wait_running(&csv);
+        e.close(&csv).unwrap();
+        e.stats_jobs.idle();
+        assert!(e.stats_jobs.counts(&csv, "a").is_none());
+        e.open(&csv).unwrap();
+        assert!(e.background_stats(&csv).unwrap().is_none(), "nothing was kept from the stopped job");
+    }
+}

@@ -339,8 +339,13 @@ pub fn load(conn: &Connection, table: &str, path: &Path) -> Result<Loaded> {
     }
     // A few batches may wait, so neither side stalls the other for long.
     let (to, from) = sync_channel::<Message>(4);
+    // A background job's reader keeps its low priority.
+    let background = crate::stats::in_background();
     std::thread::scope(|s| {
         let reader = s.spawn(move || {
+            if background {
+                crate::stats::background_priority();
+            }
             let mut sink = BatchSink { to, schema: None, builders: Vec::new(), pending: 0 };
             read_rows(path, &mut sink).and_then(|()| sink.send_pending())
         });

@@ -198,15 +198,6 @@ export default function SettingsView({ settings, onChange, version, section }: P
 
       <section className="settings-section">
         <h2>{t("settings.datasets")}</h2>
-        <Row label={t("settings.autoStats")} hint={t("settings.autoStatsHint")}>
-          <input
-            type="number"
-            min={0}
-            step={100000}
-            value={settings.autoStatsRows}
-            onChange={(e) => set("autoStatsRows", Number(e.target.value) || 0)}
-          />
-        </Row>
         <Row label={t("settings.largeFile")} hint={t("settings.largeFileHint")}>
           <input
             type="number"

@@ -137,7 +137,10 @@ export interface DataMeta {
 
 export const openDataset = (path: string) => invoke<DatasetInfo>("open_dataset", { path, allowDownload: allowed(path) });
 export const readRows = (path: string, offset: number, limit: number) => invoke<Row[]>("read_rows", { path, offset, limit });
-export const columnStats = (path: string) => invoke<ColumnStats[]>("column_stats", { path });
+/** A file's statistics, or null while a background job works them out
+ * (`onStatsReady` says when it has). */
+export const columnStats = (path: string) => invoke<ColumnStats[] | null>("column_stats", { path });
+export const onStatsReady = (f: (path: string) => void) => listen<{ path: string }>("stats-ready", (e) => f(e.payload.path));
 export const valueCounts = (path: string, column: string) => invoke<[string | null, number][]>("value_counts", { path, column });
 export const closeDataset = (path: string) => invoke<void>("close_dataset", { path });
 export const viewDataset = (path: string, filter: string | null, sort: string | null, descending: boolean) =>
@@ -433,7 +436,6 @@ export interface Settings {
   /** Work out paths from this computer's user name, home folder and environment. */
   resolveWithComputer: boolean;
   cloudFiles: "never" | "ask" | "open";
-  autoStatsRows: number;
   largeFileMb: number;
 }
 

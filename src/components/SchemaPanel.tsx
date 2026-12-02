@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ColumnStats, columnStats, DatasetInfo, errorMessage, matchesFind } from "../api";
+import { ColumnStats, columnStats, DatasetInfo, errorMessage, matchesFind, onStatsReady } from "../api";
 import { formatNumber, t } from "../i18n";
-import { useProject } from "../shell/project";
 import VariableUses from "./VariableUses";
 import ValueCounts from "./ValueCounts";
 import SidePanel from "./SidePanel";
@@ -29,7 +28,6 @@ export default function SchemaPanel({ info, onOpenScript, find = [] }: Props) {
   useEffect(() => {
     list.current?.querySelector(".schema-item.found")?.scrollIntoView({ block: "center" });
   }, [findKey, info.path]);
-  const { settings } = useProject();
   const [stats, setStats] = useState<Record<string, ColumnStats> | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,31 +36,36 @@ export default function SchemaPanel({ info, onOpenScript, find = [] }: Props) {
   const current = useRef(info.path);
   current.current = info.path;
 
-  const compute = () => {
+  // Statistics are worked out by a quiet background job and kept, so they
+  // are either here at once or arrive when the job is done.
+  const fetchStats = () => {
     const path = info.path;
-    setLoading(true);
-    setError(null);
     columnStats(path)
       .then((s) => {
         if (path !== current.current) return;
-        setStats(Object.fromEntries(s.map((c) => [c.name, c])));
+        setLoading(s === null);
+        if (s) setStats(Object.fromEntries(s.map((c) => [c.name, c])));
       })
-      .catch((e) => path === current.current && setError(errorMessage(e)))
-      .finally(() => path === current.current && setLoading(false));
+      .catch((e) => {
+        if (path !== current.current) return;
+        setLoading(false);
+        setError(errorMessage(e));
+      });
   };
 
   useEffect(() => {
     setStats(null);
     setError(null);
-    setExpanded(null);
     setLoading(false);
-    // Statistics read every row: never by themselves for a file too large
-    // to load, and otherwise only once the first rows are on screen.
-    if (info.large || info.rowCount > settings.autoStatsRows) return;
-    const timer = setTimeout(compute, 300);
-    return () => clearTimeout(timer);
+    fetchStats();
+    const stop = onStatsReady((p) => p === info.path && fetchStats());
+    return () => {
+      stop.then((f) => f());
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [info.path]);
+  }, [info]);
+
+  useEffect(() => setExpanded(null), [info.path]);
 
   const f = filter.trim().toLowerCase();
   const cols = info.columns.filter(
@@ -78,12 +81,7 @@ export default function SchemaPanel({ info, onOpenScript, find = [] }: Props) {
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
-        {!stats && !loading && (
-          <button className="link" onClick={compute}>
-            {info.large ? t("data.computeStatsLarge") : t("data.computeStats")}
-          </button>
-        )}
-        {loading && <span className="muted">{t("data.computingStats")}</span>}
+        {loading && <span className="muted stats-pending">{t("data.computingStats")}</span>}
         {error && <span className="error">{error}</span>}
       </div>
       <div className="schema-list" ref={list}>

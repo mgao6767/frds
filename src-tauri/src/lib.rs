@@ -14,6 +14,7 @@ mod papers;
 mod plugins;
 mod rows;
 mod settings;
+mod stats;
 mod store;
 mod syntax;
 mod window;
@@ -346,12 +347,11 @@ async fn read_rows(state: AppState<'_>, path: PathBuf, offset: u64, limit: u64) 
 }
 
 #[tauri::command]
-async fn column_stats(state: AppState<'_>, path: PathBuf) -> Result<Vec<ColumnStats>> {
+async fn column_stats(state: AppState<'_>, path: PathBuf) -> Result<Option<Vec<ColumnStats>>> {
     let s = state.inner().clone();
     blocking(move || {
         s.gate_in_place(&path)?;
-        let e = &s.engine;
-        e.stats(&path)
+        s.engine.background_stats(&path)
     })
     .await
 }
@@ -819,6 +819,11 @@ pub fn run() {
                 notes.note(p).map(|n| format!("{} {}", n.tags.join(" "), n.note)).unwrap_or_default()
             });
             let indexer = indexer::Indexer::start(index.clone(), settings.clone(), note_of, Arc::new(WindowReport(app.handle().clone())));
+            engine.stats_jobs.keep_in(local.join("stats"));
+            let ready = app.handle().clone();
+            engine.stats_jobs.on_ready(Arc::new(move |path: &Path| {
+                let _ = ready.emit("stats-ready", serde_json::json!({ "path": path }));
+            }));
             let counted = app.handle().clone();
             engine.on_counted(Arc::new(move |path: &Path, rows: u64| {
                 let _ = counted.emit("dataset-counted", serde_json::json!({ "path": path, "rows": rows }));

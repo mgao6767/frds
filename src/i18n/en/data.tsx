@@ -32,9 +32,7 @@ export const data = {
 
   // The schema panel.
   "data.filterColumns": (n: number) => `Filter ${n} columns`,
-  "data.computeStats": "Compute statistics",
-  "data.computingStats": "Computing statistics…",
-  "data.computeStatsLarge": "Compute statistics (reads the whole file)",
+  "data.computingStats": "Working out statistics in the background…",
   /** `percent` is already written with one decimal: "12.5". */
   "data.missingPercent": (percent: string) => `${percent}% missing`,
   "data.noMissing": "no missing",

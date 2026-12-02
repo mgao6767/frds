@@ -87,7 +87,7 @@ pub struct DatasetInfo {
     pub at_least: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ColumnStats {
     pub name: String,
@@ -110,6 +110,8 @@ struct Opened {
     large: Option<Arc<Large>>,
     /// A file holding the rows, removed when they are closed.
     file: Option<PathBuf>,
+    /// How background statistics read the file; none for query results.
+    stats: Option<crate::stats::Source>,
 }
 
 impl Opened {
@@ -278,6 +280,8 @@ pub struct Engine {
     /// Files of at least this many bytes are read a page at a time.
     large_bytes: AtomicU64,
     on_counted: Mutex<Option<OnCounted>>,
+    /// Column statistics, worked out in the background and kept.
+    pub stats_jobs: Arc<crate::stats::Stats>,
 }
 
 /// The SQL that reads a file of the given format.
@@ -555,12 +559,14 @@ impl Engine {
         system.refresh_memory();
         let limit_mb = ((system.total_memory() / 4) >> 20).max(2048);
         conn.execute_batch(&format!("SET memory_limit = '{limit_mb}MB';"))?;
+        let spill = work_dir(spill_dir);
         Ok(Engine {
             conn: Mutex::new(conn),
             opened: Mutex::new(HashMap::new()),
             closes: Mutex::new(HashMap::new()),
             next_id: Mutex::new(0),
-            spill: work_dir(spill_dir),
+            stats_jobs: crate::stats::Stats::start(spill.join("stats")),
+            spill,
             busy: Mutex::new(HashMap::new()),
             large_bytes: AtomicU64::new(DEFAULT_LARGE_BYTES),
             on_counted: Mutex::new(None),
@@ -610,6 +616,9 @@ impl Engine {
         let modified = meta.modified().ok();
         if let Some(o) = self.opened.lock().unwrap().get(path) {
             if o.modified == modified {
+                if let Some(source) = &o.stats {
+                    self.stats_jobs.queue(path, source.clone());
+                }
                 return Ok(o.info());
             }
         }
@@ -623,13 +632,22 @@ impl Engine {
 
         if self.is_large(format, meta.len()) {
             if let Some((info, large)) = self.open_large(&conn, path, format, meta.len())? {
-                let opened = Opened { relation: String::new(), info, modified, large: Some(Arc::new(large)), file: None };
+                let relation = large.relation.lock().unwrap().clone();
+                let stats = Some(if relation.is_empty() {
+                    crate::stats::Source::Rows
+                } else {
+                    crate::stats::Source::Sql { relation, exact: large.exact.clone() }
+                });
+                let opened = Opened { relation: String::new(), info, modified, large: Some(Arc::new(large)), file: None, stats };
                 return Ok(self.keep(&conn, path, closes_before, opened));
             }
         }
 
         let mut note = None;
         let mut labels: Option<Vec<Option<String>>> = None;
+        // How background statistics read the file: through DuckDB where it
+        // can, as the file was read here, or else through frds's readers.
+        let mut stats = crate::stats::Source::Rows;
         let relation = match format {
             // Text formats are loaded once so that any row can be reached quickly.
             Format::Csv | Format::Tsv => {
@@ -661,6 +679,10 @@ impl Engine {
                         Ok(_) => {
                             note = attempt_note.map(|key| crate::i18n::t(key, &[]));
                             last_err = None;
+                            // The fast way found nothing amiss, so its types hold
+                            // for every row without keeping rejected rows.
+                            let options = if *options == FAST_CSV { "sample_size=20480" } else { options };
+                            stats = crate::stats::Source::Sql { relation: source_with(path, format, options), exact: None };
                             break;
                         }
                         Err(e) => last_err = Some(e),
@@ -731,12 +753,19 @@ impl Engine {
             counting: false,
             at_least: false,
         };
-        Ok(self.keep(&conn, path, closes_before, Opened { relation, info, modified, large: None, file: None }))
+        if matches!(format, Format::Json | Format::Parquet) {
+            stats = crate::stats::Source::Sql { relation: source_sql(path, format), exact: None };
+        }
+        Ok(self.keep(&conn, path, closes_before, Opened { relation, info, modified, large: None, file: None, stats: Some(stats) }))
     }
 
-    /// Remember an opened file, unless it was closed while it was opening.
+    /// Remember an opened file, unless it was closed while it was opening,
+    /// and work out its statistics in the background.
     fn keep(&self, conn: &Connection, path: &Path, closes_before: u64, o: Opened) -> DatasetInfo {
         let info = o.info();
+        if let Some(source) = &o.stats {
+            self.stats_jobs.queue(path, source.clone());
+        }
         let previous = {
             let mut opened = self.opened.lock().unwrap();
             if self.close_count(path) != closes_before {
@@ -1011,7 +1040,7 @@ impl Engine {
             Ok((columns, n))
         });
         let key = format!("result:{table}");
-        let o = Opened { relation, info: DatasetInfo::default(), modified: None, large: None, file };
+        let o = Opened { relation, info: DatasetInfo::default(), modified: None, large: None, file, stats: None };
         let (columns, row_count) = match summary {
             Ok(x) => x,
             Err(e) => {
@@ -1095,6 +1124,20 @@ impl Engine {
     /// The most common values of a column with their counts, missing values
     /// included, most common first.
     pub fn value_counts(&self, path: &Path, column: &str, limit: u64) -> Result<Vec<(Option<String>, u64)>> {
+        let file = self.opened.lock().unwrap().get(path).is_some_and(|o| o.stats.is_some());
+        if file {
+            if let Some(c) = self.stats_jobs.counts(path, column) {
+                return Ok(c);
+            }
+        }
+        let counts = self.value_counts_of(path, column, limit)?;
+        if file {
+            self.stats_jobs.keep_counts(path, column, &counts);
+        }
+        Ok(counts)
+    }
+
+    fn value_counts_of(&self, path: &Path, column: &str, limit: u64) -> Result<Vec<(Option<String>, u64)>> {
         self.whole(path, |relation, _| {
             let work = self.work(path)?;
             let conn = &work.conn;
@@ -1107,43 +1150,32 @@ impl Engine {
         })
     }
 
+    /// Statistics worked out now, at full speed, on the app's own DuckDB.
     pub fn stats(&self, path: &Path) -> Result<Vec<ColumnStats>> {
-        self.whole(path, |relation, _| self.stats_of(path, relation))
+        self.whole(path, |relation, _| {
+            let work = self.work(path)?;
+            crate::stats::summarize(&work.conn, relation)
+        })
     }
 
-    fn stats_of(&self, path: &Path, relation: &str) -> Result<Vec<ColumnStats>> {
-        let work = self.work(path)?;
-        let conn = &work.conn;
-        let sql = format!(
-            "SELECT column_name, column_type, \
-             CAST(min AS VARCHAR), CAST(max AS VARCHAR), CAST(approx_unique AS VARCHAR), \
-             CAST(avg AS VARCHAR), CAST(std AS VARCHAR), CAST(q25 AS VARCHAR), \
-             CAST(q50 AS VARCHAR), CAST(q75 AS VARCHAR), CAST(null_percentage AS VARCHAR) \
-             FROM (SUMMARIZE SELECT * FROM {relation})"
-        );
-        let mut stmt = conn.prepare(&sql)?;
-        let stats = stmt
-            .query_map([], |r| {
-                Ok(ColumnStats {
-                    name: r.get(0)?,
-                    dtype: r.get(1)?,
-                    min: r.get(2)?,
-                    max: r.get(3)?,
-                    approx_unique: r.get(4)?,
-                    mean: r.get(5)?,
-                    std: r.get(6)?,
-                    q25: r.get(7)?,
-                    q50: r.get(8)?,
-                    q75: r.get(9)?,
-                    null_percentage: r.get(10)?,
-                })
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        Ok(stats)
+    /// A file's statistics if the background job has them, `None` while it
+    /// works them out (it says so through `Stats::on_ready`). Statistics of
+    /// a query result are worked out now.
+    pub fn background_stats(&self, path: &Path) -> Result<Option<Vec<ColumnStats>>> {
+        let file = self.opened.lock().unwrap().get(path).map(|o| o.stats.is_some()).ok_or_else(|| Error::NotOpen(path.display().to_string()))?;
+        if !file {
+            return self.stats(path).map(Some);
+        }
+        match self.stats_jobs.get(path) {
+            crate::stats::Known::Ready(s) => Ok(Some(s)),
+            crate::stats::Known::Failed(e) => Err(Error::Other(e)),
+            crate::stats::Known::Pending => Ok(None),
+        }
     }
 
     /// Forget a file and free any memory it used.
     pub fn close(&self, path: &Path) -> Result<()> {
+        self.stats_jobs.cancel(path);
         if let Some(running) = self.busy.lock().unwrap().remove(path) {
             for h in running {
                 h.interrupt();

@@ -101,8 +101,6 @@ pub struct Settings {
     pub resolve_with_computer: bool,
     pub cloud_files: CloudFiles,
     // Data
-    /// Compute column statistics automatically up to this many rows.
-    pub auto_stats_rows: u64,
     /// Data files of this many megabytes or more are read a page at a time
     /// instead of loaded.
     pub large_file_mb: u64,
@@ -130,7 +128,6 @@ impl Default for Settings {
                 .to_vec(),
             resolve_with_computer: false,
             cloud_files: CloudFiles::Ask,
-            auto_stats_rows: 2_000_000,
             large_file_mb: 1024,
         }
     }

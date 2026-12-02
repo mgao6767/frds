@@ -24,9 +24,7 @@ export const data: Translation<typeof en> = {
   "data.noColumns": "没有列。",
 
   "data.filterColumns": (n) => `筛选 ${n} 列`,
-  "data.computeStats": "计算统计",
-  "data.computingStats": "正在计算统计…",
-  "data.computeStatsLarge": "计算统计（读取整个文件）",
+  "data.computingStats": "正在后台计算统计…",
   "data.missingPercent": (percent) => `缺失 ${percent}%`,
   "data.noMissing": "无缺失",
   "data.unique": (n) => `约 ${n} 个不同值`,
