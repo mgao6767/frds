@@ -34,12 +34,12 @@ export interface ViewerContext {
   marks: Map<number, "read" | "write">;
   /**
    * Words to highlight, e.g. from the search that opened the file. Lower
-   * case; may be empty. Added in frds 0.2.0; treat a missing value as empty.
+   * case; may be empty. Added in frds 3.0.0; treat a missing value as empty.
    */
   find: string[];
   /**
    * The language frds shows, such as "en" or "zh-CN", for a viewer's own
-   * words. Added in frds 0.2.0; treat a missing value as "en".
+   * words. Added in frds 3.0.0; treat a missing value as "en".
    */
   locale?: string;
 }
@@ -72,7 +72,7 @@ export interface Highlighter {
 }
 
 export interface PluginApi {
-  /** The running frds version, e.g. "0.2.0". */
+  /** The running frds version, e.g. "3.0.0". */
   appVersion: string;
   registerViewer(viewer: Viewer): void;
   registerHighlighter(highlighter: Highlighter): void;

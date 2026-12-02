@@ -20,7 +20,7 @@ A clear and concise description of what you expected to happen.
 If applicable, add screenshots to help explain your problem.
 
 **About your setup:**
- - frds version (Help ▸ About frds): [e.g. Lite 0.2.0]
+ - frds version (Help ▸ About frds): [e.g. Lite 3.0.0]
  - Windows version: [e.g. Windows 11 24H2]
  - The kind of file involved, if any: [e.g. a Stata .dta file, a Python script]
 

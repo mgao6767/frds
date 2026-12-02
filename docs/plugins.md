@@ -18,7 +18,7 @@ my-plugin/
   "version": "1.2.0",
   "description": "Renders Markdown files.",
   "main": "index.js",
-  "minAppVersion": "0.2.0",
+  "minAppVersion": "3.0.0",
   "contributes": { "viewers": ["md", "markdown"] },
   "assets": [["node_modules/marked/LICENSE.md", "LICENSE-marked.md"]]
 }
@@ -77,11 +77,11 @@ Web workers must be started from the app's own origin. Fetch the worker script w
 
 ### The language frds shows
 
-`ctx.locale` is the language of frds's interface, such as `en` or `zh-CN` (added in 0.2.0; treat a missing value as `en`). A viewer with words of its own, such as button labels, should show them in that language when it has them, and in English otherwise.
+`ctx.locale` is the language of frds's interface, such as `en` or `zh-CN` (added in 3.0.0; treat a missing value as `en`). A viewer with words of its own, such as button labels, should show them in that language when it has them, and in English otherwise.
 
 ### Highlighting what a search found
 
-`ctx.find` holds the words of the search that opened the file (lower case, possibly empty; treat a missing value as empty, since it was added in 0.2.0). A viewer that can show them should, and can return `setFind(words)` on its handle to be told when they change.
+`ctx.find` holds the words of the search that opened the file (lower case, possibly empty; treat a missing value as empty, since it was added in 3.0.0). A viewer that can show them should, and can return `setFind(words)` on its handle to be told when they change.
 
 ## The shipped plugins
 

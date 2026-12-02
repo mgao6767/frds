@@ -4,7 +4,7 @@
   "version": "2.0.0",
   "description": "Colours Stata, SAS, Python, R, SQL, Julia, MATLAB, LaTeX, shell and PowerShell scripts, with highlight.js.",
   "main": "index.js",
-  "minAppVersion": "0.2.0",
+  "minAppVersion": "3.0.0",
   "contributes": {
     "highlighters": [
       "stata",

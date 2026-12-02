@@ -2,7 +2,9 @@
 
 frds follows [semantic versioning](https://semver.org). The version is set in `package.json`, which the app reads, and repeated in `src-tauri/Cargo.toml`; a test checks that the two agree.
 
-## 0.2.0 (in progress)
+## 3.0.0 (in progress)
+
+- frds is now a desktop app. Versions up to 2.4.1 were the frds Python package, which continues on the `python-legacy` branch and on PyPI; the app's versions carry on from 3.0.0 so the two never share a number.
 
 - Editing datasets is removed for now; frds is for browsing and understanding a project.
 - This is frds Lite, free and open source under the MIT licence. A paid frds Pro, adding features through plugins, is planned.

@@ -251,7 +251,7 @@ mod tests {
         make(&u, "pdf", "1.10.0", ""); // larger by semver, smaller as text
         make(&b, "highlight", "2.0.0", "");
         make(&u, "highlight", "1.5.0", "");
-        let p = discover(&b, &u, &HashSet::new(), "0.2.0");
+        let p = discover(&b, &u, &HashSet::new(), "3.0.0");
         let pdf = p.iter().find(|p| p.manifest.id == "pdf").unwrap();
         assert_eq!((pdf.manifest.version.as_str(), pdf.source), ("1.10.0", Source::User));
         assert_eq!(pdf.replaces, ["1.9.0 (built in)"]);
@@ -266,7 +266,7 @@ mod tests {
         make(&b, "a", "1.0.0", "");
         make(&b, "b", "1.0.0", r#", "minAppVersion": "9.0.0""#);
         std::fs::create_dir_all(b.join("junk")).unwrap(); // no manifest: ignored
-        let p = discover(&b, &t.path().join("none"), &HashSet::from(["a".to_string()]), "0.2.0");
+        let p = discover(&b, &t.path().join("none"), &HashSet::from(["a".to_string()]), "3.0.0");
         assert_eq!(p.len(), 2);
         assert!(!p[0].enabled);
         assert!(!p[1].enabled && p[1].problem.as_deref() == Some("needs frds 9.0.0 or later"));
@@ -279,7 +279,7 @@ mod tests {
         std::fs::create_dir_all(d.join("cmaps")).unwrap();
         std::fs::write(d.join("cmaps").join("a b.bcmap"), "x").unwrap();
         std::fs::write(t.path().join("secret.txt"), "no").unwrap();
-        let p = discover(t.path(), &t.path().join("none"), &HashSet::new(), "0.2.0");
+        let p = discover(t.path(), &t.path().join("none"), &HashSet::new(), "3.0.0");
         assert!(resolve(&p, "/pdf/index.js").is_some());
         assert!(resolve(&p, "pdf/cmaps/a%20b.bcmap?v=1").is_some());
         assert!(resolve(&p, "/pdf/../secret.txt").is_none());

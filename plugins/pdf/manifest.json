@@ -4,7 +4,7 @@
   "version": "1.2.0",
   "description": "Shows PDF pages with zoom, page navigation, text selection and find. Built on pdf.js (Apache 2.0).",
   "main": "index.js",
-  "minAppVersion": "0.2.0",
+  "minAppVersion": "3.0.0",
   "contributes": { "viewers": ["pdf"] },
   "assets": [
     ["node_modules/pdfjs-dist/build/pdf.worker.min.mjs", "pdf.worker.min.mjs"],
