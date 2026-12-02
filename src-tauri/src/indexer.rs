@@ -9,8 +9,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use notify_debouncer_mini::notify::{RecommendedWatcher, RecursiveMode};
-use notify_debouncer_mini::{new_debouncer, DebounceEventResult, Debouncer};
+use notify_debouncer_mini::notify::event::{AccessKind, AccessMode};
+use notify_debouncer_mini::notify::{self, EventHandler, EventKind, RecommendedWatcher, RecursiveMode, Watcher, WatcherKind};
+use notify_debouncer_mini::{new_debouncer_opt, Config as DebounceConfig, DebounceEventResult, Debouncer};
 use serde::Serialize;
 
 use crate::settings::Store as SettingsStore;
@@ -54,7 +55,7 @@ pub struct Indexer {
     wake: Condvar,
     paused: AtomicBool,
     busy: AtomicBool,
-    watchers: Mutex<Vec<Debouncer<RecommendedWatcher>>>,
+    watchers: Mutex<Vec<Debouncer<ChangesOnly>>>,
     note_of: Box<dyn Fn(&str) -> String + Send + Sync>,
 }
 
@@ -138,7 +139,8 @@ impl Indexer {
         for (id, root) in self.scope().folders {
             let me = Arc::downgrade(self);
             let watched = root.clone();
-            let debouncer = new_debouncer(Duration::from_millis(800), move |res: DebounceEventResult| {
+            let config = DebounceConfig::default().with_timeout(Duration::from_millis(800));
+            let debouncer = new_debouncer_opt::<_, ChangesOnly>(config, move |res: DebounceEventResult| {
                 let (Ok(events), Some(me)) = (res, me.upgrade()) else { return };
                 let settings = me.settings.get();
                 let changed: Vec<String> = events
@@ -211,6 +213,39 @@ fn ignored(root: &Path, path: &Path, settings: &crate::settings::Settings) -> bo
     rel.components().any(|c| settings.skips(&c.as_os_str().to_string_lossy()))
 }
 
+/// Whether a watcher event means something on disk changed. On Linux the
+/// watcher also reports files and folders being opened and read, and a scan
+/// opens all of them, so each scan would set off the next.
+fn is_change(kind: &EventKind) -> bool {
+    !matches!(kind, EventKind::Access(a) if *a != AccessKind::Close(AccessMode::Write))
+}
+
+/// The system's file watcher, passing on only changes (see `is_change`).
+pub struct ChangesOnly(RecommendedWatcher);
+
+impl Watcher for ChangesOnly {
+    fn new<F: EventHandler>(mut handler: F, config: notify::Config) -> notify::Result<Self> {
+        let only_changes = move |e: notify::Result<notify::Event>| {
+            if e.as_ref().map_or(true, |e| is_change(&e.kind)) {
+                handler.handle_event(e);
+            }
+        };
+        RecommendedWatcher::new(only_changes, config).map(Self)
+    }
+
+    fn watch(&mut self, path: &Path, mode: RecursiveMode) -> notify::Result<()> {
+        self.0.watch(path, mode)
+    }
+
+    fn unwatch(&mut self, path: &Path) -> notify::Result<()> {
+        self.0.unwatch(path)
+    }
+
+    fn kind() -> WatcherKind {
+        RecommendedWatcher::kind()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,6 +257,17 @@ mod tests {
         fn done(&self, d: Done) {
             let _ = self.0.lock().unwrap().send(d);
         }
+    }
+
+    #[test]
+    fn opening_or_reading_a_file_is_not_a_change() {
+        use notify::event::{CreateKind, ModifyKind};
+        assert!(!is_change(&EventKind::Access(AccessKind::Open(AccessMode::Any))));
+        assert!(!is_change(&EventKind::Access(AccessKind::Read)));
+        assert!(!is_change(&EventKind::Access(AccessKind::Close(AccessMode::Read))));
+        assert!(is_change(&EventKind::Access(AccessKind::Close(AccessMode::Write))));
+        assert!(is_change(&EventKind::Create(CreateKind::File)));
+        assert!(is_change(&EventKind::Modify(ModifyKind::Any)));
     }
 
     #[test]
