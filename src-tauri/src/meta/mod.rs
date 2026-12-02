@@ -3,6 +3,7 @@
 
 pub(crate) mod excel;
 pub(crate) mod feather;
+pub(crate) mod rds;
 pub(crate) mod sas;
 pub(crate) mod spss;
 pub(crate) mod stata;
@@ -39,6 +40,7 @@ enum Reader {
     Excel,
     Feather,
     Sas,
+    R,
 }
 
 fn reader_for(path: &Path) -> Option<Reader> {
@@ -52,6 +54,7 @@ fn reader_for(path: &Path) -> Option<Reader> {
         "xlsx" | "xlsm" | "xls" | "xlsb" | "ods" => Some(Reader::Excel),
         "feather" | "arrow" | "ipc" => Some(Reader::Feather),
         "sas7bdat" | "xpt" | "xport" => Some(Reader::Sas),
+        "rds" | "rdata" | "rda" => Some(Reader::R),
         _ => None,
     }
 }
@@ -70,6 +73,7 @@ pub fn read(path: &Path, duck: &Connection) -> Result<DataMeta> {
         Reader::Excel => excel::read(path),
         Reader::Feather => feather::read(path),
         Reader::Sas => sas::read(path),
+        Reader::R => rds::read(path),
     }
 }
 
@@ -91,7 +95,7 @@ fn read_with_duckdb(path: &Path, format: Format, duck: &Connection) -> Result<Da
         Format::Tsv => "TSV",
         Format::Parquet => "Parquet",
         Format::Json => "JSON",
-        Format::Query | Format::Stata | Format::Spss | Format::Excel | Format::Feather | Format::Sas => "Other",
+        Format::Query | Format::Stata | Format::Spss | Format::Excel | Format::Feather | Format::Sas | Format::R => "Other",
     };
     Ok(DataMeta { format: name.into(), rows, label: None, variables })
 }

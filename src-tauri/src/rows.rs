@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::Arc;
 
-use arrow_array::builder::{Date32Builder, Float64Builder, Int64Builder, StringBuilder, TimestampMicrosecondBuilder};
+use arrow_array::builder::{BooleanBuilder, Date32Builder, Float64Builder, Int64Builder, StringBuilder, TimestampMicrosecondBuilder};
 use arrow_array::cast::AsArray;
 use arrow_array::types::{Date32Type, Float64Type, Int64Type, TimestampMicrosecondType};
 use arrow_array::{Array, ArrayRef, RecordBatch};
@@ -25,6 +25,7 @@ pub enum ColType {
     Date,
     /// Microseconds since 1970-01-01.
     Timestamp,
+    Bool,
 }
 
 impl ColType {
@@ -35,6 +36,7 @@ impl ColType {
             ColType::Text => "VARCHAR",
             ColType::Date => "DATE",
             ColType::Timestamp => "TIMESTAMP",
+            ColType::Bool => "BOOLEAN",
         }
     }
 }
@@ -47,6 +49,7 @@ pub enum Value {
     Text(String),
     Date(i32),
     Timestamp(i64),
+    Bool(bool),
 }
 
 impl Value {
@@ -58,6 +61,7 @@ impl Value {
             Value::Text(s) => s.clone(),
             Value::Date(d) => format!("{d}"),
             Value::Timestamp(t) => format!("{t}"),
+            Value::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_string(),
         }
     }
 }
@@ -68,9 +72,21 @@ pub trait Sink {
     fn row(&mut self, values: &[Value]) -> Result<()>;
 
     /// Many rows at once, as columns already of the types given to
-    /// `columns` (Int64, Float64, Utf8, Date32, Timestamp in microseconds).
+    /// `columns` (Int64, Float64, Utf8, Date32, Timestamp in microseconds,
+    /// Boolean).
     /// Readers that hold columns send them this way; by default they are
     /// taken apart into rows.
+    /// Something to tell the person about what is shown, such as which of
+    /// several objects in the file it is.
+    fn note(&mut self, _note: String) -> Result<()> {
+        Ok(())
+    }
+
+    /// The columns' labels, for readers that have them only with the rows.
+    fn labels(&mut self, _labels: Vec<Option<String>>) -> Result<()> {
+        Ok(())
+    }
+
     fn batch(&mut self, columns: Vec<ArrayRef>) -> Result<()> {
         let n = columns.first().map_or(0, |c| c.len());
         let mut values = Vec::with_capacity(columns.len());
@@ -94,6 +110,7 @@ fn value_at(c: &ArrayRef, i: usize) -> Value {
         DataType::Date32 => Value::Date(c.as_primitive::<Date32Type>().value(i)),
         DataType::Timestamp(TimeUnit::Microsecond, _) => Value::Timestamp(c.as_primitive::<TimestampMicrosecondType>().value(i)),
         DataType::Utf8 => Value::Text(c.as_string::<i32>().value(i).to_string()),
+        DataType::Boolean => Value::Bool(c.as_boolean().value(i)),
         _ => Value::Null,
     }
 }
@@ -109,6 +126,7 @@ enum Builder {
     Text(StringBuilder),
     Date(Date32Builder),
     Timestamp(TimestampMicrosecondBuilder),
+    Bool(BooleanBuilder),
 }
 
 impl Builder {
@@ -119,6 +137,7 @@ impl Builder {
             ColType::Text => Builder::Text(StringBuilder::with_capacity(BATCH_ROWS, BATCH_ROWS * 16)),
             ColType::Date => Builder::Date(Date32Builder::with_capacity(BATCH_ROWS)),
             ColType::Timestamp => Builder::Timestamp(TimestampMicrosecondBuilder::with_capacity(BATCH_ROWS)),
+            ColType::Bool => Builder::Bool(BooleanBuilder::with_capacity(BATCH_ROWS)),
         }
     }
 
@@ -129,6 +148,7 @@ impl Builder {
             ColType::Text => DataType::Utf8,
             ColType::Date => DataType::Date32,
             ColType::Timestamp => DataType::Timestamp(TimeUnit::Microsecond, None),
+            ColType::Bool => DataType::Boolean,
         }
     }
 
@@ -141,6 +161,8 @@ impl Builder {
             (Builder::Text(b), Value::Null) => b.append_null(),
             (Builder::Date(b), Value::Null) => b.append_null(),
             (Builder::Timestamp(b), Value::Null) => b.append_null(),
+            (Builder::Bool(b), Value::Null) => b.append_null(),
+            (Builder::Bool(b), Value::Bool(x)) => b.append_value(*x),
             (Builder::Int(b), Value::Int(x)) => b.append_value(*x),
             (Builder::Int(b), Value::Float(x)) => b.append_value(*x as i64),
             (Builder::Float(b), Value::Float(x)) => b.append_value(*x),
@@ -155,6 +177,7 @@ impl Builder {
             (Builder::Float(b), _) => b.append_null(),
             (Builder::Date(b), _) => b.append_null(),
             (Builder::Timestamp(b), _) => b.append_null(),
+            (Builder::Bool(b), _) => b.append_null(),
         }
     }
 
@@ -165,6 +188,7 @@ impl Builder {
             Builder::Text(b) => Arc::new(b.finish()),
             Builder::Date(b) => Arc::new(b.finish()),
             Builder::Timestamp(b) => Arc::new(b.finish()),
+            Builder::Bool(b) => Arc::new(b.finish()),
         }
     }
 }
@@ -173,6 +197,8 @@ impl Builder {
 enum Message {
     Columns(Vec<(String, ColType)>),
     Batch(RecordBatch),
+    Note(String),
+    Labels(Vec<Option<String>>),
 }
 
 /// Gathers rows into batches of columns and sends them on, so that reading
@@ -229,6 +255,14 @@ impl Sink for BatchSink {
         Ok(())
     }
 
+    fn note(&mut self, note: String) -> Result<()> {
+        self.to.send(Message::Note(note)).map_err(|_| Error::Other("stopped".into()))
+    }
+
+    fn labels(&mut self, labels: Vec<Option<String>>) -> Result<()> {
+        self.to.send(Message::Labels(labels)).map_err(|_| Error::Other("stopped".into()))
+    }
+
     fn batch(&mut self, columns: Vec<ArrayRef>) -> Result<()> {
         // Rows gathered before stay in order.
         self.send_pending()?;
@@ -266,8 +300,14 @@ pub fn loadable(path: &Path) -> Option<Format> {
         "xlsx" | "xlsm" | "xls" | "xlsb" | "ods" => Some(Format::Excel),
         "feather" | "arrow" | "ipc" => Some(Format::Feather),
         "sas7bdat" | "xpt" | "xport" => Some(Format::Sas),
+        "rds" | "rdata" | "rda" => Some(Format::R),
         _ => None,
     }
+}
+
+/// The Arrow type of a column type, as batches carry it.
+pub fn data_type(ty: ColType) -> DataType {
+    Builder::data_type(ty)
 }
 
 /// Read every row of `path` into `sink`.
@@ -278,13 +318,22 @@ pub fn read_rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
         Some(Format::Excel) => crate::meta::excel::rows(path, sink),
         Some(Format::Feather) => crate::meta::feather::rows(path, sink),
         Some(Format::Sas) => crate::meta::sas::rows(path, sink),
+        Some(Format::R) => crate::meta::rds::rows(path, sink),
         _ => Err(Error::Unsupported(path.display().to_string())),
     }
 }
 
+/// What a reader said besides the rows.
+#[derive(Default)]
+pub struct Loaded {
+    pub note: Option<String>,
+    /// Column labels, from readers that give them with the rows.
+    pub labels: Option<Vec<Option<String>>>,
+}
+
 /// Load every row of `path` into a new table. The file is read on a thread
 /// of its own while this one writes the table, a batch of rows at a time.
-pub fn load(conn: &Connection, table: &str, path: &Path) -> Result<()> {
+pub fn load(conn: &Connection, table: &str, path: &Path) -> Result<Loaded> {
     if loadable(path).is_none() {
         return Err(Error::Unsupported(path.display().to_string()));
     }
@@ -295,6 +344,7 @@ pub fn load(conn: &Connection, table: &str, path: &Path) -> Result<()> {
             let mut sink = BatchSink { to, schema: None, builders: Vec::new(), pending: 0 };
             read_rows(path, &mut sink).and_then(|()| sink.send_pending())
         });
+        let mut loaded = Loaded::default();
         let written = (|| -> Result<()> {
             let mut appender: Option<Appender> = None;
             for message in &from {
@@ -306,6 +356,8 @@ pub fn load(conn: &Connection, table: &str, path: &Path) -> Result<()> {
                     Message::Batch(batch) => {
                         appender.as_mut().ok_or_else(|| Error::Other("columns not set".into()))?.append_record_batch(batch)?;
                     }
+                    Message::Note(n) => loaded.note = Some(n),
+                    Message::Labels(l) => loaded.labels = Some(l),
                 }
             }
             if let Some(mut a) = appender {
@@ -317,7 +369,7 @@ pub fn load(conn: &Connection, table: &str, path: &Path) -> Result<()> {
         drop(from);
         let read = reader.join().unwrap_or_else(|_| Err(Error::Other("the reader stopped".into())));
         // A write error explains a reader that stopped because of it.
-        written.and(read)
+        written.and(read).map(|()| loaded)
     })
 }
 

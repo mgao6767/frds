@@ -9,11 +9,12 @@ layout: doc
 <h2>Opening a dataset</h2>
 <p>Click a data file to open it in the grid. These formats open the same way:</p>
 <ul>
-  <li>CSV and TSV, JSON, Parquet and Feather</li>
+  <li>CSV and TSV, JSON, Parquet and Feather, and CSV, TSV and JSON compressed with gzip or zstd (.csv.gz)</li>
   <li>Stata (.dta), SPSS (.sav and .zsav) and SAS (.sas7bdat and .xpt)</li>
+  <li>R (.rds, .RData and .rda): data frames, tibbles and data.tables, matrices and vectors, without R installed</li>
   <li>Excel</li>
 </ul>
-<p>Files with millions of rows open too: the grid fetches only the rows on screen. Stata, SPSS and SAS dates and missing values are read as such. Messy CSV files still open: a column that turns to text halfway down is read as text, and Latin-1 files and files with ragged rows are read with relaxed settings and a note saying so.</p>
+<p>Files with millions of rows open too: the grid fetches only the rows on screen. Stata, SPSS, SAS and R dates and missing values are read as such, and R factors show their labels. An .RData file with several objects shows its largest data frame and names the rest. Messy CSV files still open: a column that turns to text halfway down is read as text, and Latin-1 files and files with ragged rows are read with relaxed settings and a note saying so.</p>
 
 <h2>Filter and sort</h2>
 <p>Type a SQL condition in the filter box, such as <code>ret &gt; 0.05 AND ticker = 'IBM'</code>, to show only the rows that match. Click a column header to sort.</p>

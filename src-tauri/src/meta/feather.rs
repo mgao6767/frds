@@ -24,6 +24,7 @@ fn kind_of(t: &DataType) -> ColType {
         UInt64 | Float16 | Float32 | Float64 | Decimal128(_, _) | Decimal256(_, _) => ColType::Float,
         Date32 | Date64 => ColType::Date,
         Timestamp(_, _) => ColType::Timestamp,
+        Boolean => ColType::Bool,
         _ => ColType::Text,
     }
 }
@@ -35,6 +36,7 @@ fn target(kind: ColType) -> DataType {
         ColType::Date => DataType::Date32,
         ColType::Timestamp => DataType::Timestamp(TimeUnit::Microsecond, None),
         ColType::Text => DataType::Utf8,
+        ColType::Bool => DataType::Boolean,
     }
 }
 

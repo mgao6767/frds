@@ -8,7 +8,7 @@ const icon = (name: string) => urls[`./assets/icons/${name}.svg`] ?? urls["./ass
 
 const BY_EXT: Record<string, string> = {
   csv: "table", tsv: "table", tab: "table", xlsx: "table", xlsm: "table", xls: "table", xlsb: "table", ods: "table",
-  dta: "table", sav: "table", zsav: "table",
+  dta: "table", sav: "table", zsav: "table", rds: "table", rdata: "table", rda: "table",
   parquet: "database", pq: "database", feather: "database", arrow: "database", ipc: "database", sql: "database",
   sqlite: "database", db: "database", duckdb: "database",
   sas7bdat: "sas", xpt: "sas", xport: "sas", sas: "sas",

@@ -67,6 +67,7 @@ fn column_type(values: impl Iterator<Item = Value>) -> ColType {
             Value::Float(_) => ColType::Float,
             Value::Date(_) => ColType::Date,
             Value::Timestamp(_) => ColType::Timestamp,
+            Value::Bool(_) => ColType::Bool,
             Value::Text(_) => return ColType::Text,
         };
         ty = Some(match (ty, t) {

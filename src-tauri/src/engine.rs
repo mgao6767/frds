@@ -31,11 +31,20 @@ pub enum Format {
     Excel,
     Feather,
     Sas,
+    /// R's .rds and .RData.
+    R,
 }
 
 impl Format {
     pub fn from_path(path: &Path) -> Option<Format> {
-        let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+        let mut ext = path.extension()?.to_str()?.to_ascii_lowercase();
+        // A compressed text file, such as x.csv.gz: DuckDB reads it as it is.
+        if matches!(ext.as_str(), "gz" | "zst") {
+            ext = Path::new(path.file_stem()?).extension()?.to_str()?.to_ascii_lowercase();
+            if !matches!(ext.as_str(), "csv" | "tsv" | "tab" | "json" | "jsonl" | "ndjson") {
+                return None;
+            }
+        }
         match ext.as_str() {
             "csv" => Some(Format::Csv),
             "tsv" | "tab" => Some(Format::Tsv),
@@ -114,7 +123,7 @@ fn source_with(path: &Path, format: Format, options: &str) -> String {
         Format::Tsv => format!("read_csv({p}, delim='\\t', {options})"),
         Format::Json => format!("read_json_auto({p})"),
         Format::Parquet => format!("read_parquet({p})"),
-        Format::Query | Format::Stata | Format::Spss | Format::Excel | Format::Feather | Format::Sas => String::new(),
+        Format::Query | Format::Stata | Format::Spss | Format::Excel | Format::Feather | Format::Sas | Format::R => String::new(),
     }
 }
 
@@ -404,6 +413,7 @@ impl Engine {
         let closes_before = self.close_count(path);
 
         let mut note = None;
+        let mut labels: Option<Vec<Option<String>>> = None;
         let relation = match format {
             // Text formats are loaded once so that any row can be reached quickly.
             Format::Csv | Format::Tsv => {
@@ -453,11 +463,17 @@ impl Engine {
                 table
             }
             Format::Parquet => source_sql(path, format),
-            Format::Stata | Format::Spss | Format::Excel | Format::Feather | Format::Sas => {
+            Format::Stata | Format::Spss | Format::Excel | Format::Feather | Format::Sas | Format::R => {
                 let table = self.fresh_table_name();
-                if let Err(e) = crate::rows::load(&conn, &table, path) {
-                    drop_relation(&conn, &table);
-                    return Err(e);
+                match crate::rows::load(&conn, &table, path) {
+                    Ok(l) => {
+                        note = l.note;
+                        labels = l.labels;
+                    }
+                    Err(e) => {
+                        drop_relation(&conn, &table);
+                        return Err(e);
+                    }
                 }
                 table
             }
@@ -475,7 +491,12 @@ impl Engine {
                 return Err(e);
             }
         };
-        if matches!(format, Format::Stata | Format::Spss) {
+        if let Some(labels) = labels {
+            for (c, l) in columns.iter_mut().zip(labels) {
+                c.label = l;
+            }
+        } else if matches!(format, Format::Stata | Format::Spss) {
+            // Their headers are small; the labels are read from there.
             if let Ok(m) = crate::meta::read(path, &conn) {
                 for (c, v) in columns.iter_mut().zip(m.variables) {
                     c.label = v.label;
@@ -771,7 +792,7 @@ mod tests {
             Format::Tsv => "FORMAT csv, DELIMITER '\\t', HEADER",
             Format::Json => "FORMAT json",
             Format::Csv => "FORMAT csv, HEADER",
-            Format::Query | Format::Stata | Format::Spss | Format::Excel | Format::Feather | Format::Sas => unreachable!(),
+            Format::Query | Format::Stata | Format::Spss | Format::Excel | Format::Feather | Format::Sas | Format::R => unreachable!(),
         };
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(&format!(
@@ -1127,6 +1148,7 @@ mod tests {
                 Some(Format::Sas) => crate::meta::sas::rows(&path, &mut Discard),
                 Some(Format::Feather) => crate::meta::feather::rows(&path, &mut Discard),
                 Some(Format::Excel) => crate::meta::excel::rows(&path, &mut Discard),
+                Some(Format::R) => crate::meta::rds::rows(&path, &mut Discard),
                 _ => Err(Error::Other("-".into())),
             };
             if parsed.is_ok() {

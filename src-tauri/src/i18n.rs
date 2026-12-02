@@ -240,6 +240,12 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("error.workbook", "not a readable workbook: {error}", "无法读取的工作簿：{error}"),
     ("error.workbookEmpty", "the workbook has no data", "工作簿中没有数据"),
     ("error.unreadableFormat", "not a readable {format} file: {error}", "无法读取的 {format} 文件：{error}"),
+    (
+        "error.rNoTable",
+        "This R file holds no data frame, matrix or vector to show as a table: {names}",
+        "此 R 文件中没有可以显示为表格的数据框、矩阵或向量：{names}",
+    ),
+    ("data.rObjects", "Showing {shown}. The file also holds: {others}.", "显示的是 {shown}。此文件还包含：{others}。"),
     ("error.pdfTooLarge", "the PDF is too large to read", "PDF 太大，无法读取"),
     ("error.pdf", "not a readable PDF: {error}", "无法读取的 PDF：{error}"),
     // Plugins.
