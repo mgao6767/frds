@@ -48,7 +48,26 @@
 
   /* Palettes: the build picks one with --palette. Each is white paper and
      near-black ink with one accent, and its own dark theme. */
-  :root, [data-palette="ivy"] {
+  /* Azure: the blue of the M on mingze-gao.com (#0088ff). */
+  :root, [data-palette="azure"] {
+    --paper: light-dark(#ffffff, #0d1117);
+    --paper-deep: light-dark(#f3f6fa, #131a23);
+    --card: light-dark(#ffffff, #18212c);
+    --ink: light-dark(#111722, #e8eef6);
+    --ink-soft: light-dark(#3b4656, #b6c2d1);
+    --muted: light-dark(#647083, #8b98aa);
+    --rule: light-dark(#e0e6ee, #242e3a);
+    --rule-strong: light-dark(#c4cfdc, #344152);
+    --accent: light-dark(#0088ff, #3d9eff);
+    --accent-ink: light-dark(#0064c8, #7cbcff);
+    --accent-display: light-dark(#0088ff, #4aa6ff);
+    --accent-wash: light-dark(#e3f1ff, #0f2a47);
+    --night: #0c1420;
+    --night-muted: #a7b6c9;
+    --code-key: #7cbcff;
+    --code-str: #e9d28f;
+  }
+  [data-palette="ivy"] {
     --paper: light-dark(#ffffff, #0f1412);
     --paper-deep: light-dark(#f3f6f4, #151b18);
     --card: light-dark(#ffffff, #1a211e);
@@ -291,7 +310,7 @@
     h1 {
       font-size: clamp(2.8rem, 1.2rem + 6.2vw, 6.2rem); font-weight: 600; letter-spacing: -0.025em; line-height: 1.02;
       margin-block: 1.4rem 1.6rem; max-inline-size: 14ch;
-      em { font-style: italic; font-weight: 500; color: var(--accent-ink); }
+      em { font-style: italic; font-weight: 500; color: var(--accent-display, var(--accent-ink)); }
     }
     .lede { font-size: clamp(1.15rem, 1rem + 0.5vw, 1.4rem); color: var(--ink-soft); max-inline-size: 44rem; line-height: 1.55; }
     .meta { margin-block-start: 1.5rem; color: var(--muted); font-size: 0.95rem; }

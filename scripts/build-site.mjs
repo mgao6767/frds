@@ -43,7 +43,7 @@ const flag = (name) => {
 };
 const out = resolve(args.find((a, i) => !a.startsWith("--") && !["--palette", "--serve"].includes(args[i - 1])) || join(root, "dist-site"));
 // The colour scheme, one of the palettes in website/style.css.
-const PALETTE = flag("--palette") || "ivy";
+const PALETTE = flag("--palette") || "azure";
 
 // Files in website/ that are used to build the site but not published.
 const NOT_PUBLISHED = new Set(["legacy-paths.txt"]);

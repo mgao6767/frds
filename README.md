@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img alt="MIT licence" src="https://img.shields.io/github/license/mgao6767/frds?color=a8321e">
+  <img alt="MIT licence" src="https://img.shields.io/github/license/mgao6767/frds?color=0088ff">
   <img alt="Windows, macOS on the way" src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS%20soon-1b1814">
   <img alt="Built with Tauri, Rust and DuckDB" src="https://img.shields.io/badge/built%20with-Tauri%20%C2%B7%20Rust%20%C2%B7%20DuckDB-6f675d">
 </p>
