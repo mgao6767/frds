@@ -354,13 +354,41 @@ impl Stats {
 }
 
 /// DuckDB's summary of every column of `relation`.
+///
+/// NaN counts as missing, as in pandas and in frds's own summaries: DuckDB
+/// would otherwise fail the standard deviation of a column holding one
+/// ("STDDEV_SAMP is out of range"), and with it every column's statistics.
+/// If an infinity makes it fail all the same, values that are not finite
+/// are left out of the floating-point columns.
 pub fn summarize(conn: &Connection, relation: &str) -> Result<Vec<ColumnStats>> {
+    match summarize_with(conn, relation, "isnan") {
+        Err(e) if e.to_string().contains("out of range") => summarize_with(conn, relation, "NOT isfinite"),
+        r => r,
+    }
+}
+
+/// `summarize`, with the values of floating-point columns for which `drop`
+/// holds (`isnan`, `NOT isfinite`) counted as missing.
+fn summarize_with(conn: &Connection, relation: &str, drop: &str) -> Result<Vec<ColumnStats>> {
+    let columns = crate::engine::describe(conn, relation)?;
+    let select: Vec<String> = columns
+        .iter()
+        .map(|c| {
+            let name = crate::engine::ident(&c.name);
+            if matches!(c.dtype.as_str(), "DOUBLE" | "FLOAT" | "REAL") {
+                format!("CASE WHEN {drop}({name}) THEN NULL ELSE {name} END AS {name}")
+            } else {
+                name
+            }
+        })
+        .collect();
+    let select = if select.is_empty() { "*".to_string() } else { select.join(", ") };
     let sql = format!(
         "SELECT column_name, column_type, \
          CAST(min AS VARCHAR), CAST(max AS VARCHAR), CAST(approx_unique AS VARCHAR), \
          CAST(avg AS VARCHAR), CAST(std AS VARCHAR), CAST(q25 AS VARCHAR), \
          CAST(q50 AS VARCHAR), CAST(q75 AS VARCHAR), CAST(null_percentage AS VARCHAR) \
-         FROM (SUMMARIZE SELECT * FROM {relation})"
+         FROM (SUMMARIZE SELECT {select} FROM {relation})"
     );
     let mut stmt = conn.prepare(&sql)?;
     let stats = stmt
@@ -540,6 +568,24 @@ mod tests {
         }
         std::fs::write(&p, text).unwrap();
         p
+    }
+
+    #[test]
+    fn nan_counts_as_missing_and_infinity_does_not_stop_statistics() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("nan.csv");
+        std::fs::write(&p, "a,b,c\n1,0.5,1\n2,nan,2\n3,0.25,inf\n4,nan,-inf\n").unwrap();
+        let e = Engine::new(&dir.path().join("spill")).unwrap();
+        e.open(&p).unwrap();
+        let s = e.stats(&p).unwrap();
+        let b = s.iter().find(|c| c.name == "b").unwrap();
+        assert_eq!(b.null_percentage.as_deref(), Some("50.00"), "{b:?}");
+        assert_eq!(b.max.as_deref(), Some("0.5"));
+        assert!(b.std.is_some());
+        // Infinities overflow the standard deviation: left out after all.
+        let c = s.iter().find(|c| c.name == "c").unwrap();
+        assert_eq!(c.max.as_deref(), Some("2.0"), "{c:?}");
+        assert_eq!(e.background_stats(&p).unwrap().map(|v| v.len()), Some(3));
     }
 
     #[test]
