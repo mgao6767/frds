@@ -12,11 +12,15 @@ use crate::error::{Error, Result};
 use crate::settings::CloudFiles;
 
 // Windows file attributes set on cloud placeholders.
+#[cfg(any(windows, test))]
 const FILE_ATTRIBUTE_OFFLINE: u32 = 0x0000_1000;
+#[cfg(any(windows, test))]
 const FILE_ATTRIBUTE_RECALL_ON_OPEN: u32 = 0x0004_0000;
+#[cfg(any(windows, test))]
 const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
 
 /// Whether Windows file attributes mark a file whose contents are not on disk.
+#[cfg(any(windows, test))]
 pub fn attributes_online_only(attrs: u32) -> bool {
     attrs & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_OFFLINE) != 0
 }

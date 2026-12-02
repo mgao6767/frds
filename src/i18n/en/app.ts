@@ -77,7 +77,7 @@ export const app = {
 
   // Keyboard shortcuts
   "app.shortcuts.title": "Keyboard shortcuts",
-  "app.shortcuts.mac": "On macOS, use ⌘ for Ctrl.",
+  "app.shortcuts.mac": "On macOS, use ⌘ for Ctrl, and ⌘[ and ⌘] to go back and forward.",
   "app.shortcuts.search": "Search the project",
   "app.shortcuts.goToFile": "Go to a file",
   "app.shortcuts.backForward": "Back and forward (also the mouse's side buttons)",

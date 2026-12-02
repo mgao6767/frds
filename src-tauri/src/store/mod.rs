@@ -619,7 +619,7 @@ impl Index {
     }
 
     /// Whether the index lists a file as cloud-only.
-    #[cfg(test)]
+    #[cfg(all(test, windows))]
     pub fn is_cloud(&self, path: &Path) -> Result<bool> {
         let db = self.db.lock().unwrap();
         Ok(db

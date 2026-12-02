@@ -32,6 +32,13 @@ interface Notice {
 
 let noticeSeq = 0;
 
+const IS_MAC = navigator.userAgent.includes("Mac");
+
+/** Whether keys typed at `target` edit text. */
+function editable(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && !!target.closest("input, textarea, [contenteditable='true']");
+}
+
 /** Pick a folder; frds only ever reads it. */
 async function chooseFolder(title: string): Promise<string | null> {
   const dir = await openDialog({ directory: true, multiple: false, title });
@@ -179,10 +186,28 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [state.groups, state.focus, saveTabsNow]);
 
-  // On start: a folder or file passed on the command line; else, unless frds
-  // is set to start fresh, the project that was open when it quit.
+  // Opening projects at start and for files opened from the Finder (macOS)
+  // runs one at a time, in order, so a later one is never overwritten.
+  const launches = useRef<Promise<void>>(Promise.resolve());
+  const openProjectRef = useRef(openProject);
+  openProjectRef.current = openProject;
   useEffect(() => {
-    (async () => {
+    const un = api.onLaunch(() => {
+      launches.current = launches.current.then(async () => {
+        const target = await api.launchTarget().catch(() => null);
+        if (target) await openProjectRef.current(target.project.id, target.file);
+      });
+    });
+    return () => {
+      un.then((f) => f());
+    };
+  }, []);
+
+  // On start: a folder or file passed on the command line or opened from the
+  // Finder; else, unless frds is set to start fresh, the project that was
+  // open when it quit.
+  useEffect(() => {
+    launches.current = launches.current.then(async () => {
       try {
         await refreshProjects();
         const target = await api.launchTarget().catch(() => null);
@@ -195,7 +220,7 @@ export default function App() {
       } finally {
         setStarting(false);
       }
-    })();
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -398,8 +423,11 @@ export default function App() {
       const k = e.key.toLowerCase();
       let id: string | null = null;
       if (e.key === "F5" || (mod && k === "r")) id = "rescan"; // never reload the page
-      else if (e.altKey && e.key === "ArrowLeft") id = "back";
-      else if (e.altKey && e.key === "ArrowRight") id = "forward";
+      // On macOS, Option+arrow moves by word in text fields; Cmd+[ and Cmd+] go back and forward.
+      else if (e.altKey && e.key === "ArrowLeft" && !(IS_MAC && editable(e.target))) id = "back";
+      else if (e.altKey && e.key === "ArrowRight" && !(IS_MAC && editable(e.target))) id = "forward";
+      else if (IS_MAC && e.metaKey && e.key === "[") id = "back";
+      else if (IS_MAC && e.metaKey && e.key === "]") id = "forward";
       else if (mod && e.key === "Tab") id = e.shiftKey ? "prev-tab" : "next-tab";
       else if (mod && e.shiftKey && k === "t") id = "reopen-tab";
       else if (mod && e.shiftKey && k === "f") id = "find";

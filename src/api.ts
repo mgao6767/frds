@@ -76,6 +76,8 @@ export const saveTabs = (project: number, tabs: string) => invoke<void>("save_ta
 export const addFolder = (project: number, path: string) => invoke<Project>("add_folder", { project, path });
 export const removeFolder = (project: number, path: string) => invoke<Project>("remove_folder", { project, path });
 export const launchTarget = () => invoke<{ project: Project; file: string | null } | null>("launch_target");
+/** macOS sends files opened from the Finder while frds runs; fetch each with `launchTarget`. */
+export const onLaunch = (f: () => void) => listen("launch", () => f());
 
 // --- Data ----------------------------------------------------------------------
 

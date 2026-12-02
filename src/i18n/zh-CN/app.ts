@@ -75,7 +75,7 @@ export const app: Translation<typeof en> = {
 
   // Keyboard shortcuts
   "app.shortcuts.title": "键盘快捷键",
-  "app.shortcuts.mac": "在 macOS 上，用 ⌘ 代替 Ctrl。",
+  "app.shortcuts.mac": "在 macOS 上，用 ⌘ 代替 Ctrl，用 ⌘[ 和 ⌘] 后退和前进。",
   "app.shortcuts.search": "搜索项目",
   "app.shortcuts.goToFile": "转到文件",
   "app.shortcuts.backForward": "后退和前进（也可用鼠标侧键）",

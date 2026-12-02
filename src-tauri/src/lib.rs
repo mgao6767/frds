@@ -220,12 +220,25 @@ struct LaunchTarget {
     file: Option<String>,
 }
 
-/// A folder or file passed on the command line (e.g. "Open with frds"):
-/// opens the project that contains it, or makes one for its folder.
+/// Files the system hands to frds. Windows passes them on the command line;
+/// macOS sends them as events, also to a running frds.
+#[derive(Default)]
+struct Launches(std::sync::Mutex<std::collections::VecDeque<PathBuf>>);
+
+/// A file opened from the Finder, else a folder or file passed on the
+/// command line (e.g. "Open with frds"): opens the project that contains it,
+/// or makes one for its folder.
 #[tauri::command]
-fn launch_target(state: AppState<'_>) -> Result<Option<LaunchTarget>> {
-    let Some(arg) = std::env::args_os().skip(1).find(|a| !a.to_string_lossy().starts_with('-')) else { return Ok(None) };
-    let Ok(path) = std::fs::canonicalize(PathBuf::from(arg)) else { return Ok(None) };
+fn launch_target(state: AppState<'_>, launches: tauri::State<'_, Launches>) -> Result<Option<LaunchTarget>> {
+    let opened = launches.0.lock().unwrap().pop_front();
+    let arg = match opened {
+        Some(p) => p,
+        None => {
+            let Some(arg) = std::env::args_os().skip(1).find(|a| !a.to_string_lossy().starts_with('-')) else { return Ok(None) };
+            PathBuf::from(arg)
+        }
+    };
+    let Ok(path) = std::fs::canonicalize(arg) else { return Ok(None) };
     let path = files::strip_verbatim(path);
     let (dir, file) = if path.is_dir() { (path.clone(), None) } else { (path.parent().unwrap_or(&path).to_path_buf(), Some(path.clone())) };
     if let Some(p) = state.library.projects()?.into_iter().find(|p| p.folders.iter().any(|f| path.starts_with(f))) {
@@ -826,6 +839,7 @@ pub fn run() {
             Ok(())
         })
         .manage(JobRoot::default())
+        .manage(Launches::default())
         .on_menu_event(|app, event| app_menu::handle(app, event.id.as_ref()))
         .invoke_handler(tauri::generate_handler![
             list_projects,
@@ -884,9 +898,28 @@ pub fn run() {
             uninstall_plugin,
             plugin_folder,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running frds");
+        .build(tauri::generate_context!())
+        .expect("error while running frds")
+        .run(on_run_event);
 }
+
+/// macOS sends files opened with frds (double-clicked in the Finder, or
+/// dropped on its icon) as an event. The window asks for them with
+/// `launch_target`, at start and on each `launch` event.
+#[cfg(target_os = "macos")]
+fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
+    if let tauri::RunEvent::Opened { urls } = event {
+        let paths: Vec<PathBuf> = urls.iter().filter_map(|u| u.to_file_path().ok()).collect();
+        let n = paths.len();
+        app.state::<Launches>().0.lock().unwrap().extend(paths);
+        for _ in 0..n {
+            let _ = app.emit("launch", ());
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn on_run_event(_: &tauri::AppHandle, _: tauri::RunEvent) {}
 
 #[cfg(test)]
 mod version_tests {

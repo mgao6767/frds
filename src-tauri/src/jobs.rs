@@ -26,7 +26,9 @@ pub struct DiskSpace {
     pub total: u64,
 }
 
-/// The kind of program, judged by the executable name.
+/// The kind of program, judged by the executable name. Names differ by
+/// system: `python.exe` and `StataMP-64.exe` on Windows; `Python`,
+/// `StataMP`, `stata-mp` and `rsession-arm64` on macOS.
 fn program_of(name: &str) -> Option<&'static str> {
     let n = name.to_lowercase();
     let n = n.trim_end_matches(".exe");
@@ -34,7 +36,7 @@ fn program_of(name: &str) -> Option<&'static str> {
         Some("python")
     } else if n.starts_with("stata") || n.starts_with("xstata") {
         Some("stata")
-    } else if n == "r" || n == "rscript" || n == "rterm" || n == "rsession" {
+    } else if n == "r" || n == "rscript" || n == "rterm" || n.starts_with("rsession") {
         Some("R")
     } else if n.starts_with("julia") {
         Some("julia")
@@ -152,7 +154,13 @@ mod tests {
         assert_eq!(program_of("StataMP-64.exe"), Some("stata"));
         assert_eq!(program_of("Rscript.exe"), Some("R"));
         assert_eq!(program_of("julia"), Some("julia"));
+        assert_eq!(program_of("Python"), Some("python"));
+        assert_eq!(program_of("StataMP"), Some("stata"));
+        assert_eq!(program_of("stata-mp"), Some("stata"));
+        assert_eq!(program_of("R"), Some("R"));
+        assert_eq!(program_of("rsession-arm64"), Some("R"));
         assert_eq!(program_of("explorer.exe"), None);
+        assert_eq!(program_of("Finder"), None);
         assert_eq!(program_of("rustc"), None);
     }
 

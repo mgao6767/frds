@@ -46,6 +46,8 @@ frds follows [semantic versioning](https://semver.org). The version is set in `p
 - The window refuses to load anything but the app's own pages, and links in image maps and SVG no longer navigate it.
 - Deeply nested path expressions no longer crash indexing, and plugin ids that could name another folder are refused.
 - Lineage and Query have toolbar buttons and a start page; the address bar is a box of its own; the data grid is more compact; the side bar indents a folder's contents under it; menus follow the dark theme.
+- Builds for macOS (Apple silicon and Intel, macOS 11 or later). The menu bar has the usual app menu (About, Settings, Hide, Quit) and a Window menu, Edit has Cut, Paste, Undo and Redo for text fields, ⌘[ and ⌘] go back and forward, files opened from the Finder open in frds, and the language follows the Mac's preferred language.
+- Installers are built on GitHub for Windows and macOS. They are not signed yet.
 
 ## 0.1.0
 

@@ -57,9 +57,36 @@ fn system_locale() -> String {
     }
 }
 
-#[cfg(not(windows))]
+/// Apps opened from the Finder get no `LANG`, so macOS is asked for the
+/// user's preferred languages first.
+#[cfg(target_os = "macos")]
 fn system_locale() -> String {
+    std::process::Command::new("/usr/bin/defaults")
+        .args(["read", "-g", "AppleLanguages"])
+        .output()
+        .ok()
+        .and_then(|o| first_apple_language(&String::from_utf8_lossy(&o.stdout)))
+        .unwrap_or_else(env_locale)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn system_locale() -> String {
+    env_locale()
+}
+
+#[cfg(not(windows))]
+fn env_locale() -> String {
     ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty())).unwrap_or_default()
+}
+
+/// The first entry of `defaults read -g AppleLanguages`, which prints one
+/// language per line between parentheses, most preferred first.
+#[cfg(any(target_os = "macos", test))]
+fn first_apple_language(out: &str) -> Option<String> {
+    out.lines()
+        .map(|l| l.trim().trim_end_matches(',').trim_matches('"').trim())
+        .find(|l| !l.is_empty() && *l != "(" && *l != ")")
+        .map(str::to_string)
 }
 
 /// The language messages are shown in, set from the settings.
@@ -153,6 +180,19 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("menu.plugins", "Plugins…", "插件…"),
     ("menu.shortcuts", "Keyboard Shortcuts", "键盘快捷键"),
     ("menu.about", "About frds", "关于 frds"),
+    // The app, Edit and Window menus on macOS.
+    ("menu.services", "Services", "服务"),
+    ("menu.hide", "Hide frds", "隐藏 frds"),
+    ("menu.hide-others", "Hide Others", "隐藏其他"),
+    ("menu.show-all", "Show All", "全部显示"),
+    ("menu.quit-app", "Quit frds", "退出 frds"),
+    ("menu.undo", "Undo", "撤销"),
+    ("menu.redo", "Redo", "重做"),
+    ("menu.cut", "Cut", "剪切"),
+    ("menu.paste", "Paste", "粘贴"),
+    ("menu.window", "Window", "窗口"),
+    ("menu.minimize", "Minimize", "最小化"),
+    ("menu.zoom-window", "Zoom", "缩放"),
     // Queries and filters.
     ("error.query.unreadable", "frds could not read this query", "frds 无法读取此查询"),
     (
@@ -274,6 +314,15 @@ mod tests {
         if cfg!(windows) {
             assert!(!system_locale().is_empty());
         }
+    }
+
+    #[test]
+    fn the_first_preferred_language_is_read() {
+        let out = "(\n    \"zh-Hans-CN\",\n    \"en-GB\"\n)\n";
+        assert_eq!(first_apple_language(out).as_deref(), Some("zh-Hans-CN"));
+        assert_eq!(Lang::from_locale(&first_apple_language(out).unwrap()), Lang::ZhCn);
+        assert_eq!(first_apple_language("(\n    en\n)\n").as_deref(), Some("en"));
+        assert_eq!(first_apple_language(""), None);
     }
 
     /// The window recognises a cloud-only file by this marker, in any language.

@@ -36,3 +36,17 @@ cd src-tauri
 cargo test
 cargo test --release -- --ignored --nocapture   # timing on multi-million-row files
 ```
+
+## Builds on GitHub
+
+Two workflows in `.github/workflows/`:
+
+- `ci.yml` runs on each push to `main` and each pull request, on Windows and macOS: the type check, `i18n-check.mjs`, the plugin build and `highlight-check.mjs`, the build of the window, then `cargo test` and `cargo clippy --all-targets -- -D warnings`. The first run compiles DuckDB and takes a while; later runs use the cache.
+- `release.yml` runs when a `v*` tag is pushed, or by hand from the Actions tab. It builds the Windows installers (NSIS and MSI) and macOS disk images for Apple silicon and Intel, and uploads them to a draft release named after the tag (by hand: `v` and the version in `package.json`). Publish the draft to release it; the notes point to `CHANGELOG.md`.
+
+The installers are not signed, so the first time frds is opened:
+
+- Windows SmartScreen says it protected the PC: click More info ▸ Run anyway.
+- macOS Gatekeeper says it cannot check frds for malicious software: right-click frds in Applications ▸ Open, then Open. On macOS 15 and later, open it once, then go to System Settings ▸ Privacy & Security and click Open Anyway.
+
+The macOS app carries an ad-hoc signature (`signingIdentity: "-"` in `tauri.conf.json`), which Apple silicon needs to run a downloaded app at all. It is not a Developer ID signature and does not stop the warning.
