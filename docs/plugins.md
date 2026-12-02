@@ -24,7 +24,7 @@ my-plugin/
 }
 ```
 
-`id` may contain letters, digits, `.`, `-` and `_`. `version` and `minAppVersion` are [semantic versions](https://semver.org); a plugin that needs a newer frds is listed but not loaded. `contributes` lists what the plugin adds (`viewers` by file extension, `highlighters` by language), for Settings to show before the plugin is loaded. `assets` is used only when building the shipped plugins: files copied next to the module, as `[from, to]` pairs.
+`id` may contain letters, digits, `.`, `-` and `_`. `version` and `minAppVersion` are [semantic versions](https://semver.org); a plugin that needs a newer frds is listed but not loaded. `contributes` lists what the plugin adds (`viewers` by file extension, `highlighters` by language, `blocks` by the language of the code blocks it draws), for Settings to show before the plugin is loaded. `assets` is used only when building the shipped plugins: files copied next to the module, as `[from, to]` pairs, or `[from, to, ".ext"]` to copy only a folder's files with that extension.
 
 ## Where plugins live
 
@@ -68,12 +68,19 @@ export function activate(api) {
 | `highlight(text, language)`, `languageOf(path)` | syntax colouring from whichever highlighter plugin handles the language |
 | `openFile(path, line?)` | open another file in frds |
 | `focusLine`, `marks` | a line to show, and the lines where a script reads or writes files |
+| `renderBlock(element, language, source)` | draw a fenced code block with the plugin that draws its language (see Block renderers); `null` if none does |
 
 Web workers must be started from the app's own origin. Fetch the worker script with `assetUrl` and start it from a `Blob` URL.
 
 ### Highlighters
 
 `registerHighlighter({ id, languages, extensions, highlight })`. `extensions` maps file extensions to language names (`{ "py": "python" }`); `highlight(text, language)` returns one array of `{ text, kind }` tokens per line, where `kind` is `comment`, `string`, `number`, `keyword` or `plain`.
+
+### Block renderers
+
+`registerBlockRenderer({ id, languages, render })` draws fenced code blocks of those languages, such as ` ```mermaid `, in place of their code, in any viewer that asks (the shipped Markdown and notebook viewers do). `render(element, source, ctx)` draws into `element`; `ctx.assetUrl` points into the drawing plugin's own folder. If it throws or rejects, the viewer shows the code instead. A viewer asks with `ctx.renderBlock(element, language, source)`, which returns `null` when no plugin draws that language (added in 3.0.0; treat a missing `renderBlock` as returning `null`).
+
+A large library is best loaded the first time it is needed, from `assetUrl`, so that it does not slow down frds's start.
 
 ### The language frds shows
 
@@ -89,9 +96,10 @@ Web workers must be started from the app's own origin. Fetch the worker script w
 | --- | --- |
 | `frds.pdf` | PDF pages with zoom, page navigation and find (pdf.js) |
 | `frds.highlight` | Colours Stata, SAS, Python, R, SQL, Julia, MATLAB, LaTeX, shell and PowerShell, with highlight.js |
-| `frds.markdown` | Shows Markdown, Quarto and R Markdown formatted; code chunks are shown, not run |
+| `frds.markdown` | Shows Markdown, Quarto and R Markdown formatted, with maths typeset (KaTeX); code chunks are shown, not run |
 | `frds.notebook` | Jupyter notebooks: cells, saved text, tables and images; nothing is run |
 | `frds.html` | HTML rendered in a shadow root, without scripts, forms, frames or remote content (DOMPurify) |
+| `frds.mermaid` | Mermaid diagrams: ` ```mermaid ` blocks in the other viewers, and `.mmd` files; Mermaid is loaded when the first diagram is shown |
 | `frds.image` | PNG, JPEG, GIF, WebP, BMP and SVG (as images, so SVG scripts do not run) |
 
 Viewers style themselves with the app's CSS variables (`--bg`, `--fg`, `--muted`, `--border`, `--accent` and so on), so they follow the light and dark themes.

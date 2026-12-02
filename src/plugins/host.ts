@@ -5,7 +5,7 @@ import { locale } from "../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { readFileBytes } from "../api";
-import type { FileRef, Highlighter, PluginApi, PluginModule, Token, Viewer, ViewerContext } from "./types";
+import type { BlockRenderer, FileRef, Highlighter, PluginApi, PluginModule, Token, Viewer, ViewerContext } from "./types";
 
 export interface PluginInfo {
   id: string;
@@ -28,6 +28,7 @@ interface Registered<T> {
 
 const viewers: Registered<Viewer>[] = [];
 const highlighters: Registered<Highlighter>[] = [];
+const blockRenderers: Registered<BlockRenderer>[] = [];
 let plugins: PluginInfo[] = [];
 let loaded: Promise<void> | null = null;
 const listeners = new Set<() => void>();
@@ -49,6 +50,7 @@ async function load(): Promise<void> {
       appVersion,
       registerViewer: (item) => viewers.push({ plugin: p.id, item }),
       registerHighlighter: (item) => highlighters.push({ plugin: p.id, item }),
+      registerBlockRenderer: (item) => blockRenderers.push({ plugin: p.id, item }),
     };
     try {
       // The version in the URL makes the webview fetch a replaced plugin anew.
@@ -57,7 +59,7 @@ async function load(): Promise<void> {
     } catch (e) {
       // A broken plugin must not break the app; its file types fall back to the plain view.
       p.error = e instanceof Error ? e.message : String(e);
-      for (const list of [viewers, highlighters] as Registered<unknown>[][]) {
+      for (const list of [viewers, highlighters, blockRenderers] as Registered<unknown>[][]) {
         for (let i = list.length - 1; i >= 0; i--) if (list[i].plugin === p.id) list.splice(i, 1);
       }
       console.error(`plugin ${p.id} failed to load`, e);
@@ -152,7 +154,7 @@ export function makeContext(
     openFile: (path: string, line?: number) => void;
   },
 ): ViewerContext {
-  return {
+  const ctx: ViewerContext = {
     readBytes: async () => new Uint8Array(await readFileBytes(path)),
     readText: async () => new TextDecoder().decode(await readFileBytes(path)),
     assetUrl: (relative) => pluginUrl(plugin, relative),
@@ -165,5 +167,18 @@ export function makeContext(
     marks: opts.marks ?? new Map(),
     find: opts.find ?? [],
     locale: locale(),
+    renderBlock(element, language, source) {
+      const r = blockRenderers.find((b) => b.item.languages.includes(language.toLowerCase()));
+      if (!r) return null;
+      // The drawing plugin's own files, with the viewer's file and theme.
+      const own: ViewerContext = { ...ctx, assetUrl: (relative) => pluginUrl(r.plugin, relative) };
+      return Promise.resolve()
+        .then(() => r.item.render(element, source, own))
+        .catch((e) => {
+          console.error(`block renderer ${r.plugin} failed`, e);
+          throw e;
+        });
+    },
   };
+  return ctx;
 }

@@ -42,6 +42,13 @@ export interface ViewerContext {
    * words. Added in frds 3.0.0; treat a missing value as "en".
    */
   locale?: string;
+  /**
+   * Draw a fenced code block (such as ```mermaid) with the plugin that draws
+   * its language, into `element`. Null when no plugin draws that language;
+   * otherwise a promise that rejects if drawing fails, so the viewer can show
+   * the code instead. Added in frds 3.0.0; treat a missing value as null.
+   */
+  renderBlock?(element: HTMLElement, language: string, source: string): Promise<void> | null;
 }
 
 export interface ViewerHandle {
@@ -71,11 +78,22 @@ export interface Highlighter {
   highlight(text: string, language: string): Token[][];
 }
 
+/** Draws fenced code blocks of some languages in place of their code. */
+export interface BlockRenderer {
+  id: string;
+  /** Lower-case language names as written after the fence, e.g. "mermaid". */
+  languages: string[];
+  /** Draw `source` into `element`. Throwing or rejecting shows the code instead. */
+  render(element: HTMLElement, source: string, ctx: ViewerContext): void | Promise<void>;
+}
+
 export interface PluginApi {
   /** The running frds version, e.g. "3.0.0". */
   appVersion: string;
   registerViewer(viewer: Viewer): void;
   registerHighlighter(highlighter: Highlighter): void;
+  /** Added in frds 3.0.0. */
+  registerBlockRenderer(renderer: BlockRenderer): void;
 }
 
 /** What a plugin's main module exports. */

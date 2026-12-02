@@ -73,10 +73,22 @@ export function markdown(ctx: ViewerContext, source: string): DocumentFragment {
   frag.querySelectorAll("pre > code").forEach((code) => {
     const m = /language-(\S+)/.exec(code.className);
     const lang = m ? (LANGS[m[1].toLowerCase()] ?? m[1].toLowerCase()) : "plain";
+    const text = (code.textContent ?? "").replace(/\n$/, "");
     const pre = code.parentElement!;
-    const block = el("div", "fx-code");
-    block.append(...codeLines(ctx, (code.textContent ?? "").replace(/\n$/, ""), lang));
-    pre.replaceWith(block);
+    const asCode = () => {
+      const block = el("div", "fx-code");
+      block.append(...codeLines(ctx, text, lang));
+      return block;
+    };
+    // A plugin may draw the block instead, such as a Mermaid diagram.
+    const drawing = el("div", "fx-block");
+    const drawn = m ? ctx.renderBlock?.(drawing, m[1].toLowerCase(), text) : null;
+    if (drawn) {
+      pre.replaceWith(drawing);
+      drawn.catch(() => drawing.replaceWith(asCode()));
+    } else {
+      pre.replaceWith(asCode());
+    }
   });
   // Nothing is fetched from the network, and links do not navigate the app.
   frag.querySelectorAll("img").forEach((img) => {
@@ -108,9 +120,9 @@ export function markWords(root: HTMLElement, words: string[]): number {
   if (!ws.length) return 0;
   const re = new RegExp(ws.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "gi");
   const texts: Text[] = [];
-  // Typeset maths is left whole: a mark inside it would break its layout.
+  // Typeset maths and drawn blocks are left whole: a mark inside them would break their layout.
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: (n) => (n.parentElement?.closest(".fx-math") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    acceptNode: (n) => (n.parentElement?.closest(".fx-math, .fx-block") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
   });
   for (let n = walk.nextNode(); n; n = walk.nextNode()) texts.push(n as Text);
   let count = 0;

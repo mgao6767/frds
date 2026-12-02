@@ -1,0 +1,13 @@
+{
+  "id": "frds.mermaid",
+  "name": "Mermaid diagrams",
+  "version": "1.0.0",
+  "description": "Draws Mermaid diagrams: ```mermaid blocks in Markdown, Quarto and notebooks, and .mmd files. Mermaid is loaded the first time a diagram is shown. Built on Mermaid (MIT).",
+  "main": "index.js",
+  "minAppVersion": "3.0.0",
+  "contributes": { "viewers": ["mmd", "mermaid"], "blocks": ["mermaid"] },
+  "assets": [
+    ["node_modules/mermaid/dist/mermaid.min.js", "mermaid.min.js"],
+    ["node_modules/mermaid/LICENSE", "LICENSE-mermaid.txt"]
+  ]
+}
