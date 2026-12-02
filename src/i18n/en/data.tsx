@@ -23,6 +23,8 @@ export const data = {
   "data.hideSchema": "Hide schema",
   "data.showSchema": "Show schema",
   "data.filterPlaceholder": "Filter rows, e.g. ret > 0.05 AND ticker = 'IBM'. Click a column header to sort.",
+  "data.filterPlaceholderLarge":
+    "Filter rows, e.g. ret > 0.05. Click a column header to sort. Both read the whole file, which takes a while for a file this size.",
   "data.filter": "Filter",
   "data.filtering": "Filtering…",
   "data.clear": "Clear",

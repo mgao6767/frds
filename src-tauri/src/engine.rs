@@ -151,8 +151,7 @@ impl Drop for Large {
     fn drop(&mut self) {
         if let Some((conn, name, file)) = self.attached.lock().unwrap().take() {
             let _ = conn.execute_batch(&format!("DETACH {name}"));
-            let _ = std::fs::remove_file(&file);
-            let _ = std::fs::remove_file(file.with_extension("duckdb.wal"));
+            remove_db_file(&file);
         }
     }
 }
@@ -221,6 +220,41 @@ impl Drop for Work<'_> {
             }
         }
     }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.spill);
+    }
+}
+
+fn remove_db_file(file: &Path) {
+    let _ = std::fs::remove_file(file);
+    let _ = std::fs::remove_file(file.with_extension("duckdb.wal"));
+}
+
+/// A folder for one engine's temporary files, inside `spill`, named for
+/// the process. Folders that frds processes no longer running left behind,
+/// say after a crash, are removed.
+fn work_dir(spill: &Path) -> PathBuf {
+    static ENGINES: AtomicU64 = AtomicU64::new(0);
+    let me = std::process::id();
+    if let Ok(entries) = std::fs::read_dir(spill) {
+        let mut system = sysinfo::System::new();
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Some(pid) = name.strip_prefix("work-").and_then(|p| p.split('-').next()?.parse::<u32>().ok()) else { continue };
+            if pid == me {
+                continue;
+            }
+            let pid = sysinfo::Pid::from_u32(pid);
+            system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+            if system.process(pid).is_none() {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+    }
+    spill.join(format!("work-{me}-{}", ENGINES.fetch_add(1, Ordering::Relaxed)))
 }
 
 /// Free what an opened file holds.
@@ -515,12 +549,18 @@ impl Engine {
     pub fn new(spill_dir: &Path) -> Result<Engine> {
         let conn = offline_connection()?;
         conn.execute_batch(&format!("SET temp_directory = {};", literal(&spill_dir.to_string_lossy())))?;
+        // DuckDB would take up to 80% of memory for a large sort; a quarter
+        // leaves room for everything else, and the rest goes to disk.
+        let mut system = sysinfo::System::new();
+        system.refresh_memory();
+        let limit_mb = ((system.total_memory() / 4) >> 20).max(2048);
+        conn.execute_batch(&format!("SET memory_limit = '{limit_mb}MB';"))?;
         Ok(Engine {
             conn: Mutex::new(conn),
             opened: Mutex::new(HashMap::new()),
             closes: Mutex::new(HashMap::new()),
             next_id: Mutex::new(0),
-            spill: spill_dir.to_path_buf(),
+            spill: work_dir(spill_dir),
             busy: Mutex::new(HashMap::new()),
             large_bytes: AtomicU64::new(DEFAULT_LARGE_BYTES),
             on_counted: Mutex::new(None),
@@ -823,6 +863,7 @@ impl Engine {
         std::fs::create_dir_all(&self.spill)?;
         let name = self.fresh_table_name();
         let file = self.spill.join(format!("{name}.duckdb"));
+        remove_db_file(&file);
         let conn = self.connection()?;
         conn.execute_batch(&format!("ATTACH {} AS {name}", literal(&file.to_string_lossy())))?;
         let loaded = conn
@@ -832,8 +873,7 @@ impl Engine {
         let _ = conn.execute_batch("USE memory");
         if let Err(e) = loaded {
             let _ = conn.execute_batch(&format!("DETACH {name}"));
-            let _ = std::fs::remove_file(&file);
-            let _ = std::fs::remove_file(file.with_extension("duckdb.wal"));
+            remove_db_file(&file);
             return Err(e);
         }
         *l.attached.lock().unwrap() = Some((self.connection()?, name.clone(), file));
@@ -954,6 +994,7 @@ impl Engine {
         let (relation, file) = if on_disk {
             std::fs::create_dir_all(&self.spill)?;
             let file = self.spill.join(format!("{table}.parquet"));
+            let _ = std::fs::remove_file(&file);
             let name = literal(&file.to_string_lossy());
             let written = conn.execute(&format!("COPY ({sql}) TO {name} (FORMAT parquet)"), []);
             if let Err(e) = written {
@@ -995,14 +1036,16 @@ impl Engine {
 
     /// Run `f` on every row of an open file. A large CSV file is read again
     /// with types guessed from all its rows if a value late in it does not
-    /// fit the type guessed from its first rows.
+    /// fit the type guessed from its first rows, or a filter compares a
+    /// column with a value of another type, as `code = 'B'` would when the
+    /// first rows of `code` were all numbers.
     fn whole<T>(&self, path: &Path, f: impl Fn(&str, &DatasetInfo) -> Result<T>) -> Result<T> {
         let (mut relation, info, large) = self.relation_of(path)?;
         if let (true, Some(l)) = (relation.is_empty(), &large) {
             relation = self.load_large(path, l)?;
         }
         match f(&relation, &info) {
-            Err(e) if is_csv_conversion_error(&e) => match large.as_ref().and_then(|l| l.exact.as_ref().map(|x| (l, x))) {
+            Err(e) if is_csv_conversion_error(&e) || e.to_string().contains("Conversion Error") => match large.as_ref().and_then(|l| l.exact.as_ref().map(|x| (l, x))) {
                 Some((l, exact)) if *exact != relation => {
                     *l.relation.lock().unwrap() = exact.clone();
                     f(exact, &info)
@@ -1255,6 +1298,20 @@ mod tests {
     }
 
     #[test]
+    fn temporary_files_left_by_a_crash_are_removed() {
+        let spill = tempfile::tempdir().unwrap();
+        let stale = spill.path().join("work-4000000000");
+        std::fs::create_dir_all(&stale).unwrap();
+        std::fs::write(stale.join("ds_1.duckdb"), "x").unwrap();
+        let e = Engine::new(spill.path()).unwrap();
+        assert!(!stale.exists());
+        assert_eq!(e.spill.parent(), Some(spill.path()));
+        assert!(e.spill.file_name().unwrap().to_string_lossy().starts_with(&format!("work-{}-", std::process::id())));
+        drop(e);
+        assert_eq!(std::fs::read_dir(spill.path()).unwrap().count(), 0, "an engine removes its folder when it goes");
+    }
+
+    #[test]
     fn closing_a_file_stops_its_statistics() {
         let dir = tempfile::tempdir().unwrap();
         let path = write_fixture(dir.path(), "slow.csv", 3_000_000);
@@ -1292,6 +1349,11 @@ mod tests {
         let v = e.view(&path, Some("k BETWEEN 58999 AND 59000"), None).unwrap();
         assert_eq!(v.row_count, 2);
         assert_eq!(e.rows(Path::new(&v.path), 1, 1).unwrap()[0][1].as_deref(), Some("B"));
+        // A filter written for text, as on the loaded file.
+        let e = engine();
+        e.set_large_bytes(1);
+        e.open(&path).unwrap();
+        assert_eq!(e.view(&path, Some("code = 'B'"), None).unwrap().row_count, 1);
         assert_eq!(e.rows(&path, 59_000, 1).unwrap()[0][1].as_deref(), Some("B"));
     }
 
@@ -1318,6 +1380,41 @@ mod tests {
         e.rows(&path, 5000, 200).unwrap();
         println!("page during stats {:>6} us", t.elapsed().as_micros());
         println!("stats took {:>6} ms", stats.join().unwrap().as_millis());
+    }
+
+    /// Time statistics, a filter (FRDS_FILTER) and a sort on a column
+    /// (FRDS_SORT) of FRDS_LARGE_FILE, with the temporary files they leave.
+    #[test]
+    #[ignore]
+    fn bench_large_work() {
+        let Ok(file) = std::env::var("FRDS_LARGE_FILE") else { return };
+        let path = PathBuf::from(file);
+        let spill = std::env::temp_dir().join("frds-bench-spill");
+        let e = Engine::new(&spill).unwrap();
+        let size = |d: &Path| -> u64 { std::fs::read_dir(d).map(|r| r.flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum()).unwrap_or(0) };
+        let t = Instant::now();
+        let info = e.open(&path).unwrap();
+        println!("open {:>8} ms  large {}", t.elapsed().as_millis(), info.large);
+        let t = Instant::now();
+        let stats = e.stats(&path).unwrap();
+        println!("stats {:>7} ms  ({} columns)  temp files {} MB", t.elapsed().as_millis(), stats.len(), size(&e.spill) >> 20);
+        if let Ok(f) = std::env::var("FRDS_FILTER") {
+            let t = Instant::now();
+            let v = e.view(&path, Some(&f), None).unwrap();
+            println!("filter {:>6} ms  {} rows  temp files {} MB", t.elapsed().as_millis(), v.row_count, size(&e.spill) >> 20);
+            e.close(Path::new(&v.path)).unwrap();
+        }
+        if let Ok(c) = std::env::var("FRDS_SORT") {
+            let t = Instant::now();
+            let v = e.view(&path, None, Some((&c, true))).unwrap();
+            println!("sort {:>8} ms  {} rows  temp files {} MB", t.elapsed().as_millis(), v.row_count, size(&e.spill) >> 20);
+            let t = Instant::now();
+            e.rows(Path::new(&v.path), v.row_count / 2, 200).unwrap();
+            println!("sorted page {:>4} ms", t.elapsed().as_millis());
+            e.close(Path::new(&v.path)).unwrap();
+        }
+        e.close(&path).unwrap();
+        println!("after close temp files {} MB", size(&e.spill) >> 20);
     }
 
     /// Time opening, paging and counting FRDS_LARGE_FILE read where it is.

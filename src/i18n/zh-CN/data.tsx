@@ -17,6 +17,7 @@ export const data: Translation<typeof en> = {
   "data.hideSchema": "隐藏结构",
   "data.showSchema": "显示结构",
   "data.filterPlaceholder": "筛选行，例如 ret > 0.05 AND ticker = 'IBM'。点击列标题即可排序。",
+  "data.filterPlaceholderLarge": "筛选行，例如 ret > 0.05。点击列标题排序。两者都会读取整个文件，文件这么大需要一些时间。",
   "data.filter": "筛选",
   "data.filtering": "正在筛选…",
   "data.clear": "清除",

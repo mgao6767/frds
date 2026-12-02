@@ -153,7 +153,7 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
       >
         <input
           className="search mono"
-          placeholder={t("data.filterPlaceholder")}
+          placeholder={t(info.large ? "data.filterPlaceholderLarge" : "data.filterPlaceholder")}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           spellCheck={false}
