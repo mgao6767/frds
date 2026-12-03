@@ -106,35 +106,70 @@ export function missingCodes(name: string, v: Float64Array): { issues: Issue[]; 
   return { issues, masked };
 }
 
+/** Whether `x` is at the bound `edge`: equal but for how floats store decimals, or an optimizer stopping just short. */
+export function atEdge(x: number, edge: number): boolean {
+  return Math.abs(x - edge) <= Math.abs(edge) * 1e-5;
+}
+
 /**
- * Values held at a bound: a continuous measure, where values seldom repeat,
- * whose lowest or highest value recurs on several rows. An estimate stopped at
- * the edge of the range it was allowed (a fitted spread held at its floor) is
- * a value the method imposed, not one it found.
+ * Values at a bound: a continuous measure, where values seldom repeat, whose
+ * lowest or highest value recurs on several rows. A column winsorized or
+ * capped, or an estimate stopped at the edge of the range it was allowed (a
+ * fitted spread held at its floor), holds values a method imposed, not ones
+ * it found. A round bound (-1 for a total loss, 100 for a share) is more often
+ * the nature of the measure, and is told for context.
  */
 export function atBound(name: string, v: Float64Array): { issues: Issue[] } {
   const n = v.length;
   const issues: Issue[] = [];
   const xs = v.filter((x) => Number.isFinite(x));
   if (xs.length < 200) return { issues };
-  // Rounded to 7 significant digits: a bound stored as a float32 is not exactly its decimal.
+  // Rounded to 7 significant digits, to judge how often values repeat.
   const key = (x: number) => (x === 0 ? 0 : Number(x.toPrecision(7)));
-  const counts = new Map<number, number>();
-  for (const x of xs) counts.set(key(x), (counts.get(key(x)) ?? 0) + 1);
-  // Continuous: nearly every value distinct.
-  if (counts.size < xs.length * 0.9) return { issues };
+  const distinct = new Set<number>();
   let lo = Infinity;
   let hi = -Infinity;
-  for (const k of counts.keys()) (lo = Math.min(lo, k), hi = Math.max(hi, k));
-  for (const [edge, side] of [[lo, "low"], [hi, "high"]] as const) {
-    const k = counts.get(edge) ?? 0;
+  for (const x of xs) (distinct.add(key(x)), (lo = Math.min(lo, x)), (hi = Math.max(hi, x)));
+  // Continuous: nearly every value distinct.
+  if (distinct.size < xs.length * 0.9) return { issues };
+  for (const [raw, side] of [[lo, "low"], [hi, "high"]] as const) {
+    const edge = key(raw);
     // Zero is a value of its own (nothing traded, no change), not a bound.
-    if (k < 3 || edge === 0) continue;
-    const rows = firstRows((i) => key(v[i]) === edge, n);
-    const tol = Math.abs(edge) * 1e-6;
-    issues.push({ kind: "at-bound", weight: 2, column: name, count: k, rows, p: { value: edge, side }, condition: `abs(${q(name)} - ${edge}) <= ${tol}` });
+    if (edge === 0) continue;
+    let k = 0;
+    for (const x of xs) if (atEdge(x, edge)) k++;
+    if (k < 3) continue;
+    const rows = firstRows((i) => atEdge(v[i], edge), n);
+    issues.push({
+      kind: "at-bound",
+      weight: Number.isInteger(edge) ? 1 : 2,
+      column: name,
+      count: k,
+      rows,
+      p: { value: edge, side },
+      condition: `abs(${q(name)} - (${edge})) <= ${Math.abs(edge) * 1e-5}`,
+    });
   }
   return { issues };
+}
+
+/** Bounds in many columns, as a winsorized dataset has: one issue naming them. */
+export function boundsTogether(issues: Issue[]): Issue[] {
+  const bounds = issues.filter((i) => i.kind === "at-bound");
+  const columns = [...new Set(bounds.map((i) => i.column!))];
+  if (columns.length < 3) return issues;
+  const rest = issues.filter((i) => i.kind !== "at-bound");
+  return [
+    ...rest,
+    {
+      kind: "at-bound",
+      weight: 1,
+      column: columns[0],
+      count: bounds.reduce((s, i) => s + i.count, 0),
+      rows: bounds.flatMap((i) => i.rows).slice(0, 50),
+      p: { columns, bounds: bounds.map((i) => [i.column, i.p.value]) },
+    },
+  ];
 }
 
 /** Answers outside a column's scale: values on few rows beyond the range of the common ones. */

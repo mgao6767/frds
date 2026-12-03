@@ -27,7 +27,11 @@ fn main() {
     // the app run from target/<profile> would find no plugins, or old ones.
     // The installers take the plugins from this folder and are not affected.
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
-    if let Some(profile) = out.ancestors().find(|p| p.file_name().is_some_and(|n| n == "build")).and_then(Path::parent) {
+    if let Some(profile) = out
+        .ancestors()
+        .find(|p| p.file_name().is_some_and(|n| n == "build"))
+        .and_then(Path::parent)
+    {
         let to = profile.join("plugins");
         let _ = std::fs::remove_dir_all(&to);
         copy_dir(&root.join("plugins"), &to).expect("copying the plugins beside the app");

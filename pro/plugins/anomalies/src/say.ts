@@ -19,6 +19,7 @@ export interface Say {
   // Issues.
   missingCode(count: string, value: string, column: string, low: string, high: string): string;
   atBound(count: string, value: string, column: string, low: boolean): string;
+  atBoundMany(k: string, columns: string): string;
   offScale(count: string, values: string, column: string, low: string, high: string): string;
   textVariants(column: string, examples: string): string;
   variant(main: string, others: string): string;
@@ -34,7 +35,7 @@ export interface Say {
   mostlyMissing(column: string, share: string): string;
   thinPeriods(list: string, entity: string, freq: Frequency): string;
   rowsOf(period: string, rows: string, of: string): string;
-  fine: { lead(items: string[]): string; oneRowPer(key: string): string; noCopies: string; noCodes: string; onScale: string; textConsistent: string; datesInRange: string; noDuplicateColumns: string };
+  fine: { lead(items: string[], sampled: boolean): string; oneRowPer(key: string): string; noCopies: string; noCodes: string; onScale: string; textConsistent: string; datesInRange: string; noDuplicateColumns: string };
   gaps(entities: string, of: string, entity: string, count: string, freq: Frequency): string;
   levelShift(column: string, from: string, ratio: string, units: boolean): string;
   valuesSign(count: string, column: string): string;
@@ -80,7 +81,7 @@ const freqZh: Record<Frequency, [string, string]> = {
 };
 const s = (k: string) => (k === "1" ? "" : "s");
 /** A column's name as a plural noun ("permnos", "companies"), for the things it identifies. */
-const pl = (name: string, k = "2") => (k === "1" ? name : /(s|x|z|ch|sh)$/i.test(name) ? `${name}es` : /[^aeiou]y$/i.test(name) ? `${name.slice(0, -1)}ies` : /[a-z]$/i.test(name) ? `${name}s` : name);
+const pl = (name: string, k = "2") => (k === "1" || /s$/i.test(name) ? name : /(x|z|ch|sh)$/i.test(name) ? `${name}es` : /[^aeiou]y$/i.test(name) ? `${name.slice(0, -1)}ies` : /[a-z]$/i.test(name) ? `${name}s` : name);
 const is = (k: string) => (k === "1" ? "is" : "are");
 
 const en: Say = {
@@ -96,7 +97,8 @@ const en: Say = {
   inRowsRead: (r, t) => `Judged on ${r} of its ${t} rows.`,
 
   missingCode: (c, v, col, lo, hi) => `${c} value${s(c)} of ${v} in ${col}, where the rest run from ${lo} to ${hi}: probably a code for missing.`,
-  atBound: (c, v, col, low) => `${c} value${s(c)} in ${col} sit exactly at its ${low ? "lowest" : "highest"} value, ${v}, though its other values hardly ever repeat: estimates held at a ${low ? "floor" : "ceiling"}?`,
+  atBound: (c, v, col, low) => `${c} value${s(c)} in ${col} sit exactly at its ${low ? "lowest" : "highest"} value, ${v}, though its other values hardly ever repeat: winsorized, censored, or held at a bound by how they were made?`,
+  atBoundMany: (k, cols) => `${k} columns have values piled up exactly at their lowest or highest value, as in columns winsorized or capped, or estimates held at the bounds they were allowed: ${cols}.`,
   offScale: (c, v, col, lo, hi) => `${c} answer${s(c)} of ${v} in ${col}, outside its scale of ${lo} to ${hi}.`,
   textVariants: (col, ex) => `${col} has the same value written in more than one way: ${ex}.`,
   variant: (main, others) => `“${main}” also as ${others}`,
@@ -114,7 +116,7 @@ const en: Say = {
   thinPeriods: (list, ent, f) => `Some ${freqEn[f][1]} have far fewer rows than the ${pl(ent)} present then: ${list}.`,
   rowsOf: (x, k, of) => `${x} (${k} of ${of})`,
   fine: {
-    lead: (items) => `Checked and in order: ${items.join("; ")}.`,
+    lead: (items, sampled) => `${sampled ? "Checked in the rows read" : "Checked"}: ${items.join("; ")}.`,
     oneRowPer: (k) => `one row per ${k}`,
     noCopies: "no copied rows",
     noCodes: "no codes standing for missing",
@@ -138,7 +140,7 @@ const en: Say = {
 
   next: {
     "missing-code": (c, v) => `If ${v} means missing, set it to missing in ${c} before analysing.`,
-    "at-bound": (c) => `Check how ${c} was estimated; values at a bound may need to be set to missing or treated apart.`,
+    "at-bound": (c) => `Check how ${c} was made; values at a bound may need to be treated apart.`,
     "off-scale": (c) => `Check how these answers in ${c} were coded.`,
     "text-variants": (c) => `Make the spelling consistent (case, spaces) before grouping by ${c}.`,
     misspelt: () => `Correct the spelling, or keep it if it is a category of its own.`,
@@ -185,7 +187,8 @@ const zh: Say = {
   inRowsRead: (r, t) => `依据全部 ${t} 行中的 ${r} 行判断。`,
 
   missingCode: (c, v, col, lo, hi) => `${col} 中有 ${c} 个值为 ${v}，而其他值在 ${lo} 至 ${hi} 之间：很可能是缺失值的编码。`,
-  atBound: (c, v, col, low) => `${col} 中有 ${c} 个值恰好等于其${low ? "最小" : "最大"}值 ${v}，而其他值几乎从不重复：估计值是否停在了${low ? "下限" : "上限"}？`,
+  atBound: (c, v, col, low) => `${col} 中有 ${c} 个值恰好等于其${low ? "最小" : "最大"}值 ${v}，而其他值几乎从不重复：是缩尾、截断，还是生成方式使其停在了边界？`,
+  atBoundMany: (k, cols) => `${k} 列的值集中在其最小或最大值上，如同经过缩尾或封顶的列，或停在允许边界上的估计值：${cols}。`,
   offScale: (c, v, col, lo, hi) => `${col} 中有 ${c} 个回答为 ${v}，超出其 ${lo} 至 ${hi} 的量表。`,
   textVariants: (col, ex) => `${col} 中同一个值有多种写法：${ex}。`,
   variant: (main, others) => `“${main}”也写作 ${others}`,
@@ -203,7 +206,7 @@ const zh: Say = {
   thinPeriods: (list, ent, f) => `有些${freqZh[f][1].replace(/^个/, "")}的行数远少于当时存在的 ${ent} 数：${list}。`,
   rowsOf: (x, k, of) => `${x}（${k} / ${of}）`,
   fine: {
-    lead: (items) => `已检查且无问题：${items.join("；")}。`,
+    lead: (items, sampled) => `${sampled ? "在已读取的行中检查" : "已检查"}：${items.join("；")}。`,
     oneRowPer: (k) => `每个 ${k} 仅一行`,
     noCopies: "没有重复的行",
     noCodes: "没有代表缺失的代码",
@@ -226,7 +229,7 @@ const zh: Say = {
 
   next: {
     "missing-code": (c, v) => `如果 ${v} 表示缺失，请在分析前将 ${c} 中的 ${v} 设为缺失。`,
-    "at-bound": (c) => `请检查 ${c} 的估计方法；停在边界的值可能需要设为缺失或单独处理。`,
+    "at-bound": (c) => `请检查 ${c} 的生成方式；停在边界的值可能需要单独处理。`,
     "off-scale": (c) => `请检查 ${c} 中这些回答是如何编码的。`,
     "text-variants": (c) => `按 ${c} 分组前，请统一写法（大小写、空格）。`,
     misspelt: () => `请更正拼写；若它确是单独的类别，则保留。`,

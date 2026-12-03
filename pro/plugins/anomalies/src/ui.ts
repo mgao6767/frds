@@ -393,7 +393,7 @@ export function describe(s: State, say: Say, locale: string): string[] {
 }
 
 /**
- * What was checked and found in order, so a short list of issues reads as a
+ * What was looked for and not found, so a short list of issues reads as a
  * file looked at closely, not as a check that found little to say.
  */
 export function fineText(s: State, say: Say): string | null {
@@ -412,7 +412,8 @@ export function fineText(s: State, say: Say): string | null {
   const timeType = p.roles.find((r) => r.name === p.shape.time)?.dtype ?? "";
   if (p.shape.time && /DATE|TIME/i.test(timeType) && !kinds.has("placeholder-date") && !a.issues.some((i) => i.kind === "values" && i.column === p.shape.time)) out.push(say.fine.datesInRange);
   if (!kinds.has("identical") && a.checked.length > 1) out.push(say.fine.noDuplicateColumns);
-  return out.length ? say.fine.lead(out) : null;
+  // Read in blocks from a large file: said of the rows read, not of the file.
+  return out.length ? say.fine.lead(out, s.rows < s.total) : null;
 }
 
 /** Text in quotes, with spaces at either end made visible. */
@@ -435,7 +436,7 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
     case "missing-code":
       return say.missingCode(n(i.count), v(p.value), col, v(p.low), v(p.high));
     case "at-bound":
-      return say.atBound(n(i.count), v(p.value), col, p.side === "low");
+      return p.columns ? say.atBoundMany(n((p.columns as string[]).length), list(p.columns as string[])) : say.atBound(n(i.count), v(p.value), col, p.side === "low");
     case "off-scale":
       return say.offScale(n(i.count), (p.values as number[]).map(v).join(", "), col, v(p.low), v(p.high));
     case "text-variants":

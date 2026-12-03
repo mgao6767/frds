@@ -40,6 +40,10 @@ entity), and the full lists. Both show one analysis of the dataset
 - *Text*: the same value written several ways (case, spaces), rare values
   that look like misspellings of common ones, numbers kept as text.
 - *Columns*: identical to another, or constant.
+- *Bounds*: a continuous column whose lowest or highest value recurs on
+  several rows, as winsorized or capped columns and estimates held at the
+  edge of their allowed range do. A round bound (-1 for a total loss) is told
+  for context; bounds in three or more columns are one issue.
 - *Times*: placeholder dates (1900-01-01), a column missing in every row for
   a stretch of time, periods of a panel with far fewer rows than usual, gaps
   inside entities' spans, and a level that changes for good from some date
@@ -47,7 +51,9 @@ entity), and the full lists. Both show one analysis of the dataset
   of units?*).
 - *Values*: far from their column or their own entity; a change of units,
   claimed only when dividing by that power of ten puts the value back among
-  its entity's and, in a series, its neighbours' values; a sign a column
+  its entity's and, in a series, its neighbours' values, never for counts
+  (known by the words of their names) or for values ten thousand times
+  smaller (practically zero); a sign a column
   almost never has; a one-period spike; out of line with a column it moves
   with.
 - *Rows*: values off in several unrelated columns at once, or set apart by

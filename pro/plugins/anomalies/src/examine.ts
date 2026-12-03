@@ -9,7 +9,7 @@
 
 import { analyseObservations, analyseValues, forWindow, repeats, type Analysis, type KeyColumn, type Options, type ValueFinding } from "./analyse.ts";
 import { guessGroup } from "./cells.ts";
-import { coverage, levelShifts, atBound, missingCodes, missingStretches, offScale, placeholderDates, q, sameColumns, textChecks, type Issue } from "./checks.ts";
+import { atBound, atEdge, boundsTogether, coverage, levelShifts, missingCodes, missingStretches, offScale, placeholderDates, q, sameColumns, textChecks, type Issue } from "./checks.ts";
 import { roles, shapeOf, type InColumn, type Planned, type Shape } from "./plan.ts";
 
 export interface Data {
@@ -121,7 +121,7 @@ export function examineValues(d: Data, plan: Plan, opts: Options & { exclude: st
     const r = repeats(all, d.rows, 20);
     first.repeatedRows = { key: [], sets: r.sets, rows: r.rows, examples: r.examples };
   }
-  return { first, checked, issues, textLabels };
+  return { first, checked, issues: boundsTogether(issues), textLabels };
 }
 
 /** Issues made of value findings: one per column and kind of reason. */
@@ -169,7 +169,8 @@ export function finish(a: Analysis, columnIssues: Issue[], times = new Set<strin
   // Values held at a bound are told as that, not as values out of place too.
   const bounds = columnIssues.filter((i) => i.kind === "at-bound");
   if (bounds.length) {
-    const atOne = (f: ValueFinding) => bounds.some((b) => b.column === f.column && Math.abs(f.value - (b.p.value as number)) <= Math.abs(b.p.value as number) * 1e-6);
+    const pairs: [string, number][] = bounds.flatMap((b) => (b.p.bounds as [string, number][] | undefined) ?? [[b.column!, b.p.value as number]]);
+    const atOne = (f: ValueFinding) => pairs.some(([c, edge]) => c === f.column && atEdge(f.value, edge));
     const kept = a.values.filter((f) => !atOne(f));
     a = { ...a, values: kept, valuesTotal: a.valuesTotal - (a.values.length - kept.length) };
   }

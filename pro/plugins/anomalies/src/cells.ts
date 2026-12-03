@@ -1,5 +1,3 @@
-import { COUNT_NAME } from "./plan.ts";
-
 // Unusual values, cell by cell.
 //
 // Each value is measured against its column, and in a panel also against its
@@ -110,6 +108,19 @@ export function unitShift(value: number, typical: number, fits: (x: number) => b
   return null;
 }
 
+/**
+ * Whether a column counts things, by the words of its name: "count", "cnt",
+ * "nobs", "dealers" and the like at once; "n", "num" or "number" only with
+ * whole values from zero up. Words, not letters: "discount", "account" and
+ * "compensation" are amounts.
+ */
+export function isCount(name: string, sorted: Float64Array): boolean {
+  const words = name.split(/[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])/).map((w) => w.toLowerCase());
+  if (words.some((w) => /^(counts?|cnt|nobs|dealers|employees|members|visits|quotes|trades)$/.test(w))) return true;
+  if (!words.some((w) => /^(n|num|number|no)$/.test(w))) return false;
+  return sorted.length > 0 && sorted[0] >= 0 && sorted.every((x) => Number.isInteger(x));
+}
+
 /** How much a reason explains, to choose among a cell's: a change of units first. */
 function explains(r: Reason): number {
   if ((r.kind === "group" || r.kind === "spike") && r.ratio !== null) return 5;
@@ -201,7 +212,7 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
     }
     const positive = sorted[Math.floor(sorted.length * 0.001)] > 0;
     // A count (dealers quoting, employees) is never in other units: many more is just many more.
-    const counted = COUNT_NAME.test(name);
+    const counted = isCount(name, sorted);
     // Where the other sign is common but sizes stay well away from zero, the
     // sign is a flag (a price given as a bid/ask midpoint is negative), and
     // the size is what moves.

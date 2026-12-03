@@ -65,7 +65,7 @@ const ID_NAME =
 const CODE_NAME = /^(sic\w*|naics\w*|exchcd|shrcd|siccd|hsiccd|exch\w*|state|country|industry|sector|region|currency|gender|sex|race|educ\w*|status|type|class|grade|rating)$/i;
 const TIME_NAME = /^(date|datadate|month|ym|yyyymm|yyyymmdd|year|fyear|fyr|yr|period|quarter|qtr|time|t|week|day|ts|timestamp|datetime)$/i;
 
-export const COUNT_NAME = /count|depth|num|number|nobs|qty|quantity|contrib|dealers|members|employees|children|kids|visits|times|days|years|n$|^n_/i;
+const COUNT_NAME = /count|depth|num|number|nobs|qty|quantity|contrib|dealers|members|employees|children|kids|visits|times|days|years|n$|^n_/i;
 
 /** Values that stand for "missing" in many surveys and older datasets. */
 export const SENTINELS = new Set([-1, -8, -9, -88, -99, -888, -999, -8888, -9999, -99999, 98, 99, 998, 999, 9998, 9999, 99999, 999999, 9999999]);

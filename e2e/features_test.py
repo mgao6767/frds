@@ -603,6 +603,10 @@ def licence(app, demo, pro):
     c("the planted value comes first, with why", first[0] == "124" and first[2] == "size" and "1,000×" in first[5])
     app.js(f"{page}.querySelector('tbody tr').click()")
     c("and clicking it opens the dataset at its cell", app.wait(f"{body}?.querySelector('.grid-wrap')?.dataset.cell === '2,123'", 20) and active_tab(app) == "outliers.csv")
+    # Marked is not enough: the grid must have scrolled to it (rows are 24 px, under a 28 px header).
+    in_view = f"""(() => {{ const s = {body}?.querySelector('.grid-wrap .dvn-scroller'); if (!s) return false;
+        const y = 123 * 24 + 28; return s.scrollTop > 0 && y >= s.scrollTop && y + 24 <= s.scrollTop + s.clientHeight; }})()"""
+    c("with that row scrolled into view", app.wait(in_view, 10))
 
     # An issue says what it is, unfolds into what to do, and shows its rows in the grid.
     app.js("[...document.querySelectorAll('.tab .tab-title')].find(t => t.innerText === 'Data check · outliers.csv').click()")
