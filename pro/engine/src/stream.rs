@@ -369,6 +369,15 @@ struct Part {
     start: usize,
     row_hashes: Vec<u64>,
     key_hashes: Vec<u64>,
+    /// Where an entity's rows are not together: the entities seen (None past a million).
+    entity_set: Option<HashSet<u64>>,
+}
+
+/// A 64-bit value mixed so that each bit of it reaches every bit of the result (the splitmix64 finalizer).
+fn mix(mut z: u64) -> u64 {
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
 }
 
 /// A row with nothing in it, or a key with a part missing: never a repeat.
@@ -466,6 +475,14 @@ impl Part {
             }
         }
         self.entities.extend(more);
+        self.entity_set = match (self.entity_set.take(), o.entity_set) {
+            (Some(mut a), Some(b)) => {
+                a.extend(b);
+                (a.len() <= MOST_TIMES).then_some(a)
+            }
+            (None, b) if self.rows == o.rows => b,
+            _ => None,
+        };
         self.series_rows.extend(o.series_rows);
         self.times = match (self.times.take(), o.times) {
             (Some(mut a), Some(b)) if a.len() + b.len() <= MOST_TIMES * 2 => {
@@ -953,6 +970,11 @@ fn take(sh: &Shared, mut b: Batch) -> Part {
     // Repeats across the whole file, where an entity's rows are not together: each row's hash, and its key's.
     if !contiguous {
         part.start = start;
+        // The entities seen, to count them over the whole file.
+        if let Some(e) = sh.plan.shape.entity.as_ref().and_then(|e| b.columns.iter().find(|c| &c.name == e)) {
+            let k = key_of(e, None);
+            part.entity_set = Some(k.values.iter().filter(|x| !x.is_nan()).map(|&x| num_key(x)).collect());
+        }
         let hash_of = |cols: &[&Column], i: usize| -> u64 {
             let mut empty = true;
             let mut h = 0xcbf2_9ce4_8422_2325u64;
@@ -963,7 +985,8 @@ fn take(sh: &Shared, mut b: Batch) -> Part {
                     Values::Texts(t) => (0, t[i].is_none()),
                 };
                 empty &= missing;
-                h = (h ^ x).wrapping_mul(0x100_0000_01b3);
+                // Each value mixed through every bit (splitmix64), so rows differing in any column differ in the hash.
+                h = mix(h ^ mix(x));
             }
             if empty {
                 BLANK
@@ -1044,7 +1067,15 @@ impl Stream {
             let within = |x: f64| s.span.is_none_or(|(a, b)| x >= a && x <= b);
             s.periods = times.iter().filter(|&&b| within(f64::from_bits(b))).count();
         }
-        if !self.shared.cal.contiguous || self.total.entities.is_empty() {
+        if !self.shared.cal.contiguous {
+            // Rows of an entity spread through the file: how many entities, but not how many are in every period.
+            if let Some(set) = &self.total.entity_set {
+                s.entities = set.len();
+            }
+            s.balanced = None;
+            return s;
+        }
+        if self.total.entities.is_empty() {
             return s;
         }
         s.entities = self.total.entities.len();

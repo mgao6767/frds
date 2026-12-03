@@ -266,6 +266,8 @@ export class Session {
           total: Number(e.total),
           blocks: Number(e.blocks),
           columns: this.state.columns.map((c) => ({ ...c, role: role.get(c.name) ?? c.role })),
+          // What the dataset suggests, whatever the person chose: offered as the guess.
+          guessed: { within: plan.shape.within ?? [], time: plan.shape.time },
         });
         return;
       }
@@ -274,8 +276,7 @@ export class Session {
         const seconds = Number(e.seconds ?? 0);
         const s = e.settings as { within: string[]; time: string | null };
         const patch: Partial<State> = { analysis, phase: "done", ms: { values: seconds * 1000, observations: 0 } };
-        // What the dataset is suggests settings; used unless the person chose others (now, or for this file before).
-        patch.guessed = { within: s.within, time: s.time };
+        // The settings the engine used, unless the person chose others (now, or for this file before).
         if (!this.chosen) {
           patch.settings = { ...this.state.settings, within: s.within, time: s.time };
           this.chosen = true;

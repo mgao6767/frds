@@ -712,6 +712,12 @@ def licence(app, demo, pro):
     app.js(f"[...{page}.querySelectorAll('.uv-dismiss button')].find(b => b.innerText === 'Show again').click()")
     c("and can be shown again", app.wait(f"/change of units/.test({page}.querySelector('.uv-look').innerText) && !/marked fine/.test({page}.querySelector('.uv-look').innerText)", 10))
     c("and where findings gather, by series, after every row", app.wait(f"/T09/.test([...{page}.querySelectorAll('.uv-card')].find(e => /BY SERIES/i.test(e.innerText))?.innerText || '')", 10))
+    seg = f"{page}.querySelectorAll('.uv-controls .uv-seg')[0]"
+    app.js(f"[...{seg}.querySelectorAll('button')].find(b => b.innerText === 'All rows').click()")
+    c("choosing all rows still offers the grouping the file suggests", app.wait(f"[...{seg}.querySelectorAll('button')].some(b => /^Same/.test(b.innerText) && /tier/.test(b.innerText))", 20))
+    c("and says these settings are kept for the file", app.wait(f"/chose for this file before/.test({page}.innerText)", 10))
+    app.js(f"[...{page}.querySelectorAll('.uv-remembered button')].find(b => /guesses/.test(b.innerText)).click()")
+    c("and the guesses can be had back", app.wait(f"[...{seg}.querySelectorAll('button')].find(b => /^Same/.test(b.innerText))?.getAttribute('class')?.includes('on') && !/chose for this file before/.test({page}.innerText)", 30))
 
     def every_row(name):
         tree_click(app, name, double=True)
@@ -731,6 +737,7 @@ def licence(app, demo, pro):
     every_row("contracts_by_day.csv")
     app.js(f"{body}.querySelector('.uv-open').click()")
     c("contracts sorted by day, every row: the page says each contract's rows are spread through the file", app.wait(f"/spread through the file/.test({page}?.innerText || '')", 20))
+    c("and counts its 40 tickers over every row, without claiming how balanced", app.js(f"/40 ticker\s?s/.test({page}.innerText) && !/in every day/.test({page}.innerText)"))
     if shots:
         app.screenshot(os.path.join(shots, "contracts-page.png"))
     app.js("localStorage.removeItem('frds.dataCheck.askAbove')")

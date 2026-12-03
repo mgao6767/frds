@@ -454,7 +454,8 @@ export function describe(s: State, say: Say, locale: string): string[] {
       out.push(say.table(n(sh.rows)));
   }
   if (sh.key && sh.kind !== "cross-section" && sh.kind !== "panel" && sh.kind !== "series") out.push(say.key(vns(sh.key)));
-  if (!sh.key) out.push(say.noKey(n(sh.keyRepeats)));
+  // Counted on the rows read, even after a check of every row: said so.
+  if (!sh.key) out.push((s.whole?.phase === "done" && s.rows < s.total ? say.noKey(n(sh.keyRepeats)).replace(/[.。]$/, (end) => ` (${say.rowsReadTag})${end}`) : say.noKey(n(sh.keyRepeats))));
   if (sh.within && sh.within.length > 1 && sh.entity && sh.within[0] === sh.entity) out.push(say.seriesWithin(vn(sh.entity), vns(sh.within.slice(1))));
   if (sh.codes >= 3) out.push(say.codes(sh.codes));
   if (s.whole?.phase === "done") out.push(say.everyRow(n(s.rows)));
