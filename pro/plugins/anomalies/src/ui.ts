@@ -53,6 +53,23 @@ export function reasonText(f: ValueFinding, w: Words, group: string | null, dtyp
   }
 }
 
+/** Why a value stands out, in a few words, for a table whose other columns give the numbers. */
+export function shortReason(f: ValueFinding, w: Words, group: string | null, dtype: string): string {
+  const r = f.reason;
+  switch (r.kind) {
+    case "sign":
+      return w.short.sign;
+    case "column":
+      return w.short.far;
+    case "group":
+      return r.ratio !== null && !/DATE|TIME/i.test(dtype) ? w.short.times(r.ratio, group ?? "") : w.short.farGroup(group ?? "");
+    case "spike":
+      return r.ratio !== null ? w.short.spikeTimes(r.ratio) : w.short.spike;
+    case "pair":
+      return w.short.pair(r.other);
+  }
+}
+
 /** What the value usually is, short. */
 export function usualText(f: ValueFinding, dtype: string, locale: string): string {
   const r = f.reason;
@@ -91,7 +108,8 @@ export interface Insight {
 /** The few things most worth looking at, most pressing first. */
 export function insights(a: Analysis, settings: Settings, w: Words): Insight[] {
   const out: Insight[] = [];
-  const g = groupName(settings);
+  // A group only when rows were grouped: a key of tiny groups compares with the column.
+  const g = a.grouping && a.grouping.groups > 0 ? groupName(settings) : null;
   // A key that many rows share is likely incomplete, not a sign of copies.
   if (a.repeatedKeys?.sets) {
     const share = a.repeatedKeys.rows / Math.max(1, a.rows);
@@ -133,18 +151,17 @@ export function insights(a: Analysis, settings: Settings, w: Words): Insight[] {
 }
 
 /**
- * A bar for how strongly something stands out: `x` in units of the cut-off,
- * as long as the strongest in its list, `max`, on a log scale.
+ * How strongly something stands out, as a label: `x` in units of the
+ * cut-off. High is ten times past it, medium three times.
  */
-export function strengthBar(x: number, max = x): HTMLElement {
-  const top = Math.log(Math.max(max, 1.0001));
-  const width = Math.max(10, Math.min(100, 10 + (90 * Math.log(Math.max(x, 1))) / top));
-  const hot = x >= 3 ? "hot" : x >= 1.6 ? "warm" : "mild";
-  return h("span", { class: `uv-strength ${hot}`, title: x.toFixed(1) }, h("span", { style: { width: `${width}%` } }));
+export function strengthTag(x: number, w: Words): HTMLElement {
+  const level = x >= 10 ? "high" : x >= 3 ? "medium" : "low";
+  return h("span", { class: `uv-level ${level}`, title: `${x.toFixed(1)}×` }, w.strengthLevels[level]);
 }
 
-export function valueStrength(f: ValueFinding, level: Settings["level"]): number {
-  return f.score / VALUE_CUT[level];
+/** How strongly a value stands out, in units of the balanced cut-off, whatever the level chosen. */
+export function valueStrength(f: ValueFinding): number {
+  return f.score / VALUE_CUT.balanced;
 }
 
 export function statusText(s: State, w: Words): string {
@@ -202,11 +219,17 @@ export const CSS = `
 .uv select { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; max-width: 100%; }
 
 /* Strength. */
-.uv .uv-strength { display: inline-block; width: 54px; height: 6px; border-radius: 3px; background: var(--bg-hover); overflow: hidden; vertical-align: middle; flex: none; }
-.uv .uv-strength > span { display: block; height: 100%; border-radius: 3px; }
-.uv .uv-strength.hot > span { background: var(--uv-hot); }
-.uv .uv-strength.warm > span { background: var(--uv-warm); }
-.uv .uv-strength.mild > span { background: var(--uv-mild); }
+.uv .uv-level { display: inline-block; min-width: 52px; text-align: center; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600; flex: none; }
+.uv .uv-level.high { background: color-mix(in srgb, var(--uv-hot) 18%, transparent); color: var(--uv-hot); }
+.uv .uv-level.medium { background: color-mix(in srgb, var(--uv-warm) 18%, transparent); color: var(--uv-warm); }
+.uv .uv-level.low { background: var(--bg-hover); color: var(--muted); }
+.uv .uv-warn { padding: 8px 12px; border-radius: 7px; background: color-mix(in srgb, var(--uv-warm) 14%, transparent); border: 1px solid color-mix(in srgb, var(--uv-warm) 45%, transparent); }
+.uv .uv-legend { display: flex; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 11.5px; margin: -2px 0 8px; }
+.uv .uv-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.uv .uv-legend .uv-dot { margin-top: 0; }
+.uv .uv-insights li .go { margin-left: auto; color: var(--accent); white-space: nowrap; padding-left: 8px; }
+.uv .uv-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); cursor: pointer; font-weight: 600; }
+.uv .uv-secondary:hover { border-color: var(--accent); color: var(--accent); }
 
 /* Insights. */
 .uv .uv-insights { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
@@ -240,8 +263,10 @@ export const CSS = `
 .uv-panel .uv-compare { display: grid; gap: 4px; }
 .uv-panel .uv-compare select { width: 100%; }
 .uv-panel .uv-section { padding: 10px 10px 4px; font-weight: 600; display: flex; justify-content: space-between; align-items: baseline; }
-.uv-panel .uv-insights { padding: 0 10px; }
-.uv-panel .uv-primary { margin: 0; width: 100%; }
+.uv-panel .uv-insights { padding: 0 10px; gap: 4px; }
+.uv-panel .uv-insights li { padding: 6px 8px; }
+.uv-panel .uv-secondary { width: 100%; }
+.uv-panel .uv-legend { padding: 0 10px; }
 
 /* The page of its own. */
 .uv-page { max-width: 1240px; margin: 0 auto; padding: 22px 28px 40px; display: grid; gap: 18px; }
@@ -262,6 +287,7 @@ export const CSS = `
 .uv-page .uv-stat.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .uv-page .uv-stat b { font-size: 26px; line-height: 1.1; font-weight: 650; }
 .uv-page .uv-stat b.zero { color: var(--uv-ok); }
+.uv-page .uv-stat b.none { color: var(--muted); font-size: 18px; font-weight: 500; line-height: 1.6; }
 .uv-page .uv-stat .t { font-weight: 600; }
 .uv-page .uv-stat .s { color: var(--muted); font-size: 12px; }
 .uv-page .uv-two { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 12px; align-items: start; }
@@ -283,6 +309,9 @@ export const CSS = `
 .uv-page tbody tr:hover { background: var(--bg-hover); }
 .uv-page td.mono { font-family: var(--mono, monospace); white-space: nowrap; }
 .uv-page td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
+.uv-page td.row { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--accent); }
+.uv-page tbody tr:hover td.row { text-decoration: underline; }
+.uv-page .uv-info { cursor: help; }
 .uv-page td.why { color: var(--muted); }
 .uv-page .uv-shares { display: flex; height: 8px; border-radius: 4px; overflow: hidden; width: 140px; background: var(--bg-hover); margin-top: 4px; }
 .uv-page .uv-shares > span:nth-child(1) { background: var(--uv-hot); }

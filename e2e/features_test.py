@@ -581,7 +581,7 @@ def licence(app, demo, pro):
     c("and says where to look", app.wait(f"{body}.querySelectorAll('.uv-insights li').length > 0", 10))
 
     # The page of its own: a tab named for the dataset, sharing the tab's analysis.
-    app.js(f"{body}.querySelector('.uv-primary').click()")
+    app.js(f"{body}.querySelector('.uv-open').click()")
     page = "document.querySelector('.tab-body:not([hidden]) .uv-page')"
     c("the full analysis opens in a tab of its own", app.wait(f"!!{page}?.querySelector('.uv-stats')", 20) and active_tab(app) == "Unusual values · crsp_msf.csv")
     c("with the settings: compare with, order, how many, columns", app.js(f"{page}.querySelectorAll('.uv-controls .uv-seg').length") == 2 and app.js(f"!!{page}.querySelector('.uv-controls select')"))
@@ -593,13 +593,13 @@ def licence(app, demo, pro):
     tab2 = f"[...({body}?.querySelectorAll('.side-tabs button') || [])].find(b => b.innerText === 'Unusual values')"
     app.wait(f"!!{tab2}", 30)
     app.js(f"{tab2}.click()")
-    app.wait(f"!!{body}.querySelector('.uv-primary')", 30)
+    app.wait(f"!!{body}.querySelector('.uv-open')", 30)
     c("a firm column is guessed", app.wait(f"{body}.querySelector('.uv-compare select')?.selectedOptions[0]?.innerText === 'Same firm'", 30))
-    app.js(f"{body}.querySelector('.uv-primary').click()")
+    app.js(f"{body}.querySelector('.uv-open').click()")
     app.wait(f"!!{page}?.querySelector('tbody tr') && !/…/.test({page}.querySelector('.uv-status').innerText)", 30)
     first = app.js(f"[...{page}.querySelector('tbody tr').children].map(td => td.innerText)")
     print("  first finding:", first)
-    c("the planted value comes first, with why", first[1] == "size" and first[-1] == "124" and "1,000×" in first[4])
+    c("the planted value comes first, with why", first[0] == "124" and first[2] == "size" and "1,000×" in first[5])
     app.js(f"{page}.querySelector('tbody tr').click()")
     c("and clicking it opens the dataset at its cell", app.wait(f"{body}?.querySelector('.grid-wrap')?.dataset.cell === '2,123'", 20) and active_tab(app) == "outliers.csv")
 

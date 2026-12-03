@@ -3,7 +3,7 @@
 
 import type { DatasetContext, ViewerHandle } from "../../../../src/plugins/types.ts";
 import { session, type State } from "./session.ts";
-import { CSS, format, groupName, h, insights, observationWhat, reasonText, statusText, strengthBar, valueStrength } from "./ui.ts";
+import { CSS, format, groupName, h, insights, observationWhat, reasonText, statusText, strengthTag, valueStrength } from "./ui.ts";
 import { words } from "./words.ts";
 
 const TOP_VALUES = 12;
@@ -26,7 +26,7 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
   const render = (st: State) => {
     const a = st.analysis;
     const set = st.settings;
-    const g = groupName(set);
+    const g = a?.grouping?.groups ? groupName(set) : null;
     const head = h("div", { class: "uv-head" }, h("div", { class: "uv-status", role: "status" }, statusText(st, w)));
     const parts: Node[] = [head];
     if (st.phase === "error") return root.replaceChildren(...parts);
@@ -62,17 +62,28 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
         ),
       );
     }
-    if (ctx.openPage) head.append(h("button", { type: "button", class: "uv-primary", onclick: () => page() }, `${w.openPage} ↗`));
+    if (ctx.openPage) head.append(h("button", { type: "button", class: "uv-secondary uv-open", onclick: () => page() }, `${w.openPage} ↗`));
     if (!a) return root.replaceChildren(...parts);
 
     const list = insights(a, set, w).slice(0, 4);
     parts.push(
       h("div", { class: "uv-section" }, w.whereToLook),
+      ...(list.length
+        ? [h("div", { class: "uv-legend" }, ([3, 2, 1] as const).filter((k) => list.some((i) => i.weight === k)).map((k) => h("span", null, h("span", { class: `uv-dot w${k}` }), w.legend[k])))]
+        : []),
       h(
         "ul",
         { class: "uv-insights" },
         list.length
-          ? list.map((i) => h("li", { class: "act", tabIndex: 0, title: w.openPage, onclick: () => page(i.filter ?? {}, i.tab ?? "values") }, h("span", { class: `uv-dot w${i.weight}` }), h("span", null, i.text)))
+          ? list.map((i) =>
+              h(
+                "li",
+                { class: "act", tabIndex: 0, title: w.openPage, onclick: () => page(i.filter ?? {}, i.tab ?? "values") },
+                h("span", { class: `uv-dot w${i.weight}` }),
+                h("span", null, i.text),
+                h("span", { class: "go", "aria-hidden": "true" }, "→"),
+              ),
+            )
           : h("li", null, h("span", { class: "uv-dot ok" }), h("span", null, w.nothing)),
       ),
     );
@@ -89,7 +100,7 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
             return h(
               "li",
               { tabIndex: 0, title: w.showHint, onclick: go, onkeydown: (e: KeyboardEvent) => e.key === "Enter" && go() },
-              h("div", { class: "top" }, strengthBar(valueStrength(f, set.level), valueStrength(a.values[0], set.level)), h("span", { class: "what" }, `${f.column} = ${format(f.value, dtype, ctx.locale)}`), h("span", { class: "where" }, w.rowN(f.row + 1))),
+              h("div", { class: "top" }, strengthTag(valueStrength(f), w), h("span", { class: "what" }, `${f.column} = ${format(f.value, dtype, ctx.locale)}`), h("span", { class: "where" }, w.rowN(f.row + 1))),
               h("div", { class: "why" }, reasonText(f, w, g, dtype, ctx.locale)),
             );
           }),
@@ -107,7 +118,7 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
             return h(
               "li",
               { tabIndex: 0, title: w.showHint, onclick: go, onkeydown: (e: KeyboardEvent) => e.key === "Enter" && go() },
-              h("div", { class: "top" }, strengthBar(o.strength, a.observations![0].strength), h("span", { class: "what" }, observationWhat(o, dtypes, ctx.locale)), h("span", { class: "where" }, w.rowN(o.row + 1))),
+              h("div", { class: "top" }, strengthTag(o.strength, w), h("span", { class: "what" }, observationWhat(o, dtypes, ctx.locale)), h("span", { class: "where" }, w.rowN(o.row + 1))),
               h("div", { class: "why" }, o.because.length ? w.forest(o.because.map((b) => [b.column, b.share] as [string, number])) : w.unlike(o.cells.length, g)),
             );
           }),

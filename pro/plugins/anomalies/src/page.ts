@@ -11,10 +11,10 @@ import {
   h,
   insights,
   matches,
-  reasonText,
   segmented,
   statusText,
-  strengthBar,
+  shortReason,
+  strengthTag,
   usualText,
   valueStrength,
   type Filter,
@@ -56,6 +56,8 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
     if (host) host.scrollTop = scroll;
   };
   const again = () => render(s.state);
+  // The groups' name, when rows were grouped: a key of tiny groups compares with the column.
+  const grouped = (st: State) => (st.analysis?.grouping?.groups ? groupName(st.settings) : null);
 
   const build = (st: State): Node[] => {
     const a = st.analysis;
@@ -134,7 +136,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
       h("div", { class: "ctl" }, compare),
       chips ? h("div", { class: "lbl" }) : null,
       chips,
-      groupNote ? h("div", { class: "note" }, groupNote) : null,
+      groupNote ? h("div", { class: g && !g.groups ? "note uv-warn" : "note" }, groupNote) : null,
       h("div", { class: "lbl" }, w.timeOrder),
       h("div", { class: "ctl" }, timeSelect, set.time && set.time === st.guessed.time ? h("span", { class: "uv-tag" }, w.guessed) : null, h("span", { class: "uv-muted" }, w.timeHint)),
       h("div", { class: "lbl" }, w.show),
@@ -183,11 +185,12 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
   // --- Overview ---------------------------------------------------------------
 
   const overview = (a: Analysis): HTMLElement => {
-    const stat = (t: Tab, n: number | null, title: string, sub: string) =>
+    // A count, "…" while it is worked out, or "Not checked" when it will not be.
+    const stat = (t: Tab, n: number | null | "skipped", title: string, sub: string) =>
       h(
         "button",
         { type: "button", class: `uv-stat${tab === t ? " on" : ""}`, onclick: () => ((tab = t), (shown = PAGE), again()) },
-        h("b", { class: n === 0 ? "zero" : "" }, n === null ? w.pending : n.toLocaleString(ctx.locale)),
+        h("b", { class: n === 0 ? "zero" : n === "skipped" ? "none" : "" }, n === null ? w.pending : n === "skipped" ? w.notChecked : n.toLocaleString(ctx.locale)),
         h("span", { class: "t" }, title),
         h("span", { class: "s" }, sub),
       );
@@ -197,8 +200,8 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
       { class: "uv-stats" },
       stat("values", a.valuesTotal, w.values, w.valuesSub(cols)),
       stat("observations", a.observations ? a.observations.length : null, w.observations, w.observationsSub(a.forestRows || a.rows, a.rows)),
-      stat("repeats", a.repeatedKeys ? a.repeatedKeys.sets : null, w.repeatedKeys, a.repeatedKeys ? w.repeatedKeysSub(a.repeatedKeys.key) : w.repeatedKeysNone),
-      stat("repeats", a.repeatedRows ? a.repeatedRows.rows : null, w.repeatedRows, a.repeatedRows ? w.repeatedRowsSub : w.repeatedRowsSkipped),
+      stat("repeats", a.repeatedKeys ? a.repeatedKeys.sets : "skipped", w.repeatedKeys, a.repeatedKeys ? w.repeatedKeysSub(a.repeatedKeys.key) : w.repeatedKeysNone),
+      stat("repeats", a.repeatedRows ? a.repeatedRows.rows : "skipped", w.repeatedRows, a.repeatedRows ? w.repeatedRowsSub : w.repeatedRowsSkipped),
     );
   };
 
@@ -208,6 +211,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
       "section",
       { class: "uv-card" },
       h("h2", null, w.whereToLook),
+      list.length ? legend(list.map((i) => i.weight)) : null,
       list.length
         ? h(
             "ul",
@@ -218,6 +222,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
                 { class: "act", tabIndex: 0, onclick: () => ((filter = i.filter ?? {}), (tab = i.tab ?? "values"), (shown = PAGE), again()) },
                 h("span", { class: `uv-dot w${i.weight}` }),
                 h("span", null, i.text),
+                h("span", { class: "go", "aria-hidden": "true" }, "→"),
               ),
             ),
           )
@@ -256,7 +261,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
         pick: () => ((filter = filter.column === c.column ? {} : { column: c.column }), (tab = "values"), (shown = PAGE), again()),
       })),
     );
-    const g = groupName(st.settings);
+    const g = grouped(st);
     const byGroup = g
       ? bars(
           w.byGroup(g),
@@ -275,7 +280,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
   // --- Lists ------------------------------------------------------------------
 
   const lists = (st: State, a: Analysis): HTMLElement => {
-    const g = groupName(st.settings);
+    const g = grouped(st);
     const values = a.values.filter((f) => matches(f, filter));
     const active = filter.column || filter.group !== undefined || filter.kind;
     const filterLabel = [filter.column, filter.group !== undefined ? a.groupLabels[filter.group] : null, filter.kind].filter(Boolean).join(" · ");
@@ -310,21 +315,21 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
       h(
         "table",
         null,
-        h("thead", null, h("tr", null, h("th", null, w.strength), h("th", null, w.column), h("th", null, w.value), h("th", null, w.usual), h("th", null, w.why), g ? h("th", null, g) : null, h("th", null, w.row))),
+        h("thead", null, h("tr", null, h("th", null, w.row), h("th", null, w.strength), h("th", null, w.column), h("th", null, w.value), h("th", null, w.usual), h("th", null, w.why), g ? h("th", null, g) : null)),
         h(
           "tbody",
           null,
-          values.slice(0, shown).map((f, _, list) =>
+          values.slice(0, shown).map((f) =>
             h(
               "tr",
               { title: w.showHint, tabIndex: 0, onclick: () => ctx.showCell(f.row, f.column), onkeydown: (e: KeyboardEvent) => e.key === "Enter" && ctx.showCell(f.row, f.column) },
-              h("td", null, strengthBar(valueStrength(f, st.settings.level), valueStrength(list[0], st.settings.level))),
+              h("td", { class: "row" }, (f.row + 1).toLocaleString(ctx.locale)),
+              h("td", null, strengthTag(valueStrength(f), w)),
               h("td", null, f.column),
               h("td", { class: "mono" }, fmt(f.value, f.column)),
               h("td", { class: "mono" }, usualText(f, dtypes.get(f.column) ?? "", ctx.locale)),
-              h("td", { class: "why" }, reasonText(f, w, g, dtypes.get(f.column) ?? "", ctx.locale)),
+              h("td", { class: "why" }, shortReason(f, w, g, dtypes.get(f.column) ?? "")),
               g ? h("td", { class: "mono" }, f.group >= 0 ? (a.groupLabels[f.group] ?? "") : "—") : null,
-              h("td", { class: "num" }, (f.row + 1).toLocaleString(ctx.locale)),
             ),
           ),
         ),
@@ -339,11 +344,11 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
     return h(
       "div",
       null,
-      h("p", { class: "uv-muted" }, w.forestNote),
+      h("p", { class: "uv-muted", title: w.forestTip }, w.forestNote, " ", h("span", { class: "uv-info", "aria-label": w.forestTip }, "ⓘ")),
       h(
         "table",
         null,
-        h("thead", null, h("tr", null, h("th", null, w.strength), h("th", null, w.row), g ? h("th", null, g) : null, h("th", null, w.pastExtremes), h("th", null, w.standsOutIn))),
+        h("thead", null, h("tr", null, h("th", null, w.row), h("th", null, w.strength), g ? h("th", null, g) : null, h("th", null, w.pastExtremes), h("th", null, w.standsOutIn))),
         h(
           "tbody",
           null,
@@ -352,8 +357,8 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
             return h(
               "tr",
               { title: w.showHint, tabIndex: 0, onclick: () => ctx.showCell(o.row, first), onkeydown: (e: KeyboardEvent) => e.key === "Enter" && ctx.showCell(o.row, first) },
-              h("td", null, strengthBar(o.strength, a.observations![0].strength)),
-              h("td", { class: "num" }, (o.row + 1).toLocaleString(ctx.locale)),
+              h("td", { class: "row" }, (o.row + 1).toLocaleString(ctx.locale)),
+              h("td", null, strengthTag(o.strength, w)),
               g ? h("td", { class: "mono" }, o.group >= 0 ? (a.groupLabels[o.group] ?? "") : "—") : null,
               h("td", null, h("div", { class: "uv-cells" }, o.cells.slice(0, 6).map((c) => h("span", null, `${c.column} = ${fmt(c.value, c.column)}`)))),
               h(
@@ -397,6 +402,14 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
     if (a.repeatedRows) out.push(block(w.sameRow, a.repeatedRows.examples, a.repeatedRows.sets));
     return h("div", null, out);
   };
+
+  /** What the coloured dots mean, for those shown. */
+  const legend = (weights: number[]) =>
+    h(
+      "div",
+      { class: "uv-legend" },
+      ([3, 2, 1] as const).filter((k) => weights.includes(k)).map((k) => h("span", null, h("span", { class: `uv-dot w${k}` }), w.legend[k])),
+    );
 
   const unsubscribe = s.subscribe(render);
   return {
