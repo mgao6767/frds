@@ -223,287 +223,300 @@ pub fn score_cells(columns: &[Input], group: Option<&[f64]>, opts: &ScoreOptions
     let mut cells = Vec::new();
     let mut checked = Vec::new();
     let mut calibs = Vec::new();
-    for Input { name, values: v } in columns {
-        let given = opts.calib.and_then(|c| c.get(*name));
-        if opts.calib.is_some() && given.is_none() {
-            continue;
-        }
-        let mut c = match given {
-            Some(g) => g.clone(),
-            None => {
-                let sorted = sorted_finite(v.iter().copied());
-                if sorted.len() < 10 || sorted[0] == sorted[sorted.len() - 1] {
-                    continue;
-                }
-                let med = median(&sorted);
-                let dev = sorted_finite(sorted.iter().map(|x| (x - med).abs()));
-                let positive = sorted[(sorted.len() as f64 * 0.001).floor() as usize] > 0.0;
-                // Where the other sign is common but sizes stay well away from
-                // zero, the sign is a flag (a price given as a bid/ask midpoint
-                // is negative), and the size is what moves.
-                let below = sorted.iter().position(|&x| x >= 0.0);
-                let below_n = below.unwrap_or(sorted.len());
-                let both = below.is_some_and(|b| b as f64 > sorted.len() as f64 * 0.001 && (b as f64) < sorted.len() as f64 * 0.999);
-                let sizes = sorted_finite(sorted.iter().map(|x| x.abs()));
-                let mut scale = median(&dev) * 1.4826;
-                if scale == 0.0 || scale.is_nan() {
-                    scale = (quantile(&sorted, 0.95) - quantile(&sorted, 0.05)) / 3.29;
-                }
-                if scale == 0.0 || scale.is_nan() {
-                    scale = 1.0;
-                }
-                ColumnCalib {
-                    med,
-                    scale,
-                    low: quantile(&sorted, 0.01),
-                    high: quantile(&sorted, 0.99),
-                    positive,
-                    counted: is_count(name, &sorted),
-                    flagged: !positive && both && quantile(&sizes, 0.01) > 0.05 * median(&sizes),
-                    share: below_n as f64 / sorted.len() as f64,
-                    q: f64::NAN,
-                    qg: f64::NAN,
-                    qs: f64::NAN,
-                }
-            }
-        };
-        checked.push(name.to_string());
-        let mut best: HashMap<usize, Finding> = HashMap::new();
-        let mut order_seen: Vec<usize> = Vec::new();
-        let mut consider = |f: Finding| {
-            if !(f.score > floor) {
-                return;
-            }
-            let row = f.row;
-            let had = best.remove(&row);
-            if had.is_none() {
-                order_seen.push(row);
-            }
-            best.insert(row, prefer(had, f));
-        };
-        let ColumnCalib { med, scale, low, high, positive, counted, flagged, .. } = c;
-        let size = |x: f64| if flagged { x.abs() } else { x };
-
-        // Each value's neighbours in time order within its entity, when rows have an order.
-        let (prev_v, next_v) = match opts.order {
-            Some(order) if !order.is_empty() => {
-                let mut p = vec![f64::NAN; n];
-                let mut q = vec![f64::NAN; n];
-                for g in order {
-                    let idx: Vec<usize> = g.iter().copied().filter(|&i| v[i].is_finite()).collect();
-                    for k in 0..idx.len() {
-                        if k > 0 {
-                            p[idx[k]] = v[idx[k - 1]];
-                        }
-                        if k + 1 < idx.len() {
-                            q[idx[k]] = v[idx[k + 1]];
-                        }
-                    }
-                }
-                (Some(p), Some(q))
-            }
-            _ => (None, None),
-        };
-        // In a series, a value close to both its neighbours, next to how far it
-        // is from the middle it is compared with, is part of a stretch the
-        // entity went through, not a value out of place.
-        let in_stretch = |i: usize, middle: f64| -> bool {
-            let (Some(pv), Some(nv)) = (&prev_v, &next_v) else { return false };
-            let x = size(v[i]);
-            let far = (x - size(middle)).abs();
-            let (p, q2) = (size(pv[i]), size(nv[i]));
-            if p.is_nan() && q2.is_nan() {
-                return false;
-            }
-            (p.is_nan() || (x - p).abs() < 0.25 * far) && (q2.is_nan() || (x - q2).abs() < 0.25 * far)
-        };
-
-        // Against the whole column.
-        let d: Vec<f64> = v.iter().map(|x| (x - med).abs() / scale).collect();
-        let q = if given.is_some() { c.q } else { extremes(&d) };
-        c.q = q;
-        for i in 0..n {
-            if d[i] / q > floor && !in_stretch(i, med) {
-                consider(Finding { row: i, column: name.to_string(), value: v[i], score: d[i] / q, reason: Reason::Column { median: med, low, high } });
-            }
-        }
-
-        // Against its own entity.
-        if !groups.is_empty() && opts.time != Some(name) {
-            let mut w = vec![f64::NAN; n];
-            let mut gm = vec![0.0; n];
-            let mut glo = vec![0.0; n];
-            let mut ghi = vec![0.0; n];
-            let mut gsc = vec![0.0; n];
-            // Each entity's values in order, to see whether a change of units left a gap.
-            let mut gof = vec![usize::MAX; n];
-            // The usual size for a change of units, from the quartiles of the
-            // values' sizes: still the entity's own while up to a quarter of its
-            // values are in other units. None (NaN) for an entity whose values
-            // cross zero: a quantity passing through zero spans every size.
-            let mut rlo = vec![f64::NAN; n];
-            let mut rhi = vec![f64::NAN; n];
-            let mut sorted_of: Vec<Vec<f64>> = Vec::with_capacity(groups.len());
-            for g in &groups {
-                let xs = sorted_finite(g.iter().map(|&i| v[i]));
-                if xs.len() < 3 {
-                    continue;
-                }
-                let m = median(&xs);
-                let dd = sorted_finite(xs.iter().map(|x| (x - m).abs()));
-                // An entity's own spread, but never far below the column's.
-                let sc = (median(&dd) * 1.4826).max(scale * 0.05);
-                let (lo, hi) = (quantile(&xs, 0.1), quantile(&xs, 0.9));
-                // Sizes, for an entity all one sign; as far out as the 10th and 90th percentiles of a log-normal one with these quartiles.
-                let one_sign = xs[0] > 0.0 || xs[xs.len() - 1] < 0.0;
-                let sizes = if one_sign { sorted_finite(xs.iter().map(|x| x.abs())) } else { Vec::new() };
-                let (rl, rh) = if one_sign {
-                    let (sm, q1, q3) = (median(&sizes), quantile(&sizes, 0.25), quantile(&sizes, 0.75));
-                    (sm * (q1 / sm).powf(1.9), sm * (q3 / sm).powf(1.9))
-                } else {
-                    (f64::NAN, f64::NAN)
-                };
-                for &i in g {
-                    w[i] = (v[i] - m).abs() / sc;
-                    gm[i] = m;
-                    glo[i] = lo;
-                    ghi[i] = hi;
-                    gsc[i] = sc;
-                    gof[i] = sorted_of.len();
-                    rlo[i] = rl;
-                    rhi[i] = rh;
-                }
-                sorted_of.push(sizes);
-            }
-            // Values in another unit sit apart from the entity's own: hardly any
-            // between its usual range and them. A tail that rises smoothly that
-            // far, as a spread does in a crisis, is a large value, not a unit.
-            // Sizes are compared, so an entity of negative amounts is read as one of positive ones.
-            let gap = |i: usize| -> bool {
-                let Some(xs) = sorted_of.get(gof[i]).filter(|s| !s.is_empty()) else { return false };
-                let x = v[i].abs();
-                let (a, b) = if x > rhi[i] { (rhi[i], x) } else { (x, rlo[i]) };
-                if !(a > 0.0 && b > a * 4.0) {
-                    return false;
-                }
-                let (from, to) = (a * 2.0, b / 2.0);
-                let between = xs.partition_point(|&x| x < to) - xs.partition_point(|&x| x <= from);
-                between * 100 <= xs.len()
-            };
-            // Back among its entity's values, and, in a series, among its
-            // neighbours: a value far off for good is not a change of units.
-            let fits_group = |i: usize, x: f64| -> bool {
-                (x - gm[i]).abs() <= 2.5 * gsc[i]
-                    && match (&prev_v, &next_v) {
-                        // One neighbour is enough: the other may be the next value of a stretch in the same units.
-                        (Some(pv), Some(nv)) => (pv[i].is_nan() && nv[i].is_nan()) || (!pv[i].is_nan() && fits_between(x, pv[i], pv[i])) || (!nv[i].is_nan() && fits_between(x, nv[i], nv[i])),
-                        _ => true,
-                    }
-            };
-            let qg = if given.is_some() && c.qg.is_finite() { c.qg } else { extremes(&w) };
-            c.qg = qg;
-            for i in 0..n {
-                if !(w[i] / qg > floor) {
-                    continue;
-                }
-                let amounts = !counted && (glo[i] > 0.0 || gm[i].abs() >= 2.0 * gsc[i]);
-                // Not by a power of ten the entity's own values come near spanning.
-                let least = if rlo[i] > 0.0 { 10.0 * rhi[i] / rlo[i] } else { 1.0 };
-                // A run of values off together is a level the entity moved to, told
-                // once elsewhere; unless it is the entity's usual level in other
-                // units, apart from all its values, as a stretch recorded in cents.
-                let ratio = if in_stretch(i, gm[i]) {
-                    // Strong evidence only: a hundred times or more (cents, thousands), with a wide empty band.
-                    let wide = v[i].abs() >= rhi[i] * 32.0 || v[i].abs() * 32.0 <= rlo[i];
-                    let Some(r) = unit_shift(v[i], gm[i], |x| (x - gm[i]).abs() <= 2.5 * gsc[i], amounts, least.max(100.0)).filter(|r| wide && (r.log10().abs() >= 2.0) && gap(i)) else { continue };
-                    Some(r)
-                } else {
-                    unit_shift(v[i], gm[i], |x| fits_group(i, x), amounts, least).filter(|&r| gap(i) && near_power(v[i], gm[i], r))
-                };
-                consider(Finding { row: i, column: name.to_string(), value: v[i], score: w[i] / qg, reason: Reason::Group { median: gm[i], low: glo[i], high: ghi[i], ratio } });
-            }
-        }
-
-        // A jump that comes straight back, in time order within each entity, in
-        // units of the entity's usual change from one period to the next. A
-        // column of positive amounts is read on a log scale.
-        if let Some(order) = opts.order.filter(|o| !o.is_empty() && opts.time != Some(name)) {
-            let logs = positive || flagged;
-            let u: Vec<f64> = if logs { v.iter().map(|&x| if x != 0.0 && (!positive || x > 0.0) { x.abs().ln() } else { f64::NAN }).collect() } else { v.to_vec() };
-            let mut s = vec![f64::NAN; n];
-            let mut before = vec![0.0; n];
-            let mut after = vec![0.0; n];
-            // A series crossing zero: its usual size (median, and quartiles), to read a change of units
-            // at a spike against, as neighbours near zero would make any value look a hundred times theirs.
-            let mut size_at: Vec<Option<(f64, f64, f64)>> = vec![None; n];
-            // Each series' median, to hold a change of units at a spike against.
-            let mut med_at = vec![f64::NAN; n];
-            for g in order {
-                let idx: Vec<usize> = g.iter().copied().filter(|&i| u[i].is_finite()).collect();
-                if idx.len() < 5 {
-                    continue;
-                }
-                let vals: Vec<f64> = g.iter().map(|&i| v[i]).filter(|x| x.is_finite()).collect();
-                let m = median(&sorted_finite(vals.iter().copied()));
-                for &i in &idx {
-                    med_at[i] = m;
-                }
-                let one_sign = vals.iter().all(|&x| x > 0.0) || vals.iter().all(|&x| x < 0.0);
-                if !one_sign {
-                    let sizes = sorted_finite(vals.iter().map(|x| x.abs()).filter(|&x| x > 0.0));
-                    if sizes.len() >= 5 {
-                        let s = (median(&sizes), quantile(&sizes, 0.25), quantile(&sizes, 0.75));
-                        for &i in &idx {
-                            size_at[i] = Some(s);
-                        }
-                    }
-                }
-                let steps = sorted_finite((1..idx.len()).map(|k| (u[idx[k]] - u[idx[k - 1]]).abs()));
-                let typical = (median(&steps) * 1.4826).max(if logs { 0.005 } else { scale * 0.01 });
-                for k in 1..idx.len() - 1 {
-                    let (p, x, q2) = (u[idx[k - 1]], u[idx[k]], u[idx[k + 1]]);
-                    s[idx[k]] = ((x - (p + q2) / 2.0).abs() - (p - q2).abs()).max(0.0) / typical;
-                    before[idx[k]] = v[idx[k - 1]];
-                    after[idx[k]] = v[idx[k + 1]];
-                }
-            }
-            let qs = if given.is_some() && c.qs.is_finite() { c.qs } else { extremes(&s) };
-            c.qs = qs;
-            for i in 0..n {
-                if !(s[i] / qs > floor) {
-                    continue;
-                }
-                let (b, a) = (before[i], after[i]);
-                let amounts = !counted && ((b > 0.0 && a > 0.0) || ((b + a) / 2.0).abs() >= 2.0 * (b - a).abs());
-                let ratio = match size_at[i] {
-                    // Its size a power of ten off the series' usual size, landing among the usual sizes, and well past their spread.
-                    Some((sm, q1, q3)) => {
-                        let least = if q1 > 0.0 { 10.0 * (q3 / q1).powf(1.9) } else { f64::INFINITY };
-                        unit_shift(v[i].abs(), sm, |x| fits_between(x, q1, q3), !counted, least).filter(|&r| near_power(v[i], sm, r))
-                    }
-                    // Against its neighbours, and its series' usual too: neighbours themselves far low make any value look large.
-                    None => unit_shift(v[i], (b + a) / 2.0, |x| fits_between(x, b, a), amounts, 1.0).filter(|&r| near_power(v[i], (b + a) / 2.0, r) && (med_at[i].is_nan() || near_power(v[i], med_at[i], r))),
-                };
-                consider(Finding { row: i, column: name.to_string(), value: v[i], score: s[i] / qs, reason: Reason::Spike { before: b, after: a, ratio } });
-            }
-        }
-
-        // A sign the column almost never has.
-        let share = c.share;
-        if share > 0.0 && share < 0.001 {
-            for i in 0..n {
-                if v[i] < 0.0 {
-                    consider(Finding { row: i, column: name.to_string(), value: v[i], score: 1.0 - share.log10(), reason: Reason::Sign { share } });
-                }
-            }
-        }
-        // In the order first found, as a JavaScript Map keeps them.
-        for row in order_seen {
-            if let Some(f) = best.remove(&row) {
-                cells.push(f);
-            }
-        }
-        calibs.push((name.to_string(), c));
+    // Each column on its own, all at once; in column order, as one at a time would give them.
+    use rayon::prelude::*;
+    let per: Vec<_> = columns.par_iter().map(|input| score_column(input, &groups, opts, floor, n)).collect();
+    for (found, calib) in per.into_iter().flatten() {
+        checked.push(calib.0.clone());
+        cells.extend(found);
+        calibs.push(calib);
     }
     (cells, checked, calibs)
 }
+
+/// One column's findings and calibration, or None when it is not checked.
+fn score_column(input: &Input, groups: &Vec<Vec<usize>>, opts: &ScoreOptions, floor: f64, n: usize) -> Option<(Vec<Finding>, (String, ColumnCalib))> {
+    let Input { name, values: v } = input;
+    let mut cells = Vec::new();
+    let given = opts.calib.and_then(|c| c.get(*name));
+    if opts.calib.is_some() && given.is_none() {
+        return None;
+    }
+    let mut c = match given {
+        Some(g) => g.clone(),
+        None => {
+            let sorted = sorted_finite(v.iter().copied());
+            if sorted.len() < 10 || sorted[0] == sorted[sorted.len() - 1] {
+                return None;
+            }
+            let med = median(&sorted);
+            let dev = sorted_finite(sorted.iter().map(|x| (x - med).abs()));
+            let positive = sorted[(sorted.len() as f64 * 0.001).floor() as usize] > 0.0;
+            // Where the other sign is common but sizes stay well away from
+            // zero, the sign is a flag (a price given as a bid/ask midpoint
+            // is negative), and the size is what moves.
+            let below = sorted.iter().position(|&x| x >= 0.0);
+            let below_n = below.unwrap_or(sorted.len());
+            let both = below.is_some_and(|b| b as f64 > sorted.len() as f64 * 0.001 && (b as f64) < sorted.len() as f64 * 0.999);
+            let sizes = sorted_finite(sorted.iter().map(|x| x.abs()));
+            let mut scale = median(&dev) * 1.4826;
+            if scale == 0.0 || scale.is_nan() {
+                scale = (quantile(&sorted, 0.95) - quantile(&sorted, 0.05)) / 3.29;
+            }
+            if scale == 0.0 || scale.is_nan() {
+                scale = 1.0;
+            }
+            ColumnCalib {
+                med,
+                scale,
+                low: quantile(&sorted, 0.01),
+                high: quantile(&sorted, 0.99),
+                positive,
+                counted: is_count(name, &sorted),
+                flagged: !positive && both && quantile(&sizes, 0.01) > 0.05 * median(&sizes),
+                share: below_n as f64 / sorted.len() as f64,
+                q: f64::NAN,
+                qg: f64::NAN,
+                qs: f64::NAN,
+            }
+        }
+    };
+    let mut best: HashMap<usize, Finding> = HashMap::new();
+    let mut order_seen: Vec<usize> = Vec::new();
+    let mut consider = |f: Finding| {
+        if !(f.score > floor) {
+            return;
+        }
+        let row = f.row;
+        let had = best.remove(&row);
+        if had.is_none() {
+            order_seen.push(row);
+        }
+        best.insert(row, prefer(had, f));
+    };
+    let ColumnCalib { med, scale, low, high, positive, counted, flagged, .. } = c;
+    let size = |x: f64| if flagged { x.abs() } else { x };
+
+    // Each value's neighbours in time order within its entity, when rows have an order.
+    let (prev_v, next_v) = match opts.order {
+        Some(order) if !order.is_empty() => {
+            let mut p = vec![f64::NAN; n];
+            let mut q = vec![f64::NAN; n];
+            for g in order {
+                let idx: Vec<usize> = g.iter().copied().filter(|&i| v[i].is_finite()).collect();
+                for k in 0..idx.len() {
+                    if k > 0 {
+                        p[idx[k]] = v[idx[k - 1]];
+                    }
+                    if k + 1 < idx.len() {
+                        q[idx[k]] = v[idx[k + 1]];
+                    }
+                }
+            }
+            (Some(p), Some(q))
+        }
+        _ => (None, None),
+    };
+    // In a series, a value close to both its neighbours, next to how far it
+    // is from the middle it is compared with, is part of a stretch the
+    // entity went through, not a value out of place.
+    let in_stretch = |i: usize, middle: f64| -> bool {
+        let (Some(pv), Some(nv)) = (&prev_v, &next_v) else { return false };
+        let x = size(v[i]);
+        let far = (x - size(middle)).abs();
+        let (p, q2) = (size(pv[i]), size(nv[i]));
+        if p.is_nan() && q2.is_nan() {
+            return false;
+        }
+        (p.is_nan() || (x - p).abs() < 0.25 * far) && (q2.is_nan() || (x - q2).abs() < 0.25 * far)
+    };
+
+    // Against the whole column.
+    let d: Vec<f64> = v.iter().map(|x| (x - med).abs() / scale).collect();
+    let q = if given.is_some() { c.q } else { extremes(&d) };
+    c.q = q;
+    for i in 0..n {
+        if d[i] / q > floor && !in_stretch(i, med) {
+            consider(Finding { row: i, column: name.to_string(), value: v[i], score: d[i] / q, reason: Reason::Column { median: med, low, high } });
+        }
+    }
+
+    // Against its own entity.
+    if !groups.is_empty() && opts.time != Some(name) {
+        let mut w = vec![f64::NAN; n];
+        let mut gm = vec![0.0; n];
+        let mut glo = vec![0.0; n];
+        let mut ghi = vec![0.0; n];
+        let mut gsc = vec![0.0; n];
+        // Each entity's values in order, to see whether a change of units left a gap.
+        let mut gof = vec![usize::MAX; n];
+        // The usual size for a change of units, from the quartiles of the
+        // values' sizes: still the entity's own while up to a quarter of its
+        // values are in other units. None (NaN) for an entity whose values
+        // cross zero: a quantity passing through zero spans every size.
+        let mut rlo = vec![f64::NAN; n];
+        let mut rhi = vec![f64::NAN; n];
+        let mut sorted_of: Vec<Vec<f64>> = Vec::with_capacity(groups.len());
+        for g in groups {
+            let xs = sorted_finite(g.iter().map(|&i| v[i]));
+            if xs.len() < 3 {
+                continue;
+            }
+            let m = median(&xs);
+            let dd = sorted_finite(xs.iter().map(|x| (x - m).abs()));
+            // An entity's own spread, but never far below the column's.
+            let sc = (median(&dd) * 1.4826).max(scale * 0.05);
+            let (lo, hi) = (quantile(&xs, 0.1), quantile(&xs, 0.9));
+            // Sizes, for an entity all one sign; as far out as the 10th and 90th percentiles of a log-normal one with these quartiles.
+            let one_sign = xs[0] > 0.0 || xs[xs.len() - 1] < 0.0;
+            let sizes = if one_sign { sorted_finite(xs.iter().map(|x| x.abs())) } else { Vec::new() };
+            let (rl, rh) = if one_sign {
+                let (sm, q1, q3) = (median(&sizes), quantile(&sizes, 0.25), quantile(&sizes, 0.75));
+                (sm * (q1 / sm).powf(1.9), sm * (q3 / sm).powf(1.9))
+            } else {
+                (f64::NAN, f64::NAN)
+            };
+            for &i in g {
+                w[i] = (v[i] - m).abs() / sc;
+                gm[i] = m;
+                glo[i] = lo;
+                ghi[i] = hi;
+                gsc[i] = sc;
+                gof[i] = sorted_of.len();
+                rlo[i] = rl;
+                rhi[i] = rh;
+            }
+            sorted_of.push(sizes);
+        }
+        // Values in another unit sit apart from the entity's own: hardly any
+        // between its usual range and them. A tail that rises smoothly that
+        // far, as a spread does in a crisis, is a large value, not a unit.
+        // Sizes are compared, so an entity of negative amounts is read as one of positive ones.
+        let gap = |i: usize| -> bool {
+            let Some(xs) = sorted_of.get(gof[i]).filter(|s| !s.is_empty()) else { return false };
+            let x = v[i].abs();
+            let (a, b) = if x > rhi[i] { (rhi[i], x) } else { (x, rlo[i]) };
+            if !(a > 0.0 && b > a * 4.0) {
+                return false;
+            }
+            let (from, to) = (a * 2.0, b / 2.0);
+            let between = xs.partition_point(|&x| x < to) - xs.partition_point(|&x| x <= from);
+            between * 100 <= xs.len()
+        };
+        // Back among its entity's values, and, in a series, among its
+        // neighbours: a value far off for good is not a change of units.
+        let fits_group = |i: usize, x: f64| -> bool {
+            (x - gm[i]).abs() <= 2.5 * gsc[i]
+                && match (&prev_v, &next_v) {
+                    // One neighbour is enough: the other may be the next value of a stretch in the same units.
+                    (Some(pv), Some(nv)) => (pv[i].is_nan() && nv[i].is_nan()) || (!pv[i].is_nan() && fits_between(x, pv[i], pv[i])) || (!nv[i].is_nan() && fits_between(x, nv[i], nv[i])),
+                    _ => true,
+                }
+        };
+        let qg = if given.is_some() && c.qg.is_finite() { c.qg } else { extremes(&w) };
+        c.qg = qg;
+        for i in 0..n {
+            if !(w[i] / qg > floor) {
+                continue;
+            }
+            let amounts = !counted && (glo[i] > 0.0 || gm[i].abs() >= 2.0 * gsc[i]);
+            // Not by a power of ten the entity's own values come near spanning.
+            let least = if rlo[i] > 0.0 { 10.0 * rhi[i] / rlo[i] } else { 1.0 };
+            // A run of values off together is a level the entity moved to, told
+            // once elsewhere; unless it is the entity's usual level in other
+            // units, apart from all its values, as a stretch recorded in cents.
+            let ratio = if in_stretch(i, gm[i]) {
+                // Strong evidence only: a hundred times or more (cents, thousands), with a wide empty band.
+                let wide = v[i].abs() >= rhi[i] * 32.0 || v[i].abs() * 32.0 <= rlo[i];
+                let Some(r) = unit_shift(v[i], gm[i], |x| (x - gm[i]).abs() <= 2.5 * gsc[i], amounts, least.max(100.0)).filter(|r| wide && (r.log10().abs() >= 2.0) && gap(i)) else { continue };
+                Some(r)
+            } else {
+                unit_shift(v[i], gm[i], |x| fits_group(i, x), amounts, least).filter(|&r| gap(i) && near_power(v[i], gm[i], r))
+            };
+            consider(Finding { row: i, column: name.to_string(), value: v[i], score: w[i] / qg, reason: Reason::Group { median: gm[i], low: glo[i], high: ghi[i], ratio } });
+        }
+    }
+
+    // A jump that comes straight back, in time order within each entity, in
+    // units of the entity's usual change from one period to the next. A
+    // column of positive amounts is read on a log scale.
+    if let Some(order) = opts.order.filter(|o| !o.is_empty() && opts.time != Some(name)) {
+        let logs = positive || flagged;
+        let u: Vec<f64> = if logs { v.iter().map(|&x| if x != 0.0 && (!positive || x > 0.0) { x.abs().ln() } else { f64::NAN }).collect() } else { v.to_vec() };
+        let mut s = vec![f64::NAN; n];
+        let mut before = vec![0.0; n];
+        let mut after = vec![0.0; n];
+        // A series crossing zero: its usual size (median, and quartiles), to read a change of units
+        // at a spike against, as neighbours near zero would make any value look a hundred times theirs.
+        let mut size_at: Vec<Option<(f64, f64, f64)>> = vec![None; n];
+        // Each series' median, to hold a change of units at a spike against.
+        let mut med_at = vec![f64::NAN; n];
+        for g in order {
+            let idx: Vec<usize> = g.iter().copied().filter(|&i| u[i].is_finite()).collect();
+            if idx.len() < 5 {
+                continue;
+            }
+            let vals: Vec<f64> = g.iter().map(|&i| v[i]).filter(|x| x.is_finite()).collect();
+            let m = median(&sorted_finite(vals.iter().copied()));
+            for &i in &idx {
+                med_at[i] = m;
+            }
+            let one_sign = vals.iter().all(|&x| x > 0.0) || vals.iter().all(|&x| x < 0.0);
+            if !one_sign {
+                let sizes = sorted_finite(vals.iter().map(|x| x.abs()).filter(|&x| x > 0.0));
+                if sizes.len() >= 5 {
+                    let s = (median(&sizes), quantile(&sizes, 0.25), quantile(&sizes, 0.75));
+                    for &i in &idx {
+                        size_at[i] = Some(s);
+                    }
+                }
+            }
+            let steps = sorted_finite((1..idx.len()).map(|k| (u[idx[k]] - u[idx[k - 1]]).abs()));
+            let typical = (median(&steps) * 1.4826).max(if logs { 0.005 } else { scale * 0.01 });
+            for k in 1..idx.len() - 1 {
+                let (p, x, q2) = (u[idx[k - 1]], u[idx[k]], u[idx[k + 1]]);
+                s[idx[k]] = ((x - (p + q2) / 2.0).abs() - (p - q2).abs()).max(0.0) / typical;
+                before[idx[k]] = v[idx[k - 1]];
+                after[idx[k]] = v[idx[k + 1]];
+            }
+        }
+        let qs = if given.is_some() && c.qs.is_finite() { c.qs } else { extremes(&s) };
+        c.qs = qs;
+        for i in 0..n {
+            if !(s[i] / qs > floor) {
+                continue;
+            }
+            let (b, a) = (before[i], after[i]);
+            let amounts = !counted && ((b > 0.0 && a > 0.0) || ((b + a) / 2.0).abs() >= 2.0 * (b - a).abs());
+            let ratio = match size_at[i] {
+                // Its size a power of ten off the series' usual size, landing among the usual sizes, and well past their spread.
+                Some((sm, q1, q3)) => {
+                    let least = if q1 > 0.0 { 10.0 * (q3 / q1).powf(1.9) } else { f64::INFINITY };
+                    unit_shift(v[i].abs(), sm, |x| fits_between(x, q1, q3), !counted, least).filter(|&r| near_power(v[i], sm, r))
+                }
+                // Against its neighbours, and its series' usual too: neighbours themselves far low make any value look large.
+                None => unit_shift(v[i], (b + a) / 2.0, |x| fits_between(x, b, a), amounts, 1.0).filter(|&r| near_power(v[i], (b + a) / 2.0, r) && (med_at[i].is_nan() || near_power(v[i], med_at[i], r))),
+            };
+            consider(Finding { row: i, column: name.to_string(), value: v[i], score: s[i] / qs, reason: Reason::Spike { before: b, after: a, ratio } });
+        }
+    }
+
+    // A sign the column almost never has.
+    let share = c.share;
+    if share > 0.0 && share < 0.001 {
+        for i in 0..n {
+            if v[i] < 0.0 {
+                consider(Finding { row: i, column: name.to_string(), value: v[i], score: 1.0 - share.log10(), reason: Reason::Sign { share } });
+            }
+        }
+    }
+    // In the order first found, as a JavaScript Map keeps them.
+    for row in order_seen {
+        if let Some(f) = best.remove(&row) {
+            cells.push(f);
+        }
+    }
+    Some((cells, (name.to_string(), c)))
+
+}
+
