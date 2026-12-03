@@ -112,7 +112,6 @@ export const app: Translation<typeof en> = {
 
   // Jobs and disk space
   "app.jobs.diskHint": (free, total) => `可用 ${free}，共 ${total}`,
-  "app.jobs.free": (free) => `可用 ${free}`,
   "app.usage.cpu": "CPU",
   "app.usage.memory": "内存",
   "app.usage.read": "磁盘读",

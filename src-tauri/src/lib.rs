@@ -151,13 +151,6 @@ fn create_project(app: tauri::AppHandle, state: AppState<'_>, name: String) -> R
 }
 
 #[tauri::command]
-fn rename_project(app: tauri::AppHandle, state: AppState<'_>, id: i64, name: String) -> Result<()> {
-    state.library.rename_project(id, &name)?;
-    app_menu::refresh(&app, &state.library);
-    Ok(())
-}
-
-#[tauri::command]
 fn delete_project(app: tauri::AppHandle, state: AppState<'_>, id: i64) -> Result<()> {
     state.library.delete_project(id)?;
     state.index.prune(&state.library.all_folders()?)?;
@@ -582,12 +575,6 @@ async fn paper_info(state: AppState<'_>, path: PathBuf, allow_download: Option<b
 }
 
 // --- Index, search and links --------------------------------------------
-
-#[tauri::command]
-async fn index_summary(state: AppState<'_>) -> Result<Summary> {
-    let s = state.inner().clone();
-    blocking(move || s.index.summary(&s.indexer.scope())).await
-}
 
 #[tauri::command]
 fn rescan(state: AppState<'_>) {
@@ -1084,7 +1071,6 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             list_projects,
             create_project,
-            rename_project,
             delete_project,
             open_project,
             close_project,
@@ -1118,7 +1104,6 @@ pub fn run() {
             run_query,
             dataset_meta,
             paper_info,
-            index_summary,
             rescan,
             pause_indexing,
             search,

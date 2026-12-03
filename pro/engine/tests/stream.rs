@@ -6,7 +6,7 @@ use std::io::Read;
 use frds_pro_engine::analyse::Options;
 use frds_pro_engine::examine::times_of;
 use frds_pro_engine::plan::{Column, Data, Values};
-use frds_pro_engine::stream::{calibrate, Stream};
+use frds_pro_engine::stream::{calibrate_from, Stream};
 use frds_pro_engine::{examine_all, plan_of, Examined, Level, Plan, Settings};
 
 fn crsp() -> Data {
@@ -46,7 +46,7 @@ fn streamed(d: &Data, chunk: usize, threads: usize, most_rows: usize) -> (Examin
     let pool = std::sync::Arc::new(rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap());
     {
         // As the app does: from the calibration the whole check settled.
-        let mut st = Stream::new(plan.clone(), s.clone(), frds_pro_engine::stream::calibrate_from(d, &plan, &s, Some(whole.calib.clone())), most_rows, threads * 2, Some(pool));
+        let mut st = Stream::new(plan.clone(), s.clone(), calibrate_from(d, &plan, &s, Some(whole.calib.clone())), most_rows, threads * 2, Some(pool));
         let mut a = 0;
         while a < d.rows {
             let b = (a + chunk).min(d.rows);
@@ -182,7 +182,7 @@ fn what_the_file_is_is_counted_over_every_row() {
     let plan = plan_of(&d);
     let s = settings(&plan);
     let pool = std::sync::Arc::new(rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap());
-    let mut st = Stream::new(plan.clone(), s.clone(), calibrate(&d, &plan, &s), 100_000, 6, Some(pool));
+    let mut st = Stream::new(plan.clone(), s.clone(), calibrate_from(&d, &plan, &s, None), 100_000, 6, Some(pool));
     let mut a = 0;
     while a < d.rows {
         let b = (a + 500).min(d.rows);
@@ -233,7 +233,7 @@ fn rows_are_not_called_copies_when_some_columns_are_not_read() {
             let mut s = settings(&plan);
             s.whole_rows = whole_rows;
             let pool = std::sync::Arc::new(rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap());
-            let mut st = Stream::new(plan.clone(), s.clone(), calibrate(&d, &plan, &s), 100_000, 4, Some(pool));
+            let mut st = Stream::new(plan.clone(), s.clone(), calibrate_from(&d, &plan, &s, None), 100_000, 4, Some(pool));
             let mut a = 0;
             while a < d.rows {
                 let b = (a + 900).min(d.rows);

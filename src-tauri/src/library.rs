@@ -177,15 +177,6 @@ impl Library {
         Ok(Project { id: db.last_insert_rowid(), name: name.into(), folders: Vec::new(), opened: at })
     }
 
-    pub fn rename_project(&self, id: i64, name: &str) -> Result<()> {
-        let name = name.trim();
-        if name.is_empty() {
-            return Err(Error::Other(t!("error.projectName")));
-        }
-        self.db.lock().unwrap().execute("UPDATE projects SET name = ?2 WHERE id = ?1", params![id, name])?;
-        Ok(())
-    }
-
     /// Delete a project. Its folders and files are untouched.
     pub fn delete_project(&self, id: i64) -> Result<()> {
         self.db.lock().unwrap().execute("DELETE FROM projects WHERE id = ?1", [id])?;

@@ -114,7 +114,6 @@ export const app = {
 
   // Jobs and disk space
   "app.jobs.diskHint": (free: string, total: string) => `${free} free of ${total}`,
-  "app.jobs.free": (free: string) => `${free} free`,
   // What frds uses of the computer, in the status bar.
   "app.usage.cpu": "CPU",
   "app.usage.memory": "Mem",

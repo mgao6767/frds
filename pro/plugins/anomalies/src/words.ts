@@ -79,16 +79,6 @@ export interface Words {
   // Where to look.
   whereToLook: string;
   nothing: string;
-  insightColumn(column: string, n: number, share: number): string;
-  insightGroup(group: string, label: string, n: number, rows: number): string;
-  insightShift(n: number, ratio: string): string;
-  insightSign(n: number, column: string): string;
-  insightSpike(n: number): string;
-  insightPair(n: number): string;
-  insightRows(n: number, group: string | null): string;
-  insightRepeatedKeys(n: number, key: string[]): string;
-  insightRepeatedRows(n: number): string;
-  insightKeyShared(key: string[], share: number): string;
   repeatedRowsSkipped: string;
   byColumn: string;
   byGroup(group: string): string;
@@ -229,16 +219,6 @@ const en: Words = {
 
   whereToLook: "Where to look",
   nothing: "Nothing stands out.",
-  insightColumn: (c, k, sh) => `${c} has the most values that stand out: ${n(k, "en")}, ${pct(sh, "en")} of all.`,
-  insightGroup: (g, l, k, r) => `${g} ${l} stands out: ${n(k, "en")} findings in its ${n(r, "en")} rows.`,
-  insightShift: (k, r) => `${n(k, "en")} value${s(k)} ${k === 1 ? "is" : "are"} about ${r} what is usual: a change of units?`,
-  insightSign: (k, c) => `${n(k, "en")} negative value${s(k)} in ${c}, which is almost never negative.`,
-  insightSpike: (k) => `${n(k, "en")} value${s(k)} jump${k === 1 ? "s" : ""} away for one period and straight back.`,
-  insightPair: (k) => `${n(k, "en")} value${s(k)} ${k === 1 ? "is" : "are"} out of line with a column ${k === 1 ? "it moves" : "they move"} with.`,
-  insightRows: (k, g) => `${n(k, "en")} row${s(k)} ${k === 1 ? "doesn't" : "don't"} fit ${g ? `their ${g}` : "the rest"} across several columns.`,
-  insightRepeatedKeys: (k, key) => `${n(k, "en")} ${key.join(" + ")} combination${s(k)} appear${k === 1 ? "s" : ""} more than once.`,
-  insightRepeatedRows: (k) => `${n(k, "en")} row${s(k)} ${k === 1 ? "is" : "are"} repeated in full.`,
-  insightKeyShared: (key, sh) => `${pct(sh, "en")} of rows share their ${key.join(" + ")} with another row: is a column missing from the key?`,
   repeatedRowsSkipped: "not counted in every row (too many rows to hold, or text not read)",
   notChecked: "Not checked",
   byColumn: "By column",
@@ -368,16 +348,6 @@ const zh: Words = {
 
   whereToLook: "值得关注",
   nothing: "没有发现突出的地方。",
-  insightColumn: (c, k, sh) => `${c} 中突出的值最多：${n(k, "zh-CN")} 个，占全部的 ${pct(sh, "zh-CN")}。`,
-  insightGroup: (g, l, k, r) => `${g} ${l} 较为突出：其 ${n(r, "zh-CN")} 行中有 ${n(k, "zh-CN")} 处发现。`,
-  insightShift: (k, r) => `${n(k, "zh-CN")} 个值约为通常值的 ${r}：是否单位有误？`,
-  insightSign: (k, c) => `${c} 中有 ${n(k, "zh-CN")} 个负值，而该列几乎从不为负。`,
-  insightSpike: (k) => `${n(k, "zh-CN")} 个值在某一期突然偏离，随后又立即恢复。`,
-  insightPair: (k) => `${n(k, "zh-CN")} 个值与通常同向变化的列不一致。`,
-  insightRows: (k, g) => `${n(k, "zh-CN")} 行在多列上与${g ? `所属 ${g} ` : "其他行"}不符。`,
-  insightRepeatedKeys: (k, key) => `${n(k, "zh-CN")} 个 ${key.join(" + ")} 组合出现不止一次。`,
-  insightRepeatedRows: (k) => `${n(k, "zh-CN")} 行完全重复。`,
-  insightKeyShared: (key, sh) => `${pct(sh, "zh-CN")} 的行与其他行有相同的 ${key.join(" + ")}：键是否缺少某一列？`,
   repeatedRowsSkipped: "未逐行统计（行数过多无法容纳，或有文本列未读取）",
   notChecked: "未检查",
   byColumn: "按列",

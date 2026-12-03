@@ -122,11 +122,6 @@ button.link {
   min-height: 40px;
 }
 
-.brand {
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
-
 .path {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -423,24 +418,6 @@ button.link {
   flex: none;
 }
 
-.sidebar-search {
-  padding: 8px 8px 4px;
-  position: sticky;
-  top: 0;
-  background: var(--bg-alt);
-  z-index: 1;
-}
-
-.index-line {
-  font-size: 11px;
-  padding: 4px 2px 0;
-}
-
-.hits-count {
-  font-size: 11px;
-  padding: 4px 12px;
-}
-
 .hit {
   padding: 6px 12px;
   border-bottom: 1px solid var(--border);
@@ -600,11 +577,6 @@ code.var-name {
 
 .io {
   overflow: auto;
-}
-
-.io-section {
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border);
 }
 
 .io-title {
@@ -787,11 +759,6 @@ code.var-name {
   white-space: nowrap;
 }
 
-.use-sets.how-uses {
-  border-color: var(--muted);
-  color: var(--muted);
-}
-
 .lineage-side {
   overflow-x: hidden;
   overflow-y: auto;
@@ -829,12 +796,6 @@ code.var-name {
   opacity: 0.4;
 }
 
-.lineage-path {
-  padding: 0 10px 4px;
-  font-size: 11px;
-  word-break: break-all;
-}
-
 .lineage-side .link {
   margin: 0 6px;
 }
@@ -842,10 +803,6 @@ code.var-name {
 .impact {
   padding: 0 10px;
   margin: 8px 0;
-}
-
-.upstream-title {
-  margin-top: 12px;
 }
 
 .io-item.missing .io-path {
@@ -938,10 +895,6 @@ code.var-name {
   z-index: 5;
 }
 
-.lineage-node.is-dimmed {
-  opacity: 0.35;
-}
-
 .react-flow__edge.uncertain path {
   stroke-dasharray: 4 3;
 }
@@ -949,10 +902,6 @@ code.var-name {
 .react-flow__edge.active path {
   stroke: var(--accent);
   stroke-width: 2;
-}
-
-.react-flow__edge.dimmed {
-  opacity: 0.25;
 }
 
 .filter-bar {
@@ -1095,10 +1044,6 @@ button.tag {
   padding: 2px 12px 8px;
 }
 
-.smart-save {
-  padding: 4px 8px;
-}
-
 .notes-bar {
   padding: 6px 12px;
   border-bottom: 1px solid var(--border);
@@ -1185,25 +1130,6 @@ button.tag {
 .header-actions {
   display: flex;
   gap: 4px;
-}
-
-.edit-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-selected);
-}
-
-.edit-bar .rename {
-  display: flex;
-  gap: 4px;
-}
-
-.edit-spacer {
-  flex: 1;
 }
 
 button:disabled {
@@ -1325,10 +1251,6 @@ button.primary.small {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.badge-paper {
-  color: var(--number);
 }
 
 .paper {

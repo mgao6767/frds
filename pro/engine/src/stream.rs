@@ -29,7 +29,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use crate::analyse::{analyse_values, key_text, Analysis, ByColumn, ByGroup, Level, Options, Repeats, ValueFinding};
-use crate::cells::{ColumnCalib, Input, Reason};
+use crate::cells::{ColumnCalib, Input};
 use crate::checks::{at_edge, bounds_together, number_text, off_scale_from, placeholder_issue, placeholder_of, q, text_checks_from, Issue};
 use crate::examine::{examine_values, finish, key_of, Examined, Settings};
 use crate::plan::{is_sentinel, Column, Data, Plan, Role, Values, MISSING, SENTINELS};
@@ -71,12 +71,8 @@ const FROM_SAMPLE: [&str; 11] = ["mixed-frequencies", "identical", "missing-stre
 /// Most rows kept as examples of one value.
 const EXAMPLES: usize = 50;
 
-/// Settle what each check counts as unusual, from the rows already read.
-pub fn calibrate(d: &Data, plan: &Plan, s: &Settings) -> Calibration {
-    calibrate_from(d, plan, s, None)
-}
-
-/// As `calibrate`, from the columns' calibration a check of these rows with these settings already settled (`Examined::calib`).
+/// Settle what each check counts as unusual, from the rows already read: starting, when given, from the
+/// columns' calibration a check of these rows with these settings already settled (`Examined::calib`).
 pub fn calibrate_from(d: &Data, plan: &Plan, s: &Settings, settled: Option<Vec<(String, ColumnCalib)>>) -> Calibration {
     let role: HashMap<&str, Role> = plan.roles.iter().map(|r| (r.name.as_str(), r.role)).collect();
     let used = |name: &str| !s.exclude.iter().any(|x| x == name);
@@ -1439,16 +1435,5 @@ impl Stream {
         }
         out.rules = rules.unwrap_or_else(|| sample.rules.clone());
         out
-    }
-}
-
-/// A value's reason, as `value_issues` names it (for tests).
-pub fn reason_name(r: &Reason) -> &'static str {
-    match r {
-        Reason::Sign { .. } => "sign",
-        _ if r.ratio().is_some() => "shift",
-        Reason::Spike { .. } => "spike",
-        Reason::Pair { .. } => "pair",
-        _ => "far",
     }
 }

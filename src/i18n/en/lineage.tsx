@@ -60,9 +60,4 @@ export const lineage = {
   "lineage.duplicates": "Possible duplicates",
   "lineage.sameVariable": "Same variable, different names",
   /** A variable's name, shown as code, and the dataset it is in. */
-  "lineage.nameIn": (name: string, path: string): ReactNode => (
-    <>
-      <code className="var-name">{name}</code> in {path}
-    </>
-  ),
 };

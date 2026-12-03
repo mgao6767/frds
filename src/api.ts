@@ -39,7 +39,6 @@ export const readFileBytes = (path: string) =>
 export const isCloudOnly = (path: string) => invoke<boolean>("is_cloud_only", { path });
 
 /** True when an error says the file is only in the cloud. */
-export const isCloudError = (e: unknown) => errorMessage(e).startsWith("cloud-only:");
 
 // --- Projects ----------------------------------------------------------------
 
@@ -65,7 +64,6 @@ export interface Summary {
 
 export const listProjects = () => invoke<Project[]>("list_projects");
 export const createProject = (name: string) => invoke<Project>("create_project", { name });
-export const renameProject = (id: number, name: string) => invoke<void>("rename_project", { id, name });
 export const deleteProject = (id: number) => invoke<void>("delete_project", { id });
 /** `tabs` are the tabs it had open last time, as `saveTabs` kept them. */
 export const openProject = (id: number) => invoke<{ project: Project; summary: Summary; tabs: string | null }>("open_project", { id });
@@ -219,7 +217,6 @@ export interface SearchResult {
 
 /** Search the project. `refine` holds filters such as `kind:code`, applied after counting. */
 export const search = (query: string, refine = "", limit = 200) => invoke<SearchResult>("search", { query, refine, limit });
-export const indexSummary = () => invoke<Summary>("index_summary");
 export const rescan = () => invoke<void>("rescan");
 export const pauseIndexing = (paused: boolean) => invoke<void>("pause_indexing", { paused });
 

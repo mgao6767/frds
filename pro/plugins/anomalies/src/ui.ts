@@ -2,7 +2,7 @@
 // and reasons read, what is worth pointing at, and the styles.
 
 import { FIX_LANGUAGES, fixCode, fixLanguage, setFixLanguage } from "./fix.ts";
-import { VALUE_CUT, type Analysis, type Issue, type Observation, type Shape, type ValueFinding } from "./types.ts";
+import { VALUE_CUT, type Issue, type Observation, type Shape, type ValueFinding } from "./types.ts";
 import { issueKey, type Settings, type State } from "./session.ts";
 import { times, type Words } from "./words.ts";
 import type { Say } from "./say.ts";
@@ -151,59 +151,6 @@ export function matches(f: ValueFinding, filter: Filter): boolean {
   return true;
 }
 
-export interface Insight {
-  text: string;
-  /** How much attention: 3 for likely mistakes, 1 for things to look at. */
-  weight: 1 | 2 | 3;
-  filter?: Filter;
-  tab?: "values" | "observations" | "repeats";
-}
-
-/** The few things most worth looking at, most pressing first. */
-export function insights(a: Analysis, settings: Settings, w: Words, locale: string): Insight[] {
-  const out: Insight[] = [];
-  // A group only when rows were grouped: a key of tiny groups compares with the column.
-  const g = a.grouping && a.grouping.groups > 0 ? groupName(settings, locale) : null;
-  // A key that many rows share is likely incomplete, not a sign of copies.
-  if (a.repeatedKeys?.sets) {
-    const share = a.repeatedKeys.rows / Math.max(1, a.rows);
-    out.push(
-      share > 0.2
-        ? { text: w.insightKeyShared(a.repeatedKeys.key.map(vn), share), weight: 1, tab: "repeats" }
-        : { text: w.insightRepeatedKeys(a.repeatedKeys.sets, a.repeatedKeys.key.map(vn)), weight: 3, tab: "repeats" },
-    );
-  }
-  if (a.repeatedRows?.sets) out.push({ text: w.insightRepeatedRows(a.repeatedRows.rows), weight: 3, tab: "repeats" });
-  const shifts = a.values.filter((f) => matches(f, { kind: "shift" }));
-  if (shifts.length) {
-    const ratios = new Map<number, number>();
-    for (const f of shifts) {
-      const r = (f.reason as { ratio: number }).ratio;
-      ratios.set(r, (ratios.get(r) ?? 0) + 1);
-    }
-    const common = [...ratios].sort((x, y) => y[1] - x[1])[0][0];
-    out.push({ text: w.insightShift(shifts.length, times(common, "en")), weight: 3, filter: { kind: "shift" }, tab: "values" });
-  }
-  const signs = new Map<string, number>();
-  for (const f of a.values) if (f.reason.kind === "sign") signs.set(f.column, (signs.get(f.column) ?? 0) + 1);
-  for (const [c, k] of [...signs].sort((x, y) => y[1] - x[1]).slice(0, 2)) out.push({ text: w.insightSign(k, vn(c)), weight: 3, filter: { kind: "sign", column: c }, tab: "values" });
-  const spikes = a.values.filter((f) => f.reason.kind === "spike" && f.reason.ratio === null).length;
-  if (spikes) out.push({ text: w.insightSpike(spikes), weight: 2, filter: { kind: "spike" }, tab: "values" });
-  const pairs = a.values.filter((f) => f.reason.kind === "pair").length;
-  if (pairs) out.push({ text: w.insightPair(pairs), weight: 2, filter: { kind: "pair" }, tab: "values" });
-  if (a.observations?.length) out.push({ text: w.insightRows(a.observations.length, g), weight: 2, tab: "observations" });
-  const top = a.byColumn[0];
-  if (top && a.valuesTotal >= 5 && top.values / a.valuesTotal >= 0.25) {
-    out.push({ text: w.insightColumn(vn(top.column), top.values, top.values / a.valuesTotal), weight: 1, filter: { column: top.column }, tab: "values" });
-  }
-  const tg = a.byGroup[0];
-  const next = a.byGroup[1];
-  if (g && tg && tg.values + tg.observations >= 3 && (!next || tg.values + tg.observations >= 2 * (next.values + next.observations))) {
-    out.push({ text: w.insightGroup(g, tg.label, tg.values + tg.observations, tg.rows), weight: 1, filter: { group: tg.group }, tab: "values" });
-  }
-  return out.slice(0, 7);
-}
-
 /**
  * How strongly something stands out, as a label: `x` in units of the
  * cut-off. High is ten times past it, medium three times.
@@ -277,9 +224,6 @@ export const CSS = `
 .uv code.uv-var { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 0.92em; padding: 0 0.3em; border-radius: 3px; background: var(--uv-card); border: 1px solid var(--border, rgba(127,127,127,0.25)); color: inherit; white-space: nowrap; text-transform: none; letter-spacing: normal; font-weight: 500; }
 .uv .uv-link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; }
 .uv .uv-link:hover { text-decoration: underline; }
-.uv .uv-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 12px; border-radius: 6px;
-  border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; font-weight: 600; }
-.uv .uv-primary:hover { filter: brightness(1.08); }
 
 /* Segmented choices. */
 .uv .uv-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; background: var(--bg); flex-wrap: wrap; }
@@ -304,15 +248,12 @@ export const CSS = `
 .uv .uv-legend { display: flex; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 11.5px; margin: -2px 0 8px; }
 .uv .uv-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .uv .uv-legend .uv-dot { margin-top: 0; }
-.uv .uv-insights li .go { margin-left: auto; color: var(--accent); white-space: nowrap; padding-left: 8px; }
 .uv .uv-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); cursor: pointer; font-weight: 600; }
 .uv .uv-secondary:hover { border-color: var(--accent); color: var(--accent); }
 
 /* Insights. */
 .uv .uv-insights { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .uv .uv-insights li { display: flex; gap: 9px; align-items: flex-start; padding: 8px 10px; border-radius: 7px; background: var(--uv-card); border: 1px solid transparent; line-height: 1.4; }
-.uv .uv-insights li.act { cursor: pointer; }
-.uv .uv-insights li.act:hover { border-color: var(--border); background: var(--bg-hover); }
 .uv .uv-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex: none; }
 .uv .uv-dot.w3 { background: var(--uv-hot); }
 .uv .uv-dot.w2 { background: var(--uv-warm); }

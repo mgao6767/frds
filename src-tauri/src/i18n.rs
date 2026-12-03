@@ -234,7 +234,6 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("error.notFolder", "{path} is not a folder", "{path} 不是文件夹"),
     ("error.newerLibrary", "this library was written by a newer frds", "此资料库由更新版本的 frds 写入"),
     ("error.noSuchProject", "no project {id}", "没有编号为 {id} 的项目"),
-    ("error.projectName", "a project needs a name", "项目需要一个名称"),
     ("error.variableName", "a path variable's name is letters, digits and _ only", "路径变量名只能包含字母、数字和 _"),
     ("error.variableValue", "give the folder the variable stands for", "请指定该变量代表的文件夹"),
     ("error.workbook", "not a readable workbook: {error}", "无法读取的工作簿：{error}"),

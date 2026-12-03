@@ -52,9 +52,4 @@ export const lineage: Translation<typeof en> = {
   "lineage.orphansHint": "没有任何脚本读取或写入的数据集。",
   "lineage.duplicates": "可能重复",
   "lineage.sameVariable": "同一变量，不同名称",
-  "lineage.nameIn": (name, path) => (
-    <>
-      {path} 中的 <code className="var-name">{name}</code>
-    </>
-  ),
 };

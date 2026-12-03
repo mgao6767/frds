@@ -292,16 +292,6 @@ pub fn shap(forest: &Forest, row: &dyn Fn(usize) -> f64) -> Vec<f64> {
     phi
 }
 
-/// The mean path length over the forest of the rows the trees were grown on.
-pub fn expected_path_length(forest: &Forest) -> f64 {
-    let total: f64 = forest
-        .trees
-        .iter()
-        .map(|t| (0..t.feature.len()).filter(|&i| t.feature[i] < 0).map(|i| t.value[i] * t.cover[i] / t.cover[0]).sum::<f64>())
-        .sum();
-    total / forest.trees.len() as f64
-}
-
 /// The columns used in the forest, on a robust log-like scale:
 /// asinh((x - median) / scale), each against its entity when there is one.
 pub struct Prepared {
