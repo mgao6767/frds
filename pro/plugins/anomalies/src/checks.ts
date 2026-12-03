@@ -130,7 +130,7 @@ export function offScale(name: string, v: Float64Array): Issue[] {
       count,
       rows: firstRows((i) => values.includes(v[i]), n),
       p: { values, low: lo, high: hi },
-      condition: `${q(name)} NOT BETWEEN ${lo} AND ${hi}`,
+      condition: `${q(name)} IN (${values.join(", ")})`,
     },
   ];
 }
@@ -507,8 +507,9 @@ export function levelShifts(columns: { name: string; values: Float64Array }[], t
     const from = p.starts[bin];
     const rows: number[] = [];
     for (let k = p.bins[bin][0]; k < p.bins[bin][1] && rows.length < 50; k++) rows.push(p.order[k]);
+    // Rows from that time on, as the condition picks them out.
     let count = 0;
-    for (let j = bin; j < p.bins.length; j++) count += p.bins[j][1] - p.bins[j][0];
+    for (const x of time.values) if (x >= from) count++;
     issues.push({
       kind: "level-shift",
       weight: shift ? 3 : 2,

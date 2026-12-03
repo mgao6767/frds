@@ -30,6 +30,11 @@ export interface Words {
   columns: string;
   columnsChecked(checked: number, all: number): string;
   choose: string;
+  rolesNote: string;
+  roleOf(column: string): string;
+  roleNames: Record<"measure" | "code" | "category" | "time" | "id" | "text", string>;
+  again: string;
+  againHint: string;
   done: string;
   guessed: string;
 
@@ -137,8 +142,13 @@ const en: Words = {
   levels: { fewer: "Fewer", balanced: "Balanced", more: "More" },
   levelHint: "Fewer lists only the most striking; More lists milder ones too.",
   columns: "Columns",
-  columnsChecked: (c, a) => `${c} of ${a} checked`,
+  columnsChecked: (c, a) => `${c} of ${a} columns checked`,
   choose: "Choose…",
+  rolesNote: "What each column holds decides how it is checked. Change a guess that is wrong; identifiers are not checked.",
+  roleOf: (c) => `What ${c} holds`,
+  roleNames: { measure: "measurement", code: "coded answers", category: "category", time: "time", id: "identifier", text: "text" },
+  again: "Check again",
+  againHint: "Read the file again, as it is now, and check it with these settings",
   done: "Done",
   guessed: "guessed",
 
@@ -245,6 +255,11 @@ const zh: Words = {
   columns: "列",
   columnsChecked: (c, a) => `已检查 ${c} / ${a} 列`,
   choose: "选择…",
+  rolesNote: "每列的内容决定如何检查它。若推测有误请更改；标识列不做检查。",
+  roleOf: (c) => `${c} 的内容`,
+  roleNames: { measure: "测量值", code: "编码的回答", category: "类别", time: "时间", id: "标识", text: "文本" },
+  again: "重新检查",
+  againHint: "按文件当前内容重新读取，并用这些设置检查",
   done: "完成",
   guessed: "推测",
 

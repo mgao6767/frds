@@ -5,6 +5,7 @@
 import type { DatasetContext, ViewerHandle } from "../../../../src/plugins/types.ts";
 import type { Analysis, Level } from "./analyse.ts";
 import { session, type ColumnInfo, type State } from "./session.ts";
+import type { Role } from "./plan.ts";
 import {
   CSS,
   ISSUE_CSS,
@@ -92,7 +93,12 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
         { class: "uv-top" },
         h("h1", null, w.title, h("span", { class: "uv-muted" }, ctx.dataset.name)),
         lines.length ? h("div", { class: "uv-summary" }, h("div", { class: "lead" }, lines[0]), lines.length > 1 ? h("div", { class: "more" }, lines.slice(1).join(" ")) : null) : null,
-        h("div", { class: "uv-status", role: "status" }, statusText(st, w)),
+        h(
+          "div",
+          { class: "uv-status-line" },
+          h("span", { class: "uv-status", role: "status" }, statusText(st, w)),
+          st.phase === "done" || st.phase === "error" ? h("button", { type: "button", class: "uv-link", title: w.againHint, onclick: () => s.reload() }, w.again) : null,
+        ),
       ),
     ];
     if (st.phase === "error") return out;
@@ -188,8 +194,11 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
         .map((c) => h("option", { value: c.name, selected: c.name === set.time }, c.name)),
     );
 
-    const checkable = st.columns.filter((c) => c.role === "measure" || c.role === "time");
-    const checkedCount = checkable.filter((c) => !set.exclude.includes(c.name)).length;
+    // Every column read, with what it holds (as guessed, or as set here) and whether it is checked.
+    const read = st.columns.filter((c) => c.role !== "unread");
+    const roleOf = (c: ColumnInfo) => set.roles[c.name] ?? c.role;
+    const checkedCount = read.filter((c) => roleOf(c) !== "id" && !set.exclude.includes(c.name)).length;
+    const ROLES: Role[] = ["measure", "code", "category", "time", "id", "text"];
 
     return h(
       "section",
@@ -217,26 +226,38 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
       h(
         "div",
         { class: "ctl" },
-        h("span", null, w.columnsChecked(checkedCount, checkable.length)),
+        h("span", null, w.columnsChecked(checkedCount, read.length)),
         h("button", { type: "button", class: "uv-link", "aria-expanded": String(picking), onclick: () => ((picking = !picking), again()) }, picking ? w.done : w.choose),
       ),
       picking
         ? h(
             "div",
             { class: "uv-picks" },
-            checkable.map((c) =>
+            h("div", { class: "uv-picks-note uv-muted" }, w.rolesNote),
+            read.map((c) =>
               h(
-                "label",
-                { title: `${c.name} (${c.dtype})` },
+                "div",
+                { class: "uv-pick", title: `${c.name} (${c.dtype})` },
                 h("input", {
                   type: "checkbox",
-                  checked: !set.exclude.includes(c.name),
+                  "aria-label": c.name,
+                  checked: roleOf(c) !== "id" && !set.exclude.includes(c.name),
+                  disabled: roleOf(c) === "id",
                   onchange: (e: Event) => {
                     const on = (e.target as HTMLInputElement).checked;
                     s.change({ exclude: on ? set.exclude.filter((x) => x !== c.name) : [...set.exclude, c.name] });
                   },
                 }),
-                c.name,
+                h("span", { class: "uv-pick-name" }, c.name),
+                h(
+                  "select",
+                  {
+                    "aria-label": w.roleOf(c.name),
+                    class: set.roles[c.name] ? "set" : "",
+                    onchange: (e: Event) => s.change({ roles: { ...set.roles, [c.name]: (e.target as HTMLSelectElement).value as Role } }),
+                  },
+                  ROLES.map((r) => h("option", { value: r, selected: r === roleOf(c) }, w.roleNames[r])),
+                ),
               ),
             ),
           )

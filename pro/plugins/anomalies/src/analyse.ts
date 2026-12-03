@@ -159,7 +159,7 @@ export function keyText(k: KeyColumn, row: number): string {
 }
 
 /** Sets of rows whose values in `cols` are all equal, by a hash checked value by value. */
-function repeats(cols: Float64Array[], n: number, limit: number): Repeats & { member: Uint8Array } {
+export function repeats(cols: Float64Array[], n: number, limit: number): Repeats & { member: Uint8Array } {
   const member = new Uint8Array(n);
   const buckets = new Map<number, number[]>();
   const bits = cols.map((c) => new Uint32Array(c.buffer, c.byteOffset, c.length * 2));

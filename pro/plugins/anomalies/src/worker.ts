@@ -5,12 +5,12 @@
 
 import { analyseObservations, type Options } from "./analyse.ts";
 import { examineValues, finish, planOf, type Data, type Plan } from "./examine.ts";
-import type { InColumn } from "./plan.ts";
+import type { InColumn, Role } from "./plan.ts";
 
 export type Request =
   | { kind: "data"; rows: number; columns: InColumn[] }
   | { kind: "more"; columns: InColumn[] }
-  | { kind: "run"; id: number; options: Options & { exclude: string[] } };
+  | { kind: "run"; id: number; options: Options & { exclude: string[]; sampled?: boolean; roles?: Record<string, Role> } };
 
 let data: Data = { rows: 0, columns: [] };
 let plan: Plan | null = null;
@@ -31,10 +31,13 @@ self.onmessage = (e: MessageEvent<Request>) => {
     return;
   }
   latest = m.id;
-  const times = new Set(plan!.roles.filter((r) => r.role === "time").map((r) => r.name));
+  // Roles the person set, over the guesses.
+  const roles = m.options.roles ?? {};
+  const planned = { ...plan!, roles: plan!.roles.map((r) => ({ ...r, role: roles[r.name] ?? r.role })) };
+  const times = new Set(planned.roles.filter((r) => r.role === "time").map((r) => r.name));
   try {
     const t0 = performance.now();
-    const { first, checked, issues } = examineValues(data, plan!, m.options);
+    const { first, checked, issues } = examineValues(data, planned, m.options);
     self.postMessage({ kind: "values", id: m.id, ok: true, analysis: finish(first, issues, times), ms: performance.now() - t0 });
     // Let a newer run, already waiting, go first.
     setTimeout(() => {

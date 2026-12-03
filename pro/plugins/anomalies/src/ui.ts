@@ -291,7 +291,13 @@ export const CSS = `
 .uv-page .uv-controls .ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-width: 0; }
 .uv-page .uv-controls .note { grid-column: 2; color: var(--muted); margin-top: -6px; }
 .uv-page .uv-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; grid-column: 1 / -1; padding: 10px; background: var(--uv-card); border-radius: 8px; }
-.uv-page .uv-picks label { display: flex; gap: 6px; align-items: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.uv-page .uv-picks { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.uv-page .uv-picks-note { grid-column: 1 / -1; margin-bottom: 4px; }
+.uv-page .uv-pick { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.uv-page .uv-pick-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.uv-page .uv-pick select { font-size: 12px; padding: 2px 4px; }
+.uv-page .uv-pick select.set { border-color: var(--accent); }
+.uv-page .uv-status-line { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
 .uv-page .uv-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .uv-page .uv-stat { text-align: left; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; cursor: pointer; display: grid; gap: 2px; }
 .uv-page .uv-stat:hover { border-color: var(--accent); }

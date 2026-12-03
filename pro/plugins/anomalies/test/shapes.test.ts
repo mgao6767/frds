@@ -50,3 +50,28 @@ test("lists nothing likely wrong in the same datasets without errors", () => {
     assert.deepEqual(wrong.map((i) => `${i.kind} ${i.column}`), [], make.name);
   }
 });
+
+test("calls rows copies only if they are equal in every column read", () => {
+  const n = 400;
+  const x = Float64Array.from({ length: n }, (_, i) => i % 50);
+  const note: (string | null)[] = Array.from({ length: n }, (_, i) => `note ${i}`);
+  const kept = Float64Array.from({ length: n }, (_, i) => i);
+  // Rows 0 and 50 differ only in free text; 1 and 51 only in a column left out; 2 and 52 in nothing.
+  for (const [a, b] of [[0, 50], [1, 51], [2, 52]]) {
+    kept[b] = kept[a];
+  }
+  note[51] = note[1];
+  note[52] = note[2];
+  kept[51] = 999;
+  const d: Data = {
+    rows: n,
+    columns: [
+      { name: "x", dtype: "DOUBLE", numbers: x },
+      { name: "kept", dtype: "DOUBLE", numbers: kept },
+      { name: "note", dtype: "VARCHAR", texts: note },
+    ],
+  };
+  const plan = planOf(d);
+  const e = examineAll(d, plan, { within: [], time: null, level: "balanced", exclude: ["kept"] });
+  assert.deepEqual(e.repeatedRows?.examples, [[2, 52]]);
+});

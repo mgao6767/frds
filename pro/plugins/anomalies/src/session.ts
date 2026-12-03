@@ -30,6 +30,8 @@ export interface Settings {
   level: Level;
   /** Measured columns left out of the checks. */
   exclude: string[];
+  /** What a column holds, where the person said otherwise than the guess. */
+  roles: Record<string, Role>;
 }
 
 export interface State {
@@ -79,7 +81,7 @@ export class Session {
       blocks: 1,
       columns,
       guessed: { within: [], time: null },
-      settings: { within: [], time: null, level: "balanced", exclude: [] },
+      settings: { within: [], time: null, level: "balanced", exclude: [], roles: {} },
       analysis: null,
       plan: null,
       ms: { values: 0, observations: 0 },
@@ -145,6 +147,22 @@ export class Session {
   }
 
   private rowLimit = 0;
+
+  /** Settings kept when the file is read again. */
+  private keepSettings = false;
+
+  /** Read the file again (it may have changed on disk) and check it with the same settings. */
+  async reload() {
+    this.worker?.terminate();
+    this.worker = null;
+    this.loaded.clear();
+    this.starts = [[0, Infinity]];
+    this.rowOf = null;
+    this.run++;
+    this.keepSettings = true;
+    this.set({ phase: "reading", analysis: null, plan: null, rowsError: undefined });
+    this.start().catch((e) => this.set({ phase: "error", error: e instanceof Error ? e.message : String(e) }));
+  }
 
   /** Ask the page to show a filter and a list. */
   setFocus(filter: Record<string, unknown>, tab: string) {
@@ -247,7 +265,7 @@ export class Session {
     this.set({ phase: "checking" });
     // Rows equal in every column read are copies only if every column was read.
     const wholeRows = this.state.columns.every((c) => c.role !== "unread" || this.loaded.has(c.name));
-    this.worker!.postMessage({ kind: "run", id: this.run, options: { ...this.state.settings, wholeRows } });
+    this.worker!.postMessage({ kind: "run", id: this.run, options: { ...this.state.settings, wholeRows, sampled: this.starts.length > 1 } });
   }
 
   private received(m: { kind: "plan" | "values" | "observations"; id: number; ok: boolean; plan?: Plan; analysis?: Examined; error?: string; ms: number }) {
@@ -255,7 +273,7 @@ export class Session {
       if (!m.plan) return this.set({ phase: "error", error: m.error });
       const role = new Map(m.plan.roles.map((r) => [r.name, r.role]));
       const columns = this.state.columns.map((c) => ({ ...c, role: role.get(c.name) ?? c.role }));
-      if (this.state.plan === null) {
+      if (this.state.plan === null && !this.keepSettings) {
         // The first time: settings from what the dataset is.
         const s = m.plan.shape;
         // Rows compared within their entity, wherever one repeats on several rows.
@@ -265,7 +283,10 @@ export class Session {
         this.analyse();
       } else {
         this.set({ plan: m.plan, columns });
-        if (this.pendingRun) {
+        if (this.keepSettings) {
+          this.keepSettings = false;
+          this.analyse();
+        } else if (this.pendingRun) {
           this.pendingRun = false;
           this.analyse();
         }
@@ -293,8 +314,8 @@ const sessions = new Map<string, Session>();
 
 /** The dataset's session, started by the first view to ask. */
 export function session(ctx: DatasetContext): Session {
-  // A file changed on disk (other rows or columns) is a new session.
-  const key = `${ctx.dataset.path.toLowerCase()}|${ctx.dataset.rowCount}|${ctx.dataset.columns.map((c) => c.name).join(",")}`;
+  // By path: a file changed on disk is read again with "Check again", keeping the settings.
+  const key = ctx.dataset.path.toLowerCase();
   let s = sessions.get(key);
   if (!s) {
     s = new Session(ctx, () => sessions.delete(key));

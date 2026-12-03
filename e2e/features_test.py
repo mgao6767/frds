@@ -615,6 +615,15 @@ def licence(app, demo, pro):
     c("and shows just those rows in the grid", app.wait(f"/5 of 400/.test({body}?.querySelector('.data-title')?.innerText || '')", 30) and active_tab(app) == "outliers.csv")
     app.js(f"[...{body}.querySelectorAll('.filter-bar button')].find(b => b.innerText === 'Clear').click()")
 
+    # What a column holds can be set by hand: an identifier is not checked.
+    app.js("[...document.querySelectorAll('.tab .tab-title')].find(t => t.innerText === 'Data check · outliers.csv').click()")
+    app.wait(f"!!{page}?.querySelector('.uv-controls')", 20)
+    app.js(f"[...{page}.querySelectorAll('.uv-controls button')].find(b => b.innerText === 'Choose…').click()")
+    c("the columns chooser says what each column holds", app.wait(f"{page}.querySelector('select[aria-label=\"What staff holds\"]')?.value === 'measure'", 10))
+    app.js(f"""(() => {{ const s = {page}.querySelector('select[aria-label="What staff holds"]'); s.value = 'id'; s.dispatchEvent(new Event('change', {{bubbles: true}})); }})()""")
+    c("and changing it checks again without that column", app.wait(f"!/…/.test({page}.querySelector('.uv-status').innerText) && !{issue}", 30))
+    c("the page offers to check the file again", app.js(f"[...{page}.querySelectorAll('button')].some(b => b.innerText === 'Check again')"))
+
     invoke(app, "remove_licence")
     p = anomalies()
     c("removing the key turns it off again", p is not None and not p["enabled"] and invoke(app, "licence_status")["licence"] is None)

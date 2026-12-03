@@ -7,7 +7,7 @@
 // missing afterwards, so that 150 answers of -99 are one issue, not 150
 // unusual values.
 
-import { analyseObservations, analyseValues, forWindow, type Analysis, type KeyColumn, type Options, type ValueFinding } from "./analyse.ts";
+import { analyseObservations, analyseValues, forWindow, repeats, type Analysis, type KeyColumn, type Options, type ValueFinding } from "./analyse.ts";
 import { guessGroup } from "./cells.ts";
 import { coverage, levelShifts, missingCodes, missingStretches, offScale, placeholderDates, q, sameColumns, textChecks, type Issue } from "./checks.ts";
 import { roles, shapeOf, type InColumn, type Planned, type Shape } from "./plan.ts";
@@ -50,7 +50,7 @@ function keyOf(c: InColumn, labels: Map<string, { codes: Float64Array; labels: s
 }
 
 /** The first part: column checks, values, repeats. Returns what the second part needs too. */
-export function examineValues(d: Data, plan: Plan, opts: Options & { exclude: string[] }, textLabels = new Map<string, { codes: Float64Array; labels: string[] }>()) {
+export function examineValues(d: Data, plan: Plan, opts: Options & { exclude: string[]; sampled?: boolean }, textLabels = new Map<string, { codes: Float64Array; labels: string[] }>()) {
   const role = new Map(plan.roles.map((p) => [p.name, p.role]));
   const by = new Map(d.columns.map((c) => [c.name, c]));
   const issues: Issue[] = [];
@@ -92,11 +92,13 @@ export function examineValues(d: Data, plan: Plan, opts: Options & { exclude: st
   const time = timeCol?.numbers ? { name: timeCol.name, dtype: timeCol.dtype, values: values(timeCol) } : null;
   const span = time && time.name === plan.shape.time ? plan.shape.span : null;
   const measured = d.columns.filter((c) => c.numbers && used(c.name) && role.get(c.name) === "measure");
-  issues.push(...missingStretches(d.columns.filter((c) => c.numbers && used(c.name) && role.get(c.name) !== "id").map((c) => ({ name: c.name, values: c.numbers! })), time, span));
   const entityCol = opts.within.length === 1 ? by.get(opts.within[0]) : undefined;
   const entity = entityCol ? keyOf(entityCol, textLabels).values : null;
-  if (opts.within.length === 1 && opts.within[0] === plan.shape.entity) issues.push(...coverage(plan.shape, entity, time));
-  if (time) issues.push(...levelShifts(measured.map((c) => ({ name: c.name, values: values(c) })), time, span, entity));
+  // Patterns over time need the rows in one run: not blocks sampled from across a file.
+  const series = opts.sampled ? null : time;
+  issues.push(...missingStretches(d.columns.filter((c) => c.numbers && used(c.name) && role.get(c.name) !== "id").map((c) => ({ name: c.name, values: c.numbers! })), series, span));
+  if (series && opts.within.length === 1 && opts.within[0] === plan.shape.entity) issues.push(...coverage(plan.shape, entity, series));
+  if (series) issues.push(...levelShifts(measured.map((c) => ({ name: c.name, values: values(c) })), series, span, entity));
 
   // Values: the measurements, and the time column (a date ninety years off is worth finding).
   const checked = measured.map((c) => ({ name: c.name, values: values(c) }));
@@ -104,7 +106,14 @@ export function examineValues(d: Data, plan: Plan, opts: Options & { exclude: st
   const keys = d.columns.filter((c) => opts.within.includes(c.name) || c.name === opts.time || role.get(c.name) === "id" || role.get(c.name) === "code" || role.get(c.name) === "category").map((c) => keyOf(c.numbers ? { ...c, numbers: values(c) } : c, textLabels));
   // Spikes only where time steps regularly: rows of events at irregular times are not a series.
   const spikes = !!plan.shape.frequency && plan.shape.frequency !== "irregular";
-  const first = analyseValues(checked, keys, { ...opts, spikes, key: plan.shape.key ?? undefined });
+  const first = analyseValues(checked, keys, { ...opts, spikes, key: plan.shape.key ?? undefined, wholeRows: false });
+  // Copies of whole rows: equal in every column read, whatever is checked or left out,
+  // and only when every column of the dataset was read.
+  if (opts.wholeRows ?? true) {
+    const all = d.columns.map((c) => (c.numbers ? c.numbers : keyOf(c, textLabels).values));
+    const r = repeats(all, d.rows, 20);
+    first.repeatedRows = { key: [], sets: r.sets, rows: r.rows, examples: r.examples };
+  }
   return { first, checked, issues, textLabels };
 }
 
