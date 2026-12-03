@@ -423,27 +423,33 @@ export function coverage(shape: Shape, entity: Float64Array | null, time: { name
   }
   let holes = 0;
   let withHoles = 0;
+  // How many entities are present at each period: between their first and last.
+  const alive = new Float64Array(times.length + 1);
   for (const s of seen.values()) {
-    const js = [...s];
-    const span2 = Math.max(...js) - Math.min(...js) + 1;
-    if (span2 > s.size) (holes += span2 - s.size, withHoles++);
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const j of s) (lo = Math.min(lo, j), hi = Math.max(hi, j));
+    if (hi - lo + 1 > s.size) (holes += hi - lo + 1 - s.size, withHoles++);
+    alive[lo]++;
+    alive[hi + 1]--;
   }
+  for (let j = 1; j < times.length; j++) alive[j] += alive[j - 1];
   if (holes > t.length * 0.25) return [];
-  const sizes = times.map((x) => per.get(x)!);
-  const sorted = [...sizes].sort((a, b) => a - b);
-  const typical = sorted[Math.floor(sorted.length / 2)];
-  // Thin periods, not counting the first and last few, where panels often start and end.
+  // Thin periods: far fewer rows than the entities present then, so a panel
+  // that grows or shrinks over time is not thin at its small end. Not counting
+  // the first and last few periods, where panels often start and end.
   const edge = Math.max(1, Math.floor(times.length * 0.02));
-  const thin = times.filter((x, j) => j >= edge && j < times.length - edge && per.get(x)! < typical * 0.5);
-  if (typical >= 20 && thin.length && thin.length <= times.length * 0.2) {
+  const thin = times.filter((x, j) => j >= edge && j < times.length - edge && alive[j] >= 20 && per.get(x)! < alive[j] * 0.5);
+  if (thin.length && thin.length <= times.length * 0.2) {
     const set = new Set(thin);
+    const expected = new Map(times.map((x, j) => [x, alive[j]]));
     issues.push({
       kind: "thin-periods",
       weight: 2,
       column: time.name,
       count: thin.reduce((s, x) => s + per.get(x)!, 0),
       rows: firstRows((i) => set.has(t[i]), t.length),
-      p: { periods: thin.slice(0, 6).map((x) => [x, per.get(x)!]), more: Math.max(0, thin.length - 6), typical, frequency: shape.frequency, dtype: time.dtype },
+      p: { periods: thin.slice(0, 6).map((x) => [x, per.get(x)!, expected.get(x)!]), more: Math.max(0, thin.length - 6), entity: shape.entity, frequency: shape.frequency, dtype: time.dtype },
       condition: `${q(time.name)} IN (${thin.slice(0, 50).map((x) => timeLiteral(x, time.dtype)).join(", ")})`,
     });
   }

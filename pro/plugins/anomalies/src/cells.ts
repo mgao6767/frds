@@ -181,19 +181,6 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
     const low = quantile(sorted, 0.01);
     const high = quantile(sorted, 0.99);
 
-    // Against the whole column.
-    const d = new Float64Array(n);
-    for (let i = 0; i < n; i++) d[i] = Math.abs(v[i] - med) / scale;
-    const q = extremes(d);
-    for (let i = 0; i < n; i++) {
-      if (d[i] / q > floor) consider({ row: i, column: name, value: v[i], score: d[i] / q, reason: { kind: "column", median: med, low, high } });
-    }
-
-    // Each row's entity median, usual range and spread.
-    const gm = new Float64Array(n);
-    const glo = new Float64Array(n);
-    const ghi = new Float64Array(n);
-    const gsc = new Float64Array(n);
     // Each value's neighbours in time order within its entity, when rows have an order.
     let prevV: Float64Array | null = null;
     let nextV: Float64Array | null = null;
@@ -208,6 +195,42 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
         }
       }
     }
+    const positive = sorted[Math.floor(sorted.length * 0.001)] > 0;
+    // Where the other sign is common but sizes stay well away from zero, the
+    // sign is a flag (a price given as a bid/ask midpoint is negative), and
+    // the size is what moves.
+    const below = sorted.findIndex((x) => x >= 0);
+    const bothSigns = below > sorted.length * 0.001 && below < sorted.length * 0.999;
+    const sizes = Float64Array.from(sorted, Math.abs).sort();
+    const flagged = !positive && bothSigns && quantile(sizes, 0.01) > 0.05 * median(sizes);
+    const size = flagged ? Math.abs : (x: number) => x;
+    // In a series, a value close to both its neighbours, next to how far it
+    // is from the middle it is compared with, is part of a stretch the entity
+    // went through (a price that rose for years), not a value out of place. A
+    // stretch of wrong values still shows at its ends, where it jumps.
+    const inStretch = (i: number, middle: number) => {
+      if (!prevV) return false;
+      const x = size(v[i]);
+      const far = Math.abs(x - size(middle));
+      const p = size(prevV[i]);
+      const q2 = size(nextV![i]);
+      if (Number.isNaN(p) && Number.isNaN(q2)) return false;
+      return (Number.isNaN(p) || Math.abs(x - p) < 0.25 * far) && (Number.isNaN(q2) || Math.abs(x - q2) < 0.25 * far);
+    };
+
+    // Against the whole column.
+    const d = new Float64Array(n);
+    for (let i = 0; i < n; i++) d[i] = Math.abs(v[i] - med) / scale;
+    const q = extremes(d);
+    for (let i = 0; i < n; i++) {
+      if (d[i] / q > floor && !inStretch(i, med)) consider({ row: i, column: name, value: v[i], score: d[i] / q, reason: { kind: "column", median: med, low, high } });
+    }
+
+    // Each row's entity median, usual range and spread.
+    const gm = new Float64Array(n);
+    const glo = new Float64Array(n);
+    const ghi = new Float64Array(n);
+    const gsc = new Float64Array(n);
     // Back among its entity's values, and, in a series, among its neighbours: a
     // value far off for good (a firm whose price fell a hundredfold) is not a change of units.
     const fitsGroup = (i: number, x: number) =>
@@ -237,7 +260,7 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
       }
       const qg = extremes(w);
       for (let i = 0; i < n; i++) {
-        if (!(w[i] / qg > floor)) continue;
+        if (!(w[i] / qg > floor) || inStretch(i, gm[i])) continue;
         consider({ row: i, column: name, value: v[i], score: w[i] / qg, reason: { kind: "group", median: gm[i], low: glo[i], high: ghi[i], ratio: unitShift(v[i], gm[i], (x) => fitsGroup(i, x), glo[i] > 0 || Math.abs(gm[i]) >= 2 * gsc[i]) } });
       }
     }
@@ -248,8 +271,8 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
     // A column of positive amounts (prices, sizes) is read on a log scale,
     // where tripling is the same step for a small firm as for a large one.
     if (opts.order?.length) {
-      const positive = sorted[Math.floor(sorted.length * 0.001)] > 0;
-      const u = positive ? Float64Array.from(v, (x) => (x > 0 ? Math.log(x) : NaN)) : v;
+      // Read on a log scale like positive amounts where the sign is a flag.
+      const u = positive || flagged ? Float64Array.from(v, (x) => (x !== 0 && (positive ? x > 0 : true) ? Math.log(Math.abs(x)) : NaN)) : v;
       const s = new Float64Array(n).fill(NaN);
       const before = new Float64Array(n);
       const after = new Float64Array(n);
@@ -258,7 +281,7 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
         if (idx.length < 5) continue;
         const steps = new Float64Array(idx.length - 1);
         for (let k = 1; k < idx.length; k++) steps[k - 1] = Math.abs(u[idx[k]] - u[idx[k - 1]]);
-        const typical = Math.max(median(steps.sort()) * 1.4826, positive ? 0.005 : scale * 0.01);
+        const typical = Math.max(median(steps.sort()) * 1.4826, positive || flagged ? 0.005 : scale * 0.01);
         for (let k = 1; k < idx.length - 1; k++) {
           const p = u[idx[k - 1]];
           const x = u[idx[k]];

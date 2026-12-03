@@ -440,7 +440,7 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
       return cols.length > 1 ? say.mostlyMissingMany(n(cols.length), list(cols), `${Math.floor(p.share * 100)}%`) : say.mostlyMissing(col, `${Math.round(p.share * 100)}%`);
     }
     case "thin-periods":
-      return say.thinPeriods((p.periods as [number, number][]).map(([x, k]) => `${t(x)} (${n(k)})`).join(", ") + (p.more ? ` …` : ""), n(p.typical), p.frequency);
+      return say.thinPeriods((p.periods as [number, number, number][]).map(([x, k, of]) => say.rowsOf(t(x), n(k), n(of))).join(", ") + (p.more ? ` …` : ""), p.entity ?? "", p.frequency);
     case "gaps":
       return say.gaps(n(p.entities), n(p.of), col, n(i.count), p.frequency);
     case "level-shift": {

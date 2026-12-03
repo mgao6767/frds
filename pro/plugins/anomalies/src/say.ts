@@ -31,7 +31,8 @@ export interface Say {
   placeholderDate(count: string, column: string, date: string): string;
   missingStretch(column: string, from: string, to: string, before: boolean, after: boolean): string;
   mostlyMissing(column: string, share: string): string;
-  thinPeriods(list: string, typical: string, freq: Frequency): string;
+  thinPeriods(list: string, entity: string, freq: Frequency): string;
+  rowsOf(period: string, rows: string, of: string): string;
   gaps(entities: string, of: string, entity: string, count: string, freq: Frequency): string;
   levelShift(column: string, from: string, ratio: string, units: boolean): string;
   valuesSign(count: string, column: string): string;
@@ -76,13 +77,15 @@ const freqZh: Record<Frequency, [string, string]> = {
   irregular: ["不规则", "期"],
 };
 const s = (k: string) => (k === "1" ? "" : "s");
+/** A column's name as a plural noun ("permnos", "companies"), for the things it identifies. */
+const pl = (name: string, k = "2") => (k === "1" ? name : /(s|x|z|ch|sh)$/i.test(name) ? `${name}es` : /[^aeiou]y$/i.test(name) ? `${name.slice(0, -1)}ies` : /[a-z]$/i.test(name) ? `${name}s` : name);
 const is = (k: string) => (k === "1" ? "is" : "are");
 
 const en: Say = {
-  panel: (f, e, ent, p, span) => `A ${freqEn[f][0]} panel: ${e} ${ent} over ${p} ${freqEn[f][1]}, ${span}.`,
-  balanced: (ent, f, sh) => (sh !== null && sh >= 0.999 ? `Every ${ent} is in every ${freqEn[f][1].replace(/s$/, "")}.` : sh !== null ? `${Math.round(sh * 100)}% of ${ent} are in every ${freqEn[f][1].replace(/s$/, "")}.` : ""),
+  panel: (f, e, ent, p, span) => `A ${freqEn[f][0]} panel: ${e} ${pl(ent, e)} over ${p} ${freqEn[f][1]}, ${span}.`,
+  balanced: (ent, f, sh) => (sh !== null && sh >= 0.999 ? `Every ${ent} is in every ${freqEn[f][1].replace(/s$/, "")}.` : sh !== null ? `${Math.round(sh * 100)}% of ${pl(ent)} are in every ${freqEn[f][1].replace(/s$/, "")}.` : ""),
   series: (f, p, span) => `A ${freqEn[f][0]} series: ${p} ${freqEn[f][1]}, ${span}.`,
-  events: (rows, e, ent, span) => (ent ? `Events at irregular times: ${rows} rows for ${e} ${ent}, ${span}.` : `${rows} rows at irregular times, ${span}.`),
+  events: (rows, e, ent, span) => (ent ? `Events at irregular times: ${rows} rows for ${e} ${pl(ent, e ?? undefined)}, ${span}.` : `${rows} rows at irregular times, ${span}.`),
   crossSection: (rows, key) => `A cross-section: one row per ${key}, ${rows} rows.`,
   table: (rows) => `A table of ${rows} rows.`,
   key: (k) => `Each row is picked out by ${k}.`,
@@ -105,8 +108,9 @@ const en: Say = {
   missingStretch: (col, from, to, before, after) =>
     before ? `${col} is missing in every row until ${to}.` : after ? `${col} is missing in every row from ${from} on.` : `${col} is missing in every row from ${from} to ${to}.`,
   mostlyMissing: (col, sh) => `${col} is missing in ${sh} of rows.`,
-  thinPeriods: (list, typ, f) => `Some ${freqEn[f][1]} have far fewer rows than the usual ${typ}: ${list}.`,
-  gaps: (e, of, ent, c, f) => `${e} of ${of} ${ent} have ${freqEn[f][1]} missing inside their span: ${c} in all.`,
+  thinPeriods: (list, ent, f) => `Some ${freqEn[f][1]} have far fewer rows than the ${pl(ent)} present then: ${list}.`,
+  rowsOf: (x, k, of) => `${x} (${k} of ${of})`,
+  gaps: (e, of, ent, c, f) => `${e} of ${of} ${pl(ent)} have ${freqEn[f][1]} missing inside their span: ${c} in all.`,
   levelShift: (col, from, r, units) => `From ${from}, ${col} is about ${r}${r.startsWith("1/") ? " of" : ""} what it was before${units ? ": a change of units?" : "."}`,
   valuesSign: (c, col) => `${c} negative value${s(c)} in ${col}, which is almost never negative.`,
   valuesShift: (c, col, r) => `${c} value${s(c)} in ${col} ${is(c)} about ${r} what is usual: a change of units?`,
@@ -181,7 +185,8 @@ const zh: Say = {
   missingStretch: (col, from, to, before, after) =>
     before ? `${col} 在 ${to} 之前的每一行都缺失。` : after ? `${col} 自 ${from} 起的每一行都缺失。` : `${col} 在 ${from} 至 ${to} 的每一行都缺失。`,
   mostlyMissing: (col, sh) => `${col} 在 ${sh} 的行中缺失。`,
-  thinPeriods: (list, typ, f) => `有些${freqZh[f][1].replace(/^个/, "")}的行数远少于通常的 ${typ}：${list}。`,
+  thinPeriods: (list, ent, f) => `有些${freqZh[f][1].replace(/^个/, "")}的行数远少于当时存在的 ${ent} 数：${list}。`,
+  rowsOf: (x, k, of) => `${x}（${k} / ${of}）`,
   gaps: (e, of, ent, c, f) => `${of} 个 ${ent} 中有 ${e} 个在其时间范围内缺少某些${freqZh[f][1].replace(/^个/, "")}，共 ${c} 个。`,
   levelShift: (col, from, r, units) => `自 ${from} 起，${col} 约为之前的 ${r}${units ? "：是否单位有变？" : "。"}`,
   valuesSign: (c, col) => `${col} 中有 ${c} 个负值，而该列几乎从不为负。`,
