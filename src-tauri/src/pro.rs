@@ -49,8 +49,12 @@ fn limit(name: &str, usual: u64) -> u64 {
     usual
 }
 
-/// About how long checking takes, in seconds per row and per value, for estimates before anything is measured.
-const QUICK_SECONDS: (f64, f64) = (2e-6, 0.15e-6);
+/// About how long checking takes, in seconds per row (working out what the file is, included)
+/// and per value, for estimates before anything is measured: as timed on files of 1 to 3
+/// million rows read, CSV, Parquet and Stata, keyed, sorted by entity and not.
+const QUICK_SECONDS: (f64, f64) = (0.7e-6, 0.08e-6);
+/// Each row's hashes kept, on one thread, to find repeats across a file: as timed on 20 million rows.
+const SECONDS_PER_ROW_HASHED: f64 = 1e-7;
 /// A check of every row runs at the disk's speed or at the processors', whichever is slower.
 /// Reading: bytes a second from a hard disk and from a solid-state one (sequential, as measured).
 const HARD_BYTES_PER_SECOND: f64 = 280e6;
@@ -108,18 +112,31 @@ pub fn estimate(engine: &Engine, path: &Path) -> Result<Estimate> {
     let budget = limit("BUDGET", BUDGET);
     let sample_rows = rows.min(budget / cost).max(1);
     let probe = rows.clamp(1, 20_000);
-    engine.read_columns(path, &names, 0, probe.min(2_000), false)?;
+    let small = probe.min(2_000);
+    engine.read_columns(path, &names, 0, small, false)?;
+    // Two reads timed: what a row costs is their difference over the rows between them,
+    // and what any read costs to start is counted once, not spread over the few rows read.
+    let t = Instant::now();
+    engine.read_columns(path, &names, 0, small, false)?;
+    let start_and_small = t.elapsed().as_secs_f64();
     let t = Instant::now();
     engine.read_columns(path, &names, 0, probe, false)?;
-    let read = t.elapsed().as_secs_f64() / probe as f64;
+    let big = t.elapsed().as_secs_f64();
+    let (read, start) = if probe > small {
+        let per_row = ((big - start_and_small) / (probe - small) as f64).max(0.0);
+        (per_row, (start_and_small - per_row * small as f64).max(0.0))
+    } else {
+        (big / probe as f64, 0.0)
+    };
     let per = |(row, value): (f64, f64)| read + row + cost as f64 * value;
-    let quick = sample_rows as f64 * per(QUICK_SECONDS);
+    let quick = start + sample_rows as f64 * per(QUICK_SECONDS);
     let calibration = rows.min(budget / cost).min(limit("CALIBRATION_ROWS", CALIBRATION_ROWS));
     let fits = sample_rows >= rows;
     // Every row: the calibration sample, then one pass as fast as the slower of disk and processors.
     let bytes = std::fs::metadata(path).map(|m| m.len() as f64).unwrap_or(0.0);
     let speed = if crate::disk::kind(path) == crate::disk::Disk::Solid { SOLID_BYTES_PER_SECOND } else { HARD_BYTES_PER_SECOND };
-    let processors = (rows * cost) as f64 * SECONDS_PER_VALUE / rayon::current_num_threads().max(1) as f64;
+    // Values checked on all processors, and each row's hashes kept on one (to find repeats across the file).
+    let processors = (rows * cost) as f64 * SECONDS_PER_VALUE / rayon::current_num_threads().max(1) as f64 + rows as f64 * SECONDS_PER_ROW_HASHED;
     let whole = (!fits).then(|| calibration as f64 * per(QUICK_SECONDS) + (bytes / speed).max(processors));
     Ok(Estimate { rows, columns: names.len(), values: rows * cost, sample_rows, fits, quick, whole })
 }
@@ -533,7 +550,7 @@ mod tests {
             }
         };
         let budget = std::env::var("FRDS_PRO_MEMORY_MB").ok().and_then(|v| v.parse::<u64>().ok()).map_or(8 << 30, |mb| mb << 20);
-        let r = run(&tell, &engine, &check, &Request::default(), true, budget);
+        let r = run(&tell, &engine, &check, &Request::default(), std::env::var("FRDS_PRO_QUICK").is_err(), budget);
         println!("{:.1}s: {:?}", t.elapsed().as_secs_f64(), r.err());
         let now = memory();
         if std::env::var("FRDS_PRO_SETTLE").is_ok() {
