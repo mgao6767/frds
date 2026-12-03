@@ -290,6 +290,9 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
     return h(
       "section",
       { class: "uv-card uv-controls" },
+      st.remembered
+        ? h("div", { class: "uv-remembered uv-muted" }, w.remembered, " ", h("button", { type: "button", class: "uv-link", onclick: () => s.forget() }, w.useGuesses))
+        : null,
       h("div", { class: "lbl" }, w.compareWith),
       h("div", { class: "ctl" }, compare),
       chips ? h("div", { class: "lbl" }) : null,

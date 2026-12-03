@@ -8,6 +8,7 @@ uses. Nothing here opens Explorer or another program: those menu items are
 checked for being offered, and the commands behind them for what they refuse.
 """
 
+import datetime
 import json
 import re
 import os
@@ -136,6 +137,25 @@ def main(exe, scratch):
                         if k == 9 and tier == "SNR" and tenor == "5Y" and 30 <= d < 38:
                             v *= 100
                         f.write(f"T{k:02d},{tier},{tenor},2020-{1 + d // 28:02d}-{1 + d % 28:02d},{v:.4f}\n")
+
+    # Kinds beyond panels, checked in every row: a series with one day a
+    # hundred times too large, a table with rows copied, and the contracts
+    # sorted by day, so each contract's rows are spread through the file.
+    with open(os.path.join(shared, "contracts.csv")) as f:
+        lines = f.read().splitlines()
+    with open(os.path.join(shared, "contracts_by_day.csv"), "w") as f:
+        f.write("\n".join([lines[0]] + sorted(lines[1:], key=lambda l: (l.split(",")[3], l))) + "\n")
+    with open(os.path.join(shared, "series_long.csv"), "w") as f:
+        f.write("date,price\n")
+        start = datetime.date(1990, 1, 1)
+        for d in range(3000):
+            v = 100 * (1 + ((d * 37) % 23 - 11) / 1000) * (1.0002 ** d)
+            f.write(f"{start + datetime.timedelta(days=d)},{v * (100 if d == 2100 else 1):.3f}\n")
+    with open(os.path.join(shared, "table_copies.csv"), "w") as f:
+        f.write("a,b,c,label\n")
+        rows = [f"{i / 10},{(i * 104729) % 997},{(i * 31) % 211},{'xyz'[i % 3]}" for i in range(6000)]
+        rows += [rows[100], rows[4200]]
+        f.write("\n".join(rows) + "\n")
 
     # A dataset panel from a plugin, installed as a user would.
     shutil.copytree(os.path.join(HERE, "plugins", "test.columns"), os.path.join(data, "plugins", "test.columns"))
@@ -692,6 +712,22 @@ def licence(app, demo, pro):
     app.js(f"[...{page}.querySelectorAll('.uv-dismiss button')].find(b => b.innerText === 'Show again').click()")
     c("and can be shown again", app.wait(f"/change of units/.test({page}.querySelector('.uv-look').innerText) && !/marked fine/.test({page}.querySelector('.uv-look').innerText)", 10))
     c("and where findings gather, by series, after every row", app.wait(f"/T09/.test([...{page}.querySelectorAll('.uv-card')].find(e => /BY SERIES/i.test(e.innerText))?.innerText || '')", 10))
+
+    def every_row(name):
+        tree_click(app, name, double=True)
+        app.wait(f"!!{long_tab} && new RegExp({json.dumps(name.split('.')[0])}).test({body}?.querySelector('.data-title')?.innerText || '')", 30)
+        app.js(f"{long_tab}.click()")
+        app.wait(f"{body}?.querySelectorAll('.uv-ask .uv-choice').length === 2", 30)
+        app.js(f"[...{body}.querySelectorAll('.uv-choice')].pop().click()")
+        app.wait(f"/of every row/.test({body}?.querySelector('.uv-status')?.innerText || '')", 60)
+        return app.js(f"[...{body}.querySelectorAll('.uv-issue')].map(li => li.innerText)") or []
+    found = every_row("series_long.csv")
+    c("a single series, every row: the day a hundred times too large", any("in price" in x and "100×" in x for x in found))
+    found = every_row("table_copies.csv")
+    c("a table with no key, every row: the rows copied, counted over the whole file", any(x.startswith("4 rows are exact copies") and "2 sets" in x and "rows read" not in x for x in found))
+    every_row("contracts_by_day.csv")
+    app.js(f"{body}.querySelector('.uv-open').click()")
+    c("contracts sorted by day, every row: the page says each contract's rows are spread through the file", app.wait(f"/spread through the file/.test({page}?.innerText || '')", 20))
     if shots:
         app.screenshot(os.path.join(shots, "contracts-page.png"))
     app.js("localStorage.removeItem('frds.dataCheck.askAbove')")

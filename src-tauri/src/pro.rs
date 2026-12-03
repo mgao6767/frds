@@ -372,6 +372,8 @@ fn run(tell: Tell, engine: &Arc<Engine>, check: &Check, req: &Request, whole: bo
     let cal = calibrate(&sample.data, &plan, &settings);
     let together = cal.contiguous;
     let mut stream = Stream::new(plan.clone(), settings.clone(), cal, (size.batch_values / cost).max(1) as usize, size.in_flight, None);
+    // Rows hashed to find repeats across the whole file: about 40 bytes each, in a quarter of the memory a check may use.
+    stream.most_hashed = (memory / 4 / 40) as usize;
     let chunk = (CHUNK_VALUES / cost).max(1000);
     // Text as codes, not a string per cell.
     let scan = engine.scan_columns(&path, &names, chunk, true)?;

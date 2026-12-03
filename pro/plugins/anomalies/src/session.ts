@@ -107,6 +107,8 @@ export interface State {
   focus: { filter: Record<string, unknown>; tab: string; nonce: number } | null;
   /** Issues the person marked fine, by `issueKey`: kept for the file, shown apart. */
   dismissed: string[];
+  /** Whether the settings are the person's, kept for this file, rather than guessed. */
+  remembered: boolean;
 }
 
 type Listener = (s: State) => void;
@@ -167,6 +169,7 @@ export class Session {
       ms: { values: 0, observations: 0 },
       focus: null,
       dismissed: [],
+      remembered: false,
     };
     // What the person chose for this file before, and what they marked fine.
     const before = recall(this.path);
@@ -174,6 +177,7 @@ export class Session {
       this.state.settings = before.settings;
       this.chosen = true;
       this.chosenByPerson = true;
+      this.state.remembered = true;
     }
     this.state.dismissed = before.dismissed ?? [];
     this.start().catch((e) => this.fail(e));
@@ -332,6 +336,15 @@ export class Session {
     this.set({ focus: { filter, tab, nonce: Date.now() } });
   }
 
+  /** Forget the settings chosen for this file: back to the guesses, checked again. */
+  async forget() {
+    const { within, time } = this.state.guessed;
+    await this.change({ within, time, level: "balanced", exclude: [], roles: {} });
+    this.chosenByPerson = false;
+    this.set({ remembered: false });
+    this.save();
+  }
+
   /** Change the settings and check again, reading nothing again. */
   async change(patch: Partial<Settings>) {
     const settings = { ...this.state.settings, ...patch };
@@ -339,7 +352,7 @@ export class Session {
     this.chosenByPerson = true;
     if (this.state.whole?.phase === "running") this.stopWhole();
     const levelOnly = this.state.whole?.phase === "done" && Object.keys(patch).every((k) => k === "level");
-    this.set(levelOnly ? { settings } : { settings, whole: null, phase: "checking" });
+    this.set(levelOnly ? { settings, remembered: true } : { settings, whole: null, phase: "checking", remembered: true });
     this.save();
     if (this.id === null || !this.ctx.pro) return;
     try {

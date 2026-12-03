@@ -51,6 +51,8 @@ export interface Words {
   roleOf(column: string): string;
   roleNames: Record<"measure" | "code" | "category" | "time" | "id" | "text", string>;
   again: string;
+  remembered: string;
+  useGuesses: string;
   againHint: string;
   done: string;
   guessed: string;
@@ -191,6 +193,8 @@ const en: Words = {
   roleOf: (c) => `What ${c} holds`,
   roleNames: { measure: "measurement", code: "coded answers", category: "category", time: "time", id: "identifier", text: "text" },
   again: "Check again",
+  remembered: "These settings are the ones you chose for this file before.",
+  useGuesses: "Use the guesses instead",
   againHint: "Read the file again, as it is now, and check it with these settings",
   done: "Done",
   guessed: "guessed",
@@ -317,6 +321,8 @@ const zh: Words = {
   roleOf: (c) => `${c} 的内容`,
   roleNames: { measure: "测量值", code: "编码的回答", category: "类别", time: "时间", id: "标识", text: "文本" },
   again: "重新检查",
+  remembered: "这些是您之前为此文件选择的设置。",
+  useGuesses: "改用推断的设置",
   againHint: "按文件当前内容重新读取，并用这些设置检查",
   done: "完成",
   guessed: "推测",

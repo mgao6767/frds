@@ -18,6 +18,8 @@ export interface Say {
   seriesWithin(entity: string, by: string): string;
   inRowsRead(read: string, total: string): string;
   everyRow(read: string): string;
+  /** After every row, where an entity's rows are spread through the file rather than together. */
+  spreadOut(within: string): string;
   rowsReadTag: string;
   rowsReadHint: string;
 
@@ -127,6 +129,7 @@ const en: Say = {
   codes: (k) => `${k} columns hold coded answers.`,
   seriesWithin: (e, by) => `Each ${e} has several series, one for each ${by}; each value is compared with its own series.`,
   inRowsRead: (r, t) => `Judged on ${r} of its ${t} rows.`,
+  spreadOut: (w) => `The rows of each ${w} are spread through the file, not together, so every row was compared with its whole column; comparisons within each ${w} come from the rows read. Sorting the file by ${w} lets a check of every row make them too.`,
   everyRow: (r) => `Every row was checked; rows that don't fit across columns, and patterns over time, are judged on the ${r} rows read.`,
   rowsReadTag: "rows read",
   rowsReadHint: "Found in the rows read, not in every row: one pass through the file cannot look for this.",
@@ -231,6 +234,7 @@ const zh: Say = {
   codes: (k) => `${k} 列为编码的回答。`,
   seriesWithin: (e, by) => `每个 ${e} 下有多条序列，按 ${by} 区分；每个值都与其所在的序列比较。`,
   inRowsRead: (r, t) => `依据全部 ${t} 行中的 ${r} 行判断。`,
+  spreadOut: (w) => `每个 ${w} 的行分散在文件各处而非连在一起，因此逐行检查时每个值都与整列比较；在每个 ${w} 内部的比较来自已读取的行。将文件按 ${w} 排序后，逐行检查也能进行这些比较。`,
   everyRow: (r) => `已检查每一行；多列同时偏离的行和随时间的变化，依据已读取的 ${r} 行判断。`,
   rowsReadTag: "已读取的行",
   rowsReadHint: "这一项来自已读取的行，而非每一行：逐块读取一遍文件无法检查这一项。",

@@ -458,6 +458,7 @@ export function describe(s: State, say: Say, locale: string): string[] {
   if (sh.within && sh.within.length > 1 && sh.entity && sh.within[0] === sh.entity) out.push(say.seriesWithin(vn(sh.entity), vns(sh.within.slice(1))));
   if (sh.codes >= 3) out.push(say.codes(sh.codes));
   if (s.whole?.phase === "done") out.push(say.everyRow(n(s.rows)));
+  if (s.whole?.phase === "done" && !s.whole.together && s.settings.within.length) out.push(say.spreadOut(vns(s.settings.within)));
   else if (s.rows < s.total) out.push(say.inRowsRead(n(s.rows), n(s.total)));
   return out.filter(Boolean);
 }
@@ -776,6 +777,7 @@ export const ISSUE_CSS = `
 .uv .uv-fine::before { content: "✓"; color: var(--uv-ok); font-weight: 600; display: inline-block; width: 1.3em; text-indent: 0; }
 .uv .uv-issues { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .uv .uv-context { margin-top: 10px; }
+.uv-page .uv-remembered { grid-column: 1 / -1; }
 .uv .uv-dismiss { display: flex; gap: 10px; align-items: baseline; margin-top: 6px; }
 .uv-page .uv-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .uv-page .uv-card-head h2 { margin: 0; }
