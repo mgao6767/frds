@@ -51,7 +51,12 @@ fn limit(name: &str, usual: u64) -> u64 {
 
 /// About how long checking takes, in seconds per row and per value, for estimates before anything is measured.
 const QUICK_SECONDS: (f64, f64) = (2e-6, 0.15e-6);
-const WHOLE_SECONDS: (f64, f64) = (1e-6, 0.05e-6);
+/// A check of every row runs at the disk's speed or at the processors', whichever is slower.
+/// Reading: bytes a second from a hard disk and from a solid-state one (sequential, as measured).
+const HARD_BYTES_PER_SECOND: f64 = 280e6;
+const SOLID_BYTES_PER_SECOND: f64 = 1.5e9;
+/// Judging: seconds a value takes one processor (a 44 GB SAS file of 33 million rows by 163 columns: 145 s on 20, at the disk's speed).
+const SECONDS_PER_VALUE: f64 = 3e-7;
 
 /// What the window asks for: the settings a person chose, or none to take the guesses.
 #[derive(Deserialize, Clone, Default)]
@@ -111,7 +116,11 @@ pub fn estimate(engine: &Engine, path: &Path) -> Result<Estimate> {
     let quick = sample_rows as f64 * per(QUICK_SECONDS);
     let calibration = rows.min(budget / cost).min(limit("CALIBRATION_ROWS", CALIBRATION_ROWS));
     let fits = sample_rows >= rows;
-    let whole = (!fits).then(|| calibration as f64 * per(QUICK_SECONDS) + rows as f64 * per(WHOLE_SECONDS));
+    // Every row: the calibration sample, then one pass as fast as the slower of disk and processors.
+    let bytes = std::fs::metadata(path).map(|m| m.len() as f64).unwrap_or(0.0);
+    let speed = if crate::disk::kind(path) == crate::disk::Disk::Solid { SOLID_BYTES_PER_SECOND } else { HARD_BYTES_PER_SECOND };
+    let processors = (rows * cost) as f64 * SECONDS_PER_VALUE / rayon::current_num_threads().max(1) as f64;
+    let whole = (!fits).then(|| calibration as f64 * per(QUICK_SECONDS) + (bytes / speed).max(processors));
     Ok(Estimate { rows, columns: names.len(), values: rows * cost, sample_rows, fits, quick, whole })
 }
 
@@ -462,6 +471,9 @@ mod tests {
         let Ok(f) = std::env::var("FRDS_PRO_FILE") else { return };
         let engine = Arc::new(Engine::new(&std::env::temp_dir().join("frds-test-spill")).unwrap());
         let check = Check { path: PathBuf::from(f), stop: AtomicBool::new(false), sample: Mutex::new(None), plan: Mutex::new(None), whole: Mutex::new(None) };
+        if let Ok(e) = estimate(&engine, &check.path) {
+            println!("estimate: quick {:.0} s, every row {:?} s", e.quick, e.whole.map(|w| w.round()));
+        }
         let t = Instant::now();
         let monitor = Mutex::new(crate::jobs::UsageMonitor::default());
         let peak = std::sync::atomic::AtomicU64::new(0);

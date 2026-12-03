@@ -148,15 +148,15 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// The memory frds may use for data, in bytes (see `memory_mb`), never under 1 GB.
+    /// The memory frds may use for data, in bytes (see `memory_mb`): at least 2 GB, below
+    /// which a check of every row on a many-core computer goes over it anyway (as measured),
+    /// and at most this computer's memory.
     pub fn memory_bytes(&self) -> u64 {
-        let auto = || {
-            let mut system = sysinfo::System::new();
-            system.refresh_memory();
-            system.total_memory() / 4
-        };
-        let bytes = if self.memory_mb == 0 { auto() } else { self.memory_mb << 20 };
-        bytes.max(1 << 30)
+        let mut system = sysinfo::System::new();
+        system.refresh_memory();
+        let total = system.total_memory();
+        let bytes = if self.memory_mb == 0 { total / 4 } else { self.memory_mb << 20 };
+        bytes.max(2 << 30).min(total.max(2 << 30))
     }
 
     /// Keep values in sensible ranges.

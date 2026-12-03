@@ -43,7 +43,7 @@ export const settings = {
 
   "settings.memory": "Memory for data (GB)",
   "settings.memoryHint":
-    "How much memory frds may use for data: for filters, sorts and statistics, and for what a Data check reads ahead and holds at once. More lets a check of every row keep pace with a fast disk. 0 uses a quarter of this computer's memory.",
+    "How much memory frds may use for data: for filters, sorts and statistics, and for what a Data check reads ahead and holds at once. More lets a check of every row keep pace with a fast disk. 0 uses a quarter of this computer's memory; at least 2 GB is used, and at most what the computer has.",
 
   "settings.indexing": "Indexing and search",
   "settings.watchFolders": "Watch folders for changes",

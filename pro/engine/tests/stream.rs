@@ -205,3 +205,58 @@ fn what_the_file_is_is_counted_over_every_row() {
     let shape = st.shape(&plan.shape);
     assert_eq!((shape.rows, shape.entities, shape.periods, shape.balanced), (d.rows, 150, 60, Some(1.0)));
 }
+
+/// With some columns not read, rows equal in the others are not called copies:
+/// in a file sorted by entity, and in one whose rows are spread.
+#[test]
+fn rows_are_not_called_copies_when_some_columns_are_not_read() {
+    for spread in [false, true] {
+        let mut d = contracts();
+        // Row 10 again, beside it (a file sorted by entity keeps an entity's rows together), and, for the spread file, the rows by day.
+        let mut order: Vec<usize> = (0..d.rows).collect();
+        order.insert(11, 10);
+        if spread {
+            let day = d.columns[3].numbers().unwrap().to_vec();
+            order.sort_by(|&a, &b| day[a].total_cmp(&day[b]).then(a.cmp(&b)));
+        }
+        for c in d.columns.iter_mut() {
+            c.values = match &c.values {
+                Values::Numbers(v) => Values::Numbers(order.iter().map(|&i| v[i]).collect()),
+                Values::Texts(t) => Values::Texts(order.iter().map(|&i| t[i].clone()).collect()),
+                Values::Codes(x) => Values::Codes(order.iter().map(|&i| x[i]).collect()),
+            };
+        }
+        d.rows = order.len();
+        let plan = plan_of(&d);
+        let copies = |whole_rows: bool| {
+            let mut s = settings(&plan);
+            s.whole_rows = whole_rows;
+            let pool = std::sync::Arc::new(rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap());
+            let mut st = Stream::new(plan.clone(), s.clone(), calibrate(&d, &plan, &s), 100_000, 4, Some(pool));
+            let mut a = 0;
+            while a < d.rows {
+                let b = (a + 900).min(d.rows);
+                let cols = d
+                    .columns
+                    .iter()
+                    .map(|c| Column {
+                        name: c.name.clone(),
+                        dtype: c.dtype.clone(),
+                        values: match &c.values {
+                            Values::Numbers(v) => Values::Numbers(v[a..b].to_vec()),
+                            Values::Texts(t) => Values::Texts(t[a..b].to_vec()),
+                            Values::Codes(c) => Values::Codes(c[a..b].to_vec()),
+                        },
+                    })
+                    .collect();
+                st.add(cols, vec![]);
+                a = b;
+            }
+            st.flush();
+            let whole = examine_all(&d, &plan, &s);
+            st.result(&whole, Level::Balanced, &|r| r, &times_of(&plan)).issues.iter().filter(|i| i.kind == "repeated-rows").count()
+        };
+        assert_eq!(copies(true), 1, "spread {spread}: the copy found when every column is read");
+        assert_eq!(copies(false), 0, "spread {spread}: no copies claimed when some are not read");
+    }
+}

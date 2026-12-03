@@ -720,6 +720,7 @@ def licence(app, demo, pro):
     c("and the guesses can be had back", app.wait(f"[...{seg}.querySelectorAll('button')].find(b => /^Same/.test(b.innerText))?.getAttribute('class')?.includes('on') && !/chose for this file before/.test({page}.innerText)", 30))
 
     def every_row(name):
+        app.js("localStorage.setItem('frds.dataCheck.askAbove', '1000')")
         tree_click(app, name, double=True)
         app.wait(f"!!{long_tab} && new RegExp({json.dumps(name.split('.')[0])}).test({body}?.querySelector('.data-title')?.innerText || '')", 30)
         app.js(f"{long_tab}.click()")
@@ -750,6 +751,32 @@ def licence(app, demo, pro):
         invoke(app, "set_settings", {"settings": {**s, "language": s["language"]}})
         app.wait("document.documentElement.lang !== 'zh-CN'", 10)
     app.js("localStorage.removeItem('frds.dataCheck.askAbove')")
+
+    # Kept for a file across a reload: the grouping chosen, a remembered column the
+    # file no longer has (still checked), and an issue marked fine that has grown.
+    tree_click(app, "contracts.csv", double=True)
+    app.wait(f"!!{long_tab} && /contracts\.csv/.test({body}?.querySelector('.data-title')?.innerText || '')", 30)
+    app.js(f"{long_tab}.click()")
+    app.wait(f"!!{body}.querySelector('.uv-compare select')", 30)
+    app.js(f"(() => {{ const s = {body}.querySelector('.uv-compare select'); s.value = ''; s.dispatchEvent(new Event('change', {{bubbles: true}})); }})()")
+    app.wait(f"/compared with its whole column|All rows/.test({body}.querySelector('.uv-compare select').selectedOptions[0]?.innerText || '')", 20)
+    files = app.js("JSON.parse(localStorage.getItem('frds.dataCheck.files') || '{}')") or {}
+    base = next((k for k in files if k.endswith("contracts.csv")), "")[: -len("contracts.csv")]
+    files[base + "series_long.csv"] = {"settings": {"within": ["no_such_column"], "time": "date", "level": "balanced", "exclude": [], "roles": {}}}
+    files[base + "table_copies.csv"] = {"dismissed": [{"key": "repeated-rows|||", "count": 1, "level": "balanced"}]}
+    app.js(f"localStorage.setItem('frds.dataCheck.files', {json.dumps(json.dumps(files))})")
+    app.js("location.reload()")
+    app.wait("/\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
+    tree_click(app, "contracts.csv", double=True)
+    app.wait(f"!!{long_tab} && /contracts\.csv/.test({body}?.querySelector('.data-title')?.innerText || '')", 30)
+    app.js(f"{long_tab}.click()")
+    app.wait(f"{body}?.querySelectorAll('.uv-ask .uv-choice').length === 2 || !!{body}?.querySelector('.uv-compare select')", 30)
+    app.js(f"[...{body}.querySelectorAll('.uv-choice')][0]?.click()")
+    c("after a reload, the grouping chosen for the file is kept", app.wait(f"/All rows/.test({body}.querySelector('.uv-compare select')?.selectedOptions[0]?.innerText || '')", 30))
+    found = every_row("series_long.csv")
+    c("a remembered column the file no longer has does not stop the check", app.wait(f"/of every row/.test({body}.querySelector('.uv-status')?.innerText || '') && !/Could not/.test({body}.innerText)", 30))
+    found = every_row("table_copies.csv")
+    c("an issue marked fine that has grown is shown again, saying so", any(x.startswith("4 rows are exact copies") for x in found) and app.js(f"[...{body}.querySelectorAll('.uv-issue')].some(li => /more than the 1 marked fine/.test(li.innerText))"))
 
     invoke(app, "remove_licence")
     p = anomalies()

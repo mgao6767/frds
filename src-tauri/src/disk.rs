@@ -21,6 +21,13 @@ pub enum Disk {
 
 /// The kind of disk `path` is on.
 pub fn kind(path: &Path) -> Disk {
+    // In tests, FRDS_DISK=hard or solid reads a file as if it were on that kind of disk.
+    #[cfg(test)]
+    match std::env::var("FRDS_DISK").as_deref() {
+        Ok("hard") => return Disk::Hard,
+        Ok("solid") => return Disk::Solid,
+        _ => {}
+    }
     imp::kind(path).unwrap_or(Disk::Unknown)
 }
 

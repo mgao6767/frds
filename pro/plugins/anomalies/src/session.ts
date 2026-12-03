@@ -154,6 +154,8 @@ export class Session {
   /** Whether settings were chosen yet, rather than the engine's guesses. */
   private chosen = false;
   private readSeconds = 0;
+  /** About how long every row takes, from the file's size and its disk: offered after a quick check too. */
+  private wholeEstimate: number | null = null;
   /** The findings from the rows read, shown again when a check of every row stops. */
   private sampleAnalysis: Examined | null = null;
 
@@ -249,6 +251,7 @@ export class Session {
     if (!this.decided) {
       this.set({ phase: "ask", ask: { quick: null, whole: null, fits: true } });
       const e = await this.ctx.pro.estimate();
+      this.wholeEstimate = e.whole;
       if (e.values > limit("askAbove", ASK_ABOVE)) {
         this.set({ ask: { quick: e.quick, whole: e.whole, fits: e.fits } });
         return;
@@ -312,7 +315,7 @@ export class Session {
         }
         // Every row would take about as long per row as the rows read did.
         const { rows, total } = this.state;
-        patch.wholeSeconds = total > rows && rows ? ((this.readSeconds + seconds) * total) / rows : null;
+        patch.wholeSeconds = total > rows && rows ? (this.wholeEstimate ?? ((this.readSeconds + seconds) * total) / rows) : null;
         this.sampleAnalysis = analysis;
         this.set(patch);
         return;

@@ -2,7 +2,7 @@
 // strongest findings, and the way to the full page.
 
 import type { DatasetContext, ViewerHandle } from "../../../../src/plugins/types.ts";
-import { session, shownIssues, type State } from "./session.ts";
+import { grownFrom, session, shownIssues, type State } from "./session.ts";
 import { CSS, ISSUE_CSS, describe, fineText, format, groupName, h, issueList, observationWhat, reasonText, statusText, strengthTag, valueStrength, vn, askCard, wholeBar, type LargeActions } from "./ui.ts";
 import { say as sayFor } from "./say.ts";
 import { words } from "./words.ts";
@@ -84,7 +84,7 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
         h(
           "div",
           { class: "uv-pad" },
-          issueList(issues, { say, state: st, locale: ctx.locale, show: (row, column) => ctx.showCell(row, column), select: (_, index) => page({ index }, "issue") }),
+          issueList(issues, { say, state: st, locale: ctx.locale, show: (row, column) => ctx.showCell(row, column), select: (_, index) => page({ index }, "issue"), was: (i) => grownFrom(st, i) }),
         ),
       );
     } else parts.push(h("div", { class: "uv-pad uv-muted" }, say.nothingStoodOut));
