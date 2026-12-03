@@ -110,7 +110,7 @@ const times = (r: number, locale: string) => (r >= 1 ? `${n(r, locale)}×` : `1/
 const s = (k: number) => (k === 1 ? "" : "s");
 
 const en: Words = {
-  title: "Unusual values",
+  title: "Data check",
   reading: "Reading the data…",
   checking: "Checking…",
   lookingAtRows: "Looking at whole rows…",
@@ -217,7 +217,7 @@ const en: Words = {
 };
 
 const zh: Words = {
-  title: "异常值",
+  title: "数据检查",
   reading: "正在读取数据…",
   checking: "正在检查…",
   lookingAtRows: "正在检查整行…",

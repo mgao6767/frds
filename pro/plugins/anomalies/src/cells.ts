@@ -71,28 +71,62 @@ export function extremes(distances: Float64Array): number {
   // long column is not sorted whole once per check.
   const step = Math.max(1, Math.floor(distances.length / 400_000));
   const d = finite(step > 1 ? distances.filter((_, i) => i % step === 0) : distances).sort();
-  if (d.length < 5000) return Math.max(quantile(d, Math.max(0.5, 1 - 5 / d.length)), 3.5);
-  // The 99.9th percentile, but no further out than the tail's shape between
-  // the 99th and 99.5th says it should be: errors, when there are more than
-  // one in a thousand, would otherwise push it out and hide themselves.
-  const q99 = quantile(d, 0.99);
-  const q995 = quantile(d, 0.995);
-  const q999 = quantile(d, 0.999);
-  const shaped = q99 > 0 ? q995 * (q995 / q99) ** (Math.log(5) / Math.log(2)) : q999;
-  return Math.max(Math.min(q999, shaped), 3.5);
+  if (d.length < 200) return Math.max(quantile(d, Math.max(0.5, 1 - 5 / d.length)), 3.5);
+  // A high percentile (the 99.9th, or on a short column the 5th largest), but
+  // no further out than the tail's shape lower down says it should be: errors,
+  // when there are more than a few, would otherwise push it out and hide
+  // themselves. The shape is read where they cannot reach: between the 99th
+  // and 99.5th percentiles, or on a short column the 90th and 95th.
+  const [a, b, p] = d.length >= 5000 ? [0.99, 0.995, 0.999] : [0.9, 0.95, Math.max(0.95, 1 - 5 / d.length)];
+  const qa = quantile(d, a);
+  const qb = quantile(d, b);
+  const qp = quantile(d, p);
+  const shaped = qa > 0 ? qb * (qb / qa) ** (Math.log((1 - b) / (1 - p)) / Math.log((1 - a) / (1 - b))) : qp;
+  return Math.max(Math.min(qp, shaped), 3.5);
 }
 
 function finite(v: Float64Array): Float64Array {
   return v.filter((x) => Number.isFinite(x));
 }
 
-/** A ratio near a power of ten (x10, x100, x1000, /100, ...), else null. */
-function decimalShift(value: number, typical: number): number | null {
-  if (!(typical !== 0 && Math.sign(value) === Math.sign(typical))) return null;
-  const r = value / typical;
-  const p = Math.round(Math.log10(Math.abs(r)));
-  if (Math.abs(p) < 1 || Math.abs(Math.log10(Math.abs(r)) - p) > 0.15) return null;
-  return 10 ** p;
+/**
+ * The power of ten (x10, x100, /100, ...) that brings `value` back among the
+ * usual values, as `fits` judges, trying the smallest first; else null. A
+ * value far off is often near some power of ten by chance; one that is
+ * ordinary once divided by it was most likely recorded in other units.
+ */
+export function unitShift(value: number, typical: number, fits: (x: number) => boolean): number | null {
+  if (!(typical !== 0 && value !== 0 && Math.sign(value) === Math.sign(typical))) return null;
+  for (const p of [1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]) {
+    if (fits(value / 10 ** p)) return 10 ** p;
+  }
+  return null;
+}
+
+/** How much a reason explains, to choose among a cell's: a change of units first. */
+function explains(r: Reason): number {
+  if ((r.kind === "group" || r.kind === "spike") && r.ratio !== null) return 5;
+  return { sign: 4, spike: 3, pair: 2, group: 1, column: 0 }[r.kind] ?? 0;
+}
+
+/**
+ * The finding to keep for a cell, of two: the stronger score, with the
+ * reason that explains most among those past the cut.
+ */
+export function prefer(had: Finding | undefined, f: Finding): Finding {
+  if (!had) return f;
+  const score = Math.max(had.score, f.score);
+  const reason = explains(f.reason) > explains(had.reason) ? f.reason : explains(f.reason) < explains(had.reason) ? had.reason : f.score > had.score ? f.reason : had.reason;
+  return { ...had, score, reason };
+}
+
+/** Whether `x` sits among its neighbours `a` and `b`: within a quarter (on a log scale) of them, or between. */
+function fitsBetween(x: number, a: number, b: number): boolean {
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  if (x > 0 && lo > 0) return Math.log(x) >= Math.log(lo) - 0.25 && Math.log(x) <= Math.log(hi) + 0.25;
+  const pad = Math.max(hi - lo, Math.abs(hi + lo) * 0.1);
+  return x >= lo - pad && x <= hi + pad;
 }
 
 /** Scores above this are listed (see the top of the file). */
@@ -136,8 +170,7 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
     const best = new Map<number, Finding>();
     const consider = (f: Finding) => {
       if (!(f.score > floor)) return;
-      const had = best.get(f.row);
-      if (!had || f.score > had.score) best.set(f.row, f);
+      best.set(f.row, prefer(best.get(f.row), f));
     };
     const med = median(sorted);
     const dev = Float64Array.from(sorted, (x) => Math.abs(x - med)).sort();
@@ -153,13 +186,34 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
       if (d[i] / q > floor) consider({ row: i, column: name, value: v[i], score: d[i] / q, reason: { kind: "column", median: med, low, high } });
     }
 
+    // Each row's entity median, usual range and spread.
+    const gm = new Float64Array(n);
+    const glo = new Float64Array(n);
+    const ghi = new Float64Array(n);
+    const gsc = new Float64Array(n);
+    // Each value's neighbours in time order within its entity, when rows have an order.
+    let prevV: Float64Array | null = null;
+    let nextV: Float64Array | null = null;
+    if (opts.order?.length) {
+      prevV = new Float64Array(n).fill(NaN);
+      nextV = new Float64Array(n).fill(NaN);
+      for (const g of opts.order) {
+        const idx = g.filter((i) => Number.isFinite(v[i]));
+        for (let k = 0; k < idx.length; k++) {
+          if (k > 0) prevV[idx[k]] = v[idx[k - 1]];
+          if (k + 1 < idx.length) nextV[idx[k]] = v[idx[k + 1]];
+        }
+      }
+    }
+    // Back among its entity's values, and, in a series, among its neighbours: a
+    // value far off for good (a firm whose price fell a hundredfold) is not a change of units.
+    const fitsGroup = (i: number, x: number) =>
+      Math.abs(x - gm[i]) <= 2.5 * gsc[i] &&
+      (!prevV || ((Number.isNaN(prevV[i]) || fitsBetween(x, prevV[i], prevV[i])) && (Number.isNaN(nextV![i]) || fitsBetween(x, nextV![i], nextV![i]))));
+
     // Against its own entity.
     if (groups.length) {
       const w = new Float64Array(n).fill(NaN);
-      // Each row's entity median and usual range.
-      const gm = new Float64Array(n);
-      const glo = new Float64Array(n);
-      const ghi = new Float64Array(n);
       for (const g of groups) {
         const xs = finite(Float64Array.from(g, (i) => v[i])).sort();
         if (xs.length < 3) continue;
@@ -175,12 +229,13 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
           gm[i] = m;
           glo[i] = lo;
           ghi[i] = hi;
+          gsc[i] = sc;
         }
       }
       const qg = extremes(w);
       for (let i = 0; i < n; i++) {
         if (!(w[i] / qg > floor)) continue;
-        consider({ row: i, column: name, value: v[i], score: w[i] / qg, reason: { kind: "group", median: gm[i], low: glo[i], high: ghi[i], ratio: decimalShift(v[i], gm[i]) } });
+        consider({ row: i, column: name, value: v[i], score: w[i] / qg, reason: { kind: "group", median: gm[i], low: glo[i], high: ghi[i], ratio: unitShift(v[i], gm[i], (x) => fitsGroup(i, x)) } });
       }
     }
 
@@ -213,7 +268,7 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
       const qs = extremes(s);
       for (let i = 0; i < n; i++) {
         if (!(s[i] / qs > floor)) continue;
-        consider({ row: i, column: name, value: v[i], score: s[i] / qs, reason: { kind: "spike", before: before[i], after: after[i], ratio: decimalShift(v[i], (before[i] + after[i]) / 2) } });
+        consider({ row: i, column: name, value: v[i], score: s[i] / qs, reason: { kind: "spike", before: before[i], after: after[i], ratio: unitShift(v[i], (before[i] + after[i]) / 2, (x) => fitsBetween(x, before[i], after[i])) } });
       }
     }
 

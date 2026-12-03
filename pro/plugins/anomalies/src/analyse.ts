@@ -16,7 +16,7 @@
 // nothing.
 
 import { forestScores } from "./atypical.ts";
-import { extremes, groupRows, median, scoreCells, type Finding, type Input } from "./cells.ts";
+import { extremes, groupRows, median, prefer, scoreCells, type Finding, type Input } from "./cells.ts";
 
 export type Level = "fewer" | "balanced" | "more";
 
@@ -52,6 +52,10 @@ export interface Options {
    * for otherwise.
    */
   wholeRows?: boolean;
+  /** Columns that should pick out one row when rows are not grouped, such as a firm's identifier. */
+  key?: string[];
+  /** Whether rows in time order form series, for spikes (default true): not for events at irregular times. */
+  spikes?: boolean;
 }
 
 export interface ValueFinding extends Finding {
@@ -239,7 +243,7 @@ export function analyseValues(columns: Input[], keys: KeyColumn[], opts: Options
   // series, its times (nearly) all different. Rows of many firms sorted by
   // date are not a series, and their neighbours say nothing of each other.
   let order: Int32Array[] | null = null;
-  if (time) {
+  if (time && (opts.spikes ?? true)) {
     const t = time.values;
     const parts = codes ? groupRows(codes, MIN_GROUP) : [Int32Array.from({ length: n }, (_, i) => i)];
     order = parts
@@ -262,7 +266,7 @@ export function analyseValues(columns: Input[], keys: KeyColumn[], opts: Options
   for (const f of pairCells(used, codes, 1, scaled)) {
     const k = `${f.row}|${f.column}`;
     const had = best.get(k);
-    if (!had || f.score > had.score) best.set(k, f);
+    best.set(k, prefer(had, f));
   }
   const cells = [...best.values()];
   const cluster = columnClusters(used, codes, scaled);
@@ -282,8 +286,10 @@ export function analyseValues(columns: Input[], keys: KeyColumn[], opts: Options
 
   // Repeated keys: the group key and time together should be unique.
   let repeatedKeys: Repeats | null = null;
-  if (within.length && time) {
-    const parts = within.some((k) => k.name === time.name) ? within : [...within, time];
+  // The key that should pick out one row: the group and the time, or, with no group, the dataset's own key.
+  const ownKey = !within.length && opts.key?.length ? opts.key.map((k) => byName.get(k)).filter((k): k is KeyColumn => !!k) : [];
+  if ((within.length && time) || (ownKey.length && ownKey.length === opts.key!.length)) {
+    const parts = ownKey.length ? ownKey : within.some((k) => k.name === time!.name) ? within : [...within, time!];
     const r = repeats(parts.map((k) => k.values), n, 20);
     repeatedKeys = { key: parts.map((k) => k.name), sets: r.sets, rows: r.rows, examples: r.examples };
   }

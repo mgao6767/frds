@@ -1,63 +1,48 @@
-// Runs the analysis off the window's thread. The data comes once (more key
-// columns may follow); each run sends the values first, then the
-// observations, which take longer. A run superseded by a newer one is
-// abandoned between its two parts.
+// Runs the examination off the window's thread. The data come once (text
+// columns may follow); the worker says what the dataset is, then each run
+// sends the column checks and values first, and the rows after, which take
+// longer. A run superseded by a newer one is abandoned between its parts.
 
-import { analyseObservations, analyseValues, forWindow, type KeyColumn, type Options } from "./analyse.ts";
-import type { Input } from "./cells.ts";
+import { analyseObservations, type Options } from "./analyse.ts";
+import { examineValues, finish, planOf, type Data, type Plan } from "./examine.ts";
+import type { InColumn } from "./plan.ts";
 
 export type Request =
-  | { kind: "data"; measured: { name: string; dtype: string; values: Float64Array }[]; keys: KeyColumn[] }
-  | { kind: "keys"; keys: KeyColumn[] }
-  | { kind: "run"; id: number; options: Options & { exclude: string[] }; wholeRows: boolean };
+  | { kind: "data"; rows: number; columns: InColumn[] }
+  | { kind: "more"; columns: InColumn[] }
+  | { kind: "run"; id: number; options: Options & { exclude: string[] } };
 
-const measured = new Map<string, { name: string; dtype: string; values: Float64Array }>();
-const keys = new Map<string, KeyColumn>();
+let data: Data = { rows: 0, columns: [] };
+let plan: Plan | null = null;
 let latest = 0;
-
-/** A column to group or order by: a key column, or a measured one. */
-function keyColumn(name: string): KeyColumn | null {
-  const k = keys.get(name);
-  if (k) return k;
-  const m = measured.get(name);
-  return m ? { name, dtype: m.dtype, values: m.values } : null;
-}
 
 self.onmessage = (e: MessageEvent<Request>) => {
   const m = e.data;
-  if (m.kind === "data") {
-    measured.clear();
-    keys.clear();
-    for (const c of m.measured) measured.set(c.name, c);
-    for (const k of m.keys) keys.set(k.name, k);
-    return;
-  }
-  if (m.kind === "keys") {
-    for (const k of m.keys) keys.set(k.name, k);
+  if (m.kind === "data" || m.kind === "more") {
+    data = m.kind === "data" ? { rows: m.rows, columns: m.columns } : { ...data, columns: [...data.columns.filter((c) => !m.columns.some((x) => x.name === c.name)), ...m.columns] };
+    try {
+      const next = planOf(data);
+      // Columns added later keep the shape first found, so the settings made on it still hold.
+      plan = plan && m.kind === "more" ? { roles: next.roles, shape: plan.shape } : next;
+      self.postMessage({ kind: "plan", plan });
+    } catch (err) {
+      self.postMessage({ kind: "plan", error: err instanceof Error ? err.message : String(err) });
+    }
     return;
   }
   latest = m.id;
-  const { exclude, ...options } = m.options;
-  const columns: Input[] = [...measured.values()].filter((c) => !exclude.includes(c.name)).map((c) => ({ name: c.name, values: c.values }));
-  // The time column is checked like any other value (a date ninety years
-  // off is worth finding), whether or not it is a measured column.
-  const time = options.time ? keyColumn(options.time) : null;
-  if (time && !columns.some((c) => c.name === time.name) && !exclude.includes(time.name) && !time.labels) columns.push({ name: time.name, values: time.values });
-  const keyList = [...options.within, ...(options.time ? [options.time] : [])].map(keyColumn).filter((k): k is KeyColumn => !!k);
-  // Rows are equal in full only if every column is here, and none left out.
-  const opts = { ...options, wholeRows: m.wholeRows && exclude.length === 0 };
+  const times = new Set(plan!.roles.filter((r) => r.role === "time").map((r) => r.name));
   try {
     const t0 = performance.now();
-    // Whole rows: every key column too, not only those grouping or ordering.
-    const first = analyseValues(columns, opts.wholeRows ? [...keyList, ...[...keys.values()].filter((k) => !keyList.includes(k))] : keyList, opts);
-    self.postMessage({ kind: "values", id: m.id, ok: true, analysis: forWindow(first), ms: performance.now() - t0 });
+    const { first, checked, issues } = examineValues(data, plan!, m.options);
+    self.postMessage({ kind: "values", id: m.id, ok: true, analysis: finish(first, issues, times), ms: performance.now() - t0 });
     // Let a newer run, already waiting, go first.
     setTimeout(() => {
       if (m.id !== latest) return;
       try {
         const t1 = performance.now();
-        const done = analyseObservations(first, columns, opts);
-        self.postMessage({ kind: "observations", id: m.id, ok: true, analysis: forWindow(done), ms: performance.now() - t1 });
+        const done = analyseObservations(first, checked, m.options);
+        self.postMessage({ kind: "observations", id: m.id, ok: true, analysis: finish(done, issues, times), ms: performance.now() - t1 });
       } catch (err) {
         self.postMessage({ kind: "observations", id: m.id, ok: false, error: err instanceof Error ? err.message : String(err) });
       }

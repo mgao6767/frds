@@ -3,23 +3,25 @@
 // same results and the same settings.
 
 import type { ColumnData, DatasetContext } from "../../../../src/plugins/types.ts";
-import type { Analysis, KeyColumn, Level } from "./analyse.ts";
-import { guessGroup, looksLikeIdentifier } from "./cells.ts";
+import type { Level } from "./analyse.ts";
+import type { Examined, Plan } from "./examine.ts";
+import type { InColumn, Role } from "./plan.ts";
 
-/** Values read at most, so a wide or long file stays within memory. */
+/** Values read at most, so a wide or long file stays within memory; a text value counts as four. */
 const BUDGET = 20_000_000;
+const TEXT_COST = 4;
+/** Text columns read at most at first; others are read when chosen as keys. */
+const MOST_TEXT = 60;
 /** Blocks of rows read from across a file too large to read whole, when it can find them directly. */
 const BLOCKS = 8;
 
 const NUMERIC = /^(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT|UTINYINT|USMALLINT|UINTEGER|UBIGINT|FLOAT|DOUBLE|REAL|DECIMAL.*|DATE|TIMESTAMP.*|BOOLEAN)$/i;
-const TEXT_ID = /^(gvkey|cusip\d*|ncusip|ticker|tic|cik|isin|sedol|ric|firm|company|conm|name|.*_?id|.*code|country|industry|sector|region|exchange|currency)$/i;
-const TIME_NAME = /^(date|datadate|month|ym|yyyymm|year|fyear|fyr|period|quarter|qtr|time|t|week|day)$/i;
 
 export interface ColumnInfo {
   name: string;
   dtype: string;
-  /** measure: checked; key: groups rows; time: orders them; text: other text, read when chosen. */
-  role: "measure" | "key" | "time" | "text";
+  /** What the column holds, once worked out; "unread" for text not read (yet). */
+  role: Role | "unread";
 }
 
 export interface Settings {
@@ -42,7 +44,9 @@ export interface State {
   columns: ColumnInfo[];
   guessed: { within: string[]; time: string | null };
   settings: Settings;
-  analysis: Analysis | null;
+  analysis: Examined | null;
+  /** What the dataset is, once worked out. */
+  plan: Plan | null;
   ms: { values: number; observations: number };
   /** What a view asked the page to show: a filter and a list, with a number that changes each time. */
   focus: { filter: Record<string, unknown>; tab: string; nonce: number } | null;
@@ -55,7 +59,6 @@ export class Session {
   private listeners = new Set<Listener>();
   private worker: Worker | null = null;
   private run = 0;
-  private loadedKeys = new Set<string>();
   private refs = 0;
   private closing: ReturnType<typeof setTimeout> | null = null;
 
@@ -67,7 +70,7 @@ export class Session {
     const columns: ColumnInfo[] = ds.columns.map((c) => ({
       name: c.name,
       dtype: c.dtype,
-      role: /DATE|TIME/i.test(c.dtype) ? "time" : NUMERIC.test(c.dtype) ? "measure" : TEXT_ID.test(c.name) ? "key" : "text",
+      role: /DATE|TIME/i.test(c.dtype) ? "time" : NUMERIC.test(c.dtype) ? "measure" : "unread",
     }));
     this.state = {
       phase: "reading",
@@ -78,6 +81,7 @@ export class Session {
       guessed: { within: [], time: null },
       settings: { within: [], time: null, level: "balanced", exclude: [] },
       analysis: null,
+      plan: null,
       ms: { values: 0, observations: 0 },
       focus: null,
     };
@@ -111,45 +115,33 @@ export class Session {
   private async start() {
     const ds = this.ctx.dataset;
     const cols = this.state.columns;
-    const numeric = cols.filter((c) => c.role === "measure" || c.role === "time");
-    const textKeys = cols.filter((c) => c.role === "key");
-    const wanted = [...numeric, ...textKeys];
-    if (numeric.length === 0) {
+    const numeric = cols.filter((c) => c.role !== "unread");
+    const text = cols.filter((c) => c.role === "unread").slice(0, MOST_TEXT);
+    if (numeric.length + text.length === 0) {
       this.set({ phase: "error", error: "no-numbers" });
       return;
     }
-    const rows = Math.max(1, Math.min(ds.rowCount, Math.floor(BUDGET / wanted.length)));
+    const rows = Math.max(1, Math.min(ds.rowCount, Math.floor(BUDGET / (numeric.length + TEXT_COST * text.length))));
     this.rowLimit = rows;
-    const data = await this.read(wanted.map((c) => c.name), rows);
-
-    // Whole numbers that are identifiers or codes group rows; they are not measured.
-    for (const c of cols) {
-      if (c.role === "measure" && looksLikeIdentifier(c.name, c.dtype, data.numbers[c.name], data.rows)) c.role = "key";
-    }
-    const measured = cols
-      .filter((c) => c.role === "measure" || c.role === "time")
-      .map((c) => ({ name: c.name, dtype: c.dtype, values: data.numbers[c.name] }));
-    const keys: KeyColumn[] = [];
-    for (const c of cols.filter((c) => c.role === "key")) {
-      if (data.numbers[c.name]) keys.push({ name: c.name, dtype: c.dtype, values: data.numbers[c.name] });
-      else if (data.texts[c.name]) keys.push(codeText(c.name, c.dtype, data.texts[c.name]));
-    }
-    for (const k of keys) this.loadedKeys.add(k.name);
-
-    const within = guessGroup(keys.filter((k) => !/DATE|TIME/i.test(k.dtype)).map((k) => ({ name: k.name, keys: k.values })));
-    const time =
-      cols.find((c) => c.role === "time")?.name ??
-      cols.find((c) => TIME_NAME.test(c.name) && (c.role === "measure" || c.role === "key"))?.name ??
-      null;
-    const guessed = { within: within ? [within] : [], time };
+    const data = await this.read([...numeric, ...text].map((c) => c.name), rows);
+    for (const c of text) this.loaded.add(c.name);
+    const columns = this.columnsOf(data, [...numeric, ...text]);
 
     this.worker = await startWorker(this.ctx);
-    // Moved, not copied: the window needs neither again.
-    const transfer = new Set<ArrayBuffer>([...measured.map((m) => m.values.buffer as ArrayBuffer), ...keys.map((k) => k.values.buffer as ArrayBuffer)]);
-    this.worker.postMessage({ kind: "data", measured, keys }, [...transfer]);
     this.worker.onmessage = (e) => this.received(e.data);
-    this.set({ rows: data.rows, blocks: this.starts.length, columns: [...cols], guessed, settings: { ...this.state.settings, within: guessed.within, time } });
-    this.analyse();
+    // Moved, not copied: the window needs the numbers no more.
+    this.worker.postMessage({ kind: "data", rows: data.rows, columns }, columns.filter((c) => c.numbers).map((c) => c.numbers!.buffer as ArrayBuffer));
+    this.set({ rows: data.rows, blocks: this.starts.length });
+  }
+
+  private loaded = new Set<string>();
+
+  private columnsOf(data: ColumnData, cols: ColumnInfo[]): InColumn[] {
+    return cols
+      .map((c): InColumn | null =>
+        data.numbers[c.name] ? { name: c.name, dtype: c.dtype, numbers: data.numbers[c.name] } : data.texts[c.name] ? { name: c.name, dtype: c.dtype, texts: data.texts[c.name] } : null,
+      )
+      .filter((c): c is InColumn => !!c);
   }
 
   private rowLimit = 0;
@@ -164,19 +156,23 @@ export class Session {
     const settings = { ...this.state.settings, ...patch };
     this.set({ settings });
     if (!this.worker) return;
-    // Text columns are read when first chosen as keys.
+    // Text columns not read at first are read when chosen as keys.
     const missing = [...settings.within, ...(settings.time ? [settings.time] : [])].filter(
-      (n) => !this.loadedKeys.has(n) && this.state.columns.find((c) => c.name === n)?.role === "text",
+      (n) => !this.loaded.has(n) && this.state.columns.find((c) => c.name === n)?.role === "unread",
     );
     if (missing.length) {
       this.set({ phase: "reading" });
       const data = await this.read(missing, this.rowLimit);
-      const keys = missing.map((n) => codeText(n, "VARCHAR", data.texts[n] ?? []));
-      for (const n of missing) this.loadedKeys.add(n);
-      this.worker.postMessage({ kind: "keys", keys }, keys.map((k) => k.values.buffer as ArrayBuffer));
+      for (const n of missing) this.loaded.add(n);
+      this.pendingRun = true;
+      this.worker.postMessage({ kind: "more", columns: this.columnsOf(data, this.state.columns.filter((c) => missing.includes(c.name))) });
+      return;
     }
     this.analyse();
   }
+
+  /** A run waiting for the worker to take in more columns. */
+  private pendingRun = false;
 
   /** Where each block read starts, in the file's rows, and how long it is. */
   private starts: [number, number][] = [[0, Infinity]];
@@ -231,51 +227,57 @@ export class Session {
   private rowOf: Float64Array | null = null;
 
   /** Findings with the file's row numbers. */
-  private inFile(a: Analysis): Analysis {
+  private inFile(a: Examined): Examined {
     const map = this.rowOf;
     if (!map) return a;
     const r = (i: number) => map[i];
-    const sets = (x: Analysis["repeatedKeys"]) => x && { ...x, examples: x.examples.map((s) => s.map(r)) };
+    const sets = (x: Examined["repeatedKeys"]) => x && { ...x, examples: x.examples.map((s) => s.map(r)) };
     return {
       ...a,
       values: a.values.map((f) => ({ ...f, row: r(f.row) })),
       observations: a.observations && a.observations.map((o) => ({ ...o, row: r(o.row) })),
       repeatedKeys: sets(a.repeatedKeys),
       repeatedRows: sets(a.repeatedRows),
+      issues: a.issues.map((i) => ({ ...i, rows: i.rows.map(r) })),
     };
   }
 
   private analyse() {
     this.run++;
     this.set({ phase: "checking" });
-    const wholeRows = this.state.columns.every((c) => c.role !== "text" || this.loadedKeys.has(c.name));
-    this.worker!.postMessage({ kind: "run", id: this.run, options: this.state.settings, wholeRows });
+    // Rows equal in every column read are copies only if every column was read.
+    const wholeRows = this.state.columns.every((c) => c.role !== "unread" || this.loaded.has(c.name));
+    this.worker!.postMessage({ kind: "run", id: this.run, options: { ...this.state.settings, wholeRows } });
   }
 
-  private received(m: { kind: "values" | "observations"; id: number; ok: boolean; analysis?: Analysis; error?: string; ms: number }) {
+  private received(m: { kind: "plan" | "values" | "observations"; id: number; ok: boolean; plan?: Plan; analysis?: Examined; error?: string; ms: number }) {
+    if (m.kind === "plan") {
+      if (!m.plan) return this.set({ phase: "error", error: m.error });
+      const role = new Map(m.plan.roles.map((r) => [r.name, r.role]));
+      const columns = this.state.columns.map((c) => ({ ...c, role: role.get(c.name) ?? c.role }));
+      if (this.state.plan === null) {
+        // The first time: settings from what the dataset is.
+        const s = m.plan.shape;
+        // Rows compared within their entity, wherever one repeats on several rows.
+        const within = s.entity ? [s.entity] : [];
+        const guessed = { within, time: s.time };
+        this.set({ plan: m.plan, columns, guessed, settings: { ...this.state.settings, within, time: s.time } });
+        this.analyse();
+      } else {
+        this.set({ plan: m.plan, columns });
+        if (this.pendingRun) {
+          this.pendingRun = false;
+          this.analyse();
+        }
+      }
+      return;
+    }
     if (m.id !== this.run) return;
     if (!m.ok && m.kind === "observations") return this.set({ phase: "done", rowsError: m.error });
     if (!m.ok) return this.set({ phase: "error", error: m.error });
     if (m.kind === "values") this.set({ phase: "rows", rowsError: undefined, analysis: this.inFile(m.analysis!), ms: { values: m.ms, observations: 0 } });
     else this.set({ phase: "done", analysis: this.inFile(m.analysis!), ms: { ...this.state.ms, observations: m.ms } });
   }
-}
-
-/** Text as codes, with the text of each code. */
-function codeText(name: string, dtype: string, texts: (string | null)[]): KeyColumn {
-  const codes = new Map<string, number>();
-  const labels: string[] = [];
-  const values = Float64Array.from(texts, (s) => {
-    if (s === null) return NaN;
-    let c = codes.get(s);
-    if (c === undefined) {
-      c = labels.length;
-      codes.set(s, c);
-      labels.push(s);
-    }
-    return c;
-  });
-  return { name, dtype, values, labels };
 }
 
 async function startWorker(ctx: DatasetContext): Promise<Worker> {
@@ -291,7 +293,8 @@ const sessions = new Map<string, Session>();
 
 /** The dataset's session, started by the first view to ask. */
 export function session(ctx: DatasetContext): Session {
-  const key = ctx.dataset.path.toLowerCase();
+  // A file changed on disk (other rows or columns) is a new session.
+  const key = `${ctx.dataset.path.toLowerCase()}|${ctx.dataset.rowCount}|${ctx.dataset.columns.map((c) => c.name).join(",")}`;
   let s = sessions.get(key);
   if (!s) {
     s = new Session(ctx, () => sessions.delete(key));

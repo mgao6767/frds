@@ -1,0 +1,226 @@
+// What the dataset is, and each issue, in words: English and Chinese.
+// Numbers and values come already formatted.
+
+import type { Frequency } from "./plan.ts";
+
+export interface Say {
+  // What the dataset is.
+  panel(freq: Frequency, entities: string, entity: string, periods: string, span: string): string;
+  balanced(entity: string, freq: Frequency, share: number | null): string;
+  series(freq: Frequency, periods: string, span: string): string;
+  events(rows: string, entities: string | null, entity: string | null, span: string): string;
+  crossSection(rows: string, key: string): string;
+  table(rows: string): string;
+  key(key: string): string;
+  noKey(repeats: string): string;
+  codes(k: number): string;
+  inRowsRead(read: string, total: string): string;
+
+  // Issues.
+  missingCode(count: string, value: string, column: string, low: string, high: string): string;
+  offScale(count: string, values: string, column: string, low: string, high: string): string;
+  textVariants(column: string, examples: string): string;
+  variant(main: string, others: string): string;
+  misspelt(column: string, examples: string): string;
+  looksLike(rare: string, count: string, common: string): string;
+  numbersAsText(column: string, others: string | null): string;
+  identical(column: string, other: string): string;
+  constant(column: string, value: string): string;
+  placeholderDate(count: string, column: string, date: string): string;
+  missingStretch(column: string, from: string, to: string, before: boolean, after: boolean): string;
+  mostlyMissing(column: string, share: string): string;
+  thinPeriods(list: string, typical: string, freq: Frequency): string;
+  gaps(entities: string, of: string, entity: string, count: string, freq: Frequency): string;
+  levelShift(column: string, from: string, ratio: string, units: boolean): string;
+  valuesSign(count: string, column: string): string;
+  valuesShift(count: string, column: string, ratios: string): string;
+  valuesSpike(count: string, column: string): string;
+  valuesPair(count: string, column: string, other: string): string;
+  valuesFar(count: string, column: string, group: string | null, isTime: boolean): string;
+  rows(count: string, group: string | null): string;
+  repeatedKeys(sets: string, key: string, rows: string): string;
+  keyShared(share: string, key: string): string;
+  repeatedRows(rows: string, sets: string): string;
+
+  // What to do next.
+  next: Record<string, (column: string, value: string) => string>;
+  copy: string;
+  copied: string;
+  showRows: string;
+  seeAll: string;
+  examples: string;
+  condition: string;
+  largeFilter: string;
+  issuesFound(k: number): string;
+  nothingStoodOut: string;
+}
+
+const freqEn: Record<Frequency, [string, string]> = {
+  day: ["daily", "days"],
+  week: ["weekly", "weeks"],
+  month: ["monthly", "months"],
+  quarter: ["quarterly", "quarters"],
+  year: ["yearly", "years"],
+  irregular: ["irregular", "periods"],
+};
+const freqZh: Record<Frequency, [string, string]> = {
+  day: ["日度", "天"],
+  week: ["周度", "周"],
+  month: ["月度", "个月"],
+  quarter: ["季度", "个季度"],
+  year: ["年度", "年"],
+  irregular: ["不规则", "期"],
+};
+const s = (k: string) => (k === "1" ? "" : "s");
+const is = (k: string) => (k === "1" ? "is" : "are");
+
+const en: Say = {
+  panel: (f, e, ent, p, span) => `A ${freqEn[f][0]} panel: ${e} ${ent} over ${p} ${freqEn[f][1]}, ${span}.`,
+  balanced: (ent, f, sh) => (sh !== null && sh >= 0.999 ? `Every ${ent} is in every ${freqEn[f][1].replace(/s$/, "")}.` : sh !== null ? `${Math.round(sh * 100)}% of ${ent} are in every ${freqEn[f][1].replace(/s$/, "")}.` : ""),
+  series: (f, p, span) => `A ${freqEn[f][0]} series: ${p} ${freqEn[f][1]}, ${span}.`,
+  events: (rows, e, ent, span) => (ent ? `Events at irregular times: ${rows} rows for ${e} ${ent}, ${span}.` : `${rows} rows at irregular times, ${span}.`),
+  crossSection: (rows, key) => `A cross-section: one row per ${key}, ${rows} rows.`,
+  table: (rows) => `A table of ${rows} rows.`,
+  key: (k) => `Each row is picked out by ${k}.`,
+  noKey: (rep) => `No few columns pick out a single row: ${rep} rows share theirs with another.`,
+  codes: (k) => `${k} columns hold coded answers.`,
+  inRowsRead: (r, t) => `Judged on ${r} of its ${t} rows.`,
+
+  missingCode: (c, v, col, lo, hi) => `${c} value${s(c)} of ${v} in ${col}, where the rest run from ${lo} to ${hi}: probably a code for missing.`,
+  offScale: (c, v, col, lo, hi) => `${c} answer${s(c)} of ${v} in ${col}, outside its scale of ${lo} to ${hi}.`,
+  textVariants: (col, ex) => `${col} has the same value written in more than one way: ${ex}.`,
+  variant: (main, others) => `“${main}” also as ${others}`,
+  misspelt: (col, ex) => `Rare values in ${col} that look like misspellings: ${ex}.`,
+  looksLike: (rare, c, common) => `“${rare}” (${c}) for “${common}”`,
+  numbersAsText: (col, others) => (others ? `${col} holds numbers stored as text, and some that are not numbers: ${others}.` : `${col} holds numbers stored as text.`),
+  identical: (col, other) => `${col} is identical to ${other} in every row.`,
+  constant: (col, v) => `${col} is ${v} in every row.`,
+  placeholderDate: (c, col, d) => `${c} date${s(c)} in ${col} ${is(c)} ${d}, a common placeholder for “unknown”.`,
+  missingStretch: (col, from, to, before, after) =>
+    before ? `${col} is missing in every row until ${to}.` : after ? `${col} is missing in every row from ${from} on.` : `${col} is missing in every row from ${from} to ${to}.`,
+  mostlyMissing: (col, sh) => `${col} is missing in ${sh} of rows.`,
+  thinPeriods: (list, typ, f) => `Some ${freqEn[f][1]} have far fewer rows than the usual ${typ}: ${list}.`,
+  gaps: (e, of, ent, c, f) => `${e} of ${of} ${ent} have ${freqEn[f][1]} missing inside their span: ${c} in all.`,
+  levelShift: (col, from, r, units) => `From ${from}, ${col} is about ${r}${r.startsWith("1/") ? " of" : ""} what it was before${units ? ": a change of units?" : "."}`,
+  valuesSign: (c, col) => `${c} negative value${s(c)} in ${col}, which is almost never negative.`,
+  valuesShift: (c, col, r) => `${c} value${s(c)} in ${col} ${is(c)} about ${r} what is usual: a change of units?`,
+  valuesSpike: (c, col) => `${c} value${s(c)} in ${col} jump${c === "1" ? "s" : ""} away for one period and straight back.`,
+  valuesPair: (c, col, o) => `${c} value${s(c)} in ${col} ${is(c)} out of line with ${o}, which ${col} usually moves with.`,
+  valuesFar: (c, col, g, t) =>
+    t ? `${c} date${s(c)} in ${col} ${is(c)} far from all the others.` : g ? `${c} value${s(c)} in ${col} ${is(c)} far from ${c === "1" ? "its" : "their"} ${g}'s usual.` : `${c} value${s(c)} in ${col} ${is(c)} far outside the column's usual range.`,
+  rows: (c, g) => `${c} row${s(c)} ${c === "1" ? "doesn't" : "don't"} fit ${g ? `${c === "1" ? "its" : "their"} ${g}` : "the rest"} in several columns at once.`,
+  repeatedKeys: (sets, key, rows) => `${sets} ${key} combination${s(sets)} appear${sets === "1" ? "s" : ""} more than once (${rows} rows).`,
+  keyShared: (sh, key) => `${sh} of rows share their ${key} with another row: is a column missing from the key?`,
+  repeatedRows: (rows, sets) => `${rows} rows are exact copies of another (${sets} set${s(sets)}).`,
+
+  next: {
+    "missing-code": (c, v) => `If ${v} means missing, set it to missing in ${c} before analysing.`,
+    "off-scale": (c) => `Check how these answers in ${c} were coded.`,
+    "text-variants": (c) => `Make the spelling consistent (case, spaces) before grouping by ${c}.`,
+    misspelt: () => `Correct the spelling, or keep it if it is a category of its own.`,
+    "numbers-as-text": (c) => `Convert ${c} to numbers, deciding what the others mean.`,
+    identical: (c) => `${c} may be redundant.`,
+    constant: () => `It tells nothing apart; it may be safe to drop.`,
+    "placeholder-date": () => `Treat these dates as missing.`,
+    "missing-stretch": (c) => `Check whether ${c} was collected in that period.`,
+    "mostly-missing": () => `Check whether the column is worth keeping.`,
+    "thin-periods": () => `Check whether rows are missing for these periods.`,
+    gaps: () => `Check whether these periods were dropped, or never existed.`,
+    "level-shift": (c) => `Check whether the units or definition of ${c} changed then.`,
+    sign: () => `Check whether the sign carries a meaning (a code, a flag) or is an error.`,
+    shift: () => `Check the units of these values.`,
+    spike: () => `Compare each with the periods around it.`,
+    pair: () => `Check both columns in these rows.`,
+    far: () => `Look at these values in their rows.`,
+    rows: () => `Look at these rows as a whole.`,
+    "repeated-keys": () => `Remove or merge the copies, or add the column that tells them apart to the key.`,
+    "key-shared": () => `Add the column that tells these rows apart to the key.`,
+    "repeated-rows": () => `Drop the copies if they were entered twice.`,
+  },
+  copy: "Copy condition",
+  copied: "Copied",
+  showRows: "Show these rows",
+  seeAll: "See all",
+  examples: "Examples",
+  condition: "Condition",
+  largeFilter: "Filtering reads the whole file, which takes a while for a file this size.",
+  issuesFound: (k) => `${k} thing${k === 1 ? "" : "s"} to look at`,
+  nothingStoodOut: "Nothing stood out in what was checked.",
+};
+
+const zh: Say = {
+  panel: (f, e, ent, p, span) => `${freqZh[f][0]}面板数据：${e} 个 ${ent}，共 ${p} ${freqZh[f][1]}，${span}。`,
+  balanced: (ent, f, sh) => (sh !== null && sh >= 0.999 ? `每个 ${ent} 在每${freqZh[f][1].replace(/^个/, "")}都有数据。` : sh !== null ? `${Math.round(sh * 100)}% 的 ${ent} 在每${freqZh[f][1].replace(/^个/, "")}都有数据。` : ""),
+  series: (f, p, span) => `${freqZh[f][0]}时间序列：共 ${p} ${freqZh[f][1]}，${span}。`,
+  events: (rows, e, ent, span) => (ent ? `时间不规则的事件数据：${e} 个 ${ent}，共 ${rows} 行，${span}。` : `时间不规则的 ${rows} 行数据，${span}。`),
+  crossSection: (rows, key) => `截面数据：每个 ${key} 一行，共 ${rows} 行。`,
+  table: (rows) => `共 ${rows} 行的表。`,
+  key: (k) => `每一行由 ${k} 唯一确定。`,
+  noKey: (rep) => `没有少数几列能唯一确定一行：${rep} 行与其他行相同。`,
+  codes: (k) => `${k} 列为编码的回答。`,
+  inRowsRead: (r, t) => `依据全部 ${t} 行中的 ${r} 行判断。`,
+
+  missingCode: (c, v, col, lo, hi) => `${col} 中有 ${c} 个值为 ${v}，而其他值在 ${lo} 至 ${hi} 之间：很可能是缺失值的编码。`,
+  offScale: (c, v, col, lo, hi) => `${col} 中有 ${c} 个回答为 ${v}，超出其 ${lo} 至 ${hi} 的量表。`,
+  textVariants: (col, ex) => `${col} 中同一个值有多种写法：${ex}。`,
+  variant: (main, others) => `“${main}”也写作 ${others}`,
+  misspelt: (col, ex) => `${col} 中有疑似拼写错误的少见值：${ex}。`,
+  looksLike: (rare, c, common) => `“${rare}”（${c}）应为“${common}”`,
+  numbersAsText: (col, others) => (others ? `${col} 中的数字以文本存储，其中一些不是数字：${others}。` : `${col} 中的数字以文本存储。`),
+  identical: (col, other) => `${col} 与 ${other} 在每一行都相同。`,
+  constant: (col, v) => `${col} 在每一行都是 ${v}。`,
+  placeholderDate: (c, col, d) => `${col} 中有 ${c} 个日期为 ${d}，这是常见的“未知”占位日期。`,
+  missingStretch: (col, from, to, before, after) =>
+    before ? `${col} 在 ${to} 之前的每一行都缺失。` : after ? `${col} 自 ${from} 起的每一行都缺失。` : `${col} 在 ${from} 至 ${to} 的每一行都缺失。`,
+  mostlyMissing: (col, sh) => `${col} 在 ${sh} 的行中缺失。`,
+  thinPeriods: (list, typ, f) => `有些${freqZh[f][1].replace(/^个/, "")}的行数远少于通常的 ${typ}：${list}。`,
+  gaps: (e, of, ent, c, f) => `${of} 个 ${ent} 中有 ${e} 个在其时间范围内缺少某些${freqZh[f][1].replace(/^个/, "")}，共 ${c} 个。`,
+  levelShift: (col, from, r, units) => `自 ${from} 起，${col} 约为之前的 ${r}${units ? "：是否单位有变？" : "。"}`,
+  valuesSign: (c, col) => `${col} 中有 ${c} 个负值，而该列几乎从不为负。`,
+  valuesShift: (c, col, r) => `${col} 中有 ${c} 个值约为通常值的 ${r}：是否单位有误？`,
+  valuesSpike: (c, col) => `${col} 中有 ${c} 个值在某一期突然偏离，随后又立即恢复。`,
+  valuesPair: (c, col, o) => `${col} 中有 ${c} 个值与 ${o} 不一致，而两者通常同向变化。`,
+  valuesFar: (c, col, g, t) => (t ? `${col} 中有 ${c} 个日期远离其他所有日期。` : g ? `${col} 中有 ${c} 个值远离所属 ${g} 的通常值。` : `${col} 中有 ${c} 个值远超出通常范围。`),
+  rows: (c, g) => `${c} 行同时在多列上与${g ? `所属 ${g} ` : "其他行"}不符。`,
+  repeatedKeys: (sets, key, rows) => `${sets} 个 ${key} 组合出现不止一次（共 ${rows} 行）。`,
+  keyShared: (sh, key) => `${sh} 的行与其他行有相同的 ${key}：键是否缺少某一列？`,
+  repeatedRows: (rows, sets) => `${rows} 行与其他行完全相同（${sets} 组）。`,
+
+  next: {
+    "missing-code": (c, v) => `如果 ${v} 表示缺失，请在分析前将 ${c} 中的 ${v} 设为缺失。`,
+    "off-scale": (c) => `请检查 ${c} 中这些回答是如何编码的。`,
+    "text-variants": (c) => `按 ${c} 分组前，请统一写法（大小写、空格）。`,
+    misspelt: () => `请更正拼写；若它确是单独的类别，则保留。`,
+    "numbers-as-text": (c) => `将 ${c} 转为数字，并确定非数字的值表示什么。`,
+    identical: (c) => `${c} 可能是多余的。`,
+    constant: () => `它无法区分任何行，或可删除。`,
+    "placeholder-date": () => `请将这些日期视为缺失。`,
+    "missing-stretch": (c) => `请检查 ${c} 在该时期是否有采集。`,
+    "mostly-missing": () => `请考虑该列是否值得保留。`,
+    "thin-periods": () => `请检查这些时期是否缺少行。`,
+    gaps: () => `请检查这些时期是被删除了，还是本就不存在。`,
+    "level-shift": (c) => `请检查 ${c} 的单位或定义是否在那时有变。`,
+    sign: () => `请检查负号是否有特定含义（编码、标记），还是错误。`,
+    shift: () => `请检查这些值的单位。`,
+    spike: () => `请与前后各期比较。`,
+    pair: () => `请检查这些行中的两列。`,
+    far: () => `请在所在行中查看这些值。`,
+    rows: () => `请整体查看这些行。`,
+    "repeated-keys": () => `请删除或合并重复项，或将能区分它们的列加入键中。`,
+    "key-shared": () => `请将能区分这些行的列加入键中。`,
+    "repeated-rows": () => `若为重复录入，请删除副本。`,
+  },
+  copy: "复制条件",
+  copied: "已复制",
+  showRows: "显示这些行",
+  seeAll: "查看全部",
+  examples: "示例",
+  condition: "条件",
+  largeFilter: "筛选需读取整个文件，对这么大的文件需要一些时间。",
+  issuesFound: (k) => `${k} 处值得查看`,
+  nothingStoodOut: "在检查的范围内没有发现突出的地方。",
+};
+
+export function say(locale: string | undefined): Say {
+  return locale?.startsWith("zh") ? zh : en;
+}

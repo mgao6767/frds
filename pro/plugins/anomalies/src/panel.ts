@@ -3,7 +3,8 @@
 
 import type { DatasetContext, ViewerHandle } from "../../../../src/plugins/types.ts";
 import { session, type State } from "./session.ts";
-import { CSS, format, groupName, h, insights, observationWhat, reasonText, statusText, strengthTag, valueStrength } from "./ui.ts";
+import { CSS, ISSUE_CSS, describe, format, groupName, h, issueList, observationWhat, reasonText, statusText, strengthTag, valueStrength } from "./ui.ts";
+import { say as sayFor } from "./say.ts";
 import { words } from "./words.ts";
 
 const TOP_VALUES = 12;
@@ -11,13 +12,14 @@ const TOP_ROWS = 5;
 
 export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHandle {
   const w = words(ctx.locale);
+  const say = sayFor(ctx.locale);
   const s = session(ctx);
   const dtypes = new Map(ctx.dataset.columns.map((c) => [c.name, c.dtype]));
   const root = h("div", { class: "uv uv-panel" });
   const setTheme = (t: "light" | "dark") => root.classList.toggle("dark", t === "dark");
   setTheme(ctx.theme());
   const stopTheme = ctx.onThemeChange(setTheme);
-  element.replaceChildren(h("style", null, CSS), root);
+  element.replaceChildren(h("style", null, CSS + ISSUE_CSS), root);
   const page = (filter: Record<string, unknown> = {}, tab = "values") => {
     s.setFocus(filter, tab);
     ctx.openPage?.("analysis");
@@ -27,7 +29,13 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
     const a = st.analysis;
     const set = st.settings;
     const g = a?.grouping?.groups ? groupName(set) : null;
-    const head = h("div", { class: "uv-head" }, h("div", { class: "uv-status", role: "status" }, statusText(st, w)));
+    const lines = describe(st, say, ctx.locale);
+    const head = h(
+      "div",
+      { class: "uv-head" },
+      lines.length ? h("div", { class: "uv-summary" }, h("div", null, lines[0])) : null,
+      h("div", { class: "uv-status", role: "status" }, statusText(st, w)),
+    );
     const parts: Node[] = [head];
     if (st.phase === "error") return root.replaceChildren(...parts);
 
@@ -50,43 +58,32 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
       ),
     );
     if (a) {
-      const count = (n: number | null, label: string, tab: string) =>
-        h("button", { type: "button", class: "uv-count", title: w.openPage, onclick: () => page({}, tab) }, h("b", null, n === null ? w.pending : n.toLocaleString(ctx.locale)), h("span", null, label));
-      head.append(
+      // How many things to look at, by how likely each is a mistake.
+      const count = (k: 1 | 2 | 3) =>
         h(
-          "div",
-          { class: "uv-counts" },
-          count(a.valuesTotal, w.values, "values"),
-          count(a.observations ? a.observations.length : null, w.observations, "observations"),
-          count((a.repeatedKeys?.sets ?? 0) + (a.repeatedRows?.sets ?? 0), w.repeatedKeys, "repeats"),
-        ),
-      );
+          "button",
+          { type: "button", class: `uv-count w${k}`, title: w.openPage, onclick: () => page({}, "values") },
+          h("b", null, a.issues.filter((i) => i.weight === k).length.toLocaleString(ctx.locale)),
+          h("span", null, h("span", { class: `uv-dot w${k}` }), w.legend[k]),
+        );
+      head.append(h("div", { class: "uv-counts" }, count(3), count(2), count(1)));
     }
     if (ctx.openPage) head.append(h("button", { type: "button", class: "uv-secondary uv-open", onclick: () => page() }, `${w.openPage} ↗`));
     if (!a) return root.replaceChildren(...parts);
 
-    const list = insights(a, set, w).slice(0, 4);
-    parts.push(
-      h("div", { class: "uv-section" }, w.whereToLook),
-      ...(list.length
-        ? [h("div", { class: "uv-legend" }, ([3, 2, 1] as const).filter((k) => list.some((i) => i.weight === k)).map((k) => h("span", null, h("span", { class: `uv-dot w${k}` }), w.legend[k])))]
-        : []),
-      h(
-        "ul",
-        { class: "uv-insights" },
-        list.length
-          ? list.map((i) =>
-              h(
-                "li",
-                { class: "act", tabIndex: 0, title: w.openPage, onclick: () => page(i.filter ?? {}, i.tab ?? "values") },
-                h("span", { class: `uv-dot w${i.weight}` }),
-                h("span", null, i.text),
-                h("span", { class: "go", "aria-hidden": "true" }, "→"),
-              ),
-            )
-          : h("li", null, h("span", { class: "uv-dot ok" }), h("span", null, w.nothing)),
-      ),
-    );
+    // What to look at: the most pressing few, each opening the page at it.
+    const issues = a.issues.slice(0, 5);
+    parts.push(h("div", { class: "uv-section" }, issues.length ? say.issuesFound(a.issues.length) : w.whereToLook));
+    if (issues.length) {
+      parts.push(
+        h("div", { class: "uv-legend" }, ([3, 2, 1] as const).filter((k) => issues.some((i) => i.weight === k)).map((k) => h("span", null, h("span", { class: `uv-dot w${k}` }), w.legend[k]))),
+        h(
+          "div",
+          { class: "uv-pad" },
+          issueList(issues, { say, state: st, locale: ctx.locale, show: (row, column) => ctx.showCell(row, column), select: (_, index) => page({ index }, "issue") }),
+        ),
+      );
+    } else parts.push(h("div", { class: "uv-pad uv-muted" }, say.nothingStoodOut));
 
     if (a.values.length) {
       parts.push(

@@ -1,15 +1,18 @@
-// The page of its own: every setting, an overview, where to look, and the
-// full lists.
+// The page of its own: what the dataset is, what to look at (each issue
+// with what to do, examples and a condition), every setting, where findings
+// gather, and the full lists.
 
 import type { DatasetContext, ViewerHandle } from "../../../../src/plugins/types.ts";
 import type { Analysis, Level } from "./analyse.ts";
 import { session, type ColumnInfo, type State } from "./session.ts";
 import {
   CSS,
+  ISSUE_CSS,
+  describe,
   format,
   groupName,
   h,
-  insights,
+  issueList,
   matches,
   segmented,
   statusText,
@@ -20,12 +23,15 @@ import {
   type Filter,
 } from "./ui.ts";
 import { words } from "./words.ts";
+import { say as sayFor } from "./say.ts";
+import type { Issue } from "./checks.ts";
 
 type Tab = "values" | "observations" | "repeats";
 const PAGE = 100;
 
 export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHandle {
   const w = words(ctx.locale);
+  const say = sayFor(ctx.locale);
   const s = session(ctx);
   const dtypes = new Map(ctx.dataset.columns.map((c) => [c.name, c.dtype]));
   const fmt = (v: number, column: string) => format(v, dtypes.get(column) ?? "", ctx.locale);
@@ -36,24 +42,42 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
   let picking = false;
   let custom = false;
   let lastFocus = 0;
+  // Issues unfolded, for the analysis they belong to.
+  let openIssues = new Set<number>();
+  let openFor: unknown = null;
+  let scrollTo: number | null = null;
 
   const root = h("div", { class: "uv uv-page" });
   const setTheme = (t: "light" | "dark") => root.classList.toggle("dark", t === "dark");
   setTheme(ctx.theme());
   const stopTheme = ctx.onThemeChange(setTheme);
-  element.replaceChildren(h("style", null, CSS), root);
+  element.replaceChildren(h("style", null, CSS + ISSUE_CSS), root);
 
   const render = (st: State) => {
     if (st.focus && st.focus.nonce !== lastFocus) {
       lastFocus = st.focus.nonce;
-      filter = st.focus.filter as Filter;
-      tab = st.focus.tab as Tab;
-      shown = PAGE;
+      if (st.focus.tab === "issue") {
+        // An issue chosen in the narrow tab: unfold it here.
+        const k = Number(st.focus.filter.index);
+        openIssues = new Set([k]);
+        openFor = st.analysis;
+        scrollTo = k;
+      } else {
+        filter = st.focus.filter as Filter;
+        tab = st.focus.tab as Tab;
+        shown = PAGE;
+      }
     }
+    if (st.analysis !== openFor && openFor !== null && st.analysis && st.analysis.issues.length !== (openFor as { issues: unknown[] }).issues?.length) openIssues = new Set();
+    openFor = st.analysis;
     const scroll = element.closest(".dataset-page-host")?.scrollTop ?? 0;
     root.replaceChildren(...build(st));
     const host = element.closest(".dataset-page-host");
     if (host) host.scrollTop = scroll;
+    if (scrollTo !== null) {
+      root.querySelectorAll(".uv-issue")[scrollTo]?.scrollIntoView({ block: "center" });
+      scrollTo = null;
+    }
   };
   const again = () => render(s.state);
   // The groups' name, when rows were grouped: a key of tiny groups compares with the column.
@@ -61,14 +85,52 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
 
   const build = (st: State): Node[] => {
     const a = st.analysis;
+    const lines = describe(st, say, ctx.locale);
     const out: Node[] = [
-      h("div", null, h("h1", null, w.title, h("span", { class: "uv-muted" }, ctx.dataset.name)), h("div", { class: "uv-status", role: "status" }, statusText(st, w))),
+      h(
+        "div",
+        { class: "uv-top" },
+        h("h1", null, w.title, h("span", { class: "uv-muted" }, ctx.dataset.name)),
+        lines.length ? h("div", { class: "uv-summary" }, h("div", { class: "lead" }, lines[0]), lines.length > 1 ? h("div", { class: "more" }, lines.slice(1).join(" ")) : null) : null,
+        h("div", { class: "uv-status", role: "status" }, statusText(st, w)),
+      ),
     ];
     if (st.phase === "error") return out;
+    if (a) out.push(issuesCard(st, a));
     out.push(controls(st));
     if (!a) return out;
     out.push(overview(a), whereToLook(st, a), lists(st, a));
     return out;
+  };
+
+  // --- What to look at ----------------------------------------------------------
+
+  const issuesCard = (st: State, a: NonNullable<State["analysis"]>): HTMLElement => {
+    const issues = a.issues;
+    const weights = issues.map((i) => i.weight);
+    return h(
+      "section",
+      { class: "uv-card uv-look" },
+      h("h2", null, issues.length ? say.issuesFound(issues.length) : w.whereToLook),
+      issues.length ? legend(weights) : null,
+      issues.length
+        ? issueList(issues, {
+            say,
+            state: st,
+            locale: ctx.locale,
+            open: openIssues,
+            show: (row, column) => ctx.showCell(row, column),
+            filter: ctx.filterRows ? (c) => ctx.filterRows!(c) : undefined,
+            drill: (i: Issue) => {
+              tab = i.drill!.tab;
+              filter = (i.drill!.filter ?? {}) as Filter;
+              shown = PAGE;
+              again();
+              root.querySelector(".uv-tabs")?.scrollIntoView({ block: "start" });
+            },
+          })
+        : h("ul", { class: "uv-insights" }, h("li", null, h("span", { class: "uv-dot ok" }), h("span", null, say.nothingStoodOut))),
+    );
   };
 
   // --- Settings ---------------------------------------------------------------
@@ -89,7 +151,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
     }, w.compareWith);
 
     const keyChoices = (exclude: string[]) => {
-      const order: ColumnInfo["role"][] = ["key", "time", "text", "measure"];
+      const order: ColumnInfo["role"][] = ["id", "category", "code", "time", "text", "unread", "measure"];
       return st.columns.filter((c) => !exclude.includes(c.name)).sort((x, y) => order.indexOf(x.role) - order.indexOf(y.role));
     };
     const chips =
@@ -121,7 +183,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
       { "aria-label": w.timeOrder, onchange: (e: Event) => s.change({ time: (e.target as HTMLSelectElement).value || null }) },
       h("option", { value: "", selected: !set.time }, w.noOrder),
       st.columns
-        .filter((c) => c.role === "time" || c.role === "measure" || c.role === "key")
+        .filter((c) => c.role === "time" || c.role === "measure" || c.role === "id" || c.role === "code")
         .sort((x, y) => (x.role === "time" ? 0 : 1) - (y.role === "time" ? 0 : 1))
         .map((c) => h("option", { value: c.name, selected: c.name === set.time }, c.name)),
     );
@@ -205,29 +267,8 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
     );
   };
 
+  /** Where value findings gather: by column, and by group. */
   const whereToLook = (st: State, a: Analysis): HTMLElement => {
-    const list = insights(a, st.settings, w);
-    const ins = h(
-      "section",
-      { class: "uv-card" },
-      h("h2", null, w.whereToLook),
-      list.length ? legend(list.map((i) => i.weight)) : null,
-      list.length
-        ? h(
-            "ul",
-            { class: "uv-insights" },
-            list.map((i) =>
-              h(
-                "li",
-                { class: "act", tabIndex: 0, onclick: () => ((filter = i.filter ?? {}), (tab = i.tab ?? "values"), (shown = PAGE), again()) },
-                h("span", { class: `uv-dot w${i.weight}` }),
-                h("span", null, i.text),
-                h("span", { class: "go", "aria-hidden": "true" }, "→"),
-              ),
-            ),
-          )
-        : h("ul", { class: "uv-insights" }, h("li", null, h("span", { class: "uv-dot ok" }), h("span", null, w.nothing))),
-    );
     const bars = (title: string, rows: { key: string; label: string; n: number; on: boolean; pick: () => void }[]) => {
       const max = Math.max(1, ...rows.map((r) => r.n));
       return h(
@@ -274,7 +315,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
           })),
         )
       : null;
-    return h("div", { class: "uv-two" }, ins, byCol, byGroup);
+    return h("div", { class: `uv-two${byGroup ? "" : " one"}` }, byCol, byGroup);
   };
 
   // --- Lists ------------------------------------------------------------------

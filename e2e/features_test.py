@@ -110,9 +110,10 @@ def main(exe, scratch):
 
     # A small panel with one value a thousand times its firm's usual, for frds Pro.
     with open(os.path.join(shared, "outliers.csv"), "w") as f:
-        f.write("firm,month,size\n")
+        f.write("firm,month,size,staff\n")
         for i in range(400):
-            f.write(f"{i % 8},{i // 8},{(1000 if i == 123 else 1) * (10 + i % 8 + (i * 7919 % 13) / 10)}\n")
+            staff = -99 if i in (40, 90, 140, 190, 240) else 20 + (i * 31 % 17)
+            f.write(f"{i % 8},{i // 8},{(1000 if i == 123 else 1) * (10 + i % 8 + (i * 7919 % 13) / 10)},{staff}\n")
 
     # A dataset panel from a plugin, installed as a user would.
     shutil.copytree(os.path.join(HERE, "plugins", "test.columns"), os.path.join(data, "plugins", "test.columns"))
@@ -574,23 +575,23 @@ def licence(app, demo, pro):
         tree_click(app, "raw")
         app.wait(f"!!{row('crsp_msf.csv')}")
     tree_click(app, "crsp_msf.csv", double=True)
-    tab = f"[...({body}?.querySelectorAll('.side-tabs button') || [])].find(b => b.innerText === 'Unusual values')"
-    c("after a reload the dataset has its Unusual values tab", app.wait(f"!!{tab}", 30))
+    tab = f"[...({body}?.querySelectorAll('.side-tabs button') || [])].find(b => b.innerText === 'Data check')"
+    c("after a reload the dataset has its Data check tab", app.wait(f"!!{tab}", 30))
     app.js(f"{tab}.click()")
     c("which checks the data", app.wait(f"/Checked \d+ column/.test({body}.querySelector('.uv-status')?.innerText || '') && !/…/.test({body}.querySelector('.uv-status').innerText)", 60))
-    c("and says where to look", app.wait(f"{body}.querySelectorAll('.uv-insights li').length > 0", 10))
+    c("and says what the dataset is, and what to look at", app.wait(f"!!{body}.querySelector('.uv-summary') && ({body}.querySelectorAll('.uv-issue').length > 0 || /Nothing stood out/.test({body}.innerText))", 10))
 
     # The page of its own: a tab named for the dataset, sharing the tab's analysis.
     app.js(f"{body}.querySelector('.uv-open').click()")
     page = "document.querySelector('.tab-body:not([hidden]) .uv-page')"
-    c("the full analysis opens in a tab of its own", app.wait(f"!!{page}?.querySelector('.uv-stats')", 20) and active_tab(app) == "Unusual values · crsp_msf.csv")
+    c("the full analysis opens in a tab of its own", app.wait(f"!!{page}?.querySelector('.uv-stats')", 20) and active_tab(app) == "Data check · crsp_msf.csv")
     c("with the settings: compare with, order, how many, columns", app.js(f"{page}.querySelectorAll('.uv-controls .uv-seg').length") == 2 and app.js(f"!!{page}.querySelector('.uv-controls select')"))
     app.js(f"[...{page}.querySelectorAll('.uv-controls .uv-seg')[0].querySelectorAll('button')].find(b => b.innerText === 'All rows').click()")
     c("comparing with all rows runs again", app.wait(f"/compared with its whole column/.test({page}.querySelector('.uv-controls').innerText) && !/…/.test({page}.querySelector('.uv-status').innerText)", 30))
 
     # On a panel with a planted value: found, explained, and shown in the grid.
     tree_click(app, "outliers.csv", double=True)
-    tab2 = f"[...({body}?.querySelectorAll('.side-tabs button') || [])].find(b => b.innerText === 'Unusual values')"
+    tab2 = f"[...({body}?.querySelectorAll('.side-tabs button') || [])].find(b => b.innerText === 'Data check')"
     app.wait(f"!!{tab2}", 30)
     app.js(f"{tab2}.click()")
     app.wait(f"!!{body}.querySelector('.uv-open')", 30)
@@ -603,6 +604,17 @@ def licence(app, demo, pro):
     app.js(f"{page}.querySelector('tbody tr').click()")
     c("and clicking it opens the dataset at its cell", app.wait(f"{body}?.querySelector('.grid-wrap')?.dataset.cell === '2,123'", 20) and active_tab(app) == "outliers.csv")
 
+    # An issue says what it is, unfolds into what to do, and shows its rows in the grid.
+    app.js("[...document.querySelectorAll('.tab .tab-title')].find(t => t.innerText === 'Data check · outliers.csv').click()")
+    app.wait(f"!!{page}?.querySelector('.uv-issue')", 20)
+    issue = f"[...{page}.querySelectorAll('.uv-issue')].find(li => /-99 in staff/.test(li.innerText))"
+    c("a code for missing is one issue", app.wait(f"!!{issue}", 10))
+    app.js(f"{issue}.querySelector('.uv-issue-head').click()")
+    c("which unfolds into what to do and a condition", app.wait(f"/set it to missing/.test({issue}.innerText) && {issue}.querySelector('code')?.innerText === '\"staff\" = -99'", 10))
+    app.js(f"[...{issue}.querySelectorAll('button')].find(b => b.innerText === 'Show these rows').click()")
+    c("and shows just those rows in the grid", app.wait(f"/5 of 400/.test({body}?.querySelector('.data-title')?.innerText || '')", 30) and active_tab(app) == "outliers.csv")
+    app.js(f"[...{body}.querySelectorAll('.filter-bar button')].find(b => b.innerText === 'Clear').click()")
+
     invoke(app, "remove_licence")
     p = anomalies()
     c("removing the key turns it off again", p is not None and not p["enabled"] and invoke(app, "licence_status")["licence"] is None)
@@ -613,7 +625,7 @@ def licence(app, demo, pro):
         app.wait(f"!!{row('crsp_msf.csv')}")
     tree_click(app, "crsp_msf.csv", double=True)
     app.wait(f"[...({body}?.querySelectorAll('.side-tabs button') || [])].some(b => b.innerText === 'Column test')", 30)
-    c("and after a reload the dataset has no Unusual values tab", not app.js(f"!!{tab}"))
+    c("and after a reload the dataset has no Data check tab", not app.js(f"!!{tab}"))
     # The page's tab, kept across the reload, now names only the file.
     app.js("[...document.querySelectorAll('.tab')].find(t => t.querySelector('.tab-title')?.innerText === 'crsp_msf.csv' && t.querySelector('.tab-glyph'))?.click()")
     c("a page tab kept from before says its plugin is not loaded", app.wait("!![...document.querySelectorAll('.dataset-page.empty-state')].some(e => /not loaded now/.test(e.innerText))", 10))

@@ -5,6 +5,9 @@ import type { Analysis, Observation, ValueFinding } from "./analyse.ts";
 import { VALUE_CUT } from "./analyse.ts";
 import type { Settings, State } from "./session.ts";
 import { times, type Words } from "./words.ts";
+import type { Issue } from "./checks.ts";
+import type { Shape } from "./plan.ts";
+import type { Say } from "./say.ts";
 
 type Child = Node | string | null | undefined | false;
 
@@ -87,12 +90,15 @@ export function usualText(f: ValueFinding, dtype: string, locale: string): strin
   }
 }
 
-export type Filter = { column?: string; group?: number; kind?: "shift" | "sign" | "spike" | "pair" };
+export type Filter = { column?: string; group?: number; kind?: "shift" | "sign" | "spike" | "pair" | "far" };
 
 export function matches(f: ValueFinding, filter: Filter): boolean {
   if (filter.column && f.column !== filter.column) return false;
   if (filter.group !== undefined && f.group !== filter.group) return false;
-  if (filter.kind === "shift") return (f.reason.kind === "group" || f.reason.kind === "spike") && f.reason.ratio !== null;
+  const shift = (f.reason.kind === "group" || f.reason.kind === "spike") && f.reason.ratio !== null;
+  if (filter.kind === "shift") return shift;
+  if (filter.kind === "far") return !shift && (f.reason.kind === "column" || f.reason.kind === "group");
+  if (filter.kind === "spike") return !shift && f.reason.kind === "spike";
   if (filter.kind) return f.reason.kind === filter.kind;
   return true;
 }
@@ -170,7 +176,9 @@ export function statusText(s: State, w: Words): string {
   if (s.phase === "error") return s.error === "no-numbers" ? w.noNumbers : w.failed(s.error ?? "");
   if (!a) return w.checking;
   const ms = s.ms.values + s.ms.observations;
-  const base = `${s.blocks > 1 ? w.checkedSpread(a.checked.length, a.rows, s.blocks, s.total) : w.checkedOf(a.checked.length, a.rows, s.total)} · ${w.seconds(ms / 1000)}`;
+  // Every column looked at: measurements, codes, text and times, not identifiers.
+  const looked = s.columns.filter((c) => c.role !== "id" && c.role !== "unread" && !s.settings.exclude.includes(c.name)).length;
+  const base = `${s.blocks > 1 ? w.checkedSpread(looked, a.rows, s.blocks, s.total) : w.checkedOf(looked, a.rows, s.total)} · ${w.seconds(ms / 1000)}`;
   return s.phase === "checking" ? w.checking : s.phase === "rows" ? `${base} · ${w.lookingAtRows}` : base;
 }
 
@@ -259,7 +267,8 @@ export const CSS = `
 .uv-panel .uv-count { background: var(--uv-card); border-radius: 7px; padding: 6px 8px; cursor: pointer; border: 1px solid transparent; min-width: 0; text-align: left; }
 .uv-panel .uv-count:hover { border-color: var(--border); }
 .uv-panel .uv-count b { display: block; font-size: 17px; line-height: 1.2; }
-.uv-panel .uv-count span { color: var(--muted); font-size: 11px; display: block; line-height: 1.25; }
+.uv-panel .uv-count > span { color: var(--muted); font-size: 11px; display: flex; gap: 4px; align-items: center; line-height: 1.25; }
+.uv-panel .uv-count .uv-dot { margin-top: 0; width: 6px; height: 6px; }
 .uv-panel .uv-compare { display: grid; gap: 4px; }
 .uv-panel .uv-compare select { width: 100%; }
 .uv-panel .uv-section { padding: 10px 10px 4px; font-weight: 600; display: flex; justify-content: space-between; align-items: baseline; }
@@ -267,6 +276,8 @@ export const CSS = `
 .uv-panel .uv-insights li { padding: 6px 8px; }
 .uv-panel .uv-secondary { width: 100%; }
 .uv-panel .uv-legend { padding: 0 10px; }
+.uv-panel .uv-pad { padding: 0 10px; }
+.uv-panel .uv-issue-head { padding: 6px 8px; }
 
 /* The page of its own. */
 .uv-page { max-width: 1240px; margin: 0 auto; padding: 22px 28px 40px; display: grid; gap: 18px; }
@@ -290,7 +301,9 @@ export const CSS = `
 .uv-page .uv-stat b.none { color: var(--muted); font-size: 18px; font-weight: 500; line-height: 1.6; }
 .uv-page .uv-stat .t { font-weight: 600; }
 .uv-page .uv-stat .s { color: var(--muted); font-size: 12px; }
-.uv-page .uv-two { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 12px; align-items: start; }
+.uv-page .uv-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.uv-page .uv-two.one { grid-template-columns: 1fr; }
+.uv-page .uv-top { display: grid; gap: 6px; }
 .uv-page .uv-bars { display: grid; gap: 3px; }
 .uv-page .uv-bar { display: grid; grid-template-columns: minmax(70px, 38%) 1fr max-content; gap: 8px; align-items: center; padding: 3px 6px; border-radius: 5px; cursor: pointer; border: 0; background: none; text-align: left; }
 .uv-page .uv-bar:hover, .uv-page .uv-bar.on { background: var(--bg-hover); }
@@ -322,4 +335,257 @@ export const CSS = `
 .uv-page .uv-more { margin-top: 10px; }
 .uv-page .uv-empty { padding: 18px 8px; color: var(--muted); }
 @media (max-width: 900px) { .uv-page .uv-stats { grid-template-columns: repeat(2, 1fr); } .uv-page .uv-two { grid-template-columns: 1fr; } }
+`;
+
+// --- What the dataset is, and issues -----------------------------------------
+
+
+const num = (x: number, locale: string) => x.toLocaleString(locale);
+
+/** A time value as people read it, at the dataset's frequency. */
+export function formatTime(v: number, dtype: string, freq: Shape["frequency"], locale: string): string {
+  if (!Number.isFinite(v)) return "—";
+  if (/^DATE$/i.test(dtype)) {
+    const d = new Date(v * 86_400_000).toISOString();
+    return freq === "month" || freq === "quarter" ? d.slice(0, 7) : freq === "year" ? d.slice(0, 4) : d.slice(0, 10);
+  }
+  if (/^TIMESTAMP/i.test(dtype)) return new Date(v * 1000).toISOString().slice(0, 10);
+  return format(v, dtype, locale);
+}
+
+/** One or two sentences on what the dataset is. */
+export function describe(s: State, say: Say, locale: string): string[] {
+  const p = s.plan;
+  if (!p) return [];
+  const sh = p.shape;
+  const n = (x: number) => num(x, locale);
+  const tdtype = sh.time ? (s.columns.find((c) => c.name === sh.time)?.dtype ?? "") : "";
+  const span = sh.span ? `${formatTime(sh.span[0], tdtype, sh.frequency, locale)} – ${formatTime(sh.span[1], tdtype, sh.frequency, locale)}` : "";
+  const out: string[] = [];
+  switch (sh.kind) {
+    case "panel":
+      out.push(say.panel(sh.frequency ?? "irregular", n(sh.entities), sh.entity ?? "", n(sh.periods), span));
+      if (sh.balanced !== null) out.push(say.balanced(sh.entity ?? "", sh.frequency ?? "irregular", sh.balanced));
+      break;
+    case "series":
+      out.push(say.series(sh.frequency ?? "irregular", n(sh.periods), span));
+      break;
+    case "events":
+      out.push(say.events(n(sh.rows), sh.entity ? n(sh.entities) : null, sh.entity, span));
+      break;
+    case "cross-section":
+      out.push(sh.key ? say.crossSection(n(sh.rows), sh.key.join(" + ")) : say.table(n(sh.rows)));
+      break;
+    default:
+      out.push(say.table(n(sh.rows)));
+  }
+  if (sh.key && sh.kind !== "cross-section" && sh.kind !== "panel" && sh.kind !== "series") out.push(say.key(sh.key.join(" + ")));
+  if (!sh.key) out.push(say.noKey(n(sh.keyRepeats)));
+  if (sh.codes >= 3) out.push(say.codes(sh.codes));
+  if (s.rows < s.total) out.push(say.inRowsRead(n(s.rows), n(s.total)));
+  return out.filter(Boolean);
+}
+
+/** Text in quotes, with spaces at either end made visible. */
+const quote = (x: string) => `“${x.replace(/^ +| +$/g, (m) => "␣".repeat(m.length))}”`;
+
+/** An issue in words. */
+export function issueText(i: Issue, say: Say, s: State, locale: string): string {
+  const n = (x: number) => num(x, locale);
+  const p = i.p as Record<string, any>;
+  const col = i.column ?? "";
+  const dtype = s.columns.find((c) => c.name === col)?.dtype ?? "";
+  const v = (x: number) => format(x, dtype, locale);
+  const freq = s.plan?.shape.frequency ?? null;
+  const t = (x: number, d = String(p.dtype ?? dtype)) => formatTime(x, d, freq, locale);
+  const g = s.analysis?.grouping?.groups ? groupName(s.settings) : null;
+  switch (i.kind) {
+    case "missing-code":
+      return say.missingCode(n(i.count), v(p.value), col, v(p.low), v(p.high));
+    case "off-scale":
+      return say.offScale(n(i.count), (p.values as number[]).map(v).join(", "), col, v(p.low), v(p.high));
+    case "text-variants":
+      return say.textVariants(
+        col,
+        (p.groups as [string, number][][])
+          .slice(0, 3)
+          .map((l) => say.variant(quote(l[0][0]).slice(1, -1), l.slice(1, 4).map(([x, k]) => `${quote(x)} (${n(k)})`).join(", ")))
+          .join("; "),
+      );
+    case "misspelt":
+      return say.misspelt(col, (p.pairs as [string, number, string, number][]).slice(0, 3).map(([a, k, b]) => say.looksLike(a, n(k), b)).join("; "));
+    case "numbers-as-text":
+      return say.numbersAsText(col, (p.others as string[]).length ? (p.others as string[]).map(quote).join(", ") : null);
+    case "identical":
+      return say.identical(col, String(p.other));
+    case "constant":
+      return say.constant(col, v(p.value));
+    case "placeholder-date":
+      return say.placeholderDate(n(i.count), col, String(p.date));
+    case "missing-stretch":
+      return say.missingStretch(col, t(p.from), t(p.to), !!p.before, !!p.after);
+    case "mostly-missing":
+      return say.mostlyMissing(col, `${Math.round(p.share * 100)}%`);
+    case "thin-periods":
+      return say.thinPeriods((p.periods as [number, number][]).map(([x, k]) => `${t(x)} (${n(k)})`).join(", ") + (p.more ? ` …` : ""), n(p.typical), p.frequency);
+    case "gaps":
+      return say.gaps(n(p.entities), n(p.of), col, n(i.count), p.frequency);
+    case "level-shift": {
+      const r = p.shift ?? p.ratio;
+      return say.levelShift(col, t(p.from), times(Number(r.toPrecision(2)), locale), !!p.shift);
+    }
+    case "values":
+      switch (p.reason) {
+        case "sign":
+          return say.valuesSign(n(i.count), col);
+        case "shift":
+          return say.valuesShift(n(i.count), col, (p.ratios as [number, number][]).slice(0, 3).map(([r, k]) => (p.ratios.length > 1 ? `${times(r, locale)} (${n(k)})` : times(r, locale))).join(", "));
+        case "spike":
+          return say.valuesSpike(n(i.count), col);
+        case "pair":
+          return say.valuesPair(n(i.count), col, String(p.other));
+        default:
+          return say.valuesFar(n(i.count), col, g, s.columns.find((c) => c.name === col)?.role === "time");
+      }
+    case "rows":
+      return say.rows(n(i.count), g);
+    case "repeated-keys":
+      return i.weight === 1 ? say.keyShared(`${Math.round(p.share * 100)}%`, (p.key as string[]).join(" + ")) : say.repeatedKeys(n(p.sets), (p.key as string[]).join(" + "), n(i.count));
+    case "repeated-rows":
+      return say.repeatedRows(n(i.count), n(p.sets));
+  }
+}
+
+/** What to do about an issue. */
+export function issueNext(i: Issue, say: Say, locale: string): string {
+  const p = i.p as Record<string, any>;
+  const key = i.kind === "values" ? String(p.reason) : i.kind === "repeated-keys" && i.weight === 1 ? "key-shared" : i.kind;
+  const f = say.next[key];
+  return f ? f(i.column ?? "", p.value !== undefined ? num(p.value, locale) : "") : "";
+}
+
+/** Put text on the clipboard, in a webview that may not allow the async way. */
+export async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const t = h("textarea", { style: { position: "fixed", opacity: "0" } }, text);
+    document.body.append(t);
+    t.select();
+    document.execCommand("copy");
+    t.remove();
+  }
+}
+
+export interface IssueListOptions {
+  say: Say;
+  state: State;
+  locale: string;
+  /** Show a row's cell in the grid. */
+  show(row: number, column?: string): void;
+  /** Open the full list behind an issue. */
+  drill?(i: Issue): void;
+  /** Filter the grid to the rows a condition picks out, where the host can. */
+  filter?(condition: string): void;
+  /** Issues open, by index; changed in place. */
+  open?: Set<number>;
+  /** When given, an item opens this instead of unfolding (the narrow tab). */
+  select?(i: Issue, index: number): void;
+}
+
+/** The issues as a list, most pressing first; each unfolds into what to do, examples and a condition. */
+export function issueList(issues: Issue[], o: IssueListOptions): HTMLElement {
+  const open = o.open ?? new Set<number>();
+  const list = h("ul", { class: "uv-issues" });
+  const draw = () => {
+    list.replaceChildren(
+      ...issues.map((i, k) => {
+        const isOpen = open.has(k) && !o.select;
+        const head = h(
+          "button",
+          {
+            type: "button",
+            class: "uv-issue-head",
+            "aria-expanded": o.select ? null : String(isOpen),
+            onclick: () => {
+              if (o.select) return o.select(i, k);
+              if (open.has(k)) open.delete(k);
+              else open.add(k);
+              draw();
+            },
+          },
+          h("span", { class: `uv-dot w${i.weight}` }),
+          h("span", { class: "uv-issue-text" }, issueText(i, o.say, o.state, o.locale)),
+          h("span", { class: "go", "aria-hidden": "true" }, o.select ? "→" : isOpen ? "▾" : "▸"),
+        );
+        if (!isOpen) return h("li", { class: "uv-issue" }, head);
+        const next = issueNext(i, o.say, o.locale);
+        const examples = [...new Set(i.rows)].slice(0, 12);
+        const large = o.state.total > 2_000_000;
+        return h(
+          "li",
+          { class: "uv-issue open" },
+          head,
+          h(
+            "div",
+            { class: "uv-issue-body" },
+            next ? h("div", { class: "uv-next" }, next) : null,
+            examples.length
+              ? h(
+                  "div",
+                  { class: "uv-examples" },
+                  h("span", { class: "uv-muted" }, `${o.say.examples}:`),
+                  examples.map((r) => h("button", { type: "button", class: "uv-rowlink", title: o.state.columns.length ? "" : "", onclick: () => o.show(r, i.column) }, (r + 1).toLocaleString(o.locale))),
+                )
+              : null,
+            i.condition
+              ? h(
+                  "div",
+                  { class: "uv-cond" },
+                  h("code", null, i.condition),
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      class: "uv-secondary small",
+                      onclick: async (e: Event) => {
+                        await copyText(i.condition!);
+                        (e.target as HTMLElement).textContent = o.say.copied;
+                      },
+                    },
+                    o.say.copy,
+                  ),
+                  o.filter ? h("button", { type: "button", class: "uv-secondary small", title: large ? o.say.largeFilter : null, onclick: () => o.filter!(i.condition!) }, o.say.showRows) : null,
+                )
+              : null,
+            i.drill && o.drill ? h("button", { type: "button", class: "uv-link", onclick: () => o.drill!(i) }, `${o.say.seeAll} →`) : null,
+          ),
+        );
+      }),
+    );
+  };
+  draw();
+  return list;
+}
+
+export const ISSUE_CSS = `
+.uv .uv-summary { display: grid; gap: 2px; line-height: 1.45; }
+.uv .uv-summary .lead { font-size: 15px; color: var(--fg); }
+.uv .uv-summary .more { color: var(--muted); }
+.uv .uv-issues { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.uv .uv-issue { border-radius: 8px; background: var(--uv-card); border: 1px solid transparent; }
+.uv .uv-issue.open { border-color: var(--border); background: var(--bg); }
+.uv .uv-issue-head { display: flex; gap: 9px; align-items: flex-start; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; cursor: pointer; line-height: 1.4; }
+.uv .uv-issue-head:hover { background: var(--bg-hover); border-radius: 8px; }
+.uv .uv-issue-head .go { margin-left: auto; color: var(--accent); padding-left: 8px; }
+.uv .uv-issue-text { flex: 1; min-width: 0; }
+.uv .uv-issue-body { padding: 2px 12px 12px 27px; display: grid; gap: 8px; }
+.uv .uv-next { color: var(--fg); }
+.uv .uv-next::before { content: "→ "; color: var(--accent); }
+.uv .uv-examples { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.uv .uv-rowlink { border: 1px solid var(--border); background: var(--bg); border-radius: 5px; padding: 1px 7px; cursor: pointer; color: var(--accent); font-variant-numeric: tabular-nums; }
+.uv .uv-rowlink:hover { border-color: var(--accent); }
+.uv .uv-cond { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.uv .uv-cond code { font-family: var(--mono, monospace); background: var(--uv-card); border-radius: 5px; padding: 3px 7px; overflow-wrap: anywhere; max-width: 100%; }
+.uv .uv-secondary.small { padding: 2px 9px; font-weight: 500; font-size: 12px; }
 `;
