@@ -438,7 +438,9 @@ fn run(tell: Tell, engine: &Arc<Engine>, check: &Check, req: &Request, whole: bo
     let times = times_of(&plan);
     let map = sample.row_of.clone();
     let e = stream.result(&examined, settings.options.level(), &|r| map.as_ref().map_or(r, |m| m[r]), &times);
-    tell("whole", json!({ "analysis": e, "seconds": started.elapsed().as_secs_f64(), "together": together, "split": stream.split }));
+    // What the file is, counted over every row: entities, periods, how balanced.
+    let shape = stream.shape(&plan.shape);
+    tell("whole", json!({ "analysis": e, "seconds": started.elapsed().as_secs_f64(), "together": together, "split": stream.split, "shape": shape }));
     *check.whole.lock().unwrap() = Some(Whole { stream, sample: examined, times });
     Ok(())
 }
@@ -499,6 +501,7 @@ mod tests {
                 "whole" => {
                     println!("{:>6.1}s every row checked ({:.1}s), together {}, split {}", t.elapsed().as_secs_f64(), v["seconds"].as_f64().unwrap_or(0.0), v["together"], v["split"]);
                     println!("   series with findings: {}", v["analysis"]["byGroup"].as_array().map_or(0, |a| a.len()));
+                    println!("   whole file: {} entities, {} periods, balanced {}, grouping {}", v["shape"]["entities"], v["shape"]["periods"], v["shape"]["balanced"], v["analysis"]["grouping"]);
                     for i in v["analysis"]["issues"].as_array().unwrap() {
                         println!("   w{} {} {} {} {}", i["weight"], i["kind"], i["column"].as_str().unwrap_or(""), i["p"]["reason"].as_str().unwrap_or(""), i["count"]);
                         if std::env::var("FRDS_PRO_SHOW").is_ok() && i["weight"] == 3 {

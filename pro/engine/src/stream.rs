@@ -358,7 +358,15 @@ struct Part {
     repeated_rows: Option<Repeats>,
     /// The series (entities) findings are in, by label, with their rows; a finding's `group` is its place here.
     series: IndexMap<String, usize>,
+    /// What the file is, over every row: its entities in order (each with how many
+    /// periods it has), each series' rows, and the times seen (None past a million).
+    entities: Vec<(u64, usize)>,
+    series_rows: Vec<usize>,
+    times: Option<HashSet<u64>>,
 }
+
+/// Times kept to count periods; past this many, the sample's count stands.
+const MOST_TIMES: usize = 1_000_000;
 
 fn add_repeats(had: Option<Repeats>, r: Repeats) -> Repeats {
     let mut base = had.unwrap_or(Repeats { key: r.key.clone(), ..Default::default() });
@@ -385,6 +393,24 @@ impl Part {
     /// Another part, of later rows, added on.
     fn merge(&mut self, o: Part) {
         self.rows += o.rows;
+        // An entity cut between batches is one entity, with the periods of the larger part.
+        let mut more = o.entities.into_iter();
+        if let (Some(last), Some(next)) = (self.entities.last_mut(), more.as_slice().first().copied()) {
+            if last.0 == next.0 {
+                last.1 = last.1.max(next.1);
+                more.next();
+            }
+        }
+        self.entities.extend(more);
+        self.series_rows.extend(o.series_rows);
+        self.times = match (self.times.take(), o.times) {
+            (Some(mut a), Some(b)) if a.len() + b.len() <= MOST_TIMES * 2 => {
+                a.extend(b);
+                (a.len() <= MOST_TIMES).then_some(a)
+            }
+            (None, b) if self.rows == o.rows => b,
+            _ => None,
+        };
         // The later part's series, numbered among all so far: a series split across batches adds up.
         let place: Vec<i64> = o
             .series
@@ -796,6 +822,32 @@ fn take(sh: &Shared, mut b: Batch) -> Part {
     for g in group_codes.iter().flatten().filter(|g| !g.is_nan()) {
         *rows_in.entry(*g as i64).or_insert(0) += 1;
     }
+    // What the file is: each series' rows, the times, and each entity's periods.
+    part.series_rows = rows_in.values().copied().collect();
+    let time = opts.time.as_ref().and_then(|t| b.columns.iter().find(|c| &c.name == t)).and_then(|c| c.numbers());
+    if let Some(tv) = time {
+        part.times = Some(tv.iter().filter(|x| x.is_finite()).map(|x| x.to_bits()).collect());
+    }
+    if let Some(e) = keys_of.first() {
+        let mut k = 0;
+        while k < n {
+            let id = e.values[k];
+            let mut j = k;
+            let mut periods: HashSet<u64> = HashSet::new();
+            while j < n && num_key(e.values[j]) == num_key(id) {
+                if let Some(tv) = time {
+                    if tv[j].is_finite() {
+                        periods.insert(tv[j].to_bits());
+                    }
+                }
+                j += 1;
+            }
+            if !id.is_nan() {
+                part.entities.push((num_key(id), periods.len()));
+            }
+            k = j;
+        }
+    }
     // Text arrives as codes, whose words the main thread holds: a code is kept marked and told in words at the end.
     let coded: Vec<bool> = keys_of.iter().map(|k| b.columns.iter().any(|c| c.name == k.name && matches!(c.values, Values::Codes(_)))).collect();
     let mut local: HashMap<i64, i64> = HashMap::new();
@@ -858,6 +910,38 @@ fn repeats_of(columns: &[Column], n: usize) -> (Repeats, Vec<bool>) {
 }
 
 impl Stream {
+    /// How rows were grouped, over every row: series of MIN_GROUP rows or more, their typical size, and the rows in smaller ones.
+    fn grouping(&self) -> Option<crate::analyse::Grouping> {
+        let within = &self.shared.settings.options.within;
+        if within.is_empty() || !self.shared.cal.contiguous || self.total.series_rows.is_empty() {
+            return None;
+        }
+        let min = crate::analyse::MIN_GROUP;
+        let mut big: Vec<usize> = self.total.series_rows.iter().copied().filter(|&r| r >= min).collect();
+        big.sort_unstable();
+        let ungrouped = self.total.series_rows.iter().filter(|&&r| r < min).sum();
+        Some(crate::analyse::Grouping { within: within.clone(), groups: big.len(), typical: big.get(big.len() / 2).copied().unwrap_or(0), ungrouped })
+    }
+
+    /// What the file is, from every row: its rows, entities, periods and how balanced, where one pass could count them.
+    pub fn shape(&self, base: &crate::plan::Shape) -> crate::plan::Shape {
+        let mut s = base.clone();
+        s.rows = self.total.rows;
+        if !self.shared.cal.contiguous || self.total.entities.is_empty() {
+            return s;
+        }
+        s.entities = self.total.entities.len();
+        if let Some(times) = &self.total.times {
+            let within = |x: f64| s.span.is_none_or(|(a, b)| x >= a && x <= b);
+            s.periods = times.iter().filter(|&&b| within(f64::from_bits(b))).count();
+            let full = self.total.entities.iter().filter(|e| e.1 as f64 >= s.periods as f64 * 0.98).count();
+            s.balanced = Some(full as f64 / s.entities as f64);
+        } else {
+            s.balanced = None;
+        }
+        s
+    }
+
     /// What was found, at `level`: every row's checks, with the sample's for
     /// what one pass cannot give (its rows mapped to the file by `row_of`).
     pub fn result(&self, sample: &Examined, level: Level, row_of: &dyn Fn(usize) -> usize, times: &HashSet<String>) -> Examined {
@@ -986,7 +1070,7 @@ impl Stream {
         let analysis = Analysis {
             rows: total,
             checked: sh.calib.keys().cloned().collect(),
-            grouping: s.grouping.clone(),
+            grouping: self.grouping().or_else(|| s.grouping.clone()),
             values_total: values.len(),
             values,
             observations: s.observations.as_ref().map(|o| {

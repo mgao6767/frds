@@ -217,7 +217,12 @@ export class Session {
         this.set(
           e.level
             ? { analysis: e.analysis as Examined }
-            : { analysis: e.analysis as Examined, whole: { phase: "done", seconds: Number(e.seconds), together: !!e.together } },
+            : {
+                analysis: e.analysis as Examined,
+                whole: { phase: "done", seconds: Number(e.seconds), together: !!e.together },
+                // What the file is, as every row has it rather than the sample.
+                ...(e.shape && this.state.plan ? { plan: { ...this.state.plan, shape: e.shape as Plan["shape"] } } : {}),
+              },
         );
         return;
       case "error": {

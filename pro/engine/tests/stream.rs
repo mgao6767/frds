@@ -174,3 +174,34 @@ fn where_findings_gather_is_told_by_series_after_every_row_too() {
     let f = parts.analysis.values.iter().find(|f| f.group >= 0).unwrap();
     assert_eq!(parts.analysis.group_labels.get(&f.group).map(String::as_str), top(&whole).as_ref().map(|t| t.0.as_str()));
 }
+
+#[test]
+fn what_the_file_is_is_counted_over_every_row() {
+    let d = contracts();
+    let plan = plan_of(&d);
+    let s = settings(&plan);
+    let pool = std::sync::Arc::new(rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap());
+    let mut st = Stream::new(plan.clone(), s.clone(), calibrate(&d, &plan, &s), 100_000, 6, Some(pool));
+    let mut a = 0;
+    while a < d.rows {
+        let b = (a + 500).min(d.rows);
+        let cols = d
+            .columns
+            .iter()
+            .map(|c| Column {
+                name: c.name.clone(),
+                dtype: c.dtype.clone(),
+                values: match &c.values {
+                    Values::Numbers(v) => Values::Numbers(v[a..b].to_vec()),
+                    Values::Texts(t) => Values::Texts(t[a..b].to_vec()),
+                    Values::Codes(c) => Values::Codes(c[a..b].to_vec()),
+                },
+            })
+            .collect();
+        st.add(cols, vec![]);
+        a = b;
+    }
+    st.flush();
+    let shape = st.shape(&plan.shape);
+    assert_eq!((shape.rows, shape.entities, shape.periods, shape.balanced), (d.rows, 150, 60, Some(1.0)));
+}
