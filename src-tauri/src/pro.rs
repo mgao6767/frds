@@ -506,6 +506,7 @@ mod tests {
                         println!("   w{} {} {} {} {}", i["weight"], i["kind"], i["column"].as_str().unwrap_or(""), i["p"]["reason"].as_str().unwrap_or(""), i["count"]);
                         if std::env::var("FRDS_PRO_SHOW").is_ok() && i["weight"] == 3 {
                             println!("     rows {}", i["rows"]);
+                            println!("     top {}", i["p"]["top"]);
                         }
                     }
                 }
