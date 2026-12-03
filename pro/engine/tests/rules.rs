@@ -385,3 +385,40 @@ fn a_period_with_twice_its_rows_is_told() {
     assert_eq!(c[0].p["periods"][0][0], 30.0);
     assert!(issues(&monthly(false)).iter().all(|i| i.kind != "crowded-periods"));
 }
+
+/// Yearly to 1999, quarterly from 2000: told with the date it changes.
+#[test]
+fn a_change_of_frequency_is_told_with_its_date() {
+    use frds_pro_engine::checks::days_from_civil;
+    let mut r = Rng(61);
+    let mut dates: Vec<f64> = (1980..2000).map(|y| days_from_civil(y, 12, 31) as f64).collect();
+    for y in 2000..2011 {
+        for m in [3, 6, 9, 12] {
+            dates.push(days_from_civil(y, m, if m == 6 || m == 9 { 30 } else { 31 }) as f64);
+        }
+    }
+    let v: Vec<f64> = dates.iter().map(|_| 100.0 + r.next() * 10.0).collect();
+    let d = Data { rows: v.len(), columns: vec![num("datadate", "DATE", dates.clone()), num("sales", "DOUBLE", v)] };
+    let found = issues(&d);
+    let f = found.iter().find(|i| i.kind == "frequency-change").expect("a change of frequency");
+    assert_eq!((f.p["before"].as_str(), f.p["after"].as_str(), f.p["from"].as_f64()), (Some("year"), Some("quarter"), Some(days_from_civil(2000, 3, 31) as f64)));
+    // All yearly: nothing to tell.
+    let d = Data { rows: 20, columns: vec![num("datadate", "DATE", dates[..20].to_vec()), num("sales", "DOUBLE", vec![1.0; 20])] };
+    assert!(issues(&d).iter().all(|i| i.kind != "frequency-change"));
+}
+
+/// One firm's rows in reverse: told for context, as lags need rows in time order.
+#[test]
+fn rows_out_of_time_order_are_told() {
+    let mut d = monthly(false);
+    if let Values::Numbers(m) = &mut d.columns[1].values {
+        m[100..150].reverse();
+    }
+    let found = issues(&d);
+    let o = found.iter().find(|i| i.kind == "out-of-order").expect("out of order");
+    assert_eq!((o.count, o.weight), (49, 1));
+    let s = Settings { options: Options { within: vec!["permno".into()], time: Some("month".into()), level: Some(Level::Balanced), ..Default::default() }, exclude: vec![], sampled: false, whole_rows: true };
+    let (_, e) = streamed(&d, &s);
+    assert_eq!(e.issues.iter().find(|i| i.kind == "out-of-order").map(|i| i.count), Some(49));
+    assert!(issues(&monthly(false)).iter().all(|i| i.kind != "out-of-order"));
+}

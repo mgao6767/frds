@@ -1158,3 +1158,80 @@ pub fn carried_forward(columns: &[(&str, &[f64])], order: &[usize], series: Opti
         })
         .collect()
 }
+
+/// The step of a gap between dates, in days, as a frequency: day, week, month, quarter or year.
+fn step_of(days: f64) -> Option<&'static str> {
+    match days {
+        d if (0.5..=1.5).contains(&d) => Some("day"),
+        d if (6.0..=8.0).contains(&d) => Some("week"),
+        d if (27.0..=32.0).contains(&d) => Some("month"),
+        d if (88.0..=93.0).contains(&d) => Some("quarter"),
+        d if (360.0..=370.0).contains(&d) => Some("year"),
+        _ => None,
+    }
+}
+
+/// Dates that step at one frequency, then at another from some date on (yearly, then
+/// quarterly): told with the date it changes. `times` are the distinct times, sorted.
+pub fn frequency_change(name: &str, dtype: &str, times: &[f64]) -> Option<Issue> {
+    let d = dtype.to_ascii_uppercase();
+    if !(d.starts_with("DATE") || d.starts_with("TIMESTAMP")) || times.len() < 16 {
+        return None;
+    }
+    let per_day = if d.starts_with("TIMESTAMP") { 86_400.0 } else { 1.0 };
+    let steps: Vec<Option<&str>> = times.windows(2).map(|w| step_of((w[1] - w[0]) / per_day)).collect();
+    // Business days step by one day, or three over a weekend: both days.
+    let steps: Vec<Option<&str>> = times.windows(2).zip(steps).map(|(w, s)| if s.is_none() && (2.5..=3.5).contains(&((w[1] - w[0]) / per_day)) { Some("day") } else { s }).collect();
+    let n = steps.len();
+    // The cut where the steps before are mostly one kind and those after mostly another.
+    let mut best: Option<(usize, &str, &str, f64)> = None;
+    for cut in 6..n.saturating_sub(5) {
+        let mode = |s: &[Option<&'static str>]| -> Option<(&'static str, f64)> {
+            let mut c: HashMap<&str, usize> = HashMap::new();
+            for x in s.iter().flatten() {
+                *c.entry(x).or_insert(0) += 1;
+            }
+            c.into_iter().max_by_key(|e| e.1).map(|(k, v)| (k, v as f64 / s.len() as f64))
+        };
+        let (Some((a, fa)), Some((b, fb))) = (mode(&steps[..cut]), mode(&steps[cut..])) else { continue };
+        if a != b && fa >= 0.9 && fb >= 0.9 && best.is_none_or(|x| fa.min(fb) > x.3) {
+            best = Some((cut, a, b, fa.min(fb)));
+        }
+    }
+    let (cut, before, after, _) = best?;
+    // The first date one step of the new kind after the last of the old.
+    let from = times[cut + 1];
+    Some(Issue::new("frequency-change", 2, Some(name), n - cut, vec![], json!({ "from": from, "before": before, "after": after, "dtype": dtype })).when(format!("{} >= {}", q(name), time_literal(from, dtype))))
+}
+
+/// Rows of an entity whose times run backwards from the row before: a file not sorted by time within entity.
+/// Only steps back beside another (a block reversed, rows shuffled): one wrong date makes a lone step
+/// back, and is told as a date far from the rest. Times outside `span` are left out.
+pub fn out_of_order(name: &str, time: &[f64], entity: Option<&[f64]>, span: Option<(f64, f64)>) -> Option<Issue> {
+    let ok = |x: f64| x.is_finite() && span.is_none_or(|(a, b)| x >= a && x <= b);
+    // Each step from the last time in span in the same series: (row, back?, new series?).
+    let mut steps: Vec<(usize, bool)> = Vec::new();
+    let mut last: Option<usize> = None;
+    for i in 0..time.len() {
+        if !ok(time[i]) {
+            continue;
+        }
+        match last.filter(|&j| entity.is_none_or(|e| e[i] == e[j])) {
+            Some(j) => steps.push((i, time[i] < time[j])),
+            None => steps.push((i, false)),
+        }
+        last = Some(i);
+    }
+    let mut back = 0usize;
+    let mut rows = Vec::new();
+    for k in 0..steps.len() {
+        let beside = (k > 0 && steps[k - 1].1) || (k + 1 < steps.len() && steps[k + 1].1);
+        if steps[k].1 && beside {
+            back += 1;
+            if rows.len() < 5 {
+                rows.push(steps[k].0);
+            }
+        }
+    }
+    (back > 0).then(|| Issue::new("out-of-order", 1, Some(name), back, rows, json!({})))
+}

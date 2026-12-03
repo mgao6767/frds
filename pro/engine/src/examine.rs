@@ -182,6 +182,12 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
     if let Some(t) = series {
         let cols: Vec<(&str, &[f64])> = measured_values.iter().map(|(n, v)| (n.as_str(), v.as_slice())).collect();
         issues.extend(level_shifts(&cols, t, span, entity.as_deref()));
+        // The dates' own steps: a frequency that changes from some date on.
+        let mut distinct: Vec<f64> = t.2.iter().copied().filter(|x| x.is_finite() && span.is_none_or(|(a, b)| *x >= a && *x <= b)).collect();
+        distinct.sort_by(|a, b| a.total_cmp(b));
+        distinct.dedup();
+        issues.extend(crate::checks::frequency_change(t.0, t.1, &distinct));
+        issues.extend(crate::checks::out_of_order(t.0, t.2, entity.as_deref(), span));
         // Values held still: in series order, where time steps regularly.
         if plan.shape.frequency.is_some_and(|f| f != crate::plan::Frequency::Irregular) {
             let ids: Option<Vec<u64>> = entity.as_deref().map(|e| e.iter().map(|x| x.to_bits()).collect());
@@ -279,7 +285,7 @@ pub fn value_issues(values: &[ValueFinding], times: &HashSet<String>) -> Vec<Iss
             Some(&column),
             fs.len(),
             fs.iter().take(50).map(|f| f.finding.row).collect(),
-            json!({ "reason": kind, "ratios": ratios, "other": other, "top": fs[0], "flagged": fs.iter().map(|f| f.finding.value).filter(|x| x.is_finite()).sum::<f64>(), "flaggedSquares": fs.iter().map(|f| f.finding.value).filter(|x| x.is_finite()).map(|x| x * x).sum::<f64>() }),
+            json!({ "reason": kind, "ratios": ratios, "other": other, "top": fs[0], "flagged": fs.iter().map(|f| f.finding.value).filter(|x| x.is_finite()).sum::<f64>(), "flaggedSquares": fs.iter().map(|f| f.finding.value).filter(|x| x.is_finite()).map(|x| x * x).sum::<f64>(), "series": fs.iter().filter(|f| f.group >= 0).map(|f| f.group).collect::<HashSet<i64>>().len() }),
         );
         if kind == "sign" {
             issue = issue.when(format!("{} < 0", q(&column)));

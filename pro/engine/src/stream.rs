@@ -396,6 +396,9 @@ struct Part {
     held: IndexMap<String, crate::checks::Held>,
     /// Each order the sample found, over these rows: in the calibration's order.
     orders: Vec<crate::checks::Rule>,
+    /// Rows whose time runs back from the row before, in the same series; the first few.
+    backwards: usize,
+    back_rows: Vec<usize>,
 }
 
 /// A 64-bit value mixed so that each bit of it reaches every bit of the result (the splitmix64 finalizer).
@@ -519,6 +522,9 @@ impl Part {
         for (k, h) in o.held {
             self.held.entry(k).or_default().merge(h);
         }
+        self.backwards += o.backwards;
+        let room = 5usize.saturating_sub(self.back_rows.len());
+        self.back_rows.extend(o.back_rows.into_iter().take(room));
         if self.orders.is_empty() {
             self.orders = o.orders;
         } else {
@@ -998,11 +1004,21 @@ fn take(sh: &Shared, mut b: Batch) -> Part {
     // What the file is: each series' rows, the times, and each entity's periods.
     part.series_rows = rows_in.values().copied().collect();
     let time = opts.time.as_ref().and_then(|t| b.columns.iter().find(|c| &c.name == t)).and_then(|c| c.numbers());
+    // Each row's series by its key's values, the same in every batch (where each series' rows are together).
+    let together = contiguous || opts.within.is_empty();
+    let ids: Option<Vec<u64>> = (together && !keys_of.is_empty()).then(|| (0..n).map(|i| keys_of.iter().fold(0u64, |h, k| mix(h ^ k.values[i].to_bits()))).collect());
+    let series = ids.as_deref();
+    if let (true, Some(tv)) = (together, time) {
+        // Times running back within a series, in the file's own order.
+        let span = if opts.time == sh.plan.shape.time { sh.plan.shape.span } else { None };
+        let g: Option<Vec<f64>> = series.map(|s| s.iter().map(|&h| f64::from_bits(h & 0x7fef_ffff_ffff_ffff)).collect());
+        if let Some(i) = crate::checks::out_of_order("", tv, g.as_deref(), span) {
+            part.backwards = i.count;
+            part.back_rows = i.rows.iter().map(|r| start + r).collect();
+        }
+    }
     // Values held still, each series in time order (a series is within one batch, or in parts if longer).
     if let (true, Some(tv)) = (spikes, time) {
-        // Each row's series by its key's values, the same in every batch.
-        let ids: Option<Vec<u64>> = (!keys_of.is_empty()).then(|| (0..n).map(|i| keys_of.iter().fold(0u64, |h, k| mix(h ^ k.values[i].to_bits()))).collect());
-        let series = ids.as_deref();
         let order = crate::checks::series_order(n, tv, series);
         for c in inputs.iter().filter(|c| Some(c.name) != opts.time.as_deref() && sh.role.get(c.name) == Some(&Role::Measure)) {
             part.held.entry(c.name.to_string()).or_default().add(c.values, &order, series, |r| start + r);
@@ -1295,6 +1311,19 @@ impl Stream {
             issues.extend(found);
             held
         });
+        // Times running back within a series, over every row; and the dates' own steps.
+        if let Some(t) = sh.settings.options.time.as_deref() {
+            if self.total.backwards > 0 {
+                issues.push(Issue::new("out-of-order", 1, Some(t), self.total.backwards, self.total.back_rows.clone(), json!({})));
+            }
+            if let Some(times) = &self.total.times {
+                let span = sh.plan.shape.span;
+                let mut d: Vec<f64> = times.iter().map(|&b| f64::from_bits(b)).filter(|x| span.is_none_or(|(a, b)| *x >= a && *x <= b)).collect();
+                d.sort_by(|a, b| a.total_cmp(b));
+                let dtype = sh.plan.roles.iter().find(|r| r.name == t).map_or("", |r| r.dtype.as_str());
+                issues.extend(crate::checks::frequency_change(t, dtype, &d));
+            }
+        }
         // Values held still, over every row where each series' rows are together.
         for (name, h) in &self.total.held {
             issues.extend(h.issue(name));

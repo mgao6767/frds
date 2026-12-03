@@ -192,6 +192,13 @@ def main(exe, scratch):
             for m in range(50):
                 f.write(f"{10000 + k},{30 if m == 31 else m},{10 + k + (k * 7 + m * 3) % 10 / 10}\n")
 
+    # Yearly to 1999, quarterly from 2000, written newest first.
+    dates = [datetime.date(y, 12, 31) for y in range(1980, 2000)] + [datetime.date(y, m, 30 if m in (6, 9) else 31) for y in range(2000, 2011) for m in (3, 6, 9, 12)]
+    with open(os.path.join(shared, "mixed_freq.csv"), "w") as f:
+        f.write("datadate,sales\n")
+        for k, d in enumerate(reversed(dates)):
+            f.write(f"{d},{100 + (k * 37) % 23}\n")
+
     # A dataset panel from a plugin, installed as a user would.
     shutil.copytree(os.path.join(HERE, "plugins", "test.columns"), os.path.join(data, "plugins", "test.columns"))
 
@@ -849,6 +856,10 @@ def licence(app, demo, pro):
     c("a remembered column the file no longer has does not stop the check", app.wait(f"/of every row/.test({body}.querySelector('.uv-status')?.innerText || '') && !/Could not/.test({body}.innerText)", 30))
     found = every_row("table_copies.csv")
     c("an issue marked fine that has grown is shown again, saying so", any(x.startswith("4 rows are exact copies") for x in found) and app.js(f"[...{body}.querySelectorAll('.uv-issue')].some(li => /more than the 1 marked fine/.test(li.innerText))"))
+    found = every_row("mixed_freq.csv")
+    c("yearly dates turning quarterly are told, with when", any(re.search(r"datadate steps by year until 2000-03(-31)?, then by quarter", x) for x in found))
+    c("and rows written newest first are said not to be in time order", any("not in time order" in x for x in found))
+    c("and the file is described as a series of mixed frequency, not as quarters", app.js(f"/A mixed-frequency series: 64 dates/.test({body}.querySelector('.uv-summary')?.innerText || '')"))
     found = every_row("months.csv")
     c("a month with twice its rows, as if stamped with the wrong month, is told", any("far more rows than usual" in x and "2000-01" not in x for x in found))
     every_row("prices.parquet")

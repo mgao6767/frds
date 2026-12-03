@@ -438,13 +438,15 @@ export function describe(s: State, say: Say, locale: string): string[] {
   const tdtype = sh.time ? (s.columns.find((c) => c.name === sh.time)?.dtype ?? "") : "";
   const span = sh.span ? `${formatTime(sh.span[0], tdtype, sh.frequency, locale)} – ${formatTime(sh.span[1], tdtype, sh.frequency, locale)}` : "";
   const out: string[] = [];
+  // Dates at one frequency, then another: said so, not as the one most dates have.
+  const freq = s.analysis?.issues.some((i) => i.kind === "frequency-change") ? "mixed" : (sh.frequency ?? "irregular");
   switch (sh.kind) {
     case "panel":
-      out.push(say.panel(sh.frequency ?? "irregular", n(sh.entities), vn(sh.entity ?? ""), n(sh.periods), span));
+      out.push(say.panel(freq, n(sh.entities), vn(sh.entity ?? ""), n(sh.periods), span));
       if (sh.balanced !== null) out.push(say.balanced(vn(sh.entity ?? ""), sh.frequency ?? "irregular", sh.balanced));
       break;
     case "series":
-      out.push(say.series(sh.frequency ?? "irregular", n(sh.periods), span));
+      out.push(say.series(freq, n(sh.periods), span));
       break;
     case "events":
       out.push(say.events(n(sh.rows), sh.entity ? n(sh.entities) : null, sh.entity ? vn(sh.entity) : null, span));
@@ -611,6 +613,10 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
     }
     case "thin-periods":
       return say.thinPeriods((p.periods as [number, number, number][]).map(([x, k, of]) => say.rowsOf(t(x), n(k), n(of))).join(", ") + (p.more ? ` …` : ""), vn(p.entity ?? ""), p.frequency);
+    case "frequency-change":
+      return say.frequencyChange(col, say.stepNames[p.before] ?? p.before, say.stepNames[p.after] ?? p.after, t(p.from));
+    case "out-of-order":
+      return say.outOfOrder(n(i.count), col, g);
     case "crowded-periods":
       return say.crowdedPeriods((p.periods as [number, number, number][]).map(([x, k, of]) => say.rowsOver(t(x), n(k), n(of))).join(", ") + (p.more ? ` …` : ""), vn(p.entity ?? ""), p.frequency);
     case "gaps":
@@ -624,7 +630,9 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
       const mean = p.mean as [number, number] | undefined;
       const sd = p.sd as [number, number] | undefined;
       const r3 = (x: number) => v(Number(x.toPrecision(3)));
-      return mean ? `${said} ${say.meanMoves(col, r3(mean[0]), r3(mean[1]), sd ? [r3(sd[0]), r3(sd[1])] : null)}` : said;
+      // Where they are: in how many series, when more than one value.
+      const where = g && i.count > 1 && Number(p.series) > 0 && !(p.columns as string[] | undefined)?.length ? ` ${say.inSeries(n(Number(p.series)), g)}` : "";
+      return (mean ? `${said} ${say.meanMoves(col, r3(mean[0]), r3(mean[1]), sd ? [r3(sd[0]), r3(sd[1])] : null)}` : said) + where;
     }
     case "rows":
       return say.rows(n(i.count), g);

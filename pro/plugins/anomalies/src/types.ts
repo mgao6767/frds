@@ -3,7 +3,7 @@
 
 export type Role = "measure" | "code" | "id" | "time" | "category" | "text";
 export type Kind = "panel" | "series" | "events" | "cross-section" | "table";
-export type Frequency = "day" | "week" | "month" | "quarter" | "year" | "regular" | "irregular";
+export type Frequency = "day" | "week" | "month" | "quarter" | "year" | "regular" | "irregular" | "mixed";
 export type Level = "fewer" | "balanced" | "more";
 
 /** Value scores above this are listed, by level (1 is a column's own extremes). */
@@ -116,7 +116,9 @@ export type IssueKind =
   | "order"
   | "carried-forward"
   | "zeros-lost"
-  | "crowded-periods";
+  | "crowded-periods"
+  | "frequency-change"
+  | "out-of-order";
 
 export interface Issue {
   kind: IssueKind;
