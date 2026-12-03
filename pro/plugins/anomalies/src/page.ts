@@ -1,0 +1,409 @@
+// The page of its own: every setting, an overview, where to look, and the
+// full lists.
+
+import type { DatasetContext, ViewerHandle } from "../../../../src/plugins/types.ts";
+import type { Analysis, Level } from "./analyse.ts";
+import { session, type ColumnInfo, type State } from "./session.ts";
+import {
+  CSS,
+  format,
+  groupName,
+  h,
+  insights,
+  matches,
+  reasonText,
+  segmented,
+  statusText,
+  strengthBar,
+  usualText,
+  valueStrength,
+  type Filter,
+} from "./ui.ts";
+import { words } from "./words.ts";
+
+type Tab = "values" | "observations" | "repeats";
+const PAGE = 100;
+
+export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHandle {
+  const w = words(ctx.locale);
+  const s = session(ctx);
+  const dtypes = new Map(ctx.dataset.columns.map((c) => [c.name, c.dtype]));
+  const fmt = (v: number, column: string) => format(v, dtypes.get(column) ?? "", ctx.locale);
+
+  let tab: Tab = "values";
+  let filter: Filter = {};
+  let shown = PAGE;
+  let picking = false;
+  let custom = false;
+  let lastFocus = 0;
+
+  const root = h("div", { class: "uv uv-page" });
+  const setTheme = (t: "light" | "dark") => root.classList.toggle("dark", t === "dark");
+  setTheme(ctx.theme());
+  const stopTheme = ctx.onThemeChange(setTheme);
+  element.replaceChildren(h("style", null, CSS), root);
+
+  const render = (st: State) => {
+    if (st.focus && st.focus.nonce !== lastFocus) {
+      lastFocus = st.focus.nonce;
+      filter = st.focus.filter as Filter;
+      tab = st.focus.tab as Tab;
+      shown = PAGE;
+    }
+    const scroll = element.closest(".dataset-page-host")?.scrollTop ?? 0;
+    root.replaceChildren(...build(st));
+    const host = element.closest(".dataset-page-host");
+    if (host) host.scrollTop = scroll;
+  };
+  const again = () => render(s.state);
+
+  const build = (st: State): Node[] => {
+    const a = st.analysis;
+    const out: Node[] = [
+      h("div", null, h("h1", null, w.title, h("span", { class: "uv-muted" }, ctx.dataset.name)), h("div", { class: "uv-status", role: "status" }, statusText(st, w))),
+    ];
+    if (st.phase === "error") return out;
+    out.push(controls(st));
+    if (!a) return out;
+    out.push(overview(a), whereToLook(st, a), lists(st, a));
+    return out;
+  };
+
+  // --- Settings ---------------------------------------------------------------
+
+  const controls = (st: State): HTMLElement => {
+    const set = st.settings;
+    const guessed = st.guessed.within;
+    const same = (x: string[], y: string[]) => x.length === y.length && x.every((v, i) => v === y[i]);
+    const mode = set.within.length === 0 && !custom ? "all" : same(set.within, guessed) && guessed.length && !custom ? "guessed" : "custom";
+    const choices: { value: string; label: string; title?: string }[] = [{ value: "all", label: w.allRows }];
+    if (guessed.length) choices.push({ value: "guessed", label: w.sameAs(guessed) });
+    choices.push({ value: "custom", label: w.custom, title: w.chooseKey });
+    const compare = segmented(choices, mode, (v) => {
+      custom = v === "custom";
+      if (v === "all") s.change({ within: [] });
+      else if (v === "guessed") s.change({ within: guessed });
+      else again();
+    }, w.compareWith);
+
+    const keyChoices = (exclude: string[]) => {
+      const order: ColumnInfo["role"][] = ["key", "time", "text", "measure"];
+      return st.columns.filter((c) => !exclude.includes(c.name)).sort((x, y) => order.indexOf(x.role) - order.indexOf(y.role));
+    };
+    const chips =
+      mode === "custom"
+        ? h(
+            "div",
+            { class: "ctl" },
+            set.within.map((k) => h("span", { class: "uv-chip" }, k, h("button", { type: "button", title: w.removeKey(k), "aria-label": w.removeKey(k), onclick: () => s.change({ within: set.within.filter((x) => x !== k) }) }, "×"))),
+            h(
+              "select",
+              {
+                "aria-label": w.addKey,
+                onchange: (e: Event) => {
+                  const v = (e.target as HTMLSelectElement).value;
+                  if (v) s.change({ within: [...set.within, v] });
+                },
+              },
+              h("option", { value: "" }, w.addKey),
+              keyChoices(set.within).map((c) => h("option", { value: c.name }, c.name)),
+            ),
+          )
+        : null;
+
+    const g = st.analysis?.grouping;
+    const groupNote = set.within.length ? (g ? w.grouping(g.groups, g.typical, g.ungrouped) : "") : w.noGroups;
+
+    const timeSelect = h(
+      "select",
+      { "aria-label": w.timeOrder, onchange: (e: Event) => s.change({ time: (e.target as HTMLSelectElement).value || null }) },
+      h("option", { value: "", selected: !set.time }, w.noOrder),
+      st.columns
+        .filter((c) => c.role === "time" || c.role === "measure" || c.role === "key")
+        .sort((x, y) => (x.role === "time" ? 0 : 1) - (y.role === "time" ? 0 : 1))
+        .map((c) => h("option", { value: c.name, selected: c.name === set.time }, c.name)),
+    );
+
+    const checkable = st.columns.filter((c) => c.role === "measure" || c.role === "time");
+    const checkedCount = checkable.filter((c) => !set.exclude.includes(c.name)).length;
+
+    return h(
+      "section",
+      { class: "uv-card uv-controls" },
+      h("div", { class: "lbl" }, w.compareWith),
+      h("div", { class: "ctl" }, compare),
+      chips ? h("div", { class: "lbl" }) : null,
+      chips,
+      groupNote ? h("div", { class: "note" }, groupNote) : null,
+      h("div", { class: "lbl" }, w.timeOrder),
+      h("div", { class: "ctl" }, timeSelect, set.time && set.time === st.guessed.time ? h("span", { class: "uv-tag" }, w.guessed) : null, h("span", { class: "uv-muted" }, w.timeHint)),
+      h("div", { class: "lbl" }, w.show),
+      h(
+        "div",
+        { class: "ctl" },
+        segmented<Level>(
+          (["fewer", "balanced", "more"] as Level[]).map((l) => ({ value: l, label: w.levels[l] })),
+          set.level,
+          (level) => s.change({ level }),
+          w.show,
+        ),
+        h("span", { class: "uv-muted" }, w.levelHint),
+      ),
+      h("div", { class: "lbl" }, w.columns),
+      h(
+        "div",
+        { class: "ctl" },
+        h("span", null, w.columnsChecked(checkedCount, checkable.length)),
+        h("button", { type: "button", class: "uv-link", "aria-expanded": String(picking), onclick: () => ((picking = !picking), again()) }, picking ? w.done : w.choose),
+      ),
+      picking
+        ? h(
+            "div",
+            { class: "uv-picks" },
+            checkable.map((c) =>
+              h(
+                "label",
+                { title: `${c.name} (${c.dtype})` },
+                h("input", {
+                  type: "checkbox",
+                  checked: !set.exclude.includes(c.name),
+                  onchange: (e: Event) => {
+                    const on = (e.target as HTMLInputElement).checked;
+                    s.change({ exclude: on ? set.exclude.filter((x) => x !== c.name) : [...set.exclude, c.name] });
+                  },
+                }),
+                c.name,
+              ),
+            ),
+          )
+        : null,
+    );
+  };
+
+  // --- Overview ---------------------------------------------------------------
+
+  const overview = (a: Analysis): HTMLElement => {
+    const stat = (t: Tab, n: number | null, title: string, sub: string) =>
+      h(
+        "button",
+        { type: "button", class: `uv-stat${tab === t ? " on" : ""}`, onclick: () => ((tab = t), (shown = PAGE), again()) },
+        h("b", { class: n === 0 ? "zero" : "" }, n === null ? w.pending : n.toLocaleString(ctx.locale)),
+        h("span", { class: "t" }, title),
+        h("span", { class: "s" }, sub),
+      );
+    const cols = new Set(a.values.map((f) => f.column)).size;
+    return h(
+      "section",
+      { class: "uv-stats" },
+      stat("values", a.valuesTotal, w.values, w.valuesSub(cols)),
+      stat("observations", a.observations ? a.observations.length : null, w.observations, w.observationsSub(a.forestRows || a.rows, a.rows)),
+      stat("repeats", a.repeatedKeys ? a.repeatedKeys.sets : null, w.repeatedKeys, a.repeatedKeys ? w.repeatedKeysSub(a.repeatedKeys.key) : w.repeatedKeysNone),
+      stat("repeats", a.repeatedRows ? a.repeatedRows.rows : null, w.repeatedRows, a.repeatedRows ? w.repeatedRowsSub : w.repeatedRowsSkipped),
+    );
+  };
+
+  const whereToLook = (st: State, a: Analysis): HTMLElement => {
+    const list = insights(a, st.settings, w);
+    const ins = h(
+      "section",
+      { class: "uv-card" },
+      h("h2", null, w.whereToLook),
+      list.length
+        ? h(
+            "ul",
+            { class: "uv-insights" },
+            list.map((i) =>
+              h(
+                "li",
+                { class: "act", tabIndex: 0, onclick: () => ((filter = i.filter ?? {}), (tab = i.tab ?? "values"), (shown = PAGE), again()) },
+                h("span", { class: `uv-dot w${i.weight}` }),
+                h("span", null, i.text),
+              ),
+            ),
+          )
+        : h("ul", { class: "uv-insights" }, h("li", null, h("span", { class: "uv-dot ok" }), h("span", null, w.nothing))),
+    );
+    const bars = (title: string, rows: { key: string; label: string; n: number; on: boolean; pick: () => void }[]) => {
+      const max = Math.max(1, ...rows.map((r) => r.n));
+      return h(
+        "section",
+        { class: "uv-card" },
+        h("h2", null, title),
+        rows.length
+          ? h(
+              "div",
+              { class: "uv-bars" },
+              rows.map((r) =>
+                h(
+                  "button",
+                  { type: "button", class: `uv-bar${r.on ? " on" : ""}`, title: w.filterBy(r.label), onclick: r.pick },
+                  h("span", { class: "n" }, r.label),
+                  h("span", { class: "b" }, h("span", { style: { width: `${(100 * r.n) / max}%` } })),
+                  h("span", { class: "c" }, r.n.toLocaleString(ctx.locale)),
+                ),
+              ),
+            )
+          : h("div", { class: "uv-muted" }, w.noneHere),
+      );
+    };
+    const byCol = bars(
+      w.byColumn,
+      a.byColumn.slice(0, 10).map((c) => ({
+        key: c.column,
+        label: c.column,
+        n: c.values,
+        on: filter.column === c.column,
+        pick: () => ((filter = filter.column === c.column ? {} : { column: c.column }), (tab = "values"), (shown = PAGE), again()),
+      })),
+    );
+    const g = groupName(st.settings);
+    const byGroup = g
+      ? bars(
+          w.byGroup(g),
+          a.byGroup.slice(0, 10).map((x) => ({
+            key: String(x.group),
+            label: x.label,
+            n: x.values + x.observations,
+            on: filter.group === x.group,
+            pick: () => ((filter = filter.group === x.group ? {} : { group: x.group }), (tab = "values"), (shown = PAGE), again()),
+          })),
+        )
+      : null;
+    return h("div", { class: "uv-two" }, ins, byCol, byGroup);
+  };
+
+  // --- Lists ------------------------------------------------------------------
+
+  const lists = (st: State, a: Analysis): HTMLElement => {
+    const g = groupName(st.settings);
+    const values = a.values.filter((f) => matches(f, filter));
+    const active = filter.column || filter.group !== undefined || filter.kind;
+    const filterLabel = [filter.column, filter.group !== undefined ? a.groupLabels[filter.group] : null, filter.kind].filter(Boolean).join(" · ");
+    const tabButton = (t: Tab, label: string, n: number | null) =>
+      h("button", { type: "button", role: "tab", "aria-selected": String(tab === t), class: tab === t ? "on" : "", onclick: () => ((tab = t), (shown = PAGE), again()) }, `${label} ${n === null ? "" : n.toLocaleString(ctx.locale)}`);
+    const repeats = (a.repeatedKeys?.sets ?? 0) + (a.repeatedRows?.sets ?? 0);
+    const head = h(
+      "div",
+      { class: "uv-tabs", role: "tablist" },
+      tabButton("values", w.values, active ? values.length : a.valuesTotal),
+      tabButton("observations", w.observations, a.observations ? a.observations.length : null),
+      tabButton("repeats", w.repeatedKeys, repeats),
+      active && tab === "values"
+        ? h("span", { class: "uv-filter uv-chip" }, w.filterBy(filterLabel), h("button", { type: "button", title: w.clearFilter, "aria-label": w.clearFilter, onclick: () => ((filter = {}), again()) }, "×"))
+        : null,
+    );
+    let body: Node;
+    if (tab === "values") body = valueTable(values, st, a, g);
+    else if (tab === "observations") body = observationTable(a, g);
+    else body = repeatList(a);
+    return h("section", null, head, body);
+  };
+
+  const more = (total: number) =>
+    total > shown ? h("div", { class: "uv-more" }, h("button", { type: "button", class: "uv-link", onclick: () => ((shown += PAGE), again()) }, w.more(Math.min(PAGE, total - shown)))) : null;
+
+  const valueTable = (values: Analysis["values"], st: State, a: Analysis, g: string | null): Node => {
+    if (!values.length) return h("div", { class: "uv-empty" }, st.phase === "checking" ? w.checking : w.nothing);
+    return h(
+      "div",
+      null,
+      h(
+        "table",
+        null,
+        h("thead", null, h("tr", null, h("th", null, w.strength), h("th", null, w.column), h("th", null, w.value), h("th", null, w.usual), h("th", null, w.why), g ? h("th", null, g) : null, h("th", null, w.row))),
+        h(
+          "tbody",
+          null,
+          values.slice(0, shown).map((f, _, list) =>
+            h(
+              "tr",
+              { title: w.showHint, tabIndex: 0, onclick: () => ctx.showCell(f.row, f.column), onkeydown: (e: KeyboardEvent) => e.key === "Enter" && ctx.showCell(f.row, f.column) },
+              h("td", null, strengthBar(valueStrength(f, st.settings.level), valueStrength(list[0], st.settings.level))),
+              h("td", null, f.column),
+              h("td", { class: "mono" }, fmt(f.value, f.column)),
+              h("td", { class: "mono" }, usualText(f, dtypes.get(f.column) ?? "", ctx.locale)),
+              h("td", { class: "why" }, reasonText(f, w, g, dtypes.get(f.column) ?? "", ctx.locale)),
+              g ? h("td", { class: "mono" }, f.group >= 0 ? (a.groupLabels[f.group] ?? "") : "—") : null,
+              h("td", { class: "num" }, (f.row + 1).toLocaleString(ctx.locale)),
+            ),
+          ),
+        ),
+      ),
+      more(values.length),
+    );
+  };
+
+  const observationTable = (a: Analysis, g: string | null): Node => {
+    if (!a.observations) return h("div", { class: "uv-empty" }, w.lookingAtRows);
+    if (!a.observations.length) return h("div", { class: "uv-empty" }, w.nothing);
+    return h(
+      "div",
+      null,
+      h("p", { class: "uv-muted" }, w.forestNote),
+      h(
+        "table",
+        null,
+        h("thead", null, h("tr", null, h("th", null, w.strength), h("th", null, w.row), g ? h("th", null, g) : null, h("th", null, w.pastExtremes), h("th", null, w.standsOutIn))),
+        h(
+          "tbody",
+          null,
+          a.observations.slice(0, shown).map((o) => {
+            const first = o.cells[0]?.column ?? o.because[0]?.column;
+            return h(
+              "tr",
+              { title: w.showHint, tabIndex: 0, onclick: () => ctx.showCell(o.row, first), onkeydown: (e: KeyboardEvent) => e.key === "Enter" && ctx.showCell(o.row, first) },
+              h("td", null, strengthBar(o.strength, a.observations![0].strength)),
+              h("td", { class: "num" }, (o.row + 1).toLocaleString(ctx.locale)),
+              g ? h("td", { class: "mono" }, o.group >= 0 ? (a.groupLabels[o.group] ?? "") : "—") : null,
+              h("td", null, h("div", { class: "uv-cells" }, o.cells.slice(0, 6).map((c) => h("span", null, `${c.column} = ${fmt(c.value, c.column)}`)))),
+              h(
+                "td",
+                { class: "why" },
+                o.cells.length >= 2 ? h("div", null, w.unlike(o.cells.length, g)) : null,
+                o.because.length ? h("div", null, w.forest(o.because.map((b) => [b.column, b.share] as [string, number]))) : null,
+                o.because.length ? h("div", { class: "uv-shares" }, o.because.map((b) => h("span", { style: { width: `${b.share * 100}%` }, title: b.column }))) : null,
+              ),
+            );
+          }),
+        ),
+      ),
+      more(a.observations.length),
+    );
+  };
+
+  const repeatList = (a: Analysis): Node => {
+    const block = (title: string, sets: number[][], total: number, column?: string) =>
+      h(
+        "div",
+        { class: "uv-card", style: { marginTop: "12px" } },
+        h("h2", null, `${title} · ${total.toLocaleString(ctx.locale)}`),
+        sets.length
+          ? h(
+              "ul",
+              { class: "uv-find" },
+              sets.map((rows) =>
+                h(
+                  "li",
+                  { title: w.showHint, tabIndex: 0, onclick: () => ctx.showCell(rows[0], column) },
+                  h("div", { class: "top" }, h("span", { class: "what" }, w.rowsList(rows))),
+                ),
+              ),
+            )
+          : h("div", { class: "uv-muted" }, w.noneHere),
+      );
+    const out: Node[] = [];
+    if (a.repeatedKeys) out.push(block(w.sameKey(a.repeatedKeys.key.join(" + ")), a.repeatedKeys.examples, a.repeatedKeys.sets, a.repeatedKeys.key[a.repeatedKeys.key.length - 1]));
+    else out.push(h("div", { class: "uv-empty" }, w.repeatedKeysNone));
+    if (a.repeatedRows) out.push(block(w.sameRow, a.repeatedRows.examples, a.repeatedRows.sets));
+    return h("div", null, out);
+  };
+
+  const unsubscribe = s.subscribe(render);
+  return {
+    dispose() {
+      unsubscribe();
+      stopTheme();
+      element.replaceChildren();
+    },
+  };
+}

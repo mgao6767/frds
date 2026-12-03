@@ -11,79 +11,90 @@ published so it can be read and checked, under the frds Pro licence
 
 ### Unusual values (`frds.pro.anomalies`)
 
-A tab beside the schema of an open dataset that lists the most unusual
-values, cell by cell, and why each stands out:
+Draws attention to where a dataset needs a look: values that stand out, rows
+that don't fit, keys and rows that repeat, and which columns and which firms
+(or other entities) they gather in.
 
-- *prc = 7,928.83, row 103,006: about 100× this permno's usual 61.32.*
-- *ret = 70.31, row 20,565: far outside ret's usual range, -0.29 to 0.31.*
-- *prc = -52.10: negative, as only 0.02% of prc is.*
+**Where it shows.** A tab beside the schema gives the counts, a short "where
+to look" list and the strongest findings; *Open full analysis* opens a page
+of its own, in a tab named for the dataset, with every setting, an overview,
+charts by column and by entity, and the full lists. Both show one analysis
+of the dataset (`src/session.ts`): it is read once, into one web worker.
+Clicking any finding brings the dataset's tab forward with the cell marked.
 
-Clicking one shows the cell in the grid.
+**Settings.**
+- *Compare each value with*: all rows, the guessed entity (a column whose
+  values repeat, preferring names such as permno or gvkey), or a custom key
+  of any columns together, such as firm + year. Groups under 5 rows are
+  compared with their whole column, and the page says how many rows that is.
+- *In order of*: a date or period column (guessed), for one-period spikes and
+  for keys that repeat.
+- *Show*: fewer, balanced or more.
+- *Columns*: which measured columns are checked.
 
-Below them, **rows least like the others**: an Isolation Forest (with exact
-TreeSHAP) over the same columns, plus, for each pair of strongly correlated
-columns, how far the pair is from its usual relationship, so that a row
-whose values are each ordinary but rare together stands out. Each row names
-the variables that made it stand out, with their share of the score:
-*score 0.76, mostly from mktcap (46%), prc (21%), shrout (10%)*. The forest's
-scores do not tell an error from a rare but real row (`bench/forest.ts`:
-panels without errors have as many high scores as panels with them), so the
-list says "unusual, not necessarily wrong", and is limited to the 20 rows
-least like the others among the first 300,000.
+**What it finds** (`src/analyse.ts`, `src/cells.ts`):
+- *Values* far from their column, or from their own entity, in units of the
+  column's own extremes, so a fat-tailed column's ordinary extremes score
+  about 1 (*about 100× this permno's usual 61.32*); a sign a column almost
+  never has (*negative, as only 0.02% of prc is*); a jump away for one period
+  and straight back (*about 3× the values around it, 52.1 and 51.8*, on a log
+  scale for positive amounts); and a value out of line with a column it
+  moves with (*out of line with prc: about 4,410 would fit*).
+- *Rows* that don't fit across several columns at once, counting each group
+  of related columns once (a firm whose price jumped has a jumped market
+  value too, and that is consistent); and rows an Isolation Forest isolates
+  far faster than the rest, with each column's share from exact TreeSHAP.
+- *Repeated keys* (the group key and the time together, such as permno +
+  date) and *repeated rows* (only when every column was read). A key most
+  rows share is reported as likely missing a column, not as copies.
 
-How it works (`plugins/anomalies/src/cells.ts`): each value is measured
-against its column and, in a panel, against its own entity (a firm's other
-months), as a robust distance from the median in units of the median
-absolute deviation. A distance counts by how far it goes beyond the column's
-own extremes (its 99.9th percentile of such distances), so a fat-tailed
-column's ordinary extremes score about 1. A sign a column almost never has
-counts by its rarity. The entity column is guessed (a column whose values
-repeat, preferring names such as permno or gvkey) and can be changed;
-identifiers and codes are not checked. Up to 20 million values are read;
-the checks run in a web worker.
+#### How well
 
-#### Why not (only) an Isolation Forest
+`bench/analyse.ts` plants 360 errors of nine kinds in synthetic firm-month
+panels of 120,000 rows, 40 of each, and runs the same panels without errors.
+At *balanced*, seed 1:
 
-`bench/` plants 200 errors of five kinds in a synthetic firm-month panel of
-120,000 rows (prices in cents, flipped signs, two columns swapped, returns in
-percent, dates ninety years off) and measures how many land among the most
-unusual rows, and whether the variable blamed is the one planted. On seed 1:
+| Planted error | Found | As |
+|---|---|---|
+| Price in cents (×100) | 40/40 | value |
+| Negative price | 40/40 | value |
+| Date ninety years off | 40/40 | value |
+| Price tripled for one month | 40/40 | value (spike) |
+| Market value no longer price × shares (×1.8) | 39/40 | value (out of line with price) |
+| A row carrying another firm's values | 37/40 | row, and value |
+| Return in percent | 32/40 | value |
+| Two columns swapped (bm, lev) | 21/40 | value |
+| Firm-month repeated | all 40 keys | repeated key |
 
-| Method | In the top 200 | In the top 1,000 | Variable right |
-|---|---|---|---|
-| Isolation Forest, raw columns | 0 | 7 | 5/7 |
-| Isolation Forest, robust log-like scale | 5 | 37 | 36/37 |
-| Isolation Forest, within each firm | 27 | 115 | 115/115 |
-| isotree 0.6.1.5 (R), defaults | 0 | 0 | |
-| Cell by cell (this plugin) | 169 | 190 | 190/190 |
+Over seeds 1 to 3, the panels without errors list 112 to 151 values (genuine
+extremes of fat-tailed columns: unusual, not mistakes), 1 row, and no
+repeated keys or rows. *Fewer* lists 59 to 89 values and 0 or 1 row; *more*
+198 to 262 values and 2 to 29 rows. Analysing a panel takes about 1.5 s for
+the values and 2 s more for the rows.
 
-The plugin lists only values scoring above 3, three times as far out as the
-column's own extremes. Over five seeds (`bench/cells.ts`) that lists 171 to
-176 of the 200 planted errors, every one with the planted variable, and 43 to
-108 values of the same panels without errors: real extremes of fat-tailed
-columns, unusual but not mistakes.
+The row list started as the forest alone. Its scores do not tell an error
+from a rare but real row: clean panels had as many high scores as planted
+ones, and listing the 20 highest found nothing a planted panel did not also
+have. Its cut-off is now relative to the dataset's own scores (the score's
+lift over the median, in units of its distance to the 99th percentile), and
+most planted rows are found by their values together; on clean panels the
+list is then nearly empty, so an entry means something. In the first,
+cell-level benchmark (`bench/bench.ts`, `bench/cells.ts`), a whole-row
+forest found 27 of 200 single-cell errors among its 200 highest, where the
+cell checks found 169.
 
-Every planted error is a single bad cell, which a whole-row forest dilutes
-among the row's good cells. The forest (`plugins/anomalies/src/iforest.ts`:
-axis-parallel, with isotree's range penalty, and exact path-dependent
-TreeSHAP checked against brute-force Shapley values) found only 2 planted
-rows the cell checks missed. That shows it does not help with errors of this
-kind, not that it cannot help: it shows instead the rows least like the
-others, where a test (`test/atypical.test.ts`) plants a row whose two
-related values are each ordinary but rare together, which the cell checks
-cannot see and the forest finds and names.
-
-Run `npm run bench` (and `node bench/panel.ts <folder>` plus R's isotree for
-the reference row).
+Run `npm run test:pro` for the tests and `node pro/bench/analyse.ts [level]`
+for the benchmark.
 
 #### Limits
 
 At most 20 million values are read, from the start of the file: all of a
-panel of a few hundred thousand rows, but only the first 141,843 of the
-32,818,550 rows of a 47 GB SAS file with 163 columns (read and checked in
-5 s). Checking a file of that size whole needs the checks to run over it in
-chunks: a first pass for each column's (and each entity's) median and
-spread, a second to score.
+panel of a few hundred thousand rows, but only the first 136,986 of the
+32,818,550 rows of a 47 GB SAS file with 163 columns (read and analysed in
+12 s). Its other text columns are read only when chosen as keys. Checking a
+file of that size whole needs the checks to run over it in chunks: a first
+pass for each column's (and each entity's) median and spread, a second to
+score. The forest scores at most the first 300,000 rows.
 
 ## Building and testing
 

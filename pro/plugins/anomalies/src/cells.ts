@@ -26,7 +26,19 @@ export type Reason =
   /** Far from its own entity's usual values; `ratio` when it is about a power of ten off. */
   | { kind: "group"; median: number; low: number; high: number; ratio: number | null }
   /** A sign the column almost never has; `share` of the column has it. */
-  | { kind: "sign"; share: number };
+  | { kind: "sign"; share: number }
+  /**
+   * A jump away from the values just before and after it (in time order
+   * within its entity) that comes straight back: `before` and `after` are
+   * those neighbours; `ratio` when it is about a power of ten off them.
+   */
+  | { kind: "spike"; before: number; after: number; ratio: number | null }
+  /**
+   * Out of line with `other`, a column it usually moves with (within its
+   * entity, when rows are grouped): given `other`, about `expected` would be
+   * usual.
+   */
+  | { kind: "pair"; other: string; expected: number };
 
 export interface Finding {
   row: number;
@@ -43,11 +55,11 @@ export interface Result {
   checked: string[];
 }
 
-function median(sorted: Float64Array): number {
+export function median(sorted: Float64Array): number {
   return sorted.length ? sorted[Math.floor(sorted.length / 2)] : NaN;
 }
 
-function quantile(sorted: Float64Array, q: number): number {
+export function quantile(sorted: Float64Array, q: number): number {
   return sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))] : NaN;
 }
 
@@ -56,10 +68,17 @@ function quantile(sorted: Float64Array, q: number): number {
  * short column, where that would be its largest value, the distance below
  * its few largest; never under 3.5 robust deviations.
  */
-function extremes(distances: Float64Array): number {
+export function extremes(distances: Float64Array): number {
   const d = finite(distances).sort();
-  const p = d.length >= 5000 ? 0.999 : Math.max(0.5, 1 - 5 / d.length);
-  return Math.max(quantile(d, p), 3.5);
+  if (d.length < 5000) return Math.max(quantile(d, Math.max(0.5, 1 - 5 / d.length)), 3.5);
+  // The 99.9th percentile, but no further out than the tail's shape between
+  // the 99th and 99.5th says it should be: errors, when there are more than
+  // one in a thousand, would otherwise push it out and hide themselves.
+  const q99 = quantile(d, 0.99);
+  const q995 = quantile(d, 0.995);
+  const q999 = quantile(d, 0.999);
+  const shaped = q99 > 0 ? q995 * (q995 / q99) ** (Math.log(5) / Math.log(2)) : q999;
+  return Math.max(Math.min(q999, shaped), 3.5);
 }
 
 function finite(v: Float64Array): Float64Array {
@@ -78,39 +97,47 @@ function decimalShift(value: number, typical: number): number | null {
 /** Scores above this are listed (see the top of the file). */
 export const CUT = 3;
 
-/**
- * The most unusual cells scoring above `cut`, at most `limit`, one per row
- * (the most unusual of the row's cells). `group`, when given, holds each
- * row's entity as a number; rows of an entity are compared with each other.
- */
-export function unusualCells(columns: Input[], group: Float64Array | null, limit = 200, cut = CUT): Result {
-  const n = columns[0]?.values.length ?? 0;
-  const best = new Float64Array(n);
-  const why: (Finding | undefined)[] = new Array(n);
-  const consider = (f: Finding) => {
-    if (f.score > best[f.row]) {
-      best[f.row] = f.score;
-      why[f.row] = f;
-    }
-  };
-  // Rows of each entity, once.
-  let groups: Int32Array[] = [];
-  if (group) {
-    const byKey = new Map<number, number[]>();
-    for (let i = 0; i < n; i++) {
-      const k = group[i];
-      if (Number.isNaN(k)) continue;
-      let list = byKey.get(k);
-      if (!list) byKey.set(k, (list = []));
-      list.push(i);
-    }
-    groups = [...byKey.values()].filter((g) => g.length >= 3).map((g) => Int32Array.from(g));
+/** Rows of each entity with at least `min` of them, from per-row entity codes (NaN for none). */
+export function groupRows(group: Float64Array, min = 3): Int32Array[] {
+  const byKey = new Map<number, number[]>();
+  for (let i = 0; i < group.length; i++) {
+    const k = group[i];
+    if (Number.isNaN(k)) continue;
+    let list = byKey.get(k);
+    if (!list) byKey.set(k, (list = []));
+    list.push(i);
   }
+  return [...byKey.values()].filter((g) => g.length >= min).map((g) => Int32Array.from(g));
+}
+
+export interface ScoreOptions {
+  /** Cells scoring above this are returned (default 1: past the column's own extremes). */
+  floor?: number;
+  /** Each entity's rows in time order, to look for one-period spikes. */
+  order?: Int32Array[] | null;
+}
+
+/**
+ * Every cell scoring above `floor`, each with its strongest reason, and the
+ * columns checked. `group`, when given, holds each row's entity as a number
+ * (NaN for none); rows of an entity are compared with each other.
+ */
+export function scoreCells(columns: Input[], group: Float64Array | null, opts: ScoreOptions = {}): { cells: Finding[]; checked: string[] } {
+  const floor = opts.floor ?? 1;
+  const n = columns[0]?.values.length ?? 0;
+  const groups = group ? groupRows(group) : [];
+  const cells: Finding[] = [];
   const checked: string[] = [];
   for (const { name, values: v } of columns) {
     const sorted = finite(v).sort();
     if (sorted.length < 10 || sorted[0] === sorted[sorted.length - 1]) continue;
     checked.push(name);
+    const best = new Map<number, Finding>();
+    const consider = (f: Finding) => {
+      if (!(f.score > floor)) return;
+      const had = best.get(f.row);
+      if (!had || f.score > had.score) best.set(f.row, f);
+    };
     const med = median(sorted);
     const dev = Float64Array.from(sorted, (x) => Math.abs(x - med)).sort();
     const scale = median(dev) * 1.4826 || (quantile(sorted, 0.95) - quantile(sorted, 0.05)) / 3.29 || 1;
@@ -122,8 +149,7 @@ export function unusualCells(columns: Input[], group: Float64Array | null, limit
     for (let i = 0; i < n; i++) d[i] = Math.abs(v[i] - med) / scale;
     const q = extremes(d);
     for (let i = 0; i < n; i++) {
-      if (!(d[i] > q)) continue;
-      consider({ row: i, column: name, value: v[i], score: d[i] / q, reason: { kind: "column", median: med, low, high } });
+      if (d[i] / q > floor) consider({ row: i, column: name, value: v[i], score: d[i] / q, reason: { kind: "column", median: med, low, high } });
     }
 
     // Against its own entity.
@@ -146,9 +172,41 @@ export function unusualCells(columns: Input[], group: Float64Array | null, limit
       }
       const qg = extremes(w);
       for (let i = 0; i < n; i++) {
-        if (!(w[i] > qg)) continue;
+        if (!(w[i] / qg > floor)) continue;
         const [m, lo, hi] = ref.get(i)!;
         consider({ row: i, column: name, value: v[i], score: w[i] / qg, reason: { kind: "group", median: m, low: lo, high: hi, ratio: decimalShift(v[i], m) } });
+      }
+    }
+
+    // A jump that comes straight back, in time order within each entity:
+    // how far the value is from its neighbours beyond how far apart they
+    // are, in units of the entity's usual change from one period to the next.
+    // A column of positive amounts (prices, sizes) is read on a log scale,
+    // where tripling is the same step for a small firm as for a large one.
+    if (opts.order?.length) {
+      const positive = sorted[Math.floor(sorted.length * 0.001)] > 0;
+      const u = positive ? Float64Array.from(v, (x) => (x > 0 ? Math.log(x) : NaN)) : v;
+      const s = new Float64Array(n).fill(NaN);
+      const around = new Map<number, [number, number]>();
+      for (const g of opts.order) {
+        const idx = g.filter((i) => Number.isFinite(u[i]));
+        if (idx.length < 5) continue;
+        const steps = new Float64Array(idx.length - 1);
+        for (let k = 1; k < idx.length; k++) steps[k - 1] = Math.abs(u[idx[k]] - u[idx[k - 1]]);
+        const typical = Math.max(median(steps.sort()) * 1.4826, positive ? 0.005 : scale * 0.01);
+        for (let k = 1; k < idx.length - 1; k++) {
+          const p = u[idx[k - 1]];
+          const x = u[idx[k]];
+          const q2 = u[idx[k + 1]];
+          s[idx[k]] = Math.max(0, Math.abs(x - (p + q2) / 2) - Math.abs(p - q2)) / typical;
+          around.set(idx[k], [v[idx[k - 1]], v[idx[k + 1]]]);
+        }
+      }
+      const qs = extremes(s);
+      for (let i = 0; i < n; i++) {
+        if (!(s[i] / qs > floor)) continue;
+        const [before, after] = around.get(i)!;
+        consider({ row: i, column: name, value: v[i], score: s[i] / qs, reason: { kind: "spike", before, after, ratio: decimalShift(v[i], (before + after) / 2) } });
       }
     }
 
@@ -160,9 +218,25 @@ export function unusualCells(columns: Input[], group: Float64Array | null, limit
         if (v[i] < 0) consider({ row: i, column: name, value: v[i], score: 1 - Math.log10(share), reason: { kind: "sign", share } });
       }
     }
+    for (const f of best.values()) cells.push(f);
   }
-  const rows = Array.from(best.keys()).filter((i) => best[i] > cut).sort((a, b) => best[b] - best[a]).slice(0, limit);
-  return { findings: rows.map((i) => why[i]!), checked };
+  return { cells, checked };
+}
+
+/**
+ * The most unusual cells scoring above `cut`, at most `limit`, one per row
+ * (the most unusual of the row's cells). `group`, when given, holds each
+ * row's entity as a number; rows of an entity are compared with each other.
+ */
+export function unusualCells(columns: Input[], group: Float64Array | null, limit = 200, cut = CUT, order: Int32Array[] | null = null): Result {
+  const { cells, checked } = scoreCells(columns, group, { floor: cut, order });
+  const top = new Map<number, Finding>();
+  for (const f of cells) {
+    const had = top.get(f.row);
+    if (!had || f.score > had.score) top.set(f.row, f);
+  }
+  const findings = [...top.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+  return { findings, checked };
 }
 
 /** Identifier-like names: entity keys and codes, not measurements. */

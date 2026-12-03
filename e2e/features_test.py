@@ -108,6 +108,12 @@ def main(exe, scratch):
                 f'if "`c(username)\'" == "{me}" global proj "{demo.replace(os.sep, "/")}"\n'
                 'use "$proj/raw/funda.dta", clear\n')
 
+    # A small panel with one value a thousand times its firm's usual, for frds Pro.
+    with open(os.path.join(shared, "outliers.csv"), "w") as f:
+        f.write("firm,month,size\n")
+        for i in range(400):
+            f.write(f"{i % 8},{i // 8},{(1000 if i == 123 else 1) * (10 + i % 8 + (i * 7919 % 13) / 10)}\n")
+
     # A dataset panel from a plugin, installed as a user would.
     shutil.copytree(os.path.join(HERE, "plugins", "test.columns"), os.path.join(data, "plugins", "test.columns"))
 
@@ -571,7 +577,31 @@ def licence(app, demo, pro):
     tab = f"[...({body}?.querySelectorAll('.side-tabs button') || [])].find(b => b.innerText === 'Unusual values')"
     c("after a reload the dataset has its Unusual values tab", app.wait(f"!!{tab}", 30))
     app.js(f"{tab}.click()")
-    c("which checks the data", app.wait(f"/Checked \d+ column/.test({body}.querySelector('.u-status')?.innerText || '')", 60))
+    c("which checks the data", app.wait(f"/Checked \d+ column/.test({body}.querySelector('.uv-status')?.innerText || '') && !/…/.test({body}.querySelector('.uv-status').innerText)", 60))
+    c("and says where to look", app.wait(f"{body}.querySelectorAll('.uv-insights li').length > 0", 10))
+
+    # The page of its own: a tab named for the dataset, sharing the tab's analysis.
+    app.js(f"{body}.querySelector('.uv-primary').click()")
+    page = "document.querySelector('.tab-body:not([hidden]) .uv-page')"
+    c("the full analysis opens in a tab of its own", app.wait(f"!!{page}?.querySelector('.uv-stats')", 20) and active_tab(app) == "Unusual values · crsp_msf.csv")
+    c("with the settings: compare with, order, how many, columns", app.js(f"{page}.querySelectorAll('.uv-controls .uv-seg').length") == 2 and app.js(f"!!{page}.querySelector('.uv-controls select')"))
+    app.js(f"[...{page}.querySelectorAll('.uv-controls .uv-seg')[0].querySelectorAll('button')].find(b => b.innerText === 'All rows').click()")
+    c("comparing with all rows runs again", app.wait(f"/compared with its whole column/.test({page}.querySelector('.uv-controls').innerText) && !/…/.test({page}.querySelector('.uv-status').innerText)", 30))
+
+    # On a panel with a planted value: found, explained, and shown in the grid.
+    tree_click(app, "outliers.csv", double=True)
+    tab2 = f"[...({body}?.querySelectorAll('.side-tabs button') || [])].find(b => b.innerText === 'Unusual values')"
+    app.wait(f"!!{tab2}", 30)
+    app.js(f"{tab2}.click()")
+    app.wait(f"!!{body}.querySelector('.uv-primary')", 30)
+    c("a firm column is guessed", app.wait(f"{body}.querySelector('.uv-compare select')?.selectedOptions[0]?.innerText === 'Same firm'", 30))
+    app.js(f"{body}.querySelector('.uv-primary').click()")
+    app.wait(f"!!{page}?.querySelector('tbody tr') && !/…/.test({page}.querySelector('.uv-status').innerText)", 30)
+    first = app.js(f"[...{page}.querySelector('tbody tr').children].map(td => td.innerText)")
+    print("  first finding:", first)
+    c("the planted value comes first, with why", first[1] == "size" and first[-1] == "124" and "1,000×" in first[4])
+    app.js(f"{page}.querySelector('tbody tr').click()")
+    c("and clicking it opens the dataset at its cell", app.wait(f"{body}?.querySelector('.grid-wrap')?.dataset.cell === '2,123'", 20) and active_tab(app) == "outliers.csv")
 
     invoke(app, "remove_licence")
     p = anomalies()
@@ -584,6 +614,9 @@ def licence(app, demo, pro):
     tree_click(app, "crsp_msf.csv", double=True)
     app.wait(f"[...({body}?.querySelectorAll('.side-tabs button') || [])].some(b => b.innerText === 'Column test')", 30)
     c("and after a reload the dataset has no Unusual values tab", not app.js(f"!!{tab}"))
+    # The page's tab, kept across the reload, now names only the file.
+    app.js("[...document.querySelectorAll('.tab')].find(t => t.querySelector('.tab-title')?.innerText === 'crsp_msf.csv' && t.querySelector('.tab-glyph'))?.click()")
+    c("a page tab kept from before says its plugin is not loaded", app.wait("!![...document.querySelectorAll('.dataset-page.empty-state')].some(e => /not loaded now/.test(e.innerText))", 10))
 
 
 if __name__ == "__main__":

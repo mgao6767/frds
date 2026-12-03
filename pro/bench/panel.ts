@@ -17,7 +17,13 @@ export interface Planted {
   vars: string[];
 }
 
-export function makePanel(firms: number, months: number, seed = 1, plant = true): { names: string[]; cols: Float64Array[]; planted: Planted[] } {
+/**
+ * `extra` adds row-level errors after the cell-level ones: a price three
+ * times its month's (and back the next), a row carrying another firm's
+ * values, a firm-month repeated, and a market value that no longer equals
+ * price times shares.
+ */
+export function makePanel(firms: number, months: number, seed = 1, plant = true, extra = false): { names: string[]; cols: Float64Array[]; planted: Planted[] } {
   const r = rng(seed);
   const normal = () => {
     const u = Math.max(r(), 1e-12);
@@ -83,6 +89,24 @@ export function makePanel(firms: number, months: number, seed = 1, plant = true)
     i = pick();
     date[i] += 365 * 90; // a year typed as 20xx instead of 19xx/20xx
     planted.push({ row: i, kind: "date 90 years off", vars: ["date"] });
+  }
+  for (let k = 0; k < (plant && extra ? 40 : 0); k++) {
+    let i = pick();
+    prc[i] *= 3;
+    planted.push({ row: i, kind: "price x3 one month", vars: ["prc"] });
+    i = pick();
+    let j = pick();
+    while (permno[j] === permno[i]) j = pick();
+    for (const c of [prc, shrout, mktcap, vol, bm, lev]) c[i] = c[j];
+    planted.push({ row: i, kind: "another firm's values", vars: ["prc", "shrout", "mktcap", "vol", "bm", "lev"] });
+    i = pick();
+    if (i % months === 0) i++;
+    used.add(i);
+    date[i] = date[i - 1];
+    planted.push({ row: i, kind: "firm-month repeated", vars: ["date"] });
+    i = pick();
+    mktcap[i] *= 1.8;
+    planted.push({ row: i, kind: "mktcap not prc x shrout", vars: ["mktcap"] });
   }
   return { names, cols, planted };
 }

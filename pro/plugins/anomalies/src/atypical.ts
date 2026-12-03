@@ -24,12 +24,23 @@ export interface Atypical {
 /** Rows scored at most, from the start: scoring every row of a huge file would take minutes. */
 export const MAX_ROWS = 300_000;
 
-export function atypicalRows(columns: Input[], group: Float64Array | null, count = 20, skip = new Set<number>()): { rows: Atypical[]; scored: number } {
-  const n = Math.min(columns[0]?.values.length ?? 0, MAX_ROWS);
-  if (n < 50 || columns.length < 2) return { rows: [], scored: n };
+export interface Forest {
+  /** Each row's score in (0, 1), NaN past the rows scored. */
+  scores: Float64Array;
+  /** Rows scored, from the start. */
+  scored: number;
+  /** The variables that made a row stand out, largest share first. */
+  explain(row: number): { column: string; value: number; share: number }[];
+}
+
+/** An Isolation Forest over `columns` (each against its entity when `group` is given). */
+export function forestScores(columns: Input[], group: Float64Array | null): Forest | null {
+  const total = columns[0]?.values.length ?? 0;
+  const n = Math.min(total, MAX_ROWS);
+  if (n < 50 || columns.length < 2) return null;
   const slice = columns.map((c) => ({ name: c.name, values: c.values.subarray(0, n) }));
   const p = prepare(slice, { robust: true, group: group ? group.subarray(0, n) : undefined });
-  if (p.columns.length < 2) return { rows: [], scored: n };
+  if (p.columns.length < 2) return null;
   // A forest that splits on one variable at a time cannot see a row that
   // breaks a relationship between two: each value is ordinary. So each pair
   // of strongly correlated columns adds a feature, how far the pair is from
@@ -46,32 +57,39 @@ export function atypicalRows(columns: Input[], group: Float64Array | null, count
   }
   const forest = fit(features, n, { trees: 100, seed: 1021 });
   const s = score(forest, features);
-  const order = Array.from(s.keys())
-    .filter((i) => !skip.has(i))
-    .sort((a, b) => s[b] - s[a])
-    .slice(0, count);
+  const scores = new Float64Array(total).fill(NaN);
+  scores.set(s);
   const original = new Map(slice.map((c) => [c.name, c.values]));
-  const rows = order.map((row) => {
+  const explain = (row: number) => {
     const phi = shap(forest, features, row);
     // Negative values shortened the row's paths: they made it stand out. A
     // pair's share goes half to each of its columns.
-    let total = 0;
-    for (const v of phi) if (v < 0) total -= v;
+    let sum = 0;
+    for (const v of phi) if (v < 0) sum -= v;
     const share = new Map<string, number>();
     phi.forEach((v, j) => {
-      if (v >= 0 || total <= 0) return;
-      for (const column of names[j]) share.set(column, (share.get(column) ?? 0) + -v / total / names[j].length);
+      if (v >= 0 || sum <= 0) return;
+      for (const column of names[j]) share.set(column, (share.get(column) ?? 0) + -v / sum / names[j].length);
     });
     // The largest share always, as in wide data every share is small; the
     // next two if they are at least a tenth.
-    const because = [...share]
+    return [...share]
       .map(([column, sh]) => ({ column, value: original.get(column)![row], share: sh }))
       .sort((a, b) => b.share - a.share)
       .filter((b, i) => b.share > 0 && (i === 0 || b.share >= 0.1))
       .slice(0, 3);
-    return { row, score: s[row], because };
-  });
-  return { rows, scored: n };
+  };
+  return { scores, scored: n, explain };
+}
+
+export function atypicalRows(columns: Input[], group: Float64Array | null, count = 20, skip = new Set<number>()): { rows: Atypical[]; scored: number } {
+  const f = forestScores(columns, group);
+  if (!f) return { rows: [], scored: Math.min(columns[0]?.values.length ?? 0, MAX_ROWS) };
+  const order = Array.from({ length: f.scored }, (_, i) => i)
+    .filter((i) => !skip.has(i))
+    .sort((a, b) => f.scores[b] - f.scores[a])
+    .slice(0, count);
+  return { rows: order.map((row) => ({ row, score: f.scores[row], because: f.explain(row) })), scored: f.scored };
 }
 
 /**

@@ -1,88 +1,292 @@
-// The panel's words, in the languages frds ships.
+// The panel's and page's words, in the languages frds ships.
 
 export interface Words {
   title: string;
   reading: string;
   checking: string;
-  noNumbers: string;
-  none: string;
-  showHint: string;
-  compareWith: string;
-  wholeColumn: string;
-  sameGroup(column: string): string;
-  firstRows(rows: number, total: number): string;
-  allRows(rows: number): string;
-  checked(columns: number, rows: string): string;
-  found(n: number): string;
-  row(n: number): string;
-  failed(why: string): string;
-  rareSign(column: string, share: number): string;
-  atypicalTitle: string;
-  atypicalNote(rows: string): string;
   lookingAtRows: string;
-  because(score: number, vars: [string, number][]): string;
+  noNumbers: string;
+  failed(why: string): string;
+  openPage: string;
+  showHint: string;
+
+  // Settings.
+  compareWith: string;
+  allRows: string;
+  sameAs(columns: string[]): string;
+  custom: string;
+  addKey: string;
+  removeKey(name: string): string;
+  chooseKey: string;
+  grouping(groups: number, typical: number, ungrouped: number): string;
+  noGroups: string;
+  timeOrder: string;
+  noOrder: string;
+  timeHint: string;
+  show: string;
+  levels: { fewer: string; balanced: string; more: string };
+  levelHint: string;
+  columns: string;
+  columnsChecked(checked: number, all: number): string;
+  choose: string;
+  done: string;
+  guessed: string;
+
+  // Status.
+  checkedOf(columns: number, rows: number, total: number): string;
+  seconds(s: number): string;
+
+  // Overview.
+  values: string;
+  observations: string;
+  repeatedKeys: string;
+  repeatedRows: string;
+  valuesSub(columns: number): string;
+  observationsSub(scored: number, total: number): string;
+  repeatedKeysSub(key: string[]): string;
+  repeatedKeysNone: string;
+  repeatedRowsSub: string;
+  pending: string;
+
+  // Where to look.
+  whereToLook: string;
+  nothing: string;
+  insightColumn(column: string, n: number, share: number): string;
+  insightGroup(group: string, label: string, n: number, rows: number): string;
+  insightShift(n: number, ratio: string): string;
+  insightSign(n: number, column: string): string;
+  insightSpike(n: number): string;
+  insightPair(n: number): string;
+  insightRows(n: number, group: string | null): string;
+  insightRepeatedKeys(n: number, key: string[]): string;
+  insightRepeatedRows(n: number): string;
+  insightKeyShared(key: string[], share: number): string;
+  repeatedRowsSkipped: string;
+  byColumn: string;
+  byGroup(group: string): string;
+  filterBy(what: string): string;
+  clearFilter: string;
+
+  // Lists.
+  strength: string;
+  column: string;
+  row: string;
+  value: string;
+  usual: string;
+  why: string;
+  group: string;
+  rowN(n: number): string;
+  more(n: number): string;
+  noneHere: string;
+  standsOutIn: string;
+  unlike(n: number, group: string | null): string;
+  pastExtremes: string;
+  forestNote: string;
+  sameKey(key: string): string;
+  sameRow: string;
+  rowsList(rows: number[]): string;
+
+  // Reasons.
+  rareSign(column: string, share: number): string;
   farFromColumn(column: string, low: string, high: string): string;
   timesGroup(ratio: number, group: string, usual: string): string;
   farFromGroup(group: string, low: string, high: string): string;
+  spike(before: string, after: string): string;
+  spikeTimes(ratio: number, before: string, after: string): string;
+  pair(other: string, expected: string): string;
+  forest(vars: [string, number][]): string;
 }
 
 const n = (x: number, locale: string) => x.toLocaleString(locale);
 const pct = (x: number, locale: string) => (x * 100).toLocaleString(locale, { maximumSignificantDigits: 2 }) + "%";
 const times = (r: number, locale: string) => (r >= 1 ? `${n(r, locale)}×` : `1/${n(Math.round(1 / r), locale)}`);
+const s = (k: number) => (k === 1 ? "" : "s");
 
 const en: Words = {
   title: "Unusual values",
   reading: "Reading the data…",
   checking: "Checking…",
+  lookingAtRows: "Looking at whole rows…",
   noNumbers: "No numeric columns to check.",
-  none: "Nothing stands out.",
-  showHint: "Show in the grid",
-  compareWith: "Compare each value with",
-  wholeColumn: "its column",
-  sameGroup: (c) => `rows with the same ${c}`,
-  firstRows: (rows, total) => `the first ${n(rows, "en")} of ${n(total, "en")} rows`,
-  allRows: (rows) => `${n(rows, "en")} rows`,
-  checked: (columns, rows) => `Checked ${columns} column${columns === 1 ? "" : "s"} of ${rows}`,
-  found: (k) => `${k} unusual`,
-  row: (k) => `row ${n(k, "en")}`,
   failed: (why) => `Could not check: ${why}`,
+  openPage: "Open full analysis",
+  showHint: "Show in the grid",
+
+  compareWith: "Compare each value with",
+  allRows: "All rows",
+  sameAs: (cols) => `Same ${cols.join(" + ")}`,
+  custom: "Custom…",
+  addKey: "Add a column…",
+  removeKey: (c) => `Remove ${c}`,
+  chooseKey: "Choose columns whose values together pick out the rows to compare, such as a firm and a year.",
+  grouping: (g, t, u) =>
+    `${n(g, "en")} group${s(g)} of about ${n(t, "en")} rows.` + (u ? ` ${n(u, "en")} rows in smaller groups are compared with their whole column.` : ""),
+  noGroups: "Each value is compared with its whole column.",
+  timeOrder: "In order of",
+  noOrder: "No order",
+  timeHint: "Rows in this order show one-period spikes, and repeated keys.",
+  show: "Show",
+  levels: { fewer: "Fewer", balanced: "Balanced", more: "More" },
+  levelHint: "Fewer lists only the most striking; More lists milder ones too.",
+  columns: "Columns",
+  columnsChecked: (c, a) => `${c} of ${a} checked`,
+  choose: "Choose…",
+  done: "Done",
+  guessed: "guessed",
+
+  checkedOf: (c, r, t) => `Checked ${c} column${s(c)} of ${r < t ? `the first ${n(r, "en")} of ${n(t, "en")}` : n(r, "en")} rows`,
+  seconds: (x) => `${x.toFixed(1)} s`,
+
+  values: "Unusual values",
+  observations: "Unusual rows",
+  repeatedKeys: "Repeated keys",
+  repeatedRows: "Repeated rows",
+  valuesSub: (c) => `in ${c} column${s(c)}`,
+  observationsSub: (sc, t) => (sc < t ? `that don't fit, across columns (first ${n(sc, "en")} rows)` : "that don't fit, across columns"),
+  repeatedKeysSub: (k) => `${k.join(" + ")} more than once`,
+  repeatedKeysNone: "choose a group and an order",
+  repeatedRowsSub: "identical rows",
+  pending: "…",
+
+  whereToLook: "Where to look",
+  nothing: "Nothing stands out.",
+  insightColumn: (c, k, sh) => `${c} has the most unusual values: ${n(k, "en")}, ${pct(sh, "en")} of all.`,
+  insightGroup: (g, l, k, r) => `${g} ${l} stands out: ${n(k, "en")} findings in its ${n(r, "en")} rows.`,
+  insightShift: (k, r) => `${n(k, "en")} value${s(k)} ${k === 1 ? "is" : "are"} about ${r} what is usual: a change of units?`,
+  insightSign: (k, c) => `${n(k, "en")} negative value${s(k)} in ${c}, which is almost never negative.`,
+  insightSpike: (k) => `${n(k, "en")} value${s(k)} jump${k === 1 ? "s" : ""} away for one period and straight back.`,
+  insightPair: (k) => `${n(k, "en")} value${s(k)} ${k === 1 ? "is" : "are"} out of line with a column ${k === 1 ? "it moves" : "they move"} with.`,
+  insightRows: (k, g) => `${n(k, "en")} row${s(k)} ${k === 1 ? "doesn't" : "don't"} fit ${g ? `their ${g}` : "the rest"} across several columns.`,
+  insightRepeatedKeys: (k, key) => `${n(k, "en")} ${key.join(" + ")} combination${s(k)} appear${k === 1 ? "s" : ""} more than once.`,
+  insightRepeatedRows: (k) => `${n(k, "en")} row${s(k)} ${k === 1 ? "is" : "are"} repeated in full.`,
+  insightKeyShared: (key, sh) => `${pct(sh, "en")} of rows share their ${key.join(" + ")} with another row: is a column missing from the key?`,
+  repeatedRowsSkipped: "not checked: some text columns are not read",
+  byColumn: "By column",
+  byGroup: (g) => `By ${g}`,
+  filterBy: (w) => `Only ${w}`,
+  clearFilter: "Show all",
+
+  strength: "Strength",
+  column: "Column",
+  row: "Row",
+  value: "Value",
+  usual: "Usual",
+  why: "Why",
+  group: "Group",
+  rowN: (k) => `row ${n(k, "en")}`,
+  more: (k) => `Show ${n(k, "en")} more`,
+  noneHere: "None.",
+  standsOutIn: "Why",
+  unlike: (k, g) => `${n(k, "en")} value${s(k)} unlike ${g ? `this ${g}'s usual` : "the rest"}.`,
+  pastExtremes: "Past their columns' extremes",
+  forestNote: "Isolation Forest, with each column's share from TreeSHAP",
+  sameKey: (k) => `Same ${k}`,
+  sameRow: "Identical rows",
+  rowsList: (rows) => `rows ${rows.map((r) => n(r + 1, "en")).join(", ")}`,
+
   rareSign: (c, share) => `Negative, as only ${pct(share, "en")} of ${c} is.`,
   farFromColumn: (c, low, high) => `Far outside ${c}'s usual range, ${low} to ${high}.`,
   timesGroup: (r, g, usual) => `About ${times(r, "en")} this ${g}'s usual ${usual}.`,
-  atypicalTitle: "Rows least like the others",
-  atypicalNote: (rows) => `By an Isolation Forest over ${rows}: values that together are rare. Unusual, not necessarily wrong`,
-  lookingAtRows: "Looking for the rows least like the others…",
-  because: (score, vars) =>
-    `Score ${score.toFixed(2)}${vars.length ? `, mostly from ${vars.map(([c, s]) => `${c} (${pct(s, "en")})`).join(", ")}` : ""}.`,
   farFromGroup: (g, low, high) => `Far from this ${g}'s usual ${low} to ${high}.`,
+  spike: (b, a) => `Jumps away from ${b} before and ${a} after.`,
+  spikeTimes: (r, b, a) => `About ${times(r, "en")} the values around it, ${b} and ${a}.`,
+  pair: (o, e) => `Out of line with ${o}: about ${e} would fit.`,
+  forest: (vars) => `Mostly ${vars.map(([c, sh]) => `${c} (${pct(sh, "en")})`).join(", ")}.`,
 };
 
 const zh: Words = {
   title: "异常值",
   reading: "正在读取数据…",
   checking: "正在检查…",
+  lookingAtRows: "正在检查整行…",
   noNumbers: "没有可检查的数值列。",
-  none: "没有发现异常。",
-  showHint: "在表格中显示",
-  compareWith: "每个值与之比较的是",
-  wholeColumn: "所在列",
-  sameGroup: (c) => `${c} 相同的行`,
-  firstRows: (rows, total) => `前 ${n(rows, "zh-CN")} 行（共 ${n(total, "zh-CN")} 行）`,
-  allRows: (rows) => `${n(rows, "zh-CN")} 行`,
-  checked: (columns, rows) => `已检查 ${columns} 列，${rows}`,
-  found: (k) => `${k} 个异常`,
-  row: (k) => `第 ${n(k, "zh-CN")} 行`,
   failed: (why) => `无法检查：${why}`,
+  openPage: "打开完整分析",
+  showHint: "在表格中显示",
+
+  compareWith: "每个值与之比较的是",
+  allRows: "所有行",
+  sameAs: (cols) => `相同的 ${cols.join(" + ")}`,
+  custom: "自定义…",
+  addKey: "添加列…",
+  removeKey: (c) => `移除 ${c}`,
+  chooseKey: "选择若干列，它们的值组合起来确定要相互比较的行，例如公司和年份。",
+  grouping: (g, t, u) => `共 ${n(g, "zh-CN")} 组，每组约 ${n(t, "zh-CN")} 行。` + (u ? `较小组中的 ${n(u, "zh-CN")} 行与整列比较。` : ""),
+  noGroups: "每个值与其整列比较。",
+  timeOrder: "排序依据",
+  noOrder: "不排序",
+  timeHint: "按此顺序可发现单期突变和重复的键。",
+  show: "显示",
+  levels: { fewer: "较少", balanced: "适中", more: "较多" },
+  levelHint: "“较少”只列出最突出的；“较多”也列出较轻微的。",
+  columns: "列",
+  columnsChecked: (c, a) => `已检查 ${c} / ${a} 列`,
+  choose: "选择…",
+  done: "完成",
+  guessed: "推测",
+
+  checkedOf: (c, r, t) => `已检查 ${c} 列，${r < t ? `前 ${n(r, "zh-CN")} 行（共 ${n(t, "zh-CN")} 行）` : `${n(r, "zh-CN")} 行`}`,
+  seconds: (x) => `${x.toFixed(1)} 秒`,
+
+  values: "异常值",
+  observations: "异常行",
+  repeatedKeys: "重复的键",
+  repeatedRows: "重复的行",
+  valuesSub: (c) => `分布在 ${c} 列中`,
+  observationsSub: (sc, t) => (sc < t ? `多列综合看不合群（前 ${n(sc, "zh-CN")} 行）` : "多列综合看不合群"),
+  repeatedKeysSub: (k) => `${k.join(" + ")} 出现不止一次`,
+  repeatedKeysNone: "请选择分组和排序",
+  repeatedRowsSub: "完全相同的行",
+  pending: "…",
+
+  whereToLook: "值得关注",
+  nothing: "没有发现突出的地方。",
+  insightColumn: (c, k, sh) => `${c} 的异常值最多：${n(k, "zh-CN")} 个，占全部的 ${pct(sh, "zh-CN")}。`,
+  insightGroup: (g, l, k, r) => `${g} ${l} 较为突出：其 ${n(r, "zh-CN")} 行中有 ${n(k, "zh-CN")} 处发现。`,
+  insightShift: (k, r) => `${n(k, "zh-CN")} 个值约为通常值的 ${r}：是否单位有误？`,
+  insightSign: (k, c) => `${c} 中有 ${n(k, "zh-CN")} 个负值，而该列几乎从不为负。`,
+  insightSpike: (k) => `${n(k, "zh-CN")} 个值在某一期突然偏离，随后又立即恢复。`,
+  insightPair: (k) => `${n(k, "zh-CN")} 个值与通常同向变化的列不一致。`,
+  insightRows: (k, g) => `${n(k, "zh-CN")} 行在多列上与${g ? `所属 ${g} ` : "其他行"}不符。`,
+  insightRepeatedKeys: (k, key) => `${n(k, "zh-CN")} 个 ${key.join(" + ")} 组合出现不止一次。`,
+  insightRepeatedRows: (k) => `${n(k, "zh-CN")} 行完全重复。`,
+  insightKeyShared: (key, sh) => `${pct(sh, "zh-CN")} 的行与其他行有相同的 ${key.join(" + ")}：键是否缺少某一列？`,
+  repeatedRowsSkipped: "未检查：部分文本列未读取",
+  byColumn: "按列",
+  byGroup: (g) => `按 ${g}`,
+  filterBy: (w) => `仅 ${w}`,
+  clearFilter: "显示全部",
+
+  strength: "强度",
+  column: "列",
+  row: "行",
+  value: "值",
+  usual: "通常",
+  why: "原因",
+  group: "组",
+  rowN: (k) => `第 ${n(k, "zh-CN")} 行`,
+  more: (k) => `再显示 ${n(k, "zh-CN")} 条`,
+  noneHere: "无。",
+  standsOutIn: "原因",
+  unlike: (k, g) => `${n(k, "zh-CN")} 个值不同于${g ? `该 ${g} 的通常值` : "其他行"}。`,
+  pastExtremes: "超出各列极值的值",
+  forestNote: "孤立森林，各列贡献由 TreeSHAP 计算",
+  sameKey: (k) => `相同的 ${k}`,
+  sameRow: "完全相同的行",
+  rowsList: (rows) => `第 ${rows.map((r) => n(r + 1, "zh-CN")).join("、")} 行`,
+
   rareSign: (c, share) => `为负值，而 ${c} 中只有 ${pct(share, "zh-CN")} 为负。`,
   farFromColumn: (c, low, high) => `远超出 ${c} 的通常范围 ${low} 至 ${high}。`,
   timesGroup: (r, g, usual) => `约为该 ${g} 通常值 ${usual} 的 ${times(r, "zh-CN")}。`,
-  atypicalTitle: "与其他行最不相同的行",
-  atypicalNote: (rows) => `由孤立森林基于${rows}得出：这些值的组合少见。少见，但不一定有误`,
-  lookingAtRows: "正在查找与其他行最不相同的行…",
-  because: (score, vars) => `得分 ${score.toFixed(2)}${vars.length ? `，主要来自 ${vars.map(([c, s]) => `${c}（${pct(s, "zh-CN")}）`).join("、")}` : ""}。`,
   farFromGroup: (g, low, high) => `远离该 ${g} 的通常范围 ${low} 至 ${high}。`,
+  spike: (b, a) => `偏离了前一期的 ${b} 和后一期的 ${a}。`,
+  spikeTimes: (r, b, a) => `约为前后值（${b} 和 ${a}）的 ${times(r, "zh-CN")}。`,
+  pair: (o, e) => `与 ${o} 不一致：约 ${e} 才相符。`,
+  forest: (vars) => `主要来自 ${vars.map(([c, sh]) => `${c}（${pct(sh, "zh-CN")}）`).join("、")}。`,
 };
 
 export function words(locale: string | undefined): Words {
   return locale?.startsWith("zh") ? zh : en;
 }
+
+export { times };

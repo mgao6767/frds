@@ -1,35 +1,68 @@
-// Runs the checks off the window's thread. The data comes once; a new
-// grouping only runs the checks again.
+// Runs the analysis off the window's thread. The data comes once (more key
+// columns may follow); each run sends the values first, then the
+// observations, which take longer. A run superseded by a newer one is
+// abandoned between its two parts.
 
-import { atypicalRows } from "./atypical.ts";
-import { unusualCells, type Input } from "./cells.ts";
-
-let columns: Input[] = [];
-const groups = new Map<string, Float64Array>();
+import { analyseObservations, analyseValues, forWindow, type KeyColumn, type Options } from "./analyse.ts";
+import type { Input } from "./cells.ts";
 
 export type Request =
-  | { kind: "data"; columns: Input[]; groups: { name: string; keys: Float64Array }[] }
-  | { kind: "check"; group: string | null; limit: number };
+  | { kind: "data"; measured: { name: string; dtype: string; values: Float64Array }[]; keys: KeyColumn[] }
+  | { kind: "keys"; keys: KeyColumn[] }
+  | { kind: "run"; id: number; options: Options & { exclude: string[] }; wholeRows: boolean };
+
+const measured = new Map<string, { name: string; dtype: string; values: Float64Array }>();
+const keys = new Map<string, KeyColumn>();
+let latest = 0;
+
+/** A column to group or order by: a key column, or a measured one. */
+function keyColumn(name: string): KeyColumn | null {
+  const k = keys.get(name);
+  if (k) return k;
+  const m = measured.get(name);
+  return m ? { name, dtype: m.dtype, values: m.values } : null;
+}
 
 self.onmessage = (e: MessageEvent<Request>) => {
   const m = e.data;
   if (m.kind === "data") {
-    columns = m.columns;
-    groups.clear();
-    for (const g of m.groups) groups.set(g.name, g.keys);
+    measured.clear();
+    keys.clear();
+    for (const c of m.measured) measured.set(c.name, c);
+    for (const k of m.keys) keys.set(k.name, k);
     return;
   }
-  const t0 = performance.now();
-  const group = m.group ? (groups.get(m.group) ?? null) : null;
+  if (m.kind === "keys") {
+    for (const k of m.keys) keys.set(k.name, k);
+    return;
+  }
+  latest = m.id;
+  const { exclude, ...options } = m.options;
+  const columns: Input[] = [...measured.values()].filter((c) => !exclude.includes(c.name)).map((c) => ({ name: c.name, values: c.values }));
+  // The time column is checked like any other value (a date ninety years
+  // off is worth finding), whether or not it is a measured column.
+  const time = options.time ? keyColumn(options.time) : null;
+  if (time && !columns.some((c) => c.name === time.name) && !exclude.includes(time.name) && !time.labels) columns.push({ name: time.name, values: time.values });
+  const keyList = [...options.within, ...(options.time ? [options.time] : [])].map(keyColumn).filter((k): k is KeyColumn => !!k);
+  // Rows are equal in full only if every column is here, and none left out.
+  const opts = { ...options, wholeRows: m.wholeRows && exclude.length === 0 };
   try {
-    const result = unusualCells(columns, group, m.limit);
-    self.postMessage({ kind: "cells", ok: true, result, ms: performance.now() - t0 });
-    // Then the rows least like the others, leaving out rows already listed.
-    const t1 = performance.now();
-    const checked = columns.filter((c) => result.checked.includes(c.name));
-    const atypical = atypicalRows(checked, group, 20, new Set(result.findings.map((f) => f.row)));
-    self.postMessage({ kind: "atypical", ok: true, atypical, ms: performance.now() - t1 });
+    const t0 = performance.now();
+    // Whole rows: every key column too, not only those grouping or ordering.
+    const first = analyseValues(columns, opts.wholeRows ? [...keyList, ...[...keys.values()].filter((k) => !keyList.includes(k))] : keyList, opts);
+    self.postMessage({ kind: "values", id: m.id, ok: true, analysis: forWindow(first), ms: performance.now() - t0 });
+    // Let a newer run, already waiting, go first.
+    setTimeout(() => {
+      if (m.id !== latest) return;
+      try {
+        const t1 = performance.now();
+        const done = analyseObservations(first, columns, opts);
+        self.postMessage({ kind: "observations", id: m.id, ok: true, analysis: forWindow(done), ms: performance.now() - t1 });
+      } catch (err) {
+        self.postMessage({ kind: "observations", id: m.id, ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+    }, 0);
   } catch (err) {
-    self.postMessage({ kind: "cells", ok: false, error: err instanceof Error ? err.message : String(err) });
+    self.postMessage({ kind: "values", id: m.id, ok: false, error: err instanceof Error ? err.message : String(err) });
   }
 };

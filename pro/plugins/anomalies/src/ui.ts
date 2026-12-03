@@ -1,0 +1,296 @@
+// What the tab and the page share: a small way to build elements, how values
+// and reasons read, what is worth pointing at, and the styles.
+
+import type { Analysis, Observation, ValueFinding } from "./analyse.ts";
+import { VALUE_CUT } from "./analyse.ts";
+import type { Settings, State } from "./session.ts";
+import { times, type Words } from "./words.ts";
+
+type Child = Node | string | null | undefined | false;
+
+/** An element with attributes, handlers (`onclick`…) and children. */
+export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> | null = null, ...children: (Child | Child[])[]): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props ?? {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith("on") && typeof v === "function") (el as unknown as Record<string, unknown>)[k] = v;
+    else if (k === "class") el.className = String(v);
+    else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+    else if (k === "value" || k === "checked" || k === "selected" || k === "disabled") (el as unknown as Record<string, unknown>)[k] = v;
+    else el.setAttribute(k, v === true ? "" : String(v));
+  }
+  for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) el.append(c);
+  return el;
+}
+
+/** A value as the grid would show it: dates as dates. */
+export function format(v: number, dtype: string, locale = "en"): string {
+  if (!Number.isFinite(v)) return "—";
+  if (/^DATE$/i.test(dtype)) return new Date(v * 86_400_000).toISOString().slice(0, 10);
+  if (/^TIMESTAMP/i.test(dtype)) return new Date(v * 1000).toISOString().replace("T", " ").replace(/\.000Z$|Z$/, "");
+  return v.toLocaleString(locale, { maximumSignificantDigits: 6 });
+}
+
+export function groupName(settings: Settings): string | null {
+  return settings.within.length ? settings.within.join(" + ") : null;
+}
+
+/** Why a value stands out, in words. */
+export function reasonText(f: ValueFinding, w: Words, group: string | null, dtype: string, locale: string): string {
+  const r = f.reason;
+  const fmt = (x: number) => format(x, dtype, locale);
+  switch (r.kind) {
+    case "sign":
+      return w.rareSign(f.column, r.share);
+    case "column":
+      return w.farFromColumn(f.column, fmt(r.low), fmt(r.high));
+    case "group":
+      return r.ratio !== null && !/DATE|TIME/i.test(dtype) ? w.timesGroup(r.ratio, group ?? "", fmt(r.median)) : w.farFromGroup(group ?? "", fmt(r.low), fmt(r.high));
+    case "spike":
+      return r.ratio !== null ? w.spikeTimes(r.ratio, fmt(r.before), fmt(r.after)) : w.spike(fmt(r.before), fmt(r.after));
+    case "pair":
+      return w.pair(r.other, fmt(r.expected));
+  }
+}
+
+/** What the value usually is, short. */
+export function usualText(f: ValueFinding, dtype: string, locale: string): string {
+  const r = f.reason;
+  const fmt = (x: number) => format(x, dtype, locale);
+  switch (r.kind) {
+    case "column":
+    case "group":
+      return fmt(r.median);
+    case "spike":
+      return `${fmt(r.before)} → ${fmt(r.after)}`;
+    case "pair":
+      return `≈ ${fmt(r.expected)}`;
+    case "sign":
+      return "≥ 0";
+  }
+}
+
+export type Filter = { column?: string; group?: number; kind?: "shift" | "sign" | "spike" | "pair" };
+
+export function matches(f: ValueFinding, filter: Filter): boolean {
+  if (filter.column && f.column !== filter.column) return false;
+  if (filter.group !== undefined && f.group !== filter.group) return false;
+  if (filter.kind === "shift") return (f.reason.kind === "group" || f.reason.kind === "spike") && f.reason.ratio !== null;
+  if (filter.kind) return f.reason.kind === filter.kind;
+  return true;
+}
+
+export interface Insight {
+  text: string;
+  /** How much attention: 3 for likely mistakes, 1 for things to look at. */
+  weight: 1 | 2 | 3;
+  filter?: Filter;
+  tab?: "values" | "observations" | "repeats";
+}
+
+/** The few things most worth looking at, most pressing first. */
+export function insights(a: Analysis, settings: Settings, w: Words): Insight[] {
+  const out: Insight[] = [];
+  const g = groupName(settings);
+  // A key that many rows share is likely incomplete, not a sign of copies.
+  if (a.repeatedKeys?.sets) {
+    const share = a.repeatedKeys.rows / Math.max(1, a.rows);
+    out.push(
+      share > 0.2
+        ? { text: w.insightKeyShared(a.repeatedKeys.key, share), weight: 1, tab: "repeats" }
+        : { text: w.insightRepeatedKeys(a.repeatedKeys.sets, a.repeatedKeys.key), weight: 3, tab: "repeats" },
+    );
+  }
+  if (a.repeatedRows?.sets) out.push({ text: w.insightRepeatedRows(a.repeatedRows.rows), weight: 3, tab: "repeats" });
+  const shifts = a.values.filter((f) => matches(f, { kind: "shift" }));
+  if (shifts.length) {
+    const ratios = new Map<number, number>();
+    for (const f of shifts) {
+      const r = (f.reason as { ratio: number }).ratio;
+      ratios.set(r, (ratios.get(r) ?? 0) + 1);
+    }
+    const common = [...ratios].sort((x, y) => y[1] - x[1])[0][0];
+    out.push({ text: w.insightShift(shifts.length, times(common, "en")), weight: 3, filter: { kind: "shift" }, tab: "values" });
+  }
+  const signs = new Map<string, number>();
+  for (const f of a.values) if (f.reason.kind === "sign") signs.set(f.column, (signs.get(f.column) ?? 0) + 1);
+  for (const [c, k] of [...signs].sort((x, y) => y[1] - x[1]).slice(0, 2)) out.push({ text: w.insightSign(k, c), weight: 3, filter: { kind: "sign", column: c }, tab: "values" });
+  const spikes = a.values.filter((f) => f.reason.kind === "spike" && f.reason.ratio === null).length;
+  if (spikes) out.push({ text: w.insightSpike(spikes), weight: 2, filter: { kind: "spike" }, tab: "values" });
+  const pairs = a.values.filter((f) => f.reason.kind === "pair").length;
+  if (pairs) out.push({ text: w.insightPair(pairs), weight: 2, filter: { kind: "pair" }, tab: "values" });
+  if (a.observations?.length) out.push({ text: w.insightRows(a.observations.length, g), weight: 2, tab: "observations" });
+  const top = a.byColumn[0];
+  if (top && a.valuesTotal >= 5 && top.values / a.valuesTotal >= 0.25) {
+    out.push({ text: w.insightColumn(top.column, top.values, top.values / a.valuesTotal), weight: 1, filter: { column: top.column }, tab: "values" });
+  }
+  const tg = a.byGroup[0];
+  const next = a.byGroup[1];
+  if (g && tg && tg.values + tg.observations >= 3 && (!next || tg.values + tg.observations >= 2 * (next.values + next.observations))) {
+    out.push({ text: w.insightGroup(g, tg.label, tg.values + tg.observations, tg.rows), weight: 1, filter: { group: tg.group }, tab: "values" });
+  }
+  return out.slice(0, 7);
+}
+
+/**
+ * A bar for how strongly something stands out: `x` in units of the cut-off,
+ * as long as the strongest in its list, `max`, on a log scale.
+ */
+export function strengthBar(x: number, max = x): HTMLElement {
+  const top = Math.log(Math.max(max, 1.0001));
+  const width = Math.max(10, Math.min(100, 10 + (90 * Math.log(Math.max(x, 1))) / top));
+  const hot = x >= 3 ? "hot" : x >= 1.6 ? "warm" : "mild";
+  return h("span", { class: `uv-strength ${hot}`, title: x.toFixed(1) }, h("span", { style: { width: `${width}%` } }));
+}
+
+export function valueStrength(f: ValueFinding, level: Settings["level"]): number {
+  return f.score / VALUE_CUT[level];
+}
+
+export function statusText(s: State, w: Words): string {
+  const a = s.analysis;
+  if (s.phase === "reading") return w.reading;
+  if (s.phase === "error") return s.error === "no-numbers" ? w.noNumbers : w.failed(s.error ?? "");
+  if (!a) return w.checking;
+  const ms = s.ms.values + s.ms.observations;
+  const base = `${w.checkedOf(a.checked.length, a.rows, s.total)} · ${w.seconds(ms / 1000)}`;
+  return s.phase === "checking" ? w.checking : s.phase === "rows" ? `${base} · ${w.lookingAtRows}` : base;
+}
+
+/** The rows of an observation's group label, for showing. */
+export function observationWhat(o: Observation, dtypes: Map<string, string>, locale: string): string {
+  const parts = o.cells.slice(0, 3).map((c) => `${c.column} = ${format(c.value, dtypes.get(c.column) ?? "", locale)}`);
+  for (const b of o.because) if (!o.cells.some((c) => c.column === b.column) && parts.length < 3) parts.push(`${b.column} = ${format(b.value, dtypes.get(b.column) ?? "", locale)}`);
+  return parts.join(", ") || "—";
+}
+
+/** A segmented control: one of several choices, each a button. */
+export function segmented<T extends string>(choices: { value: T; label: string; title?: string }[], current: T, onPick: (v: T) => void, label: string): HTMLElement {
+  return h(
+    "div",
+    { class: "uv-seg", role: "radiogroup", "aria-label": label },
+    choices.map((c) =>
+      h("button", { type: "button", role: "radio", "aria-checked": String(c.value === current), class: c.value === current ? "on" : "", title: c.title, onclick: () => c.value !== current && onPick(c.value) }, c.label),
+    ),
+  );
+}
+
+export const CSS = `
+.uv { --uv-hot: #d1453b; --uv-warm: #e08a1e; --uv-mild: #c9a227; --uv-ok: #2f9e5f; --uv-card: var(--bg-alt, #f6f7f9);
+  font-size: 12.5px; color: var(--fg); }
+:root[data-theme="dark"] .uv, .uv.dark { --uv-hot: #f0675d; --uv-warm: #f0a54a; --uv-mild: #d8bd4e; --uv-ok: #4cc477; }
+.uv button { font: inherit; color: inherit; }
+.uv .uv-muted { color: var(--muted); }
+.uv .uv-link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; }
+.uv .uv-link:hover { text-decoration: underline; }
+.uv .uv-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 12px; border-radius: 6px;
+  border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; font-weight: 600; }
+.uv .uv-primary:hover { filter: brightness(1.08); }
+
+/* Segmented choices. */
+.uv .uv-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; background: var(--bg); flex-wrap: wrap; }
+.uv .uv-seg button { border: 0; background: none; padding: 5px 11px; cursor: pointer; white-space: nowrap; border-right: 1px solid var(--border); }
+.uv .uv-seg button:last-child { border-right: 0; }
+.uv .uv-seg button:hover { background: var(--bg-hover); }
+.uv .uv-seg button.on { background: var(--bg-selected); color: var(--fg); font-weight: 600; }
+
+/* Chips. */
+.uv .uv-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 9px; border-radius: 999px; background: var(--bg-selected); font-weight: 600; }
+.uv .uv-chip button { border: 0; background: none; cursor: pointer; padding: 0 5px; border-radius: 999px; color: var(--muted); }
+.uv .uv-chip button:hover { background: var(--bg-hover); color: var(--fg); }
+.uv .uv-tag { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; margin-left: 4px; font-weight: 400; }
+.uv select { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; max-width: 100%; }
+
+/* Strength. */
+.uv .uv-strength { display: inline-block; width: 54px; height: 6px; border-radius: 3px; background: var(--bg-hover); overflow: hidden; vertical-align: middle; flex: none; }
+.uv .uv-strength > span { display: block; height: 100%; border-radius: 3px; }
+.uv .uv-strength.hot > span { background: var(--uv-hot); }
+.uv .uv-strength.warm > span { background: var(--uv-warm); }
+.uv .uv-strength.mild > span { background: var(--uv-mild); }
+
+/* Insights. */
+.uv .uv-insights { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.uv .uv-insights li { display: flex; gap: 9px; align-items: flex-start; padding: 8px 10px; border-radius: 7px; background: var(--uv-card); border: 1px solid transparent; line-height: 1.4; }
+.uv .uv-insights li.act { cursor: pointer; }
+.uv .uv-insights li.act:hover { border-color: var(--border); background: var(--bg-hover); }
+.uv .uv-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex: none; }
+.uv .uv-dot.w3 { background: var(--uv-hot); }
+.uv .uv-dot.w2 { background: var(--uv-warm); }
+.uv .uv-dot.w1 { background: var(--accent); }
+.uv .uv-dot.ok { background: var(--uv-ok); }
+
+/* Lists of findings. */
+.uv .uv-find { list-style: none; margin: 0; padding: 0; }
+.uv .uv-find li { padding: 7px 10px; border-bottom: 1px solid var(--border); cursor: pointer; display: grid; gap: 2px; }
+.uv .uv-find li:hover, .uv .uv-find li:focus { background: var(--bg-hover); outline: none; }
+.uv .uv-find .top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.uv .uv-find .what { font-family: var(--mono, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.uv .uv-find .where { color: var(--muted); white-space: nowrap; }
+.uv .uv-find .why { color: var(--muted); line-height: 1.35; }
+
+/* The tab beside the schema. */
+.uv-panel { display: flex; flex-direction: column; min-height: 0; }
+.uv-panel .uv-head { padding: 10px; display: grid; gap: 8px; border-bottom: 1px solid var(--border); }
+.uv-panel .uv-status { color: var(--muted); line-height: 1.35; }
+.uv-panel .uv-counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.uv-panel .uv-count { background: var(--uv-card); border-radius: 7px; padding: 6px 8px; cursor: pointer; border: 1px solid transparent; min-width: 0; text-align: left; }
+.uv-panel .uv-count:hover { border-color: var(--border); }
+.uv-panel .uv-count b { display: block; font-size: 17px; line-height: 1.2; }
+.uv-panel .uv-count span { color: var(--muted); font-size: 11px; display: block; line-height: 1.25; }
+.uv-panel .uv-compare { display: grid; gap: 4px; }
+.uv-panel .uv-compare select { width: 100%; }
+.uv-panel .uv-section { padding: 10px 10px 4px; font-weight: 600; display: flex; justify-content: space-between; align-items: baseline; }
+.uv-panel .uv-insights { padding: 0 10px; }
+.uv-panel .uv-primary { margin: 0; width: 100%; }
+
+/* The page of its own. */
+.uv-page { max-width: 1240px; margin: 0 auto; padding: 22px 28px 40px; display: grid; gap: 18px; }
+.uv-page h1 { font-size: 20px; margin: 0; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.uv-page h1 .uv-muted { font-weight: 400; font-size: 14px; }
+.uv-page h2 { font-size: 13px; margin: 0 0 8px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; }
+.uv-page .uv-status { color: var(--muted); }
+.uv-page .uv-card { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.uv-page .uv-controls { display: grid; grid-template-columns: max-content 1fr; gap: 12px 18px; align-items: center; }
+.uv-page .uv-controls > .lbl { color: var(--muted); }
+.uv-page .uv-controls .ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-width: 0; }
+.uv-page .uv-controls .note { grid-column: 2; color: var(--muted); margin-top: -6px; }
+.uv-page .uv-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; grid-column: 1 / -1; padding: 10px; background: var(--uv-card); border-radius: 8px; }
+.uv-page .uv-picks label { display: flex; gap: 6px; align-items: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.uv-page .uv-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.uv-page .uv-stat { text-align: left; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; cursor: pointer; display: grid; gap: 2px; }
+.uv-page .uv-stat:hover { border-color: var(--accent); }
+.uv-page .uv-stat.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.uv-page .uv-stat b { font-size: 26px; line-height: 1.1; font-weight: 650; }
+.uv-page .uv-stat b.zero { color: var(--uv-ok); }
+.uv-page .uv-stat .t { font-weight: 600; }
+.uv-page .uv-stat .s { color: var(--muted); font-size: 12px; }
+.uv-page .uv-two { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 12px; align-items: start; }
+.uv-page .uv-bars { display: grid; gap: 3px; }
+.uv-page .uv-bar { display: grid; grid-template-columns: minmax(70px, 38%) 1fr max-content; gap: 8px; align-items: center; padding: 3px 6px; border-radius: 5px; cursor: pointer; border: 0; background: none; text-align: left; }
+.uv-page .uv-bar:hover, .uv-page .uv-bar.on { background: var(--bg-hover); }
+.uv-page .uv-bar .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uv-page .uv-bar .b { height: 8px; border-radius: 4px; background: var(--bg-hover); overflow: hidden; }
+.uv-page .uv-bar .b > span { display: block; height: 100%; background: var(--uv-warm); border-radius: 4px; }
+.uv-page .uv-bar .c { color: var(--muted); font-variant-numeric: tabular-nums; }
+.uv-page .uv-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); align-items: flex-end; flex-wrap: wrap; }
+.uv-page .uv-tabs > button { border: 0; background: none; padding: 7px 12px; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--muted); }
+.uv-page .uv-tabs > button.on { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
+.uv-page .uv-tabs .uv-filter { margin-left: auto; margin-bottom: 5px; }
+.uv-page table { width: 100%; border-collapse: collapse; }
+.uv-page th { text-align: left; font-weight: 600; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.uv-page td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.uv-page tbody tr { cursor: pointer; }
+.uv-page tbody tr:hover { background: var(--bg-hover); }
+.uv-page td.mono { font-family: var(--mono, monospace); white-space: nowrap; }
+.uv-page td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
+.uv-page td.why { color: var(--muted); }
+.uv-page .uv-shares { display: flex; height: 8px; border-radius: 4px; overflow: hidden; width: 140px; background: var(--bg-hover); margin-top: 4px; }
+.uv-page .uv-shares > span:nth-child(1) { background: var(--uv-hot); }
+.uv-page .uv-shares > span:nth-child(2) { background: var(--uv-warm); }
+.uv-page .uv-shares > span:nth-child(3) { background: var(--uv-mild); }
+.uv-page .uv-cells { display: flex; gap: 4px; flex-wrap: wrap; }
+.uv-page .uv-cells span { font-family: var(--mono, monospace); background: var(--uv-card); border-radius: 4px; padding: 1px 6px; }
+.uv-page .uv-more { margin-top: 10px; }
+.uv-page .uv-empty { padding: 18px 8px; color: var(--muted); }
+@media (max-width: 900px) { .uv-page .uv-stats { grid-template-columns: repeat(2, 1fr); } .uv-page .uv-two { grid-template-columns: 1fr; } }
+`;
