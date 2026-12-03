@@ -44,6 +44,20 @@ pub struct Settings {
     pub whole_rows: bool,
 }
 
+impl Settings {
+    /// What a file suggests: each value compared within the plan's own grouping, in its time's
+    /// order, at the balanced level, on every column of rows read whole and in order.
+    pub fn guessed(plan: &Plan) -> Settings {
+        let s = &plan.shape;
+        Settings {
+            options: Options { within: s.within.clone(), time: s.time.clone(), level: Some(crate::analyse::Level::Balanced), pairs: true, ..Default::default() },
+            exclude: vec![],
+            sampled: false,
+            whole_rows: true,
+        }
+    }
+}
+
 /// A column to group or order by, from any column read: numbers as they are, text as codes in the order first seen.
 pub fn key_of(c: &Column, numbers: Option<&[f64]>) -> KeyColumn {
     match &c.values {

@@ -3,44 +3,18 @@
 //! where it usually moves, and codes padded with zeros that lost them. And on
 //! clean files of each kind, none of these is claimed.
 
+mod common;
+
+use common::{examined, issues, num, text, Rng};
 use frds_pro_engine::analyse::Options;
 use frds_pro_engine::checks::Issue;
-use frds_pro_engine::plan::{Column, Data, Values};
-use frds_pro_engine::{examine_all, plan_of, Level, Settings};
+use frds_pro_engine::plan::{Data, Values};
+use frds_pro_engine::{plan_of, Level, Settings};
 
-/// mulberry32, so the data are the same on every run.
-struct Rng(u32);
-impl Rng {
-    fn next(&mut self) -> f64 {
-        self.0 = self.0.wrapping_add(0x6D2B79F5);
-        let mut t = self.0;
-        t = (t ^ (t >> 15)).wrapping_mul(t | 1);
-        t ^= t.wrapping_add((t ^ (t >> 7)).wrapping_mul(t | 61));
-        ((t ^ (t >> 14)) as f64) / 4294967296.0
-    }
-}
-
-fn num(name: &str, dtype: &str, v: Vec<f64>) -> Column {
-    Column { name: name.into(), dtype: dtype.into(), values: Values::Numbers(v) }
-}
-fn text(name: &str, v: Vec<Option<String>>) -> Column {
-    Column { name: name.into(), dtype: "VARCHAR".into(), values: Values::Texts(v) }
-}
-
-fn issues(d: &Data) -> Vec<Issue> {
-    examined(d).issues
-}
-
-fn examined(d: &Data) -> frds_pro_engine::Examined {
-    let plan = plan_of(d);
-    let s = plan.shape.clone();
-    let settings = Settings {
-        options: Options { within: s.within.clone(), time: s.time.clone(), level: Some(Level::Balanced), pairs: true, ..Default::default() },
-        exclude: vec![],
-        sampled: false,
-        whole_rows: true,
-    };
-    examine_all(d, &plan, &settings)
+/// The check at once beside the check of every row, a thousand rows at a time.
+fn streamed(d: &Data, s: &Settings) -> (frds_pro_engine::Examined, frds_pro_engine::Examined) {
+    let (whole, parts, _) = common::streamed(d, s, 1000, 2, 100_000);
+    (whole, parts)
 }
 
 /// Daily prices of 60 firms over 250 days: open, high, low, close, volume, and
@@ -205,12 +179,7 @@ fn clean_files_of_other_kinds_claim_no_likely_error() {
 fn every_row_tells_them_too() {
     let d = prices(Faults { swapped: true, stale: true, unpadded: true });
     let plan = plan_of(&d);
-    let s = Settings {
-        options: Options { within: plan.shape.within.clone(), time: plan.shape.time.clone(), level: Some(Level::Balanced), pairs: true, ..Default::default() },
-        exclude: vec![],
-        sampled: false,
-        whole_rows: true,
-    };
+    let s = Settings::guessed(&plan);
     let (whole, e) = streamed(&d, &s);
     let scope = |k: &str| e.issues.iter().find(|i| i.kind == k).map(|i| i.p.get("scope").and_then(|s| s.as_str()).unwrap_or("all").to_string());
     let o = e.issues.iter().find(|i| i.kind == "order").unwrap();
@@ -227,37 +196,6 @@ fn every_row_tells_them_too() {
     let z = e.issues.iter().find(|i| i.kind == "zeros-lost").unwrap();
     assert_eq!(z.count, 1);
     assert_eq!(e.rules, whole.rules);
-}
-
-/// The check of every row, in chunks of a thousand rows, beside the check of all at once.
-fn streamed(d: &Data, s: &Settings) -> (frds_pro_engine::Examined, frds_pro_engine::Examined) {
-    use frds_pro_engine::stream::{calibrate_from, Stream};
-    let plan = plan_of(d);
-    let s = s.clone();
-    let whole = examine_all(d, &plan, &s);
-    let mut st = Stream::new(plan.clone(), s.clone(), calibrate_from(d, &plan, &s, Some(whole.calib.clone())).with_rules(&whole), 100_000, 4, None);
-    let mut a = 0;
-    while a < d.rows {
-        let b = (a + 1000).min(d.rows);
-        let cols = d
-            .columns
-            .iter()
-            .map(|c| Column {
-                name: c.name.clone(),
-                dtype: c.dtype.clone(),
-                values: match &c.values {
-                    Values::Numbers(v) => Values::Numbers(v[a..b].to_vec()),
-                    Values::Texts(t) => Values::Texts(t[a..b].to_vec()),
-                    Values::Codes(c) => Values::Codes(c[a..b].to_vec()),
-                },
-            })
-            .collect();
-        st.add(cols, vec![]);
-        a = b;
-    }
-    st.flush();
-    let e = st.result(&whole, Level::Balanced, &|r| r, &frds_pro_engine::examine::times_of(&plan));
-    (whole, e)
 }
 
 /// bid ≤ mid ≤ ask in every row compared, mid missing where bid is above ask:
@@ -469,7 +407,7 @@ fn trades_alike_at_one_moment_are_not_called_errors() {
     let d = Data { rows: ts.len(), columns: vec![num("time", "TIMESTAMP", ts), text("symbol", tk), num("price", "DOUBLE", px), num("size", "DOUBLE", sz)] };
     let plan = plan_of(&d);
     assert_eq!(plan.shape.entity.as_deref(), Some("symbol"));
-    let s = Settings { options: Options { within: plan.shape.within.clone(), time: plan.shape.time.clone(), level: Some(Level::Balanced), pairs: true, ..Default::default() }, exclude: vec![], sampled: false, whole_rows: true };
+    let s = Settings::guessed(&plan);
     let (whole, e) = streamed(&d, &s);
     for (what, x) in [("at once", &whole), ("every row", &e)] {
         let said: Vec<_> = x.issues.iter().map(|i| (i.kind, i.weight, i.count)).collect();

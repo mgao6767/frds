@@ -2,21 +2,11 @@
 //! value is compared with its own contract, so a tier ten times dearer than
 //! another is not a change of units, and a stretch in other units still is.
 
-use frds_pro_engine::analyse::Options;
-use frds_pro_engine::plan::{Column, Data, Values};
-use frds_pro_engine::{examine_all, plan_of, Level, Settings};
+mod common;
 
-/// mulberry32, so the data are the same on every run.
-struct Rng(u32);
-impl Rng {
-    fn next(&mut self) -> f64 {
-        self.0 = self.0.wrapping_add(0x6D2B79F5);
-        let mut t = self.0;
-        t = (t ^ (t >> 15)).wrapping_mul(t | 1);
-        t ^= t.wrapping_add((t ^ (t >> 7)).wrapping_mul(t | 61));
-        ((t ^ (t >> 14)) as f64) / 4294967296.0
-    }
-}
+use common::Rng;
+use frds_pro_engine::plan::{Column, Data, Values};
+use frds_pro_engine::{examine_all, plan_of, Settings};
 
 fn contracts(planted: bool) -> Data {
     let mut r = Rng(11);
@@ -56,12 +46,7 @@ fn contracts(planted: bool) -> Data {
 fn shifts(d: &Data) -> (Vec<String>, Vec<usize>) {
     let plan = plan_of(d);
     let s = plan.shape.clone();
-    let settings = Settings {
-        options: Options { within: s.within.clone(), time: s.time.clone(), level: Some(Level::Balanced), pairs: true, ..Default::default() },
-        exclude: vec![],
-        sampled: false,
-        whole_rows: true,
-    };
+    let settings = Settings::guessed(&plan);
     let e = examine_all(d, &plan, &settings);
     let counts = e.issues.iter().filter(|i| i.kind == "values" && i.reason() == Some("shift")).map(|i| i.count).collect();
     (s.within, counts)
@@ -91,12 +76,7 @@ fn days_missing_for_a_ticker_are_found_under_its_contracts() {
     let plan = plan_of(&d);
     let s = plan.shape.clone();
     assert!(s.within.len() > 1, "{:?}", s.within);
-    let settings = Settings {
-        options: Options { within: s.within.clone(), time: s.time.clone(), level: Some(Level::Balanced), pairs: true, ..Default::default() },
-        exclude: vec![],
-        sampled: false,
-        whole_rows: true,
-    };
+    let settings = Settings::guessed(&plan);
     let e = examine_all(&d, &plan, &settings);
     let gaps: Vec<_> = e.issues.iter().filter(|i| i.kind == "gaps").collect();
     assert_eq!(gaps.len(), 1, "{:?}", e.issues.iter().map(|i| i.kind).collect::<Vec<_>>());

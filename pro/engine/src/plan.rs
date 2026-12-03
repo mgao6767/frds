@@ -58,6 +58,16 @@ impl Column {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+
+    /// The column's rows from `a` up to `b`, copied.
+    pub fn slice(&self, a: usize, b: usize) -> Column {
+        let values = match &self.values {
+            Values::Numbers(v) => Values::Numbers(v[a..b].to_vec()),
+            Values::Codes(v) => Values::Codes(v[a..b].to_vec()),
+            Values::Texts(t) => Values::Texts(t[a..b].to_vec()),
+        };
+        Column { name: self.name.clone(), dtype: self.dtype.clone(), values }
+    }
 }
 
 #[derive(Clone, Debug)]

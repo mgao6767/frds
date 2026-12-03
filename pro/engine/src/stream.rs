@@ -597,18 +597,9 @@ impl Batch {
     }
 }
 
-fn slice(c: &Column, a: usize, b: usize) -> Column {
-    let values = match &c.values {
-        Values::Numbers(v) => Values::Numbers(v[a..b].to_vec()),
-        Values::Codes(v) => Values::Codes(v[a..b].to_vec()),
-        Values::Texts(t) => Values::Texts(t[a..b].to_vec()),
-    };
-    Column { name: c.name.clone(), dtype: c.dtype.clone(), values }
-}
-
 /// A batch's rows from `a` on, and before: the two halves, the first reusing its memory.
 fn split_at(b: Batch, a: usize) -> (Batch, Batch) {
-    let later = Batch { start: b.start + a, columns: b.columns.iter().map(|c| slice(c, a, c.len())).collect() };
+    let later = Batch { start: b.start + a, columns: b.columns.iter().map(|c| c.slice(a, c.len())).collect() };
     let mut columns = b.columns;
     for c in columns.iter_mut() {
         match &mut c.values {

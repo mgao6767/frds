@@ -1,13 +1,14 @@
 //! Checking a file a chunk at a time finds what checking it whole finds,
 //! whatever the size of the chunks or the number of threads.
 
+mod common;
+
 use std::io::Read;
 
-use frds_pro_engine::analyse::Options;
 use frds_pro_engine::examine::times_of;
 use frds_pro_engine::plan::{Column, Data, Values};
 use frds_pro_engine::stream::{calibrate_from, Stream};
-use frds_pro_engine::{examine_all, plan_of, Examined, Level, Plan, Settings};
+use frds_pro_engine::{examine_all, plan_of, Examined, Level, Settings};
 
 fn crsp() -> Data {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/oracle/crsp-planted.json.gz");
@@ -29,46 +30,10 @@ fn crsp() -> Data {
     Data { rows: f["rows"].as_u64().unwrap() as usize, columns }
 }
 
-fn settings(plan: &Plan) -> Settings {
-    let s = &plan.shape;
-    Settings {
-        options: Options { within: s.within.clone(), time: s.time.clone(), level: Some(Level::Balanced), pairs: true, ..Default::default() },
-        exclude: vec![],
-        sampled: false,
-        whole_rows: true,
-    }
-}
-
+/// The file checked in chunks, with the settings it suggests itself, and how many entities were split.
 fn streamed(d: &Data, chunk: usize, threads: usize, most_rows: usize) -> (Examined, usize) {
-    let plan = plan_of(d);
-    let s = settings(&plan);
-    let whole = examine_all(d, &plan, &s);
-    let pool = std::sync::Arc::new(rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap());
-    {
-        // As the app does: from the calibration the whole check settled.
-        let mut st = Stream::new(plan.clone(), s.clone(), calibrate_from(d, &plan, &s, Some(whole.calib.clone())), most_rows, threads * 2, Some(pool));
-        let mut a = 0;
-        while a < d.rows {
-            let b = (a + chunk).min(d.rows);
-            let cols = d
-                .columns
-                .iter()
-                .map(|c| Column {
-                    name: c.name.clone(),
-                    dtype: c.dtype.clone(),
-                    values: match &c.values {
-                        Values::Numbers(v) => Values::Numbers(v[a..b].to_vec()),
-                        Values::Texts(t) => Values::Texts(t[a..b].to_vec()),
-                        Values::Codes(c) => Values::Codes(c[a..b].to_vec()),
-                    },
-                })
-                .collect();
-            st.add(cols, vec![]);
-            a = b;
-        }
-        st.flush();
-        (st.result(&whole, Level::Balanced, &|r| r, &times_of(&plan)), st.split)
-    }
+    let (_, parts, split) = common::streamed(d, &Settings::guessed(&plan_of(d)), chunk, threads, most_rows);
+    (parts, split)
 }
 
 fn said(e: &Examined) -> Vec<String> {
@@ -83,7 +48,7 @@ fn said(e: &Examined) -> Vec<String> {
 fn a_file_sorted_by_entity_checked_in_chunks_gives_what_checking_it_whole_gives() {
     let d = crsp();
     let plan = plan_of(&d);
-    let whole = examine_all(&d, &plan, &settings(&plan));
+    let whole = examine_all(&d, &plan, &Settings::guessed(&plan));
     let (parts, split) = streamed(&d, 1700, 4, 100_000);
     assert_eq!(split, 0);
     let from_sample = ["rows", "gaps", "thin-periods", "missing-stretch", "level-shift", "identical"];
@@ -151,7 +116,7 @@ fn contracts_checked_in_chunks_give_what_checking_them_whole_gives() {
     let d = contracts();
     let plan = plan_of(&d);
     assert_eq!(plan.shape.within.len(), 3, "{:?}", plan.shape.within);
-    let whole = examine_all(&d, &plan, &settings(&plan));
+    let whole = examine_all(&d, &plan, &Settings::guessed(&plan));
     let (parts, split) = streamed(&d, 700, 4, 100_000);
     assert_eq!(split, 0);
     let from_sample = ["rows", "gaps", "thin-periods", "missing-stretch", "level-shift", "identical"];
@@ -167,7 +132,7 @@ fn contracts_checked_in_chunks_give_what_checking_them_whole_gives() {
 fn where_findings_gather_is_told_by_series_after_every_row_too() {
     let d = contracts();
     let plan = plan_of(&d);
-    let whole = examine_all(&d, &plan, &settings(&plan));
+    let whole = examine_all(&d, &plan, &Settings::guessed(&plan));
     let (parts, _) = streamed(&d, 700, 4, 100_000);
     let top = |e: &Examined| e.analysis.by_group.first().map(|g| (g.label.clone(), g.rows));
     assert!(top(&parts).is_some(), "no series after every row");
@@ -180,7 +145,7 @@ fn where_findings_gather_is_told_by_series_after_every_row_too() {
 fn what_the_file_is_is_counted_over_every_row() {
     let d = contracts();
     let plan = plan_of(&d);
-    let s = settings(&plan);
+    let s = Settings::guessed(&plan);
     let pool = std::sync::Arc::new(rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap());
     let mut st = Stream::new(plan.clone(), s.clone(), calibrate_from(&d, &plan, &s, None), 100_000, 6, Some(pool));
     let mut a = 0;
@@ -230,7 +195,7 @@ fn rows_are_not_called_copies_when_some_columns_are_not_read() {
         d.rows = order.len();
         let plan = plan_of(&d);
         let copies = |whole_rows: bool| {
-            let mut s = settings(&plan);
+            let mut s = Settings::guessed(&plan);
             s.whole_rows = whole_rows;
             let pool = std::sync::Arc::new(rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap());
             let mut st = Stream::new(plan.clone(), s.clone(), calibrate_from(&d, &plan, &s, None), 100_000, 4, Some(pool));
