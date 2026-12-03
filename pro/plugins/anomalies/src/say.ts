@@ -1,7 +1,7 @@
 // What the dataset is, and each issue, in words: English and Chinese.
 // Numbers and values come already formatted.
 
-import type { Frequency } from "./plan.ts";
+import type { Frequency } from "./types.ts";
 
 export interface Say {
   // What the dataset is.

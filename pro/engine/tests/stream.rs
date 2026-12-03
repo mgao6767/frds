@@ -43,9 +43,9 @@ fn streamed(d: &Data, chunk: usize, threads: usize, most_rows: usize) -> (Examin
     let plan = plan_of(d);
     let s = settings(&plan);
     let whole = examine_all(d, &plan, &s);
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-    pool.install(|| {
-        let mut st = Stream::new(&plan, &s, calibrate(d, &plan, &s), most_rows);
+    let pool = std::sync::Arc::new(rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap());
+    {
+        let mut st = Stream::new(plan.clone(), s.clone(), calibrate(d, &plan, &s), most_rows, threads * 2, Some(pool));
         let mut a = 0;
         while a < d.rows {
             let b = (a + chunk).min(d.rows);
@@ -58,15 +58,16 @@ fn streamed(d: &Data, chunk: usize, threads: usize, most_rows: usize) -> (Examin
                     values: match &c.values {
                         Values::Numbers(v) => Values::Numbers(v[a..b].to_vec()),
                         Values::Texts(t) => Values::Texts(t[a..b].to_vec()),
+                        Values::Codes(c) => Values::Codes(c[a..b].to_vec()),
                     },
                 })
                 .collect();
-            st.add(cols, threads);
+            st.add(cols, vec![]);
             a = b;
         }
         st.flush();
         (st.result(&whole, Level::Balanced, &|r| r, &times_of(&plan)), st.split)
-    })
+    }
 }
 
 fn said(e: &Examined) -> Vec<String> {

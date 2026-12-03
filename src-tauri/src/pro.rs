@@ -1,0 +1,474 @@
+//! frds Pro's Data check, run in the app on the engine in `pro/engine`
+//! (source-available under its own licence, and run only with a licence key).
+//!
+//! A check reads a sample of the file (all of it when it fits; from across
+//! it, in blocks, when it is large and can find rows at once), works out what
+//! the dataset is, and checks it, on all processors. A check of every row
+//! then reads the file through once, a chunk at a time, judging each by the
+//! standard the sample settled; reading and checking overlap, and memory
+//! stays near a few chunks however large the file. The window hears of each
+//! step as a `pro-check` event: the plan, the sample's findings, progress, and
+//! every row's findings.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use frds_pro_engine::analyse::Options;
+use frds_pro_engine::examine::times_of;
+use frds_pro_engine::stream::{calibrate, Stream};
+use frds_pro_engine::{examine_all, plan_of, Examined, Level, Plan, Role, Settings};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use tauri::Emitter;
+
+use crate::columns::{numeric, Values};
+use crate::engine::{DatasetInfo, Engine};
+use crate::error::{Error, Result};
+
+/// Values read at most for a check of the rows that fit, so a wide or long file stays within memory; a text value counts as four.
+const BUDGET: u64 = 20_000_000;
+const TEXT_COST: u64 = 4;
+/// Text columns read at most.
+const MOST_TEXT: usize = 60;
+/// Rows read at most to settle a check of every row: memory grows with rows (keys, groups, repeats), so a narrow file of many rows is held to fewer.
+const CALIBRATION_ROWS: u64 = 500_000;
+/// Blocks of rows read from across a file too large to read whole.
+const BLOCKS: u64 = 8;
+/// Values in each chunk of a check of every row.
+const CHUNK_VALUES: u64 = 1_000_000;
+/// Values a batch holds at most before an entity longer than that is judged in parts.
+const BATCH_VALUES: u64 = 20_000_000;
+/// A limit, unless a development build's tests set a smaller one (`FRDS_PRO_<NAME>`).
+fn limit(name: &str, usual: u64) -> u64 {
+    #[cfg(debug_assertions)]
+    if let Some(v) = std::env::var(format!("FRDS_PRO_{name}")).ok().and_then(|v| v.parse().ok()) {
+        return v;
+    }
+    let _ = name;
+    usual
+}
+
+/// About how long checking takes, in seconds per row and per value, for estimates before anything is measured.
+const QUICK_SECONDS: (f64, f64) = (2e-6, 0.15e-6);
+const WHOLE_SECONDS: (f64, f64) = (1e-6, 0.05e-6);
+
+/// What the window asks for: the settings a person chose, or none to take the guesses.
+#[derive(Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Request {
+    pub within: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "some")]
+    pub time: Option<Option<String>>,
+    pub level: Option<Level>,
+    #[serde(default)]
+    pub exclude: Vec<String>,
+    #[serde(default)]
+    pub roles: HashMap<String, Role>,
+}
+
+/// `time: null` asks for no time column; a missing `time` takes the guess.
+fn some<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Option<Option<String>>, D::Error> {
+    Ok(Some(Option::deserialize(d)?))
+}
+
+/// The columns a check reads, and what a row of them costs.
+fn columns_of(info: &DatasetInfo) -> (Vec<String>, u64) {
+    let numbers: Vec<&crate::engine::Column> = info.columns.iter().filter(|c| numeric(&c.dtype)).collect();
+    let texts: Vec<&crate::engine::Column> = info.columns.iter().filter(|c| !numeric(&c.dtype)).take(MOST_TEXT).collect();
+    let cost = numbers.len() as u64 + TEXT_COST * texts.len() as u64;
+    (numbers.iter().chain(&texts).map(|c| c.name.clone()).collect(), cost.max(1))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Estimate {
+    rows: u64,
+    columns: usize,
+    /// Values a check reads, to decide whether to ask first.
+    values: u64,
+    /// Rows a quick check reads, and whether they are the whole file.
+    sample_rows: u64,
+    fits: bool,
+    /// About how many seconds each kind of check takes.
+    quick: f64,
+    whole: Option<f64>,
+}
+
+/// About how long each kind of check would take, from a short read timed once the file is open and cached.
+pub fn estimate(engine: &Engine, path: &Path) -> Result<Estimate> {
+    let info = engine.open(path)?;
+    let (names, cost) = columns_of(&info);
+    let rows = info.row_count;
+    let budget = limit("BUDGET", BUDGET);
+    let sample_rows = rows.min(budget / cost).max(1);
+    let probe = rows.clamp(1, 20_000);
+    engine.read_columns(path, &names, 0, probe.min(2_000), false)?;
+    let t = Instant::now();
+    engine.read_columns(path, &names, 0, probe, false)?;
+    let read = t.elapsed().as_secs_f64() / probe as f64;
+    let per = |(row, value): (f64, f64)| read + row + cost as f64 * value;
+    let quick = sample_rows as f64 * per(QUICK_SECONDS);
+    let calibration = rows.min(budget / cost).min(limit("CALIBRATION_ROWS", CALIBRATION_ROWS));
+    let fits = sample_rows >= rows;
+    let whole = (!fits).then(|| calibration as f64 * per(QUICK_SECONDS) + rows as f64 * per(WHOLE_SECONDS));
+    Ok(Estimate { rows, columns: names.len(), values: rows * cost, sample_rows, fits, quick, whole })
+}
+
+/// The rows read: the engine's data, and each row's row in the file when read in blocks.
+struct Sample {
+    data: frds_pro_engine::Data,
+    row_of: Option<Vec<usize>>,
+    blocks: usize,
+    total: u64,
+    /// Whether every column of the file was read, so equal rows are copies.
+    all: bool,
+}
+
+fn to_data(info: &DatasetInfo, parts: Vec<crate::columns::Columns>) -> frds_pro_engine::Data {
+    let dtype: HashMap<&str, &str> = info.columns.iter().map(|c| (c.name.as_str(), c.dtype.as_str())).collect();
+    let rows = parts.iter().map(|p| p.rows).sum();
+    let mut columns: Vec<frds_pro_engine::Column> = Vec::new();
+    for (k, part) in parts.into_iter().enumerate() {
+        for (j, (name, values)) in part.columns.into_iter().enumerate() {
+            let v = match values {
+                Values::Numbers(v) => frds_pro_engine::Values::Numbers(v),
+                Values::Texts(t) => frds_pro_engine::Values::Texts(t),
+                Values::Coded(c, l) => frds_pro_engine::Values::Texts(c.iter().map(|&x| l.get(x as usize).cloned()).collect()),
+            };
+            if k == 0 {
+                columns.push(frds_pro_engine::Column { dtype: dtype.get(name.as_str()).copied().unwrap_or("").to_string(), name, values: v });
+            } else {
+                match (&mut columns[j].values, v) {
+                    (frds_pro_engine::Values::Numbers(a), frds_pro_engine::Values::Numbers(b)) => a.extend(b),
+                    (frds_pro_engine::Values::Texts(a), frds_pro_engine::Values::Texts(b)) => a.extend(b),
+                    _ => {}
+                }
+            }
+        }
+    }
+    frds_pro_engine::Data { rows, columns }
+}
+
+/// Up to `rows` rows: from the start, or, from a file too large to read whole that finds rows at once, in blocks spread across it, so a file sorted by firm is not judged on its first few.
+fn read_sample(engine: &Engine, path: &Path, names: &[String], rows: u64) -> Result<Sample> {
+    let info = engine.open(path)?;
+    let total = info.row_count;
+    let all = names.len() == info.columns.len();
+    let mut starts = vec![(0u64, rows)];
+    if total as f64 > rows as f64 * 1.5 && !info.counting && engine.read_columns(path, &names[..1], total / 2, 1, true).is_ok() {
+        let per = rows / BLOCKS;
+        starts = (0..BLOCKS).map(|k| (k * (total - per) / (BLOCKS - 1), per)).collect();
+    }
+    let mut parts = Vec::new();
+    for &(offset, limit) in &starts {
+        parts.push(engine.read_columns(path, names, offset, limit, offset > 0 && info.large)?);
+    }
+    let row_of = (starts.len() > 1).then(|| parts.iter().zip(&starts).flat_map(|(p, &(o, _))| (0..p.rows).map(move |i| o as usize + i)).collect());
+    Ok(Sample { data: to_data(&info, parts), row_of, blocks: starts.len(), total, all })
+}
+
+/// Findings with the file's row numbers.
+fn in_file(mut e: Examined, row_of: &Option<Vec<usize>>) -> Examined {
+    let Some(map) = row_of else { return e };
+    let r = |i: usize| map.get(i).copied().unwrap_or(i);
+    for f in e.analysis.values.iter_mut() {
+        f.finding.row = r(f.finding.row);
+    }
+    for o in e.analysis.observations.iter_mut().flatten() {
+        o.row = r(o.row);
+    }
+    for x in [&mut e.analysis.repeated_keys, &mut e.analysis.repeated_rows].into_iter().flatten() {
+        for s in x.examples.iter_mut() {
+            for i in s.iter_mut() {
+                *i = r(*i);
+            }
+        }
+    }
+    for i in e.issues.iter_mut() {
+        i.rows = i.rows.iter().map(|&x| r(x)).collect();
+    }
+    e
+}
+
+/// The settings to check with: what the person chose, else the guesses from what the dataset is.
+fn settings_for(plan: &Plan, req: &Request, sampled: bool, all: bool) -> (Plan, Settings) {
+    let mut plan = plan.clone();
+    for p in plan.roles.iter_mut() {
+        if let Some(&r) = req.roles.get(&p.name) {
+            p.role = r;
+        }
+    }
+    let within = req.within.clone().unwrap_or_else(|| plan.shape.entity.iter().cloned().collect());
+    let time = req.time.clone().unwrap_or_else(|| plan.shape.time.clone());
+    let options = Options { within, time, level: Some(req.level.unwrap_or(Level::Balanced)), pairs: true, ..Default::default() };
+    (plan, Settings { options, exclude: req.exclude.clone(), sampled, whole_rows: all })
+}
+
+/// A finished check of every row, kept so another level needs no reading again.
+struct Whole {
+    stream: Stream,
+    sample: Examined,
+    times: HashSet<String>,
+}
+
+struct Check {
+    path: PathBuf,
+    stop: AtomicBool,
+    sample: Mutex<Option<Arc<Sample>>>,
+    plan: Mutex<Option<Plan>>,
+    whole: Mutex<Option<Whole>>,
+}
+
+#[derive(Default)]
+pub struct Checks {
+    next: AtomicU64,
+    open: Mutex<HashMap<u64, Arc<Check>>>,
+}
+
+/// Where a check's steps go: to the window as `pro-check` events, or, in tests, anywhere.
+type Tell<'a> = &'a (dyn Fn(&str, serde_json::Value) + Sync);
+
+/// A check's steps as `pro-check` events to the window.
+fn events(app: tauri::AppHandle, id: u64) -> impl Fn(&str, serde_json::Value) + Sync {
+    move |kind: &str, body: serde_json::Value| {
+        let mut v = json!({ "id": id, "kind": kind });
+        if let (Some(m), serde_json::Value::Object(b)) = (v.as_object_mut(), body) {
+            m.extend(b);
+        }
+        let _ = app.emit("pro-check", v);
+    }
+}
+
+impl Checks {
+    fn get(&self, id: u64) -> Result<Arc<Check>> {
+        self.open.lock().unwrap().get(&id).cloned().ok_or_else(|| Error::Other("no such check".into()))
+    }
+
+    /// Start a check of `path`; `whole` to go on to every row. Returns its number; the rest comes as events.
+    pub fn start(self: &Arc<Self>, app: tauri::AppHandle, engine: Arc<Engine>, path: PathBuf, req: Request, whole: bool) -> u64 {
+        let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        let check = Arc::new(Check { path: path.clone(), stop: AtomicBool::new(false), sample: Mutex::new(None), plan: Mutex::new(None), whole: Mutex::new(None) });
+        self.open.lock().unwrap().insert(id, check.clone());
+        std::thread::spawn(move || {
+            let tell = events(app, id);
+            if let Err(e) = run(&tell, &engine, &check, &req, whole) {
+                tell("error", json!({ "error": e.to_string() }));
+            }
+        });
+        id
+    }
+
+    /// Check the rows read again with other settings, reading nothing again; a new level after every row was checked is applied to what every row gave.
+    pub fn again(self: &Arc<Self>, app: tauri::AppHandle, id: u64, req: Request, level_only: bool) -> Result<()> {
+        let check = self.get(id)?;
+        std::thread::spawn(move || {
+            let tell = events(app, id);
+            let r = (|| -> Result<()> {
+                if level_only {
+                    if let Some(w) = check.whole.lock().unwrap().as_ref() {
+                        let sample = check.sample.lock().unwrap().clone().ok_or_else(|| Error::Other("nothing read".into()))?;
+                        let map = sample.row_of.clone();
+                        let e = w.stream.result(&w.sample, req.level.unwrap_or(Level::Balanced), &|r| map.as_ref().map_or(r, |m| m[r]), &w.times);
+                        tell("whole", json!({ "analysis": e, "level": true }));
+                        return Ok(());
+                    }
+                }
+                *check.whole.lock().unwrap() = None;
+                let sample = check.sample.lock().unwrap().clone().ok_or_else(|| Error::Other("nothing read".into()))?;
+                let base = check.plan.lock().unwrap().clone().ok_or_else(|| Error::Other("nothing read".into()))?;
+                examine_sample(&tell, &sample, &base, &req).map(|_| ())
+            })();
+            if let Err(e) = r {
+                tell("error", json!({ "error": e.to_string() }));
+            }
+        });
+        Ok(())
+    }
+
+    pub fn stop(&self, id: u64) {
+        if let Ok(c) = self.get(id) {
+            c.stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub fn close(&self, id: u64) {
+        if let Some(c) = self.open.lock().unwrap().remove(&id) {
+            c.stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Stop the checks of a file being closed.
+    pub fn close_path(&self, path: &Path) {
+        self.open.lock().unwrap().retain(|_, c| {
+            let keep = c.path != path;
+            if !keep {
+                c.stop.store(true, Ordering::Relaxed);
+            }
+            keep
+        });
+    }
+}
+
+fn examine_sample(tell: Tell, sample: &Sample, base: &Plan, req: &Request) -> Result<(Plan, Settings, Examined)> {
+    let t = Instant::now();
+    let (plan, settings) = settings_for(base, req, sample.blocks > 1, sample.all);
+    let e = examine_all(&sample.data, &plan, &settings);
+    let shown = in_file(e.clone(), &sample.row_of);
+    tell(
+        "sample",
+        json!({ "analysis": shown, "seconds": t.elapsed().as_secs_f64(), "settings": { "within": settings.options.within, "time": settings.options.time } }),
+    );
+    Ok((plan, settings, e))
+}
+
+fn run(tell: Tell, engine: &Arc<Engine>, check: &Check, req: &Request, whole: bool) -> Result<()> {
+    let path = check.path.clone();
+    let info = engine.open(&path)?;
+    let (names, cost) = columns_of(&info);
+    if names.is_empty() {
+        return Err(Error::Other("no-numbers".into()));
+    }
+    let mut rows = limit("BUDGET", BUDGET) / cost;
+    if whole {
+        rows = rows.min(limit("CALIBRATION_ROWS", CALIBRATION_ROWS));
+    }
+    let t = Instant::now();
+    let sample = Arc::new(read_sample(engine, &path, &names, rows.max(1))?);
+    let read_seconds = t.elapsed().as_secs_f64();
+    let base = plan_of(&sample.data);
+    tell("plan", json!({ "plan": base, "rows": sample.data.rows, "total": sample.total, "blocks": sample.blocks, "readSeconds": read_seconds }));
+    *check.sample.lock().unwrap() = Some(sample.clone());
+    *check.plan.lock().unwrap() = Some(base.clone());
+    let (plan, settings, examined) = examine_sample(tell, &sample, &base, req)?;
+    if !whole || sample.total as usize <= sample.data.rows || check.stop.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+
+    // Every row, a chunk at a time, by the standard the sample settled.
+    let started = Instant::now();
+    let threads = rayon::current_num_threads();
+    let cal = calibrate(&sample.data, &plan, &settings);
+    let together = cal.contiguous;
+    let mut stream = Stream::new(plan.clone(), settings.clone(), cal, (BATCH_VALUES / cost).max(1) as usize, threads * 2, None);
+    let chunk = (CHUNK_VALUES / cost).max(1000);
+    // Text as codes, not a string per cell.
+    let scan = engine.scan_columns(&path, &names, chunk, true)?;
+    let dtype: HashMap<&str, &str> = info.columns.iter().map(|c| (c.name.as_str(), c.dtype.as_str())).collect();
+    // Chunks read ahead on a thread of their own, so reading and checking overlap; a few at most.
+    type Chunk = (Vec<frds_pro_engine::Column>, Vec<Option<Vec<String>>>);
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Result<Chunk>>(threads * 2);
+    let stop = &check.stop;
+    let mut shown = Instant::now();
+    std::thread::scope(|s| -> Result<()> {
+        s.spawn(move || loop {
+            match scan.next() {
+                Ok(Some(c)) => {
+                    let mut labels = Vec::with_capacity(c.columns.len());
+                    let cols = c
+                        .columns
+                        .into_iter()
+                        .map(|(name, v)| frds_pro_engine::Column {
+                            dtype: dtype.get(name.as_str()).copied().unwrap_or("").to_string(),
+                            name,
+                            values: match v {
+                                Values::Numbers(v) => {
+                                    labels.push(None);
+                                    frds_pro_engine::Values::Numbers(v)
+                                }
+                                Values::Texts(t) => {
+                                    labels.push(None);
+                                    frds_pro_engine::Values::Texts(t)
+                                }
+                                Values::Coded(c, l) => {
+                                    labels.push(Some(l));
+                                    frds_pro_engine::Values::Codes(c)
+                                }
+                            },
+                        })
+                        .collect();
+                    if tx.send(Ok((cols, labels))).is_err() {
+                        return;
+                    }
+                }
+                Ok(None) => return,
+                Err(e) => {
+                    let _ = tx.send(Err(e));
+                    return;
+                }
+            }
+        });
+        // Taking the receiver along: dropped on the way out, even on a stop, it stops the reader.
+        let rx = rx;
+        for cols in rx.iter() {
+            if stop.load(Ordering::Relaxed) {
+                return Err(Error::Other("stopped".into()));
+            }
+            let (cols, labels) = cols?;
+            stream.add(cols, labels);
+            if shown.elapsed().as_millis() > 400 {
+                shown = Instant::now();
+                tell("progress", json!({ "done": stream.done(), "total": sample.total, "seconds": started.elapsed().as_secs_f64() }));
+            }
+        }
+        Ok(())
+    })?;
+    stream.flush();
+    let times = times_of(&plan);
+    let map = sample.row_of.clone();
+    let e = stream.result(&examined, settings.options.level(), &|r| map.as_ref().map_or(r, |m| m[r]), &times);
+    tell("whole", json!({ "analysis": e, "seconds": started.elapsed().as_secs_f64(), "together": together, "split": stream.split }));
+    *check.whole.lock().unwrap() = Some(Whole { stream, sample: examined, times });
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A check of every row of FRDS_PRO_FILE, with each step's time and the app's memory.
+    #[test]
+    #[ignore]
+    fn bench_whole_file() {
+        let Ok(f) = std::env::var("FRDS_PRO_FILE") else { return };
+        let engine = Arc::new(Engine::new(&std::env::temp_dir().join("frds-test-spill")).unwrap());
+        let check = Check { path: PathBuf::from(f), stop: AtomicBool::new(false), sample: Mutex::new(None), plan: Mutex::new(None), whole: Mutex::new(None) };
+        let t = Instant::now();
+        let monitor = Mutex::new(crate::jobs::UsageMonitor::default());
+        let peak = std::sync::atomic::AtomicU64::new(0);
+        let shown = std::sync::atomic::AtomicU64::new(0);
+        let memory = || {
+            let m = monitor.lock().unwrap().sample().memory / (1 << 20);
+            peak.fetch_max(m, Ordering::Relaxed);
+            m
+        };
+        let tell = |kind: &str, v: serde_json::Value| {
+            match kind {
+                "plan" => println!("{:>6.1}s plan: {} rows read of {}, in {} blocks ({:.1}s)", t.elapsed().as_secs_f64(), v["rows"], v["total"], v["blocks"], v["readSeconds"].as_f64().unwrap_or(0.0)),
+                "sample" => println!("{:>6.1}s sample checked ({:.1}s): {} issues", t.elapsed().as_secs_f64(), v["seconds"].as_f64().unwrap_or(0.0), v["analysis"]["issues"].as_array().map_or(0, |a| a.len())),
+                "progress" => {
+                    let done = v["done"].as_u64().unwrap_or(0);
+                    if std::env::var("FRDS_PRO_STOP_AT").ok().and_then(|v| v.parse::<u64>().ok()).is_some_and(|at| done > at) {
+                        check.stop.store(true, Ordering::Relaxed);
+                    }
+                    if done / 2_000_000 != shown.swap(done, Ordering::Relaxed) / 2_000_000 {
+                        println!("{:>6.1}s {} rows, {} MB", t.elapsed().as_secs_f64(), done, memory());
+                    }
+                }
+                "whole" => {
+                    println!("{:>6.1}s every row checked ({:.1}s), together {}, split {}", t.elapsed().as_secs_f64(), v["seconds"].as_f64().unwrap_or(0.0), v["together"], v["split"]);
+                    for i in v["analysis"]["issues"].as_array().unwrap() {
+                        println!("   w{} {} {} {} {}", i["weight"], i["kind"], i["column"].as_str().unwrap_or(""), i["p"]["reason"].as_str().unwrap_or(""), i["count"]);
+                    }
+                }
+                _ => println!("{kind}: {v}"),
+            }
+        };
+        let r = run(&tell, &engine, &check, &Request::default(), true);
+        println!("{:.1}s: {:?}", t.elapsed().as_secs_f64(), r.err());
+        let now = memory();
+        println!("done in {:.1}s; memory now {now} MB, at most {} MB seen", t.elapsed().as_secs_f64(), peak.load(Ordering::Relaxed));
+    }
+}

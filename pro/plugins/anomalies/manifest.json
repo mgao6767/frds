@@ -1,7 +1,7 @@
 {
   "id": "frds.pro.anomalies",
   "name": "Data check (frds Pro)",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Works out what a dataset is, then points to what to look at: values and rows that stand out, codes for missing, text written several ways, repeats, gaps and shifts over time; with why, and what to do next.",
   "main": "index.js",
   "minAppVersion": "3.0.0",
@@ -12,8 +12,5 @@
     "datasetPages": [
       "analysis"
     ]
-  },
-  "workers": [
-    "src/worker.ts"
-  ]
+  }
 }

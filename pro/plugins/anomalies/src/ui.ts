@@ -1,12 +1,9 @@
 // What the tab and the page share: a small way to build elements, how values
 // and reasons read, what is worth pointing at, and the styles.
 
-import type { Analysis, Observation, ValueFinding } from "./analyse.ts";
-import { VALUE_CUT } from "./analyse.ts";
+import { VALUE_CUT, type Analysis, type Issue, type Observation, type Shape, type ValueFinding } from "./types.ts";
 import type { Settings, State } from "./session.ts";
 import { times, type Words } from "./words.ts";
-import type { Issue } from "./checks.ts";
-import type { Shape } from "./plan.ts";
 import type { Say } from "./say.ts";
 
 type Child = Node | string | null | undefined | false;

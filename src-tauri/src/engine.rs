@@ -1331,13 +1331,12 @@ impl Engine {
                             let a = a.as_string::<i32>();
                             t.extend((0..a.len()).map(|j| (!a.is_null(j)).then(|| a.value(j).to_string())));
                         }
+                        // Not asked for here: text is read as text.
+                        Values::Coded(..) => {}
                     }
                 }
             }
-            let rows = out.first().map_or(0, |v| match v {
-                Values::Numbers(n) => n.len(),
-                Values::Texts(t) => t.len(),
-            });
+            let rows = out.first().map_or(0, Values::len);
             Ok(Columns { rows, columns: names.iter().cloned().zip(out).collect() })
         })
     }
@@ -1352,6 +1351,7 @@ impl Engine {
         path: &Path,
         names: &[String],
         chunk: u64,
+        coded: bool,
     ) -> Result<Scan> {
         use crate::columns::{numeric, select, Chunks, Columns, Values};
         use duckdb::arrow::array::{Array, AsArray};
@@ -1377,8 +1377,17 @@ impl Engine {
                 return;
             }
             if relation.is_empty() && large.is_some() {
+                // Formats read in blocks of whole pages decode on all processors, in file order.
+                match crate::profile::blocks_of(&path) {
+                    Ok(Some(b)) => return crate::profile::scan_blocks(b, &names, &tx, coded),
+                    Err(e) => {
+                        let _ = tx.send(Err(e));
+                        return;
+                    }
+                    Ok(None) => {}
+                }
                 // frds's own readers, row by row from the start.
-                let mut sink = Chunks::new(&names, chunk, tx.clone());
+                let mut sink = Chunks::new(&names, chunk, tx.clone(), coded);
                 match crate::rows::read_rows(&path, &mut sink) {
                     Err(e) if !Chunks::is_stopped(&e) => {
                         let _ = tx.send(Err(e));
@@ -1406,6 +1415,8 @@ impl Engine {
                             .map(|c| {
                                 if numeric(&c.dtype) {
                                     Values::Numbers(Vec::new())
+                                } else if coded {
+                                    Values::Coded(Vec::new(), Vec::new())
                                 } else {
                                     Values::Texts(Vec::new())
                                 }
@@ -1413,6 +1424,8 @@ impl Engine {
                             .collect()
                     };
                     let mut out = empty();
+                    // Each chunk's codes for its text, when coded.
+                    let mut index: Vec<std::collections::HashMap<String, u32>> = vec![Default::default(); picked.len()];
                     let mut rows = 0usize;
                     // Fetched as it is taken, not gathered whole first.
                     for batch in stmt.stream_arrow([])? {
@@ -1443,6 +1456,27 @@ impl Engine {
                                         }),
                                     );
                                 }
+                                Values::Coded(codes, labels) => {
+                                    let a = duckdb::arrow::compute::cast(col, &duckdb::arrow::datatypes::DataType::Utf8).map_err(|e| Error::Other(e.to_string()))?;
+                                    let a = a.as_string::<i32>();
+                                    let index = &mut index[i];
+                                    for j in 0..a.len() {
+                                        if a.is_null(j) {
+                                            codes.push(u32::MAX);
+                                            continue;
+                                        }
+                                        let s = a.value(j);
+                                        codes.push(match index.get(s) {
+                                            Some(&c) => c,
+                                            None => {
+                                                let c = labels.len() as u32;
+                                                index.insert(s.to_string(), c);
+                                                labels.push(s.to_string());
+                                                c
+                                            }
+                                        });
+                                    }
+                                }
                             }
                         }
                         rows += batch.num_rows();
@@ -1456,6 +1490,9 @@ impl Engine {
                                     .collect(),
                             };
                             rows = 0;
+                            for i in index.iter_mut() {
+                                i.clear();
+                            }
                             if tx.send(Ok(Some(full))).is_err() {
                                 // Nobody wants more.
                                 return Ok(());
@@ -1713,7 +1750,7 @@ mod tests {
         let csv = write_fixture(dir.path(), "scan.csv", 5000);
         let names = ["permno".to_string(), "name".to_string()];
         let all = |e: &Arc<Engine>, path: &Path, chunk: u64| -> (Vec<f64>, usize) {
-            let scan = e.scan_columns(path, &names, chunk).unwrap();
+            let scan = e.scan_columns(path, &names, chunk, false).unwrap();
             let mut seen = Vec::new();
             let mut chunks = 0;
             while let Some(Columns { rows, columns }) = scan.next().unwrap() {
@@ -1753,7 +1790,7 @@ mod tests {
         let sas = crate::meta::tests::fixture("funda.sas7bdat");
         big.open(&sas).unwrap();
         let (seen, chunks) = {
-            let scan = big.scan_columns(&sas, &["fyear".to_string()], 3).unwrap();
+            let scan = big.scan_columns(&sas, &["fyear".to_string()], 3, true).unwrap();
             let mut n = 0;
             let mut k = 0;
             while let Some(c) = scan.next().unwrap() {
@@ -1766,7 +1803,7 @@ mod tests {
         assert_eq!(seen as u64, big.open(&sas).unwrap().row_count);
         assert!(chunks >= 1);
         // Stopped early: the reader stops instead of waiting for ever.
-        let scan = big.scan_columns(&csv, &names, 100).unwrap();
+        let scan = big.scan_columns(&csv, &names, 100, true).unwrap();
         assert!(scan.next().unwrap().is_some());
         drop(scan);
     }

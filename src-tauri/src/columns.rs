@@ -19,6 +19,19 @@ use crate::rows::{ColType, Sink, Value};
 pub enum Values {
     Numbers(Vec<f64>),
     Texts(Vec<Option<String>>),
+    /// Text as codes into this chunk's own labels (`u32::MAX` for missing),
+    /// for a reader of a whole file that should not make a string per cell.
+    Coded(Vec<u32>, Vec<String>),
+}
+
+impl Values {
+    pub fn len(&self) -> usize {
+        match self {
+            Values::Numbers(n) => n.len(),
+            Values::Texts(t) => t.len(),
+            Values::Coded(c, _) => c.len(),
+        }
+    }
 }
 
 pub struct Columns {
@@ -41,14 +54,26 @@ enum HeaderColumn<'a> {
 
 impl Columns {
     pub fn encode(&self) -> Vec<u8> {
+        // Coded text goes to the window as text.
+        let expanded: Vec<Option<Vec<Option<String>>>> = self
+            .columns
+            .iter()
+            .map(|(_, v)| match v {
+                Values::Coded(c, l) => Some(c.iter().map(|&x| l.get(x as usize).cloned()).collect()),
+                _ => None,
+            })
+            .collect();
         let header = Header {
             rows: self.rows,
             columns: self
                 .columns
                 .iter()
-                .map(|(name, v)| match v {
-                    Values::Numbers(_) => HeaderColumn::Number { name },
-                    Values::Texts(t) => HeaderColumn::Text { name, values: t },
+                .zip(&expanded)
+                .map(|((name, v), e)| match (v, e) {
+                    (Values::Numbers(_), _) => HeaderColumn::Number { name },
+                    (Values::Texts(t), _) => HeaderColumn::Text { name, values: t },
+                    (Values::Coded(..), Some(t)) => HeaderColumn::Text { name, values: t },
+                    (Values::Coded(..), None) => HeaderColumn::Text { name, values: &[] },
                 })
                 .collect(),
         };
@@ -108,6 +133,9 @@ pub struct Collector {
     take: u64,
     seen: u64,
     pub out: Vec<Values>,
+    /// Text as codes rather than strings, and each text column's codes so far.
+    coded: bool,
+    index: Vec<std::collections::HashMap<Box<str>, u32>>,
 }
 
 /// Raised to stop a reader once enough rows are gathered.
@@ -115,7 +143,12 @@ const ENOUGH: &str = "frds: enough rows";
 
 impl Collector {
     pub fn new(want: &[String], skip: u64, take: u64) -> Collector {
-        Collector { want: want.to_vec(), at: Vec::new(), skip, take, seen: 0, out: Vec::new() }
+        Collector { want: want.to_vec(), at: Vec::new(), skip, take, seen: 0, out: Vec::new(), coded: false, index: Vec::new() }
+    }
+
+    /// A collector of every row that gives text as codes (see `Values::Coded`).
+    pub fn coded(want: &[String]) -> Collector {
+        Collector { coded: true, ..Collector::new(want, 0, u64::MAX) }
     }
 
     /// Whether an error from the reader only says the collector had enough.
@@ -125,10 +158,7 @@ impl Collector {
 
     /// How many rows are gathered.
     pub fn len(&self) -> usize {
-        self.out.first().map_or(0, |v| match v {
-            Values::Numbers(n) => n.len(),
-            Values::Texts(t) => t.len(),
-        })
+        self.out.first().map_or(0, Values::len)
     }
 
     /// The rows gathered so far, leaving the collector empty to gather more.
@@ -140,8 +170,13 @@ impl Collector {
             .map(|v| match v {
                 Values::Numbers(_) => Values::Numbers(Vec::new()),
                 Values::Texts(_) => Values::Texts(Vec::new()),
+                Values::Coded(..) => Values::Coded(Vec::new(), Vec::new()),
             })
             .collect();
+        // Each chunk's codes are its own.
+        for i in self.index.iter_mut() {
+            i.clear();
+        }
         let out = std::mem::replace(&mut self.out, fresh);
         Columns {
             rows,
@@ -150,10 +185,7 @@ impl Collector {
     }
 
     pub fn into_columns(self) -> Columns {
-        let rows = self.out.first().map_or(0, |v| match v {
-            Values::Numbers(n) => n.len(),
-            Values::Texts(t) => t.len(),
-        });
+        let rows = self.out.first().map_or(0, Values::len);
         Columns { rows, columns: self.want.into_iter().zip(self.out).collect() }
     }
 }
@@ -162,6 +194,7 @@ impl Sink for Collector {
     fn columns(&mut self, columns: &[(String, ColType)]) -> Result<()> {
         self.at.clear();
         self.out.clear();
+        self.index.clear();
         for name in &self.want {
             let (i, (_, kind)) = columns
                 .iter()
@@ -170,7 +203,14 @@ impl Sink for Collector {
                 .ok_or_else(|| Error::Other(format!("no column {name}")))?;
             let number = !matches!(kind, ColType::Text);
             self.at.push((i, number));
-            self.out.push(if number { Values::Numbers(Vec::new()) } else { Values::Texts(Vec::new()) });
+            self.out.push(if number {
+                Values::Numbers(Vec::new())
+            } else if self.coded {
+                Values::Coded(Vec::new(), Vec::new())
+            } else {
+                Values::Texts(Vec::new())
+            });
+            self.index.push(Default::default());
         }
         Ok(())
     }
@@ -183,8 +223,31 @@ impl Sink for Collector {
         if self.seen <= self.skip {
             return Ok(());
         }
-        for ((i, _), out) in self.at.iter().zip(self.out.iter_mut()) {
+        for (((i, _), out), index) in self.at.iter().zip(self.out.iter_mut()).zip(self.index.iter_mut()) {
             match out {
+                Values::Coded(codes, labels) => {
+                    let owned;
+                    let s: Option<&str> = match &values[*i] {
+                        Value::Null => None,
+                        Value::Text(s) => Some(s),
+                        v => {
+                            owned = crate::window::text(v);
+                            owned.as_deref()
+                        }
+                    };
+                    codes.push(match s {
+                        None => u32::MAX,
+                        Some(s) => match index.get(s) {
+                            Some(&c) => c,
+                            None => {
+                                let c = labels.len() as u32;
+                                index.insert(s.into(), c);
+                                labels.push(s.to_string());
+                                c
+                            }
+                        },
+                    });
+                }
                 Values::Numbers(n) => n.push(match &values[*i] {
                     Value::Int(v) => *v as f64,
                     Value::Float(v) => *v,
@@ -221,9 +284,10 @@ impl Chunks {
         want: &[String],
         chunk: usize,
         tx: std::sync::mpsc::SyncSender<Result<Option<Columns>>>,
+        coded: bool,
     ) -> Chunks {
         Chunks {
-            c: Collector::new(want, 0, u64::MAX),
+            c: if coded { Collector::coded(want) } else { Collector::new(want, 0, u64::MAX) },
             chunk: chunk.max(1),
             tx,
         }

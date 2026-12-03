@@ -1,3 +1,7 @@
+// Many threads allocate at once while a file is read and checked; the system allocator on Windows serializes them.
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 mod app_menu;
 mod cloud;
 mod columns;
@@ -14,6 +18,7 @@ mod meta;
 mod native_theme;
 mod papers;
 mod plugins;
+mod pro;
 mod profile;
 mod rows;
 mod settings;
@@ -413,7 +418,7 @@ async fn dataset_scan(
     let s = state.inner().clone();
     blocking(move || {
         s.gate_in_place(&path)?;
-        let scan = s.engine.scan_columns(&path, &columns, chunk)?;
+        let scan = s.engine.scan_columns(&path, &columns, chunk, false)?;
         let mut scans = s.scans.lock().unwrap();
         scans.next += 1;
         let id = scans.next;
@@ -462,6 +467,53 @@ fn dataset_scan_close(state: AppState<'_>, id: u64) {
     state.scans.lock().unwrap().open.remove(&id);
 }
 
+/// Whether a frds Pro licence key is in place; the Pro commands ask first.
+fn licensed(plugins: &PluginState) -> Result<()> {
+    match plugins.licence() {
+        Some(Ok(_)) => Ok(()),
+        _ => Err(Error::Other(t!("plugin.needsPro"))),
+    }
+}
+
+/// About how long a Data check of a dataset would take (frds Pro).
+#[tauri::command]
+async fn pro_estimate(state: AppState<'_>, plugins: tauri::State<'_, PluginState>, path: PathBuf) -> Result<pro::Estimate> {
+    licensed(&plugins)?;
+    let s = state.inner().clone();
+    blocking(move || {
+        s.gate_in_place(&path)?;
+        pro::estimate(&s.engine, &path)
+    })
+    .await
+}
+
+/// Start a Data check of a dataset (frds Pro); what it finds comes as `pro-check` events.
+#[tauri::command]
+fn pro_check(app: tauri::AppHandle, state: AppState<'_>, plugins: tauri::State<'_, PluginState>, checks: tauri::State<'_, Arc<pro::Checks>>, path: PathBuf, request: pro::Request, whole: bool) -> Result<u64> {
+    licensed(&plugins)?;
+    state.gate_in_place(&path)?;
+    Ok(checks.start(app, state.engine.clone(), path, request, whole))
+}
+
+/// Check the rows read again with other settings (frds Pro).
+#[tauri::command]
+fn pro_recheck(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, checks: tauri::State<'_, Arc<pro::Checks>>, id: u64, request: pro::Request, level_only: bool) -> Result<()> {
+    licensed(&plugins)?;
+    checks.again(app, id, request, level_only)
+}
+
+/// Stop a Data check of every row.
+#[tauri::command]
+fn pro_check_stop(checks: tauri::State<'_, Arc<pro::Checks>>, id: u64) {
+    checks.stop(id);
+}
+
+/// Forget a Data check and what it read.
+#[tauri::command]
+fn pro_check_close(checks: tauri::State<'_, Arc<pro::Checks>>, id: u64) {
+    checks.close(id);
+}
+
 /// Stop a filter or sort, or a count of values, running on an open file.
 #[tauri::command]
 async fn stop_work(state: AppState<'_>, path: PathBuf, task: engine::Task) -> Result<()> {
@@ -470,7 +522,9 @@ async fn stop_work(state: AppState<'_>, path: PathBuf, task: engine::Task) -> Re
 }
 
 #[tauri::command]
-async fn close_dataset(state: AppState<'_>, path: PathBuf) -> Result<()> {
+async fn close_dataset(state: AppState<'_>, checks: tauri::State<'_, Arc<pro::Checks>>, path: PathBuf) -> Result<()> {
+    // A Data check reading the file stops with it.
+    checks.close_path(&path);
     let s = state.inner().clone();
     blocking(move || {
         s.agreed.lock().map_err(|e| Error::Other(e.to_string()))?.remove(&path);
@@ -1007,6 +1061,7 @@ pub fn run() {
             let plugins = PluginState { builtin, user: data.join("plugins"), disabled_file: data.join("plugins-disabled.json"), licence_file: data.join("licence.txt"), found: Default::default() };
             plugins.refresh(&app.package_info().version.to_string());
             app.manage(plugins);
+            app.manage(Arc::new(pro::Checks::default()));
 
             app.manage(native_theme::Chosen::default());
             app_menu::install(app.handle(), &library)?;
@@ -1045,6 +1100,11 @@ pub fn run() {
             dataset_scan,
             dataset_scan_next,
             dataset_scan_close,
+            pro_estimate,
+            pro_check,
+            pro_recheck,
+            pro_check_stop,
+            pro_check_close,
             close_dataset,
             view_dataset,
             run_query,

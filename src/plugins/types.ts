@@ -111,6 +111,24 @@ export interface DatasetInfo {
 }
 
 /** Values of some columns of a dataset, row by row. */
+/** frds Pro's Data check engine; see `DatasetContext.pro`. */
+export interface ProEngine {
+  /** About how long each kind of check would take, and whether the file fits in one read. */
+  estimate(): Promise<{ rows: number; columns: number; values: number; sampleRows: number; fits: boolean; quick: number; whole: number | null }>;
+  /**
+   * Start a check (`request` null for the engine's own guesses; `whole` to go
+   * on to every row). Its steps come to `on`: "plan", "sample", "progress",
+   * "whole" and "error", each with what it found.
+   */
+  check(request: Record<string, unknown> | null, whole: boolean, on: (event: { id: number; kind: string; [k: string]: unknown }) => void): Promise<number>;
+  /** Check the rows read again with other settings, reading nothing again; `levelOnly` after every row was checked. */
+  recheck(id: number, request: Record<string, unknown>, levelOnly: boolean): Promise<void>;
+  /** Stop a check of every row. */
+  stop(id: number): void;
+  /** Forget a check and what it read. */
+  close(id: number): void;
+}
+
 /** A dataset being read through; see `DatasetContext.scanColumns`. */
 export interface ColumnScan {
   /** The next chunk of rows, or null once every row was read. */
@@ -149,6 +167,12 @@ export interface DatasetContext {
    * missing method as no support.
    */
   scanColumns?(columns: string[], options?: { chunk?: number }): Promise<ColumnScan>;
+  /**
+   * frds Pro's Data check engine (pro/engine), when a licence key is in
+   * place: it reads the dataset itself, on all processors, and reports each
+   * step as an event. Added in 3.0.0; missing without a licence.
+   */
+  pro?: ProEngine;
   /**
    * Scroll the grid to a row (counted from 0) and mark a cell of it. From a
    * dataset page, this brings the dataset's own tab forward first.

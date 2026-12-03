@@ -140,7 +140,8 @@ def main(exe, scratch):
         pro[who + "_public"] = "".join(b[2:] for b in re.findall(r"0x[0-9a-f]{2}", node("public", pem)))
         pro[who] = node("issue", pem, "--name", "E2E Test", "--id", "T-1")
 
-    app = App(exe, args=[demo], data_dir=data, env={"FRDS_LICENCE_TEST_KEY": pro["test_public"]})
+    # Data check's read limits made small (development builds only), so a small file stands for a large one.
+    app = App(exe, args=[demo], data_dir=data, env={"FRDS_LICENCE_TEST_KEY": pro["test_public"], "FRDS_PRO_BUDGET": "4000", "FRDS_PRO_CALIBRATION_ROWS": "500"})
     try:
         run(app, demo, shared)
         licence(app, demo, pro)
@@ -637,7 +638,7 @@ def licence(app, demo, pro):
     c("the page offers to check the file again", app.js(f"[...{page}.querySelectorAll('button')].some(b => b.innerText === 'Check again')"))
 
     # A large file (made small here) asks first, and can be checked in every row, a chunk at a time.
-    app.js("localStorage.setItem('frds.dataCheck.askAbove', '1000'); localStorage.setItem('frds.dataCheck.budget', '2000'); localStorage.setItem('frds.dataCheck.calibration', '2000')")
+    app.js("localStorage.setItem('frds.dataCheck.askAbove', '1000')")
     tree_click(app, "panel_long.csv", double=True)
     long_tab = f"[...({body}?.querySelectorAll('.side-tabs button') || [])].find(b => b.innerText === 'Data check')"
     app.wait(f"!!{long_tab} && /panel_long/.test({body}?.querySelector('.data-title')?.innerText || '')", 30)
@@ -649,7 +650,7 @@ def licence(app, demo, pro):
     long_issues = app.js(f"[...{body}.querySelectorAll('.uv-issue')].map(li => li.innerText)") or []
     c("finding what the sample did not read: each code for missing", any(x.startswith("3 values of -99 in staff") for x in long_issues))
     c("and the value in other units", any("in size" in x and "1,000×" in x for x in long_issues))
-    app.js("localStorage.removeItem('frds.dataCheck.askAbove'); localStorage.removeItem('frds.dataCheck.budget'); localStorage.removeItem('frds.dataCheck.calibration')")
+    app.js("localStorage.removeItem('frds.dataCheck.askAbove')")
 
     invoke(app, "remove_licence")
     p = anomalies()

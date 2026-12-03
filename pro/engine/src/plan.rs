@@ -17,7 +17,13 @@ use crate::stats::{is_integer, num_key};
 pub enum Values {
     Numbers(Vec<f64>),
     Texts(Vec<Option<String>>),
+    /// Text as codes into a dictionary kept elsewhere (`MISSING` for none):
+    /// how a file read through in chunks carries text, with no string per cell.
+    Codes(Vec<u32>),
 }
+
+/// The code of a missing text.
+pub const MISSING: u32 = u32::MAX;
 
 #[derive(Clone, Debug)]
 pub struct Column {
@@ -30,14 +36,14 @@ impl Column {
     pub fn numbers(&self) -> Option<&[f64]> {
         match &self.values {
             Values::Numbers(v) => Some(v),
-            Values::Texts(_) => None,
+            _ => None,
         }
     }
 
     pub fn texts(&self) -> Option<&[Option<String>]> {
         match &self.values {
             Values::Texts(t) => Some(t),
-            Values::Numbers(_) => None,
+            _ => None,
         }
     }
 
@@ -45,6 +51,7 @@ impl Column {
         match &self.values {
             Values::Numbers(v) => v.len(),
             Values::Texts(t) => t.len(),
+            Values::Codes(c) => c.len(),
         }
     }
 
@@ -190,6 +197,7 @@ fn cell(c: &Column, i: usize) -> Cell<'_> {
     match &c.values {
         Values::Numbers(v) => Cell::Num(num_key(v[i])),
         Values::Texts(t) => Cell::Text(t[i].as_deref()),
+        Values::Codes(c) => Cell::Num(c[i] as u64 | 1 << 63),
     }
 }
 
@@ -210,6 +218,11 @@ fn distinct_of(c: &Column, rows: &[usize]) -> usize {
                     seen.insert(Cell::Text(Some(s)));
                 }
             }
+            Values::Codes(c) => {
+                if c[i] != MISSING {
+                    seen.insert(Cell::Num(c[i] as u64));
+                }
+            }
         }
     }
     seen.len()
@@ -227,7 +240,7 @@ pub fn roles(columns: &[Column], n: usize) -> Vec<Planned> {
                 Role::Time
             } else {
                 match &c.values {
-                    Values::Texts(_) => {
+                    Values::Texts(_) | Values::Codes(_) => {
                         if ID_NAME.is_match(&c.name) && !CODE_NAME.is_match(&c.name) {
                             Role::Id
                         } else if distinct as f64 <= 60f64.max(finite as f64 * 0.02) || CODE_NAME.is_match(&c.name) {
@@ -327,6 +340,7 @@ fn frequency_of(gaps: &mut [f64], unit: Option<TimeUnit>) -> Frequency {
 pub fn as_codes(c: &Column) -> Vec<f64> {
     match &c.values {
         Values::Numbers(v) => v.clone(),
+        Values::Codes(c) => c.iter().map(|&x| if x == MISSING { f64::NAN } else { x as f64 }).collect(),
         Values::Texts(t) => {
             let mut m: HashMap<&str, f64> = HashMap::new();
             t.iter()

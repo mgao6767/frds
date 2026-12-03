@@ -64,6 +64,82 @@ fn parts(path: &Path, n: usize) -> Result<Vec<Part>> {
     }))
 }
 
+/// The file as blocks to read in order and decode on their own, for formats that can be.
+pub fn blocks_of(path: &Path) -> Result<Option<Blocks>> {
+    match crate::rows::loadable(path) {
+        Some(Format::Sas) => crate::meta::sas::blocks(path),
+        Some(Format::Stata) => crate::meta::stata::blocks(path),
+        Some(Format::Spss) => crate::meta::spss::blocks(path),
+        _ => Ok(None),
+    }
+}
+
+/// Some columns of every row, read in blocks by one thread and decoded on
+/// all the others, handed on in file order: a chunk per block, then `None`.
+/// Stops when nobody takes the chunks any more.
+pub fn scan_blocks(b: Blocks, names: &[String], tx: &std::sync::mpsc::SyncSender<Result<Option<crate::columns::Columns>>>, coded: bool) {
+    use rayon::prelude::*;
+    let Blocks { columns, mut read, decode } = b;
+    let threads = rayon::current_num_threads().max(1);
+    // A few blocks ahead of the decoders, so the disk never waits for them.
+    let (btx, brx) = sync_channel::<Vec<u8>>(threads * 2);
+    let failed: Mutex<Option<Error>> = Mutex::new(None);
+    std::thread::scope(|s| {
+        let failed = &failed;
+        s.spawn(move || loop {
+            match read() {
+                Ok(Some(block)) => {
+                    if btx.send(block).is_err() {
+                        return;
+                    }
+                }
+                Ok(None) => return,
+                Err(e) => {
+                    *failed.lock().unwrap() = Some(e);
+                    return;
+                }
+            }
+        });
+        // Taking the receiver along: dropped on the way out, it stops the reader.
+        let brx = brx;
+        loop {
+            let group: Vec<Vec<u8>> = brx.iter().take(threads).collect();
+            if group.is_empty() {
+                break;
+            }
+            let decoded: Vec<Result<crate::columns::Columns>> = group
+                .par_iter()
+                .map(|block| {
+                    let mut c = if coded { crate::columns::Collector::coded(names) } else { crate::columns::Collector::new(names, 0, u64::MAX) };
+                    c.columns(&columns)?;
+                    decode(block, &mut c)?;
+                    Ok(c.into_columns())
+                })
+                .collect();
+            for d in decoded {
+                let sent = match d {
+                    Ok(c) => tx.send(Ok(Some(c))),
+                    Err(e) => {
+                        let _ = tx.send(Err(e));
+                        return;
+                    }
+                };
+                if sent.is_err() {
+                    return;
+                }
+            }
+        }
+        match failed.lock().unwrap().take() {
+            Some(e) => {
+                let _ = tx.send(Err(e));
+            }
+            None => {
+                let _ = tx.send(Ok(None));
+            }
+        }
+    });
+}
+
 /// Statistics of every column of `path`, read on `threads` threads. `stop`
 /// is asked now and then; once it says so, the work ends with an error.
 pub fn profile(path: &Path, threads: usize, stop: &(dyn Fn() -> bool + Sync)) -> Result<Vec<ColumnStats>> {

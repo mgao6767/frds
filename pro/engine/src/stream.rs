@@ -23,14 +23,16 @@
 use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
-use rayon::prelude::*;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
+
 use serde_json::{json, Value};
 
-use crate::analyse::{analyse_values, repeats, Analysis, ByColumn, Level, Options, Repeats, ValueFinding};
+use crate::analyse::{analyse_values, Analysis, ByColumn, Level, Options, Repeats, ValueFinding};
 use crate::cells::{ColumnCalib, Input, Reason};
 use crate::checks::{at_edge, bounds_together, number_text, off_scale_from, placeholder_issue, placeholder_of, q, text_checks_from, Issue};
 use crate::examine::{examine_values, finish, key_of, Examined, Settings};
-use crate::plan::{is_sentinel, Column, Data, Plan, Role, Values, SENTINELS};
+use crate::plan::{is_sentinel, Column, Data, Plan, Role, Values, MISSING, SENTINELS};
 use crate::stats::{is_integer, num_key, quantile, sorted_finite, to_precision};
 
 struct CodeInfo {
@@ -264,11 +266,77 @@ impl Default for Numbers {
     }
 }
 
-#[derive(Clone)]
-struct NumberText {
-    numbers: usize,
-    total: usize,
-    others: Tally<String>,
+
+/// Text values in the order first seen in the file, each with its code.
+#[derive(Default)]
+pub struct Dictionary {
+    index: HashMap<Box<str>, u32>,
+    pub labels: Vec<String>,
+}
+
+impl Dictionary {
+    pub fn code(&mut self, s: &str) -> u32 {
+        if let Some(&c) = self.index.get(s) {
+            return c;
+        }
+        let c = self.labels.len() as u32;
+        self.index.insert(s.into(), c);
+        self.labels.push(s.to_string());
+        c
+    }
+}
+
+/// Text counted by code: how many rows hold each, with the first rows of the
+/// first `KEPT` values (all a check of a column of categories needs).
+#[derive(Clone, Default)]
+struct CodeTally {
+    counts: Vec<u64>,
+    rows: Vec<Vec<usize>>,
+}
+
+/// Values whose rows are kept as examples; past this many, a column is no longer one of categories.
+const KEPT: usize = 20_000;
+const TEXT_EXAMPLES: usize = 5;
+
+impl CodeTally {
+    fn add(&mut self, code: u32, row: usize) {
+        let c = code as usize;
+        if c >= self.counts.len() {
+            self.counts.resize(c + 1, 0);
+        }
+        self.counts[c] += 1;
+        if c < KEPT {
+            if c >= self.rows.len() {
+                self.rows.resize(c + 1, Vec::new());
+            }
+            if self.rows[c].len() < TEXT_EXAMPLES {
+                self.rows[c].push(row);
+            }
+        }
+    }
+
+    fn merge(&mut self, o: CodeTally) {
+        if o.counts.len() > self.counts.len() {
+            self.counts.resize(o.counts.len(), 0);
+        }
+        for (a, b) in self.counts.iter_mut().zip(o.counts) {
+            *a += b;
+        }
+        if o.rows.len() > self.rows.len() {
+            self.rows.resize(o.rows.len(), Vec::new());
+        }
+        for (a, b) in self.rows.iter_mut().zip(o.rows) {
+            let room = TEXT_EXAMPLES.saturating_sub(a.len());
+            a.extend(b.into_iter().take(room));
+        }
+    }
+
+    fn rows_of(&self, keep: impl Fn(usize) -> bool) -> Vec<usize> {
+        let mut out: Vec<usize> = self.rows.iter().enumerate().filter(|(c, _)| keep(*c)).flat_map(|(_, r)| r.iter().copied()).collect();
+        out.sort();
+        out.truncate(EXAMPLES);
+        out
+    }
 }
 
 /// What a batch of rows gave: counts that add up, and findings in the file's rows.
@@ -279,8 +347,7 @@ struct Part {
     codes: IndexMap<String, Tally<u64>>,
     numbers: IndexMap<String, Numbers>,
     scales: IndexMap<String, Tally<u64>>,
-    texts: IndexMap<String, Tally<String>>,
-    number_text: IndexMap<String, NumberText>,
+    texts: IndexMap<String, CodeTally>,
     dates: IndexMap<String, Tally<u64>>,
     repeated_keys: Option<Repeats>,
     repeated_rows: Option<Repeats>,
@@ -296,19 +363,23 @@ fn add_repeats(had: Option<Repeats>, r: Repeats) -> Repeats {
     base
 }
 
+fn merge_tallies<K: std::hash::Hash + Eq + Clone>(into: &mut IndexMap<String, Tally<K>>, from: IndexMap<String, Tally<K>>) {
+    for (k, t) in from {
+        match into.get_mut(&k) {
+            Some(s) => s.merge(t),
+            None => {
+                into.insert(k, t);
+            }
+        }
+    }
+}
+
 impl Part {
     /// Another part, of later rows, added on.
     fn merge(&mut self, o: Part) {
         self.rows += o.rows;
         self.findings.extend(o.findings);
-        for (k, t) in o.codes {
-            match self.codes.get_mut(&k) {
-                Some(s) => s.merge(t),
-                None => {
-                    self.codes.insert(k, t);
-                }
-            }
-        }
+        merge_tallies(&mut self.codes, o.codes);
         for (k, n) in o.numbers {
             let s = self.numbers.entry(k).or_default();
             s.finite += n.finite;
@@ -318,42 +389,11 @@ impl Part {
             s.low = merge_end(s.low.take(), n.low, true);
             s.high = merge_end(s.high.take(), n.high, false);
         }
-        for (k, t) in o.scales {
-            match self.scales.get_mut(&k) {
-                Some(s) => s.merge(t),
-                None => {
-                    self.scales.insert(k, t);
-                }
-            }
-        }
+        merge_tallies(&mut self.scales, o.scales);
         for (k, t) in o.texts {
-            match self.texts.get_mut(&k) {
-                Some(s) => s.merge(t),
-                None => {
-                    self.texts.insert(k, t);
-                }
-            }
+            self.texts.entry(k).or_default().merge(t);
         }
-        for (k, n) in o.number_text {
-            match self.number_text.get_mut(&k) {
-                Some(s) => {
-                    s.numbers += n.numbers;
-                    s.total += n.total;
-                    s.others.merge(n.others);
-                }
-                None => {
-                    self.number_text.insert(k, n);
-                }
-            }
-        }
-        for (k, t) in o.dates {
-            match self.dates.get_mut(&k) {
-                Some(s) => s.merge(t),
-                None => {
-                    self.dates.insert(k, t);
-                }
-            }
-        }
+        merge_tallies(&mut self.dates, o.dates);
         if let Some(r) = o.repeated_keys {
             self.repeated_keys = Some(add_repeats(self.repeated_keys.take(), r));
         }
@@ -378,263 +418,407 @@ impl Batch {
 fn slice(c: &Column, a: usize, b: usize) -> Column {
     let values = match &c.values {
         Values::Numbers(v) => Values::Numbers(v[a..b].to_vec()),
+        Values::Codes(v) => Values::Codes(v[a..b].to_vec()),
         Values::Texts(t) => Values::Texts(t[a..b].to_vec()),
     };
     Column { name: c.name.clone(), dtype: c.dtype.clone(), values }
 }
 
-fn join(a: Column, b: &Column) -> Column {
-    let values = match (a.values, &b.values) {
-        (Values::Numbers(mut x), Values::Numbers(y)) => {
-            x.extend_from_slice(y);
-            Values::Numbers(x)
+/// A batch's rows from `a` on, and before: the two halves, the first reusing its memory.
+fn split_at(b: Batch, a: usize) -> (Batch, Batch) {
+    let later = Batch { start: b.start + a, columns: b.columns.iter().map(|c| slice(c, a, c.len())).collect() };
+    let mut columns = b.columns;
+    for c in columns.iter_mut() {
+        match &mut c.values {
+            Values::Numbers(v) => v.truncate(a),
+            Values::Codes(v) => v.truncate(a),
+            Values::Texts(v) => v.truncate(a),
         }
-        (Values::Texts(mut x), Values::Texts(y)) => {
-            x.extend_from_slice(y);
-            Values::Texts(x)
-        }
-        (x, _) => x,
-    };
-    Column { name: a.name, dtype: a.dtype, values }
+    }
+    (Batch { start: b.start, columns }, later)
 }
 
-/// Whether row `i` of a column holds the same as the row before.
-fn same_as_before(c: &Column, i: usize) -> bool {
-    match &c.values {
-        Values::Numbers(v) => num_key(v[i]) == num_key(v[i - 1]),
-        Values::Texts(t) => t[i] == t[i - 1],
+/// Consecutive batches as one, each column joined once.
+fn concat(mut parts: Vec<Batch>) -> Batch {
+    if parts.len() == 1 {
+        return parts.pop().unwrap();
+    }
+    let rows: usize = parts.iter().map(Batch::rows).sum();
+    let mut first = parts.remove(0);
+    for c in first.columns.iter_mut() {
+        match &mut c.values {
+            Values::Numbers(v) => v.reserve(rows - v.len()),
+            Values::Codes(v) => v.reserve(rows - v.len()),
+            Values::Texts(v) => v.reserve(rows - v.len()),
+        }
+    }
+    for p in parts {
+        for (to, from) in first.columns.iter_mut().zip(p.columns) {
+            match (&mut to.values, from.values) {
+                (Values::Numbers(a), Values::Numbers(b)) => a.extend(b),
+                (Values::Codes(a), Values::Codes(b)) => a.extend(b),
+                (Values::Texts(a), Values::Texts(b)) => a.extend(b),
+                _ => {}
+            }
+        }
+    }
+    first
+}
+
+/// Whether row `i` of a column holds the same as row `j` of another (or the same) column.
+fn same(a: &Column, i: usize, b: &Column, j: usize) -> bool {
+    match (&a.values, &b.values) {
+        (Values::Numbers(x), Values::Numbers(y)) => num_key(x[i]) == num_key(y[j]),
+        (Values::Codes(x), Values::Codes(y)) => x[i] == y[j],
+        (Values::Texts(x), Values::Texts(y)) => x[i] == y[j],
+        _ => false,
     }
 }
 
-/// The check of every row: batches in, one result out.
-pub struct Stream<'a> {
-    plan: &'a Plan,
-    settings: &'a Settings,
-    pub cal: Calibration,
+/// What the jobs judging batches share.
+struct Shared {
+    plan: Plan,
+    settings: Settings,
+    cal: Calibration,
     role: HashMap<String, Role>,
-    carry: Option<Batch>,
+    calib: HashMap<String, ColumnCalib>,
+}
+
+/// The check of every row: chunks in, in file order; one result out.
+pub struct Stream {
+    shared: Arc<Shared>,
+    /// Text columns' dictionaries, in the order each value was first seen in the file.
+    dicts: IndexMap<String, Dictionary>,
+    /// Chunks of an entity not yet complete, joined once it is.
+    pending: Vec<Batch>,
+    pending_rows: usize,
+    /// Whether the entity held is being judged in parts.
+    splitting: bool,
     /// The file's row of the next chunk's first row.
     next: usize,
     /// Most rows a batch holds before an entity longer than that is judged in parts.
     pub most_rows: usize,
     /// Entities judged in parts, being longer than a batch can hold.
     pub split: usize,
-    ready: Vec<Batch>,
+    /// Batches being judged, by number: at most `in_flight` at once.
+    sent: usize,
+    merged: usize,
+    in_flight: usize,
+    tx: Sender<(usize, Part)>,
+    rx: Receiver<(usize, Part)>,
+    /// The threads that judge batches; the global pool when none is given.
+    pool: Option<Arc<rayon::ThreadPool>>,
+    done_early: HashMap<usize, Part>,
     total: Part,
 }
 
-impl<'a> Stream<'a> {
-    pub fn new(plan: &'a Plan, settings: &'a Settings, cal: Calibration, most_rows: usize) -> Self {
+impl Stream {
+    /// `in_flight`: batches judged at once at most, which with their size bounds the memory used.
+    /// The thread calling `add` must not be one of the pool's: it waits for the pool's results.
+    pub fn new(plan: Plan, settings: Settings, cal: Calibration, most_rows: usize, in_flight: usize, pool: Option<Arc<rayon::ThreadPool>>) -> Self {
         let role = plan.roles.iter().map(|r| (r.name.clone(), r.role)).collect();
-        Stream { plan, settings, cal, role, carry: None, next: 0, most_rows, split: 0, ready: vec![], total: Part::default() }
+        let calib = cal.cells.clone();
+        let (tx, rx) = channel();
+        Stream {
+            shared: Arc::new(Shared { plan, settings, cal, role, calib }),
+            dicts: IndexMap::new(),
+            pending: vec![],
+            pending_rows: 0,
+            splitting: false,
+            next: 0,
+            most_rows,
+            split: 0,
+            sent: 0,
+            merged: 0,
+            in_flight: in_flight.max(1),
+            tx,
+            rx,
+            pool,
+            done_early: HashMap::new(),
+            total: Part::default(),
+        }
     }
 
-    /// Rows taken in and judged so far.
+    pub fn contiguous(&self) -> bool {
+        self.shared.cal.contiguous
+    }
+
+    /// Rows judged so far.
     pub fn done(&self) -> usize {
         self.total.rows
     }
 
-    /// Take in the next chunk of rows, in file order; batches are judged
-    /// `threads` at a time once that many are ready.
-    pub fn add(&mut self, columns: Vec<Column>, threads: usize) {
-        let rows = columns.first().map_or(0, Column::len);
-        let mut batch = Batch { start: self.next, columns };
-        self.next += rows;
-        if let Some(c) = self.carry.take() {
-            let columns = c.columns.into_iter().zip(&batch.columns).map(|(a, b)| join(a, b)).collect();
-            batch = Batch { start: c.start, columns };
-        }
-        let n = batch.rows();
-        // Cut where the entity last changes, and keep its rows for the next chunk.
-        let entity = if self.cal.contiguous { self.settings.options.within.first() } else { None };
-        let mut cut = n;
-        if let Some(e) = entity.and_then(|e| batch.columns.iter().position(|c| &c.name == e)) {
-            let col = &batch.columns[e];
-            let mut i = n.saturating_sub(1);
-            while i > 0 && same_as_before(col, i) {
-                i -= 1;
-            }
-            if i > 0 {
-                cut = i;
-            } else if n > self.most_rows {
-                // One entity longer than a batch holds: judged in parts.
-                self.split += 1;
-            } else {
-                cut = 0;
-            }
-        }
-        if cut < n {
-            self.carry = Some(Batch { start: batch.start + cut, columns: batch.columns.iter().map(|c| slice(c, cut, n)).collect() });
-            batch.columns = batch.columns.iter().map(|c| slice(c, 0, cut)).collect();
-        }
-        if cut > 0 {
-            self.ready.push(batch);
-        }
-        if self.ready.len() >= threads.max(1) {
-            self.judge();
-        }
-    }
-
-    /// The file is read through: judge what is left, the rows carried over too.
-    pub fn flush(&mut self) {
-        if let Some(c) = self.carry.take() {
-            if c.rows() > 0 {
-                self.ready.push(c);
-            }
-        }
-        self.judge();
-    }
-
-    /// Judge the batches ready, in parallel, and add them on in file order.
-    fn judge(&mut self) {
-        let ready = std::mem::take(&mut self.ready);
-        let parts: Vec<Part> = ready.par_iter().map(|b| self.take(b)).collect();
-        for p in parts {
-            self.total.merge(p);
-        }
-    }
-
-    fn take(&self, b: &Batch) -> Part {
-        let n = b.rows();
-        let start = b.start;
-        let used = |name: &str| !self.settings.exclude.iter().any(|x| x == name);
-        let mut part = Part { rows: n, ..Default::default() };
-        let mut masked: HashMap<&str, Vec<f64>> = HashMap::new();
-        for c in &b.columns {
-            if !used(&c.name) {
-                continue;
-            }
-            let r = self.role.get(&c.name).copied();
-            match (&c.values, r) {
-                (Values::Numbers(raw), Some(Role::Measure | Role::Code)) => {
-                    let mut v = raw.clone();
-                    if let Some(info) = self.cal.codes.get(&c.name).filter(|i| !i.candidates.is_empty()) {
-                        let tally = part.codes.entry(c.name.clone()).or_insert_with(|| Tally::new(64, EXAMPLES));
-                        for (i, x) in v.iter_mut().enumerate() {
-                            if info.candidates.contains(x) {
-                                tally.add(num_key(*x), start + i);
-                                *x = f64::NAN;
-                            }
-                        }
-                    } else {
-                        part.codes.entry(c.name.clone()).or_insert_with(|| Tally::new(64, EXAMPLES));
-                    }
-                    let s = part.numbers.entry(c.name.clone()).or_default();
-                    let bounds = self.cal.continuous.contains(&c.name);
-                    for i in 0..n {
-                        let x = v[i];
-                        if !x.is_finite() {
-                            if raw[i].is_nan() {
-                                s.missing += 1;
-                            }
-                            continue;
-                        }
-                        s.finite += 1;
-                        s.min = s.min.min(x);
-                        s.max = s.max.max(x);
-                        if bounds {
-                            s.low = Some(at_end(s.low.take(), x, start + i, true));
-                            s.high = Some(at_end(s.high.take(), x, start + i, false));
-                        }
-                    }
-                    if r == Some(Role::Code) {
-                        let t = part.scales.entry(c.name.clone()).or_insert_with(|| Tally::new(2000, 10));
-                        for (i, &x) in v.iter().enumerate() {
-                            if x.is_finite() {
-                                t.add(num_key(x), start + i);
-                            }
-                        }
-                    }
-                    masked.insert(&c.name, v);
+    /// Take in the next chunk of rows, in file order. Text may come as
+    /// strings, or as codes with the chunk's own labels (`labels[i]` for
+    /// column i), which are put in the file's codes.
+    pub fn add(&mut self, mut columns: Vec<Column>, labels: Vec<Option<Vec<String>>>) {
+        for (c, l) in columns.iter_mut().zip(labels.into_iter().chain(std::iter::repeat(None))) {
+            let dict = match &c.values {
+                Values::Texts(_) | Values::Codes(_) => self.dicts.entry(c.name.clone()).or_default(),
+                _ => continue,
+            };
+            match &mut c.values {
+                Values::Texts(t) => {
+                    let codes = t.iter().map(|s| s.as_deref().map_or(MISSING, |s| dict.code(s))).collect();
+                    c.values = Values::Codes(codes);
                 }
-                (Values::Texts(texts), Some(Role::Category | Role::Text)) => {
-                    let t = part.texts.entry(c.name.clone()).or_insert_with(|| Tally::new(20_000, 5));
-                    let nt = part.number_text.entry(c.name.clone()).or_insert_with(|| NumberText { numbers: 0, total: 0, others: Tally::new(2000, 5) });
-                    for (i, x) in texts.iter().enumerate() {
-                        let Some(x) = x.as_deref().filter(|s| !s.is_empty()) else { continue };
-                        t.add(x.to_string(), start + i);
-                        nt.total += 1;
-                        if number_text(x) {
-                            nt.numbers += 1;
-                        } else {
-                            nt.others.add(x.to_string(), start + i);
+                Values::Codes(codes) => {
+                    if let Some(l) = l {
+                        let map: Vec<u32> = l.iter().map(|s| dict.code(s)).collect();
+                        for x in codes.iter_mut() {
+                            if *x != MISSING {
+                                *x = map[*x as usize];
+                            }
                         }
                     }
-                }
-                (Values::Numbers(raw), Some(Role::Time)) => {
-                    let span = if Some(&c.name) == self.plan.shape.time.as_ref() { self.plan.shape.span } else { None };
-                    let Some(day) = placeholder_of(&c.dtype, span) else { continue };
-                    let t = part.dates.entry(c.name.clone()).or_insert_with(|| Tally::new(64, EXAMPLES));
-                    let mut v = raw.clone();
-                    for (i, x) in v.iter_mut().enumerate() {
-                        if let Some(d) = day(*x) {
-                            t.add(d.to_bits(), start + i);
-                            *x = f64::NAN;
-                        }
-                    }
-                    masked.insert(&c.name, v);
                 }
                 _ => {}
             }
         }
-        let values = |c: &Column| -> Vec<f64> { masked.get(c.name.as_str()).cloned().unwrap_or_else(|| c.numbers().unwrap_or(&[]).to_vec()) };
-
-        // Values, against the calibration.
-        let checked: Vec<(String, Vec<f64>)> = b.columns.iter().filter(|c| c.numbers().is_some() && self.cal.cells.contains_key(&c.name)).map(|c| (c.name.clone(), values(c))).collect();
-        let contiguous = self.cal.contiguous;
-        let opts = &self.settings.options;
-        let within: Vec<String> = if contiguous { opts.within.clone() } else { vec![] };
-        let keys: Vec<_> = b
-            .columns
-            .iter()
-            .filter(|c| within.contains(&c.name) || Some(&c.name) == opts.time.as_ref() || matches!(self.role.get(&c.name), Some(Role::Id | Role::Code | Role::Category)))
-            .map(|c| {
-                let v = c.numbers().map(|_| values(c));
-                key_of(c, v.as_deref())
-            })
-            .collect();
-        let spikes = contiguous && self.plan.shape.frequency.is_some_and(|f| f != crate::plan::Frequency::Irregular);
-        let inputs: Vec<Input> = checked.iter().map(|(name, v)| Input { name, values: v }).collect();
-        let a = analyse_values(
-            &inputs,
-            &keys,
-            &Options { within, level: Some(Level::More), spikes, key: None, calib: Some(self.cal.cells.clone()), pairs: false, ..opts.clone() },
-        );
-        for mut f in a.a.values {
-            f.finding.row += start;
-            f.group = -1;
-            part.findings.push(f);
-        }
-        if contiguous {
-            if let Some(mut r) = a.a.repeated_keys {
-                for s in r.examples.iter_mut() {
-                    for x in s.iter_mut() {
-                        *x += start;
-                    }
-                }
-                part.repeated_keys = Some(r);
-            }
-            // Copies of whole rows: equal rows have the same entity, so lie in one batch.
-            let all: Vec<Vec<f64>> = b.columns.iter().map(|c| key_of(c, None).values).collect();
-            let refs: Vec<&[f64]> = all.iter().map(|v| v.as_slice()).collect();
-            let (mut r, _) = repeats(&refs, n, 20);
-            for s in r.examples.iter_mut() {
-                for x in s.iter_mut() {
-                    *x += start;
-                }
-            }
-            part.repeated_rows = Some(r);
-        }
-        part
+        self.take_chunk(columns);
     }
 
+    fn take_chunk(&mut self, columns: Vec<Column>) {
+        let n = columns.first().map_or(0, Column::len);
+        let chunk = Batch { start: self.next, columns };
+        self.next += n;
+        if n == 0 {
+            return;
+        }
+        let entity = if self.shared.cal.contiguous { self.shared.settings.options.within.first().and_then(|e| chunk.columns.iter().position(|c| &c.name == e)) } else { None };
+        let Some(e) = entity else {
+            return self.send(vec![chunk]);
+        };
+        // Where the entity last changes in this chunk, or at its start if it differs from the rows held.
+        let col = &chunk.columns[e];
+        let mut cut = (1..n).rev().find(|&i| !same(col, i, col, i - 1));
+        if cut.is_none() {
+            if let Some(last) = self.pending.last() {
+                if !same(&last.columns[e], last.rows() - 1, col, 0) {
+                    cut = Some(0);
+                }
+            }
+        }
+        match cut {
+            Some(c) => {
+                // The entities held, and this chunk's up to `c`, are complete.
+                let mut done = std::mem::take(&mut self.pending);
+                let rest = if c > 0 {
+                    let (head, rest) = split_at(chunk, c);
+                    done.push(head);
+                    rest
+                } else {
+                    chunk
+                };
+                if !done.is_empty() {
+                    self.send(done);
+                }
+                self.pending_rows = rest.rows();
+                self.pending = vec![rest];
+                self.splitting = false;
+            }
+            None => {
+                self.pending_rows += n;
+                self.pending.push(chunk);
+                if self.pending_rows > self.most_rows {
+                    // One entity longer than a batch holds: judged in parts, and counted once.
+                    if !self.splitting {
+                        self.split += 1;
+                        self.splitting = true;
+                    }
+                    let held = std::mem::take(&mut self.pending);
+                    self.pending_rows = 0;
+                    self.send(held);
+                }
+            }
+        }
+    }
+
+    /// Judge a batch (its chunks, joined on the pool) while the next is read; take in the results ready, in file order.
+    fn send(&mut self, b: Vec<Batch>) {
+        while self.sent - self.merged >= self.in_flight {
+            self.receive(true);
+        }
+        let (shared, tx, k) = (self.shared.clone(), self.tx.clone(), self.sent);
+        self.sent += 1;
+        let job = move || {
+            let part = take(&shared, concat(b));
+            let _ = tx.send((k, part));
+        };
+        match &self.pool {
+            Some(p) => p.spawn(job),
+            None => rayon::spawn(job),
+        }
+        self.receive(false);
+    }
+
+    /// Results back from the pool, added on in file order; `wait` for at least one.
+    fn receive(&mut self, wait: bool) {
+        if wait {
+            if let Ok((k, p)) = self.rx.recv() {
+                self.done_early.insert(k, p);
+            }
+        }
+        while let Ok((k, p)) = self.rx.try_recv() {
+            self.done_early.insert(k, p);
+        }
+        while let Some(p) = self.done_early.remove(&self.merged) {
+            self.total.merge(p);
+            self.merged += 1;
+        }
+    }
+
+    /// The file is read through: judge what is left, the rows held over too, and wait for all.
+    pub fn flush(&mut self) {
+        if !self.pending.is_empty() {
+            let rest = std::mem::take(&mut self.pending);
+            self.pending_rows = 0;
+            self.send(rest);
+        }
+        while self.merged < self.sent {
+            self.receive(true);
+        }
+    }
+}
+
+/// Judge one batch, taking it over: codes for missing and placeholder dates set to missing in place.
+fn take(sh: &Shared, mut b: Batch) -> Part {
+    let n = b.rows();
+    let start = b.start;
+    let used = |name: &str| !sh.settings.exclude.iter().any(|x| x == name);
+    let mut part = Part { rows: n, ..Default::default() };
+    for c in b.columns.iter_mut() {
+        if !used(&c.name) {
+            continue;
+        }
+        let r = sh.role.get(&c.name).copied();
+        let name = c.name.clone();
+        let dtype = c.dtype.clone();
+        match (&mut c.values, r) {
+            (Values::Numbers(v), Some(Role::Measure | Role::Code)) => {
+                let s = part.numbers.entry(name.clone()).or_default();
+                for &x in v.iter() {
+                    if x.is_nan() {
+                        s.missing += 1;
+                    }
+                }
+                if let Some(info) = sh.cal.codes.get(&name).filter(|i| !i.candidates.is_empty()) {
+                    let tally = part.codes.entry(name.clone()).or_insert_with(|| Tally::new(64, EXAMPLES));
+                    for (i, x) in v.iter_mut().enumerate() {
+                        if info.candidates.contains(x) {
+                            tally.add(num_key(*x), start + i);
+                            *x = f64::NAN;
+                        }
+                    }
+                }
+                let bounds = sh.cal.continuous.contains(&name);
+                for (i, &x) in v.iter().enumerate() {
+                    if !x.is_finite() {
+                        continue;
+                    }
+                    s.finite += 1;
+                    s.min = s.min.min(x);
+                    s.max = s.max.max(x);
+                    if bounds {
+                        s.low = Some(at_end(s.low.take(), x, start + i, true));
+                        s.high = Some(at_end(s.high.take(), x, start + i, false));
+                    }
+                }
+                if r == Some(Role::Code) {
+                    let t = part.scales.entry(name).or_insert_with(|| Tally::new(2000, 10));
+                    for (i, &x) in v.iter().enumerate() {
+                        if x.is_finite() {
+                            t.add(num_key(x), start + i);
+                        }
+                    }
+                }
+            }
+            (Values::Codes(codes), Some(Role::Category | Role::Text)) => {
+                let t = part.texts.entry(name).or_default();
+                for (i, &x) in codes.iter().enumerate() {
+                    if x != MISSING {
+                        t.add(x, start + i);
+                    }
+                }
+            }
+            (Values::Numbers(v), Some(Role::Time)) => {
+                let span = if Some(&name) == sh.plan.shape.time.as_ref() { sh.plan.shape.span } else { None };
+                let Some(day) = placeholder_of(&dtype, span) else { continue };
+                let t = part.dates.entry(name).or_insert_with(|| Tally::new(64, EXAMPLES));
+                for (i, x) in v.iter_mut().enumerate() {
+                    if let Some(d) = day(*x) {
+                        t.add(d.to_bits(), start + i);
+                        *x = f64::NAN;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // Values, against the calibration: the batch's own arrays, borrowed.
+    let inputs: Vec<Input> = b.columns.iter().filter(|c| sh.calib.contains_key(&c.name)).filter_map(|c| c.numbers().map(|v| Input { name: &c.name, values: v })).collect();
+    let contiguous = sh.cal.contiguous;
+    let opts = &sh.settings.options;
+    let within: Vec<String> = if contiguous { opts.within.clone() } else { vec![] };
+    let keys: Vec<_> = b
+        .columns
+        .iter()
+        .filter(|c| within.contains(&c.name) || Some(&c.name) == opts.time.as_ref() || matches!(sh.role.get(&c.name), Some(Role::Id | Role::Code | Role::Category)))
+        .map(|c| key_of(c, None))
+        .collect();
+    let spikes = contiguous && sh.plan.shape.frequency.is_some_and(|f| f != crate::plan::Frequency::Irregular);
+    let a = analyse_values(&inputs, &keys, &Options { within, level: Some(Level::More), spikes, key: None, calib: Some(sh.calib.clone()), pairs: false, ..opts.clone() });
+    for mut f in a.a.values {
+        f.finding.row += start;
+        f.group = -1;
+        part.findings.push(f);
+    }
+    if contiguous {
+        if let Some(mut r) = a.a.repeated_keys {
+            for x in r.examples.iter_mut().flatten() {
+                *x += start;
+            }
+            part.repeated_keys = Some(r);
+        }
+        // Copies of whole rows: equal rows have the same entity, so lie in one batch.
+        let (mut r, _) = repeats_of(&b.columns, n);
+        for x in r.examples.iter_mut().flatten() {
+            *x += start;
+        }
+        part.repeated_rows = Some(r);
+    }
+    part
+}
+
+/// Rows equal in every column, by a hash of each row checked value by value.
+fn repeats_of(columns: &[Column], n: usize) -> (Repeats, Vec<bool>) {
+    let cols: Vec<&Column> = columns.iter().collect();
+    let key = |c: &Column, i: usize| -> u64 {
+        match &c.values {
+            Values::Numbers(v) => num_key(v[i]),
+            Values::Codes(v) => v[i] as u64,
+            Values::Texts(_) => 0,
+        }
+    };
+    let missing = |c: &Column, i: usize| match &c.values {
+        Values::Numbers(v) => v[i].is_nan(),
+        Values::Codes(v) => v[i] == MISSING,
+        Values::Texts(t) => t[i].is_none(),
+    };
+    let rows_equal = |a: usize, b: usize| cols.iter().all(|c| key(c, a) == key(c, b));
+    crate::analyse::repeats_by(n, |i| cols.iter().all(|c| missing(c, i)), |i| cols.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, c| (h ^ key(c, i)).wrapping_mul(0x100_0000_01b3)), rows_equal, 20)
+}
+
+impl Stream {
     /// What was found, at `level`: every row's checks, with the sample's for
     /// what one pass cannot give (its rows mapped to the file by `row_of`).
     pub fn result(&self, sample: &Examined, level: Level, row_of: &dyn Fn(usize) -> usize, times: &HashSet<String>) -> Examined {
+        let sh = &self.shared;
         let total = self.total.rows;
         let mut issues: Vec<Issue> = Vec::new();
         for (name, t) in &self.total.codes {
-            let Some(info) = self.cal.codes.get(name) else { continue };
+            let Some(info) = sh.cal.codes.get(name) else { continue };
             for (&s, (k, rows)) in &t.counts {
                 if *k < 3 {
                     continue;
@@ -685,28 +869,41 @@ impl<'a> Stream<'a> {
             }
         }
         for (name, t) in &self.total.texts {
-            if !t.full {
-                let counts: Vec<(String, usize)> = t.counts.iter().map(|(k, (n, _))| (k.clone(), *n)).collect();
-                issues.extend(text_checks_from(name, &counts, |keep| t.rows_of(|k| keep(k))));
+            let Some(dict) = self.dicts.get(name) else { continue };
+            let labels = &dict.labels;
+            // Values never seen (counted 0) are left out; empty text is no value.
+            let seen: Vec<usize> = (0..t.counts.len()).filter(|&c| t.counts[c] > 0 && !labels[c].is_empty()).collect();
+            if seen.len() <= KEPT {
+                let counts: Vec<(String, usize)> = seen.iter().map(|&c| (labels[c].clone(), t.counts[c] as usize)).collect();
+                issues.extend(text_checks_from(name, &counts, |keep| t.rows_of(|c| !labels[c].is_empty() && keep(&labels[c]))));
                 continue;
             }
-            // Too many values to keep each: still, numbers kept as text.
-            let nt = &self.total.number_text[name];
-            if nt.numbers as f64 >= nt.total as f64 * 0.95 && !nt.others.full {
-                let bad: Vec<(&String, usize)> = nt.others.counts.iter().map(|(k, (n, _))| (k, *n)).collect();
-                let others: Vec<&String> = bad.iter().take(5).map(|b| b.0).collect();
+            // Too many values to look at each: still, numbers kept as text, decided once per value.
+            let (mut numbers, mut all) = (0u64, 0u64);
+            let mut others: Vec<usize> = Vec::new();
+            for &c in &seen {
+                all += t.counts[c];
+                if number_text(&labels[c]) {
+                    numbers += t.counts[c];
+                } else {
+                    others.push(c);
+                }
+            }
+            if numbers as f64 >= all as f64 * 0.95 && others.len() <= 2000 {
+                let set: HashSet<usize> = others.iter().copied().collect();
+                let names: Vec<&String> = others.iter().take(5).map(|&c| &labels[c]).collect();
                 issues.push(Issue::new(
                     "numbers-as-text",
-                    if bad.is_empty() { 1 } else { 2 },
+                    if others.is_empty() { 1 } else { 2 },
                     Some(name),
-                    bad.iter().map(|b| b.1).sum(),
-                    nt.others.rows_of(|_| true),
-                    json!({ "others": others }),
+                    others.iter().map(|&c| t.counts[c] as usize).sum(),
+                    t.rows_of(|c| set.contains(&c)),
+                    json!({ "others": names }),
                 ));
             }
         }
         for (name, t) in &self.total.dates {
-            let dtype = self.plan.roles.iter().find(|r| &r.name == name).map_or("DATE", |r| r.dtype.as_str());
+            let dtype = sh.plan.roles.iter().find(|r| &r.name == name).map_or("DATE", |r| r.dtype.as_str());
             for (&d, (k, rows)) in &t.counts {
                 issues.push(placeholder_issue(name, dtype, f64::from_bits(d), *k, rows.clone()));
             }
@@ -722,7 +919,7 @@ impl<'a> Stream<'a> {
             if FROM_SAMPLE.contains(&i.kind) || (i.kind == "values" && i.reason() == Some("pair")) {
                 issues.push(from_sample(i));
             }
-            if !self.cal.contiguous && (i.kind == "repeated-keys" || i.kind == "repeated-rows") {
+            if !sh.cal.contiguous && (i.kind == "repeated-keys" || i.kind == "repeated-rows") {
                 issues.push(from_sample(i));
             }
         }
@@ -741,7 +938,7 @@ impl<'a> Stream<'a> {
         let s = &sample.analysis;
         let analysis = Analysis {
             rows: total,
-            checked: self.cal.cells.keys().cloned().collect(),
+            checked: sh.calib.keys().cloned().collect(),
             grouping: s.grouping.clone(),
             values_total: values.len(),
             values,
@@ -757,8 +954,8 @@ impl<'a> Stream<'a> {
             }),
             forest_rows: s.forest_rows,
             // Repeats within an entity are counted by `finish`; elsewhere the sample's are among the issues.
-            repeated_keys: if self.cal.contiguous { self.total.repeated_keys.clone() } else { None },
-            repeated_rows: if self.cal.contiguous { self.total.repeated_rows.clone() } else { None },
+            repeated_keys: if sh.cal.contiguous { self.total.repeated_keys.clone() } else { None },
+            repeated_rows: if sh.cal.contiguous { self.total.repeated_rows.clone() } else { None },
             by_column,
             by_group: vec![],
             group_labels: Default::default(),

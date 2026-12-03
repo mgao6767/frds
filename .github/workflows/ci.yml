@@ -49,9 +49,6 @@ jobs:
       - name: Build plugins
         run: npm run build:plugins
 
-      - name: frds Pro plugins' tests
-        run: npm run test:pro
-
       - name: Syntax highlighting
         run: node scripts/highlight-check.mjs
 
@@ -109,6 +106,11 @@ jobs:
       - name: Rust tests
         working-directory: src-tauri
         run: cargo test
+
+      # frds Pro's Data check engine: the same as the TypeScript engine it replaced, on any batch size and number of threads.
+      - name: frds Pro engine's tests
+        working-directory: pro/engine
+        run: cargo test --release
 
       # The same profile as the tests, so the bundled DuckDB (C++, the slowest
       # part of the build) is compiled once, not twice.

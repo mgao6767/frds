@@ -3,9 +3,8 @@
 // gather, and the full lists.
 
 import type { DatasetContext, ViewerHandle } from "../../../../src/plugins/types.ts";
-import type { Analysis, Level } from "./analyse.ts";
+import type { Analysis, Issue, Level, Role } from "./types.ts";
 import { session, type ColumnInfo, type State } from "./session.ts";
-import type { Role } from "./plan.ts";
 import {
   CSS,
   ISSUE_CSS,
@@ -31,7 +30,6 @@ import {
 } from "./ui.ts";
 import { words } from "./words.ts";
 import { say as sayFor } from "./say.ts";
-import type { Issue } from "./checks.ts";
 
 type Tab = "values" | "observations" | "repeats";
 const PAGE = 100;

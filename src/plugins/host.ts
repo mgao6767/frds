@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { locale } from "../i18n";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
 import { readFileBytes } from "../api";
 import type {
@@ -17,6 +18,7 @@ import type {
   Highlighter,
   PluginApi,
   PluginModule,
+  ProEngine,
   Token,
   Viewer,
   ViewerContext,
@@ -266,8 +268,44 @@ export function useTheme(): "light" | "dark" {
 }
 
 /** What a dataset panel is given. */
+// Each Data check's steps, by its number: the engine sends them all as one
+// kind of event. Steps that come before their check's number is known (the
+// first can) wait for it.
+type ProEvent = { id: number; kind: string; [k: string]: unknown };
+const proListeners = new Map<number, (e: ProEvent) => void>();
+const proWaiting = new Map<number, ProEvent[]>();
+let proListening: Promise<unknown> | null = null;
+
+/** frds Pro's engine for a dataset, for Pro plugins when a licence key is in place. */
+function proEngine(path: string): ProEngine {
+  proListening ??= listen<ProEvent>("pro-check", (e) => {
+    const on = proListeners.get(e.payload.id);
+    if (on) on(e.payload);
+    else proWaiting.set(e.payload.id, [...(proWaiting.get(e.payload.id) ?? []), e.payload]);
+  });
+  return {
+    estimate: () => invoke("pro_estimate", { path }),
+    check: async (request, whole, on) => {
+      await proListening;
+      const id = await invoke<number>("pro_check", { path, request: request ?? {}, whole });
+      proListeners.set(id, on);
+      for (const e of proWaiting.get(id) ?? []) on(e);
+      proWaiting.delete(id);
+      return id;
+    },
+    recheck: (id, request, levelOnly) => invoke("pro_recheck", { id, request, levelOnly }),
+    stop: (id) => void invoke("pro_check_stop", { id }).catch(() => {}),
+    close: (id) => {
+      proListeners.delete(id);
+      proWaiting.delete(id);
+      void invoke("pro_check_close", { id }).catch(() => {});
+    },
+  };
+}
+
 export function makeDatasetContext(plugin: string, dataset: DatasetInfo, showCell: (row: number, column?: string) => void): DatasetContext {
   return {
+    pro: plugin.startsWith("frds.pro.") ? proEngine(dataset.path) : undefined,
     dataset,
     readColumns: (columns, o) => readDatasetColumns(dataset.path, columns, o?.offset, o?.limit, o?.direct),
     scanColumns: (columns, o) => scanDatasetColumns(dataset.path, columns, o?.chunk ?? 100_000),

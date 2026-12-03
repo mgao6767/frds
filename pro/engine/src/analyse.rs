@@ -243,20 +243,50 @@ pub fn key_text(k: &KeyColumn, row: usize) -> String {
 /// Sets of rows whose values in `cols` are all equal (every NaN alike), in
 /// the order of each set's first row, with a flag per row that is in one.
 pub fn repeats(cols: &[&[f64]], n: usize, limit: usize) -> (Repeats, Vec<bool>) {
-    let mut member = vec![false; n];
-    let mut sets_of: IndexMap<Vec<u64>, Vec<usize>> = IndexMap::new();
+    repeats_by(
+        n,
+        |i| cols.iter().all(|c| c[i].is_nan()),
+        |i| cols.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, c| (h ^ num_key(c[i])).wrapping_mul(0x100_0000_01b3)),
+        |a, b| cols.iter().all(|c| num_key(c[a]) == num_key(c[b])),
+        limit,
+    )
+}
+
+/// Sets of equal rows, found by a hash of each row (`hash`) and confirmed
+/// value by value (`equal`), with no key built per row; rows `blank` in every
+/// column are left out.
+pub fn repeats_by(n: usize, blank: impl Fn(usize) -> bool, hash: impl Fn(usize) -> u64, equal: impl Fn(usize, usize) -> bool, limit: usize) -> (Repeats, Vec<bool>) {
+    let mut first: HashMap<u64, usize> = HashMap::with_capacity(n);
+    let mut multi: HashMap<u64, Vec<usize>> = HashMap::new();
     for i in 0..n {
-        if cols.iter().all(|c| c[i].is_nan()) {
+        if blank(i) {
             continue;
         }
-        let k: Vec<u64> = cols.iter().map(|c| num_key(c[i])).collect();
-        sets_of.entry(k).or_default().push(i);
+        let h = hash(i);
+        match first.entry(h) {
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(i);
+            }
+            std::collections::hash_map::Entry::Occupied(e) => multi.entry(h).or_insert_with(|| vec![*e.get()]).push(i),
+        }
     }
-    let mut r = Repeats::default();
-    for set in sets_of.values() {
-        if set.len() < 2 {
-            continue;
+    let mut sets: Vec<Vec<usize>> = Vec::new();
+    for list in multi.into_values() {
+        // Usually one set per hash; split it where two rows only share a hash.
+        let mut left = list;
+        while left.len() > 1 {
+            let head = left[0];
+            let (set, rest): (Vec<usize>, Vec<usize>) = left.into_iter().partition(|&j| j == head || equal(head, j));
+            if set.len() > 1 {
+                sets.push(set);
+            }
+            left = rest;
         }
+    }
+    sets.sort_by_key(|s| s[0]);
+    let mut member = vec![false; n];
+    let mut r = Repeats::default();
+    for set in &sets {
         r.sets += 1;
         r.rows += set.len();
         for &i in set {

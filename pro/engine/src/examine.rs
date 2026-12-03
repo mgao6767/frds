@@ -40,6 +40,7 @@ pub struct Settings {
 pub fn key_of(c: &Column, numbers: Option<&[f64]>) -> KeyColumn {
     match &c.values {
         Values::Numbers(v) => KeyColumn { name: c.name.clone(), dtype: c.dtype.clone(), values: numbers.unwrap_or(v).to_vec(), labels: None },
+        Values::Codes(_) => KeyColumn { name: c.name.clone(), dtype: c.dtype.clone(), values: crate::plan::as_codes(c), labels: None },
         Values::Texts(t) => {
             let mut m: HashMap<&str, usize> = HashMap::new();
             let mut labels: Vec<String> = Vec::new();
