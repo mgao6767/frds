@@ -674,6 +674,10 @@ export interface IssueListOptions {
   open?: Set<number>;
   /** Each item's place among all the issues, where this list shows some of them. */
   index?: number[];
+  /** Mark an issue fine for this file (or, with `fine` false, show it again). */
+  dismiss?(i: Issue, fine: boolean): void;
+  /** Whether these are issues already marked fine. */
+  dismissed?: boolean;
   /** When given, an item opens this instead of unfolding (the narrow tab). */
   select?(i: Issue, index: number): void;
 }
@@ -718,6 +722,14 @@ export function issueList(issues: Issue[], o: IssueListOptions): HTMLElement {
             "div",
             { class: "uv-issue-body" },
             next ? h("div", { class: "uv-next" }, next) : null,
+            o.dismiss
+              ? h(
+                  "div",
+                  { class: "uv-dismiss" },
+                  h("button", { type: "button", class: "uv-link", onclick: () => o.dismiss!(i, !o.dismissed) }, o.dismissed ? o.say.showAgain : o.say.markFine),
+                  o.dismissed ? null : h("span", { class: "uv-muted" }, o.say.markFineHint),
+                )
+              : null,
             examples.length
               ? h(
                   "div",
@@ -764,6 +776,7 @@ export const ISSUE_CSS = `
 .uv .uv-fine::before { content: "✓"; color: var(--uv-ok); font-weight: 600; display: inline-block; width: 1.3em; text-indent: 0; }
 .uv .uv-issues { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .uv .uv-context { margin-top: 10px; }
+.uv .uv-dismiss { display: flex; gap: 10px; align-items: baseline; margin-top: 6px; }
 .uv-page .uv-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .uv-page .uv-card-head h2 { margin: 0; }
 .uv .uv-context > summary { cursor: pointer; color: var(--muted, #888); padding: 4px 2px; font-size: 0.95em; }

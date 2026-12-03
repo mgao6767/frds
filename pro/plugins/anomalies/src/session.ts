@@ -19,6 +19,50 @@ function limit(key: string, usual: number): number {
   }
 }
 
+/** What the person chose for a file and the issues they marked fine, kept in the window's storage by path. */
+interface Remembered {
+  settings?: Settings;
+  dismissed?: string[];
+}
+
+const REMEMBERED = "frds.dataCheck.files";
+/** Files remembered at most; the least recently checked are forgotten first. */
+const MOST_REMEMBERED = 200;
+
+function recall(path: string): Remembered {
+  try {
+    const all = JSON.parse(localStorage.getItem(REMEMBERED) ?? "{}") as Record<string, Remembered>;
+    return all[path] ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function remember(path: string, r: Remembered) {
+  try {
+    const all = JSON.parse(localStorage.getItem(REMEMBERED) ?? "{}") as Record<string, Remembered>;
+    delete all[path];
+    all[path] = r;
+    const keys = Object.keys(all);
+    for (const k of keys.slice(0, Math.max(0, keys.length - MOST_REMEMBERED))) delete all[k];
+    localStorage.setItem(REMEMBERED, JSON.stringify(all));
+  } catch {
+    // Storage full or unavailable: the choice holds for this session only.
+  }
+}
+
+/** An issue as the same issue on a later check: what kind, where, and why. */
+/** The issues not marked fine, in order: what the views list and number. */
+export function shownIssues(s: State): Examined["issues"] {
+  const fine = new Set(s.dismissed);
+  return (s.analysis?.issues ?? []).filter((i) => !fine.has(issueKey(i)));
+}
+
+export function issueKey(i: { kind: string; column?: string | null; p: unknown }): string {
+  const p = i.p as { reason?: string; columns?: string[]; value?: number };
+  return [i.kind, (p.columns ?? [i.column ?? ""]).join("+"), p.reason ?? "", p.value ?? ""].join("|");
+}
+
 const NUMERIC = /^(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT|UTINYINT|USMALLINT|UINTEGER|UBIGINT|FLOAT|DOUBLE|REAL|DECIMAL.*|DATE|TIMESTAMP.*|BOOLEAN)$/i;
 
 export interface ColumnInfo {
@@ -61,6 +105,8 @@ export interface State {
   ms: { values: number; observations: number };
   /** What a view asked the page to show: a filter and a list, with a number that changes each time. */
   focus: { filter: Record<string, unknown>; tab: string; nonce: number } | null;
+  /** Issues the person marked fine, by `issueKey`: kept for the file, shown apart. */
+  dismissed: string[];
 }
 
 type Listener = (s: State) => void;
@@ -83,6 +129,24 @@ export class Session {
   /** The findings from the rows read, shown again when a check of every row stops. */
   private sampleAnalysis: Examined | null = null;
 
+  private get path(): string {
+    return this.ctx.dataset.path.toLowerCase();
+  }
+
+  private save() {
+    remember(this.path, { settings: this.chosenByPerson ? this.state.settings : undefined, dismissed: this.state.dismissed });
+  }
+
+  /** Whether the settings were changed by the person, rather than guessed: only those are remembered. */
+  private chosenByPerson = false;
+
+  /** Mark an issue fine for this file, or show it again. */
+  dismiss(key: string, fine: boolean) {
+    const dismissed = fine ? [...new Set([...this.state.dismissed, key])] : this.state.dismissed.filter((k) => k !== key);
+    this.set({ dismissed });
+    this.save();
+  }
+
   constructor(ctx: DatasetContext, onClosed: () => void) {
     this.ctx = ctx;
     this.onClosed = onClosed;
@@ -102,7 +166,16 @@ export class Session {
       plan: null,
       ms: { values: 0, observations: 0 },
       focus: null,
+      dismissed: [],
     };
+    // What the person chose for this file before, and what they marked fine.
+    const before = recall(this.path);
+    if (before.settings) {
+      this.state.settings = before.settings;
+      this.chosen = true;
+      this.chosenByPerson = true;
+    }
+    this.state.dismissed = before.dismissed ?? [];
     this.start().catch((e) => this.fail(e));
   }
 
@@ -197,9 +270,9 @@ export class Session {
         const seconds = Number(e.seconds ?? 0);
         const s = e.settings as { within: string[]; time: string | null };
         const patch: Partial<State> = { analysis, phase: "done", ms: { values: seconds * 1000, observations: 0 } };
+        // What the dataset is suggests settings; used unless the person chose others (now, or for this file before).
+        patch.guessed = { within: s.within, time: s.time };
         if (!this.chosen) {
-          // The first time: settings from what the dataset is.
-          patch.guessed = { within: s.within, time: s.time };
           patch.settings = { ...this.state.settings, within: s.within, time: s.time };
           this.chosen = true;
         }
@@ -263,9 +336,11 @@ export class Session {
   async change(patch: Partial<Settings>) {
     const settings = { ...this.state.settings, ...patch };
     this.chosen = true;
+    this.chosenByPerson = true;
     if (this.state.whole?.phase === "running") this.stopWhole();
     const levelOnly = this.state.whole?.phase === "done" && Object.keys(patch).every((k) => k === "level");
     this.set(levelOnly ? { settings } : { settings, whole: null, phase: "checking" });
+    this.save();
     if (this.id === null || !this.ctx.pro) return;
     try {
       await this.ctx.pro.recheck(this.id, { ...settings }, levelOnly);

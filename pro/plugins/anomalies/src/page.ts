@@ -4,7 +4,7 @@
 
 import type { DatasetContext, ViewerHandle } from "../../../../src/plugins/types.ts";
 import type { Analysis, Issue, Level, Role } from "./types.ts";
-import { session, type ColumnInfo, type State } from "./session.ts";
+import { issueKey, session, shownIssues, type ColumnInfo, type State } from "./session.ts";
 import {
   CSS,
   ISSUE_CSS,
@@ -54,6 +54,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
   let openIssues = new Set<number>();
   let openFor: unknown = null;
   let scrollTo: number | null = null;
+  let dismissedBefore = s.state.dismissed.length;
 
   const root = h("div", { class: "uv uv-page" });
   const setTheme = (t: "light" | "dark") => root.classList.toggle("dark", t === "dark");
@@ -75,6 +76,11 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
         tab = st.focus.tab as Tab;
         shown = PAGE;
       }
+    }
+    // An issue marked fine, or shown again: the list's places move, so nothing stays open.
+    if (st.dismissed.length !== dismissedBefore) {
+      dismissedBefore = st.dismissed.length;
+      openIssues = new Set();
     }
     if (st.analysis !== openFor && openFor !== null && st.analysis && st.analysis.issues.length !== (openFor as { issues: unknown[] }).issues?.length) openIssues = new Set();
     openFor = st.analysis;
@@ -123,10 +129,10 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
   // --- What to look at ----------------------------------------------------------
 
   /** What the dataset is and what to look at in it, as plain text to paste in a note or an email. */
-  const copySummary = async (st: State, a: NonNullable<State["analysis"]>, button: HTMLButtonElement) => {
+  const copySummary = async (st: State, button: HTMLButtonElement) => {
     const lines = [ctx.dataset.name, ...describe(st, say, ctx.locale), ""];
     for (const k of [3, 2, 1] as const) {
-      const of = a.issues.filter((i) => i.weight === k);
+      const of = shownIssues(st).filter((i) => i.weight === k);
       if (!of.length) continue;
       lines.push(`${w.legend[k]}:`);
       for (const i of of) lines.push(`- ${issueText(i, say, st, ctx.locale).replace(/`/g, "")}`);
@@ -139,7 +145,8 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
   };
 
   const issuesCard = (st: State, a: NonNullable<State["analysis"]>): HTMLElement => {
-    const issues = a.issues;
+    const issues = shownIssues(st);
+    const fine = a.issues.filter((i) => st.dismissed.includes(issueKey(i)));
     const weights = issues.map((i) => i.weight);
     return h(
       "section",
@@ -148,10 +155,28 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
         "div",
         { class: "uv-card-head" },
         h("h2", null, issues.length ? say.issuesFound(issues.length) : w.whereToLook),
-        issues.length ? h("button", { type: "button", class: "uv-secondary uv-copy-summary", onclick: (e: Event) => copySummary(st, a, e.currentTarget as HTMLButtonElement) }, say.copySummary) : null,
+        issues.length ? h("button", { type: "button", class: "uv-secondary uv-copy-summary", onclick: (e: Event) => copySummary(st, e.currentTarget as HTMLButtonElement) }, say.copySummary) : null,
       ),
       issues.length ? legend(weights) : null,
       issues.length ? lists(issues) : h("ul", { class: "uv-insights" }, h("li", null, h("span", { class: "uv-dot ok" }), h("span", null, say.nothingStoodOut))),
+      // Marked fine by the person: apart, closed, each can be shown again.
+      fine.length
+        ? h(
+            "details",
+            { class: "uv-context uv-fine-list" },
+            h("summary", null, say.markedFine(fine.length)),
+            issueList(fine, {
+              say,
+              state: st,
+              locale: ctx.locale,
+              open: new Set(),
+              index: fine.map((_, k) => 100_000 + k),
+              show: (row, column) => ctx.showCell(row, column),
+              dismiss: (i: Issue, yes: boolean) => s.dismiss(issueKey(i), yes),
+              dismissed: true,
+            }),
+          )
+        : null,
     );
     // Likely errors and things worth checking in full; those only for context
     // folded under one line, so a long file's list stays one to read.
@@ -165,6 +190,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
             open,
             show: (row, column) => ctx.showCell(row, column),
             filter: ctx.filterRows ? (c) => ctx.filterRows!(c) : undefined,
+            dismiss: (i: Issue, yes: boolean) => s.dismiss(issueKey(i), yes),
             drill: (i: Issue) => {
               tab = i.drill!.tab;
               filter = (i.drill!.filter ?? {}) as Filter;

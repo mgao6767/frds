@@ -2,7 +2,7 @@
 // strongest findings, and the way to the full page.
 
 import type { DatasetContext, ViewerHandle } from "../../../../src/plugins/types.ts";
-import { session, type State } from "./session.ts";
+import { session, shownIssues, type State } from "./session.ts";
 import { CSS, ISSUE_CSS, describe, fineText, format, groupName, h, issueList, observationWhat, reasonText, statusText, strengthTag, valueStrength, vn, askCard, wholeBar, type LargeActions } from "./ui.ts";
 import { say as sayFor } from "./say.ts";
 import { words } from "./words.ts";
@@ -67,7 +67,7 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
         h(
           "button",
           { type: "button", class: `uv-count w${k}`, title: w.openPage, onclick: () => page({}, "values") },
-          h("b", null, a.issues.filter((i) => i.weight === k).length.toLocaleString(ctx.locale)),
+          h("b", null, shownIssues(st).filter((i) => i.weight === k).length.toLocaleString(ctx.locale)),
           h("span", null, h("span", { class: `uv-dot w${k}` }), w.legend[k]),
         );
       head.append(h("div", { class: "uv-counts" }, count(3), count(2), count(1)));
@@ -76,8 +76,8 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
     if (!a) return root.replaceChildren(...parts);
 
     // What to look at: the most pressing few, each opening the page at it.
-    const issues = a.issues.slice(0, 5);
-    parts.push(h("div", { class: "uv-section" }, issues.length ? say.issuesFound(a.issues.length) : w.whereToLook));
+    const issues = shownIssues(st).slice(0, 5);
+    parts.push(h("div", { class: "uv-section" }, issues.length ? say.issuesFound(shownIssues(st).length) : w.whereToLook));
     if (issues.length) {
       parts.push(
         h("div", { class: "uv-legend" }, ([3, 2, 1] as const).filter((k) => issues.some((i) => i.weight === k)).map((k) => h("span", null, h("span", { class: `uv-dot w${k}` }), w.legend[k]))),
