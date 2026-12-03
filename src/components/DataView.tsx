@@ -4,7 +4,7 @@ import { formatNumber, locale, t } from "../i18n";
 import Grid, { Sort } from "./Grid";
 import SchemaPanel from "./SchemaPanel";
 import DatasetPanelHost from "./DatasetPanelHost";
-import { datasetPanelList, loadPlugins, onPluginsChanged, takePendingCell } from "../plugins/host";
+import { datasetPanelList, loadPlugins, onPluginsChanged, takePendingCell, takePendingFilter } from "../plugins/host";
 
 interface Props {
   entry: Entry;
@@ -75,14 +75,32 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
     if (viewKey.current) apply("", null);
     setGoTo({ ...c, nonce: Date.now() });
   };
+  // A filter asked for by a plugin: typed into the filter box and applied.
+  const takeFilter = useRef<() => void>(() => {});
+  takeFilter.current = () => {
+    // Once the dataset is open: the filter runs on it.
+    if (!info) return;
+    const f = takePendingFilter(path);
+    if (f === null) return;
+    setFilter(f);
+    apply(f, sort);
+  };
   useEffect(() => {
     takeCell.current();
-    const on = (e: Event) => {
-      if ((e as CustomEvent<{ path: string }>).detail.path.toLowerCase() === path.toLowerCase()) takeCell.current();
+    const mine = (e: Event) => (e as CustomEvent<{ path: string }>).detail.path.toLowerCase() === path.toLowerCase();
+    const cell = (e: Event) => mine(e) && takeCell.current();
+    const filtered = (e: Event) => mine(e) && takeFilter.current();
+    window.addEventListener("frds:show-cell", cell);
+    window.addEventListener("frds:filter", filtered);
+    return () => {
+      window.removeEventListener("frds:show-cell", cell);
+      window.removeEventListener("frds:filter", filtered);
     };
-    window.addEventListener("frds:show-cell", on);
-    return () => window.removeEventListener("frds:show-cell", on);
   }, [path]);
+
+  useEffect(() => {
+    if (info) takeFilter.current();
+  }, [info]);
 
   // View ▸ Toggle Schema Panel.
   useEffect(() => {

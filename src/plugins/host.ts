@@ -135,6 +135,23 @@ export function takePendingCell(path: string): { row: number; column?: string } 
   return c;
 }
 
+// Filters asked for from a panel or page, waiting for the dataset's tab: by lower-case path.
+const pendingFilters = new Map<string, string>();
+
+/** Filter a dataset's own tab to the rows a condition picks out, opening it if need be. */
+export function filterInTab(path: string, condition: string) {
+  pendingFilters.set(path.toLowerCase(), condition);
+  window.dispatchEvent(new CustomEvent("frds:open-file", { detail: { path } }));
+  window.dispatchEvent(new CustomEvent("frds:filter", { detail: { path } }));
+}
+
+/** The filter waiting for a dataset's tab, once. */
+export function takePendingFilter(path: string): string | null {
+  const f = pendingFilters.get(path.toLowerCase()) ?? null;
+  pendingFilters.delete(path.toLowerCase());
+  return f;
+}
+
 /** Open a plugin's page about a dataset in a tab of its own. */
 export function openDatasetPage(path: string, plugin: string, page: string) {
   window.dispatchEvent(new CustomEvent("frds:open-dataset-page", { detail: { path, query: `${plugin}/${page}` } }));
@@ -232,6 +249,7 @@ export function makeDatasetContext(plugin: string, dataset: DatasetInfo, showCel
     readColumns: (columns, o) => readDatasetColumns(dataset.path, columns, o?.offset, o?.limit, o?.direct),
     showCell,
     openPage: (page) => openDatasetPage(dataset.path, plugin, page),
+    filterRows: (condition) => filterInTab(dataset.path, condition),
     assetUrl: (relative) => pluginUrl(plugin, relative),
     theme: currentTheme,
     onThemeChange,

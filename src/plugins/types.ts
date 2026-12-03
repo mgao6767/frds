@@ -143,6 +143,12 @@ export interface DatasetContext {
    * method as no support.
    */
   openPage?(pageId: string): void;
+  /**
+   * Show only the rows `condition` picks out in the dataset's own tab, as if
+   * typed into its filter (DuckDB SQL, e.g. `"prc" < 0`), bringing the tab
+   * forward. Added in frds 3.0.0; treat a missing method as no support.
+   */
+  filterRows?(condition: string): void;
   assetUrl(relative: string): string;
   theme(): "light" | "dark";
   onThemeChange(listener: (theme: "light" | "dark") => void): () => void;
