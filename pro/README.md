@@ -92,13 +92,16 @@ for the benchmark.
 
 #### Limits
 
-At most 20 million values are read, from the start of the file: all of a
-panel of a few hundred thousand rows, but only the first 136,986 of the
-32,818,550 rows of a 47 GB SAS file with 163 columns (read and analysed in
-12 s). Its other text columns are read only when chosen as keys. Checking a
-file of that size whole needs the checks to run over it in chunks: a first
-pass for each column's (and each entity's) median and spread, a second to
-score. The forest scores at most the first 300,000 rows.
+At most 20 million values are read: all of a panel of a few hundred
+thousand rows. From a file too large for that which finds rows directly (an
+uncompressed SAS file), they are read in 8 blocks spread across it, so a
+file sorted by firm is not judged on its first few firms: 136,984 of the
+32,818,550 rows of a 47 GB SAS file with 163 columns, from 20 tickers, read
+and analysed in 10 s. Other large files are read from their start. Text
+columns other than identifiers are read only when chosen as keys. Checking
+a file of that size whole needs the checks to run over it in chunks: a
+first pass for each column's (and each entity's) median and spread, a
+second to score. The forest scores at most the first 300,000 rows read.
 
 ## Building and testing
 

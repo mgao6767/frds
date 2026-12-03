@@ -35,6 +35,7 @@ export interface Words {
 
   // Status.
   checkedOf(columns: number, rows: number, total: number): string;
+  checkedSpread(columns: number, rows: number, blocks: number, total: number): string;
   seconds(s: number): string;
 
   // Overview.
@@ -137,6 +138,7 @@ const en: Words = {
   guessed: "guessed",
 
   checkedOf: (c, r, t) => `Checked ${c} column${s(c)} of ${r < t ? `the first ${n(r, "en")} of ${n(t, "en")}` : n(r, "en")} rows`,
+  checkedSpread: (c, r, b, t) => `Checked ${c} column${s(c)} of ${n(r, "en")} rows, in ${b} blocks spread across all ${n(t, "en")}`,
   seconds: (x) => `${x.toFixed(1)} s`,
 
   values: "Unusual values",
@@ -229,6 +231,7 @@ const zh: Words = {
   guessed: "推测",
 
   checkedOf: (c, r, t) => `已检查 ${c} 列，${r < t ? `前 ${n(r, "zh-CN")} 行（共 ${n(t, "zh-CN")} 行）` : `${n(r, "zh-CN")} 行`}`,
+  checkedSpread: (c, r, b, t) => `已检查 ${c} 列，${n(r, "zh-CN")} 行，分 ${b} 段取自全部 ${n(t, "zh-CN")} 行`,
   seconds: (x) => `${x.toFixed(1)} 秒`,
 
   values: "异常值",

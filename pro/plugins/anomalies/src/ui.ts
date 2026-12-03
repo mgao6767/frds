@@ -153,7 +153,7 @@ export function statusText(s: State, w: Words): string {
   if (s.phase === "error") return s.error === "no-numbers" ? w.noNumbers : w.failed(s.error ?? "");
   if (!a) return w.checking;
   const ms = s.ms.values + s.ms.observations;
-  const base = `${w.checkedOf(a.checked.length, a.rows, s.total)} · ${w.seconds(ms / 1000)}`;
+  const base = `${s.blocks > 1 ? w.checkedSpread(a.checked.length, a.rows, s.blocks, s.total) : w.checkedOf(a.checked.length, a.rows, s.total)} · ${w.seconds(ms / 1000)}`;
   return s.phase === "checking" ? w.checking : s.phase === "rows" ? `${base} · ${w.lookingAtRows}` : base;
 }
 
