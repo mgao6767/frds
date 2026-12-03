@@ -491,10 +491,12 @@ pub fn window(path: &Path, on_counted: OnCounted) -> Result<Option<Paged>> {
         let (m, header, path) = (marks.clone(), h.clone(), path.to_path_buf());
         std::thread::spawn(move || {
             let r = scan(&path, &header, start, &m);
-            if let Ok(n) = r {
+            // Counted before saying so, so whoever is told finds the count.
+            let counted = r.as_ref().ok().copied();
+            m.finish(r);
+            if let Some(n) = counted {
                 on_counted(n);
             }
-            m.finish(r);
         });
     }
     let total = marks.total();

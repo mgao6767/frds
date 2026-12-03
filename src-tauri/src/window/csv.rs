@@ -217,10 +217,12 @@ impl CsvWindow {
                 None,
             );
             m.push(pending);
-            if result.is_ok() && !m.stopped() {
+            // Counted before saying so, so whoever is told finds the count.
+            let counted = result.is_ok() && !m.stopped();
+            m.finish(result.map(|()| rows));
+            if counted {
                 on_counted(rows);
             }
-            m.finish(result.map(|()| rows));
         });
         Ok(CsvWindow { path: path.to_path_buf(), d, ncol, marks })
     }

@@ -606,12 +606,17 @@ mod tests {
         e.open(&first).unwrap();
         e.stats_jobs.wait_running(&first);
         e.open(&second).unwrap();
+        // On a slow machine the first may be done already; then there is
+        // nothing to put aside.
+        let first_done = rx.try_recv().ok() == Some(first.clone());
         // Looking at the second puts the first, running quietly, aside.
-        assert!(e.background_stats(&second).unwrap().is_none());
+        assert!(e.background_stats(&second).unwrap().is_none() || first_done);
         assert_eq!(rx.recv().unwrap(), second);
         assert!(e.background_stats(&second).unwrap().is_some());
         // The first is worked out afterwards all the same.
-        assert_eq!(rx.recv().unwrap(), first);
+        if !first_done {
+            assert_eq!(rx.recv().unwrap(), first);
+        }
         assert!(e.background_stats(&first).unwrap().is_some());
     }
 

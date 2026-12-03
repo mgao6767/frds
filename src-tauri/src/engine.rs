@@ -1033,6 +1033,12 @@ impl Engine {
         // The rows of a large file may not fit in memory: they go to a file.
         work.check()?;
         let mut out = self.store_result_in(conn, &sql, info.format, info.large)?;
+        // Stopped just as its query began, which DuckDB lets finish: the
+        // result was not wanted.
+        if work.check().is_err() {
+            let _ = self.close(Path::new(&out.path));
+            return Err(Error::Other("Interrupted".into()));
+        }
         out.file_size = info.file_size;
         Ok(out)
     }
