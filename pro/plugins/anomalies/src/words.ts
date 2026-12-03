@@ -20,6 +20,7 @@ export interface Words {
   chooseKey: string;
   grouping(groups: number, typical: number, ungrouped: number): string;
   noGroups: string;
+  tooSmall: string;
   timeOrder: string;
   noOrder: string;
   timeHint: string;
@@ -122,6 +123,7 @@ const en: Words = {
   grouping: (g, t, u) =>
     `${n(g, "en")} group${s(g)} of about ${n(t, "en")} rows.` + (u ? ` ${n(u, "en")} rows in smaller groups are compared with their whole column.` : ""),
   noGroups: "Each value is compared with its whole column.",
+  tooSmall: "No groups have 5 rows or more, so each value is compared with its whole column. Choose fewer columns to group by.",
   timeOrder: "In order of",
   noOrder: "No order",
   timeHint: "Rows in this order show one-period spikes, and repeated keys.",
@@ -213,6 +215,7 @@ const zh: Words = {
   chooseKey: "选择若干列，它们的值组合起来确定要相互比较的行，例如公司和年份。",
   grouping: (g, t, u) => `共 ${n(g, "zh-CN")} 组，每组约 ${n(t, "zh-CN")} 行。` + (u ? `较小组中的 ${n(u, "zh-CN")} 行与整列比较。` : ""),
   noGroups: "每个值与其整列比较。",
+  tooSmall: "没有组达到 5 行，因此每个值与其整列比较。请减少用于分组的列。",
   timeOrder: "排序依据",
   noOrder: "不排序",
   timeHint: "按此顺序可发现单期突变和重复的键。",

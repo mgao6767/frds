@@ -112,7 +112,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
         : null;
 
     const g = st.analysis?.grouping;
-    const groupNote = set.within.length ? (g ? w.grouping(g.groups, g.typical, g.ungrouped) : "") : w.noGroups;
+    const groupNote = set.within.length ? (g ? (g.groups ? w.grouping(g.groups, g.typical, g.ungrouped) : w.tooSmall) : "") : w.noGroups;
 
     const timeSelect = h(
       "select",
@@ -294,7 +294,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
     );
     let body: Node;
     if (tab === "values") body = valueTable(values, st, a, g);
-    else if (tab === "observations") body = observationTable(a, g);
+    else if (tab === "observations") body = st.rowsError ? h("div", { class: "uv-empty" }, w.failed(st.rowsError)) : observationTable(a, g);
     else body = repeatList(a);
     return h("section", null, head, body);
   };

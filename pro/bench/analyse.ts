@@ -3,7 +3,7 @@
 // errors: what each kind of planted error is found as, and how much a clean
 // panel lists, at each level.
 //
-//   node bench/analyse.ts
+//   node bench/analyse.ts [fewer|balanced|more] [seeds, e.g. 4,5]
 
 import { analyseObservations, analyseValues, type KeyColumn, type Level } from "../plugins/anomalies/src/analyse.ts";
 import { looksLikeIdentifier } from "../plugins/anomalies/src/cells.ts";
@@ -11,7 +11,7 @@ import { makePanel } from "./panel.ts";
 
 const dtype = (name: string) => (name === "date" ? "DATE" : "DOUBLE");
 const level = (process.argv[2] ?? "balanced") as Level;
-for (const seed of [1, 2, 3]) {
+for (const seed of (process.argv[3] ?? "1,2,3").split(",").map(Number)) {
   for (const plant of [true, false]) {
     const { names, cols, planted } = makePanel(2000, 60, seed, plant, true);
     const col = (n: string) => cols[names.indexOf(n)];

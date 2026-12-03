@@ -31,6 +31,8 @@ export interface Settings {
 export interface State {
   phase: "reading" | "checking" | "rows" | "done" | "error";
   error?: string;
+  /** Why the rows could not be looked at, when the values could. */
+  rowsError?: string;
   rows: number;
   total: number;
   columns: ColumnInfo[];
@@ -180,8 +182,9 @@ export class Session {
 
   private received(m: { kind: "values" | "observations"; id: number; ok: boolean; analysis?: Analysis; error?: string; ms: number }) {
     if (m.id !== this.run) return;
+    if (!m.ok && m.kind === "observations") return this.set({ phase: "done", rowsError: m.error });
     if (!m.ok) return this.set({ phase: "error", error: m.error });
-    if (m.kind === "values") this.set({ phase: "rows", analysis: m.analysis!, ms: { values: m.ms, observations: 0 } });
+    if (m.kind === "values") this.set({ phase: "rows", rowsError: undefined, analysis: m.analysis!, ms: { values: m.ms, observations: 0 } });
     else this.set({ phase: "done", analysis: m.analysis!, ms: { ...this.state.ms, observations: m.ms } });
   }
 }

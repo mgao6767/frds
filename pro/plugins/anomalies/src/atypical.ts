@@ -4,10 +4,10 @@
 // columns, how far the pair is from its usual relationship; each row's score
 // is split among the variables by exact TreeSHAP (iforest.ts).
 //
-// The forest's scores do not tell an error from a rare but real row: on the
-// synthetic panels of bench/forest.ts, panels without errors have as many
-// high scores as panels with them. So this is shown as "least like the
-// others", for a look, beside the cell checks, which do find errors.
+// The forest's scores alone do not tell an error from a rare but real row:
+// on the synthetic panels of bench/forest.ts, panels without errors have as
+// many high scores as panels with them. analyse.ts lists a row only when its
+// score stands far above the dataset's own (its lift).
 
 import { fit, score, shap } from "./iforest.ts";
 import { prepare } from "./prepare.ts";

@@ -69,8 +69,12 @@ At *balanced*, seed 1:
 Over seeds 1 to 3, the panels without errors list 112 to 151 values (genuine
 extremes of fat-tailed columns: unusual, not mistakes), 1 row, and no
 repeated keys or rows. *Fewer* lists 59 to 89 values and 0 or 1 row; *more*
-198 to 262 values and 2 to 29 rows. Analysing a panel takes about 1.5 s for
-the values and 2 s more for the rows.
+198 to 262 values and 2 to 29 rows. The cut-offs were set on seeds 1 to 3;
+on seeds 4 and 5, which they never saw, the planted panels find the same
+(20 to 40 of each kind as above) and the clean ones list 66 and 108 values,
+no rows and no repeats. Analysing a panel of 120,000 rows takes about 1 s
+for the values and 2 s more for the rows; one of 1.8 million rows, 14 s and
+5 s.
 
 The row list started as the forest alone. Its scores do not tell an error
 from a rare but real row: clean panels had as many high scores as planted

@@ -235,12 +235,20 @@ export function analyseValues(columns: Input[], keys: KeyColumn[], opts: Options
     codes = g.codes;
   }
 
-  // Each group's rows (or all rows) in time order.
+  // Each group's rows (or all rows) in time order: only where that is one
+  // series, its times (nearly) all different. Rows of many firms sorted by
+  // date are not a series, and their neighbours say nothing of each other.
   let order: Int32Array[] | null = null;
   if (time) {
     const t = time.values;
     const parts = codes ? groupRows(codes, MIN_GROUP) : [Int32Array.from({ length: n }, (_, i) => i)];
-    order = parts.map((g) => g.filter((i) => Number.isFinite(t[i])).sort((a, b) => t[a] - t[b]));
+    order = parts
+      .map((g) => g.filter((i) => Number.isFinite(t[i])).sort((a, b) => t[a] - t[b]))
+      .filter((g) => {
+        let same = 0;
+        for (let k = 1; k < g.length; k++) if (t[g[k]] === t[g[k - 1]]) same++;
+        return same <= g.length * 0.05;
+      });
   }
 
   const cut = VALUE_CUT[opts.level];
@@ -249,13 +257,15 @@ export function analyseValues(columns: Input[], keys: KeyColumn[], opts: Options
   // more than the value's own checks.
   const best = new Map<string, Finding>();
   for (const f of own) best.set(`${f.row}|${f.column}`, f);
-  for (const f of pairCells(columns.filter((c) => checked.includes(c.name)), codes, 1)) {
+  const used = columns.filter((c) => checked.includes(c.name));
+  const scaled = scaleColumns(used, codes);
+  for (const f of pairCells(used, codes, 1, scaled)) {
     const k = `${f.row}|${f.column}`;
     const had = best.get(k);
     if (!had || f.score > had.score) best.set(k, f);
   }
   const cells = [...best.values()];
-  const cluster = columnClusters(columns.filter((c) => checked.includes(c.name)), codes);
+  const cluster = columnClusters(used, codes, scaled);
 
   // Evidence per row: its values past their columns' own extremes.
   const rowCells = new Map<number, Finding[]>();
@@ -273,8 +283,9 @@ export function analyseValues(columns: Input[], keys: KeyColumn[], opts: Options
   // Repeated keys: the group key and time together should be unique.
   let repeatedKeys: Repeats | null = null;
   if (within.length && time) {
-    const r = repeats([...within.map((k) => k.values), time.values], n, 20);
-    repeatedKeys = { key: [...within.map((k) => k.name), time.name], sets: r.sets, rows: r.rows, examples: r.examples };
+    const parts = within.some((k) => k.name === time.name) ? within : [...within, time];
+    const r = repeats(parts.map((k) => k.values), n, 20);
+    repeatedKeys = { key: parts.map((k) => k.name), sets: r.sets, rows: r.rows, examples: r.examples };
   }
   let repeatedRows: Repeats | null = null;
   if (opts.wholeRows ?? true) {
@@ -432,34 +443,52 @@ export function forWindow(a: Analysis, limit = 2000): Analysis {
  * row is out of line in several pairs, the column common to them is blamed;
  * with one pair, the column further from its own usual value.
  */
-export function pairCells(columns: Input[], codes: Float64Array | null, floor: number): Finding[] {
+/** A column on the log scale if it holds positive amounts, with each row's entity median (or the column's). */
+export interface Scaled {
+  logged: boolean;
+  u: Float64Array;
+  centre: Float64Array;
+  /** The spread of `u - centre`, robustly. */
+  spread: number;
+}
+
+/** Each column scaled once, for the out-of-line check and for finding related columns. */
+export function scaleColumns(columns: Input[], codes: Float64Array | null): Scaled[] {
   const n = columns[0]?.values.length ?? 0;
-  if (n < 50 || columns.length < 2) return [];
   const groups = codes ? groupRows(codes, MIN_GROUP) : [Int32Array.from({ length: n }, (_, i) => i)];
-  const z: Float64Array[] = [];
-  const centre: Float64Array[] = [];
-  const spread: number[] = [];
-  const logged: boolean[] = [];
-  for (const { values: v } of columns) {
+  const step = Math.max(1, Math.floor(n / 20_000));
+  const buf = new Float64Array(Math.max(0, ...groups.map((g) => g.length)));
+  return columns.map(({ values: v }) => {
     let pos = 0;
     let fin = 0;
-    for (let i = 0; i < n; i += Math.max(1, Math.floor(n / 20_000))) if (Number.isFinite(v[i])) (fin++, v[i] > 0 && pos++);
-    const lg = fin > 0 && pos / fin > 0.999;
-    const u = lg ? Float64Array.from(v, (x) => (x > 0 ? Math.log(x) : NaN)) : v;
-    const c = new Float64Array(n).fill(NaN);
+    for (let i = 0; i < n; i += step) if (Number.isFinite(v[i])) (fin++, v[i] > 0 && pos++);
+    const logged = fin > 0 && pos / fin > 0.999;
+    const u = logged ? Float64Array.from(v, (x) => (x > 0 ? Math.log(x) : NaN)) : v;
+    const centre = new Float64Array(n).fill(NaN);
     for (const g of groups) {
-      const xs = Float64Array.from(g, (i) => u[i]).filter((x) => Number.isFinite(x)).sort();
-      if (xs.length < 3) continue;
-      const m = median(xs);
-      for (const i of g) c[i] = m;
+      let k = 0;
+      for (const i of g) if (Number.isFinite(u[i])) buf[k++] = u[i];
+      if (k < 3) continue;
+      const m = median(buf.subarray(0, k).sort());
+      for (const i of g) centre[i] = m;
     }
-    const d = Float64Array.from(u, (x, i) => Math.abs(x - c[i])).filter((x) => Number.isFinite(x)).sort();
-    const sd = median(d) * 1.4826 || 1;
-    z.push(Float64Array.from(u, (x, i) => (x - c[i]) / sd));
-    centre.push(c);
-    spread.push(sd);
-    logged.push(lg);
-  }
+    const d: number[] = [];
+    for (let i = 0; i < n; i += step) {
+      const x = Math.abs(u[i] - centre[i]);
+      if (Number.isFinite(x)) d.push(x);
+    }
+    const spread = median(Float64Array.from(d).sort()) * 1.4826 || 1;
+    return { logged, u, centre, spread };
+  });
+}
+
+export function pairCells(columns: Input[], codes: Float64Array | null, floor: number, scaled = scaleColumns(columns, codes)): Finding[] {
+  const n = columns[0]?.values.length ?? 0;
+  if (n < 50 || columns.length < 2) return [];
+  const z = scaled.map((s) => Float64Array.from(s.u, (x, i) => (x - s.centre[i]) / s.spread));
+  const centre = scaled.map((s) => s.centre);
+  const spread = scaled.map((s) => s.spread);
+  const logged = scaled.map((s) => s.logged);
   // Correlations on a sample of rows.
   const step = Math.max(1, Math.floor(n / 20_000));
   const pairs: [number, number, number][] = [];
@@ -483,7 +512,8 @@ export function pairCells(columns: Input[], codes: Float64Array | null, floor: n
     }
   }
   pairs.sort((x, y) => Math.abs(y[2]) - Math.abs(x[2]));
-  const out = new Map<number, { hits: Map<number, { score: number; other: number; slope: number }>; }>();
+  // For each row, each column's out-of-line pairs: how many, and the strongest.
+  const out = new Map<number, { hits: Map<number, { score: number; other: number; slope: number; pairs: number }> }>();
   for (const [a, b, r] of pairs.slice(0, 20)) {
     // The line of a on b and of b on a, each in its own spread's units.
     const e = new Float64Array(n);
@@ -498,20 +528,23 @@ export function pairCells(columns: Input[], codes: Float64Array | null, floor: n
       if (!row) out.set(i, (row = { hits: new Map() }));
       for (const [col, other] of [[a, b], [b, a]] as const) {
         const had = row.hits.get(col);
-        const entry = { score: sc, other, slope: r };
-        if (!had) row.hits.set(col, { ...entry, score: sc });
-        else row.hits.set(col, { ...had, score: had.score + sc });
+        if (!had) row.hits.set(col, { score: sc, other, slope: r, pairs: 1 });
+        else {
+          had.pairs++;
+          if (sc > had.score) Object.assign(had, { score: sc, other, slope: r });
+        }
       }
     }
   }
   const findings: Finding[] = [];
   for (const [row, { hits }] of out) {
-    // The column in the most (and strongest) out-of-line pairs; on a tie,
-    // the one further from its own usual value.
+    // The column in the most out-of-line pairs; on a tie, the one further
+    // from its own usual value. Its score is its strongest pair's: a column
+    // with many partners is not more unusual for having them.
     let blame = -1;
     let bestKey = -Infinity;
     for (const [col, h] of hits) {
-      const key = h.score * 10 + Math.abs(z[col][row]);
+      const key = h.pairs * 1e6 + Math.abs(z[col][row]);
       if (key > bestKey) {
         bestKey = key;
         blame = col;
@@ -537,36 +570,26 @@ export function pairCells(columns: Input[], codes: Float64Array | null, floor: n
  * log scale for positive amounts, either across the whole column or within
  * groups of rows. Returns each column's group.
  */
-export function columnClusters(columns: Input[], codes: Float64Array | null): Map<string, number> {
+export function columnClusters(columns: Input[], codes: Float64Array | null, prepared = scaleColumns(columns, codes)): Map<string, number> {
   const n = columns[0]?.values.length ?? 0;
   const parent = columns.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
   const step = Math.max(1, Math.floor(n / 20_000));
   const rows: number[] = [];
   for (let i = 0; i < n; i += step) rows.push(i);
-  const scaled = (centreOf: (u: Float64Array) => Float64Array) =>
-    columns.map(({ values: v }) => {
-      const sample = rows.map((i) => v[i]).filter((x) => Number.isFinite(x));
-      const lg = sample.length > 0 && sample.filter((x) => x > 0).length / sample.length > 0.999;
-      const u = lg ? Float64Array.from(v, (x) => (x > 0 ? Math.log(x) : NaN)) : v;
-      const c = centreOf(u);
+  const scaled = (centreOf: (u: Float64Array, j: number) => Float64Array) =>
+    prepared.map(({ u }, j) => {
+      const c = centreOf(u, j);
       const z = Float64Array.from(rows, (i) => u[i] - c[i]);
       const d = z.filter((x) => Number.isFinite(x)).map(Math.abs).sort();
       const sd = median(d) * 1.4826 || 1;
       return z.map((x) => x / sd);
     });
   const whole = (u: Float64Array) => {
-    const m = median(u.filter((x) => Number.isFinite(x)).sort());
+    const m = median(Float64Array.from(rows, (i) => u[i]).filter((x) => Number.isFinite(x)).sort());
     return new Float64Array(u.length).fill(m);
   };
-  const inGroup = (u: Float64Array) => {
-    const c = new Float64Array(u.length).fill(NaN);
-    for (const g of groupRows(codes!, MIN_GROUP)) {
-      const xs = Float64Array.from(g, (i) => u[i]).filter((x) => Number.isFinite(x)).sort();
-      if (xs.length) for (const i of g) c[i] = median(xs);
-    }
-    return c;
-  };
+  const inGroup = (_: Float64Array, j: number) => prepared[j].centre;
   for (const zs of codes ? [scaled(whole), scaled(inGroup)] : [scaled(whole)]) {
     for (let a = 0; a < zs.length; a++) {
       for (let b = a + 1; b < zs.length; b++) {

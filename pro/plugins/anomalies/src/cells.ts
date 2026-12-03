@@ -4,16 +4,14 @@
 // own entity (a firm's other months, say), as a robust distance: from the
 // median, in units of the median absolute deviation. A distance counts by
 // how far it goes beyond the column's own extremes (its 99.9th percentile of
-// such distances), so a fat-tailed column's ordinary extremes score about 1
-// and only values well past them score more. A sign the column almost never
-// has, such as a negative price, counts by how rare it is.
+// such distances, held in by the tail's shape so that a cluster of errors
+// cannot hide itself), so a fat-tailed column's ordinary extremes score
+// about 1. A sign the column almost never has, such as a negative price,
+// counts by how rare it is; and with rows in time order, a jump away for one
+// period that comes straight back counts against the entity's usual change.
 //
-// Only values scoring above 3, three times as far out as the column's own
-// extremes, are listed. On five synthetic firm-month panels of 120,000 rows
-// with 200 planted errors each (bench/cells.ts), that lists 171 to 176 of
-// them, each with the planted variable, and 43 to 108 values in the same
-// panels without errors: real extremes of fat-tailed columns, unusual but
-// not mistakes. An Isolation Forest found 27 of 200 among its 200 highest.
+// analyse.ts puts these together with the other checks; bench/analyse.ts
+// measures them on panels with and without planted errors.
 
 export interface Input {
   name: string;
@@ -69,7 +67,10 @@ export function quantile(sorted: Float64Array, q: number): number {
  * its few largest; never under 3.5 robust deviations.
  */
 export function extremes(distances: Float64Array): number {
-  const d = finite(distances).sort();
+  // Percentiles from an even sample of at most 400,000: as good, and a
+  // long column is not sorted whole once per check.
+  const step = Math.max(1, Math.floor(distances.length / 400_000));
+  const d = finite(step > 1 ? distances.filter((_, i) => i % step === 0) : distances).sort();
   if (d.length < 5000) return Math.max(quantile(d, Math.max(0.5, 1 - 5 / d.length)), 3.5);
   // The 99.9th percentile, but no further out than the tail's shape between
   // the 99th and 99.5th says it should be: errors, when there are more than
@@ -155,7 +156,10 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
     // Against its own entity.
     if (groups.length) {
       const w = new Float64Array(n).fill(NaN);
-      const ref = new Map<number, [number, number, number]>();
+      // Each row's entity median and usual range.
+      const gm = new Float64Array(n);
+      const glo = new Float64Array(n);
+      const ghi = new Float64Array(n);
       for (const g of groups) {
         const xs = finite(Float64Array.from(g, (i) => v[i])).sort();
         if (xs.length < 3) continue;
@@ -164,17 +168,19 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
         // An entity's own spread, but never far below the column's: one whose
         // values barely move should not make every small change look odd.
         const sc = Math.max(median(dd) * 1.4826, scale * 0.05);
-        const range: [number, number, number] = [m, quantile(xs, 0.1), quantile(xs, 0.9)];
+        const lo = quantile(xs, 0.1);
+        const hi = quantile(xs, 0.9);
         for (const i of g) {
           w[i] = Math.abs(v[i] - m) / sc;
-          ref.set(i, range);
+          gm[i] = m;
+          glo[i] = lo;
+          ghi[i] = hi;
         }
       }
       const qg = extremes(w);
       for (let i = 0; i < n; i++) {
         if (!(w[i] / qg > floor)) continue;
-        const [m, lo, hi] = ref.get(i)!;
-        consider({ row: i, column: name, value: v[i], score: w[i] / qg, reason: { kind: "group", median: m, low: lo, high: hi, ratio: decimalShift(v[i], m) } });
+        consider({ row: i, column: name, value: v[i], score: w[i] / qg, reason: { kind: "group", median: gm[i], low: glo[i], high: ghi[i], ratio: decimalShift(v[i], gm[i]) } });
       }
     }
 
@@ -187,7 +193,8 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
       const positive = sorted[Math.floor(sorted.length * 0.001)] > 0;
       const u = positive ? Float64Array.from(v, (x) => (x > 0 ? Math.log(x) : NaN)) : v;
       const s = new Float64Array(n).fill(NaN);
-      const around = new Map<number, [number, number]>();
+      const before = new Float64Array(n);
+      const after = new Float64Array(n);
       for (const g of opts.order) {
         const idx = g.filter((i) => Number.isFinite(u[i]));
         if (idx.length < 5) continue;
@@ -199,14 +206,14 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
           const x = u[idx[k]];
           const q2 = u[idx[k + 1]];
           s[idx[k]] = Math.max(0, Math.abs(x - (p + q2) / 2) - Math.abs(p - q2)) / typical;
-          around.set(idx[k], [v[idx[k - 1]], v[idx[k + 1]]]);
+          before[idx[k]] = v[idx[k - 1]];
+          after[idx[k]] = v[idx[k + 1]];
         }
       }
       const qs = extremes(s);
       for (let i = 0; i < n; i++) {
         if (!(s[i] / qs > floor)) continue;
-        const [before, after] = around.get(i)!;
-        consider({ row: i, column: name, value: v[i], score: s[i] / qs, reason: { kind: "spike", before, after, ratio: decimalShift(v[i], (before + after) / 2) } });
+        consider({ row: i, column: name, value: v[i], score: s[i] / qs, reason: { kind: "spike", before: before[i], after: after[i], ratio: decimalShift(v[i], (before[i] + after[i]) / 2) } });
       }
     }
 
