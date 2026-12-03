@@ -119,11 +119,32 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
     // one height: it is put in the middle directly, and only the column is
     // left to the grid.
     setMarked([col, row]);
-    const frame = requestAnimationFrame(() => {
+    // Asked for from another tab, this one is shown in the same moment, and
+    // showing it (or its rows arriving) can reset the scroll: so the jump is
+    // made once the grid is visible, and made again until it holds.
+    let frame = 0;
+    let tries = 0;
+    let held = 0;
+    const jump = () => {
       const scroller = wrap.current?.querySelector<HTMLElement>(".dvn-scroller");
-      if (scroller) scroller.scrollTop = Math.max(0, row * ROW_HEIGHT - (scroller.clientHeight - HEADER_HEIGHT) / 2 + ROW_HEIGHT / 2);
-      grid.current?.scrollTo(col, row, "horizontal", 0, 0, { hAlign: "center" });
-    });
+      if (scroller && scroller.clientHeight > 0) {
+        // Rows taller in all than a browser lets a page be (about 1.4 million
+        // rows) are scrolled through in proportion: the grid maps the
+        // scroller's position onto the rows' full height.
+        const room = scroller.scrollHeight - scroller.clientHeight;
+        const full = info.rowCount * ROW_HEIGHT + HEADER_HEIGHT;
+        const wanted = Math.max(0, row * ROW_HEIGHT - (scroller.clientHeight - HEADER_HEIGHT) / 2 + ROW_HEIGHT / 2);
+        const top = Math.min(room, full > scroller.scrollHeight + 5 ? (wanted * room) / (full - scroller.clientHeight) : wanted);
+        if (Math.abs(scroller.scrollTop - top) <= ROW_HEIGHT) held++;
+        else {
+          held = 0;
+          scroller.scrollTop = top;
+          grid.current?.scrollTo(col, row, "horizontal", 0, 0, { hAlign: "center" });
+        }
+      }
+      if (held < 3 && ++tries < 90) frame = requestAnimationFrame(jump);
+    };
+    frame = requestAnimationFrame(jump);
     return () => cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [goTo]);
