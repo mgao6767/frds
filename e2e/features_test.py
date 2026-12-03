@@ -160,6 +160,14 @@ def run(app, demo, shared):
     app.js(f"[...{body}.querySelectorAll('.dataset-panel button')].find(b => b.innerText === 'Show row 5').click()")
     col = next(i for i, cl in enumerate(info["columns"]) if re.search("INT|DOUBLE|DECIMAL|FLOAT|DATE", cl["dtype"]))
     c("and can show a cell in the grid", app.wait(f"{body}.querySelector('.grid-wrap')?.dataset.cell === '{col},5'", 5))
+    # A filter builds a grid of other rows: the cell shown is not marked there.
+    first_col = info["columns"][col]["name"]
+    app.js(f"""(() => {{ const i = {body}.querySelector('.filter-bar input');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '"{first_col}" IS NOT NULL');
+        i.dispatchEvent(new Event('input', {{bubbles: true}})); i.form.requestSubmit(); }})()""")
+    c("a filter afterwards marks no cell in its rows", app.wait(f"/ of /.test({body}.querySelector('.data-title').innerText) && !{body}.querySelector('.grid-wrap')?.dataset.cell", 20))
+    app.js(f"[...{body}.querySelectorAll('.filter-bar button')].find(b => b.innerText === 'Clear').click()")
+    app.wait(f"!/ of /.test({body}.querySelector('.data-title').innerText)", 20)
     app.js(f"[...{body}.querySelectorAll('.side-tabs button')].find(b => b.innerText === 'Schema').click()")
     c("the schema tab comes back", app.wait(f"!!{body}.querySelector('.schema-list')", 10))
 

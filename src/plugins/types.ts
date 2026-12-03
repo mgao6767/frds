@@ -147,6 +147,8 @@ export interface DatasetPanel {
   id: string;
   /** The tab's name. */
   title: string;
+  /** The tab's name in other languages, by language code ("zh-CN" or "zh"). */
+  titles?: Record<string, string>;
   mount(element: HTMLElement, ctx: DatasetContext): ViewerHandle | Promise<ViewerHandle>;
 }
 

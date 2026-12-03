@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { closeDataset, DatasetInfo, Entry, errorMessage, formatBytes, onDatasetCounted, openDataset, stopWork, viewDataset } from "../api";
-import { formatNumber, t } from "../i18n";
+import { formatNumber, locale, t } from "../i18n";
 import Grid, { Sort } from "./Grid";
 import SchemaPanel from "./SchemaPanel";
 import DatasetPanelHost from "./DatasetPanelHost";
@@ -86,6 +86,7 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
     setView(null);
     setApplied("");
     setSort(null);
+    setGoTo(null);
     setReloadTick((t) => t + 1);
   }, [diskVersion]);
 
@@ -101,6 +102,8 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
   // when the next begins, and an earlier result, if it comes, is dropped.
   const apply = async (nextFilter: string, nextSort: Sort | null) => {
     const mine = ++asked.current;
+    // A cell shown for a panel is a row of the file, not of the new view.
+    setGoTo(null);
     setViewError(null);
     const old = viewKey.current;
     if (!nextFilter.trim() && !nextSort) {
@@ -230,7 +233,13 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
         {showSchema && (() => {
           const tabs = panels.length > 0 && (
             <div className="side-tabs" role="tablist">
-              {[{ id: "", title: t("data.schema") }, ...panels.map((p) => ({ id: `${p.plugin}/${p.panel.id}`, title: p.panel.title }))].map((tab) => (
+              {[
+                { id: "", title: t("data.schema") },
+                ...panels.map((p) => ({
+                  id: `${p.plugin}/${p.panel.id}`,
+                  title: p.panel.titles?.[locale()] ?? p.panel.titles?.[locale().split("-")[0]] ?? p.panel.title,
+                })),
+              ].map((tab) => (
                 <button key={tab.id} role="tab" aria-selected={side === tab.id} className={side === tab.id ? "active" : ""} onClick={() => setSide(tab.id)}>
                   {tab.title}
                 </button>
