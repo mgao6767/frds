@@ -1,0 +1,298 @@
+//! The whole examination of a dataset: what it is (plan.rs), checks of whole
+//! columns (checks.rs), then values and rows (analyse.rs), all gathered into
+//! issues ranked by how likely each is a mistake.
+//!
+//! Codes for "missing" and placeholder dates are found first and treated as
+//! missing afterwards, so that 150 answers of -99 are one issue, not 150
+//! unusual values.
+
+use std::collections::{HashMap, HashSet};
+
+use indexmap::IndexMap;
+use serde::Serialize;
+use serde_json::{json, Value};
+
+use crate::analyse::{analyse_observations, analyse_values, repeats, Analysis, Internal, KeyColumn, Options, ValueFinding};
+use crate::cells::{Input, Reason};
+use crate::checks::{at_bound, at_edge, bounds_together, coverage, level_shifts, missing_codes, missing_stretches, off_scale, placeholder_dates, q, same_columns, text_checks, Issue};
+use crate::plan::{as_codes, Column, Data, Plan, Role, Values};
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Examined {
+    #[serde(flatten)]
+    pub analysis: Analysis,
+    pub issues: Vec<Issue>,
+}
+
+/// What the examination is asked to do, beside the analysis options.
+#[derive(Clone, Debug, Default)]
+pub struct Settings {
+    pub options: Options,
+    /// Measured columns left out of the checks.
+    pub exclude: Vec<String>,
+    /// Rows read in blocks from across a file: patterns over time are not looked for.
+    pub sampled: bool,
+    /// Whether every column of the dataset was read, so rows equal in them are copies.
+    pub whole_rows: bool,
+}
+
+/// A column to group or order by, from any column read: numbers as they are, text as codes in the order first seen.
+pub fn key_of(c: &Column, numbers: Option<&[f64]>) -> KeyColumn {
+    match &c.values {
+        Values::Numbers(v) => KeyColumn { name: c.name.clone(), dtype: c.dtype.clone(), values: numbers.unwrap_or(v).to_vec(), labels: None },
+        Values::Texts(t) => {
+            let mut m: HashMap<&str, usize> = HashMap::new();
+            let mut labels: Vec<String> = Vec::new();
+            let values = t
+                .iter()
+                .map(|s| match s.as_deref() {
+                    None => f64::NAN,
+                    Some(s) => *m.entry(s).or_insert_with(|| {
+                        labels.push(s.to_string());
+                        labels.len() - 1
+                    }) as f64,
+                })
+                .collect();
+            KeyColumn { name: c.name.clone(), dtype: c.dtype.clone(), values, labels: Some(labels) }
+        }
+    }
+}
+
+pub struct First {
+    pub internal: Internal,
+    /// The measured columns' values as checked (codes for missing set aside).
+    pub checked: Vec<(String, Vec<f64>)>,
+    pub issues: Vec<Issue>,
+}
+
+/// The first part: column checks, values, repeats.
+pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
+    let role: HashMap<&str, Role> = plan.roles.iter().map(|p| (p.name.as_str(), p.role)).collect();
+    let by: HashMap<&str, &Column> = d.columns.iter().map(|c| (c.name.as_str(), c)).collect();
+    let mut issues: Vec<Issue> = Vec::new();
+    let used = |name: &str| !s.exclude.iter().any(|x| x == name);
+    let opts = &s.options;
+
+    // Codes for missing, and placeholder dates: issues, then missing for the rest.
+    let mut masked: HashMap<String, Vec<f64>> = HashMap::new();
+    for c in &d.columns {
+        let Some(v) = c.numbers() else { continue };
+        if !used(&c.name) {
+            continue;
+        }
+        let r = role.get(c.name.as_str()).copied();
+        let mut m: HashSet<usize> = HashSet::new();
+        if matches!(r, Some(Role::Measure | Role::Code)) {
+            let (found, mask) = missing_codes(&c.name, v);
+            issues.extend(found);
+            m = mask;
+            if r == Some(Role::Measure) {
+                // After the codes for missing are set aside: -99 is not a floor.
+                let rest: Vec<f64> = v.iter().enumerate().map(|(i, &x)| if m.contains(&i) { f64::NAN } else { x }).collect();
+                issues.extend(at_bound(&c.name, &rest));
+            }
+        } else if r == Some(Role::Time) {
+            let span = if Some(&c.name) == plan.shape.time.as_ref() { plan.shape.span } else { None };
+            let (found, mask) = placeholder_dates(&c.name, &c.dtype, v, span);
+            issues.extend(found);
+            m = mask;
+        }
+        if !m.is_empty() {
+            masked.insert(c.name.clone(), v.iter().enumerate().map(|(i, &x)| if m.contains(&i) { f64::NAN } else { x }).collect());
+        }
+    }
+    let values = |c: &Column| -> Vec<f64> { masked.get(&c.name).cloned().unwrap_or_else(|| c.numbers().unwrap_or(&[]).to_vec()) };
+
+    for c in &d.columns {
+        if !used(&c.name) {
+            continue;
+        }
+        let r = role.get(c.name.as_str()).copied();
+        if r == Some(Role::Code) && c.numbers().is_some() {
+            issues.extend(off_scale(&c.name, &values(c)));
+        }
+        if matches!(r, Some(Role::Category | Role::Text)) {
+            if let Some(t) = c.texts() {
+                issues.extend(text_checks(&c.name, t));
+            }
+        }
+    }
+    let numeric: Vec<(&str, &[f64])> = d
+        .columns
+        .iter()
+        .filter(|c| used(&c.name) && matches!(role.get(c.name.as_str()), Some(Role::Measure | Role::Code)))
+        .filter_map(|c| c.numbers().map(|v| (c.name.as_str(), v)))
+        .collect();
+    issues.extend(same_columns(&numeric));
+
+    let time_col = opts.time.as_deref().and_then(|t| by.get(t).copied()).filter(|c| c.numbers().is_some());
+    let time_values = time_col.map(&values);
+    let time = time_col.zip(time_values.as_deref()).map(|(c, v)| (c.name.as_str(), c.dtype.as_str(), v));
+    let span = time.filter(|t| Some(t.0) == plan.shape.time.as_deref()).and(plan.shape.span);
+    let measured: Vec<&Column> = d.columns.iter().filter(|c| c.numbers().is_some() && used(&c.name) && role.get(c.name.as_str()) == Some(&Role::Measure)).collect();
+    let entity: Option<Vec<f64>> = if opts.within.len() == 1 { by.get(opts.within[0].as_str()).map(|c| as_codes(c)) } else { None };
+    // Patterns over time need the rows in one run: not blocks sampled from across a file.
+    let series = if s.sampled { None } else { time };
+    let stretch_cols: Vec<(&str, &[f64])> =
+        d.columns.iter().filter(|c| used(&c.name) && role.get(c.name.as_str()) != Some(&Role::Id)).filter_map(|c| c.numbers().map(|v| (c.name.as_str(), v))).collect();
+    issues.extend(missing_stretches(&stretch_cols, series, span));
+    if series.is_some() && opts.within.len() == 1 && Some(&opts.within[0]) == plan.shape.entity.as_ref() {
+        issues.extend(coverage(&plan.shape, entity.as_deref(), series));
+    }
+    let measured_values: Vec<(String, Vec<f64>)> = measured.iter().map(|c| (c.name.clone(), values(c))).collect();
+    if let Some(t) = series {
+        let cols: Vec<(&str, &[f64])> = measured_values.iter().map(|(n, v)| (n.as_str(), v.as_slice())).collect();
+        issues.extend(level_shifts(&cols, t, span, entity.as_deref()));
+    }
+
+    // Values: the measurements, and the time column (a date ninety years off is worth finding).
+    let mut checked = measured_values;
+    if let Some((tname, _, tv)) = time {
+        if !checked.iter().any(|c| c.0 == tname) && role.get(tname) == Some(&Role::Time) {
+            checked.push((tname.to_string(), tv.to_vec()));
+        }
+    }
+    let keys: Vec<KeyColumn> = d
+        .columns
+        .iter()
+        .filter(|c| opts.within.contains(&c.name) || Some(&c.name) == opts.time.as_ref() || matches!(role.get(c.name.as_str()), Some(Role::Id | Role::Code | Role::Category)))
+        .map(|c| {
+            let v = c.numbers().map(|_| values(c));
+            key_of(c, v.as_deref())
+        })
+        .collect();
+    // Spikes only where time steps regularly: rows of events at irregular times are not a series.
+    let spikes = plan.shape.frequency.is_some_and(|f| f != crate::plan::Frequency::Irregular);
+    let inputs: Vec<Input> = checked.iter().map(|(n, v)| Input { name: n, values: v }).collect();
+    let mut internal = analyse_values(&inputs, &keys, &Options { spikes, key: plan.shape.key.clone(), ..opts.clone() });
+    // Copies of whole rows: equal in every column read, and only when every column of the dataset was read.
+    if s.whole_rows {
+        let all: Vec<Vec<f64>> = d.columns.iter().map(|c| key_of(c, None).values).collect();
+        let refs: Vec<&[f64]> = all.iter().map(|v| v.as_slice()).collect();
+        let (r, _) = repeats(&refs, d.rows, 20);
+        internal.a.repeated_rows = Some(r);
+    }
+    First { internal, checked, issues: bounds_together(issues) }
+}
+
+/// Issues made of value findings: one per column and kind of reason.
+pub fn value_issues(values: &[ValueFinding], times: &HashSet<String>) -> Vec<Issue> {
+    let mut groups: IndexMap<(String, String), Vec<&ValueFinding>> = IndexMap::new();
+    for f in values {
+        let r = &f.finding.reason;
+        let k = match r {
+            Reason::Sign { .. } => "sign".to_string(),
+            _ if r.ratio().is_some() => "shift".to_string(),
+            Reason::Spike { .. } => "spike".to_string(),
+            Reason::Pair { other, .. } => format!("pair:{other}"),
+            _ => "far".to_string(),
+        };
+        groups.entry((f.finding.column.clone(), k)).or_default().push(f);
+    }
+    let mut out = Vec::new();
+    for ((column, k), fs) in groups {
+        let kind = k.split(':').next().unwrap().to_string();
+        // Dates far from the rest are mistakes more often than measurements far out are.
+        let weight = match kind.as_str() {
+            "sign" | "shift" => 3,
+            "far" if times.contains(&column) => 3,
+            "far" => {
+                if fs.len() <= 20 {
+                    2
+                } else {
+                    1
+                }
+            }
+            _ => 2,
+        };
+        // A change of units: how many values at each power of ten, most first.
+        let mut ratios: IndexMap<u64, (f64, usize)> = IndexMap::new();
+        if kind == "shift" {
+            for f in &fs {
+                let r = f.finding.reason.ratio().unwrap();
+                ratios.entry(r.to_bits()).or_insert((r, 0)).1 += 1;
+            }
+        }
+        let mut ratios: Vec<(f64, usize)> = ratios.into_values().collect();
+        ratios.sort_by(|a, b| b.1.cmp(&a.1));
+        let other = if kind == "pair" { Value::String(k[5..].to_string()) } else { Value::Null };
+        let mut issue = Issue::new(
+            "values",
+            weight,
+            Some(&column),
+            fs.len(),
+            fs.iter().take(50).map(|f| f.finding.row).collect(),
+            json!({ "reason": kind, "ratios": ratios, "other": other, "top": fs[0] }),
+        );
+        if kind == "sign" {
+            issue = issue.when(format!("{} < 0", q(&column)));
+        }
+        issue.drill = Some(json!({ "tab": "values", "filter": { "column": column, "kind": kind } }));
+        out.push(issue);
+    }
+    out
+}
+
+/// Everything, for the window: the analysis cut short, and issues counted on the full lists.
+pub fn finish(mut a: Analysis, column_issues: Vec<Issue>, times: &HashSet<String>) -> Examined {
+    // Values held at a bound are told as that, not as values out of place too.
+    let pairs: Vec<(String, f64)> = column_issues
+        .iter()
+        .filter(|i| i.kind == "at-bound")
+        .flat_map(|b| match b.p.get("bounds").and_then(Value::as_array) {
+            Some(list) => list.iter().filter_map(|x| Some((x.get(0)?.as_str()?.to_string(), x.get(1)?.as_f64()?))).collect::<Vec<_>>(),
+            None => vec![(b.column.clone().unwrap_or_default(), b.p.get("value").and_then(Value::as_f64).unwrap_or(f64::NAN))],
+        })
+        .collect();
+    if !pairs.is_empty() {
+        let before = a.values.len();
+        a.values.retain(|f| !pairs.iter().any(|(c, edge)| *c == f.finding.column && at_edge(f.finding.value, *edge)));
+        a.values_total -= before - a.values.len();
+    }
+    let mut issues = column_issues;
+    issues.extend(value_issues(&a.values, times));
+    // Keys repeated only because whole rows are: the copies say it all.
+    let keys_are_copies = match (&a.repeated_keys, &a.repeated_rows) {
+        (Some(k), Some(r)) => k.rows == r.rows && k.examples == r.examples,
+        _ => false,
+    };
+    if let Some(k) = a.repeated_keys.as_ref().filter(|k| k.sets > 0 && !keys_are_copies) {
+        let share = k.rows as f64 / a.rows.max(1) as f64;
+        let mut i = Issue::new(
+            "repeated-keys",
+            if share > 0.2 { 1 } else { 3 },
+            None,
+            k.rows,
+            k.examples.iter().flatten().take(50).copied().collect(),
+            json!({ "key": k.key, "sets": k.sets, "share": share }),
+        );
+        i.drill = Some(json!({ "tab": "repeats" }));
+        issues.push(i);
+    }
+    if let Some(r) = a.repeated_rows.as_ref().filter(|r| r.sets > 0) {
+        let mut i = Issue::new("repeated-rows", 3, None, r.rows, r.examples.iter().flatten().take(50).copied().collect(), json!({ "sets": r.sets }));
+        i.drill = Some(json!({ "tab": "repeats" }));
+        issues.push(i);
+    }
+    if let Some(o) = a.observations.as_ref().filter(|o| !o.is_empty()) {
+        let mut i = Issue::new("rows", 2, None, o.len(), o.iter().take(50).map(|o| o.row).collect(), json!({}));
+        i.drill = Some(json!({ "tab": "observations" }));
+        issues.push(i);
+    }
+    issues.sort_by(|x, y| y.weight.cmp(&x.weight).then(y.count.cmp(&x.count)));
+    a.values.truncate(2000);
+    Examined { analysis: a, issues }
+}
+
+/// The names of the time columns, whose far values weigh more.
+pub fn times_of(plan: &Plan) -> HashSet<String> {
+    plan.roles.iter().filter(|r| r.role == Role::Time).map(|r| r.name.clone()).collect()
+}
+
+/// Both parts at once.
+pub fn examine_all(d: &Data, plan: &Plan, s: &Settings) -> Examined {
+    let first = examine_values(d, plan, s);
+    let inputs: Vec<Input> = first.checked.iter().map(|(n, v)| Input { name: n, values: v }).collect();
+    let done = analyse_observations(first.internal, &inputs, &s.options);
+    finish(done.a, first.issues, &times_of(plan))
+}

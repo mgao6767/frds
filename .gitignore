@@ -2,6 +2,8 @@
 node_modules/
 dist/
 src-tauri/target/
+pro/engine/target/
+pro/engine/Cargo.lock
 src-tauri/gen/
 
 # Logs
