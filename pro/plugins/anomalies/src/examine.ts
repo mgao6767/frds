@@ -151,7 +151,10 @@ const rank = (a: Issue, b: Issue) => b.weight - a.weight || b.count - a.count;
 /** Everything, for the window: the analysis cut short, and issues counted on the full lists. */
 export function finish(a: Analysis, columnIssues: Issue[], times = new Set<string>()): Examined {
   const issues = [...columnIssues, ...valueIssues(a.values, times)];
-  if (a.repeatedKeys?.sets) {
+  // Keys repeated only because whole rows are: the copies say it all.
+  const sameRows = (x: number[][], y: number[][]) => x.length === y.length && x.every((s, k) => s.join() === y[k].join());
+  const keysAreCopies = !!a.repeatedKeys && !!a.repeatedRows && a.repeatedKeys.rows === a.repeatedRows.rows && sameRows(a.repeatedKeys.examples, a.repeatedRows.examples);
+  if (a.repeatedKeys?.sets && !keysAreCopies) {
     const share = a.repeatedKeys.rows / Math.max(1, a.rows);
     issues.push({
       kind: "repeated-keys",

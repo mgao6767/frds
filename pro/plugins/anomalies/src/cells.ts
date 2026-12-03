@@ -95,8 +95,11 @@ function finite(v: Float64Array): Float64Array {
  * value far off is often near some power of ten by chance; one that is
  * ordinary once divided by it was most likely recorded in other units.
  */
-export function unitShift(value: number, typical: number, fits: (x: number) => boolean): number | null {
+export function unitShift(value: number, typical: number, fits: (x: number) => boolean, amounts = true): number | null {
   if (!(typical !== 0 && value !== 0 && Math.sign(value) === Math.sign(typical))) return null;
+  // Only for amounts (positive, or well away from zero): a return ten times
+  // its usual size is a large return, not one in other units.
+  if (!amounts) return null;
   for (const p of [1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]) {
     if (fits(value / 10 ** p)) return 10 ** p;
   }
@@ -235,7 +238,7 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
       const qg = extremes(w);
       for (let i = 0; i < n; i++) {
         if (!(w[i] / qg > floor)) continue;
-        consider({ row: i, column: name, value: v[i], score: w[i] / qg, reason: { kind: "group", median: gm[i], low: glo[i], high: ghi[i], ratio: unitShift(v[i], gm[i], (x) => fitsGroup(i, x)) } });
+        consider({ row: i, column: name, value: v[i], score: w[i] / qg, reason: { kind: "group", median: gm[i], low: glo[i], high: ghi[i], ratio: unitShift(v[i], gm[i], (x) => fitsGroup(i, x), glo[i] > 0 || Math.abs(gm[i]) >= 2 * gsc[i]) } });
       }
     }
 
@@ -268,7 +271,7 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
       const qs = extremes(s);
       for (let i = 0; i < n; i++) {
         if (!(s[i] / qs > floor)) continue;
-        consider({ row: i, column: name, value: v[i], score: s[i] / qs, reason: { kind: "spike", before: before[i], after: after[i], ratio: unitShift(v[i], (before[i] + after[i]) / 2, (x) => fitsBetween(x, before[i], after[i])) } });
+        consider({ row: i, column: name, value: v[i], score: s[i] / qs, reason: { kind: "spike", before: before[i], after: after[i], ratio: unitShift(v[i], (before[i] + after[i]) / 2, (x) => fitsBetween(x, before[i], after[i]), (before[i] > 0 && after[i] > 0) || Math.abs(before[i] + after[i]) / 2 >= 2 * Math.abs(before[i] - after[i])) } });
       }
     }
 

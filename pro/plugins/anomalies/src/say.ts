@@ -25,6 +25,8 @@ export interface Say {
   looksLike(rare: string, count: string, common: string): string;
   numbersAsText(column: string, others: string | null): string;
   identical(column: string, other: string): string;
+  identicalMany(columns: string, other: string): string;
+  mostlyMissingMany(k: string, columns: string, share: string): string;
   constant(column: string, value: string): string;
   placeholderDate(count: string, column: string, date: string): string;
   missingStretch(column: string, from: string, to: string, before: boolean, after: boolean): string;
@@ -61,6 +63,7 @@ const freqEn: Record<Frequency, [string, string]> = {
   month: ["monthly", "months"],
   quarter: ["quarterly", "quarters"],
   year: ["yearly", "years"],
+  regular: ["regular", "periods"],
   irregular: ["irregular", "periods"],
 };
 const freqZh: Record<Frequency, [string, string]> = {
@@ -69,6 +72,7 @@ const freqZh: Record<Frequency, [string, string]> = {
   month: ["月度", "个月"],
   quarter: ["季度", "个季度"],
   year: ["年度", "年"],
+  regular: ["定期", "期"],
   irregular: ["不规则", "期"],
 };
 const s = (k: string) => (k === "1" ? "" : "s");
@@ -94,6 +98,8 @@ const en: Say = {
   looksLike: (rare, c, common) => `“${rare}” (${c}) for “${common}”`,
   numbersAsText: (col, others) => (others ? `${col} holds numbers stored as text, and some that are not numbers: ${others}.` : `${col} holds numbers stored as text.`),
   identical: (col, other) => `${col} is identical to ${other} in every row.`,
+  identicalMany: (cols, other) => `${cols} are identical to ${other} in every row.`,
+  mostlyMissingMany: (k, cols, sh) => `${k} columns are missing in at least ${sh} of rows: ${cols}.`,
   constant: (col, v) => `${col} is ${v} in every row.`,
   placeholderDate: (c, col, d) => `${c} date${s(c)} in ${col} ${is(c)} ${d}, a common placeholder for “unknown”.`,
   missingStretch: (col, from, to, before, after) =>
@@ -168,6 +174,8 @@ const zh: Say = {
   looksLike: (rare, c, common) => `“${rare}”（${c}）应为“${common}”`,
   numbersAsText: (col, others) => (others ? `${col} 中的数字以文本存储，其中一些不是数字：${others}。` : `${col} 中的数字以文本存储。`),
   identical: (col, other) => `${col} 与 ${other} 在每一行都相同。`,
+  identicalMany: (cols, other) => `${cols} 与 ${other} 在每一行都相同。`,
+  mostlyMissingMany: (k, cols, sh) => `${k} 列在至少 ${sh} 的行中缺失：${cols}。`,
   constant: (col, v) => `${col} 在每一行都是 ${v}。`,
   placeholderDate: (c, col, d) => `${col} 中有 ${c} 个日期为 ${d}，这是常见的“未知”占位日期。`,
   missingStretch: (col, from, to, before, after) =>

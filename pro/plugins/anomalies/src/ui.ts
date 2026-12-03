@@ -389,6 +389,9 @@ export function describe(s: State, say: Say, locale: string): string[] {
 /** Text in quotes, with spaces at either end made visible. */
 const quote = (x: string) => `“${x.replace(/^ +| +$/g, (m) => "␣".repeat(m.length))}”`;
 
+/** Names in a list, the first few and how many more. */
+const list = (names: string[], most = 6) => (names.length > most ? `${names.slice(0, most).join(", ")} … (+${names.length - most})` : names.join(", "));
+
 /** An issue in words. */
 export function issueText(i: Issue, say: Say, s: State, locale: string): string {
   const n = (x: number) => num(x, locale);
@@ -416,16 +419,20 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
       return say.misspelt(col, (p.pairs as [string, number, string, number][]).slice(0, 3).map(([a, k, b]) => say.looksLike(a, n(k), b)).join("; "));
     case "numbers-as-text":
       return say.numbersAsText(col, (p.others as string[]).length ? (p.others as string[]).map(quote).join(", ") : null);
-    case "identical":
-      return say.identical(col, String(p.other));
+    case "identical": {
+      const others = (p.others as string[] | undefined) ?? [col];
+      return others.length > 1 ? say.identicalMany(list(others), String(p.other)) : say.identical(col, String(p.other));
+    }
     case "constant":
       return say.constant(col, v(p.value));
     case "placeholder-date":
       return say.placeholderDate(n(i.count), col, String(p.date));
     case "missing-stretch":
       return say.missingStretch(col, t(p.from), t(p.to), !!p.before, !!p.after);
-    case "mostly-missing":
-      return say.mostlyMissing(col, `${Math.round(p.share * 100)}%`);
+    case "mostly-missing": {
+      const cols = p.columns as string[];
+      return cols.length > 1 ? say.mostlyMissingMany(n(cols.length), list(cols), `${Math.floor(p.share * 100)}%`) : say.mostlyMissing(col, `${Math.round(p.share * 100)}%`);
+    }
     case "thin-periods":
       return say.thinPeriods((p.periods as [number, number][]).map(([x, k]) => `${t(x)} (${n(k)})`).join(", ") + (p.more ? ` …` : ""), n(p.typical), p.frequency);
     case "gaps":
@@ -518,13 +525,14 @@ export function issueList(issues: Issue[], o: IssueListOptions): HTMLElement {
           h("span", { class: "uv-issue-text" }, issueText(i, o.say, o.state, o.locale)),
           h("span", { class: "go", "aria-hidden": "true" }, o.select ? "→" : isOpen ? "▾" : "▸"),
         );
-        if (!isOpen) return h("li", { class: "uv-issue" }, head);
+        const tag = { "data-kind": i.kind === "values" ? `values:${String((i.p as { reason: string }).reason)}` : i.kind, "data-column": i.column ?? "", "data-weight": String(i.weight) };
+        if (!isOpen) return h("li", { class: "uv-issue", ...tag }, head);
         const next = issueNext(i, o.say, o.locale);
         const examples = [...new Set(i.rows)].slice(0, 12);
         const large = o.state.total > 2_000_000;
         return h(
           "li",
-          { class: "uv-issue open" },
+          { class: "uv-issue open", ...tag },
           head,
           h(
             "div",

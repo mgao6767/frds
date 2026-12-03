@@ -112,9 +112,12 @@ export function offScale(name: string, v: Float64Array): Issue[] {
   let finite = 0;
   for (const x of v) if (Number.isFinite(x)) (counts.set(x, (counts.get(x) ?? 0) + 1), finite++);
   const common = [...counts].filter(([, k]) => k >= finite * 0.005).map(([x]) => x);
-  if (common.length < 2) return [];
+  if (common.length < 3) return [];
   const lo = Math.min(...common);
   const hi = Math.max(...common);
+  // A scale has both its ends in common use (answers 1 to 5); a count tapers
+  // off (dealers quoting: many 1s, few 12s), and a rare 13 is its tail.
+  if ((counts.get(lo) ?? 0) < finite * 0.02 || (counts.get(hi) ?? 0) < finite * 0.02) return [];
   const off = [...counts].filter(([x, k]) => (x < lo || x > hi) && k < finite * 0.005);
   if (!off.length) return [];
   const values = off.map(([x]) => x).sort((a, b) => a - b);
@@ -228,6 +231,7 @@ export function textChecks(name: string, texts: (string | null)[]): Issue[] {
 
 /** Columns equal to another in every row, and columns with one value throughout. */
 export function sameColumns(columns: { name: string; values: Float64Array }[]): Issue[] {
+  const copies = new Map<string, string[]>();
   const issues: Issue[] = [];
   const hash = (v: Float64Array) => {
     let h = 0x811c9dc5;
@@ -254,10 +258,18 @@ export function sameColumns(columns: { name: string; values: Float64Array }[]): 
       issues.push({ kind: "constant", weight: 1, column: c.name, count: finite, rows: [], p: { value: first } });
       continue;
     }
+    // Columns mostly missing match each other in their missing values; they say nothing here.
+    let filled = 0;
+    for (const x of v) if (Number.isFinite(x)) filled++;
+    if (filled < v.length * 0.5) continue;
     const h = hash(v);
     const same = (seen.get(h) ?? []).find((o) => o.values.every((x, i) => x === v[i] || (Number.isNaN(x) && Number.isNaN(v[i]))));
-    if (same) issues.push({ kind: "identical", weight: 2, column: c.name, count: v.length, rows: [], p: { other: same.name } });
+    if (same) copies.set(same.name, [...(copies.get(same.name) ?? []), c.name]);
     else seen.set(h, [...(seen.get(h) ?? []), c]);
+  }
+  // One issue per set of copies.
+  for (const [first, others] of copies) {
+    issues.push({ kind: "identical", weight: 2, column: others[0], count: columns[0]?.values.length ?? 0, rows: [], p: { other: first, others } });
   }
   return issues;
 }
@@ -325,6 +337,7 @@ function periodsOf(t: Float64Array, span: [number, number] | null): { order: Int
 /** A column missing in every row for a stretch of time, while filled elsewhere; or missing nearly everywhere. */
 export function missingStretches(columns: { name: string; values: Float64Array }[], time: { name: string; dtype: string; values: Float64Array } | null, span: [number, number] | null): Issue[] {
   const issues: Issue[] = [];
+  const mostly: [string, number][] = [];
   const n = columns[0]?.values.length ?? 0;
   const p = time ? periodsOf(time.values, span) : null;
   for (const { name, values: v } of columns) {
@@ -372,7 +385,14 @@ export function missingStretches(columns: { name: string; values: Float64Array }
         }
       }
     }
-    if (missing >= n * 0.9) issues.push({ kind: "mostly-missing", weight: 1, column: name, count: missing, rows: [], p: { share: missing / n }, condition: `${q(name)} IS NULL` });
+    if (missing >= n * 0.9) mostly.push([name, missing / n]);
+  }
+  // Mostly missing columns: one issue for them all.
+  if (mostly.length === 1) {
+    const [name, share] = mostly[0];
+    issues.push({ kind: "mostly-missing", weight: 1, column: name, count: Math.round(share * n), rows: [], p: { share, columns: [name] }, condition: `${q(name)} IS NULL` });
+  } else if (mostly.length > 1) {
+    issues.push({ kind: "mostly-missing", weight: 1, count: mostly.length, rows: [], p: { columns: mostly.map(([c]) => c), share: Math.min(...mostly.map(([, s]) => s)) } });
   }
   return issues;
 }
@@ -382,10 +402,33 @@ export function coverage(shape: Shape, entity: Float64Array | null, time: { name
   if (shape.kind !== "panel" || !time || !entity || !shape.frequency || shape.frequency === "irregular") return [];
   const t = time.values;
   const span = shape.span;
+  // Only a panel that mostly fills its grid of entities by periods: where each
+  // entity is seen on some periods only (options on their expiry dates, say),
+  // a period without it is not a gap.
+  if (shape.balanced !== null && shape.balanced < 0.2 && shape.frequency === "regular") return [];
   const per = new Map<number, number>();
   for (let i = 0; i < t.length; i++) if (Number.isFinite(t[i]) && (!span || (t[i] >= span[0] && t[i] <= span[1]))) per.set(t[i], (per.get(t[i]) ?? 0) + 1);
   const times = [...per.keys()].sort((a, b) => a - b);
   const issues: Issue[] = [];
+  // Periods missing inside entities' spans, counted first: when they outnumber a
+  // quarter of the rows, the grid is sparse by design, and neither check applies.
+  const index = new Map(times.map((x, j) => [x, j]));
+  const seen = new Map<number, Set<number>>();
+  for (let i = 0; i < t.length; i++) {
+    const j = index.get(t[i]);
+    if (j === undefined || Number.isNaN(entity[i])) continue;
+    let s = seen.get(entity[i]);
+    if (!s) seen.set(entity[i], (s = new Set()));
+    s.add(j);
+  }
+  let holes = 0;
+  let withHoles = 0;
+  for (const s of seen.values()) {
+    const js = [...s];
+    const span2 = Math.max(...js) - Math.min(...js) + 1;
+    if (span2 > s.size) (holes += span2 - s.size, withHoles++);
+  }
+  if (holes > t.length * 0.25) return [];
   const sizes = times.map((x) => per.get(x)!);
   const sorted = [...sizes].sort((a, b) => a - b);
   const typical = sorted[Math.floor(sorted.length / 2)];
@@ -403,23 +446,6 @@ export function coverage(shape: Shape, entity: Float64Array | null, time: { name
       p: { periods: thin.slice(0, 6).map((x) => [x, per.get(x)!]), more: Math.max(0, thin.length - 6), typical, frequency: shape.frequency, dtype: time.dtype },
       condition: `${q(time.name)} IN (${thin.slice(0, 50).map((x) => timeLiteral(x, time.dtype)).join(", ")})`,
     });
-  }
-  // Periods missing inside entities' spans.
-  const index = new Map(times.map((x, j) => [x, j]));
-  const seen = new Map<number, Set<number>>();
-  for (let i = 0; i < t.length; i++) {
-    const j = index.get(t[i]);
-    if (j === undefined || Number.isNaN(entity[i])) continue;
-    let s = seen.get(entity[i]);
-    if (!s) seen.set(entity[i], (s = new Set()));
-    s.add(j);
-  }
-  let holes = 0;
-  let withHoles = 0;
-  for (const s of seen.values()) {
-    const js = [...s];
-    const span2 = Math.max(...js) - Math.min(...js) + 1;
-    if (span2 > s.size) (holes += span2 - s.size, withHoles++);
   }
   if (withHoles) issues.push({ kind: "gaps", weight: 1, column: shape.entity!, count: holes, rows: [], p: { entities: withHoles, of: seen.size, frequency: shape.frequency } });
   return issues;

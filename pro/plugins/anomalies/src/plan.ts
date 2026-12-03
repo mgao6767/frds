@@ -34,7 +34,7 @@ export interface Planned {
 }
 
 export type Kind = "panel" | "series" | "events" | "cross-section" | "table";
-export type Frequency = "day" | "week" | "month" | "quarter" | "year" | "irregular";
+export type Frequency = "day" | "week" | "month" | "quarter" | "year" | "regular" | "irregular";
 
 export interface Shape {
   kind: Kind;
@@ -64,6 +64,8 @@ const ID_NAME =
   /^(permno|permco|gvkey|cusip\d*|ncusip|ticker|tic|cik|isin|sedol|ric|iid|lpermno|lpermco|id|.*_id|.*id$|firm|firmid|company|conm|code|respondent|resp|caseid|case|household|hhid|pid|person|subject|patient|account|customer|store|county|fips|zip|zipcode)$/i;
 const CODE_NAME = /^(sic\w*|naics\w*|exchcd|shrcd|siccd|hsiccd|exch\w*|state|country|industry|sector|region|currency|gender|sex|race|educ\w*|status|type|class|grade|rating)$/i;
 const TIME_NAME = /^(date|datadate|month|ym|yyyymm|yyyymmdd|year|fyear|fyr|yr|period|quarter|qtr|time|t|week|day|ts|timestamp|datetime)$/i;
+
+const COUNT_NAME = /count|depth|num|number|nobs|qty|quantity|contrib|dealers|members|employees|children|kids|visits|times|days|years|n$|^n_/i;
 
 /** Values that stand for "missing" in many surveys and older datasets. */
 export const SENTINELS = new Set([-1, -8, -9, -88, -99, -888, -999, -8888, -9999, -99999, 98, 99, 998, 999, 9998, 9999, 99999, 999999, 9999999]);
@@ -108,10 +110,12 @@ export function roles(columns: InColumn[], n: number): Planned[] {
       const v = c.numbers;
       const lo = Math.min(...rows.map((i) => v[i]).filter((x) => Number.isFinite(x) && !SENTINELS.has(x)));
       const hi = Math.max(...rows.map((i) => v[i]).filter((x) => Number.isFinite(x) && !SENTINELS.has(x)));
-      if (whole && TIME_NAME.test(c.name) && ((lo >= 1800 && hi <= 2200) || (lo >= 180001 && hi <= 220012) || (lo >= 18000101 && hi <= 22001231))) role = "time";
+      // Years, yyyymm, yyyymmdd, or whole numbers counting days or months (as Stata and SAS store dates), by name.
+      if (whole && TIME_NAME.test(c.name) && hi > lo) role = "time";
       else if (whole && ID_NAME.test(c.name)) role = "id";
       else if (whole && CODE_NAME.test(c.name)) role = "code";
-      else if (whole && distinct <= 12 && finite > 100) role = "code";
+      // A handful of whole values is a code (answers, flags), unless the name says it counts something.
+      else if (whole && distinct <= 12 && finite > 100 && !COUNT_NAME.test(c.name)) role = "code";
       // A whole number on (nearly) every row that never repeats, such as a row number.
       else if (whole && distinct >= finite * 0.98 && finite > 100 && !/amount|value|price|size|sales|assets|income|cap|vol/i.test(c.name)) role = "id";
       else role = "measure";
@@ -149,8 +153,8 @@ function unitOf(c: InColumn): Shape["timeUnit"] {
 function frequencyOf(gaps: number[], unit: Shape["timeUnit"]): Frequency {
   if (!gaps.length) return "irregular";
   const g = gaps.sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
-  const days = unit === "second" ? g / 86_400 : unit === "year" ? g * 365 : g;
-  if (unit === "number") return "irregular";
+  const days = unit === "second" ? g / 86_400 : unit === "year" ? g * 365 : unit === "number" ? NaN : g;
+
   // Regular when most gaps are near the typical one.
   const near = gaps.filter((x) => Math.abs(x - g) <= Math.max(g * 0.15, unit === "day" ? 3 : 0)).length / gaps.length;
   if (near < 0.6) return "irregular";
@@ -159,6 +163,8 @@ function frequencyOf(gaps: number[], unit: Shape["timeUnit"]): Frequency {
   if (days >= 27 && days <= 32) return "month";
   if (days >= 88 && days <= 93) return "quarter";
   if (days >= 360 && days <= 370) return "year";
+  // Steps of a regular size in a column counting periods (days or months since some date).
+  if (unit === "number") return "regular";
   return "irregular";
 }
 
@@ -199,7 +205,7 @@ export function shapeOf(columns: InColumn[], planned: Planned[], n: number, gues
       key = t;
       break;
     }
-    if (rep <= n * 0.001 && !key) key = t; // all but a few: the key, with a few repeats to report
+    if (rep <= n * 0.005 && !key) key = t; // all but a few: the key, with a few repeats to report
   }
   if (!key) {
     // Add codes and categories to the best start until rows are picked out.
@@ -214,7 +220,7 @@ export function shapeOf(columns: InColumn[], planned: Planned[], n: number, gues
       }
       if (!best) break;
       keyRepeats = Math.min(keyRepeats, best.rep);
-      if (best.rep <= n * 0.001) key = best.cols;
+      if (best.rep <= n * 0.005) key = best.cols;
       base = best.cols;
     }
   }
