@@ -22,6 +22,9 @@ pub struct Examined {
     #[serde(flatten)]
     pub analysis: Analysis,
     pub issues: Vec<Issue>,
+    /// Each column's calibration from these rows: kept so a check of every row starts from it, not from checking them again.
+    #[serde(skip)]
+    pub calib: Vec<(String, crate::cells::ColumnCalib)>,
 }
 
 /// What the examination is asked to do, beside the analysis options.
@@ -401,7 +404,7 @@ pub fn finish(mut a: Analysis, column_issues: Vec<Issue>, times: &HashSet<String
     }
     issues.sort_by(|x, y| y.weight.cmp(&x.weight).then(y.count.cmp(&x.count)));
     a.values.truncate(2000);
-    Examined { analysis: a, issues }
+    Examined { analysis: a, issues, calib: vec![] }
 }
 
 /// The names of the time columns, whose far values weigh more.
@@ -412,7 +415,10 @@ pub fn times_of(plan: &Plan) -> HashSet<String> {
 /// Both parts at once.
 pub fn examine_all(d: &Data, plan: &Plan, s: &Settings) -> Examined {
     let first = examine_values(d, plan, s);
+    let calib = first.internal.calib.clone();
     let inputs: Vec<Input> = first.checked.iter().map(|(n, v)| Input { name: n, values: v }).collect();
     let done = analyse_observations(first.internal, &inputs, &s.options);
-    finish(done.a, first.issues, &times_of(plan))
+    let mut e = finish(done.a, first.issues, &times_of(plan));
+    e.calib = calib;
+    e
 }

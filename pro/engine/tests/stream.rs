@@ -45,7 +45,8 @@ fn streamed(d: &Data, chunk: usize, threads: usize, most_rows: usize) -> (Examin
     let whole = examine_all(d, &plan, &s);
     let pool = std::sync::Arc::new(rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap());
     {
-        let mut st = Stream::new(plan.clone(), s.clone(), calibrate(d, &plan, &s), most_rows, threads * 2, Some(pool));
+        // As the app does: from the calibration the whole check settled.
+        let mut st = Stream::new(plan.clone(), s.clone(), frds_pro_engine::stream::calibrate_from(d, &plan, &s, Some(whole.calib.clone())), most_rows, threads * 2, Some(pool));
         let mut a = 0;
         while a < d.rows {
             let b = (a + chunk).min(d.rows);

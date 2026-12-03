@@ -85,6 +85,13 @@ pub fn prefer(had: Option<Finding>, f: Finding) -> Finding {
 
 /// The power of ten (x10, x100, /100, ...) that brings `value` back among the
 /// usual values, as `fits` judges, trying the smallest first; else None.
+/// Whether a value is about `r` times `typical`: nearer that power of ten than the next, in log terms.
+/// A value sixteen times its usual is not a hundred times it, whatever the spread allows.
+pub fn near_power(value: f64, typical: f64, r: f64) -> bool {
+    let q = (value / typical).abs();
+    q.is_finite() && q > 0.0 && (q.log10() - r.log10()).abs() <= 0.5
+}
+
 pub fn unit_shift(value: f64, typical: f64, fits: impl Fn(f64) -> bool, amounts: bool, least: f64) -> Option<f64> {
     if !(typical != 0.0 && value != 0.0 && value.signum() == typical.signum()) {
         return None;
@@ -411,7 +418,7 @@ pub fn score_cells(columns: &[Input], group: Option<&[f64]>, opts: &ScoreOptions
                     let Some(r) = unit_shift(v[i], gm[i], |x| (x - gm[i]).abs() <= 2.5 * gsc[i], amounts, least.max(100.0)).filter(|r| wide && (r.log10().abs() >= 2.0) && gap(i)) else { continue };
                     Some(r)
                 } else {
-                    unit_shift(v[i], gm[i], |x| fits_group(i, x), amounts, least).filter(|_| gap(i))
+                    unit_shift(v[i], gm[i], |x| fits_group(i, x), amounts, least).filter(|&r| gap(i) && near_power(v[i], gm[i], r))
                 };
                 consider(Finding { row: i, column: name.to_string(), value: v[i], score: w[i] / qg, reason: Reason::Group { median: gm[i], low: glo[i], high: ghi[i], ratio } });
             }
@@ -429,12 +436,18 @@ pub fn score_cells(columns: &[Input], group: Option<&[f64]>, opts: &ScoreOptions
             // A series crossing zero: its usual size (median, and quartiles), to read a change of units
             // at a spike against, as neighbours near zero would make any value look a hundred times theirs.
             let mut size_at: Vec<Option<(f64, f64, f64)>> = vec![None; n];
+            // Each series' median, to hold a change of units at a spike against.
+            let mut med_at = vec![f64::NAN; n];
             for g in order {
                 let idx: Vec<usize> = g.iter().copied().filter(|&i| u[i].is_finite()).collect();
                 if idx.len() < 5 {
                     continue;
                 }
                 let vals: Vec<f64> = g.iter().map(|&i| v[i]).filter(|x| x.is_finite()).collect();
+                let m = median(&sorted_finite(vals.iter().copied()));
+                for &i in &idx {
+                    med_at[i] = m;
+                }
                 let one_sign = vals.iter().all(|&x| x > 0.0) || vals.iter().all(|&x| x < 0.0);
                 if !one_sign {
                     let sizes = sorted_finite(vals.iter().map(|x| x.abs()).filter(|&x| x > 0.0));
@@ -466,9 +479,10 @@ pub fn score_cells(columns: &[Input], group: Option<&[f64]>, opts: &ScoreOptions
                     // Its size a power of ten off the series' usual size, landing among the usual sizes, and well past their spread.
                     Some((sm, q1, q3)) => {
                         let least = if q1 > 0.0 { 10.0 * (q3 / q1).powf(1.9) } else { f64::INFINITY };
-                        unit_shift(v[i].abs(), sm, |x| fits_between(x, q1, q3), !counted, least)
+                        unit_shift(v[i].abs(), sm, |x| fits_between(x, q1, q3), !counted, least).filter(|&r| near_power(v[i], sm, r))
                     }
-                    None => unit_shift(v[i], (b + a) / 2.0, |x| fits_between(x, b, a), amounts, 1.0),
+                    // Against its neighbours, and its series' usual too: neighbours themselves far low make any value look large.
+                    None => unit_shift(v[i], (b + a) / 2.0, |x| fits_between(x, b, a), amounts, 1.0).filter(|&r| near_power(v[i], (b + a) / 2.0, r) && (med_at[i].is_nan() || near_power(v[i], med_at[i], r))),
                 };
                 consider(Finding { row: i, column: name.to_string(), value: v[i], score: s[i] / qs, reason: Reason::Spike { before: b, after: a, ratio } });
             }

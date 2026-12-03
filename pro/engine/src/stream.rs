@@ -60,10 +60,15 @@ const EXAMPLES: usize = 50;
 
 /// Settle what each check counts as unusual, from the rows already read.
 pub fn calibrate(d: &Data, plan: &Plan, s: &Settings) -> Calibration {
+    calibrate_from(d, plan, s, None)
+}
+
+/// As `calibrate`, from the columns' calibration a check of these rows with these settings already settled (`Examined::calib`).
+pub fn calibrate_from(d: &Data, plan: &Plan, s: &Settings, settled: Option<Vec<(String, ColumnCalib)>>) -> Calibration {
     let role: HashMap<&str, Role> = plan.roles.iter().map(|r| (r.name.as_str(), r.role)).collect();
     let used = |name: &str| !s.exclude.iter().any(|x| x == name);
-    let first = examine_values(d, plan, &Settings { options: Options { pairs: false, ..s.options.clone() }, ..s.clone() });
-    let cells: HashMap<String, ColumnCalib> = first.internal.calib.into_iter().collect();
+    let settled = settled.filter(|c| !c.is_empty()).unwrap_or_else(|| examine_values(d, plan, &Settings { options: Options { pairs: false, ..s.options.clone() }, ..s.clone() }).internal.calib);
+    let cells: HashMap<String, ColumnCalib> = settled.into_iter().collect();
 
     let mut codes = HashMap::new();
     let mut continuous = HashSet::new();
