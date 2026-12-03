@@ -95,7 +95,7 @@ function finite(v: Float64Array): Float64Array {
  * value far off is often near some power of ten by chance; one that is
  * ordinary once divided by it was most likely recorded in other units.
  */
-export function unitShift(value: number, typical: number, fits: (x: number) => boolean, amounts = true): number | null {
+export function unitShift(value: number, typical: number, fits: (x: number) => boolean, amounts = true, least = 1): number | null {
   if (!(typical !== 0 && value !== 0 && Math.sign(value) === Math.sign(typical))) return null;
   // Only for amounts (positive, or well away from zero): a return ten times
   // its usual size is a large return, not one in other units.
@@ -103,6 +103,7 @@ export function unitShift(value: number, typical: number, fits: (x: number) => b
   // None ten thousand times smaller or more: such a value is practically
   // zero (an estimate that collapsed), not one in other units.
   for (const p of [1, -1, 2, -2, 3, -3, 4, 5, 6]) {
+    if (10 ** Math.abs(p) < least) continue;
     if (fits(value / 10 ** p)) return 10 ** p;
   }
   return null;
@@ -291,6 +292,9 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
     const gsc = new Float64Array(n);
     // Back among its entity's values, and, in a series, among its neighbours: a
     // value far off for good (a firm whose price fell a hundredfold) is not a change of units.
+    // Nor is a power of ten that the entity's own values come near spanning
+    // (a CDS issuer's spreads across tenors and a year span five times): there,
+    // ten times its middle is its tail, though a hundred times may not be.
     const fitsGroup = (i: number, x: number) =>
       Math.abs(x - gm[i]) <= 2.5 * gsc[i] &&
       (!prevV || ((Number.isNaN(prevV[i]) || fitsBetween(x, prevV[i], prevV[i])) && (Number.isNaN(nextV![i]) || fitsBetween(x, nextV![i], nextV![i]))));
@@ -319,7 +323,7 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
       const qg = given && Number.isFinite(c.qg) ? c.qg : (c.qg = extremes(w));
       for (let i = 0; i < n; i++) {
         if (!(w[i] / qg > floor) || inStretch(i, gm[i])) continue;
-        consider({ row: i, column: name, value: v[i], score: w[i] / qg, reason: { kind: "group", median: gm[i], low: glo[i], high: ghi[i], ratio: unitShift(v[i], gm[i], (x) => fitsGroup(i, x), !counted && (glo[i] > 0 || Math.abs(gm[i]) >= 2 * gsc[i])) } });
+        consider({ row: i, column: name, value: v[i], score: w[i] / qg, reason: { kind: "group", median: gm[i], low: glo[i], high: ghi[i], ratio: unitShift(v[i], gm[i], (x) => fitsGroup(i, x), !counted && (glo[i] > 0 || Math.abs(gm[i]) >= 2 * gsc[i]), glo[i] > 0 ? (4 * ghi[i]) / glo[i] : 1) } });
       }
     }
 

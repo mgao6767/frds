@@ -14,7 +14,13 @@ const BUDGET = 20_000_000;
  * fewer than a quick check reads, as every row is then checked anyway, so
  * the check of every row stays light on memory throughout.
  */
-const CALIBRATION_BUDGET = 5_000_000;
+const CALIBRATION_BUDGET = 20_000_000;
+/**
+ * Rows read at most for that: memory grows with rows more than with values
+ * (keys, groups and repeats are counted per row), so a narrow file of many
+ * rows is held to fewer, while a wide one reads as many as a quick check.
+ */
+const CALIBRATION_ROWS = 500_000;
 const TEXT_COST = 4;
 /** Text columns read at most at first; others are read when chosen as keys. */
 const MOST_TEXT = 60;
@@ -25,12 +31,13 @@ const ASK_ABOVE = 8_000_000;
 /** Values in each chunk of a whole-file check: memory stays near two chunks however large the file. */
 const CHUNK_VALUES = 1_000_000;
 /**
- * About how long checking one value takes, in seconds, for estimates before
- * anything is measured: on the rows read (rows that don't fit included), and
- * on every row after them.
+ * About how long checking takes, in seconds per row and per value, for
+ * estimates before anything is measured: on the rows read (rows that don't
+ * fit included), and on every row after them. From a narrow panel of 6
+ * million rows and a SAS file of 163 columns and 33 million.
  */
-const QUICK_SECONDS = 1.7e-6;
-const WHOLE_SECONDS = 1.0e-6;
+const QUICK_SECONDS = { row: 5e-6, value: 0.7e-6 };
+const WHOLE_SECONDS = { row: 2e-6, value: 0.1e-6 };
 
 /** A limit, unless tests set a smaller one (in the window's storage, under `frds.dataCheck.<key>`). */
 function limit(key: string, usual: number): number {
@@ -174,11 +181,13 @@ export class Session {
       return;
     }
     const cost = numeric.length + TEXT_COST * text.length;
-    const rows = Math.max(1, Math.min(ds.rowCount, Math.floor(limit(this.wantWhole ? "calibration" : "budget", this.wantWhole ? CALIBRATION_BUDGET : BUDGET) / cost)));
+    const quickRows = Math.floor(limit("budget", BUDGET) / cost);
+    const calibrationRows = Math.min(Math.floor(limit("calibration", CALIBRATION_BUDGET) / cost), CALIBRATION_ROWS);
+    const rows = Math.max(1, Math.min(ds.rowCount, this.wantWhole ? calibrationRows : quickRows));
     this.rowLimit = rows;
     const names = [...numeric, ...text].map((c) => c.name);
     // A long check waits to be asked for.
-    if (!this.decided && ds.rowCount * cost > askAbove()) return this.prepareAsk(names, cost, rows, Math.min(rows, Math.floor(limit("calibration", CALIBRATION_BUDGET) / cost)));
+    if (!this.decided && ds.rowCount * cost > askAbove()) return this.prepareAsk(names, cost, rows, Math.min(ds.rowCount, calibrationRows));
     this.decided = true;
     const t0 = performance.now();
     const data = await this.read(names, rows);
@@ -207,15 +216,18 @@ export class Session {
     const fits = rows >= ds.rowCount;
     const canWhole = !fits && !!this.ctx.scanColumns;
     this.set({ phase: "ask", ask: { quick: null, whole: null, fits } });
+    // Timed on a second read: the first opens the file and fills the disk's cache.
     const probe = Math.min(ds.rowCount, 20_000);
+    await this.ctx.readColumns(names, { limit: Math.min(probe, 2_000) });
     const t0 = performance.now();
     await this.ctx.readColumns(names, { limit: probe });
     const read = (performance.now() - t0) / 1000 / probe;
     if (this.state.phase !== "ask") return;
     // Every row is checked after the rows read, which settle what counts as unusual.
-    const quick = rows * (read + cost * QUICK_SECONDS);
-    const sample = calibration * (read + cost * QUICK_SECONDS);
-    this.set({ ask: { fits, quick, whole: canWhole ? sample + ds.rowCount * (read + cost * WHOLE_SECONDS) : null } });
+    const quickPerRow = read + QUICK_SECONDS.row + cost * QUICK_SECONDS.value;
+    const quick = rows * quickPerRow;
+    const whole = calibration * quickPerRow + ds.rowCount * (read + WHOLE_SECONDS.row + cost * WHOLE_SECONDS.value);
+    this.set({ ask: { fits, quick, whole: canWhole ? whole : null } });
   }
 
   /** Go ahead with the check asked about: the rows that fit at once, or every row after them. */
