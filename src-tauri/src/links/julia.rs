@@ -4,8 +4,7 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-use super::python::{path_argument, Env};
-use super::{balanced, line_of, split_args, Access, FileRef};
+use super::{Access, FileRef};
 
 use Access::{Read, Write};
 
@@ -36,10 +35,7 @@ const PATH_KEYWORDS: &[&str] = &["file", "path", "filename"];
 
 fn call_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        let names: Vec<String> = RULES.iter().map(|r| regex::escape(r.0)).collect();
-        Regex::new(&format!(r"(?:^|[^A-Za-z0-9_.])({})\s*\(", names.join("|"))).unwrap()
-    })
+    RE.get_or_init(|| super::call_regex(RULES))
 }
 
 fn assignment_re() -> &'static Regex {
@@ -87,35 +83,7 @@ pub fn extract(src: &str) -> Vec<FileRef> {
 }
 
 pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
-    let src = prepare(src);
-    let mut env = Env::new(machine);
-    let mut assignments: Vec<(usize, String, String)> = assignment_re()
-        .captures_iter(&src)
-        .map(|c| (c.get(0).unwrap().start(), c[1].to_string(), c[2].trim().to_string()))
-        .collect();
-    assignments.reverse();
-
-    let mut out = Vec::new();
-    for m in call_re().captures_iter(&src) {
-        let name = m.get(1).unwrap();
-        while assignments.last().is_some_and(|(at, _, _)| *at < name.start()) {
-            let (_, var, expr) = assignments.pop().unwrap();
-            if let Some((v, false)) = env.eval(&expr) {
-                env.vars.insert(var, v);
-            }
-        }
-        let open = m.get(0).unwrap().end() - 1;
-        let Some(inner) = balanced(&src, open) else { continue };
-        let args = split_args(inner);
-        let (_, access, position) = RULES.iter().find(|r| r.0 == name.as_str()).unwrap();
-        let Some(arg) = path_argument(&args, *position, PATH_KEYWORDS) else { continue };
-        let Some((target, partial)) = env.eval(&arg) else { continue };
-        if partial && target.starts_with('{') && !target.contains(['/', '\\', '.']) {
-            continue;
-        }
-        out.push(FileRef { access: *access, line: line_of(&src, name.start()), target, base: None, partial });
-    }
-    out
+    super::extract_calls(&prepare(src), machine, RULES, PATH_KEYWORDS, call_re(), assignment_re())
 }
 
 #[cfg(test)]

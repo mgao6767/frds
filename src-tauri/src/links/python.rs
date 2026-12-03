@@ -441,37 +441,13 @@ fn call_re() -> &'static Regex {
     })
 }
 
-/// Remove `#` comments, keeping string contents and line numbers.
-fn strip_comments(src: &str) -> String {
-    let mut out = String::with_capacity(src.len());
-    for line in src.lines() {
-        let mut quote: Option<char> = None;
-        let mut end = line.len();
-        for (i, c) in line.char_indices() {
-            match quote {
-                Some(q) if c == q => quote = None,
-                Some(_) => {}
-                None if c == '"' || c == '\'' => quote = Some(c),
-                None if c == '#' => {
-                    end = i;
-                    break;
-                }
-                None => {}
-            }
-        }
-        out.push_str(&line[..end]);
-        out.push('\n');
-    }
-    out
-}
-
 #[cfg(test)]
 pub fn extract(src: &str) -> Vec<FileRef> {
     extract_on(src, None)
 }
 
 pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
-    let src = strip_comments(src);
+    let src = super::strip_hash_comments(src);
     let mut env = Env::new(machine);
     let branches = branches(&src, &env);
     // Assignments are applied in order, so a later call sees earlier values.

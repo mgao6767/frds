@@ -382,6 +382,70 @@ pub(crate) fn line_of(s: &str, byte: usize) -> u32 {
     s[..byte].bytes().filter(|&b| b == b'\n').count() as u32 + 1
 }
 
+/// Remove `#` comments, keeping string contents and line numbers (Python, R).
+pub(crate) fn strip_hash_comments(src: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    for line in src.lines() {
+        let mut quote: Option<char> = None;
+        let mut end = line.len();
+        for (i, c) in line.char_indices() {
+            match quote {
+                Some(q) if c == q => quote = None,
+                Some(_) => {}
+                None if c == '"' || c == '\'' => quote = Some(c),
+                None if c == '#' => {
+                    end = i;
+                    break;
+                }
+                None => {}
+            }
+        }
+        out.push_str(&line[..end]);
+        out.push('\n');
+    }
+    out
+}
+
+/// What a rule of calls says: a function's name, whether it reads or writes, and the position
+/// of the path among its positional arguments.
+pub(crate) type CallRule = (&'static str, Access, usize);
+
+/// A pattern finding a call of any of the functions named.
+pub(crate) fn call_regex(rules: &[CallRule]) -> regex::Regex {
+    let names: Vec<String> = rules.iter().map(|r| regex::escape(r.0)).collect();
+    regex::Regex::new(&format!(r"(?:^|[^A-Za-z0-9_.])({})\s*\(", names.join("|"))).unwrap()
+}
+
+/// The files a script names in calls of the functions in `rules`, following its assignments in
+/// order, so a later call sees earlier values (Julia, R). `src` has its comments removed already.
+pub(crate) fn extract_calls(src: &str, machine: Option<&Machine>, rules: &[CallRule], keywords: &[&str], calls: &regex::Regex, assignment: &regex::Regex) -> Vec<FileRef> {
+    let mut env = python::Env::new(machine);
+    let mut assignments: Vec<(usize, String, String)> = assignment.captures_iter(src).map(|c| (c.get(0).unwrap().start(), c[1].to_string(), c[2].trim().to_string())).collect();
+    assignments.reverse();
+
+    let mut out = Vec::new();
+    for m in calls.captures_iter(src) {
+        let name = m.get(1).unwrap();
+        while assignments.last().is_some_and(|(at, _, _)| *at < name.start()) {
+            let (_, var, expr) = assignments.pop().unwrap();
+            if let Some((v, false)) = env.eval(&expr) {
+                env.vars.insert(var, v);
+            }
+        }
+        let open = m.get(0).unwrap().end() - 1;
+        let Some(inner) = balanced(src, open) else { continue };
+        let args = split_args(inner);
+        let (_, access, position) = rules.iter().find(|r| r.0 == name.as_str()).unwrap();
+        let Some(arg) = python::path_argument(&args, *position, keywords) else { continue };
+        let Some((target, partial)) = env.eval(&arg) else { continue };
+        if partial && target.starts_with('{') && !target.contains(['/', '\\', '.']) {
+            continue;
+        }
+        out.push(FileRef { access: *access, line: line_of(src, name.start()), target, base: None, partial });
+    }
+    out
+}
+
 /// Join path parts the way `os.path.join` and `file.path` do.
 pub(crate) fn join_parts(parts: &[String]) -> String {
     let mut out = String::new();
