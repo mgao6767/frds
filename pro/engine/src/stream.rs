@@ -1418,7 +1418,7 @@ impl Stream {
         }
         analysis.by_group = by_group;
         let sums: HashMap<String, (f64, f64, usize)> = self.total.numbers.iter().map(|(k, s)| (k.clone(), (s.sum, s.squares, s.finite))).collect();
-        let mut out = finish(analysis, bounds_together(issues), times, &sums);
+        let mut out = finish(analysis, bounds_together(issues), times, &sums, sh.plan.shape.moments());
         for i in out.issues.iter_mut().filter(|i| i.kind == "rows") {
             i.p.insert("scope".into(), Value::String("sample".into()));
         }

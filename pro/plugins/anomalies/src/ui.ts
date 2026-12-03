@@ -426,6 +426,8 @@ export function formatTime(v: number, dtype: string, freq: Shape["frequency"], l
     return freq === "month" || freq === "quarter" ? d.slice(0, 7) : freq === "year" ? d.slice(0, 4) : d.slice(0, 10);
   }
   if (/^TIMESTAMP/i.test(dtype)) return new Date(v * 1000).toISOString().slice(0, 10);
+  // Years and period numbers as written: 2005, not 2,005.
+  if (Number.isInteger(v)) return String(v);
   return format(v, dtype, locale);
 }
 
@@ -639,7 +641,7 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
     case "repeated-keys":
       return i.weight === 1 ? say.keyShared(`${Math.round(p.share * 100)}%`, vns(p.key as string[])) : say.repeatedKeys(n(p.sets), vns(p.key as string[]), n(i.count));
     case "repeated-rows":
-      return say.repeatedRows(n(i.count), n(p.sets));
+      return say.repeatedRows(n(i.count), n(p.sets)) + (p.events ? ` ${say.copiesAtOneMoment}` : "");
     case "order":
       return say.order(n(i.count), rulesText(p.rules as [string, string][], say), n(p.compared));
     case "carried-forward":

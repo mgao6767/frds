@@ -156,6 +156,14 @@ pub struct Shape {
     pub within: Vec<String>,
 }
 
+impl Shape {
+    /// For rows at irregular times, the share of rows sharing their moment with another (as the
+    /// fewest columns tried counted it); None for other kinds of data.
+    pub fn moments(&self) -> Option<f64> {
+        (self.kind == Kind::Events).then(|| self.key_repeats as f64 / self.rows.max(1) as f64)
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Plan {
     pub roles: Vec<Planned>,
@@ -411,7 +419,17 @@ pub fn shape_of(columns: &[Column], planned: &[Planned], n: usize) -> Shape {
 
     // Entity: an identifier whose values repeat on several rows each.
     let ids: Vec<&Planned> = planned.iter().filter(|p| p.role == Role::Id).collect();
-    let entity = guess_group(&ids.iter().map(|p| (p.name.clone(), as_codes(by[p.name.as_str()]))).collect::<Vec<_>>());
+    let mut entity = guess_group(&ids.iter().map(|p| (p.name.clone(), as_codes(by[p.name.as_str()]))).collect::<Vec<_>>());
+    // Rows at times with no identifier (trades by symbol, visits by site): a category of
+    // many values, each on many rows, stands for the entity.
+    if entity.is_none() && time.is_some() {
+        // The category of most values, each on ten rows or more of those read.
+        entity = planned
+            .iter()
+            .filter(|p| p.role == Role::Category && p.distinct >= 5 && n as f64 >= p.distinct as f64 * 10.0)
+            .max_by_key(|p| p.distinct)
+            .map(|p| p.name.clone());
+    }
 
     // The fewest columns that pick out one row, trying the likely ones first.
     let mut tries: Vec<Vec<String>> = Vec::new();
@@ -445,7 +463,8 @@ pub fn shape_of(columns: &[Column], planned: &[Planned], n: usize) -> Shape {
         // Add codes and categories to the best start until rows are picked out.
         let extra: Vec<String> = planned
             .iter()
-            .filter(|p| matches!(p.role, Role::Code | Role::Category | Role::Time) && Some(&p.name) != entity.as_ref() && Some(&p.name) != time.as_ref())
+            // Other identifiers too: a firm's segments by their own number, nested under it.
+            .filter(|p| matches!(p.role, Role::Code | Role::Category | Role::Time | Role::Id) && Some(&p.name) != entity.as_ref() && Some(&p.name) != time.as_ref())
             .map(|p| p.name.clone())
             .collect();
         let mut base: Vec<String> = match (&entity, &time) {

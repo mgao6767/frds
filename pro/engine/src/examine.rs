@@ -406,7 +406,15 @@ fn together(issues: Vec<Issue>, values: &[ValueFinding]) -> Vec<Issue> {
 /// Everything, for the window: the analysis cut short, and issues counted on the full lists.
 /// `sums`: each column's sum and count of finite values (codes for missing set aside), to tell
 /// how far an issue's values move the column's mean.
-pub fn finish(mut a: Analysis, column_issues: Vec<Issue>, times: &HashSet<String>, sums: &HashMap<String, (f64, f64, usize)>) -> Examined {
+/// `events`: for rows at irregular times (trades, visits), which have no key, the share of rows sharing
+/// their moment with another (as the plan counted it): where rows alike at one moment may be real.
+pub fn finish(mut a: Analysis, column_issues: Vec<Issue>, times: &HashSet<String>, sums: &HashMap<String, (f64, f64, usize)>, events: Option<f64>) -> Examined {
+    // Rows at one moment, many more than the copies among them: copies may be real (several fills
+    // of an order); else copies stand out, as rows entered twice.
+    let crowded_moments = events.zip(a.repeated_rows.as_ref()).is_some_and(|(share, r)| share >= 3.0 * r.rows as f64 / a.rows.max(1) as f64);
+    if events.is_some() {
+        a.repeated_keys = None;
+    }
     // Values held at a bound are told as that, not as values out of place too.
     let pairs: Vec<(String, f64)> = column_issues
         .iter()
@@ -466,7 +474,7 @@ pub fn finish(mut a: Analysis, column_issues: Vec<Issue>, times: &HashSet<String
         issues.push(i);
     }
     if let Some(r) = a.repeated_rows.as_ref().filter(|r| r.sets > 0) {
-        let mut i = Issue::new("repeated-rows", 3, None, r.rows, r.examples.iter().flatten().take(50).copied().collect(), json!({ "sets": r.sets }));
+        let mut i = Issue::new("repeated-rows", if crowded_moments { 2 } else { 3 }, None, r.rows, r.examples.iter().flatten().take(50).copied().collect(), json!({ "sets": r.sets, "events": crowded_moments }));
         i.drill = Some(json!({ "tab": "repeats" }));
         issues.push(i);
     }
@@ -497,7 +505,7 @@ pub fn examine_all(d: &Data, plan: &Plan, s: &Settings) -> Examined {
         .map(|(n, v)| (n.clone(), v.iter().filter(|x| x.is_finite()).fold((0.0, 0.0, 0), |(s, s2, k), &x| (s + x, s2 + x * x, k + 1))))
         .collect();
     let done = analyse_observations(first.internal, &inputs, &s.options);
-    let mut e = finish(done.a, first.issues, &times_of(plan), &sums);
+    let mut e = finish(done.a, first.issues, &times_of(plan), &sums, plan.shape.moments());
     e.calib = calib;
     e.rules = rules;
     e.candidates = candidates;

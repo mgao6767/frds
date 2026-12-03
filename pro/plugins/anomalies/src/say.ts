@@ -68,6 +68,8 @@ export interface Say {
   repeatedKeys(sets: string, key: string, rows: string): string;
   keyShared(share: string, key: string): string;
   repeatedRows(rows: string, sets: string): string;
+  /** After copies among rows at irregular times, where many rows share a moment. */
+  copiesAtOneMoment: string;
   /** Rows breaking an order between columns that holds in every other row. */
   order(count: string, rules: string, compared: string): string;
   /** A rule between columns, lower then upper. */
@@ -224,6 +226,7 @@ const en: Say = {
   repeatedKeys: (sets, key, rows) => `${sets} ${key} combination${s(sets)} appear${sets === "1" ? "s" : ""} more than once (${rows} rows).`,
   keyShared: (sh, key) => `${sh} of rows share their ${key} with another row: is a column missing from the key?`,
   repeatedRows: (rows, sets) => `${rows} rows are exact copies of another (${sets} set${s(sets)}).`,
+  copiesAtOneMoment: "Many rows here share their moment, so some alike may be real, such as several fills of one order.",
   order: (c, rules, of) => `${c} row${s(c)} break${c === "1" ? "s" : ""} ${rules}, which holds in every other of the ${of} rows with both values: swapped or mistyped?`,
   rule: (lo, hi) => `${lo} ≤ ${hi}`,
   carriedForward: (c, col, least, runs, longest, ser, ent, f) => {
@@ -404,6 +407,7 @@ const zh: Say = {
   repeatedKeys: (sets, key, rows) => `${sets} 个 ${key} 组合出现不止一次（共 ${rows} 行）。`,
   keyShared: (sh, key) => `${sh} 的行与其他行有相同的 ${key}：键是否缺少某一列？`,
   repeatedRows: (rows, sets) => `${rows} 行与其他行完全相同（${sets} 组）。`,
+  copiesAtOneMoment: "这里许多行发生在同一时刻，因此部分相同的行可能是真实的，例如同一订单的多笔成交。",
   order: (c, rules, of) => `${c} 行违反了 ${rules}，而在其余两值都有的 ${of} 行中这一关系都成立：是否两值颠倒或录入有误？`,
   rule: (lo, hi) => `${lo} ≤ ${hi}`,
   carriedForward: (c, col, least, runs, longest, ser, ent, f) => {

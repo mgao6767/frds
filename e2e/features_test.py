@@ -199,6 +199,21 @@ def main(exe, scratch):
         for k, d in enumerate(reversed(dates)):
             f.write(f"{d},{100 + (k * 37) % 23}\n")
 
+    # Trades by symbol in time order, several in a second, some alike; and firms' segments by year.
+    with open(os.path.join(shared, "trades.csv"), "w") as f:
+        f.write("time,symbol,price,size\n")
+        t = datetime.datetime(2026, 3, 2, 9, 30)
+        for k in range(4000):
+            t += datetime.timedelta(seconds=(k * 7) % 3)
+            s = (k * 13) % 12
+            f.write(f"{t:%Y-%m-%d %H:%M:%S},S{s:02d},{50 + s + ((k * 31) % 7) / 100:.2f},{100 * (1 + (k * 17) % 5)}\n")
+    with open(os.path.join(shared, "segments.csv"), "w") as f:
+        f.write("gvkey,sid,fyear,sales\n")
+        for g in range(120):
+            for s in range(1 + g % 4):
+                for y in range(2005, 2020):
+                    f.write(f"{1000 + g},{s + 1},{y},{(10 + g + s * 3) * (1.05 ** (y - 2005)) * (1 + ((g * 7 + y * 3 + s) % 9 - 4) / 100):.3f}\n")
+
     # A dataset panel from a plugin, installed as a user would.
     shutil.copytree(os.path.join(HERE, "plugins", "test.columns"), os.path.join(data, "plugins", "test.columns"))
 
@@ -856,6 +871,13 @@ def licence(app, demo, pro):
     c("a remembered column the file no longer has does not stop the check", app.wait(f"/of every row/.test({body}.querySelector('.uv-status')?.innerText || '') && !/Could not/.test({body}.innerText)", 30))
     found = every_row("table_copies.csv")
     c("an issue marked fine that has grown is shown again, saying so", any(x.startswith("4 rows are exact copies") for x in found) and app.js(f"[...{body}.querySelectorAll('.uv-issue')].some(li => /more than the 1 marked fine/.test(li.innerText))"))
+    found = every_row("trades.csv")
+    c("trades: no likely error claimed, and no key claimed for rows at irregular times", not app.js(f"!!{body}.querySelector('.uv-issue .uv-dot.w3')") and not any("combination" in x for x in found))
+    c("and the symbol taken for what the rows are of", app.js(f"/12 .?symbol/.test({body}.querySelector('.uv-summary')?.innerText || '')"))
+    found = every_row("segments.csv")
+    c("firms' segments by year: nothing claimed, and years written as years", not app.js(f"!!{body}.querySelector('.uv-issue .uv-dot.w3')") and app.js(f"/over 15 years, 2005 – 2019/.test({body}.querySelector('.uv-summary')?.innerText || '')"))
+    app.js(f"{body}.querySelector('.uv-open').click()")
+    c("and the page says each segment is a series of its own", app.wait(f"/Each .?gvkey.? has several series, one for each .?sid/.test({page}?.innerText || '')", 20))
     found = every_row("mixed_freq.csv")
     c("yearly dates turning quarterly are told, with when", any(re.search(r"datadate steps by year until 2000-03(-31)?, then by quarter", x) for x in found))
     c("and rows written newest first are said not to be in time order", any("not in time order" in x for x in found))

@@ -422,3 +422,56 @@ fn rows_out_of_time_order_are_told() {
     assert_eq!(e.issues.iter().find(|i| i.kind == "out-of-order").map(|i| i.count), Some(49));
     assert!(issues(&monthly(false)).iter().all(|i| i.kind != "out-of-order"));
 }
+
+/// Firms' segments by year: the segment's own number is nested under the firm, and each
+/// segment is a series of its own.
+#[test]
+fn segments_nested_under_firms_are_series_of_their_own() {
+    let mut r = Rng(7);
+    let (mut gv, mut seg, mut yr, mut sales) = (vec![], vec![], vec![], vec![]);
+    for f in 0..300 {
+        for s in 0..1 + f % 4 {
+            let base = 10.0 + r.next() * 1000.0;
+            for y in 2000..2015 {
+                gv.push(1000.0 + f as f64);
+                seg.push(s as f64 + 1.0);
+                yr.push(y as f64);
+                sales.push(base * (1.0 + 0.05 * (y - 2000) as f64) * (1.0 + 0.1 * (r.next() - 0.5)));
+            }
+        }
+    }
+    let d = Data { rows: sales.len(), columns: vec![num("gvkey", "BIGINT", gv), num("sid", "BIGINT", seg), num("fyear", "BIGINT", yr), num("sales", "DOUBLE", sales)] };
+    let plan = plan_of(&d);
+    assert_eq!((plan.shape.kind, plan.shape.within.clone()), (frds_pro_engine::plan::Kind::Panel, vec!["gvkey".to_string(), "sid".to_string()]));
+    assert!(issues(&d).iter().all(|i| i.weight < 3));
+}
+
+/// Trades by symbol, many in one second: the symbol stands for the entity, no key is
+/// claimed, and trades alike at one moment are worth checking, not called errors, at
+/// once or over every row of a file sorted by time.
+#[test]
+fn trades_alike_at_one_moment_are_not_called_errors() {
+    let mut r = Rng(7);
+    let (mut ts, mut tk, mut px, mut sz) = (vec![], vec![], vec![], vec![]);
+    let mut t = 1.7e9;
+    let mut p = [50.0; 20];
+    for _ in 0..40_000 {
+        t += (r.next() * 3.0).floor();
+        let k = (r.next() * 20.0) as usize;
+        p[k] *= 1.0 + 0.0005 * (r.next() - 0.5);
+        ts.push(t);
+        tk.push(Some(format!("T{k:02}")));
+        px.push((p[k] * 100.0).round() / 100.0);
+        sz.push((100.0 * (1.0 / (r.next() + 0.01)).floor()).min(100_000.0));
+    }
+    let d = Data { rows: ts.len(), columns: vec![num("time", "TIMESTAMP", ts), text("symbol", tk), num("price", "DOUBLE", px), num("size", "DOUBLE", sz)] };
+    let plan = plan_of(&d);
+    assert_eq!(plan.shape.entity.as_deref(), Some("symbol"));
+    let s = Settings { options: Options { within: plan.shape.within.clone(), time: plan.shape.time.clone(), level: Some(Level::Balanced), pairs: true, ..Default::default() }, exclude: vec![], sampled: false, whole_rows: true };
+    let (whole, e) = streamed(&d, &s);
+    for (what, x) in [("at once", &whole), ("every row", &e)] {
+        let said: Vec<_> = x.issues.iter().map(|i| (i.kind, i.weight, i.count)).collect();
+        assert!(x.issues.iter().all(|i| i.weight < 3 && i.kind != "repeated-keys"), "{what}: {said:?}");
+        assert!(x.issues.iter().any(|i| i.kind == "repeated-rows"), "{what}: {said:?}");
+    }
+}
