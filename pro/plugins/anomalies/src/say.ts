@@ -33,6 +33,7 @@ export interface Say {
   mostlyMissing(column: string, share: string): string;
   thinPeriods(list: string, entity: string, freq: Frequency): string;
   rowsOf(period: string, rows: string, of: string): string;
+  fine: { lead(items: string[]): string; oneRowPer(key: string): string; noCopies: string; noCodes: string; onScale: string; textConsistent: string; datesInRange: string; noDuplicateColumns: string };
   gaps(entities: string, of: string, entity: string, count: string, freq: Frequency): string;
   levelShift(column: string, from: string, ratio: string, units: boolean): string;
   valuesSign(count: string, column: string): string;
@@ -110,6 +111,16 @@ const en: Say = {
   mostlyMissing: (col, sh) => `${col} is missing in ${sh} of rows.`,
   thinPeriods: (list, ent, f) => `Some ${freqEn[f][1]} have far fewer rows than the ${pl(ent)} present then: ${list}.`,
   rowsOf: (x, k, of) => `${x} (${k} of ${of})`,
+  fine: {
+    lead: (items) => `Checked and in order: ${items.join("; ")}.`,
+    oneRowPer: (k) => `one row per ${k}`,
+    noCopies: "no copied rows",
+    noCodes: "no codes standing for missing",
+    onScale: "coded answers within their scales",
+    textConsistent: "text written consistently",
+    datesInRange: "dates in a plausible range",
+    noDuplicateColumns: "no column a copy of another",
+  },
   gaps: (e, of, ent, c, f) => `${e} of ${of} ${pl(ent)} have ${freqEn[f][1]} missing inside their span: ${c} in all.`,
   levelShift: (col, from, r, units) => `From ${from}, ${col} is about ${r}${r.startsWith("1/") ? " of" : ""} what it was before${units ? ": a change of units?" : "."}`,
   valuesSign: (c, col) => `${c} negative value${s(c)} in ${col}, which is almost never negative.`,
@@ -187,6 +198,16 @@ const zh: Say = {
   mostlyMissing: (col, sh) => `${col} 在 ${sh} 的行中缺失。`,
   thinPeriods: (list, ent, f) => `有些${freqZh[f][1].replace(/^个/, "")}的行数远少于当时存在的 ${ent} 数：${list}。`,
   rowsOf: (x, k, of) => `${x}（${k} / ${of}）`,
+  fine: {
+    lead: (items) => `已检查且无问题：${items.join("；")}。`,
+    oneRowPer: (k) => `每个 ${k} 仅一行`,
+    noCopies: "没有重复的行",
+    noCodes: "没有代表缺失的代码",
+    onScale: "编码答案都在量表范围内",
+    textConsistent: "文本写法一致",
+    datesInRange: "日期都在合理范围内",
+    noDuplicateColumns: "没有与其他列完全相同的列",
+  },
   gaps: (e, of, ent, c, f) => `${of} 个 ${ent} 中有 ${e} 个在其时间范围内缺少某些${freqZh[f][1].replace(/^个/, "")}，共 ${c} 个。`,
   levelShift: (col, from, r, units) => `自 ${from} 起，${col} 约为之前的 ${r}${units ? "：是否单位有变？" : "。"}`,
   valuesSign: (c, col) => `${col} 中有 ${c} 个负值，而该列几乎从不为负。`,

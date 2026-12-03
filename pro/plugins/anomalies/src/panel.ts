@@ -3,7 +3,7 @@
 
 import type { DatasetContext, ViewerHandle } from "../../../../src/plugins/types.ts";
 import { session, type State } from "./session.ts";
-import { CSS, ISSUE_CSS, describe, format, groupName, h, issueList, observationWhat, reasonText, statusText, strengthTag, valueStrength } from "./ui.ts";
+import { CSS, ISSUE_CSS, describe, fineText, format, groupName, h, issueList, observationWhat, reasonText, statusText, strengthTag, valueStrength } from "./ui.ts";
 import { say as sayFor } from "./say.ts";
 import { words } from "./words.ts";
 
@@ -30,10 +30,11 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
     const set = st.settings;
     const g = a?.grouping?.groups ? groupName(set) : null;
     const lines = describe(st, say, ctx.locale);
+    const fine = fineText(st, say);
     const head = h(
       "div",
       { class: "uv-head" },
-      lines.length ? h("div", { class: "uv-summary" }, h("div", null, lines[0])) : null,
+      lines.length ? h("div", { class: "uv-summary" }, h("div", null, lines[0]), fine ? h("div", { class: "uv-fine" }, fine) : null) : null,
       h("div", { class: "uv-status", role: "status" }, statusText(st, w)),
     );
     const parts: Node[] = [head];

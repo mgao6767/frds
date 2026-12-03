@@ -392,6 +392,29 @@ export function describe(s: State, say: Say, locale: string): string[] {
   return out.filter(Boolean);
 }
 
+/**
+ * What was checked and found in order, so a short list of issues reads as a
+ * file looked at closely, not as a check that found little to say.
+ */
+export function fineText(s: State, say: Say): string | null {
+  const a = s.analysis;
+  const p = s.plan;
+  if (!a || !p || s.phase === "error") return null;
+  const kinds = new Set(a.issues.map((i) => i.kind));
+  const roleOf = new Map(p.roles.map((r) => [r.name, r.role]));
+  const used = (r: string) => a.checked.some((c) => roleOf.get(c) === r) || p.roles.some((x) => x.role === r && !s.settings.exclude.includes(x.name));
+  const out: string[] = [];
+  if (a.repeatedKeys && a.repeatedKeys.sets === 0 && a.repeatedKeys.key.length) out.push(say.fine.oneRowPer(a.repeatedKeys.key.join(" × ")));
+  if (a.repeatedRows && a.repeatedRows.sets === 0) out.push(say.fine.noCopies);
+  if (used("measure") && !kinds.has("missing-code")) out.push(say.fine.noCodes);
+  if (used("code") && !kinds.has("off-scale")) out.push(say.fine.onScale);
+  if ((used("category") || used("text")) && !kinds.has("text-variants") && !kinds.has("misspelt")) out.push(say.fine.textConsistent);
+  const timeType = p.roles.find((r) => r.name === p.shape.time)?.dtype ?? "";
+  if (p.shape.time && /DATE|TIME/i.test(timeType) && !kinds.has("placeholder-date") && !a.issues.some((i) => i.kind === "values" && i.column === p.shape.time)) out.push(say.fine.datesInRange);
+  if (!kinds.has("identical") && a.checked.length > 1) out.push(say.fine.noDuplicateColumns);
+  return out.length ? say.fine.lead(out) : null;
+}
+
 /** Text in quotes, with spaces at either end made visible. */
 const quote = (x: string) => `“${x.replace(/^ +| +$/g, (m) => "␣".repeat(m.length))}”`;
 
@@ -586,6 +609,8 @@ export const ISSUE_CSS = `
 .uv .uv-summary { display: grid; gap: 2px; line-height: 1.45; }
 .uv .uv-summary .lead { font-size: 15px; color: var(--fg); }
 .uv .uv-summary .more { color: var(--muted); }
+.uv .uv-fine { color: var(--muted); line-height: 1.45; padding-left: 1.3em; text-indent: -1.3em; }
+.uv .uv-fine::before { content: "✓"; color: var(--uv-ok); font-weight: 600; display: inline-block; width: 1.3em; text-indent: 0; }
 .uv .uv-issues { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .uv .uv-issue { border-radius: 8px; background: var(--uv-card); border: 1px solid transparent; }
 .uv .uv-issue.open { border-color: var(--border); background: var(--bg); }

@@ -10,6 +10,7 @@ import {
   CSS,
   ISSUE_CSS,
   describe,
+  fineText,
   format,
   groupName,
   h,
@@ -87,12 +88,13 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
   const build = (st: State): Node[] => {
     const a = st.analysis;
     const lines = describe(st, say, ctx.locale);
+    const fine = fineText(st, say);
     const out: Node[] = [
       h(
         "div",
         { class: "uv-top" },
         h("h1", null, w.title, h("span", { class: "uv-muted" }, ctx.dataset.name)),
-        lines.length ? h("div", { class: "uv-summary" }, h("div", { class: "lead" }, lines[0]), lines.length > 1 ? h("div", { class: "more" }, lines.slice(1).join(" ")) : null) : null,
+        lines.length ? h("div", { class: "uv-summary" }, h("div", { class: "lead" }, lines[0]), lines.length > 1 ? h("div", { class: "more" }, lines.slice(1).join(" ")) : null, fine ? h("div", { class: "uv-fine" }, fine) : null) : null,
         h(
           "div",
           { class: "uv-status-line" },
