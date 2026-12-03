@@ -285,7 +285,7 @@ pub fn value_issues(values: &[ValueFinding], times: &HashSet<String>) -> Vec<Iss
             Some(&column),
             fs.len(),
             fs.iter().take(50).map(|f| f.finding.row).collect(),
-            json!({ "reason": kind, "ratios": ratios, "other": other, "top": fs[0], "flagged": fs.iter().map(|f| f.finding.value).filter(|x| x.is_finite()).sum::<f64>(), "flaggedSquares": fs.iter().map(|f| f.finding.value).filter(|x| x.is_finite()).map(|x| x * x).sum::<f64>(), "series": fs.iter().filter(|f| f.group >= 0).map(|f| f.group).collect::<HashSet<i64>>().len() }),
+            json!({ "reason": kind, "ratios": ratios, "other": other, "top": fs[0], "flagged": fs.iter().map(|f| f.finding.value).filter(|x| x.is_finite()).sum::<f64>(), "flaggedSquares": fs.iter().map(|f| f.finding.value).filter(|x| x.is_finite()).map(|x| x * x).sum::<f64>(), "series": fs.iter().filter(|f| f.group >= 0).map(|f| f.group).collect::<HashSet<i64>>().len(), "periods": fs.iter().filter(|f| f.time.is_finite()).map(|f| f.time.to_bits()).collect::<HashSet<u64>>().len() }),
         );
         if kind == "sign" {
             issue = issue.when(format!("{} < 0", q(&column)));

@@ -752,6 +752,7 @@ def licence(app, demo, pro):
     app.wait(f"/of every row/.test({body}?.querySelector('.uv-status')?.innerText || '')", 60)
     contract_issues = app.js(f"[...{body}.querySelectorAll('.uv-issue')].map(li => li.innerText)") or []
     c("contracts: the stretch in other units is found in its own contract", any("in spread" in x and "100×" in x and x.startswith("8 values") for x in contract_issues))
+    c("told with where they are: one contract, eight days", any("in spread" in x and "100×" in x and "All in one series, over 8 days" in x for x in contract_issues))
     c("and the dearer tier is not taken for a change of units", sum("change of units" in x for x in contract_issues) == 1)
     shots = os.environ.get("FRDS_E2E_SHOTS")
     if shots:

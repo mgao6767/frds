@@ -93,8 +93,8 @@ export interface Say {
   outOfOrder(count: string, column: string, group: string | null): string;
   /** A frequency as a noun phrase after "by": "year", "quarter". */
   stepNames: Record<string, string>;
-  /** How many series an issue's values are in. */
-  inSeries(k: string, group: string): string;
+  /** How many series an issue's values are in, and over how many periods. */
+  spreadOver(series: string | null, group: string | null, periods: string | null, freq: Frequency): string;
   /** What changed since the file was last checked the same way. */
   since(date: string, parts: string[]): string;
   sameAsBefore(date: string): string;
@@ -281,7 +281,12 @@ const en: Say = {
   frequencyChange: (col, a, b, from) => `${col} steps by ${a} until ${from}, then by ${b}: two frequencies in one file, so periods are not alike before and after.`,
   outOfOrder: (c, col, g) => `${c} row${s(c)} ${c === "1" ? "has" : "have"} a ${col} earlier than the row before${g ? ` in the same ${g}` : ""}: the rows are not in time order.`,
   stepNames: { day: "day", week: "week", month: "month", quarter: "quarter", year: "year" },
-  inSeries: (k, g) => (k === "1" ? `All in one ${g}.` : `In ${k} ${pl(g, k)}.`),
+  spreadOver: (k, g, p, f) => {
+    const per = p === null ? "" : p === "1" ? `in one ${freqEn[f][1].replace(/s$/, "")}` : `over ${p} ${freqEn[f][1]}`;
+    const where = k === null || g === null ? "" : k === "1" ? `all in one ${g}` : `in ${k} ${pl(g, k)}`;
+    const text = [where, per].filter(Boolean).join(", ");
+    return text ? `${text[0].toUpperCase()}${text.slice(1)}.` : "";
+  },
   crowdedPeriods: (list, ent, f) => `Some ${freqEn[f][1]} have far more rows than usual for the ${pl(ent)} present then, as if rows were added twice or stamped with the wrong ${freqEn[f][1].replace(/s$/, "")}: ${list}.`,
   notChecked: {
     lead: (items) => `Not checked: ${items.join("; ")}.`,
@@ -460,7 +465,13 @@ const zh: Say = {
   frequencyChange: (col, a, b, from) => `${col} 在 ${from} 之前按${a}递进，之后按${b}：同一文件中有两种频率，前后的时期并不相同。`,
   outOfOrder: (c, col, g) => `${c} 行的 ${col} 早于${g ? `同一 ${g} 的` : ""}上一行：行未按时间排序。`,
   stepNames: { day: "日", week: "周", month: "月", quarter: "季度", year: "年" },
-  inSeries: (k, g) => (k === "1" ? `全部在同一个 ${g} 中。` : `分布在 ${k} 个 ${g} 中。`),
+  spreadOver: (k, g, p, f) => {
+    const one = freqZh[f][1].replace(/^个/, "");
+    const per = p === null ? "" : p === "1" ? `集中在同一${one}` : `跨 ${p} ${freqZh[f][1]}`;
+    const where = k === null || g === null ? "" : k === "1" ? `全部在同一个 ${g} 中` : `分布在 ${k} 个 ${g} 中`;
+    const text = [where, per].filter(Boolean).join("，");
+    return text ? `${text}。` : "";
+  },
   crowdedPeriods: (list, ent, f) => `有些${freqZh[f][1].replace(/^个/, "")}的行数远多于当时 ${ent} 数通常对应的行数，似乎有行被重复加入或标错了时期：${list}。`,
   notChecked: {
     lead: (items) => `未检查：${items.join("；")}。`,

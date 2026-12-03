@@ -97,6 +97,9 @@ pub struct ValueFinding {
     pub finding: Finding,
     /// The row's group, as an index into `groups`, or -1.
     pub group: i64,
+    /// The row's time, if there is a time column (NaN otherwise): to count the periods an issue touches.
+    #[serde(skip)]
+    pub time: f64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -382,7 +385,8 @@ pub fn analyse_values(columns: &[Input], keys: &[KeyColumn], opts: &Options) -> 
         .filter(|f| f.score > cut)
         .map(|f| {
             let group = codes.as_ref().map_or(-1, |c| if c[f.row].is_nan() { -1 } else { c[f.row] as i64 });
-            ValueFinding { finding: f, group }
+            let at = time.map_or(f64::NAN, |t| t[f.row]);
+            ValueFinding { finding: f, group, time: at }
         })
         .collect();
     values.sort_by(|a, b| b.finding.score.total_cmp(&a.finding.score));

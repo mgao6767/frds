@@ -325,6 +325,8 @@ fn an_issue_says_how_far_its_values_move_the_mean() {
     let mean = i.p["mean"].as_array().expect("the mean with and without");
     let (with, without) = (mean[0].as_f64().unwrap(), mean[1].as_f64().unwrap());
     assert!(with > without * 2.0 && (without - 15.4).abs() < 1.0, "{with} {without}");
+    // Where they are: one firm, eight months.
+    assert_eq!((i.p["series"].as_u64(), i.p["periods"].as_u64()), (Some(1), Some(8)));
     let sd = i.p["sd"].as_array().expect("the spread with and without");
     assert!(sd[0].as_f64().unwrap() > sd[1].as_f64().unwrap() * 10.0, "{sd:?}");
 }

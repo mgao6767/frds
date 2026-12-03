@@ -633,7 +633,12 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
       const sd = p.sd as [number, number] | undefined;
       const r3 = (x: number) => v(Number(x.toPrecision(3)));
       // Where they are: in how many series, when more than one value.
-      const where = g && i.count > 1 && Number(p.series) > 0 && !(p.columns as string[] | undefined)?.length ? ` ${say.inSeries(n(Number(p.series)), g)}` : "";
+      // Where they are: in how many series and periods, when more than one value of one column.
+      const one = i.count > 1 && !(p.columns as string[] | undefined)?.length;
+      const k = one && g && Number(p.series) > 0 ? n(Number(p.series)) : null;
+      const periods = one && freq && freq !== "irregular" && Number(p.periods) > 0 && s.columns.find((c) => c.name === raw)?.role !== "time" ? n(Number(p.periods)) : null;
+      const said2 = say.spreadOver(k, k ? g : null, periods, freq ?? "regular");
+      const where = said2 ? ` ${said2}` : "";
       return (mean ? `${said} ${say.meanMoves(col, r3(mean[0]), r3(mean[1]), sd ? [r3(sd[0]), r3(sd[1])] : null)}` : said) + where;
     }
     case "rows":
