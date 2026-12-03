@@ -369,7 +369,8 @@ fn score_column(input: &Input, groups: &Vec<Vec<usize>>, opts: &ScoreOptions, fl
             let (lo, hi) = (quantile(&xs, 0.1), quantile(&xs, 0.9));
             // Sizes, for an entity all one sign; as far out as the 10th and 90th percentiles of a log-normal one with these quartiles.
             let one_sign = xs[0] > 0.0 || xs[xs.len() - 1] < 0.0;
-            let sizes = if one_sign { sorted_finite(xs.iter().map(|x| x.abs())) } else { Vec::new() };
+            // Sizes in order without sorting again: the values themselves, or, all below zero, reversed and turned positive.
+            let sizes = if !one_sign { Vec::new() } else if xs[0] > 0.0 { xs.clone() } else { xs.iter().rev().map(|x| -x).collect() };
             let (rl, rh) = if one_sign {
                 let (sm, q1, q3) = (median(&sizes), quantile(&sizes, 0.25), quantile(&sizes, 0.75));
                 (sm * (q1 / sm).powf(1.9), sm * (q3 / sm).powf(1.9))
