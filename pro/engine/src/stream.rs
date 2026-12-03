@@ -28,7 +28,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use crate::analyse::{analyse_values, Analysis, ByColumn, Level, Options, Repeats, ValueFinding};
+use crate::analyse::{analyse_values, key_text, Analysis, ByColumn, ByGroup, Level, Options, Repeats, ValueFinding};
 use crate::cells::{ColumnCalib, Input, Reason};
 use crate::checks::{at_edge, bounds_together, number_text, off_scale_from, placeholder_issue, placeholder_of, q, text_checks_from, Issue};
 use crate::examine::{examine_values, finish, key_of, Examined, Settings};
@@ -340,6 +340,10 @@ impl CodeTally {
     }
 }
 
+/// In a series' label made in a batch: before a text's code, and between the parts.
+const CODE: char = '\u{1}';
+const PART: char = '\u{2}';
+
 /// What a batch of rows gave: counts that add up, and findings in the file's rows.
 #[derive(Default)]
 struct Part {
@@ -352,6 +356,8 @@ struct Part {
     dates: IndexMap<String, Tally<u64>>,
     repeated_keys: Option<Repeats>,
     repeated_rows: Option<Repeats>,
+    /// The series (entities) findings are in, by label, with their rows; a finding's `group` is its place here.
+    series: IndexMap<String, usize>,
 }
 
 fn add_repeats(had: Option<Repeats>, r: Repeats) -> Repeats {
@@ -379,7 +385,21 @@ impl Part {
     /// Another part, of later rows, added on.
     fn merge(&mut self, o: Part) {
         self.rows += o.rows;
-        self.findings.extend(o.findings);
+        // The later part's series, numbered among all so far: a series split across batches adds up.
+        let place: Vec<i64> = o
+            .series
+            .into_iter()
+            .map(|(label, rows)| {
+                let e = self.series.entry(label);
+                let k = e.index() as i64;
+                *e.or_insert(0) += rows;
+                k
+            })
+            .collect();
+        self.findings.extend(o.findings.into_iter().map(|mut f| {
+            f.group = if f.group >= 0 { place[f.group as usize] } else { -1 };
+            f
+        }));
         merge_tallies(&mut self.codes, o.codes);
         for (k, n) in o.numbers {
             let s = self.numbers.entry(k).or_default();
@@ -770,13 +790,39 @@ fn take(sh: &Shared, mut b: Batch) -> Part {
         .collect();
     let spikes = contiguous && sh.plan.shape.frequency.is_some_and(|f| f != crate::plan::Frequency::Irregular);
     let a = analyse_values(&inputs, &keys, &Options { within, level: Some(Level::More), spikes, key: None, calib: Some(sh.calib.clone()), pairs: false, ..opts.clone() });
-    for mut f in a.a.values {
+    // Each finding's series by its label, so findings of one series in several batches are counted together.
+    let crate::analyse::Internal { a: found, within: keys_of, first_row, group_codes, .. } = a;
+    let mut rows_in: HashMap<i64, usize> = HashMap::new();
+    for g in group_codes.iter().flatten().filter(|g| !g.is_nan()) {
+        *rows_in.entry(*g as i64).or_insert(0) += 1;
+    }
+    // Text arrives as codes, whose words the main thread holds: a code is kept marked and told in words at the end.
+    let coded: Vec<bool> = keys_of.iter().map(|k| b.columns.iter().any(|c| c.name == k.name && matches!(c.values, Values::Codes(_)))).collect();
+    let mut local: HashMap<i64, i64> = HashMap::new();
+    for mut f in found.values {
         f.finding.row += start;
-        f.group = -1;
+        f.group = if f.group >= 0 && !keys_of.is_empty() {
+            let g = f.group;
+            *local.entry(g).or_insert_with(|| {
+                let row = first_row[g as usize];
+                let label = keys_of
+                    .iter()
+                    .zip(&coded)
+                    .map(|(k, &c)| if c && !k.values[row].is_nan() { format!("{CODE}{}", k.values[row] as u32) } else { key_text(k, row) })
+                    .collect::<Vec<_>>()
+                    .join(&PART.to_string());
+                let k = part.series.len() as i64;
+                part.series.insert(label, rows_in.get(&g).copied().unwrap_or(0));
+                k
+            })
+        } else {
+            -1
+        };
         part.findings.push(f);
     }
+
     if contiguous {
-        if let Some(mut r) = a.a.repeated_keys {
+        if let Some(mut r) = found.repeated_keys {
             for x in r.examples.iter_mut().flatten() {
                 *x += start;
             }
@@ -957,10 +1003,45 @@ impl Stream {
             // Repeats within an entity are counted by `finish`; elsewhere the sample's are among the issues.
             repeated_keys: if sh.cal.contiguous { self.total.repeated_keys.clone() } else { None },
             repeated_rows: if sh.cal.contiguous { self.total.repeated_rows.clone() } else { None },
-            by_column,
             by_group: vec![],
             group_labels: Default::default(),
+            by_column,
         };
+        // Where findings gather, by series, as the whole file has them.
+        let mut analysis = analysis;
+        let mut counts: IndexMap<i64, usize> = IndexMap::new();
+        for f in analysis.values.iter().filter(|f| f.group >= 0) {
+            *counts.entry(f.group).or_insert(0) += 1;
+        }
+        // A series' label in words: each part, a code turned back into its text.
+        let names = &sh.settings.options.within;
+        let words = |l: &str| -> String {
+            l.split(PART)
+                .zip(names)
+                .map(|(p, name)| match p.strip_prefix(CODE) {
+                    Some(c) => self.dicts.get(name).and_then(|d| c.parse::<usize>().ok().and_then(|k| d.labels.get(k))).cloned().unwrap_or_else(|| "—".into()),
+                    None => p.to_string(),
+                })
+                .collect::<Vec<_>>()
+                .join(" · ")
+        };
+        let label = |g: i64| self.total.series.get_index(g as usize).map(|(l, r)| (words(l), *r)).unwrap_or_default();
+        let mut by_group: Vec<ByGroup> = counts
+            .into_iter()
+            .map(|(group, values)| {
+                let (l, rows) = label(group);
+                ByGroup { group, label: l, values, observations: 0, rows }
+            })
+            .collect();
+        by_group.sort_by(|x, y| y.values.cmp(&x.values));
+        by_group.truncate(100);
+        for f in analysis.values.iter().take(2000).filter(|f| f.group >= 0) {
+            analysis.group_labels.entry(f.group).or_insert_with(|| label(f.group).0);
+        }
+        for g in &by_group {
+            analysis.group_labels.insert(g.group, g.label.clone());
+        }
+        analysis.by_group = by_group;
         let mut out = finish(analysis, bounds_together(issues), times);
         for i in out.issues.iter_mut().filter(|i| i.kind == "rows") {
             i.p.insert("scope".into(), Value::String("sample".into()));

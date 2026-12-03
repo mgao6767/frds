@@ -682,6 +682,7 @@ def licence(app, demo, pro):
     c("the page says each contract is its own series", app.wait(f"/has several series, one for each/.test({page}?.innerText || '')", 20))
     c("and offers to copy a summary", app.js(f"!!{page}.querySelector('.uv-copy-summary')"))
     c("with what is only for context folded, closed", app.js(f"[...{page}.querySelectorAll('details.uv-context')].every(d => !d.open)"))
+    c("and where findings gather, by series, after every row", app.wait(f"/T09/.test([...{page}.querySelectorAll('.uv-card')].find(e => /BY SERIES/i.test(e.innerText))?.innerText || '')", 10))
     if shots:
         app.screenshot(os.path.join(shots, "contracts-page.png"))
     app.js("localStorage.removeItem('frds.dataCheck.askAbove')")

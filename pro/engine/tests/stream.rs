@@ -161,3 +161,16 @@ fn contracts_checked_in_chunks_give_what_checking_them_whole_gives() {
     assert_eq!(got, expected);
     assert!(got.iter().any(|x| x == "values|spread|shift|8"), "{got:?}");
 }
+
+#[test]
+fn where_findings_gather_is_told_by_series_after_every_row_too() {
+    let d = contracts();
+    let plan = plan_of(&d);
+    let whole = examine_all(&d, &plan, &settings(&plan));
+    let (parts, _) = streamed(&d, 700, 4, 100_000);
+    let top = |e: &Examined| e.analysis.by_group.first().map(|g| (g.label.clone(), g.rows));
+    assert!(top(&parts).is_some(), "no series after every row");
+    assert_eq!(top(&parts), top(&whole));
+    let f = parts.analysis.values.iter().find(|f| f.group >= 0).unwrap();
+    assert_eq!(parts.analysis.group_labels.get(&f.group).map(String::as_str), top(&whole).as_ref().map(|t| t.0.as_str()));
+}
