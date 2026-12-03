@@ -187,7 +187,10 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
         distinct.sort_by(|a, b| a.total_cmp(b));
         distinct.dedup();
         issues.extend(crate::checks::frequency_change(t.0, t.1, &distinct));
-        issues.extend(crate::checks::out_of_order(t.0, t.2, entity.as_deref(), span));
+        // Order matters where rows follow a series in time (lags, changes), not among events.
+        if matches!(plan.shape.kind, crate::plan::Kind::Panel | crate::plan::Kind::Series) {
+            issues.extend(crate::checks::out_of_order(t.0, t.2, entity.as_deref(), span));
+        }
         // Values held still: in series order, where time steps regularly.
         if plan.shape.frequency.is_some_and(|f| f != crate::plan::Frequency::Irregular) {
             let ids: Option<Vec<u64>> = entity.as_deref().map(|e| e.iter().map(|x| x.to_bits()).collect());

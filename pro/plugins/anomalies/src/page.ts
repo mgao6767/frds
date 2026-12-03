@@ -134,7 +134,10 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
 
   /** What the dataset is and what to look at in it, as plain text to paste in a note or an email. */
   const copySummary = async (st: State, button: HTMLButtonElement) => {
-    const lines = [ctx.dataset.name, ...describe(st, say, ctx.locale), ""];
+    // What the file is, what held and what could not be checked, what changed: as the page says them.
+    const plain = (x: string | null) => (x ? x.replace(/`/g, "") : null);
+    const fine = plain(fineText(st, say));
+    const lines = [ctx.dataset.name, ...describe(st, say, ctx.locale), ...[fine ? `✓ ${fine}` : null, plain(notCheckedText(st, say)), plain(sinceText(st, say, ctx.locale))].filter((x): x is string => !!x), ""];
     for (const k of [3, 2, 1] as const) {
       const of = shownIssues(st).filter((i) => i.weight === k);
       if (!of.length) continue;

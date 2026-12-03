@@ -1312,7 +1312,7 @@ impl Stream {
         });
         // Times running back within a series, over every row; and the dates' own steps.
         if let Some(t) = sh.settings.options.time.as_deref() {
-            if self.total.backwards > 0 {
+            if self.total.backwards > 0 && matches!(sh.plan.shape.kind, crate::plan::Kind::Panel | crate::plan::Kind::Series) {
                 issues.push(Issue::new("out-of-order", 1, Some(t), self.total.backwards, self.total.back_rows.clone(), json!({})));
             }
             if let Some(times) = &self.total.times {

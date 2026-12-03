@@ -1183,19 +1183,28 @@ pub fn frequency_change(name: &str, dtype: &str, times: &[f64]) -> Option<Issue>
     // Business days step by one day, or three over a weekend: both days.
     let steps: Vec<Option<&str>> = times.windows(2).zip(steps).map(|(w, s)| if s.is_none() && (2.5..=3.5).contains(&((w[1] - w[0]) / per_day)) { Some("day") } else { s }).collect();
     let n = steps.len();
-    // The cut where the steps before are mostly one kind and those after mostly another.
+    // The cut where the steps before are mostly one kind and those after mostly another:
+    // running counts of each kind, so one pass over the cuts.
+    const KINDS: [&str; 5] = ["day", "week", "month", "quarter", "year"];
+    let index = |s: &str| KINDS.iter().position(|k| *k == s).unwrap();
+    let mut total = [0usize; 5];
+    for s in steps.iter().flatten() {
+        total[index(s)] += 1;
+    }
+    let mut before_counts = [0usize; 5];
     let mut best: Option<(usize, &str, &str, f64)> = None;
-    for cut in 6..n.saturating_sub(5) {
-        let mode = |s: &[Option<&'static str>]| -> Option<(&'static str, f64)> {
-            let mut c: HashMap<&str, usize> = HashMap::new();
-            for x in s.iter().flatten() {
-                *c.entry(x).or_insert(0) += 1;
-            }
-            c.into_iter().max_by_key(|e| e.1).map(|(k, v)| (k, v as f64 / s.len() as f64))
-        };
-        let (Some((a, fa)), Some((b, fb))) = (mode(&steps[..cut]), mode(&steps[cut..])) else { continue };
+    for cut in 1..n {
+        if let Some(s) = steps[cut - 1] {
+            before_counts[index(s)] += 1;
+        }
+        if cut < 6 || cut + 5 > n {
+            continue;
+        }
+        let (a, ka) = (0..5).map(|k| (k, before_counts[k])).max_by_key(|x| x.1).unwrap();
+        let (b, kb) = (0..5).map(|k| (k, total[k] - before_counts[k])).max_by_key(|x| x.1).unwrap();
+        let (fa, fb) = (ka as f64 / cut as f64, kb as f64 / (n - cut) as f64);
         if a != b && fa >= 0.9 && fb >= 0.9 && best.is_none_or(|x| fa.min(fb) > x.3) {
-            best = Some((cut, a, b, fa.min(fb)));
+            best = Some((cut, KINDS[a], KINDS[b], fa.min(fb)));
         }
     }
     let (cut, before, after, _) = best?;

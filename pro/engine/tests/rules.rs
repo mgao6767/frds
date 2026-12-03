@@ -477,3 +477,67 @@ fn trades_alike_at_one_moment_are_not_called_errors() {
         assert!(x.issues.iter().any(|i| i.kind == "repeated-rows"), "{what}: {said:?}");
     }
 }
+
+/// A region × year panel: the region, a category, is the entity of a panel, not of events.
+/// A survey with respondents by number and an interview date: not grouped by occupation,
+/// and not told its rows are out of date order.
+#[test]
+fn a_category_stands_for_the_entity_only_where_nothing_else_identifies() {
+    let mut r = Rng(71);
+    let regions = ["North", "South", "East", "West", "Central", "Coast", "Hills", "Plains"];
+    let (mut rg, mut yr, mut gdp) = (vec![], vec![], vec![]);
+    for (k, g) in regions.iter().enumerate() {
+        for y in 1990..2020 {
+            rg.push(Some(g.to_string()));
+            yr.push(y as f64);
+            gdp.push((100.0 + k as f64 * 20.0) * 1.03f64.powi(y - 1990) * (1.0 + 0.02 * (r.next() - 0.5)));
+        }
+    }
+    let d = Data { rows: gdp.len(), columns: vec![text("region", rg), num("year", "BIGINT", yr), num("gdp", "DOUBLE", gdp)] };
+    let plan = plan_of(&d);
+    assert_eq!((plan.shape.kind, plan.shape.entity.as_deref()), (frds_pro_engine::plan::Kind::Panel, Some("region")));
+
+    let occ = ["teacher", "nurse", "driver", "clerk", "engineer", "farmer", "cook"];
+    let (mut id, mut dt, mut oc, mut inc) = (vec![], vec![], vec![], vec![]);
+    for i in 0..3000 {
+        id.push(50_000.0 + i as f64);
+        dt.push(19_000.0 + (r.next() * 200.0).floor());
+        oc.push(Some(occ[(r.next() * 7.0) as usize % 7].to_string()));
+        inc.push(20_000.0 + r.next() * 80_000.0);
+    }
+    let d = Data { rows: inc.len(), columns: vec![num("resp_id", "BIGINT", id), num("interview_date", "DATE", dt), text("occupation", oc), num("income", "DOUBLE", inc)] };
+    assert_eq!(plan_of(&d).shape.entity, None);
+    assert!(issues(&d).iter().all(|i| i.kind != "out-of-order"));
+}
+
+/// Trades with an exchange beside the symbol: copies at a crowded moment are still worth checking only.
+#[test]
+fn trades_with_an_exchange_are_not_called_errors_either() {
+    let mut r = Rng(7);
+    let (mut ts, mut tk, mut ex, mut px) = (vec![], vec![], vec![], vec![]);
+    let mut t = 1.7e9;
+    for _ in 0..40_000 {
+        t += (r.next() * 3.0).floor();
+        let k = (r.next() * 20.0) as usize;
+        ts.push(t);
+        tk.push(Some(format!("T{k:02}")));
+        ex.push(Some(["N", "Q", "A", "B", "C"][(r.next() * 5.0) as usize % 5].to_string()));
+        px.push(50.0 + k as f64 + (r.next() * 3.0).floor() / 100.0);
+    }
+    let d = Data { rows: ts.len(), columns: vec![num("time", "TIMESTAMP", ts), text("symbol", tk), text("exchange", ex), num("price", "DOUBLE", px)] };
+    let found = issues(&d);
+    assert!(found.iter().all(|i| i.weight < 3), "{:?}", found.iter().map(|i| (i.kind, i.weight, i.count)).collect::<Vec<_>>());
+}
+
+/// The frequency check in one pass: a daily file of twenty thousand dates and a log of
+/// three hundred thousand distinct seconds take moments.
+#[test]
+fn the_frequency_check_is_quick_on_long_files() {
+    use frds_pro_engine::checks::frequency_change;
+    let days: Vec<f64> = (0..20_000).map(|d| d as f64).collect();
+    let secs: Vec<f64> = (0..300_000).map(|s| 1.7e9 + s as f64 * 2.0).collect();
+    let t = std::time::Instant::now();
+    assert!(frequency_change("date", "DATE", &days).is_none());
+    assert!(frequency_change("time", "TIMESTAMP", &secs).is_none());
+    assert!(t.elapsed().as_secs_f64() < 2.0, "{:?}", t.elapsed());
+}

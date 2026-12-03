@@ -902,6 +902,9 @@ def licence(app, demo, pro):
     app.wait(f"!!{page}?.querySelector('.uv-whole button')", 30)
     app.js(f"{page}.querySelector('.uv-whole button').click()")
     c("fixed in the file and checked again: the order no longer broken is said to be gone", app.wait(f"/Since the last check, on .*1 no longer found \\(an order broken\\)/.test({page}?.innerText || '')", 60))
+    app.js("navigator.clipboard.writeText = async (t) => { window.__copied = t; }")
+    app.js(f"{page}.querySelector('.uv-copy-summary').click()")
+    c("the summary copied keeps what held, what was not checked and what changed", app.wait("/in every row/.test(window.__copied || '') && /Not checked:/.test(window.__copied || '') && /Since the last check/.test(window.__copied || '')", 10))
     if shots:
         app.screenshot(os.path.join(shots, "prices-since.png"))
         s = invoke(app, "get_settings")

@@ -154,13 +154,17 @@ pub struct Shape {
     /// entity holds several things over time (a firm's bonds, a name's CDS
     /// contracts by tier and tenor), the key without its time.
     pub within: Vec<String>,
+    /// For rows at irregular times: how many share their entity and time (or their time, with no
+    /// entity) with another row.
+    #[serde(skip)]
+    pub moment_repeats: usize,
 }
 
 impl Shape {
-    /// For rows at irregular times, the share of rows sharing their moment with another (as the
-    /// fewest columns tried counted it); None for other kinds of data.
+    /// For rows at irregular times, the share of rows sharing their moment (entity and time) with
+    /// another; None for other kinds of data.
     pub fn moments(&self) -> Option<f64> {
-        (self.kind == Kind::Events).then(|| self.key_repeats as f64 / self.rows.max(1) as f64)
+        (self.kind == Kind::Events).then(|| self.moment_repeats as f64 / self.rows.max(1) as f64)
     }
 }
 
@@ -422,7 +426,8 @@ pub fn shape_of(columns: &[Column], planned: &[Planned], n: usize) -> Shape {
     let mut entity = guess_group(&ids.iter().map(|p| (p.name.clone(), as_codes(by[p.name.as_str()]))).collect::<Vec<_>>());
     // Rows at times with no identifier (trades by symbol, visits by site): a category of
     // many values, each on many rows, stands for the entity.
-    if entity.is_none() && time.is_some() {
+    // Only where no column identifies anything: a survey's respondents by number are not grouped by occupation.
+    if entity.is_none() && time.is_some() && ids.is_empty() {
         // The category of most values, each on ten rows or more of those read.
         entity = planned
             .iter()
@@ -605,7 +610,8 @@ pub fn shape_of(columns: &[Column], planned: &[Planned], n: usize) -> Shape {
             }
         }
     }
-    if kind == Kind::Panel && entity.as_ref().is_some_and(|e| role.get(e.as_str()) != Some(&Role::Id)) {
+    // A panel's entity is an identifier, or a category standing for one (regions by year).
+    if kind == Kind::Panel && entity.as_ref().is_some_and(|e| !matches!(role.get(e.as_str()), Some(&Role::Id | &Role::Category))) {
         kind = Kind::Events;
     }
     // Times at no regular step are events, even when no two rows share one.
@@ -617,7 +623,12 @@ pub fn shape_of(columns: &[Column], planned: &[Planned], n: usize) -> Shape {
         (Some(e), _, _) => vec![e.clone()],
         _ => vec![],
     };
-    Shape { kind, rows: n, entity, entities, time, time_unit, frequency, span, periods, key, key_repeats, balanced, codes, within }
+    let moment_repeats = match (&entity, &time) {
+        (Some(e), Some(t)) if kind == Kind::Events => repeated_rows(&[by[e.as_str()], by[t.as_str()]], n),
+        (None, Some(t)) if kind == Kind::Events => repeated_rows(&[by[t.as_str()]], n),
+        _ => 0,
+    };
+    Shape { kind, rows: n, entity, entities, time, time_unit, frequency, span, periods, key, key_repeats, balanced, codes, within, moment_repeats }
 }
 
 pub fn plan_of(d: &Data) -> Plan {
