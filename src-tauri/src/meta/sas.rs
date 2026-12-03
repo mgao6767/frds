@@ -169,7 +169,7 @@ pub fn blocks(path: &Path) -> Result<Option<crate::profile::Blocks>> {
             }
             Ok(())
         });
-        return Ok(Some(Blocks { columns, read, decode }));
+        return Ok(Some(Blocks { columns, read, decode, read_at: None }));
     }
     let (d, l) = sas7bdat::parse(&f)?;
     if d.rows < ONE_PART_ROWS {
@@ -180,20 +180,31 @@ pub fn blocks(path: &Path) -> Result<Option<crate::profile::Blocks>> {
     let page = l.page_length();
     let (first, count) = (l.header_length(), l.page_count());
     let per_block = (BLOCK_BYTES / page.max(1)).max(1);
+    // Block `k`: pages `k * per_block` on, where they lie in the file.
+    let f = std::sync::Arc::new(f);
+    let at = {
+        let f = f.clone();
+        std::sync::Arc::new(move |k: usize| -> Result<Option<Vec<u8>>> {
+            let start = k * per_block;
+            if start >= count {
+                return Ok(None);
+            }
+            let n = per_block.min(count - start);
+            let mut block = vec![0u8; n * page];
+            let got = read_at(&f, (first + start * page) as u64, &mut block)?;
+            block.truncate(got - got % page);
+            Ok((!block.is_empty()).then_some(block))
+        })
+    };
     let mut next = 0usize;
+    let sequential = at.clone();
     let read = Box::new(move || -> Result<Option<Vec<u8>>> {
-        if next >= count {
-            return Ok(None);
-        }
-        let n = per_block.min(count - next);
-        let mut block = vec![0u8; n * page];
-        let got = read_at(&f, (first + next * page) as u64, &mut block)?;
-        block.truncate(got - got % page);
-        next += n;
-        Ok((!block.is_empty()).then_some(block))
+        let b = sequential(next)?;
+        next += 1;
+        Ok(b)
     });
     let decode = Box::new(move |block: &[u8], sink: &mut dyn Sink| sas7bdat::pages_in(block, &d, &l, &kinds, sink));
-    Ok(Some(Blocks { columns, read, decode }))
+    Ok(Some(Blocks { columns, read, decode, read_at: Some(at) }))
 }
 
 /// The columns and rows of a file, to read a page at a time.

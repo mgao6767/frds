@@ -104,6 +104,10 @@ pub struct Settings {
     /// Data files of this many megabytes or more are read a page at a time
     /// instead of loaded.
     pub large_file_mb: u64,
+    /// Memory frds may use for data, in megabytes: DuckDB's limit, and what a
+    /// Data check reads ahead and holds at once. 0 for a quarter of this
+    /// computer's memory.
+    pub memory_mb: u64,
     /// What the right of the status bar shows.
     pub status_cpu: bool,
     pub status_memory: bool,
@@ -134,6 +138,7 @@ impl Default for Settings {
             resolve_with_computer: false,
             cloud_files: CloudFiles::Ask,
             large_file_mb: 1024,
+            memory_mb: 0,
             status_cpu: true,
             status_memory: true,
             status_disk_io: false,
@@ -143,6 +148,17 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The memory frds may use for data, in bytes (see `memory_mb`), never under 1 GB.
+    pub fn memory_bytes(&self) -> u64 {
+        let auto = || {
+            let mut system = sysinfo::System::new();
+            system.refresh_memory();
+            system.total_memory() / 4
+        };
+        let bytes = if self.memory_mb == 0 { auto() } else { self.memory_mb << 20 };
+        bytes.max(1 << 30)
+    }
+
     /// Keep values in sensible ranges.
     fn clamped(mut self) -> Self {
         self.font_size = self.font_size.clamp(10, 22);

@@ -544,7 +544,7 @@ pub fn blocks(path: &Path) -> Result<Option<crate::profile::Blocks>> {
         }
         Ok(())
     });
-    Ok(Some(Blocks { columns, read, decode }))
+    Ok(Some(Blocks { columns, read, decode, read_at: None }))
 }
 
 fn slots_at(path: &Path, h: &Header, at: &Resume) -> Result<Slots<Counting<BufReader<File>>>> {

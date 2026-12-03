@@ -32,11 +32,16 @@ pub type ReadBlock = Box<dyn FnMut() -> Result<Option<Vec<u8>>> + Send>;
 /// Turns a block into rows.
 pub type DecodeBlock = Box<dyn Fn(&[u8], &mut dyn Sink) -> Result<()> + Send + Sync>;
 
+/// Reads block `i` wherever it lies, for disks that serve many reads at once; `None` past the end.
+pub type ReadAt = std::sync::Arc<dyn Fn(usize) -> Result<Option<Vec<u8>>> + Send + Sync>;
+
 /// A file read front to back in blocks, each decoded on its own.
 pub struct Blocks {
     pub columns: Vec<(String, ColType)>,
     /// The next block of whole pages or records; `None` at the end.
     pub read: ReadBlock,
+    /// Any block by its number, for formats whose blocks lie at known places.
+    pub read_at: Option<ReadAt>,
     /// The rows of a block, into a sink already given the columns.
     pub decode: DecodeBlock,
 }
@@ -77,10 +82,46 @@ pub fn blocks_of(path: &Path) -> Result<Option<Blocks>> {
 /// Some columns of every row, read in blocks by one thread and decoded on
 /// all the others, handed on in file order: a chunk per block, then `None`.
 /// Stops when nobody takes the chunks any more.
-pub fn scan_blocks(b: Blocks, names: &[String], tx: &std::sync::mpsc::SyncSender<Result<Option<crate::columns::Columns>>>, coded: bool) {
+pub fn scan_blocks(b: Blocks, names: &[String], tx: &std::sync::mpsc::SyncSender<Result<Option<crate::columns::Columns>>>, coded: bool, disk: crate::disk::Disk) {
     use rayon::prelude::*;
-    let Blocks { columns, mut read, decode } = b;
+    let Blocks { columns, mut read, decode, read_at } = b;
     let threads = rayon::current_num_threads().max(1);
+    let collector = || if coded { crate::columns::Collector::coded(names) } else { crate::columns::Collector::new(names, 0, u64::MAX) };
+    // A solid-state disk serves many reads at once: each thread reads a block and decodes it, in order.
+    if let (crate::disk::Disk::Solid, Some(read_at)) = (disk, read_at) {
+        let mut first = 0;
+        loop {
+            let got: Vec<Result<Option<crate::columns::Columns>>> = (first..first + threads * 2)
+                .into_par_iter()
+                .map(|k| {
+                    let Some(block) = read_at(k)? else { return Ok(None) };
+                    let mut c = collector();
+                    c.columns(&columns)?;
+                    decode(&block, &mut c)?;
+                    Ok(Some(c.into_columns()))
+                })
+                .collect();
+            for g in got {
+                match g {
+                    Ok(Some(c)) => {
+                        if tx.send(Ok(Some(c))).is_err() {
+                            return;
+                        }
+                    }
+                    Ok(None) => {
+                        let _ = tx.send(Ok(None));
+                        return;
+                    }
+                    Err(e) => {
+                        let _ = tx.send(Err(e));
+                        return;
+                    }
+                }
+            }
+            first += threads * 2;
+        }
+    }
+    // A hard disk is read front to back by one thread, so its head never goes back and forth.
     // A few blocks ahead of the decoders, so the disk never waits for them.
     let (btx, brx) = sync_channel::<Vec<u8>>(threads * 2);
     let failed: Mutex<Option<Error>> = Mutex::new(None);
@@ -110,7 +151,7 @@ pub fn scan_blocks(b: Blocks, names: &[String], tx: &std::sync::mpsc::SyncSender
             let decoded: Vec<Result<crate::columns::Columns>> = group
                 .par_iter()
                 .map(|block| {
-                    let mut c = if coded { crate::columns::Collector::coded(names) } else { crate::columns::Collector::new(names, 0, u64::MAX) };
+                    let mut c = collector();
                     c.columns(&columns)?;
                     decode(block, &mut c)?;
                     Ok(c.into_columns())
@@ -169,7 +210,7 @@ pub fn profile(path: &Path, threads: usize, stop: &(dyn Fn() -> bool + Sync)) ->
 
 /// One thread reads blocks in order; `threads` others decode them.
 fn run_blocks<'a>(b: Blocks, threads: usize, stop: &'a (dyn Fn() -> bool + Sync)) -> Vec<Result<Option<Summary<'a>>>> {
-    let Blocks { columns, mut read, decode } = b;
+    let Blocks { columns, mut read, decode, .. } = b;
     let per_thread = (SAMPLE / threads).max(4096);
     let background = crate::stats::in_background();
     // A few blocks ahead of the decoders, so the disk never waits for them.
@@ -705,6 +746,34 @@ mod tests {
         })
         .unwrap();
         println!("{} columns in {:.0}s; first: {:?}", stats.len(), t.elapsed().as_secs_f64(), stats[0]);
+    }
+
+    /// FRDS_BLOCKS_FILE read through as a hard disk is and as a solid-state
+    /// disk is: the same rows in the same order, and the time each takes.
+    #[test]
+    #[ignore]
+    fn both_ways_of_reading_give_the_same_rows() {
+        let Ok(f) = std::env::var("FRDS_BLOCKS_FILE") else { return };
+        let path = std::path::PathBuf::from(f);
+        let names: Vec<String> = blocks_of(&path).unwrap().unwrap().columns.iter().map(|c| c.0.clone()).collect();
+        let mut got = Vec::new();
+        for disk in [crate::disk::Disk::Hard, crate::disk::Disk::Solid] {
+            let t = std::time::Instant::now();
+            let (tx, rx) = sync_channel(4);
+            let b = blocks_of(&path).unwrap().unwrap();
+            let names = names.clone();
+            let h = std::thread::spawn(move || scan_blocks(b, &names, &tx, true, disk));
+            let mut bytes = Vec::new();
+            let mut rows = 0;
+            while let Ok(Some(c)) = rx.recv().unwrap() {
+                rows += c.rows;
+                bytes.extend(c.encode());
+            }
+            h.join().unwrap();
+            println!("{disk:?}: {rows} rows in {:.2}s", t.elapsed().as_secs_f64());
+            got.push(bytes);
+        }
+        assert!(got[0] == got[1], "the two ways differ");
     }
 
     #[test]

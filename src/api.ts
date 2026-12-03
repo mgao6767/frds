@@ -442,6 +442,8 @@ export interface Settings {
   resolveWithComputer: boolean;
   cloudFiles: "never" | "ask" | "open";
   largeFileMb: number;
+  /** Memory frds may use for data, in MB; 0 for a quarter of this computer's. */
+  memoryMb: number;
   statusCpu: boolean;
   statusMemory: boolean;
   statusDiskIo: boolean;

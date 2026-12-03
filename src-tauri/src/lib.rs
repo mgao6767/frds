@@ -5,6 +5,7 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 mod app_menu;
 mod cloud;
 mod columns;
+mod disk;
 mod engine;
 mod error;
 mod files;
@@ -492,7 +493,7 @@ async fn pro_estimate(state: AppState<'_>, plugins: tauri::State<'_, PluginState
 fn pro_check(app: tauri::AppHandle, state: AppState<'_>, plugins: tauri::State<'_, PluginState>, checks: tauri::State<'_, Arc<pro::Checks>>, path: PathBuf, request: pro::Request, whole: bool) -> Result<u64> {
     licensed(&plugins)?;
     state.gate_in_place(&path)?;
-    Ok(checks.start(app, state.engine.clone(), path, request, whole))
+    Ok(checks.start(app, state.engine.clone(), path, request, whole, state.settings.get().memory_bytes()))
 }
 
 /// Check the rows read again with other settings (frds Pro).
@@ -763,6 +764,9 @@ fn set_settings(app: tauri::AppHandle, state: AppState<'_>, settings: Settings) 
     if before.watch_folders != saved.watch_folders {
         state.indexer.rewatch();
     }
+    if before.memory_mb != saved.memory_mb {
+        state.engine.set_memory(saved.memory_bytes())?;
+    }
     // Settings that change what is read from files: read them all again.
     let reading = |s: &Settings| (s.index_contents, s.max_index_mb, s.resolve_with_computer);
     let walking = |s: &Settings| (s.skip_folders.clone(), s.show_hidden_files);
@@ -1031,6 +1035,10 @@ pub fn run() {
             };
             let library = Arc::new(Library::open(&data.join("library.sqlite"))?);
             let settings = Arc::new(settings::Store::open(&data.join("settings.json")));
+            // The memory the person set aside for data, if not the quarter DuckDB starts with.
+            if settings.get().memory_mb > 0 {
+                let _ = engine.set_memory(settings.get().memory_bytes());
+            }
             i18n::set_current(settings.get().language.resolve());
             let settings_theme = settings.get().theme;
             let index = Arc::new(Index::open(&local.join("index.sqlite"))?);

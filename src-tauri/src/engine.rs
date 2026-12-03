@@ -612,7 +612,8 @@ impl Engine {
         let conn = offline_connection()?;
         conn.execute_batch(&format!("SET temp_directory = {};", literal(&spill_dir.to_string_lossy())))?;
         // DuckDB would take up to 80% of memory for a large sort; a quarter
-        // leaves room for everything else, and the rest goes to disk.
+        // leaves room for everything else, and the rest goes to disk. The
+        // setting for memory changes it (`set_memory`).
         let mut system = sysinfo::System::new();
         system.refresh_memory();
         let limit_mb = ((system.total_memory() / 4) >> 20).max(2048);
@@ -1379,7 +1380,7 @@ impl Engine {
             if relation.is_empty() && large.is_some() {
                 // Formats read in blocks of whole pages decode on all processors, in file order.
                 match crate::profile::blocks_of(&path) {
-                    Ok(Some(b)) => return crate::profile::scan_blocks(b, &names, &tx, coded),
+                    Ok(Some(b)) => return crate::profile::scan_blocks(b, &names, &tx, coded, crate::disk::kind(&path)),
                     Err(e) => {
                         let _ = tx.send(Err(e));
                         return;
@@ -1532,6 +1533,13 @@ impl Engine {
                 h.interrupt();
             }
         }
+    }
+
+    /// How much memory DuckDB may use, from the setting for memory.
+    pub fn set_memory(&self, bytes: u64) -> Result<()> {
+        let mb = (bytes >> 20).max(1024);
+        self.conn.lock().unwrap().execute_batch(&format!("SET memory_limit = '{mb}MB';"))?;
+        Ok(())
     }
 
     /// Forget a file and free any memory it used.

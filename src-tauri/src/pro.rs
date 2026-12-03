@@ -39,8 +39,6 @@ const CALIBRATION_ROWS: u64 = 500_000;
 const BLOCKS: u64 = 8;
 /// Values in each chunk of a check of every row.
 const CHUNK_VALUES: u64 = 1_000_000;
-/// Values a batch holds at most before an entity longer than that is judged in parts.
-const BATCH_VALUES: u64 = 20_000_000;
 /// A limit, unless a development build's tests set a smaller one (`FRDS_PRO_<NAME>`).
 fn limit(name: &str, usual: u64) -> u64 {
     #[cfg(debug_assertions)]
@@ -248,13 +246,14 @@ impl Checks {
     }
 
     /// Start a check of `path`; `whole` to go on to every row. Returns its number; the rest comes as events.
-    pub fn start(self: &Arc<Self>, app: tauri::AppHandle, engine: Arc<Engine>, path: PathBuf, req: Request, whole: bool) -> u64 {
+    /// `memory`: bytes the check may use (the setting for memory), which sizes what it reads ahead and holds.
+    pub fn start(self: &Arc<Self>, app: tauri::AppHandle, engine: Arc<Engine>, path: PathBuf, req: Request, whole: bool, memory: u64) -> u64 {
         let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
         let check = Arc::new(Check { path: path.clone(), stop: AtomicBool::new(false), sample: Mutex::new(None), plan: Mutex::new(None), whole: Mutex::new(None) });
         self.open.lock().unwrap().insert(id, check.clone());
         std::thread::spawn(move || {
             let tell = events(app, id);
-            if let Err(e) = run(&tell, &engine, &check, &req, whole) {
+            if let Err(e) = run(&tell, &engine, &check, &req, whole, memory) {
                 tell("error", json!({ "error": e.to_string() }));
             }
         });
@@ -324,14 +323,35 @@ fn examine_sample(tell: Tell, sample: &Sample, base: &Plan, req: &Request) -> Re
     Ok((plan, settings, e))
 }
 
-fn run(tell: Tell, engine: &Arc<Engine>, check: &Check, req: &Request, whole: bool) -> Result<()> {
+/// What a check may hold at once, from the memory it may use.
+struct Sizes {
+    /// Values read for the sample: a check of them takes about 80 bytes a value at its height.
+    sample_values: u64,
+    /// Batches judged at once, and the values a batch holds before an entity longer is judged in parts.
+    in_flight: usize,
+    batch_values: u64,
+    /// Chunks read ahead of the checks, so the disk never waits for them.
+    ahead: usize,
+}
+
+fn sizes(memory: u64, threads: usize) -> Sizes {
+    let in_flight = threads + 2;
+    // Half for the batches being judged (about 8 bytes a value held; the checks' working copies are per column, and brief), an eighth read ahead.
+    let batch_values = (memory / 2 / in_flight as u64 / 8).clamp(1_000_000, 100_000_000);
+    let ahead = ((memory / 8) / (CHUNK_VALUES * 8)).min(512).max(threads as u64 * 2) as usize;
+    Sizes { sample_values: (memory / 80).max(1_000_000).min(limit("BUDGET", BUDGET)), in_flight, batch_values, ahead }
+}
+
+fn run(tell: Tell, engine: &Arc<Engine>, check: &Check, req: &Request, whole: bool, memory: u64) -> Result<()> {
     let path = check.path.clone();
     let info = engine.open(&path)?;
     let (names, cost) = columns_of(&info);
     if names.is_empty() {
         return Err(Error::Other("no-numbers".into()));
     }
-    let mut rows = limit("BUDGET", BUDGET) / cost;
+    let threads = rayon::current_num_threads();
+    let size = sizes(memory, threads);
+    let mut rows = size.sample_values / cost;
     if whole {
         rows = rows.min(limit("CALIBRATION_ROWS", CALIBRATION_ROWS));
     }
@@ -349,17 +369,16 @@ fn run(tell: Tell, engine: &Arc<Engine>, check: &Check, req: &Request, whole: bo
 
     // Every row, a chunk at a time, by the standard the sample settled.
     let started = Instant::now();
-    let threads = rayon::current_num_threads();
     let cal = calibrate(&sample.data, &plan, &settings);
     let together = cal.contiguous;
-    let mut stream = Stream::new(plan.clone(), settings.clone(), cal, (BATCH_VALUES / cost).max(1) as usize, threads * 2, None);
+    let mut stream = Stream::new(plan.clone(), settings.clone(), cal, (size.batch_values / cost).max(1) as usize, size.in_flight, None);
     let chunk = (CHUNK_VALUES / cost).max(1000);
     // Text as codes, not a string per cell.
     let scan = engine.scan_columns(&path, &names, chunk, true)?;
     let dtype: HashMap<&str, &str> = info.columns.iter().map(|c| (c.name.as_str(), c.dtype.as_str())).collect();
     // Chunks read ahead on a thread of their own, so reading and checking overlap; a few at most.
     type Chunk = (Vec<frds_pro_engine::Column>, Vec<Option<Vec<String>>>);
-    let (tx, rx) = std::sync::mpsc::sync_channel::<Result<Chunk>>(threads * 2);
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Result<Chunk>>(size.ahead);
     let stop = &check.stop;
     let mut shown = Instant::now();
     std::thread::scope(|s| -> Result<()> {
@@ -466,7 +485,8 @@ mod tests {
                 _ => println!("{kind}: {v}"),
             }
         };
-        let r = run(&tell, &engine, &check, &Request::default(), true);
+        let budget = std::env::var("FRDS_PRO_MEMORY_MB").ok().and_then(|v| v.parse::<u64>().ok()).map_or(8 << 30, |mb| mb << 20);
+        let r = run(&tell, &engine, &check, &Request::default(), true, budget);
         println!("{:.1}s: {:?}", t.elapsed().as_secs_f64(), r.err());
         let now = memory();
         println!("done in {:.1}s; memory now {now} MB, at most {} MB seen", t.elapsed().as_secs_f64(), peak.load(Ordering::Relaxed));

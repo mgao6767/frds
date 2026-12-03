@@ -41,6 +41,10 @@ export const settings = {
   "settings.largeFileHint":
     "Files this size or larger are not loaded: rows are read from the file as you scroll, and filters, sorts and statistics read the whole file. R and Excel files are always loaded.",
 
+  "settings.memory": "Memory for data (GB)",
+  "settings.memoryHint":
+    "How much memory frds may use for data: for filters, sorts and statistics, and for what a Data check reads ahead and holds at once. More lets a check of every row keep pace with a fast disk. 0 uses a quarter of this computer's memory.",
+
   "settings.indexing": "Indexing and search",
   "settings.watchFolders": "Watch folders for changes",
   "settings.watchFoldersHint": "Update the index as soon as files change",

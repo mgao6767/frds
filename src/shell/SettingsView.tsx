@@ -324,6 +324,15 @@ export default function SettingsView({ settings, onChange, version, section }: P
             onChange={(e) => set("largeFileMb", Number(e.target.value) || 1024)}
           />
         </Row>
+        <Row label={t("settings.memory")} hint={t("settings.memoryHint")}>
+          <input
+            type="number"
+            min={0}
+            step={1}
+            value={Math.round(settings.memoryMb / 1024)}
+            onChange={(e) => set("memoryMb", Math.max(0, Math.round(Number(e.target.value) || 0)) * 1024)}
+          />
+        </Row>
       </section>
 
       <section className="settings-section">

@@ -409,18 +409,24 @@ pub fn blocks(path: &Path) -> Result<Option<crate::profile::Blocks>> {
     let kinds = kinds_of(&h);
     let columns: Vec<(String, ColType)> = h.names.iter().cloned().zip(kinds.iter().copied()).collect();
     let strls = strls_of(&mut r, &h)?;
-    let f = File::open(path)?;
+    let f = std::sync::Arc::new(File::open(path)?);
     let (data, rows) = (h.data, h.rows);
     let per_block = (BLOCK_BYTES / width).max(1) as u64;
-    let mut next = 0u64;
-    let read = Box::new(move || -> Result<Option<Vec<u8>>> {
-        if next >= rows {
+    // Block `k`: rows `k * per_block` on, where they lie in the file.
+    let at: crate::profile::ReadAt = std::sync::Arc::new(move |k: usize| -> Result<Option<Vec<u8>>> {
+        let start = k as u64 * per_block;
+        if start >= rows {
             return Ok(None);
         }
-        let n = per_block.min(rows - next);
-        let block = bytes_at(&f, data + next * width as u64, n as usize * width)?;
-        next += n;
-        Ok(Some(block))
+        let n = per_block.min(rows - start);
+        Ok(Some(bytes_at(&f, data + start * width as u64, n as usize * width)?))
+    });
+    let mut next = 0usize;
+    let sequential = at.clone();
+    let read = Box::new(move || -> Result<Option<Vec<u8>>> {
+        let b = sequential(next)?;
+        next += 1;
+        Ok(b)
     });
     let decode = Box::new(move |block: &[u8], sink: &mut dyn Sink| -> Result<()> {
         let mut values = Vec::with_capacity(h.types.len());
@@ -430,7 +436,7 @@ pub fn blocks(path: &Path) -> Result<Option<crate::profile::Blocks>> {
         }
         Ok(())
     });
-    Ok(Some(Blocks { columns, read, decode }))
+    Ok(Some(Blocks { columns, read, decode, read_at: Some(at) }))
 }
 
 /// Records are all the same width, so row `i` is found by arithmetic.

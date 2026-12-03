@@ -40,6 +40,8 @@ export const settings: Translation<typeof en> = {
   "settings.maxTabsHint": "打开新标签页时关闭最早的一个；每个打开的数据集都会占用内存",
   "settings.largeFile": "大数据文件不载入（MB）",
   "settings.largeFileHint": "达到此大小的文件不整体载入：滚动时从文件读取所需的行，筛选、排序和统计会读取整个文件。R 和 Excel 文件始终整体载入。",
+  "settings.memory": "数据可用内存（GB）",
+  "settings.memoryHint": "frds 处理数据时可使用的内存：用于筛选、排序和统计，以及数据检查预读和同时保留的数据。内存越多，逐行检查越能跟上快速磁盘。0 表示使用本机内存的四分之一。",
 
   "settings.indexing": "索引和搜索",
   "settings.watchFolders": "监视文件夹的变化",
