@@ -166,7 +166,7 @@ impl UsageMonitor {
         self.system.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
-            ProcessRefreshKind::nothing().with_cpu().with_memory().with_disk_usage(),
+            ProcessRefreshKind::nothing().with_cpu().with_memory().with_disk_usage().without_tasks(),
         );
         let now = Instant::now();
         let seconds = self.last.map(|t| (now - t).as_secs_f64()).filter(|s| *s > 0.0);
@@ -178,7 +178,11 @@ impl UsageMonitor {
                 .system
                 .processes()
                 .iter()
-                .filter(|(pid, p)| !ours.contains(*pid) && p.parent().is_some_and(|parent| ours.contains(&parent)))
+                // On Linux a process's threads are listed too, each as a
+                // child sharing its memory: they are not more processes.
+                .filter(|(pid, p)| {
+                    !ours.contains(*pid) && p.thread_kind().is_none() && p.parent().is_some_and(|parent| ours.contains(&parent))
+                })
                 .map(|(pid, _)| *pid)
                 .collect();
             if more.is_empty() {
@@ -198,6 +202,7 @@ impl UsageMonitor {
                 u.written += (d.written_bytes as f64 / s) as u64;
             }
         }
+        u.cpu = u.cpu.clamp(0.0, 100.0);
         u
     }
 }

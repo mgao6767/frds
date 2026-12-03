@@ -423,26 +423,32 @@ pub fn in_background() -> bool {
 
 /// Undo `background_priority`.
 pub fn normal_priority() {
-    if !BACKGROUND.with(|b| b.replace(false)) {
-        return;
-    }
+    let was_background = BACKGROUND.with(|b| b.replace(false));
+    #[cfg(not(windows))]
+    let _ = was_background;
     #[cfg(windows)]
-    unsafe {
-        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_END};
-        SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
+    if was_background {
+        // SAFETY: changes only this thread's priority.
+        unsafe {
+            use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_END};
+            SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
+        }
     }
 }
 
 /// Run this thread at background priority: on Windows the processor, disk
 /// and memory all give way to other work.
 pub fn background_priority() {
-    if BACKGROUND.with(|b| b.replace(true)) {
-        return;
-    }
+    let already = BACKGROUND.with(|b| b.replace(true));
+    #[cfg(not(windows))]
+    let _ = already;
     #[cfg(windows)]
-    unsafe {
-        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
-        SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+    if !already {
+        // SAFETY: changes only this thread's priority.
+        unsafe {
+            use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
+            SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+        }
     }
 }
 
