@@ -715,99 +715,102 @@ pub fn level_shifts(columns: &[(&str, &[f64])], time: (&str, &str, &[f64]), span
     if p.bins.len() < 20 {
         return vec![];
     }
-    let mut issues = Vec::new();
-    for &(name, v) in columns {
-        let step = (v.len() / 5000).max(1);
-        let (mut pos, mut fin) = (0usize, 0usize);
-        for i in (0..v.len()).step_by(step) {
-            if v[i].is_finite() {
-                fin += 1;
-                if v[i] > 0.0 {
-                    pos += 1;
+    // Each column on its own thread, in column order.
+    use rayon::prelude::*;
+    columns
+        .par_iter()
+        .filter_map(|&(name, v)| {
+                let step = (v.len() / 5000).max(1);
+                let (mut pos, mut fin) = (0usize, 0usize);
+                for i in (0..v.len()).step_by(step) {
+                    if v[i].is_finite() {
+                        fin += 1;
+                        if v[i] > 0.0 {
+                            pos += 1;
+                        }
+                    }
                 }
-            }
-        }
-        if fin == 0 || (pos as f64 / fin as f64) < 0.99 {
-            continue;
-        }
-        // Each period's median of log values, as a change from each entity's own median when rows are grouped.
-        let mut centre: HashMap<u64, f64> = HashMap::new();
-        if let Some(e) = entity {
-            let mut by_e: HashMap<u64, Vec<f64>> = HashMap::new();
-            for i in 0..v.len() {
-                if v[i] > 0.0 && !e[i].is_nan() {
-                    by_e.entry(num_key(e[i])).or_default().push(v[i].ln());
+                if fin == 0 || (pos as f64 / fin as f64) < 0.99 {
+                    return None;
                 }
-            }
-            for (k, mut l) in by_e {
-                l.sort_by(|a, b| a.total_cmp(b));
-                centre.insert(k, l[l.len() / 2]);
-            }
-        }
-        let med: Vec<f64> = p
-            .bins
-            .iter()
-            .map(|&(a, b)| {
-                let mut xs: Vec<f64> = (a..b)
-                    .map(|k| p.order[k])
-                    .filter(|&i| v[i] > 0.0)
-                    .map(|i| v[i].ln() - entity.map_or(0.0, |e| centre.get(&num_key(e[i])).copied().unwrap_or(0.0)))
+                // Each period's median of log values, as a change from each entity's own median when rows are grouped.
+                let mut centre: HashMap<u64, f64> = HashMap::new();
+                if let Some(e) = entity {
+                    let mut by_e: HashMap<u64, Vec<f64>> = HashMap::new();
+                    for i in 0..v.len() {
+                        if v[i] > 0.0 && !e[i].is_nan() {
+                            by_e.entry(num_key(e[i])).or_default().push(v[i].ln());
+                        }
+                    }
+                    for (k, mut l) in by_e {
+                        l.sort_by(|a, b| a.total_cmp(b));
+                        centre.insert(k, l[l.len() / 2]);
+                    }
+                }
+                let med: Vec<f64> = p
+                    .bins
+                    .iter()
+                    .map(|&(a, b)| {
+                        let mut xs: Vec<f64> = (a..b)
+                            .map(|k| p.order[k])
+                            .filter(|&i| v[i] > 0.0)
+                            .map(|i| v[i].ln() - entity.map_or(0.0, |e| centre.get(&num_key(e[i])).copied().unwrap_or(0.0)))
+                            .collect();
+                        xs.sort_by(|a, b| a.total_cmp(b));
+                        if xs.is_empty() { f64::NAN } else { xs[xs.len() / 2] }
+                    })
                     .collect();
-                xs.sort_by(|a, b| a.total_cmp(b));
-                if xs.is_empty() { f64::NAN } else { xs[xs.len() / 2] }
-            })
-            .collect();
-        let ok: Vec<(f64, usize)> = med.iter().enumerate().filter(|(_, x)| x.is_finite()).map(|(j, &x)| (x, j)).collect();
-        if ok.len() < 20 {
-            continue;
-        }
-        let m: Vec<f64> = ok.iter().map(|o| o.0).collect();
-        let mut steps: Vec<f64> = (1..m.len()).map(|j| (m[j] - m[j - 1]).abs()).collect();
-        steps.sort_by(|a, b| a.total_cmp(b));
-        let noise = (steps[steps.len() / 2] * 1.4826).max(0.01);
-        let w = 3usize.max(8usize.min(m.len() / 8));
-        let window = |a: usize, b: usize| {
-            let mut s = m[a..b].to_vec();
-            s.sort_by(|x, y| x.total_cmp(y));
-            s[(b - a) / 2]
-        };
-        let mut best: (Option<usize>, f64, f64) = (None, 0.0, 0.0);
-        for k in w..=m.len() - w {
-            let jump = window(k, k + w) - window(k - w, k);
-            let score = jump.abs() / noise;
-            if score > best.2 {
-                best = (Some(k), jump, score);
-            }
-        }
-        let (Some(k), jump, score) = best else { continue };
-        if score < 15.0 || jump.abs() < 3f64.ln() {
-            continue;
-        }
-        // It lasts: the whole stretch after differs from the whole stretch before by most of the jump.
-        let before = window(0, k);
-        let after = window(k, m.len());
-        if (after - before).abs() < jump.abs() * 0.6 {
-            continue;
-        }
-        let ratio = (after - before).exp();
-        let p10 = crate::stats::round(ratio.log10());
-        let shift = (p10 != 0.0 && (ratio.log10() - p10).abs() < 0.15).then(|| 10f64.powf(p10));
-        let bin = ok[k].1;
-        let from = p.starts[bin];
-        let rows: Vec<usize> = (p.bins[bin].0..p.bins[bin].1).take(50).map(|k| p.order[k]).collect();
-        // Rows from that time on, as the condition picks them out.
-        let count = t.iter().filter(|&&x| x >= from).count();
-        issues.push(
-            Issue::new(
-                "level-shift",
-                if shift.is_some() { 3 } else { 2 },
-                Some(name),
-                count,
-                rows,
-                json!({ "from": from, "ratio": ratio, "shift": shift, "time": tname, "dtype": dtype }),
-            )
-            .when(format!("{} >= {}", q(tname), time_literal(from, dtype))),
-        );
-    }
-    issues
+                let ok: Vec<(f64, usize)> = med.iter().enumerate().filter(|(_, x)| x.is_finite()).map(|(j, &x)| (x, j)).collect();
+                if ok.len() < 20 {
+                    return None;
+                }
+                let m: Vec<f64> = ok.iter().map(|o| o.0).collect();
+                let mut steps: Vec<f64> = (1..m.len()).map(|j| (m[j] - m[j - 1]).abs()).collect();
+                steps.sort_by(|a, b| a.total_cmp(b));
+                let noise = (steps[steps.len() / 2] * 1.4826).max(0.01);
+                let w = 3usize.max(8usize.min(m.len() / 8));
+                let window = |a: usize, b: usize| {
+                    let mut s = m[a..b].to_vec();
+                    s.sort_by(|x, y| x.total_cmp(y));
+                    s[(b - a) / 2]
+                };
+                let mut best: (Option<usize>, f64, f64) = (None, 0.0, 0.0);
+                for k in w..=m.len() - w {
+                    let jump = window(k, k + w) - window(k - w, k);
+                    let score = jump.abs() / noise;
+                    if score > best.2 {
+                        best = (Some(k), jump, score);
+                    }
+                }
+                let (Some(k), jump, score) = best else { return None };
+                if score < 15.0 || jump.abs() < 3f64.ln() {
+                    return None;
+                }
+                // It lasts: the whole stretch after differs from the whole stretch before by most of the jump.
+                let before = window(0, k);
+                let after = window(k, m.len());
+                if (after - before).abs() < jump.abs() * 0.6 {
+                    return None;
+                }
+                let ratio = (after - before).exp();
+                let p10 = crate::stats::round(ratio.log10());
+                let shift = (p10 != 0.0 && (ratio.log10() - p10).abs() < 0.15).then(|| 10f64.powf(p10));
+                let bin = ok[k].1;
+                let from = p.starts[bin];
+                let rows: Vec<usize> = (p.bins[bin].0..p.bins[bin].1).take(50).map(|k| p.order[k]).collect();
+                // Rows from that time on, as the condition picks them out.
+                let count = t.iter().filter(|&&x| x >= from).count();
+                Some(
+                    Issue::new(
+                        "level-shift",
+                        if shift.is_some() { 3 } else { 2 },
+                        Some(name),
+                        count,
+                        rows,
+                        json!({ "from": from, "ratio": ratio, "shift": shift, "time": tname, "dtype": dtype }),
+                    )
+                    .when(format!("{} >= {}", q(tname), time_literal(from, dtype))),
+                )
+        })
+        .collect()
 }

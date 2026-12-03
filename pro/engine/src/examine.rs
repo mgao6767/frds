@@ -78,31 +78,43 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
     let opts = &s.options;
 
     // Codes for missing, and placeholder dates: issues, then missing for the rest.
-    let mut masked: HashMap<String, Vec<f64>> = HashMap::new();
-    for c in &d.columns {
-        let Some(v) = c.numbers() else { continue };
-        if !used(&c.name) {
-            continue;
-        }
-        let r = role.get(c.name.as_str()).copied();
-        let mut m: HashSet<usize> = HashSet::new();
-        if matches!(r, Some(Role::Measure | Role::Code)) {
-            let (found, mask) = missing_codes(&c.name, v);
-            issues.extend(found);
-            m = mask;
-            if r == Some(Role::Measure) {
-                // After the codes for missing are set aside: -99 is not a floor.
-                let rest: Vec<f64> = v.iter().enumerate().map(|(i, &x)| if m.contains(&i) { f64::NAN } else { x }).collect();
-                issues.extend(at_bound(&c.name, &rest));
+    // Each column on its own thread, gathered in column order.
+    use rayon::prelude::*;
+    let per: Vec<_> = d
+        .columns
+        .par_iter()
+        .filter_map(|c| {
+            let v = c.numbers()?;
+            if !used(&c.name) {
+                return None;
             }
-        } else if r == Some(Role::Time) {
-            let span = if Some(&c.name) == plan.shape.time.as_ref() { plan.shape.span } else { None };
-            let (found, mask) = placeholder_dates(&c.name, &c.dtype, v, span);
-            issues.extend(found);
-            m = mask;
-        }
-        if !m.is_empty() {
-            masked.insert(c.name.clone(), v.iter().enumerate().map(|(i, &x)| if m.contains(&i) { f64::NAN } else { x }).collect());
+            let mut issues = Vec::new();
+            let r = role.get(c.name.as_str()).copied();
+            let mut m: HashSet<usize> = HashSet::new();
+            if matches!(r, Some(Role::Measure | Role::Code)) {
+                let (found, mask) = missing_codes(&c.name, v);
+                issues.extend(found);
+                m = mask;
+                if r == Some(Role::Measure) {
+                    // After the codes for missing are set aside: -99 is not a floor.
+                    let rest: Vec<f64> = v.iter().enumerate().map(|(i, &x)| if m.contains(&i) { f64::NAN } else { x }).collect();
+                    issues.extend(at_bound(&c.name, &rest));
+                }
+            } else if r == Some(Role::Time) {
+                let span = if Some(&c.name) == plan.shape.time.as_ref() { plan.shape.span } else { None };
+                let (found, mask) = placeholder_dates(&c.name, &c.dtype, v, span);
+                issues.extend(found);
+                m = mask;
+            }
+            let kept = (!m.is_empty()).then(|| (c.name.clone(), v.iter().enumerate().map(|(i, &x)| if m.contains(&i) { f64::NAN } else { x }).collect()));
+            Some((issues, kept))
+        })
+        .collect();
+    let mut masked: HashMap<String, Vec<f64>> = HashMap::new();
+    for (found, kept) in per {
+        issues.extend(found);
+        if let Some((name, v)) = kept {
+            masked.insert(name, v);
         }
     }
     let values = |c: &Column| -> Vec<f64> { masked.get(&c.name).cloned().unwrap_or_else(|| c.numbers().unwrap_or(&[]).to_vec()) };
