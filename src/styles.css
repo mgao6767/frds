@@ -1606,3 +1606,6 @@ button.primary.small {
   min-height: 0;
   overflow: auto;
 }
+
+.pro-licence { display: grid; gap: 6px; }
+.pro-licence textarea { width: 100%; box-sizing: border-box; resize: vertical; font-size: 12px; word-break: break-all; }

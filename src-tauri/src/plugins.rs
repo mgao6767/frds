@@ -81,8 +81,10 @@ fn scan(dir: &Path, source: Source) -> Vec<(Manifest, Source, PathBuf)> {
         .collect()
 }
 
-/// Every plugin, one per id, choosing the highest version.
-pub fn discover(builtin: &Path, user: &Path, disabled: &HashSet<String>, app_version: &str) -> Vec<Plugin> {
+/// Every plugin, one per id, choosing the highest version. Pro plugins
+/// (ids starting with `frds.pro.`, wherever they come from) are off without a
+/// licence.
+pub fn discover(builtin: &Path, user: &Path, disabled: &HashSet<String>, app_version: &str, pro: bool) -> Vec<Plugin> {
     let app = semver::Version::parse(app_version).ok();
     let mut by_id: BTreeMap<String, Vec<(Manifest, Source, PathBuf)>> = BTreeMap::new();
     for found in scan(builtin, Source::Builtin).into_iter().chain(scan(user, Source::User)) {
@@ -105,7 +107,8 @@ pub fn discover(builtin: &Path, user: &Path, disabled: &HashSet<String>, app_ver
                     _ => None,
                 },
                 _ => None,
-            };
+            }
+            .or_else(|| (!pro && manifest.id.starts_with(crate::licence::PRO_PREFIX)).then(|| t!("plugin.needsPro")));
             Plugin {
                 enabled: !disabled.contains(&manifest.id) && problem.is_none(),
                 replaces: copies
@@ -251,7 +254,7 @@ mod tests {
         make(&u, "pdf", "1.10.0", ""); // larger by semver, smaller as text
         make(&b, "highlight", "2.0.0", "");
         make(&u, "highlight", "1.5.0", "");
-        let p = discover(&b, &u, &HashSet::new(), "3.0.0");
+        let p = discover(&b, &u, &HashSet::new(), "3.0.0", false);
         let pdf = p.iter().find(|p| p.manifest.id == "pdf").unwrap();
         assert_eq!((pdf.manifest.version.as_str(), pdf.source), ("1.10.0", Source::User));
         assert_eq!(pdf.replaces, ["1.9.0 (built in)"]);
@@ -266,10 +269,26 @@ mod tests {
         make(&b, "a", "1.0.0", "");
         make(&b, "b", "1.0.0", r#", "minAppVersion": "9.0.0""#);
         std::fs::create_dir_all(b.join("junk")).unwrap(); // no manifest: ignored
-        let p = discover(&b, &t.path().join("none"), &HashSet::from(["a".to_string()]), "3.0.0");
+        let p = discover(&b, &t.path().join("none"), &HashSet::from(["a".to_string()]), "3.0.0", false);
         assert_eq!(p.len(), 2);
         assert!(!p[0].enabled);
         assert!(!p[1].enabled && p[1].problem.as_deref() == Some("needs frds 9.0.0 or later"));
+    }
+
+    #[test]
+    fn pro_plugins_need_a_licence_wherever_they_come_from() {
+        let t = tempfile::tempdir().unwrap();
+        let (b, u) = (t.path().join("builtin"), t.path().join("user"));
+        make(&b, "frds.pro.a", "1.0.0", "");
+        make(&u, "frds.pro.b", "1.0.0", "");
+        make(&b, "frds.prose", "1.0.0", "");
+        let off = discover(&b, &u, &HashSet::new(), "3.0.0", false);
+        let get = |p: &[Plugin], id: &str| p.iter().find(|p| p.manifest.id == id).map(|p| (p.enabled, p.problem.clone())).unwrap();
+        assert_eq!(get(&off, "frds.pro.a"), (false, Some("needs frds Pro".into())));
+        assert_eq!(get(&off, "frds.pro.b"), (false, Some("needs frds Pro".into())));
+        assert_eq!(get(&off, "frds.prose"), (true, None));
+        let on = discover(&b, &u, &HashSet::new(), "3.0.0", true);
+        assert!(on.iter().all(|p| p.enabled && p.problem.is_none()));
     }
 
     #[test]
@@ -279,7 +298,7 @@ mod tests {
         std::fs::create_dir_all(d.join("cmaps")).unwrap();
         std::fs::write(d.join("cmaps").join("a b.bcmap"), "x").unwrap();
         std::fs::write(t.path().join("secret.txt"), "no").unwrap();
-        let p = discover(t.path(), &t.path().join("none"), &HashSet::new(), "3.0.0");
+        let p = discover(t.path(), &t.path().join("none"), &HashSet::new(), "3.0.0", false);
         assert!(resolve(&p, "/pdf/index.js").is_some());
         assert!(resolve(&p, "pdf/cmaps/a%20b.bcmap?v=1").is_some());
         assert!(resolve(&p, "/pdf/../secret.txt").is_none());

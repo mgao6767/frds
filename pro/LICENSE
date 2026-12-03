@@ -1,0 +1,33 @@
+frds Pro Licence (draft)
+
+Copyright (c) 2026 Mingze Gao. All rights reserved.
+
+The software in this folder (pro/), and the plugins built from it, are
+source-available, not open source. They are not covered by the MIT licence
+that applies to the rest of frds.
+
+1. You may read and study this source code.
+
+2. You may use the software only with frds and only while you hold a valid
+   frds Pro licence key issued to you by the copyright holder, within the
+   terms under which it was issued.
+
+3. You may modify the software for your own use under such a licence. You
+   may not distribute, sell, sublicense or publish the software or modified
+   versions of it, in source or built form, except as part of frds as the
+   copyright holder distributes it.
+
+4. You may not remove, disable or work around the licence check, or use the
+   software without a licence key, other than to evaluate it for up to 30
+   days.
+
+5. Contributions to this folder are accepted only under a separate agreement
+   with the copyright holder.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

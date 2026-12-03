@@ -8,6 +8,7 @@ mod i18n;
 mod indexer;
 mod jobs;
 mod library;
+mod licence;
 mod links;
 mod meta;
 mod native_theme;
@@ -752,6 +753,8 @@ struct PluginState {
     builtin: PathBuf,
     user: PathBuf,
     disabled_file: PathBuf,
+    /// The frds Pro licence key, as entered.
+    licence_file: PathBuf,
     found: std::sync::RwLock<Vec<plugins::Plugin>>,
 }
 
@@ -760,8 +763,15 @@ impl PluginState {
         std::fs::read_to_string(&self.disabled_file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
     }
 
+    /// The licence the saved key grants, or why it grants none; None without a key.
+    fn licence(&self) -> Option<std::result::Result<licence::Licence, licence::Invalid>> {
+        let text = std::fs::read_to_string(&self.licence_file).ok()?;
+        Some(licence::verify(&text, &licence::accepted_keys(), licence::today()))
+    }
+
     fn refresh(&self, app_version: &str) -> Vec<plugins::Plugin> {
-        let found = plugins::discover(&self.builtin, &self.user, &self.disabled(), app_version);
+        let pro = matches!(self.licence(), Some(Ok(_)));
+        let found = plugins::discover(&self.builtin, &self.user, &self.disabled(), app_version, pro);
         *self.found.write().unwrap() = found.clone();
         found
     }
@@ -795,6 +805,54 @@ fn install_plugin(state: tauri::State<'_, PluginState>, from: PathBuf) -> Result
 #[tauri::command]
 fn uninstall_plugin(state: tauri::State<'_, PluginState>, id: String) -> Result<()> {
     plugins::uninstall(&id, &state.user)
+}
+
+/// The frds Pro licence, as Settings shows it.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LicenceStatus {
+    licence: Option<licence::Licence>,
+    /// Why the saved key grants no licence.
+    problem: Option<String>,
+}
+
+fn licence_problem(e: licence::Invalid) -> String {
+    match e {
+        licence::Invalid::Malformed => t!("error.licence.malformed"),
+        licence::Invalid::Signature => t!("error.licence.signature"),
+        licence::Invalid::Expired(date) => t!("error.licence.expired", date = date),
+    }
+}
+
+#[tauri::command]
+fn licence_status(state: tauri::State<'_, PluginState>) -> LicenceStatus {
+    match state.licence() {
+        None => LicenceStatus { licence: None, problem: None },
+        Some(Ok(l)) => LicenceStatus { licence: Some(l), problem: None },
+        Some(Err(e)) => LicenceStatus { licence: None, problem: Some(licence_problem(e)) },
+    }
+}
+
+/// Check a licence key and, if it is good, keep it.
+#[tauri::command]
+fn set_licence(app: tauri::AppHandle, state: tauri::State<'_, PluginState>, key: String) -> Result<licence::Licence> {
+    let l = licence::verify(&key, &licence::accepted_keys(), licence::today()).map_err(|e| Error::Other(licence_problem(e)))?;
+    if let Some(dir) = state.licence_file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&state.licence_file, key.trim())?;
+    state.refresh(&app.package_info().version.to_string());
+    Ok(l)
+}
+
+#[tauri::command]
+fn remove_licence(app: tauri::AppHandle, state: tauri::State<'_, PluginState>) -> Result<()> {
+    match std::fs::remove_file(&state.licence_file) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+        _ => {}
+    }
+    state.refresh(&app.package_info().version.to_string());
+    Ok(())
 }
 
 /// The folder user plugins go in, to show people where to put them.
@@ -870,7 +928,7 @@ pub fn run() {
                 None if cfg!(debug_assertions) => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("plugins"),
                 None => app.path().resource_dir()?.join("plugins"),
             };
-            let plugins = PluginState { builtin, user: data.join("plugins"), disabled_file: data.join("plugins-disabled.json"), found: Default::default() };
+            let plugins = PluginState { builtin, user: data.join("plugins"), disabled_file: data.join("plugins-disabled.json"), licence_file: data.join("licence.txt"), found: Default::default() };
             plugins.refresh(&app.package_info().version.to_string());
             app.manage(plugins);
 
@@ -943,6 +1001,9 @@ pub fn run() {
             install_plugin,
             uninstall_plugin,
             plugin_folder,
+            licence_status,
+            set_licence,
+            remove_licence,
         ])
         .build(tauri::generate_context!())
         .expect("error while running frds")

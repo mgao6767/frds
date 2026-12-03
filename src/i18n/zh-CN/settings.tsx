@@ -73,6 +73,15 @@ export const settings: Translation<typeof en> = {
   "settings.resolveWithComputerHint":
     "用这台电脑的信息回答 c(username)、c(hostname)、`: env X'、os.getenv、Path.home()、~ 等，从而沿着主 do-file 中针对这台电脑的分支推算路径。脚本只被读取，不被运行。",
 
+  "settings.pro": "frds Pro",
+  "settings.proIntro":
+    "frds Pro 提供“异常值”等插件，可找出数据集中突出的值并说明原因。这些插件随 frds 一起提供，输入许可证密钥后即可使用。",
+  "settings.proKey": "许可证密钥",
+  "settings.proActivate": "激活",
+  "settings.proLicensedTo": (name) => `授权给 ${name}`,
+  "settings.proDetails": (id, issued, expires) => `许可证 ${id}，签发于 ${issued}${expires ? `，有效期至 ${expires}` : ""}`,
+  "settings.proRemove": "移除许可证密钥",
+  "settings.proSaved": (problem) => `已保存的许可证密钥无效：${problem}`,
   "settings.plugins": "插件",
   "settings.pluginsIntro":
     "查看器和语法高亮来自插件，因此无需重新安装 frds 即可更新。插件文件夹中较新的版本会替换应用自带的版本。",

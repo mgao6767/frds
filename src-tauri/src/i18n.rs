@@ -254,6 +254,10 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("error.plugin.notUser", "{id} is not a user plugin", "{id} 不是用户安装的插件"),
     ("plugin.needsVersion", "needs frds {version} or later", "需要 frds {version} 或更高版本"),
     ("plugin.badMinVersion", "has an unreadable minAppVersion", "minAppVersion 无法识别"),
+    ("plugin.needsPro", "needs frds Pro", "需要 frds Pro"),
+    ("error.licence.malformed", "this is not an frds Pro licence key, or part of it is missing", "这不是 frds Pro 许可证密钥，或密钥不完整"),
+    ("error.licence.signature", "this key was not issued for frds Pro", "此密钥不是为 frds Pro 签发的"),
+    ("error.licence.expired", "this licence ended on {date}", "此许可证已于 {date} 到期"),
     // Reading delimited files.
     ("csv.note.latin1", "Read as Latin-1 text, since the file is not valid UTF-8.", "此文件不是有效的 UTF-8，已按 Latin-1 文本读取。"),
     (

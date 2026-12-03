@@ -25,6 +25,99 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
   );
 }
 
+interface Licence {
+  id: string;
+  name: string;
+  issued: string;
+  expires: string | null;
+}
+
+/** The frds Pro licence key, which turns on the Pro plugins. */
+function Pro({ onChange }: { onChange: () => void }) {
+  const [licence, setLicence] = useState<Licence | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [key, setKey] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [changed, setChanged] = useState(false);
+
+  const refresh = () =>
+    invoke<{ licence: Licence | null; problem: string | null }>("licence_status")
+      .then((s) => {
+        setLicence(s.licence);
+        setProblem(s.problem);
+      })
+      .catch((e) => setError(errorMessage(e)));
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  const act = async (f: () => Promise<unknown>) => {
+    setError(null);
+    try {
+      await f();
+      setKey("");
+      setChanged(true);
+      await refresh();
+      onChange();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+
+  return (
+    <section className="settings-section" id="pro">
+      <h2>{t("settings.pro")}</h2>
+      <p className="muted">{t("settings.proIntro")}</p>
+      {changed && (
+        <div className="banner">
+          {t("settings.pluginsChanged")}{" "}
+          <button className="link" onClick={() => location.reload()}>
+            {t("settings.reloadNow")}
+          </button>
+        </div>
+      )}
+      {error && <div className="banner error">{error}</div>}
+      {licence ? (
+        <div className="pro-licence">
+          <div>
+            <strong>{t("settings.proLicensedTo", licence.name)}</strong>
+          </div>
+          <div className="muted">{t("settings.proDetails", licence.id, licence.issued, licence.expires)}</div>
+          <div className="settings-actions">
+            <button className="link" onClick={() => act(() => invoke("remove_licence"))}>
+              {t("settings.proRemove")}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form
+          className="pro-licence"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (key.trim()) act(() => invoke("set_licence", { key }));
+          }}
+        >
+          {problem && <div className="error">{t("settings.proSaved", problem)}</div>}
+          <textarea
+            className="mono"
+            rows={3}
+            spellCheck={false}
+            aria-label={t("settings.proKey")}
+            placeholder={t("settings.proKey")}
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+          />
+          <div className="settings-actions">
+            <button type="submit" disabled={!key.trim()}>
+              {t("settings.proActivate")}
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
 function Plugins() {
   const [list, setList] = useState<PluginInfo[]>([]);
   const [folder, setFolder] = useState("");
@@ -123,6 +216,7 @@ function Plugins() {
 export default function SettingsView({ settings, onChange, version, section }: Props) {
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => onChange({ ...settings, [key]: value });
   const [skip, setSkip] = useState(settings.skipFolders.join(", "));
+  const [pluginsShown, setPluginsShown] = useState(0);
   useEffect(() => setSkip(settings.skipFolders.join(", ")), [settings.skipFolders]);
 
   useEffect(() => {
@@ -306,7 +400,9 @@ export default function SettingsView({ settings, onChange, version, section }: P
         <PathVariables />
       </section>
 
-      <Plugins />
+      <Pro onChange={() => setPluginsShown((n) => n + 1)} />
+
+      <Plugins key={pluginsShown} />
 
       <section className="settings-section" id="about">
         <h2>{t("settings.about")}</h2>

@@ -1,0 +1,16 @@
+{
+  "id": "frds.pro.anomalies",
+  "name": "Unusual values (frds Pro)",
+  "version": "0.1.0",
+  "description": "Finds unusual values in a dataset, cell by cell, and says why each stands out.",
+  "main": "index.js",
+  "minAppVersion": "3.0.0",
+  "contributes": {
+    "datasetPanels": [
+      "unusual"
+    ]
+  },
+  "workers": [
+    "src/worker.ts"
+  ]
+}

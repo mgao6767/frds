@@ -75,6 +75,16 @@ export const settings = {
   "settings.resolveWithComputerHint":
     "Answers c(username), c(hostname), `: env X', os.getenv, Path.home(), ~ and similar from this computer, so a master do-file's branch for this computer is followed. The scripts are read, not run.",
 
+  "settings.pro": "frds Pro",
+  "settings.proIntro":
+    "frds Pro adds plugins such as Unusual values, which finds the values in a dataset that stand out and says why. They come with frds and start working when you enter a licence key.",
+  "settings.proKey": "Licence key",
+  "settings.proActivate": "Activate",
+  "settings.proLicensedTo": (name: string) => `Licensed to ${name}`,
+  "settings.proDetails": (id: string, issued: string, expires: string | null) =>
+    `Licence ${id}, issued ${issued}${expires ? `, valid until ${expires}` : ""}`,
+  "settings.proRemove": "Remove licence key",
+  "settings.proSaved": (problem: string) => `The saved licence key does not work: ${problem}`,
   "settings.plugins": "Plugins",
   "settings.pluginsIntro":
     "Viewers and syntax highlighting come from plugins, so they can be updated without reinstalling frds. A newer copy in your plugin folder replaces the one shipped with the app.",

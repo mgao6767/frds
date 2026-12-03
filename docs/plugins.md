@@ -84,6 +84,8 @@ A large library is best loaded the first time it is needed, from `assetUrl`, so 
 
 ### Dataset panels
 
+Plugin ids starting with `frds.pro.` are reserved for frds Pro: such a plugin loads only with an frds Pro licence key, wherever it is installed from.
+
 `registerDatasetPanel({ id, title, titles, mount })` adds a tab beside the schema in the dataset view, for work on the data itself, such as looking for unusual values (added in 3.0.0; treat a missing `registerDatasetPanel` as no support). `titles` gives the tab's name in other languages, by language code (`{ "zh-CN": "异常值" }`). `mount(element, ctx)` draws into `element` and returns `{ dispose }`. List the panels under `contributes.datasetPanels` in the manifest.
 
 `ctx` gives the panel:

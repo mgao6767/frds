@@ -111,9 +111,24 @@ def main(exe, scratch):
     # A dataset panel from a plugin, installed as a user would.
     shutil.copytree(os.path.join(HERE, "plugins", "test.columns"), os.path.join(data, "plugins", "test.columns"))
 
-    app = App(exe, args=[demo], data_dir=data)
+    # frds Pro: a test signing key, which development builds accept (release
+    # builds accept only the publisher's), and a key from a stranger's.
+    keys = os.path.join(scratch, "features-keys")
+    shutil.rmtree(keys, ignore_errors=True)
+    os.makedirs(keys)
+    tool = os.path.join(HERE, "..", "scripts", "pro-licence.mjs")
+    node = lambda *a: subprocess.run(["node", tool, *a], capture_output=True, text=True, check=True).stdout.strip()
+    pro = {}
+    for who in ("test", "stranger"):
+        pem = os.path.join(keys, who + ".pem")
+        node("keygen", pem)
+        pro[who + "_public"] = "".join(b[2:] for b in re.findall(r"0x[0-9a-f]{2}", node("public", pem)))
+        pro[who] = node("issue", pem, "--name", "E2E Test", "--id", "T-1")
+
+    app = App(exe, args=[demo], data_dir=data, env={"FRDS_LICENCE_TEST_KEY": pro["test_public"]})
     try:
         run(app, demo, shared)
+        licence(app, demo, pro)
     finally:
         app.close()
     print(f"\n{app.passes} passed, {len(app.failures)} failed")
@@ -519,6 +534,48 @@ def run(app, demo, shared):
     c("turning it off again forgets it", ok)
 
     app.screenshot(os.path.join(os.path.dirname(demo), "features-final.png"))
+
+
+def licence(app, demo, pro):
+    """frds Pro plugins ship with frds and start working with a licence key."""
+    c = app.check
+    body = "document.querySelector('.tab-body:not([hidden])')"
+    anomalies = lambda: next((p for p in invoke(app, "list_plugins") if p["id"] == "frds.pro.anomalies"), None)
+    p = anomalies()
+    c("the Pro plugin ships with frds", p is not None and p["source"] == "builtin")
+    c("and is off without a licence", p is not None and not p["enabled"] and p["problem"] == "needs frds Pro")
+    c("a key that is not one is refused", "not an frds Pro licence key" in (invoke_error(app, "set_licence", {"key": "hello"}) or ""))
+    c("as is a key someone else signed", "not issued for frds Pro" in (invoke_error(app, "set_licence", {"key": pro["stranger"]}) or ""))
+    forged = pro["test"].split(".")
+    forged[1] = forged[1][:-2] + ("AA" if forged[1][-2:] != "AA" else "BA")
+    c("or one changed after signing", bool(invoke_error(app, "set_licence", {"key": ".".join(forged)})))
+    c("none of them is kept", invoke(app, "licence_status") == {"licence": None, "problem": None})
+
+    # Entered in Settings, as a user would.
+    menu(app, "plugins")
+    app.wait("!!document.querySelector('#pro textarea')", 20)
+    app.js(f"""(() => {{ const a = document.querySelector('#pro textarea');
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(a, {json.dumps(pro["test"] + chr(10))});
+        a.dispatchEvent(new Event('input', {{bubbles: true}})); a.form.requestSubmit(); }})()""")
+    c("Settings takes a licence key and names its holder", app.wait("/Licensed to E2E Test/.test(document.querySelector('#pro')?.innerText || '')", 20))
+    p = anomalies()
+    c("which turns the Pro plugin on", p is not None and p["enabled"] and p["problem"] is None)
+    c("and Settings' plugin list agrees", app.wait("![...document.querySelectorAll('#plugins td')].some(td => /needs frds Pro/.test(td.innerText))", 10))
+
+    app.js("location.reload()")
+    app.wait("/\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
+    if not app.js(f"!!{row('crsp_msf.csv')}"):
+        tree_click(app, "raw")
+        app.wait(f"!!{row('crsp_msf.csv')}")
+    tree_click(app, "crsp_msf.csv", double=True)
+    tab = f"[...({body}?.querySelectorAll('.side-tabs button') || [])].find(b => b.innerText === 'Unusual values')"
+    c("after a reload the dataset has its Unusual values tab", app.wait(f"!!{tab}", 30))
+    app.js(f"{tab}.click()")
+    c("which checks the data", app.wait(f"/Checked \d+ column/.test({body}.querySelector('.u-status')?.innerText || '')", 60))
+
+    invoke(app, "remove_licence")
+    p = anomalies()
+    c("removing the key turns it off again", p is not None and not p["enabled"] and invoke(app, "licence_status")["licence"] is None)
 
 
 if __name__ == "__main__":
