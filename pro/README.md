@@ -84,18 +84,36 @@ data do not have: day and month counts as dates, panels sparse by design
 (options on their expiry dates), counts of dealers that look like coded
 answers, wide files with many columns almost entirely missing.
 
-#### Limits
+#### Large files
 
-At most 20 million values are read: all of a panel of a few hundred
-thousand rows. From a file too large for that which finds rows directly (an
-uncompressed SAS file), they are read in 8 blocks spread across it, so a
-file sorted by firm is not judged on its first few firms: 136,984 of the
-32,818,550 rows of a 47 GB SAS file with 163 columns, from 20 tickers, read
-and analysed in 10 s. Other large files are read from their start. Text
-columns other than identifiers are read only when chosen as keys. Checking
-a file of that size whole needs the checks to run over it in chunks: a
-first pass for each column's (and each entity's) median and spread, a
-second to score. The forest scores at most the first 300,000 rows read.
+A check that would read more than 8 million values asks first, with about
+how long each kind of check takes, measured on a short read.
+
+*Quick check.* At most 20 million values are read: all of a panel of a few
+hundred thousand rows. From a file too large for that which finds rows at
+once (one held in DuckDB, or an uncompressed SAS file), they are read in 8
+blocks spread across it, so a file sorted by firm is not judged on its first
+few firms. Other large files are read from their start.
+
+*Every row* (`src/stream.ts`). A smaller sample (5 million values) settles
+what each check counts as unusual: each column's middle, spread and
+cut-offs, which values would be codes for missing, which columns are
+continuous, and whether each entity's rows lie together. frds then reads
+the file through once, about a million values at a time and no more than one
+chunk ahead (`ctx.scanColumns`), and every chunk is judged by that one
+standard, so counts neither grow with the number of chunks nor change with
+their size (tested). Codes for missing, values at a bound, answers off their
+scale, spellings, placeholder dates, and constant and empty columns are
+counted exactly. Where an entity's rows lie together, chunks are cut where
+it changes, so values are compared with their own entity's, spikes found in
+its series, and repeated keys and rows found exactly; otherwise those come
+from the sample. Rows that don't fit across columns, values out of line
+with a related column, copies of columns and patterns over time always come
+from the sample, and say so ("rows read"). On a 6-million-row panel the
+check of every row took 31 s, with the app at most 1.3 GB.
+
+Text columns other than identifiers are read only when chosen as keys. The
+forest scores at most the first 300,000 rows read.
 
 ## Building and testing
 

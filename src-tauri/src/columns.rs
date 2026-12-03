@@ -123,6 +123,32 @@ impl Collector {
         e.to_string().contains(ENOUGH)
     }
 
+    /// How many rows are gathered.
+    pub fn len(&self) -> usize {
+        self.out.first().map_or(0, |v| match v {
+            Values::Numbers(n) => n.len(),
+            Values::Texts(t) => t.len(),
+        })
+    }
+
+    /// The rows gathered so far, leaving the collector empty to gather more.
+    pub fn drain(&mut self) -> Columns {
+        let rows = self.len();
+        let fresh: Vec<Values> = self
+            .out
+            .iter()
+            .map(|v| match v {
+                Values::Numbers(_) => Values::Numbers(Vec::new()),
+                Values::Texts(_) => Values::Texts(Vec::new()),
+            })
+            .collect();
+        let out = std::mem::replace(&mut self.out, fresh);
+        Columns {
+            rows,
+            columns: self.want.iter().cloned().zip(out).collect(),
+        }
+    }
+
     pub fn into_columns(self) -> Columns {
         let rows = self.out.first().map_or(0, |v| match v {
             Values::Numbers(n) => n.len(),
@@ -175,6 +201,61 @@ impl Sink for Collector {
             }
         }
         Ok(())
+    }
+}
+
+/// Raised to stop a reader when nobody takes its chunks any more.
+const STOPPED: &str = "frds: scan stopped";
+
+/// Rows handed on a chunk at a time, to read a whole file through once.
+/// Handing one on waits until the one before it was taken, so the reader is
+/// never more than a chunk ahead.
+pub struct Chunks {
+    c: Collector,
+    chunk: usize,
+    tx: std::sync::mpsc::SyncSender<Result<Option<Columns>>>,
+}
+
+impl Chunks {
+    pub fn new(
+        want: &[String],
+        chunk: usize,
+        tx: std::sync::mpsc::SyncSender<Result<Option<Columns>>>,
+    ) -> Chunks {
+        Chunks {
+            c: Collector::new(want, 0, u64::MAX),
+            chunk: chunk.max(1),
+            tx,
+        }
+    }
+
+    /// Whether an error from the reader only says the scan was stopped.
+    pub fn is_stopped(e: &Error) -> bool {
+        e.to_string().contains(STOPPED)
+    }
+
+    /// Hand on the last rows, however few, and say the file is read through.
+    pub fn finish(mut self) {
+        if self.c.len() > 0 && self.tx.send(Ok(Some(self.c.drain()))).is_err() {
+            return;
+        }
+        let _ = self.tx.send(Ok(None));
+    }
+}
+
+impl Sink for Chunks {
+    fn columns(&mut self, columns: &[(String, ColType)]) -> Result<()> {
+        self.c.columns(columns)
+    }
+
+    fn row(&mut self, values: &[Value]) -> Result<()> {
+        if self.c.len() >= self.chunk {
+            let full = self.c.drain();
+            self.tx
+                .send(Ok(Some(full)))
+                .map_err(|_| Error::Other(STOPPED.into()))?;
+        }
+        self.c.row(values)
     }
 }
 

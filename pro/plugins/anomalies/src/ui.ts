@@ -219,6 +219,14 @@ export function valueStrength(f: ValueFinding): number {
 
 export function statusText(s: State, w: Words): string {
   const a = s.analysis;
+  const looked0 = () => s.columns.filter((c) => c.role !== "id" && c.role !== "unread" && !s.settings.exclude.includes(c.name)).length;
+  if (s.whole?.phase === "running") {
+    const { done, started } = s.whole;
+    const secs = (Date.now() - started) / 1000;
+    const left = done > 0 && secs > 5 ? ((s.total - done) * secs) / done : null;
+    return `${w.wholeRunning(done, s.total)}${left !== null ? ` · ${w.left(left)}` : ""}`;
+  }
+  if (s.whole?.phase === "done") return `${w.wholeChecked(looked0(), s.total)} · ${w.seconds(s.whole.seconds)}`;
   if (s.phase === "reading") return w.reading;
   if (s.phase === "error") return s.error === "no-numbers" ? w.noNumbers : w.failed(s.error ?? "");
   if (!a) return w.checking;
@@ -253,6 +261,18 @@ export const CSS = `
 :root[data-theme="dark"] .uv, .uv.dark { --uv-hot: #f0675d; --uv-warm: #f0a54a; --uv-mild: #d8bd4e; --uv-ok: #4cc477; }
 .uv button { font: inherit; color: inherit; }
 .uv .uv-muted { color: var(--muted); }
+.uv .uv-scope { margin-left: 6px; font-size: 11px; padding: 0 5px; border-radius: 8px; border: 1px solid var(--border, rgba(127,127,127,0.35)); color: var(--muted); white-space: nowrap; vertical-align: 1px; }
+.uv .uv-ask { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--border, rgba(127,127,127,0.3)); border-radius: 8px; background: var(--uv-card); }
+.uv .uv-ask-title { font-weight: 600; }
+.uv .uv-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.uv .uv-choice { display: grid; gap: 2px; text-align: left; padding: 10px 12px; min-width: 200px; flex: 1; border-radius: 8px; border: 1px solid var(--border, rgba(127,127,127,0.35)); background: var(--bg, transparent); color: inherit; cursor: pointer; font: inherit; }
+.uv .uv-choice:hover { border-color: var(--accent); }
+.uv .uv-choice.primary { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.uv .uv-whole { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.uv .uv-whole.error { color: var(--uv-hot); }
+.uv .uv-whole > button { flex: none; width: auto; }
+.uv .uv-progress { flex: 1; min-width: 120px; height: 6px; border-radius: 3px; background: var(--uv-card); border: 1px solid var(--border, rgba(127,127,127,0.25)); overflow: hidden; }
+.uv .uv-progress > span { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
 .uv code.uv-var { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 0.92em; padding: 0 0.3em; border-radius: 3px; background: var(--uv-card); border: 1px solid var(--border, rgba(127,127,127,0.25)); color: inherit; white-space: nowrap; text-transform: none; letter-spacing: normal; font-weight: 500; }
 .uv .uv-link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; }
 .uv .uv-link:hover { text-decoration: underline; }
@@ -436,7 +456,8 @@ export function describe(s: State, say: Say, locale: string): string[] {
   if (sh.key && sh.kind !== "cross-section" && sh.kind !== "panel" && sh.kind !== "series") out.push(say.key(vns(sh.key)));
   if (!sh.key) out.push(say.noKey(n(sh.keyRepeats)));
   if (sh.codes >= 3) out.push(say.codes(sh.codes));
-  if (s.rows < s.total) out.push(say.inRowsRead(n(s.rows), n(s.total)));
+  if (s.whole?.phase === "done") out.push(say.everyRow(n(s.rows)));
+  else if (s.rows < s.total) out.push(say.inRowsRead(n(s.rows), n(s.total)));
   return out.filter(Boolean);
 }
 
@@ -459,9 +480,11 @@ export function fineText(s: State, say: Say): string | null {
   if ((used("category") || used("text")) && !kinds.has("text-variants") && !kinds.has("misspelt")) out.push(say.fine.textConsistent);
   const timeType = p.roles.find((r) => r.name === p.shape.time)?.dtype ?? "";
   if (p.shape.time && /DATE|TIME/i.test(timeType) && !kinds.has("placeholder-date") && !a.issues.some((i) => i.kind === "values" && i.column === p.shape.time)) out.push(say.fine.datesInRange);
-  if (!kinds.has("identical") && a.checked.length > 1) out.push(say.fine.noDuplicateColumns);
+  // Copies of columns are looked for in the rows read only.
+  const whole = s.whole?.phase === "done";
+  if (!kinds.has("identical") && a.checked.length > 1 && !whole) out.push(say.fine.noDuplicateColumns);
   // Read in blocks from a large file: said of the rows read, not of the file.
-  return out.length ? say.fine.lead(out, s.rows < s.total) : null;
+  return out.length ? say.fine.lead(out, s.rows < s.total && !whole) : null;
 }
 
 /** Text in quotes, with spaces at either end made visible. */
@@ -552,6 +575,67 @@ export function issueNext(i: Issue, say: Say, locale: string): string {
   return f ? f(i.column ? vn(i.column) : "", p.value !== undefined ? num(p.value, locale) : "") : "";
 }
 
+/** What a view can do about a large file. */
+export interface LargeActions {
+  go(kind: "quick" | "whole"): void;
+  checkWhole(): void;
+  stopWhole(): void;
+}
+
+/** Before a long check: what the file is, and the kinds of check with about how long each takes. */
+export function askCard(s: State, w: Words, act: LargeActions): HTMLElement | null {
+  const ask = s.ask;
+  if (s.phase !== "ask" || !ask) return null;
+  const cols = s.columns.filter((c) => c.role !== "unread").length + Math.min(60, s.columns.filter((c) => c.role === "unread").length);
+  const time = (x: number | null) => (x === null ? w.estimating : w.about(x));
+  const choice = (label: string, sub: string, seconds: number | null, primary: boolean, onclick: () => void) =>
+    h("button", { type: "button", class: `uv-choice${primary ? " primary" : ""}`, onclick }, h("b", null, label), h("span", null, sub), h("span", { class: "uv-muted" }, time(seconds)));
+  return h(
+    "div",
+    { class: "uv-ask", role: "group", "aria-label": w.askTitle(s.total, cols) },
+    h("div", { class: "uv-ask-title" }, w.askTitle(s.total, cols)),
+    h("div", { class: "uv-muted" }, w.askBody),
+    h(
+      "div",
+      { class: "uv-choices" },
+      ask.fits
+        ? choice(w.fitsCheck, w.quickSub(s.total, s.total), ask.quick, true, () => act.go("quick"))
+        : [
+            choice(w.quickCheck, w.quickSub(quickRows(s), s.total), ask.quick, true, () => act.go("quick")),
+            ask.whole !== null || ask.quick === null ? choice(w.wholeCheck, w.wholeSub, ask.whole, false, () => act.go("whole")) : null,
+          ],
+    ),
+  );
+}
+
+/** How many rows a quick check reads, before it has read them. */
+function quickRows(s: State): number {
+  const cols = s.columns.filter((c) => c.role !== "unread").length + 4 * Math.min(60, s.columns.filter((c) => c.role === "unread").length);
+  return Math.max(1, Math.min(s.total, Math.floor(20_000_000 / Math.max(1, cols))));
+}
+
+/** After checking the rows read of a large file: the offer to check every row, its progress, or what it did. */
+export function wholeBar(s: State, w: Words, act: LargeActions, canScan: boolean): HTMLElement | null {
+  const whole = s.whole;
+  if (whole?.phase === "running") {
+    const share = s.total ? Math.min(1, whole.done / s.total) : 0;
+    return h(
+      "div",
+      { class: "uv-whole running" },
+      h("div", { class: "uv-progress", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(s.total), "aria-valuenow": String(whole.done) }, h("span", { style: { width: `${share * 100}%` } })),
+      h("button", { type: "button", class: "uv-secondary small", onclick: () => act.stopWhole() }, w.stop),
+    );
+  }
+  if (whole?.phase === "failed") return h("div", { class: "uv-whole error" }, w.wholeFailed(whole.error));
+  if (whole || !canScan || s.phase !== "done" || s.rows >= s.total) return null;
+  return h(
+    "div",
+    { class: "uv-whole" },
+    h("span", { class: "uv-muted" }, w.wholeOffer(s.rows, s.total)),
+    h("button", { type: "button", class: "uv-secondary small", onclick: () => act.checkWhole() }, w.wholeCheck, s.wholeSeconds !== null ? ` · ${w.about(s.wholeSeconds)}` : ""),
+  );
+}
+
 /** Put text on the clipboard, in a webview that may not allow the async way. */
 export async function copyText(text: string): Promise<void> {
   try {
@@ -603,7 +687,7 @@ export function issueList(issues: Issue[], o: IssueListOptions): HTMLElement {
             },
           },
           h("span", { class: `uv-dot w${i.weight}` }),
-          h("span", { class: "uv-issue-text" }, issueText(i, o.say, o.state, o.locale)),
+          h("span", { class: "uv-issue-text" }, issueText(i, o.say, o.state, o.locale), (i.p as { scope?: string }).scope === "sample" ? h("span", { class: "uv-scope", title: o.say.rowsReadHint }, o.say.rowsReadTag) : null),
           h("span", { class: "go", "aria-hidden": "true" }, o.select ? "→" : isOpen ? "▾" : "▸"),
         );
         const tag = { "data-kind": i.kind === "values" ? `values:${String((i.p as { reason: string }).reason)}` : i.kind, "data-column": i.column ?? "", "data-weight": String(i.weight) };

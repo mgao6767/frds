@@ -3,7 +3,7 @@
 
 import type { DatasetContext, ViewerHandle } from "../../../../src/plugins/types.ts";
 import { session, type State } from "./session.ts";
-import { CSS, ISSUE_CSS, describe, fineText, format, groupName, h, issueList, observationWhat, reasonText, statusText, strengthTag, valueStrength, vn } from "./ui.ts";
+import { CSS, ISSUE_CSS, describe, fineText, format, groupName, h, issueList, observationWhat, reasonText, statusText, strengthTag, valueStrength, vn, askCard, wholeBar, type LargeActions } from "./ui.ts";
 import { say as sayFor } from "./say.ts";
 import { words } from "./words.ts";
 
@@ -14,6 +14,7 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
   const w = words(ctx.locale);
   const say = sayFor(ctx.locale);
   const s = session(ctx);
+  const large: LargeActions = { go: (k) => s.go(k), checkWhole: () => s.checkWhole(), stopWhole: () => s.stopWhole() };
   const dtypes = new Map(ctx.dataset.columns.map((c) => [c.name, c.dtype]));
   const root = h("div", { class: "uv uv-panel" });
   const setTheme = (t: "light" | "dark") => root.classList.toggle("dark", t === "dark");
@@ -36,8 +37,10 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
       { class: "uv-head" },
       lines.length ? h("div", { class: "uv-summary" }, h("div", null, lines[0]), fine ? h("div", { class: "uv-fine" }, fine) : null) : null,
       h("div", { class: "uv-status", role: "status" }, statusText(st, w)),
+      wholeBar(st, w, large, !!ctx.scanColumns),
     );
     const parts: Node[] = [head];
+    if (st.phase === "ask") return root.replaceChildren(askCard(st, w, large)!);
     if (st.phase === "error") return root.replaceChildren(...parts);
 
     // Compare with: the whole column, the guessed group, or what the page chose.

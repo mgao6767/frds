@@ -208,6 +208,32 @@ fn sniff(conn: &Connection, path: &Path, format: Format, options: &str) -> Resul
 /// a flag that it was stopped.
 type Running = (Task, Arc<InterruptHandle>, Arc<std::sync::atomic::AtomicBool>);
 
+/// A file being read through once for a plugin; see `Engine::scan_columns`.
+pub struct Scan {
+    rx: std::sync::mpsc::Receiver<Result<Option<crate::columns::Columns>>>,
+    ended: std::sync::atomic::AtomicBool,
+}
+
+impl Scan {
+    /// The next chunk, or None once the file is read through. A reader that
+    /// stops without saying the file is through has failed: that is an
+    /// error, never a short file.
+    pub fn next(&self) -> Result<Option<crate::columns::Columns>> {
+        if self.ended.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        match self.rx.recv() {
+            Ok(Ok(Some(c))) => Ok(Some(c)),
+            Ok(Ok(None)) => {
+                self.ended.store(true, Ordering::Relaxed);
+                Ok(None)
+            }
+            Ok(Err(e)) => Err(e),
+            Err(_) => Err(Error::Other(t!("error.scanStopped"))),
+        }
+    }
+}
+
 /// Kinds of work on an open file, which can be stopped on their own.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -1316,6 +1342,151 @@ impl Engine {
         })
     }
 
+    /// Columns of an open file read through once, a chunk of `chunk` rows at
+    /// a time, for a plugin checking the whole file. The reading runs on a
+    /// thread of its own and waits while a chunk is not yet taken, so no
+    /// more than two chunks are in memory however large the file. Dropping
+    /// the scan stops it, as closing the file does.
+    pub fn scan_columns(
+        self: &Arc<Self>,
+        path: &Path,
+        names: &[String],
+        chunk: u64,
+    ) -> Result<Scan> {
+        use crate::columns::{numeric, select, Chunks, Columns, Values};
+        use duckdb::arrow::array::{Array, AsArray};
+        let (relation, info, large) = self.relation_of(path)?;
+        let picked: Vec<Column> = names
+            .iter()
+            .map(|n| {
+                info.columns
+                    .iter()
+                    .find(|c| &c.name == n)
+                    .cloned()
+                    .ok_or_else(|| Error::Other(format!("no column {n}")))
+            })
+            .collect::<Result<_>>()?;
+        // Rendezvous: the reader hands a chunk on only when it is asked for.
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Result<Option<Columns>>>(0);
+        let chunk = chunk.clamp(1, 50_000_000 / picked.len().max(1) as u64) as usize;
+        let engine = self.clone();
+        let path = path.to_path_buf();
+        let names = names.to_vec();
+        std::thread::spawn(move || {
+            if picked.is_empty() {
+                return;
+            }
+            if relation.is_empty() && large.is_some() {
+                // frds's own readers, row by row from the start.
+                let mut sink = Chunks::new(&names, chunk, tx.clone());
+                match crate::rows::read_rows(&path, &mut sink) {
+                    Err(e) if !Chunks::is_stopped(&e) => {
+                        let _ = tx.send(Err(e));
+                    }
+                    Err(_) => {}
+                    Ok(()) => sink.finish(),
+                }
+                return;
+            }
+            // Fetching panics on a failure once rows are coming: caught, it is an error like any other.
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                engine.whole(&path, |relation, _| {
+                    let work = engine.work(&path, Task::Read)?;
+                    let list = picked
+                        .iter()
+                        .map(|c| select(&c.name, &c.dtype))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let mut stmt = work
+                        .conn
+                        .prepare(&format!("SELECT {list} FROM {relation}"))?;
+                    let empty = || -> Vec<Values> {
+                        picked
+                            .iter()
+                            .map(|c| {
+                                if numeric(&c.dtype) {
+                                    Values::Numbers(Vec::new())
+                                } else {
+                                    Values::Texts(Vec::new())
+                                }
+                            })
+                            .collect()
+                    };
+                    let mut out = empty();
+                    let mut rows = 0usize;
+                    // Fetched as it is taken, not gathered whole first.
+                    for batch in stmt.stream_arrow([])? {
+                        for (i, o) in out.iter_mut().enumerate() {
+                            let col = batch.column(i);
+                            match o {
+                                Values::Numbers(v) => {
+                                    let a =
+                                        col.as_primitive::<duckdb::arrow::datatypes::Float64Type>();
+                                    v.extend((0..a.len()).map(|j| {
+                                        if a.is_null(j) {
+                                            f64::NAN
+                                        } else {
+                                            a.value(j)
+                                        }
+                                    }));
+                                }
+                                Values::Texts(t) => {
+                                    let a = duckdb::arrow::compute::cast(
+                                        col,
+                                        &duckdb::arrow::datatypes::DataType::Utf8,
+                                    )
+                                    .map_err(|e| Error::Other(e.to_string()))?;
+                                    let a = a.as_string::<i32>();
+                                    t.extend(
+                                        (0..a.len()).map(|j| {
+                                            (!a.is_null(j)).then(|| a.value(j).to_string())
+                                        }),
+                                    );
+                                }
+                            }
+                        }
+                        rows += batch.num_rows();
+                        if rows >= chunk {
+                            let full = Columns {
+                                rows,
+                                columns: names
+                                    .iter()
+                                    .cloned()
+                                    .zip(std::mem::replace(&mut out, empty()))
+                                    .collect(),
+                            };
+                            rows = 0;
+                            if tx.send(Ok(Some(full))).is_err() {
+                                // Nobody wants more.
+                                return Ok(());
+                            }
+                        }
+                    }
+                    if rows > 0
+                        && tx
+                            .send(Ok(Some(Columns {
+                                rows,
+                                columns: names.iter().cloned().zip(out).collect(),
+                            })))
+                            .is_err()
+                    {
+                        return Ok(());
+                    }
+                    let _ = tx.send(Ok(None));
+                    Ok(())
+                })
+            }))
+            .unwrap_or_else(|_| Err(Error::Other(t!("error.scanStopped"))));
+            if let Err(e) = result {
+                let _ = tx.send(Err(e));
+            }
+        });
+        Ok(Scan {
+            rx,
+            ended: Default::default(),
+        })
+    }
+
     /// Stop work of one kind running on an open file.
     pub fn stop(&self, path: &Path, task: Task) {
         if let Some(running) = self.busy.lock().unwrap().get(path) {
@@ -1533,6 +1704,71 @@ mod tests {
         let direct = big.read_columns(&sas, &cols, 3, 4, true).unwrap();
         assert_eq!(direct.encode(), small.read_columns(&sas, &cols, 3, 4, false).unwrap().encode());
         assert!(big.read_columns(&dta, &["fyear".to_string()], 1, 2, true).err().is_some_and(|e| e.to_string().contains(NOT_DIRECT)));
+    }
+
+    #[test]
+    fn scans_a_file_through_once_in_chunks() {
+        use crate::columns::{Columns, Values};
+        let dir = tempfile::tempdir().unwrap();
+        let csv = write_fixture(dir.path(), "scan.csv", 5000);
+        let names = ["permno".to_string(), "name".to_string()];
+        let all = |e: &Arc<Engine>, path: &Path, chunk: u64| -> (Vec<f64>, usize) {
+            let scan = e.scan_columns(path, &names, chunk).unwrap();
+            let mut seen = Vec::new();
+            let mut chunks = 0;
+            while let Some(Columns { rows, columns }) = scan.next().unwrap() {
+                chunks += 1;
+                match &columns[0].1 {
+                    Values::Numbers(n) => seen.extend_from_slice(&n[..rows]),
+                    _ => panic!("permno is a number"),
+                }
+                assert!(matches!(columns[1].1, Values::Texts(_)));
+            }
+            (seen, chunks)
+        };
+        let whole: Vec<f64> = {
+            let e = engine();
+            e.open(&csv).unwrap();
+            match &e
+                .read_columns(&csv, &names, 0, u64::MAX, false)
+                .unwrap()
+                .columns[0]
+                .1
+            {
+                Values::Numbers(n) => n.clone(),
+                _ => unreachable!(),
+            }
+        };
+        // Loaded into DuckDB, and read by frds's own reader as a large file.
+        let loaded = Arc::new(engine());
+        loaded.open(&csv).unwrap();
+        let big = Arc::new(engine());
+        big.set_large_bytes(1);
+        big.open(&csv).unwrap();
+        for (e, label) in [(&loaded, "loaded"), (&big, "large")] {
+            let (seen, chunks) = all(e, &csv, 1200);
+            assert_eq!(seen, whole, "{label}: every row once, in order");
+            assert!(chunks >= 2, "{label}: in chunks");
+        }
+        let sas = crate::meta::tests::fixture("funda.sas7bdat");
+        big.open(&sas).unwrap();
+        let (seen, chunks) = {
+            let scan = big.scan_columns(&sas, &["fyear".to_string()], 3).unwrap();
+            let mut n = 0;
+            let mut k = 0;
+            while let Some(c) = scan.next().unwrap() {
+                n += c.rows;
+                k += 1;
+            }
+            (n, k)
+        };
+        // A small file comes as one batch from DuckDB: all of it, in one chunk or more.
+        assert_eq!(seen as u64, big.open(&sas).unwrap().row_count);
+        assert!(chunks >= 1);
+        // Stopped early: the reader stops instead of waiting for ever.
+        let scan = big.scan_columns(&csv, &names, 100).unwrap();
+        assert!(scan.next().unwrap().is_some());
+        drop(scan);
     }
 
     #[test]

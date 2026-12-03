@@ -32,7 +32,7 @@ export interface Examined extends Analysis {
 }
 
 /** A column to group or order by, from any column read. */
-function keyOf(c: InColumn, labels: Map<string, { codes: Float64Array; labels: string[] }>): KeyColumn {
+export function keyOf(c: InColumn, labels: Map<string, { codes: Float64Array; labels: string[] }>): KeyColumn {
   if (c.numbers) return { name: c.name, dtype: c.dtype, values: c.numbers };
   let t = labels.get(c.name);
   if (!t) {

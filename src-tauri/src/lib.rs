@@ -47,6 +47,14 @@ struct App {
     /// read again on each scroll, sort or filter, which must not ask again.
     agreed: std::sync::Mutex<std::collections::HashSet<PathBuf>>,
     usage: std::sync::Mutex<jobs::UsageMonitor>,
+    /// Files being read through for plugins, by the number given out for each.
+    scans: std::sync::Mutex<Scans>,
+}
+
+#[derive(Default)]
+struct Scans {
+    next: u64,
+    open: std::collections::HashMap<u64, Arc<std::sync::Mutex<engine::Scan>>>,
 }
 
 type AppState<'a> = tauri::State<'a, Arc<App>>;
@@ -391,6 +399,67 @@ async fn dataset_columns(
         Ok(tauri::ipc::Response::new(c.encode()))
     })
     .await
+}
+
+/// Start reading some columns of an open dataset through, a chunk at a
+/// time, for a plugin checking the whole file (see `Engine::scan_columns`).
+#[tauri::command]
+async fn dataset_scan(
+    state: AppState<'_>,
+    path: PathBuf,
+    columns: Vec<String>,
+    chunk: u64,
+) -> Result<u64> {
+    let s = state.inner().clone();
+    blocking(move || {
+        s.gate_in_place(&path)?;
+        let scan = s.engine.scan_columns(&path, &columns, chunk)?;
+        let mut scans = s.scans.lock().unwrap();
+        scans.next += 1;
+        let id = scans.next;
+        scans.open.insert(id, Arc::new(std::sync::Mutex::new(scan)));
+        Ok(id)
+    })
+    .await
+}
+
+/// The scan's next chunk, as `dataset_columns` sends columns; no rows once
+/// the file is read through, when the scan is forgotten.
+#[tauri::command]
+async fn dataset_scan_next(state: AppState<'_>, id: u64) -> Result<tauri::ipc::Response> {
+    let s = state.inner().clone();
+    blocking(move || {
+        let scan = s
+            .scans
+            .lock()
+            .unwrap()
+            .open
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| Error::Other("no such scan".into()))?;
+        let next = scan.lock().unwrap().next();
+        let chunk = match next {
+            Ok(Some(c)) => c,
+            other => {
+                s.scans.lock().unwrap().open.remove(&id);
+                match other {
+                    Err(e) => return Err(e),
+                    _ => columns::Columns {
+                        rows: 0,
+                        columns: Vec::new(),
+                    },
+                }
+            }
+        };
+        Ok(tauri::ipc::Response::new(chunk.encode()))
+    })
+    .await
+}
+
+/// Stop a scan before it is through; its reader stops at its next chunk.
+#[tauri::command]
+fn dataset_scan_close(state: AppState<'_>, id: u64) {
+    state.scans.lock().unwrap().open.remove(&id);
 }
 
 /// Stop a filter or sort, or a count of values, running on an open file.
@@ -925,7 +994,7 @@ pub fn run() {
             engine.on_counted(Arc::new(move |path: &Path, rows: u64| {
                 let _ = counted.emit("dataset-counted", serde_json::json!({ "path": path, "rows": rows }));
             }));
-            let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default(), agreed: Default::default(), usage: Default::default() });
+            let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default(), agreed: Default::default(), usage: Default::default(), scans: Default::default() });
             app.manage(state);
 
             // Shipped plugins are app resources. Development builds read them
@@ -973,6 +1042,9 @@ pub fn run() {
             value_counts,
             stop_work,
             dataset_columns,
+            dataset_scan,
+            dataset_scan_next,
+            dataset_scan_close,
             close_dataset,
             view_dataset,
             run_query,

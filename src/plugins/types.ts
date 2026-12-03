@@ -111,6 +111,14 @@ export interface DatasetInfo {
 }
 
 /** Values of some columns of a dataset, row by row. */
+/** A dataset being read through; see `DatasetContext.scanColumns`. */
+export interface ColumnScan {
+  /** The next chunk of rows, or null once every row was read. */
+  next(): Promise<ColumnData | null>;
+  /** Stop reading. */
+  close(): void;
+}
+
 export interface ColumnData {
   rows: number;
   /**
@@ -132,6 +140,15 @@ export interface DatasetContext {
    * row directly).
    */
   readColumns(columns: string[], options?: { offset?: number; limit?: number; direct?: boolean }): Promise<ColumnData>;
+  /**
+   * Read some columns of the whole dataset through once, from its first row
+   * to its last, about `chunk` rows at a time (100,000 if not given): for
+   * looking at every row of a file too large to hold at once. frds reads
+   * ahead by no more than one chunk, so memory stays near two chunks however
+   * large the file. Call `close` to stop early. Added in frds 3.0.0; treat a
+   * missing method as no support.
+   */
+  scanColumns?(columns: string[], options?: { chunk?: number }): Promise<ColumnScan>;
   /**
    * Scroll the grid to a row (counted from 0) and mark a cell of it. From a
    * dataset page, this brings the dataset's own tab forward first.

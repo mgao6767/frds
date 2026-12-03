@@ -115,6 +115,14 @@ def main(exe, scratch):
             staff = -99 if i in (40, 90, 140, 190, 240) else 20 + (i * 31 % 17)
             f.write(f"{i % 8},{i // 8},{(1000 if i == 123 else 1) * (10 + i % 8 + (i * 7919 % 13) / 10)},{staff}\n")
 
+    # A longer panel, sorted by firm, with errors where a small sample does not
+    # read: for checking every row of a large file (made small for the test).
+    with open(os.path.join(shared, "panel_long.csv"), "w") as f:
+        f.write("firm,month,size,staff\n")
+        for i in range(2000):
+            staff = -99 if i in (1100, 1500, 1900) else 20 + (i * 31 % 17)
+            f.write(f"{i // 50},{i % 50},{(1000 if i == 1730 else 1) * (10 + (i // 50) % 8 + (i * 7919 % 13) / 10)},{staff}\n")
+
     # A dataset panel from a plugin, installed as a user would.
     shutil.copytree(os.path.join(HERE, "plugins", "test.columns"), os.path.join(data, "plugins", "test.columns"))
 
@@ -627,6 +635,21 @@ def licence(app, demo, pro):
     app.js(f"""(() => {{ const s = {page}.querySelector('select[aria-label="What staff holds"]'); s.value = 'id'; s.dispatchEvent(new Event('change', {{bubbles: true}})); }})()""")
     c("and changing it checks again without that column", app.wait(f"!/…/.test({page}.querySelector('.uv-status').innerText) && !{issue}", 30))
     c("the page offers to check the file again", app.js(f"[...{page}.querySelectorAll('button')].some(b => b.innerText === 'Check again')"))
+
+    # A large file (made small here) asks first, and can be checked in every row, a chunk at a time.
+    app.js("localStorage.setItem('frds.dataCheck.askAbove', '1000'); localStorage.setItem('frds.dataCheck.budget', '2000'); localStorage.setItem('frds.dataCheck.calibration', '2000')")
+    tree_click(app, "panel_long.csv", double=True)
+    long_tab = f"[...({body}?.querySelectorAll('.side-tabs button') || [])].find(b => b.innerText === 'Data check')"
+    app.wait(f"!!{long_tab} && /panel_long/.test({body}?.querySelector('.data-title')?.innerText || '')", 30)
+    app.js(f"{long_tab}.click()")
+    c("a large file asks before it is checked", app.wait(f"{body}?.querySelectorAll('.uv-ask .uv-choice').length === 2", 30))
+    c("offering a quick check and a check of every row, each with about how long", app.wait(f"[...{body}.querySelectorAll('.uv-choice')].every(b => /about/.test(b.innerText))", 30))
+    app.js(f"[...{body}.querySelectorAll('.uv-choice')].pop().click()")
+    c("every row is checked", app.wait(f"/of every row, all 2,000/.test({body}?.querySelector('.uv-status')?.innerText || '')", 60))
+    long_issues = app.js(f"[...{body}.querySelectorAll('.uv-issue')].map(li => li.innerText)") or []
+    c("finding what the sample did not read: each code for missing", any(x.startswith("3 values of -99 in staff") for x in long_issues))
+    c("and the value in other units", any("in size" in x and "1,000×" in x for x in long_issues))
+    app.js("localStorage.removeItem('frds.dataCheck.askAbove'); localStorage.removeItem('frds.dataCheck.budget'); localStorage.removeItem('frds.dataCheck.calibration')")
 
     invoke(app, "remove_licence")
     p = anomalies()

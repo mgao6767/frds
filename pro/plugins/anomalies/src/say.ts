@@ -15,6 +15,9 @@ export interface Say {
   noKey(repeats: string): string;
   codes(k: number): string;
   inRowsRead(read: string, total: string): string;
+  everyRow(read: string): string;
+  rowsReadTag: string;
+  rowsReadHint: string;
 
   // Issues.
   missingCode(count: string, value: string, column: string, low: string, high: string): string;
@@ -106,6 +109,9 @@ const en: Say = {
   noKey: (rep) => `No few columns pick out a single row: ${rep} rows share theirs with another.`,
   codes: (k) => `${k} columns hold coded answers.`,
   inRowsRead: (r, t) => `Judged on ${r} of its ${t} rows.`,
+  everyRow: (r) => `Every row was checked; rows that don't fit across columns, and patterns over time, are judged on the ${r} rows read.`,
+  rowsReadTag: "rows read",
+  rowsReadHint: "Found in the rows read, not in every row: one pass through the file cannot look for this.",
 
   missingCode: (c, v, col, lo, hi) => `${c} value${s(c)} of ${v} in ${col}, where the rest run from ${lo} to ${hi}: probably a code for missing.`,
   atBound: (c, v, col, low) => `${c} value${s(c)} in ${col} sit exactly at its ${low ? "lowest" : "highest"} value, ${v}, though its other values hardly ever repeat: winsorized, censored, or held at a bound by how they were made?`,
@@ -196,6 +202,9 @@ const zh: Say = {
   noKey: (rep) => `没有少数几列能唯一确定一行：${rep} 行与其他行相同。`,
   codes: (k) => `${k} 列为编码的回答。`,
   inRowsRead: (r, t) => `依据全部 ${t} 行中的 ${r} 行判断。`,
+  everyRow: (r) => `已检查每一行；多列同时偏离的行和随时间的变化，依据已读取的 ${r} 行判断。`,
+  rowsReadTag: "已读取的行",
+  rowsReadHint: "这一项来自已读取的行，而非每一行：逐块读取一遍文件无法检查这一项。",
 
   missingCode: (c, v, col, lo, hi) => `${col} 中有 ${c} 个值为 ${v}，而其他值在 ${lo} 至 ${hi} 之间：很可能是缺失值的编码。`,
   atBound: (c, v, col, low) => `${col} 中有 ${c} 个值恰好等于其${low ? "最小" : "最大"}值 ${v}，而其他值几乎从不重复：是缩尾、截断，还是生成方式使其停在了边界？`,

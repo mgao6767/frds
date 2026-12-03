@@ -25,6 +25,9 @@ import {
   type Filter,
   vn,
   vns,
+  askCard,
+  wholeBar,
+  type LargeActions,
 } from "./ui.ts";
 import { words } from "./words.ts";
 import { say as sayFor } from "./say.ts";
@@ -84,6 +87,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
     }
   };
   const again = () => render(s.state);
+  const large: LargeActions = { go: (k) => s.go(k), checkWhole: () => s.checkWhole(), stopWhole: () => s.stopWhole() };
   // The groups' name, when rows were grouped: a key of tiny groups compares with the column.
   const grouped = (st: State) => (st.analysis?.grouping?.groups ? groupName(st.settings) : null);
 
@@ -101,10 +105,12 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
           "div",
           { class: "uv-status-line" },
           h("span", { class: "uv-status", role: "status" }, statusText(st, w)),
-          st.phase === "done" || st.phase === "error" ? h("button", { type: "button", class: "uv-link", title: w.againHint, onclick: () => s.reload() }, w.again) : null,
+          (st.phase === "done" || st.phase === "error") && st.whole?.phase !== "running" ? h("button", { type: "button", class: "uv-link", title: w.againHint, onclick: () => s.reload() }, w.again) : null,
         ),
+        wholeBar(st, w, large, !!ctx.scanColumns),
       ),
     ];
+    if (st.phase === "ask") return [...out, askCard(st, w, large)!];
     if (st.phase === "error") return out;
     if (a) out.push(issuesCard(st, a));
     out.push(controls(st));

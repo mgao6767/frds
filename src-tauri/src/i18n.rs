@@ -256,6 +256,7 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("plugin.badMinVersion", "has an unreadable minAppVersion", "minAppVersion 无法识别"),
     ("plugin.needsPro", "needs frds Pro", "需要 frds Pro"),
     ("error.licence.malformed", "this is not an frds Pro licence key, or part of it is missing", "这不是 frds Pro 许可证密钥，或密钥不完整"),
+    ("error.scanStopped", "reading the file stopped before its end", "读取文件在结束前中断"),
     ("error.licence.signature", "this key was not issued for frds Pro", "此密钥不是为 frds Pro 签发的"),
     ("error.licence.expired", "this licence ended on {date}", "此许可证已于 {date} 到期"),
     // Reading delimited files.

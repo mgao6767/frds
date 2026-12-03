@@ -6,6 +6,23 @@ export interface Words {
   checking: string;
   lookingAtRows: string;
   noNumbers: string;
+
+  // Large files: asked first, and checked in full a chunk at a time.
+  about(seconds: number): string;
+  estimating: string;
+  askTitle(rows: number, columns: number): string;
+  askBody: string;
+  quickCheck: string;
+  quickSub(rows: number, total: number): string;
+  wholeCheck: string;
+  wholeSub: string;
+  fitsCheck: string;
+  wholeOffer(rows: number, total: number): string;
+  wholeRunning(done: number, total: number): string;
+  left(seconds: number): string;
+  stop: string;
+  wholeChecked(columns: number, total: number): string;
+  wholeFailed(why: string): string;
   failed(why: string): string;
   openPage: string;
   showHint: string;
@@ -114,11 +131,37 @@ const pct = (x: number, locale: string) => (x * 100).toLocaleString(locale, { ma
 const times = (r: number, locale: string) => (r >= 1 ? `${n(r, locale)}×` : `1/${n(Math.round(1 / r), locale)}`);
 const s = (k: number) => (k === 1 ? "" : "s");
 
+/** A time to wait, rounded as people say it: 5 s, 3 min, 1 h 20 min. */
+function duration(seconds: number, locale: string): string {
+  const zh = locale.startsWith("zh");
+  if (seconds < 60) return zh ? `${Math.max(1, Math.round(seconds))} 秒` : `${Math.max(1, Math.round(seconds))} s`;
+  const min = Math.round(seconds / 60);
+  if (min < 60) return zh ? `${min} 分钟` : `${min} min`;
+  const h = Math.floor(min / 60);
+  const m = Math.round((min % 60) / 5) * 5;
+  return zh ? `${h} 小时${m ? ` ${m} 分钟` : ""}` : `${h} h${m ? ` ${m} min` : ""}`;
+}
+
 const en: Words = {
   title: "Data check",
   reading: "Reading the data…",
   checking: "Checking…",
   lookingAtRows: "Looking at whole rows…",
+  about: (x) => `about ${duration(x, "en")}`,
+  estimating: "estimating…",
+  askTitle: (r, c) => `A large file: ${n(r, "en")} rows and ${n(c, "en")} columns.`,
+  askBody: "Checking it takes a while, so choose how.",
+  quickCheck: "Quick check",
+  quickSub: (r, t) => (r < t ? `a sample of ${n(r, "en")} rows` : `all ${n(t, "en")} rows`),
+  wholeCheck: "Check every row",
+  wholeSub: "the sample first, then every row a chunk at a time, so memory stays low",
+  fitsCheck: "Check",
+  wholeOffer: (r, t) => `Checked ${n(r, "en")} of ${n(t, "en")} rows.`,
+  wholeRunning: (d, t) => `Checking every row: ${n(d, "en")} of ${n(t, "en")}`,
+  left: (x) => `about ${duration(x, "en")} left`,
+  stop: "Stop",
+  wholeChecked: (c, t) => `Checked ${c} column${s(c)} of every row, all ${n(t, "en")}`,
+  wholeFailed: (why) => `Could not check every row: ${why}`,
   noNumbers: "No numeric columns to check.",
   failed: (why) => `Could not check: ${why}`,
   openPage: "Open full analysis",
@@ -231,6 +274,21 @@ const zh: Words = {
   reading: "正在读取数据…",
   checking: "正在检查…",
   lookingAtRows: "正在检查整行…",
+  about: (x) => `约 ${duration(x, "zh-CN")}`,
+  estimating: "正在估计…",
+  askTitle: (r, c) => `大文件：${n(r, "zh-CN")} 行，${n(c, "zh-CN")} 列。`,
+  askBody: "检查需要一些时间，请选择检查方式。",
+  quickCheck: "快速检查",
+  quickSub: (r, t) => (r < t ? `抽取 ${n(r, "zh-CN")} 行` : `全部 ${n(t, "zh-CN")} 行`),
+  wholeCheck: "检查每一行",
+  wholeSub: "先检查样本，再分块检查每一行，占用内存少",
+  fitsCheck: "检查",
+  wholeOffer: (r, t) => `已检查 ${n(t, "zh-CN")} 行中的 ${n(r, "zh-CN")} 行。`,
+  wholeRunning: (d, t) => `正在检查每一行：${n(d, "zh-CN")} / ${n(t, "zh-CN")}`,
+  left: (x) => `还需约 ${duration(x, "zh-CN")}`,
+  stop: "停止",
+  wholeChecked: (c, t) => `已检查每一行的 ${c} 列，共 ${n(t, "zh-CN")} 行`,
+  wholeFailed: (why) => `无法检查每一行：${why}`,
   noNumbers: "没有可检查的数值列。",
   failed: (why) => `无法检查：${why}`,
   openPage: "打开完整分析",

@@ -176,8 +176,14 @@ export function boundsTogether(issues: Issue[]): Issue[] {
 export function offScale(name: string, v: Float64Array): Issue[] {
   const n = v.length;
   const counts = new Map<number, number>();
+  for (const x of v) if (Number.isFinite(x)) counts.set(x, (counts.get(x) ?? 0) + 1);
+  return offScaleFrom(name, counts, (values) => firstRows((i) => values.includes(v[i]), n));
+}
+
+/** Answers off their scale, from how often each value occurs; `rowsOf` gives the first rows holding some values. */
+export function offScaleFrom(name: string, counts: Map<number, number>, rowsOf: (values: number[]) => number[]): Issue[] {
   let finite = 0;
-  for (const x of v) if (Number.isFinite(x)) (counts.set(x, (counts.get(x) ?? 0) + 1), finite++);
+  for (const k of counts.values()) finite += k;
   const common = [...counts].filter(([, k]) => k >= finite * 0.005).map(([x]) => x);
   if (common.length < 3) return [];
   const lo = Math.min(...common);
@@ -195,12 +201,15 @@ export function offScale(name: string, v: Float64Array): Issue[] {
       weight: 3,
       column: name,
       count,
-      rows: firstRows((i) => values.includes(v[i]), n),
+      rows: rowsOf(values),
       p: { values, low: lo, high: hi },
       condition: `${q(name)} IN (${values.join(", ")})`,
     },
   ];
 }
+
+/** Text that reads as a number: 1,234.5, (12), $3, 45%. */
+export const NUMBER_TEXT = /^[\s$€£¥(+-]*\d[\d,]*\.?\d*\s*%?\)?\s*$/;
 
 const normal = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ").replace(/[.,\-_'"]/g, "");
 
@@ -225,20 +234,25 @@ export function textChecks(name: string, texts: (string | null)[]): Issue[] {
   const n = texts.length;
   const counts = new Map<string, number>();
   for (const s of texts) if (s !== null && s !== "") counts.set(s, (counts.get(s) ?? 0) + 1);
+  return textChecksFrom(name, counts, (keep) => firstRows((i) => texts[i] !== null && keep(texts[i]!), n));
+}
+
+/** The text checks, from how often each value occurs; `rowsOf` gives the first rows holding values it keeps. */
+export function textChecksFrom(name: string, counts: Map<string, number>, rowsOf: (keep: (s: string) => boolean) => number[]): Issue[] {
   const issues: Issue[] = [];
   if (counts.size === 0) return issues;
   const total = [...counts.values()].reduce((a, b) => a + b, 0);
 
   // Numbers kept as text: nearly every value reads as a number.
-  const numeric = [...counts].filter(([s]) => /^[\s$€£¥(+-]*\d[\d,]*\.?\d*\s*%?\)?\s*$/.test(s)).reduce((t, [, k]) => t + k, 0);
+  const numeric = [...counts].filter(([s]) => NUMBER_TEXT.test(s)).reduce((t, [, k]) => t + k, 0);
   if (numeric >= total * 0.95 && counts.size > 12) {
-    const bad = [...counts].filter(([s]) => !/^[\s$€£¥(+-]*\d[\d,]*\.?\d*\s*%?\)?\s*$/.test(s));
+    const bad = [...counts].filter(([s]) => !NUMBER_TEXT.test(s));
     issues.push({
       kind: "numbers-as-text",
       weight: bad.length ? 2 : 1,
       column: name,
       count: bad.reduce((t, [, k]) => t + k, 0),
-      rows: firstRows((i) => texts[i] !== null && bad.some(([s]) => s === texts[i]), n),
+      rows: rowsOf((x) => bad.some(([s]) => s === x)),
       p: { others: bad.slice(0, 5).map(([s]) => s) },
     });
     return issues;
@@ -263,7 +277,7 @@ export function textChecks(name: string, texts: (string | null)[]): Issue[] {
       weight: 3,
       column: name,
       count,
-      rows: firstRows((i) => texts[i] !== null && odd.has(texts[i]!), n),
+      rows: rowsOf((x) => odd.has(x)),
       p: { groups: groups.sort((a, b) => b.slice(1).reduce((t, [, k]) => t + k, 0) - a.slice(1).reduce((t, [, k]) => t + k, 0)).slice(0, 5) },
       condition: `${q(name)} IN (${[...odd].slice(0, 50).map(lit).join(", ")})`,
     });
@@ -287,7 +301,7 @@ export function textChecks(name: string, texts: (string | null)[]): Issue[] {
         weight: 3,
         column: name,
         count: found.reduce((t, [, k]) => t + k, 0),
-        rows: firstRows((i) => texts[i] !== null && set.has(texts[i]!), n),
+        rows: rowsOf((x) => set.has(x)),
         p: { pairs: found.slice(0, 5) },
         condition: `${q(name)} IN (${found.map(([s]) => lit(s)).join(", ")})`,
       });
@@ -348,28 +362,43 @@ const PLACEHOLDERS = ["1800-01-01", "1899-12-30", "1899-12-31", "1900-01-01", "1
 
 export function placeholderDates(name: string, dtype: string, v: Float64Array, span: [number, number] | null): { issues: Issue[]; masked: Set<number> } {
   const masked = new Set<number>();
-  if (!/^DATE|^TIMESTAMP/i.test(dtype)) return { issues: [], masked };
+  const day = placeholderOf(dtype, span);
+  if (!day) return { issues: [], masked };
+  const counts = new Map<number, number>();
+  const rows = new Map<number, number[]>();
+  for (let i = 0; i < v.length; i++) {
+    const d = day(v[i]);
+    if (d === null) continue;
+    counts.set(d, (counts.get(d) ?? 0) + 1);
+    const r = rows.get(d) ?? [];
+    if (r.length < 50) rows.set(d, [...r, i]);
+    masked.add(i);
+  }
+  return { issues: [...counts].map(([d, k]) => placeholderIssue(name, dtype, d, k, rows.get(d) ?? [])), masked };
+}
+
+/** For a column of dates or times: the placeholder day a value stands for (far outside `span`), else null. */
+export function placeholderOf(dtype: string, span: [number, number] | null): ((x: number) => number | null) | null {
+  if (!/^DATE|^TIMESTAMP/i.test(dtype)) return null;
   const toDay = /^TIMESTAMP/i.test(dtype) ? (x: number) => Math.floor(x / 86_400) : (x: number) => x;
   const lo = span ? toDay(span[0]) : -Infinity;
   const hi = span ? toDay(span[1]) : Infinity;
-  const counts = new Map<number, number>();
-  for (let i = 0; i < v.length; i++) {
-    const d = toDay(v[i]);
-    if (PLACEHOLDERS.includes(d) && (d < lo - 366 || d > hi + 366)) {
-      counts.set(d, (counts.get(d) ?? 0) + 1);
-      masked.add(i);
-    }
-  }
-  const issues = [...counts].map(([d, k]): Issue => ({
+  return (x) => {
+    const d = toDay(x);
+    return PLACEHOLDERS.includes(d) && (d < lo - 366 || d > hi + 366) ? d : null;
+  };
+}
+
+export function placeholderIssue(name: string, dtype: string, d: number, count: number, rows: number[]): Issue {
+  return {
     kind: "placeholder-date",
     weight: 3,
     column: name,
-    count: k,
-    rows: firstRows((i) => toDay(v[i]) === d, v.length),
+    count,
+    rows,
     p: { date: iso(d) },
     condition: /^TIMESTAMP/i.test(dtype) ? `CAST(${q(name)} AS DATE) = DATE '${iso(d)}'` : `${q(name)} = DATE '${iso(d)}'`,
-  }));
-  return { issues, masked };
+  };
 }
 
 /** Rows in time order, grouped into periods: each distinct time, or equal runs of rows when there are many. */

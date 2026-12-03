@@ -168,6 +168,32 @@ export interface ScoreOptions {
   floor?: number;
   /** Each entity's rows in time order, to look for one-period spikes. */
   order?: Int32Array[] | null;
+  /**
+   * Each column's calibration, from rows looked at before: given, the values
+   * are scored against it rather than against these rows alone, so that a
+   * file read a chunk at a time is judged by one standard throughout.
+   * Columns without one are left out.
+   */
+  calib?: Map<string, ColumnCalib>;
+  /** Filled with each column's calibration from these rows. */
+  out?: Map<string, ColumnCalib>;
+}
+
+/** What a column is judged by: its middle and spread, its habits, and the cut-offs of its three checks. */
+export interface ColumnCalib {
+  med: number;
+  scale: number;
+  low: number;
+  high: number;
+  positive: boolean;
+  counted: boolean;
+  flagged: boolean;
+  /** The share of its values that are negative. */
+  share: number;
+  /** The extremes of the distances from the column's middle, from the entity's, and of spikes (NaN where not looked at). */
+  q: number;
+  qg: number;
+  qs: number;
 }
 
 /**
@@ -182,19 +208,44 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
   const cells: Finding[] = [];
   const checked: string[] = [];
   for (const { name, values: v } of columns) {
-    const sorted = finite(v).sort();
-    if (sorted.length < 10 || sorted[0] === sorted[sorted.length - 1]) continue;
+    const given = opts.calib?.get(name);
+    if (opts.calib && !given) continue;
+    let c: ColumnCalib;
+    if (given) c = { ...given };
+    else {
+      const sorted = finite(v).sort();
+      if (sorted.length < 10 || sorted[0] === sorted[sorted.length - 1]) continue;
+      const med = median(sorted);
+      const dev = Float64Array.from(sorted, (x) => Math.abs(x - med)).sort();
+      const positive = sorted[Math.floor(sorted.length * 0.001)] > 0;
+      // Where the other sign is common but sizes stay well away from zero, the
+      // sign is a flag (a price given as a bid/ask midpoint is negative), and
+      // the size is what moves.
+      const below = sorted.findIndex((x) => x >= 0);
+      const bothSigns = below > sorted.length * 0.001 && below < sorted.length * 0.999;
+      const sizes = Float64Array.from(sorted, Math.abs).sort();
+      c = {
+        med,
+        scale: median(dev) * 1.4826 || (quantile(sorted, 0.95) - quantile(sorted, 0.05)) / 3.29 || 1,
+        low: quantile(sorted, 0.01),
+        high: quantile(sorted, 0.99),
+        positive,
+        // A count (dealers quoting, employees) is never in other units: many more is just many more.
+        counted: isCount(name, sorted),
+        flagged: !positive && bothSigns && quantile(sizes, 0.01) > 0.05 * median(sizes),
+        share: (below < 0 ? sorted.length : below) / sorted.length,
+        q: NaN,
+        qg: NaN,
+        qs: NaN,
+      };
+    }
     checked.push(name);
     const best = new Map<number, Finding>();
     const consider = (f: Finding) => {
       if (!(f.score > floor)) return;
       best.set(f.row, prefer(best.get(f.row), f));
     };
-    const med = median(sorted);
-    const dev = Float64Array.from(sorted, (x) => Math.abs(x - med)).sort();
-    const scale = median(dev) * 1.4826 || (quantile(sorted, 0.95) - quantile(sorted, 0.05)) / 3.29 || 1;
-    const low = quantile(sorted, 0.01);
-    const high = quantile(sorted, 0.99);
+    const { med, scale, low, high, positive, counted, flagged } = c;
 
     // Each value's neighbours in time order within its entity, when rows have an order.
     let prevV: Float64Array | null = null;
@@ -210,16 +261,6 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
         }
       }
     }
-    const positive = sorted[Math.floor(sorted.length * 0.001)] > 0;
-    // A count (dealers quoting, employees) is never in other units: many more is just many more.
-    const counted = isCount(name, sorted);
-    // Where the other sign is common but sizes stay well away from zero, the
-    // sign is a flag (a price given as a bid/ask midpoint is negative), and
-    // the size is what moves.
-    const below = sorted.findIndex((x) => x >= 0);
-    const bothSigns = below > sorted.length * 0.001 && below < sorted.length * 0.999;
-    const sizes = Float64Array.from(sorted, Math.abs).sort();
-    const flagged = !positive && bothSigns && quantile(sizes, 0.01) > 0.05 * median(sizes);
     const size = flagged ? Math.abs : (x: number) => x;
     // In a series, a value close to both its neighbours, next to how far it
     // is from the middle it is compared with, is part of a stretch the entity
@@ -238,7 +279,7 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
     // Against the whole column.
     const d = new Float64Array(n);
     for (let i = 0; i < n; i++) d[i] = Math.abs(v[i] - med) / scale;
-    const q = extremes(d);
+    const q = given ? c.q : (c.q = extremes(d));
     for (let i = 0; i < n; i++) {
       if (d[i] / q > floor && !inStretch(i, med)) consider({ row: i, column: name, value: v[i], score: d[i] / q, reason: { kind: "column", median: med, low, high } });
     }
@@ -275,7 +316,7 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
           gsc[i] = sc;
         }
       }
-      const qg = extremes(w);
+      const qg = given && Number.isFinite(c.qg) ? c.qg : (c.qg = extremes(w));
       for (let i = 0; i < n; i++) {
         if (!(w[i] / qg > floor) || inStretch(i, gm[i])) continue;
         consider({ row: i, column: name, value: v[i], score: w[i] / qg, reason: { kind: "group", median: gm[i], low: glo[i], high: ghi[i], ratio: unitShift(v[i], gm[i], (x) => fitsGroup(i, x), !counted && (glo[i] > 0 || Math.abs(gm[i]) >= 2 * gsc[i])) } });
@@ -308,7 +349,7 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
           after[idx[k]] = v[idx[k + 1]];
         }
       }
-      const qs = extremes(s);
+      const qs = given && Number.isFinite(c.qs) ? c.qs : (c.qs = extremes(s));
       for (let i = 0; i < n; i++) {
         if (!(s[i] / qs > floor)) continue;
         consider({ row: i, column: name, value: v[i], score: s[i] / qs, reason: { kind: "spike", before: before[i], after: after[i], ratio: unitShift(v[i], (before[i] + after[i]) / 2, (x) => fitsBetween(x, before[i], after[i]), !counted && ((before[i] > 0 && after[i] > 0) || Math.abs(before[i] + after[i]) / 2 >= 2 * Math.abs(before[i] - after[i]))) } });
@@ -316,14 +357,14 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
     }
 
     // A sign the column almost never has.
-    const negatives = sorted.findIndex((x) => x >= 0);
-    const share = (negatives < 0 ? sorted.length : negatives) / sorted.length;
+    const share = c.share;
     if (share > 0 && share < 0.001) {
       for (let i = 0; i < n; i++) {
         if (v[i] < 0) consider({ row: i, column: name, value: v[i], score: 1 - Math.log10(share), reason: { kind: "sign", share } });
       }
     }
     for (const f of best.values()) cells.push(f);
+    opts.out?.set(name, c);
   }
   return { cells, checked };
 }

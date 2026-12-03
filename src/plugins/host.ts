@@ -8,6 +8,7 @@ import { readFileBytes } from "../api";
 import type {
   BlockRenderer,
   ColumnData,
+  ColumnScan,
   DatasetContext,
   DatasetInfo,
   DatasetPage,
@@ -160,7 +161,29 @@ export function openDatasetPage(path: string, plugin: string, page: string) {
 /** Columns of an open dataset, decoded from the binary message described in
  * src-tauri/src/columns.rs. */
 export async function readDatasetColumns(path: string, columns: string[], offset?: number, limit?: number, direct?: boolean): Promise<ColumnData> {
-  const buf = await invoke<ArrayBuffer>("dataset_columns", { path, columns, offset, limit, direct });
+  return decodeColumns(await invoke<ArrayBuffer>("dataset_columns", { path, columns, offset, limit, direct }));
+}
+
+/** Columns of an open dataset read through once, a chunk at a time (see `DatasetContext.scanColumns`). */
+export async function scanDatasetColumns(path: string, columns: string[], chunk: number): Promise<ColumnScan> {
+  const id = await invoke<number>("dataset_scan", { path, columns, chunk });
+  let done = false;
+  return {
+    next: async () => {
+      if (done) return null;
+      const c = decodeColumns(await invoke<ArrayBuffer>("dataset_scan_next", { id }));
+      if (c.rows === 0) done = true;
+      return done ? null : c;
+    },
+    close: () => {
+      if (done) return;
+      done = true;
+      invoke("dataset_scan_close", { id }).catch(() => {});
+    },
+  };
+}
+
+function decodeColumns(buf: ArrayBuffer): ColumnData {
   const view = new DataView(buf);
   const len = view.getUint32(0, true);
   const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, len))) as {
@@ -247,6 +270,7 @@ export function makeDatasetContext(plugin: string, dataset: DatasetInfo, showCel
   return {
     dataset,
     readColumns: (columns, o) => readDatasetColumns(dataset.path, columns, o?.offset, o?.limit, o?.direct),
+    scanColumns: (columns, o) => scanDatasetColumns(dataset.path, columns, o?.chunk ?? 100_000),
     showCell,
     openPage: (page) => openDatasetPage(dataset.path, plugin, page),
     filterRows: (condition) => filterInTab(dataset.path, condition),

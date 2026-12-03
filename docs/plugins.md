@@ -95,6 +95,7 @@ Plugin ids starting with `frds.pro.` are reserved for frds Pro: such a plugin lo
 | | |
 |---|---|
 | `dataset` | the open file: `path`, `name`, `format`, `rowCount` (a guess while a large file is `counting`), `large`, and `columns` with each one's `name`, DuckDB type (`dtype`) and `label` |
+| `scanColumns(names, { chunk })` | the same columns for every row, read through once from the first row to the last, about `chunk` rows at a time (100,000 by default): `next()` gives the next chunk, or null at the end, and `close()` stops early. frds reads no more than one chunk ahead, so memory stays near two chunks however large the file (added in 3.0.0; treat a missing `scanColumns` as no support) |
 | `readColumns(names, { offset, limit })` | the values of some columns, for rows `offset..offset+limit` (all by default): `numbers` as `Float64Array`s, with dates as days since 1970-01-01, times as seconds since then, true and false as 1 and 0, and NaN for a missing value; `texts` as arrays of strings and nulls. At most 50 million values come at a time. A large Stata, SPSS, SAS or Feather file that is not loaded is read from its start, so a far offset takes longer |
 | `showCell(row, column?)` | scroll the grid to a row, counted from 0 in the file, and mark a cell of it; a filter or sort in place is cleared first |
 | `assetUrl`, `theme()`, `onThemeChange`, `locale` | as for viewers |

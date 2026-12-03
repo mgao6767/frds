@@ -16,7 +16,7 @@
 // nothing.
 
 import { forestScores } from "./atypical.ts";
-import { extremes, groupRows, median, prefer, scoreCells, type Finding, type Input } from "./cells.ts";
+import { extremes, groupRows, median, prefer, scoreCells, type ColumnCalib, type Finding, type Input } from "./cells.ts";
 
 export type Level = "fewer" | "balanced" | "more";
 
@@ -56,6 +56,12 @@ export interface Options {
   key?: string[];
   /** Whether rows in time order form series, for spikes (default true): not for events at irregular times. */
   spikes?: boolean;
+  /** Columns scored against a calibration from rows looked at before (see `ScoreOptions.calib`). */
+  calib?: Map<string, ColumnCalib>;
+  /** Filled with each column's calibration from these rows. */
+  calibOut?: Map<string, ColumnCalib>;
+  /** Whether to look for values out of line with the columns they move with (default true). */
+  pairs?: boolean;
 }
 
 export interface ValueFinding extends Finding {
@@ -256,20 +262,23 @@ export function analyseValues(columns: Input[], keys: KeyColumn[], opts: Options
   }
 
   const cut = VALUE_CUT[opts.level];
-  const { cells: own, checked } = scoreCells(columns, codes, { floor: 1, order });
+  const { cells: own, checked } = scoreCells(columns, codes, { floor: 1, order, calib: opts.calib, out: opts.calibOut });
   // A value out of line with the columns it moves with, kept where it says
   // more than the value's own checks.
   const best = new Map<string, Finding>();
   for (const f of own) best.set(`${f.row}|${f.column}`, f);
   const used = columns.filter((c) => checked.includes(c.name));
-  const scaled = scaleColumns(used, codes);
-  for (const f of pairCells(used, codes, 1, scaled)) {
-    const k = `${f.row}|${f.column}`;
-    const had = best.get(k);
-    best.set(k, prefer(had, f));
+  const pairs = opts.pairs ?? true;
+  const scaled = pairs ? scaleColumns(used, codes) : [];
+  if (pairs) {
+    for (const f of pairCells(used, codes, 1, scaled)) {
+      const k = `${f.row}|${f.column}`;
+      const had = best.get(k);
+      best.set(k, prefer(had, f));
+    }
   }
   const cells = [...best.values()];
-  const cluster = columnClusters(used, codes, scaled);
+  const cluster = pairs ? columnClusters(used, codes, scaled) : new Map<string, number>();
 
   // Evidence per row: its values past their columns' own extremes.
   const rowCells = new Map<number, Finding[]>();
