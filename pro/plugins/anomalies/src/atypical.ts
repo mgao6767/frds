@@ -62,10 +62,12 @@ export function atypicalRows(columns: Input[], group: Float64Array | null, count
       if (v >= 0 || total <= 0) return;
       for (const column of names[j]) share.set(column, (share.get(column) ?? 0) + -v / total / names[j].length);
     });
+    // The largest share always, as in wide data every share is small; the
+    // next two if they are at least a tenth.
     const because = [...share]
       .map(([column, sh]) => ({ column, value: original.get(column)![row], share: sh }))
-      .filter((b) => b.share >= 0.1)
       .sort((a, b) => b.share - a.share)
+      .filter((b, i) => b.share > 0 && (i === 0 || b.share >= 0.1))
       .slice(0, 3);
     return { row, score: s[row], because };
   });

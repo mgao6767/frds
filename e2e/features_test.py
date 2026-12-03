@@ -576,6 +576,14 @@ def licence(app, demo, pro):
     invoke(app, "remove_licence")
     p = anomalies()
     c("removing the key turns it off again", p is not None and not p["enabled"] and invoke(app, "licence_status")["licence"] is None)
+    app.js("location.reload()")
+    app.wait("/\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
+    if not app.js(f"!!{row('crsp_msf.csv')}"):
+        tree_click(app, "raw")
+        app.wait(f"!!{row('crsp_msf.csv')}")
+    tree_click(app, "crsp_msf.csv", double=True)
+    app.wait(f"[...({body}?.querySelectorAll('.side-tabs button') || [])].some(b => b.innerText === 'Column test')", 30)
+    c("and after a reload the dataset has no Unusual values tab", not app.js(f"!!{tab}"))
 
 
 if __name__ == "__main__":
