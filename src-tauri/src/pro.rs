@@ -378,7 +378,9 @@ fn run(tell: Tell, engine: &Arc<Engine>, check: &Check, req: &Request, whole: bo
     let threads = rayon::current_num_threads();
     let size = sizes(memory, threads);
     let mut rows = size.sample_values / cost;
-    if whole {
+    // Before every row, a smaller read settles the calibration: unless the whole file fits in
+    // the read a quick check makes, when it is read whole, and what needs rows together sees them all.
+    if whole && rows < info.row_count {
         rows = rows.min(limit("CALIBRATION_ROWS", CALIBRATION_ROWS));
     }
     let t = Instant::now();

@@ -31,7 +31,7 @@ use serde_json::{json, Value};
 use crate::analyse::{analyse_values, key_text, Analysis, ByColumn, ByGroup, Level, Options, Repeats, ValueFinding};
 use crate::cells::{ColumnCalib, Input};
 use crate::checks::{at_edge, bounds_together, number_text, off_scale_from, placeholder_issue, placeholder_of, q, text_checks_from, Issue};
-use crate::examine::{examine_values, finish, key_of, Examined, Settings};
+use crate::examine::{examine_values, finish, key_of, Examined, Settings, Sums, Told};
 use crate::plan::{is_sentinel, Column, Data, Plan, Role, Values, MISSING, SENTINELS};
 use crate::stats::{is_integer, num_key, quantile, sorted_finite, to_precision};
 
@@ -1419,8 +1419,8 @@ impl Stream {
             analysis.group_labels.insert(g.group, g.label.clone());
         }
         analysis.by_group = by_group;
-        let sums: HashMap<String, (f64, f64, usize)> = self.total.numbers.iter().map(|(k, s)| (k.clone(), (s.sum, s.squares, s.finite))).collect();
-        let mut out = finish(analysis, bounds_together(issues), times, &sums, sh.plan.shape.moments());
+        let sums: Sums = self.total.numbers.iter().map(|(k, s)| (k.clone(), (s.sum, s.squares, s.finite))).collect();
+        let mut out = finish(analysis, bounds_together(issues), &Told { times, sums: &sums, events: sh.plan.shape.moments() });
         for i in out.issues.iter_mut().filter(|i| i.kind == "rows") {
             i.p.insert("scope".into(), Value::String("sample".into()));
         }

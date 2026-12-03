@@ -387,6 +387,8 @@ export class Session {
         const { rows, total } = this.state;
         patch.wholeSeconds = total > rows && rows ? (this.wholeEstimate ?? ((this.readSeconds + seconds) * total) / rows) : null;
         this.sampleAnalysis = analysis;
+        // Every row was asked for and these rows are every row: nothing more is to come.
+        if (this.state.whole?.phase === "running" && rows >= total) patch.whole = null;
         this.set(patch);
         // Only rows read: a check of every row to follow is compared when it is done.
         if (this.state.whole?.phase !== "running") this.finished(analysis, this.state.rows >= this.state.total ? "whole" : "sample", this.state.rows);

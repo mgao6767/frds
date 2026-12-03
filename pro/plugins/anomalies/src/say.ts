@@ -1,7 +1,7 @@
 // What the dataset is, and each issue, in words: English and Chinese.
 // Numbers and values come already formatted.
 
-import type { Frequency } from "./types.ts";
+import type { Frequency, IssueKind, NextKey } from "./types.ts";
 
 export interface Say {
   // What the dataset is.
@@ -80,7 +80,7 @@ export interface Say {
   padded(short: string, full: string): string;
 
   // What to do next.
-  next: Record<string, (column: string, value: string) => string>;
+  next: Record<NextKey, (column: string, value: string) => string>;
   copy: string;
   copied: string;
   /** What could not be checked, and why. */
@@ -111,7 +111,7 @@ export interface Say {
   newHint: string;
   wasTag(count: string): string;
   /** Each kind of issue in a few words, for one no longer found. */
-  kinds: Record<string, string>;
+  kinds: Record<IssueKind, string>;
   /** Before a fix to paste, in the language chosen. */
   fixIn: string;
   copyFix: string;

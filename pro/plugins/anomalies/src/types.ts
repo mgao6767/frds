@@ -123,6 +123,9 @@ export type IssueKind =
   | "total"
   | "mixed-frequencies";
 
+/** What a next step is told for: each kind of issue, values by their reason, and a key many rows share. */
+export type NextKey = Exclude<IssueKind, "values"> | "sign" | "shift" | "spike" | "pair" | "far" | "key-shared";
+
 export interface Issue {
   kind: IssueKind;
   /** 3: likely an error; 2: worth checking; 1: for context. */

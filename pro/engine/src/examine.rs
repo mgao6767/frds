@@ -138,7 +138,11 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
             masked.insert(name, v);
         }
     }
-    let values = |c: &Column| -> Vec<f64> { masked.get(&c.name).cloned().unwrap_or_else(|| c.numbers().unwrap_or(&[]).to_vec()) };
+    // A column's numbers as checked: with its codes for missing set aside, where it has any. Borrowed, not copied.
+    fn values_of<'a>(masked: &'a HashMap<String, Vec<f64>>, c: &'a Column) -> &'a [f64] {
+        masked.get(&c.name).map(Vec::as_slice).unwrap_or_else(|| c.numbers().unwrap_or(&[]))
+    }
+    let values = |c| values_of(&masked, c);
 
     for c in &d.columns {
         if !used(&c.name) {
@@ -146,7 +150,7 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
         }
         let r = role.get(c.name.as_str()).copied();
         if r == Some(Role::Code) && c.numbers().is_some() {
-            issues.extend(off_scale(&c.name, &values(c)));
+            issues.extend(off_scale(&c.name, values(c)));
         }
         if matches!(r, Some(Role::Category | Role::Text)) {
             if let Some(t) = c.texts() {
@@ -169,8 +173,7 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
     issues.extend(same_columns(&numeric));
 
     let time_col = opts.time.as_deref().and_then(|t| by.get(t).copied()).filter(|c| c.numbers().is_some());
-    let time_values = time_col.map(&values);
-    let time = time_col.zip(time_values.as_deref()).map(|(c, v)| (c.name.as_str(), c.dtype.as_str(), v));
+    let time = time_col.map(|c| (c.name.as_str(), c.dtype.as_str(), values(c)));
     let span = time.filter(|t| Some(t.0) == plan.shape.time.as_deref()).and(plan.shape.span);
     let measured: Vec<&Column> = d.columns.iter().filter(|c| c.numbers().is_some() && used(&c.name) && role.get(c.name.as_str()) == Some(&Role::Measure)).collect();
     // Each row's entity: one column's values, or one code for each combination of several.
@@ -192,7 +195,7 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
         let own = plan.shape.entity.as_deref().and_then(|e| by.get(e)).map(|c| as_codes(c));
         issues.extend(coverage(&plan.shape, own.as_deref(), series));
     }
-    let measured_values: Vec<(String, Vec<f64>)> = measured.iter().map(|c| (c.name.clone(), values(c))).collect();
+    let measured_values: Vec<(String, Vec<f64>)> = measured.iter().map(|c| (c.name.clone(), values(c).to_vec())).collect();
     if let Some(t) = series {
         let cols: Vec<(&str, &[f64])> = measured_values.iter().map(|(n, v)| (n.as_str(), v.as_slice())).collect();
         issues.extend(level_shifts(&cols, t, span, entity.as_deref()));
@@ -249,13 +252,12 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
         issues.extend(crate::checks::constant_within(&cols, &own).into_iter().filter(|i| !i.column.as_ref().is_some_and(|c| spelt.contains(c))));
     }
     // Orders that hold between columns in nearly every row: measures, and dates with dates.
-    let ordered: Vec<(&str, &str, Vec<f64>)> = d
+    let ordered: Vec<(&str, &str, &[f64])> = d
         .columns
         .iter()
         .filter(|c| used(&c.name) && c.numbers().is_some() && matches!(role.get(c.name.as_str()), Some(Role::Measure | Role::Time)))
         .map(|c| (c.name.as_str(), c.dtype.as_str(), values(c)))
         .collect();
-    let ordered: Vec<(&str, &str, &[f64])> = ordered.iter().map(|(n, t, v)| (*n, *t, v.as_slice())).collect();
     let (broken, rules, candidates) = crate::checks::order_rules(&ordered);
     issues.extend(broken);
 
@@ -270,10 +272,7 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
         .columns
         .iter()
         .filter(|c| opts.within.contains(&c.name) || Some(&c.name) == opts.time.as_ref() || matches!(role.get(c.name.as_str()), Some(Role::Id | Role::Code | Role::Category)))
-        .map(|c| {
-            let v = c.numbers().map(|_| values(c));
-            key_of(c, v.as_deref())
-        })
+        .map(|c| key_of(c, c.numbers().map(|_| values(c))))
         .collect();
     // Spikes only where time steps regularly: rows of events at irregular times are not a series.
     let spikes = plan.shape.frequency.is_some_and(|f| f != crate::plan::Frequency::Irregular);
@@ -456,12 +455,23 @@ fn together(issues: Vec<Issue>, values: &[ValueFinding]) -> Vec<Issue> {
     merged.into_iter().flatten().collect()
 }
 
+/// Each checked column's sum, sum of squares and count of finite values (codes for missing set aside).
+pub type Sums = HashMap<String, (f64, f64, usize)>;
+
+/// What the telling of issues needs to know of the file, beside the findings.
+pub struct Told<'a> {
+    /// The time columns, whose far values weigh more.
+    pub times: &'a HashSet<String>,
+    /// To tell how far an issue's values move their column's mean and spread.
+    pub sums: &'a Sums,
+    /// For rows at irregular times (trades, visits), which have no key, the share of rows sharing their
+    /// moment with another (as the plan counted it): where rows alike at one moment may be real.
+    pub events: Option<f64>,
+}
+
 /// Everything, for the window: the analysis cut short, and issues counted on the full lists.
-/// `sums`: each column's sum and count of finite values (codes for missing set aside), to tell
-/// how far an issue's values move the column's mean.
-/// `events`: for rows at irregular times (trades, visits), which have no key, the share of rows sharing
-/// their moment with another (as the plan counted it): where rows alike at one moment may be real.
-pub fn finish(mut a: Analysis, column_issues: Vec<Issue>, times: &HashSet<String>, sums: &HashMap<String, (f64, f64, usize)>, events: Option<f64>) -> Examined {
+pub fn finish(mut a: Analysis, column_issues: Vec<Issue>, told: &Told) -> Examined {
+    let Told { times, sums, events } = *told;
     // Rows at one moment, many more than the copies among them: copies may be real (several fills
     // of an order); else copies stand out, as rows entered twice.
     let crowded_moments = events.zip(a.repeated_rows.as_ref()).is_some_and(|(share, r)| share >= 3.0 * r.rows as f64 / a.rows.max(1) as f64);
@@ -552,13 +562,13 @@ pub fn examine_all(d: &Data, plan: &Plan, s: &Settings) -> Examined {
     let calib = first.internal.calib.clone();
     let (rules, candidates) = (first.rules, first.candidates);
     let inputs: Vec<Input> = first.checked.iter().map(|(n, v)| Input { name: n, values: v }).collect();
-    let sums: HashMap<String, (f64, f64, usize)> = first
+    let sums: Sums = first
         .checked
         .iter()
         .map(|(n, v)| (n.clone(), v.iter().filter(|x| x.is_finite()).fold((0.0, 0.0, 0), |(s, s2, k), &x| (s + x, s2 + x * x, k + 1))))
         .collect();
     let done = analyse_observations(first.internal, &inputs, &s.options);
-    let mut e = finish(done.a, first.issues, &times_of(plan), &sums, plan.shape.moments());
+    let mut e = finish(done.a, first.issues, &Told { times: &times_of(plan), sums: &sums, events: plan.shape.moments() });
     e.calib = calib;
     e.rules = rules;
     e.candidates = candidates;

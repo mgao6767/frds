@@ -3,7 +3,8 @@
 
 import type { DatasetContext, ViewerHandle } from "../../../../src/plugins/types.ts";
 import { grownFrom, session, shownIssues, type State } from "./session.ts";
-import { CSS, ISSUE_CSS, describe, fineText, sinceText, format, groupName, h, issueList, observationWhat, reasonText, statusText, strengthTag, valueStrength, vn, askCard, wholeBar, type LargeActions } from "./ui.ts";
+import { STYLES } from "./styles.ts";
+import { describe, fineText, sinceText, format, groupName, h, issueList, observationWhat, reasonText, statusText, strengthTag, valueStrength, vn, askCard, wholeBar, type LargeActions } from "./ui.ts";
 import { say as sayFor } from "./say.ts";
 import { words } from "./words.ts";
 
@@ -20,7 +21,7 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
   const setTheme = (t: "light" | "dark") => root.classList.toggle("dark", t === "dark");
   setTheme(ctx.theme());
   const stopTheme = ctx.onThemeChange(setTheme);
-  element.replaceChildren(h("style", null, CSS + ISSUE_CSS), root);
+  element.replaceChildren(h("style", null, STYLES), root);
   const page = (filter: Record<string, unknown> = {}, tab = "values") => {
     s.setFocus(filter, tab);
     ctx.openPage?.("analysis");

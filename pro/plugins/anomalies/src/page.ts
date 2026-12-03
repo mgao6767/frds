@@ -5,9 +5,8 @@
 import type { DatasetContext, ViewerHandle } from "../../../../src/plugins/types.ts";
 import type { Analysis, Issue, Level, Role } from "./types.ts";
 import { grownFrom, isMarked, session, shownIssues, type ColumnInfo, type State } from "./session.ts";
+import { STYLES } from "./styles.ts";
 import {
-  CSS,
-  ISSUE_CSS,
   describe,
   copyText,
   issueText,
@@ -62,7 +61,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
   const setTheme = (t: "light" | "dark") => root.classList.toggle("dark", t === "dark");
   setTheme(ctx.theme());
   const stopTheme = ctx.onThemeChange(setTheme);
-  element.replaceChildren(h("style", null, CSS + ISSUE_CSS), root);
+  element.replaceChildren(h("style", null, STYLES), root);
 
   const render = (st: State) => {
     if (st.focus && st.focus.nonce !== lastFocus) {
