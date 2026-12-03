@@ -541,3 +541,46 @@ fn the_frequency_check_is_quick_on_long_files() {
     assert!(frequency_change("time", "TIMESTAMP", &secs).is_none());
     assert!(t.elapsed().as_secs_f64() < 2.0, "{:?}", t.elapsed());
 }
+
+/// A firm's industry, fixed but for one row of one firm: told. A rating that moves for many
+/// firms: a changing attribute, not told.
+#[test]
+fn an_attribute_fixed_for_each_firm_but_one_row_is_told() {
+    let mut r = Rng(81);
+    let (mut firm, mut month, mut sic, mut rating, mut size) = (vec![], vec![], vec![], vec![], vec![]);
+    for k in 0..60 {
+        for m in 0..40 {
+            firm.push(10_000.0 + k as f64);
+            month.push(m as f64);
+            sic.push(if k == 5 && m == 17 { 9999.0 } else { 2000.0 + (k % 9) as f64 * 100.0 });
+            rating.push(((k + m / 10) % 7) as f64 + 1.0);
+            size.push(10.0 + k as f64 + r.next());
+        }
+    }
+    let d = Data { rows: size.len(), columns: vec![num("permno", "BIGINT", firm), num("month", "BIGINT", month), num("siccd", "BIGINT", sic), num("rating", "BIGINT", rating), num("size", "DOUBLE", size)] };
+    let found = issues(&d);
+    let n: Vec<_> = found.iter().filter(|i| i.kind == "not-constant").collect();
+    assert_eq!(n.len(), 1, "{:?}", found.iter().map(|i| (i.kind, i.column.clone(), i.count)).collect::<Vec<_>>());
+    assert_eq!((n[0].column.as_deref(), n[0].count, n[0].p["entities"].as_u64()), (Some("siccd"), 1, Some(1)));
+}
+
+/// Assets equal to liabilities plus equity but in three rows: told; with every row adding up, nothing.
+#[test]
+fn a_total_that_is_not_the_sum_of_its_parts_is_told() {
+    let mut r = Rng(91);
+    let n = 3000;
+    let liab: Vec<f64> = (0..n).map(|_| 100.0 + r.next() * 900.0).collect();
+    let equity: Vec<f64> = (0..n).map(|_| 50.0 + r.next() * 500.0).collect();
+    let sales: Vec<f64> = (0..n).map(|_| 80.0 + r.next() * 2000.0).collect();
+    let mut assets: Vec<f64> = liab.iter().zip(&equity).map(|(a, b)| ((a + b) * 100.0).round() / 100.0).collect();
+    let clean = Data { rows: n, columns: vec![num("gvkey", "BIGINT", (0..n).map(|i| 1000.0 + i as f64).collect()), num("at", "DOUBLE", assets.clone()), num("lt", "DOUBLE", liab.clone()), num("ceq", "DOUBLE", equity.clone()), num("sale", "DOUBLE", sales.clone())] };
+    assert!(issues(&clean).iter().all(|i| i.kind != "total"));
+    for i in [10, 1500, 2900] {
+        assets[i] *= 1.3;
+    }
+    let d = Data { rows: n, columns: vec![num("gvkey", "BIGINT", (0..n).map(|i| 1000.0 + i as f64).collect()), num("at", "DOUBLE", assets), num("lt", "DOUBLE", liab), num("ceq", "DOUBLE", equity), num("sale", "DOUBLE", sales)] };
+    let found = issues(&d);
+    let t: Vec<_> = found.iter().filter(|i| i.kind == "total").collect();
+    assert_eq!(t.len(), 1, "{:?}", found.iter().map(|i| (i.kind, i.column.clone(), i.count)).collect::<Vec<_>>());
+    assert_eq!((t[0].column.as_deref(), t[0].count, t[0].p["parts"].clone()), (Some("at"), 3, serde_json::json!(["lt", "ceq"])));
+}

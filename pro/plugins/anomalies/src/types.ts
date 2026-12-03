@@ -118,7 +118,9 @@ export type IssueKind =
   | "zeros-lost"
   | "crowded-periods"
   | "frequency-change"
-  | "out-of-order";
+  | "out-of-order"
+  | "not-constant"
+  | "total";
 
 export interface Issue {
   kind: IssueKind;

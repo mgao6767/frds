@@ -90,6 +90,8 @@ export interface Say {
   crowdedPeriods(list: string, entity: string, freq: Frequency): string;
   rowsOver(period: string, rows: string, usual: string): string;
   frequencyChange(column: string, before: string, after: string, from: string): string;
+  notConstant(count: string, column: string, entities: string, of: string, entity: string): string;
+  total(count: string, column: string, parts: string, compared: string): string;
   outOfOrder(count: string, column: string, group: string | null): string;
   /** A frequency as a noun phrase after "by": "year", "quarter". */
   stepNames: Record<string, string>;
@@ -259,6 +261,8 @@ const en: Say = {
     "crowded-periods": () => `Check whether these periods' rows were added twice, or belong to another period.`,
     "frequency-change": () => `Keep to one frequency before comparing periods, or treat the two stretches apart.`,
     "out-of-order": () => `Sort by entity and time before taking lags, changes or growth rates.`,
+    "not-constant": (c) => `Look at these rows: set ${c} to the value the rest of the entity's rows have, if it is a slip.`,
+    total: () => `Look at these rows: one of the parts, or the total, may be wrong.`,
     gaps: () => `Check whether these periods were dropped, or never existed.`,
     "level-shift": (c) => `Check whether the units or definition of ${c} changed then.`,
     sign: () => `Check whether the sign carries a meaning (a code, a flag) or is an error.`,
@@ -278,6 +282,9 @@ const en: Say = {
   copied: "Copied",
   meanMoves: (col, a, b, sd) => `With them the mean of ${col} is ${a}${sd ? ` and its standard deviation ${sd[0]}` : ""}; without, ${b}${sd ? ` and ${sd[1]}` : ""}.`,
   rowsOver: (x, k, u) => `${x} (${k} rows where about ${u} are usual)`,
+  notConstant: (c, col, e, of, ent) =>
+    `${col} is the same in every row of each ${ent} in nearly all ${of}, but ${e === "1" ? "one" : e} ${pl(ent, e)} ${e === "1" ? "has" : "have"} ${c} row${s(c)} with another value: a slip in those rows?`,
+  total: (c, col, parts, of) => `${col} equals ${parts} in every other of the ${of} rows with all of them, but not in ${c}: a part missing, or a value mistyped?`,
   frequencyChange: (col, a, b, from) => `${col} steps by ${a} until ${from}, then by ${b}: two frequencies in one file, so periods are not alike before and after.`,
   outOfOrder: (c, col, g) => `${c} row${s(c)} ${c === "1" ? "has" : "have"} a ${col} earlier than the row before${g ? ` in the same ${g}` : ""}: the rows are not in time order.`,
   stepNames: { day: "day", week: "week", month: "month", quarter: "quarter", year: "year" },
@@ -322,6 +329,8 @@ const en: Say = {
     "crowded-periods": "periods with too many rows",
     "frequency-change": "a change of frequency",
     "out-of-order": "rows out of time order",
+    "not-constant": "an attribute that changes in a few rows",
+    total: "a total not adding up",
     gaps: "periods missing",
     "level-shift": "a change of level",
     values: "values standing out",
@@ -443,6 +452,8 @@ const zh: Say = {
     "crowded-periods": () => `请检查这些时期的行是否被重复加入，或属于其他时期。`,
     "frequency-change": () => `比较各期前请统一为一种频率，或将两段分开处理。`,
     "out-of-order": () => `计算滞后、变化或增长率之前，请按个体和时间排序。`,
+    "not-constant": (c) => `请查看这些行：若是录入有误，请将 ${c} 改为该个体其余行的值。`,
+    total: () => `请查看这些行：某一项或合计可能有误。`,
     gaps: () => `请检查这些时期是被删除了，还是本就不存在。`,
     "level-shift": (c) => `请检查 ${c} 的单位或定义是否在那时有变。`,
     sign: () => `请检查负号是否有特定含义（编码、标记），还是错误。`,
@@ -462,6 +473,8 @@ const zh: Say = {
   copied: "已复制",
   meanMoves: (col, a, b, sd) => `含这些值时 ${col} 的均值为 ${a}${sd ? `、标准差为 ${sd[0]}` : ""}；不含时为 ${b}${sd ? `、${sd[1]}` : ""}。`,
   rowsOver: (x, k, u) => `${x}（${k} 行，通常约 ${u} 行）`,
+  notConstant: (c, col, e, of, ent) => `在 ${of} 个 ${ent} 中，${col} 几乎都在每一行相同，但有 ${e} 个 ${ent} 的 ${c} 行取了别的值：是否录入有误？`,
+  total: (c, col, parts, of) => `在各项都有的 ${of} 行中，${col} 都等于 ${parts}，唯独 ${c} 行不等：是缺了一项，还是录入有误？`,
   frequencyChange: (col, a, b, from) => `${col} 在 ${from} 之前按${a}递进，之后按${b}：同一文件中有两种频率，前后的时期并不相同。`,
   outOfOrder: (c, col, g) => `${c} 行的 ${col} 早于${g ? `同一 ${g} 的` : ""}上一行：行未按时间排序。`,
   stepNames: { day: "日", week: "周", month: "月", quarter: "季度", year: "年" },
@@ -507,6 +520,8 @@ const zh: Say = {
     "crowded-periods": "行数过多的时期",
     "frequency-change": "频率变化",
     "out-of-order": "未按时间排序的行",
+    "not-constant": "个别行变化的属性",
+    total: "合计不符",
     gaps: "缺少的时期",
     "level-shift": "水平变化",
     values: "突出的值",

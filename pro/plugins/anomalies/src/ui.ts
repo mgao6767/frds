@@ -617,6 +617,10 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
       return say.thinPeriods((p.periods as [number, number, number][]).map(([x, k, of]) => say.rowsOf(t(x), n(k), n(of))).join(", ") + (p.more ? ` …` : ""), vn(p.entity ?? ""), p.frequency);
     case "frequency-change":
       return say.frequencyChange(col, say.stepNames[p.before] ?? p.before, say.stepNames[p.after] ?? p.after, t(p.from));
+    case "not-constant":
+      return say.notConstant(n(i.count), col, n(Number(p.entities)), n(Number(p.of)), vn(s.plan?.shape.entity ?? ""));
+    case "total":
+      return say.total(n(i.count), col, (p.parts as string[]).map(vn).join(" + "), n(Number(p.compared)));
     case "out-of-order":
       return say.outOfOrder(n(i.count), col, g);
     case "crowded-periods":

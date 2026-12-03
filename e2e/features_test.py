@@ -214,6 +214,20 @@ def main(exe, scratch):
                 for y in range(2005, 2020):
                     f.write(f"{1000 + g},{s + 1},{y},{(10 + g + s * 3) * (1.05 ** (y - 2005)) * (1 + ((g * 7 + y * 3 + s) % 9 - 4) / 100):.3f}\n")
 
+    # Firms' accounts: an industry fixed for each firm but one row, and assets that are
+    # liabilities plus equity but in three rows.
+    with open(os.path.join(shared, "accounts.csv"), "w") as f:
+        f.write("gvkey,fyear,sic,at,lt,ceq\n")
+        for g in range(60):
+            for y in range(2010, 2020):
+                lt = 100 + (g * 37 + y * 11) % 900
+                ceq = 50 + (g * 13 + y * 7) % 500
+                at = lt + ceq
+                if (g, y) in ((4, 2013), (30, 2016), (51, 2011)):
+                    at = round(at * 1.3, 2)
+                sic = 9999 if (g, y) == (17, 2015) else 2000 + (g % 9) * 100
+                f.write(f"{1000 + g},{y},{sic},{at},{lt},{ceq}\n")
+
     # A dataset panel from a plugin, installed as a user would.
     shutil.copytree(os.path.join(HERE, "plugins", "test.columns"), os.path.join(data, "plugins", "test.columns"))
 
@@ -872,6 +886,9 @@ def licence(app, demo, pro):
     c("a remembered column the file no longer has does not stop the check", app.wait(f"/of every row/.test({body}.querySelector('.uv-status')?.innerText || '') && !/Could not/.test({body}.innerText)", 30))
     found = every_row("table_copies.csv")
     c("an issue marked fine that has grown is shown again, saying so", any(x.startswith("4 rows are exact copies") for x in found) and app.js(f"[...{body}.querySelectorAll('.uv-issue')].some(li => /more than the 1 marked fine/.test(li.innerText))"))
+    found = every_row("accounts.csv")
+    c("accounts: an industry that changes in one row of one firm is told", any("sic" in x and "same in every row of each" in x and "1 row with another value" in x for x in found))
+    c("and assets that are not liabilities plus equity in three rows", any(x.startswith("at equals lt + ceq") and "but not in 3" in x for x in found))
     found = every_row("trades.csv")
     c("trades: no likely error claimed, and no key claimed for rows at irregular times", not app.js(f"!!{body}.querySelector('.uv-issue .uv-dot.w3')") and not any("combination" in x for x in found))
     c("and the symbol taken for what the rows are of", app.js(f"/12 .?symbol/.test({body}.querySelector('.uv-summary')?.innerText || '')"))

@@ -66,7 +66,7 @@ impl Calibration {
 const ORDER_ROWS: usize = 10_000;
 
 /// Issues the whole file cannot give in one pass: taken from the sample, and marked so.
-const FROM_SAMPLE: [&str; 8] = ["identical", "missing-stretch", "thin-periods", "crowded-periods", "gaps", "level-shift", "order", "carried-forward"];
+const FROM_SAMPLE: [&str; 10] = ["identical", "missing-stretch", "thin-periods", "crowded-periods", "gaps", "level-shift", "order", "carried-forward", "not-constant", "total"];
 
 /// Most rows kept as examples of one value.
 const EXAMPLES: usize = 50;

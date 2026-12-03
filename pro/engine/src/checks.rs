@@ -1253,3 +1253,119 @@ pub fn out_of_order_by(name: &str, time: &[f64], same: impl Fn(usize, usize) -> 
     }
     (back > 0).then(|| Issue::new("out-of-order", 1, Some(name), back, rows, json!({})))
 }
+
+/// Attributes fixed for each entity (a firm's industry, a person's birth year) but for a few
+/// rows: told, with how many entities. Columns are `(name, values)`, text as codes.
+pub fn constant_within(columns: &[(&str, &[f64])], entity: &[f64]) -> Vec<Issue> {
+    use rayon::prelude::*;
+    columns
+        .par_iter()
+        .filter_map(|&(name, v)| {
+            let mut per: HashMap<u64, HashMap<u64, Vec<usize>>> = HashMap::new();
+            for i in 0..v.len() {
+                if entity[i].is_nan() || v[i].is_nan() {
+                    continue;
+                }
+                per.entry(entity[i].to_bits()).or_default().entry(v[i].to_bits()).or_default().push(i);
+            }
+            let (mut many, mut constant, mut odd_entities, mut odd_rows) = (0usize, 0usize, 0usize, Vec::new());
+            let mut values: HashSet<u64> = HashSet::new();
+            for m in per.values() {
+                let rows: usize = m.values().map(Vec::len).sum();
+                if rows < 3 {
+                    continue;
+                }
+                many += 1;
+                values.extend(m.keys().copied());
+                if m.len() == 1 {
+                    constant += 1;
+                    continue;
+                }
+                // One value in most rows, the others in a few: a slip, not a change.
+                let top = m.values().map(Vec::len).max().unwrap_or(0);
+                if rows - top <= 2.max(rows / 10) {
+                    odd_entities += 1;
+                    let main = m.iter().max_by_key(|(_, r)| r.len()).map(|(k, _)| *k);
+                    odd_rows.extend(m.iter().filter(|(k, _)| Some(**k) != main).flat_map(|(_, r)| r.iter().copied()));
+                }
+            }
+            // A true attribute: fixed for nearly every entity, and not the same for all.
+            if many < 20 || values.len() < 2 || odd_entities == 0 || (constant as f64) < many as f64 * 0.95 {
+                return None;
+            }
+            odd_rows.sort_unstable();
+            let count = odd_rows.len();
+            odd_rows.truncate(5);
+            Some(Issue::new("not-constant", 2, Some(name), count, odd_rows, json!({ "entities": odd_entities, "of": many })))
+        })
+        .collect()
+}
+
+/// A total equal to the sum of two or three other columns in nearly every row (assets =
+/// liabilities + equity), and the rows where it is not. Columns are `(name, values)`.
+pub fn totals(columns: &[(&str, &[f64])]) -> Vec<Issue> {
+    use rayon::prelude::*;
+    let cols = &columns[..columns.len().min(16)];
+    let k = cols.len();
+    let mut sets: Vec<(usize, Vec<usize>)> = Vec::new();
+    for t in 0..k {
+        for a in 0..k {
+            for b in a + 1..k {
+                if a == t || b == t {
+                    continue;
+                }
+                sets.push((t, vec![a, b]));
+                for c in b + 1..k {
+                    if c != t {
+                        sets.push((t, vec![a, b, c]));
+                    }
+                }
+            }
+        }
+    }
+    let near = |x: f64, y: f64| (x - y).abs() <= 1e-6_f64.max(x.abs().max(y.abs()) * 0.005);
+    let found: Vec<(usize, Vec<usize>, Vec<usize>, usize)> = sets
+        .par_iter()
+        .filter_map(|(t, parts)| {
+            let (tv, n) = (cols[*t].1, cols[*t].1.len());
+            let (mut both, mut equal, mut zero) = (0usize, 0usize, 0usize);
+            let mut off = Vec::new();
+            for i in 0..n {
+                let sum: f64 = parts.iter().map(|&p| cols[p].1[i]).sum();
+                if !sum.is_finite() || !tv[i].is_finite() {
+                    continue;
+                }
+                both += 1;
+                // Every part counts: a total that is one part, the others zero, says nothing.
+                if parts.iter().any(|&p| cols[p].1[i] == 0.0) {
+                    zero += 1;
+                }
+                if near(tv[i], sum) {
+                    equal += 1;
+                } else {
+                    off.push(i);
+                }
+                if i == 2047 && both >= 500 && equal * 10 < both * 9 {
+                    return None;
+                }
+            }
+            (both >= 200 && zero * 2 < both && !off.is_empty() && off.len() as f64 <= both as f64 * 0.01).then(|| (*t, parts.clone(), off, both))
+        })
+        .collect();
+    // Of one total, the fewest parts; a pair or triple said once.
+    let mut seen: HashSet<usize> = HashSet::new();
+    let mut found = found;
+    found.sort_by_key(|f| (f.1.len(), f.2.len()));
+    found
+        .into_iter()
+        .filter(|f| seen.insert(f.0))
+        .map(|(t, parts, off, both)| {
+            let names: Vec<&str> = parts.iter().map(|&p| cols[p].0).collect();
+            let count = off.len();
+            let rows: Vec<usize> = off.into_iter().take(5).collect();
+            let sum = names.iter().map(|x| q(x)).collect::<Vec<_>>().join(" + ");
+            Issue::new("total", 2, Some(cols[t].0), count, rows, json!({ "parts": names, "compared": both }))
+                .when(format!("abs({} - ({sum})) > 0.005 * greatest(abs({}), abs({sum}), 1e-6)", q(cols[t].0), q(cols[t].0)))
+        })
+        .collect()
+}

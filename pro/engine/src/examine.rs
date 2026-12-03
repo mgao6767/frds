@@ -198,6 +198,26 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
             issues.extend(crate::checks::carried_forward(&cols, &order, ids.as_deref()));
         }
     }
+    // Totals equal to the sum of their parts in nearly every row.
+    {
+        let cols: Vec<(&str, &[f64])> = measured_values.iter().map(|(n, v)| (n.as_str(), v.as_slice())).collect();
+        issues.extend(crate::checks::totals(&cols));
+    }
+    // Attributes fixed for each entity but for a few rows: categories, codes, other identifiers.
+    if let Some(e) = plan.shape.entity.as_deref().and_then(|e| by.get(e)) {
+        let own = as_codes(e);
+        let attrs: Vec<(String, Vec<f64>)> = d
+            .columns
+            .iter()
+            .filter(|c| used(&c.name) && c.name != e.name && !opts.within.contains(&c.name) && Some(&c.name) != opts.time.as_ref())
+            .filter(|c| matches!(role.get(c.name.as_str()), Some(Role::Category | Role::Code | Role::Id)))
+            .map(|c| (c.name.clone(), as_codes(c)))
+            .collect();
+        let cols: Vec<(&str, &[f64])> = attrs.iter().map(|(n, v)| (n.as_str(), v.as_slice())).collect();
+        // A column whose spellings differ is told so already: the same rows, not a second issue.
+        let spelt: HashSet<String> = issues.iter().filter(|i| matches!(i.kind, "text-variants" | "misspelt")).filter_map(|i| i.column.clone()).collect();
+        issues.extend(crate::checks::constant_within(&cols, &own).into_iter().filter(|i| !i.column.as_ref().is_some_and(|c| spelt.contains(c))));
+    }
     // Orders that hold between columns in nearly every row: measures, and dates with dates.
     let ordered: Vec<(&str, &str, Vec<f64>)> = d
         .columns
