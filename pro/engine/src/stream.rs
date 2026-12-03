@@ -66,7 +66,7 @@ impl Calibration {
 const ORDER_ROWS: usize = 10_000;
 
 /// Issues the whole file cannot give in one pass: taken from the sample, and marked so.
-const FROM_SAMPLE: [&str; 10] = ["identical", "missing-stretch", "thin-periods", "crowded-periods", "gaps", "level-shift", "order", "carried-forward", "not-constant", "total"];
+const FROM_SAMPLE: [&str; 11] = ["mixed-frequencies", "identical", "missing-stretch", "thin-periods", "crowded-periods", "gaps", "level-shift", "order", "carried-forward", "not-constant", "total"];
 
 /// Most rows kept as examples of one value.
 const EXAMPLES: usize = 50;
@@ -399,6 +399,8 @@ struct Part {
     /// Rows whose time runs back from the row before, in the same series; the first few.
     backwards: usize,
     back_rows: Vec<usize>,
+    /// Each entity's usual step between its dates: how many entities at each.
+    steps: HashMap<&'static str, usize>,
 }
 
 /// A 64-bit value mixed so that each bit of it reaches every bit of the result (the splitmix64 finalizer).
@@ -523,6 +525,9 @@ impl Part {
             self.held.entry(k).or_default().merge(h);
         }
         self.backwards += o.backwards;
+        for (k, v) in o.steps {
+            *self.steps.entry(k).or_insert(0) += v;
+        }
         let room = 5usize.saturating_sub(self.back_rows.len());
         self.back_rows.extend(o.back_rows.into_iter().take(room));
         if self.orders.is_empty() {
@@ -1026,6 +1031,8 @@ fn take(sh: &Shared, mut b: Batch) -> Part {
     if let Some(tv) = time {
         part.times = Some(tv.iter().filter(|x| x.is_finite()).map(|x| x.to_bits()).collect());
     }
+    let tdtype = opts.time.as_deref().and_then(|t| sh.plan.roles.iter().find(|r| r.name == t)).map_or("", |r| r.dtype.as_str());
+    let own_entity = keys_of.first().is_some_and(|k| Some(&k.name) == sh.plan.shape.entity.as_ref());
     if let Some(e) = keys_of.first() {
         let mut k = 0;
         while k < n {
@@ -1042,6 +1049,12 @@ fn take(sh: &Shared, mut b: Batch) -> Part {
             }
             if !id.is_nan() {
                 part.entities.push((num_key(id), periods.len()));
+                if own_entity {
+                    let mut ts: Vec<f64> = periods.iter().map(|&b| f64::from_bits(b)).collect();
+                    if let Some(s) = crate::checks::entity_step(&mut ts, tdtype) {
+                        *part.steps.entry(s).or_insert(0) += 1;
+                    }
+                }
             }
             k = j;
         }
@@ -1311,7 +1324,9 @@ impl Stream {
             held
         });
         // Times running back within a series, over every row; and the dates' own steps.
+        let steps_here = !self.total.steps.is_empty();
         if let Some(t) = sh.settings.options.time.as_deref() {
+            issues.extend(crate::checks::mixed_frequencies(t, &self.total.steps, sh.plan.shape.entity.as_deref()));
             if self.total.backwards > 0 && matches!(sh.plan.shape.kind, crate::plan::Kind::Panel | crate::plan::Kind::Series) {
                 issues.push(Issue::new("out-of-order", 1, Some(t), self.total.backwards, self.total.back_rows.clone(), json!({})));
             }
@@ -1335,7 +1350,7 @@ impl Stream {
             i
         };
         for i in &sample.issues {
-            let held_here = (i.kind == "carried-forward" && !self.total.held.is_empty()) || (i.kind == "order" && rules.is_some());
+            let held_here = (i.kind == "carried-forward" && !self.total.held.is_empty()) || (i.kind == "order" && rules.is_some()) || (i.kind == "mixed-frequencies" && steps_here);
             if (FROM_SAMPLE.contains(&i.kind) && !held_here) || (i.kind == "values" && i.reason() == Some("pair")) {
                 issues.push(from_sample(i));
             }

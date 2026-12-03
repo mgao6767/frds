@@ -441,7 +441,7 @@ export function describe(s: State, say: Say, locale: string): string[] {
   const span = sh.span ? `${formatTime(sh.span[0], tdtype, sh.frequency, locale)} – ${formatTime(sh.span[1], tdtype, sh.frequency, locale)}` : "";
   const out: string[] = [];
   // Dates at one frequency, then another: said so, not as the one most dates have.
-  const freq = s.analysis?.issues.some((i) => i.kind === "frequency-change") ? "mixed" : (sh.frequency ?? "irregular");
+  const freq = s.analysis?.issues.some((i) => i.kind === "frequency-change" || i.kind === "mixed-frequencies") ? "mixed" : (sh.frequency ?? "irregular");
   switch (sh.kind) {
     case "panel":
       out.push(say.panel(freq, n(sh.entities), vn(sh.entity ?? ""), n(sh.periods), span));
@@ -619,6 +619,8 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
       return say.frequencyChange(col, say.stepNames[p.before] ?? p.before, say.stepNames[p.after] ?? p.after, t(p.from));
     case "not-constant":
       return say.notConstant(n(i.count), col, n(Number(p.entities)), n(Number(p.of)), vn(s.plan?.shape.entity ?? ""));
+    case "mixed-frequencies":
+      return say.mixedFrequencies(col, (p.steps as [string, number][]).map(([k, c]) => say.stepCount(n(c), say.stepNames[k] ?? k)).join(", "), vn(p.entity ?? s.plan?.shape.entity ?? ""));
     case "total":
       return say.total(n(i.count), col, (p.parts as string[]).map(vn).join(" + "), n(Number(p.compared)));
     case "out-of-order":

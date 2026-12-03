@@ -228,6 +228,14 @@ def main(exe, scratch):
                 sic = 9999 if (g, y) == (17, 2015) else 2000 + (g % 9) * 100
                 f.write(f"{1000 + g},{y},{sic},{at},{lt},{ceq}\n")
 
+    # Firms reporting at different frequencies: most by quarter, six by year.
+    with open(os.path.join(shared, "firm_freq.csv"), "w") as f:
+        f.write("gvkey,datadate,sales\n")
+        for g in range(30):
+            for y in range(2010, 2020):
+                for m in ((12,) if g < 6 else (3, 6, 9, 12)):
+                    f.write(f"{1000 + g},{datetime.date(y, m, 30 if m in (6, 9) else 31)},{100 + g + (g * 7 + y * 3 + m) % 10 / 10}\n")
+
     # A dataset panel from a plugin, installed as a user would.
     shutil.copytree(os.path.join(HERE, "plugins", "test.columns"), os.path.join(data, "plugins", "test.columns"))
 
@@ -886,6 +894,8 @@ def licence(app, demo, pro):
     c("a remembered column the file no longer has does not stop the check", app.wait(f"/of every row/.test({body}.querySelector('.uv-status')?.innerText || '') && !/Could not/.test({body}.innerText)", 30))
     found = every_row("table_copies.csv")
     c("an issue marked fine that has grown is shown again, saying so", any(x.startswith("4 rows are exact copies") for x in found) and app.js(f"[...{body}.querySelectorAll('.uv-issue')].some(li => /more than the 1 marked fine/.test(li.innerText))"))
+    found = every_row("firm_freq.csv")
+    c("firms at different frequencies are told with how many at each", any("at different frequencies: 24 by quarter, 6 by year" in x for x in found))
     found = every_row("accounts.csv")
     c("accounts: an industry that changes in one row of one firm is told", any("sic" in x and "same in every row of each" in x and "1 row with another value" in x for x in found))
     c("and assets that are not liabilities plus equity in three rows", any(x.startswith("at equals lt + ceq") and "but not in 3" in x for x in found))

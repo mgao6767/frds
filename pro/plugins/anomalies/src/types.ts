@@ -120,7 +120,8 @@ export type IssueKind =
   | "frequency-change"
   | "out-of-order"
   | "not-constant"
-  | "total";
+  | "total"
+  | "mixed-frequencies";
 
 export interface Issue {
   kind: IssueKind;

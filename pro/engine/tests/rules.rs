@@ -584,3 +584,33 @@ fn a_total_that_is_not_the_sum_of_its_parts_is_told() {
     assert_eq!(t.len(), 1, "{:?}", found.iter().map(|i| (i.kind, i.column.clone(), i.count)).collect::<Vec<_>>());
     assert_eq!((t[0].column.as_deref(), t[0].count, t[0].p["parts"].clone()), (Some("at"), 3, serde_json::json!(["lt", "ceq"])));
 }
+
+/// Most firms by quarter, some by year: told with how many at each, at once and over every row.
+#[test]
+fn firms_at_different_frequencies_are_told() {
+    use frds_pro_engine::checks::days_from_civil;
+    let make = |yearly: usize| {
+        let mut r = Rng(101);
+        let (mut firm, mut date, mut v) = (vec![], vec![], vec![]);
+        for k in 0..50usize {
+            for y in 2000..2015 {
+                let months: &[u32] = if k < yearly { &[12] } else { &[3, 6, 9, 12] };
+                for &m in months {
+                    firm.push(1000.0 + k as f64);
+                    date.push(days_from_civil(y, m, if m == 6 || m == 9 { 30 } else { 31 }) as f64);
+                    v.push(100.0 + k as f64 + r.next());
+                }
+            }
+        }
+        Data { rows: v.len(), columns: vec![num("gvkey", "BIGINT", firm), num("datadate", "DATE", date), num("sales", "DOUBLE", v)] }
+    };
+    let d = make(10);
+    let plan = plan_of(&d);
+    let s = Settings { options: Options { within: plan.shape.within.clone(), time: plan.shape.time.clone(), level: Some(Level::Balanced), ..Default::default() }, exclude: vec![], sampled: false, whole_rows: true };
+    let (whole, e) = streamed(&d, &s);
+    for (what, x) in [("at once", &whole), ("every row", &e)] {
+        let m = x.issues.iter().find(|i| i.kind == "mixed-frequencies").unwrap_or_else(|| panic!("{what}: {:?}", x.issues.iter().map(|i| i.kind).collect::<Vec<_>>()));
+        assert_eq!((m.count, m.p["steps"].clone()), (10, serde_json::json!([["quarter", 40], ["year", 10]])), "{what}");
+    }
+    assert!(issues(&make(0)).iter().all(|i| i.kind != "mixed-frequencies"));
+}

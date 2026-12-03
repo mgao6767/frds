@@ -187,6 +187,22 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
         distinct.sort_by(|a, b| a.total_cmp(b));
         distinct.dedup();
         issues.extend(crate::checks::frequency_change(t.0, t.1, &distinct));
+        // Entities at different frequencies: each one's usual step between its dates.
+        if let Some(own) = plan.shape.entity.as_deref().and_then(|e| by.get(e)).map(|c| as_codes(c)) {
+            let mut per: HashMap<u64, Vec<f64>> = HashMap::new();
+            for (i, &x) in t.2.iter().enumerate() {
+                if x.is_finite() && !own[i].is_nan() && span.is_none_or(|(a, b)| x >= a && x <= b) {
+                    per.entry(own[i].to_bits()).or_default().push(x);
+                }
+            }
+            let mut steps: HashMap<&'static str, usize> = HashMap::new();
+            for v in per.values_mut() {
+                if let Some(s) = crate::checks::entity_step(v, t.1) {
+                    *steps.entry(s).or_insert(0) += 1;
+                }
+            }
+            issues.extend(crate::checks::mixed_frequencies(t.0, &steps, plan.shape.entity.as_deref()));
+        }
         // Order matters where rows follow a series in time (lags, changes), not among events.
         if matches!(plan.shape.kind, crate::plan::Kind::Panel | crate::plan::Kind::Series) {
             issues.extend(crate::checks::out_of_order(t.0, t.2, entity.as_deref(), span));

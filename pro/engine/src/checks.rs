@@ -1369,3 +1369,40 @@ pub fn totals(columns: &[(&str, &[f64])]) -> Vec<Issue> {
         })
         .collect()
 }
+
+/// Each entity's usual step between its dates, as a frequency, where most of its steps are one.
+/// `times` are one entity's times, in any order.
+pub fn entity_step(times: &mut [f64], dtype: &str) -> Option<&'static str> {
+    let d = dtype.to_ascii_uppercase();
+    if !(d.starts_with("DATE") || d.starts_with("TIMESTAMP")) || times.len() < 4 {
+        return None;
+    }
+    let per_day = if d.starts_with("TIMESTAMP") { 86_400.0 } else { 1.0 };
+    times.sort_by(|a, b| a.total_cmp(b));
+    let mut counts: HashMap<&'static str, usize> = HashMap::new();
+    let mut steps = 0;
+    for w in times.windows(2) {
+        if w[1] > w[0] {
+            steps += 1;
+            if let Some(s) = step_of((w[1] - w[0]) / per_day) {
+                *counts.entry(s).or_insert(0) += 1;
+            }
+        }
+    }
+    let (s, k) = counts.into_iter().max_by_key(|e| e.1)?;
+    (k as f64 >= steps as f64 * 0.8).then_some(s)
+}
+
+/// Entities at different frequencies in one file (most firms by quarter, some by year): told
+/// with how many at each. `steps` is each entity's usual step.
+pub fn mixed_frequencies(name: &str, steps: &HashMap<&'static str, usize>, entity: Option<&str>) -> Option<Issue> {
+    let all: usize = steps.values().sum();
+    let mut by: Vec<(&str, usize)> = steps.iter().map(|(k, v)| (*k, *v)).collect();
+    by.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    // Two frequencies at least, the second held by a few entities or more.
+    if all < 10 || by.len() < 2 || by[1].1 < 3.max(all / 100) {
+        return None;
+    }
+    let others: usize = by[1..].iter().map(|x| x.1).sum();
+    Some(Issue::new("mixed-frequencies", 2, Some(name), others, vec![], json!({ "steps": by, "entity": entity, "of": all })))
+}
