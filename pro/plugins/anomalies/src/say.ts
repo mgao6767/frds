@@ -52,7 +52,7 @@ export interface Say {
   mostlyMissing(column: string, share: string): string;
   thinPeriods(list: string, entity: string, freq: Frequency): string;
   rowsOf(period: string, rows: string, of: string): string;
-  fine: { lead(items: string[], sampled: boolean): string; oneRowPer(key: string): string; noCopies: string; noCodes: string; onScale: string; textConsistent: string; datesInRange: string; noDuplicateColumns: string; orders(rules: string): string };
+  fine: { lead(items: string[], sampled: boolean): string; oneRowPer(key: string): string; noCopies: string; noCodes: string; onScale: string; textConsistent: string; datesInRange: string; noDuplicateColumns: string; orders(rules: string, read: boolean): string };
   gaps(entities: string, of: string, entity: string, count: string, freq: Frequency): string;
   levelShift(column: string, from: string, ratio: string, units: boolean): string;
   valuesSign(count: string, column: string): string;
@@ -196,7 +196,7 @@ const en: Say = {
     textConsistent: "text written consistently",
     datesInRange: "dates in a plausible range",
     noDuplicateColumns: "no column a copy of another",
-    orders: (r) => `${r} in every row`,
+    orders: (r, read) => `${r} in every row${read ? " read" : ""}`,
   },
   gaps: (e, of, ent, c, f) => `${e} of ${of} ${pl(ent)} have ${freqEn[f][1]} missing inside their span: ${c} in all.`,
   levelShift: (col, from, r, units) => `From ${from}, ${col} is about ${r}${r.startsWith("1/") ? " of" : ""} what it was before${units ? ": a change of units?" : "."}`,
@@ -356,7 +356,7 @@ const zh: Say = {
     textConsistent: "文本写法一致",
     datesInRange: "日期都在合理范围内",
     noDuplicateColumns: "没有与其他列完全相同的列",
-    orders: (r) => `每一行都满足 ${r}`,
+    orders: (r, read) => `${read ? "已读取的" : ""}每一行都满足 ${r}`,
   },
   gaps: (e, of, ent, c, f) => `${of} 个 ${ent} 中有 ${e} 个在其时间范围内缺少某些${freqZh[f][1].replace(/^个/, "")}，共 ${c} 个。`,
   levelShift: (col, from, r, units) => `自 ${from} 起，${col} 约为之前的 ${r}${units ? "：是否单位有变？" : "。"}`,

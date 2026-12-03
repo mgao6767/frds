@@ -31,6 +31,8 @@ interface Remembered {
 export interface Snapshot {
   at: number;
   rows: number;
+  /** The file's rows then: rows read from a file of another size are other rows. */
+  total?: number;
   level: Level;
   within: string[];
   time: string | null;
@@ -206,13 +208,15 @@ export class Session {
     const now: Snapshot = {
       at: Date.now(),
       rows,
+      total: this.state.total,
       level,
       within,
       time,
       issues: analysis.issues.map((i) => ({ key: issueKey(i), kind: i.kind, column: i.column ?? null, count: i.count })),
     };
     const before = this.previous[kind];
-    const same = before && before.level === level && before.time === time && JSON.stringify(before.within) === JSON.stringify(within);
+    // Rows read are the same rows only from a file the same size.
+    const same = before && (kind === "whole" || before.total === this.state.total) && before.level === level && before.time === time && JSON.stringify(before.within) === JSON.stringify(within);
     let since: Since | null = null;
     if (same) {
       const then = new Map(before.issues.map((i) => [i.key, i]));
@@ -430,6 +434,8 @@ export class Session {
 
   /** Check the file again from the start (it may have changed on disk), with the same settings. */
   async reload() {
+    // Compared with the check just before this one.
+    this.previous = { ...this.last };
     this.run(false);
   }
 

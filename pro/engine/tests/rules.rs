@@ -326,3 +326,36 @@ fn an_issue_says_how_far_its_values_move_the_mean() {
     let (with, without) = (mean[0].as_f64().unwrap(), mean[1].as_f64().unwrap());
     assert!(with > without * 2.0 && (without - 15.4).abs() < 1.0, "{with} {without}");
 }
+
+/// A wide file, one column per year of a growing quantity: a year that falls
+/// is a trend, not a broken order. Clean, nothing likely wrong; with a code
+/// for missing and a value in other units, those are found.
+fn wide(faults: bool) -> Data {
+    let mut r = Rng(41);
+    let n = 3000;
+    let mut cols = vec![num("gvkey", "BIGINT", (0..n).map(|i| 1000.0 + i as f64).collect())];
+    let mut level: Vec<f64> = (0..n).map(|_| 50.0 + r.next() * 500.0).collect();
+    for y in 2001..=2020 {
+        for (i, l) in level.iter_mut().enumerate() {
+            *l *= 1.0 + 0.05 + 0.02 * (r.next() - 0.5) * 2.0 + if i % 97 == (y as usize) % 97 { -0.1 } else { 0.0 };
+        }
+        let mut v = level.clone();
+        if faults && y == 2010 {
+            for i in [5, 900, 1800] {
+                v[i] = -99.0;
+            }
+            v[2500] *= 1000.0;
+        }
+        cols.push(num(&format!("sales{y}"), "DOUBLE", v));
+    }
+    Data { rows: n, columns: cols }
+}
+
+#[test]
+fn a_wide_file_by_year_is_not_told_of_broken_orders() {
+    let clean = issues(&wide(false));
+    assert!(clean.iter().all(|i| i.kind != "order" && i.weight < 3), "{:?}", clean.iter().map(|i| (i.kind, i.column.clone(), i.weight, i.count)).collect::<Vec<_>>());
+    let faulty = issues(&wide(true));
+    assert!(faulty.iter().any(|i| i.kind == "missing-code"), "{:?}", faulty.iter().map(|i| (i.kind, i.column.clone(), i.weight, i.count)).collect::<Vec<_>>());
+    assert!(faulty.iter().all(|i| i.kind != "order"));
+}

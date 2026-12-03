@@ -846,6 +846,28 @@ def licence(app, demo, pro):
     app.js(f"{body}.querySelector('.uv-whole button')?.click()")
     app.wait(f"/of every row/.test({body}?.querySelector('.uv-status')?.innerText || '')", 60)
     c("a file checked again the same way says nothing changed since the last check", app.wait(f"/The same as the last check, on/.test({body}?.innerText || '')", 20) and not app.js(f"!!{body}.querySelector('.uv-new')"))
+    # The swapped rows put right in the file, then checked again from the page: one issue no longer found.
+    import duckdb
+    prices = os.path.join(os.path.dirname(demo), "shell-shared", "prices.parquet")
+    fixed = prices + ".fixed"
+    duckdb.sql(f"COPY (SELECT firm, date, open, greatest(high, low) AS high, least(high, low) AS low, close, volume FROM '{prices}') TO '{fixed}' (FORMAT parquet)")
+    os.replace(fixed, prices)
+    app.js(f"{body}.querySelector('.uv-open').click()")
+    app.wait(f"[...({page}?.querySelectorAll('button.uv-link') || [])].some(b => b.innerText === 'Check again')", 20)
+    app.js(f"[...{page}.querySelectorAll('button.uv-link')].find(b => b.innerText === 'Check again').click()")
+    app.wait(f"!!{page}?.querySelector('.uv-whole button')", 30)
+    app.js(f"{page}.querySelector('.uv-whole button').click()")
+    c("fixed in the file and checked again: the order no longer broken is said to be gone", app.wait(f"/Since the last check, on .*1 no longer found \\(an order broken\\)/.test({page}?.innerText || '')", 60))
+    if shots:
+        app.screenshot(os.path.join(shots, "prices-since.png"))
+        s = invoke(app, "get_settings")
+        invoke(app, "set_settings", {"settings": {**s, "language": "zh-CN"}})
+        app.wait("document.documentElement.lang === 'zh-CN'", 10)
+        app.wait(f"/与上次检查/.test({page}?.innerText || '')", 20)
+        app.js(f"[...{page}.querySelectorAll('.uv-controls button.uv-link')].find(b => b.innerText === '选择…')?.click()")
+        app.screenshot(os.path.join(shots, "prices-since-zh.png"))
+        invoke(app, "set_settings", {"settings": {**s, "language": s["language"]}})
+        app.wait("document.documentElement.lang !== 'zh-CN'", 10)
 
     invoke(app, "remove_licence")
     p = anomalies()

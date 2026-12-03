@@ -171,8 +171,8 @@ pub fn missing_codes(name: &str, v: &[f64]) -> (Vec<Issue>, HashSet<usize>) {
         if k < 3 {
             continue;
         }
-        // Small codes (-1, 98, 99) only in columns of whole numbers.
-        if !whole && s.abs() < 999.0 {
+        // Small codes (-1, 98, 99) only in columns of whole numbers, or, negative, where nothing else is.
+        if !whole && s.abs() < 999.0 && !(s < 0.0 && !other_negative) {
             continue;
         }
         let outside = s < lo - 0.1 * range || s > hi + 0.1 * range || (s < 0.0 && lo >= 0.0);
@@ -456,7 +456,9 @@ pub fn text_checks_from(name: &str, counts: &[(String, usize)], rows_of: impl Fn
         groups.sort_by_key(|l| std::cmp::Reverse(tail(l)));
         groups.truncate(5);
         let condition = format!("{} IN ({})", q(name), odd.iter().take(50).map(|s| lit(s)).collect::<Vec<_>>().join(", "));
-        issues.push(Issue::new("text-variants", 3, Some(name), count, rows_of(&|x| odd.contains(x)), json!({ "groups": groups })).when(condition));
+        // Every variant with the form most written, for a fix: not only the groups shown.
+        let map: Vec<(String, String)> = by_form.values().filter(|l| l.len() > 1).flat_map(|l| l[1..].iter().map(|x| (x.0.clone(), l[0].0.clone()))).take(500).collect();
+        issues.push(Issue::new("text-variants", 3, Some(name), count, rows_of(&|x| odd.contains(x)), json!({ "groups": groups, "map": map })).when(condition));
     }
 
     // Rare spellings near a common value: in columns of categories.
@@ -476,7 +478,8 @@ pub fn text_checks_from(name: &str, counts: &[(String, usize)], rows_of: impl Fn
             let set: HashSet<String> = found.iter().map(|f| f.0.clone()).collect();
             let condition = format!("{} IN ({})", q(name), found.iter().map(|f| lit(&f.0)).collect::<Vec<_>>().join(", "));
             let pairs: Vec<Value> = found.iter().take(5).map(|f| json!([f.0, f.1, f.2, f.3])).collect();
-            issues.push(Issue::new("misspelt", 3, Some(name), found.iter().map(|f| f.1).sum(), rows_of(&|x| set.contains(x)), json!({ "pairs": pairs })).when(condition));
+            let map: Vec<(&String, &String)> = found.iter().take(500).map(|f| (&f.0, &f.2)).collect();
+            issues.push(Issue::new("misspelt", 3, Some(name), found.iter().map(|f| f.1).sum(), rows_of(&|x| set.contains(x)), json!({ "pairs": pairs, "map": map })).when(condition));
         }
     }
     issues
@@ -888,9 +891,13 @@ pub fn order_rules(columns: &[(&str, &str, &[f64])]) -> (Vec<Issue>, Vec<Pair>, 
     use rayon::prelude::*;
     let columns = &columns[..columns.len().min(60)];
     let mut pairs: Vec<(usize, usize)> = Vec::new();
+    // One quantity in several columns, by period or by place (y2001, y2002; ret1, ret2): an
+    // order between them is a trend, and a year that falls is no mistake.
+    let stem = |s: &str| -> Option<String> { s.chars().any(|c| c.is_ascii_digit()).then(|| s.chars().filter(|c| !c.is_ascii_digit()).collect()) };
     for a in 0..columns.len() {
         for b in a + 1..columns.len() {
-            if columns[a].1 == columns[b].1 {
+            let same_stem = stem(columns[a].0).is_some() && stem(columns[a].0) == stem(columns[b].0);
+            if columns[a].1 == columns[b].1 && !same_stem {
                 pairs.push((a, b));
             }
         }
@@ -977,8 +984,17 @@ pub fn tell_orders(found: Vec<Rule>) -> (Vec<Issue>, Vec<(String, String)>) {
     let held: Vec<(String, String)> = held.iter().filter(|r| !given(&kept, r)).map(pair).collect();
     // A broken rule is left unnamed only where a rule giving it is broken too, and so told: one
     // given by two kept in every row (where the middle value is missing) is told itself.
-    let broken: HashSet<(String, String)> = found.iter().map(pair).collect();
-    let told_by_others = |r: &Rule| all.iter().any(|(a, b)| *a == r.lower && all.contains(&(b.clone(), r.upper.clone())) && (broken.contains(&(a.clone(), b.clone())) || broken.contains(&(b.clone(), r.upper.clone()))));
+    let rows_of: HashMap<(String, String), HashSet<usize>> = found.iter().map(|r| (pair(r), r.rows.iter().copied().collect())).collect();
+    let none = HashSet::new();
+    let told_by_others = |r: &Rule| {
+        all.iter().any(|(a, b)| {
+            let (first, second) = ((a.clone(), b.clone()), (b.clone(), r.upper.clone()));
+            *a == r.lower
+                && all.contains(&second)
+                && (rows_of.contains_key(&first) || rows_of.contains_key(&second))
+                && r.rows.iter().all(|x| rows_of.get(&first).unwrap_or(&none).contains(x) || rows_of.get(&second).unwrap_or(&none).contains(x))
+        })
+    };
     let found: Vec<Rule> = found.into_iter().filter(|r| !told_by_others(r)).collect();
     // Rules broken in mostly the same rows are one issue (low ≤ open, low ≤ close: one bad low).
     let mut groups: Vec<(Vec<Rule>, HashSet<usize>)> = Vec::new();

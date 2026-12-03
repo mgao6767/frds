@@ -490,7 +490,7 @@ export function fineText(s: State, say: Say): string | null {
   if (!kinds.has("identical") && a.checked.length > 1 && !whole) out.push(say.fine.noDuplicateColumns);
   // Orders found to hold between columns: what the file keeps without being told.
   const rules = a.rules ?? [];
-  if (rules.length) out.push(say.fine.orders(rulesText(rules, say)));
+  if (rules.length) out.push(say.fine.orders(rulesText(rules, say), s.rows < s.total && !whole));
   // Read in blocks from a large file: said of the rows read, not of the file.
   return out.length ? say.fine.lead(out, s.rows < s.total && !whole) : null;
 }
@@ -532,7 +532,7 @@ export function sinceText(s: State, say: Say, locale: string): string | null {
   const date = new Date(x.at).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
   const parts: string[] = [];
   if (x.fresh.length) parts.push(say.sinceNew(n(x.fresh.length)));
-  if (x.gone.length) parts.push(say.sinceGone(n(x.gone.length), [...new Set(x.gone.map((g) => (say.kinds[g.kind] ?? g.kind) + (g.column ? ` · ${g.column}` : "")))].slice(0, 4).join(", ")));
+  if (x.gone.length) parts.push(say.sinceGone(n(x.gone.length), [...new Set(x.gone.map((g) => (say.kinds[g.kind] ?? g.kind) + (g.column && g.kind !== "order" ? ` · ${g.column}` : "")))].slice(0, 4).join(", ")));
   if (x.grew.length) parts.push(say.sinceGrew(n(x.grew.length)));
   if (x.rows[0] !== x.rows[1]) parts.push(say.sinceRows(n(x.rows[0]), n(x.rows[1])));
   return parts.length ? say.since(date, parts) : say.sameAsBefore(date);

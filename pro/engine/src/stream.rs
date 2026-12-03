@@ -121,7 +121,7 @@ pub fn calibrate_from(d: &Data, plan: &Plan, s: &Settings, settled: Option<Vec<(
             let candidates = SENTINELS
                 .iter()
                 .copied()
-                .filter(|&s| (whole || s.abs() >= 999.0) && (s < low - 0.1 * range || s > high + 0.1 * range || (s < 0.0 && low >= 0.0)) && !(s < 0.0 && negative))
+                .filter(|&s| (whole || s.abs() >= 999.0 || (s < 0.0 && !negative)) && (s < low - 0.1 * range || s > high + 0.1 * range || (s < 0.0 && low >= 0.0)) && !(s < 0.0 && negative))
                 .collect();
             codes.insert(c.name.clone(), CodeInfo { low, high, candidates });
         }

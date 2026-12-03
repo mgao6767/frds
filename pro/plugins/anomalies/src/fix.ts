@@ -49,7 +49,9 @@ const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "
 
 /** Variants mapped to the form most often written: [variant, main]. */
 function mapping(i: Issue): [string, string][] {
-  const p = i.p as { groups?: [string, number][][]; pairs?: [string, number, string, number][] };
+  const p = i.p as { groups?: [string, number][][]; pairs?: [string, number, string, number][]; map?: [string, string][] };
+  // Every variant, where the check gave them all; else those shown.
+  if (p.map?.length) return p.map;
   if (i.kind === "text-variants") return (p.groups ?? []).flatMap((g) => g.slice(1).map(([v]) => [v, g[0][0]] as [string, string]));
   if (i.kind === "misspelt") return (p.pairs ?? []).map(([rare, , common]) => [rare, common]);
   return [];
