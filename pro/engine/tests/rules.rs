@@ -325,6 +325,8 @@ fn an_issue_says_how_far_its_values_move_the_mean() {
     let mean = i.p["mean"].as_array().expect("the mean with and without");
     let (with, without) = (mean[0].as_f64().unwrap(), mean[1].as_f64().unwrap());
     assert!(with > without * 2.0 && (without - 15.4).abs() < 1.0, "{with} {without}");
+    let sd = i.p["sd"].as_array().expect("the spread with and without");
+    assert!(sd[0].as_f64().unwrap() > sd[1].as_f64().unwrap() * 10.0, "{sd:?}");
 }
 
 /// A wide file, one column per year of a growing quantity: a year that falls
@@ -358,4 +360,28 @@ fn a_wide_file_by_year_is_not_told_of_broken_orders() {
     let faulty = issues(&wide(true));
     assert!(faulty.iter().any(|i| i.kind == "missing-code"), "{:?}", faulty.iter().map(|i| (i.kind, i.column.clone(), i.weight, i.count)).collect::<Vec<_>>());
     assert!(faulty.iter().all(|i| i.kind != "order"));
+}
+
+/// A month's rows stamped with the month before: that month has twice its rows, told as crowded.
+fn monthly(mislabelled: bool) -> Data {
+    let mut r = Rng(51);
+    let (mut firm, mut month, mut size) = (vec![], vec![], vec![]);
+    for k in 0..60 {
+        for m in 0..50 {
+            firm.push(k as f64);
+            month.push(if mislabelled && m == 31 { 30.0 } else { m as f64 });
+            size.push(10.0 + k as f64 + r.next());
+        }
+    }
+    Data { rows: size.len(), columns: vec![num("permno", "BIGINT", firm), num("month", "BIGINT", month), num("size", "DOUBLE", size)] }
+}
+
+#[test]
+fn a_period_with_twice_its_rows_is_told() {
+    let found = issues(&monthly(true));
+    let c: Vec<_> = found.iter().filter(|i| i.kind == "crowded-periods").collect();
+    assert_eq!(c.len(), 1, "{:?}", found.iter().map(|i| (i.kind, i.column.clone(), i.count)).collect::<Vec<_>>());
+    assert_eq!(c[0].count, 60);
+    assert_eq!(c[0].p["periods"][0][0], 30.0);
+    assert!(issues(&monthly(false)).iter().all(|i| i.kind != "crowded-periods"));
 }

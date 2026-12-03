@@ -185,6 +185,13 @@ def main(exe, scratch):
             f.write("\n".join(lines) + "\n")
         duckdb.sql(f"COPY (SELECT * FROM read_csv('{csv}', types={{'firm': 'VARCHAR', 'date': 'DATE'}})) TO '{os.path.join(shared, name + '.parquet')}' (FORMAT parquet)")
 
+    # A monthly panel with one month's rows stamped with the month before.
+    with open(os.path.join(shared, "months.csv"), "w") as f:
+        f.write("permno,month,size\n")
+        for k in range(20):
+            for m in range(50):
+                f.write(f"{10000 + k},{30 if m == 31 else m},{10 + k + (k * 7 + m * 3) % 10 / 10}\n")
+
     # A dataset panel from a plugin, installed as a user would.
     shutil.copytree(os.path.join(HERE, "plugins", "test.columns"), os.path.join(data, "plugins", "test.columns"))
 
@@ -712,7 +719,7 @@ def licence(app, demo, pro):
     long_issues = app.js(f"[...{body}.querySelectorAll('.uv-issue')].map(li => li.innerText)") or []
     c("finding what the sample did not read: each code for missing", any(x.startswith("3 values of -99 in staff") for x in long_issues))
     c("and the value in other units", any("in size" in x and "1,000×" in x for x in long_issues))
-    c("told with what it does to the column's mean", any("1,000×" in x and "With them the mean of size is" in x for x in long_issues))
+    c("told with what it does to the column's mean and spread", any("1,000×" in x and "With them the mean of size is" in x and "standard deviation" in x for x in long_issues))
 
     # Several series under each ticker: each value is compared with its own contract.
     tree_click(app, "contracts.csv", double=True)
@@ -791,6 +798,7 @@ def licence(app, demo, pro):
     app.js(f"{body}.querySelector('.uv-open').click()")
     c("the page says the two values may be swapped", app.wait(f"/swapped/.test({page}?.innerText || '')", 20))
     app.js(f"[...{page}.querySelectorAll('.uv-controls button.uv-link')].find(b => b.innerText === 'Choose…')?.click()")
+    c("the page says what was not checked, and why", app.js(f"/Not checked: .*firm.* beyond the form of their codes/.test({page}.innerText)"))
     c("choosing columns, each column's role says why it was guessed", app.wait(f"[...{page}.querySelectorAll('.uv-pick-why')].some(e => /stored as a date/.test(e.innerText)) && [...{page}.querySelectorAll('.uv-pick-why')].some(e => /different values/.test(e.innerText))", 10))
     app.js(f"[...{page}.querySelectorAll('.uv-issue')].find(li => /leading zeros/.test(li.innerText))?.querySelector('.uv-issue-head')?.click()")
     c("and what to do about lost zeros", app.wait(f"/Pad .?firm.? with zeros/.test({page}.innerText)", 10))
@@ -841,6 +849,8 @@ def licence(app, demo, pro):
     c("a remembered column the file no longer has does not stop the check", app.wait(f"/of every row/.test({body}.querySelector('.uv-status')?.innerText || '') && !/Could not/.test({body}.innerText)", 30))
     found = every_row("table_copies.csv")
     c("an issue marked fine that has grown is shown again, saying so", any(x.startswith("4 rows are exact copies") for x in found) and app.js(f"[...{body}.querySelectorAll('.uv-issue')].some(li => /more than the 1 marked fine/.test(li.innerText))"))
+    found = every_row("months.csv")
+    c("a month with twice its rows, as if stamped with the wrong month, is told", any("far more rows than usual" in x and "2000-01" not in x for x in found))
     every_row("prices.parquet")
     # The tab came back from before the reload with the rows read only: every row, as last time.
     app.js(f"{body}.querySelector('.uv-whole button')?.click()")

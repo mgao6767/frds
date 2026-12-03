@@ -763,6 +763,30 @@ pub fn coverage(shape: &Shape, entity: Option<&[f64]>, time: Option<(&str, &str,
             .when(format!("{} IN ({list})", q(tname))),
         );
     }
+    // Crowded periods: far more rows for each entity present than usual, as when a period was added twice.
+    let ratio = |j: usize, x: f64| count_at(x) as f64 / alive[j].max(1.0);
+    let ratios: Vec<f64> = times.iter().enumerate().filter(|&(j, _)| alive[j] >= 20.0).map(|(j, &x)| ratio(j, x)).collect();
+    if ratios.len() >= 10 {
+        let usual = crate::stats::median_of(ratios.iter().copied());
+        let crowded: Vec<(usize, f64)> =
+            times.iter().enumerate().filter(|&(j, &x)| alive[j] >= 20.0 && ratio(j, x) > usual * 1.5 && count_at(x) as f64 - alive[j] * usual >= 20.0).map(|(j, &x)| (j, x)).collect();
+        if !crowded.is_empty() && crowded.len() as f64 <= times.len() as f64 * 0.1 {
+            let set: HashSet<u64> = crowded.iter().map(|&(_, x)| num_key(x)).collect();
+            let periods: Vec<Value> = crowded.iter().take(6).map(|&(j, x)| json!([x, count_at(x), (alive[j] * usual).round()])).collect();
+            let list = crowded.iter().take(50).map(|&(_, x)| time_literal(x, dtype)).collect::<Vec<_>>().join(", ");
+            issues.push(
+                Issue::new(
+                    "crowded-periods",
+                    2,
+                    Some(tname),
+                    crowded.iter().map(|&(j, x)| count_at(x) - (alive[j] * usual).round() as usize).sum(),
+                    first_rows(|i| set.contains(&num_key(t[i])), t.len()),
+                    json!({ "periods": periods, "more": crowded.len().saturating_sub(6), "entity": shape.entity, "frequency": shape.frequency, "dtype": dtype }),
+                )
+                .when(format!("{} IN ({list})", q(tname))),
+            );
+        }
+    }
     if with_holes > 0 {
         issues.push(Issue::new("gaps", 1, shape.entity.as_deref(), holes, vec![], json!({ "entities": with_holes, "of": seen.len(), "frequency": shape.frequency })));
     }

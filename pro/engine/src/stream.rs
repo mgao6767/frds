@@ -66,7 +66,7 @@ impl Calibration {
 const ORDER_ROWS: usize = 10_000;
 
 /// Issues the whole file cannot give in one pass: taken from the sample, and marked so.
-const FROM_SAMPLE: [&str; 7] = ["identical", "missing-stretch", "thin-periods", "gaps", "level-shift", "order", "carried-forward"];
+const FROM_SAMPLE: [&str; 8] = ["identical", "missing-stretch", "thin-periods", "crowded-periods", "gaps", "level-shift", "order", "carried-forward"];
 
 /// Most rows kept as examples of one value.
 const EXAMPLES: usize = 50;
@@ -272,8 +272,9 @@ fn merge_end(a: Option<EndRows>, b: Option<EndRows>, low: bool) -> Option<EndRow
 #[derive(Clone)]
 struct Numbers {
     finite: usize,
-    /// Of the finite values: what an issue's values move the mean by.
+    /// Of the finite values: what an issue's values move the mean and spread by.
     sum: f64,
+    squares: f64,
     missing: usize,
     min: f64,
     max: f64,
@@ -283,7 +284,7 @@ struct Numbers {
 
 impl Default for Numbers {
     fn default() -> Self {
-        Numbers { finite: 0, sum: 0.0, missing: 0, min: f64::INFINITY, max: f64::NEG_INFINITY, low: None, high: None }
+        Numbers { finite: 0, sum: 0.0, squares: 0.0, missing: 0, min: f64::INFINITY, max: f64::NEG_INFINITY, low: None, high: None }
     }
 }
 
@@ -556,6 +557,7 @@ impl Part {
             let s = self.numbers.entry(k).or_default();
             s.finite += n.finite;
             s.sum += n.sum;
+            s.squares += n.squares;
             s.missing += n.missing;
             s.min = s.min.min(n.min);
             s.max = s.max.max(n.max);
@@ -908,6 +910,7 @@ fn take(sh: &Shared, mut b: Batch) -> Part {
                     }
                     s.finite += 1;
                     s.sum += x;
+                    s.squares += x * x;
                     s.min = s.min.min(x);
                     s.max = s.max.max(x);
                     if bounds {
@@ -1386,7 +1389,7 @@ impl Stream {
             analysis.group_labels.insert(g.group, g.label.clone());
         }
         analysis.by_group = by_group;
-        let sums: HashMap<String, (f64, usize)> = self.total.numbers.iter().map(|(k, s)| (k.clone(), (s.sum, s.finite))).collect();
+        let sums: HashMap<String, (f64, f64, usize)> = self.total.numbers.iter().map(|(k, s)| (k.clone(), (s.sum, s.squares, s.finite))).collect();
         let mut out = finish(analysis, bounds_together(issues), times, &sums);
         for i in out.issues.iter_mut().filter(|i| i.kind == "rows") {
             i.p.insert("scope".into(), Value::String("sample".into()));

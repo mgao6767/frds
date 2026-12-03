@@ -577,6 +577,15 @@ pub fn shape_of(columns: &[Column], planned: &[Planned], n: usize) -> Shape {
     {
         kind = Kind::Panel;
     }
+    // An entity at regular times with few rows sharing both is a panel with some repeats, not events:
+    // the repeats are told as such.
+    if kind == Kind::Events && key.is_none() && frequency.is_some_and(|f| f != Frequency::Irregular) {
+        if let (Some(e), Some(t)) = (&entity, &time) {
+            if repeated_rows(&[by[e.as_str()], by[t.as_str()]], n) as f64 <= n as f64 * 0.05 {
+                kind = Kind::Panel;
+            }
+        }
+    }
     if kind == Kind::Panel && entity.as_ref().is_some_and(|e| role.get(e.as_str()) != Some(&Role::Id)) {
         kind = Kind::Events;
     }

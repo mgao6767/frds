@@ -115,7 +115,8 @@ export type IssueKind =
   | "repeated-rows"
   | "order"
   | "carried-forward"
-  | "zeros-lost";
+  | "zeros-lost"
+  | "crowded-periods";
 
 export interface Issue {
   kind: IssueKind;

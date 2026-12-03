@@ -524,6 +524,26 @@ export function rulesText(rules: [string, string][], say: Say): string {
   return shown.join(", ") + (rules.length > 3 ? ` … (+${rules.length - 3})` : "");
 }
 
+/** What could not be checked, and why: said, so a short list is not taken for a full one. */
+export function notCheckedText(s: State, say: Say): string | null {
+  const p = s.plan;
+  if (!p || !s.analysis || s.phase === "error") return null;
+  const roleOf = (c: { name: string; role: string }) => (s.settings.roles[c.name] as string | undefined) ?? c.role;
+  const read = s.columns.filter((c) => c.role !== "unread");
+  const out: string[] = [];
+  if (!s.settings.time) out.push(say.notChecked.noTime);
+  else if (p.shape.frequency === "irregular") out.push(say.notChecked.irregular);
+  const ids = read.filter((c) => roleOf(c) === "id").map((c) => c.name);
+  if (ids.length) out.push(say.notChecked.ids(list(ids, 3)));
+  const text = read.filter((c) => roleOf(c) === "text").map((c) => c.name);
+  if (text.length) out.push(say.notChecked.text(list(text, 3)));
+  const excluded = s.settings.exclude.filter((x) => read.some((c) => c.name === x)).length;
+  if (excluded) out.push(say.notChecked.excluded(num(excluded, "en")));
+  const unread = s.columns.length - read.length;
+  if (unread && s.phase === "done") out.push(say.notChecked.unread(num(unread, "en")));
+  return out.length ? say.notChecked.lead(out) : null;
+}
+
 /** What changed since the file was last checked the same way: new, gone, grown, and its rows. */
 export function sinceText(s: State, say: Say, locale: string): string | null {
   const x = s.since;
@@ -591,6 +611,8 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
     }
     case "thin-periods":
       return say.thinPeriods((p.periods as [number, number, number][]).map(([x, k, of]) => say.rowsOf(t(x), n(k), n(of))).join(", ") + (p.more ? ` …` : ""), vn(p.entity ?? ""), p.frequency);
+    case "crowded-periods":
+      return say.crowdedPeriods((p.periods as [number, number, number][]).map(([x, k, of]) => say.rowsOver(t(x), n(k), n(of))).join(", ") + (p.more ? ` …` : ""), vn(p.entity ?? ""), p.frequency);
     case "gaps":
       return say.gaps(n(p.entities), n(p.of), col, n(i.count), p.frequency);
     case "level-shift": {
@@ -600,7 +622,9 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
     case "values": {
       const said = valuesText(i, say, s, locale, col, g);
       const mean = p.mean as [number, number] | undefined;
-      return mean ? `${said} ${say.meanMoves(col, v(Number(mean[0].toPrecision(3))), v(Number(mean[1].toPrecision(3))))}` : said;
+      const sd = p.sd as [number, number] | undefined;
+      const r3 = (x: number) => v(Number(x.toPrecision(3)));
+      return mean ? `${said} ${say.meanMoves(col, r3(mean[0]), r3(mean[1]), sd ? [r3(sd[0]), r3(sd[1])] : null)}` : said;
     }
     case "rows":
       return say.rows(n(i.count), g);

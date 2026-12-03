@@ -81,8 +81,12 @@ export interface Say {
   next: Record<string, (column: string, value: string) => string>;
   copy: string;
   copied: string;
+  /** What could not be checked, and why. */
+  notChecked: { lead(items: string[]): string; noTime: string; irregular: string; ids(cols: string): string; text(cols: string): string; excluded(k: string): string; unread(k: string): string };
   /** What an issue's values do to their column's mean. */
-  meanMoves(column: string, withThem: string, without: string): string;
+  meanMoves(column: string, withThem: string, without: string, sd: [string, string] | null): string;
+  crowdedPeriods(list: string, entity: string, freq: Frequency): string;
+  rowsOver(period: string, rows: string, usual: string): string;
   /** What changed since the file was last checked the same way. */
   since(date: string, parts: string[]): string;
   sameAsBefore(date: string): string;
@@ -241,6 +245,7 @@ const en: Say = {
     "missing-stretch": (c) => `Check whether ${c} was collected in that period.`,
     "mostly-missing": () => `Check whether the column is worth keeping.`,
     "thin-periods": () => `Check whether rows are missing for these periods.`,
+    "crowded-periods": () => `Check whether these periods' rows were added twice, or belong to another period.`,
     gaps: () => `Check whether these periods were dropped, or never existed.`,
     "level-shift": (c) => `Check whether the units or definition of ${c} changed then.`,
     sign: () => `Check whether the sign carries a meaning (a code, a flag) or is an error.`,
@@ -258,7 +263,18 @@ const en: Say = {
   },
   copy: "Copy condition",
   copied: "Copied",
-  meanMoves: (col, a, b) => `With them the mean of ${col} is ${a}; without, ${b}.`,
+  meanMoves: (col, a, b, sd) => `With them the mean of ${col} is ${a}${sd ? ` and its standard deviation ${sd[0]}` : ""}; without, ${b}${sd ? ` and ${sd[1]}` : ""}.`,
+  rowsOver: (x, k, u) => `${x} (${k} rows where about ${u} are usual)`,
+  crowdedPeriods: (list, ent, f) => `Some ${freqEn[f][1]} have far more rows than usual for the ${pl(ent)} present then, as if rows were added twice or stamped with the wrong ${freqEn[f][1].replace(/s$/, "")}: ${list}.`,
+  notChecked: {
+    lead: (items) => `Not checked: ${items.join("; ")}.`,
+    noTime: "anything over time (spikes, gaps, changes of level, values carried forward), as no column holds dates or periods",
+    irregular: "spikes, gaps and values carried forward, as the times are at no regular step",
+    ids: (c) => `${c} beyond the form of their codes, being identifiers`,
+    text: (c) => `${c} for spelling, being free text of many values`,
+    excluded: (k) => `${k} column${k === "1" ? "" : "s"} left out by choice`,
+    unread: (k) => `${k} column${k === "1" ? "" : "s"} of a kind not read`,
+  },
   since: (d, parts) => `Since the last check, on ${d}: ${parts.join("; ")}.`,
   sameAsBefore: (d) => `The same as the last check, on ${d}.`,
   sinceNew: (k) => `${k} new`,
@@ -281,6 +297,7 @@ const en: Say = {
     "missing-stretch": "a stretch of missing values",
     "mostly-missing": "a column mostly missing",
     "thin-periods": "periods with few rows",
+    "crowded-periods": "periods with too many rows",
     gaps: "periods missing",
     "level-shift": "a change of level",
     values: "values standing out",
@@ -398,6 +415,7 @@ const zh: Say = {
     "missing-stretch": (c) => `请检查 ${c} 在该时期是否有采集。`,
     "mostly-missing": () => `请考虑该列是否值得保留。`,
     "thin-periods": () => `请检查这些时期是否缺少行。`,
+    "crowded-periods": () => `请检查这些时期的行是否被重复加入，或属于其他时期。`,
     gaps: () => `请检查这些时期是被删除了，还是本就不存在。`,
     "level-shift": (c) => `请检查 ${c} 的单位或定义是否在那时有变。`,
     sign: () => `请检查负号是否有特定含义（编码、标记），还是错误。`,
@@ -415,7 +433,18 @@ const zh: Say = {
   },
   copy: "复制条件",
   copied: "已复制",
-  meanMoves: (col, a, b) => `含这些值时 ${col} 的均值为 ${a}；不含时为 ${b}。`,
+  meanMoves: (col, a, b, sd) => `含这些值时 ${col} 的均值为 ${a}${sd ? `、标准差为 ${sd[0]}` : ""}；不含时为 ${b}${sd ? `、${sd[1]}` : ""}。`,
+  rowsOver: (x, k, u) => `${x}（${k} 行，通常约 ${u} 行）`,
+  crowdedPeriods: (list, ent, f) => `有些${freqZh[f][1].replace(/^个/, "")}的行数远多于当时 ${ent} 数通常对应的行数，似乎有行被重复加入或标错了时期：${list}。`,
+  notChecked: {
+    lead: (items) => `未检查：${items.join("；")}。`,
+    noTime: "随时间的变化（突变、缺期、水平变化、沿用的值），因为没有日期或期间列",
+    irregular: "突变、缺期和沿用的值，因为时间间隔不规则",
+    ids: (c) => `${c} 除代码格式外的内容，因为它们是标识`,
+    text: (c) => `${c} 的拼写，因为它们是取值众多的自由文本`,
+    excluded: (k) => `${k} 列按选择未检查`,
+    unread: (k) => `${k} 列的类型无法读取`,
+  },
   since: (d, parts) => `与上次检查（${d}）相比：${parts.join("；")}。`,
   sameAsBefore: (d) => `与上次检查（${d}）相同。`,
   sinceNew: (k) => `新增 ${k} 项`,
@@ -438,6 +467,7 @@ const zh: Say = {
     "missing-stretch": "连续缺失",
     "mostly-missing": "大多缺失的列",
     "thin-periods": "行数很少的时期",
+    "crowded-periods": "行数过多的时期",
     gaps: "缺少的时期",
     "level-shift": "水平变化",
     values: "突出的值",
