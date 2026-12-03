@@ -110,7 +110,10 @@ export type IssueKind =
   | "values"
   | "rows"
   | "repeated-keys"
-  | "repeated-rows";
+  | "repeated-rows"
+  | "order"
+  | "carried-forward"
+  | "zeros-lost";
 
 export interface Issue {
   kind: IssueKind;
@@ -126,4 +129,6 @@ export interface Issue {
 
 export interface Examined extends Analysis {
   issues: Issue[];
+  /** Orders between columns kept in every row compared: [lower, upper]. */
+  rules?: [string, string][];
 }

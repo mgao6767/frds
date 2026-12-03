@@ -52,7 +52,7 @@ export interface Say {
   mostlyMissing(column: string, share: string): string;
   thinPeriods(list: string, entity: string, freq: Frequency): string;
   rowsOf(period: string, rows: string, of: string): string;
-  fine: { lead(items: string[], sampled: boolean): string; oneRowPer(key: string): string; noCopies: string; noCodes: string; onScale: string; textConsistent: string; datesInRange: string; noDuplicateColumns: string };
+  fine: { lead(items: string[], sampled: boolean): string; oneRowPer(key: string): string; noCopies: string; noCodes: string; onScale: string; textConsistent: string; datesInRange: string; noDuplicateColumns: string; orders(rules: string): string };
   gaps(entities: string, of: string, entity: string, count: string, freq: Frequency): string;
   levelShift(column: string, from: string, ratio: string, units: boolean): string;
   valuesSign(count: string, column: string): string;
@@ -68,6 +68,14 @@ export interface Say {
   repeatedKeys(sets: string, key: string, rows: string): string;
   keyShared(share: string, key: string): string;
   repeatedRows(rows: string, sets: string): string;
+  /** Rows breaking an order between columns that holds in every other row. */
+  order(count: string, rules: string, compared: string): string;
+  /** A rule between columns, lower then upper. */
+  rule(lower: string, upper: string): string;
+  carriedForward(count: string, column: string, least: string, runs: string, longest: string, series: string | null, entity: string | null, freq: Frequency): string;
+  zerosLost(codes: string, column: string, length: string, examples: string, both: string | null): string;
+  /** A code, and what it would be with its zeros. */
+  padded(short: string, full: string): string;
 
   // What to do next.
   next: Record<string, (column: string, value: string) => string>;
@@ -171,6 +179,7 @@ const en: Say = {
     textConsistent: "text written consistently",
     datesInRange: "dates in a plausible range",
     noDuplicateColumns: "no column a copy of another",
+    orders: (r) => `${r} in every row`,
   },
   gaps: (e, of, ent, c, f) => `${e} of ${of} ${pl(ent)} have ${freqEn[f][1]} missing inside their span: ${c} in all.`,
   levelShift: (col, from, r, units) => `From ${from}, ${col} is about ${r}${r.startsWith("1/") ? " of" : ""} what it was before${units ? ": a change of units?" : "."}`,
@@ -186,6 +195,21 @@ const en: Say = {
   repeatedKeys: (sets, key, rows) => `${sets} ${key} combination${s(sets)} appear${sets === "1" ? "s" : ""} more than once (${rows} rows).`,
   keyShared: (sh, key) => `${sh} of rows share their ${key} with another row: is a column missing from the key?`,
   repeatedRows: (rows, sets) => `${rows} rows are exact copies of another (${sets} set${s(sets)}).`,
+  order: (c, rules, of) => `${c} row${s(c)} break${c === "1" ? "s" : ""} ${rules}, which holds in every other of the ${of} rows with both values: swapped or mistyped?`,
+  rule: (lo, hi) => `${lo} ≤ ${hi}`,
+  carriedForward: (c, col, least, runs, longest, ser, ent, f) => {
+    const per = freqEn[f][1];
+    const one = per.replace(/s$/, "");
+    const where = ser && ent ? (ser === "1" ? ` in one ${ent}` : ` (${ser} ${pl(ent, ser)})`) : "";
+    return runs === "1"
+      ? `${col} stays exactly the same for ${longest} ${per} in a row${where}, though it almost always changes from one ${one} to the next: ${c} value${s(c)} carried forward?`
+      : `${col} stays exactly the same for ${least} or more ${per} in a row in ${runs} stretches${where}, the longest ${longest} ${per}, though it almost always changes from one ${one} to the next: ${c} values carried forward?`;
+  },
+  zerosLost: (k, col, len, ex, both) =>
+    `${k} code${s(k)} in ${col} ${is(k)} shorter than its usual ${len} digits, as if leading zeros were lost: ${ex}.${
+      !both ? "" : k === "1" ? ` It also appears in full, so one ${col} goes under two codes.` : both === k ? ` Each also appears in full, so ${k} ${pl(col)} go under two codes.` : ` ${both} of them also appear in full, so ${both} ${pl(col, both)} go under two codes.`
+    }`,
+  padded: (a, b) => `${a} for ${b}`,
 
   next: {
     "missing-code": (c, v) => `If ${v} means missing, set it to missing in ${c} before analysing.`,
@@ -211,6 +235,9 @@ const en: Say = {
     "repeated-keys": () => `Remove or merge the copies, or add the column that tells them apart to the key.`,
     "key-shared": () => `Add the column that tells these rows apart to the key.`,
     "repeated-rows": () => `Drop the copies if they were entered twice.`,
+    order: () => `Look at these rows: the two values may be swapped, or one mistyped.`,
+    "carried-forward": (c) => `Check whether ${c} was really unchanged then, or filled in from the period before.`,
+    "zeros-lost": (c) => `Pad ${c} with zeros to its full length, so each code is written one way, before matching on it.`,
   },
   copy: "Copy condition",
   copied: "Copied",
@@ -277,6 +304,7 @@ const zh: Say = {
     textConsistent: "文本写法一致",
     datesInRange: "日期都在合理范围内",
     noDuplicateColumns: "没有与其他列完全相同的列",
+    orders: (r) => `每一行都满足 ${r}`,
   },
   gaps: (e, of, ent, c, f) => `${of} 个 ${ent} 中有 ${e} 个在其时间范围内缺少某些${freqZh[f][1].replace(/^个/, "")}，共 ${c} 个。`,
   levelShift: (col, from, r, units) => `自 ${from} 起，${col} 约为之前的 ${r}${units ? "：是否单位有变？" : "。"}`,
@@ -291,6 +319,19 @@ const zh: Say = {
   repeatedKeys: (sets, key, rows) => `${sets} 个 ${key} 组合出现不止一次（共 ${rows} 行）。`,
   keyShared: (sh, key) => `${sh} 的行与其他行有相同的 ${key}：键是否缺少某一列？`,
   repeatedRows: (rows, sets) => `${rows} 行与其他行完全相同（${sets} 组）。`,
+  order: (c, rules, of) => `${c} 行违反了 ${rules}，而在其余两值都有的 ${of} 行中这一关系都成立：是否两值颠倒或录入有误？`,
+  rule: (lo, hi) => `${lo} ≤ ${hi}`,
+  carriedForward: (c, col, least, runs, longest, ser, ent, f) => {
+    const per = freqZh[f][1];
+    const one = per.replace(/^个/, "");
+    const where = ser && ent ? `（涉及 ${ser} 个 ${ent}）` : "";
+    return runs === "1"
+      ? `${col} 连续 ${longest} ${per}保持完全相同${where}，而它几乎每${one}都会变化：这 ${c} 个值是否沿用了上一${one}？`
+      : `${col} 有 ${runs} 段连续 ${least} ${per}或更久保持完全相同${where}，最长 ${longest} ${per}，而它几乎每${one}都会变化：这 ${c} 个值是否沿用了上一${one}？`;
+  },
+  zerosLost: (k, col, len, ex, both) =>
+    `${col} 中有 ${k} 个代码短于其通常的 ${len} 位，似乎丢失了前导零：${ex}。${!both ? "" : k === "1" ? `它也以完整形式出现，即同一 ${col} 有两个代码。` : `其中 ${both} 个也以完整形式出现，即这些 ${col} 各有两个代码。`}`,
+  padded: (a, b) => `${a} 应为 ${b}`,
 
   next: {
     "missing-code": (c, v) => `如果 ${v} 表示缺失，请在分析前将 ${c} 中的 ${v} 设为缺失。`,
@@ -316,6 +357,9 @@ const zh: Say = {
     "repeated-keys": () => `请删除或合并重复项，或将能区分它们的列加入键中。`,
     "key-shared": () => `请将能区分这些行的列加入键中。`,
     "repeated-rows": () => `若为重复录入，请删除副本。`,
+    order: () => `请查看这些行：两个值可能颠倒，或其中一个录入有误。`,
+    "carried-forward": (c) => `请检查 ${c} 当时是否确实未变，还是沿用了上一期的值。`,
+    "zeros-lost": (c) => `按代码匹配前，请用零将 ${c} 补足到完整长度，使每个代码只有一种写法。`,
   },
   copy: "复制条件",
   copied: "已复制",

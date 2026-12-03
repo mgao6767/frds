@@ -22,6 +22,8 @@ pub struct Examined {
     #[serde(flatten)]
     pub analysis: Analysis,
     pub issues: Vec<Issue>,
+    /// Orders between columns kept in every row compared (lower, upper): what was found to hold.
+    pub rules: Vec<(String, String)>,
     /// Each column's calibration from these rows: kept so a check of every row starts from it, not from checking them again.
     #[serde(skip)]
     pub calib: Vec<(String, crate::cells::ColumnCalib)>,
@@ -67,6 +69,7 @@ pub struct First {
     /// The measured columns' values as checked (codes for missing set aside).
     pub checked: Vec<(String, Vec<f64>)>,
     pub issues: Vec<Issue>,
+    pub rules: Vec<(String, String)>,
 }
 
 /// The first part: column checks, values, repeats.
@@ -132,6 +135,12 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
                 issues.extend(text_checks(&c.name, t));
             }
         }
+        // Identifiers: only whether codes padded with zeros lost some.
+        if r == Some(Role::Id) {
+            if let Some(t) = c.texts() {
+                issues.extend(crate::checks::id_checks(&c.name, t));
+            }
+        }
     }
     let numeric: Vec<(&str, &[f64])> = d
         .columns
@@ -169,7 +178,23 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
     if let Some(t) = series {
         let cols: Vec<(&str, &[f64])> = measured_values.iter().map(|(n, v)| (n.as_str(), v.as_slice())).collect();
         issues.extend(level_shifts(&cols, t, span, entity.as_deref()));
+        // Values held still: in series order, where time steps regularly.
+        if plan.shape.frequency.is_some_and(|f| f != crate::plan::Frequency::Irregular) {
+            let ids: Option<Vec<u64>> = entity.as_deref().map(|e| e.iter().map(|x| x.to_bits()).collect());
+            let order = crate::checks::series_order(d.rows, t.2, ids.as_deref());
+            issues.extend(crate::checks::carried_forward(&cols, &order, ids.as_deref()));
+        }
     }
+    // Orders that hold between columns in nearly every row: measures, and dates with dates.
+    let ordered: Vec<(&str, &str, Vec<f64>)> = d
+        .columns
+        .iter()
+        .filter(|c| used(&c.name) && c.numbers().is_some() && matches!(role.get(c.name.as_str()), Some(Role::Measure | Role::Time)))
+        .map(|c| (c.name.as_str(), c.dtype.as_str(), values(c)))
+        .collect();
+    let ordered: Vec<(&str, &str, &[f64])> = ordered.iter().map(|(n, t, v)| (*n, *t, v.as_slice())).collect();
+    let (broken, rules) = crate::checks::order_rules(&ordered);
+    issues.extend(broken);
 
     // Values: the measurements, and the time column (a date ninety years off is worth finding).
     let mut checked = measured_values;
@@ -198,7 +223,7 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
         let (r, _) = repeats(&refs, d.rows, 20);
         internal.a.repeated_rows = Some(r);
     }
-    First { internal, checked, issues: bounds_together(issues) }
+    First { internal, checked, issues: bounds_together(issues), rules }
 }
 
 /// Issues made of value findings: one per column and kind of reason.
@@ -416,7 +441,7 @@ pub fn finish(mut a: Analysis, column_issues: Vec<Issue>, times: &HashSet<String
     }
     issues.sort_by(|x, y| y.weight.cmp(&x.weight).then(y.count.cmp(&x.count)));
     a.values.truncate(2000);
-    Examined { analysis: a, issues, calib: vec![] }
+    Examined { analysis: a, issues, rules: vec![], calib: vec![] }
 }
 
 /// The names of the time columns, whose far values weigh more.
@@ -428,9 +453,11 @@ pub fn times_of(plan: &Plan) -> HashSet<String> {
 pub fn examine_all(d: &Data, plan: &Plan, s: &Settings) -> Examined {
     let first = examine_values(d, plan, s);
     let calib = first.internal.calib.clone();
+    let rules = first.rules;
     let inputs: Vec<Input> = first.checked.iter().map(|(n, v)| Input { name: n, values: v }).collect();
     let done = analyse_observations(first.internal, &inputs, &s.options);
     let mut e = finish(done.a, first.issues, &times_of(plan));
     e.calib = calib;
+    e.rules = rules;
     e
 }

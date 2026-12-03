@@ -50,10 +50,30 @@ pub struct Calibration {
     continuous: HashSet<String>,
     /// Whether each entity's rows lie together in the file.
     pub contiguous: bool,
+    /// Orders between columns the sample found in nearly every row (lower, upper): counted over every row.
+    pub rules: Vec<(String, String)>,
 }
 
+impl Calibration {
+    /// With the orders the sample's check found, kept and broken, to count over every row.
+    pub fn with_rules(mut self, sample: &Examined) -> Calibration {
+        self.rules = sample.rules.clone();
+        for i in sample.issues.iter().filter(|i| i.kind == "order") {
+            for r in i.p.get("rules").and_then(Value::as_array).into_iter().flatten() {
+                if let (Some(a), Some(b)) = (r.get(0).and_then(Value::as_str), r.get(1).and_then(Value::as_str)) {
+                    self.rules.push((a.to_string(), b.to_string()));
+                }
+            }
+        }
+        self
+    }
+}
+
+/// Rows kept for each order broken, to tell rules broken in the same rows together.
+const ORDER_ROWS: usize = 10_000;
+
 /// Issues the whole file cannot give in one pass: taken from the sample, and marked so.
-const FROM_SAMPLE: [&str; 5] = ["identical", "missing-stretch", "thin-periods", "gaps", "level-shift"];
+const FROM_SAMPLE: [&str; 7] = ["identical", "missing-stretch", "thin-periods", "gaps", "level-shift", "order", "carried-forward"];
 
 /// Most rows kept as examples of one value.
 const EXAMPLES: usize = 50;
@@ -131,7 +151,7 @@ pub fn calibrate_from(d: &Data, plan: &Plan, s: &Settings, settled: Option<Vec<(
             contiguous = runs as f64 <= distinct.len() as f64 * 1.01 + 8.0;
         }
     }
-    Calibration { cells, codes, continuous, contiguous }
+    Calibration { cells, codes, continuous, contiguous, rules: vec![] }
 }
 
 /// How often each value occurs, with the first rows holding it; given up past `most` values.
@@ -376,6 +396,10 @@ struct Part {
     key_hashes: Vec<u64>,
     /// Where an entity's rows are not together: the entities seen (None past a million).
     entity_set: Option<HashSet<u64>>,
+    /// Where each series' rows are together: how each measure stays put from period to period.
+    held: IndexMap<String, crate::checks::Held>,
+    /// Each order the sample found, over these rows: in the calibration's order.
+    orders: Vec<crate::checks::Rule>,
 }
 
 /// A 64-bit value mixed so that each bit of it reaches every bit of the result (the splitmix64 finalizer).
@@ -496,6 +520,19 @@ impl Part {
             _ => None,
         };
         self.series_rows.extend(o.series_rows);
+        for (k, h) in o.held {
+            self.held.entry(k).or_default().merge(h);
+        }
+        if self.orders.is_empty() {
+            self.orders = o.orders;
+        } else {
+            for (a, b) in self.orders.iter_mut().zip(o.orders) {
+                a.compared += b.compared;
+                a.broken += b.broken;
+                let room = ORDER_ROWS.saturating_sub(a.rows.len());
+                a.rows.extend(b.rows.into_iter().take(room));
+            }
+        }
         self.times = match (self.times.take(), o.times) {
             (Some(mut a), Some(b)) if a.len() + b.len() <= MOST_TIMES * 2 => {
                 a.extend(b);
@@ -913,6 +950,31 @@ fn take(sh: &Shared, mut b: Batch) -> Part {
         }
     }
 
+    // Orders between columns, over these rows (codes for missing and placeholder dates set aside above).
+    let col = |name: &str| b.columns.iter().find(|c| c.name == name).and_then(|c| c.numbers());
+    part.orders = sh
+        .cal
+        .rules
+        .iter()
+        .map(|(lo, hi)| {
+            let mut r = crate::checks::Rule { lower: lo.clone(), upper: hi.clone(), ..Default::default() };
+            if let (Some(l), Some(h)) = (col(lo), col(hi)) {
+                for (i, (&x, &y)) in l.iter().zip(h).enumerate() {
+                    if x.is_finite() && y.is_finite() {
+                        r.compared += 1;
+                        if x > y {
+                            r.broken += 1;
+                            if r.rows.len() < ORDER_ROWS {
+                                r.rows.push(start + i);
+                            }
+                        }
+                    }
+                }
+            }
+            r
+        })
+        .collect();
+
     // Values, against the calibration: the batch's own arrays, borrowed.
     let inputs: Vec<Input> = b.columns.iter().filter(|c| sh.calib.contains_key(&c.name)).filter_map(|c| c.numbers().map(|v| Input { name: &c.name, values: v })).collect();
     let contiguous = sh.cal.contiguous;
@@ -936,6 +998,16 @@ fn take(sh: &Shared, mut b: Batch) -> Part {
     // What the file is: each series' rows, the times, and each entity's periods.
     part.series_rows = rows_in.values().copied().collect();
     let time = opts.time.as_ref().and_then(|t| b.columns.iter().find(|c| &c.name == t)).and_then(|c| c.numbers());
+    // Values held still, each series in time order (a series is within one batch, or in parts if longer).
+    if let (true, Some(tv)) = (spikes, time) {
+        // Each row's series by its key's values, the same in every batch.
+        let ids: Option<Vec<u64>> = (!keys_of.is_empty()).then(|| (0..n).map(|i| keys_of.iter().fold(0u64, |h, k| mix(h ^ k.values[i].to_bits()))).collect());
+        let series = ids.as_deref();
+        let order = crate::checks::series_order(n, tv, series);
+        for c in inputs.iter().filter(|c| Some(c.name) != opts.time.as_deref() && sh.role.get(c.name) == Some(&Role::Measure)) {
+            part.held.entry(c.name.to_string()).or_default().add(c.values, &order, series, |r| start + r);
+        }
+    }
     if let Some(tv) = time {
         part.times = Some(tv.iter().filter(|x| x.is_finite()).map(|x| x.to_bits()).collect());
     }
@@ -1167,6 +1239,12 @@ impl Stream {
             let labels = &dict.labels;
             // Values never seen (counted 0) are left out; empty text is no value.
             let seen: Vec<usize> = (0..t.counts.len()).filter(|&c| t.counts[c] > 0 && !labels[c].is_empty()).collect();
+            // Codes padded with zeros: only whether some lost their zeros.
+            if crate::checks::padded_length(seen.iter().map(|&c| (labels[c].as_str(), t.counts[c] as usize))).is_some() {
+                let counts: Vec<(String, usize)> = seen.iter().map(|&c| (labels[c].clone(), t.counts[c] as usize)).collect();
+                issues.extend(crate::checks::zeros_lost(name, &counts, |keep| t.rows_of(|c| !labels[c].is_empty() && keep(&labels[c]))));
+                continue;
+            }
             if seen.len() <= KEPT {
                 let counts: Vec<(String, usize)> = seen.iter().map(|&c| (labels[c].clone(), t.counts[c] as usize)).collect();
                 issues.extend(text_checks_from(name, &counts, |keep| t.rows_of(|c| !labels[c].is_empty() && keep(&labels[c]))));
@@ -1196,11 +1274,33 @@ impl Stream {
                 ));
             }
         }
+        // Identifiers: each distinct code once, from the file's dictionary (rows are not counted by code).
+        for (name, dict) in &self.dicts {
+            if sh.role.get(name) != Some(&Role::Id) {
+                continue;
+            }
+            let counts: Vec<(String, usize)> = dict.labels.iter().filter(|l| !l.is_empty()).map(|l| (l.clone(), 1)).collect();
+            if let Some(mut i) = crate::checks::zeros_lost(name, &counts, |_| vec![]) {
+                i.p.insert("distinct".into(), Value::Bool(true));
+                issues.push(i);
+            }
+        }
         for (name, t) in &self.total.dates {
             let dtype = sh.plan.roles.iter().find(|r| &r.name == name).map_or("DATE", |r| r.dtype.as_str());
             for (&d, (k, rows)) in &t.counts {
                 issues.push(placeholder_issue(name, dtype, f64::from_bits(d), *k, rows.clone()));
             }
+        }
+        // Orders between columns, over every row: those still kept in nearly every row.
+        let rules = (!sh.cal.rules.is_empty()).then(|| {
+            let kept: Vec<crate::checks::Rule> = self.total.orders.iter().filter(|r| r.compared >= 200 && r.broken as f64 <= r.compared as f64 * 0.005).cloned().collect();
+            let (found, held) = crate::checks::tell_orders(kept);
+            issues.extend(found);
+            held
+        });
+        // Values held still, over every row where each series' rows are together.
+        for (name, h) in &self.total.held {
+            issues.extend(h.issue(name));
         }
         // From the sample: what one pass cannot give, said to be so.
         let from_sample = |i: &Issue| -> Issue {
@@ -1210,7 +1310,8 @@ impl Stream {
             i
         };
         for i in &sample.issues {
-            if FROM_SAMPLE.contains(&i.kind) || (i.kind == "values" && i.reason() == Some("pair")) {
+            let held_here = (i.kind == "carried-forward" && !self.total.held.is_empty()) || (i.kind == "order" && rules.is_some());
+            if (FROM_SAMPLE.contains(&i.kind) && !held_here) || (i.kind == "values" && i.reason() == Some("pair")) {
                 issues.push(from_sample(i));
             }
             // Repeats the whole file could not hold in memory: the sample's, said to be so.
@@ -1295,6 +1396,7 @@ impl Stream {
         for i in out.issues.iter_mut().filter(|i| i.kind == "rows") {
             i.p.insert("scope".into(), Value::String("sample".into()));
         }
+        out.rules = rules.unwrap_or_else(|| sample.rules.clone());
         out
     }
 }

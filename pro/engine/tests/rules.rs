@@ -1,0 +1,252 @@
+//! Checks a careful reader would make that no single column shows: an order
+//! between columns broken in a few rows, a value carried forward for periods
+//! where it usually moves, and codes padded with zeros that lost them. And on
+//! clean files of each kind, none of these is claimed.
+
+use frds_pro_engine::analyse::Options;
+use frds_pro_engine::checks::Issue;
+use frds_pro_engine::plan::{Column, Data, Values};
+use frds_pro_engine::{examine_all, plan_of, Level, Settings};
+
+/// mulberry32, so the data are the same on every run.
+struct Rng(u32);
+impl Rng {
+    fn next(&mut self) -> f64 {
+        self.0 = self.0.wrapping_add(0x6D2B79F5);
+        let mut t = self.0;
+        t = (t ^ (t >> 15)).wrapping_mul(t | 1);
+        t ^= t.wrapping_add((t ^ (t >> 7)).wrapping_mul(t | 61));
+        ((t ^ (t >> 14)) as f64) / 4294967296.0
+    }
+}
+
+fn num(name: &str, dtype: &str, v: Vec<f64>) -> Column {
+    Column { name: name.into(), dtype: dtype.into(), values: Values::Numbers(v) }
+}
+fn text(name: &str, v: Vec<Option<String>>) -> Column {
+    Column { name: name.into(), dtype: "VARCHAR".into(), values: Values::Texts(v) }
+}
+
+fn issues(d: &Data) -> Vec<Issue> {
+    examined(d).issues
+}
+
+fn examined(d: &Data) -> frds_pro_engine::Examined {
+    let plan = plan_of(d);
+    let s = plan.shape.clone();
+    let settings = Settings {
+        options: Options { within: s.within.clone(), time: s.time.clone(), level: Some(Level::Balanced), pairs: true, ..Default::default() },
+        exclude: vec![],
+        sampled: false,
+        whole_rows: true,
+    };
+    examine_all(d, &plan, &settings)
+}
+
+/// Daily prices of 60 firms over 250 days: open, high, low, close, volume, and
+/// a firm code padded with zeros. Each fault is planted only when asked.
+#[derive(Default, Clone, Copy)]
+struct Faults {
+    swapped: bool,
+    stale: bool,
+    unpadded: bool,
+}
+
+fn prices(f: Faults) -> Data {
+    let mut r = Rng(5);
+    let (mut firm, mut day, mut open, mut high, mut low, mut close, mut vol) = (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
+    for n in 0..60 {
+        let mut p = 10.0 + r.next() * 90.0;
+        for d in 0..250 {
+            let o = p * (1.0 + 0.01 * (r.next() - 0.5));
+            let c = o * (1.0 + 0.02 * (r.next() - 0.5));
+            let mut h = o.max(c) * (1.0 + 0.01 * r.next());
+            let mut l = o.min(c) * (1.0 - 0.01 * r.next());
+            if f.swapped && n == 11 && (d == 40 || d == 41 || d == 200) {
+                std::mem::swap(&mut h, &mut l);
+            }
+            let code = format!("{:06}", 100 + n * 37);
+            let code = if f.unpadded && n == 3 && d >= 100 { code.trim_start_matches('0').to_string() } else { code };
+            firm.push(Some(code));
+            day.push(19000.0 + d as f64);
+            open.push(o);
+            high.push(h);
+            low.push(l);
+            close.push(c);
+            vol.push((1000.0 + r.next() * 5000.0).round());
+            p = c;
+        }
+    }
+    if f.stale {
+        // Firm 20's close held still for nine days.
+        let at = 20 * 250 + 120;
+        for i in at + 1..at + 9 {
+            close[i] = close[at];
+        }
+    }
+    Data {
+        rows: close.len(),
+        columns: vec![
+            text("firm", firm),
+            num("date", "DATE", day),
+            num("open", "DOUBLE", open),
+            num("high", "DOUBLE", high),
+            num("low", "DOUBLE", low),
+            num("close", "DOUBLE", close),
+            num("volume", "DOUBLE", vol),
+        ],
+    }
+}
+
+fn of<'a>(i: &'a [Issue], kind: &str) -> Vec<&'a Issue> {
+    i.iter().filter(|i| i.kind == kind).collect()
+}
+
+#[test]
+fn an_order_broken_in_a_few_rows_is_one_issue() {
+    let found = issues(&prices(Faults { swapped: true, ..Default::default() }));
+    let o = of(&found, "order");
+    assert_eq!(o.len(), 1, "{:?}", o.iter().map(|i| (&i.p, i.count)).collect::<Vec<_>>());
+    assert_eq!(o[0].count, 3);
+    let rules = o[0].p["rules"].as_array().unwrap();
+    // Told as the rules not given by others: low ≤ open, close; open, close ≤ high.
+    let has = |a: &str, b: &str| rules.iter().any(|r| r[0] == a && r[1] == b);
+    assert!(has("low", "open") && has("close", "high") && !has("low", "high") && rules.len() == 4, "{rules:?}");
+    assert_eq!(o[0].weight, 3);
+}
+
+#[test]
+fn a_value_held_still_where_it_usually_moves() {
+    let found = issues(&prices(Faults { stale: true, ..Default::default() }));
+    let c = of(&found, "carried-forward");
+    assert_eq!(c.len(), 1, "{:?}", c.iter().map(|i| (&i.column, &i.p)).collect::<Vec<_>>());
+    assert_eq!(c[0].column.as_deref(), Some("close"));
+    assert_eq!(c[0].count, 8);
+    assert_eq!(c[0].p["longest"], 9);
+}
+
+#[test]
+fn codes_that_lost_their_zeros() {
+    let found = issues(&prices(Faults { unpadded: true, ..Default::default() }));
+    let z = of(&found, "zeros-lost");
+    assert_eq!(z.len(), 1, "{:?}", found.iter().map(|i| i.kind).collect::<Vec<_>>());
+    assert_eq!(z[0].count, 150);
+    assert_eq!(z[0].p["length"], 6);
+    assert_eq!(z[0].p["both"], 1);
+    assert!(of(&found, "numbers-as-text").is_empty());
+}
+
+#[test]
+fn clean_prices_claim_none_of_these() {
+    let e = examined(&prices(Faults::default()));
+    let held: Vec<(&str, &str)> = e.rules.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    for r in [("low", "open"), ("open", "high"), ("low", "close"), ("close", "high")] {
+        assert!(held.contains(&r), "{r:?} not in {held:?}");
+    }
+    // Given by two others, so not told.
+    assert!(!held.contains(&("low", "high")), "{held:?}");
+    let found = e.issues;
+    for k in ["order", "carried-forward", "zeros-lost", "numbers-as-text"] {
+        assert!(of(&found, k).is_empty(), "{k}: {:?}", of(&found, k).iter().map(|i| (&i.column, &i.p)).collect::<Vec<_>>());
+    }
+    let likely: Vec<_> = found.iter().filter(|i| i.weight == 3).map(|i| (i.kind, i.column.clone(), i.count)).collect();
+    assert!(likely.is_empty(), "{likely:?}");
+}
+
+/// Firms' accounts: assets above debt in most rows but not all, sales unrelated; no rule to claim.
+#[test]
+fn a_loose_tendency_is_not_a_rule() {
+    let mut r = Rng(9);
+    let n = 4000;
+    let assets: Vec<f64> = (0..n).map(|_| 100.0 + r.next() * 1000.0).collect();
+    let debt: Vec<f64> = assets.iter().map(|a| a * (0.2 + 0.79 * r.next()) * if r.next() < 0.01 { 1.3 } else { 1.0 }).collect();
+    let sales: Vec<f64> = (0..n).map(|_| 50.0 + r.next() * 2000.0).collect();
+    let id: Vec<f64> = (0..n).map(|i| 1000.0 + i as f64).collect();
+    let d = Data { rows: n, columns: vec![num("gvkey", "BIGINT", id), num("assets", "DOUBLE", assets), num("debt", "DOUBLE", debt), num("sales", "DOUBLE", sales)] };
+    let found = issues(&d);
+    assert!(of(&found, "order").is_empty(), "{:?}", of(&found, "order").iter().map(|i| &i.p).collect::<Vec<_>>());
+}
+
+/// Survey answers and event logs, clean: nothing claimed as a likely error.
+#[test]
+fn clean_files_of_other_kinds_claim_no_likely_error() {
+    let mut r = Rng(3);
+    let n = 3000;
+    let mut cols = vec![num("resp_id", "BIGINT", (0..n).map(|i| 50_000.0 + i as f64).collect())];
+    for q in 1..=6 {
+        cols.push(num(&format!("q{q}"), "BIGINT", (0..n).map(|_| (1.0 + (r.next() * 5.0).floor()).min(5.0)).collect()));
+    }
+    let regions = ["North", "South", "East", "West"];
+    cols.push(text("region", (0..n).map(|_| Some(regions[(r.next() * 4.0) as usize % 4].to_string())).collect()));
+    cols.push(num("age", "BIGINT", (0..n).map(|_| (18.0 + r.next() * 60.0).floor()).collect()));
+    let survey = Data { rows: n, columns: cols };
+
+    let mut t = 1.6e9;
+    let (mut ts, mut who, mut amount) = (vec![], vec![], vec![]);
+    for _ in 0..n {
+        t += (r.next() * 600.0).floor() + 1.0;
+        ts.push(t);
+        who.push(Some(format!("U{:04}", (r.next() * 300.0) as u32)));
+        amount.push((r.next() * 200.0 * 100.0).round() / 100.0 + 1.0);
+    }
+    let events = Data { rows: n, columns: vec![num("at", "TIMESTAMP", ts), text("user", who), num("amount", "DOUBLE", amount)] };
+
+    for (what, d) in [("survey", survey), ("events", events)] {
+        let found = issues(&d);
+        let likely: Vec<_> = found.iter().filter(|i| i.weight == 3).map(|i| (i.kind, i.column.clone(), i.count)).collect();
+        assert!(likely.is_empty(), "{what}: {likely:?}");
+    }
+}
+
+/// After every row: orders the sample found, values held still, and codes that
+/// lost their zeros, each counted over every row of the file.
+#[test]
+fn every_row_tells_them_too() {
+    use frds_pro_engine::stream::{calibrate_from, Stream};
+    let d = prices(Faults { swapped: true, stale: true, unpadded: true });
+    let plan = plan_of(&d);
+    let s = Settings {
+        options: Options { within: plan.shape.within.clone(), time: plan.shape.time.clone(), level: Some(Level::Balanced), pairs: true, ..Default::default() },
+        exclude: vec![],
+        sampled: false,
+        whole_rows: true,
+    };
+    let whole = examine_all(&d, &plan, &s);
+    let mut st = Stream::new(plan.clone(), s.clone(), calibrate_from(&d, &plan, &s, Some(whole.calib.clone())).with_rules(&whole), 100_000, 4, None);
+    let mut a = 0;
+    while a < d.rows {
+        let b = (a + 1000).min(d.rows);
+        let cols = d
+            .columns
+            .iter()
+            .map(|c| Column {
+                name: c.name.clone(),
+                dtype: c.dtype.clone(),
+                values: match &c.values {
+                    Values::Numbers(v) => Values::Numbers(v[a..b].to_vec()),
+                    Values::Texts(t) => Values::Texts(t[a..b].to_vec()),
+                    Values::Codes(c) => Values::Codes(c[a..b].to_vec()),
+                },
+            })
+            .collect();
+        st.add(cols, vec![]);
+        a = b;
+    }
+    st.flush();
+    let e = st.result(&whole, Level::Balanced, &|r| r, &frds_pro_engine::examine::times_of(&plan));
+    let scope = |k: &str| e.issues.iter().find(|i| i.kind == k).map(|i| i.p.get("scope").and_then(|s| s.as_str()).unwrap_or("all").to_string());
+    let o = e.issues.iter().find(|i| i.kind == "order").unwrap();
+    // The same rows as the check of the whole file at once (the close held still breaks it too).
+    let at_once: usize = whole.issues.iter().filter(|i| i.kind == "order").map(|i| i.count).sum();
+    let streamed: usize = e.issues.iter().filter(|i| i.kind == "order").map(|i| i.count).sum();
+    assert_eq!((scope("order").as_deref(), streamed), (Some("all"), at_once));
+    assert!(o.count >= 3);
+    // Each firm's rows together: counted over every row.
+    assert_eq!(scope("carried-forward").as_deref(), Some("all"));
+    let c = e.issues.iter().find(|i| i.kind == "carried-forward").unwrap();
+    assert_eq!((c.count, c.p["longest"].as_u64(), c.p["series"].as_u64()), (8, Some(9), Some(1)));
+    assert_eq!(scope("zeros-lost").as_deref(), Some("all"));
+    let z = e.issues.iter().find(|i| i.kind == "zeros-lost").unwrap();
+    assert_eq!((z.count, z.p["distinct"].as_bool()), (1, Some(true)));
+    assert_eq!(e.rules, whole.rules);
+}

@@ -157,6 +157,31 @@ def main(exe, scratch):
         rows += [rows[100], rows[4200]]
         f.write("\n".join(rows) + "\n")
 
+    # Daily prices with firm codes padded with zeros: one firm's codes later
+    # written without them, two rows with low and high swapped, and one firm's
+    # close held still for eight days. Parquet, so the codes stay text.
+    import duckdb
+    lines = ["firm,date,open,high,low,close,volume"]
+    for k in range(20):
+        p = 20.0 + k * 3
+        for d in range(120):
+            o = p * (1 + ((k * 7 + d * 13) % 9 - 4) / 1000)
+            cl = o * (1 + ((k * 11 + d * 5) % 13 - 6.5) / 1000)
+            if k == 12 and 60 < d <= 67:
+                cl = prev
+            hi, lo = max(o, cl) * 1.004, min(o, cl) * 0.996
+            if k == 5 and d in (30, 77):
+                hi, lo = lo, hi
+            code = f"{100 + k * 37:06d}"
+            if k == 3 and d >= 90:
+                code = code.lstrip("0")
+            lines.append(f"{code},{datetime.date(2021, 1, 1) + datetime.timedelta(days=d)},{o:.4f},{hi:.4f},{lo:.4f},{cl:.4f},{1000 + (k * 31 + d * 17) % 500}")
+            prev = cl
+            p = cl
+    with open(os.path.join(scratch, "prices.csv"), "w") as f:
+        f.write("\n".join(lines) + "\n")
+    duckdb.sql(f"COPY (SELECT * FROM read_csv('{os.path.join(scratch, 'prices.csv')}', types={{'firm': 'VARCHAR', 'date': 'DATE'}})) TO '{os.path.join(shared, 'prices.parquet')}' (FORMAT parquet)")
+
     # A dataset panel from a plugin, installed as a user would.
     shutil.copytree(os.path.join(HERE, "plugins", "test.columns"), os.path.join(data, "plugins", "test.columns"))
 
@@ -750,6 +775,20 @@ def licence(app, demo, pro):
         app.screenshot(os.path.join(shots, "contracts-page-zh.png"))
         invoke(app, "set_settings", {"settings": {**s, "language": s["language"]}})
         app.wait("document.documentElement.lang !== 'zh-CN'", 10)
+    # Daily prices, every row: orders between columns, a value held still, codes that lost their zeros.
+    found = every_row("prices.parquet")
+    c("prices: two rows breaking an order between columns that holds everywhere else, told once, as a chain", sum("break" in x and "≤" in x for x in found) == 1 and any(x.startswith("2 rows break low ≤ open / close ≤ high") and "rows read" not in x for x in found))
+    c("a close held still for days where it usually moves, over every row", any("close stays exactly the same for 8 days in a row in one firm" in x and "rows read" not in x for x in found))
+    c("codes that lost their leading zeros, one firm under two codes", any("shorter than its usual 6 digits" in x and "It also appears in full, so one firm goes under two codes" in x for x in found))
+    c("and not told the codes are numbers kept as text", not any("numbers stored as text" in x for x in found))
+    if shots:
+        app.screenshot(os.path.join(shots, "prices-panel.png"))
+    app.js(f"{body}.querySelector('.uv-open').click()")
+    c("the page says the two values may be swapped", app.wait(f"/swapped/.test({page}?.innerText || '')", 20))
+    app.js(f"[...{page}.querySelectorAll('.uv-issue')].find(li => /leading zeros/.test(li.innerText))?.querySelector('.uv-issue-head')?.click()")
+    c("and what to do about lost zeros", app.wait(f"/Pad .?firm.? with zeros/.test({page}.innerText)", 10))
+    if shots:
+        app.screenshot(os.path.join(shots, "prices-page.png"))
     app.js("localStorage.removeItem('frds.dataCheck.askAbove')")
 
     # Kept for a file across a reload: the grouping chosen, a remembered column the

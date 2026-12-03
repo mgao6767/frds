@@ -345,6 +345,60 @@ pub fn text_checks(name: &str, texts: &[Option<String>]) -> Vec<Issue> {
     text_checks_from(name, &counts, |keep| first_rows(|i| texts[i].as_deref().is_some_and(&keep), texts.len()))
 }
 
+/// The length of a code written in digits padded with zeros, as most of a
+/// column's values are: nearly all digits, most of one length of at least
+/// three, and some of those starting with a zero (so the zeros are written).
+pub fn padded_length<'a>(counts: impl Iterator<Item = (&'a str, usize)>) -> Option<usize> {
+    let (mut total, mut digits) = (0usize, 0usize);
+    let mut by_len: HashMap<usize, (usize, usize)> = HashMap::new();
+    for (s, k) in counts {
+        total += k;
+        if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) {
+            digits += k;
+            let e = by_len.entry(s.len()).or_insert((0, 0));
+            e.0 += k;
+            if s.starts_with('0') {
+                e.1 += k;
+            }
+        }
+    }
+    let (&len, &(k, zeros)) = by_len.iter().max_by_key(|(_, (k, _))| *k)?;
+    (len >= 3 && digits as f64 >= total as f64 * 0.95 && k as f64 >= digits as f64 * 0.8 && zeros as f64 >= k as f64 * 0.02).then_some(len)
+}
+
+/// Codes written in padded digits with some shorter than the rest: leading zeros lost
+/// (as when a column passes through a spreadsheet or is read as numbers).
+pub fn zeros_lost(name: &str, counts: &[(String, usize)], rows_of: impl Fn(&dyn Fn(&str) -> bool) -> Vec<usize>) -> Option<Issue> {
+    let len = padded_length(counts.iter().map(|(s, k)| (s.as_str(), *k)))?;
+    let short = |s: &str| !s.is_empty() && s.len() < len && s.bytes().all(|b| b.is_ascii_digit());
+    let shorts: Vec<&(String, usize)> = counts.iter().filter(|(s, _)| short(s)).collect();
+    if shorts.is_empty() {
+        return None;
+    }
+    let present: HashSet<&str> = counts.iter().map(|(s, _)| s.as_str()).collect();
+    let padded = |s: &str| format!("{}{s}", "0".repeat(len - s.len()));
+    // The same code also written in full: one thing under two names.
+    let both = shorts.iter().filter(|(s, _)| present.contains(padded(s).as_str())).count();
+    let examples: Vec<Value> = shorts.iter().take(3).map(|(s, _)| json!([s, padded(s)])).collect();
+    let count = shorts.iter().map(|s| s.1).sum();
+    Some(
+        Issue::new("zeros-lost", 3, Some(name), count, rows_of(&|x| short(x)), json!({ "length": len, "examples": examples, "codes": shorts.len(), "both": both }))
+            .when(format!("length({}) < {len}", q(name))),
+    )
+}
+
+/// An identifier column's check: codes padded with zeros, some written without.
+pub fn id_checks(name: &str, texts: &[Option<String>]) -> Option<Issue> {
+    let mut counts: IndexMap<&str, usize> = IndexMap::new();
+    for s in texts.iter().flatten() {
+        if !s.is_empty() {
+            *counts.entry(s.as_str()).or_insert(0) += 1;
+        }
+    }
+    let counts: Vec<(String, usize)> = counts.into_iter().map(|(s, k)| (s.to_string(), k)).collect();
+    zeros_lost(name, &counts, |keep| first_rows(|i| texts[i].as_deref().is_some_and(&keep), texts.len()))
+}
+
 /// The text checks, from how often each value occurs (in the order first seen).
 pub fn text_checks_from(name: &str, counts: &[(String, usize)], rows_of: impl Fn(&dyn Fn(&str) -> bool) -> Vec<usize>) -> Vec<Issue> {
     let mut issues = Vec::new();
@@ -352,6 +406,12 @@ pub fn text_checks_from(name: &str, counts: &[(String, usize)], rows_of: impl Fn
         return issues;
     }
     let total: usize = counts.iter().map(|c| c.1).sum();
+
+    // Codes written in padded digits are text on purpose: only zeros lost are worth telling.
+    if padded_length(counts.iter().map(|(s, k)| (s.as_str(), *k))).is_some() {
+        issues.extend(zeros_lost(name, counts, rows_of));
+        return issues;
+    }
 
     // Numbers kept as text: nearly every value reads as a number.
     let numeric: usize = counts.iter().filter(|(s, _)| number_text(s)).map(|c| c.1).sum();
@@ -811,6 +871,239 @@ pub fn level_shifts(columns: &[(&str, &[f64])], time: (&str, &str, &[f64]), span
                     )
                     .when(format!("{} >= {}", q(tname), time_literal(from, dtype))),
                 )
+        })
+        .collect()
+}
+
+/// Orders between columns that hold in nearly every row (low ≤ high, bid ≤
+/// ask, start ≤ end), and the few rows that break them. Only pairs whose
+/// values overlap, so the order is not given by their ranges alone, and, for
+/// numbers, whose gap is small beside their size (bounds of one quantity).
+/// Columns are `(name, dtype, values)`; only those of one dtype are compared.
+pub fn order_rules(columns: &[(&str, &str, &[f64])]) -> (Vec<Issue>, Vec<(String, String)>) {
+    use rayon::prelude::*;
+    let columns = &columns[..columns.len().min(60)];
+    let mut pairs: Vec<(usize, usize)> = Vec::new();
+    for a in 0..columns.len() {
+        for b in a + 1..columns.len() {
+            if columns[a].1 == columns[b].1 {
+                pairs.push((a, b));
+            }
+        }
+    }
+    // Each column's 10th and 90th percentiles, from at most 20,000 of its values spread through it.
+    let ends: Vec<(f64, f64)> = columns
+        .par_iter()
+        .map(|c| {
+            let step = (c.2.len() / 20_000).max(1);
+            let s = sorted_finite(c.2.iter().step_by(step).copied());
+            if s.is_empty() { (f64::NAN, f64::NAN) } else { (quantile(&s, 0.1), quantile(&s, 0.9)) }
+        })
+        .collect();
+    // Each rule found: (lower column, upper column, rows breaking it, rows compared).
+    let found: Vec<(usize, usize, Vec<usize>, usize)> = pairs
+        .par_iter()
+        .filter_map(|&(a, b)| {
+            let (x, y) = (columns[a].2, columns[b].2);
+            let (mut both, mut le, mut ge, mut lt, mut gt) = (0usize, 0usize, 0usize, 0usize, 0usize);
+            for (i, (&u, &v)) in x.iter().zip(y).enumerate() {
+                if u.is_finite() && v.is_finite() {
+                    both += 1;
+                    le += usize::from(u <= v);
+                    ge += usize::from(u >= v);
+                    lt += usize::from(u < v);
+                    gt += usize::from(u > v);
+                }
+                // Most pairs show no order within their first rows: no need to read on.
+                if i == 4095 && both >= 1000 && (both - le).min(both - ge) * 100 > both {
+                    return None;
+                }
+            }
+            if both < 200 {
+                return None;
+            }
+            let (lo, hi, holds, strict) = if le >= ge { (a, b, le, lt) } else { (b, a, ge, gt) };
+            let broken = both - holds;
+            if broken as f64 > both as f64 * 0.005 || (strict as f64) < both as f64 * 0.2 {
+                return None;
+            }
+            // The ranges overlap: the lower column's upper values reach past the upper one's lower values.
+            if !(ends[lo].1 > ends[hi].0) {
+                return None;
+            }
+            let (l, h) = (columns[lo].2, columns[hi].2);
+            if !columns[lo].1.to_ascii_uppercase().starts_with("DATE") && !columns[lo].1.to_ascii_uppercase().starts_with("TIMESTAMP") {
+                let gaps = sorted_finite(l.iter().zip(h).filter(|(u, v)| u.is_finite() && v.is_finite()).take(20_000).map(|(&u, &v)| (v - u).abs() / u.abs().max(v.abs()).max(f64::MIN_POSITIVE)));
+                if gaps.is_empty() || quantile(&gaps, 0.5) > 0.25 {
+                    return None;
+                }
+            }
+            let rows: Vec<usize> = (0..l.len()).filter(|&i| l[i].is_finite() && h[i].is_finite() && l[i] > h[i]).collect();
+            Some((lo, hi, rows, both))
+        })
+        .collect();
+    let found: Vec<Rule> = found
+        .into_iter()
+        .map(|(lo, hi, rows, both)| Rule { lower: columns[lo].0.to_string(), upper: columns[hi].0.to_string(), broken: rows.len(), rows, compared: both })
+        .collect();
+    tell_orders(found)
+}
+
+/// An order between two columns, over the rows compared: those breaking it (all, or the first many).
+#[derive(Clone, Debug, Default)]
+pub struct Rule {
+    pub lower: String,
+    pub upper: String,
+    pub compared: usize,
+    pub broken: usize,
+    pub rows: Vec<usize>,
+}
+
+/// Orders found in nearly every row, in words: those broken in a few rows as
+/// issues (rules broken in mostly the same rows told as one), those kept in
+/// every row as what was found to hold. Rules given by two others are left out.
+pub fn tell_orders(found: Vec<Rule>) -> (Vec<Issue>, Vec<(String, String)>) {
+    let pair = |r: &Rule| (r.lower.clone(), r.upper.clone());
+    let all: HashSet<(String, String)> = found.iter().map(pair).collect();
+    let (held, found): (Vec<Rule>, Vec<Rule>) = found.into_iter().partition(|r| r.broken == 0);
+    let kept: HashSet<(String, String)> = held.iter().map(pair).collect();
+    let given = |edges: &HashSet<(String, String)>, r: &Rule| edges.iter().any(|(a, b)| *a == r.lower && edges.contains(&(b.clone(), r.upper.clone())));
+    let held: Vec<(String, String)> = held.iter().filter(|r| !given(&kept, r)).map(pair).collect();
+    let found: Vec<Rule> = found.into_iter().filter(|r| !given(&all, r)).collect();
+    // Rules broken in mostly the same rows are one issue (low ≤ open, low ≤ close: one bad low).
+    let mut groups: Vec<(Vec<Rule>, HashSet<usize>)> = Vec::new();
+    for r in found {
+        let set: HashSet<usize> = r.rows.iter().copied().collect();
+        let near = groups.iter_mut().find(|g| g.1.intersection(&set).count() * 2 >= g.1.len().min(set.len()));
+        match near {
+            Some(g) => {
+                g.1.extend(set);
+                g.0.push(r);
+            }
+            None => groups.push((vec![r], set)),
+        }
+    }
+    let issues = groups
+        .into_iter()
+        .map(|(rules, set)| {
+            let mut rows: Vec<usize> = set.iter().copied().collect();
+            rows.sort_unstable();
+            // Rows kept only up to a limit: then the most any rule has broken.
+            let count = rows.len().max(rules.iter().map(|r| r.broken).max().unwrap_or(0));
+            let compared = rules.iter().map(|r| r.compared).max().unwrap_or(0);
+            rows.truncate(5);
+            let names: Vec<Value> = rules.iter().map(|r| json!([r.lower, r.upper])).collect();
+            let condition = rules.iter().map(|r| format!("{} > {}", q(&r.lower), q(&r.upper))).collect::<Vec<_>>().join(" OR ");
+            let weight = if count * 1000 <= compared { 3 } else { 2 };
+            Issue::new("order", weight, Some(&rules[0].lower), count, rows, json!({ "rules": names, "compared": compared })).when(condition)
+        })
+        .collect();
+    (issues, held)
+}
+
+/// Periods a measure stays put, counted in series order: the steps from one
+/// period to the next, those with no change, and the stretches of at least
+/// `RUN` periods at one value (not zero). Adds up over parts of a file.
+#[derive(Clone, Default, Debug)]
+pub struct Held {
+    pub steps: usize,
+    pub still: usize,
+    pub runs: usize,
+    /// Values repeating the one before, in the stretches.
+    pub count: usize,
+    pub longest: usize,
+    pub series: HashSet<u64>,
+    /// The first rows repeating, a few.
+    pub rows: Vec<usize>,
+}
+
+/// Periods in a row at one value that make a stretch worth telling.
+pub const RUN: usize = 5;
+
+impl Held {
+    /// `order`: rows in series order (by series, then time); `series`: each row's series, if any;
+    /// `row`: a row's number in the file.
+    pub fn add(&mut self, v: &[f64], order: &[usize], series: Option<&[u64]>, row: impl Fn(usize) -> usize) {
+        let same = |a: usize, b: usize| series.is_none_or(|e| e[a] == e[b]);
+        for w in order.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            if same(a, b) && v[a].is_finite() && v[b].is_finite() {
+                self.steps += 1;
+                self.still += usize::from(v[a] == v[b]);
+            }
+        }
+        let mut i = 0;
+        while i < order.len() {
+            let start = i;
+            let x = v[order[i]];
+            while i + 1 < order.len() && same(order[i], order[i + 1]) && x.is_finite() && v[order[i + 1]] == x {
+                i += 1;
+            }
+            let len = i - start + 1;
+            if len >= RUN && x != 0.0 {
+                self.runs += 1;
+                self.count += len - 1;
+                self.longest = self.longest.max(len);
+                if let Some(e) = series {
+                    self.series.insert(e[order[start]]);
+                }
+                if self.rows.len() < 5 {
+                    self.rows.push(row(order[start + 1]));
+                }
+            }
+            i += 1;
+        }
+    }
+
+    pub fn merge(&mut self, o: Held) {
+        self.steps += o.steps;
+        self.still += o.still;
+        self.runs += o.runs;
+        self.count += o.count;
+        self.longest = self.longest.max(o.longest);
+        self.series.extend(o.series);
+        let room = 5usize.saturating_sub(self.rows.len());
+        self.rows.extend(o.rows.into_iter().take(room));
+    }
+
+    /// Told only of a measure that hardly ever stays put: one at rest, then, says something.
+    pub fn issue(&self, name: &str) -> Option<Issue> {
+        if self.steps < 200 || self.still as f64 > self.steps as f64 * 0.02 || self.runs == 0 {
+            return None;
+        }
+        let mut rows = self.rows.clone();
+        rows.sort_unstable();
+        let weight = if self.count as f64 >= self.steps as f64 * 0.001 { 2 } else { 1 };
+        Some(Issue::new("carried-forward", weight, Some(name), self.count, rows, json!({ "runs": self.runs, "longest": self.longest, "least": RUN, "series": self.series.len() })))
+    }
+}
+
+/// Rows in series order (by series, then time): as they are, where the file has them so already.
+pub fn series_order(n: usize, time: &[f64], series: Option<&[u64]>) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..n).filter(|&i| time[i].is_finite()).collect();
+    let before = |a: usize, b: usize| match series {
+        Some(g) => g[a].cmp(&g[b]).then(time[a].total_cmp(&time[b])),
+        None => time[a].total_cmp(&time[b]),
+    };
+    // Series need only be together, not sorted among themselves: a series whose rows run on in time is in order.
+    let in_order = order.windows(2).all(|w| series.is_some_and(|g| g[w[0]] != g[w[1]]) || time[w[0]] <= time[w[1]]);
+    if !in_order {
+        order.sort_by(|&a, &b| before(a, b));
+    }
+    order
+}
+
+/// Values carried forward: a measure that changes nearly every period, held at
+/// one value (not zero) for `RUN` periods or more in a row within a series.
+/// `order` is the rows in series order: by series, then time; `series` is each row's.
+pub fn carried_forward(columns: &[(&str, &[f64])], order: &[usize], series: Option<&[u64]>) -> Vec<Issue> {
+    use rayon::prelude::*;
+    columns
+        .par_iter()
+        .filter_map(|&(name, v)| {
+            let mut h = Held::default();
+            h.add(v, order, series, |r| r);
+            h.issue(name)
         })
         .collect()
 }
