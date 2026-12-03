@@ -790,6 +790,12 @@ def licence(app, demo, pro):
     c("the page says the two values may be swapped", app.wait(f"/swapped/.test({page}?.innerText || '')", 20))
     app.js(f"[...{page}.querySelectorAll('.uv-issue')].find(li => /leading zeros/.test(li.innerText))?.querySelector('.uv-issue-head')?.click()")
     c("and what to do about lost zeros", app.wait(f"/Pad .?firm.? with zeros/.test({page}.innerText)", 10))
+    fix = f"[...{page}.querySelectorAll('.uv-issue')].find(li => /leading zeros/.test(li.innerText))?.querySelector('.uv-fix-code')?.innerText || ''"
+    c("with the fix to paste, in Stata first", app.js(f"({fix}).includes('replace firm = substr(\"000000\" + firm, -6, .)')"))
+    app.js(f"[...{page}.querySelectorAll('.uv-issue')].find(li => /leading zeros/.test(li.innerText)).querySelector('.uv-fix [data-lang=python]').click()")
+    c("and in Python a click away, remembered", app.wait(f"({fix}).includes('.str.zfill(6)')", 10) and app.js("localStorage.getItem('frds.dataCheck.fixLanguage') === 'python'"))
+    app.js(f"[...{page}.querySelectorAll('.uv-issue')].find(li => /break/.test(li.innerText))?.querySelector('.uv-issue-head')?.click()")
+    c("an order broken offers no fix, only its rows", app.wait(f"!![...{page}.querySelectorAll('.uv-issue.open')].find(li => /break/.test(li.innerText))?.querySelector('.uv-cond')", 10) and not app.js(f"!![...{page}.querySelectorAll('.uv-issue')].find(li => /break/.test(li.innerText))?.querySelector('.uv-fix')"))
     if shots:
         app.screenshot(os.path.join(shots, "prices-page.png"))
         s = invoke(app, "get_settings")

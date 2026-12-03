@@ -1,6 +1,7 @@
 // What the tab and the page share: a small way to build elements, how values
 // and reasons read, what is worth pointing at, and the styles.
 
+import { FIX_LANGUAGES, fixCode, fixLanguage, setFixLanguage } from "./fix.ts";
 import { VALUE_CUT, type Analysis, type Issue, type Observation, type Shape, type ValueFinding } from "./types.ts";
 import type { Settings, State } from "./session.ts";
 import { times, type Words } from "./words.ts";
@@ -725,6 +726,43 @@ export interface IssueListOptions {
   select?(i: Issue, index: number): void;
 }
 
+/** A fix to paste, where the issue has a plain one: in the language last chosen, the others a click away. */
+function fixBlock(i: Issue, o: IssueListOptions, redraw: () => void): HTMLElement | null {
+  const dtypeOf = (c: string) => o.state.columns.find((x) => x.name === c)?.dtype ?? "";
+  const lang = fixLanguage();
+  const code = fixCode(i, lang, dtypeOf);
+  if (code === null) return null;
+  return h(
+    "div",
+    { class: "uv-fix" },
+    h(
+      "div",
+      { class: "uv-fix-head" },
+      h("span", { class: "uv-muted" }, o.say.fixIn),
+      h(
+        "span",
+        { class: "uv-seg small" },
+        FIX_LANGUAGES.map(([k, label]) =>
+          h("button", { type: "button", class: k === lang ? "on" : "", "data-lang": k, onclick: () => (setFixLanguage(k), redraw()) }, label),
+        ),
+      ),
+      h(
+        "button",
+        {
+          type: "button",
+          class: "uv-secondary small",
+          onclick: async (e: Event) => {
+            await copyText(code);
+            (e.target as HTMLElement).textContent = o.say.copied;
+          },
+        },
+        o.say.copyFix,
+      ),
+    ),
+    h("pre", { class: "uv-fix-code" }, code),
+  );
+}
+
 /** The issues as a list, most pressing first; each unfolds into what to do, examples and a condition. */
 export function issueList(issues: Issue[], o: IssueListOptions): HTMLElement {
   const open = o.open ?? new Set<number>();
@@ -765,6 +803,7 @@ export function issueList(issues: Issue[], o: IssueListOptions): HTMLElement {
             "div",
             { class: "uv-issue-body" },
             next ? h("div", { class: "uv-next" }, next) : null,
+            fixBlock(i, o, draw),
             o.dismiss
               ? h(
                   "div",
@@ -821,6 +860,10 @@ export const ISSUE_CSS = `
 .uv .uv-context { margin-top: 10px; }
 .uv-page .uv-remembered { grid-column: 1 / -1; }
 .uv .uv-dismiss { display: flex; gap: 10px; align-items: baseline; margin-top: 6px; }
+.uv .uv-fix { margin-top: 8px; display: grid; gap: 6px; }
+.uv .uv-seg.small button { padding: 2px 9px; font-size: 12px; }
+.uv .uv-fix-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.uv .uv-fix-code { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--uv-card); font-family: var(--mono, ui-monospace, monospace); font-size: 12px; white-space: pre-wrap; word-break: break-word; }
 .uv-page .uv-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .uv-page .uv-card-head h2 { margin: 0; }
 .uv .uv-context > summary { cursor: pointer; color: var(--muted, #888); padding: 4px 2px; font-size: 0.95em; }

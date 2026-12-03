@@ -81,6 +81,9 @@ export interface Say {
   next: Record<string, (column: string, value: string) => string>;
   copy: string;
   copied: string;
+  /** Before a fix to paste, in the language chosen. */
+  fixIn: string;
+  copyFix: string;
   /** Copy what the dataset is and its issues as plain text. */
   copySummary: string;
   showRows: string;
@@ -241,6 +244,8 @@ const en: Say = {
   },
   copy: "Copy condition",
   copied: "Copied",
+  fixIn: "Fix in",
+  copyFix: "Copy fix",
   copySummary: "Copy summary",
   showRows: "Show these rows",
   seeAll: "See all",
@@ -363,6 +368,8 @@ const zh: Say = {
   },
   copy: "复制条件",
   copied: "已复制",
+  fixIn: "修正代码",
+  copyFix: "复制代码",
   copySummary: "复制摘要",
   showRows: "显示这些行",
   seeAll: "查看全部",
