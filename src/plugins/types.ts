@@ -87,6 +87,69 @@ export interface BlockRenderer {
   render(element: HTMLElement, source: string, ctx: ViewerContext): void | Promise<void>;
 }
 
+/** A column of a dataset open in frds. */
+export interface DatasetColumn {
+  name: string;
+  /** DuckDB's name for its type, such as "DOUBLE", "DATE" or "VARCHAR". */
+  dtype: string;
+  /** The variable label, for formats that have them. */
+  label?: string;
+}
+
+/** A dataset open in frds, as a dataset panel sees it. */
+export interface DatasetInfo {
+  path: string;
+  name: string;
+  /** "csv", "stata", "sas" and so on. */
+  format: string;
+  rowCount: number;
+  /** `rowCount` is a guess while a large file's rows are being counted. */
+  counting: boolean;
+  /** Too large to load: rows are read from the file as they are needed. */
+  large: boolean;
+  columns: DatasetColumn[];
+}
+
+/** Values of some columns of a dataset, row by row. */
+export interface ColumnData {
+  rows: number;
+  /**
+   * Columns of numbers: dates as days since 1970-01-01, times as seconds
+   * since then, true and false as 1 and 0, NaN where a value is missing.
+   */
+  numbers: Record<string, Float64Array>;
+  /** Other columns, as text; null where a value is missing. */
+  texts: Record<string, (string | null)[]>;
+}
+
+export interface DatasetContext {
+  dataset: DatasetInfo;
+  /**
+   * Values of `columns` for rows `offset..offset+limit` (all rows by
+   * default), at most 50 million values at a time. A large file not loaded
+   * is read from its start, so a far offset takes longer.
+   */
+  readColumns(columns: string[], options?: { offset?: number; limit?: number }): Promise<ColumnData>;
+  /** Scroll the grid to a row (counted from 0) and select a cell of it. */
+  showCell(row: number, column?: string): void;
+  assetUrl(relative: string): string;
+  theme(): "light" | "dark";
+  onThemeChange(listener: (theme: "light" | "dark") => void): () => void;
+  /** The language frds shows, such as "en" or "zh-CN". */
+  locale: string;
+}
+
+/**
+ * A tab beside the schema in the dataset view, for work on the data such as
+ * finding unusual values. Added in frds 3.0.0.
+ */
+export interface DatasetPanel {
+  id: string;
+  /** The tab's name. */
+  title: string;
+  mount(element: HTMLElement, ctx: DatasetContext): ViewerHandle | Promise<ViewerHandle>;
+}
+
 export interface PluginApi {
   /** The running frds version, e.g. "3.0.0". */
   appVersion: string;
@@ -94,6 +157,8 @@ export interface PluginApi {
   registerHighlighter(highlighter: Highlighter): void;
   /** Added in frds 3.0.0. */
   registerBlockRenderer(renderer: BlockRenderer): void;
+  /** Added in frds 3.0.0; treat a missing method as no support. */
+  registerDatasetPanel?(panel: DatasetPanel): void;
 }
 
 /** What a plugin's main module exports. */

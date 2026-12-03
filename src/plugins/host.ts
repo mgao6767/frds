@@ -5,7 +5,20 @@ import { locale } from "../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { readFileBytes } from "../api";
-import type { BlockRenderer, FileRef, Highlighter, PluginApi, PluginModule, Token, Viewer, ViewerContext } from "./types";
+import type {
+  BlockRenderer,
+  ColumnData,
+  DatasetContext,
+  DatasetInfo,
+  DatasetPanel,
+  FileRef,
+  Highlighter,
+  PluginApi,
+  PluginModule,
+  Token,
+  Viewer,
+  ViewerContext,
+} from "./types";
 
 export interface PluginInfo {
   id: string;
@@ -29,6 +42,7 @@ interface Registered<T> {
 const viewers: Registered<Viewer>[] = [];
 const highlighters: Registered<Highlighter>[] = [];
 const blockRenderers: Registered<BlockRenderer>[] = [];
+const datasetPanels: Registered<DatasetPanel>[] = [];
 let plugins: PluginInfo[] = [];
 let loaded: Promise<void> | null = null;
 const listeners = new Set<() => void>();
@@ -51,6 +65,7 @@ async function load(): Promise<void> {
       registerViewer: (item) => viewers.push({ plugin: p.id, item }),
       registerHighlighter: (item) => highlighters.push({ plugin: p.id, item }),
       registerBlockRenderer: (item) => blockRenderers.push({ plugin: p.id, item }),
+      registerDatasetPanel: (item) => datasetPanels.push({ plugin: p.id, item }),
     };
     try {
       // The version in the URL makes the webview fetch a replaced plugin anew.
@@ -59,7 +74,7 @@ async function load(): Promise<void> {
     } catch (e) {
       // A broken plugin must not break the app; its file types fall back to the plain view.
       p.error = e instanceof Error ? e.message : String(e);
-      for (const list of [viewers, highlighters, blockRenderers] as Registered<unknown>[][]) {
+      for (const list of [viewers, highlighters, blockRenderers, datasetPanels] as Registered<unknown>[][]) {
         for (let i = list.length - 1; i >= 0; i--) if (list[i].plugin === p.id) list.splice(i, 1);
       }
       console.error(`plugin ${p.id} failed to load`, e);
@@ -81,6 +96,35 @@ export function onPluginsChanged(listener: () => void): () => void {
 
 export function pluginList(): PluginInfo[] {
   return plugins;
+}
+
+/** The panels plugins add to the dataset view. */
+export function datasetPanelList(): { plugin: string; panel: DatasetPanel }[] {
+  return datasetPanels.map((p) => ({ plugin: p.plugin, panel: p.item }));
+}
+
+/** Columns of an open dataset, decoded from the binary message described in
+ * src-tauri/src/columns.rs. */
+export async function readDatasetColumns(path: string, columns: string[], offset?: number, limit?: number): Promise<ColumnData> {
+  const buf = await invoke<ArrayBuffer>("dataset_columns", { path, columns, offset, limit });
+  const view = new DataView(buf);
+  const len = view.getUint32(0, true);
+  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, len))) as {
+    rows: number;
+    columns: ({ name: string; kind: "number" } | { name: string; kind: "text"; values: (string | null)[] })[];
+  };
+  const out: ColumnData = { rows: header.rows, numbers: {}, texts: {} };
+  let at = 4 + len;
+  for (const c of header.columns) {
+    if (c.kind === "number") {
+      // A copy, so each column owns its buffer and can be transferred to a worker.
+      out.numbers[c.name] = new Float64Array(buf.slice(at, at + header.rows * 8));
+      at += header.rows * 8;
+    } else {
+      out.texts[c.name] = c.values;
+    }
+  }
+  return out;
 }
 
 export function extOf(path: string): string {
@@ -142,6 +186,19 @@ export function useTheme(): "light" | "dark" {
   const [theme, setTheme] = useState(currentTheme);
   useEffect(() => onThemeChange(setTheme), []);
   return theme;
+}
+
+/** What a dataset panel is given. */
+export function makeDatasetContext(plugin: string, dataset: DatasetInfo, showCell: (row: number, column?: string) => void): DatasetContext {
+  return {
+    dataset,
+    readColumns: (columns, o) => readDatasetColumns(dataset.path, columns, o?.offset, o?.limit),
+    showCell,
+    assetUrl: (relative) => pluginUrl(plugin, relative),
+    theme: currentTheme,
+    onThemeChange,
+    locale: locale(),
+  };
 }
 
 export function makeContext(

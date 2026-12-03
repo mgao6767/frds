@@ -1577,3 +1577,32 @@ button.primary.small {
   gap: 4px;
   align-items: flex-start;
 }
+
+/* Tabs above the dataset view's side panel: the schema and the panels plugins add. */
+.side-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 6px 8px 0;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+
+.side-tabs button {
+  border: none;
+  background: none;
+  padding: 4px 10px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  border-radius: 0;
+}
+
+.side-tabs button.active {
+  color: var(--fg);
+  border-bottom-color: var(--accent);
+}
+
+.dataset-panel-host {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}

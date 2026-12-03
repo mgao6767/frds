@@ -9,6 +9,7 @@ checked for being offered, and the commands behind them for what they refuse.
 """
 
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -107,6 +108,9 @@ def main(exe, scratch):
                 f'if "`c(username)\'" == "{me}" global proj "{demo.replace(os.sep, "/")}"\n'
                 'use "$proj/raw/funda.dta", clear\n')
 
+    # A dataset panel from a plugin, installed as a user would.
+    shutil.copytree(os.path.join(HERE, "plugins", "test.columns"), os.path.join(data, "plugins", "test.columns"))
+
     app = App(exe, args=[demo], data_dir=data)
     try:
         run(app, demo, shared)
@@ -141,6 +145,23 @@ def run(app, demo, shared):
     tree_click(app, "crsp_msf.csv", double=True)
     c("the address bar has a border", app.js("parseFloat(getComputedStyle(document.querySelector('.breadcrumbs')).borderTopWidth) > 0"))
     c("and the folder's icon", app.wait("!!document.querySelector('.breadcrumbs .file-icon img')"))
+
+    # A plugin's panel beside the schema reads the dataset's columns and shows a cell.
+    body = "document.querySelector('.tab-body:not([hidden])')"
+    app.wait(f"[...{body}.querySelectorAll('.side-tabs button')].some(b => b.innerText === 'Column test')", 20)
+    app.js(f"[...{body}.querySelectorAll('.side-tabs button')].find(b => b.innerText === 'Column test').click()")
+    c("a plugin adds a tab beside the schema", app.wait(f"!!{body}.querySelector('.test-columns')", 20))
+    got = app.js(f"Object.assign({{}}, {body}.querySelector('.test-columns').dataset)")
+    info = invoke(app, "open_dataset", {"path": os.path.join(demo, "raw", "crsp_msf.csv")})
+    first = invoke(app, "read_rows", {"path": os.path.join(demo, "raw", "crsp_msf.csv"), "offset": 0, "limit": 1})[0]
+    c("which reads every row of a column", int(got["rows"]) == info["rowCount"])
+    c("as numbers, the same as the grid's", float(got["first"]) == float(first[0]))
+    c("and text", got["text"] == next((v for v, col in zip(first, info["columns"]) if col["dtype"] == "VARCHAR"), ""))
+    app.js(f"[...{body}.querySelectorAll('.dataset-panel button')].find(b => b.innerText === 'Show row 5').click()")
+    col = next(i for i, cl in enumerate(info["columns"]) if re.search("INT|DOUBLE|DECIMAL|FLOAT|DATE", cl["dtype"]))
+    c("and can show a cell in the grid", app.wait(f"{body}.querySelector('.grid-wrap')?.dataset.cell === '{col},5'", 5))
+    app.js(f"[...{body}.querySelectorAll('.side-tabs button')].find(b => b.innerText === 'Schema').click()")
+    c("the schema tab comes back", app.wait(f"!!{body}.querySelector('.schema-list')", 10))
 
     # Right-click menus.
     items = context(app, row("funda.dta"))

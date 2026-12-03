@@ -73,13 +73,15 @@ interface Props {
   version?: number;
   /** Words whose columns to tint and scroll to, e.g. from a search. */
   find?: string[];
+  /** A cell to scroll to and select; a new `nonce` asks again for the same cell. */
+  goTo?: { row: number; column?: string; nonce: number } | null;
 }
 
 /**
  * A read-only grid over a dataset, fetching rows in pages as they scroll into
  * view. Give it a new `key` for each dataset so its caches start empty.
  */
-export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSelected, version = 0, find = NO_WORDS }: Props) {
+export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSelected, version = 0, find = NO_WORDS, goTo = null }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [widths, setWidths] = useState<Record<string, number>>({});
   const [autoWidths, setAutoWidths] = useState<number[]>([]);
@@ -100,6 +102,19 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
   useEffect(() => {
     if (found.length) grid.current?.scrollTo(found[0], 0, "horizontal", 0, 0, { hAlign: "center" });
   }, [found]);
+  // Show a cell a panel asked for.
+  useEffect(() => {
+    if (!goTo) return;
+    const col = Math.max(0, goTo.column ? info.columns.findIndex((c) => c.name === goTo.column) : 0);
+    const row = Math.min(Math.max(0, goTo.row), Math.max(0, info.rowCount - 1));
+    grid.current?.scrollTo(col, row, "both", 0, 0, { hAlign: "center", vAlign: "center" });
+    setSelection({
+      current: { cell: [col, row], range: { x: col, y: row, width: 1, height: 1 }, rangeStack: [] },
+      rows: CompactSelection.empty(),
+      columns: CompactSelection.empty(),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goTo]);
   const path = info.path;
 
   const columns: GridColumn[] = useMemo(
@@ -207,7 +222,8 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
   if (info.columns.length === 0) return <div className="message">{t("data.noColumns")}</div>;
 
   return (
-    <div className="grid-wrap">
+    // The selected cell, as "column,row", for tests and for anything that reads the page.
+    <div className="grid-wrap" data-cell={selection.current ? selection.current.cell.join(",") : undefined}>
       <DataEditor
         ref={grid}
         columns={columns}

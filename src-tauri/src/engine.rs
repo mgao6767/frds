@@ -217,6 +217,8 @@ pub enum Task {
     /// Counting a column's values.
     Counts,
     Stats,
+    /// Columns read for a plugin.
+    Read,
 }
 
 /// A connection doing work on an open file; see `Engine::work`.
@@ -1238,6 +1240,62 @@ impl Engine {
         self.busy.lock().unwrap().get(path).map(|v| v.iter().map(|(t, _, _)| *t).collect()).unwrap_or_default()
     }
 
+    /// Columns `names` of rows `offset..offset+limit` of an open file, as
+    /// numbers or text (see `columns`), for plugins that compute with the
+    /// data. At most 50 million values come at a time. A file DuckDB reads
+    /// is read through it; a large Stata, SPSS, SAS or Feather file not
+    /// loaded is read by frds's readers from the start.
+    pub fn read_columns(&self, path: &Path, names: &[String], offset: u64, limit: u64) -> Result<crate::columns::Columns> {
+        use crate::columns::{numeric, select, Collector, Columns, Values};
+        use duckdb::arrow::array::{Array, AsArray};
+        let (relation, info, large) = self.relation_of(path)?;
+        let picked: Vec<Column> = names
+            .iter()
+            .map(|n| info.columns.iter().find(|c| &c.name == n).cloned().ok_or_else(|| Error::Other(format!("no column {n}"))))
+            .collect::<Result<_>>()?;
+        if picked.is_empty() {
+            return Ok(Columns { rows: 0, columns: Vec::new() });
+        }
+        let limit = limit.min(50_000_000 / picked.len() as u64);
+        if relation.is_empty() && large.is_some() {
+            let mut c = Collector::new(names, offset, limit);
+            match crate::rows::read_rows(path, &mut c) {
+                Err(e) if !Collector::is_enough(&e) => return Err(e),
+                _ => {}
+            }
+            return Ok(c.into_columns());
+        }
+        self.whole(path, |relation, _| {
+            let work = self.work(path, Task::Read)?;
+            let list = picked.iter().map(|c| select(&c.name, &c.dtype)).collect::<Vec<_>>().join(", ");
+            let mut stmt = work.conn.prepare(&format!("SELECT {list} FROM {relation} LIMIT {limit} OFFSET {offset}"))?;
+            let mut out: Vec<Values> =
+                picked.iter().map(|c| if numeric(&c.dtype) { Values::Numbers(Vec::new()) } else { Values::Texts(Vec::new()) }).collect();
+            for batch in stmt.query_arrow([])? {
+                for (i, o) in out.iter_mut().enumerate() {
+                    let col = batch.column(i);
+                    match o {
+                        Values::Numbers(v) => {
+                            let a = col.as_primitive::<duckdb::arrow::datatypes::Float64Type>();
+                            v.extend((0..a.len()).map(|j| if a.is_null(j) { f64::NAN } else { a.value(j) }));
+                        }
+                        Values::Texts(t) => {
+                            let a = duckdb::arrow::compute::cast(col, &duckdb::arrow::datatypes::DataType::Utf8)
+                                .map_err(|e| Error::Other(e.to_string()))?;
+                            let a = a.as_string::<i32>();
+                            t.extend((0..a.len()).map(|j| (!a.is_null(j)).then(|| a.value(j).to_string())));
+                        }
+                    }
+                }
+            }
+            let rows = out.first().map_or(0, |v| match v {
+                Values::Numbers(n) => n.len(),
+                Values::Texts(t) => t.len(),
+            });
+            Ok(Columns { rows, columns: names.iter().cloned().zip(out).collect() })
+        })
+    }
+
     /// Stop work of one kind running on an open file.
     pub fn stop(&self, path: &Path, task: Task) {
         if let Some(running) = self.busy.lock().unwrap().get(path) {
@@ -1403,6 +1461,50 @@ mod tests {
             e.close(&path).unwrap();
             assert!(!file.exists(), "{name}: the loaded rows are removed on close");
         }
+    }
+
+    #[test]
+    fn reads_columns_for_plugins() {
+        use crate::columns::Values;
+        let dir = tempfile::tempdir().unwrap();
+        let csv = write_fixture(dir.path(), "cols.csv", 1000);
+        let names = ["permno".to_string(), "name".to_string(), "date".to_string()];
+        let check = |e: &Engine, path: &Path, label: &str| {
+            e.open(path).unwrap();
+            let c = e.read_columns(path, &names, 10, 5).unwrap();
+            assert_eq!(c.rows, 5, "{label}");
+            match &c.columns[0].1 {
+                Values::Numbers(n) => assert_eq!(n[0], 10.0, "{label}"),
+                _ => panic!("{label}: permno is a number"),
+            }
+            match &c.columns[1].1 {
+                Values::Texts(t) => {
+                    assert_eq!(t[0], None, "{label}: row 10 has no name");
+                    assert_eq!(t[1].as_deref(), Some("firm 11"), "{label}");
+                }
+                _ => panic!("{label}: name is text"),
+            }
+            match &c.columns[2].1 {
+                // 2000-01-01 plus 10 days, in days since 1970-01-01.
+                Values::Numbers(n) => assert_eq!(n[0], 10957.0 + 10.0, "{label}"),
+                _ => panic!("{label}: date is a number"),
+            }
+        };
+        let e = engine();
+        check(&e, &csv, "loaded CSV");
+        let big = engine();
+        big.set_large_bytes(1);
+        check(&big, &csv, "large CSV");
+        // A large Stata file, read by frds's own reader.
+        let dta = crate::meta::tests::fixture("funda_v118.dta");
+        big.open(&dta).unwrap();
+        let c = big.read_columns(&dta, &["fyear".to_string(), "conm".to_string()], 1, 2).unwrap();
+        assert_eq!(c.rows, 2);
+        let small = engine();
+        small.open(&dta).unwrap();
+        let d = small.read_columns(&dta, &["fyear".to_string(), "conm".to_string()], 1, 2).unwrap();
+        assert_eq!(c.encode(), d.encode(), "the same through either path");
+        assert!(e.read_columns(&csv, &["nope".to_string()], 0, 1).is_err());
     }
 
     #[test]

@@ -24,7 +24,7 @@ my-plugin/
 }
 ```
 
-`id` may contain letters, digits, `.`, `-` and `_`. `version` and `minAppVersion` are [semantic versions](https://semver.org); a plugin that needs a newer frds is listed but not loaded. `contributes` lists what the plugin adds (`viewers` by file extension, `highlighters` by language, `blocks` by the language of the code blocks it draws), for Settings to show before the plugin is loaded. `assets` is used only when building the shipped plugins: files copied next to the module, as `[from, to]` pairs, or `[from, to, ".ext"]` to copy only a folder's files with that extension.
+`id` may contain letters, digits, `.`, `-` and `_`. `version` and `minAppVersion` are [semantic versions](https://semver.org); a plugin that needs a newer frds is listed but not loaded. `contributes` lists what the plugin adds (`viewers` by file extension, `highlighters` by language, `blocks` by the language of the code blocks it draws, `datasetPanels` by panel id), for Settings to show before the plugin is loaded. `assets` is used only when building the shipped plugins: files copied next to the module, as `[from, to]` pairs, or `[from, to, ".ext"]` to copy only a folder's files with that extension.
 
 ## Where plugins live
 
@@ -81,6 +81,21 @@ Web workers must be started from the app's own origin. Fetch the worker script w
 `registerBlockRenderer({ id, languages, render })` draws fenced code blocks of those languages, such as ` ```mermaid `, in place of their code, in any viewer that asks (the shipped Markdown and notebook viewers do). `render(element, source, ctx)` draws into `element`; `ctx.assetUrl` points into the drawing plugin's own folder. If it throws or rejects, the viewer shows the code instead. A viewer asks with `ctx.renderBlock(element, language, source)`, which returns `null` when no plugin draws that language (added in 3.0.0; treat a missing `renderBlock` as returning `null`).
 
 A large library is best loaded the first time it is needed, from `assetUrl`, so that it does not slow down frds's start.
+
+### Dataset panels
+
+`registerDatasetPanel({ id, title, mount })` adds a tab beside the schema in the dataset view, for work on the data itself, such as looking for unusual values (added in 3.0.0; treat a missing `registerDatasetPanel` as no support). `mount(element, ctx)` draws into `element` and returns `{ dispose }`. List the panels under `contributes.datasetPanels` in the manifest.
+
+`ctx` gives the panel:
+
+| | |
+|---|---|
+| `dataset` | the open file: `path`, `name`, `format`, `rowCount` (a guess while a large file is `counting`), `large`, and `columns` with each one's `name`, DuckDB type (`dtype`) and `label` |
+| `readColumns(names, { offset, limit })` | the values of some columns, for rows `offset..offset+limit` (all by default): `numbers` as `Float64Array`s, with dates as days since 1970-01-01, times as seconds since then, true and false as 1 and 0, and NaN for a missing value; `texts` as arrays of strings and nulls. At most 50 million values come at a time. A large Stata, SPSS, SAS or Feather file that is not loaded is read from its start, so a far offset takes longer |
+| `showCell(row, column?)` | scroll the grid to a row, counted from 0 in the file, and select a cell; a filter or sort in place is cleared first |
+| `assetUrl`, `theme()`, `onThemeChange`, `locale` | as for viewers |
+
+Heavy work belongs in a web worker (see Viewers): read the columns in the panel, then hand their buffers to the worker with `postMessage(data, [buffer, ...])`, which moves them without copying.
 
 ### The language frds shows
 

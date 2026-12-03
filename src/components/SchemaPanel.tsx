@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { ColumnStats, columnStats, DatasetInfo, errorMessage, matchesFind, onStatsReady } from "../api";
 import { formatNumber, t } from "../i18n";
 import VariableUses from "./VariableUses";
@@ -20,9 +20,11 @@ interface Props {
   onOpenScript?: (path: string, line: number) => void;
   /** Words whose columns to highlight, e.g. from a search. */
   find?: string[];
+  /** Tabs for the panels plugins add, shown above the schema. */
+  tabs?: ReactNode;
 }
 
-export default function SchemaPanel({ info, onOpenScript, find = [] }: Props) {
+export default function SchemaPanel({ info, onOpenScript, find = [], tabs }: Props) {
   const list = useRef<HTMLDivElement>(null);
   const findKey = find.join(" ");
   useEffect(() => {
@@ -74,6 +76,7 @@ export default function SchemaPanel({ info, onOpenScript, find = [] }: Props) {
 
   return (
     <SidePanel className="schema" name="dataset" width={300}>
+      {tabs}
       <div className="schema-head">
         <input
           className="search"

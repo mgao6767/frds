@@ -3,6 +3,8 @@ import { closeDataset, DatasetInfo, Entry, errorMessage, formatBytes, onDatasetC
 import { formatNumber, t } from "../i18n";
 import Grid, { Sort } from "./Grid";
 import SchemaPanel from "./SchemaPanel";
+import DatasetPanelHost from "./DatasetPanelHost";
+import { datasetPanelList, loadPlugins, onPluginsChanged } from "../plugins/host";
 
 interface Props {
   entry: Entry;
@@ -19,6 +21,10 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
   const [info, setInfo] = useState<DatasetInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showSchema, setShowSchema] = useState(true);
+  // The panels plugins add beside the schema, and the one shown ("" is the schema).
+  const [panels, setPanels] = useState(datasetPanelList);
+  const [side, setSide] = useState("");
+  const [goTo, setGoTo] = useState<{ row: number; column?: string; nonce: number } | null>(null);
   // The filtered or sorted rows, when a filter or sort is applied.
   const [view, setView] = useState<DatasetInfo | null>(null);
   const [filter, setFilter] = useState("");
@@ -55,6 +61,11 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
       stop.then((f) => f());
     };
   }, [path]);
+
+  useEffect(() => {
+    loadPlugins().then(() => setPanels(datasetPanelList()));
+    return onPluginsChanged(() => setPanels(datasetPanelList()));
+  }, []);
 
   // View ▸ Toggle Schema Panel.
   useEffect(() => {
@@ -208,8 +219,41 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
       </form>
       {viewError && <div className="banner error">{viewError}</div>}
       <div className="data-body">
-        <Grid key={shown.path} info={shown} sort={busy ? (wanted.current?.sort ?? null) : sort} onHeaderClick={onHeaderClick} find={find} />
-        {showSchema && <SchemaPanel info={info} onOpenScript={onOpenScript} find={find} />}
+        <Grid
+          key={shown.path}
+          info={shown}
+          sort={busy ? (wanted.current?.sort ?? null) : sort}
+          onHeaderClick={onHeaderClick}
+          find={find}
+          goTo={goTo}
+        />
+        {showSchema && (() => {
+          const tabs = panels.length > 0 && (
+            <div className="side-tabs" role="tablist">
+              {[{ id: "", title: t("data.schema") }, ...panels.map((p) => ({ id: `${p.plugin}/${p.panel.id}`, title: p.panel.title }))].map((tab) => (
+                <button key={tab.id} role="tab" aria-selected={side === tab.id} className={side === tab.id ? "active" : ""} onClick={() => setSide(tab.id)}>
+                  {tab.title}
+                </button>
+              ))}
+            </div>
+          );
+          const chosen = panels.find((p) => `${p.plugin}/${p.panel.id}` === side);
+          if (!chosen) return <SchemaPanel info={info} onOpenScript={onOpenScript} find={find} tabs={tabs} />;
+          return (
+            <DatasetPanelHost
+              plugin={chosen.plugin}
+              panel={chosen.panel}
+              info={info}
+              name={entry.name}
+              tabs={tabs}
+              showCell={(row, column) => {
+                // Rows are counted in the file; a filtered or sorted view is cleared first.
+                if (view) apply("", null);
+                setGoTo({ row, column, nonce: Date.now() });
+              }}
+            />
+          );
+        })()}
       </div>
     </div>
   );

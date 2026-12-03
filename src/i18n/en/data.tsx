@@ -20,6 +20,7 @@ export const data = {
   "data.largeHint":
     "Too large to load: rows are read from the file as you scroll. Filters, sorts and statistics read the whole file.",
   "data.columns": (n: number) => `${n} columns`,
+  "data.schema": "Schema",
   "data.hideSchema": "Hide schema",
   "data.showSchema": "Show schema",
   "data.filterPlaceholder": "Filter rows, e.g. ret > 0.05 AND ticker = 'IBM'. Click a column header to sort.",

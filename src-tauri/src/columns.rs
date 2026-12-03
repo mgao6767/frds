@@ -1,0 +1,205 @@
+//! Columns of an open dataset as numbers or text, for plugins that compute
+//! with the data, such as one that looks for unusual values.
+//!
+//! Numbers are 64-bit floats with NaN for a missing value: dates as days
+//! since 1970-01-01, times as seconds since then, true and false as 1 and 0.
+//! Other columns are text.
+//!
+//! They travel to the window as one binary message: a little-endian u32
+//! giving the length of a JSON header, the header (padded to a multiple of 8
+//! bytes), then each number column's values in the header's order. The
+//! header is `{"rows": n, "columns": [{"name", "kind": "number"} |
+//! {"name", "kind": "text", "values": [...]}]}`.
+
+use serde::Serialize;
+
+use crate::error::{Error, Result};
+use crate::rows::{ColType, Sink, Value};
+
+pub enum Values {
+    Numbers(Vec<f64>),
+    Texts(Vec<Option<String>>),
+}
+
+pub struct Columns {
+    pub rows: usize,
+    pub columns: Vec<(String, Values)>,
+}
+
+#[derive(Serialize)]
+struct Header<'a> {
+    rows: usize,
+    columns: Vec<HeaderColumn<'a>>,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+enum HeaderColumn<'a> {
+    Number { name: &'a str },
+    Text { name: &'a str, values: &'a [Option<String>] },
+}
+
+impl Columns {
+    pub fn encode(&self) -> Vec<u8> {
+        let header = Header {
+            rows: self.rows,
+            columns: self
+                .columns
+                .iter()
+                .map(|(name, v)| match v {
+                    Values::Numbers(_) => HeaderColumn::Number { name },
+                    Values::Texts(t) => HeaderColumn::Text { name, values: t },
+                })
+                .collect(),
+        };
+        let mut json = serde_json::to_vec(&header).unwrap_or_default();
+        while !(4 + json.len()).is_multiple_of(8) {
+            json.push(b' ');
+        }
+        let numbers: usize = self.columns.iter().filter(|(_, v)| matches!(v, Values::Numbers(_))).count();
+        let mut out = Vec::with_capacity(4 + json.len() + numbers * self.rows * 8);
+        out.extend_from_slice(&(json.len() as u32).to_le_bytes());
+        out.extend_from_slice(&json);
+        for (_, v) in &self.columns {
+            if let Values::Numbers(n) = v {
+                for x in n {
+                    out.extend_from_slice(&x.to_le_bytes());
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Whether a DuckDB type is read as numbers.
+pub fn numeric(dtype: &str) -> bool {
+    let t = dtype.to_ascii_uppercase();
+    t.starts_with("DECIMAL")
+        || t.starts_with("TIMESTAMP")
+        || matches!(
+            t.as_str(),
+            "TINYINT" | "SMALLINT" | "INTEGER" | "BIGINT" | "HUGEINT" | "UTINYINT" | "USMALLINT" | "UINTEGER" | "UBIGINT"
+                | "UHUGEINT" | "FLOAT" | "DOUBLE" | "REAL" | "DATE" | "BOOLEAN"
+        )
+}
+
+/// The SQL that reads column `name` of type `dtype` as a double or as text.
+pub fn select(name: &str, dtype: &str) -> String {
+    let c = crate::engine::ident(name);
+    let t = dtype.to_ascii_uppercase();
+    if t == "DATE" {
+        format!("CAST(date_diff('day', DATE '1970-01-01', {c}) AS DOUBLE)")
+    } else if t.starts_with("TIMESTAMP") {
+        format!("CAST(epoch({c}) AS DOUBLE)")
+    } else if numeric(&t) {
+        format!("CAST({c} AS DOUBLE)")
+    } else {
+        format!("CAST({c} AS VARCHAR)")
+    }
+}
+
+/// Gathers some columns of rows `skip..skip+take` from frds's own readers.
+pub struct Collector {
+    want: Vec<String>,
+    /// For each wanted column, its position among the reader's columns and
+    /// whether it is read as numbers.
+    at: Vec<(usize, bool)>,
+    skip: u64,
+    take: u64,
+    seen: u64,
+    pub out: Vec<Values>,
+}
+
+/// Raised to stop a reader once enough rows are gathered.
+const ENOUGH: &str = "frds: enough rows";
+
+impl Collector {
+    pub fn new(want: &[String], skip: u64, take: u64) -> Collector {
+        Collector { want: want.to_vec(), at: Vec::new(), skip, take, seen: 0, out: Vec::new() }
+    }
+
+    /// Whether an error from the reader only says the collector had enough.
+    pub fn is_enough(e: &Error) -> bool {
+        e.to_string().contains(ENOUGH)
+    }
+
+    pub fn into_columns(self) -> Columns {
+        let rows = self.out.first().map_or(0, |v| match v {
+            Values::Numbers(n) => n.len(),
+            Values::Texts(t) => t.len(),
+        });
+        Columns { rows, columns: self.want.into_iter().zip(self.out).collect() }
+    }
+}
+
+impl Sink for Collector {
+    fn columns(&mut self, columns: &[(String, ColType)]) -> Result<()> {
+        self.at.clear();
+        self.out.clear();
+        for name in &self.want {
+            let (i, (_, kind)) = columns
+                .iter()
+                .enumerate()
+                .find(|(_, (n, _))| n == name)
+                .ok_or_else(|| Error::Other(format!("no column {name}")))?;
+            let number = !matches!(kind, ColType::Text);
+            self.at.push((i, number));
+            self.out.push(if number { Values::Numbers(Vec::new()) } else { Values::Texts(Vec::new()) });
+        }
+        Ok(())
+    }
+
+    fn row(&mut self, values: &[Value]) -> Result<()> {
+        if self.seen >= self.skip + self.take {
+            return Err(Error::Other(ENOUGH.into()));
+        }
+        self.seen += 1;
+        if self.seen <= self.skip {
+            return Ok(());
+        }
+        for ((i, _), out) in self.at.iter().zip(self.out.iter_mut()) {
+            match out {
+                Values::Numbers(n) => n.push(match &values[*i] {
+                    Value::Int(v) => *v as f64,
+                    Value::Float(v) => *v,
+                    Value::Date(d) => *d as f64,
+                    Value::Timestamp(t) => *t as f64 / 1e6,
+                    Value::Bool(b) => *b as u8 as f64,
+                    Value::Text(_) | Value::Null => f64::NAN,
+                }),
+                Values::Texts(t) => t.push(match &values[*i] {
+                    Value::Null => None,
+                    Value::Text(s) => Some(s.clone()),
+                    v => crate::window::text(v),
+                }),
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encodes_numbers_after_an_aligned_header() {
+        let c = Columns {
+            rows: 2,
+            columns: vec![
+                ("x".into(), Values::Numbers(vec![1.5, f64::NAN])),
+                ("s".into(), Values::Texts(vec![Some("a".into()), None])),
+            ],
+        };
+        let b = c.encode();
+        let len = u32::from_le_bytes(b[..4].try_into().unwrap()) as usize;
+        assert_eq!((4 + len) % 8, 0);
+        let header: serde_json::Value = serde_json::from_slice(&b[4..4 + len]).unwrap();
+        assert_eq!(header["rows"], 2);
+        assert_eq!(header["columns"][1]["values"][0], "a");
+        let x = f64::from_le_bytes(b[4 + len..12 + len].try_into().unwrap());
+        assert_eq!(x, 1.5);
+        assert!(f64::from_le_bytes(b[12 + len..20 + len].try_into().unwrap()).is_nan());
+        assert_eq!(b.len(), 4 + len + 16);
+    }
+}

@@ -1,5 +1,6 @@
 mod app_menu;
 mod cloud;
+mod columns;
 mod engine;
 mod error;
 mod files;
@@ -367,6 +368,19 @@ async fn value_counts(state: AppState<'_>, path: PathBuf, column: String, kept_o
         }
         s.gate_in_place(&path)?;
         s.engine.value_counts(&path, &column, 20).map(Some)
+    })
+    .await
+}
+
+/// Columns of an open dataset for a plugin, as one binary message (see
+/// `columns`).
+#[tauri::command]
+async fn dataset_columns(state: AppState<'_>, path: PathBuf, columns: Vec<String>, offset: Option<u64>, limit: Option<u64>) -> Result<tauri::ipc::Response> {
+    let s = state.inner().clone();
+    blocking(move || {
+        s.gate_in_place(&path)?;
+        let c = s.engine.read_columns(&path, &columns, offset.unwrap_or(0), limit.unwrap_or(u64::MAX))?;
+        Ok(tauri::ipc::Response::new(c.encode()))
     })
     .await
 }
@@ -893,6 +907,7 @@ pub fn run() {
             column_stats,
             value_counts,
             stop_work,
+            dataset_columns,
             close_dataset,
             view_dataset,
             run_query,
