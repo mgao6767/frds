@@ -142,8 +142,8 @@ export function openDatasetPage(path: string, plugin: string, page: string) {
 
 /** Columns of an open dataset, decoded from the binary message described in
  * src-tauri/src/columns.rs. */
-export async function readDatasetColumns(path: string, columns: string[], offset?: number, limit?: number): Promise<ColumnData> {
-  const buf = await invoke<ArrayBuffer>("dataset_columns", { path, columns, offset, limit });
+export async function readDatasetColumns(path: string, columns: string[], offset?: number, limit?: number, direct?: boolean): Promise<ColumnData> {
+  const buf = await invoke<ArrayBuffer>("dataset_columns", { path, columns, offset, limit, direct });
   const view = new DataView(buf);
   const len = view.getUint32(0, true);
   const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, len))) as {
@@ -229,7 +229,7 @@ export function useTheme(): "light" | "dark" {
 export function makeDatasetContext(plugin: string, dataset: DatasetInfo, showCell: (row: number, column?: string) => void): DatasetContext {
   return {
     dataset,
-    readColumns: (columns, o) => readDatasetColumns(dataset.path, columns, o?.offset, o?.limit),
+    readColumns: (columns, o) => readDatasetColumns(dataset.path, columns, o?.offset, o?.limit, o?.direct),
     showCell,
     openPage: (page) => openDatasetPage(dataset.path, plugin, page),
     assetUrl: (relative) => pluginUrl(plugin, relative),

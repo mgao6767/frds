@@ -127,9 +127,11 @@ export interface DatasetContext {
   /**
    * Values of `columns` for rows `offset..offset+limit` (all rows by
    * default), at most 50 million values at a time. A large file not loaded
-   * is read from its start, so a far offset takes longer.
+   * is read from its start, so a far offset takes longer; with `direct`,
+   * such a read fails at once instead (an uncompressed SAS file finds any
+   * row directly).
    */
-  readColumns(columns: string[], options?: { offset?: number; limit?: number }): Promise<ColumnData>;
+  readColumns(columns: string[], options?: { offset?: number; limit?: number; direct?: boolean }): Promise<ColumnData>;
   /**
    * Scroll the grid to a row (counted from 0) and mark a cell of it. From a
    * dataset page, this brings the dataset's own tab forward first.

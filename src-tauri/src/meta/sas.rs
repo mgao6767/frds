@@ -723,16 +723,14 @@ mod sas7bdat {
         Ok(Some(records(&r, l, left)?.len() as u64))
     }
 
-    impl Window for SasWindow {
-        fn rows(&self, offset: u64, limit: u64) -> Result<Page> {
-            let Some((first, mut p)) = self.marks.last_where(|&(first, _)| first <= offset)? else {
-                return Ok(Vec::new());
-            };
+    impl SasWindow {
+        /// Rows `offset..offset+limit` into `sink`, from page `p` whose first row is `first`.
+        fn send(&self, (first, mut p): (u64, usize), offset: u64, limit: u64, sink: &mut dyn Sink) -> Result<()> {
             let f = File::open(&self.path)?;
-            let mut out = Texts::default();
             let mut values = Vec::with_capacity(self.d.columns.len());
             let mut row = first;
-            while (out.0.len() as u64) < limit && row < self.d.rows && p < self.l.page_count {
+            let mut sent = 0u64;
+            while sent < limit && row < self.d.rows && p < self.l.page_count {
                 let Some(r) = page(&f, &self.l, p)? else { break };
                 for rec in records(&r, &self.l, self.d.rows - row)? {
                     row += 1;
@@ -740,18 +738,39 @@ mod sas7bdat {
                         continue;
                     }
                     decode(&rec, &self.d, self.l.little, &self.kinds, &mut values)?;
-                    out.row(&values)?;
-                    if out.0.len() as u64 >= limit {
+                    sink.row(&values)?;
+                    sent += 1;
+                    if sent >= limit {
                         break;
                     }
                 }
                 p += 1;
             }
+            Ok(())
+        }
+    }
+
+    impl Window for SasWindow {
+        fn rows(&self, offset: u64, limit: u64) -> Result<Page> {
+            let Some(at) = self.marks.last_where(|&(first, _)| first <= offset)? else {
+                return Ok(Vec::new());
+            };
+            let mut out = Texts::default();
+            self.send(at, offset, limit, &mut out)?;
             Ok(out.0)
         }
 
         fn count(&self) -> Option<u64> {
             Some(self.d.rows)
+        }
+
+        fn values(&self, offset: u64, limit: u64, sink: &mut dyn Sink) -> Result<bool> {
+            // Only where the page is known now: a compressed file's pages are
+            // found by a scan that may still be far from `offset`.
+            let Some(Some(at)) = self.marks.found_where(|&(first, _)| first <= offset) else { return Ok(false) };
+            sink.columns(&columns_of(&self.d))?;
+            self.send(at, offset, limit, sink)?;
+            Ok(true)
         }
     }
 

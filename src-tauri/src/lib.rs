@@ -376,11 +376,18 @@ async fn value_counts(state: AppState<'_>, path: PathBuf, column: String, kept_o
 /// Columns of an open dataset for a plugin, as one binary message (see
 /// `columns`).
 #[tauri::command]
-async fn dataset_columns(state: AppState<'_>, path: PathBuf, columns: Vec<String>, offset: Option<u64>, limit: Option<u64>) -> Result<tauri::ipc::Response> {
+async fn dataset_columns(
+    state: AppState<'_>,
+    path: PathBuf,
+    columns: Vec<String>,
+    offset: Option<u64>,
+    limit: Option<u64>,
+    direct: Option<bool>,
+) -> Result<tauri::ipc::Response> {
     let s = state.inner().clone();
     blocking(move || {
         s.gate_in_place(&path)?;
-        let c = s.engine.read_columns(&path, &columns, offset.unwrap_or(0), limit.unwrap_or(u64::MAX))?;
+        let c = s.engine.read_columns(&path, &columns, offset.unwrap_or(0), limit.unwrap_or(u64::MAX), direct.unwrap_or(false))?;
         Ok(tauri::ipc::Response::new(c.encode()))
     })
     .await

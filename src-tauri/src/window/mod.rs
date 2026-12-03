@@ -39,6 +39,12 @@ pub trait Window: Send + Sync {
     fn rows(&self, offset: u64, limit: u64) -> Result<Page>;
     /// The number of rows, once known.
     fn count(&self) -> Option<u64>;
+    /// Rows `offset..offset+limit` as values, into `sink` (`columns` first),
+    /// if the file can find them now without reading what comes before:
+    /// false when it cannot, and nothing was sent.
+    fn values(&self, _offset: u64, _limit: u64, _sink: &mut dyn Sink) -> Result<bool> {
+        Ok(false)
+    }
 }
 
 /// Fill `buf` from `offset`, returning how much was read: less than asked
@@ -221,6 +227,14 @@ impl<T: Clone> Marks<T> {
 
     /// The last mark for which `before` holds, waiting until the scan has
     /// passed it.
+    /// As `last_where`, but without waiting: None while the scan has not
+    /// yet gone past.
+    pub fn found_where(&self, before: impl Fn(&T) -> bool) -> Option<Option<T>> {
+        let s = self.state.lock().unwrap();
+        let n = s.marks.partition_point(&before);
+        (n < s.marks.len() || s.total.is_some()).then(|| n.checked_sub(1).map(|i| s.marks[i].clone()))
+    }
+
     pub fn last_where(&self, before: impl Fn(&T) -> bool) -> Result<Option<T>> {
         let mut s = self.state.lock().unwrap();
         loop {
@@ -356,6 +370,19 @@ mod tests {
                 }
             }
             assert_eq!(w.count(), Some(n), "{name}");
+            // Values from a row, where the format can find it directly, are the rows' own.
+            for (at, limit) in [(0, 3), (n / 2, 5), (n.saturating_sub(2), 10)] {
+                let mut got = crate::rows::Collect::default();
+                let sent = w.values(at, limit, &mut got).unwrap();
+                if *name == "funda.sas7bdat" {
+                    assert!(sent, "an uncompressed SAS file finds any row at once");
+                }
+                if sent {
+                    let end = (at + limit).min(n) as usize;
+                    assert_eq!(got.columns, c.columns, "{name}");
+                    assert_eq!(got.rows, c.rows[at as usize..end], "{name} values at {at}");
+                }
+            }
         }
     }
 

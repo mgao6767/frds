@@ -296,6 +296,9 @@ fn forget(conn: &Connection, o: Opened) {
     }
 }
 
+/// The error when rows asked for directly cannot be found that way.
+pub const NOT_DIRECT: &str = "frds: not directly";
+
 pub struct Engine {
     conn: Mutex<Connection>,
     opened: Mutex<HashMap<PathBuf, Opened>>,
@@ -1245,7 +1248,9 @@ impl Engine {
     /// data. At most 50 million values come at a time. A file DuckDB reads
     /// is read through it; a large Stata, SPSS, SAS or Feather file not
     /// loaded is read by frds's readers from the start.
-    pub fn read_columns(&self, path: &Path, names: &[String], offset: u64, limit: u64) -> Result<crate::columns::Columns> {
+    /// `direct`: only if the rows can be found without reading what comes
+    /// before them; an error otherwise, rather than a long read.
+    pub fn read_columns(&self, path: &Path, names: &[String], offset: u64, limit: u64, direct: bool) -> Result<crate::columns::Columns> {
         use crate::columns::{numeric, select, Collector, Columns, Values};
         use duckdb::arrow::array::{Array, AsArray};
         let (relation, info, large) = self.relation_of(path)?;
@@ -1257,7 +1262,22 @@ impl Engine {
             return Ok(Columns { rows: 0, columns: Vec::new() });
         }
         let limit = limit.min(50_000_000 / picked.len() as u64);
-        if relation.is_empty() && large.is_some() {
+        if let (true, Some(l)) = (relation.is_empty(), large.as_ref()) {
+            // From where the rows lie, when the file can find them directly.
+            if offset > 0 {
+                let mut c = Collector::new(names, 0, limit);
+                let sent = match l.window.values(offset, limit, &mut c) {
+                    Err(e) if !Collector::is_enough(&e) => return Err(e),
+                    Err(_) => true,
+                    Ok(sent) => sent,
+                };
+                if sent {
+                    return Ok(c.into_columns());
+                }
+                if direct {
+                    return Err(Error::Other(NOT_DIRECT.into()));
+                }
+            }
             let mut c = Collector::new(names, offset, limit);
             match crate::rows::read_rows(path, &mut c) {
                 Err(e) if !Collector::is_enough(&e) => return Err(e),
@@ -1471,7 +1491,7 @@ mod tests {
         let names = ["permno".to_string(), "name".to_string(), "date".to_string()];
         let check = |e: &Engine, path: &Path, label: &str| {
             e.open(path).unwrap();
-            let c = e.read_columns(path, &names, 10, 5).unwrap();
+            let c = e.read_columns(path, &names, 10, 5, false).unwrap();
             assert_eq!(c.rows, 5, "{label}");
             match &c.columns[0].1 {
                 Values::Numbers(n) => assert_eq!(n[0], 10.0, "{label}"),
@@ -1498,13 +1518,21 @@ mod tests {
         // A large Stata file, read by frds's own reader.
         let dta = crate::meta::tests::fixture("funda_v118.dta");
         big.open(&dta).unwrap();
-        let c = big.read_columns(&dta, &["fyear".to_string(), "conm".to_string()], 1, 2).unwrap();
+        let c = big.read_columns(&dta, &["fyear".to_string(), "conm".to_string()], 1, 2, false).unwrap();
         assert_eq!(c.rows, 2);
         let small = engine();
         small.open(&dta).unwrap();
-        let d = small.read_columns(&dta, &["fyear".to_string(), "conm".to_string()], 1, 2).unwrap();
+        let d = small.read_columns(&dta, &["fyear".to_string(), "conm".to_string()], 1, 2, false).unwrap();
         assert_eq!(c.encode(), d.encode(), "the same through either path");
-        assert!(e.read_columns(&csv, &["nope".to_string()], 0, 1).is_err());
+        assert!(e.read_columns(&csv, &["nope".to_string()], 0, 1, false).is_err());
+        // Directly from a row: a large SAS file finds it; a Stata file is read from the start, so not.
+        let sas = crate::meta::tests::fixture("funda.sas7bdat");
+        big.open(&sas).unwrap();
+        small.open(&sas).unwrap();
+        let cols = ["fyear".to_string(), "at".to_string()];
+        let direct = big.read_columns(&sas, &cols, 3, 4, true).unwrap();
+        assert_eq!(direct.encode(), small.read_columns(&sas, &cols, 3, 4, false).unwrap().encode());
+        assert!(big.read_columns(&dta, &["fyear".to_string()], 1, 2, true).err().is_some_and(|e| e.to_string().contains(NOT_DIRECT)));
     }
 
     #[test]
