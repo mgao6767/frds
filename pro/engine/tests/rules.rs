@@ -305,3 +305,24 @@ fn a_rule_with_a_few_exceptions_is_worth_checking_only() {
     let found = issues(&d);
     assert!(found.iter().filter(|i| i.kind == "order").all(|i| i.weight < 3), "{:?}", found.iter().filter(|i| i.kind == "order").map(|i| (i.weight, i.count, &i.p)).collect::<Vec<_>>());
 }
+
+/// Values in other units are told with what they do to their column's mean.
+#[test]
+fn an_issue_says_how_far_its_values_move_the_mean() {
+    let mut r = Rng(33);
+    let (mut firm, mut month, mut size) = (vec![], vec![], vec![]);
+    for k in 0..50 {
+        for m in 0..100 {
+            firm.push(k as f64);
+            month.push(m as f64);
+            let v = 10.0 + k as f64 * 0.2 + r.next();
+            size.push(if k == 7 && (40..48).contains(&m) { v * 1000.0 } else { v });
+        }
+    }
+    let d = Data { rows: size.len(), columns: vec![num("firm", "BIGINT", firm), num("month", "BIGINT", month), num("size", "DOUBLE", size)] };
+    let found = issues(&d);
+    let i = found.iter().find(|i| i.kind == "values" && i.reason() == Some("shift")).expect("a change of units");
+    let mean = i.p["mean"].as_array().expect("the mean with and without");
+    let (with, without) = (mean[0].as_f64().unwrap(), mean[1].as_f64().unwrap());
+    assert!(with > without * 2.0 && (without - 15.4).abs() < 1.0, "{with} {without}");
+}

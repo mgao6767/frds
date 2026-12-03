@@ -90,6 +90,10 @@ pub struct Planned {
     pub role: Role,
     /// Distinct values, as counted on a sample.
     pub distinct: usize,
+    /// Why the role was guessed: "type" (a date type), "id-name", "code-name", "time-name" (its name),
+    /// "few" (few values), "many" (text of many values), "distinct" (whole numbers nearly all different),
+    /// or "measure" (numbers of many values).
+    pub because: &'static str,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -240,17 +244,17 @@ pub fn roles(columns: &[Column], n: usize) -> Vec<Planned> {
         .map(|c| {
             let distinct = distinct_of(c, &rows);
             let finite = rows.len();
-            let role = if DATE_TYPE.is_match(&c.dtype) {
-                Role::Time
+            let (role, because) = if DATE_TYPE.is_match(&c.dtype) {
+                (Role::Time, "type")
             } else {
                 match &c.values {
                     Values::Texts(_) | Values::Codes(_) => {
                         if ID_NAME.is_match(&c.name) && !CODE_NAME.is_match(&c.name) {
-                            Role::Id
+                            (Role::Id, "id-name")
                         } else if distinct as f64 <= 60f64.max(finite as f64 * 0.02) || CODE_NAME.is_match(&c.name) {
-                            Role::Category
+                            (Role::Category, if CODE_NAME.is_match(&c.name) { "code-name" } else { "few" })
                         } else {
-                            Role::Text
+                            (Role::Text, "many")
                         }
                     }
                     Values::Numbers(v) => {
@@ -258,22 +262,22 @@ pub fn roles(columns: &[Column], n: usize) -> Vec<Planned> {
                         let usable = rows.iter().map(|&i| v[i]).filter(|x| x.is_finite() && !is_sentinel(*x));
                         let (lo, hi) = usable.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| (lo.min(x), hi.max(x)));
                         if whole && TIME_NAME.is_match(&c.name) && hi > lo {
-                            Role::Time
+                            (Role::Time, "time-name")
                         } else if whole && ID_NAME.is_match(&c.name) {
-                            Role::Id
+                            (Role::Id, "id-name")
                         } else if whole && CODE_NAME.is_match(&c.name) {
-                            Role::Code
+                            (Role::Code, "code-name")
                         } else if whole && distinct <= 12 && finite > 100 && !COUNT_NAME.is_match(&c.name) {
-                            Role::Code
+                            (Role::Code, "few")
                         } else if whole && distinct as f64 >= finite as f64 * 0.98 && finite > 100 && !AMOUNT_NAME.is_match(&c.name) {
-                            Role::Id
+                            (Role::Id, "distinct")
                         } else {
-                            Role::Measure
+                            (Role::Measure, "measure")
                         }
                     }
                 }
             };
-            Planned { name: c.name.clone(), dtype: c.dtype.clone(), role, distinct }
+            Planned { name: c.name.clone(), dtype: c.dtype.clone(), role, distinct, because }
         })
         .collect()
 }

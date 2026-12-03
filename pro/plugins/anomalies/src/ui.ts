@@ -3,7 +3,7 @@
 
 import { FIX_LANGUAGES, fixCode, fixLanguage, setFixLanguage } from "./fix.ts";
 import { VALUE_CUT, type Analysis, type Issue, type Observation, type Shape, type ValueFinding } from "./types.ts";
-import type { Settings, State } from "./session.ts";
+import { issueKey, type Settings, type State } from "./session.ts";
 import { times, type Words } from "./words.ts";
 import type { Say } from "./say.ts";
 
@@ -362,7 +362,8 @@ export const CSS = `
 .uv-page .uv-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; grid-column: 1 / -1; padding: 10px; background: var(--uv-card); border-radius: 8px; }
 .uv-page .uv-picks { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 .uv-page .uv-picks-note { grid-column: 1 / -1; margin-bottom: 4px; }
-.uv-page .uv-pick { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.uv-page .uv-pick { display: flex; gap: 6px; align-items: center; min-width: 0; flex-wrap: wrap; }
+.uv-page .uv-pick-why { flex-basis: 100%; padding-left: 22px; margin-top: -3px; font-size: 11px; color: var(--muted); }
 .uv-page .uv-pick-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .uv-page .uv-pick select { font-size: 12px; padding: 2px 4px; }
 .uv-page .uv-pick select.set { border-color: var(--accent); }
@@ -523,6 +524,20 @@ export function rulesText(rules: [string, string][], say: Say): string {
   return shown.join(", ") + (rules.length > 3 ? ` … (+${rules.length - 3})` : "");
 }
 
+/** What changed since the file was last checked the same way: new, gone, grown, and its rows. */
+export function sinceText(s: State, say: Say, locale: string): string | null {
+  const x = s.since;
+  if (!x || s.phase !== "done" || s.whole?.phase === "running") return null;
+  const n = (k: number) => num(k, locale);
+  const date = new Date(x.at).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
+  const parts: string[] = [];
+  if (x.fresh.length) parts.push(say.sinceNew(n(x.fresh.length)));
+  if (x.gone.length) parts.push(say.sinceGone(n(x.gone.length), [...new Set(x.gone.map((g) => (say.kinds[g.kind] ?? g.kind) + (g.column ? ` · ${g.column}` : "")))].slice(0, 4).join(", ")));
+  if (x.grew.length) parts.push(say.sinceGrew(n(x.grew.length)));
+  if (x.rows[0] !== x.rows[1]) parts.push(say.sinceRows(n(x.rows[0]), n(x.rows[1])));
+  return parts.length ? say.since(date, parts) : say.sameAsBefore(date);
+}
+
 /** Text in quotes, with spaces at either end made visible. */
 const quote = (x: string) => `“${x.replace(/^ +| +$/g, (m) => "␣".repeat(m.length))}”`;
 
@@ -583,23 +598,9 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
       return say.levelShift(col, t(p.from), times(Number(r.toPrecision(2)), locale), !!p.shift);
     }
     case "values": {
-      // Columns told together: named as one where the sentence is the same.
-      const together = p.columns as string[] | undefined;
-      const cols = together && together.length > 1 ? say.inColumns(n(together.length), list(together)) : col;
-      switch (p.reason) {
-        case "sign":
-          return say.valuesSign(n(i.count), col);
-        case "shift":
-          return say.valuesShift(n(i.count), cols, (p.ratios as [number, number][]).slice(0, 3).map(([r, k]) => (p.ratios.length > 1 ? `${times(r, locale)} (${n(k)})` : times(r, locale))).join(", "));
-        case "spike":
-          return say.valuesSpike(n(i.count), cols);
-        case "pair":
-          return say.valuesPair(n(i.count), col, vn(String(p.other)));
-        default: {
-          if (together && together.length > 1) return say.valuesFarTogether(n(i.count), n(together.length), list(together), g);
-          return say.valuesFar(n(i.count), col, g, s.columns.find((c) => c.name === raw)?.role === "time");
-        }
-      }
+      const said = valuesText(i, say, s, locale, col, g);
+      const mean = p.mean as [number, number] | undefined;
+      return mean ? `${said} ${say.meanMoves(col, v(Number(mean[0].toPrecision(3))), v(Number(mean[1].toPrecision(3))))}` : said;
     }
     case "rows":
       return say.rows(n(i.count), g);
@@ -613,6 +614,30 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
       return say.carriedForward(n(i.count), col, n(p.least), n(p.runs), n(p.longest), g && p.series ? n(p.series) : null, g, freq ?? "regular");
     case "zeros-lost": {
       return say.zerosLost(n(i.count), col, n(p.length), (p.examples as [string, string][]).map(([a, b]) => say.padded(quote(a), quote(b))).join(", "), p.both ? n(p.both) : null);
+    }
+  }
+}
+
+/** A finding about values, in words: by its reason. */
+function valuesText(i: Issue, say: Say, s: State, locale: string, col: string, g: string | null): string {
+  const n = (x: number) => num(x, locale);
+  const p = i.p as Record<string, any>;
+  const raw = i.column ?? "";
+  // Columns told together: named as one where the sentence is the same.
+  const together = p.columns as string[] | undefined;
+  const cols = together && together.length > 1 ? say.inColumns(n(together.length), list(together)) : col;
+  switch (p.reason) {
+    case "sign":
+      return say.valuesSign(n(i.count), col);
+    case "shift":
+      return say.valuesShift(n(i.count), cols, (p.ratios as [number, number][]).slice(0, 3).map(([r, k]) => (p.ratios.length > 1 ? `${times(r, locale)} (${n(k)})` : times(r, locale))).join(", "));
+    case "spike":
+      return say.valuesSpike(n(i.count), cols);
+    case "pair":
+      return say.valuesPair(n(i.count), col, vn(String(p.other)));
+    default: {
+      if (together && together.length > 1) return say.valuesFarTogether(n(i.count), n(together.length), list(together), g);
+      return say.valuesFar(n(i.count), col, g, s.columns.find((c) => c.name === raw)?.role === "time");
     }
   }
 }
@@ -726,6 +751,16 @@ export interface IssueListOptions {
   select?(i: Issue, index: number): void;
 }
 
+/** Beside an issue: new since the last check of the file, or how many it counted then where it has grown. */
+function sinceTag(i: Issue, o: IssueListOptions): HTMLElement | null {
+  const x = o.state.since;
+  if (!x || o.dismissed) return null;
+  const key = issueKey(i);
+  if (x.fresh.includes(key)) return h("span", { class: "uv-scope uv-new", title: o.say.newHint }, o.say.newTag);
+  const then = x.grew.find(([k]) => k === key);
+  return then && o.was?.(i) == null ? h("span", { class: "uv-scope" }, o.say.wasTag(num(then[1], o.locale))) : null;
+}
+
 /** A fix to paste, where the issue has a plain one: in the language last chosen, the others a click away. */
 function fixBlock(i: Issue, o: IssueListOptions, redraw: () => void): HTMLElement | null {
   const dtypeOf = (c: string) => o.state.columns.find((x) => x.name === c)?.dtype ?? "";
@@ -785,7 +820,12 @@ export function issueList(issues: Issue[], o: IssueListOptions): HTMLElement {
             },
           },
           h("span", { class: `uv-dot w${i.weight}` }),
-          h("span", { class: "uv-issue-text" }, issueText(i, o.say, o.state, o.locale), o.was?.(i) != null ? h("span", { class: "uv-scope" }, o.say.grewSince(o.was!(i)!)) : null, (i.p as { scope?: string }).scope === "sample" ? h("span", { class: "uv-scope", title: o.say.rowsReadHint }, o.say.rowsReadTag) : null),
+          h(
+            "span",
+            { class: "uv-issue-text" },
+            issueText(i, o.say, o.state, o.locale),
+            o.was?.(i) != null ? h("span", { class: "uv-scope" }, o.say.grewSince(o.was!(i)!)) : null,
+            sinceTag(i, o), (i.p as { scope?: string }).scope === "sample" ? h("span", { class: "uv-scope", title: o.say.rowsReadHint }, o.say.rowsReadTag) : null),
           h("span", { class: "go", "aria-hidden": "true" }, o.select ? "→" : isOpen ? "▾" : "▸"),
         );
         const tag = { "data-index": String(o.index ? o.index[k] : k), "data-kind": i.kind === "values" ? `values:${String((i.p as { reason: string }).reason)}` : i.kind, "data-column": i.column ?? "", "data-weight": String(i.weight) };
@@ -860,6 +900,8 @@ export const ISSUE_CSS = `
 .uv .uv-context { margin-top: 10px; }
 .uv-page .uv-remembered { grid-column: 1 / -1; }
 .uv .uv-dismiss { display: flex; gap: 10px; align-items: baseline; margin-top: 6px; }
+.uv .uv-scope.uv-new { color: var(--uv-ok); border-color: currentColor; }
+.uv .uv-since { color: var(--muted); line-height: 1.45; }
 .uv .uv-fix { margin-top: 8px; display: grid; gap: 6px; }
 .uv .uv-seg.small button { padding: 2px 9px; font-size: 12px; }
 .uv .uv-fix-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

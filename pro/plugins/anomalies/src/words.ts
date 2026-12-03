@@ -50,6 +50,8 @@ export interface Words {
   rolesNote: string;
   roleOf(column: string): string;
   roleNames: Record<"measure" | "code" | "category" | "time" | "id" | "text", string>;
+  /** Why a column's role was guessed, from what was seen of it. */
+  because(why: string, distinct: string): string;
   again: string;
   remembered: string;
   useGuesses: string;
@@ -192,6 +194,17 @@ const en: Words = {
   rolesNote: "What each column holds decides how it is checked. Change a guess that is wrong; identifiers are not checked.",
   roleOf: (c) => `What ${c} holds`,
   roleNames: { measure: "measurement", code: "coded answers", category: "category", time: "time", id: "identifier", text: "text" },
+  because: (why, k) =>
+    ({
+      type: "stored as a date or time",
+      "id-name": "its name reads as an identifier",
+      "code-name": "its name reads as a code",
+      "time-name": "whole numbers, named as a time",
+      few: `only ${k} different values`,
+      many: `text of ${k} or more different values`,
+      distinct: "whole numbers, nearly every one different",
+      measure: `numbers of ${k} or more different values`,
+    })[why] ?? "",
   again: "Check again",
   remembered: "These settings are the ones you chose for this file before.",
   useGuesses: "Use the guesses instead",
@@ -320,6 +333,17 @@ const zh: Words = {
   rolesNote: "每列的内容决定如何检查它。若推测有误请更改；标识列不做检查。",
   roleOf: (c) => `${c} 的内容`,
   roleNames: { measure: "测量值", code: "编码的回答", category: "类别", time: "时间", id: "标识", text: "文本" },
+  because: (why, k) =>
+    ({
+      type: "以日期或时间类型存储",
+      "id-name": "名称像标识",
+      "code-name": "名称像代码",
+      "time-name": "整数，名称像时间",
+      few: `仅有 ${k} 个不同的值`,
+      many: `至少 ${k} 个不同值的文本`,
+      distinct: "整数，几乎各不相同",
+      measure: `至少 ${k} 个不同值的数字`,
+    })[why] ?? "",
   again: "重新检查",
   remembered: "这些是您之前为此文件选择的设置。",
   useGuesses: "改用推断的设置",

@@ -279,7 +279,7 @@ pub fn value_issues(values: &[ValueFinding], times: &HashSet<String>) -> Vec<Iss
             Some(&column),
             fs.len(),
             fs.iter().take(50).map(|f| f.finding.row).collect(),
-            json!({ "reason": kind, "ratios": ratios, "other": other, "top": fs[0] }),
+            json!({ "reason": kind, "ratios": ratios, "other": other, "top": fs[0], "flagged": fs.iter().map(|f| f.finding.value).filter(|x| x.is_finite()).sum::<f64>() }),
         );
         if kind == "sign" {
             issue = issue.when(format!("{} < 0", q(&column)));
@@ -398,7 +398,9 @@ fn together(issues: Vec<Issue>, values: &[ValueFinding]) -> Vec<Issue> {
 }
 
 /// Everything, for the window: the analysis cut short, and issues counted on the full lists.
-pub fn finish(mut a: Analysis, column_issues: Vec<Issue>, times: &HashSet<String>) -> Examined {
+/// `sums`: each column's sum and count of finite values (codes for missing set aside), to tell
+/// how far an issue's values move the column's mean.
+pub fn finish(mut a: Analysis, column_issues: Vec<Issue>, times: &HashSet<String>, sums: &HashMap<String, (f64, usize)>) -> Examined {
     // Values held at a bound are told as that, not as values out of place too.
     let pairs: Vec<(String, f64)> = column_issues
         .iter()
@@ -414,7 +416,20 @@ pub fn finish(mut a: Analysis, column_issues: Vec<Issue>, times: &HashSet<String
         a.values_total -= before - a.values.len();
     }
     let mut issues = codes_together(column_issues);
-    issues.extend(value_issues(&a.values, times));
+    let mut values = value_issues(&a.values, times);
+    // What the values of one column's issue do to its mean: told where it moves by a twentieth or more.
+    for i in values.iter_mut().filter(|i| !i.p.contains_key("columns") && i.reason() != Some("pair") && !times.contains(i.column.as_deref().unwrap_or(""))) {
+        let (Some(&(sum, n)), Some(f)) = (sums.get(i.column.as_deref().unwrap_or("")), i.p.get("flagged").and_then(Value::as_f64)) else { continue };
+        if n <= i.count + 1 {
+            continue;
+        }
+        let with = sum / n as f64;
+        let without = (sum - f) / (n - i.count) as f64;
+        if (with - without).abs() >= 0.05 * without.abs().max(f64::MIN_POSITIVE) && with.is_finite() && without.is_finite() {
+            i.p.insert("mean".into(), json!([with, without]));
+        }
+    }
+    issues.extend(values);
     // Keys repeated only because whole rows are: the copies say it all.
     let keys_are_copies = match (&a.repeated_keys, &a.repeated_rows) {
         (Some(k), Some(r)) => k.rows == r.rows && k.examples == r.examples,
@@ -459,8 +474,13 @@ pub fn examine_all(d: &Data, plan: &Plan, s: &Settings) -> Examined {
     let calib = first.internal.calib.clone();
     let (rules, candidates) = (first.rules, first.candidates);
     let inputs: Vec<Input> = first.checked.iter().map(|(n, v)| Input { name: n, values: v }).collect();
+    let sums: HashMap<String, (f64, usize)> = first
+        .checked
+        .iter()
+        .map(|(n, v)| (n.clone(), v.iter().filter(|x| x.is_finite()).fold((0.0, 0), |(s, k), &x| (s + x, k + 1))))
+        .collect();
     let done = analyse_observations(first.internal, &inputs, &s.options);
-    let mut e = finish(done.a, first.issues, &times_of(plan));
+    let mut e = finish(done.a, first.issues, &times_of(plan), &sums);
     e.calib = calib;
     e.rules = rules;
     e.candidates = candidates;

@@ -81,6 +81,20 @@ export interface Say {
   next: Record<string, (column: string, value: string) => string>;
   copy: string;
   copied: string;
+  /** What an issue's values do to their column's mean. */
+  meanMoves(column: string, withThem: string, without: string): string;
+  /** What changed since the file was last checked the same way. */
+  since(date: string, parts: string[]): string;
+  sameAsBefore(date: string): string;
+  sinceNew(k: string): string;
+  sinceGone(k: string, what: string): string;
+  sinceGrew(k: string): string;
+  sinceRows(before: string, now: string): string;
+  newTag: string;
+  newHint: string;
+  wasTag(count: string): string;
+  /** Each kind of issue in a few words, for one no longer found. */
+  kinds: Record<string, string>;
   /** Before a fix to paste, in the language chosen. */
   fixIn: string;
   copyFix: string;
@@ -244,6 +258,39 @@ const en: Say = {
   },
   copy: "Copy condition",
   copied: "Copied",
+  meanMoves: (col, a, b) => `With them the mean of ${col} is ${a}; without, ${b}.`,
+  since: (d, parts) => `Since the last check, on ${d}: ${parts.join("; ")}.`,
+  sameAsBefore: (d) => `The same as the last check, on ${d}.`,
+  sinceNew: (k) => `${k} new`,
+  sinceGone: (k, what) => `${k} no longer found (${what})`,
+  sinceGrew: (k) => `${k} grown`,
+  sinceRows: (a, b) => `${a} rows then, ${b} now`,
+  newTag: "new",
+  newHint: "Not found when the file was last checked the same way.",
+  wasTag: (c) => `was ${c}`,
+  kinds: {
+    "missing-code": "a code for missing",
+    "at-bound": "values at a bound",
+    "off-scale": "answers off their scale",
+    "text-variants": "text written several ways",
+    misspelt: "misspellings",
+    "numbers-as-text": "numbers kept as text",
+    identical: "a column copying another",
+    constant: "a column with one value",
+    "placeholder-date": "placeholder dates",
+    "missing-stretch": "a stretch of missing values",
+    "mostly-missing": "a column mostly missing",
+    "thin-periods": "periods with few rows",
+    gaps: "periods missing",
+    "level-shift": "a change of level",
+    values: "values standing out",
+    rows: "rows not fitting",
+    "repeated-keys": "keys repeated",
+    "repeated-rows": "copied rows",
+    order: "an order broken",
+    "carried-forward": "values carried forward",
+    "zeros-lost": "codes that lost their zeros",
+  },
   fixIn: "Fix in",
   copyFix: "Copy fix",
   copySummary: "Copy summary",
@@ -368,6 +415,39 @@ const zh: Say = {
   },
   copy: "复制条件",
   copied: "已复制",
+  meanMoves: (col, a, b) => `含这些值时 ${col} 的均值为 ${a}；不含时为 ${b}。`,
+  since: (d, parts) => `与上次检查（${d}）相比：${parts.join("；")}。`,
+  sameAsBefore: (d) => `与上次检查（${d}）相同。`,
+  sinceNew: (k) => `新增 ${k} 项`,
+  sinceGone: (k, what) => `${k} 项不再出现（${what}）`,
+  sinceGrew: (k) => `${k} 项增多`,
+  sinceRows: (a, b) => `行数由 ${a} 变为 ${b}`,
+  newTag: "新",
+  newHint: "上次以相同方式检查此文件时未发现。",
+  wasTag: (c) => `原为 ${c}`,
+  kinds: {
+    "missing-code": "缺失值编码",
+    "at-bound": "停在边界的值",
+    "off-scale": "超出量表的回答",
+    "text-variants": "多种写法的文本",
+    misspelt: "拼写错误",
+    "numbers-as-text": "以文本存储的数字",
+    identical: "与其他列相同的列",
+    constant: "只有一个值的列",
+    "placeholder-date": "占位日期",
+    "missing-stretch": "连续缺失",
+    "mostly-missing": "大多缺失的列",
+    "thin-periods": "行数很少的时期",
+    gaps: "缺少的时期",
+    "level-shift": "水平变化",
+    values: "突出的值",
+    rows: "不符的行",
+    "repeated-keys": "重复的键",
+    "repeated-rows": "重复的行",
+    order: "被违反的大小关系",
+    "carried-forward": "沿用的值",
+    "zeros-lost": "丢失前导零的代码",
+  },
   fixIn: "修正代码",
   copyFix: "复制代码",
   copySummary: "复制摘要",

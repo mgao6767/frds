@@ -23,6 +23,30 @@ function limit(key: string, usual: number): number {
 interface Remembered {
   settings?: Settings;
   dismissed?: (Mark | string)[];
+  /** The last check finished of each kind (the rows read, every row): to tell what changed since. */
+  last?: { sample?: Snapshot; whole?: Snapshot };
+}
+
+/** What a finished check found, kept to compare the next one with. */
+export interface Snapshot {
+  at: number;
+  rows: number;
+  level: Level;
+  within: string[];
+  time: string | null;
+  issues: { key: string; kind: string; column: string | null; count: number }[];
+}
+
+/** What changed since the last check of the same kind, with the same settings. */
+export interface Since {
+  at: number;
+  rows: [number, number];
+  /** Issues not found last time, by key. */
+  fresh: string[];
+  /** Issues found last time and not now. */
+  gone: { kind: string; column: string | null; count: number }[];
+  /** Issues found both times that count more now: key, and the count then. */
+  grew: [string, number][];
 }
 
 const REMEMBERED = "frds.dataCheck.files";
@@ -137,6 +161,8 @@ export interface State {
   dismissed: Mark[];
   /** Whether the settings are the person's, kept for this file, rather than guessed. */
   remembered: boolean;
+  /** What changed since the file was last checked the same way, if it was. */
+  since: Since | null;
 }
 
 type Listener = (s: State) => void;
@@ -165,8 +191,43 @@ export class Session {
     return this.ctx.dataset.path.toLowerCase();
   }
 
+  /** The last checks of this file, as found when the session started: what each result is compared with. */
+  private previous: { sample?: Snapshot; whole?: Snapshot } = {};
+  /** The last checks finished, this session or before: kept for the next. */
+  private last: { sample?: Snapshot; whole?: Snapshot } = {};
+
   private save() {
-    remember(this.path, { settings: this.chosenByPerson ? this.state.settings : undefined, dismissed: this.state.dismissed });
+    remember(this.path, { settings: this.chosenByPerson ? this.state.settings : undefined, dismissed: this.state.dismissed, last: this.last });
+  }
+
+  /** A check finished: what changed since the same kind of check before, and this one kept for the next. */
+  private finished(analysis: Examined, kind: "sample" | "whole", rows: number) {
+    const { level, within, time } = this.state.settings;
+    const now: Snapshot = {
+      at: Date.now(),
+      rows,
+      level,
+      within,
+      time,
+      issues: analysis.issues.map((i) => ({ key: issueKey(i), kind: i.kind, column: i.column ?? null, count: i.count })),
+    };
+    const before = this.previous[kind];
+    const same = before && before.level === level && before.time === time && JSON.stringify(before.within) === JSON.stringify(within);
+    let since: Since | null = null;
+    if (same) {
+      const then = new Map(before.issues.map((i) => [i.key, i]));
+      const keys = new Set(now.issues.map((i) => i.key));
+      since = {
+        at: before.at,
+        rows: [before.rows, rows],
+        fresh: now.issues.filter((i) => !then.has(i.key)).map((i) => i.key),
+        gone: before.issues.filter((i) => !keys.has(i.key)).map(({ kind, column, count }) => ({ kind, column, count })),
+        grew: now.issues.filter((i) => (then.get(i.key)?.count ?? Infinity) < i.count).map((i) => [i.key, then.get(i.key)!.count] as [string, number]),
+      };
+    }
+    this.last = { ...this.last, [kind]: now };
+    this.set({ since });
+    this.save();
   }
 
   /** Whether the settings were changed by the person, rather than guessed: only those are remembered. */
@@ -202,6 +263,7 @@ export class Session {
       focus: null,
       dismissed: [],
       remembered: false,
+      since: null,
     };
     // What the person chose for this file before, and what they marked fine.
     const before = recall(this.path);
@@ -211,6 +273,8 @@ export class Session {
       this.chosenByPerson = true;
       this.state.remembered = true;
     }
+    this.previous = before.last ?? {};
+    this.last = { ...this.previous };
     // Marks kept before counts were: any count, any level.
     this.state.dismissed = (before.dismissed ?? []).map((m) => (typeof m === "string" ? { key: m, count: Number.MAX_SAFE_INTEGER, level: null } : m));
     this.start().catch((e) => this.fail(e));
@@ -320,6 +384,8 @@ export class Session {
         patch.wholeSeconds = total > rows && rows ? (this.wholeEstimate ?? ((this.readSeconds + seconds) * total) / rows) : null;
         this.sampleAnalysis = analysis;
         this.set(patch);
+        // Only rows read: a check of every row to follow is compared when it is done.
+        if (this.state.whole?.phase !== "running") this.finished(analysis, this.state.rows >= this.state.total ? "whole" : "sample", this.state.rows);
         return;
       }
       case "progress":
@@ -336,6 +402,7 @@ export class Session {
                 ...(e.shape && this.state.plan ? { plan: { ...this.state.plan, shape: e.shape as Plan["shape"] } } : {}),
               },
         );
+        this.finished(e.analysis as Examined, "whole", this.state.total);
         return;
       case "error": {
         const error = String(e.error);

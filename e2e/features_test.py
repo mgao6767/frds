@@ -712,6 +712,7 @@ def licence(app, demo, pro):
     long_issues = app.js(f"[...{body}.querySelectorAll('.uv-issue')].map(li => li.innerText)") or []
     c("finding what the sample did not read: each code for missing", any(x.startswith("3 values of -99 in staff") for x in long_issues))
     c("and the value in other units", any("in size" in x and "1,000×" in x for x in long_issues))
+    c("told with what it does to the column's mean", any("1,000×" in x and "With them the mean of size is" in x for x in long_issues))
 
     # Several series under each ticker: each value is compared with its own contract.
     tree_click(app, "contracts.csv", double=True)
@@ -752,8 +753,9 @@ def licence(app, demo, pro):
         tree_click(app, name, double=True)
         app.wait(f"!!{long_tab} && new RegExp({json.dumps(name.split('.')[0])}).test({body}?.querySelector('.data-title')?.innerText || '')", 30)
         app.js(f"{long_tab}.click()")
-        app.wait(f"{body}?.querySelectorAll('.uv-ask .uv-choice').length === 2", 30)
-        app.js(f"[...{body}.querySelectorAll('.uv-choice')].pop().click()")
+        # Asked first, unless the tab came back from before a reload and checked already.
+        app.wait(f"{body}?.querySelectorAll('.uv-ask .uv-choice').length === 2 || /of every row/.test({body}?.querySelector('.uv-status')?.innerText || '')", 30)
+        app.js(f"[...{body}.querySelectorAll('.uv-ask .uv-choice')].pop()?.click()")
         app.wait(f"/of every row/.test({body}?.querySelector('.uv-status')?.innerText || '')", 60)
         if shots:
             app.screenshot(os.path.join(shots, name.split(".")[0] + "-panel.png"))
@@ -788,6 +790,8 @@ def licence(app, demo, pro):
         app.screenshot(os.path.join(shots, "prices-panel.png"))
     app.js(f"{body}.querySelector('.uv-open').click()")
     c("the page says the two values may be swapped", app.wait(f"/swapped/.test({page}?.innerText || '')", 20))
+    app.js(f"[...{page}.querySelectorAll('.uv-controls button.uv-link')].find(b => b.innerText === 'Choose…')?.click()")
+    c("choosing columns, each column's role says why it was guessed", app.wait(f"[...{page}.querySelectorAll('.uv-pick-why')].some(e => /stored as a date/.test(e.innerText)) && [...{page}.querySelectorAll('.uv-pick-why')].some(e => /different values/.test(e.innerText))", 10))
     app.js(f"[...{page}.querySelectorAll('.uv-issue')].find(li => /leading zeros/.test(li.innerText))?.querySelector('.uv-issue-head')?.click()")
     c("and what to do about lost zeros", app.wait(f"/Pad .?firm.? with zeros/.test({page}.innerText)", 10))
     fix = f"[...{page}.querySelectorAll('.uv-issue')].find(li => /leading zeros/.test(li.innerText))?.querySelector('.uv-fix-code')?.innerText || ''"
@@ -837,6 +841,11 @@ def licence(app, demo, pro):
     c("a remembered column the file no longer has does not stop the check", app.wait(f"/of every row/.test({body}.querySelector('.uv-status')?.innerText || '') && !/Could not/.test({body}.innerText)", 30))
     found = every_row("table_copies.csv")
     c("an issue marked fine that has grown is shown again, saying so", any(x.startswith("4 rows are exact copies") for x in found) and app.js(f"[...{body}.querySelectorAll('.uv-issue')].some(li => /more than the 1 marked fine/.test(li.innerText))"))
+    every_row("prices.parquet")
+    # The tab came back from before the reload with the rows read only: every row, as last time.
+    app.js(f"{body}.querySelector('.uv-whole button')?.click()")
+    app.wait(f"/of every row/.test({body}?.querySelector('.uv-status')?.innerText || '')", 60)
+    c("a file checked again the same way says nothing changed since the last check", app.wait(f"/The same as the last check, on/.test({body}?.innerText || '')", 20) and not app.js(f"!!{body}.querySelector('.uv-new')"))
 
     invoke(app, "remove_licence")
     p = anomalies()

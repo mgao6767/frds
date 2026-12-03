@@ -12,6 +12,7 @@ import {
   copyText,
   issueText,
   fineText,
+  sinceText,
   format,
   groupName,
   h,
@@ -102,12 +103,13 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
     const a = st.analysis;
     const lines = describe(st, say, ctx.locale);
     const fine = fineText(st, say);
+    const since = sinceText(st, say, ctx.locale);
     const out: Node[] = [
       h(
         "div",
         { class: "uv-top" },
         h("h1", null, w.title, h("span", { class: "uv-muted" }, ctx.dataset.name)),
-        lines.length ? h("div", { class: "uv-summary" }, h("div", { class: "lead" }, lines[0]), lines.length > 1 ? h("div", { class: "more" }, lines.slice(1).join(" ")) : null, fine ? h("div", { class: "uv-fine" }, fine) : null) : null,
+        lines.length ? h("div", { class: "uv-summary" }, h("div", { class: "lead" }, lines[0]), lines.length > 1 ? h("div", { class: "more" }, lines.slice(1).join(" ")) : null, fine ? h("div", { class: "uv-fine" }, fine) : null, since ? h("div", { class: "uv-since" }, since) : null) : null,
         h(
           "div",
           { class: "uv-status-line" },
@@ -350,6 +352,11 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
                   },
                   ROLES.map((r) => h("option", { value: r, selected: r === roleOf(c) }, w.roleNames[r])),
                 ),
+                // Why the role was guessed: unless the person set it.
+                (() => {
+                  const p = set.roles[c.name] ? null : st.plan?.roles.find((r) => r.name === c.name);
+                  return p?.because ? h("span", { class: "uv-pick-why" }, w.because(p.because, p.distinct.toLocaleString(ctx.locale))) : null;
+                })(),
               ),
             ),
           )

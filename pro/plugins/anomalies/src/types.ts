@@ -15,6 +15,8 @@ export interface Planned {
   role: Role;
   /** Distinct values, as counted on a sample. */
   distinct: number;
+  /** Why the role was guessed. */
+  because?: "type" | "id-name" | "code-name" | "time-name" | "few" | "many" | "distinct" | "measure";
 }
 
 export interface Shape {
