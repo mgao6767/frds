@@ -38,7 +38,7 @@ fn doi_re() -> &'static Regex {
 /// or PDFDocEncoding (close enough to Latin-1).
 fn pdf_text(b: &[u8]) -> String {
     let s = if let Some(rest) = b.strip_prefix(&[0xFE, 0xFF]) {
-        let units: Vec<u16> = rest.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = rest.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
         String::from_utf16_lossy(&units)
     } else if let Some(rest) = b.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
         String::from_utf8_lossy(rest).into_owned()
@@ -104,7 +104,7 @@ fn year_of(s: &str) -> Option<i32> {
 
 /// Lines of text on a page, split where the content moves to a new line.
 fn first_page_lines(doc: &Document, page: lopdf::ObjectId) -> Vec<String> {
-    let Ok(content) = doc.get_page_content(page) else { return Vec::new() };
+    let content = doc.get_page_content(page);
     let Ok(ops) = lopdf::content::Content::decode(&content) else { return Vec::new() };
     let mut lines = Vec::new();
     let mut cur = String::new();

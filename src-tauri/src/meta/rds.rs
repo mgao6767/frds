@@ -283,7 +283,7 @@ impl<R: Read> Parser<R> {
         let big = self.big;
         Ok(self
             .buf
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .map(|c| {
                 let b = [c[0], c[1], c[2], c[3]];
                 if big { i32::from_be_bytes(b) } else { i32::from_le_bytes(b) }
@@ -296,7 +296,7 @@ impl<R: Read> Parser<R> {
         let big = self.big;
         Ok(self
             .buf
-            .chunks_exact(8)
+            .as_chunks::<8>().0.iter()
             .map(|c| {
                 let b = [c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]];
                 if big { f64::from_be_bytes(b) } else { f64::from_le_bytes(b) }
@@ -455,7 +455,7 @@ impl<R: Read> Parser<R> {
                 let n = self.length()?;
                 if self.keep {
                     let v = self.reals(n * 2)?;
-                    RObj::Cplx(v.chunks_exact(2).map(|c| (c[0], c[1])).collect(), Vec::new())
+                    RObj::Cplx(v.as_chunks::<2>().0.iter().map(|c| (c[0], c[1])).collect(), Vec::new())
                 } else {
                     self.skip(n as u64 * 16)?;
                     RObj::Skipped(ty, n, Vec::new())

@@ -577,7 +577,7 @@ fn scan(path: &Path, h: &Header, start: Resume, m: &Marks<Resume>) -> Result<u64
             }
         }
         row += 1;
-        if row % STEP == 0 {
+        if row.is_multiple_of(STEP) {
             pending.push(Resume { row, pos: slots.r.inner.pos, commands: slots.commands, used: slots.used });
             if pending.len() == 256 {
                 m.push(pending.drain(..));

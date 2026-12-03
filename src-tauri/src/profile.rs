@@ -216,7 +216,7 @@ impl Sink for Summary<'_> {
 
     fn row(&mut self, values: &[Value]) -> Result<()> {
         self.rows += 1;
-        if self.rows % 16_384 == 0 && (self.stop)() {
+        if self.rows.is_multiple_of(16_384) && (self.stop)() {
             return Err(Error::Other("Interrupted".into()));
         }
         for (c, v) in self.cols.iter_mut().zip(values) {
@@ -271,12 +271,12 @@ fn mix(mut x: u64) -> u64 {
 
 fn hash_bytes(b: &[u8]) -> u64 {
     let mut h = b.len() as u64;
-    let mut chunks = b.chunks_exact(8);
-    for c in &mut chunks {
-        h = (h.rotate_left(5) ^ u64::from_le_bytes(c.try_into().unwrap())).wrapping_mul(0x517c_c1b7_2722_0a95);
+    let (chunks, rest) = b.as_chunks::<8>();
+    for c in chunks {
+        h = (h.rotate_left(5) ^ u64::from_le_bytes(*c)).wrapping_mul(0x517c_c1b7_2722_0a95);
     }
     let mut last = [0u8; 8];
-    last[..chunks.remainder().len()].copy_from_slice(chunks.remainder());
+    last[..rest.len()].copy_from_slice(rest);
     h = (h.rotate_left(5) ^ u64::from_le_bytes(last)).wrapping_mul(0x517c_c1b7_2722_0a95);
     mix(h)
 }
@@ -352,7 +352,7 @@ impl Col {
         if x > self.max {
             self.max = x;
         }
-        if self.n % self.k == 0 {
+        if self.n.is_multiple_of(self.k) {
             self.sample.push(x);
             if self.sample.len() >= 2 * self.target {
                 let mut i = 0;
