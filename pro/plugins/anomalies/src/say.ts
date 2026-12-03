@@ -81,7 +81,18 @@ const freqZh: Record<Frequency, [string, string]> = {
 };
 const s = (k: string) => (k === "1" ? "" : "s");
 /** A column's name as a plural noun ("permnos", "companies"), for the things it identifies. */
-const pl = (name: string, k = "2") => (k === "1" || /s$/i.test(name) ? name : /(x|z|ch|sh)$/i.test(name) ? `${name}es` : /[^aeiou]y$/i.test(name) ? `${name.slice(0, -1)}ies` : /[a-z]$/i.test(name) ? `${name}s` : name);
+/**
+ * A column's name as a plural noun, for the things it identifies: a marked
+ * name (shown as code) takes an "s" after it ("permno" + "s") unless its last
+ * letter makes that awkward, when it is left as it is.
+ */
+const pl = (name: string, k = "2") => {
+  if (k === "1") return name;
+  const m = /^\uE000(.*)\uE001$/.exec(name);
+  const raw = m ? m[1] : name;
+  if (/(s|x|z|y)$/i.test(raw) || !/[a-z]$/i.test(raw)) return name;
+  return `${name}s`;
+};
 const is = (k: string) => (k === "1" ? "is" : "are");
 
 const en: Say = {

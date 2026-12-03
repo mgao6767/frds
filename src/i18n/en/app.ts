@@ -54,6 +54,7 @@ export const app = {
 
   // About
   "app.about.edition": "Lite",
+  "app.about.editionPro": "Pro",
   "app.about.purpose": "frds is a desktop app for finding your way around research projects: browse datasets, code and papers, search across them, and see which scripts read and write which files.",
   "app.about.licence": "frds Lite is free and open source under the MIT licence, and is provided as is, without warranty.",
   "app.about.close": "Close",

@@ -56,7 +56,7 @@ export const data = {
 
   // The scripts that mention a variable.
   "data.lookingInScripts": "Looking in scripts…",
-  "data.noScriptMentions": (name: string) => `No script mentions ${name}.`,
+  "data.noScriptMentions": (name: string): ReactNode => <>No script mentions <code className="var-name">{name}</code>.</>,
   "data.mentionedIn": (n: number) => `Mentioned in ${n} script${n === 1 ? "" : "s"}`,
   "data.showInLineage": "Show in lineage",
   /** A badge on a line that makes the variable: the code is `creates` or `changes`. */

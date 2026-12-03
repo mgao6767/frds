@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
+import { useEdition } from "./shell/edition";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import * as api from "./api";
@@ -118,12 +119,14 @@ export default function App() {
     notifyThemeChanged();
   }, [settings]);
 
-  // The version is always in the title, with the open project.
+  // The version is always in the title, with the open project, and "Pro" with a licence.
+  const edition = useEdition();
   useEffect(() => {
-    const title = project ? `${project.name} — frds ${version}` : `frds ${version}`; // i18n-ignore
+    const shown = edition === "pro" ? `${version} ${t("app.about.editionPro")}` : version;
+    const title = project ? `${project.name} — frds ${shown}` : `frds ${shown}`; // i18n-ignore
     document.title = title;
     getCurrentWindow().setTitle(title).catch(() => {});
-  }, [project, version]);
+  }, [project, version, edition]);
 
   // --- Projects --------------------------------------------------------------
 

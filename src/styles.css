@@ -494,6 +494,18 @@ code {
   font-family: ui-monospace, "SF Mono", Consolas, monospace;
 }
 
+/* A variable's name in a sentence, set apart from the words around it. */
+code.var-name {
+  font-size: 0.92em;
+  padding: 0 0.3em;
+  border-radius: 3px;
+  background: var(--bg-hover);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
 .banner {
   padding: 6px 12px;
   background: var(--bg-hover);

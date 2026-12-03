@@ -43,7 +43,7 @@ export const data: Translation<typeof en> = {
   "data.emptyValue": "（空）",
 
   "data.lookingInScripts": "正在脚本中查找…",
-  "data.noScriptMentions": (name) => `没有脚本提到 ${name}。`,
+  "data.noScriptMentions": (name) => <>没有脚本提到 <code className="var-name">{name}</code>。</>,
   "data.mentionedIn": (n) => `在 ${n} 个脚本中提到`,
   "data.showInLineage": "在数据血缘中显示",
   "data.sets": (sets) => SETS[sets],

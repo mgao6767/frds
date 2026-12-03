@@ -11,8 +11,8 @@ export const lineage: Translation<typeof en> = {
   "lineage.role.sets": (lines) => `在第 ${lines} 行设置`,
   "lineage.role.changes": (lines) => `在第 ${lines} 行修改`,
   "lineage.role.uses": (n) => `在 ${n} 行中使用`,
-  "lineage.role.has": (name) => `含有 ${name}`,
-  "lineage.role.passes": (name) => `传递 ${name}，但未直接引用`,
+  "lineage.role.has": (name) => <>含有 <code className="var-name">{name}</code></>,
+  "lineage.role.passes": (name) => <>传递 <code className="var-name">{name}</code>，但未直接引用</>,
   "lineage.dup.sameFile": "变量、行数和文件大小都相同，可能是同一份数据保存了两次",
   "lineage.dup.sameShape": "变量和行数相同",
   "lineage.dup.sameLabel": (label) => `标签相同：“${label}”`,
@@ -22,13 +22,13 @@ export const lineage: Translation<typeof en> = {
   "lineage.how": (how) => HOW[how],
   "lineage.focusPlaceholder": "聚焦于某个文件或列…",
   "lineage.building": "正在构建项目关系图…",
-  "lineage.columnTitle": (name) => `列 ${name}`,
+  "lineage.columnTitle": (name) => <>列 <code className="var-name">{name}</code></>,
   "lineage.wholeProject": "整个项目",
   "lineage.wholeProjectHint": "显示项目中的所有链接",
   "lineage.steps": "步数",
   "lineage.stepsAll": "全部",
-  "lineage.following": (name) => `正在追踪 ${name}…`,
-  "lineage.columnNowhere": (name) => `项目中没有含有 ${name} 的数据集或脚本。`,
+  "lineage.following": (name) => <>正在追踪 <code className="var-name">{name}</code>…</>,
+  "lineage.columnNowhere": (name) => <>项目中没有含有 <code className="var-name">{name}</code> 的数据集或脚本。</>,
   "lineage.noLinks": "此项目中还没有脚本或数据集。数据血缘会绘制 Stata、Python、R、SQL 和 notebook 文件以及它们读写的数据。",
   "lineage.columnNote":
     "按名称匹配，不区分大小写；重命名后视为新名称。虚线链接经过的脚本从未引用该列，可能会丢弃它。",
@@ -54,7 +54,7 @@ export const lineage: Translation<typeof en> = {
   "lineage.sameVariable": "同一变量，不同名称",
   "lineage.nameIn": (name, path) => (
     <>
-      {path} 中的 <strong>{name}</strong>
+      {path} 中的 <code className="var-name">{name}</code>
     </>
   ),
 };

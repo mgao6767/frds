@@ -1,5 +1,6 @@
 import { formatDate, Project } from "../api";
 import { t } from "../i18n";
+import { useEdition } from "./edition";
 
 interface Props {
   version: string;
@@ -12,10 +13,11 @@ interface Props {
 
 /** The first screen: recent projects, or how to start one. */
 export default function Welcome({ version, projects, onOpen, onNew, onDelete, notices }: Props) {
+  const edition = useEdition();
   return (
     <div className="welcome">
       <h1>
-        frds <span className="muted version">{version}</span>{/* i18n-ignore: the product name */}
+        frds <span className="muted version">{version}{edition === "pro" ? ` ${t("app.about.editionPro")}` : ""}</span>{/* i18n-ignore: the product name */}
       </h1>
       <p>{t("app.welcome.tagline")}</p>
       {notices.map((n) => (

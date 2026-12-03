@@ -5,6 +5,7 @@ import { errorMessage, Settings } from "../api";
 import { LANGUAGE_NAMES, Locale, t } from "../i18n";
 import { pluginList, PluginInfo } from "../plugins/host";
 import PathVariables from "./PathVariables";
+import { licenceChanged, useEdition } from "./edition";
 
 interface Props {
   settings: Settings;
@@ -58,6 +59,7 @@ function Pro({ onChange }: { onChange: () => void }) {
       setKey("");
       setChanged(true);
       await refresh();
+      licenceChanged();
       onChange();
     } catch (e) {
       setError(errorMessage(e));
@@ -215,6 +217,7 @@ function Plugins() {
 
 export default function SettingsView({ settings, onChange, version, section }: Props) {
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => onChange({ ...settings, [key]: value });
+  const edition = useEdition();
   const [skip, setSkip] = useState(settings.skipFolders.join(", "));
   const [pluginsShown, setPluginsShown] = useState(0);
   useEffect(() => setSkip(settings.skipFolders.join(", ")), [settings.skipFolders]);
@@ -407,7 +410,7 @@ export default function SettingsView({ settings, onChange, version, section }: P
       <section className="settings-section" id="about">
         <h2>{t("settings.about")}</h2>
         <p>
-          <strong>frds</strong> {t("app.about.edition")} {version}{/* i18n-ignore: the app name */}
+          <strong>frds</strong> {t(edition === "pro" ? "app.about.editionPro" : "app.about.edition")} {version}{/* i18n-ignore: the app name */}
         </p>
         <p>{t("app.about.purpose")}</p>
         <p className="muted">{t("app.about.licence")}</p>

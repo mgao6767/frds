@@ -52,6 +52,7 @@ export const app: Translation<typeof en> = {
   "app.welcome.about": "一个项目可以包含多个文件夹，例如代码在一个磁盘上、数据在另一个磁盘上。",
 
   "app.about.edition": "Lite",
+  "app.about.editionPro": "Pro",
   "app.about.purpose": "frds 是一款帮助你理清研究项目的桌面应用：浏览数据集、代码和论文，在其中搜索，并查看哪些脚本读取和写入哪些文件。",
   "app.about.licence": "frds Lite 免费开源，采用 MIT 许可证，按“原样”提供，不附带任何担保。",
   "app.about.close": "关闭",

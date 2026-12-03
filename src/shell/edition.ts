@@ -1,0 +1,39 @@
+// Which edition is running: frds Pro with a licence key, frds Lite without.
+// Shown beside the version (title bar, About, Settings, the welcome screen),
+// and kept up to date when a key is entered or removed in Settings.
+
+import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useState } from "react";
+
+export type Edition = "lite" | "pro";
+
+const CHANGED = "frds:licence-changed";
+
+async function current(): Promise<Edition> {
+  try {
+    const s = await invoke<{ licence: unknown | null }>("licence_status");
+    return s.licence ? "pro" : "lite";
+  } catch {
+    return "lite";
+  }
+}
+
+/** Tell the window the licence changed, so the edition shown follows. */
+export function licenceChanged() {
+  window.dispatchEvent(new Event(CHANGED));
+}
+
+export function useEdition(): Edition {
+  const [edition, setEdition] = useState<Edition>("lite");
+  useEffect(() => {
+    let live = true;
+    const read = () => current().then((e) => live && setEdition(e));
+    read();
+    window.addEventListener(CHANGED, read);
+    return () => {
+      live = false;
+      window.removeEventListener(CHANGED, read);
+    };
+  }, []);
+  return edition;
+}

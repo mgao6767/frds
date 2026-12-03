@@ -614,7 +614,7 @@ def licence(app, demo, pro):
     issue = f"[...{page}.querySelectorAll('.uv-issue')].find(li => /-99 in staff/.test(li.innerText))"
     c("a code for missing is one issue", app.wait(f"!!{issue}", 10))
     app.js(f"{issue}.querySelector('.uv-issue-head').click()")
-    c("which unfolds into what to do and a condition", app.wait(f"/set it to missing/.test({issue}.innerText) && {issue}.querySelector('code')?.innerText === '\"staff\" = -99'", 10))
+    c("which unfolds into what to do and a condition", app.wait(f"/set it to missing/.test({issue}.innerText) && {issue}.querySelector('code.uv-condition')?.innerText === '\"staff\" = -99'", 10))
     app.js(f"[...{issue}.querySelectorAll('button')].find(b => b.innerText === 'Show these rows').click()")
     c("and shows just those rows in the grid", app.wait(f"/5 of 400/.test({body}?.querySelector('.data-title')?.innerText || '')", 30) and active_tab(app) == "outliers.csv")
     app.js(f"[...{body}.querySelectorAll('.filter-bar button')].find(b => b.innerText === 'Clear').click()")

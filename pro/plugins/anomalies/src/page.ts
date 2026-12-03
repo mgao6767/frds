@@ -23,6 +23,8 @@ import {
   usualText,
   valueStrength,
   type Filter,
+  vn,
+  vns,
 } from "./ui.ts";
 import { words } from "./words.ts";
 import { say as sayFor } from "./say.ts";
@@ -149,7 +151,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
     const same = (x: string[], y: string[]) => x.length === y.length && x.every((v, i) => v === y[i]);
     const mode = set.within.length === 0 && !custom ? "all" : same(set.within, guessed) && guessed.length && !custom ? "guessed" : "custom";
     const choices: { value: string; label: string; title?: string }[] = [{ value: "all", label: w.allRows }];
-    if (guessed.length) choices.push({ value: "guessed", label: w.sameAs(guessed) });
+    if (guessed.length) choices.push({ value: "guessed", label: w.sameAs(guessed.map(vn)) });
     choices.push({ value: "custom", label: w.custom, title: w.chooseKey });
     const compare = segmented(choices, mode, (v) => {
       custom = v === "custom";
@@ -285,7 +287,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
       { class: "uv-stats" },
       stat("values", a.valuesTotal, w.values, w.valuesSub(cols)),
       stat("observations", a.observations ? a.observations.length : null, w.observations, w.observationsSub(a.forestRows || a.rows, a.rows)),
-      stat("repeats", a.repeatedKeys ? a.repeatedKeys.sets : "skipped", w.repeatedKeys, a.repeatedKeys ? w.repeatedKeysSub(a.repeatedKeys.key) : w.repeatedKeysNone),
+      stat("repeats", a.repeatedKeys ? a.repeatedKeys.sets : "skipped", w.repeatedKeys, a.repeatedKeys ? w.repeatedKeysSub(a.repeatedKeys.key.map(vn)) : w.repeatedKeysNone),
       stat("repeats", a.repeatedRows ? a.repeatedRows.rows : "skipped", w.repeatedRows, a.repeatedRows ? w.repeatedRowsSub : w.repeatedRowsSkipped),
     );
   };
@@ -347,7 +349,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
     const g = grouped(st);
     const values = a.values.filter((f) => matches(f, filter));
     const active = filter.column || filter.group !== undefined || filter.kind;
-    const filterLabel = [filter.column, filter.group !== undefined ? a.groupLabels[filter.group] : null, filter.kind].filter(Boolean).join(" · ");
+    const filterLabel = [filter.column ? vn(filter.column) : null, filter.group !== undefined ? a.groupLabels[filter.group] : null, filter.kind].filter(Boolean).join(" · ");
     const tabButton = (t: Tab, label: string, n: number | null) =>
       h("button", { type: "button", role: "tab", "aria-selected": String(tab === t), class: tab === t ? "on" : "", onclick: () => ((tab = t), (shown = PAGE), again()) }, `${label} ${n === null ? "" : n.toLocaleString(ctx.locale)}`);
     const repeats = (a.repeatedKeys?.sets ?? 0) + (a.repeatedRows?.sets ?? 0);
@@ -389,7 +391,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
               { title: w.showHint, tabIndex: 0, onclick: () => ctx.showCell(f.row, f.column), onkeydown: (e: KeyboardEvent) => e.key === "Enter" && ctx.showCell(f.row, f.column) },
               h("td", { class: "row" }, (f.row + 1).toLocaleString(ctx.locale)),
               h("td", null, strengthTag(valueStrength(f), w)),
-              h("td", null, f.column),
+              h("td", null, vn(f.column)),
               h("td", { class: "mono" }, fmt(f.value, f.column)),
               h("td", { class: "mono" }, usualText(f, dtypes.get(f.column) ?? "", ctx.locale)),
               h("td", { class: "why" }, shortReason(f, w, g, dtypes.get(f.column) ?? "")),
@@ -424,12 +426,12 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
               h("td", { class: "row" }, (o.row + 1).toLocaleString(ctx.locale)),
               h("td", null, strengthTag(o.strength, w)),
               g ? h("td", { class: "mono" }, o.group >= 0 ? (a.groupLabels[o.group] ?? "") : "—") : null,
-              h("td", null, h("div", { class: "uv-cells" }, o.cells.slice(0, 6).map((c) => h("span", null, `${c.column} = ${fmt(c.value, c.column)}`)))),
+              h("td", null, h("div", { class: "uv-cells" }, o.cells.slice(0, 6).map((c) => h("span", null, `${vn(c.column)} = ${fmt(c.value, c.column)}`)))),
               h(
                 "td",
                 { class: "why" },
                 o.cells.length >= 2 ? h("div", null, w.unlike(o.cells.length, g)) : null,
-                o.because.length ? h("div", null, w.forest(o.because.map((b) => [b.column, b.share] as [string, number]))) : null,
+                o.because.length ? h("div", null, w.forest(o.because.map((b) => [vn(b.column), b.share] as [string, number]))) : null,
                 o.because.length ? h("div", { class: "uv-shares" }, o.because.map((b) => h("span", { style: { width: `${b.share * 100}%` }, title: b.column }))) : null,
               ),
             );
@@ -461,7 +463,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
           : h("div", { class: "uv-muted" }, w.noneHere),
       );
     const out: Node[] = [];
-    if (a.repeatedKeys) out.push(block(w.sameKey(a.repeatedKeys.key.join(" + ")), a.repeatedKeys.examples, a.repeatedKeys.sets, a.repeatedKeys.key[a.repeatedKeys.key.length - 1]));
+    if (a.repeatedKeys) out.push(block(w.sameKey(vns(a.repeatedKeys.key)), a.repeatedKeys.examples, a.repeatedKeys.sets, a.repeatedKeys.key[a.repeatedKeys.key.length - 1]));
     else out.push(h("div", { class: "uv-empty" }, w.repeatedKeysNone));
     if (a.repeatedRows) out.push(block(w.sameRow, a.repeatedRows.examples, a.repeatedRows.sets));
     return h("div", null, out);

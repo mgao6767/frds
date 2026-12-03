@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Background, Controls, Edge, FitViewOptions, MarkerType, Node, ReactFlow, useNodesInitialized, useReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import {
@@ -136,7 +136,7 @@ function reach(g: ProjectGraph, start: string, forward: boolean, steps = 0): Set
 }
 
 /** What a file does with the column in focus: "sets at 3 · uses on 2 lines". */
-function describeRole(r: ColumnRole, name: string): string {
+function describeRole(r: ColumnRole, name: string): ReactNode {
   if (r.has) return t("lineage.role.has", name);
   if (r.passes) return t("lineage.role.passes", name);
   const parts: string[] = [];

@@ -3,7 +3,7 @@
 
 import type { DatasetContext, ViewerHandle } from "../../../../src/plugins/types.ts";
 import { session, type State } from "./session.ts";
-import { CSS, ISSUE_CSS, describe, fineText, format, groupName, h, issueList, observationWhat, reasonText, statusText, strengthTag, valueStrength } from "./ui.ts";
+import { CSS, ISSUE_CSS, describe, fineText, format, groupName, h, issueList, observationWhat, reasonText, statusText, strengthTag, valueStrength, vn } from "./ui.ts";
 import { say as sayFor } from "./say.ts";
 import { words } from "./words.ts";
 
@@ -44,8 +44,8 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
     const guessed = st.guessed.within;
     const current = set.within.join("\u0001");
     const options: [string, string][] = [["", w.allRows]];
-    if (guessed.length) options.push([guessed.join("\u0001"), w.sameAs(guessed)]);
-    if (set.within.length && current !== guessed.join("\u0001")) options.push([current, w.sameAs(set.within)]);
+    if (guessed.length) options.push([guessed.join("\u0001"), w.sameAs(guessed.map(vn))]);
+    if (set.within.length && current !== guessed.join("\u0001")) options.push([current, w.sameAs(set.within.map(vn))]);
     head.append(
       h(
         "label",
@@ -98,7 +98,7 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
             return h(
               "li",
               { tabIndex: 0, title: w.showHint, onclick: go, onkeydown: (e: KeyboardEvent) => e.key === "Enter" && go() },
-              h("div", { class: "top" }, strengthTag(valueStrength(f), w), h("span", { class: "what" }, `${f.column} = ${format(f.value, dtype, ctx.locale)}`), h("span", { class: "where" }, w.rowN(f.row + 1))),
+              h("div", { class: "top" }, strengthTag(valueStrength(f), w), h("span", { class: "what" }, `${vn(f.column)} = ${format(f.value, dtype, ctx.locale)}`), h("span", { class: "where" }, w.rowN(f.row + 1))),
               h("div", { class: "why" }, reasonText(f, w, g, dtype, ctx.locale)),
             );
           }),
@@ -117,7 +117,7 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
               "li",
               { tabIndex: 0, title: w.showHint, onclick: go, onkeydown: (e: KeyboardEvent) => e.key === "Enter" && go() },
               h("div", { class: "top" }, strengthTag(o.strength, w), h("span", { class: "what" }, observationWhat(o, dtypes, ctx.locale)), h("span", { class: "where" }, w.rowN(o.row + 1))),
-              h("div", { class: "why" }, o.because.length ? w.forest(o.because.map((b) => [b.column, b.share] as [string, number])) : w.unlike(o.cells.length, g)),
+              h("div", { class: "why" }, o.because.length ? w.forest(o.because.map((b) => [vn(b.column), b.share] as [string, number])) : w.unlike(o.cells.length, g)),
             );
           }),
         ),

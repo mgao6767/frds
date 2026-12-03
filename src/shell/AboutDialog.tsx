@@ -1,9 +1,11 @@
 import { useEffect, useRef } from "react";
 import { t } from "../i18n";
+import { useEdition } from "./edition";
 import icon from "../../src-tauri/icons/128x128.png";
 
 /** What frds is for, its version and licence, in a dialog over the window. */
 export default function AboutDialog({ version, onClose }: { version: string; onClose: () => void }) {
+  const edition = useEdition();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = dialog.current;
@@ -22,7 +24,7 @@ export default function AboutDialog({ version, onClose }: { version: string; onC
       <div className="about-body">
         <img className="about-icon" src={icon} alt="" />
         <h2>
-          frds <span className="muted">{t("app.about.edition")} {version}</span>{/* i18n-ignore: the product name */}
+          frds <span className="muted">{t(edition === "pro" ? "app.about.editionPro" : "app.about.edition")} {version}</span>{/* i18n-ignore: the product name */}
         </h2>
         <p>{t("app.about.purpose")}</p>
         <p className="muted">{t("app.about.licence")}</p>

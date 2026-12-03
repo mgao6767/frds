@@ -11,6 +11,47 @@ import type { Say } from "./say.ts";
 
 type Child = Node | string | null | undefined | false;
 
+// A column's name in a sentence is marked, and shown set apart from the
+// words around it (`permno`). Marks are characters of Unicode's private use
+// area, which no column name or word holds.
+const OPEN = "\uE000";
+const CLOSE = "\uE001";
+const MARKED = /\uE000([^\uE001]*)\uE001/g;
+
+/** A column's name, marked to be shown as one in a sentence. */
+export function vn(name: string): string {
+  return `${OPEN}${name}${CLOSE}`;
+}
+
+/** Several columns' names, each marked, joined as a key is ("permno + date"). */
+export function vns(names: string[], by = " + "): string {
+  return names.map(vn).join(by);
+}
+
+/** Text with marked names as plain text: for tooltips, options and copies. */
+export function plain(text: string): string {
+  return text.replace(MARKED, "$1");
+}
+
+/** Text with marked names as nodes: each name in a <code>. */
+function rich(text: string): (Node | string)[] {
+  const out: (Node | string)[] = [];
+  let at = 0;
+  for (const m of text.matchAll(MARKED)) {
+    if (m.index! > at) out.push(text.slice(at, m.index));
+    const code = document.createElement("code");
+    code.className = "uv-var";
+    code.textContent = m[1];
+    out.push(code);
+    at = m.index! + m[0].length;
+  }
+  if (at < text.length) out.push(text.slice(at));
+  return out;
+}
+
+// Elements that hold only text: names in them are plain.
+const TEXT_ONLY = new Set(["option", "textarea", "title"]);
+
 /** An element with attributes, handlers (`onclick`…) and children. */
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> | null = null, ...children: (Child | Child[])[]): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
@@ -19,10 +60,16 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<s
     if (k.startsWith("on") && typeof v === "function") (el as unknown as Record<string, unknown>)[k] = v;
     else if (k === "class") el.className = String(v);
     else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
-    else if (k === "value" || k === "checked" || k === "selected" || k === "disabled") (el as unknown as Record<string, unknown>)[k] = v;
-    else el.setAttribute(k, v === true ? "" : String(v));
+    else if (k === "value" || k === "checked" || k === "selected" || k === "disabled") (el as unknown as Record<string, unknown>)[k] = typeof v === "string" ? plain(v) : v;
+    else el.setAttribute(k, v === true ? "" : plain(String(v)));
   }
-  for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) el.append(c);
+  for (const c of children.flat()) {
+    if (c === null || c === undefined || c === false) continue;
+    if (typeof c === "string" && c.includes(OPEN)) {
+      if (TEXT_ONLY.has(tag)) el.append(plain(c));
+      else el.append(...rich(c));
+    } else el.append(c);
+  }
   return el;
 }
 
@@ -35,7 +82,7 @@ export function format(v: number, dtype: string, locale = "en"): string {
 }
 
 export function groupName(settings: Settings): string | null {
-  return settings.within.length ? settings.within.join(" + ") : null;
+  return settings.within.length ? vns(settings.within) : null;
 }
 
 /** Why a value stands out, in words. */
@@ -44,15 +91,15 @@ export function reasonText(f: ValueFinding, w: Words, group: string | null, dtyp
   const fmt = (x: number) => format(x, dtype, locale);
   switch (r.kind) {
     case "sign":
-      return w.rareSign(f.column, r.share);
+      return w.rareSign(vn(f.column), r.share);
     case "column":
-      return w.farFromColumn(f.column, fmt(r.low), fmt(r.high));
+      return w.farFromColumn(vn(f.column), fmt(r.low), fmt(r.high));
     case "group":
       return r.ratio !== null && !/DATE|TIME/i.test(dtype) ? w.timesGroup(r.ratio, group ?? "", fmt(r.median)) : w.farFromGroup(group ?? "", fmt(r.low), fmt(r.high));
     case "spike":
       return r.ratio !== null ? w.spikeTimes(r.ratio, fmt(r.before), fmt(r.after)) : w.spike(fmt(r.before), fmt(r.after));
     case "pair":
-      return w.pair(r.other, fmt(r.expected));
+      return w.pair(vn(r.other), fmt(r.expected));
   }
 }
 
@@ -69,7 +116,7 @@ export function shortReason(f: ValueFinding, w: Words, group: string | null, dty
     case "spike":
       return r.ratio !== null ? w.short.spikeTimes(r.ratio) : w.short.spike;
     case "pair":
-      return w.short.pair(r.other);
+      return w.short.pair(vn(r.other));
   }
 }
 
@@ -121,8 +168,8 @@ export function insights(a: Analysis, settings: Settings, w: Words): Insight[] {
     const share = a.repeatedKeys.rows / Math.max(1, a.rows);
     out.push(
       share > 0.2
-        ? { text: w.insightKeyShared(a.repeatedKeys.key, share), weight: 1, tab: "repeats" }
-        : { text: w.insightRepeatedKeys(a.repeatedKeys.sets, a.repeatedKeys.key), weight: 3, tab: "repeats" },
+        ? { text: w.insightKeyShared(a.repeatedKeys.key.map(vn), share), weight: 1, tab: "repeats" }
+        : { text: w.insightRepeatedKeys(a.repeatedKeys.sets, a.repeatedKeys.key.map(vn)), weight: 3, tab: "repeats" },
     );
   }
   if (a.repeatedRows?.sets) out.push({ text: w.insightRepeatedRows(a.repeatedRows.rows), weight: 3, tab: "repeats" });
@@ -138,7 +185,7 @@ export function insights(a: Analysis, settings: Settings, w: Words): Insight[] {
   }
   const signs = new Map<string, number>();
   for (const f of a.values) if (f.reason.kind === "sign") signs.set(f.column, (signs.get(f.column) ?? 0) + 1);
-  for (const [c, k] of [...signs].sort((x, y) => y[1] - x[1]).slice(0, 2)) out.push({ text: w.insightSign(k, c), weight: 3, filter: { kind: "sign", column: c }, tab: "values" });
+  for (const [c, k] of [...signs].sort((x, y) => y[1] - x[1]).slice(0, 2)) out.push({ text: w.insightSign(k, vn(c)), weight: 3, filter: { kind: "sign", column: c }, tab: "values" });
   const spikes = a.values.filter((f) => f.reason.kind === "spike" && f.reason.ratio === null).length;
   if (spikes) out.push({ text: w.insightSpike(spikes), weight: 2, filter: { kind: "spike" }, tab: "values" });
   const pairs = a.values.filter((f) => f.reason.kind === "pair").length;
@@ -146,7 +193,7 @@ export function insights(a: Analysis, settings: Settings, w: Words): Insight[] {
   if (a.observations?.length) out.push({ text: w.insightRows(a.observations.length, g), weight: 2, tab: "observations" });
   const top = a.byColumn[0];
   if (top && a.valuesTotal >= 5 && top.values / a.valuesTotal >= 0.25) {
-    out.push({ text: w.insightColumn(top.column, top.values, top.values / a.valuesTotal), weight: 1, filter: { column: top.column }, tab: "values" });
+    out.push({ text: w.insightColumn(vn(top.column), top.values, top.values / a.valuesTotal), weight: 1, filter: { column: top.column }, tab: "values" });
   }
   const tg = a.byGroup[0];
   const next = a.byGroup[1];
@@ -184,8 +231,8 @@ export function statusText(s: State, w: Words): string {
 
 /** The rows of an observation's group label, for showing. */
 export function observationWhat(o: Observation, dtypes: Map<string, string>, locale: string): string {
-  const parts = o.cells.slice(0, 3).map((c) => `${c.column} = ${format(c.value, dtypes.get(c.column) ?? "", locale)}`);
-  for (const b of o.because) if (!o.cells.some((c) => c.column === b.column) && parts.length < 3) parts.push(`${b.column} = ${format(b.value, dtypes.get(b.column) ?? "", locale)}`);
+  const parts = o.cells.slice(0, 3).map((c) => `${vn(c.column)} = ${format(c.value, dtypes.get(c.column) ?? "", locale)}`);
+  for (const b of o.because) if (!o.cells.some((c) => c.column === b.column) && parts.length < 3) parts.push(`${vn(b.column)} = ${format(b.value, dtypes.get(b.column) ?? "", locale)}`);
   return parts.join(", ") || "—";
 }
 
@@ -206,6 +253,7 @@ export const CSS = `
 :root[data-theme="dark"] .uv, .uv.dark { --uv-hot: #f0675d; --uv-warm: #f0a54a; --uv-mild: #d8bd4e; --uv-ok: #4cc477; }
 .uv button { font: inherit; color: inherit; }
 .uv .uv-muted { color: var(--muted); }
+.uv code.uv-var { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 0.92em; padding: 0 0.3em; border-radius: 3px; background: var(--uv-card); border: 1px solid var(--border, rgba(127,127,127,0.25)); color: inherit; white-space: nowrap; text-transform: none; letter-spacing: normal; font-weight: 500; }
 .uv .uv-link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; }
 .uv .uv-link:hover { text-decoration: underline; }
 .uv .uv-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 12px; border-radius: 6px;
@@ -370,22 +418,22 @@ export function describe(s: State, say: Say, locale: string): string[] {
   const out: string[] = [];
   switch (sh.kind) {
     case "panel":
-      out.push(say.panel(sh.frequency ?? "irregular", n(sh.entities), sh.entity ?? "", n(sh.periods), span));
-      if (sh.balanced !== null) out.push(say.balanced(sh.entity ?? "", sh.frequency ?? "irregular", sh.balanced));
+      out.push(say.panel(sh.frequency ?? "irregular", n(sh.entities), vn(sh.entity ?? ""), n(sh.periods), span));
+      if (sh.balanced !== null) out.push(say.balanced(vn(sh.entity ?? ""), sh.frequency ?? "irregular", sh.balanced));
       break;
     case "series":
       out.push(say.series(sh.frequency ?? "irregular", n(sh.periods), span));
       break;
     case "events":
-      out.push(say.events(n(sh.rows), sh.entity ? n(sh.entities) : null, sh.entity, span));
+      out.push(say.events(n(sh.rows), sh.entity ? n(sh.entities) : null, sh.entity ? vn(sh.entity) : null, span));
       break;
     case "cross-section":
-      out.push(sh.key ? say.crossSection(n(sh.rows), sh.key.join(" + ")) : say.table(n(sh.rows)));
+      out.push(sh.key ? say.crossSection(n(sh.rows), vns(sh.key)) : say.table(n(sh.rows)));
       break;
     default:
       out.push(say.table(n(sh.rows)));
   }
-  if (sh.key && sh.kind !== "cross-section" && sh.kind !== "panel" && sh.kind !== "series") out.push(say.key(sh.key.join(" + ")));
+  if (sh.key && sh.kind !== "cross-section" && sh.kind !== "panel" && sh.kind !== "series") out.push(say.key(vns(sh.key)));
   if (!sh.key) out.push(say.noKey(n(sh.keyRepeats)));
   if (sh.codes >= 3) out.push(say.codes(sh.codes));
   if (s.rows < s.total) out.push(say.inRowsRead(n(s.rows), n(s.total)));
@@ -404,7 +452,7 @@ export function fineText(s: State, say: Say): string | null {
   const roleOf = new Map(p.roles.map((r) => [r.name, r.role]));
   const used = (r: string) => a.checked.some((c) => roleOf.get(c) === r) || p.roles.some((x) => x.role === r && !s.settings.exclude.includes(x.name));
   const out: string[] = [];
-  if (a.repeatedKeys && a.repeatedKeys.sets === 0 && a.repeatedKeys.key.length) out.push(say.fine.oneRowPer(a.repeatedKeys.key.join(" × ")));
+  if (a.repeatedKeys && a.repeatedKeys.sets === 0 && a.repeatedKeys.key.length) out.push(say.fine.oneRowPer(vns(a.repeatedKeys.key, " × ")));
   if (a.repeatedRows && a.repeatedRows.sets === 0) out.push(say.fine.noCopies);
   if (used("measure") && !kinds.has("missing-code")) out.push(say.fine.noCodes);
   if (used("code") && !kinds.has("off-scale")) out.push(say.fine.onScale);
@@ -420,14 +468,15 @@ export function fineText(s: State, say: Say): string | null {
 const quote = (x: string) => `“${x.replace(/^ +| +$/g, (m) => "␣".repeat(m.length))}”`;
 
 /** Names in a list, the first few and how many more. */
-const list = (names: string[], most = 6) => (names.length > most ? `${names.slice(0, most).join(", ")} … (+${names.length - most})` : names.join(", "));
+const list = (names: string[], most = 6) => (names.length > most ? `${names.slice(0, most).map(vn).join(", ")} … (+${names.length - most})` : names.map(vn).join(", "));
 
 /** An issue in words. */
 export function issueText(i: Issue, say: Say, s: State, locale: string): string {
   const n = (x: number) => num(x, locale);
   const p = i.p as Record<string, any>;
-  const col = i.column ?? "";
-  const dtype = s.columns.find((c) => c.name === col)?.dtype ?? "";
+  const raw = i.column ?? "";
+  const col = raw ? vn(raw) : "";
+  const dtype = s.columns.find((c) => c.name === raw)?.dtype ?? "";
   const v = (x: number) => format(x, dtype, locale);
   const freq = s.plan?.shape.frequency ?? null;
   const t = (x: number, d = String(p.dtype ?? dtype)) => formatTime(x, d, freq, locale);
@@ -452,8 +501,8 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
     case "numbers-as-text":
       return say.numbersAsText(col, (p.others as string[]).length ? (p.others as string[]).map(quote).join(", ") : null);
     case "identical": {
-      const others = (p.others as string[] | undefined) ?? [col];
-      return others.length > 1 ? say.identicalMany(list(others), String(p.other)) : say.identical(col, String(p.other));
+      const others = (p.others as string[] | undefined) ?? [raw];
+      return others.length > 1 ? say.identicalMany(list(others), vn(String(p.other))) : say.identical(col, vn(String(p.other)));
     }
     case "constant":
       return say.constant(col, v(p.value));
@@ -466,7 +515,7 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
       return cols.length > 1 ? say.mostlyMissingMany(n(cols.length), list(cols), `${Math.floor(p.share * 100)}%`) : say.mostlyMissing(col, `${Math.round(p.share * 100)}%`);
     }
     case "thin-periods":
-      return say.thinPeriods((p.periods as [number, number, number][]).map(([x, k, of]) => say.rowsOf(t(x), n(k), n(of))).join(", ") + (p.more ? ` …` : ""), p.entity ?? "", p.frequency);
+      return say.thinPeriods((p.periods as [number, number, number][]).map(([x, k, of]) => say.rowsOf(t(x), n(k), n(of))).join(", ") + (p.more ? ` …` : ""), vn(p.entity ?? ""), p.frequency);
     case "gaps":
       return say.gaps(n(p.entities), n(p.of), col, n(i.count), p.frequency);
     case "level-shift": {
@@ -482,14 +531,14 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
         case "spike":
           return say.valuesSpike(n(i.count), col);
         case "pair":
-          return say.valuesPair(n(i.count), col, String(p.other));
+          return say.valuesPair(n(i.count), col, vn(String(p.other)));
         default:
-          return say.valuesFar(n(i.count), col, g, s.columns.find((c) => c.name === col)?.role === "time");
+          return say.valuesFar(n(i.count), col, g, s.columns.find((c) => c.name === raw)?.role === "time");
       }
     case "rows":
       return say.rows(n(i.count), g);
     case "repeated-keys":
-      return i.weight === 1 ? say.keyShared(`${Math.round(p.share * 100)}%`, (p.key as string[]).join(" + ")) : say.repeatedKeys(n(p.sets), (p.key as string[]).join(" + "), n(i.count));
+      return i.weight === 1 ? say.keyShared(`${Math.round(p.share * 100)}%`, vns(p.key as string[])) : say.repeatedKeys(n(p.sets), vns(p.key as string[]), n(i.count));
     case "repeated-rows":
       return say.repeatedRows(n(i.count), n(p.sets));
   }
@@ -500,7 +549,7 @@ export function issueNext(i: Issue, say: Say, locale: string): string {
   const p = i.p as Record<string, any>;
   const key = i.kind === "values" ? String(p.reason) : i.kind === "repeated-keys" && i.weight === 1 ? "key-shared" : i.kind;
   const f = say.next[key];
-  return f ? f(i.column ?? "", p.value !== undefined ? num(p.value, locale) : "") : "";
+  return f ? f(i.column ? vn(i.column) : "", p.value !== undefined ? num(p.value, locale) : "") : "";
 }
 
 /** Put text on the clipboard, in a webview that may not allow the async way. */
@@ -582,7 +631,7 @@ export function issueList(issues: Issue[], o: IssueListOptions): HTMLElement {
               ? h(
                   "div",
                   { class: "uv-cond" },
-                  h("code", null, i.condition),
+                  h("code", { class: "uv-condition" }, i.condition),
                   h(
                     "button",
                     {

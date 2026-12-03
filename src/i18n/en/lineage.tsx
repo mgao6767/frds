@@ -8,8 +8,8 @@ export const lineage = {
   "lineage.role.sets": (lines: string) => `sets at ${lines}`,
   "lineage.role.changes": (lines: string) => `changes at ${lines}`,
   "lineage.role.uses": (n: number) => `uses on ${n} line${n === 1 ? "" : "s"}`,
-  "lineage.role.has": (name: string) => `has ${name}`,
-  "lineage.role.passes": (name: string) => `passes ${name} on without naming it`,
+  "lineage.role.has": (name: string): ReactNode => <>has <code className="var-name">{name}</code></>,
+  "lineage.role.passes": (name: string): ReactNode => <>passes <code className="var-name">{name}</code> on without naming it</>,
   "lineage.dup.sameFile": "Same variables, rows and file size; probably the same data saved twice",
   "lineage.dup.sameShape": "Same variables and number of rows",
   "lineage.dup.sameLabel": (label: string) => `Same label: “${label}”`,
@@ -21,13 +21,13 @@ export const lineage = {
   "lineage.how": (how: ColumnTouch["how"]): string => how,
   "lineage.focusPlaceholder": "Focus on a file or a column…",
   "lineage.building": "Building the project graph…",
-  "lineage.columnTitle": (name: string) => `Column ${name}`,
+  "lineage.columnTitle": (name: string): ReactNode => <>Column <code className="var-name">{name}</code></>,
   "lineage.wholeProject": "Whole project",
   "lineage.wholeProjectHint": "Show every link in the project",
   "lineage.steps": "Steps",
   "lineage.stepsAll": "All",
-  "lineage.following": (name: string) => `Following ${name}…`,
-  "lineage.columnNowhere": (name: string) => `No dataset or script in the project has ${name}.`,
+  "lineage.following": (name: string): ReactNode => <>Following <code className="var-name">{name}</code>…</>,
+  "lineage.columnNowhere": (name: string): ReactNode => <>No dataset or script in the project has <code className="var-name">{name}</code>.</>,
   "lineage.noLinks":
     "There are no scripts or datasets in this project yet. Lineage draws Stata, Python, R, SQL and notebook files and the data they read and write.",
   "lineage.columnNote":
@@ -59,10 +59,10 @@ export const lineage = {
   "lineage.orphansHint": "Datasets that no script reads or writes.",
   "lineage.duplicates": "Possible duplicates",
   "lineage.sameVariable": "Same variable, different names",
-  /** A variable's name, shown in bold, and the dataset it is in. */
+  /** A variable's name, shown as code, and the dataset it is in. */
   "lineage.nameIn": (name: string, path: string): ReactNode => (
     <>
-      <strong>{name}</strong> in {path}
+      <code className="var-name">{name}</code> in {path}
     </>
   ),
 };
