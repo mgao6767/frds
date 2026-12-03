@@ -16,5 +16,34 @@ fn main() {
             "\n\nThe plugins or the window are not built yet. From the repository root, run:\n\n    npm install\n    npm run build:plugins\n    npm run build\n\nthen run cargo again (or use `npm run tauri build`, which does all of this).\n\n"
         );
     }
-    tauri_build::build()
+    // The plugins are copied beside the built app whenever this runs. Cargo
+    // otherwise reruns it only for files it saw last time, so a plugin added
+    // since (a new folder) would be missing from target/<profile>/plugins.
+    println!("cargo:rerun-if-changed=plugins");
+    tauri_build::build();
+    // tauri_build copies them three folders up from OUT_DIR, which is
+    // target/<profile> only in Cargo's older layout; in the newer one
+    // (build/<package>/<hash>/out) it lands in target/<profile>/build, and
+    // the app run from target/<profile> would find no plugins, or old ones.
+    // The installers take the plugins from this folder and are not affected.
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    if let Some(profile) = out.ancestors().find(|p| p.file_name().is_some_and(|n| n == "build")).and_then(Path::parent) {
+        let to = profile.join("plugins");
+        let _ = std::fs::remove_dir_all(&to);
+        copy_dir(&root.join("plugins"), &to).expect("copying the plugins beside the app");
+    }
+}
+
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
 }
