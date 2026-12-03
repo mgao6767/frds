@@ -380,10 +380,10 @@ pub fn zeros_lost(name: &str, counts: &[(String, usize)], rows_of: impl Fn(&dyn 
     // The same code also written in full: one thing under two names.
     let both = shorts.iter().filter(|(s, _)| present.contains(padded(s).as_str())).count();
     let examples: Vec<Value> = shorts.iter().take(3).map(|(s, _)| json!([s, padded(s)])).collect();
-    let count = shorts.iter().map(|s| s.1).sum();
+    // Counted in codes, as the whole file's dictionary counts them too.
     Some(
-        Issue::new("zeros-lost", 3, Some(name), count, rows_of(&|x| short(x)), json!({ "length": len, "examples": examples, "codes": shorts.len(), "both": both }))
-            .when(format!("length({}) < {len}", q(name))),
+        Issue::new("zeros-lost", 3, Some(name), shorts.len(), rows_of(&|x| short(x)), json!({ "length": len, "examples": examples, "both": both }))
+            .when(format!("length({c}) < {len} AND regexp_full_match({c}, '[0-9]+')", c = q(name))),
     )
 }
 
@@ -880,7 +880,11 @@ pub fn level_shifts(columns: &[(&str, &[f64])], time: (&str, &str, &[f64]), span
 /// values overlap, so the order is not given by their ranges alone, and, for
 /// numbers, whose gap is small beside their size (bounds of one quantity).
 /// Columns are `(name, dtype, values)`; only those of one dtype are compared.
-pub fn order_rules(columns: &[(&str, &str, &[f64])]) -> (Vec<Issue>, Vec<(String, String)>) {
+/// A rule between two columns by name: (lower, upper).
+pub type Pair = (String, String);
+
+/// Returns the issues, the rules kept in every row (as told), and every rule found, kept or broken, unreduced.
+pub fn order_rules(columns: &[(&str, &str, &[f64])]) -> (Vec<Issue>, Vec<Pair>, Vec<Pair>) {
     use rayon::prelude::*;
     let columns = &columns[..columns.len().min(60)];
     let mut pairs: Vec<(usize, usize)> = Vec::new();
@@ -946,7 +950,9 @@ pub fn order_rules(columns: &[(&str, &str, &[f64])]) -> (Vec<Issue>, Vec<(String
         .into_iter()
         .map(|(lo, hi, rows, both)| Rule { lower: columns[lo].0.to_string(), upper: columns[hi].0.to_string(), broken: rows.len(), rows, compared: both })
         .collect();
-    tell_orders(found)
+    let all = found.iter().map(|r| (r.lower.clone(), r.upper.clone())).collect();
+    let (issues, held) = tell_orders(found);
+    (issues, held, all)
 }
 
 /// An order between two columns, over the rows compared: those breaking it (all, or the first many).
@@ -969,7 +975,11 @@ pub fn tell_orders(found: Vec<Rule>) -> (Vec<Issue>, Vec<(String, String)>) {
     let kept: HashSet<(String, String)> = held.iter().map(pair).collect();
     let given = |edges: &HashSet<(String, String)>, r: &Rule| edges.iter().any(|(a, b)| *a == r.lower && edges.contains(&(b.clone(), r.upper.clone())));
     let held: Vec<(String, String)> = held.iter().filter(|r| !given(&kept, r)).map(pair).collect();
-    let found: Vec<Rule> = found.into_iter().filter(|r| !given(&all, r)).collect();
+    // A broken rule is left unnamed only where a rule giving it is broken too, and so told: one
+    // given by two kept in every row (where the middle value is missing) is told itself.
+    let broken: HashSet<(String, String)> = found.iter().map(pair).collect();
+    let told_by_others = |r: &Rule| all.iter().any(|(a, b)| *a == r.lower && all.contains(&(b.clone(), r.upper.clone())) && (broken.contains(&(a.clone(), b.clone())) || broken.contains(&(b.clone(), r.upper.clone()))));
+    let found: Vec<Rule> = found.into_iter().filter(|r| !told_by_others(r)).collect();
     // Rules broken in mostly the same rows are one issue (low ≤ open, low ≤ close: one bad low).
     let mut groups: Vec<(Vec<Rule>, HashSet<usize>)> = Vec::new();
     for r in found {
@@ -994,7 +1004,8 @@ pub fn tell_orders(found: Vec<Rule>) -> (Vec<Issue>, Vec<(String, String)>) {
             rows.truncate(5);
             let names: Vec<Value> = rules.iter().map(|r| json!([r.lower, r.upper])).collect();
             let condition = rules.iter().map(|r| format!("{} > {}", q(&r.lower), q(&r.upper))).collect::<Vec<_>>().join(" OR ");
-            let weight = if count * 1000 <= compared { 3 } else { 2 };
+            // A likely error only where the rule held over many rows: on few, an exception may be the data's own.
+            let weight = if compared >= 10_000 && count * 1000 <= compared { 3 } else { 2 };
             Issue::new("order", weight, Some(&rules[0].lower), count, rows, json!({ "rules": names, "compared": compared })).when(condition)
         })
         .collect();

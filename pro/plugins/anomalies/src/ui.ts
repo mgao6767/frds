@@ -611,8 +611,7 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
     case "carried-forward":
       return say.carriedForward(n(i.count), col, n(p.least), n(p.runs), n(p.longest), g && p.series ? n(p.series) : null, g, freq ?? "regular");
     case "zeros-lost": {
-      const codes = p.distinct ? i.count : Number(p.codes);
-      return say.zerosLost(n(codes), col, n(p.length), (p.examples as [string, string][]).map(([a, b]) => say.padded(quote(a), quote(b))).join(", "), p.both ? n(p.both) : null);
+      return say.zerosLost(n(i.count), col, n(p.length), (p.examples as [string, string][]).map(([a, b]) => say.padded(quote(a), quote(b))).join(", "), p.both ? n(p.both) : null);
     }
   }
 }

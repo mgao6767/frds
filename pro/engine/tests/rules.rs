@@ -130,7 +130,8 @@ fn codes_that_lost_their_zeros() {
     let found = issues(&prices(Faults { unpadded: true, ..Default::default() }));
     let z = of(&found, "zeros-lost");
     assert_eq!(z.len(), 1, "{:?}", found.iter().map(|i| i.kind).collect::<Vec<_>>());
-    assert_eq!(z[0].count, 150);
+    // Counted in codes: firm 3's, written short.
+    assert_eq!(z[0].count, 1);
     assert_eq!(z[0].p["length"], 6);
     assert_eq!(z[0].p["both"], 1);
     assert!(of(&found, "numbers-as-text").is_empty());
@@ -202,7 +203,6 @@ fn clean_files_of_other_kinds_claim_no_likely_error() {
 /// lost their zeros, each counted over every row of the file.
 #[test]
 fn every_row_tells_them_too() {
-    use frds_pro_engine::stream::{calibrate_from, Stream};
     let d = prices(Faults { swapped: true, stale: true, unpadded: true });
     let plan = plan_of(&d);
     let s = Settings {
@@ -211,8 +211,31 @@ fn every_row_tells_them_too() {
         sampled: false,
         whole_rows: true,
     };
-    let whole = examine_all(&d, &plan, &s);
-    let mut st = Stream::new(plan.clone(), s.clone(), calibrate_from(&d, &plan, &s, Some(whole.calib.clone())).with_rules(&whole), 100_000, 4, None);
+    let (whole, e) = streamed(&d, &s);
+    let scope = |k: &str| e.issues.iter().find(|i| i.kind == k).map(|i| i.p.get("scope").and_then(|s| s.as_str()).unwrap_or("all").to_string());
+    let o = e.issues.iter().find(|i| i.kind == "order").unwrap();
+    // The same rows as the check of the whole file at once (the close held still breaks it too).
+    let at_once: usize = whole.issues.iter().filter(|i| i.kind == "order").map(|i| i.count).sum();
+    let streamed: usize = e.issues.iter().filter(|i| i.kind == "order").map(|i| i.count).sum();
+    assert_eq!((scope("order").as_deref(), streamed), (Some("all"), at_once));
+    assert!(o.count >= 3);
+    // Each firm's rows together: counted over every row.
+    assert_eq!(scope("carried-forward").as_deref(), Some("all"));
+    let c = e.issues.iter().find(|i| i.kind == "carried-forward").unwrap();
+    assert_eq!((c.count, c.p["longest"].as_u64(), c.p["series"].as_u64()), (8, Some(9), Some(1)));
+    assert_eq!(scope("zeros-lost").as_deref(), Some("all"));
+    let z = e.issues.iter().find(|i| i.kind == "zeros-lost").unwrap();
+    assert_eq!(z.count, 1);
+    assert_eq!(e.rules, whole.rules);
+}
+
+/// The check of every row, in chunks of a thousand rows, beside the check of all at once.
+fn streamed(d: &Data, s: &Settings) -> (frds_pro_engine::Examined, frds_pro_engine::Examined) {
+    use frds_pro_engine::stream::{calibrate_from, Stream};
+    let plan = plan_of(d);
+    let s = s.clone();
+    let whole = examine_all(d, &plan, &s);
+    let mut st = Stream::new(plan.clone(), s.clone(), calibrate_from(d, &plan, &s, Some(whole.calib.clone())).with_rules(&whole), 100_000, 4, None);
     let mut a = 0;
     while a < d.rows {
         let b = (a + 1000).min(d.rows);
@@ -234,19 +257,51 @@ fn every_row_tells_them_too() {
     }
     st.flush();
     let e = st.result(&whole, Level::Balanced, &|r| r, &frds_pro_engine::examine::times_of(&plan));
-    let scope = |k: &str| e.issues.iter().find(|i| i.kind == k).map(|i| i.p.get("scope").and_then(|s| s.as_str()).unwrap_or("all").to_string());
-    let o = e.issues.iter().find(|i| i.kind == "order").unwrap();
-    // The same rows as the check of the whole file at once (the close held still breaks it too).
-    let at_once: usize = whole.issues.iter().filter(|i| i.kind == "order").map(|i| i.count).sum();
-    let streamed: usize = e.issues.iter().filter(|i| i.kind == "order").map(|i| i.count).sum();
-    assert_eq!((scope("order").as_deref(), streamed), (Some("all"), at_once));
-    assert!(o.count >= 3);
-    // Each firm's rows together: counted over every row.
-    assert_eq!(scope("carried-forward").as_deref(), Some("all"));
-    let c = e.issues.iter().find(|i| i.kind == "carried-forward").unwrap();
-    assert_eq!((c.count, c.p["longest"].as_u64(), c.p["series"].as_u64()), (8, Some(9), Some(1)));
-    assert_eq!(scope("zeros-lost").as_deref(), Some("all"));
-    let z = e.issues.iter().find(|i| i.kind == "zeros-lost").unwrap();
-    assert_eq!((z.count, z.p["distinct"].as_bool()), (1, Some(true)));
-    assert_eq!(e.rules, whole.rules);
+    (whole, e)
+}
+
+/// bid ≤ mid ≤ ask in every row compared, mid missing where bid is above ask:
+/// bid ≤ ask is broken there, and told, not left out as given by the other two.
+#[test]
+fn a_broken_order_is_told_though_two_kept_ones_would_give_it() {
+    let mut r = Rng(21);
+    let n = 12_000;
+    let (mut bid, mut mid, mut ask) = (vec![], vec![], vec![]);
+    for i in 0..n {
+        let x = 50.0 + r.next() * 50.0;
+        let (b, a) = (x, x * (1.0 + 0.002 + 0.01 * r.next()));
+        if i % 3000 == 7 {
+            bid.push(a);
+            ask.push(b);
+            mid.push(f64::NAN);
+        } else {
+            bid.push(b);
+            ask.push(a);
+            mid.push((a + b) / 2.0);
+        }
+    }
+    let d = Data { rows: n, columns: vec![num("id", "BIGINT", (0..n).map(|i| i as f64).collect()), num("bid", "DOUBLE", bid), num("mid", "DOUBLE", mid), num("ask", "DOUBLE", ask)] };
+    let plan = plan_of(&d);
+    let s = Settings { options: Options { level: Some(Level::Balanced), ..Default::default() }, exclude: vec![], sampled: false, whole_rows: true };
+    let (whole, e) = streamed(&d, &s);
+    for (what, x) in [("at once", &whole), ("every row", &e)] {
+        let o: Vec<_> = x.issues.iter().filter(|i| i.kind == "order").collect();
+        assert_eq!(o.len(), 1, "{what}: {:?}", x.issues.iter().map(|i| (i.kind, &i.p)).collect::<Vec<_>>());
+        assert_eq!(o[0].count, 4, "{what}");
+        assert_eq!(o[0].p["rules"], serde_json::json!([["bid", "ask"]]), "{what}");
+    }
+    let _ = plan;
+}
+
+/// Two year-like columns, one at most the other but for a few rows in a
+/// hundred: worth checking, not called a likely error.
+#[test]
+fn a_rule_with_a_few_exceptions_is_worth_checking_only() {
+    let mut r = Rng(17);
+    let n = 20_000;
+    let fyear: Vec<f64> = (0..n).map(|_| 1990.0 + (r.next() * 30.0).floor()).collect();
+    let year: Vec<f64> = fyear.iter().map(|&y| y + if r.next() < 0.003 { -1.0 } else if r.next() < 0.5 { 1.0 } else { 0.0 }).collect();
+    let d = Data { rows: n, columns: vec![num("gvkey", "BIGINT", (0..n).map(|i| 1000.0 + i as f64).collect()), num("fyear", "DOUBLE", fyear), num("year", "DOUBLE", year)] };
+    let found = issues(&d);
+    assert!(found.iter().filter(|i| i.kind == "order").all(|i| i.weight < 3), "{:?}", found.iter().filter(|i| i.kind == "order").map(|i| (i.weight, i.count, &i.p)).collect::<Vec<_>>());
 }

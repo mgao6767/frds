@@ -160,27 +160,30 @@ def main(exe, scratch):
     # Daily prices with firm codes padded with zeros: one firm's codes later
     # written without them, two rows with low and high swapped, and one firm's
     # close held still for eight days. Parquet, so the codes stay text.
+    # And the same prices with none of these, to be told what holds.
     import duckdb
-    lines = ["firm,date,open,high,low,close,volume"]
-    for k in range(20):
-        p = 20.0 + k * 3
-        for d in range(120):
-            o = p * (1 + ((k * 7 + d * 13) % 9 - 4) / 1000)
-            cl = o * (1 + ((k * 11 + d * 5) % 13 - 6.5) / 1000)
-            if k == 12 and 60 < d <= 67:
-                cl = prev
-            hi, lo = max(o, cl) * 1.004, min(o, cl) * 0.996
-            if k == 5 and d in (30, 77):
-                hi, lo = lo, hi
-            code = f"{100 + k * 37:06d}"
-            if k == 3 and d >= 90:
-                code = code.lstrip("0")
-            lines.append(f"{code},{datetime.date(2021, 1, 1) + datetime.timedelta(days=d)},{o:.4f},{hi:.4f},{lo:.4f},{cl:.4f},{1000 + (k * 31 + d * 17) % 500}")
-            prev = cl
-            p = cl
-    with open(os.path.join(scratch, "prices.csv"), "w") as f:
-        f.write("\n".join(lines) + "\n")
-    duckdb.sql(f"COPY (SELECT * FROM read_csv('{os.path.join(scratch, 'prices.csv')}', types={{'firm': 'VARCHAR', 'date': 'DATE'}})) TO '{os.path.join(shared, 'prices.parquet')}' (FORMAT parquet)")
+    for name, faults in (("prices", True), ("prices_clean", False)):
+        lines = ["firm,date,open,high,low,close,volume"]
+        for k in range(20):
+            p = 20.0 + k * 3
+            for d in range(120):
+                o = p * (1 + ((k * 7 + d * 13) % 9 - 4) / 1000)
+                cl = o * (1 + ((k * 11 + d * 5) % 13 - 6.5) / 1000)
+                if faults and k == 12 and 60 < d <= 67:
+                    cl = prev
+                hi, lo = max(o, cl) * 1.004, min(o, cl) * 0.996
+                if faults and k == 5 and d in (30, 77):
+                    hi, lo = lo, hi
+                code = f"{100 + k * 37:06d}"
+                if faults and k == 3 and d >= 90:
+                    code = code.lstrip("0")
+                lines.append(f"{code},{datetime.date(2021, 1, 1) + datetime.timedelta(days=d)},{o:.4f},{hi:.4f},{lo:.4f},{cl:.4f},{1000 + (k * 31 + d * 17) % 500}")
+                prev = cl
+                p = cl
+        csv = os.path.join(scratch, name + ".csv")
+        with open(csv, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        duckdb.sql(f"COPY (SELECT * FROM read_csv('{csv}', types={{'firm': 'VARCHAR', 'date': 'DATE'}})) TO '{os.path.join(shared, name + '.parquet')}' (FORMAT parquet)")
 
     # A dataset panel from a plugin, installed as a user would.
     shutil.copytree(os.path.join(HERE, "plugins", "test.columns"), os.path.join(data, "plugins", "test.columns"))
@@ -789,6 +792,18 @@ def licence(app, demo, pro):
     c("and what to do about lost zeros", app.wait(f"/Pad .?firm.? with zeros/.test({page}.innerText)", 10))
     if shots:
         app.screenshot(os.path.join(shots, "prices-page.png"))
+        s = invoke(app, "get_settings")
+        invoke(app, "set_settings", {"settings": {**s, "language": "zh-CN"}})
+        app.wait("document.documentElement.lang === 'zh-CN'", 10)
+        app.wait(f"/数据检查/.test(document.body.innerText) && /前导零/.test({page}?.innerText || '')", 20)
+        app.screenshot(os.path.join(shots, "prices-page-zh.png"))
+        invoke(app, "set_settings", {"settings": {**s, "language": s["language"]}})
+        app.wait("document.documentElement.lang !== 'zh-CN'", 10)
+    found = every_row("prices_clean.parquet")
+    c("clean prices: nothing called a likely error", app.js(f"!{body}.querySelector('.uv-issue .uv-dot.w3, .uv-issue[data-weight=\"3\"]')") and not any("break" in x or "zeros" in x or "carried" in x for x in found))
+    c("and told the orders kept in every row", app.wait(f"/low ≤ open \/ close ≤ high in every row/.test({body}?.innerText || '')", 20))
+    if shots:
+        app.screenshot(os.path.join(shots, "prices-clean-panel.png"))
     app.js("localStorage.removeItem('frds.dataCheck.askAbove')")
 
     # Kept for a file across a reload: the grouping chosen, a remembered column the

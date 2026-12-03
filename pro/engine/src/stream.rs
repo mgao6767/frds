@@ -55,16 +55,9 @@ pub struct Calibration {
 }
 
 impl Calibration {
-    /// With the orders the sample's check found, kept and broken, to count over every row.
+    /// With every order the sample's check found, kept and broken, to count over every row.
     pub fn with_rules(mut self, sample: &Examined) -> Calibration {
-        self.rules = sample.rules.clone();
-        for i in sample.issues.iter().filter(|i| i.kind == "order") {
-            for r in i.p.get("rules").and_then(Value::as_array).into_iter().flatten() {
-                if let (Some(a), Some(b)) = (r.get(0).and_then(Value::as_str), r.get(1).and_then(Value::as_str)) {
-                    self.rules.push((a.to_string(), b.to_string()));
-                }
-            }
-        }
+        self.rules = sample.candidates.clone();
         self
     }
 }
@@ -1280,10 +1273,7 @@ impl Stream {
                 continue;
             }
             let counts: Vec<(String, usize)> = dict.labels.iter().filter(|l| !l.is_empty()).map(|l| (l.clone(), 1)).collect();
-            if let Some(mut i) = crate::checks::zeros_lost(name, &counts, |_| vec![]) {
-                i.p.insert("distinct".into(), Value::Bool(true));
-                issues.push(i);
-            }
+            issues.extend(crate::checks::zeros_lost(name, &counts, |_| vec![]));
         }
         for (name, t) in &self.total.dates {
             let dtype = sh.plan.roles.iter().find(|r| &r.name == name).map_or("DATE", |r| r.dtype.as_str());
