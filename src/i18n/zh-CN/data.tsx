@@ -15,6 +15,7 @@ export const data: Translation<typeof en> = {
   "data.largeHint": "文件过大，不整体载入：滚动时从文件读取所需的行。筛选、排序和统计会读取整个文件。",
   "data.columns": (n) => `${n} 列`,
   "data.schema": "结构",
+  "data.pageMissing": (name) => `这个关于 ${name} 的页面来自一个当前未加载的插件。它可能需要 frds Pro，或已在“设置 ▸ 插件”中关闭。`,
   "data.hideSchema": "隐藏结构",
   "data.showSchema": "显示结构",
   "data.filterPlaceholder": "筛选行，例如 ret > 0.05 AND ticker = 'IBM'。点击列标题即可排序。",

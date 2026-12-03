@@ -17,6 +17,7 @@ import Pane from "./shell/Pane";
 import { makeShow, OpenOptions, ProjectContext, ProjectProvider } from "./shell/project";
 import SearchView from "./shell/SearchView";
 import SettingsView from "./shell/SettingsView";
+import DatasetPageView from "./components/DatasetPageView";
 import Shortcuts from "./shell/Shortcuts";
 import Sidebar from "./shell/Sidebar";
 import StatusBar from "./shell/StatusBar";
@@ -341,6 +342,22 @@ export default function App() {
     [navOpen, settings?.previewTabs],
   );
   const openPage = useCallback((kind: TabKind, query?: string) => navOpen({ kind, query }), [navOpen]);
+
+  // Plugins' dataset pages open in tabs of their own, and show cells in the
+  // dataset's own tab.
+  useEffect(() => {
+    const page = (e: Event) => {
+      const { path, query } = (e as CustomEvent<{ path: string; query: string }>).detail;
+      navOpen({ kind: "dataset-page", path, query });
+    };
+    const file = (e: Event) => openFile((e as CustomEvent<{ path: string }>).detail.path);
+    window.addEventListener("frds:open-dataset-page", page);
+    window.addEventListener("frds:open-file", file);
+    return () => {
+      window.removeEventListener("frds:open-dataset-page", page);
+      window.removeEventListener("frds:open-file", file);
+    };
+  }, [navOpen, openFile]);
   const openFolder = useCallback((path: string) => navOpen({ kind: "folder", path }), [navOpen]);
   const openSearch = useCallback((query: string) => navOpen({ kind: "search", query }), [navOpen]);
   const openSettings = useCallback((section?: string) => navOpen({ kind: "settings", query: section }), [navOpen]);
@@ -568,6 +585,8 @@ export default function App() {
         return <SettingsView settings={settings} onChange={saveSettings} version={version} section={t.query} />;
       case "shortcuts":
         return <Shortcuts />;
+      case "dataset-page":
+        return <DatasetPageView path={t.path!} query={t.query ?? ""} />;
       default:
         return null;
     }

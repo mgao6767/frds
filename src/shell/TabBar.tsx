@@ -5,6 +5,7 @@ import { t as tr } from "../i18n";
 import { FileIcon } from "../icons";
 import { useContextMenu } from "./ContextMenu";
 import { Drop, MAX_GROUPS, Tab } from "./navigation";
+import { datasetPage, localTitle, onPluginsChanged } from "../plugins/host";
 import { useProject } from "./project";
 
 const TITLES = {
@@ -18,11 +19,16 @@ const TITLES = {
 export function tabTitle(t: Tab): string {
   if (t.kind === "file" || t.kind === "folder") return baseName(t.path ?? "");
   if (t.kind === "search" && t.query) return tr("app.tab.search", t.query);
+  if (t.kind === "dataset-page") {
+    const [plugin, id] = (t.query ?? "").split("/");
+    const page = datasetPage(plugin, id);
+    return page ? `${localTitle(page)} · ${baseName(t.path ?? "")}` : baseName(t.path ?? "");
+  }
   const key = TITLES[t.kind as keyof typeof TITLES];
   return key ? tr(key) : t.kind;
 }
 
-const GLYPH: Record<string, string> = { lineage: "⇄", query: "⌨", search: "⌕", settings: "⚙", shortcuts: "⌘" };
+const GLYPH: Record<string, string> = { lineage: "⇄", query: "⌨", search: "⌕", settings: "⚙", shortcuts: "⌘", "dataset-page": "◆" };
 
 /** What is being dragged: a tab, or a file from the side bar. */
 export const TAB_DRAG = "application/x-frds-tab";
@@ -46,6 +52,9 @@ interface Props {
 
 export default function TabBar(p: Props) {
   const ctx = useProject();
+  // Pages from plugins are named once the plugins have loaded.
+  const [, setPlugins] = useState(0);
+  useEffect(() => onPluginsChanged(() => setPlugins((n) => n + 1)), []);
   const menu = useContextMenu();
   const [over, setOver] = useState<string | "end" | null>(null);
   const bar = useRef<HTMLDivElement>(null);

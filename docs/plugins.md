@@ -88,6 +88,8 @@ Plugin ids starting with `frds.pro.` are reserved for frds Pro: such a plugin lo
 
 `registerDatasetPanel({ id, title, titles, mount })` adds a tab beside the schema in the dataset view, for work on the data itself, such as looking for unusual values (added in 3.0.0; treat a missing `registerDatasetPanel` as no support). `titles` gives the tab's name in other languages, by language code (`{ "zh-CN": "异常值" }`). `mount(element, ctx)` draws into `element` and returns `{ dispose }`. List the panels under `contributes.datasetPanels` in the manifest.
 
+`registerDatasetPage({ id, title, titles, mount })` adds a page about one dataset, in a tab of its own, for more than fits beside the schema (added in 3.0.0; treat a missing `registerDatasetPage` as no support). A panel opens it with `ctx.openPage(id)`; the tab is named with the page's title and the dataset's file name, and is kept between sessions like any other (it says so if the plugin is not loaded when it comes back). The page gets the same context as a panel; its `showCell` brings the dataset's own tab forward and marks the cell there. List the pages under `contributes.datasetPages` in the manifest.
+
 `ctx` gives the panel:
 
 | | |

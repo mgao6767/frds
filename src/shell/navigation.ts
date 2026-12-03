@@ -8,7 +8,7 @@
 
 import { useCallback, useMemo, useReducer } from "react";
 
-export type TabKind = "file" | "folder" | "lineage" | "query" | "search" | "settings" | "about" | "shortcuts";
+export type TabKind = "file" | "folder" | "lineage" | "query" | "search" | "settings" | "about" | "shortcuts" | "dataset-page";
 
 export interface Location {
   kind: TabKind;
@@ -48,6 +48,8 @@ export const MAX_GROUPS = 3;
 export function keyOf(l: Location): string {
   if (l.kind === "file" || l.kind === "folder") return `${l.kind}:${(l.path ?? "").toLowerCase()}`;
   if (l.kind === "search") return "search";
+  // A plugin's page about a dataset: `query` is "plugin/page".
+  if (l.kind === "dataset-page") return `dataset-page:${l.query ?? ""}:${(l.path ?? "").toLowerCase()}`; // i18n-ignore: a key
   return l.kind;
 }
 
@@ -280,7 +282,7 @@ function reducer(s: NavState, a: Action): NavState {
   }
 }
 
-const KINDS: TabKind[] = ["file", "folder", "lineage", "query", "search", "settings", "about", "shortcuts"];
+const KINDS: TabKind[] = ["file", "folder", "lineage", "query", "search", "settings", "about", "shortcuts", "dataset-page"];
 
 /** The tabs kept between sessions: each group's tabs, its active one, and
  * the group with the focus. Lines and searches are kept; highlighted words

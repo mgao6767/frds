@@ -4,7 +4,7 @@ import { formatNumber, locale, t } from "../i18n";
 import Grid, { Sort } from "./Grid";
 import SchemaPanel from "./SchemaPanel";
 import DatasetPanelHost from "./DatasetPanelHost";
-import { datasetPanelList, loadPlugins, onPluginsChanged } from "../plugins/host";
+import { datasetPanelList, loadPlugins, onPluginsChanged, takePendingCell } from "../plugins/host";
 
 interface Props {
   entry: Entry;
@@ -66,6 +66,23 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
     loadPlugins().then(() => setPanels(datasetPanelList()));
     return onPluginsChanged(() => setPanels(datasetPanelList()));
   }, []);
+
+  // A cell asked for from a dataset page: now, if this tab is open, or when it opens.
+  const takeCell = useRef<() => void>(() => {});
+  takeCell.current = () => {
+    const c = takePendingCell(path);
+    if (!c) return;
+    if (viewKey.current) apply("", null);
+    setGoTo({ ...c, nonce: Date.now() });
+  };
+  useEffect(() => {
+    takeCell.current();
+    const on = (e: Event) => {
+      if ((e as CustomEvent<{ path: string }>).detail.path.toLowerCase() === path.toLowerCase()) takeCell.current();
+    };
+    window.addEventListener("frds:show-cell", on);
+    return () => window.removeEventListener("frds:show-cell", on);
+  }, [path]);
 
   // View ▸ Toggle Schema Panel.
   useEffect(() => {

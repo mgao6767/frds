@@ -10,6 +10,7 @@ import type {
   ColumnData,
   DatasetContext,
   DatasetInfo,
+  DatasetPage,
   DatasetPanel,
   FileRef,
   Highlighter,
@@ -43,6 +44,7 @@ const viewers: Registered<Viewer>[] = [];
 const highlighters: Registered<Highlighter>[] = [];
 const blockRenderers: Registered<BlockRenderer>[] = [];
 const datasetPanels: Registered<DatasetPanel>[] = [];
+const datasetPages: Registered<DatasetPage>[] = [];
 let plugins: PluginInfo[] = [];
 let loaded: Promise<void> | null = null;
 const listeners = new Set<() => void>();
@@ -66,6 +68,7 @@ async function load(): Promise<void> {
       registerHighlighter: (item) => highlighters.push({ plugin: p.id, item }),
       registerBlockRenderer: (item) => blockRenderers.push({ plugin: p.id, item }),
       registerDatasetPanel: (item) => datasetPanels.push({ plugin: p.id, item }),
+      registerDatasetPage: (item) => datasetPages.push({ plugin: p.id, item }),
     };
     try {
       // The version in the URL makes the webview fetch a replaced plugin anew.
@@ -74,7 +77,7 @@ async function load(): Promise<void> {
     } catch (e) {
       // A broken plugin must not break the app; its file types fall back to the plain view.
       p.error = e instanceof Error ? e.message : String(e);
-      for (const list of [viewers, highlighters, blockRenderers, datasetPanels] as Registered<unknown>[][]) {
+      for (const list of [viewers, highlighters, blockRenderers, datasetPanels, datasetPages] as Registered<unknown>[][]) {
         for (let i = list.length - 1; i >= 0; i--) if (list[i].plugin === p.id) list.splice(i, 1);
       }
       console.error(`plugin ${p.id} failed to load`, e);
@@ -101,6 +104,40 @@ export function pluginList(): PluginInfo[] {
 /** The panels plugins add to the dataset view. */
 export function datasetPanelList(): { plugin: string; panel: DatasetPanel }[] {
   return datasetPanels.map((p) => ({ plugin: p.plugin, panel: p.item }));
+}
+
+/** A plugin's dataset page, if that plugin is loaded and registered it. */
+export function datasetPage(plugin: string, id: string): DatasetPage | null {
+  return datasetPages.find((p) => p.plugin === plugin && p.item.id === id)?.item ?? null;
+}
+
+/** A plugin's name for something, in the language frds shows. */
+export function localTitle(item: { title: string; titles?: Record<string, string> }): string {
+  return item.titles?.[locale()] ?? item.titles?.[locale().split("-")[0]] ?? item.title;
+}
+
+// Cells asked for from a dataset page, waiting for the dataset's tab to
+// show them: by lower-case path. The tab takes one when it opens, or when
+// told one is waiting.
+const pendingCells = new Map<string, { row: number; column?: string }>();
+
+/** Show a cell in a dataset's own tab, opening it if need be. */
+export function showCellInTab(path: string, row: number, column?: string) {
+  pendingCells.set(path.toLowerCase(), { row, column });
+  window.dispatchEvent(new CustomEvent("frds:open-file", { detail: { path } }));
+  window.dispatchEvent(new CustomEvent("frds:show-cell", { detail: { path } }));
+}
+
+/** The cell waiting for a dataset's tab, once. */
+export function takePendingCell(path: string): { row: number; column?: string } | null {
+  const c = pendingCells.get(path.toLowerCase()) ?? null;
+  pendingCells.delete(path.toLowerCase());
+  return c;
+}
+
+/** Open a plugin's page about a dataset in a tab of its own. */
+export function openDatasetPage(path: string, plugin: string, page: string) {
+  window.dispatchEvent(new CustomEvent("frds:open-dataset-page", { detail: { path, query: `${plugin}/${page}` } }));
 }
 
 /** Columns of an open dataset, decoded from the binary message described in
@@ -194,6 +231,7 @@ export function makeDatasetContext(plugin: string, dataset: DatasetInfo, showCel
     dataset,
     readColumns: (columns, o) => readDatasetColumns(dataset.path, columns, o?.offset, o?.limit),
     showCell,
+    openPage: (page) => openDatasetPage(dataset.path, plugin, page),
     assetUrl: (relative) => pluginUrl(plugin, relative),
     theme: currentTheme,
     onThemeChange,

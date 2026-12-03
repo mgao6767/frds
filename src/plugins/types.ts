@@ -130,8 +130,17 @@ export interface DatasetContext {
    * is read from its start, so a far offset takes longer.
    */
   readColumns(columns: string[], options?: { offset?: number; limit?: number }): Promise<ColumnData>;
-  /** Scroll the grid to a row (counted from 0) and mark a cell of it. */
+  /**
+   * Scroll the grid to a row (counted from 0) and mark a cell of it. From a
+   * dataset page, this brings the dataset's own tab forward first.
+   */
   showCell(row: number, column?: string): void;
+  /**
+   * Open one of this plugin's dataset pages (see `registerDatasetPage`) for
+   * this dataset, in a tab of its own. Added in frds 3.0.0; treat a missing
+   * method as no support.
+   */
+  openPage?(pageId: string): void;
   assetUrl(relative: string): string;
   theme(): "light" | "dark";
   onThemeChange(listener: (theme: "light" | "dark") => void): () => void;
@@ -152,6 +161,18 @@ export interface DatasetPanel {
   mount(element: HTMLElement, ctx: DatasetContext): ViewerHandle | Promise<ViewerHandle>;
 }
 
+/**
+ * A page about one dataset, in a tab of its own, with room for more than the
+ * panel beside the schema: opened with `ctx.openPage(id)`. Added in frds 3.0.0.
+ */
+export interface DatasetPage {
+  id: string;
+  /** The page's name; the tab shows it with the dataset's file name. */
+  title: string;
+  titles?: Record<string, string>;
+  mount(element: HTMLElement, ctx: DatasetContext): ViewerHandle | Promise<ViewerHandle>;
+}
+
 export interface PluginApi {
   /** The running frds version, e.g. "3.0.0". */
   appVersion: string;
@@ -161,6 +182,8 @@ export interface PluginApi {
   registerBlockRenderer(renderer: BlockRenderer): void;
   /** Added in frds 3.0.0; treat a missing method as no support. */
   registerDatasetPanel?(panel: DatasetPanel): void;
+  /** Added in frds 3.0.0; treat a missing method as no support. */
+  registerDatasetPage?(page: DatasetPage): void;
 }
 
 /** What a plugin's main module exports. */
