@@ -60,6 +60,9 @@ export interface Sort {
   descending: boolean;
 }
 
+const ROW_HEIGHT = 24;
+const HEADER_HEIGHT = 28;
+
 interface Props {
   /** What to show; `info.path` is the key rows are fetched with. */
   info: DatasetInfo;
@@ -73,7 +76,7 @@ interface Props {
   version?: number;
   /** Words whose columns to tint and scroll to, e.g. from a search. */
   find?: string[];
-  /** A cell to scroll to and select; a new `nonce` asks again for the same cell. */
+  /** A cell to scroll to and mark; a new `nonce` asks again for the same cell. */
   goTo?: { row: number; column?: string; nonce: number } | null;
 }
 
@@ -88,6 +91,9 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
   const pages = useRef(new Map<number, Row[]>());
   const pending = useRef(new Set<number>());
   const grid = useRef<DataEditorRef>(null);
+  const wrap = useRef<HTMLDivElement>(null);
+  // A cell a panel asked to see, as [column, row].
+  const [marked, setMarked] = useState<[number, number] | null>(null);
   const region = useRef<Rectangle>({ x: 0, y: 0, width: 1, height: 50 });
   const [selection, setSelection] = useState<GridSelection>({
     rows: CompactSelection.empty(),
@@ -107,12 +113,18 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
     if (!goTo) return;
     const col = Math.max(0, goTo.column ? info.columns.findIndex((c) => c.name === goTo.column) : 0);
     const row = Math.min(Math.max(0, goTo.row), Math.max(0, info.rowCount - 1));
-    grid.current?.scrollTo(col, row, "both", 0, 0, { hAlign: "center", vAlign: "center" });
-    setSelection({
-      current: { cell: [col, row], range: { x: col, y: row, width: 1, height: 1 }, rangeStack: [] },
-      rows: CompactSelection.empty(),
-      columns: CompactSelection.empty(),
+    // Marked with a tint rather than selected: the grid scrolls to a new
+    // selection by itself, from where it last saw the view, which lags a
+    // jump, and so landed far off. The row's place is known, rows being of
+    // one height: it is put in the middle directly, and only the column is
+    // left to the grid.
+    setMarked([col, row]);
+    const frame = requestAnimationFrame(() => {
+      const scroller = wrap.current?.querySelector<HTMLElement>(".dvn-scroller");
+      if (scroller) scroller.scrollTop = Math.max(0, row * ROW_HEIGHT - (scroller.clientHeight - HEADER_HEIGHT) / 2 + ROW_HEIGHT / 2);
+      grid.current?.scrollTo(col, row, "horizontal", 0, 0, { hAlign: "center" });
     });
+    return () => cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [goTo]);
   const path = info.path;
@@ -222,8 +234,8 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
   if (info.columns.length === 0) return <div className="message">{t("data.noColumns")}</div>;
 
   return (
-    // The selected cell, as "column,row", for tests and for anything that reads the page.
-    <div className="grid-wrap" data-cell={selection.current ? selection.current.cell.join(",") : undefined}>
+    // The cell shown for a panel, as "column,row", for tests and for anything that reads the page.
+    <div className="grid-wrap" ref={wrap} data-cell={marked ? marked.join(",") : undefined}>
       <DataEditor
         ref={grid}
         columns={columns}
@@ -252,12 +264,17 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
         width="100%"
         height="100%"
         theme={dark ? { ...compact, ...darkTheme } : compact}
-        rowHeight={24}
-        highlightRegions={found.map((x) => ({
-          color: dark ? "rgba(91, 141, 239, 0.18)" : "rgba(47, 111, 223, 0.12)",
-          range: { x, y: 0, width: 1, height: info.rowCount },
-        }))}
-        headerHeight={28}
+        rowHeight={ROW_HEIGHT}
+        highlightRegions={[
+          ...found.map((x) => ({
+            color: dark ? "rgba(91, 141, 239, 0.18)" : "rgba(47, 111, 223, 0.12)",
+            range: { x, y: 0, width: 1, height: info.rowCount },
+          })),
+          ...(marked
+            ? [{ color: dark ? "rgba(255, 170, 60, 0.35)" : "rgba(255, 150, 30, 0.3)", range: { x: marked[0], y: marked[1], width: 1, height: 1 } }]
+            : []),
+        ]}
+        headerHeight={HEADER_HEIGHT}
       />
     </div>
   );

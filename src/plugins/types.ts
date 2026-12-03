@@ -130,7 +130,7 @@ export interface DatasetContext {
    * is read from its start, so a far offset takes longer.
    */
   readColumns(columns: string[], options?: { offset?: number; limit?: number }): Promise<ColumnData>;
-  /** Scroll the grid to a row (counted from 0) and select a cell of it. */
+  /** Scroll the grid to a row (counted from 0) and mark a cell of it. */
   showCell(row: number, column?: string): void;
   assetUrl(relative: string): string;
   theme(): "light" | "dark";

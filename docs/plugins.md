@@ -92,7 +92,7 @@ A large library is best loaded the first time it is needed, from `assetUrl`, so 
 |---|---|
 | `dataset` | the open file: `path`, `name`, `format`, `rowCount` (a guess while a large file is `counting`), `large`, and `columns` with each one's `name`, DuckDB type (`dtype`) and `label` |
 | `readColumns(names, { offset, limit })` | the values of some columns, for rows `offset..offset+limit` (all by default): `numbers` as `Float64Array`s, with dates as days since 1970-01-01, times as seconds since then, true and false as 1 and 0, and NaN for a missing value; `texts` as arrays of strings and nulls. At most 50 million values come at a time. A large Stata, SPSS, SAS or Feather file that is not loaded is read from its start, so a far offset takes longer |
-| `showCell(row, column?)` | scroll the grid to a row, counted from 0 in the file, and select a cell; a filter or sort in place is cleared first |
+| `showCell(row, column?)` | scroll the grid to a row, counted from 0 in the file, and mark a cell of it; a filter or sort in place is cleared first |
 | `assetUrl`, `theme()`, `onThemeChange`, `locale` | as for viewers |
 
 Heavy work belongs in a web worker (see Viewers): read the columns in the panel, then hand their buffers to the worker with `postMessage(data, [buffer, ...])`, which moves them without copying.
