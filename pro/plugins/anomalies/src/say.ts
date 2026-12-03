@@ -163,7 +163,7 @@ const en: Say = {
   valuesPair: (c, col, o) => `${c} value${s(c)} in ${col} ${is(c)} out of line with ${o}, which ${col} usually moves with.`,
   valuesFar: (c, col, g, t) =>
     t ? `${c} date${s(c)} in ${col} ${is(c)} far from all the others.` : g ? `${c} value${s(c)} in ${col} ${is(c)} far from ${c === "1" ? "its" : "their"} ${g}'s usual.` : `${c} value${s(c)} in ${col} ${is(c)} far outside the column's usual range.`,
-  valuesFarTogether: (c, k, cols, g) => `${c} values stand out ${g ? `from their ${g}'s usual ` : ""}in ${k} columns that move together, mostly on the same rows: ${cols}. Probably one event, or one measure kept in several forms.`,
+  valuesFarTogether: (c, k, cols, g) => `${c} values stand out ${g ? `from their ${g}'s usual ` : ""}in ${k} columns, mostly on the same rows: ${cols}. Probably the same rows seen in several columns, such as one large firm, one event, or one measure kept in several forms.`,
   rows: (c, g) => `${c} row${s(c)} ${c === "1" ? "doesn't" : "don't"} fit ${g ? `${c === "1" ? "its" : "their"} ${g}` : "the rest"} in several columns at once.`,
   repeatedKeys: (sets, key, rows) => `${sets} ${key} combination${s(sets)} appear${sets === "1" ? "s" : ""} more than once (${rows} rows).`,
   keyShared: (sh, key) => `${sh} of rows share their ${key} with another row: is a column missing from the key?`,
@@ -259,7 +259,7 @@ const zh: Say = {
   valuesShift: (c, col, r) => `${col} 中有 ${c} 个值约为通常值的 ${r}：是否单位有误？`,
   valuesSpike: (c, col) => `${col} 中有 ${c} 个值在某一期突然偏离，随后又立即恢复。`,
   valuesPair: (c, col, o) => `${col} 中有 ${c} 个值与 ${o} 不一致，而两者通常同向变化。`,
-  valuesFarTogether: (c, k, cols, g) => `${k} 列中共有 ${c} 个值${g ? `远离所属 ${g} 的通常值` : "突出"}，且大多在相同的行上：${cols}。可能是同一件事，或同一指标的几种形式。`,
+  valuesFarTogether: (c, k, cols, g) => `${k} 列中共有 ${c} 个值${g ? `远离所属 ${g} 的通常值` : "突出"}，且大多在相同的行上：${cols}。可能是同几行在多列中都突出，如一家很大的公司、同一事件，或同一指标的几种形式。`,
   valuesFar: (c, col, g, t) => (t ? `${col} 中有 ${c} 个日期远离其他所有日期。` : g ? `${col} 中有 ${c} 个值远离所属 ${g} 的通常值。` : `${col} 中有 ${c} 个值远超出通常范围。`),
   rows: (c, g) => `${c} 行同时在多列上与${g ? `所属 ${g} ` : "其他行"}不符。`,
   repeatedKeys: (sets, key, rows) => `${sets} 个 ${key} 组合出现不止一次（共 ${rows} 行）。`,

@@ -76,6 +76,35 @@ fn each_contract_is_compared_with_itself() {
 }
 
 #[test]
+fn days_missing_for_a_ticker_are_found_under_its_contracts() {
+    let mut d = contracts(false);
+    // Ticker N003 has no rows for days 10 to 14 (each ticker: 60 days of 8 contracts).
+    let keep: Vec<usize> = (0..d.rows).filter(|&i| !(i / (60 * 8) == 3 && (10..15).contains(&((i / 8) % 60)))).collect();
+    for c in d.columns.iter_mut() {
+        c.values = match &c.values {
+            Values::Numbers(v) => Values::Numbers(keep.iter().map(|&i| v[i]).collect()),
+            Values::Texts(t) => Values::Texts(keep.iter().map(|&i| t[i].clone()).collect()),
+            Values::Codes(x) => Values::Codes(keep.iter().map(|&i| x[i]).collect()),
+        };
+    }
+    d.rows = keep.len();
+    let plan = plan_of(&d);
+    let s = plan.shape.clone();
+    assert!(s.within.len() > 1, "{:?}", s.within);
+    let settings = Settings {
+        options: Options { within: s.within.clone(), time: s.time.clone(), level: Some(Level::Balanced), pairs: true, ..Default::default() },
+        exclude: vec![],
+        sampled: false,
+        whole_rows: true,
+    };
+    let e = examine_all(&d, &plan, &settings);
+    let gaps: Vec<_> = e.issues.iter().filter(|i| i.kind == "gaps").collect();
+    assert_eq!(gaps.len(), 1, "{:?}", e.issues.iter().map(|i| i.kind).collect::<Vec<_>>());
+    assert_eq!(gaps[0].column.as_deref(), Some("ticker"));
+    assert_eq!(gaps[0].count, 5);
+}
+
+#[test]
 fn a_stretch_in_other_units_is_still_found() {
     let (_, counts) = shifts(&contracts(true));
     assert_eq!(counts.iter().sum::<usize>(), 8, "{counts:?}");

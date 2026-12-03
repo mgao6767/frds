@@ -109,3 +109,55 @@ fn an_entity_longer_than_a_batch_is_judged_in_parts_and_counted() {
     let (_, split) = streamed(&d, 40, 2, 50);
     assert!(split > 0);
 }
+
+/// Several contracts under each ticker, by tier and tenor, with one stretch in
+/// other units: the grouping is the ticker with its terms, and a file checked
+/// in chunks says what it says whole.
+fn contracts() -> Data {
+    let (mut name, mut tier, mut tenor, mut day, mut spread) = (vec![], vec![], vec![], vec![], vec![]);
+    for n in 0..150 {
+        for d in 0..60 {
+            for (t, level) in [("SNR", 1.0), ("SUB", 12.0)] {
+                for (k, tn) in ["1Y", "5Y", "10Y"].iter().enumerate() {
+                    name.push(Some(format!("N{n:03}")));
+                    tier.push(Some(t.to_string()));
+                    tenor.push(Some(tn.to_string()));
+                    day.push(18000.0 + d as f64);
+                    let mut v = (1.0 + (n % 5) as f64) * level * (1.0 + 0.3 * k as f64) * (1.0 + (((n * 31 + d * 17 + k * 7) % 11) as f64 - 5.0) / 100.0);
+                    if n == 9 && t == "SNR" && *tn == "5Y" && (30..38).contains(&d) {
+                        v *= 100.0;
+                    }
+                    spread.push(v);
+                }
+            }
+        }
+    }
+    let text = |name: &str, v: Vec<Option<String>>| Column { name: name.into(), dtype: "VARCHAR".into(), values: Values::Texts(v) };
+    Data {
+        rows: spread.len(),
+        columns: vec![
+            text("ticker", name),
+            text("tier", tier),
+            text("tenor", tenor),
+            Column { name: "day".into(), dtype: "DATE".into(), values: Values::Numbers(day) },
+            Column { name: "spread".into(), dtype: "DOUBLE".into(), values: Values::Numbers(spread) },
+        ],
+    }
+}
+
+#[test]
+fn contracts_checked_in_chunks_give_what_checking_them_whole_gives() {
+    let d = contracts();
+    let plan = plan_of(&d);
+    assert_eq!(plan.shape.within.len(), 3, "{:?}", plan.shape.within);
+    let whole = examine_all(&d, &plan, &settings(&plan));
+    let (parts, split) = streamed(&d, 700, 4, 100_000);
+    assert_eq!(split, 0);
+    let from_sample = ["rows", "gaps", "thin-periods", "missing-stretch", "level-shift", "identical"];
+    let mut expected: Vec<String> = said(&whole).into_iter().filter(|x| !from_sample.iter().any(|k| x.starts_with(&format!("{k}|"))) && !x.contains("|pair|")).collect();
+    let mut got = said(&parts);
+    expected.sort();
+    got.sort();
+    assert_eq!(got, expected);
+    assert!(got.iter().any(|x| x == "values|spread|shift|8"), "{got:?}");
+}

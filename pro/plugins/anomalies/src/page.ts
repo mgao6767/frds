@@ -88,7 +88,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
   const again = () => render(s.state);
   const large: LargeActions = { go: (k) => s.go(k), checkWhole: () => s.checkWhole(), stopWhole: () => s.stopWhole() };
   // The groups' name, when rows were grouped: a key of tiny groups compares with the column.
-  const grouped = (st: State) => (st.analysis?.grouping?.groups ? groupName(st.settings) : null);
+  const grouped = (st: State) => (st.analysis?.grouping?.groups ? groupName(st.settings, ctx.locale) : null);
 
   const build = (st: State): Node[] => {
     const a = st.analysis;

@@ -280,15 +280,20 @@ pub fn roles(columns: &[Column], n: usize) -> Vec<Planned> {
 
 /// Rows sharing their values in `cols` with another row.
 pub fn repeated_rows(cols: &[&Column], n: usize) -> usize {
+    key_counts(cols, n).0
+}
+
+/// Rows sharing their combination of these columns with another, and how many combinations there are.
+fn key_counts(cols: &[&Column], n: usize) -> (usize, usize) {
     if cols.is_empty() {
-        return n;
+        return (n, 1);
     }
     let mut seen: HashMap<Vec<Cell>, usize> = HashMap::new();
     for i in 0..n {
         let k: Vec<Cell> = cols.iter().map(|c| cell(c, i)).collect();
         *seen.entry(k).or_insert(0) += 1;
     }
-    seen.values().filter(|&&c| c > 1).sum()
+    (seen.values().filter(|&&c| c > 1).sum(), seen.len())
 }
 
 /// Days, seconds or years, from a time column's type and values.
@@ -445,26 +450,27 @@ pub fn shape_of(columns: &[Column], planned: &[Planned], n: usize) -> Shape {
             (None, Some(t)) => vec![t.clone()],
             _ => vec![],
         };
-        // As many as keep helping: a contract may be picked out by a name, its tier, its terms and its tenor.
-        let mut before = usize::MAX;
+        // As many as keep helping: a contract may be picked out by a name, its tier, its terms and its tenor,
+        // none of which alone makes a row unique, so help is counted in combinations told apart.
+        let mut before = key_counts(&cols(&base), n).1;
         for _ in 0..5 {
             if key.is_some() || base.is_empty() {
                 break;
             }
-            let mut best: Option<(Vec<String>, usize)> = None;
+            let mut best: Option<(Vec<String>, usize, usize)> = None;
             for e in extra.iter().filter(|x| !base.contains(x)) {
                 let mut c = base.clone();
                 c.push(e.clone());
-                let rep = repeated_rows(&cols(&c), n);
-                if best.as_ref().is_none_or(|(_, b)| rep < *b) {
-                    best = Some((c, rep));
+                let (rep, combos) = key_counts(&cols(&c), n);
+                if best.as_ref().is_none_or(|(_, b, bc)| rep < *b || (rep == *b && combos > *bc)) {
+                    best = Some((c, rep, combos));
                 }
             }
-            let Some((c, rep)) = best else { break };
-            if rep >= before {
+            let Some((c, rep, combos)) = best else { break };
+            if combos <= before {
                 break;
             }
-            before = rep;
+            before = combos;
             key_repeats = key_repeats.min(rep);
             if rep as f64 <= n as f64 * 0.005 {
                 key = Some(c.clone());

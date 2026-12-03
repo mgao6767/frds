@@ -349,7 +349,7 @@ pub fn analyse_values(columns: &[Input], keys: &[KeyColumn], opts: &Options) -> 
     });
 
     let cut = opts.level().value_cut();
-    let (own, checked, calib) = score_cells(columns, codes.as_deref(), &ScoreOptions { floor: 1.0, order: order.as_deref(), calib: opts.calib.as_ref() });
+    let (own, checked, calib) = score_cells(columns, codes.as_deref(), &ScoreOptions { floor: 1.0, order: order.as_deref(), calib: opts.calib.as_ref(), time: opts.time.as_deref() });
     // A value out of line with the columns it moves with, kept where it says more than the value's own checks.
     let mut best: IndexMap<(usize, String), Finding> = IndexMap::new();
     for f in own {

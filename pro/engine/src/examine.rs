@@ -145,8 +145,10 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
     let stretch_cols: Vec<(&str, &[f64])> =
         d.columns.iter().filter(|c| used(&c.name) && role.get(c.name.as_str()) != Some(&Role::Id)).filter_map(|c| c.numbers().map(|v| (c.name.as_str(), v))).collect();
     issues.extend(missing_stretches(&stretch_cols, series, span));
-    if series.is_some() && opts.within.len() == 1 && Some(&opts.within[0]) == plan.shape.entity.as_ref() {
-        issues.extend(coverage(&plan.shape, entity.as_deref(), series));
+    // Periods missing are counted by the entity alone (a ticker), whatever its series under it.
+    if series.is_some() && opts.within.first() == plan.shape.entity.as_ref() {
+        let own = plan.shape.entity.as_deref().and_then(|e| by.get(e)).map(|c| as_codes(c));
+        issues.extend(coverage(&plan.shape, own.as_deref(), series));
     }
     let measured_values: Vec<(String, Vec<f64>)> = measured.iter().map(|c| (c.name.clone(), values(c))).collect();
     if let Some(t) = series {
@@ -224,6 +226,8 @@ pub fn value_issues(values: &[ValueFinding], times: &HashSet<String>) -> Vec<Iss
         }
         let mut ratios: Vec<(f64, usize)> = ratios.into_values().collect();
         ratios.sort_by(|a, b| b.1.cmp(&a.1));
+        // Ten times is often real (a day's volume, a firm's growth); a hundred or a thousand rarely is.
+        let weight = if kind == "shift" && ratios.iter().all(|(r, _)| r.log10().abs() < 1.5) { 2 } else { weight };
         let other = if kind == "pair" { Value::String(k[5..].to_string()) } else { Value::Null };
         let mut issue = Issue::new(
             "values",
@@ -257,7 +261,7 @@ fn codes_together(issues: Vec<Issue>) -> Vec<Issue> {
         let mut parts: Vec<Issue> = members.iter().map(|&k| out[k].take().unwrap()).collect();
         parts.sort_by(|a, b| b.count.cmp(&a.count));
         let columns: Vec<String> = parts.iter().filter_map(|i| i.column.clone()).collect();
-        let condition = parts.iter().filter_map(|i| i.condition.clone()).collect::<Vec<_>>().join(" OR ");
+        let condition = parts.iter().filter_map(|i| i.condition.as_ref().map(|c| format!("({c})"))).collect::<Vec<_>>().join(" OR ");
         let mut rows: Vec<usize> = parts.iter().flat_map(|i| i.rows.iter().copied()).collect();
         rows.sort_unstable();
         rows.dedup();

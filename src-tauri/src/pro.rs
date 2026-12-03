@@ -500,6 +500,9 @@ mod tests {
                     println!("{:>6.1}s every row checked ({:.1}s), together {}, split {}", t.elapsed().as_secs_f64(), v["seconds"].as_f64().unwrap_or(0.0), v["together"], v["split"]);
                     for i in v["analysis"]["issues"].as_array().unwrap() {
                         println!("   w{} {} {} {} {}", i["weight"], i["kind"], i["column"].as_str().unwrap_or(""), i["p"]["reason"].as_str().unwrap_or(""), i["count"]);
+                        if std::env::var("FRDS_PRO_SHOW").is_ok() && i["weight"] == 3 {
+                            println!("     rows {}", i["rows"]);
+                        }
                     }
                 }
                 _ => println!("{kind}: {v}"),

@@ -78,7 +78,9 @@ export function format(v: number, dtype: string, locale = "en"): string {
   return v.toLocaleString(locale, { maximumSignificantDigits: 6 });
 }
 
-export function groupName(settings: Settings): string | null {
+export function groupName(settings: Settings, locale: string): string | null {
+  // Three columns or more (a ticker, its tier, its tenor) are one series each: named so in sentences, listed at the top.
+  if (settings.within.length >= 3) return locale.startsWith("zh") ? "序列" : "series";
   return settings.within.length ? vns(settings.within) : null;
 }
 
@@ -157,10 +159,10 @@ export interface Insight {
 }
 
 /** The few things most worth looking at, most pressing first. */
-export function insights(a: Analysis, settings: Settings, w: Words): Insight[] {
+export function insights(a: Analysis, settings: Settings, w: Words, locale: string): Insight[] {
   const out: Insight[] = [];
   // A group only when rows were grouped: a key of tiny groups compares with the column.
-  const g = a.grouping && a.grouping.groups > 0 ? groupName(settings) : null;
+  const g = a.grouping && a.grouping.groups > 0 ? groupName(settings, locale) : null;
   // A key that many rows share is likely incomplete, not a sign of copies.
   if (a.repeatedKeys?.sets) {
     const share = a.repeatedKeys.rows / Math.max(1, a.rows);
@@ -502,7 +504,7 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
   const v = (x: number) => format(x, dtype, locale);
   const freq = s.plan?.shape.frequency ?? null;
   const t = (x: number, d = String(p.dtype ?? dtype)) => formatTime(x, d, freq, locale);
-  const g = s.analysis?.grouping?.groups ? groupName(s.settings) : null;
+  const g = s.analysis?.grouping?.groups ? groupName(s.settings, locale) : null;
   switch (i.kind) {
     case "missing-code":
       if ((p.columns as string[] | undefined)?.length) return say.missingCodeMany(n(i.count), v(p.value), n((p.columns as string[]).length), list(p.columns as string[]));

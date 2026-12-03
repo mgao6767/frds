@@ -29,7 +29,7 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
   const render = (st: State) => {
     const a = st.analysis;
     const set = st.settings;
-    const g = a?.grouping?.groups ? groupName(set) : null;
+    const g = a?.grouping?.groups ? groupName(set, ctx.locale) : null;
     const lines = describe(st, say, ctx.locale);
     const fine = fineText(st, say);
     const head = h(
