@@ -1,3 +1,5 @@
+import { COUNT_NAME } from "./plan.ts";
+
 // Unusual values, cell by cell.
 //
 // Each value is measured against its column, and in a panel also against its
@@ -100,7 +102,9 @@ export function unitShift(value: number, typical: number, fits: (x: number) => b
   // Only for amounts (positive, or well away from zero): a return ten times
   // its usual size is a large return, not one in other units.
   if (!amounts) return null;
-  for (const p of [1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]) {
+  // None ten thousand times smaller or more: such a value is practically
+  // zero (an estimate that collapsed), not one in other units.
+  for (const p of [1, -1, 2, -2, 3, -3, 4, 5, 6]) {
     if (fits(value / 10 ** p)) return 10 ** p;
   }
   return null;
@@ -196,6 +200,8 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
       }
     }
     const positive = sorted[Math.floor(sorted.length * 0.001)] > 0;
+    // A count (dealers quoting, employees) is never in other units: many more is just many more.
+    const counted = COUNT_NAME.test(name);
     // Where the other sign is common but sizes stay well away from zero, the
     // sign is a flag (a price given as a bid/ask midpoint is negative), and
     // the size is what moves.
@@ -261,7 +267,7 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
       const qg = extremes(w);
       for (let i = 0; i < n; i++) {
         if (!(w[i] / qg > floor) || inStretch(i, gm[i])) continue;
-        consider({ row: i, column: name, value: v[i], score: w[i] / qg, reason: { kind: "group", median: gm[i], low: glo[i], high: ghi[i], ratio: unitShift(v[i], gm[i], (x) => fitsGroup(i, x), glo[i] > 0 || Math.abs(gm[i]) >= 2 * gsc[i]) } });
+        consider({ row: i, column: name, value: v[i], score: w[i] / qg, reason: { kind: "group", median: gm[i], low: glo[i], high: ghi[i], ratio: unitShift(v[i], gm[i], (x) => fitsGroup(i, x), !counted && (glo[i] > 0 || Math.abs(gm[i]) >= 2 * gsc[i])) } });
       }
     }
 
@@ -294,7 +300,7 @@ export function scoreCells(columns: Input[], group: Float64Array | null, opts: S
       const qs = extremes(s);
       for (let i = 0; i < n; i++) {
         if (!(s[i] / qs > floor)) continue;
-        consider({ row: i, column: name, value: v[i], score: s[i] / qs, reason: { kind: "spike", before: before[i], after: after[i], ratio: unitShift(v[i], (before[i] + after[i]) / 2, (x) => fitsBetween(x, before[i], after[i]), (before[i] > 0 && after[i] > 0) || Math.abs(before[i] + after[i]) / 2 >= 2 * Math.abs(before[i] - after[i])) } });
+        consider({ row: i, column: name, value: v[i], score: s[i] / qs, reason: { kind: "spike", before: before[i], after: after[i], ratio: unitShift(v[i], (before[i] + after[i]) / 2, (x) => fitsBetween(x, before[i], after[i]), !counted && ((before[i] > 0 && after[i] > 0) || Math.abs(before[i] + after[i]) / 2 >= 2 * Math.abs(before[i] - after[i]))) } });
       }
     }
 

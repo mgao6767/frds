@@ -434,6 +434,8 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
   switch (i.kind) {
     case "missing-code":
       return say.missingCode(n(i.count), v(p.value), col, v(p.low), v(p.high));
+    case "at-bound":
+      return say.atBound(n(i.count), v(p.value), col, p.side === "low");
     case "off-scale":
       return say.offScale(n(i.count), (p.values as number[]).map(v).join(", "), col, v(p.low), v(p.high));
     case "text-variants":

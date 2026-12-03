@@ -18,6 +18,7 @@ export interface Say {
 
   // Issues.
   missingCode(count: string, value: string, column: string, low: string, high: string): string;
+  atBound(count: string, value: string, column: string, low: boolean): string;
   offScale(count: string, values: string, column: string, low: string, high: string): string;
   textVariants(column: string, examples: string): string;
   variant(main: string, others: string): string;
@@ -95,6 +96,7 @@ const en: Say = {
   inRowsRead: (r, t) => `Judged on ${r} of its ${t} rows.`,
 
   missingCode: (c, v, col, lo, hi) => `${c} value${s(c)} of ${v} in ${col}, where the rest run from ${lo} to ${hi}: probably a code for missing.`,
+  atBound: (c, v, col, low) => `${c} value${s(c)} in ${col} sit exactly at its ${low ? "lowest" : "highest"} value, ${v}, though its other values hardly ever repeat: estimates held at a ${low ? "floor" : "ceiling"}?`,
   offScale: (c, v, col, lo, hi) => `${c} answer${s(c)} of ${v} in ${col}, outside its scale of ${lo} to ${hi}.`,
   textVariants: (col, ex) => `${col} has the same value written in more than one way: ${ex}.`,
   variant: (main, others) => `“${main}” also as ${others}`,
@@ -136,6 +138,7 @@ const en: Say = {
 
   next: {
     "missing-code": (c, v) => `If ${v} means missing, set it to missing in ${c} before analysing.`,
+    "at-bound": (c) => `Check how ${c} was estimated; values at a bound may need to be set to missing or treated apart.`,
     "off-scale": (c) => `Check how these answers in ${c} were coded.`,
     "text-variants": (c) => `Make the spelling consistent (case, spaces) before grouping by ${c}.`,
     misspelt: () => `Correct the spelling, or keep it if it is a category of its own.`,
@@ -182,6 +185,7 @@ const zh: Say = {
   inRowsRead: (r, t) => `依据全部 ${t} 行中的 ${r} 行判断。`,
 
   missingCode: (c, v, col, lo, hi) => `${col} 中有 ${c} 个值为 ${v}，而其他值在 ${lo} 至 ${hi} 之间：很可能是缺失值的编码。`,
+  atBound: (c, v, col, low) => `${col} 中有 ${c} 个值恰好等于其${low ? "最小" : "最大"}值 ${v}，而其他值几乎从不重复：估计值是否停在了${low ? "下限" : "上限"}？`,
   offScale: (c, v, col, lo, hi) => `${col} 中有 ${c} 个回答为 ${v}，超出其 ${lo} 至 ${hi} 的量表。`,
   textVariants: (col, ex) => `${col} 中同一个值有多种写法：${ex}。`,
   variant: (main, others) => `“${main}”也写作 ${others}`,
@@ -222,6 +226,7 @@ const zh: Say = {
 
   next: {
     "missing-code": (c, v) => `如果 ${v} 表示缺失，请在分析前将 ${c} 中的 ${v} 设为缺失。`,
+    "at-bound": (c) => `请检查 ${c} 的估计方法；停在边界的值可能需要设为缺失或单独处理。`,
     "off-scale": (c) => `请检查 ${c} 中这些回答是如何编码的。`,
     "text-variants": (c) => `按 ${c} 分组前，请统一写法（大小写、空格）。`,
     misspelt: () => `请更正拼写；若它确是单独的类别，则保留。`,

@@ -9,7 +9,7 @@
 
 import { analyseObservations, analyseValues, forWindow, repeats, type Analysis, type KeyColumn, type Options, type ValueFinding } from "./analyse.ts";
 import { guessGroup } from "./cells.ts";
-import { coverage, levelShifts, missingCodes, missingStretches, offScale, placeholderDates, q, sameColumns, textChecks, type Issue } from "./checks.ts";
+import { coverage, levelShifts, atBound, missingCodes, missingStretches, offScale, placeholderDates, q, sameColumns, textChecks, type Issue } from "./checks.ts";
 import { roles, shapeOf, type InColumn, type Planned, type Shape } from "./plan.ts";
 
 export interface Data {
@@ -66,6 +66,13 @@ export function examineValues(d: Data, plan: Plan, opts: Options & { exclude: st
       const found = missingCodes(c.name, c.numbers);
       issues.push(...found.issues);
       m = found.masked;
+      if (r === "measure") {
+        // After the codes for missing are set aside: -99 is not a floor. The
+        // values at a bound stay (they are numbers), but are not listed again
+        // as values out of place (see finish).
+        const rest = m.size ? Float64Array.from(c.numbers, (x, i) => (m!.has(i) ? NaN : x)) : c.numbers;
+        issues.push(...atBound(c.name, rest).issues);
+      }
     } else if (r === "time") {
       const found = placeholderDates(c.name, c.dtype, c.numbers, c.name === plan.shape.time ? plan.shape.span : null);
       issues.push(...found.issues);
@@ -159,6 +166,13 @@ const rank = (a: Issue, b: Issue) => b.weight - a.weight || b.count - a.count;
 
 /** Everything, for the window: the analysis cut short, and issues counted on the full lists. */
 export function finish(a: Analysis, columnIssues: Issue[], times = new Set<string>()): Examined {
+  // Values held at a bound are told as that, not as values out of place too.
+  const bounds = columnIssues.filter((i) => i.kind === "at-bound");
+  if (bounds.length) {
+    const atOne = (f: ValueFinding) => bounds.some((b) => b.column === f.column && Math.abs(f.value - (b.p.value as number)) <= Math.abs(b.p.value as number) * 1e-6);
+    const kept = a.values.filter((f) => !atOne(f));
+    a = { ...a, values: kept, valuesTotal: a.valuesTotal - (a.values.length - kept.length) };
+  }
   const issues = [...columnIssues, ...valueIssues(a.values, times)];
   // Keys repeated only because whole rows are: the copies say it all.
   const sameRows = (x: number[][], y: number[][]) => x.length === y.length && x.every((s, k) => s.join() === y[k].join());
