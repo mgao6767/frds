@@ -1208,30 +1208,39 @@ pub fn frequency_change(name: &str, dtype: &str, times: &[f64]) -> Option<Issue>
 /// Only steps back beside another (a block reversed, rows shuffled): one wrong date makes a lone step
 /// back, and is told as a date far from the rest. Times outside `span` are left out.
 pub fn out_of_order(name: &str, time: &[f64], entity: Option<&[f64]>, span: Option<(f64, f64)>) -> Option<Issue> {
+    out_of_order_by(name, time, |i, j| entity.is_none_or(|e| e[i] == e[j]), span)
+}
+
+/// As `out_of_order`, with whether two rows are of one series given: in one pass, nothing kept but a few rows.
+pub fn out_of_order_by(name: &str, time: &[f64], same: impl Fn(usize, usize) -> bool, span: Option<(f64, f64)>) -> Option<Issue> {
     let ok = |x: f64| x.is_finite() && span.is_none_or(|(a, b)| x >= a && x <= b);
-    // Each step from the last time in span in the same series: (row, back?, new series?).
-    let mut steps: Vec<(usize, bool)> = Vec::new();
+    let (mut back, mut rows) = (0usize, Vec::new());
     let mut last: Option<usize> = None;
+    // The step before: its row, whether it went back, and whether it was counted.
+    let mut before: Option<(usize, bool, bool)> = None;
+    let mut count = |r: usize, rows: &mut Vec<usize>| {
+        back += 1;
+        if rows.len() < 5 {
+            rows.push(r);
+        }
+    };
     for i in 0..time.len() {
         if !ok(time[i]) {
             continue;
         }
-        match last.filter(|&j| entity.is_none_or(|e| e[i] == e[j])) {
-            Some(j) => steps.push((i, time[i] < time[j])),
-            None => steps.push((i, false)),
-        }
+        let is_back = last.is_some_and(|j| same(i, j) && time[i] < time[j]);
         last = Some(i);
-    }
-    let mut back = 0usize;
-    let mut rows = Vec::new();
-    for k in 0..steps.len() {
-        let beside = (k > 0 && steps[k - 1].1) || (k + 1 < steps.len() && steps[k + 1].1);
-        if steps[k].1 && beside {
-            back += 1;
-            if rows.len() < 5 {
-                rows.push(steps[k].0);
+        let mut counted = false;
+        if is_back {
+            if let Some((r, true, done)) = before {
+                if !done {
+                    count(r, &mut rows);
+                }
+                count(i, &mut rows);
+                counted = true;
             }
         }
+        before = Some((i, is_back, counted));
     }
     (back > 0).then(|| Issue::new("out-of-order", 1, Some(name), back, rows, json!({})))
 }

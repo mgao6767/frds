@@ -1011,8 +1011,7 @@ fn take(sh: &Shared, mut b: Batch) -> Part {
     if let (true, Some(tv)) = (together, time) {
         // Times running back within a series, in the file's own order.
         let span = if opts.time == sh.plan.shape.time { sh.plan.shape.span } else { None };
-        let g: Option<Vec<f64>> = series.map(|s| s.iter().map(|&h| f64::from_bits(h & 0x7fef_ffff_ffff_ffff)).collect());
-        if let Some(i) = crate::checks::out_of_order("", tv, g.as_deref(), span) {
+        if let Some(i) = crate::checks::out_of_order_by("", tv, |a, b| series.is_none_or(|g| g[a] == g[b]), span) {
             part.backwards = i.count;
             part.back_rows = i.rows.iter().map(|r| start + r).collect();
         }
