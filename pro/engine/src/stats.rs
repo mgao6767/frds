@@ -24,6 +24,17 @@ pub fn median(sorted: &[f64]) -> f64 {
     }
 }
 
+/// The median of finite values in any order, as `median` of them sorted would
+/// give: found by selection, not a whole sort, where only the middle is wanted.
+pub fn median_of(v: impl IntoIterator<Item = f64>) -> f64 {
+    let mut s: Vec<f64> = v.into_iter().filter(|x| x.is_finite()).collect();
+    if s.is_empty() {
+        return f64::NAN;
+    }
+    let k = s.len() / 2;
+    *s.select_nth_unstable_by(k, |a, b| a.total_cmp(b)).1
+}
+
 /// The value at share `q` of a sorted list, by index, NaN when empty.
 pub fn quantile(sorted: &[f64], q: f64) -> f64 {
     if sorted.is_empty() {

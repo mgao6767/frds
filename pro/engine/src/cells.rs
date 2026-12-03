@@ -363,9 +363,9 @@ fn score_column(input: &Input, groups: &Vec<Vec<usize>>, opts: &ScoreOptions, fl
                 continue;
             }
             let m = median(&xs);
-            let dd = sorted_finite(xs.iter().map(|x| (x - m).abs()));
+            let mad = crate::stats::median_of(xs.iter().map(|x| (x - m).abs()));
             // An entity's own spread, but never far below the column's.
-            let sc = (median(&dd) * 1.4826).max(scale * 0.05);
+            let sc = (mad * 1.4826).max(scale * 0.05);
             let (lo, hi) = (quantile(&xs, 0.1), quantile(&xs, 0.9));
             // Sizes, for an entity all one sign; as far out as the 10th and 90th percentiles of a log-normal one with these quartiles.
             let one_sign = xs[0] > 0.0 || xs[xs.len() - 1] < 0.0;
@@ -457,7 +457,7 @@ fn score_column(input: &Input, groups: &Vec<Vec<usize>>, opts: &ScoreOptions, fl
                 continue;
             }
             let vals: Vec<f64> = g.iter().map(|&i| v[i]).filter(|x| x.is_finite()).collect();
-            let m = median(&sorted_finite(vals.iter().copied()));
+            let m = crate::stats::median_of(vals.iter().copied());
             for &i in &idx {
                 med_at[i] = m;
             }
@@ -471,8 +471,8 @@ fn score_column(input: &Input, groups: &Vec<Vec<usize>>, opts: &ScoreOptions, fl
                     }
                 }
             }
-            let steps = sorted_finite((1..idx.len()).map(|k| (u[idx[k]] - u[idx[k - 1]]).abs()));
-            let typical = (median(&steps) * 1.4826).max(if logs { 0.005 } else { scale * 0.01 });
+            let step = crate::stats::median_of((1..idx.len()).map(|k| (u[idx[k]] - u[idx[k - 1]]).abs()));
+            let typical = (step * 1.4826).max(if logs { 0.005 } else { scale * 0.01 });
             for k in 1..idx.len() - 1 {
                 let (p, x, q2) = (u[idx[k - 1]], u[idx[k]], u[idx[k + 1]]);
                 s[idx[k]] = ((x - (p + q2) / 2.0).abs() - (p - q2).abs()).max(0.0) / typical;

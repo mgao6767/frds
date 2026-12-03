@@ -660,7 +660,7 @@ pub fn pair_cells(columns: &[Input], floor: f64, scaled: &[Scaled]) -> Vec<Findi
     let mut out: IndexMap<usize, IndexMap<usize, Hit>> = IndexMap::new();
     for &(a, b, r) in pairs.iter().take(20) {
         let e: Vec<f64> = (0..n).map(|i| z[a][i] - r * z[b][i]).collect();
-        let mut se = median(&sorted_finite(e.iter().filter(|x| x.is_finite()).map(|x| x.abs()))) * 1.4826;
+        let mut se = crate::stats::median_of(e.iter().map(|x| x.abs())) * 1.4826;
         if se == 0.0 || se.is_nan() {
             se = 1.0;
         }
@@ -740,10 +740,10 @@ pub fn column_clusters(columns: &[Input], grouped: bool, prepared: &[Scaled]) ->
                 let z: Vec<f64> = if in_group {
                     rows.iter().map(|&i| s.u[i] - s.centre[i]).collect()
                 } else {
-                    let m = median(&sorted_finite(rows.iter().map(|&i| s.u[i])));
+                    let m = crate::stats::median_of(rows.iter().map(|&i| s.u[i]));
                     rows.iter().map(|&i| s.u[i] - m).collect()
                 };
-                let mut sd = median(&sorted_finite(z.iter().filter(|x| x.is_finite()).map(|x| x.abs()))) * 1.4826;
+                let mut sd = crate::stats::median_of(z.iter().map(|x| x.abs())) * 1.4826;
                 if sd == 0.0 || sd.is_nan() {
                     sd = 1.0;
                 }
