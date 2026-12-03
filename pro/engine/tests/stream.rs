@@ -32,7 +32,7 @@ fn crsp() -> Data {
 fn settings(plan: &Plan) -> Settings {
     let s = &plan.shape;
     Settings {
-        options: Options { within: s.entity.iter().cloned().collect(), time: s.time.clone(), level: Some(Level::Balanced), pairs: true, ..Default::default() },
+        options: Options { within: s.within.clone(), time: s.time.clone(), level: Some(Level::Balanced), pairs: true, ..Default::default() },
         exclude: vec![],
         sampled: false,
         whole_rows: true,

@@ -14,6 +14,8 @@ export interface Say {
   key(key: string): string;
   noKey(repeats: string): string;
   codes(k: number): string;
+  /** Several series under one entity, each compared with itself. */
+  seriesWithin(entity: string, by: string): string;
   inRowsRead(read: string, total: string): string;
   everyRow(read: string): string;
   rowsReadTag: string;
@@ -21,6 +23,9 @@ export interface Say {
 
   // Issues.
   missingCode(count: string, value: string, column: string, low: string, high: string): string;
+  missingCodeMany(count: string, value: string, k: string, columns: string): string;
+  /** The issues only for context, folded under one line. */
+  forContext(k: number): string;
   atBound(count: string, value: string, column: string, low: boolean): string;
   atBoundMany(k: string, columns: string): string;
   offScale(count: string, values: string, column: string, low: string, high: string): string;
@@ -42,10 +47,14 @@ export interface Say {
   gaps(entities: string, of: string, entity: string, count: string, freq: Frequency): string;
   levelShift(column: string, from: string, ratio: string, units: boolean): string;
   valuesSign(count: string, column: string): string;
+  /** Several columns named as one, where one sentence tells them all. */
+  inColumns(k: string, columns: string): string;
   valuesShift(count: string, column: string, ratios: string): string;
   valuesSpike(count: string, column: string): string;
   valuesPair(count: string, column: string, other: string): string;
   valuesFar(count: string, column: string, group: string | null, isTime: boolean): string;
+  /** Several columns standing out on the same rows. */
+  valuesFarTogether(count: string, k: string, columns: string, group: string | null): string;
   rows(count: string, group: string | null): string;
   repeatedKeys(sets: string, key: string, rows: string): string;
   keyShared(share: string, key: string): string;
@@ -108,12 +117,15 @@ const en: Say = {
   key: (k) => `Each row is picked out by ${k}.`,
   noKey: (rep) => `No few columns pick out a single row: ${rep} rows share theirs with another.`,
   codes: (k) => `${k} columns hold coded answers.`,
+  seriesWithin: (e, by) => `Each ${e} has several series, one for each ${by}; each value is compared with its own series.`,
   inRowsRead: (r, t) => `Judged on ${r} of its ${t} rows.`,
   everyRow: (r) => `Every row was checked; rows that don't fit across columns, and patterns over time, are judged on the ${r} rows read.`,
   rowsReadTag: "rows read",
   rowsReadHint: "Found in the rows read, not in every row: one pass through the file cannot look for this.",
 
   missingCode: (c, v, col, lo, hi) => `${c} value${s(c)} of ${v} in ${col}, where the rest run from ${lo} to ${hi}: probably a code for missing.`,
+  forContext: (k) => `${k} more, for context`,
+  missingCodeMany: (c, v, k, cols) => `${c} values of ${v} across ${k} columns, each well apart from the rest of its column: probably a code for missing, used throughout: ${cols}.`,
   atBound: (c, v, col, low) => `${c} value${s(c)} in ${col} sit exactly at its ${low ? "lowest" : "highest"} value, ${v}, though its other values hardly ever repeat: winsorized, censored, or held at a bound by how they were made?`,
   atBoundMany: (k, cols) => `${k} columns have values piled up exactly at their lowest or highest value, as in columns winsorized or capped, or estimates held at the bounds they were allowed: ${cols}.`,
   offScale: (c, v, col, lo, hi) => `${c} answer${s(c)} of ${v} in ${col}, outside its scale of ${lo} to ${hi}.`,
@@ -145,11 +157,13 @@ const en: Say = {
   gaps: (e, of, ent, c, f) => `${e} of ${of} ${pl(ent)} have ${freqEn[f][1]} missing inside their span: ${c} in all.`,
   levelShift: (col, from, r, units) => `From ${from}, ${col} is about ${r}${r.startsWith("1/") ? " of" : ""} what it was before${units ? ": a change of units?" : "."}`,
   valuesSign: (c, col) => `${c} negative value${s(c)} in ${col}, which is almost never negative.`,
+  inColumns: (k, cols) => `${k} columns (${cols})`,
   valuesShift: (c, col, r) => `${c} value${s(c)} in ${col} ${is(c)} about ${r} what is usual: a change of units?`,
   valuesSpike: (c, col) => `${c} value${s(c)} in ${col} jump${c === "1" ? "s" : ""} away for one period and straight back.`,
   valuesPair: (c, col, o) => `${c} value${s(c)} in ${col} ${is(c)} out of line with ${o}, which ${col} usually moves with.`,
   valuesFar: (c, col, g, t) =>
     t ? `${c} date${s(c)} in ${col} ${is(c)} far from all the others.` : g ? `${c} value${s(c)} in ${col} ${is(c)} far from ${c === "1" ? "its" : "their"} ${g}'s usual.` : `${c} value${s(c)} in ${col} ${is(c)} far outside the column's usual range.`,
+  valuesFarTogether: (c, k, cols, g) => `${c} values stand out ${g ? `from their ${g}'s usual ` : ""}in ${k} columns that move together, mostly on the same rows: ${cols}. Probably one event, or one measure kept in several forms.`,
   rows: (c, g) => `${c} row${s(c)} ${c === "1" ? "doesn't" : "don't"} fit ${g ? `${c === "1" ? "its" : "their"} ${g}` : "the rest"} in several columns at once.`,
   repeatedKeys: (sets, key, rows) => `${sets} ${key} combination${s(sets)} appear${sets === "1" ? "s" : ""} more than once (${rows} rows).`,
   keyShared: (sh, key) => `${sh} of rows share their ${key} with another row: is a column missing from the key?`,
@@ -201,12 +215,15 @@ const zh: Say = {
   key: (k) => `每一行由 ${k} 唯一确定。`,
   noKey: (rep) => `没有少数几列能唯一确定一行：${rep} 行与其他行相同。`,
   codes: (k) => `${k} 列为编码的回答。`,
+  seriesWithin: (e, by) => `每个 ${e} 下有多条序列，按 ${by} 区分；每个值都与其所在的序列比较。`,
   inRowsRead: (r, t) => `依据全部 ${t} 行中的 ${r} 行判断。`,
   everyRow: (r) => `已检查每一行；多列同时偏离的行和随时间的变化，依据已读取的 ${r} 行判断。`,
   rowsReadTag: "已读取的行",
   rowsReadHint: "这一项来自已读取的行，而非每一行：逐块读取一遍文件无法检查这一项。",
 
   missingCode: (c, v, col, lo, hi) => `${col} 中有 ${c} 个值为 ${v}，而其他值在 ${lo} 至 ${hi} 之间：很可能是缺失值的编码。`,
+  forContext: (k) => `另有 ${k} 项，仅供参考`,
+  missingCodeMany: (c, v, k, cols) => `${k} 列中共有 ${c} 个值为 ${v}，各自远离该列的其余值：可能是统一使用的缺失值编码：${cols}。`,
   atBound: (c, v, col, low) => `${col} 中有 ${c} 个值恰好等于其${low ? "最小" : "最大"}值 ${v}，而其他值几乎从不重复：是缩尾、截断，还是生成方式使其停在了边界？`,
   atBoundMany: (k, cols) => `${k} 列的值集中在其最小或最大值上，如同经过缩尾或封顶的列，或停在允许边界上的估计值：${cols}。`,
   offScale: (c, v, col, lo, hi) => `${col} 中有 ${c} 个回答为 ${v}，超出其 ${lo} 至 ${hi} 的量表。`,
@@ -238,9 +255,11 @@ const zh: Say = {
   gaps: (e, of, ent, c, f) => `${of} 个 ${ent} 中有 ${e} 个在其时间范围内缺少某些${freqZh[f][1].replace(/^个/, "")}，共 ${c} 个。`,
   levelShift: (col, from, r, units) => `自 ${from} 起，${col} 约为之前的 ${r}${units ? "：是否单位有变？" : "。"}`,
   valuesSign: (c, col) => `${col} 中有 ${c} 个负值，而该列几乎从不为负。`,
+  inColumns: (k, cols) => `${k} 列（${cols}）`,
   valuesShift: (c, col, r) => `${col} 中有 ${c} 个值约为通常值的 ${r}：是否单位有误？`,
   valuesSpike: (c, col) => `${col} 中有 ${c} 个值在某一期突然偏离，随后又立即恢复。`,
   valuesPair: (c, col, o) => `${col} 中有 ${c} 个值与 ${o} 不一致，而两者通常同向变化。`,
+  valuesFarTogether: (c, k, cols, g) => `${k} 列中共有 ${c} 个值${g ? `远离所属 ${g} 的通常值` : "突出"}，且大多在相同的行上：${cols}。可能是同一件事，或同一指标的几种形式。`,
   valuesFar: (c, col, g, t) => (t ? `${col} 中有 ${c} 个日期远离其他所有日期。` : g ? `${col} 中有 ${c} 个值远离所属 ${g} 的通常值。` : `${col} 中有 ${c} 个值远超出通常范围。`),
   rows: (c, g) => `${c} 行同时在多列上与${g ? `所属 ${g} ` : "其他行"}不符。`,
   repeatedKeys: (sets, key, rows) => `${sets} 个 ${key} 组合出现不止一次（共 ${rows} 行）。`,

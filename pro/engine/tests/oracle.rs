@@ -1,5 +1,7 @@
-//! The Rust engine says what the TypeScript engine said on the bench datasets
-//! (tests/oracle, written by pro/bench/oracle.ts before that engine went).
+//! The Rust engine says what was settled on the bench datasets (tests/oracle):
+//! first what the TypeScript engine said (pro/bench/oracle.ts, before that
+//! engine went), then each deliberate change, read and rewritten with
+//! FRDS_ORACLE_WRITE=1 (columns standing out on the same rows told together).
 
 use std::io::Read;
 
@@ -63,7 +65,7 @@ fn says_what_the_typescript_engine_said() {
         }
         let s = plan.shape.clone();
         let settings = Settings {
-            options: Options { within: s.entity.iter().cloned().collect(), time: s.time.clone(), level: Some(Level::Balanced), pairs: true, ..Default::default() },
+            options: Options { within: s.within.clone(), time: s.time.clone(), level: Some(Level::Balanced), pairs: true, ..Default::default() },
             exclude: vec![],
             sampled: false,
             whole_rows: true,
@@ -77,8 +79,20 @@ fn says_what_the_typescript_engine_said() {
             .map(|i| format!("{}|{}|{}|{}|w{}", i.kind, i.column.as_deref().unwrap_or(""), i.reason().unwrap_or(""), i.count, i.weight))
             .collect();
         let theirs = said(&expected["issues"]);
-        if ours != theirs {
-            failed.push(format!("{name}: issues differ\n  rust: {ours:?}\n  ts:   {theirs:?}"));
+        if ours != theirs && std::env::var("FRDS_ORACLE_WRITE").is_ok() {
+            let mut f = f.clone();
+            f["expected"]["issues"] = Value::Array(
+                e.issues
+                    .iter()
+                    .map(|i| serde_json::json!({ "kind": i.kind, "column": i.column, "reason": i.reason(), "count": i.count, "weight": i.weight }))
+                    .collect(),
+            );
+            let mut z = flate2::write::GzEncoder::new(std::fs::File::create(&path).unwrap(), flate2::Compression::best());
+            std::io::Write::write_all(&mut z, serde_json::to_string(&f).unwrap().as_bytes()).unwrap();
+            z.finish().unwrap();
+            println!("{name}: rewritten");
+        } else if ours != theirs {
+            failed.push(format!("{name}: issues differ\n  rust: {ours:?}\n  was:  {theirs:?}"));
         }
         println!("{name}: {} rows, {} issues, {ms} ms", d.rows, ours.len());
     }

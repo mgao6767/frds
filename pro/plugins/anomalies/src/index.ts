@@ -1,6 +1,6 @@
-// Unusual values: a tab beside the schema of a dataset in frds, and a page
-// of its own with every setting and the full lists. Both show one analysis
-// of the dataset (session.ts), run in a worker (worker.ts, analyse.ts).
+// Data check: a tab beside the schema of a dataset in frds, and a page of
+// its own with every setting and the full lists. Both show one check of the
+// dataset (session.ts), run by frds's Rust engine (pro/engine).
 
 import type { PluginApi } from "../../../../src/plugins/types.ts";
 import { mountPage } from "./page.ts";

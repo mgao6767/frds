@@ -31,6 +31,8 @@ export interface Shape {
   keyRepeats: number;
   balanced: number | null;
   codes: number;
+  /** What each value is compared with by default: the entity, or the key without its time. */
+  within: string[];
 }
 
 export interface Plan {

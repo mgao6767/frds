@@ -134,10 +134,11 @@ export function usualText(f: ValueFinding, dtype: string, locale: string): strin
   }
 }
 
-export type Filter = { column?: string; group?: number; kind?: "shift" | "sign" | "spike" | "pair" | "far" };
+export type Filter = { column?: string; columns?: string[]; group?: number; kind?: "shift" | "sign" | "spike" | "pair" | "far" };
 
 export function matches(f: ValueFinding, filter: Filter): boolean {
   if (filter.column && f.column !== filter.column) return false;
+  if (filter.columns && !filter.columns.includes(f.column)) return false;
   if (filter.group !== undefined && f.group !== filter.group) return false;
   const shift = (f.reason.kind === "group" || f.reason.kind === "spike") && f.reason.ratio !== null;
   if (filter.kind === "shift") return shift;
@@ -452,6 +453,7 @@ export function describe(s: State, say: Say, locale: string): string[] {
   }
   if (sh.key && sh.kind !== "cross-section" && sh.kind !== "panel" && sh.kind !== "series") out.push(say.key(vns(sh.key)));
   if (!sh.key) out.push(say.noKey(n(sh.keyRepeats)));
+  if (sh.within && sh.within.length > 1 && sh.entity && sh.within[0] === sh.entity) out.push(say.seriesWithin(vn(sh.entity), vns(sh.within.slice(1))));
   if (sh.codes >= 3) out.push(say.codes(sh.codes));
   if (s.whole?.phase === "done") out.push(say.everyRow(n(s.rows)));
   else if (s.rows < s.total) out.push(say.inRowsRead(n(s.rows), n(s.total)));
@@ -503,6 +505,7 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
   const g = s.analysis?.grouping?.groups ? groupName(s.settings) : null;
   switch (i.kind) {
     case "missing-code":
+      if ((p.columns as string[] | undefined)?.length) return say.missingCodeMany(n(i.count), v(p.value), n((p.columns as string[]).length), list(p.columns as string[]));
       return say.missingCode(n(i.count), v(p.value), col, v(p.low), v(p.high));
     case "at-bound":
       return p.columns ? say.atBoundMany(n((p.columns as string[]).length), list(p.columns as string[])) : say.atBound(n(i.count), v(p.value), col, p.side === "low");
@@ -542,19 +545,25 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
       const r = p.shift ?? p.ratio;
       return say.levelShift(col, t(p.from), times(Number(r.toPrecision(2)), locale), !!p.shift);
     }
-    case "values":
+    case "values": {
+      // Columns told together: named as one where the sentence is the same.
+      const together = p.columns as string[] | undefined;
+      const cols = together && together.length > 1 ? say.inColumns(n(together.length), list(together)) : col;
       switch (p.reason) {
         case "sign":
           return say.valuesSign(n(i.count), col);
         case "shift":
-          return say.valuesShift(n(i.count), col, (p.ratios as [number, number][]).slice(0, 3).map(([r, k]) => (p.ratios.length > 1 ? `${times(r, locale)} (${n(k)})` : times(r, locale))).join(", "));
+          return say.valuesShift(n(i.count), cols, (p.ratios as [number, number][]).slice(0, 3).map(([r, k]) => (p.ratios.length > 1 ? `${times(r, locale)} (${n(k)})` : times(r, locale))).join(", "));
         case "spike":
-          return say.valuesSpike(n(i.count), col);
+          return say.valuesSpike(n(i.count), cols);
         case "pair":
           return say.valuesPair(n(i.count), col, vn(String(p.other)));
-        default:
+        default: {
+          if (together && together.length > 1) return say.valuesFarTogether(n(i.count), n(together.length), list(together), g);
           return say.valuesFar(n(i.count), col, g, s.columns.find((c) => c.name === raw)?.role === "time");
+        }
       }
+    }
     case "rows":
       return say.rows(n(i.count), g);
     case "repeated-keys":
@@ -745,6 +754,9 @@ export const ISSUE_CSS = `
 .uv .uv-fine { color: var(--muted); line-height: 1.45; padding-left: 1.3em; text-indent: -1.3em; }
 .uv .uv-fine::before { content: "✓"; color: var(--uv-ok); font-weight: 600; display: inline-block; width: 1.3em; text-indent: 0; }
 .uv .uv-issues { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.uv .uv-context { margin-top: 10px; }
+.uv .uv-context > summary { cursor: pointer; color: var(--muted, #888); padding: 4px 2px; font-size: 0.95em; }
+.uv .uv-context[open] > summary { margin-bottom: 6px; }
 .uv .uv-issue { border-radius: 8px; background: var(--uv-card); border: 1px solid transparent; }
 .uv .uv-issue.open { border-color: var(--border); background: var(--bg); }
 .uv .uv-issue-head { display: flex; gap: 9px; align-items: flex-start; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; cursor: pointer; line-height: 1.4; }

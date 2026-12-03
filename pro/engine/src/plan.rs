@@ -146,6 +146,10 @@ pub struct Shape {
     pub balanced: Option<f64>,
     /// Columns of whole numbers on a scale, such as survey answers.
     pub codes: usize,
+    /// What each value is compared with by default: the entity, or, when the
+    /// entity holds several things over time (a firm's bonds, a name's CDS
+    /// contracts by tier and tenor), the key without its time.
+    pub within: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -441,7 +445,9 @@ pub fn shape_of(columns: &[Column], planned: &[Planned], n: usize) -> Shape {
             (None, Some(t)) => vec![t.clone()],
             _ => vec![],
         };
-        for _ in 0..2 {
+        // As many as keep helping: a contract may be picked out by a name, its tier, its terms and its tenor.
+        let mut before = usize::MAX;
+        for _ in 0..5 {
             if key.is_some() || base.is_empty() {
                 break;
             }
@@ -455,6 +461,10 @@ pub fn shape_of(columns: &[Column], planned: &[Planned], n: usize) -> Shape {
                 }
             }
             let Some((c, rep)) = best else { break };
+            if rep >= before {
+                break;
+            }
+            before = rep;
             key_repeats = key_repeats.min(rep);
             if rep as f64 <= n as f64 * 0.005 {
                 key = Some(c.clone());
@@ -564,7 +574,12 @@ pub fn shape_of(columns: &[Column], planned: &[Planned], n: usize) -> Shape {
     if kind == Kind::Panel && frequency == Some(Frequency::Irregular) {
         kind = Kind::Events;
     }
-    Shape { kind, rows: n, entity, entities, time, time_unit, frequency, span, periods, key, key_repeats, balanced, codes }
+    let within = match (&entity, &key, &time) {
+        (Some(e), Some(k), Some(t)) if k.len() > 2 && k.contains(e) && k.contains(t) => k.iter().filter(|c| *c != t).cloned().collect(),
+        (Some(e), _, _) => vec![e.clone()],
+        _ => vec![],
+    };
+    Shape { kind, rows: n, entity, entities, time, time_unit, frequency, span, periods, key, key_repeats, balanced, codes, within }
 }
 
 pub fn plan_of(d: &Data) -> Plan {

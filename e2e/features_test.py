@@ -123,6 +123,20 @@ def main(exe, scratch):
             staff = -99 if i in (1100, 1500, 1900) else 20 + (i * 31 % 17)
             f.write(f"{i // 50},{i % 50},{(1000 if i == 1730 else 1) * (10 + (i // 50) % 8 + (i * 7919 % 13) / 10)},{staff}\n")
 
+    # CDS-like contracts: several series under each ticker, by tier and tenor,
+    # the subordinated ones twelve times dearer; one contract has eight days
+    # recorded a hundred times too large.
+    with open(os.path.join(shared, "contracts.csv"), "w") as f:
+        f.write("ticker,tier,tenor,day,spread\n")
+        for k in range(40):
+            for d in range(60):
+                for tier, level in (("SNR", 1.0), ("SUB", 12.0)):
+                    for j, tenor in enumerate(("1Y", "5Y", "10Y")):
+                        v = (1 + k % 5) * level * (1 + 0.3 * j) * (1 + ((k * 31 + d * 17 + j * 7) % 11 - 5) / 100)
+                        if k == 9 and tier == "SNR" and tenor == "5Y" and 30 <= d < 38:
+                            v *= 100
+                        f.write(f"T{k:02d},{tier},{tenor},2020-{1 + d // 28:02d}-{1 + d % 28:02d},{v:.4f}\n")
+
     # A dataset panel from a plugin, installed as a user would.
     shutil.copytree(os.path.join(HERE, "plugins", "test.columns"), os.path.join(data, "plugins", "test.columns"))
 
@@ -650,6 +664,17 @@ def licence(app, demo, pro):
     long_issues = app.js(f"[...{body}.querySelectorAll('.uv-issue')].map(li => li.innerText)") or []
     c("finding what the sample did not read: each code for missing", any(x.startswith("3 values of -99 in staff") for x in long_issues))
     c("and the value in other units", any("in size" in x and "1,000×" in x for x in long_issues))
+
+    # Several series under each ticker: each value is compared with its own contract.
+    tree_click(app, "contracts.csv", double=True)
+    app.wait(f"!!{long_tab} && /contracts/.test({body}?.querySelector('.data-title')?.innerText || '')", 30)
+    app.js(f"{long_tab}.click()")
+    app.wait(f"{body}?.querySelectorAll('.uv-ask .uv-choice').length === 2", 30)
+    app.js(f"[...{body}.querySelectorAll('.uv-choice')].pop().click()")
+    app.wait(f"/of every row/.test({body}?.querySelector('.uv-status')?.innerText || '')", 60)
+    contract_issues = app.js(f"[...{body}.querySelectorAll('.uv-issue')].map(li => li.innerText)") or []
+    c("contracts: the stretch in other units is found in its own contract", any("in spread" in x and "100×" in x and x.startswith("8 values") for x in contract_issues))
+    c("and the dearer tier is not taken for a change of units", sum("change of units" in x for x in contract_issues) == 1)
     app.js("localStorage.removeItem('frds.dataCheck.askAbove')")
 
     invoke(app, "remove_licence")

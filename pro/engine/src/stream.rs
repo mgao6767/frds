@@ -117,8 +117,9 @@ pub fn calibrate(d: &Data, plan: &Plan, s: &Settings) -> Calibration {
 
     // An entity's rows lie together when it changes about as often as there are entities (a few more where the sample was read in blocks).
     let mut contiguous = false;
-    if s.options.within.len() == 1 {
-        if let Some(e) = d.columns.iter().find(|c| c.name == s.options.within[0]) {
+    // Batches are cut where the first column of the grouping changes, so it is that column's rows that must lie together.
+    if let Some(first) = s.options.within.first() {
+        if let Some(e) = d.columns.iter().find(|c| &c.name == first) {
             let k = key_of(e, None).values;
             let runs = (0..k.len()).filter(|&i| i == 0 || num_key(k[i]) != num_key(k[i - 1])).count();
             let distinct: HashSet<u64> = k.iter().map(|&x| num_key(x)).collect();

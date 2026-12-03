@@ -14,6 +14,7 @@ import {
   groupName,
   h,
   issueList,
+  type IssueListOptions,
   matches,
   segmented,
   statusText,
@@ -127,12 +128,18 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
       { class: "uv-card uv-look" },
       h("h2", null, issues.length ? say.issuesFound(issues.length) : w.whereToLook),
       issues.length ? legend(weights) : null,
-      issues.length
-        ? issueList(issues, {
+      issues.length ? lists(issues) : h("ul", { class: "uv-insights" }, h("li", null, h("span", { class: "uv-dot ok" }), h("span", null, say.nothingStoodOut))),
+    );
+    // Likely errors and things worth checking in full; those only for context
+    // folded under one line, so a long file's list stays one to read.
+    function lists(all: Issue[]): HTMLElement {
+      const main = all.filter((i) => i.weight > 1);
+      const context = all.slice(main.length);
+      const options = (open: Set<number>): IssueListOptions => ({
             say,
             state: st,
             locale: ctx.locale,
-            open: openIssues,
+            open,
             show: (row, column) => ctx.showCell(row, column),
             filter: ctx.filterRows ? (c) => ctx.filterRows!(c) : undefined,
             drill: (i: Issue) => {
@@ -142,9 +149,13 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
               again();
               root.querySelector(".uv-tabs")?.scrollIntoView({ block: "start" });
             },
-          })
-        : h("ul", { class: "uv-insights" }, h("li", null, h("span", { class: "uv-dot ok" }), h("span", null, say.nothingStoodOut))),
-    );
+          });
+      if (context.length < 4 || main.length === 0) return issueList(all, options(openIssues));
+      // Opened from the narrow tab at one of those folded: unfold them.
+      const shift = new Set([...openIssues].filter((k) => k >= main.length).map((k) => k - main.length));
+      const more = h("details", { class: "uv-context", open: shift.size > 0 || null }, h("summary", null, say.forContext(context.length)), issueList(context, options(shift)));
+      return h("div", null, issueList(main, options(openIssues)), more);
+    }
   };
 
   // --- Settings ---------------------------------------------------------------
@@ -352,8 +363,8 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
   const lists = (st: State, a: Analysis): HTMLElement => {
     const g = grouped(st);
     const values = a.values.filter((f) => matches(f, filter));
-    const active = filter.column || filter.group !== undefined || filter.kind;
-    const filterLabel = [filter.column ? vn(filter.column) : null, filter.group !== undefined ? a.groupLabels[filter.group] : null, filter.kind].filter(Boolean).join(" · ");
+    const active = filter.column || filter.columns || filter.group !== undefined || filter.kind;
+    const filterLabel = [filter.column ? vn(filter.column) : null, filter.columns ? vns(filter.columns, ", ") : null, filter.group !== undefined ? a.groupLabels[filter.group] : null, filter.kind].filter(Boolean).join(" · ");
     const tabButton = (t: Tab, label: string, n: number | null) =>
       h("button", { type: "button", role: "tab", "aria-selected": String(tab === t), class: tab === t ? "on" : "", onclick: () => ((tab = t), (shown = PAGE), again()) }, `${label} ${n === null ? "" : n.toLocaleString(ctx.locale)}`);
     const repeats = (a.repeatedKeys?.sets ?? 0) + (a.repeatedRows?.sets ?? 0);

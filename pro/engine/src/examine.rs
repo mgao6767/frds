@@ -131,7 +131,15 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
     let time = time_col.zip(time_values.as_deref()).map(|(c, v)| (c.name.as_str(), c.dtype.as_str(), v));
     let span = time.filter(|t| Some(t.0) == plan.shape.time.as_deref()).and(plan.shape.span);
     let measured: Vec<&Column> = d.columns.iter().filter(|c| c.numbers().is_some() && used(&c.name) && role.get(c.name.as_str()) == Some(&Role::Measure)).collect();
-    let entity: Option<Vec<f64>> = if opts.within.len() == 1 { by.get(opts.within[0].as_str()).map(|c| as_codes(c)) } else { None };
+    // Each row's entity: one column's values, or one code for each combination of several.
+    let entity: Option<Vec<f64>> = match opts.within.len() {
+        0 => None,
+        1 => by.get(opts.within[0].as_str()).map(|c| as_codes(c)),
+        _ => {
+            let keys: Option<Vec<KeyColumn>> = opts.within.iter().map(|w| by.get(w.as_str()).map(|c| key_of(c, None))).collect();
+            keys.map(|k| crate::analyse::group_codes(&k.iter().collect::<Vec<_>>(), d.rows).0)
+        }
+    };
     // Patterns over time need the rows in one run: not blocks sampled from across a file.
     let series = if s.sampled { None } else { time };
     let stretch_cols: Vec<(&str, &[f64])> =
@@ -231,7 +239,107 @@ pub fn value_issues(values: &[ValueFinding], times: &HashSet<String>) -> Vec<Iss
         issue.drill = Some(json!({ "tab": "values", "filter": { "column": column, "kind": kind } }));
         out.push(issue);
     }
-    out
+    together(out, values)
+}
+
+/// One code for missing used in several columns (-99 in a survey's every
+/// question), told once with the columns it is in.
+fn codes_together(issues: Vec<Issue>) -> Vec<Issue> {
+    let code = |i: &Issue| (i.kind == "missing-code").then(|| i.p.get("value").and_then(Value::as_f64)).flatten();
+    let mut by: IndexMap<u64, Vec<usize>> = IndexMap::new();
+    for (k, i) in issues.iter().enumerate() {
+        if let Some(v) = code(i) {
+            by.entry(v.to_bits()).or_default().push(k);
+        }
+    }
+    let mut out: Vec<Option<Issue>> = issues.into_iter().map(Some).collect();
+    for members in by.into_values().filter(|m| m.len() > 1) {
+        let mut parts: Vec<Issue> = members.iter().map(|&k| out[k].take().unwrap()).collect();
+        parts.sort_by(|a, b| b.count.cmp(&a.count));
+        let columns: Vec<String> = parts.iter().filter_map(|i| i.column.clone()).collect();
+        let condition = parts.iter().filter_map(|i| i.condition.clone()).collect::<Vec<_>>().join(" OR ");
+        let mut rows: Vec<usize> = parts.iter().flat_map(|i| i.rows.iter().copied()).collect();
+        rows.sort_unstable();
+        rows.dedup();
+        rows.truncate(50);
+        let mut first = parts.remove(0);
+        first.count += parts.iter().map(|i| i.count).sum::<usize>();
+        first.rows = rows;
+        first.condition = Some(condition);
+        first.p.insert("columns".into(), json!(columns));
+        out[members[0]] = Some(first);
+    }
+    out.into_iter().flatten().collect()
+}
+
+/// Columns whose values stand out on the same rows, as moving averages of
+/// one measure do, told as one issue: one event seen in several columns, not
+/// a list of near-identical lines. Two columns go together when at least half
+/// the rows of the one with fewer are rows of the other.
+fn together(issues: Vec<Issue>, values: &[ValueFinding]) -> Vec<Issue> {
+    // Far values, one-period spikes and changes of units, each told together with their own kind.
+    fn kind(i: &Issue) -> Option<&'static str> {
+        match (i.kind, i.reason()) {
+            ("values", Some("far")) => Some("far"),
+            ("values", Some("spike")) => Some("spike"),
+            ("values", Some("shift")) => Some("shift"),
+            _ => None,
+        }
+    }
+    let mut rows_of: IndexMap<&str, HashSet<usize>> = IndexMap::new();
+    for f in values {
+        rows_of.entry(f.finding.column.as_str()).or_default().insert(f.finding.row);
+    }
+    let empty = HashSet::new();
+    let rows = |i: &Issue| i.column.as_deref().and_then(|c| rows_of.get(c)).unwrap_or(&empty);
+    // Each issue joins the first family of its kind it overlaps, in order (most first within a family).
+    let mut families: Vec<(Vec<usize>, HashSet<usize>, &'static str)> = Vec::new();
+    for (k, i) in issues.iter().enumerate() {
+        let Some(kd) = kind(i) else { continue };
+        let r = rows(i);
+        let joined = families.iter_mut().filter(|f| f.2 == kd).find(|(_, fr, _)| {
+            let small = r.len().min(fr.len());
+            small > 0 && r.iter().filter(|x| fr.contains(x)).count() * 2 >= small
+        });
+        match joined {
+            Some((members, fr, _)) => {
+                members.push(k);
+                fr.extend(r);
+            }
+            None => families.push((vec![k], r.clone(), kd)),
+        }
+    }
+    let mut merged: Vec<Option<Issue>> = issues.into_iter().map(Some).collect();
+    for (members, fr, kd) in families.into_iter().filter(|(m, _, _)| m.len() > 1) {
+        let mut parts: Vec<Issue> = members.iter().map(|&k| merged[k].take().unwrap()).collect();
+        parts.sort_by(|a, b| b.count.cmp(&a.count));
+        let columns: Vec<String> = parts.iter().filter_map(|i| i.column.clone()).collect();
+        let mut rows: Vec<usize> = fr.into_iter().collect();
+        rows.sort_unstable();
+        rows.truncate(50);
+        let mut first = parts.remove(0);
+        first.count += parts.iter().map(|i| i.count).sum::<usize>();
+        first.weight = parts.iter().map(|i| i.weight).fold(first.weight, u8::max);
+        first.rows = rows;
+        // Ratios of a change of units, summed over the columns.
+        if kd == "shift" {
+            let mut ratios: IndexMap<u64, (f64, u64)> = IndexMap::new();
+            for i in std::iter::once(&first).chain(parts.iter()) {
+                for x in i.p.get("ratios").and_then(Value::as_array).into_iter().flatten() {
+                    if let (Some(r), Some(c)) = (x.get(0).and_then(Value::as_f64), x.get(1).and_then(Value::as_u64)) {
+                        ratios.entry(r.to_bits()).or_insert((r, 0)).1 += c;
+                    }
+                }
+            }
+            let mut ratios: Vec<(f64, u64)> = ratios.into_values().collect();
+            ratios.sort_by(|a, b| b.1.cmp(&a.1));
+            first.p.insert("ratios".into(), json!(ratios));
+        }
+        first.p.insert("columns".into(), json!(columns));
+        first.drill = Some(json!({ "tab": "values", "filter": { "columns": columns, "kind": kd } }));
+        merged[members[0]] = Some(first);
+    }
+    merged.into_iter().flatten().collect()
 }
 
 /// Everything, for the window: the analysis cut short, and issues counted on the full lists.
@@ -250,7 +358,7 @@ pub fn finish(mut a: Analysis, column_issues: Vec<Issue>, times: &HashSet<String
         a.values.retain(|f| !pairs.iter().any(|(c, edge)| *c == f.finding.column && at_edge(f.finding.value, *edge)));
         a.values_total -= before - a.values.len();
     }
-    let mut issues = column_issues;
+    let mut issues = codes_together(column_issues);
     issues.extend(value_issues(&a.values, times));
     // Keys repeated only because whole rows are: the copies say it all.
     let keys_are_copies = match (&a.repeated_keys, &a.repeated_rows) {

@@ -199,7 +199,7 @@ fn settings_for(plan: &Plan, req: &Request, sampled: bool, all: bool) -> (Plan, 
             p.role = r;
         }
     }
-    let within = req.within.clone().unwrap_or_else(|| plan.shape.entity.iter().cloned().collect());
+    let within = req.within.clone().unwrap_or_else(|| plan.shape.within.clone());
     let time = req.time.clone().unwrap_or_else(|| plan.shape.time.clone());
     let options = Options { within, time, level: Some(req.level.unwrap_or(Level::Balanced)), pairs: true, ..Default::default() };
     (plan, Settings { options, exclude: req.exclude.clone(), sampled, whole_rows: all })
@@ -465,8 +465,28 @@ mod tests {
         };
         let tell = |kind: &str, v: serde_json::Value| {
             match kind {
-                "plan" => println!("{:>6.1}s plan: {} rows read of {}, in {} blocks ({:.1}s)", t.elapsed().as_secs_f64(), v["rows"], v["total"], v["blocks"], v["readSeconds"].as_f64().unwrap_or(0.0)),
-                "sample" => println!("{:>6.1}s sample checked ({:.1}s): {} issues", t.elapsed().as_secs_f64(), v["seconds"].as_f64().unwrap_or(0.0), v["analysis"]["issues"].as_array().map_or(0, |a| a.len())),
+                "plan" => {
+                    println!("{:>6.1}s plan: {} rows read of {}, in {} blocks ({:.1}s)", t.elapsed().as_secs_f64(), v["rows"], v["total"], v["blocks"], v["readSeconds"].as_f64().unwrap_or(0.0));
+                    if std::env::var("FRDS_PRO_SHOW").is_ok() {
+                        println!("   shape {}", v["plan"]["shape"]);
+                        let roles: Vec<String> = v["plan"]["roles"].as_array().into_iter().flatten().map(|r| format!("{}={}", r["name"].as_str().unwrap_or(""), r["role"].as_str().unwrap_or(""))).collect();
+                        println!("   roles {}", roles.join(" "));
+                    }
+                }
+                "sample" => {
+                    println!("{:>6.1}s sample checked ({:.1}s): {} issues", t.elapsed().as_secs_f64(), v["seconds"].as_f64().unwrap_or(0.0), v["analysis"]["issues"].as_array().map_or(0, |a| a.len()));
+                    if std::env::var("FRDS_PRO_SHOW").is_ok() {
+                        println!("   within {} time {}", v["settings"]["within"], v["settings"]["time"]);
+                        for i in v["analysis"]["issues"].as_array().into_iter().flatten() {
+                            println!("   s{} {} {} {}", i["weight"], i["kind"], i["column"].as_str().unwrap_or(""), i["count"]);
+                        }
+                        let a = &v["analysis"];
+                        println!("   values {} observations {} repeated keys {} rows {}", a["values"].as_array().map_or(0, |x| x.len()), a["observations"].as_array().map_or(0, |x| x.len()), a["repeats"]["keys"].as_array().map_or(0, |x| x.len()), a["repeats"]["rows"].as_array().map_or(0, |x| x.len()));
+                        for f in a["values"].as_array().into_iter().flatten().take(6) {
+                            println!("     value {} row {} {}", f["column"], f["row"], f["reason"]["kind"]);
+                        }
+                    }
+                }
                 "progress" => {
                     let done = v["done"].as_u64().unwrap_or(0);
                     if std::env::var("FRDS_PRO_STOP_AT").ok().and_then(|v| v.parse::<u64>().ok()).is_some_and(|at| done > at) {

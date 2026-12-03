@@ -325,6 +325,13 @@ pub fn score_cells(columns: &[Input], group: Option<&[f64]>, opts: &ScoreOptions
             let mut glo = vec![0.0; n];
             let mut ghi = vec![0.0; n];
             let mut gsc = vec![0.0; n];
+            // Each entity's values in order, to see whether a change of units left a gap.
+            let mut gof = vec![usize::MAX; n];
+            // The usual range for a change of units, from the quartiles: still the
+            // entity's own while up to a quarter of its values are in other units.
+            let mut rlo = vec![0.0; n];
+            let mut rhi = vec![0.0; n];
+            let mut sorted_of: Vec<Vec<f64>> = Vec::with_capacity(groups.len());
             for g in &groups {
                 let xs = sorted_finite(g.iter().map(|&i| v[i]));
                 if xs.len() < 3 {
@@ -335,33 +342,64 @@ pub fn score_cells(columns: &[Input], group: Option<&[f64]>, opts: &ScoreOptions
                 // An entity's own spread, but never far below the column's.
                 let sc = (median(&dd) * 1.4826).max(scale * 0.05);
                 let (lo, hi) = (quantile(&xs, 0.1), quantile(&xs, 0.9));
+                let (q1, q3) = (quantile(&xs, 0.25), quantile(&xs, 0.75));
+                // As far out as the 10th and 90th percentiles of a log-normal entity with these quartiles.
+                let (rl, rh) = if xs[0] > 0.0 { (m * (q1 / m).powf(1.9), m * (q3 / m).powf(1.9)) } else { (lo, hi) };
                 for &i in g {
                     w[i] = (v[i] - m).abs() / sc;
                     gm[i] = m;
                     glo[i] = lo;
                     ghi[i] = hi;
                     gsc[i] = sc;
+                    gof[i] = sorted_of.len();
+                    rlo[i] = rl;
+                    rhi[i] = rh;
                 }
+                sorted_of.push(xs);
             }
+            // Values in another unit sit apart from the entity's own: hardly any
+            // between its usual range and them. A tail that rises smoothly that
+            // far, as a spread does in a crisis, is a large value, not a unit.
+            let gap = |i: usize| -> bool {
+                let Some(xs) = sorted_of.get(gof[i]) else { return false };
+                let (a, b) = if v[i] > gm[i] { (rhi[i], v[i]) } else { (v[i], rlo[i]) };
+                if !(a > 0.0 && b > a * 4.0) {
+                    return true;
+                }
+                let (from, to) = (a * 2.0, b / 2.0);
+                let between = xs.partition_point(|&x| x < to) - xs.partition_point(|&x| x <= from);
+                between * 100 <= xs.len()
+            };
             // Back among its entity's values, and, in a series, among its
             // neighbours: a value far off for good is not a change of units.
             let fits_group = |i: usize, x: f64| -> bool {
                 (x - gm[i]).abs() <= 2.5 * gsc[i]
                     && match (&prev_v, &next_v) {
-                        (Some(pv), Some(nv)) => (pv[i].is_nan() || fits_between(x, pv[i], pv[i])) && (nv[i].is_nan() || fits_between(x, nv[i], nv[i])),
+                        // One neighbour is enough: the other may be the next value of a stretch in the same units.
+                        (Some(pv), Some(nv)) => (pv[i].is_nan() && nv[i].is_nan()) || (!pv[i].is_nan() && fits_between(x, pv[i], pv[i])) || (!nv[i].is_nan() && fits_between(x, nv[i], nv[i])),
                         _ => true,
                     }
             };
             let qg = if given.is_some() && c.qg.is_finite() { c.qg } else { extremes(&w) };
             c.qg = qg;
             for i in 0..n {
-                if !(w[i] / qg > floor) || in_stretch(i, gm[i]) {
+                if !(w[i] / qg > floor) {
                     continue;
                 }
                 let amounts = !counted && (glo[i] > 0.0 || gm[i].abs() >= 2.0 * gsc[i]);
                 // Not by a power of ten the entity's own values come near spanning.
-                let least = if glo[i] > 0.0 { 4.0 * ghi[i] / glo[i] } else { 1.0 };
-                let ratio = unit_shift(v[i], gm[i], |x| fits_group(i, x), amounts, least);
+                let least = if rlo[i] > 0.0 { 10.0 * rhi[i] / rlo[i] } else { 1.0 };
+                // A run of values off together is a level the entity moved to, told
+                // once elsewhere; unless it is the entity's usual level in other
+                // units, apart from all its values, as a stretch recorded in cents.
+                let ratio = if in_stretch(i, gm[i]) {
+                    // Strong evidence only: a hundred times or more (cents, thousands), with a wide empty band.
+                    let wide = if v[i] > gm[i] { v[i] >= rhi[i] * 32.0 } else { v[i] * 32.0 <= rlo[i] };
+                    let Some(r) = unit_shift(v[i], gm[i], |x| (x - gm[i]).abs() <= 2.5 * gsc[i], amounts, least.max(100.0)).filter(|r| wide && (r.log10().abs() >= 2.0) && gap(i)) else { continue };
+                    Some(r)
+                } else {
+                    unit_shift(v[i], gm[i], |x| fits_group(i, x), amounts, least).filter(|_| gap(i))
+                };
                 consider(Finding { row: i, column: name.to_string(), value: v[i], score: w[i] / qg, reason: Reason::Group { median: gm[i], low: glo[i], high: ghi[i], ratio } });
             }
         }
