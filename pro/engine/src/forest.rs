@@ -60,7 +60,7 @@ impl Rng {
         Rng(seed)
     }
 
-    pub fn next(&mut self) -> f64 {
+    pub fn next_f64(&mut self) -> f64 {
         self.0 = self.0.wrapping_add(0x6d2b_79f5);
         let mut t = self.0;
         t = (t ^ (t >> 15)).wrapping_mul(t | 1);
@@ -80,7 +80,7 @@ pub fn fit(columns: &[Vec<f64>], rows: usize, trees: usize, sample_size: usize, 
         let mut picked = vec![0usize; psi];
         let mut swaps: HashMap<usize, usize> = HashMap::new();
         for (i, slot) in picked.iter_mut().enumerate() {
-            let j = i + (random.next() * (rows - i) as f64).floor() as usize;
+            let j = i + (random.next_f64() * (rows - i) as f64).floor() as usize;
             let vj = swaps.get(&j).copied().unwrap_or(j);
             let vi = swaps.get(&i).copied().unwrap_or(i);
             swaps.insert(j, vi);
@@ -136,8 +136,8 @@ fn grow(columns: &[Vec<f64>], sample: Vec<usize>, limit: usize, random: &mut Rng
         if candidates.is_empty() {
             return id;
         }
-        let (f, lo, hi) = candidates[(random.next() * candidates.len() as f64).floor() as usize];
-        let mut th = lo + random.next() * (hi - lo);
+        let (f, lo, hi) = candidates[(random.next_f64() * candidates.len() as f64).floor() as usize];
+        let mut th = lo + random.next_f64() * (hi - lo);
         if th <= lo {
             th = (lo + hi) / 2.0;
         }
