@@ -737,9 +737,18 @@ def licence(app, demo, pro):
     every_row("contracts_by_day.csv")
     app.js(f"{body}.querySelector('.uv-open').click()")
     c("contracts sorted by day, every row: the page says each contract's rows are spread through the file", app.wait(f"/spread through the file/.test({page}?.innerText || '')", 20))
+    c("and says each value was compared with its whole column, not that groups are too small", app.js(f"/only with its whole column/.test({page}.innerText) && !/No groups have/.test({page}.innerText)"))
     c("and counts its 40 tickers over every row, without claiming how balanced", app.js(f"/40 ticker\s?s/.test({page}.innerText) && !/in every day/.test({page}.innerText)"))
     if shots:
         app.screenshot(os.path.join(shots, "contracts-page.png"))
+        # The page in Chinese too, to read its sentences as shown.
+        s = invoke(app, "get_settings")
+        invoke(app, "set_settings", {"settings": {**s, "language": "zh-CN"}})
+        app.wait("document.documentElement.lang === 'zh-CN'", 10)
+        app.wait(f"/数据检查/.test(document.body.innerText) && !!{page}?.querySelector('.uv-stats')", 20)
+        app.screenshot(os.path.join(shots, "contracts-page-zh.png"))
+        invoke(app, "set_settings", {"settings": {**s, "language": s["language"]}})
+        app.wait("document.documentElement.lang !== 'zh-CN'", 10)
     app.js("localStorage.removeItem('frds.dataCheck.askAbove')")
 
     invoke(app, "remove_licence")

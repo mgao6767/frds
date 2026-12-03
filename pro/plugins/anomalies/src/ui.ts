@@ -680,6 +680,8 @@ export interface IssueListOptions {
   dismiss?(i: Issue, fine: boolean): void;
   /** Whether these are issues already marked fine. */
   dismissed?: boolean;
+  /** How many an issue counted when marked fine, where it has grown since. */
+  was?(i: Issue): number | null;
   /** When given, an item opens this instead of unfolding (the narrow tab). */
   select?(i: Issue, index: number): void;
 }
@@ -706,7 +708,7 @@ export function issueList(issues: Issue[], o: IssueListOptions): HTMLElement {
             },
           },
           h("span", { class: `uv-dot w${i.weight}` }),
-          h("span", { class: "uv-issue-text" }, issueText(i, o.say, o.state, o.locale), (i.p as { scope?: string }).scope === "sample" ? h("span", { class: "uv-scope", title: o.say.rowsReadHint }, o.say.rowsReadTag) : null),
+          h("span", { class: "uv-issue-text" }, issueText(i, o.say, o.state, o.locale), o.was?.(i) != null ? h("span", { class: "uv-scope" }, o.say.grewSince(o.was!(i)!)) : null, (i.p as { scope?: string }).scope === "sample" ? h("span", { class: "uv-scope", title: o.say.rowsReadHint }, o.say.rowsReadTag) : null),
           h("span", { class: "go", "aria-hidden": "true" }, o.select ? "→" : isOpen ? "▾" : "▸"),
         );
         const tag = { "data-index": String(o.index ? o.index[k] : k), "data-kind": i.kind === "values" ? `values:${String((i.p as { reason: string }).reason)}` : i.kind, "data-column": i.column ?? "", "data-weight": String(i.weight) };

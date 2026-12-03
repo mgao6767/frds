@@ -383,14 +383,16 @@ fn mix(mut z: u64) -> u64 {
 /// A row with nothing in it, or a key with a part missing: never a repeat.
 const BLANK: u64 = u64::MAX;
 
-/// Repeats over the whole file, by each row's hash (64 bits: a false match is
-/// about one in ten million on a file of thirty million rows), kept in memory
+/// Repeats over the whole file, by each row's hash (64 bits: on thirty million
+/// rows, about a one in forty thousand chance of any false match), kept in memory
 /// up to `most` rows, past which the sample's repeats are told instead.
 #[derive(Default)]
 struct Repeated {
     first: HashMap<u64, (usize, u32)>,
     examples: Vec<Vec<usize>>,
     full: bool,
+    /// Once every row is in: the sets and rows repeated, the map itself let go.
+    done: Option<(usize, usize)>,
 }
 
 impl Repeated {
@@ -429,11 +431,16 @@ impl Repeated {
         }
     }
 
-    fn repeats(&self, key: Vec<String>) -> Option<Repeats> {
-        if self.full {
-            return None;
+    /// Every row in: keep the counts, let the memory go.
+    fn finish(&mut self) {
+        if self.done.is_none() && !self.full {
+            self.done = Some(self.first.values().filter(|v| v.1 > 1).fold((0, 0), |(s, r), v| (s + 1, r + v.1 as usize)));
         }
-        let (sets, rows) = self.first.values().filter(|v| v.1 > 1).fold((0, 0), |(s, r), v| (s + 1, r + v.1 as usize));
+        self.first = HashMap::new();
+    }
+
+    fn repeats(&self, key: Vec<String>) -> Option<Repeats> {
+        let (sets, rows) = self.done.filter(|_| !self.full)?;
         Some(Repeats { key, sets, rows, examples: self.examples.clone() })
     }
 }
@@ -799,8 +806,11 @@ impl Stream {
             self.done_early.insert(k, p);
         }
         while let Some(mut p) = self.done_early.remove(&self.merged) {
-            self.same_rows.add(p.start, &std::mem::take(&mut p.row_hashes), self.most_hashed);
-            self.same_keys.add(p.start, &std::mem::take(&mut p.key_hashes), self.most_hashed);
+            // One cap for both maps: rows and keys share the memory allowed.
+            let rows_room = self.most_hashed.saturating_sub(self.same_keys.first.len());
+            self.same_rows.add(p.start, &std::mem::take(&mut p.row_hashes), rows_room);
+            let keys_room = self.most_hashed.saturating_sub(self.same_rows.first.len());
+            self.same_keys.add(p.start, &std::mem::take(&mut p.key_hashes), keys_room);
             self.same_rows.release();
             self.same_keys.release();
             self.total.merge(p);
@@ -818,6 +828,8 @@ impl Stream {
         while self.merged < self.sent {
             self.receive(true);
         }
+        self.same_rows.finish();
+        self.same_keys.finish();
     }
 }
 
@@ -994,8 +1006,10 @@ fn take(sh: &Shared, mut b: Batch) -> Part {
                 h
             }
         };
-        let all: Vec<&Column> = b.columns.iter().collect();
-        part.row_hashes = (0..n).map(|i| hash_of(&all, i)).collect();
+        if sh.settings.whole_rows {
+            let all: Vec<&Column> = b.columns.iter().collect();
+            part.row_hashes = (0..n).map(|i| hash_of(&all, i)).collect();
+        }
         if let Some(key) = &sh.plan.shape.key {
             let kc: Vec<&Column> = key.iter().filter_map(|k| b.columns.iter().find(|c| &c.name == k)).collect();
             if kc.len() == key.len() {
@@ -1016,11 +1030,14 @@ fn take(sh: &Shared, mut b: Batch) -> Part {
             part.repeated_keys = Some(r);
         }
         // Copies of whole rows: equal rows have the same entity, so lie in one batch.
-        let (mut r, _) = repeats_of(&b.columns, n);
-        for x in r.examples.iter_mut().flatten() {
-            *x += start;
+        // Only where every column is read: rows equal in some columns are not copies.
+        if sh.settings.whole_rows {
+            let (mut r, _) = repeats_of(&b.columns, n);
+            for x in r.examples.iter_mut().flatten() {
+                *x += start;
+            }
+            part.repeated_rows = Some(r);
         }
-        part.repeated_rows = Some(r);
     }
     part
 }
@@ -1212,7 +1229,8 @@ impl Stream {
         let analysis = Analysis {
             rows: total,
             checked: sh.calib.keys().cloned().collect(),
-            grouping: self.grouping().or_else(|| s.grouping.clone()),
+            // Rows of an entity spread through the file were compared with their whole column: no grouping to tell of.
+            grouping: self.grouping().or_else(|| if sh.cal.contiguous { s.grouping.clone() } else { None }),
             values_total: values.len(),
             values,
             observations: s.observations.as_ref().map(|o| {
@@ -1228,7 +1246,7 @@ impl Stream {
             forest_rows: s.forest_rows,
             // Repeats within an entity are counted by `finish`; elsewhere the sample's are among the issues.
             repeated_keys: if sh.cal.contiguous { self.total.repeated_keys.clone() } else { sh.plan.shape.key.clone().and_then(|k| self.same_keys.repeats(k)) },
-            repeated_rows: if sh.cal.contiguous { self.total.repeated_rows.clone() } else { self.same_rows.repeats(vec![]) },
+            repeated_rows: if !sh.settings.whole_rows { None } else if sh.cal.contiguous { self.total.repeated_rows.clone() } else { self.same_rows.repeats(vec![]) },
             by_group: vec![],
             group_labels: Default::default(),
             by_column,

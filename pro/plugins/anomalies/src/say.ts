@@ -34,6 +34,7 @@ export interface Say {
   markFineHint: string;
   showAgain: string;
   markedFine(k: number): string;
+  grewSince(k: number): string;
   atBound(count: string, value: string, column: string, low: boolean): string;
   atBoundMany(k: string, columns: string): string;
   offScale(count: string, values: string, column: string, low: string, high: string): string;
@@ -141,6 +142,7 @@ const en: Say = {
   markFineHint: "Kept for this file: listed apart on later checks.",
   showAgain: "Show again",
   markedFine: (k) => `${k} marked fine`,
+  grewSince: (k) => `more than the ${k} marked fine`,
   missingCodeMany: (c, v, k, cols) => `${c} values of ${v} across ${k} columns, each well apart from the rest of its column: probably a code for missing, used throughout: ${cols}.`,
   atBound: (c, v, col, low) => `${c} value${s(c)} in ${col} sit exactly at its ${low ? "lowest" : "highest"} value, ${v}, though its other values hardly ever repeat: winsorized, censored, or held at a bound by how they were made?`,
   atBoundMany: (k, cols) => `${k} columns have values piled up exactly at their lowest or highest value, as in columns winsorized or capped, or estimates held at the bounds they were allowed: ${cols}.`,
@@ -246,6 +248,7 @@ const zh: Say = {
   markFineHint: "对此文件保留：之后的检查中单独列出。",
   showAgain: "重新显示",
   markedFine: (k) => `${k} 项已标记为无误`,
+  grewSince: (k) => `比标记为无误时的 ${k} 个更多`,
   missingCodeMany: (c, v, k, cols) => `${k} 列中共有 ${c} 个值为 ${v}，各自远离该列的其余值：可能是统一使用的缺失值编码：${cols}。`,
   atBound: (c, v, col, low) => `${col} 中有 ${c} 个值恰好等于其${low ? "最小" : "最大"}值 ${v}，而其他值几乎从不重复：是缩尾、截断，还是生成方式使其停在了边界？`,
   atBoundMany: (k, cols) => `${k} 列的值集中在其最小或最大值上，如同经过缩尾或封顶的列，或停在允许边界上的估计值：${cols}。`,

@@ -438,6 +438,9 @@ fn run(tell: Tell, engine: &Arc<Engine>, check: &Check, req: &Request, whole: bo
         Ok(())
     })?;
     stream.flush();
+    // The maps that found repeats are let go: hand their memory back now, not when the allocator gets round to it.
+    // SAFETY: mi_collect only returns free pages to the system; it is safe to call at any time.
+    unsafe { libmimalloc_sys::mi_collect(true) };
     let times = times_of(&plan);
     let map = sample.row_of.clone();
     let e = stream.result(&examined, settings.options.level(), &|r| map.as_ref().map_or(r, |m| m[r]), &times);
@@ -520,6 +523,10 @@ mod tests {
         let r = run(&tell, &engine, &check, &Request::default(), true, budget);
         println!("{:.1}s: {:?}", t.elapsed().as_secs_f64(), r.err());
         let now = memory();
+        if std::env::var("FRDS_PRO_SETTLE").is_ok() {
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            println!("memory 5 s later: {} MB", memory());
+        }
         println!("done in {:.1}s; memory now {now} MB, at most {} MB seen", t.elapsed().as_secs_f64(), peak.load(Ordering::Relaxed));
     }
 }

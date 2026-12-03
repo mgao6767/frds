@@ -22,7 +22,7 @@ function limit(key: string, usual: number): number {
 /** What the person chose for a file and the issues they marked fine, kept in the window's storage by path. */
 interface Remembered {
   settings?: Settings;
-  dismissed?: string[];
+  dismissed?: (Mark | string)[];
 }
 
 const REMEMBERED = "frds.dataCheck.files";
@@ -51,13 +51,39 @@ function remember(path: string, r: Remembered) {
   }
 }
 
-/** An issue as the same issue on a later check: what kind, where, and why. */
-/** The issues not marked fine, in order: what the views list and number. */
-export function shownIssues(s: State): Examined["issues"] {
-  const fine = new Set(s.dismissed);
-  return (s.analysis?.issues ?? []).filter((i) => !fine.has(issueKey(i)));
+/** An issue marked fine: which, how many it counted then, and at what level (null: any). */
+export interface Mark {
+  key: string;
+  count: number;
+  level: Level | null;
 }
 
+type Counted = { kind: string; column?: string | null; p: unknown; count: number };
+
+/** The mark an issue is under, if it is still the issue marked: at another level counts differ, so any count passes. */
+function markOf(s: State, i: Counted): Mark | undefined {
+  const key = issueKey(i);
+  return s.dismissed.find((m) => m.key === key);
+}
+
+/** Whether an issue is hidden as marked fine: unless it has grown since, at the level it was marked. */
+export function isMarked(s: State, i: Counted): boolean {
+  const m = markOf(s, i);
+  return !!m && (m.level === null || m.level !== s.settings.level || i.count <= m.count);
+}
+
+/** How many an issue counted when marked fine, where it has grown since: shown again, saying so. */
+export function grownFrom(s: State, i: Counted): number | null {
+  const m = markOf(s, i);
+  return m && !isMarked(s, i) ? m.count : null;
+}
+
+/** The issues not marked fine, in order: what the views list and number. */
+export function shownIssues(s: State): Examined["issues"] {
+  return (s.analysis?.issues ?? []).filter((i) => !isMarked(s, i));
+}
+
+/** An issue as the same issue on a later check: what kind, where, and why. */
 export function issueKey(i: { kind: string; column?: string | null; p: unknown }): string {
   const p = i.p as { reason?: string; columns?: string[]; value?: number };
   return [i.kind, (p.columns ?? [i.column ?? ""]).join("+"), p.reason ?? "", p.value ?? ""].join("|");
@@ -106,7 +132,7 @@ export interface State {
   /** What a view asked the page to show: a filter and a list, with a number that changes each time. */
   focus: { filter: Record<string, unknown>; tab: string; nonce: number } | null;
   /** Issues the person marked fine, by `issueKey`: kept for the file, shown apart. */
-  dismissed: string[];
+  dismissed: Mark[];
   /** Whether the settings are the person's, kept for this file, rather than guessed. */
   remembered: boolean;
 }
@@ -142,9 +168,11 @@ export class Session {
   /** Whether the settings were changed by the person, rather than guessed: only those are remembered. */
   private chosenByPerson = false;
 
-  /** Mark an issue fine for this file, or show it again. */
-  dismiss(key: string, fine: boolean) {
-    const dismissed = fine ? [...new Set([...this.state.dismissed, key])] : this.state.dismissed.filter((k) => k !== key);
+  /** Mark an issue fine for this file, with how many it counts now, or show it again. */
+  dismiss(i: Counted, fine: boolean) {
+    const key = issueKey(i);
+    const rest = this.state.dismissed.filter((m) => m.key !== key);
+    const dismissed = fine ? [...rest, { key, count: i.count, level: this.state.settings.level }] : rest;
     this.set({ dismissed });
     this.save();
   }
@@ -179,7 +207,8 @@ export class Session {
       this.chosenByPerson = true;
       this.state.remembered = true;
     }
-    this.state.dismissed = before.dismissed ?? [];
+    // Marks kept before counts were: any count, any level.
+    this.state.dismissed = (before.dismissed ?? []).map((m) => (typeof m === "string" ? { key: m, count: Number.MAX_SAFE_INTEGER, level: null } : m));
     this.start().catch((e) => this.fail(e));
   }
 

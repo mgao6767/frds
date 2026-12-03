@@ -10,7 +10,8 @@ use serde::Serialize;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Disk {
-    /// Spinning: a seek costs milliseconds.
+    /// Spinning: a seek costs milliseconds. (Not told apart on macOS, where disks are taken as solid.)
+    #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
     Hard,
     /// Flash: no seek to speak of.
     Solid,

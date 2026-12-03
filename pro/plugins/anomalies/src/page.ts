@@ -4,7 +4,7 @@
 
 import type { DatasetContext, ViewerHandle } from "../../../../src/plugins/types.ts";
 import type { Analysis, Issue, Level, Role } from "./types.ts";
-import { issueKey, session, shownIssues, type ColumnInfo, type State } from "./session.ts";
+import { grownFrom, isMarked, session, shownIssues, type ColumnInfo, type State } from "./session.ts";
 import {
   CSS,
   ISSUE_CSS,
@@ -146,7 +146,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
 
   const issuesCard = (st: State, a: NonNullable<State["analysis"]>): HTMLElement => {
     const issues = shownIssues(st);
-    const fine = a.issues.filter((i) => st.dismissed.includes(issueKey(i)));
+    const fine = a.issues.filter((i) => isMarked(st, i));
     const weights = issues.map((i) => i.weight);
     return h(
       "section",
@@ -172,7 +172,8 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
               open: new Set(),
               index: fine.map((_, k) => 100_000 + k),
               show: (row, column) => ctx.showCell(row, column),
-              dismiss: (i: Issue, yes: boolean) => s.dismiss(issueKey(i), yes),
+              dismiss: (i: Issue, yes: boolean) => s.dismiss(i, yes),
+            was: (i: Issue) => grownFrom(st, i),
               dismissed: true,
             }),
           )
@@ -190,7 +191,8 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
             open,
             show: (row, column) => ctx.showCell(row, column),
             filter: ctx.filterRows ? (c) => ctx.filterRows!(c) : undefined,
-            dismiss: (i: Issue, yes: boolean) => s.dismiss(issueKey(i), yes),
+            dismiss: (i: Issue, yes: boolean) => s.dismiss(i, yes),
+            was: (i: Issue) => grownFrom(st, i),
             drill: (i: Issue) => {
               tab = i.drill!.tab;
               filter = (i.drill!.filter ?? {}) as Filter;
