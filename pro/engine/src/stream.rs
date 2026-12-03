@@ -1039,18 +1039,16 @@ impl Stream {
     pub fn shape(&self, base: &crate::plan::Shape) -> crate::plan::Shape {
         let mut s = base.clone();
         s.rows = self.total.rows;
+        // Periods: the times seen in every row, within the span (a far-off date is an error, not a period).
+        if let Some(times) = &self.total.times {
+            let within = |x: f64| s.span.is_none_or(|(a, b)| x >= a && x <= b);
+            s.periods = times.iter().filter(|&&b| within(f64::from_bits(b))).count();
+        }
         if !self.shared.cal.contiguous || self.total.entities.is_empty() {
             return s;
         }
         s.entities = self.total.entities.len();
-        if let Some(times) = &self.total.times {
-            let within = |x: f64| s.span.is_none_or(|(a, b)| x >= a && x <= b);
-            s.periods = times.iter().filter(|&&b| within(f64::from_bits(b))).count();
-            let full = self.total.entities.iter().filter(|e| e.1 as f64 >= s.periods as f64 * 0.98).count();
-            s.balanced = Some(full as f64 / s.entities as f64);
-        } else {
-            s.balanced = None;
-        }
+        s.balanced = self.total.times.as_ref().map(|_| self.total.entities.iter().filter(|e| e.1 as f64 >= s.periods as f64 * 0.98).count() as f64 / s.entities as f64);
         s
     }
 

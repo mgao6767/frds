@@ -720,9 +720,12 @@ def licence(app, demo, pro):
         app.wait(f"{body}?.querySelectorAll('.uv-ask .uv-choice').length === 2", 30)
         app.js(f"[...{body}.querySelectorAll('.uv-choice')].pop().click()")
         app.wait(f"/of every row/.test({body}?.querySelector('.uv-status')?.innerText || '')", 60)
+        if shots:
+            app.screenshot(os.path.join(shots, name.split(".")[0] + "-panel.png"))
         return app.js(f"[...{body}.querySelectorAll('.uv-issue')].map(li => li.innerText)") or []
     found = every_row("series_long.csv")
     c("a single series, every row: the day a hundred times too large", any("in price" in x and "100×" in x for x in found))
+    c("and says how many days the whole file has", app.js(f"/3,000 days/.test({body}.querySelector('.uv-summary')?.innerText || '')"))
     found = every_row("table_copies.csv")
     c("a table with no key, every row: the rows copied, counted over the whole file", any(x.startswith("4 rows are exact copies") and "2 sets" in x and "rows read" not in x for x in found))
     every_row("contracts_by_day.csv")
