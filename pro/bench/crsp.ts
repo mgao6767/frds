@@ -11,12 +11,12 @@
 import { examineAll, planOf, type Data } from "../plugins/anomalies/src/examine.ts";
 
 /** The file, with the planted errors (if any) named. */
-export function makeCrsp(seed: number, dateAs: "date" | "int" = "int", plant = false) {
+export function makeCrsp(seed: number, dateAs: "date" | "int" = "int", plant = false, firms = 1500) {
   let s = seed * 9301 + 49297;
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const norm = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
 
-  const firms = 1500, months = 120;
+  const months = 120;
   const permno: number[] = [], date: number[] = [], prc: number[] = [], ret: (string | null)[] = [], shrout: number[] = [], vol: number[] = [], shrcd: number[] = [], exchcd: number[] = [], siccd: number[] = [], cfacpr: number[] = [];
   for (let f = 0; f < firms; f++) {
     const start = Math.floor(rnd() * 60), end = start + 30 + Math.floor(rnd() * (months - start - 30));
