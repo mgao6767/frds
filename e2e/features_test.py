@@ -805,10 +805,18 @@ def licence(app, demo, pro):
         tree_click(app, name, double=True)
         app.wait(f"!!{long_tab} && new RegExp({json.dumps(name.split('.')[0])}).test({body}?.querySelector('.data-title')?.innerText || '')", 30)
         app.js(f"{long_tab}.click()")
-        # Asked first, unless the tab came back from before a reload and checked already.
-        app.wait(f"{body}?.querySelectorAll('.uv-ask .uv-choice').length === 2 || /of every row/.test({body}?.querySelector('.uv-status')?.innerText || '')", 30)
+        # Asked first, unless the tab came back from before a reload and checked already: one choice where
+        # the file fits in a quick check's read (which then reads every row), else two, the last being every row.
+        status = f"({body}?.querySelector('.uv-status')?.innerText || '')"
+        every = f"/of every row/.test({status})"
+        whole = f"(t => /Checked \d+ columns? of/.test(t) && !/…/.test(t))({status})"
+        # The choices are settled once each says about how long it takes.
+        asked = f"(b => b.length >= 1 && b.every(x => /about/.test(x.innerText)))([...({body}?.querySelectorAll('.uv-ask .uv-choice') || [])])"
+        app.wait(f"{asked} || {every} || {whole}", 30)
+        choices = app.js(f"{body}.querySelectorAll('.uv-ask .uv-choice').length") or 0
         app.js(f"[...{body}.querySelectorAll('.uv-ask .uv-choice')].pop()?.click()")
-        app.wait(f"/of every row/.test({body}?.querySelector('.uv-status')?.innerText || '')", 60)
+        if not app.wait(whole if choices == 1 else every, 60) and choices:
+            c(f"{name}: its check finishes", False)
         if shots:
             app.screenshot(os.path.join(shots, name.split(".")[0] + "-panel.png"))
         return app.js(f"[...{body}.querySelectorAll('.uv-issue')].map(li => li.innerText)") or []
