@@ -77,7 +77,7 @@ export const settings: Translation<typeof en> = {
 
   "settings.pro": "frds Pro",
   "settings.proIntro":
-    "frds Pro 提供“异常值”等插件，可找出数据集中突出的值并说明原因。这些插件随 frds 一起提供，输入许可证密钥后即可使用。",
+    "frds Pro 提供“数据检查”等插件，可判断数据集的结构，并指出值得查看之处：突出的值和行、缺失值编码、重复和缺口，并逐一说明原因。这些插件随 frds 一起提供，输入许可证密钥后即可使用。",
   "settings.proKey": "许可证密钥",
   "settings.proActivate": "激活",
   "settings.proLicensedTo": (name) => `授权给 ${name}`,

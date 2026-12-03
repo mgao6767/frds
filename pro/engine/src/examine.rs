@@ -262,15 +262,18 @@ fn codes_together(issues: Vec<Issue>) -> Vec<Issue> {
         parts.sort_by(|a, b| b.count.cmp(&a.count));
         let columns: Vec<String> = parts.iter().filter_map(|i| i.column.clone()).collect();
         let condition = parts.iter().filter_map(|i| i.condition.as_ref().map(|c| format!("({c})"))).collect::<Vec<_>>().join(" OR ");
-        let mut rows: Vec<usize> = parts.iter().flat_map(|i| i.rows.iter().copied()).collect();
-        rows.sort_unstable();
-        rows.dedup();
-        rows.truncate(50);
+        // Each example row with the column it is in, so a jump lands on the cell.
+        let mut cells: Vec<(usize, String)> = parts.iter().flat_map(|i| i.rows.iter().map(move |&r| (r, i.column.clone().unwrap_or_default()))).collect();
+        cells.sort();
+        cells.dedup_by_key(|c| c.0);
+        cells.truncate(50);
+        let rows: Vec<usize> = cells.iter().map(|c| c.0).collect();
         let mut first = parts.remove(0);
         first.count += parts.iter().map(|i| i.count).sum::<usize>();
         first.rows = rows;
         first.condition = Some(condition);
         first.p.insert("columns".into(), json!(columns));
+        first.p.insert("cells".into(), json!(cells));
         out[members[0]] = Some(first);
     }
     out.into_iter().flatten().collect()
@@ -318,9 +321,12 @@ fn together(issues: Vec<Issue>, values: &[ValueFinding]) -> Vec<Issue> {
         let mut parts: Vec<Issue> = members.iter().map(|&k| merged[k].take().unwrap()).collect();
         parts.sort_by(|a, b| b.count.cmp(&a.count));
         let columns: Vec<String> = parts.iter().filter_map(|i| i.column.clone()).collect();
-        let mut rows: Vec<usize> = fr.into_iter().collect();
-        rows.sort_unstable();
-        rows.truncate(50);
+        // Each example row with the column that stood out on it, so a jump lands on the cell.
+        let mut cells: Vec<(usize, String)> = values.iter().filter(|f| columns.contains(&f.finding.column) && fr.contains(&f.finding.row)).map(|f| (f.finding.row, f.finding.column.clone())).collect();
+        cells.sort();
+        cells.dedup_by_key(|c| c.0);
+        cells.truncate(50);
+        let rows: Vec<usize> = cells.iter().map(|c| c.0).collect();
         let mut first = parts.remove(0);
         first.count += parts.iter().map(|i| i.count).sum::<usize>();
         first.weight = parts.iter().map(|i| i.weight).fold(first.weight, u8::max);
@@ -340,6 +346,7 @@ fn together(issues: Vec<Issue>, values: &[ValueFinding]) -> Vec<Issue> {
             first.p.insert("ratios".into(), json!(ratios));
         }
         first.p.insert("columns".into(), json!(columns));
+        first.p.insert("cells".into(), json!(cells));
         first.drill = Some(json!({ "tab": "values", "filter": { "columns": columns, "kind": kd } }));
         merged[members[0]] = Some(first);
     }

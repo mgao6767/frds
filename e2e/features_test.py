@@ -675,6 +675,15 @@ def licence(app, demo, pro):
     contract_issues = app.js(f"[...{body}.querySelectorAll('.uv-issue')].map(li => li.innerText)") or []
     c("contracts: the stretch in other units is found in its own contract", any("in spread" in x and "100×" in x and x.startswith("8 values") for x in contract_issues))
     c("and the dearer tier is not taken for a change of units", sum("change of units" in x for x in contract_issues) == 1)
+    shots = os.environ.get("FRDS_E2E_SHOTS")
+    if shots:
+        app.screenshot(os.path.join(shots, "contracts-panel.png"))
+    app.js(f"{body}.querySelector('.uv-open').click()")
+    c("the page says each contract is its own series", app.wait(f"/has several series, one for each/.test({page}?.innerText || '')", 20))
+    c("and offers to copy a summary", app.js(f"!!{page}.querySelector('.uv-copy-summary')"))
+    c("with what is only for context folded, closed", app.js(f"[...{page}.querySelectorAll('details.uv-context')].every(d => !d.open)"))
+    if shots:
+        app.screenshot(os.path.join(shots, "contracts-page.png"))
     app.js("localStorage.removeItem('frds.dataCheck.askAbove')")
 
     invoke(app, "remove_licence")

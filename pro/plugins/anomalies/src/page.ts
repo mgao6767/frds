@@ -9,6 +9,8 @@ import {
   CSS,
   ISSUE_CSS,
   describe,
+  copyText,
+  issueText,
   fineText,
   format,
   groupName,
@@ -81,7 +83,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
     const host = element.closest(".dataset-page-host");
     if (host) host.scrollTop = scroll;
     if (scrollTo !== null) {
-      root.querySelectorAll(".uv-issue")[scrollTo]?.scrollIntoView({ block: "center" });
+      root.querySelector(`.uv-issue[data-index="${scrollTo}"]`)?.scrollIntoView({ block: "center" });
       scrollTo = null;
     }
   };
@@ -120,13 +122,34 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
 
   // --- What to look at ----------------------------------------------------------
 
+  /** What the dataset is and what to look at in it, as plain text to paste in a note or an email. */
+  const copySummary = async (st: State, a: NonNullable<State["analysis"]>, button: HTMLButtonElement) => {
+    const lines = [ctx.dataset.name, ...describe(st, say, ctx.locale), ""];
+    for (const k of [3, 2, 1] as const) {
+      const of = a.issues.filter((i) => i.weight === k);
+      if (!of.length) continue;
+      lines.push(`${w.legend[k]}:`);
+      for (const i of of) lines.push(`- ${issueText(i, say, st, ctx.locale).replace(/`/g, "")}`);
+      lines.push("");
+    }
+    await copyText(lines.join("\n").trim() + "\n");
+    const was = button.textContent;
+    button.textContent = say.copied;
+    setTimeout(() => (button.textContent = was), 1500);
+  };
+
   const issuesCard = (st: State, a: NonNullable<State["analysis"]>): HTMLElement => {
     const issues = a.issues;
     const weights = issues.map((i) => i.weight);
     return h(
       "section",
       { class: "uv-card uv-look" },
-      h("h2", null, issues.length ? say.issuesFound(issues.length) : w.whereToLook),
+      h(
+        "div",
+        { class: "uv-card-head" },
+        h("h2", null, issues.length ? say.issuesFound(issues.length) : w.whereToLook),
+        issues.length ? h("button", { type: "button", class: "uv-secondary uv-copy-summary", onclick: (e: Event) => copySummary(st, a, e.currentTarget as HTMLButtonElement) }, say.copySummary) : null,
+      ),
       issues.length ? legend(weights) : null,
       issues.length ? lists(issues) : h("ul", { class: "uv-insights" }, h("li", null, h("span", { class: "uv-dot ok" }), h("span", null, say.nothingStoodOut))),
     );
@@ -150,11 +173,30 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
               root.querySelector(".uv-tabs")?.scrollIntoView({ block: "start" });
             },
           });
-      if (context.length < 4 || main.length === 0) return issueList(all, options(openIssues));
-      // Opened from the narrow tab at one of those folded: unfold them.
-      const shift = new Set([...openIssues].filter((k) => k >= main.length).map((k) => k - main.length));
-      const more = h("details", { class: "uv-context", open: shift.size > 0 || null }, h("summary", null, say.forContext(context.length)), issueList(context, options(shift)));
-      return h("div", null, issueList(main, options(openIssues)), more);
+      // The first three of each kind in full; more of the same kind under one line.
+      const seen = new Map<string, number>();
+      const first: number[] = [];
+      const same: number[] = [];
+      main.forEach((i, k) => {
+        const kind = `${i.kind}|${String((i.p as { reason?: string }).reason ?? "")}|${i.weight}`;
+        const c = (seen.get(kind) ?? 0) + 1;
+        seen.set(kind, c);
+        (c <= 3 ? first : same).push(k);
+      });
+      const folded = context.length >= 4 && main.length > 0 ? all.map((_, k) => k).slice(main.length) : [];
+      const top = folded.length ? first : [...first, ...all.map((_, k) => k).slice(main.length)];
+      // A part of the list: the issues at these places, open as the page has them.
+      const part = (at: number[]) => {
+        // Opened and closed in this part, kept in the page's own set by place among all.
+        const open = { has: (j: number) => openIssues.has(at[j]), add: (j: number) => openIssues.add(at[j]), delete: (j: number) => openIssues.delete(at[j]) } as unknown as Set<number>;
+        return issueList(
+          at.map((k) => all[k]),
+          { ...options(open), index: at },
+        );
+      };
+      const fold = (at: number[], label: string) =>
+        at.length ? h("details", { class: "uv-context", open: at.some((k) => openIssues.has(k)) || null }, h("summary", null, label), part(at)) : null;
+      return h("div", null, part(top), fold(same, say.moreAlike(same.length)), fold(folded, say.forContext(folded.length)));
     }
   };
 

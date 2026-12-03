@@ -580,7 +580,10 @@ export function issueNext(i: Issue, say: Say, locale: string): string {
   const p = i.p as Record<string, any>;
   const key = i.kind === "values" ? String(p.reason) : i.kind === "repeated-keys" && i.weight === 1 ? "key-shared" : i.kind;
   const f = say.next[key];
-  return f ? f(i.column ? vn(i.column) : "", p.value !== undefined ? num(p.value, locale) : "") : "";
+  // A family of columns is named whole: what to do is the same for each.
+  const cols = p.columns as string[] | undefined;
+  const named = cols && cols.length > 1 ? list(cols) : i.column ? vn(i.column) : "";
+  return f ? f(named, p.value !== undefined ? num(p.value, locale) : "") : "";
 }
 
 /** What a view can do about a large file. */
@@ -669,6 +672,8 @@ export interface IssueListOptions {
   filter?(condition: string): void;
   /** Issues open, by index; changed in place. */
   open?: Set<number>;
+  /** Each item's place among all the issues, where this list shows some of them. */
+  index?: number[];
   /** When given, an item opens this instead of unfolding (the narrow tab). */
   select?(i: Issue, index: number): void;
 }
@@ -698,10 +703,12 @@ export function issueList(issues: Issue[], o: IssueListOptions): HTMLElement {
           h("span", { class: "uv-issue-text" }, issueText(i, o.say, o.state, o.locale), (i.p as { scope?: string }).scope === "sample" ? h("span", { class: "uv-scope", title: o.say.rowsReadHint }, o.say.rowsReadTag) : null),
           h("span", { class: "go", "aria-hidden": "true" }, o.select ? "→" : isOpen ? "▾" : "▸"),
         );
-        const tag = { "data-kind": i.kind === "values" ? `values:${String((i.p as { reason: string }).reason)}` : i.kind, "data-column": i.column ?? "", "data-weight": String(i.weight) };
+        const tag = { "data-index": String(o.index ? o.index[k] : k), "data-kind": i.kind === "values" ? `values:${String((i.p as { reason: string }).reason)}` : i.kind, "data-column": i.column ?? "", "data-weight": String(i.weight) };
         if (!isOpen) return h("li", { class: "uv-issue", ...tag }, head);
         const next = issueNext(i, o.say, o.locale);
         const examples = [...new Set(i.rows)].slice(0, 12);
+        // In a family of columns, each example row's own column.
+        const cellColumn = new Map(((i.p as { cells?: [number, string][] }).cells ?? []).map(([r, c]) => [r, c]));
         const large = o.state.total > 2_000_000;
         return h(
           "li",
@@ -716,7 +723,7 @@ export function issueList(issues: Issue[], o: IssueListOptions): HTMLElement {
                   "div",
                   { class: "uv-examples" },
                   h("span", { class: "uv-muted" }, `${o.say.examples}:`),
-                  examples.map((r) => h("button", { type: "button", class: "uv-rowlink", title: o.state.columns.length ? "" : "", onclick: () => o.show(r, i.column) }, (r + 1).toLocaleString(o.locale))),
+                  examples.map((r) => h("button", { type: "button", class: "uv-rowlink", title: o.state.columns.length ? "" : "", onclick: () => o.show(r, cellColumn.get(r) ?? i.column) }, (r + 1).toLocaleString(o.locale))),
                 )
               : null,
             i.condition
@@ -757,6 +764,8 @@ export const ISSUE_CSS = `
 .uv .uv-fine::before { content: "✓"; color: var(--uv-ok); font-weight: 600; display: inline-block; width: 1.3em; text-indent: 0; }
 .uv .uv-issues { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .uv .uv-context { margin-top: 10px; }
+.uv-page .uv-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.uv-page .uv-card-head h2 { margin: 0; }
 .uv .uv-context > summary { cursor: pointer; color: var(--muted, #888); padding: 4px 2px; font-size: 0.95em; }
 .uv .uv-context[open] > summary { margin-bottom: 6px; }
 .uv .uv-issue { border-radius: 8px; background: var(--uv-card); border: 1px solid transparent; }

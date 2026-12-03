@@ -26,6 +26,8 @@ export interface Say {
   missingCodeMany(count: string, value: string, k: string, columns: string): string;
   /** The issues only for context, folded under one line. */
   forContext(k: number): string;
+  /** More issues of kinds already listed, folded under one line. */
+  moreAlike(k: number): string;
   atBound(count: string, value: string, column: string, low: boolean): string;
   atBoundMany(k: string, columns: string): string;
   offScale(count: string, values: string, column: string, low: string, high: string): string;
@@ -64,6 +66,8 @@ export interface Say {
   next: Record<string, (column: string, value: string) => string>;
   copy: string;
   copied: string;
+  /** Copy what the dataset is and its issues as plain text. */
+  copySummary: string;
   showRows: string;
   seeAll: string;
   examples: string;
@@ -125,6 +129,7 @@ const en: Say = {
 
   missingCode: (c, v, col, lo, hi) => `${c} value${s(c)} of ${v} in ${col}, where the rest run from ${lo} to ${hi}: probably a code for missing.`,
   forContext: (k) => `${k} more, for context`,
+  moreAlike: (k) => `${k} more like those above`,
   missingCodeMany: (c, v, k, cols) => `${c} values of ${v} across ${k} columns, each well apart from the rest of its column: probably a code for missing, used throughout: ${cols}.`,
   atBound: (c, v, col, low) => `${c} value${s(c)} in ${col} sit exactly at its ${low ? "lowest" : "highest"} value, ${v}, though its other values hardly ever repeat: winsorized, censored, or held at a bound by how they were made?`,
   atBoundMany: (k, cols) => `${k} columns have values piled up exactly at their lowest or highest value, as in columns winsorized or capped, or estimates held at the bounds they were allowed: ${cols}.`,
@@ -196,6 +201,7 @@ const en: Say = {
   },
   copy: "Copy condition",
   copied: "Copied",
+  copySummary: "Copy summary",
   showRows: "Show these rows",
   seeAll: "See all",
   examples: "Examples",
@@ -223,6 +229,7 @@ const zh: Say = {
 
   missingCode: (c, v, col, lo, hi) => `${col} 中有 ${c} 个值为 ${v}，而其他值在 ${lo} 至 ${hi} 之间：很可能是缺失值的编码。`,
   forContext: (k) => `另有 ${k} 项，仅供参考`,
+  moreAlike: (k) => `另有 ${k} 项与上面同类`,
   missingCodeMany: (c, v, k, cols) => `${k} 列中共有 ${c} 个值为 ${v}，各自远离该列的其余值：可能是统一使用的缺失值编码：${cols}。`,
   atBound: (c, v, col, low) => `${col} 中有 ${c} 个值恰好等于其${low ? "最小" : "最大"}值 ${v}，而其他值几乎从不重复：是缩尾、截断，还是生成方式使其停在了边界？`,
   atBoundMany: (k, cols) => `${k} 列的值集中在其最小或最大值上，如同经过缩尾或封顶的列，或停在允许边界上的估计值：${cols}。`,
@@ -293,6 +300,7 @@ const zh: Say = {
   },
   copy: "复制条件",
   copied: "已复制",
+  copySummary: "复制摘要",
   showRows: "显示这些行",
   seeAll: "查看全部",
   examples: "示例",

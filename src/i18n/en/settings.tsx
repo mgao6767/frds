@@ -81,7 +81,7 @@ export const settings = {
 
   "settings.pro": "frds Pro",
   "settings.proIntro":
-    "frds Pro adds plugins such as Unusual values, which finds the values in a dataset that stand out and says why. They come with frds and start working when you enter a licence key.",
+    "frds Pro adds plugins such as Data check, which works out what a dataset is and points to what to look at in it: values and rows that stand out, codes for missing, repeats and gaps, each with why. They come with frds and start working when you enter a licence key.",
   "settings.proKey": "Licence key",
   "settings.proActivate": "Activate",
   "settings.proLicensedTo": (name: string) => `Licensed to ${name}`,
