@@ -1,0 +1,15 @@
+[package]
+name = "frds-pro-compare"
+version = "0.1.0"
+description = "frds Pro's Compare: what changed between two versions of a script, a LaTeX source or a Word document"
+authors = ["Mingze Gao"]
+license-file = "../LICENSE"
+edition = "2021"
+rust-version = "1.89"
+publish = false
+
+[dependencies]
+quick-xml = "0.38"
+serde = { version = "1", features = ["derive"] }
+similar = "2"
+zip = { version = "6", default-features = false, features = ["deflate"] }

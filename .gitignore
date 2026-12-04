@@ -22,3 +22,4 @@ __pycache__/
 
 # The website, as built by scripts/build-site.mjs
 dist-site/
+pro/compare/target/
