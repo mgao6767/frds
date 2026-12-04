@@ -672,3 +672,36 @@ fn after_every_row_rules_are_judged_by_what_the_pass_had() {
     }
     assert_eq!(state(&every, "frequency"), ("ran", None));
 }
+
+/// A measure cut off at a ceiling far above the rest: forty rows hold it exactly.
+fn capped() -> Data {
+    let mut r = Rng(77);
+    let (mut id, mut x, mut y) = (vec![], vec![], vec![]);
+    for i in 0..4000 {
+        id.push(i as f64);
+        x.push(if i % 100 == 7 { 2500.0 } else { 50.0 + (r.next() - 0.5) * 20.0 + r.next() * r.next() * 5.0 });
+        y.push(r.next() * 1000.0);
+    }
+    Data { rows: x.len(), columns: vec![num("id", "BIGINT", id), num("x", "DOUBLE", x), num("y", "DOUBLE", y)] }
+}
+
+/// Values held at a bound are told as that, and not as far off too: with the bounds rule off
+/// they are still not called far off (so the rule's being off changes no other rule's issues),
+/// and with both off nothing is told of them. At once and over every row alike.
+#[test]
+fn values_at_a_bound_are_not_far_off_whichever_of_the_two_rules_is_on() {
+    let d = capped();
+    let plan = plan_of(&d);
+    let told = |off: &[&str]| {
+        let mut s = Settings::guessed(&plan);
+        s.off = off.iter().map(|x| x.to_string()).collect();
+        let (whole, parts) = streamed(&d, &s);
+        let of = |e: &frds_pro_engine::Examined| e.issues.iter().filter(|i| i.column.as_deref() == Some("x")).map(|i| format!("{} {} {}", i.kind, i.reason().unwrap_or(""), i.count)).collect::<Vec<_>>();
+        assert_eq!(of(&whole), of(&parts), "at once and over every row, without {off:?}");
+        of(&parts)
+    };
+    assert_eq!(told(&[]), ["at-bound  40"]);
+    assert_eq!(told(&["far"]), ["at-bound  40"]);
+    assert!(told(&["bounds"]).is_empty());
+    assert!(told(&["bounds", "far"]).is_empty());
+}

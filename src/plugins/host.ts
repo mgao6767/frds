@@ -284,7 +284,7 @@ function proEngine(path: string): ProEngine {
     else proWaiting.set(e.payload.id, [...(proWaiting.get(e.payload.id) ?? []), e.payload]);
   });
   return {
-    estimate: () => invoke("pro_estimate", { path }),
+    estimate: (off) => invoke("pro_estimate", { path, off: off ?? [] }),
     check: async (request, whole, on) => {
       await proListening;
       const id = await invoke<number>("pro_check", { path, request: request ?? {}, whole });

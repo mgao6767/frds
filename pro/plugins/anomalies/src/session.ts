@@ -355,7 +355,7 @@ export class Session {
     if (!this.ctx.pro) return this.fail("needs frds Pro");
     if (!this.decided) {
       this.set({ phase: "ask", ask: { quick: null, whole: null, fits: true } });
-      const e = await this.ctx.pro.estimate();
+      const e = await this.ctx.pro.estimate(this.state.settings.off);
       this.wholeEstimate = e.whole;
       if (e.values > limit("askAbove", ASK_ABOVE)) {
         this.set({ ask: { quick: e.quick, whole: e.whole, fits: e.fits } });

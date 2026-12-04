@@ -141,14 +141,14 @@ pub(crate) fn licensed(plugins: &PluginState) -> Result<()> {
     }
 }
 
-/// About how long a Data check of a dataset would take (frds Pro).
+/// About how long a Data check of a dataset would take, with the rules `off` left out (frds Pro).
 #[tauri::command]
-pub(crate) async fn pro_estimate(state: AppState<'_>, plugins: tauri::State<'_, PluginState>, path: PathBuf) -> Result<pro::Estimate> {
+pub(crate) async fn pro_estimate(state: AppState<'_>, plugins: tauri::State<'_, PluginState>, path: PathBuf, off: Option<Vec<String>>) -> Result<pro::Estimate> {
     licensed(&plugins)?;
     let s = state.inner().clone();
     blocking(move || {
         s.gate_in_place(&path)?;
-        pro::estimate(&s.engine, &path)
+        pro::estimate(&s.engine, &path, &off.unwrap_or_default())
     })
     .await
 }

@@ -114,7 +114,7 @@ export interface DatasetInfo {
 /** frds Pro's Data check engine; see `DatasetContext.pro`. */
 export interface ProEngine {
   /** About how long each kind of check would take, and whether the file fits in one read. */
-  estimate(): Promise<{ rows: number; columns: number; values: number; sampleRows: number; fits: boolean; quick: number; whole: number | null }>;
+  estimate(off?: string[]): Promise<{ rows: number; columns: number; values: number; sampleRows: number; fits: boolean; quick: number; whole: number | null }>;
   /**
    * Start a check (`request` null for the engine's own guesses; `whole` to go
    * on to every row). Its steps come to `on`: "plan", "sample", "progress",

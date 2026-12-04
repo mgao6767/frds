@@ -51,16 +51,23 @@ fn limit(name: &str, usual: u64) -> u64 {
 
 /// About how long checking takes, in seconds per row (working out what the file is, included)
 /// and per value, for estimates before anything is measured: as timed on files of 1 to 3
-/// million rows read, CSV, Parquet and Stata, keyed, sorted by entity and not.
-const QUICK_SECONDS: (f64, f64) = (0.7e-6, 0.08e-6);
+/// million rows read, CSV, Parquet and Stata, keyed, sorted by entity and not, with the checks
+/// that take longest off.
+const QUICK_SECONDS: (f64, f64) = (0.7e-6, 0.045e-6);
+/// What those add for each value, where they are on and the file has columns to compare: rows
+/// that do not fit, and values out of line with another column (the same files, each turned on).
+const ROWS_SECONDS_PER_VALUE: f64 = 0.02e-6;
+const PAIRS_SECONDS_PER_VALUE: f64 = 0.015e-6;
 /// Each row's hashes kept, on one thread, to find repeats across a file: as timed on 20 million rows.
 const SECONDS_PER_ROW_HASHED: f64 = 1e-7;
 /// A check of every row runs at the disk's speed or at the processors', whichever is slower.
 /// Reading: bytes a second from a hard disk and from a solid-state one (sequential, as measured).
 const HARD_BYTES_PER_SECOND: f64 = 280e6;
 const SOLID_BYTES_PER_SECOND: f64 = 1.5e9;
-/// Judging: seconds a value takes one processor (a 44 GB SAS file of 33 million rows by 163 columns: 145 s on 20, at the disk's speed).
+/// Judging: seconds a value takes one processor (a 44 GB SAS file of 33 million rows by 163 columns: 145 s on 20, at the disk's speed),
+/// of which looking for one-period spikes is this much (15 million rows by 9 columns: 0.9 s of 5 on 20).
 const SECONDS_PER_VALUE: f64 = 3e-7;
+const SPIKES_SECONDS_PER_VALUE: f64 = 1.3e-7;
 
 /// What the window asks for: the settings a person chose, or none to take the guesses.
 #[derive(Deserialize, Clone, Default)]
@@ -107,9 +114,17 @@ pub struct Estimate {
     whole: Option<f64>,
 }
 
-/// About how long each kind of check would take, from a short read timed once the file is open and cached.
-pub fn estimate(engine: &Engine, path: &Path) -> Result<Estimate> {
+/// About how long each kind of check would take with the rules `off` left out, from a short read
+/// timed once the file is open and cached.
+pub fn estimate(engine: &Engine, path: &Path, off: &[String]) -> Result<Estimate> {
     let info = engine.open(path)?;
+    let on = |id: &str| !off.iter().any(|x| x == id);
+    // Rows are compared across columns, and columns with each other, where there are two of numbers.
+    let comparable = info.columns.iter().filter(|c| numeric(&c.dtype)).count() >= 2;
+    let checking = QUICK_SECONDS.1
+        + if comparable && on("rows") { ROWS_SECONDS_PER_VALUE } else { 0.0 }
+        + if comparable && on("pairs") { PAIRS_SECONDS_PER_VALUE } else { 0.0 };
+    let judging = SECONDS_PER_VALUE - if on("spikes") { 0.0 } else { SPIKES_SECONDS_PER_VALUE };
     let (names, cost) = columns_of(&info);
     let rows = info.row_count;
     let budget = limit("BUDGET", BUDGET);
@@ -131,16 +146,16 @@ pub fn estimate(engine: &Engine, path: &Path) -> Result<Estimate> {
     } else {
         (big / probe as f64, 0.0)
     };
-    let per = |(row, value): (f64, f64)| read + row + cost as f64 * value;
-    let quick = start + sample_rows as f64 * per(QUICK_SECONDS);
+    let per = read + QUICK_SECONDS.0 + cost as f64 * checking;
+    let quick = start + sample_rows as f64 * per;
     let calibration = rows.min(budget / cost).min(limit("CALIBRATION_ROWS", CALIBRATION_ROWS));
     let fits = sample_rows >= rows;
     // Every row: the calibration sample, then one pass as fast as the slower of disk and processors.
     let bytes = std::fs::metadata(path).map(|m| m.len() as f64).unwrap_or(0.0);
     let speed = if crate::disk::kind(path) == crate::disk::Disk::Solid { SOLID_BYTES_PER_SECOND } else { HARD_BYTES_PER_SECOND };
     // Values checked on all processors, and each row's hashes kept on one (to find repeats across the file).
-    let processors = (rows * cost) as f64 * SECONDS_PER_VALUE / rayon::current_num_threads().max(1) as f64 + rows as f64 * SECONDS_PER_ROW_HASHED;
-    let whole = (!fits).then(|| calibration as f64 * per(QUICK_SECONDS) + (bytes / speed).max(processors));
+    let processors = (rows * cost) as f64 * judging / rayon::current_num_threads().max(1) as f64 + rows as f64 * SECONDS_PER_ROW_HASHED;
+    let whole = (!fits).then(|| calibration as f64 * per + (bytes / speed).max(processors));
     Ok(Estimate { rows, columns: names.len(), values: rows * cost, sample_rows, fits, quick, whole })
 }
 
@@ -495,8 +510,10 @@ mod tests {
         let Ok(f) = std::env::var("FRDS_PRO_FILE") else { return };
         let engine = Arc::new(Engine::new(&std::env::temp_dir().join("frds-test-spill")).unwrap());
         let check = Check { path: PathBuf::from(f), stop: AtomicBool::new(false), sample: Mutex::new(None), plan: Mutex::new(None), whole: Mutex::new(None) };
-        if let Ok(e) = estimate(&engine, &check.path) {
-            println!("estimate: quick {:.0} s, every row {:?} s", e.quick, e.whole.map(|w| w.round()));
+        // FRDS_PRO_OFF: rules to turn off, by id, to time what each costs.
+        let off: Vec<String> = std::env::var("FRDS_PRO_OFF").map(|v| v.split(',').map(str::to_string).collect()).unwrap_or_default();
+        if let Ok(e) = estimate(&engine, &check.path, &off) {
+            println!("estimate: quick {:.1} s, every row {:?} s", e.quick, e.whole.map(|w| (w * 10.0).round() / 10.0));
         }
         let t = Instant::now();
         let monitor = Mutex::new(crate::jobs::UsageMonitor::default());
@@ -556,8 +573,6 @@ mod tests {
             }
         };
         let budget = std::env::var("FRDS_PRO_MEMORY_MB").ok().and_then(|v| v.parse::<u64>().ok()).map_or(8 << 30, |mb| mb << 20);
-        // FRDS_PRO_OFF: rules to turn off, by id, to time what each costs.
-        let off = std::env::var("FRDS_PRO_OFF").map(|v| v.split(',').map(str::to_string).collect()).unwrap_or_default();
         let r = run(&tell, &engine, &check, &Request { off, ..Default::default() }, std::env::var("FRDS_PRO_QUICK").is_err(), budget);
         println!("{:.1}s: {:?}", t.elapsed().as_secs_f64(), r.err());
         let now = memory();
