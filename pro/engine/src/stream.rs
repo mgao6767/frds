@@ -703,7 +703,9 @@ impl Stream {
         let role = plan.roles.iter().map(|r| (r.name.clone(), r.role)).collect();
         let calib = cal.cells.clone();
         let (tx, rx) = channel();
-        let rules = Active::of(&plan, &settings);
+        // Each series' rows spread through the file: what follows a series in order cannot run in one pass.
+        let spread = !cal.contiguous && !settings.options.within.is_empty();
+        let rules = Active::of_pass(&plan, &settings, spread);
         Stream {
             off: settings.off.clone(),
             shared: Arc::new(Shared { plan, settings, cal, role, calib, rules }),
@@ -962,7 +964,7 @@ fn take(sh: &Shared, mut b: Batch) -> Part {
         .cal
         .orders
         .iter()
-        .filter(|_| sh.rules.enabled("orders"))
+        .filter(|_| sh.rules.on("orders"))
         .map(|(lo, hi)| {
             let mut r = crate::checks::Order { lower: lo.clone(), upper: hi.clone(), ..Default::default() };
             if let (Some(l), Some(h)) = (col(lo), col(hi)) {
@@ -995,7 +997,7 @@ fn take(sh: &Shared, mut b: Batch) -> Part {
         .collect();
     // No grouping: the whole file is one series, in time order within each batch.
     let regular = (contiguous || opts.within.is_empty()) && sh.plan.shape.frequency.is_some_and(|f| f != crate::plan::Frequency::Irregular);
-    let spikes = regular && sh.rules.enabled("spikes");
+    let spikes = regular && sh.rules.on("spikes");
     let a = analyse_values(&inputs, &keys, &Options { within, level: Some(Level::More), spikes, key: None, calib: Some(sh.calib.clone()), pairs: false, ..opts.clone() });
     // Each finding's series by its label, so findings of one series in several batches are counted together.
     let crate::analyse::Internal { a: found, within: keys_of, first_row, group_codes, .. } = a;
@@ -1010,7 +1012,7 @@ fn take(sh: &Shared, mut b: Batch) -> Part {
     let together = contiguous || opts.within.is_empty();
     let ids: Option<Vec<u64>> = (together && !keys_of.is_empty()).then(|| (0..n).map(|i| keys_of.iter().fold(0u64, |h, k| mix(h ^ k.values[i].to_bits()))).collect());
     let series = ids.as_deref();
-    if let (true, Some(tv)) = (together && sh.rules.enabled("time-order"), time) {
+    if let (true, Some(tv)) = (together && sh.rules.on("time-order"), time) {
         // Times running back within a series, in the file's own order.
         let span = if opts.time == sh.plan.shape.time { sh.plan.shape.span } else { None };
         if let Some(i) = crate::checks::out_of_order_by("", tv, |a, b| series.is_none_or(|g| g[a] == g[b]), span) {
@@ -1019,7 +1021,7 @@ fn take(sh: &Shared, mut b: Batch) -> Part {
         }
     }
     // Values held still, each series in time order (a series is within one batch, or in parts if longer).
-    if let (true, Some(tv)) = (regular && sh.rules.enabled("carried-forward"), time) {
+    if let (true, Some(tv)) = (regular && sh.rules.on("carried-forward"), time) {
         let order = crate::checks::series_order(n, tv, series);
         for c in inputs.iter().filter(|c| Some(c.name) != opts.time.as_deref() && sh.role.get(c.name) == Some(&Role::Measure)) {
             part.held.entry(c.name.to_string()).or_default().add(c.values, &order, series, |r| start + r);
@@ -1431,13 +1433,14 @@ impl Stream {
         analysis.by_group = by_group;
         let sums: Sums = self.total.numbers.iter().map(|(k, s)| (k.clone(), (s.sum, s.squares, s.finite))).collect();
         // The rules as they stand now: one turned off since the pass is left out of the telling.
-        let rules = Active::of(&sh.plan, &Settings { off: self.off.clone(), ..sh.settings.clone() });
+        let spread = !sh.cal.contiguous && !sh.settings.options.within.is_empty();
+        let rules = Active::of_pass(&sh.plan, &Settings { off: self.off.clone(), ..sh.settings.clone() }, spread);
         let mut out = finish(analysis, bounds_together(issues), &Told { times, sums: &sums, events: sh.plan.shape.moments(), rules: &rules, whole: true });
         for i in out.issues.iter_mut().filter(|i| i.kind == "rows") {
             i.p.insert("scope".into(), Value::String("sample".into()));
         }
         // The orders kept are told only while their rule is on.
-        out.orders = if rules.enabled("orders") { orders.unwrap_or_else(|| sample.orders.clone()) } else { vec![] };
+        out.orders = if rules.on("orders") { orders.unwrap_or_else(|| sample.orders.clone()) } else { vec![] };
         out
     }
 }

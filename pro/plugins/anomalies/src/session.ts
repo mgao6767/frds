@@ -190,6 +190,8 @@ export class Session {
   private readSeconds = 0;
   /** About how long every row takes, from the file's size and its disk: offered after a quick check too. */
   private wholeEstimate: number | null = null;
+  /** The rules off when the check of every row began: the work of every other rule was done by it. */
+  private passOff: string[] = [];
   /** The findings from the rows read, shown again when a check of every row stops. */
   private sampleAnalysis: Examined | null = null;
 
@@ -352,6 +354,7 @@ export class Session {
   private async run(whole: boolean) {
     if (this.id !== null) this.ctx.pro!.close(this.id);
     this.id = null;
+    if (whole) this.passOff = [...this.state.settings.off];
     this.set({ phase: "reading", analysis: null, whole: whole ? { phase: "running", done: 0, started: Date.now() } : null });
     try {
       this.id = await this.ctx.pro!.check(this.request(), whole, (e) => this.received(e));
@@ -467,8 +470,8 @@ export class Session {
     if (this.state.whole?.phase === "running") this.stopWhole();
     // After every row, a new level or rules turned off are applied to what every row gave, with nothing
     // read again; a rule turned on needs its work done.
-    const before = this.state.settings.off;
-    const onlyOff = !patch.off || before.every((id) => patch.off!.includes(id));
+    // A rule turned back on, that was on when the pass ran, had its work done by the pass.
+    const onlyOff = !patch.off || this.passOff.every((id) => patch.off!.includes(id));
     const levelOnly = this.state.whole?.phase === "done" && Object.keys(patch).every((k) => k === "level" || k === "off") && onlyOff;
     this.set(levelOnly ? { settings, remembered: true } : { settings, whole: null, phase: "checking", remembered: true });
     this.save();

@@ -337,7 +337,7 @@ export function notCheckedText(s: State, say: Say, ruleNames: Record<RuleId, str
   const unread = s.columns.length - read.length;
   if (unread && s.phase === "done") out.push(say.notChecked.unread(num(unread, "en")));
   // Checks turned off, by name.
-  const off = (s.analysis.ran ?? []).filter((r) => r.state === "off").map((r) => ruleNames[r.id].toLowerCase());
+  const off = (s.analysis.ran ?? []).filter((r) => r.state === "off").map((r) => (ruleNames[r.id] ?? r.id).toLowerCase());
   if (off.length) out.push(say.notChecked.off(off.join(", ")));
   return out.length ? say.notChecked.lead(out) : null;
 }

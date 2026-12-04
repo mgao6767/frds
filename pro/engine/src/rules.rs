@@ -3,6 +3,15 @@
 //! an entity, rows in order). A rule can be turned off; one that does not
 //! apply to a file is not run, and says why.
 //!
+//! A rule is a function over what the file's rules share (`Context`), where
+//! each shared piece is worked out once, the first time a rule asks. Five
+//! rules have no function of their own: values far off, in other units, of
+//! the wrong sign, spiking, or out of line with another column all come from
+//! one scoring of each value against its column and series, and repeated keys,
+//! copied rows and rows that do not fit from one look at whole rows. Those are
+//! told by what that scoring found; turned off, spikes, pairs and rows save
+//! their part of it.
+//!
 //! Rules do not depend on one another: turning one off removes its issues and
 //! no others. Where two share work (values far off, in other units and of the
 //! wrong sign come from one scoring of each column), the work is done once if
@@ -12,7 +21,10 @@
 
 use serde::Serialize;
 
-use crate::checks::Issue;
+use std::collections::{HashMap, HashSet};
+
+use crate::checks::{self, Issue};
+use crate::context::Context;
 use crate::examine::Settings;
 use crate::plan::{Frequency, Kind, Plan, Role};
 
@@ -45,6 +57,8 @@ pub enum Unmet {
     NotAPanel,
     /// Some columns were not read, so rows alike in those read may differ.
     NotEveryColumnRead,
+    /// Each series' rows are spread through the file, so one pass does not see them in order.
+    SeriesSpread,
 }
 
 pub struct Rule {
@@ -54,7 +68,10 @@ pub struct Rule {
     pub kinds: &'static [&'static str],
     /// Whether it needs rows together and in order, which one pass over a large file cannot give.
     pub needs_rows_together: bool,
+    /// What it asks of a file: the one judgement both for whether it runs and for what the window says.
     applies: fn(&Facts) -> Option<Unmet>,
+    /// Its check, over what the file's rules share; None where it is told by the scoring of values and rows.
+    pub run: Option<fn(&Context) -> Vec<Issue>>,
 }
 
 /// What rules ask of a file, worked out once.
@@ -67,6 +84,8 @@ pub struct Facts {
     has_time: bool,
     regular: bool,
     in_order: bool,
+    /// Whether each series' rows are spread through a file read in one pass.
+    spread: bool,
     entity: bool,
     grouped_by_entity: bool,
     kind: Kind,
@@ -89,6 +108,7 @@ impl Facts {
             has_time: s.options.time.is_some(),
             regular: sh.frequency.is_some_and(|f| f != Frequency::Irregular),
             in_order: !s.sampled,
+            spread: false,
             entity: sh.entity.is_some(),
             grouped_by_entity: s.options.within.first() == sh.entity.as_ref(),
             kind: sh.kind,
@@ -113,47 +133,143 @@ fn in_time(f: &Facts) -> Option<Unmet> {
     }
 }
 
+/// Series in order at a regular step: also not spread through a file read in one pass.
 fn regular_series(f: &Facts) -> Option<Unmet> {
-    in_time(f).or((!f.regular).then_some(Unmet::IrregularTimes))
+    in_time(f).or((!f.regular).then_some(Unmet::IrregularTimes)).or(f.spread.then_some(Unmet::SeriesSpread))
+}
+
+// --- Each rule's check ---------------------------------------------------------
+
+fn run_scales(c: &Context) -> Vec<Issue> {
+    c.columns(&[Role::Code]).filter(|x| x.numbers().is_some()).flat_map(|x| checks::off_scale(&x.name, c.values(x))).collect()
+}
+
+/// Columns that copy another or hold one value, and stretches or most of a column missing.
+fn run_columns(c: &Context) -> Vec<Issue> {
+    let numeric: Vec<(&str, &[f64])> = c.columns(&[Role::Measure, Role::Code]).filter_map(|x| x.numbers().map(|v| (x.name.as_str(), v))).collect();
+    let mut out = checks::same_columns(&numeric);
+    let all: Vec<(&str, &[f64])> = c.d.columns.iter().filter(|x| c.used(&x.name) && c.role(&x.name) != Some(Role::Id)).filter_map(|x| x.numbers().map(|v| (x.name.as_str(), v))).collect();
+    out.extend(checks::missing_stretches(&all, c.series(), c.span()));
+    out
+}
+
+fn run_spelling(c: &Context) -> Vec<Issue> {
+    c.text().iter().filter(|i| i.kind != "zeros-lost").cloned().collect()
+}
+
+/// Codes padded with zeros that lost some: among categories, and among identifiers kept as text.
+fn run_padded_codes(c: &Context) -> Vec<Issue> {
+    let mut out: Vec<Issue> = c.text().iter().filter(|i| i.kind == "zeros-lost").cloned().collect();
+    out.extend(c.columns(&[Role::Id]).filter_map(|x| x.texts().and_then(|t| checks::id_checks(&x.name, t))));
+    out
+}
+
+fn run_level_shifts(c: &Context) -> Vec<Issue> {
+    c.series().map_or(vec![], |t| checks::level_shifts(&c.measures(), t, c.span(), c.entity()))
+}
+
+fn run_carried_forward(c: &Context) -> Vec<Issue> {
+    let Some(t) = c.series() else { return vec![] };
+    let ids: Option<Vec<u64>> = c.entity().map(|e| e.iter().map(|x| x.to_bits()).collect());
+    let order = checks::series_order(c.d.rows, t.2, ids.as_deref());
+    checks::carried_forward(&c.measures(), &order, ids.as_deref())
+}
+
+/// Periods missing are counted by the entity alone (a ticker), whatever its series under it.
+fn run_coverage(c: &Context) -> Vec<Issue> {
+    checks::coverage(&c.plan.shape, c.own_entity(), c.series())
+}
+
+/// A frequency that changes from some date on, and entities at different frequencies.
+fn run_frequency(c: &Context) -> Vec<Issue> {
+    let Some(t) = c.series() else { return vec![] };
+    let span = c.span();
+    let within = |x: f64| x.is_finite() && span.is_none_or(|(a, b)| x >= a && x <= b);
+    let mut distinct: Vec<f64> = t.2.iter().copied().filter(|x| within(*x)).collect();
+    distinct.sort_by(|a, b| a.total_cmp(b));
+    distinct.dedup();
+    let mut out: Vec<Issue> = checks::frequency_change(t.0, t.1, &distinct).into_iter().collect();
+    if let Some(own) = c.own_entity() {
+        let mut per: HashMap<u64, Vec<f64>> = HashMap::new();
+        for (i, &x) in t.2.iter().enumerate() {
+            if within(x) && !own[i].is_nan() {
+                per.entry(own[i].to_bits()).or_default().push(x);
+            }
+        }
+        let mut steps: HashMap<&'static str, usize> = HashMap::new();
+        for v in per.values_mut() {
+            if let Some(s) = checks::entity_step(v, t.1) {
+                *steps.entry(s).or_insert(0) += 1;
+            }
+        }
+        out.extend(checks::mixed_frequencies(t.0, &steps, c.plan.shape.entity.as_deref()));
+    }
+    out
+}
+
+fn run_time_order(c: &Context) -> Vec<Issue> {
+    c.series().and_then(|t| checks::out_of_order(t.0, t.2, c.entity(), c.span())).into_iter().collect()
+}
+
+/// Attributes fixed for each entity but for a few rows: categories, codes, other identifiers.
+/// A column whose spellings differ is told so by its own rule: the same rows, not a second issue.
+fn run_fixed_attributes(c: &Context) -> Vec<Issue> {
+    let (Some(own), Some(entity)) = (c.own_entity(), c.plan.shape.entity.as_deref()) else { return vec![] };
+    let opts = &c.s.options;
+    let attrs: Vec<(String, Vec<f64>)> = c
+        .columns(&[Role::Category, Role::Code, Role::Id])
+        .filter(|x| x.name != entity && !opts.within.contains(&x.name) && Some(&x.name) != opts.time.as_ref())
+        .map(|x| (x.name.clone(), crate::plan::as_codes(x)))
+        .collect();
+    let cols: Vec<(&str, &[f64])> = attrs.iter().map(|(n, v)| (n.as_str(), v.as_slice())).collect();
+    let spelt: HashSet<&str> = c.text().iter().filter(|i| matches!(i.kind, "text-variants" | "misspelt")).filter_map(|i| i.column.as_deref()).collect();
+    checks::constant_within(&cols, own).into_iter().filter(|i| !i.column.as_deref().is_some_and(|x| spelt.contains(x))).collect()
 }
 
 /// Every rule, in the order the window lists them.
 pub static RULES: &[Rule] = &[
-    Rule { id: "missing-codes", group: Group::Values, kinds: &["missing-code"], needs_rows_together: false, applies: |f| (f.measures + f.codes == 0).then_some(Unmet::NoSuchColumns) },
-    Rule { id: "far", group: Group::Values, kinds: &["values:far"], needs_rows_together: false, applies: |f| (f.measures == 0 && !f.has_time).then_some(Unmet::NoSuchColumns) },
-    Rule { id: "units", group: Group::Values, kinds: &["values:shift"], needs_rows_together: false, applies: measures },
-    Rule { id: "sign", group: Group::Values, kinds: &["values:sign"], needs_rows_together: false, applies: measures },
-    Rule { id: "bounds", group: Group::Values, kinds: &["at-bound"], needs_rows_together: false, applies: measures },
-    Rule { id: "scales", group: Group::Values, kinds: &["off-scale"], needs_rows_together: false, applies: |f| (f.codes == 0).then_some(Unmet::NoSuchColumns) },
-    Rule { id: "columns", group: Group::Values, kinds: &["identical", "constant", "mostly-missing", "missing-stretch"], needs_rows_together: false, applies: |_| None },
-    Rule { id: "spelling", group: Group::Text, kinds: &["text-variants", "misspelt", "numbers-as-text"], needs_rows_together: false, applies: |f| (f.texts == 0).then_some(Unmet::NoSuchColumns) },
-    Rule { id: "padded-codes", group: Group::Text, kinds: &["zeros-lost"], needs_rows_together: false, applies: |f| (f.texts + f.ids_as_text == 0).then_some(Unmet::NoSuchColumns) },
-    Rule { id: "placeholder-dates", group: Group::Time, kinds: &["placeholder-date"], needs_rows_together: false, applies: |f| (f.dates == 0).then_some(Unmet::NoSuchColumns) },
-    Rule { id: "spikes", group: Group::Time, kinds: &["values:spike"], needs_rows_together: false, applies: |f| measures(f).or((!f.has_time).then_some(Unmet::NoTime)).or((!f.regular).then_some(Unmet::IrregularTimes)) },
-    Rule { id: "level-shifts", group: Group::Time, kinds: &["level-shift"], needs_rows_together: true, applies: |f| measures(f).or(in_time(f)) },
-    Rule { id: "carried-forward", group: Group::Time, kinds: &["carried-forward"], needs_rows_together: false, applies: |f| measures(f).or(regular_series(f)) },
+    Rule { id: "missing-codes", group: Group::Values, kinds: &["missing-code"], needs_rows_together: false, applies: |f| (f.measures + f.codes == 0).then_some(Unmet::NoSuchColumns), run: Some(|c| c.codes_for_missing.clone()) },
+    Rule { id: "far", group: Group::Values, kinds: &["values:far"], needs_rows_together: false, applies: |f| (f.measures == 0 && !f.has_time).then_some(Unmet::NoSuchColumns), run: None },
+    Rule { id: "units", group: Group::Values, kinds: &["values:shift"], needs_rows_together: false, applies: measures, run: None },
+    Rule { id: "sign", group: Group::Values, kinds: &["values:sign"], needs_rows_together: false, applies: measures, run: None },
+    Rule { id: "bounds", group: Group::Values, kinds: &["at-bound"], needs_rows_together: false, applies: measures, run: Some(|c| c.bounds().to_vec()) },
+    Rule { id: "scales", group: Group::Values, kinds: &["off-scale"], needs_rows_together: false, applies: |f| (f.codes == 0).then_some(Unmet::NoSuchColumns), run: Some(run_scales) },
+    Rule { id: "columns", group: Group::Values, kinds: &["identical", "constant", "mostly-missing", "missing-stretch"], needs_rows_together: false, applies: |_| None, run: Some(run_columns) },
+    Rule { id: "spelling", group: Group::Text, kinds: &["text-variants", "misspelt", "numbers-as-text"], needs_rows_together: false, applies: |f| (f.texts == 0).then_some(Unmet::NoSuchColumns), run: Some(run_spelling) },
+    Rule { id: "padded-codes", group: Group::Text, kinds: &["zeros-lost"], needs_rows_together: false, applies: |f| (f.texts + f.ids_as_text == 0).then_some(Unmet::NoSuchColumns), run: Some(run_padded_codes) },
+    Rule { id: "placeholder-dates", group: Group::Time, kinds: &["placeholder-date"], needs_rows_together: false, applies: |f| (f.dates == 0).then_some(Unmet::NoSuchColumns), run: Some(|c| c.placeholder_dates.clone()) },
+    Rule {
+        id: "spikes",
+        group: Group::Time,
+        kinds: &["values:spike"],
+        needs_rows_together: false,
+        applies: |f| measures(f).or((!f.has_time).then_some(Unmet::NoTime)).or((!f.regular).then_some(Unmet::IrregularTimes)).or(f.spread.then_some(Unmet::SeriesSpread)), run: None },
+    Rule { id: "level-shifts", group: Group::Time, kinds: &["level-shift"], needs_rows_together: true, applies: |f| measures(f).or(in_time(f)), run: Some(run_level_shifts) },
+    Rule { id: "carried-forward", group: Group::Time, kinds: &["carried-forward"], needs_rows_together: false, applies: |f| measures(f).or(regular_series(f)), run: Some(run_carried_forward) },
     Rule {
         id: "coverage",
         group: Group::Time,
         kinds: &["gaps", "thin-periods", "crowded-periods"],
         needs_rows_together: true,
         applies: |f| in_time(f).or((f.kind != Kind::Panel || !f.grouped_by_entity).then_some(Unmet::NotAPanel)).or((!f.regular).then_some(Unmet::IrregularTimes)),
+        run: Some(run_coverage),
     },
-    Rule { id: "frequency", group: Group::Time, kinds: &["frequency-change", "mixed-frequencies"], needs_rows_together: false, applies: in_time },
+    Rule { id: "frequency", group: Group::Time, kinds: &["frequency-change", "mixed-frequencies"], needs_rows_together: false, applies: in_time, run: Some(run_frequency) },
     Rule {
         id: "time-order",
         group: Group::Time,
         kinds: &["out-of-order"],
         needs_rows_together: false,
-        applies: |f| in_time(f).or((!matches!(f.kind, Kind::Panel | Kind::Series)).then_some(Unmet::NotAPanel)),
+        applies: |f| in_time(f).or((!matches!(f.kind, Kind::Panel | Kind::Series)).then_some(Unmet::NotAPanel)).or(f.spread.then_some(Unmet::SeriesSpread)),
+        run: Some(run_time_order),
     },
-    Rule { id: "pairs", group: Group::Between, kinds: &["values:pair"], needs_rows_together: true, applies: |f| (f.measures < 2).then_some(Unmet::NoSuchColumns) },
-    Rule { id: "orders", group: Group::Between, kinds: &["order"], needs_rows_together: false, applies: |f| (f.measures + f.dates < 2).then_some(Unmet::NoSuchColumns) },
-    Rule { id: "totals", group: Group::Between, kinds: &["total"], needs_rows_together: true, applies: |f| (f.measures < 3).then_some(Unmet::NoSuchColumns) },
-    Rule { id: "fixed-attributes", group: Group::Between, kinds: &["not-constant"], needs_rows_together: true, applies: |f| (!f.entity).then_some(Unmet::NoEntity) },
-    Rule { id: "rows", group: Group::Rows, kinds: &["rows"], needs_rows_together: true, applies: |f| (f.measures < 2).then_some(Unmet::NoSuchColumns) },
-    Rule { id: "repeated-keys", group: Group::Rows, kinds: &["repeated-keys"], needs_rows_together: false, applies: |f| (!f.keyed).then_some(Unmet::NoEntity) },
-    Rule { id: "copied-rows", group: Group::Rows, kinds: &["repeated-rows"], needs_rows_together: false, applies: |f| (!f.whole_rows).then_some(Unmet::NotEveryColumnRead) },
+    Rule { id: "pairs", group: Group::Between, kinds: &["values:pair"], needs_rows_together: true, applies: |f| (f.measures + usize::from(f.has_time) < 2).then_some(Unmet::NoSuchColumns), run: None },
+    Rule { id: "orders", group: Group::Between, kinds: &["order"], needs_rows_together: false, applies: |f| (f.measures + f.dates < 2).then_some(Unmet::NoSuchColumns), run: Some(|c| c.orders().0.clone()) },
+    Rule { id: "totals", group: Group::Between, kinds: &["total"], needs_rows_together: true, applies: |f| (f.measures < 3).then_some(Unmet::NoSuchColumns), run: Some(|c| checks::totals(&c.measures())) },
+    Rule { id: "fixed-attributes", group: Group::Between, kinds: &["not-constant"], needs_rows_together: true, applies: |f| (!f.entity).then_some(Unmet::NoEntity), run: Some(run_fixed_attributes) },
+    Rule { id: "rows", group: Group::Rows, kinds: &["rows"], needs_rows_together: true, applies: |f| (f.measures + usize::from(f.has_time) < 2).then_some(Unmet::NoSuchColumns), run: None },
+    Rule { id: "repeated-keys", group: Group::Rows, kinds: &["repeated-keys"], needs_rows_together: false, applies: |f| (!f.keyed).then_some(Unmet::NoEntity), run: None },
+    Rule { id: "copied-rows", group: Group::Rows, kinds: &["repeated-rows"], needs_rows_together: false, applies: |f| (!f.whole_rows).then_some(Unmet::NotEveryColumnRead), run: None },
 ];
 
 /// What became of a rule on a file.
@@ -182,20 +298,28 @@ impl Active {
         Active { states: RULES.iter().map(|r| (r, (r.applies)(&facts), s.off.iter().any(|x| x == r.id))).collect() }
     }
 
-    /// Every rule on, whatever the file: for telling issues where nothing is to be left out.
-    pub fn all() -> Active {
-        Active { states: RULES.iter().map(|r| (r, None, false)).collect() }
+    /// The rules as one pass over every row of a large file had them. Rules that need rows together
+    /// are told from the rows read first, and judged by those; the rest are judged by what the pass
+    /// had: every row in the file's order, each series' rows together or (`spread`) not.
+    pub fn of_pass(plan: &Plan, s: &Settings, spread: bool) -> Active {
+        let read = Facts::of(plan, s);
+        let pass = Facts { in_order: true, spread, ..Facts::of(plan, s) };
+        Active { states: RULES.iter().map(|r| (r, (r.applies)(if r.needs_rows_together { &read } else { &pass }), s.off.iter().any(|x| x == r.id))).collect() }
     }
 
-    /// Whether a rule is to do its work: unless turned off. One that does not apply finds nothing
-    /// of itself, as its check asks the same of the file before it looks.
+    /// Whether a rule runs: not turned off, and applying to the file.
+    pub fn on(&self, id: &str) -> bool {
+        self.states.iter().any(|(r, unmet, off)| r.id == id && unmet.is_none() && !off)
+    }
+
+    /// The rules that run, in order.
+    pub fn running(&self) -> impl Iterator<Item = &'static Rule> + '_ {
+        self.states.iter().filter(|(_, unmet, off)| unmet.is_none() && !off).map(|(r, _, _)| *r)
+    }
+
+    /// Whether a rule is not turned off, whether or not it applies: what it would tell is told.
     pub fn enabled(&self, id: &str) -> bool {
         self.states.iter().any(|(r, _, off)| r.id == id && !off)
-    }
-
-    /// Whether any of these rules is to do its work: for work that several share.
-    pub fn any(&self, ids: &[&str]) -> bool {
-        ids.iter().any(|id| self.enabled(id))
     }
 
     /// Whether an issue's own rule was turned off. An issue is never left out because its rule

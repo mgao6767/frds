@@ -165,7 +165,7 @@ export type RuleId =
   | "copied-rows";
 export type RuleGroup = "values" | "text" | "time" | "between" | "rows";
 /** Why a rule does not apply to a file. */
-export type Unmet = "no-such-columns" | "no-time" | "irregular-times" | "rows-read-in-blocks" | "no-entity" | "not-a-panel" | "not-every-column-read";
+export type Unmet = "no-such-columns" | "no-time" | "irregular-times" | "rows-read-in-blocks" | "no-entity" | "not-a-panel" | "not-every-column-read" | "series-spread";
 
 /** What became of a rule on a file. */
 export interface Ran {

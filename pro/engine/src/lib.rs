@@ -13,6 +13,7 @@
 pub mod analyse;
 pub mod cells;
 pub mod checks;
+pub mod context;
 pub mod examine;
 pub mod forest;
 pub mod plan;

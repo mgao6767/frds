@@ -553,6 +553,31 @@ fn firms_at_different_frequencies_are_told() {
     assert!(issues(&make(0)).iter().all(|i| i.kind != "mixed-frequencies"));
 }
 
+/// A panel where one rule's finding bears on another's: a size held at a cap (a bound, whose
+/// values are not also told as far off), a country spelt two ways for one firm (a spelling, not
+/// also an attribute that changes), and rows copied whole (copies, not also repeated keys).
+fn couplings() -> Data {
+    let mut r = Rng(111);
+    let (mut firm, mut month, mut country, mut size) = (vec![], vec![], vec![], vec![]);
+    let countries = ["Australia", "Canada", "Germany", "Japan", "Mexico"];
+    for k in 0..60 {
+        for m in 0..40 {
+            firm.push(10_000.0 + k as f64);
+            month.push(m as f64);
+            let c = countries[k % 5];
+            country.push(Some(if k == 4 && m < 3 { c.to_lowercase() } else { c.to_string() }));
+            size.push((10.0 + k as f64 * 0.5 + r.next() * 40.0).min(47.25));
+        }
+    }
+    for i in [100usize, 900, 1700] {
+        firm.push(firm[i]);
+        month.push(month[i]);
+        country.push(country[i].clone());
+        size.push(size[i]);
+    }
+    Data { rows: size.len(), columns: vec![num("permno", "BIGINT", firm), num("month", "BIGINT", month), text("country", country), num("size", "DOUBLE", size)] }
+}
+
 /// Rules do not depend on one another: with any one turned off, what is told is what was told
 /// with all on, less that rule's own issues; at once, and over every row.
 #[test]
@@ -564,6 +589,7 @@ fn turning_a_rule_off_removes_its_issues_and_no_others() {
         ("prices", prices(Faults { swapped: true, stale: true, unpadded: true })),
         ("wide", wide(true)),
         ("months", monthly(true)),
+        ("couplings", couplings()),
     ];
     let mut told_by: std::collections::HashSet<&str> = Default::default();
     for (name, d) in &files {
@@ -591,6 +617,8 @@ fn turning_a_rule_off_removes_its_issues_and_no_others() {
                     assert!(count(off) >= count(on), "{name}, {path}, without {}: values lost", rule.id);
                 }
                 assert!(off.ran.iter().any(|r| r.id == rule.id && r.state == "off"), "{name}: {} not reported off", rule.id);
+                // Where findings gather is counted without the findings left out.
+                assert_eq!(off.analysis.by_column.iter().map(|c| c.values).sum::<usize>(), off.analysis.values_total, "{name}, {path}, without {}", rule.id);
                 // The orders kept are part of what the orders rule tells.
                 assert!(rule.id != "orders" || off.orders.is_empty(), "{name}, {path}: orders told with the rule off");
             }
@@ -600,5 +628,47 @@ fn turning_a_rule_off_removes_its_issues_and_no_others() {
         }
     }
     // The files between them exercise most rules, so the test is of something.
-    assert!(told_by.len() >= 7, "{told_by:?}");
+    assert!(told_by.len() >= 9, "{told_by:?}");
+}
+
+/// After every row, each rule is said to have run, or not, by what the pass had: not by the
+/// rows read first. Read in blocks, those rows give no pattern over time, but the pass sees
+/// every row in order; and where each firm's rows are spread through the file, the pass
+/// cannot follow a series, and says so.
+#[test]
+fn after_every_row_rules_are_judged_by_what_the_pass_had() {
+    use frds_pro_engine::rules::Unmet;
+    let state = |e: &frds_pro_engine::Examined, id: &str| e.ran.iter().find(|r| r.id == id).map(|r| (r.state, r.unmet)).unwrap();
+    let d = prices(Faults { stale: true, ..Default::default() });
+    let mut s = Settings::guessed(&plan_of(&d));
+    s.sampled = true;
+    let (read, every) = streamed(&d, &s);
+    for id in ["carried-forward", "frequency", "time-order", "spikes"] {
+        assert_eq!(state(&every, id), ("ran", None), "{id}");
+    }
+    assert_eq!(state(&read, "carried-forward"), ("skipped", Some(Unmet::RowsReadInBlocks)));
+    assert_eq!(state(&every, "level-shifts"), ("skipped", Some(Unmet::RowsReadInBlocks)));
+    assert!(every.issues.iter().any(|i| i.kind == "carried-forward"));
+
+    // The same rows sorted by day: each firm's rows spread through the file.
+    let mut order: Vec<usize> = (0..d.rows).collect();
+    let day = d.columns[1].numbers().unwrap().to_vec();
+    order.sort_by(|&a, &b| day[a].total_cmp(&day[b]).then(a.cmp(&b)));
+    let by_day = Data {
+        rows: d.rows,
+        columns: d
+            .columns
+            .iter()
+            .map(|c| match &c.values {
+                Values::Numbers(v) => num(&c.name, &c.dtype, order.iter().map(|&i| v[i]).collect()),
+                Values::Texts(t) => text(&c.name, order.iter().map(|&i| t[i].clone()).collect()),
+                Values::Codes(_) => unreachable!(),
+            })
+            .collect(),
+    };
+    let (_, every) = streamed(&by_day, &s);
+    for id in ["spikes", "carried-forward", "time-order"] {
+        assert_eq!(state(&every, id), ("skipped", Some(Unmet::SeriesSpread)), "{id}");
+    }
+    assert_eq!(state(&every, "frequency"), ("ran", None));
 }

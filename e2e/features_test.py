@@ -883,8 +883,23 @@ def licence(app, demo, pro):
     app.js(f"{page}.querySelector('.uv-rule[data-rule=orders] input').click()")
     c("a rule turned off is left out at once, every row not read again", app.wait(f"/checks turned off \(orders between columns\)/.test({page}.innerText) && !/low ≤ open/.test({page}.querySelector('.uv-fine')?.innerText || '') && /of every row/.test({page}.innerText)", 20))
     c("and is remembered for the file", "orders" in next((v.get("settings", {}).get("off", []) for k, v in (app.js("JSON.parse(localStorage.getItem('frds.dataCheck.files') || '{}')") or {}).items() if k.endswith("prices_clean.parquet")), []))
+    c("after every row, rules the pass ran itself are not said to be skipped", app.js(f"['carried-forward', 'frequency', 'time-order', 'spikes'].every(id => !{page}.querySelector(`.uv-rule[data-rule=${{id}}]`).classList.contains('skipped'))"))
     if shots:
         app.screenshot(os.path.join(shots, "rules-page.png"))
+        s = invoke(app, "get_settings")
+        invoke(app, "set_settings", {"settings": {**s, "language": "zh-CN"}})
+        app.wait("document.documentElement.lang === 'zh-CN'", 10)
+        app.wait(f"/检查项/.test({page}?.innerText || '')", 20)
+        app.js(f"{page}.querySelector('.uv-rules-toggle')?.getAttribute('aria-expanded') === 'true' || {page}.querySelector('.uv-rules-toggle')?.click()")
+        app.js(f"{page}.querySelector('.uv-rules')?.scrollIntoView()")
+        app.screenshot(os.path.join(shots, "rules-page-zh.png"))
+        invoke(app, "set_settings", {"settings": {**s, "language": s["language"]}})
+        app.wait("document.documentElement.lang !== 'zh-CN'", 10)
+        app.wait(f"!!{page}?.querySelector('.uv-rules-toggle')", 20)
+        app.js(f"{page}.querySelector('.uv-rules-toggle')?.getAttribute('aria-expanded') === 'true' || {page}.querySelector('.uv-rules-toggle')?.click()")
+    app.wait(f"!!{page}.querySelector('.uv-rule[data-rule=orders] input')", 10)
+    app.js(f"{page}.querySelector('.uv-rule[data-rule=orders] input').click()")
+    c("turned on again, it is told again at once, its work having been done by the pass", app.wait(f"/low ≤ open/.test({page}.querySelector('.uv-fine')?.innerText || '') && !/checks turned off/.test({page}.innerText) && /of every row/.test({page}.innerText)", 20))
     app.js("localStorage.removeItem('frds.dataCheck.askAbove')")
 
     # Kept for a file across a reload: the grouping chosen, a remembered column the
