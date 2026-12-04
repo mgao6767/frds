@@ -166,9 +166,9 @@ export function setFilePageTitle(query: string, path: string, title: string) {
   listeners.forEach((l) => l());
 }
 
-/** Open a plugin's page about a file in a tab of its own. */
-export function openFilePage(path: string, plugin: string, page: string) {
-  window.dispatchEvent(new CustomEvent("frds:open-file-page", { detail: { path, query: `${plugin}/${page}` } }));
+/** Open a plugin's page about a file in a tab of its own, with the page's own state (`arg`) if given. */
+export function openFilePage(path: string, plugin: string, page: string, arg?: string) {
+  window.dispatchEvent(new CustomEvent("frds:open-file-page", { detail: { path, query: `${plugin}/${page}${arg ? `|${arg}` : ""}` } }));
 }
 
 /** A plugin's name for something, in the language frds shows. */

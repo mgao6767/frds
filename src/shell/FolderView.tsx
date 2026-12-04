@@ -6,6 +6,8 @@ import { useContextMenu } from "./ContextMenu";
 import { fileMenu } from "./menus";
 import { useProject } from "./project";
 import { PATH_DRAG } from "./TabBar";
+import { GitBadge } from "../components/FileTree";
+import { gitKey, useGitStatus } from "./git";
 
 const KIND = {
   dir: "files.kind.dir",
@@ -21,6 +23,7 @@ type SortKey = "name" | "kind" | "size" | "modified";
 /** A folder's contents as a sortable list, like a file manager's details view. */
 export default function FolderView({ path, diskVersion }: { path: string; diskVersion: number }) {
   const ctx = useProject();
+  const git = useGitStatus();
   const { openFile, openFolder, settings } = ctx;
   const menu = useContextMenu();
   const [entries, setEntries] = useState<Entry[] | null>(null);
@@ -111,6 +114,7 @@ export default function FolderView({ path, diskVersion }: { path: string; diskVe
                   {settings.fileIcons && <FileIcon name={e.name} dir={e.kind === "dir"} cloud={e.cloud} />}
                   <span>{e.name}</span>
                   {!settings.fileIcons && e.cloud && <span className="cloud-badge">☁</span>}
+                  <GitBadge status={e.kind === "dir" ? undefined : git.files.get(gitKey(e.path))} folder={e.kind === "dir" && git.dirs.has(gitKey(e.path))} />
                 </td>
                 <td className="muted">{formatDate(e.modified)}</td>
                 <td className="muted">{e.kind === "dir" ? t("files.kind.dir") : e.ext ? t("files.kind.withExt", t(KIND[e.kind]), e.ext) : t(KIND[e.kind])}</td>

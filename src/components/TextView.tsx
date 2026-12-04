@@ -1,5 +1,7 @@
 import { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { definitions, Entry, errorMessage, readText, TextPreview } from "../api";
+import { definitions, Entry, errorMessage, gitShowText, readText, TextPreview } from "../api";
+import { useLineChanges } from "../shell/git";
+import { filePage, openFilePage } from "../plugins/host";
 import { formatNumber, t } from "../i18n";
 import { useContextMenu } from "../shell/ContextMenu";
 import { useProject } from "../shell/project";
@@ -14,6 +16,8 @@ interface Props {
   focusLine?: number | null;
   /** Words to highlight, e.g. from the search that opened the file. */
   find?: string[];
+  /** The file as it was at a commit (by its path then, after a rename), read only; marks of changes are not drawn. */
+  version?: { rev: string; revPath?: string | null };
 }
 
 const NONE: string[] = [];
@@ -122,7 +126,7 @@ function renderLine(tokens: Token[], hits: [number, number][], firstHit: number)
   return out;
 }
 
-export default function TextView({ entry, marks, focusLine, find = NONE }: Props) {
+export default function TextView({ entry, marks, focusLine, find = NONE, version }: Props) {
   const [preview, setPreview] = useState<TextPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [words, setWords] = useState(find);
@@ -198,13 +202,29 @@ export default function TextView({ entry, marks, focusLine, find = NONE }: Props
     setPreview(null);
     setError(null);
     // Highlighters come from plugins, so wait for them before showing the text.
-    Promise.all([readText(entry.path), loadPlugins().catch(() => {})])
+    Promise.all([version ? gitShowText(entry.path, version.rev, version.revPath) : readText(entry.path), loadPlugins().catch(() => {})])
       .then(([p]) => live && setPreview(p))
       .catch((e) => live && setError(errorMessage(e)));
     return () => {
       live = false;
     };
-  }, [entry.path]);
+  }, [entry.path, version?.rev, version?.revPath]);
+
+  // Lines changed since the last commit, beside the line numbers.
+  const changes = useLineChanges(version ? null : entry.path);
+  const changed = useMemo(() => {
+    const at = new Map<number, "added" | "changed">();
+    const deletedBefore = new Set<number>();
+    for (const c of changes) {
+      if (c.kind === "deleted") deletedBefore.add(c.from);
+      else for (let n = c.from; n < c.to; n++) at.set(n, c.kind);
+    }
+    return { at, deletedBefore };
+  }, [changes]);
+  // With Compare (frds Pro), a mark opens the file against its last commit.
+  const compareWithHead = () => {
+    if (filePage("frds.pro.compare", "compare")) openFilePage(entry.path, "frds.pro.compare", "compare", JSON.stringify({ with: entry.path, withRev: "HEAD" }));
+  };
 
   const lines = useMemo((): Token[][] => {
     if (!preview) return [];
@@ -275,6 +295,7 @@ export default function TextView({ entry, marks, focusLine, find = NONE }: Props
             seen += hits[i].length;
             return (
               <div key={i} className={cls} data-line={n}>
+                {changes.length > 0 && <GitMark kind={changed.at.get(n)} deleted={changed.deletedBefore.has(n)} onClick={compareWithHead} />}
                 <span className="lineno">{n}</span>
                 <span className="line-text">{hits[i].length ? renderLine(line, hits[i], first) : line.map((t, j) => (t.kind === "plain" ? t.text : <span key={j} className={`tok-${t.kind}`}>{t.text}</span>))}</span>
               </div>
@@ -285,4 +306,11 @@ export default function TextView({ entry, marks, focusLine, find = NONE }: Props
       </div>
     </div>
   );
+}
+
+/** A line's mark of what changed since the last commit: a bar for added or changed, a wedge where lines were deleted. */
+function GitMark({ kind, deleted, onClick }: { kind?: "added" | "changed"; deleted: boolean; onClick: () => void }) {
+  if (!kind && !deleted) return <span className="git-gutter" />;
+  const title = [kind === "added" ? t("files.git.lineAdded") : kind === "changed" ? t("files.git.lineChanged") : "", deleted ? t("files.git.lineDeleted") : "", filePage("frds.pro.compare", "compare") ? t("files.git.compareHint") : ""].filter(Boolean).join(". ");
+  return <span className={`git-gutter${kind ? ` git-line-${kind}` : ""}${deleted ? " git-line-deleted" : ""}`} title={title} onClick={onClick} />;
 }

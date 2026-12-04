@@ -6,6 +6,17 @@ import { useContextMenu } from "../shell/ContextMenu";
 import { fileMenu } from "../shell/menus";
 import { useProject } from "../shell/project";
 import { PATH_DRAG } from "../shell/TabBar";
+import { gitKey, useGitStatus } from "../shell/git";
+import type { GitStatus } from "../api";
+
+const GIT_LETTER: Record<GitStatus, string> = { modified: "M", added: "A", untracked: "U" };
+
+/** A file's Git badge, or a dot on a folder holding changed files. */
+export function GitBadge({ status, folder }: { status?: GitStatus; folder?: boolean }) {
+  if (status) return <span className={`git-badge git-${status}`} title={t(`files.git.${status}`)}>{GIT_LETTER[status]}</span>;
+  if (folder) return <span className="git-dot" title={t("files.git.folder")} />;
+  return null;
+}
 
 interface Props {
   root: string;
@@ -38,6 +49,7 @@ export default function FileTree({ root, selected, onOpen, onOpenFolder, version
   const box = useRef<HTMLDivElement>(null);
   const ctx = useProject();
   const menu = useContextMenu();
+  const git = useGitStatus();
 
   const load = useCallback(async (dir: string) => {
     try {
@@ -182,6 +194,7 @@ export default function FileTree({ root, selected, onOpen, onOpenFolder, version
                 {icons && <FileIcon name={e.name} dir={isDir} open={open} cloud={e.cloud} />}
                 <span className="tree-name">{e.name}</span>
                 {!icons && e.cloud && <span className="cloud-badge">☁</span>}
+                <GitBadge status={isDir ? undefined : git.files.get(gitKey(e.path))} folder={isDir && git.dirs.has(gitKey(e.path))} />
               </div>
               {isDir && open && renderDir(e.path, depth + 1)}
             </div>

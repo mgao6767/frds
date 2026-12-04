@@ -314,6 +314,23 @@ export interface ProjectGraph {
 
 export const projectGraph = () => invoke<ProjectGraph>("project_graph");
 
+// --- Git, read only: what changed since the last commit --------------------------
+
+export type GitStatus = "modified" | "added" | "untracked";
+
+export interface LineChange {
+  kind: "added" | "changed" | "deleted";
+  /** 1-based; `to` exclusive. A deletion falls before line `from`. */
+  from: number;
+  to: number;
+}
+
+/** Files of the project changed since the last commit, by lower-cased path with `/`. */
+export const gitStatus = () => invoke<Record<string, GitStatus>>("git_status");
+export const gitLineChanges = (path: string) => invoke<LineChange[]>("git_line_changes", { path });
+/** A text file as it was at a commit (by its path then, after a rename). */
+export const gitShowText = (path: string, rev: string, revPath?: string | null) => invoke<TextPreview>("git_show_text", { path, rev, revPath: revPath ?? null });
+
 export interface DefSite {
   path: string;
   line: number;

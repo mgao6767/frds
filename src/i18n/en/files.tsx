@@ -139,4 +139,13 @@ export const files = {
   "files.notes.addTag": "Add tag",
   "files.notes.addNote": "Add note",
   "files.notes.placeholder": "Notes about this file, e.g. where it came from or what to watch out for. Saved when you click away.",
+  "files.git.modified": "Modified since the last commit",
+  "files.git.added": "Added, not yet committed",
+  "files.git.untracked": "Not in Git yet",
+  "files.git.folder": "Holds files changed since the last commit",
+  "files.git.lineAdded": "Added since the last commit",
+  "files.git.lineChanged": "Changed since the last commit",
+  "files.git.lineDeleted": "Lines deleted here since the last commit",
+  "files.git.compareHint": "Click to compare with the last commit",
+  "files.git.asAt": (short: string, date: string, summary: string) => `As at ${short}, ${date}: “${summary}”. Read only.`,
 };

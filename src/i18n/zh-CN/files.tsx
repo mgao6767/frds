@@ -128,4 +128,13 @@ export const files: Translation<typeof en> = {
   "files.notes.addTag": "添加标签",
   "files.notes.addNote": "添加备注",
   "files.notes.placeholder": "关于此文件的备注，例如它的来源或需要注意的地方。点击别处时保存。",
+  "files.git.modified": "自上次提交后已修改",
+  "files.git.added": "已添加，尚未提交",
+  "files.git.untracked": "尚未纳入 Git",
+  "files.git.folder": "包含自上次提交后有改动的文件",
+  "files.git.lineAdded": "自上次提交后新增",
+  "files.git.lineChanged": "自上次提交后修改",
+  "files.git.lineDeleted": "自上次提交后此处有行被删除",
+  "files.git.compareHint": "点击与上次提交比较",
+  "files.git.asAt": (short, date, summary) => `${short} 时的版本（${date}）：“${summary}”。只读。`,
 };

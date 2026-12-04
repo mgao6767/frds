@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { GitBadge } from "./FileTree";
+import { gitKey, useGitStatus } from "../shell/git";
 import { Background, Controls, Edge, FitViewOptions, MarkerType, Node, ReactFlow, useNodesInitialized, useReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import {
@@ -231,6 +233,7 @@ function FocusPicker({ graph, onPick }: { graph: ProjectGraph; onPick: (f: Focus
 
 export default function LineageView({ focus = null, focusNonce = 0, indexVersion, onOpen }: Props) {
   const { show, scope } = useProject();
+  const git = useGitStatus();
   const theme = useTheme();
   const [graph, setGraph] = useState<ProjectGraph | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -340,7 +343,11 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
         data: {
           label: (
             <>
-              <div className="node-name">{show(n.path)}</div>
+              <div className="node-name">
+                {show(n.path)}
+                {/* Changed since the last commit: what it feeds may be out of date. */}
+                <GitBadge status={git.files.get(gitKey(n.path))} />
+              </div>
               {n.column && <div className="node-note">{describeRole(n.column, current?.kind === "column" ? current.name : "")}</div>}
             </>
           ),
@@ -370,7 +377,7 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
       });
     }
     return { nodes, edges };
-  }, [shown, unlinked, selected, downstream, upstream, show]);
+  }, [shown, unlinked, selected, downstream, upstream, show, git]);
 
   // Open on the linked files and the heading of the rest, when there are
   // both: fitting hundreds of unlinked files too would make the flow unreadable.
