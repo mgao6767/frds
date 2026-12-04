@@ -20,6 +20,7 @@ import SearchView from "./shell/SearchView";
 import SettingsView from "./shell/SettingsView";
 import DatasetPageView from "./components/DatasetPageView";
 import FilePageView from "./components/FilePageView";
+import VersionView, { parseVersion } from "./components/VersionView";
 import Shortcuts from "./shell/Shortcuts";
 import Sidebar from "./shell/Sidebar";
 import StatusBar from "./shell/StatusBar";
@@ -363,6 +364,12 @@ export default function App() {
     };
     const pluginPage = (e: Event) => navOpen({ kind: "plugin-page", query: (e as CustomEvent<{ query: string }>).detail.query });
     const file = (e: Event) => openFile((e as CustomEvent<{ path: string }>).detail.path);
+    // A file as it was at a commit, from a plugin (Compare's history).
+    const version = (e: Event) => {
+      const { path, version: v } = (e as CustomEvent<{ path: string; version: string }>).detail;
+      navOpen({ kind: "file", path, query: v });
+    };
+    window.addEventListener("frds:open-version", version);
     window.addEventListener("frds:open-dataset-page", page);
     window.addEventListener("frds:open-file-page", filePage);
     window.addEventListener("frds:open-plugin-page", pluginPage);
@@ -371,6 +378,7 @@ export default function App() {
       window.removeEventListener("frds:open-dataset-page", page);
       window.removeEventListener("frds:open-file-page", filePage);
       window.removeEventListener("frds:open-plugin-page", pluginPage);
+      window.removeEventListener("frds:open-version", version);
       window.removeEventListener("frds:open-file", file);
     };
   }, [navOpen, openFile]);
@@ -580,8 +588,11 @@ export default function App() {
   const renderTab = (t: Tab) => {
     const diskVersion = t.path ? (disk[t.path.toLowerCase()] ?? 0) : 0;
     switch (t.kind) {
-      case "file":
+      case "file": {
+        const version = parseVersion(t.query);
+        if (version) return <VersionView path={t.path!} version={version} />;
         return <FileTab path={t.path!} line={t.line ?? null} find={t.find ?? null} nonce={t.nonce} diskVersion={diskVersion} />;
+      }
       case "folder":
         return <FolderView path={t.path!} diskVersion={indexVersion} />;
       case "lineage":

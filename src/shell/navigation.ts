@@ -46,6 +46,8 @@ export const MAX_GROUPS = 3;
 
 /** Tabs that show the same thing share a key; pages have one tab each. */
 export function keyOf(l: Location): string {
+  // A file as it was at a commit has a tab of its own: `query` names the commit.
+  if (l.kind === "file" && l.query) return `file:${(l.path ?? "").toLowerCase()}@${l.query}`; // i18n-ignore: a key
   if (l.kind === "file" || l.kind === "folder") return `${l.kind}:${(l.path ?? "").toLowerCase()}`;
   if (l.kind === "search") return "search";
   // A plugin's page about a dataset: `query` is "plugin/page".

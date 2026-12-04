@@ -1610,3 +1610,14 @@ button.primary.small {
 .lineage-node .node-name .git-badge {
   margin-left: 6px;
 }
+
+/* A file as it was at a commit, read only (VersionView). */
+.version-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.version-view > .banner {
+  flex: none;
+}

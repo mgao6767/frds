@@ -7,6 +7,7 @@ import { useContextMenu } from "./ContextMenu";
 import { Drop, MAX_GROUPS, Tab } from "./navigation";
 import { datasetPage, filePage, fileRef, pluginPage, filePagesFor, filePageTitle, localCommand, localTitle, onPluginsChanged, openFilePage } from "../plugins/host";
 import { useProject } from "./project";
+import { parseVersion } from "../components/VersionView";
 
 const TITLES = {
   lineage: "app.lineage",
@@ -17,6 +18,10 @@ const TITLES = {
 } as const;
 
 export function tabTitle(t: Tab): string {
+  if (t.kind === "file" && t.query) {
+    const v = parseVersion(t.query);
+    if (v) return `${baseName(t.path ?? "")} @ ${v.short}`;
+  }
   if (t.kind === "file" || t.kind === "folder") return baseName(t.path ?? "");
   if (t.kind === "search" && t.query) return tr("app.tab.search", t.query);
   if (t.kind === "dataset-page") {

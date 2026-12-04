@@ -260,6 +260,12 @@ export interface PageContext {
   /** A folder's files and folders, as the side bar lists them. */
   listDir(path: string): Promise<DirEntry[]>;
   /**
+   * Open a text or code file as it was at a commit, read only, in a tab of
+   * its own (`revPath`: its path then, after a rename). Added in frds 3.0.0;
+   * treat a missing method as no support.
+   */
+  openFileAt?(path: string, version: { rev: string; revPath?: string | null; short: string; time: number; summary: string }): void;
+  /**
    * The side bar's tree of the project's folders, drawn into `element`, to
    * pick a file from: a click picks one, a double click picks it to go on
    * with (`open`). Added in frds 3.0.0; treat a missing method as no support.

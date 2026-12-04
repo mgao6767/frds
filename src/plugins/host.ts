@@ -406,6 +406,7 @@ export function makePageContext(plugin: string, arg: string | null, opts: PageOp
     locale: locale(),
     folders: opts.folders,
     fileTree: opts.fileTree,
+    openFileAt: (path, version) => window.dispatchEvent(new CustomEvent("frds:open-version", { detail: { path, version: JSON.stringify(version) } })),
     listDir: async (dir) =>
       (await listDir(dir)).map((e) => ({ name: e.name, path: e.path, dir: e.kind === "dir", ext: e.ext, size: e.size, modified: e.modified === null ? null : e.modified * 1000, cloud: e.cloud })),
   };
