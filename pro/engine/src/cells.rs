@@ -41,6 +41,17 @@ pub enum Reason {
 }
 
 impl Reason {
+    /// The reason as issues name it: `sign`, `shift` (about a power of ten off), `spike`, `pair`, or `far`.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Reason::Sign { .. } => "sign",
+            _ if self.ratio().is_some() => "shift",
+            Reason::Spike { .. } => "spike",
+            Reason::Pair { .. } => "pair",
+            _ => "far",
+        }
+    }
+
     pub fn ratio(&self) -> Option<f64> {
         match self {
             Reason::Group { ratio, .. } | Reason::Spike { ratio, .. } => *ratio,

@@ -15,7 +15,7 @@ fn one_code_in_several_columns_is_one_issue() {
     }
     let d = Data { rows, columns };
     let plan = plan_of(&d);
-    let settings = Settings { options: Options { level: Some(Level::Balanced), pairs: true, ..Default::default() }, exclude: vec![], sampled: false, whole_rows: true };
+    let settings = Settings { options: Options { level: Some(Level::Balanced), pairs: true, ..Default::default() }, exclude: vec![], sampled: false, whole_rows: true, off: vec![] };
     let e = examine_all(&d, &plan, &settings);
     let codes: Vec<_> = e.issues.iter().filter(|i| i.kind == "missing-code").collect();
     assert_eq!(codes.len(), 1, "{:?}", e.issues.iter().map(|i| (i.kind, i.column.clone(), i.count)).collect::<Vec<_>>());

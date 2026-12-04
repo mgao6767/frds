@@ -36,6 +36,8 @@ export interface Snapshot {
   level: Level;
   within: string[];
   time: string | null;
+  /** Rules turned off then: an issue of one is not "no longer found". */
+  off?: string[];
   issues: { key: string; kind: string; column: string | null; count: number }[];
 }
 
@@ -134,6 +136,8 @@ export interface Settings {
   exclude: string[];
   /** What a column holds, where the person said otherwise than the guess. */
   roles: Record<string, Role>;
+  /** Rules turned off, by id. */
+  off: string[];
 }
 
 export interface State {
@@ -204,7 +208,7 @@ export class Session {
 
   /** A check finished: what changed since the same kind of check before, and this one kept for the next. */
   private finished(analysis: Examined, kind: "sample" | "whole", rows: number) {
-    const { level, within, time } = this.state.settings;
+    const { level, within, time, off } = this.state.settings;
     const now: Snapshot = {
       at: Date.now(),
       rows,
@@ -212,11 +216,12 @@ export class Session {
       level,
       within,
       time,
+      off: [...off].sort(),
       issues: analysis.issues.map((i) => ({ key: issueKey(i), kind: i.kind, column: i.column ?? null, count: i.count })),
     };
     const before = this.previous[kind];
     // Rows read are the same rows only from a file the same size.
-    const same = before && (kind === "whole" || before.total === this.state.total) && before.level === level && before.time === time && JSON.stringify(before.within) === JSON.stringify(within);
+    const same = before && (kind === "whole" || before.total === this.state.total) && before.level === level && before.time === time && JSON.stringify(before.within) === JSON.stringify(within) && JSON.stringify(before.off ?? []) === JSON.stringify(now.off);
     let since: Since | null = null;
     if (same) {
       const then = new Map(before.issues.map((i) => [i.key, i]));
@@ -260,7 +265,7 @@ export class Session {
       blocks: 1,
       columns: ds.columns.map((c) => ({ name: c.name, dtype: c.dtype, role: /DATE|TIME/i.test(c.dtype) ? "time" : NUMERIC.test(c.dtype) ? "measure" : "unread" })),
       guessed: { within: [], time: null },
-      settings: { within: [], time: null, level: "balanced", exclude: [], roles: {} },
+      settings: { within: [], time: null, level: "balanced", exclude: [], roles: {}, off: [] },
       analysis: null,
       plan: null,
       ms: { values: 0, observations: 0 },
@@ -272,7 +277,8 @@ export class Session {
     // What the person chose for this file before, and what they marked fine.
     const before = recall(this.path);
     if (before.settings) {
-      this.state.settings = before.settings;
+      // Settings kept before rules could be turned off have none off.
+      this.state.settings = { ...before.settings, off: before.settings.off ?? [] };
       this.chosen = true;
       this.chosenByPerson = true;
       this.state.remembered = true;
@@ -447,7 +453,7 @@ export class Session {
   /** Forget the settings chosen for this file: back to the guesses, checked again. */
   async forget() {
     const { within, time } = this.state.guessed;
-    await this.change({ within, time, level: "balanced", exclude: [], roles: {} });
+    await this.change({ within, time, level: "balanced", exclude: [], roles: {}, off: [] });
     this.chosenByPerson = false;
     this.set({ remembered: false });
     this.save();
@@ -459,7 +465,11 @@ export class Session {
     this.chosen = true;
     this.chosenByPerson = true;
     if (this.state.whole?.phase === "running") this.stopWhole();
-    const levelOnly = this.state.whole?.phase === "done" && Object.keys(patch).every((k) => k === "level");
+    // After every row, a new level or rules turned off are applied to what every row gave, with nothing
+    // read again; a rule turned on needs its work done.
+    const before = this.state.settings.off;
+    const onlyOff = !patch.off || before.every((id) => patch.off!.includes(id));
+    const levelOnly = this.state.whole?.phase === "done" && Object.keys(patch).every((k) => k === "level" || k === "off") && onlyOff;
     this.set(levelOnly ? { settings, remembered: true } : { settings, whole: null, phase: "checking", remembered: true });
     this.save();
     if (this.id === null || !this.ctx.pro) return;

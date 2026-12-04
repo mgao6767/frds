@@ -16,6 +16,7 @@ use crate::analyse::{analyse_observations, analyse_values, repeats, Analysis, In
 use crate::cells::{Input, Reason};
 use crate::checks::{at_bound, at_edge, bounds_together, coverage, level_shifts, missing_codes, missing_stretches, off_scale, placeholder_dates, q, same_columns, text_checks, Issue};
 use crate::plan::{as_codes, Column, Data, Plan, Role, Values};
+use crate::rules::Active;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Examined {
@@ -24,6 +25,8 @@ pub struct Examined {
     pub issues: Vec<Issue>,
     /// Orders between columns kept in every row compared (lower, upper): what was found to hold.
     pub orders: Vec<(String, String)>,
+    /// What became of each rule: ran, turned off, or not applying to this file (and why).
+    pub ran: Vec<crate::rules::Ran>,
     /// Every order found in nearly every row, kept or broken: to count over every row of a large file.
     #[serde(skip)]
     pub candidates: Vec<(String, String)>,
@@ -42,6 +45,8 @@ pub struct Settings {
     pub sampled: bool,
     /// Whether every column of the dataset was read, so rows equal in them are copies.
     pub whole_rows: bool,
+    /// Rules turned off, by id (see `rules::RULES`): their work is not done, their issues not told.
+    pub off: Vec<String>,
 }
 
 impl Settings {
@@ -54,6 +59,7 @@ impl Settings {
             exclude: vec![],
             sampled: false,
             whole_rows: true,
+            off: vec![],
         }
     }
 }
@@ -97,6 +103,9 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
     let mut issues: Vec<Issue> = Vec::new();
     let used = |name: &str| !s.exclude.iter().any(|x| x == name);
     let opts = &s.options;
+    let rules = Active::of(plan, s);
+    // Values at a bound are found for the rule itself, and so that they are not also told as far off.
+    let bounds = rules.any(&["bounds", "far"]);
 
     // Codes for missing, and placeholder dates: issues, then missing for the rest.
     // Each column on its own thread, gathered in column order.
@@ -116,7 +125,7 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
                 let (found, mask) = missing_codes(&c.name, v);
                 issues.extend(found);
                 m = mask;
-                if r == Some(Role::Measure) {
+                if r == Some(Role::Measure) && bounds {
                     // After the codes for missing are set aside: -99 is not a floor.
                     let rest: Vec<f64> = v.iter().enumerate().map(|(i, &x)| if m.contains(&i) { f64::NAN } else { x }).collect();
                     issues.extend(at_bound(&c.name, &rest));
@@ -149,16 +158,17 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
             continue;
         }
         let r = role.get(c.name.as_str()).copied();
-        if r == Some(Role::Code) && c.numbers().is_some() {
+        if r == Some(Role::Code) && c.numbers().is_some() && rules.enabled("scales") {
             issues.extend(off_scale(&c.name, values(c)));
         }
-        if matches!(r, Some(Role::Category | Role::Text)) {
+        // Spellings are found for their own rule, and so that an attribute fixed for each entity is not told of them too.
+        if matches!(r, Some(Role::Category | Role::Text)) && rules.any(&["spelling", "padded-codes", "fixed-attributes"]) {
             if let Some(t) = c.texts() {
                 issues.extend(text_checks(&c.name, t));
             }
         }
         // Identifiers: only whether codes padded with zeros lost some.
-        if r == Some(Role::Id) {
+        if r == Some(Role::Id) && rules.enabled("padded-codes") {
             if let Some(t) = c.texts() {
                 issues.extend(crate::checks::id_checks(&c.name, t));
             }
@@ -170,7 +180,9 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
         .filter(|c| used(&c.name) && matches!(role.get(c.name.as_str()), Some(Role::Measure | Role::Code)))
         .filter_map(|c| c.numbers().map(|v| (c.name.as_str(), v)))
         .collect();
-    issues.extend(same_columns(&numeric));
+    if rules.enabled("columns") {
+        issues.extend(same_columns(&numeric));
+    }
 
     let time_col = opts.time.as_deref().and_then(|t| by.get(t).copied()).filter(|c| c.numbers().is_some());
     let time = time_col.map(|c| (c.name.as_str(), c.dtype.as_str(), values(c)));
@@ -189,23 +201,30 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
     let series = if s.sampled { None } else { time };
     let stretch_cols: Vec<(&str, &[f64])> =
         d.columns.iter().filter(|c| used(&c.name) && role.get(c.name.as_str()) != Some(&Role::Id)).filter_map(|c| c.numbers().map(|v| (c.name.as_str(), v))).collect();
-    issues.extend(missing_stretches(&stretch_cols, series, span));
+    if rules.enabled("columns") {
+        issues.extend(missing_stretches(&stretch_cols, series, span));
+    }
     // Periods missing are counted by the entity alone (a ticker), whatever its series under it.
-    if series.is_some() && opts.within.first() == plan.shape.entity.as_ref() {
+    if series.is_some() && opts.within.first() == plan.shape.entity.as_ref() && rules.enabled("coverage") {
         let own = plan.shape.entity.as_deref().and_then(|e| by.get(e)).map(|c| as_codes(c));
         issues.extend(coverage(&plan.shape, own.as_deref(), series));
     }
     let measured_values: Vec<(String, Vec<f64>)> = measured.iter().map(|c| (c.name.clone(), values(c).to_vec())).collect();
     if let Some(t) = series {
         let cols: Vec<(&str, &[f64])> = measured_values.iter().map(|(n, v)| (n.as_str(), v.as_slice())).collect();
-        issues.extend(level_shifts(&cols, t, span, entity.as_deref()));
+        if rules.enabled("level-shifts") {
+            issues.extend(level_shifts(&cols, t, span, entity.as_deref()));
+        }
         // The dates' own steps: a frequency that changes from some date on.
+        let frequency = rules.enabled("frequency");
         let mut distinct: Vec<f64> = t.2.iter().copied().filter(|x| x.is_finite() && span.is_none_or(|(a, b)| *x >= a && *x <= b)).collect();
         distinct.sort_by(|a, b| a.total_cmp(b));
         distinct.dedup();
-        issues.extend(crate::checks::frequency_change(t.0, t.1, &distinct));
+        if frequency {
+            issues.extend(crate::checks::frequency_change(t.0, t.1, &distinct));
+        }
         // Entities at different frequencies: each one's usual step between its dates.
-        if let Some(own) = plan.shape.entity.as_deref().and_then(|e| by.get(e)).map(|c| as_codes(c)) {
+        if let Some(own) = plan.shape.entity.as_deref().and_then(|e| by.get(e)).filter(|_| frequency).map(|c| as_codes(c)) {
             let mut per: HashMap<u64, Vec<f64>> = HashMap::new();
             for (i, &x) in t.2.iter().enumerate() {
                 if x.is_finite() && !own[i].is_nan() && span.is_none_or(|(a, b)| x >= a && x <= b) {
@@ -221,23 +240,23 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
             issues.extend(crate::checks::mixed_frequencies(t.0, &steps, plan.shape.entity.as_deref()));
         }
         // Order matters where rows follow a series in time (lags, changes), not among events.
-        if matches!(plan.shape.kind, crate::plan::Kind::Panel | crate::plan::Kind::Series) {
+        if matches!(plan.shape.kind, crate::plan::Kind::Panel | crate::plan::Kind::Series) && rules.enabled("time-order") {
             issues.extend(crate::checks::out_of_order(t.0, t.2, entity.as_deref(), span));
         }
         // Values held still: in series order, where time steps regularly.
-        if plan.shape.frequency.is_some_and(|f| f != crate::plan::Frequency::Irregular) {
+        if plan.shape.frequency.is_some_and(|f| f != crate::plan::Frequency::Irregular) && rules.enabled("carried-forward") {
             let ids: Option<Vec<u64>> = entity.as_deref().map(|e| e.iter().map(|x| x.to_bits()).collect());
             let order = crate::checks::series_order(d.rows, t.2, ids.as_deref());
             issues.extend(crate::checks::carried_forward(&cols, &order, ids.as_deref()));
         }
     }
     // Totals equal to the sum of their parts in nearly every row.
-    {
+    if rules.enabled("totals") {
         let cols: Vec<(&str, &[f64])> = measured_values.iter().map(|(n, v)| (n.as_str(), v.as_slice())).collect();
         issues.extend(crate::checks::totals(&cols));
     }
     // Attributes fixed for each entity but for a few rows: categories, codes, other identifiers.
-    if let Some(e) = plan.shape.entity.as_deref().and_then(|e| by.get(e)) {
+    if let Some(e) = plan.shape.entity.as_deref().and_then(|e| by.get(e)).filter(|_| rules.enabled("fixed-attributes")) {
         let own = as_codes(e);
         let attrs: Vec<(String, Vec<f64>)> = d
             .columns
@@ -258,7 +277,7 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
         .filter(|c| used(&c.name) && c.numbers().is_some() && matches!(role.get(c.name.as_str()), Some(Role::Measure | Role::Time)))
         .map(|c| (c.name.as_str(), c.dtype.as_str(), values(c)))
         .collect();
-    let (broken, orders, candidates) = crate::checks::find_orders(&ordered);
+    let (broken, orders, candidates) = if rules.enabled("orders") { crate::checks::find_orders(&ordered) } else { Default::default() };
     issues.extend(broken);
 
     // Values: the measurements, and the time column (a date ninety years off is worth finding).
@@ -275,11 +294,12 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
         .map(|c| key_of(c, c.numbers().map(|_| values(c))))
         .collect();
     // Spikes only where time steps regularly: rows of events at irregular times are not a series.
-    let spikes = plan.shape.frequency.is_some_and(|f| f != crate::plan::Frequency::Irregular);
+    let spikes = plan.shape.frequency.is_some_and(|f| f != crate::plan::Frequency::Irregular) && rules.enabled("spikes");
     let inputs: Vec<Input> = checked.iter().map(|(n, v)| Input { name: n, values: v }).collect();
-    let mut internal = analyse_values(&inputs, &keys, &Options { spikes, key: plan.shape.key.clone(), ..opts.clone() });
+    let mut internal = analyse_values(&inputs, &keys, &Options { spikes, pairs: opts.pairs && rules.enabled("pairs"), key: plan.shape.key.clone(), ..opts.clone() });
     // Copies of whole rows: equal in every column read, and only when every column of the dataset was read.
-    if s.whole_rows {
+    // Found for their own rule, and so that keys repeated only because whole rows are can be told as copies.
+    if s.whole_rows && rules.any(&["copied-rows", "repeated-keys"]) {
         let all: Vec<Vec<f64>> = d.columns.iter().map(|c| key_of(c, None).values).collect();
         let refs: Vec<&[f64]> = all.iter().map(|v| v.as_slice()).collect();
         let (r, _) = repeats(&refs, d.rows, 20);
@@ -294,11 +314,8 @@ pub fn value_issues(values: &[ValueFinding], times: &HashSet<String>) -> Vec<Iss
     for f in values {
         let r = &f.finding.reason;
         let k = match r {
-            Reason::Sign { .. } => "sign".to_string(),
-            _ if r.ratio().is_some() => "shift".to_string(),
-            Reason::Spike { .. } => "spike".to_string(),
             Reason::Pair { other, .. } => format!("pair:{other}"),
-            _ => "far".to_string(),
+            _ => r.name().to_string(),
         };
         groups.entry((f.finding.column.clone(), k)).or_default().push(f);
     }
@@ -467,11 +484,15 @@ pub struct Told<'a> {
     /// For rows at irregular times (trades, visits), which have no key, the share of rows sharing their
     /// moment with another (as the plan counted it): where rows alike at one moment may be real.
     pub events: Option<f64>,
+    /// The rules in force: what is turned off is not told.
+    pub rules: &'a Active,
+    /// Whether every row of a large file was read in one pass (some rules then tell of the rows read first).
+    pub whole: bool,
 }
 
 /// Everything, for the window: the analysis cut short, and issues counted on the full lists.
 pub fn finish(mut a: Analysis, column_issues: Vec<Issue>, told: &Told) -> Examined {
-    let Told { times, sums, events } = *told;
+    let Told { times, sums, events, rules, whole } = *told;
     // Rows at one moment, many more than the copies among them: copies may be real (several fills
     // of an order); else copies stand out, as rows entered twice.
     let crowded_moments = events.zip(a.repeated_rows.as_ref()).is_some_and(|(share, r)| share >= 3.0 * r.rows as f64 / a.rows.max(1) as f64);
@@ -492,6 +513,10 @@ pub fn finish(mut a: Analysis, column_issues: Vec<Issue>, told: &Told) -> Examin
         a.values.retain(|f| !pairs.iter().any(|(c, edge)| *c == f.finding.column && at_edge(f.finding.value, *edge)));
         a.values_total -= before - a.values.len();
     }
+    // Findings of rules turned off are not listed, after what one finding does to another is settled.
+    let before = a.values.len();
+    a.values.retain(|f| rules.tells_reason(f.finding.reason.name()));
+    a.values_total -= before - a.values.len();
     let mut issues = codes_together(column_issues);
     let mut values = value_issues(&a.values, times);
     // What the values of one column's issue do to its mean: told where it moves by a twentieth or more.
@@ -546,9 +571,22 @@ pub fn finish(mut a: Analysis, column_issues: Vec<Issue>, told: &Told) -> Examin
         i.drill = Some(json!({ "tab": "observations" }));
         issues.push(i);
     }
+    // What a rule turned off would have told is left out here, once every issue is settled:
+    // so turning a rule off takes away its own issues and no others.
+    issues.retain(|i| rules.tells(i));
+    if !rules.enabled("repeated-keys") {
+        a.repeated_keys = None;
+    }
+    if !rules.enabled("copied-rows") {
+        a.repeated_rows = None;
+    }
+    if !rules.enabled("rows") {
+        a.observations = None;
+    }
     issues.sort_by(|x, y| y.weight.cmp(&x.weight).then(y.count.cmp(&x.count)));
     a.values.truncate(2000);
-    Examined { analysis: a, issues, orders: vec![], candidates: vec![], calib: vec![] }
+    let ran = rules.report(&issues, whole);
+    Examined { analysis: a, issues, orders: vec![], ran, candidates: vec![], calib: vec![] }
 }
 
 /// The names of the time columns, whose far values weigh more.
@@ -567,8 +605,10 @@ pub fn examine_all(d: &Data, plan: &Plan, s: &Settings) -> Examined {
         .iter()
         .map(|(n, v)| (n.clone(), v.iter().filter(|x| x.is_finite()).fold((0.0, 0.0, 0), |(s, s2, k), &x| (s + x, s2 + x * x, k + 1))))
         .collect();
-    let done = analyse_observations(first.internal, &inputs, &s.options);
-    let mut e = finish(done.a, first.issues, &Told { times: &times_of(plan), sums: &sums, events: plan.shape.moments() });
+    let rules = Active::of(plan, s);
+    // Rows that do not fit across columns: the forest is grown only if its rule is on.
+    let done = if rules.enabled("rows") { analyse_observations(first.internal, &inputs, &s.options) } else { first.internal };
+    let mut e = finish(done.a, first.issues, &Told { times: &times_of(plan), sums: &sums, events: plan.shape.moments(), rules: &rules, whole: false });
     e.calib = calib;
     e.orders = orders;
     e.candidates = candidates;

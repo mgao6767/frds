@@ -74,6 +74,9 @@ pub struct Request {
     pub exclude: Vec<String>,
     #[serde(default)]
     pub roles: HashMap<String, Role>,
+    /// Rules turned off, by id.
+    #[serde(default)]
+    pub off: Vec<String>,
 }
 
 /// `time: null` asks for no time column; a missing `time` takes the guess.
@@ -228,7 +231,7 @@ fn settings_for(plan: &Plan, req: &Request, sampled: bool, all: bool) -> (Plan, 
     let within = req.within.clone().unwrap_or_else(|| plan.shape.within.clone());
     let time = req.time.clone().unwrap_or_else(|| plan.shape.time.clone());
     let options = Options { within, time, level: Some(req.level.unwrap_or(Level::Balanced)), pairs: true, ..Default::default() };
-    (plan, Settings { options, exclude: req.exclude.clone(), sampled, whole_rows: all })
+    (plan, Settings { options, exclude: req.exclude.clone(), sampled, whole_rows: all, off: req.off.clone() })
 }
 
 /// A finished check of every row, kept so another level needs no reading again.
@@ -286,14 +289,17 @@ impl Checks {
         id
     }
 
-    /// Check the rows read again with other settings, reading nothing again; a new level after every row was checked is applied to what every row gave.
+    /// Check the rows read again with other settings, reading nothing again. With `level_only`, after every
+    /// row was checked, nothing is checked again either: a new level, or rules turned off, are applied to
+    /// what every row gave (a rule turned on needs its work done, so is not asked for this way).
     pub fn again(self: &Arc<Self>, app: tauri::AppHandle, id: u64, req: Request, level_only: bool) -> Result<()> {
         let check = self.get(id)?;
         std::thread::spawn(move || {
             let tell = events(app, id);
             let r = (|| -> Result<()> {
                 if level_only {
-                    if let Some(w) = check.whole.lock().unwrap().as_ref() {
+                    if let Some(w) = check.whole.lock().unwrap().as_mut() {
+                        w.stream.off = req.off.clone();
                         let sample = check.sample.lock().unwrap().clone().ok_or_else(|| Error::Other("nothing read".into()))?;
                         let map = sample.row_of.clone();
                         let e = w.stream.result(&w.sample, req.level.unwrap_or(Level::Balanced), &|r| map.as_ref().map_or(r, |m| m[r]), &w.times);
@@ -550,7 +556,9 @@ mod tests {
             }
         };
         let budget = std::env::var("FRDS_PRO_MEMORY_MB").ok().and_then(|v| v.parse::<u64>().ok()).map_or(8 << 30, |mb| mb << 20);
-        let r = run(&tell, &engine, &check, &Request::default(), std::env::var("FRDS_PRO_QUICK").is_err(), budget);
+        // FRDS_PRO_OFF: rules to turn off, by id, to time what each costs.
+        let off = std::env::var("FRDS_PRO_OFF").map(|v| v.split(',').map(str::to_string).collect()).unwrap_or_default();
+        let r = run(&tell, &engine, &check, &Request { off, ..Default::default() }, std::env::var("FRDS_PRO_QUICK").is_err(), budget);
         println!("{:.1}s: {:?}", t.elapsed().as_secs_f64(), r.err());
         let now = memory();
         if std::env::var("FRDS_PRO_SETTLE").is_ok() {

@@ -3,7 +3,7 @@
 // gather, and the full lists.
 
 import type { DatasetContext, ViewerHandle } from "../../../../src/plugins/types.ts";
-import type { Analysis, Issue, Level, Role } from "./types.ts";
+import type { Analysis, Issue, Level, Role, RuleGroup } from "./types.ts";
 import { grownFrom, isMarked, session, shownIssues, type ColumnInfo, type State } from "./session.ts";
 import { STYLES } from "./styles.ts";
 import {
@@ -49,6 +49,8 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
   let filter: Filter = {};
   let shown = PAGE;
   let picking = false;
+  /** Whether the list of checks is open, to turn rules on and off. */
+  let choosing = false;
   let custom = false;
   let lastFocus = 0;
   // Issues unfolded, for the analysis they belong to.
@@ -104,7 +106,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
     const lines = describe(st, say, ctx.locale);
     const fine = fineText(st, say);
     const since = sinceText(st, say, ctx.locale);
-    const notChecked = notCheckedText(st, say);
+    const notChecked = notCheckedText(st, say, w.ruleNames);
     const out: Node[] = [
       h(
         "div",
@@ -136,7 +138,7 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
     // What the file is, what held and what could not be checked, what changed: as the page says them.
     const plain = (x: string | null) => (x ? x.replace(/`/g, "") : null);
     const fine = plain(fineText(st, say));
-    const lines = [ctx.dataset.name, ...describe(st, say, ctx.locale), ...[fine ? `✓ ${fine}` : null, plain(notCheckedText(st, say)), plain(sinceText(st, say, ctx.locale))].filter((x): x is string => !!x), ""];
+    const lines = [ctx.dataset.name, ...describe(st, say, ctx.locale), ...[fine ? `✓ ${fine}` : null, plain(notCheckedText(st, say, w.ruleNames)), plain(sinceText(st, say, ctx.locale))].filter((x): x is string => !!x), ""];
     for (const k of [3, 2, 1] as const) {
       const of = shownIssues(st).filter((i) => i.weight === k);
       if (!of.length) continue;
@@ -365,7 +367,52 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
             ),
           )
         : null,
+      ...rulesControl(st, set),
     );
+  };
+
+  // The checks as rules: how many are on, and, opened, each by what it looks at, with a box to turn
+  // it off; one that cannot apply to this file says why in place of the box's effect.
+  const rulesControl = (st: State, set: State["settings"]): (HTMLElement | null)[] => {
+    const ran = st.analysis?.ran ?? [];
+    if (!ran.length) return [];
+    const apply = ran.filter((r) => r.state !== "skipped");
+    const groups: RuleGroup[] = ["values", "text", "time", "between", "rows"];
+    const toggle = (id: string, on: boolean) => s.change({ off: on ? set.off.filter((x) => x !== id) : [...set.off, id] });
+    return [
+      h("div", { class: "lbl" }, w.checks),
+      h(
+        "div",
+        { class: "ctl" },
+        h("span", null, w.checksOn(apply.filter((r) => r.state === "ran").length, apply.length)),
+        h("button", { type: "button", class: "uv-link uv-rules-toggle", "aria-expanded": String(choosing), onclick: () => ((choosing = !choosing), again()) }, choosing ? w.done : w.choose),
+      ),
+      choosing
+        ? h(
+            "div",
+            { class: "uv-picks uv-rules" },
+            h("div", { class: "uv-picks-note uv-muted" }, w.checksNote),
+            groups.map((g) =>
+              h(
+                "div",
+                { class: "uv-rule-group" },
+                h("div", { class: "uv-rule-group-name" }, w.ruleGroups[g]),
+                ran
+                  .filter((r) => r.group === g)
+                  .map((r) =>
+                    h(
+                      "label",
+                      { class: `uv-rule${r.state === "skipped" ? " skipped" : ""}`, "data-rule": r.id },
+                      h("input", { type: "checkbox", checked: r.state !== "off", disabled: r.state === "skipped", onchange: (e: Event) => toggle(r.id, (e.target as HTMLInputElement).checked) }),
+                      h("span", null, w.ruleNames[r.id]),
+                      r.state === "skipped" && r.unmet ? h("span", { class: "uv-pick-why" }, w.unmet[r.unmet]) : r.state === "ran" && r.fromRowsRead ? h("span", { class: "uv-pick-why" }, w.fromRowsRead) : null,
+                    ),
+                  ),
+              ),
+            ),
+          )
+        : null,
+    ];
   };
 
   // --- Overview ---------------------------------------------------------------

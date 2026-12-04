@@ -875,6 +875,16 @@ def licence(app, demo, pro):
     c("and told the orders kept in every row", app.wait(f"/low ≤ open \/ close ≤ high in every row/.test({body}?.innerText || '')", 20))
     if shots:
         app.screenshot(os.path.join(shots, "prices-clean-panel.png"))
+    # The checks are rules: one turned off is no longer told of, at once, and is said to be off.
+    app.js(f"{body}.querySelector('.uv-open').click()")
+    app.wait(f"!!{page}?.querySelector('.uv-rules-toggle')", 20)
+    app.js(f"{page}.querySelector('.uv-rules-toggle').click()")
+    c("the page lists the checks as rules, those that cannot apply saying why", app.wait(f"{page}.querySelectorAll('.uv-rule').length >= 20 && [...{page}.querySelectorAll('.uv-rule.skipped .uv-pick-why')].length >= 1", 10))
+    app.js(f"{page}.querySelector('.uv-rule[data-rule=orders] input').click()")
+    c("a rule turned off is left out at once, every row not read again", app.wait(f"/checks turned off \(orders between columns\)/.test({page}.innerText) && !/low ≤ open/.test({page}.querySelector('.uv-fine')?.innerText || '') && /of every row/.test({page}.innerText)", 20))
+    c("and is remembered for the file", "orders" in next((v.get("settings", {}).get("off", []) for k, v in (app.js("JSON.parse(localStorage.getItem('frds.dataCheck.files') || '{}')") or {}).items() if k.endswith("prices_clean.parquet")), []))
+    if shots:
+        app.screenshot(os.path.join(shots, "rules-page.png"))
     app.js("localStorage.removeItem('frds.dataCheck.askAbove')")
 
     # Kept for a file across a reload: the grouping chosen, a remembered column the

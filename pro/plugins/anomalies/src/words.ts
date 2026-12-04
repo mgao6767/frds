@@ -1,5 +1,7 @@
 // The panel's and page's words, in the languages frds ships.
 
+import type { RuleGroup, RuleId, Unmet } from "./types.ts";
+
 export interface Words {
   title: string;
   reading: string;
@@ -46,6 +48,15 @@ export interface Words {
   levelHint: string;
   columns: string;
   columnsChecked(checked: number, all: number): string;
+  /** The checks, as rules that can be turned off. */
+  checks: string;
+  checksOn(on: number, apply: number): string;
+  checksNote: string;
+  ruleGroups: Record<RuleGroup, string>;
+  ruleNames: Record<RuleId, string>;
+  /** Why a rule does not apply to this file. */
+  unmet: Record<Unmet, string>;
+  fromRowsRead: string;
   choose: string;
   rolesNote: string;
   roleOf(column: string): string;
@@ -180,6 +191,45 @@ const en: Words = {
   levelHint: "Fewer lists only the most striking; More lists milder ones too.",
   columns: "Columns",
   columnsChecked: (c, a) => `${c} of ${a} columns checked`,
+  checks: "Checks",
+  checksOn: (on, apply) => `${on} of the ${apply} that apply to this file are on`,
+  checksNote: "Each check looks for one kind of problem. Turn off any you do not want; those that cannot apply to this file say why.",
+  ruleGroups: { values: "A column's values", text: "Text", time: "Over time", between: "Between columns", rows: "Rows" },
+  ruleNames: {
+    "missing-codes": "Codes standing for missing",
+    far: "Values far from the rest",
+    units: "Values in other units",
+    sign: "Values of the wrong sign",
+    bounds: "Values held at a bound",
+    scales: "Answers off their scale",
+    columns: "Columns copied, constant or mostly missing",
+    spelling: "Spellings and numbers kept as text",
+    "padded-codes": "Codes that lost leading zeros",
+    "placeholder-dates": "Placeholder dates",
+    spikes: "One-period spikes",
+    "level-shifts": "Changes of level",
+    "carried-forward": "Values carried forward",
+    coverage: "Periods missing, thin or crowded",
+    frequency: "Changes of frequency",
+    "time-order": "Rows out of time order",
+    pairs: "Values out of line with another column",
+    orders: "Orders between columns",
+    totals: "Totals and their parts",
+    "fixed-attributes": "Attributes fixed for each entity",
+    rows: "Rows that do not fit",
+    "repeated-keys": "Repeated keys",
+    "copied-rows": "Copied rows",
+  },
+  unmet: {
+    "no-such-columns": "no columns of the kind it looks at",
+    "no-time": "no column of dates or periods",
+    "irregular-times": "the times are at no regular step",
+    "rows-read-in-blocks": "the rows read are blocks from across the file, not rows in order",
+    "no-entity": "no column says what each row is of",
+    "not-a-panel": "not entities followed over regular periods",
+    "not-every-column-read": "not every column was read",
+  },
+  fromRowsRead: "from the rows read",
   choose: "Choose…",
   rolesNote: "What each column holds decides how it is checked. Change a guess that is wrong; identifiers are not checked.",
   roleOf: (c) => `What ${c} holds`,
@@ -309,6 +359,45 @@ const zh: Words = {
   levelHint: "“较少”只列出最突出的；“较多”也列出较轻微的。",
   columns: "列",
   columnsChecked: (c, a) => `已检查 ${c} / ${a} 列`,
+  checks: "检查项",
+  checksOn: (on, apply) => `适用于此文件的 ${apply} 项中已启用 ${on} 项`,
+  checksNote: "每个检查项只找一类问题。不需要的可以关闭；不适用于此文件的会说明原因。",
+  ruleGroups: { values: "列中的值", text: "文本", time: "随时间", between: "列与列之间", rows: "行" },
+  ruleNames: {
+    "missing-codes": "代表缺失的编码",
+    far: "远离其余的值",
+    units: "单位不同的值",
+    sign: "符号有误的值",
+    bounds: "停在边界的值",
+    scales: "超出量表的回答",
+    columns: "重复、恒定或大多缺失的列",
+    spelling: "拼写不一与以文本存储的数字",
+    "padded-codes": "丢失前导零的代码",
+    "placeholder-dates": "占位日期",
+    spikes: "单期突变",
+    "level-shifts": "水平变化",
+    "carried-forward": "沿用的值",
+    coverage: "缺失、过少或过多的时期",
+    frequency: "频率变化",
+    "time-order": "未按时间排序的行",
+    pairs: "与另一列不一致的值",
+    orders: "列之间的大小关系",
+    totals: "合计与分项",
+    "fixed-attributes": "每个个体固定的属性",
+    rows: "多列同时不符的行",
+    "repeated-keys": "重复的键",
+    "copied-rows": "重复的行",
+  },
+  unmet: {
+    "no-such-columns": "没有它所检查的那类列",
+    "no-time": "没有日期或期间列",
+    "irregular-times": "时间间隔不规则",
+    "rows-read-in-blocks": "读取的是文件各处的若干块，而非按顺序的行",
+    "no-entity": "没有说明每行属于谁的列",
+    "not-a-panel": "不是按固定期间跟踪的个体",
+    "not-every-column-read": "并非每一列都已读取",
+  },
+  fromRowsRead: "依据已读取的行",
   choose: "选择…",
   rolesNote: "每列的内容决定如何检查它。若推测有误请更改；标识列不做检查。",
   roleOf: (c) => `${c} 的内容`,

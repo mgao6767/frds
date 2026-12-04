@@ -84,7 +84,7 @@ export interface Say {
   copy: string;
   copied: string;
   /** What could not be checked, and why. */
-  notChecked: { lead(items: string[]): string; noTime: string; irregular: string; ids(cols: string): string; text(cols: string): string; excluded(k: string): string; unread(k: string): string };
+  notChecked: { lead(items: string[]): string; noTime: string; irregular: string; ids(cols: string): string; text(cols: string): string; excluded(k: string): string; unread(k: string): string; off(names: string): string };
   /** What an issue's values do to their column's mean. */
   meanMoves(column: string, withThem: string, without: string, sd: [string, string] | null): string;
   crowdedPeriods(list: string, entity: string, freq: Frequency): string;
@@ -309,6 +309,7 @@ const en: Say = {
     text: (c) => `${c} for spelling, being free text of many values`,
     excluded: (k) => `${k} column${k === "1" ? "" : "s"} left out by choice`,
     unread: (k) => `${k} column${k === "1" ? "" : "s"} of a kind not read`,
+    off: (names) => `checks turned off (${names})`,
   },
   since: (d, parts) => `Since the last check, on ${d}: ${parts.join("; ")}.`,
   sameAsBefore: (d) => `The same as the last check, on ${d}.`,
@@ -504,6 +505,7 @@ const zh: Say = {
     text: (c) => `${c} 的拼写，因为它们是取值众多的自由文本`,
     excluded: (k) => `${k} 列按选择未检查`,
     unread: (k) => `${k} 列的类型无法读取`,
+    off: (names) => `已关闭的检查项（${names}）`,
   },
   since: (d, parts) => `与上次检查（${d}）相比：${parts.join("；")}。`,
   sameAsBefore: (d) => `与上次检查（${d}）相同。`,

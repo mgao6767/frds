@@ -2,7 +2,7 @@
 // and reasons read, what is worth pointing at, and the styles.
 
 import { FIX_LANGUAGES, fixCode, fixLanguage, setFixLanguage } from "./fix.ts";
-import { VALUE_CUT, type Issue, type NextKey, type Observation, type Shape, type ValueFinding } from "./types.ts";
+import { VALUE_CUT, type Issue, type NextKey, type RuleId, type Observation, type Shape, type ValueFinding } from "./types.ts";
 import { issueKey, type Settings, type State } from "./session.ts";
 import { times, type Words } from "./words.ts";
 import type { Say } from "./say.ts";
@@ -271,16 +271,18 @@ export function fineText(s: State, say: Say): string | null {
   const roleOf = new Map(p.roles.map((r) => [r.name, r.role]));
   const used = (r: string) => a.checked.some((c) => roleOf.get(c) === r) || p.roles.some((x) => x.role === r && !s.settings.exclude.includes(x.name));
   const out: string[] = [];
+  // Only what a rule looked for and did not find: one turned off, or not applying, found nothing by not looking.
+  const ran = (id: RuleId) => !a.ran || a.ran.some((r) => r.id === id && r.state === "ran");
   if (a.repeatedKeys && a.repeatedKeys.sets === 0 && a.repeatedKeys.key.length) out.push(say.fine.oneRowPer(vns(a.repeatedKeys.key, " × ")));
   if (a.repeatedRows && a.repeatedRows.sets === 0) out.push(say.fine.noCopies);
-  if (used("measure") && !kinds.has("missing-code")) out.push(say.fine.noCodes);
-  if (used("code") && !kinds.has("off-scale")) out.push(say.fine.onScale);
-  if ((used("category") || used("text")) && !kinds.has("text-variants") && !kinds.has("misspelt")) out.push(say.fine.textConsistent);
+  if (used("measure") && !kinds.has("missing-code") && ran("missing-codes")) out.push(say.fine.noCodes);
+  if (used("code") && !kinds.has("off-scale") && ran("scales")) out.push(say.fine.onScale);
+  if ((used("category") || used("text")) && !kinds.has("text-variants") && !kinds.has("misspelt") && ran("spelling")) out.push(say.fine.textConsistent);
   const timeType = p.roles.find((r) => r.name === p.shape.time)?.dtype ?? "";
-  if (p.shape.time && /DATE|TIME/i.test(timeType) && !kinds.has("placeholder-date") && !a.issues.some((i) => i.kind === "values" && i.column === p.shape.time)) out.push(say.fine.datesInRange);
+  if (p.shape.time && /DATE|TIME/i.test(timeType) && !kinds.has("placeholder-date") && !a.issues.some((i) => i.kind === "values" && i.column === p.shape.time) && ran("placeholder-dates") && ran("far")) out.push(say.fine.datesInRange);
   // Copies of columns are looked for in the rows read only.
   const whole = s.whole?.phase === "done";
-  if (!kinds.has("identical") && a.checked.length > 1 && !whole) out.push(say.fine.noDuplicateColumns);
+  if (!kinds.has("identical") && a.checked.length > 1 && !whole && ran("columns")) out.push(say.fine.noDuplicateColumns);
   // Orders found to hold between columns: what the file keeps without being told.
   const orders = a.orders ?? [];
   if (orders.length) out.push(say.fine.orders(ordersText(orders, say), s.rows < s.total && !whole));
@@ -318,7 +320,7 @@ export function ordersText(orders: [string, string][], say: Say): string {
 }
 
 /** What could not be checked, and why: said, so a short list is not taken for a full one. */
-export function notCheckedText(s: State, say: Say): string | null {
+export function notCheckedText(s: State, say: Say, ruleNames: Record<RuleId, string>): string | null {
   const p = s.plan;
   if (!p || !s.analysis || s.phase === "error") return null;
   const roleOf = (c: { name: string; role: string }) => (s.settings.roles[c.name] as string | undefined) ?? c.role;
@@ -334,6 +336,9 @@ export function notCheckedText(s: State, say: Say): string | null {
   if (excluded) out.push(say.notChecked.excluded(num(excluded, "en")));
   const unread = s.columns.length - read.length;
   if (unread && s.phase === "done") out.push(say.notChecked.unread(num(unread, "en")));
+  // Checks turned off, by name.
+  const off = (s.analysis.ran ?? []).filter((r) => r.state === "off").map((r) => ruleNames[r.id].toLowerCase());
+  if (off.length) out.push(say.notChecked.off(off.join(", ")));
   return out.length ? say.notChecked.lead(out) : null;
 }
 

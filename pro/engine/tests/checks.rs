@@ -220,7 +220,7 @@ fn a_broken_order_is_told_though_two_kept_ones_would_give_it() {
     }
     let d = Data { rows: n, columns: vec![num("id", "BIGINT", (0..n).map(|i| i as f64).collect()), num("bid", "DOUBLE", bid), num("mid", "DOUBLE", mid), num("ask", "DOUBLE", ask)] };
     let plan = plan_of(&d);
-    let s = Settings { options: Options { level: Some(Level::Balanced), ..Default::default() }, exclude: vec![], sampled: false, whole_rows: true };
+    let s = Settings { options: Options { level: Some(Level::Balanced), ..Default::default() }, exclude: vec![], sampled: false, whole_rows: true, off: vec![] };
     let (whole, e) = streamed(&d, &s);
     for (what, x) in [("at once", &whole), ("every row", &e)] {
         let o: Vec<_> = x.issues.iter().filter(|i| i.kind == "order").collect();
@@ -357,7 +357,7 @@ fn rows_out_of_time_order_are_told() {
     let found = issues(&d);
     let o = found.iter().find(|i| i.kind == "out-of-order").expect("out of order");
     assert_eq!((o.count, o.weight), (49, 1));
-    let s = Settings { options: Options { within: vec!["permno".into()], time: Some("month".into()), level: Some(Level::Balanced), ..Default::default() }, exclude: vec![], sampled: false, whole_rows: true };
+    let s = Settings { options: Options { within: vec!["permno".into()], time: Some("month".into()), level: Some(Level::Balanced), ..Default::default() }, exclude: vec![], sampled: false, whole_rows: true, off: vec![] };
     let (_, e) = streamed(&d, &s);
     assert_eq!(e.issues.iter().find(|i| i.kind == "out-of-order").map(|i| i.count), Some(49));
     assert!(issues(&monthly(false)).iter().all(|i| i.kind != "out-of-order"));
@@ -544,11 +544,61 @@ fn firms_at_different_frequencies_are_told() {
     };
     let d = make(10);
     let plan = plan_of(&d);
-    let s = Settings { options: Options { within: plan.shape.within.clone(), time: plan.shape.time.clone(), level: Some(Level::Balanced), ..Default::default() }, exclude: vec![], sampled: false, whole_rows: true };
+    let s = Settings { options: Options { within: plan.shape.within.clone(), time: plan.shape.time.clone(), level: Some(Level::Balanced), ..Default::default() }, exclude: vec![], sampled: false, whole_rows: true, off: vec![] };
     let (whole, e) = streamed(&d, &s);
     for (what, x) in [("at once", &whole), ("every row", &e)] {
         let m = x.issues.iter().find(|i| i.kind == "mixed-frequencies").unwrap_or_else(|| panic!("{what}: {:?}", x.issues.iter().map(|i| i.kind).collect::<Vec<_>>()));
         assert_eq!((m.count, m.p["steps"].clone()), (10, serde_json::json!([["quarter", 40], ["year", 10]])), "{what}");
     }
     assert!(issues(&make(0)).iter().all(|i| i.kind != "mixed-frequencies"));
+}
+
+/// Rules do not depend on one another: with any one turned off, what is told is what was told
+/// with all on, less that rule's own issues; at once, and over every row.
+#[test]
+fn turning_a_rule_off_removes_its_issues_and_no_others() {
+    use frds_pro_engine::rules::RULES;
+    let key = |i: &Issue| format!("{}|{}|{}|{}|w{}", i.kind, i.reason().unwrap_or(""), i.column.as_deref().unwrap_or(""), i.count, i.weight);
+    let kind_key = |i: &Issue| if i.kind == "values" { format!("values:{}", i.reason().unwrap_or("")) } else { i.kind.to_string() };
+    let files: Vec<(&str, Data)> = vec![
+        ("prices", prices(Faults { swapped: true, stale: true, unpadded: true })),
+        ("wide", wide(true)),
+        ("months", monthly(true)),
+    ];
+    let mut told_by: std::collections::HashSet<&str> = Default::default();
+    for (name, d) in &files {
+        let plan = plan_of(d);
+        let all = Settings::guessed(&plan);
+        let (whole, parts) = streamed(d, &all);
+        for rule in RULES {
+            let mut s = all.clone();
+            s.off = vec![rule.id.to_string()];
+            let (whole_off, parts_off) = streamed(d, &s);
+            // A value is told once, under the reason that explains it best: with that reason's rule off it may
+            // be told under another (out of line with a column it moves with, and far off too). So other rules'
+            // issues are the same exactly, and values under other reasons are the same or more.
+            let value_rule = rule.kinds.iter().any(|k| k.starts_with("values:"));
+            for (path, on, off) in [("at once", &whole, &whole_off), ("every row", &parts, &parts_off)] {
+                let others = |e: &frds_pro_engine::Examined| {
+                    let mut v: Vec<String> = e.issues.iter().filter(|i| !rule.kinds.contains(&kind_key(i).as_str()) && !(value_rule && i.kind == "values")).map(key).collect();
+                    v.sort();
+                    v
+                };
+                assert_eq!(others(off), others(on), "{name}, {path}, without {}", rule.id);
+                assert!(off.issues.iter().all(|i| !rule.kinds.contains(&kind_key(i).as_str())), "{name}, {path}: {} still told", rule.id);
+                if value_rule {
+                    let count = |e: &frds_pro_engine::Examined| e.issues.iter().filter(|i| i.kind == "values" && !rule.kinds.contains(&kind_key(i).as_str())).map(|i| i.count).sum::<usize>();
+                    assert!(count(off) >= count(on), "{name}, {path}, without {}: values lost", rule.id);
+                }
+                assert!(off.ran.iter().any(|r| r.id == rule.id && r.state == "off"), "{name}: {} not reported off", rule.id);
+                // The orders kept are part of what the orders rule tells.
+                assert!(rule.id != "orders" || off.orders.is_empty(), "{name}, {path}: orders told with the rule off");
+            }
+            if whole.issues.iter().any(|i| rule.kinds.contains(&kind_key(i).as_str())) {
+                told_by.insert(rule.id);
+            }
+        }
+    }
+    // The files between them exercise most rules, so the test is of something.
+    assert!(told_by.len() >= 7, "{told_by:?}");
 }

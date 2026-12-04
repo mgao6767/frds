@@ -16,6 +16,7 @@ pub mod checks;
 pub mod examine;
 pub mod forest;
 pub mod plan;
+pub mod rules;
 pub mod stats;
 pub mod stream;
 

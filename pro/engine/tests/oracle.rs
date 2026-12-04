@@ -69,6 +69,7 @@ fn says_what_the_typescript_engine_said() {
             exclude: vec![],
             sampled: false,
             whole_rows: true,
+            off: vec![],
         };
         let t = std::time::Instant::now();
         let e = examine_all(&d, &plan, &settings);

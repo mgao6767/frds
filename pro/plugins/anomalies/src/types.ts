@@ -138,8 +138,50 @@ export interface Issue {
   drill?: { tab: "values" | "observations" | "repeats"; filter?: Record<string, unknown> };
 }
 
+/** The checks, as rules that can be turned off (the engine's `rules::RULES`). */
+export type RuleId =
+  | "missing-codes"
+  | "far"
+  | "units"
+  | "sign"
+  | "bounds"
+  | "scales"
+  | "columns"
+  | "spelling"
+  | "padded-codes"
+  | "placeholder-dates"
+  | "spikes"
+  | "level-shifts"
+  | "carried-forward"
+  | "coverage"
+  | "frequency"
+  | "time-order"
+  | "pairs"
+  | "orders"
+  | "totals"
+  | "fixed-attributes"
+  | "rows"
+  | "repeated-keys"
+  | "copied-rows";
+export type RuleGroup = "values" | "text" | "time" | "between" | "rows";
+/** Why a rule does not apply to a file. */
+export type Unmet = "no-such-columns" | "no-time" | "irregular-times" | "rows-read-in-blocks" | "no-entity" | "not-a-panel" | "not-every-column-read";
+
+/** What became of a rule on a file. */
+export interface Ran {
+  id: RuleId;
+  group: RuleGroup;
+  kinds: string[];
+  state: "ran" | "off" | "skipped";
+  unmet?: Unmet;
+  /** Told from the rows read, where one pass over every row cannot tell it. */
+  fromRowsRead: boolean;
+}
+
 export interface Examined extends Analysis {
   issues: Issue[];
+  /** What became of each rule: ran, turned off, or not applying to this file. */
+  ran?: Ran[];
   /** Orders between columns kept in every row compared: [lower, upper]. */
   orders?: [string, string][];
 }

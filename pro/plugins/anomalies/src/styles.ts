@@ -100,6 +100,11 @@ export const STYLES = `
 .uv-page .uv-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; grid-column: 1 / -1; padding: 10px; background: var(--uv-card); border-radius: 8px; }
 .uv-page .uv-picks { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 .uv-page .uv-picks-note { grid-column: 1 / -1; margin-bottom: 4px; }
+.uv-page .uv-rules { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); align-items: start; gap: 12px 20px; }
+.uv-page .uv-rule-group { display: grid; gap: 3px; align-content: start; }
+.uv-page .uv-rule-group-name { font-weight: 600; margin-bottom: 2px; }
+.uv-page .uv-rule { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; cursor: pointer; }
+.uv-page .uv-rule.skipped { color: var(--muted); cursor: default; }
 .uv-page .uv-pick { display: flex; gap: 6px; align-items: center; min-width: 0; flex-wrap: wrap; }
 .uv-page .uv-pick-why { flex-basis: 100%; padding-left: 22px; margin-top: -3px; font-size: 11px; color: var(--muted); }
 .uv-page .uv-pick-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
