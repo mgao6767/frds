@@ -295,6 +295,7 @@ export default function TextView({ entry, marks, focusLine, find = NONE, version
             seen += hits[i].length;
             return (
               <div key={i} className={cls} data-line={n}>
+                {/* Before the line number: beside it are the marks of what a script reads and writes. */}
                 {changes.length > 0 && <GitMark kind={changed.at.get(n)} deleted={changed.deletedBefore.has(n)} onClick={compareWithHead} />}
                 <span className="lineno">{n}</span>
                 <span className="line-text">{hits[i].length ? renderLine(line, hits[i], first) : line.map((t, j) => (t.kind === "plain" ? t.text : <span key={j} className={`tok-${t.kind}`}>{t.text}</span>))}</span>
