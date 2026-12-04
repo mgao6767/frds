@@ -248,7 +248,7 @@ impl Index {
         for x in self.refs(scope, "AND r.name_key = ?1", &key)? {
             let cands = candidates(scope, &x.r, &x.script, &x.root);
             let certain = if cands.iter().any(|c| links::same_path(c, dataset)) {
-                true
+                !x.r.partial
             } else if !cands.iter().any(|c| c.exists()) && links::tail_matches(&x.r.target, dataset) {
                 false
             } else {
@@ -356,7 +356,8 @@ impl Index {
                 } else {
                     NodeKind::File
                 };
-                (add(&mut g, kind, found.to_string_lossy().into_owned(), path_key(found)), true)
+                // A file found by matching a path's unknown part against the files is a guess.
+                (add(&mut g, kind, found.to_string_lossy().into_owned(), path_key(found)), !r.partial)
             } else if let Some(d) = by_name
                 .get(&links::file_name_key(&r.target))
                 .and_then(|ds| ds.iter().find(|d| links::tail_matches(&r.target, Path::new(d))))

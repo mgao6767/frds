@@ -71,8 +71,9 @@ pub(crate) fn project(root: &Path, resolve: Resolver) -> Vec<(PathBuf, FileRef, 
     for (script, r) in resolve(root, &files) {
         let tail = || by_name.get(&super::file_name_key(&r.target)).is_some_and(|fs| fs.iter().any(|f| tail_matches(&r.target, f)));
         let state = if r.partial {
-            // The lineage links a path unknown only at its start by its tail, marked uncertain.
-            if tail() {
+            // The lineage links a path unknown only at its start by its tail, and a file found by
+            // matching an unknown part, both marked uncertain.
+            if tail() || candidates(&r, &script, root).iter().any(|c| !super::on_network(c) && c.exists()) {
                 "tail"
             } else {
                 "partial"

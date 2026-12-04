@@ -241,6 +241,12 @@ struct Run<'a> {
     stack: Vec<PathBuf>,
     /// The values each global was given, where frds could tell.
     set: HashMap<String, HashSet<String>>,
+    /// Do-files being run in a branch frds cannot decide: what they set is not known to hold.
+    undecided: usize,
+    /// Whether the run stopped at its limits, so some of what it reached was not read through.
+    pub cut: bool,
+    /// Every do-file the run entered.
+    entered: Vec<PathBuf>,
     /// Lines executed so far.
     steps: usize,
     /// Do-files run, by their path and the globals they started with: one run again the same way finds nothing new.
@@ -498,20 +504,29 @@ pub fn extract(src: &str) -> Vec<FileRef> {
 /// With `machine`, `c(username)`, `c(hostname)`, `c(os)` and `: env` are
 /// answered from this computer, so conditions on them can be decided.
 pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
-    let mut run = Run { machine, host: None, pwd: None, moved: false, out: Vec::new(), stack: Vec::new(), set: HashMap::new(), steps: 0, ran: HashSet::new() };
+    let mut run = Run { machine, host: None, pwd: None, moved: false, out: Vec::new(), stack: Vec::new(), set: HashMap::new(), steps: 0, ran: HashSet::new(), undecided: 0, cut: false, entered: Vec::new() };
     run.file(Path::new(""), src, HashMap::new());
     run.out.into_iter().map(|(_, r)| r).collect()
 }
 
 /// A do-file run as the start of a project's work: the do-files it runs are read from the project
-/// and run in turn, sharing globals, and it starts in its own folder. Each reference comes with the
-/// do-file it is in.
-/// Also the values each global was given.
-pub(crate) fn run_project(path: &Path, src: &str, machine: Option<&super::Machine>, host: &dyn Host) -> (super::Located, HashMap<String, HashSet<String>>) {
-    let pwd = path.parent().map(|d| d.to_string_lossy().replace('\\', "/"));
-    let mut run = Run { machine, host: Some(host), pwd, moved: false, out: Vec::new(), stack: Vec::new(), set: HashMap::new(), steps: 0, ran: HashSet::new() };
+/// and run in turn, sharing globals. Where it starts is not known: `c(pwd)` is `.` until it moves,
+/// so paths built from it are looked for from the do-file's folder, the folders above, and the
+/// project's. Each reference comes with the do-file it is in.
+pub(crate) struct Ran {
+    pub refs: super::Located,
+    /// The values each global was given, where frds could tell.
+    pub set: HashMap<String, HashSet<String>>,
+    /// Whether the run stopped at its limits.
+    pub cut: bool,
+    /// Every do-file the run entered, references or not.
+    pub entered: Vec<PathBuf>,
+}
+
+pub(crate) fn run_project(path: &Path, src: &str, machine: Option<&super::Machine>, host: &dyn Host) -> Ran {
+    let mut run = Run { machine, host: Some(host), pwd: None, moved: false, out: Vec::new(), stack: Vec::new(), set: HashMap::new(), steps: 0, ran: HashSet::new(), undecided: 0, cut: false, entered: Vec::new() };
     run.file(path, src, HashMap::new());
-    (run.out, run.set)
+    Ran { refs: run.out, set: run.set, cut: run.cut, entered: run.entered }
 }
 
 /// A path with the globals given (`$name`, `${name}`) put in; whether some remain unknown.
@@ -530,6 +545,7 @@ impl Run<'_> {
             }
         }
         self.stack.push(path.to_path_buf());
+        self.entered.push(path.to_path_buf());
         let lines = logical_lines(src);
         self.lines(&mut frame, &lines, 0, lines.len(), false);
         self.stack.pop();
@@ -541,6 +557,7 @@ impl Run<'_> {
         let mut i = start;
         while i < end.min(lines.len()) {
             if self.out.len() >= MOST_REFS || self.steps >= MOST_STEPS {
+                self.cut = true;
                 return;
             }
             self.steps += 1;
@@ -669,9 +686,7 @@ impl Run<'_> {
 
     /// One command: a macro defined, a folder moved to, a do-file run, a file read or written.
     fn command(&mut self, f: &mut Frame, line: u32, cmd: &str, uncertain: bool) {
-        if let Some(p) = &self.pwd {
-            f.macros.insert("`c(pwd)".into(), p.clone());
-        }
+        f.macros.insert("`c(pwd)".into(), self.pwd.clone().unwrap_or_else(|| ".".into()));
         let cmd = strip_prefixes(cmd);
         let ws = words(cmd);
         let Some(first) = ws.first().map(|s| s.as_str()) else { return };
@@ -703,7 +718,7 @@ impl Run<'_> {
             };
             match value {
                 Some(v) => {
-                    if is_global && !v.contains(['$', '`']) && !v.is_empty() {
+                    if is_global && self.undecided == 0 && !v.contains(['$', '`']) && !v.is_empty() {
                         self.set.entry(key.clone()).or_default().insert(v.clone());
                     }
                     f.macros.insert(key, v)
@@ -778,7 +793,7 @@ impl Run<'_> {
             self.out.push((f.path.clone(), FileRef { access, line, target: target.clone(), base, partial }));
             // A do-file run in a branch frds cannot decide may run: its references are worth having.
             if access == Access::Read && ext == Some("do") && !partial {
-                self.run_child(f, first == "include", &target);
+                self.run_child(f, first == "include", &target, uncertain);
             }
         }
     }
@@ -797,7 +812,7 @@ impl Run<'_> {
     }
 
     /// Run a do-file another runs: `do` and `run` share globals, `include` its locals too.
-    fn run_child(&mut self, f: &mut Frame, include: bool, target: &str) {
+    fn run_child(&mut self, f: &mut Frame, include: bool, target: &str, uncertain: bool) {
         let Some(host) = self.host else { return };
         if self.stack.len() >= MOST_DEPTH {
             return;
@@ -810,7 +825,7 @@ impl Run<'_> {
             let saved = std::mem::replace(&mut f.path, path.clone());
             self.stack.push(path);
             let lines = logical_lines(&src);
-            self.lines(f, &lines, 0, lines.len(), false);
+            self.lines(f, &lines, 0, lines.len(), uncertain);
             self.stack.pop();
             f.path = saved;
             return;
@@ -827,9 +842,16 @@ impl Run<'_> {
         if !self.ran.insert(key) {
             return;
         }
-        let after = self.file(&path, &src, globals);
+        self.undecided += usize::from(uncertain);
+        let after = self.file(&path, &src, globals.clone());
+        self.undecided -= usize::from(uncertain);
         f.macros.retain(|k, _| !k.starts_with('$'));
-        f.macros.extend(after);
+        if uncertain {
+            // Run in a branch that may not run: the globals it changed are not known afterwards.
+            f.macros.extend(globals.into_iter().filter(|(k, v)| after.get(k) == Some(v)));
+        } else {
+            f.macros.extend(after);
+        }
     }
 }
 

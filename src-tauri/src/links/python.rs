@@ -762,8 +762,11 @@ pub(crate) fn extract_in(src: &str, machine: Option<&super::Machine>, file: Opti
         let Some(inner) = balanced(&src, open) else { continue };
         let args = split_args(inner);
         // A method of the path it is called on: `p.read_text()`, `(OUT / "x.csv").open("w")`.
+        // `p.open("w")` opens the path it is called on; `gzip.open("a.csv.gz")`, `Image.open(f)` and
+        // `io.open(f)` open their first argument, as the built-in does.
+        let mode_first = || args.first().and_then(|a| string_literal(a.trim())).is_some_and(|(m, _)| !m.is_empty() && m.chars().all(|c| "rwaxbt+".contains(c)));
         let method = PATH_METHODS.iter().find(|m| m.0 == name.as_str()).map(|m| m.1).or_else(|| {
-            (name.as_str() == "open" && name.start() > 0 && src.as_bytes()[name.start() - 1] == b'.').then(|| {
+            (name.as_str() == "open" && name.start() > 0 && src.as_bytes()[name.start() - 1] == b'.' && (args.is_empty() || mode_first())).then(|| {
                 let mode = path_argument(&args, 0, &["mode"]).unwrap_or_default();
                 if mode.contains(['w', 'a', 'x']) { Access::Write } else { Access::Read }
             })
@@ -1028,4 +1031,25 @@ pub(crate) fn module_vars(src: &str, machine: Option<&super::Machine>, file: Opt
     }
     env.vars.remove("__file__");
     env.vars
+}
+
+#[cfg(test)]
+mod open_tests {
+    use super::*;
+
+    #[test]
+    fn module_open_and_path_open() {
+        let src = "import gzip, io\nfrom PIL import Image\nfrom pathlib import Path\nOUT = Path('out')\ngzip.open('raw/a.csv.gz')\nImage.open('fig/f.png')\nio.open('notes.txt', 'w')\n(OUT / 'log.txt').open('w')\nOUT.joinpath('x.txt').open()\n";
+        let got: Vec<(Access, String)> = extract(src).into_iter().map(|r| (r.access, r.target)).collect();
+        assert_eq!(
+            got,
+            [
+                (Access::Read, "raw/a.csv.gz".to_string()),
+                (Access::Read, "fig/f.png".to_string()),
+                (Access::Write, "notes.txt".to_string()),
+                (Access::Write, "out/log.txt".to_string()),
+                (Access::Read, "out/x.txt".to_string()),
+            ]
+        );
+    }
 }

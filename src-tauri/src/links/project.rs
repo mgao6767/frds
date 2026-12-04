@@ -162,9 +162,10 @@ pub(crate) fn resolve(p: &Project, machine: Option<&Machine>) -> HashMap<PathBuf
             if reached.iter().any(|r| super::same_path(r, f)) {
                 continue;
             }
-            let (refs, set) = super::stata::run_project(f, &src, machine, p);
-            for (script, _) in &refs {
-                reached.insert(script.clone());
+            let super::stata::Ran { refs, set, cut, entered } = super::stata::run_project(f, &src, machine, p);
+            // A run cut short at its limits did not read all it reached: those are run on their own too.
+            if !cut {
+                reached.extend(entered);
             }
             for (script, r) in refs {
                 let inherited = usize::from(!super::same_path(&script, f));
@@ -411,7 +412,8 @@ fn matching(r: &FileRef, files: &[(String, &PathBuf)], root: &Path) -> Vec<FileR
         return vec![];
     }
     hits.into_iter()
-        .map(|f| FileRef { access: r.access, line: r.line, target: f.to_string_lossy().replace('\\', "/"), base: None, partial: false })
+        // Still partial: a guess at what the unknown part is, shown as uncertain.
+        .map(|f| FileRef { access: r.access, line: r.line, target: f.to_string_lossy().replace('\\', "/"), base: None, partial: true })
         .collect()
 }
 
@@ -443,5 +445,66 @@ mod tests {
         // Too little known, or unknown only at the start (left to the lineage, marked uncertain).
         assert!(matching(&r("`f'.dta"), &index, root).is_empty());
         assert!(matching(&r("$root/raw/other.dta"), &index, root).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod project_tests {
+    use super::*;
+
+    fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, HashMap<PathBuf, Vec<FileRef>>) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::files::strip_verbatim(dir.path().canonicalize().unwrap());
+        let mut paths = Vec::new();
+        for (rel, text) in files {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, text).unwrap();
+            paths.push(p);
+        }
+        let read = |p: &Path| std::fs::read_to_string(p).ok();
+        let p = Project::new(&root, &paths, &read);
+        let out = resolve(&p, None);
+        (dir, out)
+    }
+
+    fn of<'a>(out: &'a HashMap<PathBuf, Vec<FileRef>>, name: &str) -> &'a Vec<FileRef> {
+        out.iter().find(|(k, _)| k.ends_with(name)).map(|(_, v)| v).unwrap()
+    }
+
+    /// A config run in a branch frds cannot decide (whose computer is it?) leaves its globals unknown
+    /// after it, though the config's own paths use them.
+    #[test]
+    fn globals_from_undecided_branches_stay_unknown() {
+        let (_d, out) = project(&[
+            ("master.do", "if \"`c(username)'\" == \"a\" {\n  do cfg_a.do\n}\nelse {\n  do cfg_b.do\n}\nuse \"$root/x.dta\"\n"),
+            ("cfg_a.do", "global root \"C:/a\"\nuse \"$root/a_only.dta\"\n"),
+            ("cfg_b.do", "global root \"C:/b\"\n"),
+        ]);
+        let master = of(&out, "master.do");
+        let x = master.iter().find(|r| r.target.ends_with("x.dta")).unwrap();
+        assert!(x.partial && x.target.starts_with("$root"), "{x:?}");
+        assert_eq!(of(&out, "cfg_a.do")[0].target, "C:/a/a_only.dta");
+    }
+
+    /// A master kept in `code/` that takes its folder from `c(pwd)` finds data at the project's root:
+    /// where Stata starts is not known, so the path is looked for from the folders around it.
+    #[test]
+    fn c_pwd_is_where_paths_are_looked_for() {
+        let (d, out) = project(&[("code/master.do", "global root \"`c(pwd)'\"\nuse \"$root/data/x.dta\"\n"), ("data/x.dta", "")]);
+        let r = &of(&out, "master.do")[0];
+        assert!(!r.partial, "{r:?}");
+        let root = crate::files::strip_verbatim(d.path().canonicalize().unwrap());
+        let script = root.join("code/master.do");
+        assert!(candidates(r, &script, &root).iter().any(|c| c.is_file()), "{r:?}");
+    }
+
+    /// Files found by matching a path's unknown part stay marked as a guess.
+    #[test]
+    fn matches_are_guesses() {
+        let (_d, out) = project(&[("clean.do", "use \"raw/data_`y'.dta\"\n"), ("raw/data_2001.dta", ""), ("raw/data_2002.dta", "")]);
+        let refs = of(&out, "clean.do");
+        assert_eq!(refs.len(), 2);
+        assert!(refs.iter().all(|r| r.partial && !super::placeholders(&r.target).iter().any(|_| true)));
     }
 }

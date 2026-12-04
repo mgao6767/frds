@@ -95,7 +95,9 @@ pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
 
 /// With the values of names set by the scripts it `source`s.
 pub(crate) fn extract_in(src: &str, machine: Option<&super::Machine>, known: &std::collections::HashMap<String, String>) -> Vec<FileRef> {
-    super::extract_calls(&super::strip_hash_comments(src), machine, RULES, PATH_KEYWORDS, call_re(), assignment_re(), &["setwd"], known)
+    let refs = super::extract_calls(&super::strip_hash_comments(src), machine, RULES, PATH_KEYWORDS, call_re(), assignment_re(), &["setwd"], known);
+    // `output = "latex"` names a format, not a file: a file written has a folder or an extension.
+    refs.into_iter().filter(|r| r.access == Access::Read || r.partial || r.target.contains(['.', '/', '\\'])).collect()
 }
 
 /// The values a script's top-level names hold once it has run.
@@ -156,5 +158,16 @@ mod more_tests {
         let known: std::collections::HashMap<String, String> = vars("data_dir <- \"D:/d\"\nf <- function() { x <- 1 }\n", None, &Default::default());
         let r = extract_in("read.csv(file.path(data_dir, \"x.csv\"))\n", None, &known);
         assert_eq!(r[0].target, "D:/d/x.csv");
+    }
+}
+
+#[cfg(test)]
+mod output_tests {
+    use super::*;
+
+    #[test]
+    fn formats_are_not_files() {
+        let got: Vec<String> = extract("modelsummary(m, output = \"latex\")\nmodelsummary(m, output = \"tables/t2.tex\")\n").into_iter().map(|r| r.target).collect();
+        assert_eq!(got, ["tables/t2.tex"]);
     }
 }
