@@ -272,6 +272,29 @@ of another kind than the other side's are greyed out. The
 two stay where they were picked; *Choose other files…* goes back to the
 panels as they were.
 
+### With Git
+
+For a file in a Git repository of the project, read with the app's
+`src-tauri/src/git.rs` (read only: no Git program, nothing under `.git`
+written, files only in the cloud never read):
+
+- **History.** Compare with… lists *Uncommitted changes* (the file now
+  against its last commit) and then each commit that changed the file,
+  newest first, along first parents, following renames (its name then is
+  shown), 50 at a time. A commit compares with the file now; *Open* shows a
+  text or code file as it was, read only, in a tab named `clean.do @ a1b2c3d`.
+- **Versions on each side.** Under each toolbar panel's tree, the picked
+  file's version: now, or one of its commits; two versions of one file can be
+  compared.
+- **Changes since…** On the toolbar page, a tag (the last one by default) or
+  a recent commit of a repository of the project, and the project's files
+  that differ from it now: modified, added (new untracked files too, not
+  ignored ones), deleted, renamed. A click compares the file then and now; an
+  added or deleted file compares with nothing.
+
+Each side's header says which commit it is from. The changed-line marks in
+the viewer (frds Lite) open Compare against the last commit.
+
 ### Tests
 
 `cd pro/compare && cargo test` covers reading each kind and the cases the

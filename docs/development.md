@@ -22,9 +22,10 @@ python -X utf8 e2e/menu_test.py src-tauri/target/debug/frds.exe <scratch-folder>
 python -X utf8 e2e/language_test.py src-tauri/target/debug/frds.exe <scratch-folder>
 python -X utf8 e2e/session_test.py src-tauri/target/debug/frds.exe <scratch-folder>
 python -X utf8 e2e/compare_test.py src-tauri/target/debug/frds.exe <scratch-folder>
+python -X utf8 e2e/git_test.py src-tauri/target/debug/frds.exe <scratch-folder>
 ```
 
-`shell_test.py` builds the demo project the others use, so it runs first. `compare_test.py` makes its own made-up files and drives frds Pro's Compare with a test licence key.
+`shell_test.py` builds the demo project the others use, so it runs first. `compare_test.py` makes its own made-up files and drives frds Pro's Compare with a test licence key. `git_test.py` makes a repository with the `git` program (and is skipped without one) and checks the side bar's badges, the viewer's marks, the lineage graph's and Compare's history, versions and changes since a tag, and that nothing under `.git` changes. The Rust tests of `src-tauri/src/git.rs` also need the `git` program to make their repositories, and skip themselves without it.
 
 Compare is also checked over folders of real files, read only, by an ignored test that reports counts and timings (see [pro/README.md](../pro/README.md#tests-1)):
 
