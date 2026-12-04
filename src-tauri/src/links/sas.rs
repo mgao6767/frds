@@ -356,7 +356,8 @@ fn run(p: &mut Program, src: &str) {
                     p.push(access, line, v);
                 }
             }
-            "ods" => options(p, &ws, line),
+            // `output out=lib.x` in PROC MEANS and the like.
+            "ods" | "output" => options(p, &ws, line),
             "proc" => {
                 in_sql = ws.get(1).is_some_and(|w| w.eq_ignore_ascii_case("sql"));
                 options(p, &ws, line);

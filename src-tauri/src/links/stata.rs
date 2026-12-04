@@ -217,6 +217,16 @@ pub(crate) trait Host {
     fn script(&self, target: &str, pwd: Option<&str>, from: &Path) -> Option<(PathBuf, String)>;
     /// The names of the files (or, with `dirs`, folders) in `dir` matching a Stata pattern such as `*.dta`.
     fn list(&self, dir: &str, pattern: &str, dirs: bool, pwd: Option<&str>, from: &Path) -> Option<Vec<String>>;
+    /// The project's `.ado` file defining the command `name`, as Stata finds one on its path.
+    fn ado(&self, _name: &str) -> Option<(PathBuf, String)> {
+        None
+    }
+}
+
+/// A program the do-files define: where, and its lines.
+struct Program {
+    path: PathBuf,
+    lines: Vec<(u32, String)>,
 }
 
 /// Values a loop takes at most; more are left as unknown.
@@ -225,6 +235,11 @@ const MOST_VALUES: usize = 200;
 const MOST_REFS: usize = 20_000;
 /// Do-files run within one another at most.
 const MOST_DEPTH: usize = 16;
+/// Lines of a project's `.ado` file at most for it to be run where its command is used.
+const MOST_ADO_LINES: usize = 300;
+/// Times one program is run at most, with different words.
+const MOST_CALLS: usize = 20;
+
 /// Lines one run executes at most, loops and do-files run in them included.
 const MOST_STEPS: usize = 100_000;
 
@@ -247,6 +262,13 @@ struct Run<'a> {
     pub cut: bool,
     /// Every do-file the run entered.
     entered: Vec<PathBuf>,
+    /// Programs defined so far, by name, and those called.
+    programs: HashMap<String, std::rc::Rc<Program>>,
+    called: HashSet<String>,
+    /// Commands looked for as a project's `.ado` file and not found.
+    no_ado: HashSet<String>,
+    /// Programs run, with the words they were run with: run again the same way, nothing is new.
+    calls: HashSet<(String, String)>,
     /// Lines executed so far.
     steps: usize,
     /// Do-files run, by their path and the globals they started with: one run again the same way finds nothing new.
@@ -345,8 +367,14 @@ fn expand_once(s: &str, macros: &HashMap<String, String>) -> (String, bool) {
         i = next;
     }
     if !kept.is_empty() {
+        // An unknown macro around another (`` `file`n'' ``) holds its marker: put back from the outside in.
         let re = regex::Regex::new("\u{1}(\\d+)\u{2}").unwrap();
-        out = re.replace_all(&out, |c: &regex::Captures| kept[c[1].parse::<usize>().unwrap()].clone()).into_owned();
+        for _ in 0..=kept.len() {
+            if !out.contains('\u{1}') {
+                break;
+            }
+            out = re.replace_all(&out, |c: &regex::Captures| c[1].parse::<usize>().ok().and_then(|k| kept.get(k)).cloned().unwrap_or_default()).into_owned();
+        }
     }
     (out, partial)
 }
@@ -366,6 +394,21 @@ fn names_files(line: &str) -> bool {
         || (matches!(first, "graph" | "gr") && second == "export")
         || (first == "putexcel" && second == "set")
         || (first == "log" && second == "using")
+}
+
+/// The name a `program define name` (or `program name`) line defines.
+fn program_name(cmd: &str) -> Option<String> {
+    let ws: Vec<&str> = cmd.split(|c: char| c.is_whitespace() || c == ',').filter(|w| !w.is_empty()).collect();
+    if !is_abbrev(ws.first()?, "program", 3) {
+        return None;
+    }
+    let mut name = *ws.get(1)?;
+    if is_abbrev(name, "define", 1) {
+        name = ws.get(2)?;
+    } else if matches!(name, "drop" | "dir" | "list" | "di" | "l") {
+        return None;
+    }
+    Some(name.to_string())
 }
 
 /// The line closing the block that the line at `open` opens.
@@ -504,8 +547,9 @@ pub fn extract(src: &str) -> Vec<FileRef> {
 /// With `machine`, `c(username)`, `c(hostname)`, `c(os)` and `: env` are
 /// answered from this computer, so conditions on them can be decided.
 pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
-    let mut run = Run { machine, host: None, pwd: None, moved: false, out: Vec::new(), stack: Vec::new(), set: HashMap::new(), steps: 0, ran: HashSet::new(), undecided: 0, cut: false, entered: Vec::new() };
+    let mut run = Run { machine, host: None, pwd: None, moved: false, out: Vec::new(), stack: Vec::new(), set: HashMap::new(), steps: 0, ran: HashSet::new(), undecided: 0, cut: false, entered: Vec::new(), programs: HashMap::new(), called: HashSet::new(), no_ado: HashSet::new(), calls: HashSet::new() };
     run.file(Path::new(""), src, HashMap::new());
+    run.uncalled();
     run.out.into_iter().map(|(_, r)| r).collect()
 }
 
@@ -524,8 +568,9 @@ pub(crate) struct Ran {
 }
 
 pub(crate) fn run_project(path: &Path, src: &str, machine: Option<&super::Machine>, host: &dyn Host) -> Ran {
-    let mut run = Run { machine, host: Some(host), pwd: None, moved: false, out: Vec::new(), stack: Vec::new(), set: HashMap::new(), steps: 0, ran: HashSet::new(), undecided: 0, cut: false, entered: Vec::new() };
+    let mut run = Run { machine, host: Some(host), pwd: None, moved: false, out: Vec::new(), stack: Vec::new(), set: HashMap::new(), steps: 0, ran: HashSet::new(), undecided: 0, cut: false, entered: Vec::new(), programs: HashMap::new(), called: HashSet::new(), no_ado: HashSet::new(), calls: HashSet::new() };
     run.file(path, src, HashMap::new());
+    run.uncalled();
     Ran { refs: run.out, set: run.set, cut: run.cut, entered: run.entered }
 }
 
@@ -575,6 +620,14 @@ impl Run<'_> {
                 continue;
             }
             let head = cmd.split_whitespace().next().unwrap_or("");
+            // `program define name` ... `end`: kept, and run where it is called, its arguments known there.
+            if let Some(name) = program_name(cmd) {
+                let end_at = lines[i + 1..end.min(lines.len())].iter().position(|(_, t)| t.trim() == "end").map_or(end.min(lines.len()), |p| i + 1 + p);
+                let body = lines[i + 1..end_at].to_vec();
+                self.programs.insert(name, std::rc::Rc::new(Program { path: f.path.clone(), lines: body }));
+                i = end_at + 1;
+                continue;
+            }
             if !cmd.ends_with('{') {
                 if head == "else" {
                     // `else command` after a one-line `if`: may run.
@@ -601,7 +654,7 @@ impl Run<'_> {
                 let before = f.macros.get(&key).cloned();
                 // A loop whose body names no file, runs no do-file and sets no global finds the
                 // same on every pass: once is enough (a calibration over a grid of values).
-                let matters = lines[i + 1..close.min(lines.len())].iter().any(|(_, t)| names_files(t));
+                let matters = lines[i + 1..close.min(lines.len())].iter().any(|(_, t)| names_files(t) || self.is_program(t));
                 match values.filter(|_| matters) {
                     Some(vs) => {
                         for v in vs {
@@ -727,11 +780,19 @@ impl Run<'_> {
             };
             return;
         }
-        // Arguments of a program: unknown where it is defined.
+        // Arguments of a program: the words it was called with, `1', `2'..., where known.
         if first == "args" {
-            for a in rest {
-                f.macros.remove(&format!("`{a}"));
+            for (k, a) in rest.iter().enumerate() {
+                match f.macros.get(&format!("`{}", k + 1)).cloned() {
+                    Some(v) => f.macros.insert(format!("`{a}"), v),
+                    None => f.macros.remove(&format!("`{a}")),
+                };
             }
+            return;
+        }
+        // `syntax [using/] [, saving(string) ...]`: `using' and options from the call's `0'.
+        if first == "syntax" {
+            self.syntax(f, cmd);
             return;
         }
         // Temporary files live only while the do-file runs.
@@ -777,6 +838,8 @@ impl Run<'_> {
         ) {
             (before_comma(&rest[1..]).iter().take(1).cloned().collect(), Access::Write, None)
         } else {
+            // Not a command frds reads: perhaps a program the project defines.
+            self.call(f, first, cmd, uncertain);
             return;
         };
 
@@ -795,6 +858,116 @@ impl Run<'_> {
             if access == Access::Read && ext == Some("do") && !partial {
                 self.run_child(f, first == "include", &target, uncertain);
             }
+        }
+    }
+
+    /// Whether a line calls a program the do-files defined, or one the project has as an `.ado` file.
+    fn is_program(&mut self, line: &str) -> bool {
+        let cmd = strip_prefixes(line.trim().trim_start_matches('}').trim());
+        let first = cmd.split(|c: char| c.is_whitespace() || c == ',').next().unwrap_or("");
+        !first.is_empty() && (self.programs.contains_key(first) || self.find_ado(first).is_some())
+    }
+
+    fn find_ado(&mut self, name: &str) -> Option<(PathBuf, String)> {
+        if name.is_empty() || self.no_ado.contains(name) || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            return None;
+        }
+        // A project's own helper, not a package shipped in its folder (`estout.ado`, `regsave.ado`),
+        // whose workings are not the project's paths.
+        let found = self.host.and_then(|h| h.ado(name)).filter(|(_, src)| logical_lines(src).len() <= MOST_ADO_LINES);
+        if found.is_none() {
+            self.no_ado.insert(name.to_string());
+        }
+        found
+    }
+
+    /// A program called: its body run with the words it was called with. False if `first` is not one.
+    fn call(&mut self, f: &mut Frame, first: &str, cmd: &str, uncertain: bool) -> bool {
+        if !self.programs.contains_key(first) {
+            // A command the project defines in an `.ado` file: read it, defining its programs.
+            let Some((path, src)) = self.find_ado(first) else { return false };
+            if self.stack.iter().any(|s| super::same_path(s, &path)) {
+                return false;
+            }
+            self.no_ado.insert(first.to_string());
+            let globals: HashMap<String, String> = f.macros.iter().filter(|(k, _)| k.starts_with('$')).map(|(k, v)| (k.clone(), v.clone())).collect();
+            self.file(&path, &src, globals);
+            if !self.programs.contains_key(first) {
+                return false;
+            }
+        }
+        if self.stack.len() >= MOST_DEPTH {
+            return true;
+        }
+        let Some(program) = self.programs.get(first).cloned() else { return false };
+        self.called.insert(first.to_string());
+        // The words as the caller sees them: its locals are not the program's.
+        let args = expand(cmd[first.len()..].trim(), &f.macros).0;
+        let times = self.calls.iter().filter(|(n, _)| n == first).count();
+        if times >= MOST_CALLS || !self.calls.insert((first.to_string(), args.clone())) {
+            return true;
+        }
+        let mut frame = Frame { path: program.path.clone(), macros: f.macros.iter().filter(|(k, _)| k.starts_with('$') || k.starts_with("`c(")).map(|(k, v)| (k.clone(), v.clone())).collect(), temps: Vec::new() };
+        frame.macros.insert("`0".into(), args.clone());
+        for (k, w) in words(&args).iter().take_while(|w| *w != ",").enumerate() {
+            frame.macros.insert(format!("`{}", k + 1), unquote(w));
+        }
+        self.stack.push(program.path.clone());
+        self.lines(&mut frame, &program.lines, 0, program.lines.len(), uncertain);
+        self.stack.pop();
+        // Globals a program sets hold afterwards.
+        f.macros.retain(|k, _| !k.starts_with('$'));
+        f.macros.extend(frame.macros.into_iter().filter(|(k, _)| k.starts_with('$')));
+        true
+    }
+
+    /// `syntax`: the file after `using` (`using/` without its quotes) and options taking a value,
+    /// from what the program was called with.
+    fn syntax(&mut self, f: &mut Frame, spec: &str) {
+        let given = f.macros.get("`0").cloned();
+        let spec_l = spec.to_lowercase();
+        let (main, opts) = given.as_deref().map(|g| g.split_once(',').unwrap_or((g, ""))).unwrap_or(("", ""));
+        if spec_l.contains("using") {
+            let ws = words(main);
+            let v = ws.iter().position(|w| w == "using").and_then(|p| ws.get(p + 1)).map(|w| unquote(w));
+            match v.filter(|_| given.is_some()) {
+                Some(v) => f.macros.insert("`using".into(), v),
+                None => f.macros.remove("`using"),
+            };
+        }
+        if spec_l.contains("anything") {
+            match given.as_ref() {
+                Some(_) => f.macros.insert("`anything".into(), main.trim().to_string()),
+                None => f.macros.remove("`anything"),
+            };
+        }
+        // Options with a value: `saving(string)`, `Outfile(string asis)`.
+        static OPT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let opt = OPT.get_or_init(|| regex::Regex::new(r"\b([A-Za-z][A-Za-z0-9_]*)\((?:string|str|passthru)[^)]*\)").unwrap());
+        for c in opt.captures_iter(spec.split_once(',').map_or("", |(_, o)| o)) {
+            let name = c[1].to_lowercase();
+            let value = given.as_ref().and_then(|_| {
+                let re = regex::Regex::new(&format!(r"(?i)\b{}\(([^)]*)\)", regex::escape(&name))).ok()?;
+                re.captures(opts).map(|m| unquote(m[1].trim()))
+            });
+            match value {
+                Some(v) => f.macros.insert(format!("`{name}"), v),
+                None => f.macros.remove(&format!("`{name}")),
+            };
+        }
+    }
+
+    /// Programs defined and never called: run once, their arguments unknown, so what they read
+    /// and write is still listed.
+    fn uncalled(&mut self) {
+        let mut names: Vec<String> = self.programs.keys().filter(|n| !self.called.contains(*n)).cloned().collect();
+        names.sort();
+        for name in names {
+            let Some(program) = self.programs.get(&name).cloned() else { continue };
+            let mut frame = Frame { path: program.path.clone(), macros: HashMap::new(), temps: Vec::new() };
+            self.stack.push(program.path.clone());
+            self.lines(&mut frame, &program.lines, 0, program.lines.len(), false);
+            self.stack.pop();
         }
     }
 
@@ -979,5 +1152,58 @@ mod run_tests {
     fn a_list_naming_itself_ends() {
         let src = "foreach v in a b {\n local list `list' `v'\n}\nuse \"`list'\"\n";
         assert_eq!(extract(src).len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod program_tests {
+    use super::*;
+
+    #[test]
+    fn programs_run_where_they_are_called() {
+        let src = r#"
+program define clean_year
+    args year
+    use "raw/firms_`year'.dta", clear
+    save "clean/firms_`year'", replace
+end
+program define export_table
+    syntax using/ [, title(string)]
+    esttab m1 using "`using'", replace
+end
+program never_called
+    args f
+    use "`f'"
+end
+foreach y in 2001 2002 {
+    clean_year `y'
+}
+export_table using "tables/t1.tex", title("x")
+"#;
+        let got: Vec<(String, bool)> = extract(src).into_iter().map(|r| (r.target, r.partial)).collect();
+        assert_eq!(
+            got,
+            [
+                ("raw/firms_2001.dta".to_string(), false),
+                ("clean/firms_2001.dta".to_string(), false),
+                ("raw/firms_2002.dta".to_string(), false),
+                ("clean/firms_2002.dta".to_string(), false),
+                ("tables/t1.tex".to_string(), false),
+                ("`f'.dta".to_string(), true),
+            ]
+        );
+    }
+}
+
+#[cfg(test)]
+mod nested_tests {
+    use super::*;
+
+    #[test]
+    fn unknown_macros_inside_unknown_macros() {
+        let m = HashMap::new();
+        assert_eq!(expand("`file`n''.dta", &m), ("`file`n''.dta".to_string(), true));
+        let (t, p) = expand("$root/`a`b`c'''/x", &m);
+        assert!(p && !t.contains('\u{1}'), "{t:?}");
     }
 }

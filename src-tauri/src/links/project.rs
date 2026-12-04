@@ -40,6 +40,17 @@ impl<'a> Project<'a> {
         Project { root, files, read, texts: Default::default(), by_name: Default::default(), keys: Default::default() }
     }
 
+    /// The files by their lower-case name.
+    fn names(&self) -> &HashMap<String, Vec<usize>> {
+        self.by_name.get_or_init(|| {
+            let mut m: HashMap<String, Vec<usize>> = HashMap::new();
+            for (i, f) in self.files.iter().enumerate() {
+                m.entry(f.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default()).or_default().push(i);
+            }
+            m
+        })
+    }
+
     /// Whether a path is in the project's folder, judged by its text alone (so a path on another
     /// computer is never looked at, unless the project itself is there).
     fn inside(&self, p: &Path) -> bool {
@@ -70,6 +81,14 @@ impl super::stata::Host for Project<'_> {
         Some((path, src.to_string()))
     }
 
+    fn ado(&self, name: &str) -> Option<(PathBuf, String)> {
+        let key = format!("{}.ado", name.to_lowercase());
+        let by_name = self.names();
+        let path = by_name.get(&key).and_then(|ix| ix.first()).map(|&i| self.files[i].clone())?;
+        let src = self.text(&path)?;
+        Some((path, src.to_string()))
+    }
+
     fn list(&self, dir: &str, pattern: &str, dirs: bool, pwd: Option<&str>, from: &Path) -> Option<Vec<String>> {
         let r = FileRef { access: Access::Read, line: 0, target: if dir.is_empty() { ".".into() } else { dir.to_string() }, base: pwd.map(str::to_string), partial: false };
         let folder = candidates(&r, from, self.root).into_iter().find(|c| self.inside(c) && c.is_dir())?;
@@ -95,13 +114,7 @@ impl Project<'_> {
         if want.is_empty() {
             return None;
         }
-        let by_name = self.by_name.get_or_init(|| {
-            let mut m: HashMap<String, Vec<usize>> = HashMap::new();
-            for (i, f) in self.files.iter().enumerate() {
-                m.entry(f.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default()).or_default().push(i);
-            }
-            m
-        });
+        let by_name = self.names();
         let mut best: Option<(usize, &PathBuf)> = None;
         let mut named = 0;
         for f in by_name.get(&want[0]).into_iter().flatten().map(|&i| &self.files[i]) {

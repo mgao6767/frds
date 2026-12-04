@@ -724,6 +724,15 @@ pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
 /// The script's references, knowing its own path (for `__file__`) and the values of names it
 /// imports from the project's modules.
 pub(crate) fn extract_in(src: &str, machine: Option<&super::Machine>, file: Option<&std::path::Path>, imported: &HashMap<String, String>) -> Vec<FileRef> {
+    let mut known = imported.clone();
+    known.extend(argparse_defaults(src));
+    let mut out = extract_flat(src, machine, file, &known);
+    functions_at_calls(src, machine, file, &known, &mut out);
+    out
+}
+
+/// The script read top to bottom, as one run: what it names with the values its names hold there.
+fn extract_flat(src: &str, machine: Option<&super::Machine>, file: Option<&std::path::Path>, imported: &HashMap<String, String>) -> Vec<FileRef> {
     let src = super::strip_hash_comments(src);
     let mut env = Env::new(machine);
     env.vars.extend(imported.iter().map(|(k, v)| (k.clone(), v.clone())));
@@ -739,8 +748,15 @@ pub(crate) fn extract_in(src: &str, machine: Option<&super::Machine>, file: Opti
     assignments.reverse();
 
     let mut out = Vec::new();
+    // The script's own functions: `load(...)` calling one is not numpy's.
+    static DEF: OnceLock<Regex> = OnceLock::new();
+    let def = DEF.get_or_init(|| Regex::new(r"(?m)^[ 	]*(?:async[ 	]+)?def[ 	]+(\w+)").unwrap());
+    let own: std::collections::HashSet<&str> = def.captures_iter(&src).map(|c| c.get(1).unwrap().as_str()).collect();
     for m in call_re().captures_iter(&src) {
         let name = m.get(1).unwrap();
+        if own.contains(name.as_str()) && (name.start() == 0 || src.as_bytes()[name.start() - 1] != b'.') {
+            continue;
+        }
         while assignments.last().is_some_and(|(at, _, _)| *at < name.start()) {
             let (at, var, expr) = assignments.pop().unwrap();
             // Assignments in a branch that does not run here are left out;
@@ -1049,6 +1065,225 @@ mod open_tests {
                 (Access::Write, "notes.txt".to_string()),
                 (Access::Write, "out/log.txt".to_string()),
                 (Access::Read, "out/x.txt".to_string()),
+            ]
+        );
+    }
+}
+
+
+/// `parser.add_argument("--data", default="raw/x.csv")` read by `args = parser.parse_args()`:
+/// `args.data` holds its default when the script is run without it.
+fn argparse_defaults(src: &str) -> HashMap<String, String> {
+    static ADD: OnceLock<Regex> = OnceLock::new();
+    let add = ADD.get_or_init(|| Regex::new(r"\.add_argument\s*\(").unwrap());
+    static PARSED: OnceLock<Regex> = OnceLock::new();
+    let parsed = PARSED.get_or_init(|| Regex::new(r"(?m)^[ \t]*(\w+)\s*=\s*[\w.]*parse(?:_known)?_args\s*\(").unwrap());
+    let holders: Vec<String> = parsed.captures_iter(src).map(|c| c[1].to_string()).collect();
+    let env = Env::new(None);
+    let mut out = HashMap::new();
+    for m in add.find_iter(src) {
+        let Some(inner) = balanced(src, m.end() - 1) else { continue };
+        let args = split_args(inner);
+        let Some(default) = args.iter().find_map(|a| a.split_once('=').filter(|(k, _)| k.trim() == "default").map(|(_, v)| v.trim().to_string())) else { continue };
+        let Some((value, false)) = env.eval(&default) else { continue };
+        // dest=, else the long option's name, else the first.
+        let names: Vec<String> = args.iter().filter_map(|a| string_literal(a.trim()).map(|(s, _)| s)).collect();
+        let dest = args
+            .iter()
+            .find_map(|a| a.split_once('=').filter(|(k, _)| k.trim() == "dest").and_then(|(_, v)| string_literal(v.trim()).map(|(s, _)| s)))
+            .or_else(|| names.iter().find(|n| n.starts_with("--")).or(names.first()).map(|n| n.trim_start_matches('-').replace('-', "_")));
+        let Some(dest) = dest else { continue };
+        for h in &holders {
+            out.insert(format!("{h}.{dest}"), value.clone());
+        }
+    }
+    out
+}
+
+/// A function defined in the script: its name, parameters (with defaults), and its body's text
+/// and first line.
+struct Function {
+    name: String,
+    params: Vec<(String, Option<String>)>,
+    /// Whether it is a method, whose first parameter is the object it is called on.
+    method: bool,
+    def_line: u32,
+    body: String,
+    body_line: u32,
+}
+
+fn functions(src: &str) -> Vec<Function> {
+    static DEF: OnceLock<Regex> = OnceLock::new();
+    let def = DEF.get_or_init(|| Regex::new(r"(?m)^([ \t]*)(?:async[ \t]+)?def[ \t]+(\w+)[ \t]*\(").unwrap());
+    let mut out = Vec::new();
+    for c in def.captures_iter(src) {
+        let indent = c[1].len();
+        let open = c.get(0).unwrap().end() - 1;
+        let Some(sig) = balanced(src, open) else { continue };
+        let params: Vec<(String, Option<String>)> = split_args(sig)
+            .into_iter()
+            .filter(|p| !p.starts_with('*') && !p.is_empty() && p != "/")
+            .map(|p| {
+                let (head, default) = match p.split_once('=') {
+                    Some((h, d)) => (h.to_string(), Some(d.trim().to_string())),
+                    None => (p.clone(), None),
+                };
+                (head.split(':').next().unwrap_or("").trim().to_string(), default)
+            })
+            .collect();
+        // The body: the lines after the signature's colon, indented deeper than `def`.
+        let after = open + sig.len() + 2;
+        let Some(colon) = src[after..].find(':').map(|i| after + i) else { continue };
+        let Some(nl) = src[colon..].find('\n').map(|i| colon + i + 1) else { continue };
+        let mut end = nl;
+        for line in src[nl..].split_inclusive('\n') {
+            let t = line.trim();
+            if !t.is_empty() && line.len() - line.trim_start().len() <= indent {
+                break;
+            }
+            end += line.len();
+        }
+        let method = params.first().is_some_and(|p| p.0 == "self" || p.0 == "cls");
+        out.push(Function {
+            name: c[2].to_string(),
+            params,
+            method,
+            def_line: line_of(src, c.get(0).unwrap().start()),
+            body: src[nl..end].to_string(),
+            body_line: line_of(src, nl),
+        });
+    }
+    out
+}
+
+/// Calls of a function at most, each read through its body with the call's values.
+const MOST_CALLS: usize = 20;
+
+/// What a function reads and writes, read again for each place it is called with the values it
+/// is called with (`def load(path): return pd.read_csv(path)` and `load("raw/x.csv")`), or with
+/// its defaults; a path named in it is then known where it was not.
+fn functions_at_calls(src: &str, machine: Option<&super::Machine>, file: Option<&std::path::Path>, known: &HashMap<String, String>, out: &mut Vec<FileRef>) {
+    let clean = super::strip_hash_comments(src);
+    let fns = functions(&clean);
+    if fns.is_empty() {
+        return;
+    }
+    let mut base = module_vars(src, machine, file, known);
+    base.extend(known.iter().map(|(k, v)| (k.clone(), v.clone())));
+    let env = {
+        let mut e = Env::new(machine);
+        e.vars = base.clone();
+        if let Some(f) = file {
+            e.vars.insert("__file__".into(), f.to_string_lossy().replace('\\', "/"));
+        }
+        e
+    };
+    for func in &fns {
+        if func.params.is_empty() || !call_re().is_match(&func.body) {
+            continue;
+        }
+        let call = Regex::new(&format!(r"(?:^|[^A-Za-z0-9_])({})\s*\(", regex::escape(&func.name))).unwrap();
+        let mut bindings: Vec<HashMap<String, String>> = Vec::new();
+        for m in call.captures_iter(&clean).take(MOST_CALLS * 4) {
+            let at = m.get(1).unwrap().start();
+            if line_of(&clean, at) == func.def_line {
+                continue;
+            }
+            let Some(inner) = balanced(&clean, m.get(0).unwrap().end() - 1) else { continue };
+            let args = split_args(inner);
+            let mut bound: HashMap<String, String> = HashMap::new();
+            let positional: Vec<&String> = args.iter().filter(|a| !is_keyword_arg(a)).collect();
+            let skip = usize::from(func.method && clean[..at].ends_with('.'));
+            for (k, (name, default)) in func.params.iter().enumerate() {
+                let given = args
+                    .iter()
+                    .find_map(|a| a.split_once('=').filter(|(n, _)| is_keyword_arg(a) && n.trim() == name).map(|(_, v)| v.trim().to_string()))
+                    .or_else(|| k.checked_sub(skip).and_then(|i| positional.get(i)).map(|s| s.to_string()))
+                    .or_else(|| default.clone());
+                if let Some((v, false)) = given.as_deref().and_then(|g| env.eval(g)) {
+                    bound.insert(name.clone(), v);
+                }
+            }
+            if !bound.is_empty() && !bindings.contains(&bound) {
+                bindings.push(bound);
+            }
+            if bindings.len() >= MOST_CALLS {
+                break;
+            }
+        }
+        // Never called here (a library's function): its defaults, if any.
+        if bindings.is_empty() {
+            let d: HashMap<String, String> = func.params.iter().filter_map(|(n, d)| d.as_deref().and_then(|d| env.eval(d)).filter(|(_, p)| !p).map(|(v, _)| (n.clone(), v))).collect();
+            if !d.is_empty() {
+                bindings.push(d);
+            }
+        }
+        if bindings.is_empty() {
+            continue;
+        }
+        let lines = func.body_line..func.body_line + func.body.lines().count() as u32;
+        let mut found: Vec<FileRef> = Vec::new();
+        for b in bindings {
+            let mut vars = base.clone();
+            vars.extend(b);
+            for mut r in extract_flat(&func.body, machine, file, &vars) {
+                r.line += func.body_line - 1;
+                found.push(r);
+            }
+        }
+        // In the body, a reference known at some call replaces what was not known there.
+        let solved: std::collections::HashSet<u32> = found.iter().filter(|r| !r.partial).map(|r| r.line).collect();
+        out.retain(|r| !(lines.contains(&r.line) && (solved.contains(&r.line) || r.partial)));
+        for r in found {
+            if (!r.partial || !solved.contains(&r.line)) && !out.iter().any(|o| o.line == r.line && o.target == r.target && o.access == r.access) {
+                out.push(r);
+            }
+        }
+    }
+    out.sort_by_key(|r| r.line);
+}
+
+#[cfg(test)]
+mod function_tests {
+    use super::*;
+
+    #[test]
+    fn functions_read_at_their_calls() {
+        let src = r#"
+import argparse
+from pathlib import Path
+DATA = Path("data")
+
+def load(name, folder=DATA):
+    return pd.read_csv(folder / f"{name}.csv")
+
+def save(df, path):
+    df.to_parquet(path)
+
+class Store:
+    def read(self, table):
+        return pd.read_parquet(f"warehouse/{table}.parquet")
+
+msf = load("msf")
+ff = load("ff5", folder=Path("other"))
+save(msf, "clean/msf.parquet")
+Store().read("funda")
+
+p = argparse.ArgumentParser()
+p.add_argument("--out-dir", default="results")
+args = p.parse_args()
+pd.DataFrame().to_csv(f"{args.out_dir}/summary.csv")
+"#;
+        let mut got: Vec<(Access, String, bool)> = extract(src).into_iter().map(|r| (r.access, r.target, r.partial)).collect();
+        got.sort_by(|a, b| a.1.cmp(&b.1));
+        assert_eq!(
+            got,
+            [
+                (Access::Write, "clean/msf.parquet".to_string(), false),
+                (Access::Read, "data/msf.csv".to_string(), false),
+                (Access::Read, "other/ff5.csv".to_string(), false),
+                (Access::Write, "results/summary.csv".to_string(), false),
+                (Access::Read, "warehouse/funda.parquet".to_string(), false),
             ]
         );
     }

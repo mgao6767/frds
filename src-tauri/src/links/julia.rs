@@ -29,6 +29,8 @@ const RULES: &[(&str, Access, usize)] = &[
     ("writedlm", Write, 0),
     ("savefig", Write, 0),
     ("save", Write, 0),
+    ("include", Read, 0),
+    ("cd", Read, 0),
 ];
 
 const PATH_KEYWORDS: &[&str] = &["file", "path", "filename"];
@@ -111,5 +113,16 @@ savefig("figures/f1.pdf")
                 (Write, 8, "figures/f1.pdf".to_string()),
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod cd_tests {
+    use super::*;
+
+    #[test]
+    fn cd_moves_later_paths() {
+        let r = extract("cd(\"C:/proj\")\ninclude(\"setup.jl\")\ndf = CSV.read(\"raw/a.csv\", DataFrame)\n");
+        assert_eq!(r.iter().map(|r| (r.target.as_str(), r.base.as_deref())).collect::<Vec<_>>(), [("setup.jl", Some("C:/proj")), ("raw/a.csv", Some("C:/proj"))]);
     }
 }
