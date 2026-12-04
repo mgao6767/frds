@@ -189,7 +189,7 @@ fn re(s: &str) -> Regex {
 }
 
 static ID_NAME: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?i)^(permno|permco|gvkey|cusip[0-9]*|ncusip|ticker|tic|cik|isin|sedol|ric|iid|lpermno|lpermco|id|.*_id|.*id|firm|firmid|company|conm|code|respondent|resp|caseid|case|household|hhid|pid|person|subject|patient|account|customer|store|county|fips|zip|zipcode)$")
+    re(r"(?i)^(permno|permco|gvkey|cusip[0-9]*|ncusip|ticker|tic|cik|isin|sedol|ric|iid|lpermno|lpermco|.*fundno|.*portno|id|.*_id|.*id|firm|firmid|company|conm|code|respondent|resp|caseid|case|household|hhid|pid|person|subject|patient|account|customer|store|county|fips|zip|zipcode)$")
 });
 static CODE_NAME: LazyLock<Regex> = LazyLock::new(|| {
     re(r"(?i)^(sic[A-Za-z0-9_]*|naics[A-Za-z0-9_]*|exchcd|shrcd|siccd|hsiccd|exch[A-Za-z0-9_]*|state|country|industry|sector|region|currency|gender|sex|race|educ[A-Za-z0-9_]*|status|type|class|grade|rating)$")
@@ -200,7 +200,8 @@ static COUNT_NAME: LazyLock<Regex> =
     LazyLock::new(|| re(r"(?i)(count|depth|num|number|nobs|qty|quantity|contrib|dealers|members|employees|children|kids|visits|times|days|years|n$|^n_)"));
 static AMOUNT_NAME: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)(amount|value|price|size|sales|assets|income|cap|vol)"));
 static DATE_TYPE: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^(DATE|TIMESTAMP.*)$"));
-static ENTITY_NAME: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^(permno|gvkey|permco|cusip|ticker|cik|isin|firm|firmid|company|id|.*_id)$"));
+static PANEL_ID: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^(permno|gvkey|.*fundno)$"));
+static ENTITY_NAME: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^(permno|gvkey|permco|cusip|ticker|cik|isin|.*fundno|firm|firmid|company|id|.*_id)$"));
 
 /// Values that stand for "missing" in many surveys and older datasets.
 pub const SENTINELS: [f64; 19] =
@@ -393,7 +394,8 @@ pub fn as_codes(c: &Column) -> Vec<f64> {
 
 /// A panel's entity column among `candidates`: one whose values repeat, each
 /// on several rows but on fewer than half of them, preferring a name such as
-/// permno or gvkey. None when none fits.
+/// permno or gvkey, and one missing in fewer rows (a firm's gvkey over its
+/// CIK, which many firms lack). None when none fits.
 pub fn guess_group(candidates: &[(String, Vec<f64>)]) -> Option<String> {
     let mut best: Option<(String, f64)> = None;
     for (name, keys) in candidates {
@@ -404,7 +406,7 @@ pub fn guess_group(candidates: &[(String, Vec<f64>)]) -> Option<String> {
             }
         }
         let distinct = counts.len();
-        let rows = keys.len();
+        let rows = keys.iter().filter(|k| !k.is_nan()).count();
         if distinct < 2 || distinct as f64 > rows as f64 / 3.0 {
             continue;
         }
@@ -413,6 +415,11 @@ pub fn guess_group(candidates: &[(String, Vec<f64>)]) -> Option<String> {
         if ENTITY_NAME.is_match(name) {
             points += 2.0;
         }
+        // The identifiers a database keys its panels by, over others it carries (a CIK, a ticker).
+        if PANEL_ID.is_match(name) {
+            points += 0.5;
+        }
+        points *= rows as f64 / keys.len().max(1) as f64;
         if best.as_ref().is_none_or(|(_, b)| points > *b) {
             best = Some((name.clone(), points));
         }
@@ -426,14 +433,45 @@ pub fn shape_of(columns: &[Column], planned: &[Planned], n: usize) -> Shape {
     let role: HashMap<&str, Role> = planned.iter().map(|p| (p.name.as_str(), p.role)).collect();
     let codes = planned.iter().filter(|p| p.role == Role::Code).count();
 
-    // Time: a date column, else a year-like or named one; the one with most distinct values.
-    let mut times: Vec<&Planned> = planned.iter().filter(|p| p.role == Role::Time).collect();
-    times.sort_by(|a, b| b.distinct.cmp(&a.distinct));
-    let time = times.first().map(|p| p.name.clone());
-
     // Entity: an identifier whose values repeat on several rows each.
     let ids: Vec<&Planned> = planned.iter().filter(|p| p.role == Role::Id).collect();
     let mut entity = guess_group(&ids.iter().map(|p| (p.name.clone(), as_codes(by[p.name.as_str()]))).collect::<Vec<_>>());
+
+    // Time: of the dates (or years, or columns named as times), the one each row is at. A file
+    // may have several: a month's end beside the month before it and the day of its last trade,
+    // or the month of a forecast beside the dates the forecast period ends and was announced.
+    // The time of a row is seldom missing, and with the entity it picks out rows best; then a
+    // date over a number standing for one; then the first in the file, where a file puts the date
+    // a row is of before others it carries (a month's end before the day of its last trade, the
+    // day an option is priced before the day it expires).
+    let mut times: Vec<&Planned> = planned.iter().filter(|p| p.role == Role::Time).collect();
+    if times.len() > 1 {
+        let rows = sample(n, 20_000);
+        let missing = |p: &Planned| {
+            let c = by[p.name.as_str()];
+            let gone = rows.iter().filter(|&&i| match &c.values {
+                Values::Numbers(v) => v[i].is_nan(),
+                Values::Codes(v) => v[i] == MISSING,
+                Values::Texts(t) => t[i].is_none(),
+            });
+            gone.count() as f64 > rows.len() as f64 * 0.01
+        };
+        let repeats = |p: &Planned| match &entity {
+            Some(e) => repeated_rows(&[by[e.as_str()], by[p.name.as_str()]], n),
+            None => repeated_rows(&[by[p.name.as_str()]], n),
+        };
+        let scored: Vec<(bool, usize, &Planned)> = times.iter().map(|p| (missing(p), repeats(p), *p)).collect();
+        // Repeats a few apart are as good: where most rows repeat anyway (a firm-year in several
+        // formats), a year beside its date differs by a few rows only.
+        let complete = scored.iter().any(|s| !s.0);
+        let least = scored.iter().filter(|s| !complete || !s.0).map(|s| s.1).min().unwrap_or(0);
+        let close = least + (n / 100).max(least / 20);
+        // Planned in the file's column order: the first of equals stays first.
+        let mut ranked: Vec<(bool, bool, bool, &Planned)> = scored.iter().map(|&(gone, rep, p)| (gone, rep > close, p.because != "type", p)).collect();
+        ranked.sort_by_key(|s| (s.0, s.1, s.2));
+        times = ranked.into_iter().map(|s| s.3).collect();
+    }
+    let time = times.first().map(|p| p.name.clone());
     // Rows at times with no identifier (trades by symbol, visits by site): a category of
     // many values, each on many rows, stands for the entity.
     // Only where no column identifies anything: a survey's respondents by number are not grouped by occupation.
@@ -552,7 +590,9 @@ pub fn shape_of(columns: &[Column], planned: &[Planned], n: usize) -> Shape {
         if let Some(e) = &entity {
             let ec = as_codes(by[e.as_str()]);
             let mut by_e: IndexMap<u64, Vec<f64>> = IndexMap::new();
-            for i in sample(n, 200_000) {
+            // Every row read: a gap is between an entity's successive times, which rows taken a few
+            // apart would skip (daily prices would step by the week, monthly ones irregularly).
+            for i in 0..n {
                 if !t[i].is_finite() || ec[i].is_nan() {
                     continue;
                 }

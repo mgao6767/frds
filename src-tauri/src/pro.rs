@@ -129,8 +129,10 @@ pub fn estimate(engine: &Engine, path: &Path, off: &[String]) -> Result<Estimate
     let rows = info.row_count;
     let budget = limit("BUDGET", BUDGET);
     let sample_rows = rows.min(budget / cost).max(1);
-    let probe = rows.clamp(1, 20_000);
-    let small = probe.min(2_000);
+    // Reads cost by the block, not the row: two reads a few rows apart can differ by a whole block,
+    // so the second is of more rows, as many as a few million values (and a tenth of that first).
+    let probe = rows.min((4_000_000 / cost).clamp(20_000, 200_000)).max(1);
+    let small = (probe / 10).max(1);
     engine.read_columns(path, &names, 0, small, false)?;
     // Two reads timed: what a row costs is their difference over the rows between them,
     // and what any read costs to start is counted once, not spread over the few rows read.
@@ -558,7 +560,7 @@ mod tests {
                     }
                 }
                 "whole" => {
-                    println!("{:>6.1}s every row checked ({:.1}s), together {}, split {}", t.elapsed().as_secs_f64(), v["seconds"].as_f64().unwrap_or(0.0), v["together"], v["split"]);
+                    println!("{:>6.1}s every row checked ({:.1}s), {} rows, together {}, split {}", t.elapsed().as_secs_f64(), v["seconds"].as_f64().unwrap_or(0.0), v["shape"]["rows"], v["together"], v["split"]);
                     println!("   series with findings: {}", v["analysis"]["byGroup"].as_array().map_or(0, |a| a.len()));
                     println!("   whole file: {} entities, {} periods, balanced {}, grouping {}", v["shape"]["entities"], v["shape"]["periods"], v["shape"]["balanced"], v["analysis"]["grouping"]);
                     for i in v["analysis"]["issues"].as_array().unwrap() {

@@ -351,8 +351,10 @@ mod sas7bdat {
         Ok(if v == 0 && u64 { if r.little { u32::from_le_bytes(raw[4..8].try_into().unwrap()) } else { u32::from_be_bytes(raw[..4].try_into().unwrap()) } } else { v })
     }
 
-    fn is_meta(t: u16) -> bool {
-        matches!(t & 0x0F00, 0x0000) && t != 0x9000_u16 || t == 0x4000
+    /// A page of subheaders (0x0000, 0x4000). Pages with a bit of 0x9000 set (0x8000, 0x9000) are
+    /// skipped, as ReadStat does: what pointers they hold are left over, and read as rows they are garbage.
+    pub(super) fn is_meta(t: u16) -> bool {
+        t & 0x0F00 == 0 && t & 0x9000 == 0
     }
 
     fn is_mix(t: u16) -> bool {
@@ -1189,6 +1191,13 @@ mod tests {
             }
             std::fs::write(path.with_extension("frds.tsv"), out).unwrap();
             println!("{path:?}: {n} rows");
+        }
+    }
+
+    #[test]
+    fn pages_flagged_0x8000_or_0x9000_are_not_subheaders() {
+        for (t, meta) in [(0x0000, true), (0x4000, true), (0x8000, false), (0x9000, false), (0x0100, false), (0x0200, false)] {
+            assert_eq!(sas7bdat::is_meta(t), meta, "{t:#06x}");
         }
     }
 
