@@ -33,6 +33,19 @@ pub(crate) async fn git_show_text(state: AppState<'_>, path: PathBuf, rev: Strin
         let bytes = git::blob(&repo, &rel, &rev)?;
         let most = 512 * 1024;
         let truncated = bytes.len() > most;
+        // A notebook is shown as its code, as files are.
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ipynb")) {
+            let mut code = links::notebook_code(&String::from_utf8_lossy(&bytes));
+            let truncated = code.len() > most;
+            if truncated {
+                let mut end = most;
+                while !code.is_char_boundary(end) {
+                    end -= 1;
+                }
+                code.truncate(end);
+            }
+            return Ok(TextPreview { text: code, truncated });
+        }
         let (text, _) = frds_pro_compare::decode(&bytes[..bytes.len().min(most)]);
         Ok(TextPreview { text, truncated })
     })

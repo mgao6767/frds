@@ -25,6 +25,8 @@ use crate::error::{Error, Result};
 
 /// A version read at most.
 const MOST_BYTES: u64 = 64 * 1024 * 1024;
+/// The largest untracked file read to tell whether it is a renamed one.
+const RENAME_BYTES: u64 = 8 * 1024 * 1024;
 /// How long one page of history may take.
 const HISTORY_BUDGET: Duration = Duration::from_secs(2);
 /// How long a status is good for.
@@ -74,12 +76,13 @@ pub struct Repo {
 impl Repo {
     /// A path inside the work tree, relative to it with `/`; None outside it.
     pub fn rel(&self, path: &Path) -> Option<String> {
-        let (w, p) = (key(&self.work), path.to_string_lossy().replace('\\', "/"));
-        let lower = p.to_lowercase();
-        if lower == w {
-            return Some(String::new());
+        // Part by part, so a letter whose lower case is longer (İ) cannot shift where the rest starts.
+        let parts = |p: &Path| p.to_string_lossy().replace('\\', "/").split('/').filter(|x| !x.is_empty()).map(str::to_string).collect::<Vec<_>>();
+        let (w, p) = (parts(&self.work), parts(path));
+        if p.len() < w.len() || !w.iter().zip(&p).all(|(a, b)| a.to_lowercase() == b.to_lowercase()) {
+            return None;
         }
-        lower.starts_with(&format!("{w}/")).then(|| p[w.len() + 1..].to_string())
+        Some(p[w.len()..].join("/"))
     }
 
     fn full(&self, rel: &str) -> PathBuf {
@@ -108,7 +111,9 @@ impl Repos {
             }
         };
         let ts = self.open.lock().unwrap().get(&work)?.clone();
-        let repo = ts.to_thread_local();
+        let mut repo = ts.to_thread_local();
+        // Trees and commits read again and again (a history walk) come from memory.
+        repo.object_cache_size_if_unset(16 * 1024 * 1024);
         Some(Repo { work: repo.workdir()?.to_path_buf(), repo })
     }
 
@@ -116,6 +121,11 @@ impl Repos {
         let ts = open(dir)?;
         let work = ts.work_dir()?.to_path_buf();
         let wk = key(&work);
+        // A repository whose own records are only in the cloud is left alone: reading them would download them.
+        let git_dir = ts.git_dir().to_path_buf();
+        if cloud_only(&git_dir.join("HEAD")) || cloud_only(&git_dir.join("index")) {
+            return None;
+        }
         // Above the project folder this is in, the repository must track files under that folder.
         if let Some(f) = folders.iter().map(|f| key(Path::new(f))).find(|f| under(&key(dir), f)) {
             if under(&f, &wk) && f != wk {
@@ -132,19 +142,33 @@ impl Repos {
         Some(wk)
     }
 
-    /// The repositories of the project's folders, each once.
-    pub fn of_project(&self, folders: &[String]) -> Vec<Repo> {
+    /// The repositories of the project: its folders' and those inside them
+    /// (a paper's Overleaf clone in `paper/`), found from where its files are; each once.
+    pub fn of_project(&self, folders: &[String], files: &[String]) -> Vec<Repo> {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
-        for f in folders {
-            if let Some(r) = self.for_path(Path::new(f), folders) {
+        let mut dirs: Vec<PathBuf> = folders.iter().map(PathBuf::from).collect();
+        let mut seen_dirs = HashSet::new();
+        for f in files {
+            if let Some(d) = Path::new(f).parent() {
+                if seen_dirs.insert(key(d)) {
+                    dirs.push(d.to_path_buf());
+                }
+            }
+        }
+        for d in dirs {
+            if let Some(r) = self.for_path(&d, folders) {
                 if seen.insert(key(&r.work)) {
                     out.push(r);
                 }
             }
         }
-        // Repositories inside a project folder that is not itself in one.
         out
+    }
+
+    /// Whether a file's own repository (the innermost one it is in) is this one.
+    fn owns(&self, repo: &Repo, path: &Path, folders: &[String]) -> bool {
+        self.for_path(path, folders).is_some_and(|r| key(&r.work) == key(&repo.work))
     }
 
     /// Forget what was found, so a new `git init` or a removed repository is seen.
@@ -258,18 +282,28 @@ pub fn history(repo: &Repo, rel: &str, after: Option<&str>, limit: usize) -> Res
     let until = Instant::now() + HISTORY_BUDGET;
     let mut out = Vec::new();
     let walk = r.rev_walk([start]).first_parent_only().all().map_err(err)?;
+    // The parent's entry, worked out for one commit, is the next commit's own.
+    // (Once the walk goes on under an older name after a rename, it is worked out again.)
+    let mut known: Option<(ObjectId, String, Option<ObjectId>)> = None;
     for info in walk {
         let id = info.map_err(err)?.id;
         if out.len() >= limit || Instant::now() > until {
             return Ok(History { commits: out, next: Some(format!("{id}:{path}")) });
         }
         let c = r.find_commit(id).map_err(err)?;
-        let Some(here) = entry(r, id, &path)? else { break };
+        let here = match known.take() {
+            Some((k, p, e)) if k == id && p == path => e,
+            _ => entry(r, id, &path)?,
+        };
+        let Some(here) = here else { break };
         let parent = c.parent_ids().next().map(|p| p.detach());
         let there = match parent {
             Some(p) => entry(r, p, &path)?,
             None => None,
         };
+        if let Some(p) = parent {
+            known = Some((p, path.clone(), there));
+        }
         if there == Some(here) {
             continue;
         }
@@ -318,9 +352,9 @@ pub struct RepoRefs {
     pub refs: Refs,
 }
 
-pub fn project_refs(repos: &Repos, folders: &[String]) -> Vec<RepoRefs> {
+pub fn project_refs(repos: &Repos, folders: &[String], files: &[String]) -> Vec<RepoRefs> {
     repos
-        .of_project(folders)
+        .of_project(folders, files)
         .into_iter()
         .filter_map(|r| {
             let refs = refs(&r).ok()?;
@@ -403,15 +437,15 @@ pub fn status(repos: &Repos, folders: &[String], files: &[String]) -> Arc<HashMa
     }
     let mut out = HashMap::new();
     let scope: Vec<String> = folders.iter().map(|f| key(Path::new(f))).collect();
-    for repo in repos.of_project(folders) {
-        let _ = repo_status(&repo, &scope, files, &mut out);
+    for repo in repos.of_project(folders, files) {
+        let _ = repo_status(repos, &repo, folders, &scope, files, &mut out);
     }
     let m = Arc::new(out);
     *repos.status.lock().unwrap() = Some((Instant::now(), stamp, m.clone()));
     m
 }
 
-fn repo_status(repo: &Repo, scope: &[String], files: &[String], out: &mut HashMap<String, Status>) -> Result<()> {
+fn repo_status(repos: &Repos, repo: &Repo, folders: &[String], scope: &[String], files: &[String], out: &mut HashMap<String, Status>) -> Result<()> {
     let r = &repo.repo;
     let index = r.index_or_empty().map_err(err)?;
     let head = match r.head_id() {
@@ -450,6 +484,10 @@ fn repo_status(repo: &Repo, scope: &[String], files: &[String], out: &mut HashMa
             continue;
         }
         let Some(rel) = repo.rel(Path::new(f)) else { continue };
+        // A file of a repository inside this one is that repository's to tell.
+        if !repos.owns(repo, Path::new(f), folders) {
+            continue;
+        }
         let ignored = excludes.at_path(&rel, Some(gix::index::entry::Mode::FILE)).map(|p| p.is_excluded()).unwrap_or(false);
         if !ignored {
             out.insert(fk, Status::Untracked);
@@ -496,6 +534,13 @@ pub fn line_changes(repo: &Repo, path: &Path) -> Vec<LineChange> {
     if same_text(&old, &new) {
         return Vec::new();
     }
+    // A notebook is shown as its code, so its lines are those of its code.
+    let (old, new) = if rel.to_lowercase().ends_with(".ipynb") {
+        let code = |b: &[u8]| crate::links::notebook_code(&String::from_utf8_lossy(b)).into_bytes();
+        (code(&old), code(&new))
+    } else {
+        (old, new)
+    };
     let (a, b) = (lines(&old), lines(&new));
     let ops = similar::capture_diff_slices_deadline(similar::Algorithm::Myers, &a, &b, Some(Instant::now() + Duration::from_secs(1)));
     let mut out = Vec::new();
@@ -503,7 +548,11 @@ pub fn line_changes(repo: &Repo, path: &Path) -> Vec<LineChange> {
         match op {
             similar::DiffOp::Equal { .. } => {}
             similar::DiffOp::Insert { new_index, new_len, .. } => out.push(LineChange { kind: LineKind::Added, from: new_index + 1, to: new_index + 1 + new_len }),
-            similar::DiffOp::Delete { new_index, .. } => out.push(LineChange { kind: LineKind::Deleted, from: new_index + 1, to: new_index + 1 }),
+            // Lines deleted at the end are marked on the last line.
+            similar::DiffOp::Delete { new_index, .. } => {
+                let at = (new_index + 1).min(b.len().max(1));
+                out.push(LineChange { kind: LineKind::Deleted, from: at, to: at })
+            }
             similar::DiffOp::Replace { new_index, new_len, .. } => out.push(LineChange { kind: LineKind::Changed, from: new_index + 1, to: new_index + 1 + new_len }),
         }
     }
@@ -573,7 +622,7 @@ pub struct Change {
 
 /// The files of the project's folders that differ between a commit and now:
 /// added (untracked ones too, not ignored ones), modified, deleted, renamed.
-pub fn changes_since(repo: &Repo, rev: &str, folders: &[String], files: &[String]) -> Result<Vec<Change>> {
+pub fn changes_since(repos: &Repos, repo: &Repo, rev: &str, folders: &[String], files: &[String]) -> Result<Vec<Change>> {
     let r = &repo.repo;
     let scope: Vec<String> = folders.iter().map(|f| key(Path::new(f))).collect();
     let in_scope = |rel: &str| scope.iter().any(|f| under(&key(&repo.full(rel)), f));
@@ -581,6 +630,7 @@ pub fn changes_since(repo: &Repo, rev: &str, folders: &[String], files: &[String
     let index = r.index_or_empty().map_err(err)?;
     // Each tracked file now: its id when it is as the index records, else its bytes.
     let mut now: HashMap<String, Option<Vec<u8>>> = HashMap::new();
+    let mut untracked: HashSet<String> = HashSet::new();
     let mut ids: HashMap<String, ObjectId> = HashMap::new();
     for e in index.entries() {
         if e.stage_raw() != 0 || !(e.mode == gix::index::entry::Mode::FILE || e.mode == gix::index::entry::Mode::FILE_EXECUTABLE) {
@@ -607,12 +657,12 @@ pub fn changes_since(repo: &Repo, rev: &str, folders: &[String], files: &[String
         if now.contains_key(&rel) || index.entry_by_path(rel.as_bytes().as_bstr()).is_some() || !in_scope(&rel) {
             continue;
         }
-        if excludes.at_path(&rel, Some(gix::index::entry::Mode::FILE)).map(|p| p.is_excluded()).unwrap_or(false) || cloud_only(Path::new(f)) {
+        if excludes.at_path(&rel, Some(gix::index::entry::Mode::FILE)).map(|p| p.is_excluded()).unwrap_or(false) || !repos.owns(repo, Path::new(f), folders) {
             continue;
         }
-        if let Ok(b) = std::fs::read(f) {
-            now.insert(rel, Some(b));
-        }
+        // Not read now: an untracked file is added whatever it holds; its bytes are read only to pair a rename.
+        untracked.insert(rel.clone());
+        now.insert(rel, None);
     }
     let differs = |rel: &str, id: &ObjectId| -> bool {
         match (ids.get(rel), now.get(rel)) {
@@ -632,6 +682,12 @@ pub fn changes_since(repo: &Repo, rev: &str, folders: &[String], files: &[String
     // Renames: a deleted file's content added under another name, the same or mostly the same.
     if added.len() * deleted.len() <= 10_000 {
         let bytes_now = |p: &str| -> Option<Vec<u8>> {
+            if untracked.contains(p) {
+                // Read only when it could be a rename: a file of the device, not too large.
+                let full = repo.full(p);
+                let small = std::fs::metadata(&full).is_ok_and(|m| m.len() <= RENAME_BYTES);
+                return (small && !cloud_only(&full)).then(|| std::fs::read(&full).ok()).flatten();
+            }
             match now.get(p)? {
                 Some(b) => Some(b.clone()),
                 None => r.find_blob(*ids.get(p)?).ok().map(|b| b.data.clone()),
@@ -896,7 +952,7 @@ pub(crate) mod tests {
         let before = f.snapshot();
         let repos = Repos::default();
         let repo = repos.for_path(&f.path("keep.do"), &f.folders()).unwrap();
-        let got: Vec<(String, ChangeKind, Option<String>)> = changes_since(&repo, "submitted", &f.folders(), &f.files())
+        let got: Vec<(String, ChangeKind, Option<String>)> = changes_since(&repos, &repo, "submitted", &f.folders(), &f.files())
             .unwrap()
             .into_iter()
             .map(|c| (Path::new(&c.path).file_name().unwrap().to_string_lossy().into_owned(), c.kind, c.from.map(|p| Path::new(&p).file_name().unwrap().to_string_lossy().into_owned())))
@@ -914,6 +970,138 @@ pub(crate) mod tests {
         assert_eq!(r.tags.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["submitted"]);
         assert_eq!(r.recent.len(), 1);
         assert_eq!(before, f.snapshot(), "nothing under .git changed");
+    }
+
+    #[test]
+    fn repositories_inside_the_project() {
+        let Some(outer) = Fixture::new("outer") else { return };
+        outer.write("code/a.do", b"x
+");
+        outer.commit("outer c1");
+        outer.git(&["tag", "t1"]);
+        // A paper's own repository inside the project (an Overleaf clone), not a submodule.
+        let paper = outer.path("paper");
+        std::fs::create_dir_all(&paper).unwrap();
+        let g = |args: &[&str]| {
+            let out = Command::new("git").args(args).current_dir(&paper).output().unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        };
+        g(&["init", "-q", "-b", "main"]);
+        g(&["config", "user.name", "T"]);
+        g(&["config", "user.email", "t@e"]);
+        outer.write("paper/main.tex", b"Intro.
+");
+        g(&["add", "-A"]);
+        g(&["commit", "-q", "-m", "paper c1"]);
+        outer.write("paper/main.tex", b"Intro, revised.
+");
+        // A large untracked data file, which "changes since" must not read.
+        std::fs::write(outer.path("code/big.dta"), vec![0u8; (RENAME_BYTES + 1) as usize]).unwrap();
+        let repos = Repos::default();
+        let s = status(&repos, &outer.folders(), &outer.files());
+        assert_eq!(s.get(&key(&outer.path("paper/main.tex"))).copied(), Some(Status::Modified), "the paper's own repository tells");
+        assert_eq!(s.get(&key(&outer.path("code/big.dta"))).copied(), Some(Status::Untracked));
+        let repo = repos.for_path(&outer.path("code/a.do"), &outer.folders()).unwrap();
+        let changes = changes_since(&repos, &repo, "t1", &outer.folders(), &outer.files()).unwrap();
+        let names: Vec<String> = changes.iter().map(|c| Path::new(&c.path).file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["big.dta"], "the paper's files are its own repository's");
+        // A project that is not a repository, holding one.
+        let repos = Repos::default();
+        let only_paper = vec![outer.path("paper").parent().unwrap().to_string_lossy().into_owned()];
+        assert_eq!(repos.of_project(&only_paper, &outer.files()).len(), 2);
+        assert_eq!(project_refs(&repos, &only_paper, &outer.files()).len(), 2);
+    }
+
+    #[test]
+    fn notebooks_and_trailing_deletions() {
+        let Some(f) = Fixture::new("nb") else { return };
+        let nb = |code: &str| format!(r#"{{"cells":[{{"cell_type":"code","source":["{code}"]}}],"metadata":{{}},"nbformat":4,"nbformat_minor":5}}"#).into_bytes();
+        f.write("a.ipynb", &nb("x = 1"));
+        f.write("b.do", b"one
+two
+three
+");
+        f.commit("c1");
+        f.write("a.ipynb", &nb("x = 2"));
+        f.write("b.do", b"one
+");
+        let repos = Repos::default();
+        let repo = repos.for_path(&f.path("a.ipynb"), &f.folders()).unwrap();
+        let marks = line_changes(&repo, &f.path("a.ipynb"));
+        let code = crate::links::notebook_code(&String::from_utf8_lossy(&nb("x = 2")));
+        let line = code.lines().position(|l| l.contains("x = 2")).unwrap() + 1;
+        assert_eq!(marks, [LineChange { kind: LineKind::Changed, from: line, to: line + 1 }], "marked on the code's line");
+        assert_eq!(line_changes(&repo, &f.path("b.do")), [LineChange { kind: LineKind::Deleted, from: 1, to: 1 }], "deleted at the end: on the last line");
+    }
+
+    #[test]
+    fn rel_part_by_part() {
+        let Some(f) = Fixture::new("rel") else { return };
+        let r = Repo { work: PathBuf::from("C:/Proj/İstanbul"), repo: gix::open(&f.dir).unwrap() };
+        assert_eq!(r.rel(Path::new(r"c:\proj\i̇stanbul\Code\a.do")).as_deref(), Some("Code/a.do"));
+        assert_eq!(r.rel(Path::new("C:/Proj/İstanbul/Code/a.do")).as_deref(), Some("Code/a.do"));
+        assert_eq!(r.rel(Path::new("C:/Other/a.do")), None);
+    }
+
+    /// A real repository, read only (`FRDS_GIT_REAL=<work tree>`): timings, and nothing under `.git` changed in size or time.
+    #[test]
+    #[ignore]
+    fn real_repository_read_only() {
+        let Ok(root) = std::env::var("FRDS_GIT_REAL") else { return };
+        let root = PathBuf::from(root);
+        let stamp = || {
+            let mut out = BTreeMap::new();
+            fn walk(d: &Path, out: &mut BTreeMap<String, (u64, std::time::SystemTime)>) {
+                for e in std::fs::read_dir(d).unwrap().flatten() {
+                    let m = e.metadata().unwrap();
+                    if m.is_dir() {
+                        walk(&e.path(), out);
+                    } else {
+                        out.insert(e.path().to_string_lossy().into_owned(), (m.len(), m.modified().unwrap()));
+                    }
+                }
+            }
+            walk(&root.join(".git"), &mut out);
+            out
+        };
+        let before = stamp();
+        let mut files = Vec::new();
+        fn list(d: &Path, out: &mut Vec<String>) {
+            for e in std::fs::read_dir(d).unwrap().flatten() {
+                let n = e.file_name().to_string_lossy().to_string();
+                if [".git", "target", "node_modules"].contains(&n.as_str()) {
+                    continue;
+                }
+                if e.path().is_dir() {
+                    list(&e.path(), out);
+                } else {
+                    out.push(e.path().to_string_lossy().into_owned());
+                }
+            }
+        }
+        list(&root, &mut files);
+        let folders = vec![root.to_string_lossy().into_owned()];
+        let repos = Repos::default();
+        let t = Instant::now();
+        let s = status(&repos, &folders, &files);
+        println!("status of {} files: {} changed, {:.3} s", files.len(), s.len(), t.elapsed().as_secs_f64());
+        let repo = repos.for_path(&root, &folders).unwrap();
+        for rel in ["README.md", "src-tauri/src/lib.rs", "src/App.tsx"] {
+            let t = Instant::now();
+            let h = history(&repo, rel, None, 50).unwrap();
+            println!("history of {rel}: {} commits, more: {}, {:.3} s", h.commits.len(), h.next.is_some(), t.elapsed().as_secs_f64());
+        }
+        let t = Instant::now();
+        let r = refs(&repo).unwrap();
+        println!("refs: {} tags, {} recent, {:.3} s", r.tags.len(), r.recent.len(), t.elapsed().as_secs_f64());
+        let since = r.tags.first().map(|t| t.commit.id.clone()).unwrap_or_else(|| r.recent.last().unwrap().id.clone());
+        let t = Instant::now();
+        let c = changes_since(&repos, &repo, &since, &folders, &files).unwrap();
+        println!("changes since {}: {} files, {:.3} s", &since[..7], c.len(), t.elapsed().as_secs_f64());
+        let t = Instant::now();
+        let m = line_changes(&repo, &root.join("README.md"));
+        println!("line changes of README.md: {} marks, {:.3} s", m.len(), t.elapsed().as_secs_f64());
+        assert_eq!(before, stamp(), "nothing under .git changed");
     }
 
     /// A long history: the first page of a file's history in under a second (release).

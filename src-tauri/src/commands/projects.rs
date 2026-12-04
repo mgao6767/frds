@@ -36,6 +36,8 @@ pub(crate) fn delete_project(app: tauri::AppHandle, state: AppState<'_>, id: i64
 pub(crate) async fn open_project(app: tauri::AppHandle, state: AppState<'_>, id: i64) -> Result<OpenedProject> {
     let s = state.inner().clone();
     blocking(move || {
+        // Other folders, other repositories.
+        s.git.forget();
         let project = s.library.project(id)?;
         s.library.touch_project(id)?;
         s.activate(&app, &project)?;
@@ -75,6 +77,8 @@ pub(crate) fn save_tabs(state: AppState<'_>, project: i64, tabs: String) -> Resu
 pub(crate) async fn add_folder(app: tauri::AppHandle, state: AppState<'_>, project: i64, path: PathBuf) -> Result<Project> {
     let s = state.inner().clone();
     blocking(move || {
+        // Other folders, other repositories.
+        s.git.forget();
         let p = s.library.add_folder(project, &path)?;
         s.index.prune(&s.library.all_folders()?)?;
         if *s.project.lock().unwrap() == Some(project) {
@@ -89,6 +93,8 @@ pub(crate) async fn add_folder(app: tauri::AppHandle, state: AppState<'_>, proje
 pub(crate) async fn remove_folder(app: tauri::AppHandle, state: AppState<'_>, project: i64, path: String) -> Result<Project> {
     let s = state.inner().clone();
     blocking(move || {
+        // Other folders, other repositories.
+        s.git.forget();
         let p = s.library.remove_folder(project, &path)?;
         s.index.prune(&s.library.all_folders()?)?;
         if *s.project.lock().unwrap() == Some(project) {

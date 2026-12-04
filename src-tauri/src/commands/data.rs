@@ -293,7 +293,11 @@ pub(crate) async fn pro_compare_history(state: AppState<'_>, plugins: tauri::Sta
 pub(crate) async fn pro_compare_refs(state: AppState<'_>, plugins: tauri::State<'_, PluginState>) -> Result<Vec<crate::git::RepoRefs>> {
     licensed(&plugins)?;
     let s = state.inner().clone();
-    blocking(move || Ok(crate::git::project_refs(&s.git, &s.folders()))).await
+    blocking(move || {
+        let files = s.index.file_paths(&s.indexer.scope()).unwrap_or_default();
+        Ok(crate::git::project_refs(&s.git, &s.folders(), &files))
+    })
+    .await
 }
 
 /// The project's files changed since a commit of one of its repositories (frds Pro).
@@ -305,7 +309,7 @@ pub(crate) async fn pro_compare_changes(state: AppState<'_>, plugins: tauri::Sta
         let folders = s.folders();
         let repo = s.git.for_path(&work, &folders).ok_or_else(|| Error::Other(t!("compare.notInGit", name = work.to_string_lossy())))?;
         let files = s.index.file_paths(&s.indexer.scope()).unwrap_or_default();
-        crate::git::changes_since(&repo, &commit, &folders, &files)
+        crate::git::changes_since(&s.git, &repo, &commit, &folders, &files)
     })
     .await
 }
