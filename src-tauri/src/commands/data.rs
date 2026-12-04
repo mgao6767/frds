@@ -1,0 +1,247 @@
+//! Datasets: opening, rows, statistics, queries, scans for plugins, and Data check.
+
+use crate::*;
+
+#[tauri::command]
+pub(crate) async fn open_dataset(state: AppState<'_>, path: PathBuf, allow_download: Option<bool>) -> Result<DatasetInfo> {
+    let s = state.inner().clone();
+    blocking(move || {
+        let allow = allow_download.unwrap_or(false);
+        s.gate(&path, allow)?;
+        s.engine.set_large_bytes(s.settings.get().large_file_mb.saturating_mul(1 << 20));
+        let info = s.engine.open(&path)?;
+        if allow {
+            s.agreed.lock().map_err(|e| Error::Other(e.to_string()))?.insert(path);
+        }
+        Ok(info)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn read_rows(state: AppState<'_>, path: PathBuf, offset: u64, limit: u64) -> Result<Vec<Vec<Option<String>>>> {
+    let s = state.inner().clone();
+    blocking(move || {
+        s.gate_in_place(&path)?;
+        let e = &s.engine;
+        e.rows(&path, offset, limit.min(10_000))
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn column_stats(state: AppState<'_>, path: PathBuf) -> Result<Option<Vec<ColumnStats>>> {
+    let s = state.inner().clone();
+    blocking(move || {
+        s.gate_in_place(&path)?;
+        s.engine.background_stats(&path)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn value_counts(state: AppState<'_>, path: PathBuf, column: String, kept_only: Option<bool>) -> Result<Option<stats::Counts>> {
+    let s = state.inner().clone();
+    blocking(move || {
+        if kept_only.unwrap_or(false) {
+            return Ok(s.engine.kept_value_counts(&path, &column));
+        }
+        s.gate_in_place(&path)?;
+        s.engine.value_counts(&path, &column, 20).map(Some)
+    })
+    .await
+}
+
+/// Columns of an open dataset for a plugin, as one binary message (see
+/// `columns`).
+#[tauri::command]
+pub(crate) async fn dataset_columns(
+    state: AppState<'_>,
+    path: PathBuf,
+    columns: Vec<String>,
+    offset: Option<u64>,
+    limit: Option<u64>,
+    direct: Option<bool>,
+) -> Result<tauri::ipc::Response> {
+    let s = state.inner().clone();
+    blocking(move || {
+        s.gate_in_place(&path)?;
+        let c = s.engine.read_columns(&path, &columns, offset.unwrap_or(0), limit.unwrap_or(u64::MAX), direct.unwrap_or(false))?;
+        Ok(tauri::ipc::Response::new(c.encode()))
+    })
+    .await
+}
+
+/// Start reading some columns of an open dataset through, a chunk at a
+/// time, for a plugin checking the whole file (see `Engine::scan_columns`).
+#[tauri::command]
+pub(crate) async fn dataset_scan(
+    state: AppState<'_>,
+    path: PathBuf,
+    columns: Vec<String>,
+    chunk: u64,
+) -> Result<u64> {
+    let s = state.inner().clone();
+    blocking(move || {
+        s.gate_in_place(&path)?;
+        let scan = s.engine.scan_columns(&path, &columns, chunk, false)?;
+        let mut scans = s.scans.lock().unwrap();
+        scans.next += 1;
+        let id = scans.next;
+        scans.open.insert(id, Arc::new(std::sync::Mutex::new(scan)));
+        Ok(id)
+    })
+    .await
+}
+
+/// The scan's next chunk, as `dataset_columns` sends columns; no rows once
+/// the file is read through, when the scan is forgotten.
+#[tauri::command]
+pub(crate) async fn dataset_scan_next(state: AppState<'_>, id: u64) -> Result<tauri::ipc::Response> {
+    let s = state.inner().clone();
+    blocking(move || {
+        let scan = s
+            .scans
+            .lock()
+            .unwrap()
+            .open
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| Error::Other("no such scan".into()))?;
+        let next = scan.lock().unwrap().next();
+        let chunk = match next {
+            Ok(Some(c)) => c,
+            other => {
+                s.scans.lock().unwrap().open.remove(&id);
+                match other {
+                    Err(e) => return Err(e),
+                    _ => columns::Columns {
+                        rows: 0,
+                        columns: Vec::new(),
+                    },
+                }
+            }
+        };
+        Ok(tauri::ipc::Response::new(chunk.encode()))
+    })
+    .await
+}
+
+/// Stop a scan before it is through; its reader stops at its next chunk.
+#[tauri::command]
+pub(crate) fn dataset_scan_close(state: AppState<'_>, id: u64) {
+    state.scans.lock().unwrap().open.remove(&id);
+}
+
+/// Whether a frds Pro licence key is in place; the Pro commands ask first.
+pub(crate) fn licensed(plugins: &PluginState) -> Result<()> {
+    match plugins.licence() {
+        Some(Ok(_)) => Ok(()),
+        _ => Err(Error::Other(t!("plugin.needsPro"))),
+    }
+}
+
+/// About how long a Data check of a dataset would take (frds Pro).
+#[tauri::command]
+pub(crate) async fn pro_estimate(state: AppState<'_>, plugins: tauri::State<'_, PluginState>, path: PathBuf) -> Result<pro::Estimate> {
+    licensed(&plugins)?;
+    let s = state.inner().clone();
+    blocking(move || {
+        s.gate_in_place(&path)?;
+        pro::estimate(&s.engine, &path)
+    })
+    .await
+}
+
+/// Start a Data check of a dataset (frds Pro); what it finds comes as `pro-check` events.
+#[tauri::command]
+pub(crate) fn pro_check(app: tauri::AppHandle, state: AppState<'_>, plugins: tauri::State<'_, PluginState>, checks: tauri::State<'_, Arc<pro::Checks>>, path: PathBuf, request: pro::Request, whole: bool) -> Result<u64> {
+    licensed(&plugins)?;
+    state.gate_in_place(&path)?;
+    Ok(checks.start(app, state.engine.clone(), path, request, whole, state.settings.get().memory_bytes()))
+}
+
+/// Check the rows read again with other settings (frds Pro).
+#[tauri::command]
+pub(crate) fn pro_recheck(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, checks: tauri::State<'_, Arc<pro::Checks>>, id: u64, request: pro::Request, level_only: bool) -> Result<()> {
+    licensed(&plugins)?;
+    checks.again(app, id, request, level_only)
+}
+
+/// Stop a Data check of every row.
+#[tauri::command]
+pub(crate) fn pro_check_stop(checks: tauri::State<'_, Arc<pro::Checks>>, id: u64) {
+    checks.stop(id);
+}
+
+/// Forget a Data check and what it read.
+#[tauri::command]
+pub(crate) fn pro_check_close(checks: tauri::State<'_, Arc<pro::Checks>>, id: u64) {
+    checks.close(id);
+}
+
+/// Stop a filter or sort, or a count of values, running on an open file.
+#[tauri::command]
+pub(crate) async fn stop_work(state: AppState<'_>, path: PathBuf, task: engine::Task) -> Result<()> {
+    state.engine.stop(&path, task);
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn close_dataset(state: AppState<'_>, checks: tauri::State<'_, Arc<pro::Checks>>, path: PathBuf) -> Result<()> {
+    // A Data check reading the file stops with it.
+    checks.close_path(&path);
+    let s = state.inner().clone();
+    blocking(move || {
+        s.agreed.lock().map_err(|e| Error::Other(e.to_string()))?.remove(&path);
+        s.engine.close(&path)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn view_dataset(state: AppState<'_>, path: PathBuf, filter: Option<String>, sort: Option<String>, descending: bool) -> Result<DatasetInfo> {
+    let s = state.inner().clone();
+    blocking(move || s.engine.view_with(&path, filter.as_deref(), sort.as_deref().map(|c| (c, descending)), &|f| s.gate(f, s.agreed(f)))).await
+}
+
+/// Run a SQL query over the project's files.
+#[tauri::command]
+pub(crate) async fn run_query(state: AppState<'_>, sql: String) -> Result<DatasetInfo> {
+    let s = state.inner().clone();
+    blocking(move || {
+        let folders = s.folders();
+        let first = folders.first().ok_or_else(|| Error::Other(t!("error.openProjectFirst")))?;
+        // DuckDB would read a cloud-only file and so make it download.
+        s.engine.query_with(Path::new(first), &folders, &sql, &|f| s.gate(f, false))
+    })
+    .await
+}
+
+/// A dataset's variables, from the file or else from the index.
+#[tauri::command]
+pub(crate) async fn dataset_meta(state: AppState<'_>, path: PathBuf) -> Result<DataMeta> {
+    let s = state.inner().clone();
+    blocking(move || {
+        if s.gate(&path, false).is_ok() {
+            if let Ok(m) = meta::read(&path, &engine::offline_connection()?) {
+                return Ok(m);
+            }
+        }
+        s.index.dataset(&path)?.map(|(m, _)| m).ok_or_else(|| Error::Other(t!("error.unreadable")))
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn paper_info(state: AppState<'_>, path: PathBuf, allow_download: Option<bool>) -> Result<papers::Paper> {
+    let s = state.inner().clone();
+    blocking(move || match s.index.paper(&path)? {
+        Some(p) => Ok(p),
+        None => {
+            s.gate(&path, allow_download.unwrap_or(false))?;
+            papers::read(&path)
+        }
+    })
+    .await
+}
