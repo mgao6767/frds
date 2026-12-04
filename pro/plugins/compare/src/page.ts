@@ -339,7 +339,7 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
     next.title = `${w.next} (F7)`;
     const count = el("span", "cmp-count");
     const showCount = () => {
-      count.textContent = hunks.length ? `${w.of(at + 1, hunks.length)} · ${w.counts(pair.counts)}` : w.same;
+      count.textContent = !hunks.length ? w.same : at < 0 ? w.counts(pair.counts) : `${w.of(at + 1, hunks.length)} · ${w.counts(pair.counts)}`;
       prev.disabled = at <= 0;
       next.disabled = at >= hunks.length - 1;
     };

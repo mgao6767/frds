@@ -50,7 +50,7 @@ npm run tauri build
 
 ## Lite and Pro
 
-**frds Lite**, this repository, is free and open source, and has everything above. **frds Pro** adds plugins that ship with frds and start working with a licence key. The first is **Data check**, which works out what a dataset is (a panel of firms by month, a daily series, events) and points to what to look at: codes for missing, values in other units, spikes, gaps, broken orders between columns, repeated keys and more, in files of any size. Its source is in [`pro/`](pro/README.md), readable under its own licence.
+**frds Lite**, this repository, is free and open source, and has everything above. **frds Pro** adds plugins that ship with frds and start working with a licence key. The first is **Data check**, which works out what a dataset is (a panel of firms by month, a daily series, events) and points to what to look at: codes for missing, values in other units, spikes, gaps, broken orders between columns, repeated keys and more, in files of any size. **Compare** shows what changed between two versions of a script, a LaTeX source or a Word document, and finds a file's backups for you. Their source is in [`pro/`](pro/README.md), readable under its own licence.
 
 ## Learn more
 

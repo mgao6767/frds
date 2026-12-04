@@ -61,7 +61,7 @@ const en: Words = {
   changeFile: "Compare with another…",
   prev: "Previous change",
   next: "Next change",
-  of: (at, all) => (at ? `${at} of ${all}` : `${all} change${all === 1 ? "" : "s"}`),
+  of: (at, all) => `${at} of ${all}`,
   counts: (c) =>
     [
       c.changed && `${c.changed} changed`,
@@ -108,7 +108,7 @@ const zh: Words = {
   changeFile: "与其他文件比较…",
   prev: "上一处更改",
   next: "下一处更改",
-  of: (at, all) => (at ? `第 ${at} 处，共 ${all} 处` : `${all} 处更改`),
+  of: (at, all) => `第 ${at} 处，共 ${all} 处`,
   counts: (c) =>
     [c.changed && `${c.changed} 处修改`, c.added && `${c.added} 处新增`, c.deleted && `${c.deleted} 处删除`, c.moved && `${c.moved} 处移动`].filter(Boolean).join(" · "),
   same: "两个文件内容相同。",

@@ -11,9 +11,12 @@ published so it can be read and checked, under the frds Pro licence
 |---|---|
 | `engine/` | Data check's engine, in Rust: what a dataset is, the checks, and the check of every row of a large file |
 | `plugins/anomalies/` | Data check's window: the tab beside the schema and the page of its own (TypeScript) |
+| `compare/` | Compare's engine, in Rust: a script, LaTeX source or Word document read into blocks, and two versions compared |
+| `plugins/compare/` | Compare's page: the picker of a file's versions and the two views (TypeScript) |
 
 The app's side, which reads the file and runs the engine on all processors,
-is `src-tauri/src/pro.rs`.
+is `src-tauri/src/pro.rs` for Data check and `src-tauri/src/compare.rs` for
+Compare.
 
 ## Data check (`frds.pro.anomalies`)
 
@@ -192,6 +195,67 @@ file, each clean and with planted errors), with each deliberate change since.
 - **What a file is.** Of several dates, the time is the one rows are of; the
   entity is the identifier every row has; daily data step by the day.
 
+## Compare (`frds.pro.compare`)
+
+Shows what changed between two versions of a file, for the copies people
+keep when they do not use git: `paper_v3_final.docx`, `main_old.tex`, a
+coauthor's `clean_data_MG.do`, a `backup/` folder. It is a viewer: neither
+file is changed.
+
+### What it compares
+
+Two files of one kind: scripts and other text with each other (`.do`, `.py`,
+`.R`, `.sas`, `.sql`, `.md`, notebooks as their code, …), LaTeX sources with
+each other, Word documents with each other. Each file is read into blocks
+(`compare/src/read.rs`), as a reader sees it:
+
+- **Scripts and text:** lines. A change of line endings is not a change.
+- **LaTeX:** paragraphs, joined, so a rewrapped paragraph is not a change;
+  each heading, `\item` and `\begin`/`\end` its own block; the lines of
+  tables, maths and figures one by one; comment lines their own blocks, which
+  can be hidden.
+- **Word:** paragraphs, headings (by style or outline level), list items,
+  table cells, footnotes and endnotes, with bold and italic. Word's own
+  markup (text split into runs, revision ids, spelling marks) does not show,
+  so it is not a change. A document with tracked changes is read as it now
+  reads, insertions kept and deletions left out, and the page says so.
+
+### How it compares
+
+`compare/src/diff.rs`: blocks are matched first (patience diff, so unique
+paragraphs anchor the match). Within a stretch that differs, each deleted
+block takes the most alike added block a few ahead (at least half its words
+in common) as one block changed, and inside it the changed words, or the
+changed characters of a line of code, are marked. A block deleted in one
+place and added, the same or nearly (four-fifths alike), elsewhere is moved,
+linked both ways. Spaces and case can be ignored. A change of bold or italic
+alone is drawn, not counted. Over 5 MB of text, blocks are compared whole,
+and a comparison that runs past three seconds stops pairing; the page says
+which.
+
+### Where it shows
+
+**Compare with…** in a file's menu (side bar, folder list, its tab) opens a
+page in a tab of its own. It first lists the file's other versions: files of
+its kind whose names are alike once the words of a copy are taken off
+(`v2`, `final`, `old`, `copy`, dates, `(2)`, a coauthor's initials;
+`compare/src/versions.rs`), from the project and from backup folders beside
+it or above it, newest first, identical copies marked. A box finds any file
+of its kind by name, and Browse… picks one from anywhere. Then the two files
+show side by side or in one column, the older on the left, with unchanged
+stretches folded, the count of changes, F7 and Shift+F7 to step through
+them, and the sides swappable. The tab keeps the pair and the view between
+sessions.
+
+### Tests
+
+`cd pro/compare && cargo test` covers reading each kind and the cases the
+design set out: a rewrapped paragraph, a moved one, one rewritten, Word text
+split differently, tracked changes, a table row inserted and a cell edited, a
+footnote and a heading changed, a script's line endings, and two 50-page
+papers compared in well under a second. `e2e/compare_test.py` drives the page
+in the app on made-up files.
+
 ## Building and testing
 
 `npm run build:plugins` (run by `tauri dev` and `tauri build`) builds the
@@ -217,8 +281,8 @@ app's memory. Variables change what it does:
 | `FRDS_PRO_SHOW` | also print the plan and the strongest finding behind each likely error |
 | `FRDS_PRO_MEMORY_MB` | the memory the check may use |
 
-The end-to-end checks of the window (`e2e/features_test.py`) cover Data
-check with a test key.
+The end-to-end checks of the window cover Data check
+(`e2e/features_test.py`) and Compare (`e2e/compare_test.py`) with a test key.
 
 ## Licence keys
 

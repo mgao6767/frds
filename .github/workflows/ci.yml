@@ -112,6 +112,11 @@ jobs:
         working-directory: pro/engine
         run: cargo test --release
 
+      # frds Pro's Compare: reading scripts, LaTeX and Word documents, and the comparison.
+      - name: frds Pro Compare's tests
+        working-directory: pro/compare
+        run: cargo test
+
       # The same profile as the tests, so the bundled DuckDB (C++, the slowest
       # part of the build) is compiled once, not twice.
       - name: Clippy
