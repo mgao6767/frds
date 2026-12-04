@@ -73,6 +73,9 @@ const RULES: &[Rule] = &[
     rule("ExcelWriter", Write, 0),
 ];
 
+/// pathlib's methods that read or write the path they are called on.
+const PATH_METHODS: &[(&str, Access)] = &[("read_text", Read), ("read_bytes", Read), ("write_text", Write), ("write_bytes", Write)];
+
 const PATH_KEYWORDS: &[&str] = &[
     "path", "path_or_buf", "filepath_or_buffer", "fname", "file", "io", "source", "filename", "excel_writer", "target",
 ];
@@ -195,6 +198,52 @@ impl Env {
         if let Some((s, is_f)) = string_literal(e) {
             return Some(if is_f { self.fill(&s) } else { (s, false) });
         }
+        // A number, as in `year = 2020` used in f"crsp_{year}.csv".
+        if e.parse::<f64>().is_ok() && e.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+            return Some((e.to_string(), false));
+        }
+        // (a / b)
+        if e.starts_with('(') && e.ends_with(')') && opening(e.as_bytes(), e.len() - 1) == Some(0) {
+            return self.eval(&e[1..e.len() - 1]);
+        }
+        // "%s/x.csv" % d, "%s_%d.csv" % (a, b)
+        let parts = split_top(e, '%');
+        if parts.len() == 2 {
+            if let Some((fmt, false)) = string_literal(&parts[0]) {
+                let r = parts[1].trim();
+                let values = if r.starts_with('(') && r.ends_with(')') { split_args(&r[1..r.len() - 1]) } else { vec![r.to_string()] };
+                let mut out = String::new();
+                let mut partial = false;
+                let mut values = values.iter();
+                let mut chars = fmt.chars().peekable();
+                while let Some(c) = chars.next() {
+                    if c != '%' {
+                        out.push(c);
+                        continue;
+                    }
+                    // A conversion: flags and width, then its letter.
+                    let mut spec = String::new();
+                    while let Some(&n) = chars.peek() {
+                        chars.next();
+                        if n.is_ascii_alphabetic() || n == '%' {
+                            spec.push(n);
+                            break;
+                        }
+                    }
+                    if spec == "%" {
+                        out.push('%');
+                        continue;
+                    }
+                    let (v, p) = values.next().and_then(|v| self.eval(v)).unwrap_or(("{}".into(), true));
+                    partial |= p;
+                    out.push_str(&v);
+                }
+                return Some((out, partial));
+            }
+        }
+        if let Some(v) = self.postfix(e) {
+            return Some(v);
+        }
         // os.environ["X"], ENV["X"], Sys.info()[["user"]]
         if let Some(c) = subscript_re().captures(e) {
             let key = c[2].to_string();
@@ -229,6 +278,8 @@ impl Env {
                         Some((join_parts(&vals), partial))
                     }
                     "expanduser" => Some(self.expand_home(self.eval(args.first()?)?)),
+                    "dirname" => self.eval(args.first()?).map(|(v, p)| (dirname(&v), p)),
+                    "basename" => self.eval(args.first()?).map(|(v, p)| (basename(&v), p)),
                     "expand" if func.ends_with("path.expand") => Some(self.expand_home(self.eval(args.first()?)?)),
                     "str" | "fspath" | "abspath" | "normpath" | "resolve" | "normalizePath" | "abspath!" => {
                         Some(self.expand_home(self.eval(args.first()?)?))
@@ -265,7 +316,113 @@ impl Env {
         None
     }
 
-    /// Fill `{name}` fields of an f-string.
+    /// A path's method or attribute: `p.parent`, `p.parents[1]`, `p.resolve()`, `p.joinpath(...)`,
+    /// `p.with_suffix(...)`, `"{}/x.csv".format(d)`. None for anything else, such as a module's function.
+    fn postfix(&self, e: &str) -> Option<(String, bool)> {
+        let (recv, post) = last_postfix(e)?;
+        let recv = recv.trim();
+        // `os.path`, `pd`: a module, not a value; `config.DATA` is looked up as a name.
+        let plain = recv.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.');
+        if plain && !self.vars.contains_key(recv) {
+            if let Post::Index(i) = &post {
+                if let Some(base) = recv.strip_suffix(".parents") {
+                    let (mut v, p) = self.eval(base)?;
+                    for _ in 0..=i.parse::<usize>().ok()? {
+                        v = dirname(&v);
+                    }
+                    return Some((v, p));
+                }
+            }
+            return None;
+        }
+        match post {
+            Post::Member(name) => {
+                let (v, p) = self.eval(recv)?;
+                match name.as_str() {
+                    "parent" => Some((dirname(&v), p)),
+                    "name" => Some((basename(&v), p)),
+                    "stem" => Some((basename(&v).rsplit_once('.').map_or(basename(&v), |(s, _)| s.to_string()), p)),
+                    _ => None,
+                }
+            }
+            Post::Index(i) => {
+                let base = recv.strip_suffix(".parents")?;
+                let (mut v, p) = self.eval(base)?;
+                for _ in 0..=i.parse::<usize>().ok()? {
+                    v = dirname(&v);
+                }
+                Some((v, p))
+            }
+            Post::Call(name, args) => match name.as_str() {
+                "resolve" | "absolute" | "as_posix" | "__fspath__" | "__str__" | "strip" => self.eval(recv),
+                "expanduser" => Some(self.expand_home(self.eval(recv)?)),
+                "joinpath" => {
+                    let (mut v, mut p) = self.eval(recv)?;
+                    for a in &args {
+                        let (x, px) = self.eval(a)?;
+                        v = join_parts(&[v, x]);
+                        p |= px;
+                    }
+                    Some((v, p))
+                }
+                "with_suffix" => {
+                    let (v, p) = self.eval(recv)?;
+                    let (suffix, ps) = self.eval(args.first()?)?;
+                    let name = basename(&v);
+                    let stem = name.rsplit_once('.').map_or(name.as_str(), |(s, _)| s);
+                    Some((format!("{}{stem}{suffix}", &v[..v.len() - name.len()]), p || ps))
+                }
+                "with_name" => {
+                    let (v, p) = self.eval(recv)?;
+                    let (n, pn) = self.eval(args.first()?)?;
+                    Some((join_parts(&[dirname(&v), n]), p || pn))
+                }
+                "format" => {
+                    let (fmt, false) = string_literal(recv)? else { return None };
+                    Some(self.format(&fmt, &args))
+                }
+                _ => None,
+            },
+        }
+    }
+
+    /// `"{}/{name}.csv".format(a, name=b)`.
+    fn format(&self, fmt: &str, args: &[String]) -> (String, bool) {
+        let mut positional = args.iter().filter(|a| !is_keyword_arg(a));
+        let keyword: HashMap<&str, &str> = args.iter().filter_map(|a| a.split_once('=').filter(|_| is_keyword_arg(a))).map(|(k, v)| (k.trim(), v.trim())).collect();
+        let all: Vec<&String> = args.iter().filter(|a| !is_keyword_arg(a)).collect();
+        let mut out = String::new();
+        let mut partial = false;
+        let mut rest = fmt;
+        while let Some(open) = rest.find('{') {
+            out.push_str(&rest[..open]);
+            let Some(close) = rest[open..].find('}') else { break };
+            let field = rest[open + 1..open + close].split([':', '!']).next().unwrap_or("").trim();
+            let expr = if field.is_empty() {
+                positional.next().map(|s| s.as_str())
+            } else if let Ok(k) = field.parse::<usize>() {
+                all.get(k).map(|s| s.as_str())
+            } else {
+                keyword.get(field).copied()
+            };
+            match expr.and_then(|x| self.eval(x)) {
+                Some((v, p)) => {
+                    out.push_str(&v);
+                    partial |= p;
+                }
+                None => {
+                    out.push_str(&format!("{{{}}}", if field.is_empty() { "_" } else { field }));
+                    partial = true;
+                }
+            }
+            rest = &rest[open + close + 1..];
+        }
+        out.push_str(rest);
+        (out, partial)
+    }
+
+    /// Fill the fields of an f-string: `{name}`, `{a.b}`, `{os.environ['X']}`, with any format spec
+    /// (`{n:03d}`) left out.
     fn fill(&self, s: &str) -> (String, bool) {
         let mut out = String::new();
         let mut partial = false;
@@ -276,12 +433,18 @@ impl Env {
                 out.push_str(&rest[open..]);
                 return (out, partial);
             };
-            let name = rest[open + 1..open + close].trim();
-            match self.vars.get(name) {
-                Some(v) => out.push_str(v),
+            let field = rest[open + 1..open + close].trim();
+            // The expression, without a conversion (`!r`) or format spec (`:03d`) after it.
+            let name = field.split_once(['!', ':']).filter(|(e, _)| !e.contains(['[', '('])).map_or(field, |(e, _)| e).trim();
+            match self.vars.get(name).map(|v| (v.clone(), false)).or_else(|| self.eval(name)) {
+                Some((v, p)) => {
+                    out.push_str(&v);
+                    partial |= p;
+                }
                 None => {
                     partial = true;
-                    out.push_str(&format!("{{{name}}}"));
+                    let shown = if name.chars().all(|c| c.is_alphanumeric() || c == '_') { name.to_string() } else { name.split(|c: char| !(c.is_alphanumeric() || c == '_')).find(|w| !w.is_empty()).unwrap_or("_").to_string() };
+                    out.push_str(&format!("{{{shown}}}"));
                 }
             }
             rest = &rest[open + close + 1..];
@@ -289,6 +452,114 @@ impl Env {
         out.push_str(rest);
         (out, partial)
     }
+}
+
+/// The last postfix operation of an expression: `.name`, `.name(args)` or `[index]`.
+enum Post {
+    Member(String),
+    Call(String, Vec<String>),
+    Index(String),
+}
+
+/// Where the bracket closing at `close` opens, skipping quoted text; scanning back.
+fn opening(s: &[u8], close: usize) -> Option<usize> {
+    let (open, shut) = if s[close] == b')' { (b'(', b')') } else { (b'[', b']') };
+    let mut depth = 0i32;
+    let mut i = close as isize;
+    while i >= 0 {
+        let c = s[i as usize];
+        if c == b'"' || c == b'\'' {
+            // Back to the quote that opens this string.
+            let mut j = i - 1;
+            while j >= 0 && s[j as usize] != c {
+                j -= 1;
+            }
+            i = j - 1;
+            continue;
+        }
+        if c == shut {
+            depth += 1;
+        } else if c == open {
+            depth -= 1;
+            if depth == 0 {
+                return Some(i as usize);
+            }
+        }
+        i -= 1;
+    }
+    None
+}
+
+fn last_postfix(e: &str) -> Option<(&str, Post)> {
+    let b = e.as_bytes();
+    let end = b.len().checked_sub(1)?;
+    if b[end] == b']' {
+        let open = opening(b, end)?;
+        if open == 0 {
+            return None;
+        }
+        return Some((&e[..open], Post::Index(e[open + 1..end].trim().to_string())));
+    }
+    let (name_end, args) = if b[end] == b')' {
+        let open = opening(b, end)?;
+        (open, Some(split_args(&e[open + 1..end])))
+    } else {
+        (b.len(), None)
+    };
+    let name_start = e[..name_end].rfind(|c: char| !(c.is_alphanumeric() || c == '_')).map(|i| i + 1).unwrap_or(0);
+    if name_start == 0 || b[name_start - 1] != b'.' || name_start == name_end {
+        return None;
+    }
+    let name = e[name_start..name_end].to_string();
+    let recv = &e[..name_start - 1];
+    Some((recv, match args {
+        Some(a) => Post::Call(name, a),
+        None => Post::Member(name),
+    }))
+}
+
+/// The folder holding a path, as `Path.parent` and `os.path.dirname` give it.
+fn dirname(v: &str) -> String {
+    let t = v.trim_end_matches(['/', '\\']);
+    match t.rfind(['/', '\\']) {
+        Some(0) => "/".into(),
+        Some(i) => t[..i].to_string(),
+        None => ".".into(),
+    }
+}
+
+fn basename(v: &str) -> String {
+    v.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(v).to_string()
+}
+
+/// The expression a method is called on, ending just before the `.` at `dot`: names, attributes,
+/// calls, subscripts and parenthesized expressions, as `(OUT / "x.txt")` or `Path(p).with_suffix(".csv")`.
+fn receiver_before(src: &str, dot: usize) -> &str {
+    let b = src.as_bytes();
+    let mut i = dot;
+    while i > 0 {
+        let c = b[i - 1];
+        if c == b')' || c == b']' {
+            match opening(b, i - 1) {
+                Some(o) => i = o,
+                None => break,
+            }
+        } else if c == b'"' || c == b'\'' {
+            match src[..i - 1].rfind(c as char) {
+                Some(o) => i = o,
+                None => break,
+            }
+        } else if c.is_ascii_alphanumeric() || c == b'_' || c == b'.' {
+            i -= 1;
+        } else {
+            break;
+        }
+    }
+    // A string's prefix (f"...", r'...').
+    while i > 0 && matches!(b[i - 1], b'f' | b'r' | b'b' | b'F' | b'R') && (i < 2 || !(b[i - 2].is_ascii_alphanumeric() || b[i - 2] == b'_')) {
+        i -= 1;
+    }
+    &src[i..dot]
 }
 
 fn subscript_re() -> &'static Regex {
@@ -436,7 +707,7 @@ fn assignment_re() -> &'static Regex {
 fn call_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        let names: Vec<&str> = RULES.iter().map(|r| r.name).chain(["open"]).collect();
+        let names: Vec<&str> = RULES.iter().map(|r| r.name).chain(["open"]).chain(PATH_METHODS.iter().map(|m| m.0)).collect();
         Regex::new(&format!(r"(?:^|[^A-Za-z0-9_])({})\s*\(", names.join("|"))).unwrap()
     })
 }
@@ -447,8 +718,18 @@ pub fn extract(src: &str) -> Vec<FileRef> {
 }
 
 pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
+    extract_in(src, machine, None, &HashMap::new())
+}
+
+/// The script's references, knowing its own path (for `__file__`) and the values of names it
+/// imports from the project's modules.
+pub(crate) fn extract_in(src: &str, machine: Option<&super::Machine>, file: Option<&std::path::Path>, imported: &HashMap<String, String>) -> Vec<FileRef> {
     let src = super::strip_hash_comments(src);
     let mut env = Env::new(machine);
+    env.vars.extend(imported.iter().map(|(k, v)| (k.clone(), v.clone())));
+    if let Some(f) = file {
+        env.vars.insert("__file__".into(), f.to_string_lossy().replace('\\', "/"));
+    }
     let branches = branches(&src, &env);
     // Assignments are applied in order, so a later call sees earlier values.
     let mut assignments: Vec<(usize, String, String)> = assignment_re()
@@ -480,6 +761,25 @@ pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
         let open = m.get(0).unwrap().end() - 1;
         let Some(inner) = balanced(&src, open) else { continue };
         let args = split_args(inner);
+        // A method of the path it is called on: `p.read_text()`, `(OUT / "x.csv").open("w")`.
+        let method = PATH_METHODS.iter().find(|m| m.0 == name.as_str()).map(|m| m.1).or_else(|| {
+            (name.as_str() == "open" && name.start() > 0 && src.as_bytes()[name.start() - 1] == b'.').then(|| {
+                let mode = path_argument(&args, 0, &["mode"]).unwrap_or_default();
+                if mode.contains(['w', 'a', 'x']) { Access::Write } else { Access::Read }
+            })
+        });
+        if let Some(access) = method {
+            if name.start() == 0 || src.as_bytes()[name.start() - 1] != b'.' {
+                continue;
+            }
+            let recv = receiver_before(&src, name.start() - 1);
+            let Some((target, partial)) = env.eval(recv) else { continue };
+            if partial && target.starts_with('{') && !target.contains(['/', '\\', '.']) {
+                continue;
+            }
+            out.push(FileRef { access, line: line_of(&src, name.start()), target, base: None, partial });
+            continue;
+        }
         let (access, arg) = if name.as_str() == "open" {
             let mode = path_argument(&args, 1, &["mode"]).unwrap_or_default();
             let access = if mode.contains(['w', 'a', 'x']) { Access::Write } else { Access::Read };
@@ -569,7 +869,7 @@ e = pd.read_csv(RAW + "/x.csv")
             [
                 (Access::Read, 6, "data/raw/msf.csv".into(), false),
                 (Access::Read, 7, "data/clean/msf.parquet".into(), false),
-                (Access::Read, 8, "data/raw/crsp_{year}.csv".into(), true),
+                (Access::Read, 8, "data/raw/crsp_2020.csv".into(), false),
                 (Access::Read, 9, "data/raw/crsp_{yr}.csv".into(), true),
                 (Access::Read, 10, "data/raw/x.csv".into(), false),
             ]
@@ -584,7 +884,148 @@ e = pd.read_csv(RAW + "/x.csv")
     }
 
     #[test]
+    fn paths_relative_to_the_script_and_their_methods() {
+        let src = r#"
+from pathlib import Path
+import os
+ROOT = Path(__file__).resolve().parents[1]
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = ROOT / "results"
+DATA = ROOT.joinpath("data", "raw")
+pd.read_csv(DATA / "a.csv")
+(OUT / "t1.tex").write_text(table)
+(OUT / "log.txt").open("w")
+cfg = (ROOT / "config.json").read_text()
+pd.read_csv(os.path.join(HERE, "b.csv"))
+pd.read_csv("{}/c_{}.csv".format(DATA, 2020))
+pd.read_csv("%s/d.csv" % DATA)
+pd.read_csv(f"{os.environ['HOME_DIR']}/e.csv")
+pd.read_csv(f"{DATA}/chunk_{i:03d}.csv")
+pd.read_csv((DATA / "f.csv").with_suffix(".parquet"))
+"#;
+        let got: Vec<(Access, String, bool)> = extract_in(src, None, Some(std::path::Path::new("/p/code/run.py")), &HashMap::new())
+            .into_iter()
+            .map(|r| (r.access, r.target, r.partial))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (Access::Read, "/p/data/raw/a.csv".to_string(), false),
+                (Access::Write, "/p/results/t1.tex".to_string(), false),
+                (Access::Write, "/p/results/log.txt".to_string(), false),
+                (Access::Read, "/p/config.json".to_string(), false),
+                (Access::Read, "/p/code/b.csv".to_string(), false),
+                (Access::Read, "/p/data/raw/c_2020.csv".to_string(), false),
+                (Access::Read, "/p/data/raw/d.csv".to_string(), false),
+                (Access::Read, "{HOME_DIR}/e.csv".to_string(), true),
+                (Access::Read, "/p/data/raw/chunk_{i}.csv".to_string(), true),
+                (Access::Read, "/p/data/raw/f.parquet".to_string(), false),
+            ]
+        );
+    }
+
+    #[test]
+    fn modules_give_their_names() {
+        let config = "from pathlib import Path\nROOT = Path(__file__).parent\nDATA = ROOT / 'data'\ndef f():\n    DATA = 'no'\n";
+        let vars = module_vars(config, None, Some(std::path::Path::new("/p/config.py")), &HashMap::new());
+        assert_eq!(vars.get("DATA").map(String::as_str), Some("/p/data"));
+        let imps = imports("from config import DATA as D, ROOT\nimport paths as p\nfrom .x import *\n");
+        assert_eq!(imps[0].names, [("DATA".to_string(), "D".to_string()), ("ROOT".to_string(), "ROOT".to_string())]);
+        assert_eq!(imps[1].alias.as_deref(), Some("p"));
+        assert!(imps[2].star && imps[2].level == 1);
+    }
+
+    #[test]
     fn ignores_unknown_bare_variables() {
         assert!(found("df = pd.read_csv(path)\n").is_empty());
     }
+}
+
+/// One import: `from <dots><module> import a as b, c` or `import <module> as y`.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Import {
+    pub module: String,
+    /// The dots before a relative module: 1 for `.paths`.
+    pub level: usize,
+    /// Names taken, with the name each is known by here.
+    pub names: Vec<(String, String)>,
+    pub star: bool,
+    /// For `import x as y`, the name the module is known by: `y` (or `x`).
+    pub alias: Option<String>,
+}
+
+fn import_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?m)^[ \t]*(?:from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(\([^)]*\)|[^\n]+)|import[ \t]+([^\n]+))").unwrap())
+}
+
+/// The imports of a script, in order.
+pub(crate) fn imports(src: &str) -> Vec<Import> {
+    let src = super::strip_hash_comments(src);
+    let mut out = Vec::new();
+    for c in import_re().captures_iter(&src) {
+        if let Some(what) = c.get(3) {
+            let level = c.get(1).map_or(0, |m| m.len());
+            let module = c.get(2).map_or("", |m| m.as_str()).to_string();
+            let list = what.as_str().trim().trim_start_matches('(').trim_end_matches(')');
+            let mut imp = Import { module, level, names: vec![], star: false, alias: None };
+            for item in list.split(',').map(str::trim).filter(|i| !i.is_empty()) {
+                if item == "*" {
+                    imp.star = true;
+                } else if let Some((n, a)) = item.split_once(" as ") {
+                    imp.names.push((n.trim().to_string(), a.trim().to_string()));
+                } else {
+                    imp.names.push((item.to_string(), item.to_string()));
+                }
+            }
+            out.push(imp);
+        } else if let Some(list) = c.get(4) {
+            for item in list.as_str().split(',').map(str::trim).filter(|i| !i.is_empty()) {
+                let (module, alias) = match item.split_once(" as ") {
+                    Some((m, a)) => (m.trim().to_string(), a.trim().to_string()),
+                    None => (item.to_string(), item.to_string()),
+                };
+                out.push(Import { module, level: 0, names: vec![], star: false, alias: Some(alias) });
+            }
+        }
+    }
+    out
+}
+
+/// The values a module's top-level names hold once it has run, as far as frds can tell: what a
+/// script importing it sees.
+pub(crate) fn module_vars(src: &str, machine: Option<&super::Machine>, file: Option<&std::path::Path>, imported: &HashMap<String, String>) -> HashMap<String, String> {
+    let src = super::strip_hash_comments(src);
+    let mut env = Env::new(machine);
+    env.vars.extend(imported.iter().map(|(k, v)| (k.clone(), v.clone())));
+    if let Some(f) = file {
+        env.vars.insert("__file__".into(), f.to_string_lossy().replace('\\', "/"));
+    }
+    let branches = branches(&src, &env);
+    for c in assignment_re().captures_iter(&src) {
+        let at = c.get(0).unwrap().start();
+        // Only the module's own names: not those inside functions and classes.
+        if src[at..].starts_with([' ', '\t']) && !branches.iter().any(|(s, e, _)| (*s..*e).contains(&at)) {
+            continue;
+        }
+        let (var, expr) = (c[1].to_string(), c[2].trim().to_string());
+        match branches.iter().find(|(s, e, _)| (*s..*e).contains(&at)).map(|b| b.2) {
+            Some(Some(false)) => continue,
+            Some(None) => {
+                env.vars.remove(&var);
+                continue;
+            }
+            _ => {}
+        }
+        match env.eval(&expr) {
+            Some((v, false)) => {
+                env.vars.insert(var, v);
+            }
+            _ => {
+                env.vars.remove(&var);
+            }
+        }
+    }
+    env.vars.remove("__file__");
+    env.vars
 }

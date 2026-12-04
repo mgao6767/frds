@@ -1,0 +1,447 @@
+//! The files a project's scripts read and write, worked out across the
+//! project rather than one script at a time.
+//!
+//! A script is read with what the project knows: the do-files a do-file
+//! runs are read and run in turn, sharing their globals as Stata does, so a
+//! master do-file's `$root` reaches the do-files it runs and a config file's
+//! globals reach the master. Loops are run over their values, and `c(pwd)`
+//! and `: dir` listings are answered from the project's folders. Scripts
+//! are read, never run.
+//!
+//! What is still not known afterwards is filled in two ways: a global given
+//! exactly one value anywhere in the project takes it, and a path whose
+//! unknown parts stand between known ones (`data_`yr'.dta`, `$root/raw/x.dta`)
+//! is matched against the files that exist.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use super::{candidates, extract_on, language_of, placeholders, Access, FileRef, Language, Machine};
+
+/// Files a pattern may match before it says too little to link them.
+const MOST_MATCHES: usize = 50;
+
+/// The project as scripts see it: its folder and every file in it.
+pub(crate) struct Project<'a> {
+    root: &'a Path,
+    files: &'a [PathBuf],
+    /// The text of a script, as the index read it.
+    read: &'a dyn Fn(&Path) -> Option<String>,
+    /// Scripts read so far: a do-file run in a loop is read once.
+    texts: std::cell::RefCell<HashMap<PathBuf, Option<std::rc::Rc<str>>>>,
+    /// The files by their lower-case name, made when first wanted.
+    by_name: std::sync::OnceLock<HashMap<String, Vec<usize>>>,
+    /// The files' paths as compared, made when first wanted.
+    keys: std::sync::OnceLock<HashSet<Vec<String>>>,
+}
+
+impl<'a> Project<'a> {
+    pub fn new(root: &'a Path, files: &'a [PathBuf], read: &'a dyn Fn(&Path) -> Option<String>) -> Self {
+        Project { root, files, read, texts: Default::default(), by_name: Default::default(), keys: Default::default() }
+    }
+
+    /// Whether a path is in the project's folder, judged by its text alone (so a path on another
+    /// computer is never looked at, unless the project itself is there).
+    fn inside(&self, p: &Path) -> bool {
+        super::is_under(p, self.root)
+    }
+
+    /// Whether a path is one of the project's files: from the list, without asking the disk.
+    fn has(&self, p: &Path) -> bool {
+        self.keys.get_or_init(|| self.files.iter().map(|f| super::fold(f)).collect()).contains(&super::fold(p))
+    }
+
+    fn text(&self, path: &Path) -> Option<std::rc::Rc<str>> {
+        if let Some(t) = self.texts.borrow().get(path) {
+            return t.clone();
+        }
+        let t: Option<std::rc::Rc<str>> = (self.read)(path).map(Into::into);
+        self.texts.borrow_mut().insert(path.to_path_buf(), t.clone());
+        t
+    }
+}
+
+impl super::stata::Host for Project<'_> {
+    fn script(&self, target: &str, pwd: Option<&str>, from: &Path) -> Option<(PathBuf, String)> {
+        let r = FileRef { access: Access::Read, line: 0, target: target.to_string(), base: pwd.map(str::to_string), partial: false };
+        // Only the project's own files are looked at: never a network share a path names.
+        let path = candidates(&r, from, self.root).into_iter().find(|c| self.inside(c) && self.has(c)).or_else(|| self.by_tail(target))?;
+        let src = self.text(&path)?;
+        Some((path, src.to_string()))
+    }
+
+    fn list(&self, dir: &str, pattern: &str, dirs: bool, pwd: Option<&str>, from: &Path) -> Option<Vec<String>> {
+        let r = FileRef { access: Access::Read, line: 0, target: if dir.is_empty() { ".".into() } else { dir.to_string() }, base: pwd.map(str::to_string), partial: false };
+        let folder = candidates(&r, from, self.root).into_iter().find(|c| self.inside(c) && c.is_dir())?;
+        let re = glob_regex(pattern);
+        let mut names: Vec<String> = std::fs::read_dir(&folder)
+            .ok()?
+            .flatten()
+            .filter(|e| e.path().is_dir() == dirs)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| re.is_match(&n.to_lowercase()))
+            .collect();
+        names.sort();
+        Some(names)
+    }
+}
+
+impl Project<'_> {
+    /// The project's file a path from elsewhere names (a co-author's folder, a `<CODE_PATH>` left to
+    /// fill in): the one whose trailing folders and name match most, at least the folder and name,
+    /// or the name alone where only one file has it.
+    fn by_tail(&self, target: &str) -> Option<PathBuf> {
+        let want: Vec<String> = target.replace('\\', "/").rsplit('/').take_while(|c| !c.is_empty() && *c != "." && *c != "..").map(str::to_lowercase).collect();
+        if want.is_empty() {
+            return None;
+        }
+        let by_name = self.by_name.get_or_init(|| {
+            let mut m: HashMap<String, Vec<usize>> = HashMap::new();
+            for (i, f) in self.files.iter().enumerate() {
+                m.entry(f.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default()).or_default().push(i);
+            }
+            m
+        });
+        let mut best: Option<(usize, &PathBuf)> = None;
+        let mut named = 0;
+        for f in by_name.get(&want[0]).into_iter().flatten().map(|&i| &self.files[i]) {
+            let comps = f.components().rev().map(|c| c.as_os_str().to_string_lossy().to_lowercase());
+            let n = want.iter().zip(comps).take_while(|(w, c)| *w == c).count();
+            if n >= 1 {
+                named += 1;
+            }
+            if n >= 1 && best.is_none_or(|(b, _)| n > b) {
+                best = Some((n, f));
+            }
+        }
+        best.filter(|(n, _)| *n >= 2 || named == 1).map(|(_, f)| f.clone())
+    }
+}
+
+/// A Stata or shell pattern (`*`, `?`) as a regular expression over a lower-case name.
+fn glob_regex(pattern: &str) -> regex::Regex {
+    let mut re = String::from("^");
+    for c in pattern.to_lowercase().chars() {
+        match c {
+            '*' => re.push_str(".*"),
+            '?' => re.push('.'),
+            c => re.push_str(&regex::escape(&c.to_string())),
+        }
+    }
+    re.push('$');
+    regex::Regex::new(&re).unwrap()
+}
+
+/// Every script's references, worked out across the project.
+pub(crate) fn resolve(p: &Project, machine: Option<&Machine>) -> HashMap<PathBuf, Vec<FileRef>> {
+    let mut out: HashMap<PathBuf, Vec<FileRef>> = HashMap::new();
+    // From the run of the script itself (0), or of a script that runs it (1): the latter knows more.
+    let mut found: HashMap<(PathBuf, u32, Access), [Vec<FileRef>; 2]> = HashMap::new();
+    let mut globals: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut modules: HashMap<PathBuf, HashMap<String, String>> = HashMap::new();
+    // SAS libraries and macro variables, with the values programs give them.
+    let mut sas_names: HashMap<String, HashSet<String>> = HashMap::new();
+    // Do-files that run the most others first (a master), and a do-file another run reached is
+    // not run again on its own: what it does is known, and better, from the run that reached it.
+    let mut order: Vec<(usize, &PathBuf, Option<String>)> = p
+        .files
+        .iter()
+        .filter(|f| language_of(f).is_some())
+        .map(|f| {
+            let src = p.text(f).map(|t| t.to_string());
+            let runs = if language_of(f) == Some(Language::Stata) { src.as_deref().map_or(0, |s| runs_re().find_iter(s).count()) } else { 0 };
+            (runs, f, src)
+        })
+        .collect();
+    order.sort_by_key(|o| std::cmp::Reverse(o.0));
+    let mut reached: HashSet<PathBuf> = HashSet::new();
+    for (_, f, src) in order {
+        let Some(lang) = language_of(f) else { continue };
+        let Some(src) = src else { continue };
+        if lang == Language::Stata {
+            if reached.iter().any(|r| super::same_path(r, f)) {
+                continue;
+            }
+            let (refs, set) = super::stata::run_project(f, &src, machine, p);
+            for (script, _) in &refs {
+                reached.insert(script.clone());
+            }
+            for (script, r) in refs {
+                let inherited = usize::from(!super::same_path(&script, f));
+                found.entry((script, r.line, r.access)).or_default()[inherited].push(r);
+            }
+            for (k, v) in set {
+                globals.entry(k).or_default().extend(v);
+            }
+        } else if lang == Language::Sas {
+            let include = |target: &str, from: &Path| super::stata::Host::script(p, target, None, from);
+            let super::sas::Ran { refs, libs, macros } = super::sas::run_project(f, &src, &include);
+            for (script, r) in refs {
+                let inherited = usize::from(!super::same_path(&script, f));
+                found.entry((script, r.line, r.access)).or_default()[inherited].push(r);
+            }
+            for (k, v) in libs.into_iter().chain(macros) {
+                if !v.contains(['{', '&']) && !v.is_empty() {
+                    sas_names.entry(k).or_default().insert(v);
+                }
+            }
+        } else if lang == Language::R {
+            let known = r_sourced(p, f, &src, machine, &mut modules, 0);
+            out.insert(f.clone(), super::r::extract_in(&src, machine, &known));
+        } else if matches!(lang, Language::Python | Language::Notebook) {
+            let code = if lang == Language::Notebook { super::notebook_code(&src) } else { src };
+            let imported = python_imports(p, f, &code, machine, &mut modules, 0);
+            // A notebook runs in its own folder, but has no `__file__`.
+            let file = (lang == Language::Python).then_some(f.as_path());
+            out.insert(f.clone(), super::python::extract_in(&code, machine, file, &imported));
+        } else {
+            let mut refs = extract_on(lang, &src, machine);
+            // A LaTeX document compiles to the PDF of the same name.
+            if lang == Language::Tex && src.contains(r"\documentclass") {
+                if let Some(stem) = f.file_stem() {
+                    refs.push(FileRef { access: Access::Write, line: 1, target: format!("{}.pdf", stem.to_string_lossy()), base: None, partial: false });
+                }
+            }
+            out.insert(f.clone(), refs);
+        }
+    }
+    // Per line, what the best-informed runs found: worked out over not, a caller's over the script's own.
+    for ((script, _, _), [own, inherited]) in found {
+        let pick = |v: &Vec<FileRef>| v.iter().any(|r| !r.partial);
+        let chosen = if pick(&inherited) {
+            inherited
+        } else if pick(&own) {
+            own
+        } else if !inherited.is_empty() {
+            inherited
+        } else {
+            own
+        };
+        let list = out.entry(script).or_default();
+        let mut seen: HashSet<(String, Option<String>)> = HashSet::new();
+        let complete = chosen.iter().any(|r| !r.partial);
+        for r in chosen {
+            if (complete && r.partial) || !seen.insert((r.target.clone(), r.base.clone())) {
+                continue;
+            }
+            list.push(r);
+        }
+    }
+    // Globals given one value in the whole project.
+    let single: Vec<(String, String)> = globals.into_iter().filter(|(_, v)| v.len() == 1).map(|(k, v)| (k, v.into_iter().next().unwrap())).collect();
+    let sas_single: HashMap<String, String> = sas_names.into_iter().filter(|(_, v)| v.len() == 1).map(|(k, v)| (k, v.into_iter().next().unwrap())).collect();
+    let index: Vec<(String, &PathBuf)> = p.files.iter().map(|f| (f.to_string_lossy().replace('\\', "/").to_lowercase(), f)).collect();
+    for (script, refs) in out.iter_mut() {
+        let stata = language_of(script) == Some(Language::Stata);
+        let mut done = Vec::with_capacity(refs.len());
+        for mut r in std::mem::take(refs) {
+            if r.partial && stata {
+                (r.target, r.partial) = super::stata::expand_globals(&r.target, &single);
+            }
+            if r.partial && language_of(script) == Some(Language::Sas) {
+                (r.target, r.partial) = super::sas::fill(&r.target, &sas_single);
+            }
+            let found = if r.partial { matching(&r, &index, p.root) } else { vec![] };
+            if found.is_empty() {
+                done.push(r);
+            } else {
+                done.extend(found);
+            }
+        }
+        done.sort_by_key(|r| r.line);
+        *refs = done;
+    }
+    out
+}
+
+fn runs_re() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r"(?m)^[ \t]*(?:(?:cap\w*|qui\w*|noi\w*)[ \t:]+)*(?:do|run|include)[ \t]").unwrap())
+}
+
+/// Modules imported within one another at most.
+const MOST_IMPORT_DEPTH: usize = 4;
+
+/// The project's module a script imports: `a.b` as `a/b.py` or `a/b/__init__.py`, looked for from
+/// the script's folder up to the project's, and in its `src` folder; `.b` from the script's package.
+fn python_module(p: &Project, script: &Path, module: &str, level: usize) -> Option<PathBuf> {
+    let rel: PathBuf = module.split('.').filter(|s| !s.is_empty()).collect();
+    let mut bases: Vec<PathBuf> = Vec::new();
+    if level > 0 {
+        let mut d = script.parent()?.to_path_buf();
+        for _ in 1..level {
+            d = d.parent()?.to_path_buf();
+        }
+        bases.push(d);
+    } else {
+        let mut d = script.parent();
+        while let Some(dir) = d.filter(|d| d.starts_with(p.root)) {
+            bases.push(dir.to_path_buf());
+            d = dir.parent();
+        }
+        bases.push(p.root.join("src"));
+    }
+    for b in bases {
+        let file = b.join(&rel).with_extension("py");
+        let init = b.join(&rel).join("__init__.py");
+        for c in [file, init] {
+            if p.inside(&c) && p.has(&c) {
+                return Some(c);
+            }
+        }
+    }
+    None
+}
+
+/// What a script sees of the names it imports from the project's modules: `from config import
+/// DATA` as `DATA`, `import paths as p` as `p.DATA`.
+fn python_imports(p: &Project, script: &Path, src: &str, machine: Option<&Machine>, memo: &mut HashMap<PathBuf, HashMap<String, String>>, depth: usize) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    if depth >= MOST_IMPORT_DEPTH {
+        return out;
+    }
+    for imp in super::python::imports(src) {
+        // `from pkg import name`, where name is a module of its own: `name.X`.
+        let module = python_module(p, script, &imp.module, imp.level);
+        let vars = match &module {
+            Some(m) => module_vars(p, m, machine, memo, depth),
+            None => HashMap::new(),
+        };
+        if let Some(alias) = &imp.alias {
+            for (k, v) in &vars {
+                out.insert(format!("{alias}.{k}"), v.clone());
+            }
+            continue;
+        }
+        if imp.star {
+            out.extend(vars.iter().filter(|(k, _)| !k.starts_with('_')).map(|(k, v)| (k.clone(), v.clone())));
+        }
+        for (name, local) in &imp.names {
+            if let Some(v) = vars.get(name) {
+                out.insert(local.clone(), v.clone());
+            } else if let Some(sub) = python_module(p, script, &format!("{}.{name}", imp.module), imp.level) {
+                for (k, v) in module_vars(p, &sub, machine, memo, depth) {
+                    out.insert(format!("{local}.{k}"), v);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The names an R script's `source`d scripts set: R runs them in the same environment.
+fn r_sourced(p: &Project, script: &Path, src: &str, machine: Option<&Machine>, memo: &mut HashMap<PathBuf, HashMap<String, String>>, depth: usize) -> HashMap<String, String> {
+    let mut known = HashMap::new();
+    if depth >= MOST_IMPORT_DEPTH {
+        return known;
+    }
+    use super::stata::Host;
+    for r in super::r::extract_in(src, machine, &HashMap::new()) {
+        if r.partial || !r.target.to_lowercase().ends_with(".r") {
+            continue;
+        }
+        let Some((path, text)) = p.script(&r.target, r.base.as_deref(), script) else { continue };
+        let vars = match memo.get(&path) {
+            Some(v) => v.clone(),
+            None => {
+                memo.insert(path.clone(), HashMap::new());
+                let inner = r_sourced(p, &path, &text, machine, memo, depth + 1);
+                let v = super::r::vars(&text, machine, &inner);
+                memo.insert(path.clone(), v.clone());
+                v
+            }
+        };
+        known.extend(vars);
+    }
+    known
+}
+
+fn module_vars(p: &Project, module: &Path, machine: Option<&Machine>, memo: &mut HashMap<PathBuf, HashMap<String, String>>, depth: usize) -> HashMap<String, String> {
+    if let Some(v) = memo.get(module) {
+        return v.clone();
+    }
+    // Set first, so a module importing itself in a cycle sees nothing rather than looping.
+    memo.insert(module.to_path_buf(), HashMap::new());
+    let Some(src) = p.text(module) else { return HashMap::new() };
+    let imported = python_imports(p, module, &src, machine, memo, depth + 1);
+    let vars = super::python::module_vars(&src, machine, Some(module), &imported);
+    memo.insert(module.to_path_buf(), vars.clone());
+    vars
+}
+
+/// The files that exist where a path with unknown parts may point: each unknown part as any text
+/// in a name, or, at the start, as any folder. Only where the known parts say enough.
+fn matching(r: &FileRef, files: &[(String, &PathBuf)], root: &Path) -> Vec<FileRef> {
+    let t = r.target.replace('\\', "/");
+    let names = placeholders(&t);
+    if names.is_empty() {
+        return vec![];
+    }
+    // Unknown only at the start (`$root/raw/x.dta`): the lineage links it by its tail, marked
+    // uncertain, and offers the folder as the variable's value for the person to confirm.
+    if names.len() == 1 && super::placeholder_at_start(&t).is_some() {
+        return vec![];
+    }
+    // Known text in the file's own name, or a known folder above it, besides any extension.
+    let file = t.rsplit('/').next().unwrap_or(&t);
+    let stem_known = super::placeholder_re().replace_all(file.rsplit_once('.').map_or(file, |(s, _)| s), "").chars().filter(|c| c.is_alphanumeric()).count();
+    let dirs_known = t.split('/').rev().skip(1).filter(|d| !d.is_empty() && placeholders(d).is_empty() && *d != "." && *d != "..").count();
+    if stem_known < 2 && dirs_known == 0 {
+        return vec![];
+    }
+    let mut re = String::from("(?:^|/)");
+    let mut rest = t.as_str();
+    let mut first = true;
+    while let Some(m) = super::placeholder_re().find(rest) {
+        let lit = &rest[..m.start()];
+        re.push_str(&regex::escape(&lit.to_lowercase()));
+        // A path's leading unknown is any folders; one inside a name is any text in it.
+        re.push_str(if first && lit.is_empty() { ".*" } else { "[^/]*" });
+        first = false;
+        rest = &rest[m.end()..];
+    }
+    let ending = rest.to_lowercase();
+    re.push_str(&regex::escape(&ending));
+    re.push('$');
+    let Ok(re) = regex::Regex::new(&re) else { return vec![] };
+    let under = root.to_string_lossy().replace('\\', "/").to_lowercase();
+    // The known ending first, a cheap test, then the whole pattern.
+    let hits: Vec<&PathBuf> = files.iter().filter(|(l, _)| l.ends_with(&ending) && re.is_match(l.strip_prefix(&under).unwrap_or(l))).map(|(_, f)| *f).collect();
+    if hits.is_empty() || hits.len() > MOST_MATCHES {
+        return vec![];
+    }
+    hits.into_iter()
+        .map(|f| FileRef { access: r.access, line: r.line, target: f.to_string_lossy().replace('\\', "/"), base: None, partial: false })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A path naming another computer, as a `cd` to a co-author's share does, is never looked at.
+    #[test]
+    fn looks_only_inside_the_project() {
+        let files = vec![PathBuf::from("C:/p/code/a.do")];
+        let read = |_: &Path| None;
+        let p = Project::new(Path::new("C:/p"), &files, &read);
+        assert!(p.inside(Path::new("C:/p/code/b.do")));
+        assert!(!p.inside(Path::new("//server/share/b.do")));
+        assert!(!p.inside(Path::new(r"\\server\share\b.do")));
+        assert!(!p.inside(Path::new("C:/other/b.do")));
+        assert!(p.has(Path::new("C:/P/Code/A.do")) == cfg!(any(windows, target_os = "macos")));
+    }
+
+    #[test]
+    fn unknown_parts_inside_names_match_files() {
+        let root = Path::new("/p");
+        let files = [PathBuf::from("/p/raw/data_2001.dta"), PathBuf::from("/p/raw/data_2002.dta"), PathBuf::from("/p/raw/other.dta")];
+        let index: Vec<(String, &PathBuf)> = files.iter().map(|f| (f.to_string_lossy().replace('\\', "/").to_lowercase(), f)).collect();
+        let r = |t: &str| FileRef { access: Access::Read, line: 1, target: t.into(), base: None, partial: true };
+        assert_eq!(matching(&r("raw/data_`yr'.dta"), &index, root).len(), 2);
+        assert_eq!(matching(&r("$root/raw/data_`yr'.dta"), &index, root).len(), 2);
+        // Too little known, or unknown only at the start (left to the lineage, marked uncertain).
+        assert!(matching(&r("`f'.dta"), &index, root).is_empty());
+        assert!(matching(&r("$root/raw/other.dta"), &index, root).is_empty());
+    }
+}

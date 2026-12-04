@@ -55,9 +55,24 @@ const RULES: &[(&str, Access, usize)] = &[
     ("ggsave", Write, 0),
     ("save", Write, usize::MAX), // only `file =`
     ("sink", Write, 0),
+    ("source", Read, 0),
+    ("sys.source", Read, 0),
+    ("setwd", Read, 0),
+    ("st_read", Read, 0),
+    ("read_sf", Read, 0),
+    ("st_write", Write, 1),
+    ("pdf", Write, 0),
+    ("png", Write, 0),
+    ("write_lines", Write, 1),
+    ("writeLines", Write, 1),
+    ("readLines", Read, 0),
+    ("read_lines", Read, 0),
+    ("stargazer", Write, usize::MAX), // only `out =`
+    ("modelsummary", Write, usize::MAX), // only `output =`
+    ("etable", Write, usize::MAX), // only `file =`
 ];
 
-const PATH_KEYWORDS: &[&str] = &["file", "path", "filename", "input", "sink", "x_path"];
+const PATH_KEYWORDS: &[&str] = &["file", "path", "filename", "input", "sink", "x_path", "out", "output", "con", "dsn"];
 
 fn call_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -75,7 +90,17 @@ pub fn extract(src: &str) -> Vec<FileRef> {
 }
 
 pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
-    super::extract_calls(&super::strip_hash_comments(src), machine, RULES, PATH_KEYWORDS, call_re(), assignment_re())
+    extract_in(src, machine, &std::collections::HashMap::new())
+}
+
+/// With the values of names set by the scripts it `source`s.
+pub(crate) fn extract_in(src: &str, machine: Option<&super::Machine>, known: &std::collections::HashMap<String, String>) -> Vec<FileRef> {
+    super::extract_calls(&super::strip_hash_comments(src), machine, RULES, PATH_KEYWORDS, call_re(), assignment_re(), &["setwd"], known)
+}
+
+/// The values a script's top-level names hold once it has run.
+pub(crate) fn vars(src: &str, machine: Option<&super::Machine>, known: &std::collections::HashMap<String, String>) -> std::collections::HashMap<String, String> {
+    super::script_vars(&super::strip_hash_comments(src), machine, assignment_re(), known)
 }
 
 #[cfg(test)]
@@ -106,5 +131,30 @@ save(a, b, file = "out/objs.RData")
                 (Write, 8, "out/objs.RData".to_string()),
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod more_tests {
+    use super::*;
+
+    #[test]
+    fn setwd_glue_and_source() {
+        let src = "setwd(\"C:/proj\")\nsource(\"code/paths.R\")\nd <- read.csv(\"raw/a.csv\")\nwrite.csv(d, file = \"out/b.csv\")\nstargazer(m, out = \"tables/t1.tex\")\n";
+        let got: Vec<(Access, String, Option<String>)> = extract(src).into_iter().map(|r| (r.access, r.target, r.base)).collect();
+        let base = Some("C:/proj".to_string());
+        assert_eq!(
+            got,
+            [
+                (Access::Read, "code/paths.R".to_string(), base.clone()),
+                (Access::Read, "raw/a.csv".to_string(), base.clone()),
+                (Access::Write, "out/b.csv".to_string(), base.clone()),
+                (Access::Write, "tables/t1.tex".to_string(), base),
+            ]
+        );
+        // Names a sourced script set.
+        let known: std::collections::HashMap<String, String> = vars("data_dir <- \"D:/d\"\nf <- function() { x <- 1 }\n", None, &Default::default());
+        let r = extract_in("read.csv(file.path(data_dir, \"x.csv\"))\n", None, &known);
+        assert_eq!(r[0].target, "D:/d/x.csv");
     }
 }

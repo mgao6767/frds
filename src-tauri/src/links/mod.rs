@@ -5,9 +5,13 @@
 //! where their values can be found in the same script; anything else is kept
 //! as written and matched by file name.
 
+#[cfg(test)]
+mod audit;
 mod julia;
+pub(crate) mod project;
 mod python;
 mod r;
+mod sas;
 mod sql;
 pub(crate) mod stata;
 mod tex;
@@ -16,7 +20,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Access {
     Read,
@@ -31,6 +35,12 @@ impl Access {
         }
     }
 }
+
+/// References, each with the script it is in.
+pub(crate) type Located = Vec<(PathBuf, FileRef)>;
+
+/// What reads another script of the project, named from a script: its path and text.
+pub(crate) type Loader<'a> = &'a dyn Fn(&str, &Path) -> Option<(PathBuf, String)>;
 
 /// One file reference found in a script.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +62,7 @@ pub enum Language {
     Python,
     Notebook,
     R,
+    Sas,
     Sql,
     Julia,
     Tex,
@@ -64,6 +75,7 @@ pub fn language_of(path: &Path) -> Option<Language> {
         "py" => Some(Language::Python),
         "ipynb" => Some(Language::Notebook),
         "r" => Some(Language::R),
+        "sas" => Some(Language::Sas),
         "sql" => Some(Language::Sql),
         "jl" => Some(Language::Julia),
         "tex" => Some(Language::Tex),
@@ -120,6 +132,7 @@ pub fn extract_on(lang: Language, source: &str, machine: Option<&Machine>) -> Ve
         Language::Python => python::extract_on(source, machine),
         Language::Notebook => python::extract_on(&notebook_code(source), machine),
         Language::R => r::extract_on(source, machine),
+        Language::Sas => sas::extract(source),
         Language::Sql => sql::extract(source),
         Language::Julia => julia::extract_on(source, machine),
         Language::Tex => tex::extract(source),
@@ -158,7 +171,7 @@ pub fn notebook_code(json: &str) -> String {
     code
 }
 
-fn placeholder_re() -> &'static regex::Regex {
+pub(crate) fn placeholder_re() -> &'static regex::Regex {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     // Stata $name, ${name} and `name'; Python, R and Julia {name}.
     RE.get_or_init(|| regex::Regex::new(r"\$\{(\w+)\}|\$(\w+)|`(\w+)'|\{(\w+)\}").unwrap())
@@ -248,6 +261,13 @@ pub fn candidates(r: &FileRef, script: &Path, root: &Path) -> Vec<PathBuf> {
     }
     if let Some(dir) = script.parent() {
         out.push(normalize(&dir.join(&target)));
+        // Scripts are often run from a folder above their own (the project's, or a paper's
+        // within it): each folder up to the project's, nearest first.
+        let mut up = dir.parent();
+        while let Some(d) = up.filter(|d| d.starts_with(root) && *d != root) {
+            out.push(normalize(&d.join(&target)));
+            up = d.parent();
+        }
     }
     out.push(normalize(&root.join(&target)));
     out.dedup();
@@ -267,7 +287,7 @@ pub fn is_under(p: &Path, dir: &Path) -> bool {
     !dir.is_empty() && p.starts_with(&dir)
 }
 
-fn fold(p: &Path) -> Vec<String> {
+pub(crate) fn fold(p: &Path) -> Vec<String> {
     normalize(p)
         .components()
         .map(|c| {
@@ -418,8 +438,22 @@ pub(crate) fn call_regex(rules: &[CallRule]) -> regex::Regex {
 
 /// The files a script names in calls of the functions in `rules`, following its assignments in
 /// order, so a later call sees earlier values (Julia, R). `src` has its comments removed already.
-pub(crate) fn extract_calls(src: &str, machine: Option<&Machine>, rules: &[CallRule], keywords: &[&str], calls: &regex::Regex, assignment: &regex::Regex) -> Vec<FileRef> {
+/// A call of a function in `chdir` (`setwd`, `cd`) moves the folder later paths are relative to;
+/// `known` holds the values of names set before the script runs (by a script that runs it).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn extract_calls(
+    src: &str,
+    machine: Option<&Machine>,
+    rules: &[CallRule],
+    keywords: &[&str],
+    calls: &regex::Regex,
+    assignment: &regex::Regex,
+    chdir: &[&str],
+    known: &std::collections::HashMap<String, String>,
+) -> Vec<FileRef> {
     let mut env = python::Env::new(machine);
+    env.vars.extend(known.iter().map(|(k, v)| (k.clone(), v.clone())));
+    let mut base: Option<String> = None;
     let mut assignments: Vec<(usize, String, String)> = assignment.captures_iter(src).map(|c| (c.get(0).unwrap().start(), c[1].to_string(), c[2].trim().to_string())).collect();
     assignments.reverse();
 
@@ -438,12 +472,39 @@ pub(crate) fn extract_calls(src: &str, machine: Option<&Machine>, rules: &[CallR
         let (_, access, position) = rules.iter().find(|r| r.0 == name.as_str()).unwrap();
         let Some(arg) = python::path_argument(&args, *position, keywords) else { continue };
         let Some((target, partial)) = env.eval(&arg) else { continue };
+        if chdir.contains(&name.as_str()) {
+            base = (!partial).then(|| match &base {
+                Some(b) if !is_absolute(&target) => join_parts(&[b.clone(), target]),
+                _ => target,
+            });
+            continue;
+        }
         if partial && target.starts_with('{') && !target.contains(['/', '\\', '.']) {
             continue;
         }
-        out.push(FileRef { access: *access, line: line_of(src, name.start()), target, base: None, partial });
+        out.push(FileRef { access: *access, line: line_of(src, name.start()), target, base: base.clone(), partial });
     }
     out
+}
+
+/// The values a script's top-level names hold once it has run (R `source`, Julia `include`).
+pub(crate) fn script_vars(src: &str, machine: Option<&Machine>, assignment: &regex::Regex, known: &std::collections::HashMap<String, String>) -> std::collections::HashMap<String, String> {
+    let mut env = python::Env::new(machine);
+    env.vars.extend(known.iter().map(|(k, v)| (k.clone(), v.clone())));
+    for c in assignment.captures_iter(src) {
+        if c.get(0).unwrap().as_str().starts_with([' ', '\t']) {
+            continue;
+        }
+        match env.eval(c[2].trim()) {
+            Some((v, false)) => {
+                env.vars.insert(c[1].to_string(), v);
+            }
+            _ => {
+                env.vars.remove(&c[1]);
+            }
+        }
+    }
+    env.vars
 }
 
 /// Join path parts the way `os.path.join` and `file.path` do.

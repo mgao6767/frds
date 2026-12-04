@@ -40,12 +40,33 @@ pub fn extract(src: &str) -> Vec<FileRef> {
     let re = RE.get_or_init(|| {
         Regex::new(r"\\(input|include|includegraphics|includepdf|bibliography|addbibresource|lstinputlisting|subfile)\*?\s*(?:\[[^\]]*\])?\s*\{([^}]+)\}").unwrap()
     });
+    static DEF: OnceLock<Regex> = OnceLock::new();
+    let def = DEF.get_or_init(|| Regex::new(r"\\(?:(?:re)?newcommand\*?\s*\{?\\(\w+)\}?|def\s*\\(\w+))\s*\{([^{}]*)\}").unwrap());
+    static GRAPHICSPATH: OnceLock<Regex> = OnceLock::new();
+    let graphicspath = GRAPHICSPATH.get_or_init(|| Regex::new(r"\\graphicspath\s*\{\s*\{([^}]*)\}").unwrap());
+    static MACRO: OnceLock<Regex> = OnceLock::new();
+    let macro_use = MACRO.get_or_init(|| Regex::new(r"\\(\w+)").unwrap());
     let src = strip_comments(src);
+    // Macros the document defines, for paths built from them (`\input{\tables/t1}`).
+    let macros: std::collections::HashMap<String, String> =
+        def.captures_iter(&src).map(|c| (c.get(1).or(c.get(2)).unwrap().as_str().to_string(), c[3].trim().to_string())).collect();
+    // Where figures are looked for first.
+    let figures = graphicspath.captures(&src).map(|c| c[1].trim().to_string()).filter(|g| !g.is_empty());
     let mut out = Vec::new();
     for c in re.captures_iter(&src) {
         let cmd = &c[1];
         let line = line_of(&src, c.get(0).unwrap().start());
         for name in c[2].split(',').map(str::trim).filter(|n| !n.is_empty()) {
+            let mut name = name.to_string();
+            for _ in 0..4 {
+                let next = macro_use.replace_all(&name, |m: &regex::Captures| macros.get(&m[1]).cloned().unwrap_or_else(|| format!("{{{}}}", &m[1]))).into_owned();
+                if next == name {
+                    break;
+                }
+                name = next;
+            }
+            let name = name.as_str();
+            let base = if cmd == "includegraphics" { figures.clone() } else { None };
             let target = match cmd {
                 _ if has_extension(name) => name.to_string(),
                 "input" | "include" | "subfile" => format!("{name}.tex"),
@@ -53,7 +74,7 @@ pub fn extract(src: &str) -> Vec<FileRef> {
                 "includegraphics" => format!("{name}.pdf"),
                 _ => name.to_string(),
             };
-            out.push(FileRef { access: Access::Read, line, target, base: None, partial: name.contains(['\\', '#']) });
+            out.push(FileRef { access: Access::Read, line, target, base, partial: name.contains(['\\', '#', '{']) });
         }
     }
     out
@@ -81,6 +102,33 @@ mod tests {
                 (5, "figures/map.png".to_string()),
                 (6, "refs.bib".to_string()),
                 (6, "more.bib".to_string()),
+            ]
+        );
+    }
+}
+
+#[cfg(test)]
+mod macro_tests {
+    use super::*;
+
+    #[test]
+    fn paths_from_macros_and_graphicspath() {
+        let src = r"\newcommand{\tabs}{output/tables}
+\def\figs{output/figures}
+\graphicspath{{img/}}
+\input{\tabs/t1}
+\includegraphics{\figs/f1.png}
+\includegraphics{logo}
+\input{\unknown/t2}
+";
+        let got: Vec<(String, Option<String>, bool)> = extract(src).into_iter().map(|r| (r.target, r.base, r.partial)).collect();
+        assert_eq!(
+            got,
+            [
+                ("output/tables/t1.tex".to_string(), None, false),
+                ("output/figures/f1.png".to_string(), Some("img/".to_string()), false),
+                ("logo.pdf".to_string(), Some("img/".to_string()), false),
+                ("{unknown}/t2.tex".to_string(), None, true),
             ]
         );
     }

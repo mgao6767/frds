@@ -1,6 +1,7 @@
 //! Pattern rules for Stata do-files.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
 use super::{Access, FileRef};
 
@@ -69,67 +70,6 @@ pub(crate) fn strip_prefixes(mut s: &str) -> &str {
             return t;
         }
     }
-}
-
-/// Expand `$name`, `${name}` and `` `name' `` using known macros.
-fn expand(s: &str, macros: &HashMap<String, String>) -> (String, bool) {
-    let mut out = String::new();
-    let mut partial = false;
-    let b: Vec<char> = s.chars().collect();
-    let mut i = 0;
-    while i < b.len() {
-        let c = b[i];
-        if c == '$' {
-            let (name, next) = if b.get(i + 1) == Some(&'{') {
-                let end = b[i + 2..].iter().position(|&c| c == '}').map(|p| i + 2 + p);
-                match end {
-                    Some(e) => (b[i + 2..e].iter().collect::<String>(), e + 1),
-                    None => (String::new(), i + 1),
-                }
-            } else {
-                let mut j = i + 1;
-                while j < b.len() && (b[j].is_alphanumeric() || b[j] == '_') {
-                    j += 1;
-                }
-                (b[i + 1..j].iter().collect(), j)
-            };
-            if name.is_empty() {
-                out.push(c);
-                i += 1;
-                continue;
-            }
-            match macros.get(&format!("${name}")) {
-                Some(v) => out.push_str(v),
-                None => {
-                    partial = true;
-                    out.push_str(&b[i..next].iter().collect::<String>());
-                }
-            }
-            i = next;
-        } else if c == '`' {
-            match b[i + 1..].iter().position(|&c| c == '\'') {
-                Some(p) => {
-                    let name: String = b[i + 1..i + 1 + p].iter().collect();
-                    match macros.get(&format!("`{name}")) {
-                        Some(v) => out.push_str(v),
-                        None => {
-                            partial = true;
-                            out.push_str(&format!("`{name}'"));
-                        }
-                    }
-                    i += p + 2;
-                }
-                None => {
-                    out.push(c);
-                    i += 1;
-                }
-            }
-        } else {
-            out.push(c);
-            i += 1;
-        }
-    }
-    (out, partial)
 }
 
 /// Split into words, keeping quoted strings (including `"..."'`) whole and
@@ -228,16 +168,6 @@ pub(crate) fn is_abbrev(word: &str, full: &str, min: usize) -> bool {
     word.len() >= min && full.starts_with(word)
 }
 
-/// One `{ ... }` block: whether it runs on this computer (as far as frds
-/// can tell), and whether that is uncertain.
-#[derive(Clone, Copy)]
-struct Block {
-    runs: bool,
-    uncertain: bool,
-    /// For if/else chains: whether an earlier branch was taken (None: unknown).
-    taken: Option<bool>,
-}
-
 /// Read one side of a condition: a quoted string, `c(name)` or a word.
 fn operand(s: &str) -> (String, &str) {
     let s = s.trim_start();
@@ -281,6 +211,285 @@ fn condition<'a>(s: &'a str, macros: &HashMap<String, String>) -> (Option<bool>,
     (Some((a == b) == want), rest)
 }
 
+/// What a run of a do-file can ask of the project it is in.
+pub(crate) trait Host {
+    /// The do-file `target` names, run from `from` with the working folder `pwd`: its path and text.
+    fn script(&self, target: &str, pwd: Option<&str>, from: &Path) -> Option<(PathBuf, String)>;
+    /// The names of the files (or, with `dirs`, folders) in `dir` matching a Stata pattern such as `*.dta`.
+    fn list(&self, dir: &str, pattern: &str, dirs: bool, pwd: Option<&str>, from: &Path) -> Option<Vec<String>>;
+}
+
+/// Values a loop takes at most; more are left as unknown.
+const MOST_VALUES: usize = 200;
+/// References one run gives at most, however its loops multiply.
+const MOST_REFS: usize = 20_000;
+/// Do-files run within one another at most.
+const MOST_DEPTH: usize = 16;
+/// Lines one run executes at most, loops and do-files run in them included.
+const MOST_STEPS: usize = 100_000;
+
+/// The files a do-file reads and writes, run with the macros it defines, the folder it moves to
+/// and, given a project, the do-files it runs (whose globals it shares, as Stata does).
+struct Run<'a> {
+    machine: Option<&'a super::Machine>,
+    host: Option<&'a dyn Host>,
+    /// The working folder: where the run started (the first do-file's folder) or moved to.
+    pwd: Option<String>,
+    /// Whether the do-files moved it (`cd`), so references say where they are relative to.
+    moved: bool,
+    out: Vec<(PathBuf, FileRef)>,
+    stack: Vec<PathBuf>,
+    /// The values each global was given, where frds could tell.
+    set: HashMap<String, HashSet<String>>,
+    /// Lines executed so far.
+    steps: usize,
+    /// Do-files run, by their path and the globals they started with: one run again the same way finds nothing new.
+    ran: HashSet<(PathBuf, u64)>,
+}
+
+/// One do-file's state: its macros (globals as `$name`, locals as `` `name ``), and its tempfiles.
+struct Frame {
+    path: PathBuf,
+    macros: HashMap<String, String>,
+    temps: Vec<String>,
+}
+
+fn innermost_re() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r"`([^`']*)'").unwrap())
+}
+
+/// Expand `` `name' `` (innermost first, as Stata does), `$name` and `${name}` using known macros.
+/// A value that names another global set later (`global temp "$data/temp"` before `$data` is set)
+/// is expanded again, as the person meant.
+fn expand(s: &str, macros: &HashMap<String, String>) -> (String, bool) {
+    let (mut out, mut partial) = expand_once(s, macros);
+    for _ in 0..4 {
+        if !out.contains('$') {
+            break;
+        }
+        // A second pass also tells whether a global named in a value is still unknown.
+        let (again, p) = expand_once(&out, macros);
+        partial |= p;
+        if again == out {
+            break;
+        }
+        out = again;
+        partial = p;
+    }
+    (out, partial)
+}
+
+fn expand_once(s: &str, macros: &HashMap<String, String>) -> (String, bool) {
+    let mut partial = false;
+    let mut s = s.to_string();
+    // Unknown locals are set aside while those around them are expanded, then put back.
+    let mut kept: Vec<String> = Vec::new();
+    // A macro whose value names itself (`local list `list' a`, the list unknown) would expand for
+    // ever: past a few rounds, what is left is unknown.
+    let mut rounds = 0;
+    while let Some(c) = innermost_re().captures(&s) {
+        let m = c.get(0).unwrap();
+        let name = c[1].to_string();
+        rounds += 1;
+        let value = match macros.get(&format!("`{name}")).filter(|_| rounds <= 64 && s.len() < 4096) {
+            Some(v) => v.clone(),
+            None => {
+                partial = true;
+                kept.push(format!("`{name}'"));
+                format!("\u{1}{}\u{2}", kept.len() - 1)
+            }
+        };
+        s.replace_range(m.range(), &value);
+    }
+    let b: Vec<char> = s.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        if c != '$' {
+            out.push(c);
+            i += 1;
+            continue;
+        }
+        let (name, next) = if b.get(i + 1) == Some(&'{') {
+            match b[i + 2..].iter().position(|&c| c == '}').map(|p| i + 2 + p) {
+                Some(e) => (b[i + 2..e].iter().collect::<String>(), e + 1),
+                None => (String::new(), i + 1),
+            }
+        } else {
+            let mut j = i + 1;
+            while j < b.len() && (b[j].is_alphanumeric() || b[j] == '_') {
+                j += 1;
+            }
+            (b[i + 1..j].iter().collect(), j)
+        };
+        if name.is_empty() {
+            out.push(c);
+            i += 1;
+            continue;
+        }
+        match macros.get(&format!("${name}")) {
+            Some(v) => out.push_str(v),
+            None => {
+                partial = true;
+                out.push_str(&b[i..next].iter().collect::<String>());
+            }
+        }
+        i = next;
+    }
+    if !kept.is_empty() {
+        let re = regex::Regex::new("\u{1}(\\d+)\u{2}").unwrap();
+        out = re.replace_all(&out, |c: &regex::Captures| kept[c[1].parse::<usize>().unwrap()].clone()).into_owned();
+    }
+    (out, partial)
+}
+
+/// Whether a line may name a file or change what later paths are: a file command, a do-file run,
+/// a global or `cd`.
+fn names_files(line: &str) -> bool {
+    let cmd = strip_prefixes(line.trim().trim_start_matches('}').trim());
+    let first = cmd.split(|c: char| c.is_whitespace() || c == ',').next().unwrap_or("");
+    let second = cmd.split_whitespace().nth(1).unwrap_or("");
+    matches!(first, "do" | "run" | "include" | "cd" | "joinby" | "cross" | "import" | "export" | "insheet" | "infile" | "infix" | "outsheet" | "esttab" | "estout" | "outreg2" | "outreg" | "texsave" | "putdocx" | "saveold" | "tempfile")
+        || is_abbrev(first, "use", 1)
+        || is_abbrev(first, "append", 2)
+        || is_abbrev(first, "merge", 3)
+        || is_abbrev(first, "save", 2)
+        || is_abbrev(first, "global", 2)
+        || (matches!(first, "graph" | "gr") && second == "export")
+        || (first == "putexcel" && second == "set")
+        || (first == "log" && second == "using")
+}
+
+/// The line closing the block that the line at `open` opens.
+fn block_end(lines: &[(u32, String)], open: usize) -> usize {
+    let mut depth = 1i32;
+    for (j, (_, text)) in lines.iter().enumerate().skip(open + 1) {
+        let mut t = text.trim();
+        while let Some(r) = t.strip_prefix('}') {
+            depth -= 1;
+            if depth == 0 {
+                return j;
+            }
+            t = r.trim_start();
+        }
+        if t.ends_with('{') {
+            depth += 1;
+        }
+    }
+    lines.len()
+}
+
+/// The numbers of a Stata numlist: `1/5`, `2000(5)2020`, `10(-1)1`, `1 2 3`.
+fn numlist(s: &str) -> Option<Vec<String>> {
+    // `2020 (1) 2050` is `2020(1)2050`.
+    let s = regex::Regex::new(r"\s*\(\s*").unwrap().replace_all(s, "(");
+    let s = regex::Regex::new(r"\s*\)\s*").unwrap().replace_all(&s, ")").into_owned();
+    let mut out = Vec::new();
+    for w in s.split_whitespace() {
+        let range = |a: &str, step: f64, b: &str| -> Option<Vec<String>> {
+            let (a, b): (f64, f64) = (a.trim().parse().ok()?, b.trim().parse().ok()?);
+            if step == 0.0 || (b - a) / step < 0.0 || ((b - a) / step) as usize > MOST_VALUES {
+                return None;
+            }
+            let n = ((b - a) / step).floor() as usize;
+            Some((0..=n).map(|k| number(a + step * k as f64)).collect())
+        };
+        if let Some((a, b)) = w.split_once('/') {
+            out.extend(range(a, 1.0, b)?);
+        } else if let (Some(o), Some(c)) = (w.find('('), w.find(')')) {
+            let step: f64 = w[o + 1..c].trim().parse().ok()?;
+            out.extend(range(&w[..o], step, &w[c + 1..])?);
+        } else {
+            let x: f64 = w.parse().ok()?;
+            out.push(number(x));
+        }
+        if out.len() > MOST_VALUES {
+            return None;
+        }
+    }
+    Some(out)
+}
+
+pub(crate) fn number(x: f64) -> String {
+    if x.fract() == 0.0 {
+        format!("{}", x as i64)
+    } else {
+        format!("{x}")
+    }
+}
+
+/// A loop's variable, and the values it takes if they can be known: `foreach x in a b`, `of local`,
+/// `of global`, `of numlist`; `forvalues i = 1/10`.
+fn loop_values(cmd: &str, macros: &HashMap<String, String>) -> Option<(String, Option<Vec<String>>)> {
+    let head = cmd.trim_end_matches('{').trim();
+    let mut it = head.splitn(2, char::is_whitespace);
+    let first = it.next()?;
+    let rest = it.next()?.trim();
+    if is_abbrev(first, "forvalues", 4) {
+        let (var, range) = rest.split_once('=')?;
+        let (range, _) = expand(range.trim(), macros);
+        return Some((var.trim().to_string(), numlist(&range.replace(" to ", "/").replace(',', " "))));
+    }
+    if !is_abbrev(first, "foreach", 4) {
+        return None;
+    }
+    let mut ws = rest.splitn(3, char::is_whitespace);
+    let var = ws.next()?.to_string();
+    let how = ws.next().unwrap_or("");
+    let list = ws.next().unwrap_or("").trim();
+    let items = |s: &str| -> Vec<String> { words(s).into_iter().filter(|w| w != ",").map(|w| unquote(&w)).collect() };
+    let values = match how {
+        "in" => {
+            let (l, partial) = expand(list, macros);
+            (!partial).then(|| items(&l))
+        }
+        "of" => {
+            let mut k = list.splitn(2, char::is_whitespace);
+            let kind = k.next().unwrap_or("");
+            let names = k.next().unwrap_or("").trim();
+            if is_abbrev(kind, "local", 3) {
+                macros.get(&format!("`{names}")).map(|v| items(v))
+            } else if is_abbrev(kind, "global", 2) {
+                macros.get(&format!("${names}")).map(|v| items(v))
+            } else if is_abbrev(kind, "numlist", 3) {
+                let (l, partial) = expand(names, macros);
+                if partial {
+                    None
+                } else {
+                    numlist(&l)
+                }
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+    Some((var, values.filter(|v| v.len() <= MOST_VALUES)))
+}
+
+/// A string expression after `=`: quoted strings, macros, `c(pwd)` and the like joined by `+`.
+/// Macros not known are kept as written, so what is known of the rest is kept too.
+fn string_expression(e: &str, macros: &HashMap<String, String>) -> Option<String> {
+    let mut out = String::new();
+    for part in super::python::split_top(e, '+') {
+        let p = part.trim();
+        if let Some(c) = p.strip_prefix("c(").and_then(|r| r.strip_suffix(')')) {
+            out.push_str(macros.get(&format!("`c({})", c.trim()))?);
+            continue;
+        }
+        let (v, _) = expand(p, macros);
+        let v = v.trim();
+        if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') {
+            out.push_str(&v[1..v.len() - 1]);
+        } else {
+            return None;
+        }
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 pub fn extract(src: &str) -> Vec<FileRef> {
     extract_on(src, None)
@@ -289,127 +498,251 @@ pub fn extract(src: &str) -> Vec<FileRef> {
 /// With `machine`, `c(username)`, `c(hostname)`, `c(os)` and `: env` are
 /// answered from this computer, so conditions on them can be decided.
 pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
-    let mut macros: HashMap<String, String> = HashMap::new();
-    if let Some(m) = machine {
-        for (k, v) in [("username", &m.user), ("hostname", &m.host), ("os", &m.os)] {
-            macros.insert(format!("`c({k})"), v.clone());
+    let mut run = Run { machine, host: None, pwd: None, moved: false, out: Vec::new(), stack: Vec::new(), set: HashMap::new(), steps: 0, ran: HashSet::new() };
+    run.file(Path::new(""), src, HashMap::new());
+    run.out.into_iter().map(|(_, r)| r).collect()
+}
+
+/// A do-file run as the start of a project's work: the do-files it runs are read from the project
+/// and run in turn, sharing globals, and it starts in its own folder. Each reference comes with the
+/// do-file it is in.
+/// Also the values each global was given.
+pub(crate) fn run_project(path: &Path, src: &str, machine: Option<&super::Machine>, host: &dyn Host) -> (super::Located, HashMap<String, HashSet<String>>) {
+    let pwd = path.parent().map(|d| d.to_string_lossy().replace('\\', "/"));
+    let mut run = Run { machine, host: Some(host), pwd, moved: false, out: Vec::new(), stack: Vec::new(), set: HashMap::new(), steps: 0, ran: HashSet::new() };
+    run.file(path, src, HashMap::new());
+    (run.out, run.set)
+}
+
+/// A path with the globals given (`$name`, `${name}`) put in; whether some remain unknown.
+pub(crate) fn expand_globals(target: &str, globals: &[(String, String)]) -> (String, bool) {
+    let macros: HashMap<String, String> = globals.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    expand(target, &macros)
+}
+
+impl Run<'_> {
+    /// Run one do-file with the globals it starts with; the globals it leaves.
+    fn file(&mut self, path: &Path, src: &str, globals: HashMap<String, String>) -> HashMap<String, String> {
+        let mut frame = Frame { path: path.to_path_buf(), macros: globals, temps: Vec::new() };
+        if let Some(m) = self.machine {
+            for (k, v) in [("username", &m.user), ("hostname", &m.host), ("os", &m.os)] {
+                frame.macros.insert(format!("`c({k})"), v.clone());
+            }
+        }
+        self.stack.push(path.to_path_buf());
+        let lines = logical_lines(src);
+        self.lines(&mut frame, &lines, 0, lines.len(), false);
+        self.stack.pop();
+        frame.macros.retain(|k, _| k.starts_with('$'));
+        frame.macros
+    }
+
+    fn lines(&mut self, f: &mut Frame, lines: &[(u32, String)], start: usize, end: usize, uncertain: bool) {
+        let mut i = start;
+        while i < end.min(lines.len()) {
+            if self.out.len() >= MOST_REFS || self.steps >= MOST_STEPS {
+                return;
+            }
+            self.steps += 1;
+            let (line, text) = &lines[i];
+            let text = match self.machine {
+                Some(m) => env_re().replace_all(text, |c: &regex::Captures| m.var(&c[1]).unwrap_or_default().replace('\\', "/")).into_owned(),
+                None => text.clone(),
+            };
+            let mut cmd = text.trim();
+            while let Some(r) = cmd.strip_prefix('}') {
+                cmd = r.trim_start();
+            }
+            if cmd.is_empty() {
+                i += 1;
+                continue;
+            }
+            let head = cmd.split_whitespace().next().unwrap_or("");
+            if !cmd.ends_with('{') {
+                if head == "else" {
+                    // `else command` after a one-line `if`: may run.
+                    self.command(f, *line, cmd["else".len()..].trim(), true);
+                } else if head == "if" {
+                    let (v, rest) = condition(&cmd[2..], &f.macros);
+                    if v != Some(false) && !rest.trim().is_empty() {
+                        let rest = rest.trim().to_string();
+                        self.command(f, *line, &rest, uncertain || v.is_none());
+                    }
+                } else {
+                    self.command(f, *line, cmd, uncertain);
+                }
+                i += 1;
+                continue;
+            }
+            let close = block_end(lines, i);
+            if head == "if" || head == "else" {
+                i = self.chain(f, lines, i, cmd.to_string(), uncertain);
+                continue;
+            }
+            if let Some((var, values)) = loop_values(cmd, &f.macros) {
+                let key = format!("`{var}");
+                let before = f.macros.get(&key).cloned();
+                // A loop whose body names no file, runs no do-file and sets no global finds the
+                // same on every pass: once is enough (a calibration over a grid of values).
+                let matters = lines[i + 1..close.min(lines.len())].iter().any(|(_, t)| names_files(t));
+                match values.filter(|_| matters) {
+                    Some(vs) => {
+                        for v in vs {
+                            f.macros.insert(key.clone(), v);
+                            self.lines(f, lines, i + 1, close, uncertain);
+                        }
+                    }
+                    None => {
+                        f.macros.remove(&key);
+                        self.lines(f, lines, i + 1, close, uncertain);
+                    }
+                }
+                match before {
+                    Some(b) => f.macros.insert(key, b),
+                    None => f.macros.remove(&key),
+                };
+            } else {
+                // while, program blocks, quietly { }: run once, as far as frds knows.
+                self.lines(f, lines, i + 1, close, uncertain);
+            }
+            i = close + 1;
         }
     }
-    let mut base: Option<String> = None;
-    let mut temps: Vec<String> = Vec::new();
-    let mut out = Vec::new();
-    let mut blocks: Vec<Block> = Vec::new();
-    // The block just closed, for an `else` that follows it.
-    let mut closed: Option<Block> = None;
 
-    for (line, text) in logical_lines(src) {
-        let mut text = text;
-        if let Some(m) = machine {
-            text = env_re().replace_all(&text, |c: &regex::Captures| m.var(&c[1]).unwrap_or_default().replace('\\', "/")).into_owned();
-        }
-        // Blocks: `}` closes one; `if ... {`, `else {` and loops open one.
-        let mut cmd = text.trim();
-        while let Some(r) = cmd.strip_prefix('}') {
-            closed = blocks.pop();
-            cmd = r.trim_start();
-        }
-        let parent = blocks.last().copied().unwrap_or(Block { runs: true, uncertain: false, taken: None });
-        let opens = cmd.ends_with('{');
-        let mut uncertain = parent.uncertain;
-        let mut cmd_text: &str = cmd;
-        let head = cmd.split_whitespace().next().unwrap_or("");
-        if head == "else" {
-            let prev = closed.take().unwrap_or(Block { runs: true, uncertain: true, taken: None });
-            let after = cmd["else".len()..].trim_start();
-            let (v, _) = match after.strip_prefix("if ") {
-                Some(c) => condition(c, &macros),
-                None => (Some(true), ""),
+    /// An `if`/`else if`/`else` chain from the line at `at`; the line after it.
+    fn chain(&mut self, f: &mut Frame, lines: &[(u32, String)], mut at: usize, mut opener: String, uncertain: bool) -> usize {
+        // Whether an earlier branch ran: Some(false) none did, None not known.
+        let mut taken = Some(false);
+        loop {
+            let close = block_end(lines, at);
+            let header = opener.trim_end_matches('{').trim();
+            let v = if header == "else" {
+                Some(true)
+            } else {
+                let cond = header.strip_prefix("else").map(str::trim_start).unwrap_or(header);
+                condition(cond.strip_prefix("if").unwrap_or(cond), &f.macros).0
             };
-            let v = match prev.taken {
+            let this = match taken {
                 Some(true) => Some(false),
                 Some(false) => v,
+                None => v.filter(|b| !b),
+            };
+            if this != Some(false) {
+                self.lines(f, lines, at + 1, close, uncertain || this.is_none());
+            }
+            taken = match (taken, this) {
+                (Some(true), _) | (_, Some(true)) => Some(true),
+                (Some(false), Some(false)) => Some(false),
+                _ => None,
+            };
+            // `} else {` on the closing line, or `else` on the next.
+            let Some((_, text)) = lines.get(close) else { return close };
+            let mut after = text.trim().trim_start_matches('}').trim().to_string();
+            let mut next = close;
+            if after.is_empty() {
+                if let Some((_, t)) = lines.get(close + 1).filter(|(_, t)| t.split_whitespace().next() == Some("else")) {
+                    after = t.trim().to_string();
+                    next = close + 1;
+                }
+            }
+            if !after.starts_with("else") {
+                return close + 1;
+            }
+            if after.ends_with('{') {
+                opener = after;
+                at = next;
+                continue;
+            }
+            // `else command` on one line.
+            let this = match taken {
+                Some(true) => Some(false),
+                Some(false) => Some(true),
                 None => None,
             };
-            blocks.push(Block {
-                runs: parent.runs && v != Some(false),
-                uncertain: parent.uncertain || v.is_none(),
-                taken: match (prev.taken, v) {
-                    (Some(true), _) | (_, Some(true)) => Some(true),
-                    (Some(false), Some(false)) => Some(false),
-                    _ => None,
-                },
-            });
-            continue;
-        }
-        if head == "if" {
-            let (v, rest) = condition(&cmd[2..], &macros);
-            if opens {
-                blocks.push(Block { runs: parent.runs && v != Some(false), uncertain: parent.uncertain || v.is_none(), taken: v });
-                continue;
+            if this != Some(false) {
+                let (l, _) = lines[next];
+                self.command(f, l, after["else".len()..].trim(), uncertain || this.is_none());
             }
-            // `if cond command` on one line.
-            if v == Some(false) || v.is_none() && rest.trim().is_empty() {
-                continue;
-            }
-            uncertain |= v.is_none();
-            cmd_text = rest.trim();
-        } else if opens {
-            // foreach, forvalues, while, program blocks: run, as far as frds knows.
-            blocks.push(Block { runs: parent.runs, uncertain: parent.uncertain, taken: None });
-            cmd_text = cmd.trim_end_matches('{').trim_end();
+            return next + 1;
         }
-        if !parent.runs {
-            continue;
-        }
+    }
 
-        let cmd = strip_prefixes(cmd_text);
+    /// One command: a macro defined, a folder moved to, a do-file run, a file read or written.
+    fn command(&mut self, f: &mut Frame, line: u32, cmd: &str, uncertain: bool) {
+        if let Some(p) = &self.pwd {
+            f.macros.insert("`c(pwd)".into(), p.clone());
+        }
+        let cmd = strip_prefixes(cmd);
         let ws = words(cmd);
-        let Some(first) = ws.first().map(|s| s.as_str()) else { continue };
+        let Some(first) = ws.first().map(|s| s.as_str()) else { return };
         let rest = &ws[1..];
 
-        // Macro definitions: global name "value" / local name value
+        // Macro definitions: global name "value", local name value, local name = expression,
+        // local name : env NAME, local name : dir "folder" files "*.dta".
         let is_global = is_abbrev(first, "global", 2);
         let is_local = is_abbrev(first, "local", 3);
-        let env_def = machine.is_some() && rest.len() >= 3 && rest[1] == ":" && rest[2] == "env";
-        if (is_global || is_local) && rest.len() >= 2 && ((rest[1] != "=" && rest[1] != ":") || env_def) {
+        if (is_global || is_local) && !rest.is_empty() {
             let key = if is_global { format!("${}", rest[0]) } else { format!("`{}", rest[0]) };
             // Set in a branch frds cannot decide: its value is unknown here.
             if uncertain {
-                macros.remove(&key);
-                continue;
+                f.macros.remove(&key);
+                return;
             }
-            let value = if env_def {
-                machine.and_then(|m| m.var(rest.get(3).map(|s| s.as_str()).unwrap_or(""))).unwrap_or_default().replace('\\', "/")
-            } else {
-                expand(&rest[1..].iter().map(|w| unquote(w)).collect::<Vec<_>>().join(" "), &macros).0
+            let value = match rest.get(1).map(|s| s.as_str()) {
+                None => Some(String::new()),
+                Some("=") => {
+                    let e = cmd.split_once('=').map(|(_, e)| e).unwrap_or("");
+                    string_expression(e, &f.macros)
+                }
+                Some(":") => match rest.get(2).map(|s| s.as_str()) {
+                    Some("env") => self.machine.and_then(|m| m.var(rest.get(3).map(|s| s.as_str()).unwrap_or(""))).map(|v| v.replace('\\', "/")),
+                    Some("dir") => self.dir_listing(f, &rest[3..]),
+                    _ => None,
+                },
+                Some(_) => Some(expand(&rest[1..].iter().map(|w| unquote(w)).collect::<Vec<_>>().join(" "), &f.macros).0),
             };
-            macros.insert(key, value);
-            continue;
+            match value {
+                Some(v) => {
+                    if is_global && !v.contains(['$', '`']) && !v.is_empty() {
+                        self.set.entry(key.clone()).or_default().insert(v.clone());
+                    }
+                    f.macros.insert(key, v)
+                }
+                None => f.macros.remove(&key),
+            };
+            return;
         }
-
+        // Arguments of a program: unknown where it is defined.
+        if first == "args" {
+            for a in rest {
+                f.macros.remove(&format!("`{a}"));
+            }
+            return;
+        }
         // Temporary files live only while the do-file runs.
         if first == "tempfile" {
-            temps.extend(before_comma(rest).iter().map(|n| format!("`{n}'")));
-            continue;
+            f.temps.extend(before_comma(rest).iter().map(|n| format!("`{n}'")));
+            return;
         }
-
-        // The files, how they are used, and the extension Stata adds when there is none.
-        let (files, access, ext): (Vec<String>, Access, Option<&str>) = if first == "cd" {
+        if first == "cd" || first == "chdir" {
             if let Some(dir) = rest.first() {
-                let (dir, _) = expand(&unquote(dir), &macros);
-                base = Some(match &base {
+                let (dir, _) = expand(&unquote(dir), &f.macros);
+                self.pwd = Some(match &self.pwd {
                     Some(b) if !super::is_absolute(&dir) => super::join_parts(&[b.clone(), dir]),
                     _ => dir,
                 });
+                self.moved = true;
             }
-            continue;
-        } else if matches!(first, "do" | "run" | "include") {
+            return;
+        }
+
+        // The files, how they are used, and the extension Stata adds when there is none.
+        let (files, access, ext): (Vec<String>, Access, Option<&str>) = if matches!(first, "do" | "run" | "include") {
             // Running another do-file reads it.
             (before_comma(rest).iter().take(1).cloned().collect(), Access::Read, Some("do"))
         } else if is_abbrev(first, "use", 1) {
             (using_or_first(rest, false), Access::Read, Some("dta"))
         } else if is_abbrev(first, "append", 2) {
-            // append using a b c
             (using_or_first(rest, true), Access::Read, Some("dta"))
         } else if is_abbrev(first, "merge", 3) || first == "joinby" || first == "cross" {
             (using_only(rest), Access::Read, Some("dta"))
@@ -429,22 +762,75 @@ pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
         ) {
             (before_comma(&rest[1..]).iter().take(1).cloned().collect(), Access::Write, None)
         } else {
-            continue;
+            return;
         };
 
-        for f in files {
-            if temps.iter().any(|t| f.contains(t.as_str())) {
+        for w in files {
+            if f.temps.iter().any(|t| w.contains(t.as_str())) {
                 continue;
             }
-            let (target, partial) = expand(&unquote(&f), &macros);
+            let (target, partial) = expand(&unquote(&w), &f.macros);
             let target = match ext {
                 Some(e) => with_ext(target, e),
                 None => target,
             };
-            out.push(FileRef { access, line, target, base: base.clone(), partial });
+            let base = self.moved.then(|| self.pwd.clone()).flatten();
+            self.out.push((f.path.clone(), FileRef { access, line, target: target.clone(), base, partial }));
+            // A do-file run in a branch frds cannot decide may run: its references are worth having.
+            if access == Access::Read && ext == Some("do") && !partial {
+                self.run_child(f, first == "include", &target);
+            }
         }
     }
-    out
+
+    /// `local x : dir "folder" files "*.dta"`: the names, quoted as Stata gives them.
+    fn dir_listing(&self, f: &Frame, ws: &[String]) -> Option<String> {
+        let host = self.host?;
+        let (dir, _) = expand(&unquote(ws.first()?), &f.macros);
+        let kind = ws.get(1)?.as_str();
+        let (pattern, partial) = expand(&unquote(ws.get(2)?), &f.macros);
+        if partial || !matches!(kind, "files" | "dirs") {
+            return None;
+        }
+        let names = host.list(&dir, &pattern, kind == "dirs", self.pwd.as_deref(), &f.path)?;
+        Some(names.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(" "))
+    }
+
+    /// Run a do-file another runs: `do` and `run` share globals, `include` its locals too.
+    fn run_child(&mut self, f: &mut Frame, include: bool, target: &str) {
+        let Some(host) = self.host else { return };
+        if self.stack.len() >= MOST_DEPTH {
+            return;
+        }
+        let Some((path, src)) = host.script(target, self.pwd.as_deref(), &f.path) else { return };
+        if self.stack.iter().any(|p| super::same_path(p, &path)) {
+            return;
+        }
+        if include {
+            let saved = std::mem::replace(&mut f.path, path.clone());
+            self.stack.push(path);
+            let lines = logical_lines(&src);
+            self.lines(f, &lines, 0, lines.len(), false);
+            self.stack.pop();
+            f.path = saved;
+            return;
+        }
+        let globals: HashMap<String, String> = f.macros.iter().filter(|(k, _)| k.starts_with('$')).map(|(k, v)| (k.clone(), v.clone())).collect();
+        let key = {
+            use std::hash::{Hash, Hasher};
+            let mut sorted: Vec<_> = globals.iter().collect();
+            sorted.sort();
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            sorted.hash(&mut h);
+            (path.clone(), h.finish())
+        };
+        if !self.ran.insert(key) {
+            return;
+        }
+        let after = self.file(&path, &src, globals);
+        f.macros.retain(|k, _| !k.starts_with('$'));
+        f.macros.extend(after);
+    }
 }
 
 #[cfg(test)]
@@ -539,5 +925,37 @@ use "$unknown/x.dta"
     fn follows_cd() {
         let r = extract("cd \"C:/proj\"\ncd data\nuse x\n");
         assert_eq!(r[0].base.as_deref(), Some("C:/proj/data"));
+    }
+}
+
+#[cfg(test)]
+mod run_tests {
+    use super::*;
+
+    #[test]
+    fn numlists() {
+        assert_eq!(numlist("2020 (5) 2030").unwrap(), ["2020", "2025", "2030"]);
+        assert_eq!(numlist("1/3 7").unwrap(), ["1", "2", "3", "7"]);
+        assert_eq!(numlist("10(-5)0").unwrap(), ["10", "5", "0"]);
+    }
+
+    #[test]
+    fn loops_run_over_their_values() {
+        let src = "foreach y in 2001 2002 {\n  use \"raw/data_`y'.dta\"\n}\nforvalues k = 1/2 {\n  save out_`k'\n}\nlocal list a b\nforeach f of local list {\n  use `f'\n}\n";
+        let got: Vec<String> = extract(src).into_iter().map(|r| r.target).collect();
+        assert_eq!(got, ["raw/data_2001.dta", "raw/data_2002.dta", "out_1.dta", "out_2.dta", "a.dta", "b.dta"]);
+    }
+
+    #[test]
+    fn nested_macros_and_globals_set_later() {
+        let src = "global temp \"$data/temp\"\nglobal data \"D:/d\"\nlocal n 2\nlocal file2 x\nuse \"$temp/`file`n''\"\n";
+        let got: Vec<(String, bool)> = extract(src).into_iter().map(|r| (r.target, r.partial)).collect();
+        assert_eq!(got, [("D:/d/temp/x.dta".to_string(), false)]);
+    }
+
+    #[test]
+    fn a_list_naming_itself_ends() {
+        let src = "foreach v in a b {\n local list `list' `v'\n}\nuse \"`list'\"\n";
+        assert_eq!(extract(src).len(), 1);
     }
 }

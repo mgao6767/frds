@@ -521,4 +521,46 @@ mod tests {
         assert!(g.orphans[0].ends_with("unused.csv"));
         assert_eq!(g.broken.len(), 1);
     }
+
+    /// Paths worked out across the project's scripts: a master do-file runs a config that sets
+    /// the folders, then do-files that use them in loops; a Python script imports its folders from
+    /// a module that finds them from its own place; an R script sources its paths; a SAS program
+    /// names a library.
+    #[test]
+    fn links_across_scripts() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::files::strip_verbatim(dir.path().canonicalize().unwrap());
+        for y in [2001, 2002] {
+            write(&root, &format!("data/raw/firms_{y}.dta"), b"x");
+        }
+        write(&root, "data/raw/prices.csv", b"x\n");
+        write(&root, "data/raw/funda.sas7bdat", b"x");
+        write(&root, "code/config.do", b"global data \"`c(pwd)'/data\"\nglobal out \"$data/clean\"\n");
+        write(&root, "master.do", b"do code/config.do\ndo code/clean.do\n");
+        write(&root, "code/clean.do", b"foreach y in 2001 2002 {\n  use \"$data/raw/firms_`y'.dta\", clear\n  save \"$out/firms_`y'\", replace\n}\n");
+        write(&root, "src/paths.py", b"from pathlib import Path\nROOT = Path(__file__).resolve().parents[1]\nRAW = ROOT / 'data' / 'raw'\n");
+        write(&root, "src/build.py", b"from paths import RAW\nimport pandas as pd\npd.read_csv(RAW / 'prices.csv')\n");
+        write(&root, "R/paths.R", b"raw <- \"data/raw\"\n");
+        write(&root, "R/run.R", b"source(\"R/paths.R\")\nd <- read.csv(file.path(raw, \"prices.csv\"))\n");
+        write(&root, "sas/run.sas", b"libname raw \"../data/raw\";\ndata x; set raw.funda; run;\n");
+        let (index, scope) = indexed(&[&root]);
+        let g = index.graph(&scope).unwrap();
+        let name = |id: &str| Path::new(&g.nodes.iter().find(|n| n.id == id).unwrap().path).file_name().unwrap().to_string_lossy().into_owned();
+        let edges: HashSet<(String, String, bool)> = g.edges.iter().map(|e| (name(&e.from), name(&e.to), e.certain)).collect();
+        for e in [
+            ("firms_2001.dta", "clean.do"),
+            ("firms_2002.dta", "clean.do"),
+            ("clean.do", "firms_2001.dta"),
+            ("config.do", "master.do"),
+            ("clean.do", "master.do"),
+            ("prices.csv", "build.py"),
+            ("paths.R", "run.R"),
+            ("prices.csv", "run.R"),
+            ("funda.sas7bdat", "run.sas"),
+        ] {
+            assert!(edges.contains(&(e.0.into(), e.1.into(), true)), "missing {e:?} in {edges:?}");
+        }
+        // The outputs are written where the config says, though they do not exist yet.
+        assert!(g.nodes.iter().any(|n| n.path.replace('\\', "/").ends_with("data/clean/firms_2002.dta")), "{:?}", g.nodes);
+    }
 }

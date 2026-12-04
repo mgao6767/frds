@@ -459,11 +459,49 @@ impl Index {
             result.updated += 1;
             progress(i as u64 + 1, total);
         }
+        // What scripts read and write depends on one another (a master do-file's globals, a
+        // config module's paths) and on the files there are: worked out again for the whole
+        // folder when anything in it changed.
+        if result.updated > 0 || result.removed > 0 {
+            self.link_pass(folder_id, root, &found, settings, machine.as_ref())?;
+        }
         self.db.lock().unwrap().execute(
             "UPDATE folders SET available = 1, scanned = strftime('%s','now') WHERE id = ?1",
             [folder_id],
         )?;
         Ok(result)
+    }
+
+    /// The files every script in a folder reads and writes, worked out across the folder (see
+    /// `links::project`), in place of what each script said on its own. Files only in the cloud,
+    /// and scripts over the size read for the index, are not read.
+    fn link_pass(&self, folder_id: i64, root: &Path, found: &[Found], settings: &Settings, machine: Option<&links::Machine>) -> Result<()> {
+        let most = settings.max_index_mb as u64 * 1024 * 1024;
+        let readable: HashSet<String> = found.iter().filter(|f| matches!(f.kind, Kind::Code) && !f.cloud && f.size <= most).map(|f| graph::path_key(&f.path)).collect();
+        let files: Vec<PathBuf> = found.iter().map(|f| f.path.clone()).collect();
+        let read = |p: &Path| -> Option<String> {
+            if !readable.contains(&graph::path_key(p)) {
+                return None;
+            }
+            std::fs::read(p).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
+        };
+        let project = links::project::Project::new(root, &files, &read);
+        let resolved = links::project::resolve(&project, machine);
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        for (path, refs) in resolved {
+            let key = path.to_string_lossy();
+            let Some(id) = tx.query_row("SELECT id FROM files WHERE path = ?1 AND folder_id = ?2", params![key, folder_id], |r| r.get::<_, i64>(0)).optional()? else {
+                continue;
+            };
+            tx.execute("DELETE FROM refs WHERE file_id = ?1", [id])?;
+            let mut stmt = tx.prepare("INSERT INTO refs (file_id, access, line, target, base, partial, name_key) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
+            for r in &refs {
+                stmt.execute(params![id, r.access.as_str(), r.line, r.target, r.base, r.partial, links::file_name_key(&r.target)])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     fn store(&self, folder_id: i64, root: &Path, f: &Found, c: Content, note: &str) -> Result<()> {

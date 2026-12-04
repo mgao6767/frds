@@ -83,7 +83,7 @@ pub fn extract(src: &str) -> Vec<FileRef> {
 }
 
 pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
-    super::extract_calls(&prepare(src), machine, RULES, PATH_KEYWORDS, call_re(), assignment_re())
+    super::extract_calls(&prepare(src), machine, RULES, PATH_KEYWORDS, call_re(), assignment_re(), &["cd"], &std::collections::HashMap::new())
 }
 
 #[cfg(test)]
