@@ -13,6 +13,8 @@ export interface Words {
   noneFound: string;
   reading: string;
   failed(why: string): string;
+  cloudOnly(name: string): string;
+  download: string;
   sideBySide: string;
   oneColumn: string;
   ignoreSpace: string;
@@ -52,6 +54,8 @@ const en: Words = {
   noneFound: "No file of this kind has that in its name.",
   reading: "Comparing…",
   failed: (why) => `Could not compare: ${why}`,
+  cloudOnly: (name) => `${name} is only in the cloud: comparing it downloads it.`,
+  download: "Download and compare",
   sideBySide: "Side by side",
   oneColumn: "One column",
   ignoreSpace: "Ignore spaces",
@@ -99,6 +103,8 @@ const zh: Words = {
   noneFound: "没有名称包含此内容的同类文件。",
   reading: "正在比较…",
   failed: (why) => `无法比较：${why}`,
+  cloudOnly: (name) => `${name} 仅在云端：比较时会下载。`,
+  download: "下载并比较",
   sideBySide: "并排",
   oneColumn: "单栏",
   ignoreSpace: "忽略空格",

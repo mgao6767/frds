@@ -325,11 +325,38 @@ fn read_part(xml: &str, part: Part, headings: &HashMap<String, u8>, doc: &mut Do
         blocks.push(Block { kind, text: trimmed.to_string(), marks });
     }
 
+    // Elements nested this deep, and the depth of one whose content is skipped:
+    // a text box's fallback copy (`mc:Fallback`, the same text again) and
+    // formatting as it was before a tracked change (`w:pPrChange`, `w:rPrChange`).
+    let mut depth = 0usize;
+    let mut skip_at: Option<usize> = None;
+    let mut in_run = 0usize;
     while let Ok(ev) = r.read_event() {
+        if let Some(at) = skip_at {
+            match &ev {
+                Event::Start(_) => depth += 1,
+                Event::End(_) => {
+                    depth -= 1;
+                    if depth < at {
+                        skip_at = None;
+                    }
+                }
+                Event::Eof => break,
+                _ => {}
+            }
+            continue;
+        }
         match ev {
             Event::Start(ref e) | Event::Empty(ref e) => {
                 let empty = matches!(ev, Event::Empty(_));
+                if !empty {
+                    depth += 1;
+                }
                 match e.name().as_ref() {
+                    b"mc:Fallback" | b"w:pPrChange" | b"w:rPrChange" if !empty => {
+                        doc.tracked |= e.name().as_ref() != b"mc:Fallback";
+                        skip_at = Some(depth);
+                    }
                     b"w:footnote" | b"w:endnote" if !empty => {
                         let n = attr(e, b"w:id").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0).max(0) as u32;
                         skip_note = attr(e, b"w:type").is_some_and(|t| t != "normal");
@@ -351,7 +378,10 @@ fn read_part(xml: &str, part: Part, headings: &HashMap<String, u8>, doc: &mut Do
                             p.list = true;
                         }
                     }
-                    b"w:r" if !empty => (bold, italic, vanish) = (false, false, false),
+                    b"w:r" | b"m:r" if !empty => {
+                        in_run += 1;
+                        (bold, italic, vanish) = (false, false, false);
+                    }
                     b"w:rPr" if !empty => in_rpr = true,
                     b"w:b" if in_rpr => bold = on(e),
                     b"w:i" if in_rpr => italic = on(e),
@@ -361,13 +391,15 @@ fn read_part(xml: &str, part: Part, headings: &HashMap<String, u8>, doc: &mut Do
                         doc.tracked = true;
                         deleted += 1;
                     }
-                    b"w:t" if !empty => text_open = true,
-                    b"w:tab" if !in_rpr && deleted == 0 => {
+                    // Text, and an equation's text.
+                    b"w:t" | b"m:t" if !empty => text_open = true,
+                    // A tab or a break in the text, not a tab stop of the paragraph's.
+                    b"w:tab" if in_run > 0 && !in_rpr && deleted == 0 => {
                         if let Some(p) = paras.last_mut() {
                             p.push("\t", false, false);
                         }
                     }
-                    b"w:br" | b"w:cr" if deleted == 0 => {
+                    b"w:br" | b"w:cr" if in_run > 0 && deleted == 0 => {
                         if let Some(p) = paras.last_mut() {
                             p.push(" ", false, false);
                         }
@@ -421,8 +453,11 @@ fn read_part(xml: &str, part: Part, headings: &HashMap<String, u8>, doc: &mut Do
                     p.push(&s, bold, italic);
                 }
             }
-            Event::End(e) => match e.name().as_ref() {
-                b"w:t" => text_open = false,
+            Event::End(e) => {
+                depth = depth.saturating_sub(1);
+                match e.name().as_ref() {
+                b"w:t" | b"m:t" => text_open = false,
+                b"w:r" | b"m:r" => in_run = in_run.saturating_sub(1),
                 b"w:rPr" => in_rpr = false,
                 b"w:del" | b"w:moveFrom" => deleted = deleted.saturating_sub(1),
                 b"w:p" => {
@@ -449,7 +484,8 @@ fn read_part(xml: &str, part: Part, headings: &HashMap<String, u8>, doc: &mut Do
                     skip_note = false;
                 }
                 _ => {}
-            },
+                }
+            }
             Event::Eof => break,
             _ => {}
         }
@@ -581,6 +617,26 @@ pub(crate) mod tests {
         assert_eq!(d.blocks[4].kind, Kind::Cell { table: 1, row: 1, col: 2 });
         assert_eq!(d.blocks[5].kind, Kind::Footnote { n: 1 });
         assert!(!d.tracked);
+    }
+
+    #[test]
+    fn docx_real_word_structure() {
+        // A tab stop of the paragraph is not text; a tab in the text is.
+        let stops = |pos: &str| docx(&format!(r#"<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="{pos}"/></w:tabs></w:pPr><w:r><w:t>A</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t>B</w:t></w:r></w:p>"#), None);
+        assert_eq!(read_docx(&stops("720")).unwrap(), read_docx(&stops("1440")).unwrap());
+        assert_eq!(texts(&read_docx(&stops("720")).unwrap()), ["A\tB"]);
+        // An equation's text is read.
+        let eq = |x: &str| docx(&format!(r#"<w:p><w:r><w:t xml:space="preserve">So </w:t></w:r><m:oMath xmlns:m="m"><m:r><m:t>{x}</m:t></m:r></m:oMath></w:p>"#), None);
+        assert_eq!(texts(&read_docx(&eq("y=a+b")).unwrap()), ["So y=a+b"]);
+        // A text box's text once, not again from its fallback.
+        let boxed = r#"<w:p><w:r><mc:AlternateContent xmlns:mc="mc"><mc:Choice Requires="wps"><w:drawing><w:txbxContent><w:p><w:r><w:t>Boxed</w:t></w:r></w:p></w:txbxContent></w:drawing></mc:Choice><mc:Fallback><w:pict><w:txbxContent><w:p><w:r><w:t>Boxed</w:t></w:r></w:p></w:txbxContent></w:pict></mc:Fallback></mc:AlternateContent></w:r><w:r><w:t>After</w:t></w:r></w:p>"#;
+        assert_eq!(texts(&read_docx(&docx(boxed, None)).unwrap()), ["Boxed", "After"]);
+        // Formatting before a tracked change does not overwrite the current one.
+        let changed = r#"<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:pPrChange w:id="1"><w:pPr><w:pStyle w:val="Normal"/></w:pPr></w:pPrChange></w:pPr><w:r><w:rPr><w:b/><w:rPrChange w:id="2"><w:rPr><w:b w:val="0"/></w:rPr></w:rPrChange></w:rPr><w:t>Data</w:t></w:r></w:p>"#;
+        let d = read_docx(&docx(changed, None)).unwrap();
+        assert_eq!(d.blocks[0].kind, Kind::Heading { level: 1 });
+        assert!(d.blocks[0].marks[0].bold);
+        assert!(d.tracked);
     }
 
     #[test]

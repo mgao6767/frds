@@ -103,9 +103,13 @@ def main(exe, scratch):
     c = app.check
     try:
         app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
-        c("without a licence, Compare is not offered", "Compare with…" not in right_click(app, "paper"))
+        expand(app, "paper")
+        app.wait("[...document.querySelectorAll('.tree-row')].some(r => r.innerText.includes('main.tex'))", 10)
+        items = right_click(app, "main.tex")
+        c("without a licence, Compare is not offered", "Open" in items and "Compare with…" not in items)
         app.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
-        c("a licence key is taken", invoke(app, "set_licence", {"key": key}) is not None or True)
+        invoke(app, "set_licence", {"key": key})
+        c("a licence key is taken", (invoke(app, "licence_status") or {}).get("licence") is not None)
         app.js("location.reload()")
         app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
         for d in ("code", "paper"):

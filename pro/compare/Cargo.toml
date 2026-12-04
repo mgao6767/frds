@@ -10,6 +10,7 @@ publish = false
 
 [dependencies]
 quick-xml = "0.38"
+regex = "1"
 serde = { version = "1", features = ["derive"] }
 similar = "2"
 zip = { version = "6", default-features = false, features = ["deflate"] }

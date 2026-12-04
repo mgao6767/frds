@@ -191,7 +191,7 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
     root.replaceChildren();
     if (keys) root.removeEventListener("keydown", keys);
     keys = null;
-    if (state) void showCompare(state, run);
+    if (state) void showCompare(state, run, false);
     else showPicker(run);
   };
 
@@ -271,7 +271,7 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
 
   // --- The comparison -------------------------------------------------------
 
-  async function showCompare(s: State, me: number) {
+  async function showCompare(s: State, me: number, allowDownload: boolean) {
     const other = s.with;
     const [a, b] = s.left ? [s.left, s.left === other ? ctx.file.path : other] : [ctx.file.path, other];
     root.append(el("div", "cmp-empty", w.reading));
@@ -282,6 +282,7 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
         b,
         options: { ignoreSpace: !!s.space, ignoreCase: !!s.case, hideComments: !!s.comments },
         olderFirst: !s.left,
+        allowDownload,
       });
     } catch (e) {
       if (gone || me !== run) return;
@@ -293,7 +294,18 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
         save();
         render();
       };
-      box.append(el("div", undefined, w.failed(errorText(e))), el("div", "cmp-row-tools"));
+      const why = errorText(e);
+      // A file only in the cloud is downloaded only when asked to.
+      const cloud = /^cloud-only: (.*)$/.exec(why);
+      box.append(el("div", undefined, cloud ? w.cloudOnly(baseName(cloud[1])) : w.failed(why)), el("div", "cmp-row-tools"));
+      if (cloud) {
+        const download = el("button", "cmp-button", w.download);
+        download.onclick = () => {
+          root.replaceChildren();
+          void showCompare(s, me, true);
+        };
+        box.lastElementChild!.append(download);
+      }
       box.lastElementChild!.append(again);
       root.append(box);
       return;
@@ -474,8 +486,11 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
       } else for (let k = i; k < j; k++) plan.push({ row: k });
       i = j;
     }
+    const folds: { from: number; to: number; btn: HTMLButtonElement }[] = [];
+    let more: HTMLButtonElement | null = null;
     const foldButton = (from: number, to: number) => {
       const btn = el("button", "cmp-fold", w.showUnchanged(to - from));
+      folds.push({ from, to, btn });
       btn.onclick = () => {
         const marker = btn;
         const before = grid.childNodes.length;
@@ -483,6 +498,7 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
         // The new rows were added at the end: move them to where the button is.
         const added = [...grid.childNodes].slice(before);
         marker.replaceWith(...added);
+        folds.splice(folds.findIndex((f) => f.btn === btn), 1);
       };
       return btn;
     };
@@ -494,27 +510,25 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
         if ("row" in p) drawRow(p.row);
         else grid.append(foldButton(p.fold[0], p.fold[1]));
       }
+      more = null;
       if (k < plan.length) {
-        const more = el("button", "cmp-fold", w.showUnchanged(plan.length - k));
-        more.onclick = () => {
-          more.remove();
+        const btn = el("button", "cmp-fold", w.showUnchanged(plan.length - k));
+        btn.onclick = () => {
+          btn.remove();
           drawn = 0;
           drawFrom(k);
         };
-        grid.append(more);
+        grid.append(btn);
+        more = btn;
       }
     };
     drawFrom(0);
 
     function goTo(row: number) {
-      let cells = cellsOf.get(row);
-      if (!cells) {
-        // Folded or not drawn yet: draw everything, then go.
-        grid.replaceChildren();
-        cellsOf.clear();
-        for (let k = 0; k < pair.rows.length; k++) drawRow(k);
-        cells = cellsOf.get(row);
-      }
+      // Not drawn yet: draw the rows after those drawn until it is, then open its fold if folded.
+      while (!cellsOf.has(row) && more && !folds.some((f) => f.from <= row && row < f.to)) more.click();
+      folds.find((f) => f.from <= row && row < f.to)?.btn.click();
+      const cells = cellsOf.get(row);
       if (!cells) return;
       root.querySelectorAll(".cmp-current").forEach((e) => e.classList.remove("cmp-current"));
       for (const c of cells) c.classList.add("cmp-current");

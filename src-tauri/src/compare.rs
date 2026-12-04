@@ -20,11 +20,14 @@ pub fn family_of(p: &Path) -> Option<Family> {
     family(&ext_of(p))
 }
 
-/// Bytes read at most from each side: beyond this a file is not one to read through.
+/// Bytes read at most from each side: a Word file is mostly zipped markup and
+/// pictures; a text file's every line is sent to the page.
 const MOST_BYTES: u64 = 64 * 1024 * 1024;
+const MOST_TEXT_BYTES: u64 = 10 * 1024 * 1024;
 
 fn read(p: &Path, fam: Family) -> Result<Doc> {
-    if std::fs::metadata(p)?.len() > MOST_BYTES {
+    let most = if fam == Family::Docx { MOST_BYTES } else { MOST_TEXT_BYTES };
+    if std::fs::metadata(p)?.len() > most {
         return Err(Error::Other(t!("compare.tooLarge", name = p.file_name().unwrap_or_default().to_string_lossy())));
     }
     let bytes = std::fs::read(p)?;
@@ -149,7 +152,8 @@ pub fn versions(path: &Path, query: Option<&str>, project: &[String]) -> Vec<Ver
         }
         let Ok(m) = std::fs::metadata(&p) else { continue };
         let modified = modified(&p);
-        let same = likely && Some(m.len()) == size && m.len() <= MOST_BYTES && same_bytes(path, &p);
+        // Reading a cloud-only file would download it: such a copy is not checked for being the same.
+        let same = likely && Some(m.len()) == size && m.len() <= MOST_BYTES && !crate::cloud::is_online_only(&p) && !crate::cloud::is_online_only(path) && same_bytes(path, &p);
         out.push(Version { path: p.to_string_lossy().into_owned(), modified, size: m.len(), likely, same });
     }
     out.sort_by(|a, b| b.likely.cmp(&a.likely).then(b.modified.cmp(&a.modified)));

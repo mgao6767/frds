@@ -1659,6 +1659,7 @@ name = "frds-pro-compare"
 version = "0.1.0"
 dependencies = [
  "quick-xml 0.38.4",
+ "regex",
  "serde",
  "similar",
  "zip 6.0.0",
