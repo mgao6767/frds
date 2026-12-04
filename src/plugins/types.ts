@@ -222,7 +222,7 @@ export interface DatasetPage {
   mount(element: HTMLElement, ctx: DatasetContext): ViewerHandle | Promise<ViewerHandle>;
 }
 
-/** What a file page is given. Added in frds 3.1.0. */
+/** What a file page is given. Added in frds 3.0.0. */
 export interface FilePageContext {
   file: FileRef;
   /** The page's own state, kept with its tab between sessions (null at first). */
@@ -246,7 +246,7 @@ export interface FilePageContext {
 
 /**
  * A page about one file, in a tab of its own, opened from the file's menu
- * (in the side bar, a folder's list and the file's tab). Added in frds 3.1.0.
+ * (in the side bar, a folder's list and the file's tab). Added in frds 3.0.0.
  */
 export interface FilePage {
   id: string;
@@ -272,7 +272,7 @@ export interface PluginApi {
   registerDatasetPanel?(panel: DatasetPanel): void;
   /** Added in frds 3.0.0; treat a missing method as no support. */
   registerDatasetPage?(page: DatasetPage): void;
-  /** Added in frds 3.1.0; treat a missing method as no support. */
+  /** Added in frds 3.0.0; treat a missing method as no support. */
   registerFilePage?(page: FilePage): void;
 }
 

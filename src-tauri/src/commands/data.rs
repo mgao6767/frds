@@ -246,7 +246,7 @@ pub(crate) async fn paper_info(state: AppState<'_>, path: PathBuf, allow_downloa
     .await
 }
 
-/// Two files of a kind compared (frds Pro): what changed from `a` to `b`.
+/// Two files of a kind compared (frds Pro): what changed from the older to the newer, or from `a` to `b`.
 #[tauri::command]
 pub(crate) async fn pro_compare(
     state: AppState<'_>,
@@ -254,15 +254,16 @@ pub(crate) async fn pro_compare(
     a: PathBuf,
     b: PathBuf,
     options: Option<frds_pro_compare::Options>,
+    older_first: Option<bool>,
     allow_download: Option<bool>,
-) -> Result<frds_pro_compare::Compared> {
+) -> Result<crate::compare::Pair> {
     licensed(&plugins)?;
     let s = state.inner().clone();
     blocking(move || {
         let allow = allow_download.unwrap_or(false);
         s.gate(&a, allow)?;
         s.gate(&b, allow)?;
-        crate::compare::run(&a, &b, &options.unwrap_or_default())
+        crate::compare::pair(&a, &b, &options.unwrap_or_default(), older_first.unwrap_or(true))
     })
     .await
 }

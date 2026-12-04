@@ -47,6 +47,29 @@ pub fn run(a: &Path, b: &Path, o: &Options) -> Result<Compared> {
     Ok(compare(&read(a, fam)?, &read(b, fam)?, fam, o))
 }
 
+/// A comparison, with which file is on which side.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pair {
+    #[serde(flatten)]
+    pub compared: Compared,
+    pub left_path: String,
+    pub right_path: String,
+    pub left_modified: i64,
+    pub right_modified: i64,
+}
+
+fn modified(p: &Path) -> i64 {
+    std::fs::metadata(p).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+/// Two files compared, the older on the left when `older_first`, else `a` on the left.
+pub fn pair(a: &Path, b: &Path, o: &Options, older_first: bool) -> Result<Pair> {
+    let (ma, mb) = (modified(a), modified(b));
+    let (l, r, ml, mr) = if older_first && mb < ma { (b, a, mb, ma) } else { (a, b, ma, mb) };
+    Ok(Pair { compared: run(l, r, o)?, left_path: l.to_string_lossy().into_owned(), right_path: r.to_string_lossy().into_owned(), left_modified: ml, right_modified: mr })
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Version {
@@ -125,7 +148,7 @@ pub fn versions(path: &Path, query: Option<&str>, project: &[String]) -> Vec<Ver
             continue;
         }
         let Ok(m) = std::fs::metadata(&p) else { continue };
-        let modified = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0);
+        let modified = modified(&p);
         let same = likely && Some(m.len()) == size && m.len() <= MOST_BYTES && same_bytes(path, &p);
         out.push(Version { path: p.to_string_lossy().into_owned(), modified, size: m.len(), likely, same });
     }

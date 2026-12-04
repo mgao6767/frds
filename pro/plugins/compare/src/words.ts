@@ -1,0 +1,131 @@
+// The page's words, in the languages frds ships.
+
+export interface Words {
+  title: string;
+  command: string;
+  pickTitle(name: string): string;
+  likely: string;
+  noLikely: string;
+  others: string;
+  filter: string;
+  browse: string;
+  identical: string;
+  noneFound: string;
+  reading: string;
+  failed(why: string): string;
+  sideBySide: string;
+  oneColumn: string;
+  ignoreSpace: string;
+  ignoreCase: string;
+  hideComments: string;
+  swap: string;
+  changeFile: string;
+  prev: string;
+  next: string;
+  of(at: number, all: number): string;
+  counts(c: { changed: number; added: number; deleted: number; moved: number }): string;
+  same: string;
+  showUnchanged(n: number): string;
+  moved: string;
+  movedHint: string;
+  format: string;
+  trackedLeft: string;
+  trackedRight: string;
+  large: string;
+  timeout: string;
+  modified(when: string): string;
+  cell(table: number, row: number, col: number): string;
+  footnote(n: number): string;
+  endnote(n: number): string;
+}
+
+const en: Words = {
+  title: "Compare",
+  command: "Compare with…",
+  pickTitle: (name) => `Compare ${name} with…`,
+  likely: "Its other versions",
+  noLikely: "No other versions found by name, beside it or in a backup folder.",
+  others: "Other files",
+  filter: "Find a file by name",
+  browse: "Browse…",
+  identical: "identical",
+  noneFound: "No file of this kind has that in its name.",
+  reading: "Comparing…",
+  failed: (why) => `Could not compare: ${why}`,
+  sideBySide: "Side by side",
+  oneColumn: "One column",
+  ignoreSpace: "Ignore spaces",
+  ignoreCase: "Ignore case",
+  hideComments: "Hide comments",
+  swap: "Swap sides",
+  changeFile: "Compare with another…",
+  prev: "Previous change",
+  next: "Next change",
+  of: (at, all) => (at ? `${at} of ${all}` : `${all} change${all === 1 ? "" : "s"}`),
+  counts: (c) =>
+    [
+      c.changed && `${c.changed} changed`,
+      c.added && `${c.added} added`,
+      c.deleted && `${c.deleted} deleted`,
+      c.moved && `${c.moved} moved`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  same: "The two files read the same.",
+  showUnchanged: (n) => `Show ${n.toLocaleString()} unchanged`,
+  moved: "moved",
+  movedHint: "Moved: go to where it is on the other side",
+  format: "Only bold or italic changed",
+  trackedLeft: "The older file has tracked changes; it is shown as it now reads, with insertions kept and deletions left out.",
+  trackedRight: "The newer file has tracked changes; it is shown as it now reads, with insertions kept and deletions left out.",
+  large: "These files are large: whole lines and paragraphs are compared, not the words within them.",
+  timeout: "Comparing took too long, so some changes are shown as a block deleted and another added.",
+  modified: (when) => `modified ${when}`,
+  cell: (t, r, c) => `table ${t}, row ${r}, column ${c}`,
+  footnote: (n) => `footnote ${n}`,
+  endnote: (n) => `endnote ${n}`,
+};
+
+const zh: Words = {
+  title: "比较",
+  command: "与…比较",
+  pickTitle: (name) => `将 ${name} 与…比较`,
+  likely: "它的其他版本",
+  noLikely: "按名称在同一文件夹或备份文件夹中未找到其他版本。",
+  others: "其他文件",
+  filter: "按名称查找文件",
+  browse: "浏览…",
+  identical: "完全相同",
+  noneFound: "没有名称包含此内容的同类文件。",
+  reading: "正在比较…",
+  failed: (why) => `无法比较：${why}`,
+  sideBySide: "并排",
+  oneColumn: "单栏",
+  ignoreSpace: "忽略空格",
+  ignoreCase: "忽略大小写",
+  hideComments: "隐藏注释",
+  swap: "交换左右",
+  changeFile: "与其他文件比较…",
+  prev: "上一处更改",
+  next: "下一处更改",
+  of: (at, all) => (at ? `第 ${at} 处，共 ${all} 处` : `${all} 处更改`),
+  counts: (c) =>
+    [c.changed && `${c.changed} 处修改`, c.added && `${c.added} 处新增`, c.deleted && `${c.deleted} 处删除`, c.moved && `${c.moved} 处移动`].filter(Boolean).join(" · "),
+  same: "两个文件内容相同。",
+  showUnchanged: (n) => `显示 ${n.toLocaleString()} 处未更改`,
+  moved: "已移动",
+  movedHint: "已移动：转到另一侧的位置",
+  format: "仅粗体或斜体有变化",
+  trackedLeft: "较旧的文件含修订记录；按当前内容显示，保留插入、略去删除。",
+  trackedRight: "较新的文件含修订记录；按当前内容显示，保留插入、略去删除。",
+  large: "文件较大：只比较整行和整段，不比较其中的词。",
+  timeout: "比较耗时过长，部分更改显示为删除一段、新增一段。",
+  modified: (when) => `修改于 ${when}`,
+  cell: (t, r, c) => `表 ${t}，第 ${r} 行第 ${c} 列`,
+  footnote: (n) => `脚注 ${n}`,
+  endnote: (n) => `尾注 ${n}`,
+};
+
+export function words(locale: string | undefined): Words {
+  return locale?.startsWith("zh") ? zh : en;
+}
