@@ -163,6 +163,8 @@ export type RuleId =
   | "rows"
   | "repeated-keys"
   | "copied-rows";
+/** The rules that take longest (the engine's timings): off unless turned on, for a file or for every file. */
+export const COSTLY: readonly RuleId[] = ["rows", "pairs", "spikes"];
 export type RuleGroup = "values" | "text" | "time" | "between" | "rows";
 /** Why a rule does not apply to a file. */
 export type Unmet = "no-such-columns" | "no-time" | "irregular-times" | "rows-read-in-blocks" | "no-entity" | "not-a-panel" | "not-every-column-read" | "series-spread";

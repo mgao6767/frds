@@ -52,6 +52,11 @@ export interface Words {
   checks: string;
   checksOn(on: number, apply: number): string;
   checksNote: string;
+  takesLonger: string;
+  checksDefault: string;
+  checksOwn: string;
+  makeDefault: string;
+  useDefault: string;
   ruleGroups: Record<RuleGroup, string>;
   ruleNames: Record<RuleId, string>;
   /** Why a rule does not apply to this file. */
@@ -194,6 +199,11 @@ const en: Words = {
   checks: "Checks",
   checksOn: (on, apply) => `${on} of the ${apply} that apply to this file are on`,
   checksNote: "Each check looks for one kind of problem. Turn off any you do not want; those that cannot apply to this file say why.",
+  takesLonger: "takes longer",
+  checksDefault: "These are the checks every file starts with.",
+  checksOwn: "These differ from the checks every file starts with.",
+  makeDefault: "Use these for every file",
+  useDefault: "Back to the usual ones",
   ruleGroups: { values: "A column's values", text: "Text", time: "Over time", between: "Between columns", rows: "Rows" },
   ruleNames: {
     "missing-codes": "Codes standing for missing",
@@ -363,6 +373,11 @@ const zh: Words = {
   checks: "检查项",
   checksOn: (on, apply) => `适用于此文件的 ${apply} 项中已启用 ${on} 项`,
   checksNote: "每个检查项只找一类问题。不需要的可以关闭；不适用于此文件的会说明原因。",
+  takesLonger: "耗时较长",
+  checksDefault: "这些是每个文件默认启用的检查项。",
+  checksOwn: "这些与每个文件默认启用的检查项不同。",
+  makeDefault: "用于所有文件",
+  useDefault: "恢复默认",
   ruleGroups: { values: "列中的值", text: "文本", time: "随时间", between: "列与列之间", rows: "行" },
   ruleNames: {
     "missing-codes": "代表缺失的编码",

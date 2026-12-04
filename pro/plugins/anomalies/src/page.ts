@@ -3,8 +3,8 @@
 // gather, and the full lists.
 
 import type { DatasetContext, ViewerHandle } from "../../../../src/plugins/types.ts";
-import type { Analysis, Issue, Level, Role, RuleGroup } from "./types.ts";
-import { grownFrom, isMarked, session, shownIssues, type ColumnInfo, type State } from "./session.ts";
+import { COSTLY, type Analysis, type Issue, type Level, type Role, type RuleGroup } from "./types.ts";
+import { defaultOff, grownFrom, isMarked, sameRules, session, shownIssues, type ColumnInfo, type State } from "./session.ts";
 import { STYLES } from "./styles.ts";
 import {
   describe,
@@ -405,10 +405,30 @@ export function mountPage(element: HTMLElement, ctx: DatasetContext): ViewerHand
                       { class: `uv-rule${r.state === "skipped" ? " skipped" : ""}`, "data-rule": r.id },
                       h("input", { type: "checkbox", checked: r.state !== "off", disabled: r.state === "skipped", onchange: (e: Event) => toggle(r.id, (e.target as HTMLInputElement).checked) }),
                       h("span", null, w.ruleNames[r.id] ?? r.id),
-                      r.state === "skipped" && r.unmet ? h("span", { class: "uv-pick-why" }, w.unmet[r.unmet] ?? r.unmet) : r.state === "ran" && r.fromRowsRead ? h("span", { class: "uv-pick-why" }, w.fromRowsRead) : null,
+                      r.state === "skipped" && r.unmet
+                        ? h("span", { class: "uv-pick-why" }, w.unmet[r.unmet] ?? r.unmet)
+                        : r.state === "ran" && r.fromRowsRead
+                          ? h("span", { class: "uv-pick-why" }, w.fromRowsRead)
+                          : (COSTLY as readonly string[]).includes(r.id)
+                            ? h("span", { class: "uv-pick-why" }, w.takesLonger)
+                            : null,
                     ),
                   ),
               ),
+            ),
+            // The default for every file: followed until a file's own checks are chosen.
+            h(
+              "div",
+              { class: "uv-picks-note uv-rules-default uv-muted" },
+              sameRules(set.off, defaultOff())
+                ? w.checksDefault
+                : [
+                    w.checksOwn,
+                    " ",
+                    h("button", { type: "button", class: "uv-link uv-rules-make-default", onclick: () => s.makeDefault() }, w.makeDefault),
+                    " · ",
+                    h("button", { type: "button", class: "uv-link uv-rules-use-default", onclick: () => s.useDefault() }, w.useDefault),
+                  ],
             ),
           )
         : null,

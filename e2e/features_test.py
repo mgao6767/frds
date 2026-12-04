@@ -670,6 +670,8 @@ def licence(app, demo, pro):
     c = app.check
     body = "document.querySelector('.tab-body:not([hidden])')"
     anomalies = lambda: next((p for p in invoke(app, "list_plugins") if p["id"] == "frds.pro.anomalies"), None)
+    # Every check on, where the default leaves those that take longest off: the files below are judged by all of them.
+    app.js("localStorage.setItem('frds.dataCheck.off', '[]')")
     p = anomalies()
     c("the Pro plugin ships with frds", p is not None and p["source"] == "builtin")
     c("and is off without a licence", p is not None and not p["enabled"] and p["problem"] == "needs frds Pro")
@@ -975,6 +977,32 @@ def licence(app, demo, pro):
         app.screenshot(os.path.join(shots, "prices-since-zh.png"))
         invoke(app, "set_settings", {"settings": {**s, "language": s["language"]}})
         app.wait("document.documentElement.lang !== 'zh-CN'", 10)
+
+    # The default for every file: the checks that take longest start off; a file's own choice can be
+    # made the default, which a file that chose nothing then follows, and one that chose keeps its own.
+    app.js("localStorage.removeItem('frds.dataCheck.off')")
+    app.js("location.reload()")
+    app.wait("/\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
+    rule = lambda id: f"{page}?.querySelector('.uv-rule[data-rule={id}]')"
+    def rules_of(name):
+        every_row(name)
+        app.js(f"{body}.querySelector('.uv-open').click()")
+        app.wait(f"!!{page}?.querySelector('.uv-rules-toggle')", 20)
+        app.js(f"{page}.querySelector('.uv-rules-toggle').getAttribute('aria-expanded') === 'true' || {page}.querySelector('.uv-rules-toggle').click()")
+        app.wait(f"!!{rule('rows')}", 10)
+    rules_of("prices.parquet")
+    c("by default the checks that take longest are off, saying they take longer", app.wait(f"['rows', 'pairs', 'spikes'].every(id => (r => r && !r.querySelector('input').checked && /takes longer/.test(r.innerText))({page}?.querySelector(`.uv-rule[data-rule=${{id}}]`))) && /every file starts with/.test({page}.querySelector('.uv-rules-default')?.innerText || '')", 20))
+    app.js(f"{rule('rows')}.querySelector('input').click()")
+    app.wait(f"!!{page}?.querySelector('.uv-rules-make-default') && {rule('rows')}.querySelector('input').checked", 30)
+    app.js(f"{page}.querySelector('.uv-rules-make-default').click()")
+    kept = lambda name: next((v.get("settings") or {} for k, v in (app.js("JSON.parse(localStorage.getItem('frds.dataCheck.files') || '{}')") or {}).items() if k.endswith(name)), {})
+    c("a file's checks can be made the default for every file", app.wait("(o => o.length === 2 && o.includes('pairs') && o.includes('spikes'))(JSON.parse(localStorage.getItem('frds.dataCheck.off') || '[]'))", 10) and "off" not in kept("prices.parquet"))
+    c("a file whose checks were chosen keeps its own", kept("prices_clean.parquet").get("off") == [])
+    rules_of("accounts.csv")
+    c("and another file follows the new default", app.wait(f"(r => r && (r.classList.contains('skipped') || r.querySelector('input').checked))({rule('rows')}) && [{rule('pairs')}, {rule('spikes')}].every(r => r && !r.querySelector('input').checked)", 20))
+    if shots:
+        app.js(f"{page}.querySelector('.uv-rules')?.scrollIntoView()")
+        app.screenshot(os.path.join(shots, "rules-default.png"))
 
     invoke(app, "remove_licence")
     p = anomalies()

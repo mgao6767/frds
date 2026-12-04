@@ -4,7 +4,7 @@
 // the settings the person chose, and what each view should show.
 
 import type { DatasetContext } from "../../../../src/plugins/types.ts";
-import type { Examined, Level, Plan, Role } from "./types.ts";
+import { COSTLY, type Examined, type Level, type Plan, type Role } from "./types.ts";
 
 /** Values a check reads before it asks first: more take long enough that the person should choose. */
 const ASK_ABOVE = 8_000_000;
@@ -21,7 +21,8 @@ function limit(key: string, usual: number): number {
 
 /** What the person chose for a file and the issues they marked fine, kept in the window's storage by path. */
 interface Remembered {
-  settings?: Settings;
+  /** Without `off` where the file's rules were never chosen: it takes the default for every file, as that is now. */
+  settings?: Omit<Settings, "off"> & { off?: string[] };
   dismissed?: (Mark | string)[];
   /** The last check finished of each kind (the rows read, every row): to tell what changed since. */
   last?: { sample?: Snapshot; whole?: Snapshot };
@@ -54,6 +55,28 @@ export interface Since {
 }
 
 const REMEMBERED = "frds.dataCheck.files";
+const DEFAULT_OFF = "frds.dataCheck.off";
+
+/** The rules off for every file whose own were not chosen: what the person set, else the costly ones. */
+export function defaultOff(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(DEFAULT_OFF) ?? "null");
+    if (Array.isArray(v)) return v.filter((x) => typeof x === "string");
+  } catch {
+    /* storage unavailable */
+  }
+  return [...COSTLY];
+}
+
+function setDefaultOff(off: string[]) {
+  try {
+    localStorage.setItem(DEFAULT_OFF, JSON.stringify(off));
+  } catch {
+    /* storage unavailable: the default holds as it was */
+  }
+}
+
+export const sameRules = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 /** Files remembered at most; the least recently checked are forgotten first. */
 const MOST_REMEMBERED = 200;
 
@@ -205,7 +228,8 @@ export class Session {
   private last: { sample?: Snapshot; whole?: Snapshot } = {};
 
   private save() {
-    remember(this.path, { settings: this.chosenByPerson ? this.state.settings : undefined, dismissed: this.state.dismissed, last: this.last });
+    const { off, ...rest } = this.state.settings;
+    remember(this.path, { settings: this.chosenByPerson ? (this.offChosen ? { ...rest, off } : rest) : undefined, dismissed: this.state.dismissed, last: this.last });
   }
 
   /** A check finished: what changed since the same kind of check before, and this one kept for the next. */
@@ -243,6 +267,8 @@ export class Session {
 
   /** Whether the settings were changed by the person, rather than guessed: only those are remembered. */
   private chosenByPerson = false;
+  /** Whether the rules were chosen for this file: else it follows the default for every file. */
+  private offChosen = false;
 
   /** Mark an issue fine for this file, with how many it counts now, or show it again. */
   dismiss(i: Counted, fine: boolean) {
@@ -267,7 +293,7 @@ export class Session {
       blocks: 1,
       columns: ds.columns.map((c) => ({ name: c.name, dtype: c.dtype, role: /DATE|TIME/i.test(c.dtype) ? "time" : NUMERIC.test(c.dtype) ? "measure" : "unread" })),
       guessed: { within: [], time: null },
-      settings: { within: [], time: null, level: "balanced", exclude: [], roles: {}, off: [] },
+      settings: { within: [], time: null, level: "balanced", exclude: [], roles: {}, off: defaultOff() },
       analysis: null,
       plan: null,
       ms: { values: 0, observations: 0 },
@@ -279,8 +305,9 @@ export class Session {
     // What the person chose for this file before, and what they marked fine.
     const before = recall(this.path);
     if (before.settings) {
-      // Settings kept before rules could be turned off have none off.
-      this.state.settings = { ...before.settings, off: before.settings.off ?? [] };
+      // A file whose rules were not chosen takes the default for every file.
+      this.offChosen = !!before.settings.off;
+      this.state.settings = { ...before.settings, off: before.settings.off ?? defaultOff() };
       this.chosen = true;
       this.chosenByPerson = true;
       this.state.remembered = true;
@@ -348,7 +375,8 @@ export class Session {
   }
 
   private request(): Record<string, unknown> | null {
-    return this.chosen ? { ...this.state.settings } : null;
+    // The rules are sent whatever else is guessed: the default for every file is the window's to know.
+    return this.chosen ? { ...this.state.settings } : { off: this.state.settings.off };
   }
 
   private async run(whole: boolean) {
@@ -456,15 +484,32 @@ export class Session {
   /** Forget the settings chosen for this file: back to the guesses, checked again. */
   async forget() {
     const { within, time } = this.state.guessed;
-    await this.change({ within, time, level: "balanced", exclude: [], roles: {}, off: [] });
+    await this.change({ within, time, level: "balanced", exclude: [], roles: {}, off: defaultOff() });
     this.chosenByPerson = false;
+    this.offChosen = false;
     this.set({ remembered: false });
+    this.save();
+  }
+
+  /** Make this file's rules the default for every file: this one then follows it, as the others do. */
+  async makeDefault() {
+    setDefaultOff([...this.state.settings.off]);
+    this.offChosen = false;
+    this.set({ settings: { ...this.state.settings } });
+    this.save();
+  }
+
+  /** Back to the rules every file has by default. */
+  async useDefault() {
+    await this.change({ off: defaultOff() });
+    this.offChosen = false;
     this.save();
   }
 
   /** Change the settings and check again, reading nothing again. */
   async change(patch: Partial<Settings>) {
     const settings = { ...this.state.settings, ...patch };
+    if (patch.off) this.offChosen = true;
     this.chosen = true;
     this.chosenByPerson = true;
     if (this.state.whole?.phase === "running") this.stopWhole();
