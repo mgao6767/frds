@@ -24,6 +24,23 @@ export interface Words {
   hideComments: string;
   swap: string;
   changeFile: string;
+  changeFiles: string;
+  twoTitle: string;
+  twoHint: string;
+  hint: string;
+  leftFile: string;
+  rightFile: string;
+  noneChosen: string;
+  compareButton: string;
+  pickBoth: string;
+  sameFile: string;
+  notSameKind: string;
+  cannotCompare: string;
+  up: string;
+  filterFolder: string;
+  projectFolders: string;
+  noFolders: string;
+  emptyFolder: string;
   prev: string;
   next: string;
   of(at: number, all: number): string;
@@ -43,6 +60,7 @@ export interface Words {
   cell(table: number, row: number, col: number): string;
   footnote(n: number): string;
   endnote(n: number): string;
+  remark(n: number): string;
 }
 
 const en: Words = {
@@ -69,6 +87,23 @@ const en: Words = {
   hideComments: "Hide comments",
   swap: "Swap sides",
   changeFile: "Compare with another…",
+  changeFiles: "Choose other files…",
+  twoTitle: "Compare two files",
+  twoHint: "Pick a file on each side: two versions of a script, a LaTeX source or a Word document.",
+  hint: "Compare two versions of a script, a LaTeX source or a Word document",
+  leftFile: "Left",
+  rightFile: "Right",
+  noneChosen: "none chosen",
+  compareButton: "Compare",
+  pickBoth: "Pick a file on each side.",
+  sameFile: "That is the same file on both sides.",
+  notSameKind: "Only files of the same kind can be compared.",
+  cannotCompare: "This kind of file cannot be compared.",
+  up: "Up a folder",
+  filterFolder: "Filter this folder",
+  projectFolders: "The project's folders",
+  noFolders: "No project is open: browse for a file.",
+  emptyFolder: "Nothing here.",
   prev: "Previous change",
   next: "Next change",
   of: (at, all) => `${at} of ${all}`,
@@ -96,6 +131,7 @@ const en: Words = {
   cell: (t, r, c) => `table ${t}, row ${r}, column ${c}`,
   footnote: (n) => `footnote ${n}`,
   endnote: (n) => `endnote ${n}`,
+  remark: (n) => `comment ${n}`,
 };
 
 const zh: Words = {
@@ -122,6 +158,23 @@ const zh: Words = {
   hideComments: "隐藏注释",
   swap: "交换左右",
   changeFile: "与其他文件比较…",
+  changeFiles: "选择其他文件…",
+  twoTitle: "比较两个文件",
+  twoHint: "在两侧各选一个文件：同一脚本、LaTeX 源文件或 Word 文档的两个版本。",
+  hint: "比较脚本、LaTeX 源文件或 Word 文档的两个版本",
+  leftFile: "左侧",
+  rightFile: "右侧",
+  noneChosen: "未选择",
+  compareButton: "比较",
+  pickBoth: "请在两侧各选一个文件。",
+  sameFile: "两侧是同一个文件。",
+  notSameKind: "只能比较同类文件。",
+  cannotCompare: "无法比较这类文件。",
+  up: "上一级文件夹",
+  filterFolder: "筛选此文件夹",
+  projectFolders: "项目的文件夹",
+  noFolders: "没有打开的项目：请浏览选择文件。",
+  emptyFolder: "此处为空。",
   prev: "上一处更改",
   next: "下一处更改",
   of: (at, all) => `第 ${at} 处，共 ${all} 处`,
@@ -142,6 +195,7 @@ const zh: Words = {
   cell: (t, r, c) => `表 ${t}，第 ${r} 行第 ${c} 列`,
   footnote: (n) => `脚注 ${n}`,
   endnote: (n) => `尾注 ${n}`,
+  remark: (n) => `批注 ${n}`,
 };
 
 export function words(locale: string | undefined): Words {

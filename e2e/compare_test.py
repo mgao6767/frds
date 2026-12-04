@@ -69,6 +69,8 @@ def make_project(root):
     write(os.path.join(root, "paper", "main.tex"), "\\section{Introduction}\nWe study how firms hold cash over the business\ncycle.\n\n\\section{Data and Sample}\n" + results.replace("for firms\n", "for firms % ask WRDS about the link\n") + data.replace("2020", "2023") + "% checked\n", new)
     docx(os.path.join(root, "paper", "draft_old.docx"), [("Heading1", "Introduction"), ("", "We study how |firms hold cash."), ("", "The sample runs from 1980 to 2020.")], old)
     docx(os.path.join(root, "paper", "draft.docx"), [("Heading1", "Introduction"), ("", "We study how firms |hold cash over the cycle."), ("", "The sample runs from 1980 to 2023.")], new)
+    # The lock file Word leaves beside a document it has open: not a document.
+    write(os.path.join(root, "paper", "~$draft.docx"), "lock", new)
 
 
 def right_click(app, name):
@@ -198,12 +200,39 @@ def main(exe, scratch):
         right_click(app, "draft.docx")
         choose(app, "Compare with…")
         app.wait(f"/draft_old\\.docx/.test({PAGE}?.innerText || '')", 20)
+        c("Word's lock file is not offered as a version", "~$" not in page_text(app))
         app.js(f"[...{PAGE}.querySelectorAll('.cmp-item')].find(b => /draft_old/.test(b.innerText)).click()")
         c("a Word document is compared", app.wait(f"/2 changed/.test({PAGE}?.querySelector('.cmp-count')?.innerText || '')", 20))
         c("its heading shown as one", app.js(f"!!{PAGE}.querySelector('.cmp-cell.h1')"))
         c("its added words marked", app.js(f"[...{PAGE}.querySelectorAll('span.a')].some(s => /over the cycle/.test(s.innerText))"))
         if shots:
             app.screenshot(os.path.join(shots, "compare-docx.png"))
+
+        # Compare on its own: from the toolbar, a file picked in each of two panels.
+        app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Compare/.test(b.innerText)).click()")
+        c("Compare has a button of its own on the toolbar, opening two panels", app.wait(f"{PAGE}?.querySelectorAll('.cmp-panel').length === 2", 20))
+        panel = lambda i: f"{PAGE}.querySelectorAll('.cmp-panel')[{i}]"
+        def enter(i, name):
+            app.wait(f"[...{panel(i)}.querySelectorAll('.cmp-entry')].some(b => b.innerText.includes({json.dumps(name)}))", 10)
+            app.js(f"[...{panel(i)}.querySelectorAll('.cmp-entry')].find(b => b.innerText.includes({json.dumps(name)})).click()")
+        c("each starts at the project's folders", "compare-project" in app.js(f"{panel(0)}.innerText"))
+        c("and Compare waits for a file on each side", app.js(f"{PAGE}.querySelector('.cmp-go').disabled"))
+        enter(0, "compare-project"); enter(0, "code"); enter(0, "clean_data.do")
+        enter(1, "compare-project"); enter(1, "paper")
+        c("a folder's path starts at its project folder", app.js(f"{panel(1)}.querySelector('.cmp-crumbs').innerText").startswith("compare-project"))
+        c("with a script on the left, the right greys out files of another kind", app.wait(f"[...{panel(1)}.querySelectorAll('.cmp-entry')].find(b => b.innerText.includes('main.tex'))?.disabled === true", 10))
+        c("and Word's lock file is never offered", app.js(f"[...{panel(1)}.querySelectorAll('.cmp-entry')].find(b => b.innerText.includes('~$draft'))?.disabled !== false"))
+        app.js(f"{panel(1)}.querySelector('.cmp-button').click()")  # up a folder
+        enter(1, "code"); enter(1, "old"); enter(1, "clean_data_v1.do")
+        c("a file picked on each side, Compare is ready", app.wait(f"!{PAGE}.querySelector('.cmp-go').disabled", 10))
+        if shots:
+            app.screenshot(os.path.join(shots, "compare-two-panels.png"))
+        app.js(f"{PAGE}.querySelector('.cmp-go').click()")
+        c("the two are compared, the line only the older has as deleted", app.wait(f"/1 changed · 1 deleted/.test({PAGE}?.querySelector('.cmp-count')?.innerText || '')", 20))
+        c("each where it was put: the newer on the left, as picked", app.js(f"{PAGE}.querySelector('.cmp-files > div').innerText.includes('clean_data.do') && !{PAGE}.querySelector('.cmp-files > div').innerText.includes('_v1')"))
+        c("the tab named for both", any("clean_data.do ↔ clean_data_v1.do" in t for t in tab_titles(app)))
+        app.js(f"[...{PAGE}.querySelectorAll('.cmp-button')].find(b => /Choose other files/.test(b.innerText)).click()")
+        c("choosing other files goes back to the panels, as they were", app.wait(f"{PAGE}?.querySelectorAll('.cmp-panel').length === 2 && /clean_data_v1\\.do/.test({panel(1)}.querySelector('.cmp-picked').innerText) && !{PAGE}.querySelector('.cmp-go').disabled", 10))
 
         # Two kinds are not compared.
         err = app.js(f"window.__TAURI_INTERNALS__.invoke('pro_compare', {{a: {json.dumps(os.path.join(root, 'paper', 'main.tex'))}, b: {json.dumps(os.path.join(root, 'paper', 'draft.docx'))}}}).then(() => null, e => String(e))")

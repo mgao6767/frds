@@ -21,8 +21,11 @@ fn ext_of(p: &Path) -> String {
     p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
 }
 
-/// The family of a file, if it can be compared.
+/// The family of a file, if it can be compared. Word's lock files (`~$paper.docx`, left beside a document open in Word) are not documents.
 pub fn family_of(p: &Path) -> Option<Family> {
+    if p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("~$")) {
+        return None;
+    }
     family(&ext_of(p))
 }
 
@@ -193,7 +196,8 @@ pub fn versions(path: &Path, query: Option<&str>, project: &[String]) -> Vec<Ver
             continue;
         }
         let n = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let rel = relation(&name, &n);
+        // A version is a file of the same type: paper.css is not a version of paper.js.
+        let rel = if ext_of(&p) == ext_of(path) { relation(&name, &n) } else { None };
         let (likely, similar) = (rel == Some(Relation::Version), rel == Some(Relation::Similar));
         if !likely && !similar && !q.as_ref().is_some_and(|q| n.to_lowercase().contains(q.as_str())) {
             continue;
@@ -229,6 +233,8 @@ mod tests {
         w("paper/main_US.tex", b"US");
         w("paper/other.tex", b"x");
         w("paper/main.docx", b"not the same kind");
+        w("paper/main.bib", b"another type of the same family");
+        w("paper/~$main.tex", b"a lock file");
         let v = versions(&d.join("paper/main.tex"), None, &[]);
         let names: Vec<(String, bool, bool)> = v.iter().map(|v| (Path::new(&v.path).file_name().unwrap().to_string_lossy().into_owned(), v.likely, v.same)).collect();
         assert_eq!(names.len(), 4);

@@ -222,9 +222,22 @@ export interface DatasetPage {
   mount(element: HTMLElement, ctx: DatasetContext): ViewerHandle | Promise<ViewerHandle>;
 }
 
-/** What a file page is given. Added in frds 3.0.0. */
-export interface FilePageContext {
-  file: FileRef;
+/** A file or folder in a folder's listing. */
+export interface DirEntry {
+  name: string;
+  path: string;
+  dir: boolean;
+  /** Lower-case extension without the dot. */
+  ext: string;
+  size: number;
+  /** Milliseconds since the Unix epoch. */
+  modified: number | null;
+  /** The contents are only in the cloud. */
+  cloud: boolean;
+}
+
+/** What a page of a plugin's own is given. Added in frds 3.0.0. */
+export interface PageContext {
   /** The page's own state, kept with its tab between sessions (null at first). */
   arg: string | null;
   /** Keep new state with the tab. */
@@ -242,6 +255,34 @@ export interface FilePageContext {
   theme(): "light" | "dark";
   onThemeChange(listener: (theme: "light" | "dark") => void): () => void;
   locale: string;
+  /** The open project's folders. */
+  folders: string[];
+  /** A folder's files and folders, as the side bar lists them. */
+  listDir(path: string): Promise<DirEntry[]>;
+}
+
+/** What a file page is given: a page's context and its file. Added in frds 3.0.0. */
+export interface FilePageContext extends PageContext {
+  file: FileRef;
+}
+
+/**
+ * A page of a plugin's own, not about one file, in a tab of its own, opened
+ * from a button on the toolbar. Added in frds 3.0.0.
+ */
+export interface PluginPage {
+  id: string;
+  /** The page's name, on its button and its tab. */
+  title: string;
+  titles?: Record<string, string>;
+  /** A character before the name on its button and tab. */
+  glyph?: string;
+  /** What the button does, when pointed at. */
+  hint?: string;
+  hints?: Record<string, string>;
+  /** The tab's name from the page's state, before the page is drawn (as after a restart). */
+  tabTitle?(arg: string | null, locale: string): string | null;
+  mount(element: HTMLElement, ctx: PageContext): ViewerHandle | Promise<ViewerHandle>;
 }
 
 /**
@@ -276,6 +317,8 @@ export interface PluginApi {
   registerDatasetPage?(page: DatasetPage): void;
   /** Added in frds 3.0.0; treat a missing method as no support. */
   registerFilePage?(page: FilePage): void;
+  /** Added in frds 3.0.0; treat a missing method as no support. */
+  registerPage?(page: PluginPage): void;
 }
 
 /** What a plugin's main module exports. */

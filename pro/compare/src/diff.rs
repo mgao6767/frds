@@ -16,7 +16,7 @@ use crate::read::{Block, Doc, Family, Kind};
 pub struct Options {
     pub ignore_space: bool,
     pub ignore_case: bool,
-    /// Leave LaTeX comment lines out.
+    /// Leave comments out: LaTeX's, and a Word document's comments.
     pub hide_comments: bool,
 }
 
@@ -142,6 +142,52 @@ fn words(s: &str) -> Vec<&str> {
     tokens(s).into_iter().map(|(a, b)| &s[a..b]).filter(|t| !t.trim().is_empty()).collect()
 }
 
+/// A text's words as sorted hashes, to tell at once how many two texts share.
+fn bag(s: &str) -> Vec<u64> {
+    use std::hash::{Hash, Hasher};
+    let mut v: Vec<u64> = words(s)
+        .into_iter()
+        .map(|w| {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            w.hash(&mut h);
+            h.finish()
+        })
+        .collect();
+    v.sort_unstable();
+    v
+}
+
+/// The share of words two bags have in common: never below how alike the
+/// texts are in order, so a pair under a bar here is under it there too.
+fn shared(a: &[u64], b: &[u64]) -> f32 {
+    if a.is_empty() && b.is_empty() {
+        return 1.0;
+    }
+    let (mut i, mut j, mut common) = (0, 0, 0);
+    while i < a.len() && j < b.len() {
+        match a[i].cmp(&b[j]) {
+            std::cmp::Ordering::Less => i += 1,
+            std::cmp::Ordering::Greater => j += 1,
+            std::cmp::Ordering::Equal => {
+                common += 1;
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    2.0 * common as f32 / (a.len() + b.len()) as f32
+}
+
+/// How alike two texts are, word by word in order; only worked out when their
+/// words alone could reach `bar` (otherwise their share of words, under it).
+fn alike_over(a: &str, b: &str, ba: &[u64], bb: &[u64], bar: f32, until: Instant) -> f32 {
+    let s = shared(ba, bb);
+    if s < bar {
+        return s;
+    }
+    alike(a, b, until)
+}
+
 fn alike(a: &str, b: &str, until: Instant) -> f32 {
     let (wa, wb) = (words(a), words(b));
     if wa.is_empty() && wb.is_empty() {
@@ -224,7 +270,7 @@ fn movable(key: &str, family: Family) -> bool {
 pub fn compare(a: &Doc, b: &Doc, family: Family, o: &Options) -> Compared {
     let start = Instant::now();
     let until = start + BUDGET;
-    let keep = |d: &Doc| -> Vec<Block> { d.blocks.iter().filter(|x| !(o.hide_comments && x.kind == Kind::Comment)).cloned().collect() };
+    let keep = |d: &Doc| -> Vec<Block> { d.blocks.iter().filter(|x| !(o.hide_comments && matches!(x.kind, Kind::Comment | Kind::Remark { .. }))).cloned().collect() };
     let (left, right) = (keep(a), keep(b));
     let mut notes = Vec::new();
     if a.tracked {
@@ -241,6 +287,11 @@ pub fn compare(a: &Doc, b: &Doc, family: Family, o: &Options) -> Compared {
     let ka: Vec<String> = left.iter().map(|x| block_key(x, o)).collect();
     let kb: Vec<String> = right.iter().map(|x| block_key(x, o)).collect();
     let ops = capture_diff_slices_deadline(Algorithm::Patience, &ka, &kb, Some(until));
+    // Each block's words hashed when it is first paired, not before: most blocks never are.
+    let bags_a: Vec<std::cell::OnceCell<Vec<u64>>> = (0..ka.len()).map(|_| std::cell::OnceCell::new()).collect();
+    let bags_b: Vec<std::cell::OnceCell<Vec<u64>>> = (0..kb.len()).map(|_| std::cell::OnceCell::new()).collect();
+    let bag_a = |i: usize| bags_a[i].get_or_init(|| bag(&ka[i]));
+    let bag_b = |j: usize| bags_b[j].get_or_init(|| bag(&kb[j]));
 
     let mut rows: Vec<Row> = Vec::new();
     let mut timed_out = false;
@@ -267,7 +318,7 @@ pub fn compare(a: &Doc, b: &Doc, family: Family, o: &Options) -> Compared {
                     } else {
                         (j..end.min(j + WINDOW))
                             .filter(|&k| left[i].kind == right[k].kind || (left[i].kind != Kind::Comment && right[k].kind != Kind::Comment))
-                            .map(|k| (k, alike(&ka[i], &kb[k], until)))
+                            .map(|k| (k, alike_over(&ka[i], &kb[k], bag_a(i), bag_b(k), PAIR, until)))
                             .filter(|&(_, r)| r >= PAIR)
                             .max_by(|x, y| x.1.total_cmp(&y.1).then(y.0.cmp(&x.0)))
                     };
@@ -317,8 +368,8 @@ pub fn compare(a: &Doc, b: &Doc, family: Family, o: &Options) -> Compared {
                     timed_out = true;
                     break;
                 }
-                let k = &ka[rows[d].left.unwrap()];
-                let best = rest_a.iter().filter(|n| !taken.contains(*n)).map(|&n| (n, alike(k, &kb[rows[n].right.unwrap()], until))).filter(|&(_, r)| r >= MOVE).max_by(|x, y| x.1.total_cmp(&y.1));
+                let i = rows[d].left.unwrap();
+                let best = rest_a.iter().filter(|n| !taken.contains(*n)).map(|&n| { let j = rows[n].right.unwrap(); (n, alike_over(&ka[i], &kb[j], bag_a(i), bag_b(j), MOVE, until)) }).filter(|&(_, r)| r >= MOVE).max_by(|x, y| x.1.total_cmp(&y.1));
                 if let Some((n, _)) = best {
                     taken.insert(n);
                     pairs.push((d, n));

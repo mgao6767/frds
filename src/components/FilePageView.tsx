@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { baseName, errorMessage } from "../api";
 import { t } from "../i18n";
-import { filePage, loadPlugins, localTitle, makeFilePageContext, onPluginsChanged, setFilePageTitle } from "../plugins/host";
-import type { FilePage, ViewerHandle } from "../plugins/types";
+import { filePage, loadPlugins, localTitle, makeFilePageContext, makePageContext, onPluginsChanged, pluginPage, setFilePageTitle } from "../plugins/host";
+import type { FilePage, PluginPage, ViewerHandle } from "../plugins/types";
+import { useProject } from "../shell/project";
 
 interface Props {
-  path: string;
+  /** The file a file page is about; null for a plugin's page of its own. */
+  path: string | null;
   /** "plugin/page", then "|" and the page's own state. */
   query: string;
   /** Bumped when the tab is opened again: the page starts afresh. */
@@ -14,57 +16,55 @@ interface Props {
   openFile: (path: string, line?: number) => void;
 }
 
-/** A plugin's page about a file, in a tab of its own. */
+/** A plugin's page, about a file or of its own, in a tab of its own. */
 export default function FilePageView({ path, query, nonce, onQuery, openFile }: Props) {
   const bar = query.indexOf("|");
   const head = bar < 0 ? query : query.slice(0, bar);
   const arg = bar < 0 ? null : query.slice(bar + 1);
   const [plugin, id] = head.split("/");
+  const project = useProject();
+  const find = (): FilePage | PluginPage | null => (path === null ? pluginPage(plugin, id) : filePage(plugin, id));
   const host = useRef<HTMLDivElement>(null);
-  const [page, setPage] = useState<FilePage | null>(() => filePage(plugin, id));
+  const [page, setPage] = useState<FilePage | PluginPage | null>(find);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The page keeps its own state; a new arg from the page itself does not mount it again.
-  const own = useRef<string | null>(arg);
-  const latest = useRef({ onQuery, openFile });
-  latest.current = { onQuery, openFile };
+  const latest = useRef({ onQuery, openFile, folders: project.folders });
+  latest.current = { onQuery, openFile, folders: project.folders };
 
   useEffect(() => {
-    const find = () => setPage(filePage(plugin, id));
+    const look = () => setPage(find());
     loadPlugins().then(() => {
-      find();
+      look();
       setReady(true);
     });
-    return onPluginsChanged(find);
-  }, [plugin, id]);
+    return onPluginsChanged(look);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plugin, id, path]);
 
   // Mounted anew for another file, or when the tab is opened again; not when the page keeps new state.
-  const mountKey = `${path}
-${head}
-${nonce}`;
+  const mountKey = `${path}\n${head}\n${nonce}`;
 
   useEffect(() => {
     if (!page || !host.current) return;
     let live = true;
     let handle: ViewerHandle | null = null;
     setError(null);
-    own.current = arg;
-    const ctx = makeFilePageContext(plugin, path, arg, {
-      setArg: (a) => {
-        own.current = a;
-        latest.current.onQuery(a === null ? head : `${head}|${a}`);
-      },
-      setTitle: (title) => setFilePageTitle(head, path, title),
-      openFile: (p, line) => latest.current.openFile(p, line),
-    });
+    const opts = {
+      setArg: (a: string | null) => latest.current.onQuery(a === null ? head : `${head}|${a}`),
+      setTitle: (title: string) => setFilePageTitle(head, path ?? "", title),
+      openFile: (p: string, line?: number) => latest.current.openFile(p, line),
+      folders: latest.current.folders,
+    };
     Promise.resolve()
-      .then(() => page.mount(host.current!, ctx))
+      .then(() =>
+        path === null ? (page as PluginPage).mount(host.current!, makePageContext(plugin, arg, opts)) : (page as FilePage).mount(host.current!, makeFilePageContext(plugin, path, arg, opts)),
+      )
       .then((h) => {
         if (!live) h.dispose();
         else handle = h;
       })
       .catch((e) => {
-        console.error(`file page ${head} failed`, e);
+        console.error(`page ${head} failed`, e);
         if (live) setError(t("files.plugin.failed", localTitle(page), errorMessage(e)));
       });
     return () => {
@@ -78,7 +78,7 @@ ${nonce}`;
   if (ready && !page) {
     return (
       <div className="dataset-page empty-state">
-        <p>{t("data.pageMissing", baseName(path))}</p>
+        <p>{t("data.pageMissing", path === null ? head : baseName(path))}</p>
       </div>
     );
   }

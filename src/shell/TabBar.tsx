@@ -5,7 +5,7 @@ import { locale, t as tr } from "../i18n";
 import { FileIcon } from "../icons";
 import { useContextMenu } from "./ContextMenu";
 import { Drop, MAX_GROUPS, Tab } from "./navigation";
-import { datasetPage, filePage, fileRef, filePagesFor, filePageTitle, localCommand, localTitle, onPluginsChanged, openFilePage } from "../plugins/host";
+import { datasetPage, filePage, fileRef, pluginPage, filePagesFor, filePageTitle, localCommand, localTitle, onPluginsChanged, openFilePage } from "../plugins/host";
 import { useProject } from "./project";
 
 const TITLES = {
@@ -24,6 +24,15 @@ export function tabTitle(t: Tab): string {
     const page = datasetPage(plugin, id);
     return page ? `${localTitle(page)} · ${baseName(t.path ?? "")}` : baseName(t.path ?? "");
   }
+  if (t.kind === "plugin-page") {
+    const q = t.query ?? "";
+    const own = filePageTitle(q, "");
+    if (own) return own;
+    const [plugin, id] = q.split("|")[0].split("/");
+    const page = pluginPage(plugin, id);
+    const bar = q.indexOf("|");
+    return (page && (page.tabTitle?.(bar < 0 ? null : q.slice(bar + 1), locale()) || localTitle(page))) || id || "";
+  }
   if (t.kind === "file-page") {
     const own = filePageTitle(t.query ?? "", t.path ?? "");
     if (own) return own;
@@ -38,7 +47,7 @@ export function tabTitle(t: Tab): string {
   return key ? tr(key) : t.kind;
 }
 
-const GLYPH: Record<string, string> = { lineage: "⇄", query: "⌨", search: "⌕", settings: "⚙", shortcuts: "⌘", "dataset-page": "◆", "file-page": "◇" };
+const GLYPH: Record<string, string> = { lineage: "⇄", query: "⌨", search: "⌕", settings: "⚙", shortcuts: "⌘", "dataset-page": "◆", "file-page": "◇", "plugin-page": "◇" };
 
 /** What is being dragged: a tab, or a file from the side bar. */
 export const TAB_DRAG = "application/x-frds-tab";

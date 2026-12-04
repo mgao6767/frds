@@ -16,8 +16,14 @@ const VERSION_WORDS: &[&str] = &[
 
 fn is_version_word(w: &str, original: &str) -> bool {
     let l = w.to_ascii_lowercase();
-    // A year or a date run together (2024, 20240301); a short number names a part, as in table_1.
-    if VERSION_WORDS.contains(&l.as_str()) || (l.len() >= 4 && l.chars().all(|c| c.is_ascii_digit())) {
+    // A year or a date run together (2024, 240301, 20240301); another number names a part, as in table_1 or napp_00003.
+    let date = l.chars().all(|c| c.is_ascii_digit())
+        && match l.len() {
+            4 | 8 => l.starts_with("19") || l.starts_with("20"),
+            6 => true,
+            _ => false,
+        };
+    if VERSION_WORDS.contains(&l.as_str()) || date {
         return true;
     }
     // v2, v12, rev3, r4, version2, and dates run together (20240301).
@@ -70,18 +76,31 @@ fn parts(name: &str) -> (String, Vec<String>) {
     };
     let lower = base.to_ascii_lowercase();
     let base = if lower.starts_with("copy of ") { &base[8..] } else { base };
-    // Marks of a copy that hold numbers: dates, version numbers, "(2)", and a number after a space ("paper 2").
+    // A number after a space ends the name of a copy ("paper 2", as macOS names
+    // them) or of one of a series ("Week 10"): a tag, so two such are only alike.
+    let (base, numbered) = match base.rsplit_once(' ') {
+        Some((head, n)) if !head.trim().is_empty() && (1..=3).contains(&n.len()) && n.chars().all(|c| c.is_ascii_digit()) => (head, Some(format!("#{n}"))),
+        _ => (base, None),
+    };
+    // Marks of a copy that hold numbers: dates, version numbers, "(2)".
     static MARKS: OnceLock<Regex> = OnceLock::new();
     let marks = MARKS.get_or_init(|| {
-        Regex::new(r"(?i)\d{4}[-_.]?\d{1,2}[-_.]?\d{1,2}|\d{1,2}[-_.]\d{1,2}[-_.]\d{2,4}|(^|[_\- .])(v|ver|version|rev|r)\s?\d+(\.\d+)*\b|\(\d+\)| \d{1,3}$").unwrap()
+        Regex::new(r"(?i)(19|20)\d{2}[-_.]?\d{1,2}[-_.]?\d{1,2}|\d{1,2}[-_.]\d{1,2}[-_.](19|20)\d{2}|(^|[_\- .])(v|ver|version|rev|r)\s?\d+(\.\d+)*\b|\(\d+\)").unwrap()
     });
     let cleaned = marks.replace_all(base, " ");
     let base = cleaned.as_ref();
     let words: Vec<&str> = base.split(['_', '-', ' ', '.', '(', ')', '[', ']']).filter(|w| !w.is_empty()).collect();
-    let tags: Vec<String> = words.iter().skip(1).filter(|w| is_tag(w)).map(|w| w.to_string()).collect();
+    let mut tags: Vec<String> = words.iter().skip(1).filter(|w| is_tag(w)).map(|w| w.to_string()).chain(numbered).collect();
     let kept: Vec<String> = words.iter().enumerate().filter(|(i, w)| *i == 0 || !is_version_word(w, w)).map(|(_, w)| w.to_ascii_lowercase()).collect();
-    // The first word counts as a version word only when others are left.
-    let kept: Vec<String> = if kept.len() > 1 && is_version_word(&kept[0], words[0]) { kept[1..].to_vec() } else { kept };
+    // The first word counts as a version word only when others are left; a tag taken off it is a tag still.
+    let kept: Vec<String> = if kept.len() > 1 && is_version_word(&kept[0], words[0]) {
+        if is_tag(words[0]) {
+            tags.push(words[0].to_string());
+        }
+        kept[1..].to_vec()
+    } else {
+        kept
+    };
     let s = kept.join("_");
     (if s.is_empty() { lower } else { s }, tags)
 }
@@ -98,6 +117,12 @@ mod tests {
         assert_eq!(relation("reg_US.do", "reg_UK.do"), Some(Relation::Similar));
         assert_eq!(relation("paper_MG.docx", "paper_AB.docx"), Some(Relation::Similar));
         assert_eq!(relation("tables.do", "figures.do"), None);
+        assert_eq!(relation("paper.docx", "paper 2.docx"), Some(Relation::Version));
+        assert_eq!(relation("Week 1.docx", "Week 10.docx"), Some(Relation::Similar));
+        assert_eq!(relation("napp_00003.do", "napp_00009.do"), None);
+        assert_eq!(relation("t-14-1-01.R", "t-14-1-02.R"), None);
+        assert_eq!(relation("BMC_MATA.do", "MSD_MATA.do"), Some(Relation::Similar));
+        assert_eq!(relation("paper (2).docx", "paper (3).docx"), Some(Relation::Version));
     }
 
     #[test]

@@ -5,7 +5,7 @@ import { locale } from "../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
-import { readFileBytes } from "../api";
+import { listDir, readFileBytes } from "../api";
 import type {
   BlockRenderer,
   ColumnData,
@@ -17,6 +17,8 @@ import type {
   FilePage,
   FilePageContext,
   FileRef,
+  PageContext,
+  PluginPage,
   Highlighter,
   PluginApi,
   PluginModule,
@@ -51,6 +53,7 @@ const blockRenderers: Registered<BlockRenderer>[] = [];
 const datasetPanels: Registered<DatasetPanel>[] = [];
 const datasetPages: Registered<DatasetPage>[] = [];
 const filePages: Registered<FilePage>[] = [];
+const pages: Registered<PluginPage>[] = [];
 let plugins: PluginInfo[] = [];
 let loaded: Promise<void> | null = null;
 const listeners = new Set<() => void>();
@@ -76,6 +79,7 @@ async function load(): Promise<void> {
       registerDatasetPanel: (item) => datasetPanels.push({ plugin: p.id, item }),
       registerDatasetPage: (item) => datasetPages.push({ plugin: p.id, item }),
       registerFilePage: (item) => filePages.push({ plugin: p.id, item }),
+      registerPage: (item) => pages.push({ plugin: p.id, item }),
     };
     try {
       // The version in the URL makes the webview fetch a replaced plugin anew.
@@ -84,7 +88,7 @@ async function load(): Promise<void> {
     } catch (e) {
       // A broken plugin must not break the app; its file types fall back to the plain view.
       p.error = e instanceof Error ? e.message : String(e);
-      for (const list of [viewers, highlighters, blockRenderers, datasetPanels, datasetPages, filePages] as Registered<unknown>[][]) {
+      for (const list of [viewers, highlighters, blockRenderers, datasetPanels, datasetPages, filePages, pages] as Registered<unknown>[][]) {
         for (let i = list.length - 1; i >= 0; i--) if (list[i].plugin === p.id) list.splice(i, 1);
       }
       console.error(`plugin ${p.id} failed to load`, e);
@@ -121,6 +125,21 @@ export function datasetPage(plugin: string, id: string): DatasetPage | null {
 /** A plugin's file page, if that plugin is loaded and registered it. */
 export function filePage(plugin: string, id: string): FilePage | null {
   return filePages.find((p) => p.plugin === plugin && p.item.id === id)?.item ?? null;
+}
+
+/** Plugins' pages of their own, for the toolbar. */
+export function pageList(): { plugin: string; page: PluginPage }[] {
+  return pages.map((p) => ({ plugin: p.plugin, page: p.item }));
+}
+
+/** A plugin's page of its own, if that plugin is loaded and registered it. */
+export function pluginPage(plugin: string, id: string): PluginPage | null {
+  return pages.find((p) => p.plugin === plugin && p.item.id === id)?.item ?? null;
+}
+
+/** Open a plugin's page of its own in a tab. */
+export function openPluginPage(plugin: string, page: string) {
+  window.dispatchEvent(new CustomEvent("frds:open-plugin-page", { detail: { query: `${plugin}/${page}` } }));
 }
 
 /** The file pages offered for a file. */
@@ -357,14 +376,15 @@ export function makeDatasetContext(plugin: string, dataset: DatasetInfo, showCel
   };
 }
 
-export function makeFilePageContext(
-  plugin: string,
-  path: string,
-  arg: string | null,
-  opts: { setArg(arg: string | null): void; setTitle(title: string): void; openFile(path: string, line?: number): void },
-): FilePageContext {
+export interface PageOptions {
+  setArg(arg: string | null): void;
+  setTitle(title: string): void;
+  openFile(path: string, line?: number): void;
+  folders: string[];
+}
+
+export function makePageContext(plugin: string, arg: string | null, opts: PageOptions): PageContext {
   return {
-    file: fileRef(path),
     arg,
     setArg: opts.setArg,
     setTitle: opts.setTitle,
@@ -383,7 +403,14 @@ export function makeFilePageContext(
     theme: currentTheme,
     onThemeChange,
     locale: locale(),
+    folders: opts.folders,
+    listDir: async (dir) =>
+      (await listDir(dir)).map((e) => ({ name: e.name, path: e.path, dir: e.kind === "dir", ext: e.ext, size: e.size, modified: e.modified === null ? null : e.modified * 1000, cloud: e.cloud })),
   };
+}
+
+export function makeFilePageContext(plugin: string, path: string, arg: string | null, opts: PageOptions): FilePageContext {
+  return { ...makePageContext(plugin, arg, opts), file: fileRef(path) };
 }
 
 export function makeContext(

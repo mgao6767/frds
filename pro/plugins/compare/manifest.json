@@ -1,12 +1,15 @@
 {
   "id": "frds.pro.compare",
   "name": "Compare (frds Pro)",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Shows what changed between two versions of a script, a LaTeX source or a Word document: side by side or in one column, the changed words marked, moved paragraphs linked, and a file's backups found for you.",
   "main": "index.js",
   "minAppVersion": "3.0.0",
   "contributes": {
     "filePages": [
+      "compare"
+    ],
+    "pages": [
       "compare"
     ]
   }

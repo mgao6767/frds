@@ -3,12 +3,12 @@
 // The page is sent the rows of changes and a few either side; a fold's rows
 // are asked for when it is opened, so a large file costs only what is drawn.
 
-import type { FilePageContext, Token, ViewerHandle } from "../../../../src/plugins/types.ts";
+import type { DirEntry, FilePageContext, FileRef, PageContext, Token, ViewerHandle } from "../../../../src/plugins/types.ts";
 import { STYLES } from "./styles.ts";
 import { words, type Words } from "./words.ts";
 
 // What the engine sends (pro/compare/src/diff.rs and read.rs).
-type Kind = "line" | "paragraph" | "heading" | "item" | "cell" | "footnote" | "endnote" | "comment";
+type Kind = "line" | "paragraph" | "heading" | "item" | "cell" | "footnote" | "endnote" | "comment" | "remark";
 interface Mark {
   start: number;
   end: number;
@@ -73,9 +73,17 @@ interface Version {
   same: boolean;
 }
 
-/** What the tab keeps: the other file, which is on the left if chosen, and the view. */
+/**
+ * What the tab keeps. About a file: the other file. Two files picked on
+ * their own: each side's file and folder, and whether they are compared yet.
+ * Then which is on the left if swapped, and the view.
+ */
 interface State {
-  with: string;
+  with?: string;
+  a?: string;
+  b?: string;
+  dirs?: [string | null, string | null];
+  open?: boolean;
   left?: string;
   view?: "side" | "one";
   space?: boolean;
@@ -115,17 +123,18 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   return e;
 }
 
-/** The tab's name: the file and the one it is compared with, or the page's title while picking. */
-export function tabTitle(name: string, arg: string | null, w: Words): string {
+/** The tab's name: the two files compared, or the page's title while picking. */
+export function tabTitle(name: string | null, arg: string | null, w: Words): string {
   const s = parse(arg);
-  return s ? `${name} ↔ ${baseName(s.with)}` : `${w.title} · ${name}`;
+  if (name !== null) return s?.with ? `${name} ↔ ${baseName(s.with)}` : `${w.title} · ${name}`;
+  return s?.a && s.b && s.open ? `${baseName(s.a)} ↔ ${baseName(s.b)}` : w.title;
 }
 
 function parse(arg: string | null): State | null {
   if (!arg) return null;
   try {
     const s = JSON.parse(arg) as State;
-    return typeof s.with === "string" ? s : null;
+    return s && typeof s === "object" ? s : null;
   } catch {
     return null;
   }
@@ -242,7 +251,17 @@ function drawMerged(left: string, right: string, parts: { side: "l" | "r"; span:
 
 // --- The page -----------------------------------------------------------------
 
+/** Compare about a file, opened from its menu: its versions offered first. */
 export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHandle {
+  return mountCompare(element, ctx, ctx.file);
+}
+
+/** Compare on its own: a file picked on each side, from two panels. */
+export function mountTwo(element: HTMLElement, ctx: PageContext): ViewerHandle {
+  return mountCompare(element, ctx, null);
+}
+
+function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | null): ViewerHandle {
   const w = words(ctx.locale);
   const root = el("div", "cmp");
   root.tabIndex = -1;
@@ -264,8 +283,23 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
     root.replaceChildren();
     if (keys) root.removeEventListener("keydown", keys);
     keys = null;
-    if (state) void showCompare(state, run, false);
-    else showPicker(run);
+    const two = state && pairOf(state);
+    if (state && two) void showCompare(state, two, run, false);
+    else if (file) showPicker(file, run);
+    else showPanels(run);
+  };
+
+  /** The two files to compare, once both are known. */
+  function pairOf(s: State): [string, string] | null {
+    if (file) return s.with ? [file.path, s.with] : null;
+    return s.a && s.b && s.open ? [s.a, s.b] : null;
+  }
+
+  /** Back to choosing: about a file, its versions; on its own, the two panels as they were. */
+  const back = (s: State) => {
+    state = file ? null : { ...s, open: false, left: undefined };
+    save();
+    render();
   };
 
   const choose = (path: string) => {
@@ -276,16 +310,16 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
 
   // --- The picker ----------------------------------------------------------
 
-  function showPicker(me: number) {
+  function showPicker(file: FileRef, me: number) {
     const pick = el("div", "cmp-pick");
-    pick.append(el("h2", undefined, w.pickTitle(ctx.file.name)));
+    pick.append(el("h2", undefined, w.pickTitle(file.name)));
     const tools = el("div", "cmp-row-tools");
     const search = el("input");
     search.type = "search";
     search.placeholder = w.filter;
     const browse = el("button", "cmp-button", w.browse);
     browse.onclick = async () => {
-      const p = await ctx.pickFile(familyOf(ctx.file.ext));
+      const p = await ctx.pickFile(familyOf(file.ext));
       if (p) choose(p);
     };
     tools.append(search, browse);
@@ -314,7 +348,7 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
     };
     const load = async (query: string | null) => {
       try {
-        const vs = await ctx.pro!.invoke<Version[]>("pro_compare_versions", { path: ctx.file.path, query });
+        const vs = await ctx.pro!.invoke<Version[]>("pro_compare_versions", { path: file.path, query });
         if (gone || me !== run) return;
         if (query === null) {
           const ls = vs.filter((v) => v.likely);
@@ -346,11 +380,203 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
     search.focus();
   }
 
+  // --- Two panels, a file picked on each -------------------------------------
+
+  function showPanels(me: number) {
+    const s: State = state ?? {};
+    const chosen: [string | null, string | null] = [s.a ?? null, s.b ?? null];
+    const dirs: [string | null, string | null] = s.dirs ?? [null, null];
+    const keep = () => {
+      state = { ...s, a: chosen[0] ?? undefined, b: chosen[1] ?? undefined, dirs: [dirs[0], dirs[1]], open: false };
+      save();
+    };
+    const wrap = el("div", "cmp-two-page");
+    wrap.append(el("h2", undefined, w.twoTitle), el("div", "cmp-muted", w.twoHint));
+    const panes = el("div", "cmp-two");
+    const foot = el("div", "cmp-row-tools cmp-two-foot");
+    const go = el("button", "cmp-button cmp-go", w.compareButton);
+    const why = el("span", "cmp-muted");
+    foot.append(go, why);
+    wrap.append(panes, foot);
+    root.append(wrap);
+
+    const extOf = (p: string) => {
+      const n = baseName(p);
+      const d = n.lastIndexOf(".");
+      return d > 0 ? n.slice(d + 1).toLowerCase() : "";
+    };
+    // Word's lock files (~$paper.docx) are not documents.
+    const comparable = (p: string) => EXTENSIONS.includes(extOf(p)) && !baseName(p).startsWith("~$");
+    const sameKind = (x: string, y: string) => familyOf(extOf(x)) === familyOf(extOf(y));
+    const refreshFoot = () => {
+      const [x, y] = chosen;
+      go.disabled = !(x && y && sameKind(x, y) && x.toLowerCase() !== y.toLowerCase());
+      why.textContent = !x || !y ? w.pickBoth : x.toLowerCase() === y.toLowerCase() ? w.sameFile : !sameKind(x, y) ? w.notSameKind : "";
+      panels.forEach((p) => p.refresh());
+    };
+    const compare = () => {
+      if (go.disabled) return;
+      state = { ...s, a: chosen[0]!, b: chosen[1]!, dirs: [dirs[0], dirs[1]], open: true, left: undefined };
+      save();
+      render();
+    };
+    go.onclick = compare;
+
+    const panel = (side: 0 | 1) => {
+      const box = el("div", "cmp-panel");
+      const head = el("div", "cmp-panel-head");
+      const label = el("b", undefined, side === 0 ? w.leftFile : w.rightFile);
+      const pickedName = el("span", "cmp-picked");
+      head.append(label, pickedName);
+      const nav = el("div", "cmp-row-tools");
+      const up = el("button", "cmp-button", "↑");
+      up.title = w.up;
+      const where = el("div", "cmp-crumbs");
+      const browse = el("button", "cmp-button", w.browse);
+      nav.append(up, where, browse);
+      const filter = el("input");
+      filter.type = "search";
+      filter.placeholder = w.filterFolder;
+      const list = el("div", "cmp-list cmp-files-list");
+      box.append(head, nav, filter, list);
+      let entries: DirEntry[] = [];
+
+      const showPicked = () => {
+        const p = chosen[side];
+        pickedName.textContent = p ? baseName(p) : w.noneChosen;
+        pickedName.title = p ?? "";
+        pickedName.classList.toggle("cmp-muted", !p);
+      };
+      const pick = (p: string) => {
+        chosen[side] = p;
+        keep();
+        showPicked();
+        refreshFoot();
+      };
+      const draw = () => {
+        const q = filter.value.trim().toLowerCase();
+        const other = chosen[side === 0 ? 1 : 0];
+        list.replaceChildren();
+        if (dirs[side] === null) {
+          // The project's folders to start from.
+          for (const f of ctx.folders) {
+            const b = el("button", "cmp-item cmp-entry");
+            b.append(el("span", "cmp-name", `▸ ${baseName(f) || f}`), el("span", "cmp-where", f));
+            b.onclick = () => go_(f);
+            list.append(b);
+          }
+          if (!ctx.folders.length) list.append(el("div", "cmp-muted cmp-pad", w.noFolders));
+          return;
+        }
+        const shown = entries.filter((e) => !q || e.name.toLowerCase().includes(q));
+        for (const e of shown) {
+          const b = el("button", "cmp-item cmp-entry");
+          b.title = e.path;
+          if (e.dir) {
+            b.append(el("span", "cmp-name", `▸ ${e.name}`));
+            b.onclick = () => go_(e.path);
+          } else {
+            const ok = comparable(e.path) && (!other || sameKind(e.path, other));
+            b.disabled = !ok;
+            if (!ok) b.title = comparable(e.path) ? w.notSameKind : w.cannotCompare;
+            const name = el("span", "cmp-name", e.name);
+            if (e.cloud) name.append(el("span", "cmp-tag", "☁"));
+            b.append(name, el("span", "cmp-when", e.modified ? fmtDate(e.modified) : ""));
+            b.classList.toggle("on", chosen[side]?.toLowerCase() === e.path.toLowerCase());
+            b.onclick = () => pick(e.path);
+            b.ondblclick = () => {
+              pick(e.path);
+              compare();
+            };
+          }
+          list.append(b);
+        }
+        if (!shown.length) list.append(el("div", "cmp-muted cmp-pad", w.emptyFolder));
+      };
+      const crumbs = () => {
+        where.replaceChildren();
+        const d = dirs[side];
+        if (d === null) {
+          where.append(el("span", "cmp-muted", w.projectFolders));
+          up.disabled = true;
+          return;
+        }
+        up.disabled = false;
+        const sep = d.includes("\\") ? "\\" : "/";
+        // Inside a project folder, the path from that folder; elsewhere, all of it.
+        const home = ctx.folders.find((f) => d.toLowerCase() === f.toLowerCase() || d.toLowerCase().startsWith(f.toLowerCase().replace(/[\\/]$/, "") + sep));
+        const steps: { name: string; to: string }[] = [];
+        if (home) {
+          steps.push({ name: baseName(home.replace(/[\\/]$/, "")) || home, to: home });
+          let at = home.replace(/[\\/]$/, "");
+          for (const part of d.slice(at.length).split(/[\\/]/).filter(Boolean)) {
+            at += sep + part;
+            steps.push({ name: part, to: at });
+          }
+        } else {
+          const parts = d.split(/[\\/]/).filter(Boolean);
+          const lead = d.startsWith("\\\\") ? "\\\\" : d.startsWith("/") ? "/" : "";
+          parts.forEach((part, i) => steps.push({ name: part, to: lead + parts.slice(0, i + 1).join(sep) + (i === 0 && /^[A-Za-z]:$/.test(part) ? sep : "") }));
+        }
+        steps.forEach((s, i) => {
+          if (i) where.append(el("span", "cmp-muted", " › "));
+          const c = el("button", "cmp-crumb", s.name);
+          c.title = s.to;
+          c.onclick = () => go_(s.to);
+          where.append(c);
+        });
+        where.title = d;
+      };
+      async function go_(d: string | null) {
+        dirs[side] = d;
+        keep();
+        filter.value = "";
+        crumbs();
+        if (d === null) {
+          entries = [];
+          draw();
+          return;
+        }
+        try {
+          const es = await ctx.listDir(d);
+          if (gone || me !== run || dirs[side] !== d) return;
+          entries = es.sort((x, y) => Number(y.dir) - Number(x.dir) || x.name.localeCompare(y.name, undefined, { numeric: true, sensitivity: "base" }));
+        } catch (e) {
+          entries = [];
+          list.replaceChildren(el("div", "cmp-muted cmp-pad", w.failed(errorText(e))));
+          return;
+        }
+        draw();
+      }
+      up.onclick = () => {
+        const d = dirs[side];
+        if (d === null) return;
+        // Above a project folder, the project's folders again; else the folder above.
+        if (ctx.folders.some((f) => f.toLowerCase() === d.toLowerCase()) || /^[A-Za-z]:[\\/]?$/.test(d)) return void go_(null);
+        const parent = dirName(d);
+        void go_(parent && parent !== d ? (/^[A-Za-z]:$/.test(parent) ? parent + "\\" : parent) : null);
+      };
+      browse.onclick = async () => {
+        const other = chosen[side === 0 ? 1 : 0];
+        const p = await ctx.pickFile(other ? familyOf(extOf(other)) : EXTENSIONS);
+        if (!p) return;
+        pick(p);
+        void go_(dirName(p) || null);
+      };
+      filter.oninput = draw;
+      showPicked();
+      void go_(dirs[side] ?? (chosen[side] ? dirName(chosen[side]!) : null));
+      return { box, refresh: draw };
+    };
+    const panels = [panel(0), panel(1)];
+    panes.append(panels[0].box, panels[1].box);
+    refreshFoot();
+  }
+
   // --- The comparison -------------------------------------------------------
 
-  async function showCompare(s: State, me: number, allowDownload: boolean) {
-    const other = s.with;
-    const [a, b] = s.left ? [s.left, s.left === other ? ctx.file.path : other] : [ctx.file.path, other];
+  async function showCompare(s: State, [p1, p2]: [string, string], me: number, allowDownload: boolean) {
+    const [a, b] = s.left ? [s.left, s.left === p2 ? p1 : p2] : [p1, p2];
     root.append(el("div", "cmp-empty", w.reading));
     let pair: Pair;
     try {
@@ -358,19 +584,16 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
         a,
         b,
         options: { ignoreSpace: !!s.space, ignoreCase: !!s.case, hideComments: !!s.comments },
-        olderFirst: !s.left,
+        // About a file, the older on the left; two files picked on their own stay where they were put.
+        olderFirst: !!file && !s.left,
         allowDownload,
       });
     } catch (e) {
       if (gone || me !== run) return;
       root.replaceChildren();
       const box = el("div", "cmp-pick");
-      const again = el("button", "cmp-button", w.changeFile);
-      again.onclick = () => {
-        state = null;
-        save();
-        render();
-      };
+      const again = el("button", "cmp-button", file ? w.changeFile : w.changeFiles);
+      again.onclick = () => back(s);
       const why = errorText(e);
       // A file only in the cloud is downloaded only when asked to.
       const cloud = /^cloud-only: (.*)$/.exec(why);
@@ -380,7 +603,7 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
         const download = el("button", "cmp-button", w.download);
         download.onclick = () => {
           root.replaceChildren();
-          void showCompare(s, me, true);
+          void showCompare(s, [p1, p2], me, true);
         };
         tools.append(download);
       }
@@ -452,14 +675,10 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
       save();
       render();
     };
-    const change = el("button", "cmp-button", w.changeFile);
-    change.onclick = () => {
-      state = null;
-      save();
-      render();
-    };
+    const change = el("button", "cmp-button", file ? w.changeFile : w.changeFiles);
+    change.onclick = () => back(s);
     bar.append(seg, prev, next, count, el("span", "cmp-spacer"), check(w.ignoreSpace, !!s.space, (v) => ({ ...s, space: v })), check(w.ignoreCase, !!s.case, (v) => ({ ...s, case: v })));
-    if (pair.family === "tex") bar.append(check(w.hideComments, !!s.comments, (v) => ({ ...s, comments: v })));
+    if (pair.family !== "code") bar.append(check(w.hideComments, !!s.comments, (v) => ({ ...s, comments: v })));
     bar.append(swap, change);
     root.append(bar);
 
@@ -497,9 +716,9 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
 
     const decorate = (b: Block, cell: HTMLElement) => {
       if (b.kind === "heading") cell.classList.add(`h${Math.min(4, b.level ?? 1)}`);
-      if (b.kind === "comment") cell.classList.add("comment");
+      if (b.kind === "comment" || b.kind === "remark") cell.classList.add("comment");
       const tag =
-        b.kind === "cell" ? w.cell(b.table ?? 0, b.row ?? 0, b.col ?? 0) : b.kind === "footnote" ? w.footnote(b.n ?? 0) : b.kind === "endnote" ? w.endnote(b.n ?? 0) : b.kind === "item" && pair.family === "docx" ? "•" : null;
+        b.kind === "cell" ? w.cell(b.table ?? 0, b.row ?? 0, b.col ?? 0) : b.kind === "footnote" ? w.footnote(b.n ?? 0) : b.kind === "endnote" ? w.endnote(b.n ?? 0) : b.kind === "remark" ? w.remark(b.n ?? 0) : b.kind === "item" && pair.family === "docx" ? "•" : null;
       if (tag) cell.append(el("span", "cmp-kind", tag));
     };
     const textCell = (b: Block | null, spans: Span[] | undefined, cls: string, r: Row, i: number) => {

@@ -50,6 +50,8 @@ pub enum Kind {
     Endnote { n: u32 },
     /// A LaTeX comment line, which can be hidden.
     Comment,
+    /// A comment on a Word document (Review ▸ New Comment), which can be hidden.
+    Remark { n: u32 },
 }
 
 /// Bold or italic over part of a block's text (byte offsets).
@@ -283,6 +285,8 @@ struct Para {
     style: Option<String>,
     outline: Option<u8>,
     list: bool,
+    /// A drop cap: the first letter of the next paragraph, in a frame of its own.
+    drop_cap: bool,
 }
 
 impl Para {
@@ -306,9 +310,10 @@ enum Part {
     Body,
     Footnote(u32),
     Endnote(u32),
+    Remark(u32),
 }
 
-/// One part of a Word document (the body, the footnotes or the endnotes) read into blocks.
+/// One part of a Word document (the body, the footnotes, the endnotes or the comments) read into blocks.
 fn read_part(xml: &str, part: Part, headings: &HashMap<String, u8>, doc: &mut Doc) {
     let mut r = Reader::from_str(xml);
     let mut paras: Vec<Para> = Vec::new();
@@ -322,6 +327,8 @@ fn read_part(xml: &str, part: Part, headings: &HashMap<String, u8>, doc: &mut Do
     // Footnotes and endnotes: the one being read, and whether it is a separator.
     let mut note: Option<Part> = None;
     let mut skip_note = false;
+    // A drop cap's letter, held for the paragraph it begins.
+    let mut held: Option<Para> = None;
 
     fn finish(p: Para, part: Part, headings: &HashMap<String, u8>, cell: &mut Option<Block>, blocks: &mut Vec<Block>) {
         let trimmed = p.text.trim_end();
@@ -346,6 +353,7 @@ fn read_part(xml: &str, part: Part, headings: &HashMap<String, u8>, doc: &mut Do
         let kind = match part {
             Part::Footnote(n) => Kind::Footnote { n },
             Part::Endnote(n) => Kind::Endnote { n },
+            Part::Remark(n) => Kind::Remark { n },
             Part::Body => {
                 let level = p.style.as_ref().and_then(|s| headings.get(s).copied()).or(p.outline);
                 match level {
@@ -389,6 +397,22 @@ fn read_part(xml: &str, part: Part, headings: &HashMap<String, u8>, doc: &mut Do
                     b"mc:Fallback" | b"w:pPrChange" | b"w:rPrChange" if !empty => {
                         doc.tracked |= e.name().as_ref() != b"mc:Fallback";
                         skip_at = Some(depth);
+                    }
+                    b"w:comment" if !empty => {
+                        let n = attr(e, b"w:id").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0).max(0) as u32;
+                        skip_note = false;
+                        note = Some(Part::Remark(n));
+                    }
+                    b"w:framePr" => {
+                        if let Some(p) = paras.last_mut() {
+                            p.drop_cap = matches!(attr(e, b"w:dropCap").as_deref(), Some("drop" | "margin"));
+                        }
+                    }
+                    // A hyphen that does not break a line reads as a hyphen; a soft hyphen does not show.
+                    b"w:noBreakHyphen" if in_run > 0 && deleted == 0 => {
+                        if let Some(p) = paras.last_mut() {
+                            p.push("-", bold, italic);
+                        }
                     }
                     b"w:footnote" | b"w:endnote" if !empty => {
                         let n = attr(e, b"w:id").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0).max(0) as u32;
@@ -494,9 +518,18 @@ fn read_part(xml: &str, part: Part, headings: &HashMap<String, u8>, doc: &mut Do
                 b"w:rPr" => in_rpr = false,
                 b"w:del" | b"w:moveFrom" => deleted = deleted.saturating_sub(1),
                 b"w:p" => {
-                    if let Some(p) = paras.pop() {
-                        if !skip_note {
-                            finish(p, note.unwrap_or(part), headings, &mut cell, &mut doc.blocks);
+                    if let Some(mut p) = paras.pop() {
+                        if p.drop_cap {
+                            held = Some(p);
+                        } else {
+                            if let Some(h) = held.take() {
+                                let shift = h.text.len();
+                                p.text.insert_str(0, &h.text);
+                                p.marks = h.marks.into_iter().chain(p.marks.into_iter().map(|m| Mark { start: m.start + shift, end: m.end + shift, ..m })).collect();
+                            }
+                            if !skip_note {
+                                finish(p, note.unwrap_or(part), headings, &mut cell, &mut doc.blocks);
+                            }
                         }
                     }
                 }
@@ -512,7 +545,7 @@ fn read_part(xml: &str, part: Part, headings: &HashMap<String, u8>, doc: &mut Do
                 b"w:tbl" => {
                     tables.pop();
                 }
-                b"w:footnote" | b"w:endnote" => {
+                b"w:footnote" | b"w:endnote" | b"w:comment" => {
                     note = None;
                     skip_note = false;
                 }
@@ -532,20 +565,67 @@ fn zip_text(z: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>, name: &str) -> Opti
     Some(s)
 }
 
-/// A Word document: the body, then footnotes, then endnotes.
+/// A Word document: the body, then footnotes, endnotes and comments.
 pub fn read_docx(bytes: &[u8]) -> Result<Doc, String> {
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|_| "not a Word document (.docx)".to_string())?;
-    let body = zip_text(&mut z, "word/document.xml").ok_or_else(|| "not a Word document (.docx): it has no text".to_string())?;
-    let headings = zip_text(&mut z, "word/styles.xml").map(|s| heading_styles(&s)).unwrap_or_default();
+    // The document is where the package says it is, most often word/document.xml.
+    let main = zip_text(&mut z, "_rels/.rels").and_then(|r| relation(&r, "officeDocument", "")).unwrap_or_else(|| "word/document.xml".to_string());
+    let body = zip_text(&mut z, &main).ok_or_else(|| "not a Word document (.docx): it has no text".to_string())?;
+    // Its other parts are where its own relations say, or in the usual places.
+    let (dir, file) = main.rsplit_once('/').unwrap_or(("", main.as_str()));
+    let rels = zip_text(&mut z, &format!("{}{}_rels/{file}.rels", dir, if dir.is_empty() { "" } else { "/" }));
+    let mut part = |kind: &str, usual: &str| {
+        let at = rels.as_deref().and_then(|r| relation(r, kind, dir)).unwrap_or_else(|| format!("word/{usual}"));
+        zip_text(&mut z, &at)
+    };
+    let headings = part("styles", "styles.xml").map(|s| heading_styles(&s)).unwrap_or_default();
     let mut doc = Doc::default();
     read_part(&body, Part::Body, &headings, &mut doc);
-    if let Some(x) = zip_text(&mut z, "word/footnotes.xml") {
+    if let Some(x) = part("footnotes", "footnotes.xml") {
         read_part(&x, Part::Footnote(0), &headings, &mut doc);
     }
-    if let Some(x) = zip_text(&mut z, "word/endnotes.xml") {
+    if let Some(x) = part("endnotes", "endnotes.xml") {
         read_part(&x, Part::Endnote(0), &headings, &mut doc);
     }
+    if let Some(x) = part("comments", "comments.xml") {
+        read_part(&x, Part::Remark(0), &headings, &mut doc);
+    }
     Ok(doc)
+}
+
+/// The part a relations file points to for a kind of relation (its type's last word), as a path in the package.
+fn relation(rels: &str, kind: &str, dir: &str) -> Option<String> {
+    let mut r = Reader::from_str(rels);
+    while let Ok(ev) = r.read_event() {
+        match ev {
+            Event::Start(e) | Event::Empty(e) if e.name().as_ref() == b"Relationship" => {
+                let ty = attr(&e, b"Type").unwrap_or_default();
+                if ty.rsplit('/').next() == Some(kind) && attr(&e, b"TargetMode").as_deref() != Some("External") {
+                    let target = attr(&e, b"Target")?;
+                    // Absolute in the package, or relative to the part whose relations these are.
+                    let mut parts: Vec<&str> = if let Some(abs) = target.strip_prefix('/') {
+                        abs.split('/').collect()
+                    } else {
+                        dir.split('/').filter(|s| !s.is_empty()).chain(target.split('/')).collect()
+                    };
+                    let mut out: Vec<&str> = Vec::new();
+                    for p in parts.drain(..) {
+                        match p {
+                            ".." => {
+                                out.pop();
+                            }
+                            "." | "" => {}
+                            p => out.push(p),
+                        }
+                    }
+                    return Some(out.join("/"));
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -679,6 +759,24 @@ pub(crate) mod tests {
         assert_eq!(d.blocks[0].kind, Kind::Heading { level: 1 });
         assert!(d.blocks[0].marks[0].bold);
         assert!(d.tracked);
+    }
+
+    #[test]
+    fn docx_comments_drop_caps_and_hyphens() {
+        let mut buf = Vec::new();
+        {
+            let mut z = zip::ZipWriter::new(std::io::Cursor::new(&mut buf));
+            let o = zip::write::SimpleFileOptions::default();
+            let ns = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main""#;
+            z.start_file("word/document.xml", o).unwrap();
+            write!(z, r#"<w:document {ns}><w:body><w:p><w:pPr><w:framePr w:dropCap="drop" w:lines="3"/></w:pPr><w:r><w:t>D</w:t></w:r></w:p><w:p><w:r><w:t>rop cap and a non</w:t></w:r><w:r><w:noBreakHyphen/><w:t>breaking</w:t><w:softHyphen/><w:t>word.</w:t></w:r><w:commentRangeStart w:id="0"/></w:p></w:body></w:document>"#).unwrap();
+            z.start_file("word/comments.xml", o).unwrap();
+            write!(z, r#"<w:comments {ns}><w:comment w:id="0" w:author="A"><w:p><w:r><w:t>Check this.</w:t></w:r></w:p></w:comment></w:comments>"#).unwrap();
+            z.finish().unwrap();
+        }
+        let d = read_docx(&buf).unwrap();
+        assert_eq!(texts(&d), ["Drop cap and a non-breakingword.", "Check this."]);
+        assert_eq!(d.blocks[1].kind, Kind::Remark { n: 0 });
     }
 
     #[test]

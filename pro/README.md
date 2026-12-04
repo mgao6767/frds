@@ -219,10 +219,13 @@ each other, Word documents with each other. Each file is read into blocks
   comments leaves out whole comment lines and the ends of lines after an
   unescaped `%` (not in verbatim text).
 - **Word:** paragraphs, headings (by style or outline level), list items,
-  table cells, footnotes and endnotes, with bold and italic. Word's own
-  markup (text split into runs, revision ids, spelling marks) does not show,
-  so it is not a change. A document with tracked changes is read as it now
-  reads, insertions kept and deletions left out, and the page says so.
+  table cells, footnotes, endnotes and comments, with bold and italic, from
+  wherever the package says its parts are. Word's own markup (text split
+  into runs, revision ids, spelling marks, tab stops, a text box's fallback
+  copy) does not show, so it is not a change; equations are read as text, a
+  drop cap with the word it begins. A document with tracked changes is read
+  as it now reads, insertions kept and deletions left out (formatting as it
+  is now, too), and the page says so. Comments can be hidden.
 
 ### How it compares
 
@@ -248,17 +251,25 @@ one line changed is compared and drawn in about a second.
 page in a tab of its own. It first lists the file's other versions: files of
 its kind whose names are alike once the words of a copy are taken off
 (`v2`, `final`, `old`, `copy`, dates, `(2)`, `paper 2`, a coauthor's
-initials; `compare/src/versions.rs`), from the project and from backup
-folders beside it or above it, newest first, identical copies marked. A
-short number names a part, so `table_1` and `table_2` are not versions. Names
-that differ only in other tags of capitals (`reg_US` and `reg_UK`, or two
-coauthors' copies `paper_MG` and `paper_AB`) are listed apart, as similar
-names. A box finds any file
+initials; `compare/src/versions.rs`), of the same type, from the project and
+from backup folders beside it or above it, newest first, identical copies
+marked. A number names a part unless it is a year or a date, so `table_1`
+and `table_2`, `t-14-1-01` and `t-14-1-02`, `napp_00003` and `napp_00009`
+are not versions. Names that differ only in other tags (`reg_US` and
+`reg_UK`, two coauthors' copies `paper_MG` and `paper_AB`, `Week 1` and
+`Week 10`) are listed apart, as similar names. Word's lock files (`~$paper.docx`)
+are never offered. A box finds any file
 of its kind by name, and Browse… picks one from anywhere. Then the two files
 show side by side or in one column, the older on the left, with unchanged
 stretches folded, the count of changes, F7 and Shift+F7 to step through
 them, and the sides swappable. Code keeps its colours, changed lines too.
 The tab keeps the pair and the view between sessions, named for both files.
+
+**Compare** on the toolbar opens it on its own: two panels, each a folder's
+files from the project's folders down (or Browse… anywhere), a file picked on
+each side. Files of another kind than the other side's are greyed out. The
+two stay where they were picked; *Choose other files…* goes back to the
+panels as they were.
 
 ### Tests
 
@@ -266,8 +277,20 @@ The tab keeps the pair and the view between sessions, named for both files.
 design set out: a rewrapped paragraph, a moved one, one rewritten, Word text
 split differently, tracked changes, a table row inserted and a cell edited, a
 footnote and a heading changed, a script's line endings, and two 50-page
-papers compared in well under a second. `e2e/compare_test.py` drives the page
-in the app on made-up files.
+papers compared in well under a second. `e2e/compare_test.py` drives both
+pages in the app on made-up files, and the tabs through a restart.
+
+`src-tauri/src/compare_audit.rs` checks it over folders of real files, read
+only (`FRDS_COMPARE_AUDIT=<folder>[;<folder>…] cargo test --release --lib
+compare_audit -- --ignored --nocapture`): every file read and compared with
+itself; Word set against pandoc's reading where pandoc's test files have it;
+versions in a folder, and the same path in sibling version folders (arXiv's
+`v1`/`v5`), compared each way with every row, span and fold checked. On
+pandoc's 134 test documents, 98 public replication packages (5,691 files)
+and two versions each of four arXiv papers: every file read, no comparison
+at fault, the slowest pair 0.03 s; the words of Word documents agree with
+pandoc's except where pandoc keeps what frds leaves out (image descriptions,
+code-block text) or splits words otherwise.
 
 ## Building and testing
 

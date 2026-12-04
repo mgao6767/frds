@@ -9,7 +9,7 @@ import LineageView from "./components/LineageView";
 import { resolveLocale, setLocale, t } from "./i18n";
 import { FileIcon } from "./icons";
 import QueryView from "./components/QueryView";
-import { loadPlugins, notifyThemeChanged } from "./plugins/host";
+import { loadPlugins, localTitle, notifyThemeChanged, onPluginsChanged, openPluginPage, pageList } from "./plugins/host";
 import FileTab from "./shell/FileTab";
 import FolderView from "./shell/FolderView";
 import { ContextMenuProvider } from "./shell/ContextMenu";
@@ -67,6 +67,9 @@ export default function App() {
   const [sidebar, setSidebar] = useState(true);
   const [starting, setStarting] = useState(true);
   const [about, setAbout] = useState(false);
+  // Plugins' pages of their own get buttons once the plugins have loaded.
+  const [pluginPages, setPluginPages] = useState(pageList);
+  useEffect(() => onPluginsChanged(() => setPluginPages(pageList())), []);
   const [error, setError] = useState<string | null>(null);
   const nav = useNavigation(settings?.maxTabs ?? 12);
   const { state } = nav;
@@ -358,13 +361,16 @@ export default function App() {
       const { path, query } = (e as CustomEvent<{ path: string; query: string }>).detail;
       navOpen({ kind: "file-page", path, query });
     };
+    const pluginPage = (e: Event) => navOpen({ kind: "plugin-page", query: (e as CustomEvent<{ query: string }>).detail.query });
     const file = (e: Event) => openFile((e as CustomEvent<{ path: string }>).detail.path);
     window.addEventListener("frds:open-dataset-page", page);
     window.addEventListener("frds:open-file-page", filePage);
+    window.addEventListener("frds:open-plugin-page", pluginPage);
     window.addEventListener("frds:open-file", file);
     return () => {
       window.removeEventListener("frds:open-dataset-page", page);
       window.removeEventListener("frds:open-file-page", filePage);
+      window.removeEventListener("frds:open-plugin-page", pluginPage);
       window.removeEventListener("frds:open-file", file);
     };
   }, [navOpen, openFile]);
@@ -599,6 +605,8 @@ export default function App() {
         return <DatasetPageView path={t.path!} query={t.query ?? ""} />;
       case "file-page":
         return <FilePageView path={t.path!} query={t.query ?? ""} nonce={t.nonce} onQuery={(q) => nav.setQuery(keyOf(t), q)} openFile={(p, line) => openFile(p, { line })} />;
+      case "plugin-page":
+        return <FilePageView path={null} query={t.query ?? ""} nonce={t.nonce} onQuery={(q) => nav.setQuery(keyOf(t), q)} openFile={(p, line) => openFile(p, { line })} />;
       default:
         return null;
     }
@@ -626,6 +634,18 @@ export default function App() {
           <button className="toolbar-button" onClick={() => openPage("query")} title={t("app.queryHint")}>
             ⌨ {t("app.query")}
           </button>
+          {/* Plugins' pages of their own, such as Compare. */}
+          {pluginPages.map(({ plugin, page }) => (
+            <button
+              key={`${plugin}/${page.id}`}
+              className="toolbar-button"
+              onClick={() => openPluginPage(plugin, page.id)}
+              title={page.hints?.[lang] ?? page.hints?.[lang.split("-")[0]] ?? page.hint ?? localTitle(page)}
+            >
+              {page.glyph ? `${page.glyph} ` : ""}
+              {localTitle(page)}
+            </button>
+          ))}
           <input
             className="search toolbar-search"
             placeholder={t("app.searchProject")}

@@ -12,6 +12,8 @@ mod error;
 mod files;
 mod i18n;
 mod compare;
+#[cfg(test)]
+mod compare_audit;
 mod indexer;
 mod jobs;
 mod library;
