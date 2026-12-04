@@ -1,11 +1,17 @@
 //! frds Pro's Compare, run in the app on the engine in `pro/compare`: two
 //! files of a kind read and compared, and a file's likely other versions
 //! found among the project's files and in backup folders beside it.
+//!
+//! The page is sent the rows of changes and a few either side; the rest of a
+//! comparison is kept here, a few comparisons at a time, until it asks for a
+//! fold's rows, so a large file costs the page only what it draws.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
-use frds_pro_compare::{compare, family, read_code, read_docx, read_tex, Compared, Doc, Family, Options};
+use frds_pro_compare::versions::{relation, Relation};
+use frds_pro_compare::{compare, decode, family, read_code, read_docx, read_tex, read_tex_without_comments, view, view_range, Compared, Doc, Family, Options, View};
 use serde::Serialize;
 
 use crate::error::{Error, Result};
@@ -20,46 +26,71 @@ pub fn family_of(p: &Path) -> Option<Family> {
     family(&ext_of(p))
 }
 
-/// Bytes read at most from each side: a Word file is mostly zipped markup and
-/// pictures; a text file's every line is sent to the page.
+/// Bytes read at most from each side.
 const MOST_BYTES: u64 = 64 * 1024 * 1024;
-const MOST_TEXT_BYTES: u64 = 10 * 1024 * 1024;
+/// Unchanged rows shown either side of a change; the rest folded.
+const CONTEXT: usize = 3;
+/// Comparisons kept for their folds to be opened.
+const KEPT: usize = 8;
 
-fn read(p: &Path, fam: Family) -> Result<Doc> {
-    let most = if fam == Family::Docx { MOST_BYTES } else { MOST_TEXT_BYTES };
-    if std::fs::metadata(p)?.len() > most {
+/// A file read, and the encoding its text was in when not UTF-8.
+fn read(p: &Path, fam: Family, o: &Options) -> Result<(Doc, Option<&'static str>)> {
+    if std::fs::metadata(p)?.len() > MOST_BYTES {
         return Err(Error::Other(t!("compare.tooLarge", name = p.file_name().unwrap_or_default().to_string_lossy())));
     }
     let bytes = std::fs::read(p)?;
-    Ok(match fam {
-        Family::Docx => read_docx(&bytes).map_err(|_| Error::Other(t!("compare.notDocx", name = p.file_name().unwrap_or_default().to_string_lossy())))?,
-        Family::Tex => read_tex(&String::from_utf8_lossy(&bytes)),
-        Family::Code if ext_of(p) == "ipynb" => read_code(&crate::links::notebook_code(&String::from_utf8_lossy(&bytes))),
-        Family::Code => read_code(&String::from_utf8_lossy(&bytes)),
-    })
+    if fam == Family::Docx {
+        let doc = read_docx(&bytes).map_err(|_| Error::Other(t!("compare.notDocx", name = p.file_name().unwrap_or_default().to_string_lossy())))?;
+        return Ok((doc, None));
+    }
+    let (text, encoding) = decode(&bytes);
+    Ok((
+        match fam {
+            Family::Tex if o.hide_comments => read_tex_without_comments(&text),
+            Family::Tex => read_tex(&text),
+            _ if ext_of(p) == "ipynb" => read_code(&crate::links::notebook_code(&text)),
+            _ => read_code(&text),
+        },
+        encoding,
+    ))
 }
 
-/// Two files compared; they must be of one family.
-pub fn run(a: &Path, b: &Path, o: &Options) -> Result<Compared> {
+/// Two files compared; they must be of one family. With the encodings each was read in.
+pub fn run(a: &Path, b: &Path, o: &Options) -> Result<(Compared, [Option<&'static str>; 2])> {
     let (fa, fb) = (family_of(a), family_of(b));
     let fam = match (fa, fb) {
         (Some(x), Some(y)) if x == y => x,
         (None, _) | (_, None) => return Err(Error::Other(t!("compare.cannot"))),
         _ => return Err(Error::Other(t!("compare.notSameKind"))),
     };
-    Ok(compare(&read(a, fam)?, &read(b, fam)?, fam, o))
+    let ((da, ea), (db, eb)) = (read(a, fam, o)?, read(b, fam, o)?);
+    Ok((compare(&da, &db, fam, o), [ea, eb]))
 }
 
-/// A comparison, with which file is on which side.
+/// Comparisons kept for their folds, newest last.
+#[derive(Default)]
+pub struct Kept {
+    next: u64,
+    list: VecDeque<(u64, Arc<Compared>)>,
+}
+
+pub type Cache = Mutex<Kept>;
+
+/// A comparison as the page first draws it, with which file is on which side.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pair {
     #[serde(flatten)]
-    pub compared: Compared,
+    pub view: View,
+    /// The number to ask for its folds by.
+    pub id: u64,
     pub left_path: String,
     pub right_path: String,
     pub left_modified: i64,
     pub right_modified: i64,
+    /// The encoding each side's text was in, when not UTF-8.
+    pub left_encoding: Option<&'static str>,
+    pub right_encoding: Option<&'static str>,
 }
 
 fn modified(p: &Path) -> i64 {
@@ -67,10 +98,25 @@ fn modified(p: &Path) -> i64 {
 }
 
 /// Two files compared, the older on the left when `older_first`, else `a` on the left.
-pub fn pair(a: &Path, b: &Path, o: &Options, older_first: bool) -> Result<Pair> {
+pub fn pair(a: &Path, b: &Path, o: &Options, older_first: bool, cache: &Cache) -> Result<Pair> {
     let (ma, mb) = (modified(a), modified(b));
     let (l, r, ml, mr) = if older_first && mb < ma { (b, a, mb, ma) } else { (a, b, ma, mb) };
-    Ok(Pair { compared: run(l, r, o)?, left_path: l.to_string_lossy().into_owned(), right_path: r.to_string_lossy().into_owned(), left_modified: ml, right_modified: mr })
+    let (compared, [le, re]) = run(l, r, o)?;
+    let v = view(&compared, CONTEXT);
+    let mut k = cache.lock().unwrap();
+    k.next += 1;
+    let id = k.next;
+    k.list.push_back((id, Arc::new(compared)));
+    while k.list.len() > KEPT {
+        k.list.pop_front();
+    }
+    Ok(Pair { view: v, id, left_path: l.to_string_lossy().into_owned(), right_path: r.to_string_lossy().into_owned(), left_modified: ml, right_modified: mr, left_encoding: le, right_encoding: re })
+}
+
+/// Rows `[from, to)` of a comparison kept, to open a fold; None once it is no longer kept.
+pub fn rows(cache: &Cache, id: u64, from: usize, to: usize) -> Option<View> {
+    let c = cache.lock().unwrap().list.iter().find(|(i, _)| *i == id).map(|(_, c)| c.clone())?;
+    Some(view_range(&c, from, to))
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -79,8 +125,10 @@ pub struct Version {
     pub path: String,
     pub modified: i64,
     pub size: u64,
-    /// A version by its name, not only a file of the same kind.
+    /// A version by its name.
     pub likely: bool,
+    /// A name like it but for other tags (`reg_US`, `reg_UK`): perhaps a version.
+    pub similar: bool,
     /// The same bytes as the file.
     pub same: bool,
 }
@@ -118,13 +166,12 @@ fn same_bytes(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// A file's likely other versions, newest first; then, with `query`, other
-/// files of its kind whose names hold it. `project` is every file the
-/// project's index lists.
+/// A file's likely other versions, newest first, then those of similar
+/// names; then, with `query`, other files of its kind whose names hold it.
+/// `project` is every file the project's index lists.
 pub fn versions(path: &Path, query: Option<&str>, project: &[String]) -> Vec<Version> {
     let Some(fam) = family_of(path) else { return Vec::new() };
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let stem = frds_pro_compare::versions::stem(&name);
     let mut found: Vec<PathBuf> = project.iter().map(PathBuf::from).collect();
     if let Some(dir) = path.parent() {
         files_in(dir, &mut found);
@@ -146,20 +193,22 @@ pub fn versions(path: &Path, query: Option<&str>, project: &[String]) -> Vec<Ver
             continue;
         }
         let n = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let likely = frds_pro_compare::versions::stem(&n) == stem;
-        if !likely && !q.as_ref().is_some_and(|q| n.to_lowercase().contains(q.as_str())) {
+        let rel = relation(&name, &n);
+        let (likely, similar) = (rel == Some(Relation::Version), rel == Some(Relation::Similar));
+        if !likely && !similar && !q.as_ref().is_some_and(|q| n.to_lowercase().contains(q.as_str())) {
             continue;
         }
         let Ok(m) = std::fs::metadata(&p) else { continue };
         let modified = modified(&p);
         // Reading a cloud-only file would download it: such a copy is not checked for being the same.
-        let same = likely && Some(m.len()) == size && m.len() <= MOST_BYTES && !crate::cloud::is_online_only(&p) && !crate::cloud::is_online_only(path) && same_bytes(path, &p);
-        out.push(Version { path: p.to_string_lossy().into_owned(), modified, size: m.len(), likely, same });
+        let same = (likely || similar) && Some(m.len()) == size && m.len() <= MOST_BYTES && !crate::cloud::is_online_only(&p) && !crate::cloud::is_online_only(path) && same_bytes(path, &p);
+        out.push(Version { path: p.to_string_lossy().into_owned(), modified, size: m.len(), likely, similar, same });
     }
-    out.sort_by(|a, b| b.likely.cmp(&a.likely).then(b.modified.cmp(&a.modified)));
-    // Likely ones all, others at most 50.
-    let likely = out.iter().filter(|v| v.likely).count();
-    out.truncate(likely + 50);
+    let tier = |v: &Version| if v.likely { 0 } else if v.similar { 1 } else { 2 };
+    out.sort_by(|a, b| tier(a).cmp(&tier(b)).then(b.modified.cmp(&a.modified)));
+    // Versions and similar names all, others at most 50.
+    let named = out.iter().filter(|v| v.likely || v.similar).count();
+    out.truncate(named + 50);
     out
 }
 
@@ -172,23 +221,50 @@ mod tests {
         let d = std::env::temp_dir().join(format!("frds-compare-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("paper/old")).unwrap();
-        let w = |rel: &str, s: &str| std::fs::write(d.join(rel), s).unwrap();
-        w("paper/main.tex", "We study firms now.");
-        w("paper/main_v2.tex", "We study firms before.");
-        w("paper/main (copy).tex", "We study firms now.");
-        w("paper/old/main_2024.tex", "long ago");
-        w("paper/other.tex", "x");
-        w("paper/main.docx", "not the same kind");
+        let w = |rel: &str, s: &[u8]| std::fs::write(d.join(rel), s).unwrap();
+        w("paper/main.tex", b"We study firms now.");
+        w("paper/main_v2.tex", b"We study firms before.");
+        w("paper/main (copy).tex", b"We study firms now.");
+        w("paper/old/main_2024.tex", b"long ago");
+        w("paper/main_US.tex", b"US");
+        w("paper/other.tex", b"x");
+        w("paper/main.docx", b"not the same kind");
         let v = versions(&d.join("paper/main.tex"), None, &[]);
-        let mut names: Vec<(String, bool)> = v.iter().map(|v| (Path::new(&v.path).file_name().unwrap().to_string_lossy().into_owned(), v.same)).collect();
-        names.sort();
-        assert_eq!(names, [("main (copy).tex".into(), true), ("main_2024.tex".into(), false), ("main_v2.tex".into(), false)]);
+        let names: Vec<(String, bool, bool)> = v.iter().map(|v| (Path::new(&v.path).file_name().unwrap().to_string_lossy().into_owned(), v.likely, v.same)).collect();
+        assert_eq!(names.len(), 4);
+        for n in ["main (copy).tex", "main_2024.tex", "main_v2.tex", "main_US.tex"] {
+            assert!(names.iter().any(|x| x.0 == n && x.1), "{n}");
+        }
+        assert!(names.iter().any(|x| x.0 == "main (copy).tex" && x.2));
+        // reg_US's versions: reg_US_v2; reg_UK only a similar name, listed after.
+        w("paper/reg_US.do", b"a");
+        w("paper/reg_US_v2.do", b"b");
+        w("paper/reg_UK.do", b"c");
+        let v = versions(&d.join("paper/reg_US.do"), None, &[]);
+        let got: Vec<(String, bool, bool)> = v.iter().map(|v| (Path::new(&v.path).file_name().unwrap().to_string_lossy().into_owned(), v.likely, v.similar)).collect();
+        assert_eq!(got, [("reg_US_v2.do".into(), true, false), ("reg_UK.do".into(), false, true)]);
         // A search adds other files of the kind.
         assert!(versions(&d.join("paper/main.tex"), Some("oth"), &[]).iter().any(|v| v.path.ends_with("other.tex") && !v.likely));
         // Two kinds are not compared.
         assert!(run(&d.join("paper/main.tex"), &d.join("paper/main.docx"), &Options::default()).is_err());
-        let c = run(&d.join("paper/main.tex"), &d.join("paper/main_v2.tex"), &Options::default()).unwrap();
+        let (c, _) = run(&d.join("paper/main.tex"), &d.join("paper/main_v2.tex"), &Options::default()).unwrap();
         assert_eq!(c.counts.changed, 1);
+        // Folds are kept to be opened.
+        let cache = Cache::default();
+        let p = pair(&d.join("paper/main.tex"), &d.join("paper/main_v2.tex"), &Options::default(), true, &cache).unwrap();
+        assert!(rows(&cache, p.id, 0, 1).is_some());
+        assert!(rows(&cache, p.id + 1, 0, 1).is_none());
+        // Text in other encodings: a BOM is not a change; GBK is read as GBK.
+        w("paper/bom.do", b"\xEF\xBB\xBFuse data\n");
+        w("paper/bom_v2.do", b"use data\n");
+        let (c, enc) = run(&d.join("paper/bom.do"), &d.join("paper/bom_v2.do"), &Options::default()).unwrap();
+        assert_eq!((c.counts.changed, c.counts.added, c.counts.deleted), (0, 0, 0));
+        assert_eq!(enc, [None, None]);
+        w("paper/gbk.do", b"* \xCA\xFD\xBE\xDD\n");
+        w("paper/gbk_v2.do", "* 数据\n".as_bytes());
+        let (c, enc) = run(&d.join("paper/gbk.do"), &d.join("paper/gbk_v2.do"), &Options::default()).unwrap();
+        assert_eq!(c.counts.changed + c.counts.added, 0);
+        assert_eq!(enc, [Some("GBK"), None]);
         let _ = std::fs::remove_dir_all(&d);
     }
 }

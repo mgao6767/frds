@@ -247,10 +247,13 @@ pub(crate) async fn paper_info(state: AppState<'_>, path: PathBuf, allow_downloa
 }
 
 /// Two files of a kind compared (frds Pro): what changed from the older to the newer, or from `a` to `b`.
+// A command's arguments are what the page sends, one by one.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub(crate) async fn pro_compare(
     state: AppState<'_>,
     plugins: tauri::State<'_, PluginState>,
+    kept: tauri::State<'_, Arc<crate::compare::Cache>>,
     a: PathBuf,
     b: PathBuf,
     options: Option<frds_pro_compare::Options>,
@@ -259,11 +262,12 @@ pub(crate) async fn pro_compare(
 ) -> Result<crate::compare::Pair> {
     licensed(&plugins)?;
     let s = state.inner().clone();
+    let kept = kept.inner().clone();
     blocking(move || {
         let allow = allow_download.unwrap_or(false);
         s.gate(&a, allow)?;
         s.gate(&b, allow)?;
-        crate::compare::pair(&a, &b, &options.unwrap_or_default(), older_first.unwrap_or(true))
+        crate::compare::pair(&a, &b, &options.unwrap_or_default(), older_first.unwrap_or(true), &kept)
     })
     .await
 }
@@ -278,4 +282,11 @@ pub(crate) async fn pro_compare_versions(state: AppState<'_>, plugins: tauri::St
         Ok(crate::compare::versions(&path, query.as_deref(), &project))
     })
     .await
+}
+
+/// Rows `[from, to)` of a comparison, to open a fold (frds Pro); null once it is no longer kept.
+#[tauri::command]
+pub(crate) fn pro_compare_rows(plugins: tauri::State<'_, PluginState>, kept: tauri::State<'_, Arc<crate::compare::Cache>>, id: u64, from: usize, to: usize) -> Result<Option<frds_pro_compare::View>> {
+    licensed(&plugins)?;
+    Ok(crate::compare::rows(&kept, id, from, to))
 }

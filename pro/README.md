@@ -209,11 +209,15 @@ Two files of one kind: scripts and other text with each other (`.do`, `.py`,
 each other, Word documents with each other. Each file is read into blocks
 (`compare/src/read.rs`), as a reader sees it:
 
-- **Scripts and text:** lines. A change of line endings is not a change.
+- **Scripts and text:** lines. A change of line endings is not a change, nor
+  is a byte order mark. Text saved as UTF-16, or, from older software, as
+  Windows-1252 or GBK, is read as such (`compare/src/decode.rs`), and the page
+  says so.
 - **LaTeX:** paragraphs, joined, so a rewrapped paragraph is not a change;
   each heading, `\item` and `\begin`/`\end` its own block; the lines of
-  tables, maths and figures one by one; comment lines their own blocks, which
-  can be hidden.
+  tables, maths and figures one by one; comment lines their own blocks. Hiding
+  comments leaves out whole comment lines and the ends of lines after an
+  unescaped `%` (not in verbatim text).
 - **Word:** paragraphs, headings (by style or outline level), list items,
   table cells, footnotes and endnotes, with bold and italic. Word's own
   markup (text split into runs, revision ids, spelling marks) does not show,
@@ -229,23 +233,32 @@ in common) as one block changed, and inside it the changed words, or the
 changed characters of a line of code, are marked. A block deleted in one
 place and added, the same or nearly (four-fifths alike), elsewhere is moved,
 linked both ways. Spaces and case can be ignored. A change of bold or italic
-alone is drawn, not counted. Over 5 MB of text, blocks are compared whole,
-and a comparison that runs past three seconds stops pairing; the page says
-which.
+alone is drawn, not counted. A comparison that runs past three seconds
+stops pairing; the page says so. Files of up to 64 MB a side are compared.
+
+The page is sent only the rows of changes and three either side, with the
+blocks they show; the unchanged rows between are folds, whose rows the app
+sends when one is opened, two thousand at a time (`diff::view`, kept for the
+last eight comparisons in `src-tauri/src/compare.rs`). So a 12 MB log with
+one line changed is compared and drawn in about a second.
 
 ### Where it shows
 
 **Compare with…** in a file's menu (side bar, folder list, its tab) opens a
 page in a tab of its own. It first lists the file's other versions: files of
 its kind whose names are alike once the words of a copy are taken off
-(`v2`, `final`, `old`, `copy`, dates, `(2)`, a coauthor's initials;
-`compare/src/versions.rs`), from the project and from backup folders beside
-it or above it, newest first, identical copies marked. A box finds any file
+(`v2`, `final`, `old`, `copy`, dates, `(2)`, `paper 2`, a coauthor's
+initials; `compare/src/versions.rs`), from the project and from backup
+folders beside it or above it, newest first, identical copies marked. A
+short number names a part, so `table_1` and `table_2` are not versions. Names
+that differ only in other tags of capitals (`reg_US` and `reg_UK`, or two
+coauthors' copies `paper_MG` and `paper_AB`) are listed apart, as similar
+names. A box finds any file
 of its kind by name, and Browse… picks one from anywhere. Then the two files
 show side by side or in one column, the older on the left, with unchanged
 stretches folded, the count of changes, F7 and Shift+F7 to step through
-them, and the sides swappable. The tab keeps the pair and the view between
-sessions.
+them, and the sides swappable. Code keeps its colours, changed lines too.
+The tab keeps the pair and the view between sessions, named for both files.
 
 ### Tests
 

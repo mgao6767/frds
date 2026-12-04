@@ -6,6 +6,8 @@ export interface Words {
   pickTitle(name: string): string;
   likely: string;
   noLikely: string;
+  similar: string;
+  similarHint: string;
   others: string;
   filter: string;
   browse: string;
@@ -28,6 +30,8 @@ export interface Words {
   counts(c: { changed: number; added: number; deleted: number; moved: number }): string;
   same: string;
   showUnchanged(n: number): string;
+  showMore(n: number): string;
+  encoding(name: string, encoding: string): string;
   moved: string;
   movedHint: string;
   format: string;
@@ -47,6 +51,8 @@ const en: Words = {
   pickTitle: (name) => `Compare ${name} with…`,
   likely: "Its other versions",
   noLikely: "No other versions found by name, beside it or in a backup folder.",
+  similar: "Similar names",
+  similarHint: "Named the same but for a tag such as initials or a country, so perhaps a version, perhaps another file.",
   others: "Other files",
   filter: "Find a file by name",
   browse: "Browse…",
@@ -77,6 +83,8 @@ const en: Words = {
       .join(" · "),
   same: "The two files read the same.",
   showUnchanged: (n) => `Show ${n.toLocaleString()} unchanged`,
+  showMore: (n) => `Show ${n.toLocaleString()} more`,
+  encoding: (name, encoding) => `${name} is not UTF-8; it was read as ${encoding}.`,
   moved: "moved",
   movedHint: "Moved: go to where it is on the other side",
   format: "Only bold or italic changed",
@@ -96,6 +104,8 @@ const zh: Words = {
   pickTitle: (name) => `将 ${name} 与…比较`,
   likely: "它的其他版本",
   noLikely: "按名称在同一文件夹或备份文件夹中未找到其他版本。",
+  similar: "相似名称",
+  similarHint: "除缩写或国家等标记外名称相同，可能是另一版本，也可能是另一文件。",
   others: "其他文件",
   filter: "按名称查找文件",
   browse: "浏览…",
@@ -119,6 +129,8 @@ const zh: Words = {
     [c.changed && `${c.changed} 处修改`, c.added && `${c.added} 处新增`, c.deleted && `${c.deleted} 处删除`, c.moved && `${c.moved} 处移动`].filter(Boolean).join(" · "),
   same: "两个文件内容相同。",
   showUnchanged: (n) => `显示 ${n.toLocaleString()} 处未更改`,
+  showMore: (n) => `再显示 ${n.toLocaleString()} 项`,
+  encoding: (name, encoding) => `${name} 不是 UTF-8 编码，已按 ${encoding} 读取。`,
   moved: "已移动",
   movedHint: "已移动：转到另一侧的位置",
   format: "仅粗体或斜体有变化",

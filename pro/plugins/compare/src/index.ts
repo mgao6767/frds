@@ -3,7 +3,7 @@
 // files are read and compared by frds's Rust engine (pro/compare).
 
 import type { PluginApi } from "../../../../src/plugins/types.ts";
-import { EXTENSIONS, mountPage } from "./page.ts";
+import { EXTENSIONS, mountPage, tabTitle } from "./page.ts";
 import { words } from "./words.ts";
 
 export function activate(api: PluginApi) {
@@ -14,6 +14,7 @@ export function activate(api: PluginApi) {
     command: words(undefined).command,
     commands: { "zh-CN": words("zh-CN").command },
     extensions: EXTENSIONS,
+    tabTitle: (file, arg, locale) => tabTitle(file.name, arg, words(locale)),
     mount: (element, ctx) => mountPage(element, ctx),
   });
 }

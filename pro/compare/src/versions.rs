@@ -28,12 +28,42 @@ fn is_version_word(w: &str, original: &str) -> bool {
             }
         }
     }
-    // A coauthor's initials: two or three capitals.
-    (2..=3).contains(&original.len()) && original.chars().all(|c| c.is_ascii_uppercase())
+    is_tag(original)
+}
+
+/// Two or three capitals: a coauthor's initials (`_MG`), or a part such as a country (`_US`).
+fn is_tag(w: &str) -> bool {
+    (2..=3).contains(&w.len()) && w.chars().all(|c| c.is_ascii_uppercase())
+}
+
+/// How alike two file names are as versions of one file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Relation {
+    /// The same stem, and one name's capitals tags are all in the other's
+    /// (`paper` and `paper_MG_v2`): a version.
+    Version,
+    /// The same stem but other tags on each (`reg_US` and `reg_UK`, or two
+    /// coauthors' copies `paper_MG` and `paper_AB`): perhaps a version.
+    Similar,
+}
+
+pub fn relation(a: &str, b: &str) -> Option<Relation> {
+    let (sa, ta) = parts(a);
+    let (sb, tb) = parts(b);
+    if sa != sb {
+        return None;
+    }
+    let within = |x: &[String], y: &[String]| x.iter().all(|t| y.contains(t));
+    Some(if within(&ta, &tb) || within(&tb, &ta) { Relation::Version } else { Relation::Similar })
 }
 
 /// A file name's stem, the same for all its versions.
 pub fn stem(name: &str) -> String {
+    parts(name).0
+}
+
+/// A file name's stem, and the capitals tags taken off it.
+fn parts(name: &str) -> (String, Vec<String>) {
     let base = match name.rfind('.') {
         Some(d) if d > 0 => &name[..d],
         _ => name,
@@ -48,20 +78,27 @@ pub fn stem(name: &str) -> String {
     let cleaned = marks.replace_all(base, " ");
     let base = cleaned.as_ref();
     let words: Vec<&str> = base.split(['_', '-', ' ', '.', '(', ')', '[', ']']).filter(|w| !w.is_empty()).collect();
+    let tags: Vec<String> = words.iter().skip(1).filter(|w| is_tag(w)).map(|w| w.to_string()).collect();
     let kept: Vec<String> = words.iter().enumerate().filter(|(i, w)| *i == 0 || !is_version_word(w, w)).map(|(_, w)| w.to_ascii_lowercase()).collect();
     // The first word counts as a version word only when others are left.
     let kept: Vec<String> = if kept.len() > 1 && is_version_word(&kept[0], words[0]) { kept[1..].to_vec() } else { kept };
     let s = kept.join("_");
-    if s.is_empty() {
-        lower
-    } else {
-        s
-    }
+    (if s.is_empty() { lower } else { s }, tags)
 }
 
 #[cfg(test)]
 mod tests {
     use super::stem;
+
+    #[test]
+    fn tags_tell_versions_from_similar_names() {
+        use super::{relation, Relation};
+        assert_eq!(relation("paper.docx", "paper_MG.docx"), Some(Relation::Version));
+        assert_eq!(relation("paper_MG.docx", "paper_MG_v2.docx"), Some(Relation::Version));
+        assert_eq!(relation("reg_US.do", "reg_UK.do"), Some(Relation::Similar));
+        assert_eq!(relation("paper_MG.docx", "paper_AB.docx"), Some(Relation::Similar));
+        assert_eq!(relation("tables.do", "figures.do"), None);
+    }
 
     #[test]
     fn versions_share_a_stem() {

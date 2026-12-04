@@ -39,9 +39,9 @@ def docx(path, paras, mtime):
     os.utime(path, (mtime, mtime))
 
 
-def write(path, text, mtime):
+def write(path, text, mtime, encoding="utf-8"):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="") as f:
+    with open(path, "w", encoding=encoding, newline="") as f:
         f.write(text)
     os.utime(path, (mtime, mtime))
 
@@ -50,14 +50,23 @@ def make_project(root):
     shutil.rmtree(root, ignore_errors=True)
     old, new = time.time() - 86400 * 30, time.time() - 3600
     body = "".join(f"gen x{i} = {i}\n" for i in range(40))
-    write(os.path.join(root, "code", "clean_data.do"), "use raw, clear\n" + body.replace("gen x7 = 7", "gen x7 = 70") + "drop if missing(y)\nsave clean, replace\n", new)
-    write(os.path.join(root, "code", "old", "clean_data_v1.do"), "use raw, clear\r\n" + body.replace("\n", "\r\n") + "save clean, replace\r\n", old)
+    # The new script saved as UTF-8 with a byte order mark; its old copy, from another computer, as GBK with Windows line endings.
+    write(os.path.join(root, "code", "clean_data.do"), "﻿use raw, clear\n* 数据清理\n" + body.replace("gen x7 = 7", "gen x7 = 70") + "drop if missing(y)\nsave clean, replace\n", new)
+    write(os.path.join(root, "code", "old", "clean_data_v1.do"), "use raw, clear\r\n* 数据清理\r\n" + body.replace("\n", "\r\n") + "save clean, replace\r\n", old, encoding="gbk")
     write(os.path.join(root, "code", "tables.do"), "esttab using t1.tex\n", new)
+    # Two scripts named alike but for a country: not versions, but similar names.
+    write(os.path.join(root, "code", "reg_US.do"), "reg y x if us\n", new)
+    write(os.path.join(root, "code", "reg_UK.do"), "reg y x if uk\n", new)
+    # A long log: about 12 MB, one line changed.
+    lines = [f"{i:>8} iteration log likelihood = -{i * 7 % 100003}.25\n" for i in range(240_000)]
+    write(os.path.join(root, "logs", "run.log"), "".join(lines), new)
+    lines[120_000] = "  120000 iteration log likelihood = converged\n"
+    write(os.path.join(root, "logs", "old", "run_v1.log"), "".join(lines), old)
     intro = "We study how firms hold cash\nover the business cycle.\n\n"
     data = "The data come from Compustat and CRSP, matched by the\nCCM link table, from 1980 to 2020.\n\n"
     results = "Cash holdings rise in recessions, more so for firms\nwithout access to bond markets.\n\n"
     write(os.path.join(root, "paper", "main_v2.tex"), "\\section{Introduction}\n" + intro + "\\section{Data}\n" + data + results + "% check with coauthors\n", old)
-    write(os.path.join(root, "paper", "main.tex"), "\\section{Introduction}\nWe study how firms hold cash over the business\ncycle.\n\n\\section{Data and Sample}\n" + results + data.replace("2020", "2023") + "% checked\n", new)
+    write(os.path.join(root, "paper", "main.tex"), "\\section{Introduction}\nWe study how firms hold cash over the business\ncycle.\n\n\\section{Data and Sample}\n" + results.replace("for firms\n", "for firms % ask WRDS about the link\n") + data.replace("2020", "2023") + "% checked\n", new)
     docx(os.path.join(root, "paper", "draft_old.docx"), [("Heading1", "Introduction"), ("", "We study how |firms hold cash."), ("", "The sample runs from 1980 to 2020.")], old)
     docx(os.path.join(root, "paper", "draft.docx"), [("Heading1", "Introduction"), ("", "We study how firms |hold cash over the cycle."), ("", "The sample runs from 1980 to 2023.")], new)
 
@@ -128,7 +137,7 @@ def main(exe, scratch):
         c("the two are compared", app.wait(f"/changed/.test({PAGE}?.querySelector('.cmp-count')?.innerText || '')", 20))
         txt = page_text(app)
         c("older on the left", app.js(f"{PAGE}.querySelector('.cmp-files > div').innerText.includes('main_v2.tex')"))
-        c("the tab is named for both", any("main_v2.tex ↔ main.tex" in t for t in tab_titles(app)))
+        c("the tab is named for both", any("main.tex ↔ main_v2.tex" in t for t in tab_titles(app)))
         c("a rewrapped paragraph is not a change", "We study how firms hold cash over the business" in txt and app.js(f"![...{PAGE}.querySelectorAll('.cmp-cell.del, .cmp-cell.add')].some(e => /business/.test(e.innerText))"))
         c("a changed word is marked", app.js(f"[...{PAGE}.querySelectorAll('span.d')].some(s => s.innerText === '2020') && [...{PAGE}.querySelectorAll('span.a')].some(s => s.innerText === '2023')"))
         c("a moved paragraph is linked both ways", app.js(f"{PAGE}.querySelectorAll('.cmp-movelink').length") == 2)
@@ -139,6 +148,7 @@ def main(exe, scratch):
         app.js(f"[...{PAGE}.querySelectorAll('.cmp-check')].find(l => /Hide comments/.test(l.innerText)).querySelector('input').click()")
         c("comments can be hidden", app.wait(f"!/coauthors/.test({PAGE}?.innerText || '') && /changed/.test({PAGE}?.querySelector('.cmp-count')?.innerText || '')", 20))
         c("leaving fewer changes", app.js(f"{PAGE}.querySelectorAll('.cmp-cell.del, .cmp-cell.add, .cmp-cell.mov').length") < n)
+        c("a comment at the end of a line is hidden too", "ask WRDS" not in page_text(app))
         app.js(f"[...{PAGE}.querySelectorAll('.cmp-seg button')].find(b => b.innerText === 'One column').click()")
         c("one column shows the changes inline", app.wait(f"!!{PAGE}?.querySelector('.cmp-grid.one')", 20) and app.js(f"[...{PAGE}.querySelectorAll('.cmp-grid.one span.d')].some(s => s.innerText === '2020')"))
         if shots:
@@ -157,8 +167,32 @@ def main(exe, scratch):
         c("one line changed, one added, line endings aside", app.wait(f"/1 changed · 1 added/.test({PAGE}?.querySelector('.cmp-count')?.innerText || '')", 20))
         c("unchanged lines are folded", app.js(f"[...{PAGE}.querySelectorAll('.cmp-fold')].some(b => /Show \\d+ unchanged/.test(b.innerText))"))
         c("the changed characters are marked", app.js(f"[...{PAGE}.querySelectorAll('span.a')].some(s => s.innerText === '70')"))
+        c("a changed line keeps its code's colours", app.js(f"[...{PAGE}.querySelectorAll('.cmp-cell.add span.tok-keyword')].some(s => s.innerText === 'gen')"))
+        c("an old copy saved as GBK is read as GBK, and says so, its Chinese not a change", "read as GBK" in page_text(app) and not app.js(f"[...{PAGE}.querySelectorAll('.cmp-cell.del, .cmp-cell.add')].some(e => /数据/.test(e.innerText))"))
+        c("a byte order mark is not a change", not app.js(f"[...{PAGE}.querySelectorAll('.cmp-cell.del, .cmp-cell.add')].some(e => /use raw/.test(e.innerText))"))
         if shots:
             app.screenshot(os.path.join(shots, "compare-do.png"))
+
+        # Names alike but for a country: offered apart, as similar names.
+        right_click(app, "reg_US.do")
+        choose(app, "Compare with…")
+        c("a name alike but for a tag is a similar name, not a version", app.wait(f"/Similar names/i.test({PAGE}?.innerText || '') && /reg_UK/.test({PAGE}?.innerText || '') && /No other versions/.test({PAGE}?.innerText || '')", 20))
+        if shots:
+            app.screenshot(os.path.join(shots, "compare-similar.png"))
+
+        # A 12 MB log: only what is drawn is sent; a fold's rows come when it is opened.
+        expand(app, "logs")
+        app.wait("[...document.querySelectorAll('.tree-row')].some(r => r.innerText.includes('run.log'))", 10)
+        right_click(app, "run.log")
+        choose(app, "Compare with…")
+        app.wait(f"/run_v1\\.log/.test({PAGE}?.innerText || '')", 20)
+        t0 = time.time()
+        app.js(f"[...{PAGE}.querySelectorAll('.cmp-item')].find(b => /run_v1/.test(b.innerText)).click()")
+        c("a 12 MB file is compared", app.wait(f"/1 changed/.test({PAGE}?.querySelector('.cmp-count')?.innerText || '')", 60))
+        print(f"  (12 MB log compared and drawn in {time.time() - t0:.1f} s)")
+        c("its unchanged lines folded on both sides of the change", app.js(f"[...{PAGE}.querySelectorAll('.cmp-fold')].map(b => b.innerText).join('|')") == "Show 119,997 unchanged|Show 119,996 unchanged")
+        app.js(f"{PAGE}.querySelector('.cmp-fold').click()")
+        c("opening a fold draws its first rows, folding the rest", app.wait(f"/Show 117,997 unchanged/.test({PAGE}?.innerText || '') && /iteration log likelihood = -0\\.25/.test({PAGE}?.innerText || '')", 20))
 
         # Word: runs split differently are not a change; the words that are, are.
         right_click(app, "draft.docx")
@@ -174,10 +208,25 @@ def main(exe, scratch):
         # Two kinds are not compared.
         err = app.js(f"window.__TAURI_INTERNALS__.invoke('pro_compare', {{a: {json.dumps(os.path.join(root, 'paper', 'main.tex'))}, b: {json.dumps(os.path.join(root, 'paper', 'draft.docx'))}}}).then(() => null, e => String(e))")
         c("files of two kinds are refused", "same kind" in (err or ""))
+        # Tabs are kept a moment after the last change.
+        time.sleep(1)
     finally:
         app.close()
-    print(f"{app.passes} passed, {len(app.failures)} failed")
-    return 1 if app.failures else 0
+
+    # The tabs come back after a restart, with their pair and view.
+    again = App(exe, args=[root], data_dir=data, env={"FRDS_LICENCE_TEST_KEY": public})
+    try:
+        again.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
+        # Named once the plugins have loaded, before any of their pages is drawn.
+        named = "(() => { const t = [...document.querySelectorAll('.tab .tab-title')].map(t => t.innerText); return t.includes('main.tex ↔ main_v2.tex') && t.includes('draft.docx ↔ draft_old.docx'); })()"
+        again.check("after a restart the comparisons' tabs are back, named for both files", again.wait(named, 20))
+        again.js("[...document.querySelectorAll('.tab')].find(t => t.querySelector('.tab-title')?.innerText === 'main.tex ↔ main_v2.tex').click()")
+        again.check("and show their pair, swapped and in one column as left", again.wait(f"/changed/.test({PAGE}?.querySelector('.cmp-count')?.innerText || '') && !!{PAGE}.querySelector('.cmp-grid.one') && {PAGE}.querySelector('.cmp-files > div').innerText.includes('main.tex')", 30))
+    finally:
+        again.close()
+    failures = app.failures + again.failures
+    print(f"{app.passes + again.passes} passed, {len(failures)} failed")
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":

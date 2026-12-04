@@ -82,8 +82,10 @@ pub struct Compared {
     pub notes: Vec<&'static str>,
 }
 
-/// Text over this many bytes, on both sides together, is compared by block only.
-pub const LARGE: usize = 5 * 1024 * 1024;
+/// Text over this many bytes, on both sides together, is compared by block
+/// only. The page is sent only what it draws, so this is about time alone,
+/// which the deadline also bounds.
+pub const LARGE: usize = 160 * 1024 * 1024;
 /// Lines longer than this are not compared word by word.
 const LONG_LINE: usize = 2_000;
 /// How alike two blocks must be to be one block changed, and to be one block moved.
@@ -368,6 +370,85 @@ pub fn compare(a: &Doc, b: &Doc, family: Family, o: &Options) -> Compared {
     Compared { family, left, right, rows, counts, notes }
 }
 
+/// One item of what the page draws: a row by its number, or a fold of rows `[from, to)`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Item {
+    Row { i: usize, row: Row },
+    Fold { fold: [usize; 2] },
+}
+
+/// What the page is sent: the rows of changes and a few either side, the
+/// blocks they show, and folds for the unchanged rows between, so a large
+/// file costs the page only what it draws.
+#[derive(Debug, Clone, Serialize)]
+pub struct View {
+    pub family: Family,
+    pub items: Vec<Item>,
+    pub left: std::collections::BTreeMap<usize, Block>,
+    pub right: std::collections::BTreeMap<usize, Block>,
+    pub counts: Counts,
+    pub notes: Vec<&'static str>,
+    /// Rows in all.
+    pub rows: usize,
+}
+
+fn is_change(r: &Row) -> bool {
+    !matches!(r.change, Change::Same | Change::Format)
+}
+
+fn view_of(c: &Compared, items: Vec<Item>) -> View {
+    let (mut left, mut right) = (std::collections::BTreeMap::new(), std::collections::BTreeMap::new());
+    for it in &items {
+        if let Item::Row { row, .. } = it {
+            if let Some(i) = row.left {
+                left.insert(i, c.left[i].clone());
+            }
+            if let Some(j) = row.right {
+                right.insert(j, c.right[j].clone());
+            }
+        }
+    }
+    View { family: c.family, items, left, right, counts: c.counts, notes: c.notes.clone(), rows: c.rows.len() }
+}
+
+/// The comparison as the page first draws it: unchanged runs folded to
+/// `context` rows either side of each change (all of a file folded when
+/// nothing changed).
+pub fn view(c: &Compared, context: usize) -> View {
+    let n = c.rows.len();
+    let mut items = Vec::new();
+    let mut i = 0;
+    while i < n {
+        if is_change(&c.rows[i]) {
+            items.push(Item::Row { i, row: c.rows[i].clone() });
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while j < n && !is_change(&c.rows[j]) {
+            j += 1;
+        }
+        let head = if i == 0 { 0 } else { context };
+        let tail = if j == n { 0 } else { context };
+        if j - i > head + tail + 1 {
+            items.extend((i..i + head).map(|k| Item::Row { i: k, row: c.rows[k].clone() }));
+            items.push(Item::Fold { fold: [i + head, j - tail] });
+            items.extend((j - tail..j).map(|k| Item::Row { i: k, row: c.rows[k].clone() }));
+        } else {
+            items.extend((i..j).map(|k| Item::Row { i: k, row: c.rows[k].clone() }));
+        }
+        i = j;
+    }
+    view_of(c, items)
+}
+
+/// Rows `[from, to)` in full, to open a fold.
+pub fn view_range(c: &Compared, from: usize, to: usize) -> View {
+    let to = to.min(c.rows.len());
+    view_of(c, (from.min(to)..to).map(|i| Item::Row { i, row: c.rows[i].clone() }).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -497,6 +578,25 @@ mod tests {
         assert_eq!(changes(&c), [Change::Changed, Change::Added]);
         assert_eq!(deleted_words(&c), ["1"]);
         assert_eq!(added_words(&c), ["2"]);
+    }
+
+    #[test]
+    fn view_folds_unchanged_runs_and_sends_only_their_ends() {
+        let a: String = (0..1000).map(|i| format!("line {i}\n")).collect();
+        let b = a.replace("line 500\n", "line 500 changed\n");
+        let c = compare(&read_code(&a), &read_code(&b), Family::Code, &O);
+        let v = view(&c, 3);
+        assert_eq!(v.rows, 1000);
+        assert_eq!(v.items.iter().filter(|i| matches!(i, Item::Fold { .. })).count(), 2);
+        assert!(v.items.contains(&Item::Fold { fold: [0, 497] }));
+        assert!(v.items.contains(&Item::Fold { fold: [504, 1000] }));
+        assert_eq!(v.left.len(), 7);
+        let r = view_range(&c, 0, 497);
+        assert_eq!(r.items.len(), 497);
+        assert_eq!(r.left.len(), 497);
+        // Nothing changed: all of it folded.
+        let same = view(&compare(&read_code(&a), &read_code(&a), Family::Code, &O), 3);
+        assert_eq!(same.items, [Item::Fold { fold: [0, 1000] }]);
     }
 
     #[test]

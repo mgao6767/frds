@@ -1,11 +1,11 @@
 import { DragEvent, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { baseName, errorMessage } from "../api";
-import { t as tr } from "../i18n";
+import { locale, t as tr } from "../i18n";
 import { FileIcon } from "../icons";
 import { useContextMenu } from "./ContextMenu";
 import { Drop, MAX_GROUPS, Tab } from "./navigation";
-import { datasetPage, filePage, filePagesFor, filePageTitle, localCommand, localTitle, onPluginsChanged, openFilePage } from "../plugins/host";
+import { datasetPage, filePage, fileRef, filePagesFor, filePageTitle, localCommand, localTitle, onPluginsChanged, openFilePage } from "../plugins/host";
 import { useProject } from "./project";
 
 const TITLES = {
@@ -27,9 +27,12 @@ export function tabTitle(t: Tab): string {
   if (t.kind === "file-page") {
     const own = filePageTitle(t.query ?? "", t.path ?? "");
     if (own) return own;
-    const [plugin, id] = (t.query ?? "").split("|")[0].split("/");
+    const q = t.query ?? "";
+    const [plugin, id] = q.split("|")[0].split("/");
     const page = filePage(plugin, id);
-    return page ? `${localTitle(page)} · ${baseName(t.path ?? "")}` : baseName(t.path ?? "");
+    const bar = q.indexOf("|");
+    const named = page?.tabTitle?.(fileRef(t.path ?? ""), bar < 0 ? null : q.slice(bar + 1), locale());
+    return named || (page ? `${localTitle(page)} · ${baseName(t.path ?? "")}` : baseName(t.path ?? ""));
   }
   const key = TITLES[t.kind as keyof typeof TITLES];
   return key ? tr(key) : t.kind;

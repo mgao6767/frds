@@ -121,10 +121,33 @@ fn environment(line: &str, which: &str) -> Option<String> {
     Some(rest[..rest.find('}')?].to_string())
 }
 
+/// A line without its comment: from the first `%` not escaped as `\%`.
+fn strip_comment(line: &str) -> &str {
+    let b = line.as_bytes();
+    for (i, &c) in b.iter().enumerate() {
+        if c == b'%' && b[..i].iter().rev().take_while(|&&x| x == b'\\').count() % 2 == 0 {
+            return line[..i].trim_end();
+        }
+    }
+    line
+}
+
+/// Environments whose `%` is text, not a comment.
+const VERBATIM: &[&str] = &["verbatim", "verbatim*", "lstlisting", "minted", "Verbatim"];
+
 /// A LaTeX source: paragraphs joined so rewrapping is not a change, each
 /// heading and list item a block of its own, and the lines of tables, maths
 /// and figures one by one.
 pub fn read_tex(text: &str) -> Doc {
+    read_tex_as(text, false)
+}
+
+/// A LaTeX source with its comments left out, whole lines and the ends of lines.
+pub fn read_tex_without_comments(text: &str) -> Doc {
+    read_tex_as(text, true)
+}
+
+fn read_tex_as(text: &str, hide: bool) -> Doc {
     let mut blocks = Vec::new();
     let mut open: Option<Block> = None;
     let mut envs: Vec<String> = Vec::new();
@@ -137,6 +160,16 @@ pub fn read_tex(text: &str) -> Doc {
     };
     for raw in text.split('\n') {
         let line = raw.strip_suffix('\r').unwrap_or(raw).trim();
+        let verbatim = envs.last().is_some_and(|e| VERBATIM.contains(&e.as_str()));
+        let line = if hide && !verbatim {
+            // A comment line does not end a paragraph in LaTeX, so it goes without a trace.
+            if line.starts_with('%') {
+                continue;
+            }
+            strip_comment(line)
+        } else {
+            line
+        };
         if envs.iter().any(|e| LINE_ENVS.contains(&e.as_str())) {
             flush(&mut open, &mut blocks);
             if let Some(e) = environment(line, "\\end") {
@@ -575,6 +608,15 @@ pub(crate) mod tests {
         assert_eq!(kinds[0], &Kind::Heading { level: 1 });
         assert_eq!(kinds[3], &Kind::Item);
         assert_eq!(kinds[7], &Kind::Line);
+    }
+
+    #[test]
+    fn tex_comments_hidden_whole_and_inline() {
+        let d = read_tex_without_comments("We study firms % TODO cite\n% a whole line\nand their 5\\% cash.\n");
+        assert_eq!(texts(&d), ["We study firms and their 5\\% cash."]);
+        // Verbatim text keeps its %.
+        let v = read_tex_without_comments("\\begin{verbatim}\nx % y\n\\end{verbatim}\n");
+        assert_eq!(texts(&v), ["\\begin{verbatim}", "x % y", "\\end{verbatim}"]);
     }
 
     #[test]

@@ -258,6 +258,8 @@ export interface FilePage {
   commands?: Record<string, string>;
   /** Lower-case extensions of the files it is offered for. */
   extensions: string[];
+  /** The tab's name from the page's state, before the page is drawn (as after a restart). */
+  tabTitle?(file: FileRef, arg: string | null, locale: string): string | null;
   mount(element: HTMLElement, ctx: FilePageContext): ViewerHandle | Promise<ViewerHandle>;
 }
 

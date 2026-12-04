@@ -72,5 +72,6 @@ export const STYLES = `
 .cmp .h2 { font-size: 1.2em; font-weight: 700; }
 .cmp .h3, .cmp .h4 { font-weight: 700; }
 .cmp .comment { color: var(--muted); font-style: italic; }
-.cmp b, .cmp strong { font-weight: 700; }
+.cmp b, .cmp strong, .cmp span.b { font-weight: 700; }
+.cmp span.i { font-style: italic; }
 `;

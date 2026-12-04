@@ -1,7 +1,9 @@
 // Compare's page: first a picker of the file's other versions, then the two
 // files side by side or in one column, run by the engine in pro/compare.
+// The page is sent the rows of changes and a few either side; a fold's rows
+// are asked for when it is opened, so a large file costs only what is drawn.
 
-import type { FilePageContext, ViewerHandle } from "../../../../src/plugins/types.ts";
+import type { FilePageContext, Token, ViewerHandle } from "../../../../src/plugins/types.ts";
 import { STYLES } from "./styles.ts";
 import { words, type Words } from "./words.ts";
 
@@ -43,23 +45,31 @@ interface Counts {
   deleted: number;
   moved: number;
 }
-interface Pair {
+type Item = { i: number; row: Row } | { fold: [number, number] };
+interface View {
   family: "code" | "tex" | "docx";
-  left: Block[];
-  right: Block[];
-  rows: Row[];
+  items: Item[];
+  left: Record<number, Block>;
+  right: Record<number, Block>;
   counts: Counts;
   notes: ("tracked-left" | "tracked-right" | "large" | "timeout")[];
+  rows: number;
+}
+interface Pair extends View {
+  id: number;
   leftPath: string;
   rightPath: string;
   leftModified: number;
   rightModified: number;
+  leftEncoding: string | null;
+  rightEncoding: string | null;
 }
 interface Version {
   path: string;
   modified: number;
   size: number;
   likely: boolean;
+  similar: boolean;
   same: boolean;
 }
 
@@ -86,9 +96,9 @@ function familyOf(ext: string): string[] {
   return TEX.includes(ext) ? TEX : DOCX.includes(ext) ? DOCX : CODE;
 }
 
-const CONTEXT = 3;
-/** Rows drawn at first; more on asking. */
-const FIRST_ROWS = 3000;
+/** Items drawn at first, and rows of a fold opened at a time. */
+const FIRST_ITEMS = 3000;
+const FOLD_ROWS = 2000;
 
 function baseName(p: string): string {
   return p.split(/[\\/]/).pop() ?? p;
@@ -105,6 +115,12 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   return e;
 }
 
+/** The tab's name: the file and the one it is compared with, or the page's title while picking. */
+export function tabTitle(name: string, arg: string | null, w: Words): string {
+  const s = parse(arg);
+  return s ? `${name} ↔ ${baseName(s.with)}` : `${w.title} · ${name}`;
+}
+
 function parse(arg: string | null): State | null {
   if (!arg) return null;
   try {
@@ -119,55 +135,112 @@ function errorText(e: unknown): string {
   return e instanceof Error ? e.message : typeof e === "string" ? e : JSON.stringify(e);
 }
 
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
+// --- Drawing text ------------------------------------------------------------
 
-/** A block's text drawn with its changed words (byte offsets) and its bold and italic. */
-function drawText(b: Block, spans: Span[] | undefined, into: HTMLElement, highlight: ((text: string) => { text: string; kind: string }[] | null) | null) {
-  if (!spans?.length && !b.marks?.length && highlight) {
-    const toks = highlight(b.text);
-    if (toks) {
-      for (const t of toks) {
-        const s = el("span", t.kind === "plain" ? undefined : `tok-${t.kind}`, t.text);
-        into.append(s);
-      }
-      return;
-    }
+/** A run of text with a class, by UTF-16 offsets. */
+interface Run {
+  start: number;
+  end: number;
+  cls: string;
+}
+
+/** Where each UTF-8 byte offset of a text falls in its UTF-16 string. */
+function byteIndex(text: string): (b: number) => number {
+  const at = new Int32Array(text.length * 3 + 2);
+  let b = 0;
+  for (let u = 0; u < text.length; ) {
+    const cp = text.codePointAt(u)!;
+    const n = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+    at[b] = u;
+    b += n;
+    u += cp >= 0x10000 ? 2 : 1;
   }
-  if (!spans?.length && !b.marks?.length) {
+  at[b] = text.length;
+  return (x) => (x >= b ? text.length : at[x]);
+}
+
+function tokenRuns(tokens: Token[] | null): Run[] {
+  const out: Run[] = [];
+  let at = 0;
+  for (const t of tokens ?? []) {
+    if (t.kind !== "plain") out.push({ start: at, end: at + t.text.length, cls: `tok-${t.kind}` });
+    at += t.text.length;
+  }
+  return out;
+}
+
+/** Text drawn with layers of runs (each in order, not overlapping), every piece with the classes over it. */
+function paint(into: HTMLElement, text: string, layers: Run[][]) {
+  const cuts = new Set<number>([0, text.length]);
+  for (const l of layers) for (const r of l) cuts.add(r.start).add(r.end);
+  const at = [...cuts].filter((c) => c >= 0 && c <= text.length).sort((x, y) => x - y);
+  const next = layers.map(() => 0);
+  for (let k = 0; k + 1 < at.length; k++) {
+    const [a, z] = [at[k], at[k + 1]];
+    if (a === z) continue;
+    const cls: string[] = [];
+    layers.forEach((l, n) => {
+      while (next[n] < l.length && l[next[n]].end <= a) next[n]++;
+      const r = l[next[n]];
+      if (r && r.start <= a && z <= r.end) cls.push(r.cls);
+    });
+    const piece = text.slice(a, z);
+    into.append(cls.length ? el("span", cls.join(" "), piece) : piece);
+  }
+}
+
+/** A block's text with its changed words, bold and italic (byte offsets from the engine), and its code's colours. */
+function drawText(b: Block, spans: Span[] | undefined, into: HTMLElement, tokens: Token[] | null) {
+  if (!spans?.length && !b.marks?.length && !tokens) {
     into.append(b.text);
     return;
   }
-  const bytes = encoder.encode(b.text);
-  const cuts = new Set<number>([0, bytes.length]);
-  for (const s of spans ?? []) cuts.add(s.start).add(s.end);
-  for (const m of b.marks ?? []) cuts.add(m.start).add(m.end);
-  const at = [...cuts].filter((c) => c >= 0 && c <= bytes.length).sort((x, y) => x - y);
-  for (let i = 0; i + 1 < at.length; i++) {
-    const [a, z] = [at[i], at[i + 1]];
-    if (a === z) continue;
-    const text = decoder.decode(bytes.subarray(a, z));
-    const span = spans?.find((s) => s.start <= a && z <= s.end);
-    const mark = b.marks?.find((m) => m.start <= a && z <= m.end);
-    let node: Node = document.createTextNode(text);
-    if (mark?.italic) {
-      const i2 = el("i");
-      i2.append(node);
-      node = i2;
-    }
-    if (mark?.bold) {
-      const b2 = el("b");
-      b2.append(node);
-      node = b2;
-    }
-    if (span && span.kind !== "same") {
-      const s = el("span", span.kind === "deleted" ? "d" : "a");
-      s.append(node);
-      node = s;
-    }
-    into.append(node);
-  }
+  const ix = byteIndex(b.text);
+  const changes = (spans ?? []).filter((s) => s.kind !== "same").map((s) => ({ start: ix(s.start), end: ix(s.end), cls: s.kind === "deleted" ? "d" : "a" }));
+  const marks = (b.marks ?? []).map((m) => ({ start: ix(m.start), end: ix(m.end), cls: `${m.bold ? "b" : ""}${m.italic ? " i" : ""}`.trim() }));
+  paint(into, b.text, [tokenRuns(tokens), changes, marks]);
 }
+
+/**
+ * A changed block's two sides as one line: the same parts once, the deleted
+ * and added parts where they were. Null when the two sides' unchanged parts
+ * do not pair one for one.
+ */
+function mergeSpans(l: Span[] | undefined, r: Span[] | undefined): { side: "l" | "r"; span: Span }[] | null {
+  if (!l?.length || !r?.length) return null;
+  if (l.filter((s) => s.kind === "same").length !== r.filter((s) => s.kind === "same").length) return null;
+  const out: { side: "l" | "r"; span: Span }[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < l.length || j < r.length) {
+    if (i < l.length && l[i].kind === "deleted") out.push({ side: "l", span: l[i++] });
+    else if (j < r.length && r[j].kind === "added") out.push({ side: "r", span: r[j++] });
+    else if (i < l.length && j < r.length) {
+      out.push({ side: "r", span: r[j] });
+      i++;
+      j++;
+    } else return null;
+  }
+  return out;
+}
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+function drawMerged(left: string, right: string, parts: { side: "l" | "r"; span: Span }[], into: HTMLElement, highlight: ((text: string) => Token[] | null) | null) {
+  const lb = encoder.encode(left);
+  const rb = encoder.encode(right);
+  let text = "";
+  const changes: Run[] = [];
+  for (const p of parts) {
+    const piece = decoder.decode((p.side === "l" ? lb : rb).subarray(p.span.start, p.span.end));
+    if (p.span.kind !== "same") changes.push({ start: text.length, end: text.length + piece.length, cls: p.span.kind === "deleted" ? "d" : "a" });
+    text += piece;
+  }
+  paint(into, text, [tokenRuns(highlight?.(text) ?? null), changes]);
+}
+
+// --- The page -----------------------------------------------------------------
 
 export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHandle {
   const w = words(ctx.locale);
@@ -204,7 +277,6 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
   // --- The picker ----------------------------------------------------------
 
   function showPicker(me: number) {
-    ctx.setTitle(`${w.title} · ${ctx.file.name}`);
     const pick = el("div", "cmp-pick");
     pick.append(el("h2", undefined, w.pickTitle(ctx.file.name)));
     const tools = el("div", "cmp-row-tools");
@@ -217,12 +289,14 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
       if (p) choose(p);
     };
     tools.append(search, browse);
-    const likelyHead = el("h3", undefined, w.likely);
     const likely = el("div");
+    const similarHead = el("h3", undefined, w.similar);
+    const similar = el("div");
     const othersHead = el("h3", undefined, w.others);
     const others = el("div");
+    similarHead.hidden = true;
     othersHead.hidden = true;
-    pick.append(tools, likelyHead, likely, othersHead, others);
+    pick.append(tools, el("h3", undefined, w.likely), likely, similarHead, similar, othersHead, others);
     root.append(pick);
 
     const list = (vs: Version[]) => {
@@ -245,8 +319,11 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
         if (query === null) {
           const ls = vs.filter((v) => v.likely);
           likely.replaceChildren(ls.length ? list(ls) : el("div", "cmp-muted", w.noLikely));
+          const ss = vs.filter((v) => v.similar);
+          similarHead.hidden = !ss.length;
+          similar.replaceChildren(...(ss.length ? [el("div", "cmp-muted", w.similarHint), list(ss)] : []));
         } else {
-          const os = vs.filter((v) => !v.likely);
+          const os = vs.filter((v) => !v.likely && !v.similar);
           othersHead.hidden = false;
           others.replaceChildren(os.length ? list(os) : el("div", "cmp-muted", w.noneFound));
         }
@@ -297,37 +374,38 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
       const why = errorText(e);
       // A file only in the cloud is downloaded only when asked to.
       const cloud = /^cloud-only: (.*)$/.exec(why);
-      box.append(el("div", undefined, cloud ? w.cloudOnly(baseName(cloud[1])) : w.failed(why)), el("div", "cmp-row-tools"));
+      const tools = el("div", "cmp-row-tools");
+      box.append(el("div", undefined, cloud ? w.cloudOnly(baseName(cloud[1])) : w.failed(why)), tools);
       if (cloud) {
         const download = el("button", "cmp-button", w.download);
         download.onclick = () => {
           root.replaceChildren();
           void showCompare(s, me, true);
         };
-        box.lastElementChild!.append(download);
+        tools.append(download);
       }
-      box.lastElementChild!.append(again);
+      tools.append(again);
       root.append(box);
       return;
     }
     if (gone || me !== run) return;
     root.replaceChildren();
-    ctx.setTitle(`${baseName(pair.leftPath)} ↔ ${baseName(pair.rightPath)}`);
-    drawCompare(s, pair, w);
+    drawCompare(s, pair, w, me);
   }
 
-  function drawCompare(s: State, pair: Pair, w: Words) {
+  function drawCompare(s: State, pair: Pair, w: Words, me: number) {
     const one = s.view === "one";
     const code = pair.family === "code";
     const language = code ? ctx.languageOf(pair.rightPath) : "plain";
     const hl = code && language !== "plain" ? (text: string) => ctx.highlight(text, language)?.[0] ?? null : null;
+    const leftBlocks: Record<number, Block> = { ...pair.left };
+    const rightBlocks: Record<number, Block> = { ...pair.right };
 
-    // Changes, gathered into runs of rows next to one another.
+    // Changes, gathered into runs of rows next to one another. Every changed row is sent.
     const changed = (r: Row) => r.change !== "same" && r.change !== "format";
-    const hunks: number[] = [];
-    pair.rows.forEach((r, i) => {
-      if (changed(r) && (i === 0 || !changed(pair.rows[i - 1]))) hunks.push(i);
-    });
+    const changedAt = new Set<number>();
+    for (const it of pair.items) if ("row" in it && changed(it.row)) changedAt.add(it.i);
+    const hunks = [...changedAt].sort((x, y) => x - y).filter((i) => !changedAt.has(i - 1));
     let at = -1;
 
     // The toolbar.
@@ -399,10 +477,16 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
       const text = { "tracked-left": w.trackedLeft, "tracked-right": w.trackedRight, large: w.large, timeout: w.timeout }[n];
       root.append(el("div", "cmp-note", text));
     }
+    for (const [enc, path] of [
+      [pair.leftEncoding, pair.leftPath],
+      [pair.rightEncoding, pair.rightPath],
+    ] as const) {
+      if (enc) root.append(el("div", "cmp-note", w.encoding(baseName(path), enc)));
+    }
 
     const body = el("div", "cmp-body");
     root.append(body);
-    if (!hunks.length && !pair.rows.some((r) => r.change === "format")) {
+    if (!hunks.length && !pair.items.some((it) => "row" in it && it.row.change === "format")) {
       body.append(el("div", "cmp-empty", w.same));
     }
     const grid = el("div", `cmp-grid${one ? " one" : ""}${code ? " code" : ""}`);
@@ -422,7 +506,7 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
       const c = el("div", `cmp-cell ${cls}`);
       if (!b) return c;
       decorate(b, c);
-      drawText(b, spans, c, r.change === "same" ? hl : null);
+      drawText(b, spans, c, hl && b.kind !== "comment" ? hl(b.text) : null);
       if (r.change === "format") {
         c.classList.add("fmt");
         c.title = w.format;
@@ -437,10 +521,10 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
     };
     const num = (n: number | null, cls = "") => el("div", `cmp-num ${cls}`, n === null ? "" : String(n + 1));
 
-    const drawRow = (i: number) => {
-      const r = pair.rows[i];
-      const L = r.left === null ? null : pair.left[r.left];
-      const R = r.right === null ? null : pair.right[r.right];
+    /** A row's cells, kept by its number. */
+    const rowCells = (i: number, r: Row): HTMLElement[] => {
+      const L = r.left === null ? null : (leftBlocks[r.left] ?? null);
+      const R = r.right === null ? null : (rightBlocks[r.right] ?? null);
       const cells: HTMLElement[] = [];
       if (!one) {
         const lc = r.change === "changed" || r.change === "deleted" ? "del" : r.change === "moved" ? (L ? "mov" : "gap") : L ? "" : "gap";
@@ -448,74 +532,58 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
         cells.push(num(r.left), textCell(L, r.spansLeft, lc, r, i), num(r.right, "r"), textCell(R, r.spansRight, rc, r, i));
       } else {
         const line = (n: number | null, sign: string, cell: HTMLElement) => cells.push(num(n), el("div", "cmp-sign", sign), cell);
-        if (r.change === "changed" && L && R) {
-          const merged = mergeSpans(r.spansLeft, r.spansRight);
-          if (merged) {
-            const c = el("div", "cmp-cell");
-            decorate(R, c);
-            drawMerged(L.text, R.text, merged, c);
-            line(r.right, "~", c);
-          } else {
-            line(r.left, "−", textCell(L, r.spansLeft, "del", r, i));
-            line(r.right, "+", textCell(R, r.spansRight, "add", r, i));
-          }
+        const merged = r.change === "changed" && L && R ? mergeSpans(r.spansLeft, r.spansRight) : null;
+        if (merged && L && R) {
+          const c = el("div", "cmp-cell");
+          decorate(R, c);
+          drawMerged(L.text, R.text, merged, c, hl);
+          line(r.right, "~", c);
+        } else if (r.change === "changed") {
+          line(r.left, "−", textCell(L, r.spansLeft, "del", r, i));
+          line(r.right, "+", textCell(R, r.spansRight, "add", r, i));
         } else if (r.change === "deleted") line(r.left, "−", textCell(L, r.spansLeft, "del", r, i));
         else if (r.change === "added") line(r.right, "+", textCell(R, r.spansRight, "add", r, i));
         else if (r.change === "moved") line(L ? r.left : r.right, L ? "↷" : "↶", textCell(L ?? R, L ? r.spansLeft : r.spansRight, "mov", r, i));
         else line(r.right, " ", textCell(R, undefined, "", r, i));
       }
       cellsOf.set(i, cells);
-      grid.append(...cells);
+      return cells;
     };
 
-    // Unchanged runs folded to a few rows either side of each change.
-    const plan: ({ row: number } | { fold: [number, number] })[] = [];
-    for (let i = 0; i < pair.rows.length; ) {
-      if (changed(pair.rows[i])) {
-        plan.push({ row: i++ });
-        continue;
-      }
-      let j = i;
-      while (j < pair.rows.length && !changed(pair.rows[j])) j++;
-      const head = i === 0 ? 0 : CONTEXT;
-      const tail = j === pair.rows.length ? 0 : CONTEXT;
-      if (j - i > head + tail + 1 && hunks.length) {
-        for (let k = i; k < i + head; k++) plan.push({ row: k });
-        plan.push({ fold: [i + head, j - tail] });
-        for (let k = j - tail; k < j; k++) plan.push({ row: k });
-      } else for (let k = i; k < j; k++) plan.push({ row: k });
-      i = j;
-    }
-    const folds: { from: number; to: number; btn: HTMLButtonElement }[] = [];
-    let more: HTMLButtonElement | null = null;
+    /** A fold's button; opening it asks for its rows, a few thousand at a time. */
     const foldButton = (from: number, to: number) => {
       const btn = el("button", "cmp-fold", w.showUnchanged(to - from));
-      folds.push({ from, to, btn });
-      btn.onclick = () => {
-        const marker = btn;
-        const before = grid.childNodes.length;
-        for (let k = from; k < to; k++) drawRow(k);
-        // The new rows were added at the end: move them to where the button is.
-        const added = [...grid.childNodes].slice(before);
-        marker.replaceWith(...added);
-        folds.splice(folds.findIndex((f) => f.btn === btn), 1);
+      btn.onclick = async () => {
+        btn.disabled = true;
+        const upto = Math.min(to, from + FOLD_ROWS);
+        const v = await ctx.pro!.invoke<View | null>("pro_compare_rows", { id: pair.id, from, to: upto });
+        if (gone || me !== run) return;
+        // No longer kept (eight comparisons later): compare again.
+        if (!v) return render();
+        Object.assign(leftBlocks, v.left);
+        Object.assign(rightBlocks, v.right);
+        const nodes: Node[] = [];
+        for (const it of v.items) if ("row" in it) nodes.push(...rowCells(it.i, it.row));
+        if (upto < to) nodes.push(foldButton(upto, to));
+        btn.replaceWith(...nodes);
       };
       return btn;
     };
-    let drawn = 0;
+
+    // The items, a few thousand at a time.
+    let more: HTMLButtonElement | null = null;
     const drawFrom = (start: number) => {
       let k = start;
-      for (; k < plan.length && drawn < FIRST_ROWS; k++, drawn++) {
-        const p = plan[k];
-        if ("row" in p) drawRow(p.row);
-        else grid.append(foldButton(p.fold[0], p.fold[1]));
+      for (; k < pair.items.length && k < start + FIRST_ITEMS; k++) {
+        const it = pair.items[k];
+        if ("row" in it) grid.append(...rowCells(it.i, it.row));
+        else grid.append(foldButton(it.fold[0], it.fold[1]));
       }
       more = null;
-      if (k < plan.length) {
-        const btn = el("button", "cmp-fold", w.showUnchanged(plan.length - k));
+      if (k < pair.items.length) {
+        const btn = el("button", "cmp-fold", w.showMore(pair.items.length - k));
         btn.onclick = () => {
           btn.remove();
-          drawn = 0;
           drawFrom(k);
         };
         grid.append(btn);
@@ -525,9 +593,8 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
     drawFrom(0);
 
     function goTo(row: number) {
-      // Not drawn yet: draw the rows after those drawn until it is, then open its fold if folded.
-      while (!cellsOf.has(row) && more && !folds.some((f) => f.from <= row && row < f.to)) more.click();
-      folds.find((f) => f.from <= row && row < f.to)?.btn.click();
+      // A change not drawn yet: draw the items after those drawn until it is.
+      while (!cellsOf.has(row) && more) more.click();
       const cells = cellsOf.get(row);
       if (!cells) return;
       root.querySelectorAll(".cmp-current").forEach((e) => e.classList.remove("cmp-current"));
@@ -561,39 +628,4 @@ export function mountPage(element: HTMLElement, ctx: FilePageContext): ViewerHan
       element.replaceChildren();
     },
   };
-}
-
-/**
- * A changed block's two sides as one line: the same parts once, the deleted
- * and added parts where they were. Null when the two sides' unchanged parts
- * do not pair one for one.
- */
-function mergeSpans(l: Span[] | undefined, r: Span[] | undefined): { side: "l" | "r"; span: Span }[] | null {
-  if (!l?.length || !r?.length) return null;
-  const sameL = l.filter((s) => s.kind === "same").length;
-  const sameR = r.filter((s) => s.kind === "same").length;
-  if (sameL !== sameR) return null;
-  const out: { side: "l" | "r"; span: Span }[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < l.length || j < r.length) {
-    if (i < l.length && l[i].kind === "deleted") out.push({ side: "l", span: l[i++] });
-    else if (j < r.length && r[j].kind === "added") out.push({ side: "r", span: r[j++] });
-    else if (i < l.length && j < r.length) {
-      out.push({ side: "r", span: r[j] });
-      i++;
-      j++;
-    } else return null;
-  }
-  return out;
-}
-
-function drawMerged(left: string, right: string, parts: { side: "l" | "r"; span: Span }[], into: HTMLElement) {
-  const lb = encoder.encode(left);
-  const rb = encoder.encode(right);
-  for (const p of parts) {
-    const text = decoder.decode((p.side === "l" ? lb : rb).subarray(p.span.start, p.span.end));
-    if (p.span.kind === "same") into.append(text);
-    else into.append(el("span", p.span.kind === "deleted" ? "d" : "a", text));
-  }
 }

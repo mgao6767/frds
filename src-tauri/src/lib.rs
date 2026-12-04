@@ -195,6 +195,7 @@ pub fn run() {
             plugins.refresh(&app.package_info().version.to_string());
             app.manage(plugins);
             app.manage(Arc::new(pro::Checks::default()));
+            app.manage(Arc::new(compare::Cache::default()));
 
             app.manage(native_theme::Chosen::default());
             app_menu::install(app.handle(), &library)?;
@@ -239,6 +240,7 @@ pub fn run() {
             pro_check_close,
             pro_compare,
             pro_compare_versions,
+            pro_compare_rows,
             close_dataset,
             view_dataset,
             run_query,
