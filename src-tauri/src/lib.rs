@@ -10,6 +10,7 @@ mod disk;
 mod engine;
 mod error;
 mod files;
+mod git;
 mod i18n;
 mod compare;
 #[cfg(test)]
