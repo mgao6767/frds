@@ -43,6 +43,23 @@ export const STYLES = `
 .cmp .cmp-go:not(:disabled) { background: var(--accent); color: var(--accent-fg, #fff); border-color: var(--accent); font-weight: 600; }
 @media (max-width: 760px) { .cmp .cmp-two { grid-template-columns: 1fr; } }
 
+/* Git: history, versions, changes since a commit. */
+.cmp .cmp-commit { cursor: pointer; }
+.cmp .cmp-uncommitted .cmp-name { color: var(--accent); }
+.cmp code.cmp-hash { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 0.9em; color: var(--muted); font-weight: 400; }
+.cmp .cmp-link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0 2px; }
+.cmp .cmp-link:hover { text-decoration: underline; }
+.cmp .cmp-version { flex: none; }
+.cmp .cmp-version select, .cmp .cmp-two-page select { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--cmp-line); border-radius: 6px; padding: 4px 6px; max-width: 100%; min-width: 0; flex: 1; }
+.cmp .cmp-two-page > .cmp-row-tools h2 { margin: 0; }
+.cmp .cmp-changes { flex: 1; min-height: 0; overflow: auto; }
+.cmp .cmp-change:disabled { opacity: 0.45; cursor: default; }
+.cmp .cmp-kind-letter { display: inline-block; width: 1.4em; font-weight: 700; font-family: var(--mono, ui-monospace, Consolas, monospace); }
+.cmp .cmp-kind-letter.git-added { color: #2e9b55; }
+.cmp .cmp-kind-letter.git-modified { color: #c08a00; }
+.cmp .cmp-kind-letter.git-deleted { color: #d14343; }
+.cmp .cmp-kind-letter.git-renamed { color: #3b82d6; }
+
 /* The toolbar. */
 .cmp .cmp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px; border-bottom: 1px solid var(--cmp-line); flex: none; }
 .cmp .cmp-files { display: grid; grid-template-columns: 1fr 1fr; gap: 0; flex: none; border-bottom: 1px solid var(--cmp-line); font-size: 12px; }

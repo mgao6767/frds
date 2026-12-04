@@ -57,6 +57,28 @@ export interface Words {
   footnote(n: number): string;
   endnote(n: number): string;
   remark(n: number): string;
+  history: string;
+  uncommitted: string;
+  uncommittedHint: string;
+  notCommitted: string;
+  showOlder: string;
+  openVersion: string;
+  openVersionHint: string;
+  wasNamed(path: string): string;
+  version: string;
+  versionNow: string;
+  twoFiles: string;
+  changesSince: string;
+  sinceTitle: string;
+  sinceHint: string;
+  since: string;
+  tags: string;
+  recentCommits: string;
+  noRepo: string;
+  noChanges: string;
+  nothingThen: string;
+  changeLetter: Record<"added" | "modified" | "deleted" | "renamed", string>;
+  changeKind: Record<"added" | "modified" | "deleted" | "renamed", string>;
 }
 
 const en: Words = {
@@ -124,6 +146,28 @@ const en: Words = {
   footnote: (n) => `footnote ${n}`,
   endnote: (n) => `endnote ${n}`,
   remark: (n) => `comment ${n}`,
+  history: "History in Git",
+  uncommitted: "Uncommitted changes",
+  uncommittedHint: "the file now against its last commit",
+  notCommitted: "Not committed to Git yet.",
+  showOlder: "Show older…",
+  openVersion: "Open",
+  openVersionHint: "Open the file as it was at this commit, read only",
+  wasNamed: (path) => `then ${path}`,
+  version: "Version",
+  versionNow: "Now (the file on disk)",
+  twoFiles: "Two files",
+  changesSince: "Changes since…",
+  sinceTitle: "Changes since a commit",
+  sinceHint: "The project's files that differ between a commit or tag and now: a click compares the file then and now.",
+  since: "since",
+  tags: "Tags",
+  recentCommits: "Recent commits",
+  noRepo: "The project has no Git repository.",
+  noChanges: "Nothing in the project has changed since then.",
+  nothingThen: "(none)",
+  changeLetter: { added: "A", modified: "M", deleted: "D", renamed: "R" },
+  changeKind: { added: "added", modified: "modified", deleted: "deleted", renamed: "renamed" },
 };
 
 const zh: Words = {
@@ -184,6 +228,28 @@ const zh: Words = {
   footnote: (n) => `脚注 ${n}`,
   endnote: (n) => `尾注 ${n}`,
   remark: (n) => `批注 ${n}`,
+  history: "Git 历史",
+  uncommitted: "未提交的改动",
+  uncommittedHint: "当前文件与上次提交比较",
+  notCommitted: "尚未提交到 Git。",
+  showOlder: "显示更早的…",
+  openVersion: "打开",
+  openVersionHint: "以只读方式打开此提交时的文件",
+  wasNamed: (path) => `当时为 ${path}`,
+  version: "版本",
+  versionNow: "当前（磁盘上的文件）",
+  twoFiles: "两个文件",
+  changesSince: "自…以来的改动",
+  sinceTitle: "自某次提交以来的改动",
+  sinceHint: "项目中在某次提交或标签与现在之间有差异的文件：点击即可比较当时与现在。",
+  since: "自",
+  tags: "标签",
+  recentCommits: "最近的提交",
+  noRepo: "此项目没有 Git 仓库。",
+  noChanges: "自那时以来项目中没有改动。",
+  nothingThen: "（无）",
+  changeLetter: { added: "A", modified: "M", deleted: "D", renamed: "R" },
+  changeKind: { added: "新增", modified: "修改", deleted: "删除", renamed: "重命名" },
 };
 
 export function words(locale: string | undefined): Words {

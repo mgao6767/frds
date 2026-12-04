@@ -63,6 +63,44 @@ interface Pair extends View {
   rightModified: number;
   leftEncoding: string | null;
   rightEncoding: string | null;
+  leftRev: Commit | null;
+  rightRev: Commit | null;
+  leftEmpty: boolean;
+  rightEmpty: boolean;
+}
+/** A commit (src-tauri/src/git.rs). `path` is the file's path in it, relative to the repository. */
+interface Commit {
+  id: string;
+  short: string;
+  time: number;
+  author: string;
+  summary: string;
+  path: string;
+}
+interface FileHistory {
+  inRepo: boolean;
+  uncommitted: boolean;
+  commits: Commit[];
+  next: string | null;
+}
+interface RepoRefs {
+  work: string;
+  name: string;
+  refs: { tags: { name: string; commit: Commit }[]; recent: Commit[] };
+}
+interface FileChange {
+  path: string;
+  kind: "added" | "modified" | "deleted" | "renamed";
+  from: string | null;
+}
+
+/** One side of a comparison: a file, as it is or at a commit (by its path then), or nothing. */
+interface Side {
+  path: string;
+  rev?: string;
+  revPath?: string;
+  short?: string;
+  empty?: boolean;
 }
 interface Version {
   path: string;
@@ -74,16 +112,24 @@ interface Version {
 }
 
 /**
- * What the tab keeps. About a file: the other file. Two files picked on
- * their own: each side's file, and whether they are compared yet.
- * Then which is on the left if swapped, and the view.
+ * What the tab keeps. About a file: the other file, or a version of either
+ * (`withRev`, at the commit's path `withRevPath`). Two files picked on their
+ * own: each side's file and version, and whether they are compared yet; or,
+ * for *Changes since…*, the repository and commit, and the change compared.
+ * Then the sides as swapped (`order`), and the view.
  */
 interface State {
   with?: string;
+  withRev?: string;
+  withRevPath?: string;
+  withShort?: string;
   a?: string;
   b?: string;
+  revs?: [Side | null, Side | null];
+  mode?: "two" | "since";
+  since?: { work: string; rev: string; label: string };
   open?: boolean;
-  left?: string;
+  order?: [Side, Side];
   view?: "side" | "one";
   space?: boolean;
   case?: boolean;
@@ -125,8 +171,10 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
 /** The tab's name: the two files compared, or the page's title while picking. */
 export function tabTitle(name: string | null, arg: string | null, w: Words): string {
   const s = parse(arg);
-  if (name !== null) return s?.with ? `${name} ↔ ${baseName(s.with)}` : `${w.title} · ${name}`;
-  return s?.a && s.b && s.open ? `${baseName(s.a)} ↔ ${baseName(s.b)}` : w.title;
+  const label = (x: Side) => `${baseName(x.path)}${x.short ? ` @ ${x.short}` : ""}`;
+  if (name !== null) return s?.with ? `${name} ↔ ${baseName(s.with)}${s.withShort ? ` @ ${s.withShort}` : ""}` : `${w.title} · ${name}`;
+  if (s?.open && s.order) return `${label(s.order[0])} ↔ ${label(s.order[1])}`;
+  return s?.a && s.b && s.open ? `${label({ path: s.a, ...(s.revs?.[0] ?? {}) })} ↔ ${label({ path: s.b, ...(s.revs?.[1] ?? {}) })}` : w.title;
 }
 
 function parse(arg: string | null): State | null {
@@ -286,27 +334,35 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
     root.replaceChildren();
     if (keys) root.removeEventListener("keydown", keys);
     keys = null;
-    const two = state && pairOf(state);
+    const two = state && sidesOf(state);
     if (state && two) void showCompare(state, two, run, false);
     else if (file) showPicker(file, run);
-    else showPanels();
+    else if (state?.mode === "since") showSince(run);
+    else showPanels(run);
   };
 
-  /** The two files to compare, once both are known. */
-  function pairOf(s: State): [string, string] | null {
-    if (file) return s.with ? [file.path, s.with] : null;
-    return s.a && s.b && s.open ? [s.a, s.b] : null;
+  /** The two sides to compare, once both are known. */
+  function sidesOf(s: State): [Side, Side] | null {
+    if (file) {
+      if (!s.with) return null;
+      return s.order ?? [{ path: file.path }, { path: s.with, rev: s.withRev, revPath: s.withRevPath, short: s.withShort }];
+    }
+    if (!s.open) return null;
+    if (s.order) return s.order;
+    return s.a && s.b ? [{ path: s.a, ...(s.revs?.[0] ?? {}) }, { path: s.b, ...(s.revs?.[1] ?? {}) }] : null;
   }
 
-  /** Back to choosing: about a file, its versions; on its own, the two panels as they were. */
+  /** Back to choosing: about a file, its versions; on its own, the panels (or the changes) as they were. */
   const back = (s: State) => {
-    state = file ? null : { ...s, open: false, left: undefined };
+    state = file ? null : { ...s, open: false, order: undefined };
     save();
     render();
   };
 
-  const choose = (path: string) => {
-    state = { with: path, view: state?.view };
+  /** About a file: compare it with another file, or with a version (`rev`) of `path` (itself, or its name then). */
+  const choose = (path: string, rev?: Commit | "HEAD") => {
+    const v = rev === "HEAD" ? { withRev: "HEAD", withShort: "HEAD" } : rev ? { withRev: rev.id, withRevPath: rev.path, withShort: rev.short } : {};
+    state = { with: path, view: state?.view, ...v };
     save();
     render();
   };
@@ -333,8 +389,71 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
     const others = el("div");
     similarHead.hidden = true;
     othersHead.hidden = true;
-    pick.append(tools, el("h3", undefined, w.likely), likely, similarHead, similar, othersHead, others);
+    // Its history in Git, when it is in a repository of the project.
+    const historyHead = el("h3", undefined, w.history);
+    const historyBox = el("div");
+    historyHead.hidden = true;
+    pick.append(tools, historyHead, historyBox, el("h3", undefined, w.likely), likely, similarHead, similar, othersHead, others);
     root.append(pick);
+
+    const openable = !DOCX.includes(file.ext);
+    const commitRow = (c: Commit) => {
+      const row = el("div", "cmp-item cmp-commit");
+      row.tabIndex = 0;
+      const name = el("span", "cmp-name");
+      name.append(el("code", "cmp-hash", c.short), ` ${c.summary}`);
+      const right = el("span", "cmp-when");
+      right.append(`${c.author} · ${fmtDate(c.time)}`);
+      if (openable) {
+        const openBtn = el("button", "cmp-link", w.openVersion);
+        openBtn.title = w.openVersionHint;
+        openBtn.onclick = (e) => {
+          e.stopPropagation();
+          ctx.openFileAt?.(file.path, { rev: c.id, revPath: c.path, short: c.short, time: c.time, summary: c.summary });
+        };
+        right.append(" ", openBtn);
+      }
+      row.append(name, right);
+      // Before a rename, its name then.
+      if (c.path && !file.path.replace(/\\/g, "/").toLowerCase().endsWith(`/${c.path.toLowerCase()}`)) {
+        row.append(el("span", "cmp-where", w.wasNamed(c.path)));
+      }
+      row.title = c.id;
+      row.onclick = () => choose(file.path, c);
+      row.onkeydown = (e) => e.key === "Enter" && choose(file.path, c);
+      return row;
+    };
+    const loadHistory = async (after: string | null, into: HTMLElement | null) => {
+      try {
+        const h = await ctx.pro!.invoke<FileHistory>("pro_compare_history", { path: file.path, after });
+        if (gone || me !== run || !h.inRepo) return;
+        let l = into;
+        if (!l) {
+          historyHead.hidden = false;
+          if (!h.commits.length) return void historyBox.replaceChildren(el("div", "cmp-muted", w.notCommitted));
+          l = el("div", "cmp-list");
+          historyBox.replaceChildren(l);
+          if (h.uncommitted) {
+            const now = el("button", "cmp-item cmp-uncommitted");
+            now.append(el("span", "cmp-name", w.uncommitted), el("span", "cmp-when", w.uncommittedHint));
+            now.onclick = () => choose(file.path, "HEAD");
+            l.append(now);
+          }
+        }
+        for (const c of h.commits) l.append(commitRow(c));
+        if (h.next) {
+          const more = el("button", "cmp-fold", w.showOlder);
+          more.onclick = () => {
+            more.remove();
+            void loadHistory(h.next, l);
+          };
+          l.append(more);
+        }
+      } catch {
+        // Without Git, the picker is as it was.
+      }
+    };
+    void loadHistory(null, null);
 
     const list = (vs: Version[]) => {
       const l = el("div", "cmp-list");
@@ -385,15 +504,37 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
 
   // --- Two panels, a file picked on each -------------------------------------
 
-  function showPanels() {
+  /** The switch between two files and the changes since a commit. */
+  function modes(s: State, on: "two" | "since") {
+    const seg = el("div", "cmp-seg cmp-modes");
+    for (const [m, label] of [
+      ["two", w.twoFiles],
+      ["since", w.changesSince],
+    ] as const) {
+      const b = el("button", m === on ? "on" : undefined, label);
+      b.onclick = () => {
+        if (m === on) return;
+        state = { ...s, mode: m, open: false, order: undefined };
+        save();
+        render();
+      };
+      seg.append(b);
+    }
+    return seg;
+  }
+
+  function showPanels(me: number) {
     const s: State = state ?? {};
     const chosen: [string | null, string | null] = [s.a ?? null, s.b ?? null];
+    const revs: [Side | null, Side | null] = s.revs ?? [null, null];
     const keep = () => {
-      state = { ...s, a: chosen[0] ?? undefined, b: chosen[1] ?? undefined, open: false };
+      state = { ...s, a: chosen[0] ?? undefined, b: chosen[1] ?? undefined, revs: [revs[0], revs[1]], open: false };
       save();
     };
     const wrap = el("div", "cmp-two-page");
-    wrap.append(el("h2", undefined, w.twoTitle), el("div", "cmp-muted", w.twoHint));
+    const top = el("div", "cmp-row-tools");
+    top.append(el("h2", undefined, w.twoTitle), el("span", "cmp-spacer"), modes(s, "two"));
+    wrap.append(top, el("div", "cmp-muted", w.twoHint));
     const panes = el("div", "cmp-two");
     const foot = el("div", "cmp-row-tools cmp-two-foot");
     const go = el("button", "cmp-button cmp-go", w.compareButton);
@@ -412,13 +553,15 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
     const sameKind = (x: string, y: string) => familyOf(extOf(x)) === familyOf(extOf(y));
     const refreshFoot = () => {
       const [x, y] = chosen;
-      go.disabled = !(x && y && sameKind(x, y) && x.toLowerCase() !== y.toLowerCase());
-      why.textContent = !x || !y ? w.pickBoth : x.toLowerCase() === y.toLowerCase() ? w.sameFile : !sameKind(x, y) ? w.notSameKind : "";
+      // The same file is fine as two versions of it.
+      const same = !!x && !!y && x.toLowerCase() === y.toLowerCase() && (revs[0]?.rev ?? "") === (revs[1]?.rev ?? "");
+      go.disabled = !(x && y && sameKind(x, y) && !same);
+      why.textContent = !x || !y ? w.pickBoth : same ? w.sameFile : !sameKind(x, y) ? w.notSameKind : "";
       panels.forEach((p) => p.refresh());
     };
     const compare = () => {
       if (go.disabled) return;
-      state = { ...s, a: chosen[0]!, b: chosen[1]!, open: true, left: undefined };
+      state = { ...s, a: chosen[0]!, b: chosen[1]!, revs: [revs[0], revs[1]], open: true, order: undefined };
       save();
       render();
     };
@@ -432,7 +575,53 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
       const browse = el("button", "cmp-button", w.browse);
       head.append(el("b", undefined, side === 0 ? w.leftFile : w.rightFile), pickedName, el("span", "cmp-spacer"), browse);
       const where = el("div", "cmp-tree");
-      box.append(head, where);
+      // Which version of the picked file: as it is now, or at one of its commits.
+      const version = el("div", "cmp-row-tools cmp-version");
+      const select = el("select");
+      version.append(el("span", "cmp-muted", w.version), select);
+      version.hidden = true;
+      box.append(head, where, version);
+      let history: Commit[] = [];
+      let next: string | null = null;
+      const fillVersions = () => {
+        select.replaceChildren();
+        const now = el("option", undefined, w.versionNow);
+        now.value = "";
+        select.append(now);
+        history.forEach((c, i) => {
+          const o = el("option", undefined, `${c.short} · ${fmtDate(c.time)} · ${c.summary}`);
+          o.value = String(i);
+          select.append(o);
+        });
+        if (next) {
+          const more = el("option", undefined, w.showOlder);
+          more.value = "more";
+          select.append(more);
+        }
+        const at = history.findIndex((c) => c.id === revs[side]?.rev);
+        select.value = at >= 0 ? String(at) : "";
+      };
+      const loadVersions = async (after: string | null) => {
+        const p = chosen[side];
+        if (!p) return void (version.hidden = true);
+        try {
+          const h = await ctx.pro!.invoke<FileHistory>("pro_compare_history", { path: p, after });
+          if (gone || me !== run || chosen[side] !== p) return;
+          version.hidden = !h.inRepo || (!h.commits.length && !after);
+          history = after ? [...history, ...h.commits] : h.commits;
+          next = h.next;
+          fillVersions();
+        } catch {
+          version.hidden = true;
+        }
+      };
+      select.onchange = () => {
+        if (select.value === "more") return void loadVersions(next);
+        const c = select.value === "" ? null : history[Number(select.value)];
+        revs[side] = c ? { path: chosen[side]!, rev: c.id, revPath: c.path, short: c.short } : null;
+        keep();
+        refreshFoot();
+      };
       const showPicked = () => {
         const p = chosen[side];
         pickedName.textContent = p ? baseName(p) : w.noneChosen;
@@ -444,10 +633,12 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
         return !comparable(p) || (!!other && !sameKind(p, other));
       };
       const pick = (p: string) => {
+        if (chosen[side] !== p) revs[side] = null;
         chosen[side] = p;
         keep();
         showPicked();
         refreshFoot();
+        void loadVersions(null);
       };
       if (!ctx.fileTree) throw new Error("this frds cannot show its file tree to plugins");
       const handle = ctx.fileTree(where, {
@@ -466,6 +657,7 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
         if (p) pick(p);
       };
       showPicked();
+      void loadVersions(null);
       return { box, refresh: () => handle.update({ selected: chosen[side], dim }) };
     }
 
@@ -474,19 +666,132 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
     refreshFoot();
   }
 
+  // --- Changes since a commit ---------------------------------------------------------
+
+  function showSince(me: number) {
+    const s: State = state ?? {};
+    const wrap = el("div", "cmp-two-page");
+    const top = el("div", "cmp-row-tools");
+    top.append(el("h2", undefined, w.sinceTitle), el("span", "cmp-spacer"), modes(s, "since"));
+    const tools = el("div", "cmp-row-tools");
+    const repoSel = el("select");
+    const revSel = el("select");
+    tools.append(repoSel, el("span", "cmp-muted", w.since), revSel);
+    const list = el("div", "cmp-changes");
+    wrap.append(top, el("div", "cmp-muted", w.sinceHint), tools, list);
+    root.append(wrap);
+    let repos: RepoRefs[] = [];
+    const comparable = (p: string) => {
+      const n = baseName(p);
+      const d = n.lastIndexOf(".");
+      return d > 0 && EXTENSIONS.includes(n.slice(d + 1).toLowerCase()) && !n.startsWith("~$");
+    };
+    const rel = (work: string, p: string) => (p.toLowerCase().startsWith(work.toLowerCase()) ? p.slice(work.length).replace(/^[\\/]/, "") : p);
+    const showChanges = async (repo: RepoRefs, rev: string, label: string) => {
+      state = { ...s, mode: "since", since: { work: repo.work, rev, label }, open: false };
+      save();
+      list.replaceChildren(el("div", "cmp-muted cmp-pad", w.reading));
+      let changes: FileChange[];
+      try {
+        changes = await ctx.pro!.invoke<FileChange[]>("pro_compare_changes", { work: repo.work, commit: rev });
+      } catch (e) {
+        if (!gone && me === run) list.replaceChildren(el("div", "cmp-muted cmp-pad", w.failed(errorText(e))));
+        return;
+      }
+      if (gone || me !== run) return;
+      if (!changes.length) return void list.replaceChildren(el("div", "cmp-muted cmp-pad", w.noChanges));
+      const l = el("div", "cmp-list");
+      for (const c of changes) {
+        const ok = comparable(c.path);
+        const b = el("button", "cmp-item cmp-change");
+        b.disabled = !ok;
+        if (!ok) b.title = w.cannotCompare;
+        const name = el("span", "cmp-name");
+        name.append(el("span", `cmp-kind-letter git-${c.kind}`, w.changeLetter[c.kind]), ` ${rel(repo.work, c.path)}`);
+        b.append(name, el("span", "cmp-when", w.changeKind[c.kind]));
+        if (c.from) b.append(el("span", "cmp-where", w.wasNamed(rel(repo.work, c.from))));
+        b.onclick = () => {
+          const before: Side = c.kind === "added" ? { path: c.path, empty: true } : { path: c.from ?? c.path, rev, revPath: c.from ?? c.path, short: label };
+          const after: Side = c.kind === "deleted" ? { path: c.path, empty: true } : { path: c.path };
+          state = { ...s, mode: "since", since: { work: repo.work, rev, label }, open: true, order: [before, after] };
+          save();
+          render();
+        };
+        l.append(b);
+      }
+      list.replaceChildren(l);
+    };
+    const fillRevs = (repo: RepoRefs) => {
+      revSel.replaceChildren();
+      const add = (group: string, items: { id: string; text: string; label: string }[]) => {
+        if (!items.length) return;
+        const g = el("optgroup");
+        g.label = group;
+        for (const it of items) {
+          const o = el("option", undefined, it.text);
+          o.value = it.id;
+          o.dataset.label = it.label;
+          g.append(o);
+        }
+        revSel.append(g);
+      };
+      add(w.tags, repo.refs.tags.map((t) => ({ id: t.commit.id, text: `${t.name} · ${fmtDate(t.commit.time)}`, label: t.name })));
+      add(w.recentCommits, repo.refs.recent.map((c) => ({ id: c.id, text: `${c.short} · ${fmtDate(c.time)} · ${c.summary}`, label: c.short })));
+      const keepRev = s.since && s.since.work === repo.work && [...revSel.querySelectorAll("option")].some((o) => o.value === s.since!.rev) ? s.since.rev : null;
+      // By default the last tag, else the last commit.
+      revSel.value = keepRev ?? repo.refs.tags[0]?.commit.id ?? repo.refs.recent[0]?.id ?? "";
+    };
+    const pickRev = () => {
+      const repo = repos.find((r) => r.work === repoSel.value) ?? repos[0];
+      const o = revSel.selectedOptions[0];
+      if (repo && o) void showChanges(repo, o.value, o.dataset.label ?? o.value.slice(0, 7));
+    };
+    repoSel.onchange = () => {
+      const repo = repos.find((r) => r.work === repoSel.value);
+      if (repo) fillRevs(repo);
+      pickRev();
+    };
+    revSel.onchange = pickRev;
+    void (async () => {
+      try {
+        repos = await ctx.pro!.invoke<RepoRefs[]>("pro_compare_refs", {});
+      } catch (e) {
+        if (!gone && me === run) list.replaceChildren(el("div", "cmp-muted cmp-pad", w.failed(errorText(e))));
+        return;
+      }
+      if (gone || me !== run) return;
+      if (!repos.length) {
+        tools.hidden = true;
+        return void list.replaceChildren(el("div", "cmp-muted cmp-pad", w.noRepo));
+      }
+      for (const r of repos) {
+        const o = el("option", undefined, r.name);
+        o.value = r.work;
+        o.title = r.work;
+        repoSel.append(o);
+      }
+      repoSel.hidden = repos.length < 2;
+      repoSel.value = repos.find((r) => r.work === s.since?.work)?.work ?? repos[0].work;
+      fillRevs(repos.find((r) => r.work === repoSel.value)!);
+      pickRev();
+    })();
+  }
+
   // --- The comparison -------------------------------------------------------
 
-  async function showCompare(s: State, [p1, p2]: [string, string], me: number, allowDownload: boolean) {
-    const [a, b] = s.left ? [s.left, s.left === p2 ? p1 : p2] : [p1, p2];
+  async function showCompare(s: State, sides: [Side, Side], me: number, allowDownload: boolean) {
+    const [a, b] = sides;
+    const opts = (x: Side) => ({ rev: x.rev ?? null, revPath: x.revPath ?? null, empty: !!x.empty });
     root.append(el("div", "cmp-empty", w.reading));
     let pair: Pair;
     try {
       pair = await ctx.pro!.invoke<Pair>("pro_compare", {
-        a,
-        b,
+        a: a.path,
+        b: b.path,
+        sides: [opts(a), opts(b)],
         options: { ignoreSpace: !!s.space, ignoreCase: !!s.case, hideComments: !!s.comments },
-        // About a file, the older on the left; two files picked on their own stay where they were put.
-        olderFirst: !!file && !s.left,
+        // About a file, the older on the left; sides picked or swapped stay where they were put.
+        olderFirst: !!file && !s.order,
         allowDownload,
       });
     } catch (e) {
@@ -504,7 +809,7 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
         const download = el("button", "cmp-button", w.download);
         download.onclick = () => {
           root.replaceChildren();
-          void showCompare(s, [p1, p2], me, true);
+          void showCompare(s, sides, me, true);
         };
         tools.append(download);
       }
@@ -571,8 +876,10 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
       return l;
     };
     const swap = el("button", "cmp-button", `⇄ ${w.swap}`);
+    // The sides as drawn, the other way round, kept so.
+    const drawn = (path: string, rev: Commit | null, empty: boolean): Side => (empty ? { path, empty: true } : rev ? { path, rev: rev.id, revPath: rev.path, short: rev.short } : { path });
     swap.onclick = () => {
-      state = { ...s, left: pair.rightPath };
+      state = { ...s, order: [drawn(pair.rightPath, pair.rightRev, pair.rightEmpty), drawn(pair.leftPath, pair.leftRev, pair.leftEmpty)] };
       save();
       render();
     };
@@ -585,13 +892,20 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
 
     // Which file is which.
     const files = el("div", one ? "cmp-files one" : "cmp-files");
-    const fileLine = (path: string, when: number, sign: string) => {
+    const fileLine = (path: string, when: number, sign: string, rev: Commit | null, empty: boolean) => {
       const d = el("div");
-      d.title = path;
-      d.append(`${sign} `, el("b", undefined, baseName(path)), el("span", "cmp-muted", `  ${dirName(path)} · ${w.modified(fmtDate(when))}`));
+      d.title = rev ? `${path} @ ${rev.id}` : path;
+      d.append(`${sign} `, el("b", undefined, baseName(path)));
+      if (empty) d.append(el("span", "cmp-muted", `  ${w.nothingThen}`));
+      else if (rev) {
+        d.append(" ", el("code", "cmp-hash", `@ ${rev.short}`), el("span", "cmp-muted", `  ${fmtDate(rev.time)} · ${rev.summary}`));
+      } else d.append(el("span", "cmp-muted", `  ${dirName(path)} · ${w.modified(fmtDate(when))}`));
       return d;
     };
-    files.append(fileLine(pair.leftPath, pair.leftModified, one ? "−" : ""), fileLine(pair.rightPath, pair.rightModified, one ? "+" : ""));
+    files.append(
+      fileLine(pair.leftPath, pair.leftModified, one ? "−" : "", pair.leftRev, pair.leftEmpty),
+      fileLine(pair.rightPath, pair.rightModified, one ? "+" : "", pair.rightRev, pair.rightEmpty),
+    );
     root.append(files);
     for (const n of pair.notes) {
       const text = { "tracked-left": w.trackedLeft, "tracked-right": w.trackedRight, large: w.large, timeout: w.timeout }[n];

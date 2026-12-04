@@ -223,7 +223,7 @@ export default function TextView({ entry, marks, focusLine, find = NONE, version
   }, [changes]);
   // With Compare (frds Pro), a mark opens the file against its last commit.
   const compareWithHead = () => {
-    if (filePage("frds.pro.compare", "compare")) openFilePage(entry.path, "frds.pro.compare", "compare", JSON.stringify({ with: entry.path, withRev: "HEAD" }));
+    if (filePage("frds.pro.compare", "compare")) openFilePage(entry.path, "frds.pro.compare", "compare", JSON.stringify({ with: entry.path, withRev: "HEAD", withShort: "HEAD" }));
   };
 
   const lines = useMemo((): Token[][] => {
