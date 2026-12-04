@@ -46,8 +46,20 @@ def snapshot(root):
     return out
 
 
+def remove(root):
+    """A folder and all in it, Git's read-only object files too."""
+    import stat
+
+    def writable(func, path, _):
+        os.chmod(path, stat.S_IWRITE)
+        func(path)
+
+    if os.path.exists(root):
+        shutil.rmtree(root, onexc=writable)
+
+
 def make_repo(root):
-    shutil.rmtree(root, ignore_errors=True)
+    remove(root)
     os.makedirs(root)
     git(root, "init", "-q", "-b", "main")
     git(root, "config", "user.name", "Test Author")
