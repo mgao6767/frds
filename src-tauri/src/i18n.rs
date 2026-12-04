@@ -258,6 +258,7 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("compare.notSameKind", "only files of the same kind can be compared", "只能比较同类文件"),
     ("compare.notDocx", "{name} is not a Word document (.docx) frds can read", "{name} 不是 frds 能读取的 Word 文档（.docx）"),
     ("compare.tooLarge", "{name} is too large to compare", "{name} 太大，无法比较"),
+    ("compare.notInGit", "{name} is not in a Git repository of the project", "{name} 不在项目的 Git 仓库中"),
     ("error.licence.malformed", "this is not an frds Pro licence key, or part of it is missing", "这不是 frds Pro 许可证密钥，或密钥不完整"),
     ("error.scanStopped", "reading the file stopped before its end", "读取文件在结束前中断"),
     ("error.licence.signature", "this key was not issued for frds Pro", "此密钥不是为 frds Pro 签发的"),

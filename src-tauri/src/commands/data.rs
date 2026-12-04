@@ -259,15 +259,53 @@ pub(crate) async fn pro_compare(
     options: Option<frds_pro_compare::Options>,
     older_first: Option<bool>,
     allow_download: Option<bool>,
+    sides: Option<[crate::compare::SideOpts; 2]>,
 ) -> Result<crate::compare::Pair> {
     licensed(&plugins)?;
     let s = state.inner().clone();
     let kept = kept.inner().clone();
     blocking(move || {
         let allow = allow_download.unwrap_or(false);
-        s.gate(&a, allow)?;
-        s.gate(&b, allow)?;
-        crate::compare::pair(&a, &b, &options.unwrap_or_default(), older_first.unwrap_or(true), &kept)
+        let sides = sides.unwrap_or_default();
+        // Only a side read from disk may need downloading; a version comes from the repository.
+        for (p, o) in [(&a, &sides[0]), (&b, &sides[1])] {
+            if o.rev.is_none() && !o.empty {
+                s.gate(p, allow)?;
+            }
+        }
+        let folders = s.folders();
+        let g = crate::compare::GitCtx { repos: &s.git, folders: &folders };
+        crate::compare::pair(&a, &b, &sides, &options.unwrap_or_default(), older_first.unwrap_or(true), &kept, &g)
+    })
+    .await
+}
+
+/// A file's history in Git (frds Pro): a page of the commits that changed it, and whether it has changed since the last.
+#[tauri::command]
+pub(crate) async fn pro_compare_history(state: AppState<'_>, plugins: tauri::State<'_, PluginState>, path: PathBuf, after: Option<String>) -> Result<crate::git::FileHistory> {
+    licensed(&plugins)?;
+    let s = state.inner().clone();
+    blocking(move || Ok(crate::git::file_history(&s.git, &path, after.as_deref(), &s.folders()))).await
+}
+
+/// Each repository of the project with its tags and recent commits (frds Pro).
+#[tauri::command]
+pub(crate) async fn pro_compare_refs(state: AppState<'_>, plugins: tauri::State<'_, PluginState>) -> Result<Vec<crate::git::RepoRefs>> {
+    licensed(&plugins)?;
+    let s = state.inner().clone();
+    blocking(move || Ok(crate::git::project_refs(&s.git, &s.folders()))).await
+}
+
+/// The project's files changed since a commit of one of its repositories (frds Pro).
+#[tauri::command]
+pub(crate) async fn pro_compare_changes(state: AppState<'_>, plugins: tauri::State<'_, PluginState>, work: PathBuf, commit: String) -> Result<Vec<crate::git::Change>> {
+    licensed(&plugins)?;
+    let s = state.inner().clone();
+    blocking(move || {
+        let folders = s.folders();
+        let repo = s.git.for_path(&work, &folders).ok_or_else(|| Error::Other(t!("compare.notInGit", name = work.to_string_lossy())))?;
+        let files = s.index.file_paths(&s.indexer.scope()).unwrap_or_default();
+        crate::git::changes_since(&repo, &commit, &folders, &files)
     })
     .await
 }

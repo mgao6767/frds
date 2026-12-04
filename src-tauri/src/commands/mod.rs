@@ -3,6 +3,7 @@
 
 pub(crate) mod data;
 pub(crate) mod files;
+pub(crate) mod git;
 pub(crate) mod index;
 pub(crate) mod jobs;
 pub(crate) mod notes;

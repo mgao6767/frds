@@ -68,6 +68,7 @@ windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32
 
 [dev-dependencies]
 tempfile = "3"
+zip = { version = "6", default-features = false, features = ["deflate"] }
 
 [profile.dev.package.libduckdb-sys]
 opt-level = 3

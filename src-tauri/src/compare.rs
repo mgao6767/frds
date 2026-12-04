@@ -36,17 +36,71 @@ const CONTEXT: usize = 3;
 /// Comparisons kept for their folds to be opened.
 const KEPT: usize = 8;
 
+/// What one side of a comparison is besides its path: the file at a commit
+/// (by its path then, which a rename may have changed), or nothing (a file
+/// added or deleted since a commit, against nothing on the other side).
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SideOpts {
+    pub rev: Option<String>,
+    pub rev_path: Option<String>,
+    pub empty: bool,
+}
+
+/// One side, read: its bytes, and the commit it is from, if any.
+struct Source {
+    path: PathBuf,
+    bytes: Vec<u8>,
+    time: i64,
+    commit: Option<crate::git::Commit>,
+}
+
+/// Where the Git side of a comparison comes from.
+pub struct GitCtx<'a> {
+    pub repos: &'a crate::git::Repos,
+    pub folders: &'a [String],
+}
+
+fn source(p: &Path, o: &SideOpts, g: &GitCtx) -> Result<Source> {
+    if o.empty {
+        return Ok(Source { path: p.to_path_buf(), bytes: Vec::new(), time: 0, commit: None });
+    }
+    if let Some(rev) = &o.rev {
+        let repo = g.repos.for_path(p, g.folders).ok_or_else(|| Error::Other(t!("compare.notInGit", name = p.file_name().unwrap_or_default().to_string_lossy())))?;
+        let rel = match &o.rev_path {
+            Some(r) => repo.rel(Path::new(r)).unwrap_or_else(|| r.replace('\\', "/")),
+            None => repo.rel(p).ok_or_else(|| Error::Other(t!("compare.notInGit", name = p.file_name().unwrap_or_default().to_string_lossy())))?,
+        };
+        let bytes = crate::git::blob(&repo, &rel, rev)?;
+        let commit = crate::git::commit(&repo, rev, &rel)?;
+        return Ok(Source { path: p.to_path_buf(), bytes, time: commit.time, commit: Some(commit) });
+    }
+    if std::fs::metadata(p)?.len() > MOST_BYTES {
+        return Err(Error::Other(t!("compare.tooLarge", name = p.file_name().unwrap_or_default().to_string_lossy())));
+    }
+    Ok(Source { path: p.to_path_buf(), bytes: std::fs::read(p)?, time: modified(p), commit: None })
+}
+
 /// A file read, and the encoding its text was in when not UTF-8.
+#[cfg(test)]
 fn read(p: &Path, fam: Family, o: &Options) -> Result<(Doc, Option<&'static str>)> {
     if std::fs::metadata(p)?.len() > MOST_BYTES {
         return Err(Error::Other(t!("compare.tooLarge", name = p.file_name().unwrap_or_default().to_string_lossy())));
     }
-    let bytes = std::fs::read(p)?;
+    read_bytes(p, &std::fs::read(p)?, fam, o)
+}
+
+/// A file's bytes read as its kind is.
+fn read_bytes(p: &Path, bytes: &[u8], fam: Family, o: &Options) -> Result<(Doc, Option<&'static str>)> {
     if fam == Family::Docx {
-        let doc = read_docx(&bytes).map_err(|_| Error::Other(t!("compare.notDocx", name = p.file_name().unwrap_or_default().to_string_lossy())))?;
+        // A file added or deleted is compared with nothing.
+        if bytes.is_empty() {
+            return Ok((Doc::default(), None));
+        }
+        let doc = read_docx(bytes).map_err(|_| Error::Other(t!("compare.notDocx", name = p.file_name().unwrap_or_default().to_string_lossy())))?;
         return Ok((doc, None));
     }
-    let (text, encoding) = decode(&bytes);
+    let (text, encoding) = decode(bytes);
     Ok((
         match fam {
             Family::Tex if o.hide_comments => read_tex_without_comments(&text),
@@ -59,15 +113,21 @@ fn read(p: &Path, fam: Family, o: &Options) -> Result<(Doc, Option<&'static str>
 }
 
 /// Two files compared; they must be of one family. With the encodings each was read in.
+#[cfg(test)]
 pub fn run(a: &Path, b: &Path, o: &Options) -> Result<(Compared, [Option<&'static str>; 2])> {
+    let fam = family_pair(a, b)?;
+    let ((da, ea), (db, eb)) = (read(a, fam, o)?, read(b, fam, o)?);
+    Ok((compare(&da, &db, fam, o), [ea, eb]))
+}
+
+fn family_pair(a: &Path, b: &Path) -> Result<Family> {
     let (fa, fb) = (family_of(a), family_of(b));
     let fam = match (fa, fb) {
         (Some(x), Some(y)) if x == y => x,
         (None, _) | (_, None) => return Err(Error::Other(t!("compare.cannot"))),
         _ => return Err(Error::Other(t!("compare.notSameKind"))),
     };
-    let ((da, ea), (db, eb)) = (read(a, fam, o)?, read(b, fam, o)?);
-    Ok((compare(&da, &db, fam, o), [ea, eb]))
+    Ok(fam)
 }
 
 /// Comparisons kept for their folds, newest last.
@@ -94,17 +154,27 @@ pub struct Pair {
     /// The encoding each side's text was in, when not UTF-8.
     pub left_encoding: Option<&'static str>,
     pub right_encoding: Option<&'static str>,
+    /// The commit each side is from, when it is a version in Git.
+    pub left_rev: Option<crate::git::Commit>,
+    pub right_rev: Option<crate::git::Commit>,
+    /// A side that is nothing: a file added or deleted since a commit.
+    pub left_empty: bool,
+    pub right_empty: bool,
 }
 
 fn modified(p: &Path) -> i64 {
     std::fs::metadata(p).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
-/// Two files compared, the older on the left when `older_first`, else `a` on the left.
-pub fn pair(a: &Path, b: &Path, o: &Options, older_first: bool, cache: &Cache) -> Result<Pair> {
-    let (ma, mb) = (modified(a), modified(b));
-    let (l, r, ml, mr) = if older_first && mb < ma { (b, a, mb, ma) } else { (a, b, ma, mb) };
-    let (compared, [le, re]) = run(l, r, o)?;
+/// Two files (or versions) compared, the older on the left when `older_first`, else `a` on the left.
+#[allow(clippy::too_many_arguments)]
+pub fn pair(a: &Path, b: &Path, sides: &[SideOpts; 2], o: &Options, older_first: bool, cache: &Cache, g: &GitCtx) -> Result<Pair> {
+    let fam = family_pair(a, b)?;
+    let (sa, sb) = (source(a, &sides[0], g)?, source(b, &sides[1], g)?);
+    let (ea, eb) = (sides[0].empty, sides[1].empty);
+    let ((l, le_), (r, re_)) = if older_first && !ea && !eb && sb.time < sa.time { ((sb, eb), (sa, ea)) } else { ((sa, ea), (sb, eb)) };
+    let ((dl, le), (dr, re)) = (read_bytes(&l.path, &l.bytes, fam, o)?, read_bytes(&r.path, &r.bytes, fam, o)?);
+    let compared = compare(&dl, &dr, fam, o);
     let v = view(&compared, CONTEXT);
     let mut k = cache.lock().unwrap();
     k.next += 1;
@@ -113,7 +183,20 @@ pub fn pair(a: &Path, b: &Path, o: &Options, older_first: bool, cache: &Cache) -
     while k.list.len() > KEPT {
         k.list.pop_front();
     }
-    Ok(Pair { view: v, id, left_path: l.to_string_lossy().into_owned(), right_path: r.to_string_lossy().into_owned(), left_modified: ml, right_modified: mr, left_encoding: le, right_encoding: re })
+    Ok(Pair {
+        view: v,
+        id,
+        left_path: l.path.to_string_lossy().into_owned(),
+        right_path: r.path.to_string_lossy().into_owned(),
+        left_modified: l.time,
+        right_modified: r.time,
+        left_encoding: le,
+        right_encoding: re,
+        left_rev: l.commit,
+        right_rev: r.commit,
+        left_empty: le_,
+        right_empty: re_,
+    })
 }
 
 /// Rows `[from, to)` of a comparison kept, to open a fold; None once it is no longer kept.
@@ -257,7 +340,9 @@ mod tests {
         assert_eq!(c.counts.changed, 1);
         // Folds are kept to be opened.
         let cache = Cache::default();
-        let p = pair(&d.join("paper/main.tex"), &d.join("paper/main_v2.tex"), &Options::default(), true, &cache).unwrap();
+        let repos = crate::git::Repos::default();
+        let g = GitCtx { repos: &repos, folders: &[] };
+        let p = pair(&d.join("paper/main.tex"), &d.join("paper/main_v2.tex"), &Default::default(), &Options::default(), true, &cache, &g).unwrap();
         assert!(rows(&cache, p.id, 0, 1).is_some());
         assert!(rows(&cache, p.id + 1, 0, 1).is_none());
         // Text in other encodings: a BOM is not a change; GBK is read as GBK.
@@ -272,5 +357,66 @@ mod tests {
         assert_eq!(c.counts.changed + c.counts.added, 0);
         assert_eq!(enc, [Some("GBK"), None]);
         let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+#[cfg(test)]
+mod git_tests {
+    use super::*;
+    use crate::git::tests::Fixture;
+    use std::io::Write;
+
+    fn docx(paras: &[&str]) -> Vec<u8> {
+        let mut buf = Vec::new();
+        {
+            let mut z = zip::ZipWriter::new(std::io::Cursor::new(&mut buf));
+            z.start_file("word/document.xml", zip::write::SimpleFileOptions::default()).unwrap();
+            let body: String = paras.iter().map(|p| format!("<w:p><w:r><w:t>{p}</w:t></w:r></w:p>")).collect();
+            write!(z, r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{body}</w:body></w:document>"#).unwrap();
+            z.finish().unwrap();
+        }
+        buf
+    }
+
+    #[test]
+    fn versions_in_git_compare_with_now() {
+        let Some(f) = Fixture::new("compare") else { return };
+        f.write("paper/draft.docx", &docx(&["We study firms.", "The sample ends in 2020."]));
+        f.write("code/a.do", b"use raw\ngen x = 1\n");
+        f.commit("first draft");
+        f.write("paper/draft.docx", &docx(&["We study firms.", "The sample ends in 2023."]));
+        f.git(&["mv", "code/a.do", "code/clean.do"]);
+        f.commit("rename");
+        f.write("code/clean.do", b"use raw\ngen x = 2\n");
+        let before = f.snapshot();
+        let repos = crate::git::Repos::default();
+        let folders = f.folders();
+        let g = GitCtx { repos: &repos, folders: &folders };
+        let cache = Cache::default();
+        let opts = Options::default();
+        // A Word document's last commit against now: no change; its first commit against now: one changed paragraph.
+        let doc = f.path("paper/draft.docx");
+        let head = [SideOpts { rev: Some("HEAD".into()), ..Default::default() }, SideOpts::default()];
+        let p = pair(&doc, &doc, &head, &opts, true, &cache, &g).unwrap();
+        assert_eq!(p.view.counts.changed, 0);
+        let first = [SideOpts { rev: Some("HEAD~1".into()), ..Default::default() }, SideOpts::default()];
+        let p = pair(&doc, &doc, &first, &opts, true, &cache, &g).unwrap();
+        assert_eq!(p.view.counts.changed, 1);
+        assert_eq!(p.left_rev.as_ref().map(|c| c.summary.as_str()), Some("first draft"));
+        assert!(p.right_rev.is_none());
+        // A script's version before its rename, by its path then.
+        let script = f.path("code/clean.do");
+        let old = [SideOpts { rev: Some("HEAD~1".into()), rev_path: Some(f.path("code/a.do").to_string_lossy().into_owned()), ..Default::default() }, SideOpts::default()];
+        let p = pair(&script, &script, &old, &opts, true, &cache, &g).unwrap();
+        assert_eq!(p.view.counts.changed, 1);
+        // A file added since: against nothing.
+        let added = [SideOpts { empty: true, ..Default::default() }, SideOpts::default()];
+        let p = pair(&script, &script, &added, &opts, true, &cache, &g).unwrap();
+        assert_eq!((p.view.counts.added, p.left_empty), (2, true));
+        // History as Compare offers it.
+        let h = crate::git::file_history(&repos, &script, None, &folders);
+        assert!(h.in_repo && h.uncommitted);
+        assert_eq!(h.commits.iter().map(|c| c.summary.as_str()).collect::<Vec<_>>(), ["rename", "first draft"]);
+        assert_eq!(before, f.snapshot(), "nothing under .git changed");
     }
 }

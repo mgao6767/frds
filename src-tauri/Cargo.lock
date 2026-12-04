@@ -1758,6 +1758,7 @@ dependencies = [
  "tree-sitter-sequel",
  "walkdir",
  "windows-sys 0.59.0",
+ "zip 6.0.0",
  "zstd",
 ]
 

@@ -45,7 +45,7 @@ use settings::Settings;
 use store::{ColumnLineage, DatasetLinks, DefSite, Duplicates, Index, ProjectGraph, ScriptLinks, SearchResult, Summary, UnresolvedVar, VariableUse};
 use tauri::{Emitter, Manager};
 
-use commands::{data::*, files::*, index::*, jobs::*, notes::*, paths::*, plugins::*, projects::*, settings::*};
+use commands::{data::*, files::*, git::*, index::*, jobs::*, notes::*, paths::*, plugins::*, projects::*, settings::*};
 
 /// Everything the commands share.
 struct App {
@@ -62,6 +62,8 @@ struct App {
     usage: std::sync::Mutex<jobs::UsageMonitor>,
     /// Files being read through for plugins, by the number given out for each.
     scans: std::sync::Mutex<Scans>,
+    /// The project's Git repositories, read only.
+    git: git::Repos,
 }
 
 #[derive(Default)]
@@ -184,7 +186,7 @@ pub fn run() {
             engine.on_counted(Arc::new(move |path: &Path, rows: u64| {
                 let _ = counted.emit("dataset-counted", serde_json::json!({ "path": path, "rows": rows }));
             }));
-            let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default(), agreed: Default::default(), usage: Default::default(), scans: Default::default() });
+            let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default(), agreed: Default::default(), usage: Default::default(), scans: Default::default(), git: Default::default() });
             app.manage(state);
 
             // Shipped plugins are app resources. Development builds read them
@@ -244,6 +246,12 @@ pub fn run() {
             pro_compare,
             pro_compare_versions,
             pro_compare_rows,
+            pro_compare_history,
+            pro_compare_refs,
+            pro_compare_changes,
+            git_status,
+            git_line_changes,
+            git_show_text,
             close_dataset,
             view_dataset,
             run_query,

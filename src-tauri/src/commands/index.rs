@@ -4,6 +4,8 @@ use crate::*;
 
 #[tauri::command]
 pub(crate) fn rescan(state: AppState<'_>) {
+    // A repository made or removed since is found again.
+    state.git.forget();
     state.indexer.rescan();
 }
 

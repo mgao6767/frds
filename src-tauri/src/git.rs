@@ -52,6 +52,9 @@ fn cloud_only(p: &Path) -> bool {
     crate::cloud::is_online_only(p)
 }
 
+/// A status worked out, when, and for which folders and files.
+type Fresh = (Instant, String, Arc<HashMap<String, Status>>);
+
 /// The repositories of a project, opened once.
 #[derive(Default)]
 pub struct Repos {
@@ -59,7 +62,7 @@ pub struct Repos {
     open: Mutex<HashMap<String, gix::ThreadSafeRepository>>,
     /// Folders looked up, and the work tree found for each (None: no repository).
     found: Mutex<HashMap<String, Option<String>>>,
-    status: Mutex<Option<(Instant, String, Arc<HashMap<String, Status>>)>>,
+    status: Mutex<Option<Fresh>>,
 }
 
 /// One repository, opened for this thread.
@@ -282,6 +285,51 @@ pub fn history(repo: &Repo, rel: &str, after: Option<&str>, limit: usize) -> Res
     Ok(History { commits: out, next: None })
 }
 
+/// A file's history as Compare offers it.
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct FileHistory {
+    /// The file is in a repository of the project (tracked or not).
+    pub in_repo: bool,
+    /// The file on disk differs from its last commit.
+    pub uncommitted: bool,
+    pub commits: Vec<Commit>,
+    pub next: Option<String>,
+}
+
+/// A page of a file's history, and (on the first page) whether it changed since its last commit.
+pub fn file_history(repos: &Repos, path: &Path, after: Option<&str>, folders: &[String]) -> FileHistory {
+    let Some(repo) = repos.for_path(path, folders) else { return FileHistory::default() };
+    let Some(rel) = repo.rel(path) else { return FileHistory::default() };
+    let h = history(&repo, &rel, after, 50).unwrap_or(History { commits: Vec::new(), next: None });
+    let uncommitted = after.is_none()
+        && !h.commits.is_empty()
+        && !cloud_only(path)
+        && std::fs::read(path).ok().zip(blob(&repo, &rel, "HEAD").ok()).is_some_and(|(now, then)| !same_text(&now, &then));
+    FileHistory { in_repo: true, uncommitted, commits: h.commits, next: h.next }
+}
+
+/// A repository of the project, with its tags and recent commits.
+#[derive(Debug, Clone, Serialize)]
+pub struct RepoRefs {
+    /// Its work tree.
+    pub work: String,
+    pub name: String,
+    pub refs: Refs,
+}
+
+pub fn project_refs(repos: &Repos, folders: &[String]) -> Vec<RepoRefs> {
+    repos
+        .of_project(folders)
+        .into_iter()
+        .filter_map(|r| {
+            let refs = refs(&r).ok()?;
+            let name = r.work.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| r.work.to_string_lossy().into_owned());
+            Some(RepoRefs { work: r.work.to_string_lossy().into_owned(), name, refs })
+        })
+        .collect()
+}
+
 /// The commit a revision names (`HEAD`, a hash, a tag).
 pub fn resolve(repo: &Repo, rev: &str) -> Result<ObjectId> {
     let id = repo.repo.rev_parse_single(rev).map_err(err)?;
@@ -485,7 +533,7 @@ pub fn refs(repo: &Repo) -> Result<Refs> {
             for mut t in iter.flatten() {
                 let name = t.name().shorten().to_string();
                 if let Ok(id) = t.peel_to_id() {
-                    if let Ok(c) = id.object().and_then(|o| o.peel_to_commit().map_err(Into::into)) {
+                    if let Ok(c) = id.object().and_then(|o| o.peel_to_commit()) {
                         if let Ok(info) = commit_info(&c, "") {
                             tags.push(RefInfo { name, commit: info });
                         }
@@ -494,7 +542,7 @@ pub fn refs(repo: &Repo) -> Result<Refs> {
             }
         }
     }
-    tags.sort_by(|a, b| b.commit.time.cmp(&a.commit.time));
+    tags.sort_by_key(|t| std::cmp::Reverse(t.commit.time));
     let mut recent = Vec::new();
     if let Ok(head) = r.head_id() {
         for info in r.rev_walk([head.detach()]).first_parent_only().all().map_err(err)?.take(50) {
@@ -610,7 +658,7 @@ pub fn changes_since(repo: &Repo, rev: &str, folders: &[String], files: &[String
     }
     out.extend(added.into_iter().map(|p| Change { path: repo.full(&p).to_string_lossy().into_owned(), kind: ChangeKind::Added, from: None }));
     out.extend(deleted.into_iter().map(|p| Change { path: repo.full(&p).to_string_lossy().into_owned(), kind: ChangeKind::Deleted, from: None }));
-    out.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()));
+    out.sort_by_key(|c| c.path.to_lowercase());
     Ok(out)
 }
 
