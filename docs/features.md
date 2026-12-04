@@ -2,7 +2,7 @@
 
 Everything frds Lite does, in detail. The [guide on frds.io](https://frds.io/docs/) is the friendlier tour.
 
-**Browse like a file manager.** A project is a set of folders, which can be on different drives or in Dropbox and OneDrive, like a media library. The welcome screen lists recent projects; File ▸ Close Project returns to it. frds starts by picking up the project and tabs you had open, or on the welcome screen if you set it to start fresh in Settings. The side bar shows each folder as a tree with file icons. A single click previews a file in a tab that the next click replaces; a double click keeps it open. Back and forward (Alt+Left and Alt+Right, or the mouse's side buttons) move through everything you opened, including closed tabs. A folder opens as a sortable list with sizes, kinds and dates. The menu bar, keyboard shortcuts, light and dark themes (or follow the system) and a Settings page cover the rest. The window title shows the version.
+**Browse like a file manager.** A project is a set of folders, which can be on different drives or in Dropbox and OneDrive, like a media library. The welcome screen lists recent projects; File ▸ Close Project returns to it. frds starts by picking up the project and tabs you had open, or on the welcome screen if you set it to start fresh in Settings. The side bar shows each folder as a tree with file icons. A single click previews a file in a tab that the next click replaces; a double click keeps it open. Back and forward (Alt+Left and Alt+Right, or the mouse's side buttons) move through everything you opened, including closed tabs. A folder opens as a sortable list with sizes, kinds and dates. The menu bar, keyboard shortcuts, light and dark themes (or follow the system) and Settings, in pages listed down the left, cover the rest. The window title shows the version.
 
 **Work side by side.** Drag tabs to reorder them, or to a pane's right edge to split the window; drag files in from the side bar. Right-click anything for what you can do with it: open it beside the current file, show it in the lineage graph, query it, reveal it in File Explorer, or copy its path. "Open in default app" is offered only for data, documents and images, not for programs or scripts, since opening those could run code.
 
@@ -31,6 +31,8 @@ Paths are worked out from literal strings, Stata globals, locals and `cd`, and s
 **Languages.** frds is in English and Simplified Chinese (简体中文), following the computer's language or the one chosen in Settings: the window, the menu bar, messages and the shipped viewers. Translating into another language is described in [translating.md](translating.md).
 
 **Plugins.** Viewers and syntax highlighting are plugins, shipped with the app and updatable on their own: a newer plugin placed in the plugin folder replaces the shipped one without reinstalling frds. See [plugins.md](plugins.md).
+
+**frds Pro.** Plugins beyond frds Lite, which ship with frds and start working with a licence key. The first, Data check, works out what a dataset is and points to what to look at in it, in files of any size; see [pro/README.md](../pro/README.md).
 
 ## Not done yet
 

@@ -1,119 +1,196 @@
 # frds Pro
 
 Plugins for [frds](https://frds.io) beyond frds Lite. They ship with frds and
-load only with an frds Pro licence key, entered in Settings › frds Pro.
+load only with an frds Pro licence key, entered in Settings › Plugins › frds Pro.
 
 The code in this folder is source-available, not open source: it is
 published so it can be read and checked, under the frds Pro licence
 (`LICENSE` here), not the MIT licence that covers the rest of frds.
 
-## Plugins
+| Folder | What it is |
+|---|---|
+| `engine/` | Data check's engine, in Rust: what a dataset is, the checks, and the check of every row of a large file |
+| `plugins/anomalies/` | Data check's window: the tab beside the schema and the page of its own (TypeScript) |
 
-### Data check (`frds.pro.anomalies`)
+The app's side, which reads the file and runs the engine on all processors,
+is `src-tauri/src/pro.rs`.
 
-Works out what a dataset is, then points to what to look at in it, each
-with why, what to do next, example rows, and where it can be put as one, a
-condition to copy or to filter the grid by.
+## Data check (`frds.pro.anomalies`)
 
-**What the dataset is** (`src/plan.ts`). Each column's role is worked out
-from its values and name: measurements, coded answers (whole numbers on a
-scale, flags), identifiers, times (dates, timestamps, years, or day and
-month counts as Stata and SAS store them), categories, other text. Then the
-whole: a cross-section (one row per firm), a series (one row per day), a
-panel (firms by months, and how balanced), or events at irregular times
-(purchases), with the fewest columns that pick out one row. It says so in a
-sentence (*A monthly panel: 2,000 permno over 60 months, 2000-01 – 2004-12.
-Every permno is in every month.*), and sets the comparison (within each
-firm) and the time order from it.
+Works out what a dataset is, then points to what to look at in it, each with
+why, what to do next, example rows, a condition to copy or to filter the
+grid by, and, where the remedy is plain, a fix to paste in Stata, R, Python
+or SAS.
 
-**Where it shows.** A tab beside the schema gives that sentence, how many
-things to look at by how likely each is a mistake, and the first few; *Open
-full analysis* opens a page of its own, in a tab named for the dataset, with
-every issue, every setting, where value findings gather (by column, by
-entity), and the full lists. Both show one analysis of the dataset
-(`src/session.ts`), read once into one web worker.
+### What the dataset is
 
-**What it checks** (`src/checks.ts`, `src/analyse.ts`, `src/cells.ts`):
-- *Codes for missing*: -99, 999 and the like, well outside a column's other
-  values. They are one issue, and treated as missing by the other checks.
-- *Answers off their scale*: a 6 among answers 1 to 5.
-- *Text*: the same value written several ways (case, spaces), rare values
-  that look like misspellings of common ones, numbers kept as text.
-- *Columns*: identical to another, or constant.
-- *Bounds*: a continuous column whose lowest or highest value recurs on
-  several rows, as winsorized or capped columns and estimates held at the
-  edge of their allowed range do. A round bound (-1 for a total loss) is told
-  for context; bounds in three or more columns are one issue.
-- *Times*: placeholder dates (1900-01-01), a column missing in every row for
-  a stretch of time, periods of a panel with far fewer rows than usual, gaps
-  inside entities' spans, and a level that changes for good from some date
-  (*from 2011-07-19, volume is about 1/1,000 of what it was before: a change
-  of units?*).
-- *Values*: far from their column or their own entity; a change of units,
-  claimed only when dividing by that power of ten puts the value back among
-  its entity's and, in a series, its neighbours' values, never for counts
-  (known by the words of their names) or for values ten thousand times
-  smaller (practically zero); a sign a column
-  almost never has; a one-period spike; out of line with a column it moves
-  with.
-- *Rows*: values off in several unrelated columns at once, or set apart by
-  an Isolation Forest (each column's share from exact TreeSHAP).
-- *Repeats*: keys that should pick out one row and do not, and rows copied
-  whole.
+`engine/src/plan.rs` works out each column's role from its values and name:
+measurements, coded answers (whole numbers on a scale, flags), identifiers,
+times (dates, timestamps, years, or day and month counts as Stata and SAS
+store them), categories and other text. Then the whole: a cross-section (one
+row per firm), a series (one row per day), a panel (firms by months, and how
+balanced) or events at irregular times, and the fewest columns that pick out
+one row.
 
-#### How well
+Research databases carry several dates and identifiers in one file, so the
+choice between them matters.
 
-`bench/shapes.ts` makes four datasets besides the firm-month panel of
-`bench/panel.ts`: a cross-section of 20,000 firms, a daily series of 5,000
-days, a log of 20,000 purchases by 500 customers, and a survey of 3,000
-respondents, each clean or with planted errors of the kinds above
-(`node pro/bench/examine.ts [seed]` lists what is found in each). The tests
-(`test/shapes.test.ts`, on a seed the checks were not developed on) require
-each planted kind to be found, and none of the clean datasets to have
-anything rated a likely error; on seeds 1 to 5 none does.
+- **Time.** The time is the date each row is of. It is seldom missing and,
+  with the entity, picks out rows best. A real date beats a number standing
+  for one, and then the first in the file wins. So CRSP's month end is chosen
+  over the day of the last trade, IBES's statistical period over the
+  announcement dates, and Compustat's `datadate` over `fdate`.
+- **Entity.** The entity is an identifier every row has, such as a
+  database's own key (`gvkey`, `permno`, a fund's number) rather than a
+  filer's CIK that many firms lack.
+- **Frequency.** The frequency comes from the steps between each entity's
+  successive times.
 
-On the panel (`node pro/bench/analyse.ts`), of 40 planted errors of each
-kind: prices in cents, negative prices, dates ninety years off and prices
-tripled for a month are all found; market values out of line with price and
-shares, 38 or 39; rows carrying another firm's values, 37 to 40; returns in
-percent, about 30; two columns swapped, 20 to 25; and every repeated
-firm-month. The cut-offs were set on seeds 1 to 3 and hold on 4 and 5.
+It says what it found in a sentence (*A monthly panel: 2,000 permno over 60
+months, 2000-01 – 2004-12. Every permno is in every month.*), and sets the
+comparison (within each firm) and the time order from it. Any of these can be
+changed on the page.
 
-On real files the checks were tuned against false alarms that synthetic
-data do not have: day and month counts as dates, panels sparse by design
-(options on their expiry dates), counts of dealers that look like coded
-answers, wide files with many columns almost entirely missing.
+### Where it shows
 
-#### Large files
+- **The tab.** A tab beside the schema gives that sentence, how many things
+  there are to look at by how likely each is a mistake, and the first few.
+- **The page.** *Open full analysis* opens a page in a tab of its own, named
+  for the dataset. It has every issue and every setting, where value findings
+  gather (by column and by entity), and the full lists.
+
+Both show one check of the dataset (`plugins/anomalies/src/session.ts`).
+Settings chosen for a file, and issues marked fine, are remembered for that
+file. *Check again* says what changed since the last check of the same kind.
+
+### The checks, as rules
+
+Each check is a rule, as a linter has them, in `engine/src/rules.rs`. A rule
+has:
+
+- a name;
+- the kinds of issue it tells;
+- what a file must have for it to apply, such as a time column, an entity,
+  or rows in order;
+- its check, a function over what all the rules share
+  (`engine/src/context.rs`). Each shared piece is worked out once, the
+  first time a rule asks for it.
+
+A rule that cannot apply to a file is not run, and the page says why. Rules
+do not depend on one another: turning one off removes its issues and no
+others (tested).
+
+| Group | Rule | Finds |
+|---|---|---|
+| A column's values | Codes standing for missing | -99, 999 and the like, well outside a column's other values; treated as missing by every other rule |
+| | Values far from the rest | values far from their column or their own entity |
+| | Values in other units | a change of units, claimed only when dividing by that power of ten puts the value back among its entity's and its neighbours' values; never for counts |
+| | Values of the wrong sign | a sign a column almost never has |
+| | Values held at a bound | a continuous column whose lowest or highest value recurs, as winsorized or capped columns do; a round bound (-1 for a total loss) is told for context |
+| | Answers off their scale | a 6 among answers 1 to 5 |
+| | Columns copied, constant or mostly missing | also a column missing in every row for a stretch of time |
+| Text | Spellings and numbers kept as text | the same value written several ways, rare values that look like misspellings of common ones |
+| | Codes that lost leading zeros | `1045` among `001045`s |
+| Over time | Placeholder dates | 1900-01-01 and the like |
+| | One-period spikes | a value out of line for one period only |
+| | Changes of level | a level that changes for good from some date (*from 2011-07-19, volume is about 1/1,000 of what it was before*) |
+| | Values carried forward | a value held for periods where it usually moves |
+| | Periods missing, thin or crowded | gaps inside entities' spans, periods with far fewer or far more rows than usual |
+| | Changes of frequency | a file that steps by year until a date, then by quarter; entities at different frequencies |
+| | Rows out of time order | times running back within a series |
+| Between columns | Values out of line with another column | a value that breaks with a column it moves with |
+| | Orders between columns | low ≤ open / close ≤ high kept in nearly every row and broken in a few |
+| | Totals and their parts | a column that is the sum of others but in a few rows |
+| | Attributes fixed for each entity | an industry code that changes in one row of one firm |
+| Rows | Rows that do not fit | values off in several unrelated columns at once, or set apart by an Isolation Forest (each column's share from exact TreeSHAP) |
+| | Repeated keys | keys that should pick out one row and do not |
+| | Copied rows | rows copied whole |
+
+Rules can be turned on and off from the page's *Checks* list, for the file
+or as the default for every file. By default the three that take longest are
+off: rows that do not fit, values out of line with another column, and
+one-period spikes. On a 2 GB file they take a quick check from about 2.3 s
+to 1.1 s. The time a check is said to take, asked before a long one, follows
+the rules that are on. After every row was checked, turning a rule off takes
+its issues away at once, without reading the file again; so does turning one
+back on that was on during the pass.
+
+### Large files
 
 A check that would read more than 8 million values asks first, with about
 how long each kind of check takes, measured on a short read.
 
-*Quick check.* At most 20 million values are read: all of a panel of a few
-hundred thousand rows. From a file too large for that which finds rows at
-once (one held in DuckDB, or an uncompressed SAS file), they are read in 8
-blocks spread across it, so a file sorted by firm is not judged on its first
-few firms. Other large files are read from their start.
+- **Quick check.** At most 20 million values are read: all of a panel of a
+  few hundred thousand rows. A file too large for that which finds rows at
+  once (one held in DuckDB, or an uncompressed SAS file) is read in 8 blocks
+  spread across it, so a file sorted by firm is not judged on its first few
+  firms. Other large files are read from their start.
 
-*Every row* (`src/stream.ts`). A smaller sample (5 million values) settles
-what each check counts as unusual: each column's middle, spread and
-cut-offs, which values would be codes for missing, which columns are
-continuous, and whether each entity's rows lie together. frds then reads
-the file through once, about a million values at a time and no more than one
-chunk ahead (`ctx.scanColumns`), and every chunk is judged by that one
-standard, so counts neither grow with the number of chunks nor change with
-their size (tested). Codes for missing, values at a bound, answers off their
-scale, spellings, placeholder dates, and constant and empty columns are
-counted exactly. Where an entity's rows lie together, chunks are cut where
-it changes, so values are compared with their own entity's, spikes found in
-its series, and repeated keys and rows found exactly; otherwise those come
-from the sample. Rows that don't fit across columns, values out of line
-with a related column, copies of columns and patterns over time always come
-from the sample, and say so ("rows read"). On a 6-million-row panel the
-check of every row took 31 s, with the app at most 1.3 GB.
+- **Every row.** Up to 500,000 rows settle what each rule counts as unusual:
+  each column's middle, spread and cut-offs, which values would be codes for
+  missing, which columns are continuous, and whether each entity's rows lie
+  together. frds then reads the file through once, about a million values at
+  a time, and judges batches on all processors by that one standard, so
+  counts neither grow with the number of batches nor change with their size
+  (tested).
 
-Text columns other than identifiers are read only when chosen as keys. The
-forest scores at most the first 300,000 rows read.
+  A rule one pass can serve has a second form for it, in
+  `engine/src/stream/counts.rs`: what it counts in a batch, how two batches'
+  counts add up, and what it tells once every row is in. A rule turned off
+  counts nothing. Where an entity's rows lie together, batches are cut where
+  it changes, so values are compared with their own entity's, spikes are
+  found in its series, and repeated keys and rows are found exactly. Where
+  they don't, repeats are found across the whole file by a hash of each row.
+  Rows that do not fit, values out of line with another column, totals,
+  attributes fixed for each entity, changes of level and periods missing need
+  rows held together. They come from the rows read first, and say so.
+
+On WRDS files on a 20-thread Windows desktop, a check of every row (default
+rules) took:
+
+| File | Rows | Every row |
+|---|---|---|
+| CRSP monthly stock file | 5 million | 2 s |
+| IBES summary statistics | 15 million | 7 s |
+| Compustat annual (about 1,000 columns) | 0.9 million | 15 s |
+| CRSP daily stock file | 108 million | 39 s |
+| CRSP mutual fund daily returns | 188 million | 13 s |
+| OptionMetrics option prices, one year | 140 million | 113 s |
+
+### How it is built
+
+| Part | Where |
+|---|---|
+| What a dataset is | `engine/src/plan.rs` |
+| The rules, and what they share | `engine/src/rules.rs`, `engine/src/context.rs` |
+| The checks themselves, by what they look at | `engine/src/checks/` (`values`, `text`, `time`, `between`) |
+| Scoring each value against its column and series, and the forest | `engine/src/cells.rs`, `engine/src/analyse.rs`, `engine/src/forest.rs` |
+| One check of rows held at once | `engine/src/examine.rs` |
+| The check of every row | `engine/src/stream.rs`, with the rules' counts in `engine/src/stream/` |
+| Reading the file, estimates, events to the window | `src-tauri/src/pro.rs` |
+| The tab, the page and their words (English and 简体中文) | `plugins/anomalies/src/` |
+
+The checks were written first in TypeScript. The Rust engine was made to say
+the same, and `engine/tests/oracle` holds what the TypeScript engine said on
+the bench datasets (a cross-section, a series, a panel, events and a CRSP
+file, each clean and with planted errors), with each deliberate change since.
+
+### Tests
+
+`engine/tests/` covers the following.
+
+- **The oracle.** The engine says what was settled on the bench datasets.
+- **Chunks.** A file checked a chunk at a time finds what checking it whole
+  finds, whatever the size of the chunks or the number of threads, and an
+  entity longer than a batch is judged in parts and counted.
+- **Rules.** Turning any rule off removes its issues and no others, in memory
+  and over every row. After every row, rules are judged by what the pass had.
+- **Checks no single column shows.** Orders broken in a few rows, values
+  carried forward, codes that lost their zeros, contracts by tier and tenor,
+  one code for missing across a survey's questions. On clean files of each
+  kind, none of these is claimed.
+- **What a file is.** Of several dates, the time is the one rows are of; the
+  entity is the identifier every row has; daily data step by the day.
 
 ## Building and testing
 
@@ -123,17 +200,33 @@ plugins in `pro/plugins/` with the shipped ones, into
 off without a licence, wherever it comes from.
 
 ```
-npm run test:pro                     # the plugins' tests
-node pro/bench/bench.ts              # the planted-error benchmark
+cd pro/engine
+cargo test --release                  # the engine's tests (CI runs these)
+
+cd src-tauri
+FRDS_PRO_FILE=<file> cargo test --release --lib bench_whole_file -- --ignored --nocapture
 ```
+
+The second times a check of every row of any file, step by step, with the
+app's memory. Variables change what it does:
+
+| Variable | Effect |
+|---|---|
+| `FRDS_PRO_QUICK` | the quick check only |
+| `FRDS_PRO_OFF=rows,pairs` | turn rules off, by id |
+| `FRDS_PRO_SHOW` | also print the plan and the strongest finding behind each likely error |
+| `FRDS_PRO_MEMORY_MB` | the memory the check may use |
+
+The end-to-end checks of the window (`e2e/features_test.py`) cover Data
+check with a test key.
 
 ## Licence keys
 
-A key is `frds-pro-1.<payload>.<signature>`: the payload is JSON naming the
-holder (`id`, `name`, `issued`, and `expires`, the last day it holds, or
-null for no end), signed with Ed25519. frds checks the signature offline
-against the public key in `src-tauri/src/licence.rs`; it sends nothing over
-the network. Keys are issued with the private key, which is kept outside any
+A key is `frds-pro-1.<payload>.<signature>`. The payload is JSON naming the
+holder (`id`, `name`, `issued`, and `expires`, the last day it holds, or null
+for no end), signed with Ed25519. frds checks the signature offline against
+the public key in `src-tauri/src/licence.rs`; it sends nothing over the
+network. Keys are issued with the private key, which is kept outside any
 repository:
 
 ```
