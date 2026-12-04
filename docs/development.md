@@ -21,9 +21,17 @@ python -X utf8 e2e/features_test.py src-tauri/target/debug/frds.exe <scratch-fol
 python -X utf8 e2e/menu_test.py src-tauri/target/debug/frds.exe <scratch-folder>
 python -X utf8 e2e/language_test.py src-tauri/target/debug/frds.exe <scratch-folder>
 python -X utf8 e2e/session_test.py src-tauri/target/debug/frds.exe <scratch-folder>
+python -X utf8 e2e/compare_test.py src-tauri/target/debug/frds.exe <scratch-folder>
 ```
 
-`shell_test.py` builds the demo project the others use, so it runs first.
+`shell_test.py` builds the demo project the others use, so it runs first. `compare_test.py` makes its own made-up files and drives frds Pro's Compare with a test licence key.
+
+Compare is also checked over folders of real files, read only, by an ignored test that reports counts and timings (see [pro/README.md](../pro/README.md#tests-1)):
+
+```bash
+cd src-tauri
+FRDS_COMPARE_AUDIT=<folder> cargo test --release --lib compare_audit -- --ignored --nocapture
+```
 
 `node scripts/i18n-check.mjs` lists any interface text that is not translated; see [translating.md](translating.md).
 

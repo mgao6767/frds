@@ -32,7 +32,7 @@ Paths are worked out across the project, as the scripts would build them, withou
 
 **Plugins.** Viewers and syntax highlighting are plugins, shipped with the app and updatable on their own: a newer plugin placed in the plugin folder replaces the shipped one without reinstalling frds. See [plugins.md](plugins.md).
 
-**frds Pro.** Plugins beyond frds Lite, which ship with frds and start working with a licence key. The first, Data check, works out what a dataset is and points to what to look at in it, in files of any size. Compare shows what changed between two versions of a script, a LaTeX source or a Word document, side by side or in one column, with the changed words marked and moved paragraphs linked; Compare with… in a file's menu lists its other versions, found by name beside it and in backup folders. See [pro/README.md](../pro/README.md).
+**frds Pro.** Plugins beyond frds Lite, which ship with frds and start working with a licence key. The first, Data check, works out what a dataset is and points to what to look at in it, in files of any size. Compare shows what changed between two versions of a script, a LaTeX source or a Word document (comments, footnotes and tables too, and tracked changes as the document now reads), side by side or in one column, with the changed words marked and moved paragraphs linked, in files of up to 64 MB. Compare with… in a file's menu lists its other versions, found by name beside it and in backup folders; Compare on the toolbar opens two panels, each the side bar's tree, to pick a file on each side. See [pro/README.md](../pro/README.md).
 
 ## Not done yet
 
