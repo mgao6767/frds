@@ -585,7 +585,7 @@ export default function App() {
       case "search":
         return <SearchView query={t.query ?? ""} onQuery={(q) => nav.setQuery(keyOf(t), q)} />;
       case "settings":
-        return <SettingsView settings={settings} onChange={saveSettings} version={version} section={t.query} />;
+        return <SettingsView settings={settings} onChange={saveSettings} version={version} section={t.query} onPage={openSettings} />;
       case "shortcuts":
         return <Shortcuts />;
       case "dataset-page":

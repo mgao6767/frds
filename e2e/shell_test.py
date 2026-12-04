@@ -338,7 +338,9 @@ def run(app, demo, shared):
     # Settings.
     app.press(",", "Comma", 188, CTRL)
     c("Ctrl+, opens Settings", app.wait("document.querySelector('.tab.active .tab-title')?.innerText === 'Settings'"))
-    c("settings list the plugins", app.wait("document.querySelectorAll('.plugin-table tr').length >= 5"))
+    c("Settings is in pages, the first shown", app.wait("document.querySelectorAll('.settings-pages button').length >= 6 && !!document.querySelector('.settings-pages button.on') && !document.querySelector('.plugin-table')"))
+    app.js("[...document.querySelectorAll('.settings-pages button')].find(b => b.innerText === 'Plugins').click()")
+    c("its Plugins page lists the plugins", app.wait("document.querySelectorAll('.plugin-table tr').length >= 5"))
     s = invoke(app, "get_settings")
 
     def setting(**kw):

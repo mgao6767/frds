@@ -11,8 +11,27 @@ interface Props {
   settings: Settings;
   onChange: (s: Settings) => void;
   version: string;
+  /** The page to show, or a section of one (as menus and links name them). */
   section?: string;
+  /** Show another page: kept as the tab's own, so it comes back with the tab. */
+  onPage: (page: string) => void;
 }
+
+/** The pages, in order, each with the heading it is listed under. */
+const PAGES = [
+  ["appearance", "settings.appearance"],
+  ["tabs", "settings.tabs"],
+  ["data", "settings.datasets"],
+  ["indexing", "settings.indexing"],
+  ["project", "settings.project"],
+  ["plugins", "settings.plugins"],
+  ["about", "settings.about"],
+] as const;
+type Page = (typeof PAGES)[number][0];
+/** Sections named from outside that live on a page of another name. */
+const PAGE_OF: Record<string, Page> = { pro: "plugins", cloud: "data", datasets: "data" };
+/** The page last shown, for Settings opened with none named. */
+let lastPage: Page = "appearance";
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -215,19 +234,31 @@ function Plugins() {
   );
 }
 
-export default function SettingsView({ settings, onChange, version, section }: Props) {
+export default function SettingsView({ settings, onChange, version, section, onPage }: Props) {
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => onChange({ ...settings, [key]: value });
   const edition = useEdition();
   const [skip, setSkip] = useState(settings.skipFolders.join(", "));
   const [pluginsShown, setPluginsShown] = useState(0);
   useEffect(() => setSkip(settings.skipFolders.join(", ")), [settings.skipFolders]);
 
+  const page: Page = PAGES.find((p) => p[0] === section)?.[0] ?? PAGE_OF[section ?? ""] ?? lastPage;
+  lastPage = page;
+  // A section within a page (the licence, on the plugins page) is brought into view.
   useEffect(() => {
-    if (section) document.getElementById(section)?.scrollIntoView();
-  }, [section]);
+    if (section && section !== page) document.getElementById(section)?.scrollIntoView();
+  }, [section, page]);
 
   return (
     <div className="settings-view">
+      <nav className="settings-pages" aria-label={t("app.settings")}>
+        {PAGES.map(([id, label]) => (
+          <button key={id} className={id === page ? "on" : ""} aria-current={id === page ? "page" : undefined} onClick={() => onPage(id)}>
+            {t(label)}
+          </button>
+        ))}
+      </nav>
+      <div className="settings-page">
+      {page === "appearance" && (
       <section className="settings-section">
         <h2>{t("settings.appearance")}</h2>
         <Row label={t("settings.language")} hint={t("settings.languageHint")}>
@@ -290,7 +321,9 @@ export default function SettingsView({ settings, onChange, version, section }: P
           />
         </Row>
       </section>
+      )}
 
+      {page === "tabs" && (
       <section className="settings-section">
         <h2>{t("settings.tabs")}</h2>
         <Row label={t("settings.startup")} hint={t("settings.startupHint")}>
@@ -312,8 +345,11 @@ export default function SettingsView({ settings, onChange, version, section }: P
           />
         </Row>
       </section>
+      )}
 
-      <section className="settings-section">
+      {page === "data" && (
+      <>
+      <section className="settings-section" id="datasets">
         <h2>{t("settings.datasets")}</h2>
         <Row label={t("settings.largeFile")} hint={t("settings.largeFileHint")}>
           <input
@@ -334,7 +370,20 @@ export default function SettingsView({ settings, onChange, version, section }: P
           />
         </Row>
       </section>
+      <section className="settings-section" id="cloud">
+        <h2>{t("settings.cloud")}</h2>
+        <Row label={t("settings.cloudOnly")} hint={t("settings.cloudOnlyHint")}>
+          <select value={settings.cloudFiles} onChange={(e) => set("cloudFiles", e.target.value as Settings["cloudFiles"])}>
+            <option value="ask">{t("settings.cloudAsk")}</option>
+            <option value="open">{t("settings.cloudOpen")}</option>
+            <option value="never">{t("settings.cloudNever")}</option>
+          </select>
+        </Row>
+      </section>
+      </>
+      )}
 
+      {page === "indexing" && (
       <section className="settings-section">
         <h2>{t("settings.indexing")}</h2>
         <Row label={t("settings.watchFolders")} hint={t("settings.watchFoldersHint")}>
@@ -381,21 +430,9 @@ export default function SettingsView({ settings, onChange, version, section }: P
           />
         </Row>
       </section>
+      )}
 
-      <section className="settings-section">
-        <h2>{t("settings.cloud")}</h2>
-        <Row
-          label={t("settings.cloudOnly")}
-          hint={t("settings.cloudOnlyHint")}
-        >
-          <select value={settings.cloudFiles} onChange={(e) => set("cloudFiles", e.target.value as Settings["cloudFiles"])}>
-            <option value="ask">{t("settings.cloudAsk")}</option>
-            <option value="open">{t("settings.cloudOpen")}</option>
-            <option value="never">{t("settings.cloudNever")}</option>
-          </select>
-        </Row>
-      </section>
-
+      {page === "project" && (
       <section className="settings-section" id="project">
         <h2>{t("settings.project")}</h2>
         <p className="muted">{t("settings.projectIntro")}</p>
@@ -411,11 +448,16 @@ export default function SettingsView({ settings, onChange, version, section }: P
         </Row>
         <PathVariables />
       </section>
+      )}
 
+      {page === "plugins" && (
+      <>
       <Pro onChange={() => setPluginsShown((n) => n + 1)} />
-
       <Plugins key={pluginsShown} />
+      </>
+      )}
 
+      {page === "about" && (
       <section className="settings-section" id="about">
         <h2>{t("settings.about")}</h2>
         <p>
@@ -425,6 +467,8 @@ export default function SettingsView({ settings, onChange, version, section }: P
         <p className="muted">{t("app.about.licence")}</p>
         <p className="muted">{t("settings.thirdParty")}</p>
       </section>
+      )}
+      </div>
     </div>
   );
 }

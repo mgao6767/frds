@@ -495,9 +495,52 @@
 /* Settings */
 
 .settings-view {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  user-select: text;
+}
+
+/* The pages, listed down the left. */
+.settings-pages {
+  flex: none;
+  width: 190px;
+  padding: 16px 8px;
+  border-right: 1px solid var(--border);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-pages button {
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--fg);
+}
+
+.settings-pages button:hover {
+  background: var(--bg-hover);
+}
+
+.settings-pages button.on {
+  background: var(--bg-selected);
+  font-weight: 600;
+}
+
+.settings-page {
+  flex: 1;
+  min-width: 0;
   overflow: auto;
   padding: 8px 24px 40px;
-  user-select: text;
+}
+
+.settings-page .settings-section:last-child {
+  border-bottom: 0;
 }
 
 .settings-section {
