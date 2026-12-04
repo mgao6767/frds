@@ -5,7 +5,7 @@ import { t as tr } from "../i18n";
 import { FileIcon } from "../icons";
 import { useContextMenu } from "./ContextMenu";
 import { Drop, MAX_GROUPS, Tab } from "./navigation";
-import { datasetPage, localTitle, onPluginsChanged } from "../plugins/host";
+import { datasetPage, filePage, filePagesFor, filePageTitle, localCommand, localTitle, onPluginsChanged, openFilePage } from "../plugins/host";
 import { useProject } from "./project";
 
 const TITLES = {
@@ -24,11 +24,18 @@ export function tabTitle(t: Tab): string {
     const page = datasetPage(plugin, id);
     return page ? `${localTitle(page)} · ${baseName(t.path ?? "")}` : baseName(t.path ?? "");
   }
+  if (t.kind === "file-page") {
+    const own = filePageTitle(t.query ?? "", t.path ?? "");
+    if (own) return own;
+    const [plugin, id] = (t.query ?? "").split("|")[0].split("/");
+    const page = filePage(plugin, id);
+    return page ? `${localTitle(page)} · ${baseName(t.path ?? "")}` : baseName(t.path ?? "");
+  }
   const key = TITLES[t.kind as keyof typeof TITLES];
   return key ? tr(key) : t.kind;
 }
 
-const GLYPH: Record<string, string> = { lineage: "⇄", query: "⌨", search: "⌕", settings: "⚙", shortcuts: "⌘", "dataset-page": "◆" };
+const GLYPH: Record<string, string> = { lineage: "⇄", query: "⌨", search: "⌕", settings: "⚙", shortcuts: "⌘", "dataset-page": "◆", "file-page": "◇" };
 
 /** What is being dragged: a tab, or a file from the side bar. */
 export const TAB_DRAG = "application/x-frds-tab";
@@ -85,6 +92,9 @@ export default function TabBar(p: Props) {
     "separator" as const,
     { label: tr("app.tab.keepOpen"), disabled: !t.preview, onClick: () => p.onPin(t.id) },
     { label: tr("app.tab.splitRight"), disabled: p.groups >= MAX_GROUPS && p.isLast, onClick: () => p.onSplit(t.id) },
+    ...(t.kind === "file" && t.path
+      ? filePagesFor(t.path).map((f) => ({ label: localCommand(f.page), onClick: () => openFilePage(t.path!, f.plugin, f.page.id) }))
+      : []),
     ...(t.path
       ? [
           "separator" as const,

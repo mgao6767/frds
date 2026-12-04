@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { baseName, errorMessage, extOf, Kind, kindOf } from "../api";
 import { t } from "../i18n";
+import { filePagesFor, localCommand, openFilePage } from "../plugins/host";
 import type { MenuItem } from "./ContextMenu";
 import type { ProjectContext } from "./project";
 
@@ -87,6 +88,8 @@ export function fileMenu(ctx: ProjectContext, path: string, kind: Kind = kindOf(
       ? [{ label: t("files.menu.findReaders"), onClick: () => ctx.openSearch(`reads:"${name}"`) } as MenuItem]
       : []),
     ...(kind === "code" ? [{ label: t("files.menu.findWrites"), onClick: () => ctx.openSearch(`writes:"${name}"`) } as MenuItem] : []),
+    // Pages plugins add for a file, such as Compare with….
+    ...filePagesFor(path).map((f) => ({ label: localCommand(f.page), onClick: () => openFilePage(path, f.plugin, f.page.id) }) as MenuItem),
     "separator",
     ...system(ctx, path, false),
     "separator",

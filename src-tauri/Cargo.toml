@@ -47,6 +47,7 @@ ring = "0.17"
 base64 = "0.22"
 # frds Pro's Data check (source-available, run only with a licence key).
 frds-pro-engine = { path = "../pro/engine" }
+frds-pro-compare = { path = "../pro/compare" }
 rayon = "1"
 # An allocator that keeps up with many threads allocating at once (the system one on Windows does not).
 mimalloc = { version = "0.1", default-features = false }

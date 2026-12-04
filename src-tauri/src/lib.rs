@@ -11,6 +11,7 @@ mod engine;
 mod error;
 mod files;
 mod i18n;
+mod compare;
 mod indexer;
 mod jobs;
 mod library;
@@ -236,6 +237,8 @@ pub fn run() {
             pro_recheck,
             pro_check_stop,
             pro_check_close,
+            pro_compare,
+            pro_compare_versions,
             close_dataset,
             view_dataset,
             run_query,

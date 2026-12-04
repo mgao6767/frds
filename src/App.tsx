@@ -19,6 +19,7 @@ import { makeShow, OpenOptions, ProjectContext, ProjectProvider } from "./shell/
 import SearchView from "./shell/SearchView";
 import SettingsView from "./shell/SettingsView";
 import DatasetPageView from "./components/DatasetPageView";
+import FilePageView from "./components/FilePageView";
 import Shortcuts from "./shell/Shortcuts";
 import Sidebar from "./shell/Sidebar";
 import StatusBar from "./shell/StatusBar";
@@ -353,11 +354,17 @@ export default function App() {
       const { path, query } = (e as CustomEvent<{ path: string; query: string }>).detail;
       navOpen({ kind: "dataset-page", path, query });
     };
+    const filePage = (e: Event) => {
+      const { path, query } = (e as CustomEvent<{ path: string; query: string }>).detail;
+      navOpen({ kind: "file-page", path, query });
+    };
     const file = (e: Event) => openFile((e as CustomEvent<{ path: string }>).detail.path);
     window.addEventListener("frds:open-dataset-page", page);
+    window.addEventListener("frds:open-file-page", filePage);
     window.addEventListener("frds:open-file", file);
     return () => {
       window.removeEventListener("frds:open-dataset-page", page);
+      window.removeEventListener("frds:open-file-page", filePage);
       window.removeEventListener("frds:open-file", file);
     };
   }, [navOpen, openFile]);
@@ -590,6 +597,8 @@ export default function App() {
         return <Shortcuts />;
       case "dataset-page":
         return <DatasetPageView path={t.path!} query={t.query ?? ""} />;
+      case "file-page":
+        return <FilePageView path={t.path!} query={t.query ?? ""} nonce={t.nonce} onQuery={(q) => nav.setQuery(keyOf(t), q)} openFile={(p, line) => openFile(p, { line })} />;
       default:
         return null;
     }

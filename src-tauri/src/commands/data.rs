@@ -245,3 +245,36 @@ pub(crate) async fn paper_info(state: AppState<'_>, path: PathBuf, allow_downloa
     })
     .await
 }
+
+/// Two files of a kind compared (frds Pro): what changed from `a` to `b`.
+#[tauri::command]
+pub(crate) async fn pro_compare(
+    state: AppState<'_>,
+    plugins: tauri::State<'_, PluginState>,
+    a: PathBuf,
+    b: PathBuf,
+    options: Option<frds_pro_compare::Options>,
+    allow_download: Option<bool>,
+) -> Result<frds_pro_compare::Compared> {
+    licensed(&plugins)?;
+    let s = state.inner().clone();
+    blocking(move || {
+        let allow = allow_download.unwrap_or(false);
+        s.gate(&a, allow)?;
+        s.gate(&b, allow)?;
+        crate::compare::run(&a, &b, &options.unwrap_or_default())
+    })
+    .await
+}
+
+/// A file's likely other versions, and with `query` other files of its kind (frds Pro).
+#[tauri::command]
+pub(crate) async fn pro_compare_versions(state: AppState<'_>, plugins: tauri::State<'_, PluginState>, path: PathBuf, query: Option<String>) -> Result<Vec<crate::compare::Version>> {
+    licensed(&plugins)?;
+    let s = state.inner().clone();
+    blocking(move || {
+        let project = s.index.file_paths(&s.indexer.scope()).unwrap_or_default();
+        Ok(crate::compare::versions(&path, query.as_deref(), &project))
+    })
+    .await
+}

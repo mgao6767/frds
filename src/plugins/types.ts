@@ -222,6 +222,45 @@ export interface DatasetPage {
   mount(element: HTMLElement, ctx: DatasetContext): ViewerHandle | Promise<ViewerHandle>;
 }
 
+/** What a file page is given. Added in frds 3.1.0. */
+export interface FilePageContext {
+  file: FileRef;
+  /** The page's own state, kept with its tab between sessions (null at first). */
+  arg: string | null;
+  /** Keep new state with the tab. */
+  setArg(arg: string | null): void;
+  /** Name the tab (by default the page's title and the file's name). */
+  setTitle(title: string): void;
+  /** frds Pro's commands, for Pro plugins when a licence key is in place. */
+  pro?: { invoke<T>(command: string, args: Record<string, unknown>): Promise<T> };
+  /** Ask for a file, of these extensions; null if none was picked. */
+  pickFile(extensions: string[]): Promise<string | null>;
+  openFile(path: string, line?: number): void;
+  highlight(text: string, language: string): Token[][] | null;
+  languageOf(path: string): string;
+  assetUrl(relative: string): string;
+  theme(): "light" | "dark";
+  onThemeChange(listener: (theme: "light" | "dark") => void): () => void;
+  locale: string;
+}
+
+/**
+ * A page about one file, in a tab of its own, opened from the file's menu
+ * (in the side bar, a folder's list and the file's tab). Added in frds 3.1.0.
+ */
+export interface FilePage {
+  id: string;
+  /** The page's name. */
+  title: string;
+  titles?: Record<string, string>;
+  /** The file menu's entry, e.g. "Compare with…". */
+  command: string;
+  commands?: Record<string, string>;
+  /** Lower-case extensions of the files it is offered for. */
+  extensions: string[];
+  mount(element: HTMLElement, ctx: FilePageContext): ViewerHandle | Promise<ViewerHandle>;
+}
+
 export interface PluginApi {
   /** The running frds version, e.g. "3.0.0". */
   appVersion: string;
@@ -233,6 +272,8 @@ export interface PluginApi {
   registerDatasetPanel?(panel: DatasetPanel): void;
   /** Added in frds 3.0.0; treat a missing method as no support. */
   registerDatasetPage?(page: DatasetPage): void;
+  /** Added in frds 3.1.0; treat a missing method as no support. */
+  registerFilePage?(page: FilePage): void;
 }
 
 /** What a plugin's main module exports. */

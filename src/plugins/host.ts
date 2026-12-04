@@ -14,6 +14,8 @@ import type {
   DatasetInfo,
   DatasetPage,
   DatasetPanel,
+  FilePage,
+  FilePageContext,
   FileRef,
   Highlighter,
   PluginApi,
@@ -48,6 +50,7 @@ const highlighters: Registered<Highlighter>[] = [];
 const blockRenderers: Registered<BlockRenderer>[] = [];
 const datasetPanels: Registered<DatasetPanel>[] = [];
 const datasetPages: Registered<DatasetPage>[] = [];
+const filePages: Registered<FilePage>[] = [];
 let plugins: PluginInfo[] = [];
 let loaded: Promise<void> | null = null;
 const listeners = new Set<() => void>();
@@ -72,6 +75,7 @@ async function load(): Promise<void> {
       registerBlockRenderer: (item) => blockRenderers.push({ plugin: p.id, item }),
       registerDatasetPanel: (item) => datasetPanels.push({ plugin: p.id, item }),
       registerDatasetPage: (item) => datasetPages.push({ plugin: p.id, item }),
+      registerFilePage: (item) => filePages.push({ plugin: p.id, item }),
     };
     try {
       // The version in the URL makes the webview fetch a replaced plugin anew.
@@ -80,7 +84,7 @@ async function load(): Promise<void> {
     } catch (e) {
       // A broken plugin must not break the app; its file types fall back to the plain view.
       p.error = e instanceof Error ? e.message : String(e);
-      for (const list of [viewers, highlighters, blockRenderers, datasetPanels, datasetPages] as Registered<unknown>[][]) {
+      for (const list of [viewers, highlighters, blockRenderers, datasetPanels, datasetPages, filePages] as Registered<unknown>[][]) {
         for (let i = list.length - 1; i >= 0; i--) if (list[i].plugin === p.id) list.splice(i, 1);
       }
       console.error(`plugin ${p.id} failed to load`, e);
@@ -112,6 +116,40 @@ export function datasetPanelList(): { plugin: string; panel: DatasetPanel }[] {
 /** A plugin's dataset page, if that plugin is loaded and registered it. */
 export function datasetPage(plugin: string, id: string): DatasetPage | null {
   return datasetPages.find((p) => p.plugin === plugin && p.item.id === id)?.item ?? null;
+}
+
+/** A plugin's file page, if that plugin is loaded and registered it. */
+export function filePage(plugin: string, id: string): FilePage | null {
+  return filePages.find((p) => p.plugin === plugin && p.item.id === id)?.item ?? null;
+}
+
+/** The file pages offered for a file. */
+export function filePagesFor(path: string): { plugin: string; page: FilePage }[] {
+  const ext = extOf(path);
+  return filePages.filter((p) => p.item.extensions.includes(ext)).map((p) => ({ plugin: p.plugin, page: p.item }));
+}
+
+/** A file page's menu entry, in the language frds shows. */
+export function localCommand(page: FilePage): string {
+  return page.commands?.[locale()] ?? page.commands?.[locale().split("-")[0]] ?? page.command;
+}
+
+// Names file pages gave their tabs, by "plugin/page" and lower-case path.
+const filePageTitles = new Map<string, string>();
+
+/** The name a file page gave its tab, if any. */
+export function filePageTitle(query: string, path: string): string | null {
+  return filePageTitles.get(`${query.split("|")[0]}:${path.toLowerCase()}`) ?? null;
+}
+
+export function setFilePageTitle(query: string, path: string, title: string) {
+  filePageTitles.set(`${query.split("|")[0]}:${path.toLowerCase()}`, title);
+  listeners.forEach((l) => l());
+}
+
+/** Open a plugin's page about a file in a tab of its own. */
+export function openFilePage(path: string, plugin: string, page: string) {
+  window.dispatchEvent(new CustomEvent("frds:open-file-page", { detail: { path, query: `${plugin}/${page}` } }));
 }
 
 /** A plugin's name for something, in the language frds shows. */
@@ -312,6 +350,35 @@ export function makeDatasetContext(plugin: string, dataset: DatasetInfo, showCel
     showCell,
     openPage: (page) => openDatasetPage(dataset.path, plugin, page),
     filterRows: (condition) => filterInTab(dataset.path, condition),
+    assetUrl: (relative) => pluginUrl(plugin, relative),
+    theme: currentTheme,
+    onThemeChange,
+    locale: locale(),
+  };
+}
+
+export function makeFilePageContext(
+  plugin: string,
+  path: string,
+  arg: string | null,
+  opts: { setArg(arg: string | null): void; setTitle(title: string): void; openFile(path: string, line?: number): void },
+): FilePageContext {
+  return {
+    file: fileRef(path),
+    arg,
+    setArg: opts.setArg,
+    setTitle: opts.setTitle,
+    pro: plugin.startsWith("frds.pro.")
+      ? { invoke: <T,>(command: string, args: Record<string, unknown>) => (command.startsWith("pro_") ? invoke<T>(command, args) : Promise.reject(new Error(`not a Pro command: ${command}`))) }
+      : undefined,
+    pickFile: async (extensions) => {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const picked = await open({ multiple: false, directory: false, filters: extensions.length ? [{ name: extensions.join(", "), extensions }] : undefined });
+      return typeof picked === "string" ? picked : null;
+    },
+    openFile: opts.openFile,
+    highlight,
+    languageOf,
     assetUrl: (relative) => pluginUrl(plugin, relative),
     theme: currentTheme,
     onThemeChange,
