@@ -3,7 +3,7 @@
 // The page is sent the rows of changes and a few either side; a fold's rows
 // are asked for when it is opened, so a large file costs only what is drawn.
 
-import type { DirEntry, FilePageContext, FileRef, PageContext, Token, ViewerHandle } from "../../../../src/plugins/types.ts";
+import type { FilePageContext, FileRef, PageContext, Token, ViewerHandle } from "../../../../src/plugins/types.ts";
 import { STYLES } from "./styles.ts";
 import { words, type Words } from "./words.ts";
 
@@ -75,14 +75,13 @@ interface Version {
 
 /**
  * What the tab keeps. About a file: the other file. Two files picked on
- * their own: each side's file and folder, and whether they are compared yet.
+ * their own: each side's file, and whether they are compared yet.
  * Then which is on the left if swapped, and the view.
  */
 interface State {
   with?: string;
   a?: string;
   b?: string;
-  dirs?: [string | null, string | null];
   open?: boolean;
   left?: string;
   view?: "side" | "one";
@@ -278,15 +277,19 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
   const save = () => ctx.setArg(state ? JSON.stringify(state) : null);
   const fmtDate = (ms: number) => (ms ? new Date(ms).toLocaleString(ctx.locale) : "");
 
+  // The side bar's trees drawn in the panels, let go before the page is drawn again.
+  let trees: { dispose(): void }[] = [];
   const render = () => {
     run++;
+    trees.forEach((t) => t.dispose());
+    trees = [];
     root.replaceChildren();
     if (keys) root.removeEventListener("keydown", keys);
     keys = null;
     const two = state && pairOf(state);
     if (state && two) void showCompare(state, two, run, false);
     else if (file) showPicker(file, run);
-    else showPanels(run);
+    else showPanels();
   };
 
   /** The two files to compare, once both are known. */
@@ -382,12 +385,11 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
 
   // --- Two panels, a file picked on each -------------------------------------
 
-  function showPanels(me: number) {
+  function showPanels() {
     const s: State = state ?? {};
     const chosen: [string | null, string | null] = [s.a ?? null, s.b ?? null];
-    const dirs: [string | null, string | null] = s.dirs ?? [null, null];
     const keep = () => {
-      state = { ...s, a: chosen[0] ?? undefined, b: chosen[1] ?? undefined, dirs: [dirs[0], dirs[1]], open: false };
+      state = { ...s, a: chosen[0] ?? undefined, b: chosen[1] ?? undefined, open: false };
       save();
     };
     const wrap = el("div", "cmp-two-page");
@@ -416,36 +418,30 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
     };
     const compare = () => {
       if (go.disabled) return;
-      state = { ...s, a: chosen[0]!, b: chosen[1]!, dirs: [dirs[0], dirs[1]], open: true, left: undefined };
+      state = { ...s, a: chosen[0]!, b: chosen[1]!, open: true, left: undefined };
       save();
       render();
     };
     go.onclick = compare;
 
-    const panel = (side: 0 | 1) => {
+    /** A panel as the side bar is: the project's folders as a tree, a click picking a file, a double click comparing. */
+    function treePanel(side: 0 | 1) {
       const box = el("div", "cmp-panel");
       const head = el("div", "cmp-panel-head");
-      const label = el("b", undefined, side === 0 ? w.leftFile : w.rightFile);
       const pickedName = el("span", "cmp-picked");
-      head.append(label, pickedName);
-      const nav = el("div", "cmp-row-tools");
-      const up = el("button", "cmp-button", "↑");
-      up.title = w.up;
-      const where = el("div", "cmp-crumbs");
       const browse = el("button", "cmp-button", w.browse);
-      nav.append(up, where, browse);
-      const filter = el("input");
-      filter.type = "search";
-      filter.placeholder = w.filterFolder;
-      const list = el("div", "cmp-list cmp-files-list");
-      box.append(head, nav, filter, list);
-      let entries: DirEntry[] = [];
-
+      head.append(el("b", undefined, side === 0 ? w.leftFile : w.rightFile), pickedName, el("span", "cmp-spacer"), browse);
+      const where = el("div", "cmp-tree");
+      box.append(head, where);
       const showPicked = () => {
         const p = chosen[side];
         pickedName.textContent = p ? baseName(p) : w.noneChosen;
         pickedName.title = p ?? "";
         pickedName.classList.toggle("cmp-muted", !p);
+      };
+      const dim = (p: string) => {
+        const other = chosen[side === 0 ? 1 : 0];
+        return !comparable(p) || (!!other && !sameKind(p, other));
       };
       const pick = (p: string) => {
         chosen[side] = p;
@@ -453,122 +449,27 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
         showPicked();
         refreshFoot();
       };
-      const draw = () => {
-        const q = filter.value.trim().toLowerCase();
-        const other = chosen[side === 0 ? 1 : 0];
-        list.replaceChildren();
-        if (dirs[side] === null) {
-          // The project's folders to start from.
-          for (const f of ctx.folders) {
-            const b = el("button", "cmp-item cmp-entry");
-            b.append(el("span", "cmp-name", `▸ ${baseName(f) || f}`), el("span", "cmp-where", f));
-            b.onclick = () => go_(f);
-            list.append(b);
-          }
-          if (!ctx.folders.length) list.append(el("div", "cmp-muted cmp-pad", w.noFolders));
-          return;
-        }
-        const shown = entries.filter((e) => !q || e.name.toLowerCase().includes(q));
-        for (const e of shown) {
-          const b = el("button", "cmp-item cmp-entry");
-          b.title = e.path;
-          if (e.dir) {
-            b.append(el("span", "cmp-name", `▸ ${e.name}`));
-            b.onclick = () => go_(e.path);
-          } else {
-            const ok = comparable(e.path) && (!other || sameKind(e.path, other));
-            b.disabled = !ok;
-            if (!ok) b.title = comparable(e.path) ? w.notSameKind : w.cannotCompare;
-            const name = el("span", "cmp-name", e.name);
-            if (e.cloud) name.append(el("span", "cmp-tag", "☁"));
-            b.append(name, el("span", "cmp-when", e.modified ? fmtDate(e.modified) : ""));
-            b.classList.toggle("on", chosen[side]?.toLowerCase() === e.path.toLowerCase());
-            b.onclick = () => pick(e.path);
-            b.ondblclick = () => {
-              pick(e.path);
-              compare();
-            };
-          }
-          list.append(b);
-        }
-        if (!shown.length) list.append(el("div", "cmp-muted cmp-pad", w.emptyFolder));
-      };
-      const crumbs = () => {
-        where.replaceChildren();
-        const d = dirs[side];
-        if (d === null) {
-          where.append(el("span", "cmp-muted", w.projectFolders));
-          up.disabled = true;
-          return;
-        }
-        up.disabled = false;
-        const sep = d.includes("\\") ? "\\" : "/";
-        // Inside a project folder, the path from that folder; elsewhere, all of it.
-        const home = ctx.folders.find((f) => d.toLowerCase() === f.toLowerCase() || d.toLowerCase().startsWith(f.toLowerCase().replace(/[\\/]$/, "") + sep));
-        const steps: { name: string; to: string }[] = [];
-        if (home) {
-          steps.push({ name: baseName(home.replace(/[\\/]$/, "")) || home, to: home });
-          let at = home.replace(/[\\/]$/, "");
-          for (const part of d.slice(at.length).split(/[\\/]/).filter(Boolean)) {
-            at += sep + part;
-            steps.push({ name: part, to: at });
-          }
-        } else {
-          const parts = d.split(/[\\/]/).filter(Boolean);
-          const lead = d.startsWith("\\\\") ? "\\\\" : d.startsWith("/") ? "/" : "";
-          parts.forEach((part, i) => steps.push({ name: part, to: lead + parts.slice(0, i + 1).join(sep) + (i === 0 && /^[A-Za-z]:$/.test(part) ? sep : "") }));
-        }
-        steps.forEach((s, i) => {
-          if (i) where.append(el("span", "cmp-muted", " › "));
-          const c = el("button", "cmp-crumb", s.name);
-          c.title = s.to;
-          c.onclick = () => go_(s.to);
-          where.append(c);
-        });
-        where.title = d;
-      };
-      async function go_(d: string | null) {
-        dirs[side] = d;
-        keep();
-        filter.value = "";
-        crumbs();
-        if (d === null) {
-          entries = [];
-          draw();
-          return;
-        }
-        try {
-          const es = await ctx.listDir(d);
-          if (gone || me !== run || dirs[side] !== d) return;
-          entries = es.sort((x, y) => Number(y.dir) - Number(x.dir) || x.name.localeCompare(y.name, undefined, { numeric: true, sensitivity: "base" }));
-        } catch (e) {
-          entries = [];
-          list.replaceChildren(el("div", "cmp-muted cmp-pad", w.failed(errorText(e))));
-          return;
-        }
-        draw();
-      }
-      up.onclick = () => {
-        const d = dirs[side];
-        if (d === null) return;
-        // Above a project folder, the project's folders again; else the folder above.
-        if (ctx.folders.some((f) => f.toLowerCase() === d.toLowerCase()) || /^[A-Za-z]:[\\/]?$/.test(d)) return void go_(null);
-        const parent = dirName(d);
-        void go_(parent && parent !== d ? (/^[A-Za-z]:$/.test(parent) ? parent + "\\" : parent) : null);
-      };
+      if (!ctx.fileTree) throw new Error("this frds cannot show its file tree to plugins");
+      const handle = ctx.fileTree(where, {
+        selected: chosen[side],
+        dim,
+        onPick: (p, open) => {
+          pick(p);
+          if (open) compare();
+        },
+      });
+      trees.push(handle);
+      if (!ctx.folders.length) where.append(el("div", "cmp-muted cmp-pad", w.noFolders));
       browse.onclick = async () => {
         const other = chosen[side === 0 ? 1 : 0];
         const p = await ctx.pickFile(other ? familyOf(extOf(other)) : EXTENSIONS);
-        if (!p) return;
-        pick(p);
-        void go_(dirName(p) || null);
+        if (p) pick(p);
       };
-      filter.oninput = draw;
       showPicked();
-      void go_(dirs[side] ?? (chosen[side] ? dirName(chosen[side]!) : null));
-      return { box, refresh: draw };
-    };
-    const panels = [panel(0), panel(1)];
+      return { box, refresh: () => handle.update({ selected: chosen[side], dim }) };
+    }
+
+    const panels = [treePanel(0), treePanel(1)];
     panes.append(panels[0].box, panels[1].box);
     refreshFoot();
   }
@@ -843,6 +744,7 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
   return {
     dispose() {
       gone = true;
+      trees.forEach((t) => t.dispose());
       offTheme();
       element.replaceChildren();
     },

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { baseName, errorMessage } from "../api";
 import { t } from "../i18n";
 import { filePage, loadPlugins, localTitle, makeFilePageContext, makePageContext, onPluginsChanged, pluginPage, setFilePageTitle } from "../plugins/host";
-import type { FilePage, PluginPage, ViewerHandle } from "../plugins/types";
+import type { FilePage, FileTreeOptions, PluginPage, ViewerHandle } from "../plugins/types";
+import PickerTree from "./PickerTree";
 import { useProject } from "../shell/project";
 
 interface Props {
@@ -28,6 +30,9 @@ export default function FilePageView({ path, query, nonce, onQuery, openFile }: 
   const [page, setPage] = useState<FilePage | PluginPage | null>(find);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The side bar's trees the page asked for, drawn into its elements with the app's own context.
+  const [trees, setTrees] = useState<{ id: number; element: HTMLElement; options: FileTreeOptions }[]>([]);
+  const nextTree = useRef(0);
   const latest = useRef({ onQuery, openFile, folders: project.folders });
   latest.current = { onQuery, openFile, folders: project.folders };
 
@@ -54,6 +59,14 @@ export default function FilePageView({ path, query, nonce, onQuery, openFile }: 
       setTitle: (title: string) => setFilePageTitle(head, path ?? "", title),
       openFile: (p: string, line?: number) => latest.current.openFile(p, line),
       folders: latest.current.folders,
+      fileTree: (element: HTMLElement, options: FileTreeOptions) => {
+        const id = ++nextTree.current;
+        setTrees((t) => [...t, { id, element, options }]);
+        return {
+          update: (o: Partial<FileTreeOptions>) => setTrees((t) => t.map((x) => (x.id === id ? { ...x, options: { ...x.options, ...o } } : x))),
+          dispose: () => setTrees((t) => t.filter((x) => x.id !== id)),
+        };
+      },
     };
     Promise.resolve()
       .then(() =>
@@ -70,6 +83,7 @@ export default function FilePageView({ path, query, nonce, onQuery, openFile }: 
     return () => {
       live = false;
       handle?.dispose();
+      setTrees([]);
       host.current?.replaceChildren();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -86,6 +100,7 @@ export default function FilePageView({ path, query, nonce, onQuery, openFile }: 
     <div className="dataset-page">
       {error && <div className="banner error">{error}</div>}
       <div className="dataset-page-host" ref={host} />
+      {trees.map((t) => createPortal(<PickerTree selected={t.options.selected} dim={t.options.dim} onPick={t.options.onPick} />, t.element, String(t.id)))}
     </div>
   );
 }

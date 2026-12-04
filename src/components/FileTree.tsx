@@ -18,6 +18,10 @@ interface Props {
   icons: boolean;
   /** Re-list folders when hidden files are shown or hidden. */
   showHidden: boolean;
+  /** Files shown greyed out, which cannot be opened from here. */
+  dim?: (entry: Entry) => boolean;
+  /** A file whose folders are opened down to it at first. */
+  reveal?: string | null;
 }
 
 interface Row {
@@ -26,7 +30,7 @@ interface Row {
 }
 
 /** One project folder as an expandable tree, like the side bar of a code editor. */
-export default function FileTree({ root, selected, onOpen, onOpenFolder, version = 0, icons, showHidden }: Props) {
+export default function FileTree({ root, selected, onOpen, onOpenFolder, version = 0, icons, showHidden, dim, reveal }: Props) {
   const [children, setChildren] = useState<Record<string, Entry[]>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -50,9 +54,22 @@ export default function FileTree({ root, selected, onOpen, onOpenFolder, version
 
   useEffect(() => {
     setChildren({});
-    setExpanded(new Set());
     setErrors({});
     load(root);
+    // The folders down to the file to reveal, open.
+    const open = new Set<string>();
+    const sep = root.includes("\\") ? "\\" : "/";
+    const base = root.replace(/[\\/]$/, "");
+    if (reveal && reveal.toLowerCase().startsWith(base.toLowerCase() + sep)) {
+      let at = base;
+      for (const part of reveal.slice(base.length + 1).split(/[\\/]/).slice(0, -1)) {
+        at += sep + part;
+        open.add(at);
+        load(at);
+      }
+    }
+    setExpanded(open);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [root, load]);
 
   // Re-list the folders already shown, keeping which ones are open.
@@ -95,7 +112,7 @@ export default function FileTree({ root, selected, onOpen, onOpenFolder, version
       const r = rows[Math.max(0, Math.min(rows.length - 1, j))];
       if (!r) return;
       setCursor(r.entry.path);
-      if (r.entry.kind !== "dir") onOpen(r.entry, { preview: true });
+      if (r.entry.kind !== "dir" && !dim?.(r.entry)) onOpen(r.entry, { preview: true });
       box.current?.querySelector(`[data-path="${CSS.escape(r.entry.path)}"]`)?.scrollIntoView({ block: "nearest" });
     };
     if (ev.key === "ArrowDown") move(i + 1);
@@ -111,7 +128,7 @@ export default function FileTree({ root, selected, onOpen, onOpenFolder, version
       }
     } else if (ev.key === "Enter" && row) {
       if (row.entry.kind === "dir") onOpenFolder(row.entry.path);
-      else onOpen(row.entry, { preview: false });
+      else if (!dim?.(row.entry)) onOpen(row.entry, { preview: false });
     } else return;
     ev.preventDefault();
   };
@@ -133,6 +150,7 @@ export default function FileTree({ root, selected, onOpen, onOpenFolder, version
             selected === e.path ? "selected" : "",
             cursor === e.path ? "cursor" : "",
             e.cloud ? "cloud" : "",
+            e.kind !== "dir" && dim?.(e) ? "dimmed" : "",
           ].join(" ");
           return (
             <div key={e.path}>
@@ -155,9 +173,9 @@ export default function FileTree({ root, selected, onOpen, onOpenFolder, version
                 onClick={() => {
                   setCursor(e.path);
                   if (isDir) toggle(e.path);
-                  else onOpen(e, { preview: true });
+                  else if (!dim?.(e)) onOpen(e, { preview: true });
                 }}
-                onDoubleClick={() => (isDir ? onOpenFolder(e.path) : onOpen(e, { preview: false }))}
+                onDoubleClick={() => (isDir ? onOpenFolder(e.path) : !dim?.(e) && onOpen(e, { preview: false }))}
                 title={e.cloud ? t("files.tree.cloudTitle", e.path) : e.path}
               >
                 <span className="tree-caret">{isDir ? (open ? "▾" : "▸") : ""}</span>

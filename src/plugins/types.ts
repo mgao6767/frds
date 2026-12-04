@@ -259,6 +259,26 @@ export interface PageContext {
   folders: string[];
   /** A folder's files and folders, as the side bar lists them. */
   listDir(path: string): Promise<DirEntry[]>;
+  /**
+   * The side bar's tree of the project's folders, drawn into `element`, to
+   * pick a file from: a click picks one, a double click picks it to go on
+   * with (`open`). Added in frds 3.0.0; treat a missing method as no support.
+   */
+  fileTree?(element: HTMLElement, options: FileTreeOptions): FileTreeHandle;
+}
+
+export interface FileTreeOptions {
+  /** The file picked, marked and opened down to. */
+  selected: string | null;
+  /** Files greyed out, which cannot be picked. */
+  dim?(path: string): boolean;
+  onPick(path: string, open: boolean): void;
+}
+
+export interface FileTreeHandle {
+  /** New options, such as another file picked or other files greyed out. */
+  update(options: Partial<FileTreeOptions>): void;
+  dispose(): void;
 }
 
 /** What a file page is given: a page's context and its file. Added in frds 3.0.0. */

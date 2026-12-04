@@ -265,9 +265,10 @@ stretches folded, the count of changes, F7 and Shift+F7 to step through
 them, and the sides swappable. Code keeps its colours, changed lines too.
 The tab keeps the pair and the view between sessions, named for both files.
 
-**Compare** on the toolbar opens it on its own: two panels, each a folder's
-files from the project's folders down (or Browse… anywhere), a file picked on
-each side. Files of another kind than the other side's are greyed out. The
+**Compare** on the toolbar opens it on its own: two panels, each the side
+bar's own tree of the project's folders, with its icons, a file picked on each
+side (a click picks one, a double click compares), or Browse… anywhere. Files
+of another kind than the other side's are greyed out. The
 two stay where they were picked; *Choose other files…* goes back to the
 panels as they were.
 

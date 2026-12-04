@@ -33,17 +33,11 @@ export const STYLES = `
 .cmp .cmp-two-page h2 { font-size: 15px; margin: 0; font-weight: 600; }
 .cmp .cmp-two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; flex: 1; min-height: 0; }
 .cmp .cmp-panel { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; }
-.cmp .cmp-panel > input[type="search"] { flex: none; }
 .cmp .cmp-panel-head { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
 .cmp .cmp-picked { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cmp .cmp-crumbs { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; }
-.cmp .cmp-crumb { border: 0; background: none; padding: 0 2px; cursor: pointer; color: var(--accent); }
-.cmp .cmp-crumb:hover { text-decoration: underline; }
-.cmp .cmp-files-list { flex: 1; min-height: 160px; overflow: auto; align-content: start; }
-.cmp .cmp-entry { padding: 5px 10px; }
-.cmp .cmp-entry.on { background: var(--bg-selected); box-shadow: inset 3px 0 0 var(--accent); }
-.cmp .cmp-entry:disabled { opacity: 0.45; cursor: default; }
-.cmp .cmp-entry:disabled:hover { background: none; }
+.cmp .cmp-tree { flex: 1; min-height: 160px; overflow: auto; border: 1px solid var(--cmp-line); border-radius: 8px; background: var(--bg-alt, transparent); padding: 4px 0; }
+.cmp .cmp-tree .root-title { cursor: default; display: flex; align-items: center; gap: 4px; user-select: none; }
+.cmp .cmp-tree .tree-row.selected { box-shadow: inset 3px 0 0 var(--accent); }
 .cmp .cmp-pad { padding: 10px 12px; }
 .cmp .cmp-two-foot { flex: none; }
 .cmp .cmp-go:not(:disabled) { background: var(--accent); color: var(--accent-fg, #fff); border-color: var(--accent); font-weight: 600; }

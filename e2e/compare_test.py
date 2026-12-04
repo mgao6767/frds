@@ -212,17 +212,19 @@ def main(exe, scratch):
         app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Compare/.test(b.innerText)).click()")
         c("Compare has a button of its own on the toolbar, opening two panels", app.wait(f"{PAGE}?.querySelectorAll('.cmp-panel').length === 2", 20))
         panel = lambda i: f"{PAGE}.querySelectorAll('.cmp-panel')[{i}]"
+        row = lambda i, name: f"[...{panel(i)}.querySelectorAll('.tree-row')].find(r => r.querySelector('.tree-name')?.textContent === {json.dumps(name)})"
         def enter(i, name):
-            app.wait(f"[...{panel(i)}.querySelectorAll('.cmp-entry')].some(b => b.innerText.includes({json.dumps(name)}))", 10)
-            app.js(f"[...{panel(i)}.querySelectorAll('.cmp-entry')].find(b => b.innerText.includes({json.dumps(name)})).click()")
-        c("each starts at the project's folders", "compare-project" in app.js(f"{panel(0)}.innerText"))
+            app.wait(f"!!{row(i, name)}", 10)
+            app.js(f"{row(i, name)}.dispatchEvent(new MouseEvent('click', {{bubbles: true}}))")
+        c("each panel is the side bar's tree of the project's folders, with its icons", app.wait(f"/compare-project/i.test({panel(0)}.querySelector('.root-title')?.innerText || '') && !!{row(0, 'code')}", 10))
         c("and Compare waits for a file on each side", app.js(f"{PAGE}.querySelector('.cmp-go').disabled"))
-        enter(0, "compare-project"); enter(0, "code"); enter(0, "clean_data.do")
-        enter(1, "compare-project"); enter(1, "paper")
-        c("a folder's path starts at its project folder", app.js(f"{panel(1)}.querySelector('.cmp-crumbs').innerText").startswith("compare-project"))
-        c("with a script on the left, the right greys out files of another kind", app.wait(f"[...{panel(1)}.querySelectorAll('.cmp-entry')].find(b => b.innerText.includes('main.tex'))?.disabled === true", 10))
-        c("and Word's lock file is never offered", app.js(f"[...{panel(1)}.querySelectorAll('.cmp-entry')].find(b => b.innerText.includes('~$draft'))?.disabled !== false"))
-        app.js(f"{panel(1)}.querySelector('.cmp-button').click()")  # up a folder
+        enter(0, "code"); enter(0, "clean_data.do")
+        c("a click picks a file, marked as in the side bar", app.wait(f"{row(0, 'clean_data.do')}?.classList.contains('selected')", 10))
+        enter(1, "paper")
+        c("with a script on the left, the right greys out files of another kind", app.wait(f"{row(1, 'main.tex')}?.classList.contains('dimmed')", 10))
+        c("and Word's lock file is never offered", app.js(f"{row(1, '~$draft.docx')}?.classList.contains('dimmed') !== false"))
+        enter(1, "main.tex")
+        c("a greyed-out file cannot be picked", app.js(f"/none chosen/.test({panel(1)}.querySelector('.cmp-picked').innerText)"))
         enter(1, "code"); enter(1, "old"); enter(1, "clean_data_v1.do")
         c("a file picked on each side, Compare is ready", app.wait(f"!{PAGE}.querySelector('.cmp-go').disabled", 10))
         if shots:

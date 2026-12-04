@@ -381,6 +381,7 @@ export interface PageOptions {
   setTitle(title: string): void;
   openFile(path: string, line?: number): void;
   folders: string[];
+  fileTree?: PageContext["fileTree"];
 }
 
 export function makePageContext(plugin: string, arg: string | null, opts: PageOptions): PageContext {
@@ -404,6 +405,7 @@ export function makePageContext(plugin: string, arg: string | null, opts: PageOp
     onThemeChange,
     locale: locale(),
     folders: opts.folders,
+    fileTree: opts.fileTree,
     listDir: async (dir) =>
       (await listDir(dir)).map((e) => ({ name: e.name, path: e.path, dir: e.kind === "dir", ext: e.ext, size: e.size, modified: e.modified === null ? null : e.modified * 1000, cloud: e.cloud })),
   };

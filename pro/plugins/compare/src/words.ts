@@ -36,11 +36,7 @@ export interface Words {
   sameFile: string;
   notSameKind: string;
   cannotCompare: string;
-  up: string;
-  filterFolder: string;
-  projectFolders: string;
   noFolders: string;
-  emptyFolder: string;
   prev: string;
   next: string;
   of(at: number, all: number): string;
@@ -99,11 +95,7 @@ const en: Words = {
   sameFile: "That is the same file on both sides.",
   notSameKind: "Only files of the same kind can be compared.",
   cannotCompare: "This kind of file cannot be compared.",
-  up: "Up a folder",
-  filterFolder: "Filter this folder",
-  projectFolders: "The project's folders",
   noFolders: "No project is open: browse for a file.",
-  emptyFolder: "Nothing here.",
   prev: "Previous change",
   next: "Next change",
   of: (at, all) => `${at} of ${all}`,
@@ -170,11 +162,7 @@ const zh: Words = {
   sameFile: "两侧是同一个文件。",
   notSameKind: "只能比较同类文件。",
   cannotCompare: "无法比较这类文件。",
-  up: "上一级文件夹",
-  filterFolder: "筛选此文件夹",
-  projectFolders: "项目的文件夹",
   noFolders: "没有打开的项目：请浏览选择文件。",
-  emptyFolder: "此处为空。",
   prev: "上一处更改",
   next: "下一处更改",
   of: (at, all) => `第 ${at} 处，共 ${all} 处`,

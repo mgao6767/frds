@@ -171,6 +171,11 @@ button.link {
   background: var(--bg-selected);
 }
 
+/* Files that cannot be chosen where the tree is shown for picking one. */
+.tree-row.dimmed {
+  opacity: 0.4;
+}
+
 .tree-row.kind-other .tree-name {
   color: var(--muted);
 }
