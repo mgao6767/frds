@@ -82,10 +82,10 @@ fn an_order_broken_in_a_few_rows_is_one_issue() {
     let o = of(&found, "order");
     assert_eq!(o.len(), 1, "{:?}", o.iter().map(|i| (&i.p, i.count)).collect::<Vec<_>>());
     assert_eq!(o[0].count, 3);
-    let rules = o[0].p["rules"].as_array().unwrap();
-    // Told as the rules not given by others: low ≤ open, close; open, close ≤ high.
-    let has = |a: &str, b: &str| rules.iter().any(|r| r[0] == a && r[1] == b);
-    assert!(has("low", "open") && has("close", "high") && !has("low", "high") && rules.len() == 4, "{rules:?}");
+    let orders = o[0].p["orders"].as_array().unwrap();
+    // Told as the orders not given by others: low ≤ open, close; open, close ≤ high.
+    let has = |a: &str, b: &str| orders.iter().any(|r| r[0] == a && r[1] == b);
+    assert!(has("low", "open") && has("close", "high") && !has("low", "high") && orders.len() == 4, "{orders:?}");
     assert_eq!(o[0].weight, 3);
 }
 
@@ -114,7 +114,7 @@ fn codes_that_lost_their_zeros() {
 #[test]
 fn clean_prices_claim_none_of_these() {
     let e = examined(&prices(Faults::default()));
-    let held: Vec<(&str, &str)> = e.rules.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let held: Vec<(&str, &str)> = e.orders.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
     for r in [("low", "open"), ("open", "high"), ("low", "close"), ("close", "high")] {
         assert!(held.contains(&r), "{r:?} not in {held:?}");
     }
@@ -128,7 +128,7 @@ fn clean_prices_claim_none_of_these() {
     assert!(likely.is_empty(), "{likely:?}");
 }
 
-/// Firms' accounts: assets above debt in most rows but not all, sales unrelated; no rule to claim.
+/// Firms' accounts: assets above debt in most rows but not all, sales unrelated; no order to claim.
 #[test]
 fn a_loose_tendency_is_not_a_rule() {
     let mut r = Rng(9);
@@ -195,7 +195,7 @@ fn every_row_tells_them_too() {
     assert_eq!(scope("zeros-lost").as_deref(), Some("all"));
     let z = e.issues.iter().find(|i| i.kind == "zeros-lost").unwrap();
     assert_eq!(z.count, 1);
-    assert_eq!(e.rules, whole.rules);
+    assert_eq!(e.orders, whole.orders);
 }
 
 /// bid ≤ mid ≤ ask in every row compared, mid missing where bid is above ask:
@@ -226,7 +226,7 @@ fn a_broken_order_is_told_though_two_kept_ones_would_give_it() {
         let o: Vec<_> = x.issues.iter().filter(|i| i.kind == "order").collect();
         assert_eq!(o.len(), 1, "{what}: {:?}", x.issues.iter().map(|i| (i.kind, &i.p)).collect::<Vec<_>>());
         assert_eq!(o[0].count, 4, "{what}");
-        assert_eq!(o[0].p["rules"], serde_json::json!([["bid", "ask"]]), "{what}");
+        assert_eq!(o[0].p["orders"], serde_json::json!([["bid", "ask"]]), "{what}");
     }
     let _ = plan;
 }

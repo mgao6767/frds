@@ -23,7 +23,7 @@ pub struct Examined {
     pub analysis: Analysis,
     pub issues: Vec<Issue>,
     /// Orders between columns kept in every row compared (lower, upper): what was found to hold.
-    pub rules: Vec<(String, String)>,
+    pub orders: Vec<(String, String)>,
     /// Every order found in nearly every row, kept or broken: to count over every row of a large file.
     #[serde(skip)]
     pub candidates: Vec<(String, String)>,
@@ -86,7 +86,7 @@ pub struct First {
     /// The measured columns' values as checked (codes for missing set aside).
     pub checked: Vec<(String, Vec<f64>)>,
     pub issues: Vec<Issue>,
-    pub rules: Vec<(String, String)>,
+    pub orders: Vec<(String, String)>,
     pub candidates: Vec<(String, String)>,
 }
 
@@ -258,7 +258,7 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
         .filter(|c| used(&c.name) && c.numbers().is_some() && matches!(role.get(c.name.as_str()), Some(Role::Measure | Role::Time)))
         .map(|c| (c.name.as_str(), c.dtype.as_str(), values(c)))
         .collect();
-    let (broken, rules, candidates) = crate::checks::order_rules(&ordered);
+    let (broken, orders, candidates) = crate::checks::find_orders(&ordered);
     issues.extend(broken);
 
     // Values: the measurements, and the time column (a date ninety years off is worth finding).
@@ -285,7 +285,7 @@ pub fn examine_values(d: &Data, plan: &Plan, s: &Settings) -> First {
         let (r, _) = repeats(&refs, d.rows, 20);
         internal.a.repeated_rows = Some(r);
     }
-    First { internal, checked, issues: bounds_together(issues), rules, candidates }
+    First { internal, checked, issues: bounds_together(issues), orders, candidates }
 }
 
 /// Issues made of value findings: one per column and kind of reason.
@@ -548,7 +548,7 @@ pub fn finish(mut a: Analysis, column_issues: Vec<Issue>, told: &Told) -> Examin
     }
     issues.sort_by(|x, y| y.weight.cmp(&x.weight).then(y.count.cmp(&x.count)));
     a.values.truncate(2000);
-    Examined { analysis: a, issues, rules: vec![], candidates: vec![], calib: vec![] }
+    Examined { analysis: a, issues, orders: vec![], candidates: vec![], calib: vec![] }
 }
 
 /// The names of the time columns, whose far values weigh more.
@@ -560,7 +560,7 @@ pub fn times_of(plan: &Plan) -> HashSet<String> {
 pub fn examine_all(d: &Data, plan: &Plan, s: &Settings) -> Examined {
     let first = examine_values(d, plan, s);
     let calib = first.internal.calib.clone();
-    let (rules, candidates) = (first.rules, first.candidates);
+    let (orders, candidates) = (first.orders, first.candidates);
     let inputs: Vec<Input> = first.checked.iter().map(|(n, v)| Input { name: n, values: v }).collect();
     let sums: Sums = first
         .checked
@@ -570,7 +570,7 @@ pub fn examine_all(d: &Data, plan: &Plan, s: &Settings) -> Examined {
     let done = analyse_observations(first.internal, &inputs, &s.options);
     let mut e = finish(done.a, first.issues, &Told { times: &times_of(plan), sums: &sums, events: plan.shape.moments() });
     e.calib = calib;
-    e.rules = rules;
+    e.orders = orders;
     e.candidates = candidates;
     e
 }

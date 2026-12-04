@@ -1,6 +1,6 @@
 //! Checks of whole columns, beside the value-by-value ones, by what they look
 //! at: a column's values (`values`), its text (`text`), rows over time
-//! (`time`), and what holds between columns (`rules`).
+//! (`time`), and what holds between columns (`orders`).
 //!
 //! Each returns issues: what was found, how many rows, a few example rows,
 //! and, where it can be put as one, a condition that picks out those rows.
@@ -136,12 +136,12 @@ fn first_rows(mask: impl Fn(usize) -> bool, n: usize) -> Vec<usize> {
     (0..n).filter(|&i| mask(i)).take(50).collect()
 }
 
-mod rules;
+mod between;
 mod text;
 mod time;
 mod values;
 
-pub use rules::*;
+pub use between::*;
 pub use text::*;
 pub use time::*;
 pub use values::*;

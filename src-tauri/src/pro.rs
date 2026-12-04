@@ -396,7 +396,7 @@ fn run(tell: Tell, engine: &Arc<Engine>, check: &Check, req: &Request, whole: bo
     // Every row, a chunk at a time, by the standard the sample settled.
     let started = Instant::now();
     // The sample's check settled each column's calibration already: start from it.
-    let cal = calibrate_from(&sample.data, &plan, &settings, Some(examined.calib.clone())).with_rules(&examined);
+    let cal = calibrate_from(&sample.data, &plan, &settings, Some(examined.calib.clone())).with_orders(&examined);
     let together = cal.contiguous;
     let mut stream = Stream::new(plan.clone(), settings.clone(), cal, (size.batch_values / cost).max(1) as usize, size.in_flight, None);
     // Rows hashed to find repeats across the whole file: about 50 bytes each as measured on 20 million rows,

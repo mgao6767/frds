@@ -141,5 +141,5 @@ export interface Issue {
 export interface Examined extends Analysis {
   issues: Issue[];
   /** Orders between columns kept in every row compared: [lower, upper]. */
-  rules?: [string, string][];
+  orders?: [string, string][];
 }

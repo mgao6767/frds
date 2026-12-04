@@ -8,11 +8,11 @@ use super::*;
 /// values overlap, so the order is not given by their ranges alone, and, for
 /// numbers, whose gap is small beside their size (bounds of one quantity).
 /// Columns are `(name, dtype, values)`; only those of one dtype are compared.
-/// A rule between two columns by name: (lower, upper).
+/// A order between two columns by name: (lower, upper).
 pub type Pair = (String, String);
 
-/// Returns the issues, the rules kept in every row (as told), and every rule found, kept or broken, unreduced.
-pub fn order_rules(columns: &[(&str, &str, &[f64])]) -> (Vec<Issue>, Vec<Pair>, Vec<Pair>) {
+/// Returns the issues, the orders kept in every row (as told), and every order found, kept or broken, unreduced.
+pub fn find_orders(columns: &[(&str, &str, &[f64])]) -> (Vec<Issue>, Vec<Pair>, Vec<Pair>) {
     use rayon::prelude::*;
     let columns = &columns[..columns.len().min(60)];
     let mut pairs: Vec<(usize, usize)> = Vec::new();
@@ -36,7 +36,7 @@ pub fn order_rules(columns: &[(&str, &str, &[f64])]) -> (Vec<Issue>, Vec<Pair>, 
             if s.is_empty() { (f64::NAN, f64::NAN) } else { (quantile(&s, 0.1), quantile(&s, 0.9)) }
         })
         .collect();
-    // Each rule found: (lower column, upper column, rows breaking it, rows compared).
+    // Each order found: (lower column, upper column, rows breaking it, rows compared).
     let found: Vec<(usize, usize, Vec<usize>, usize)> = pairs
         .par_iter()
         .filter_map(|&(a, b)| {
@@ -78,9 +78,9 @@ pub fn order_rules(columns: &[(&str, &str, &[f64])]) -> (Vec<Issue>, Vec<Pair>, 
             Some((lo, hi, rows, both))
         })
         .collect();
-    let found: Vec<Rule> = found
+    let found: Vec<Order> = found
         .into_iter()
-        .map(|(lo, hi, rows, both)| Rule { lower: columns[lo].0.to_string(), upper: columns[hi].0.to_string(), broken: rows.len(), rows, compared: both })
+        .map(|(lo, hi, rows, both)| Order { lower: columns[lo].0.to_string(), upper: columns[hi].0.to_string(), broken: rows.len(), rows, compared: both })
         .collect();
     let all = found.iter().map(|r| (r.lower.clone(), r.upper.clone())).collect();
     let (issues, held) = tell_orders(found);
@@ -89,7 +89,7 @@ pub fn order_rules(columns: &[(&str, &str, &[f64])]) -> (Vec<Issue>, Vec<Pair>, 
 
 /// An order between two columns, over the rows compared: those breaking it (all, or the first many).
 #[derive(Clone, Debug, Default)]
-pub struct Rule {
+pub struct Order {
     pub lower: String,
     pub upper: String,
     pub compared: usize,
@@ -98,20 +98,20 @@ pub struct Rule {
 }
 
 /// Orders found in nearly every row, in words: those broken in a few rows as
-/// issues (rules broken in mostly the same rows told as one), those kept in
-/// every row as what was found to hold. Rules given by two others are left out.
-pub fn tell_orders(found: Vec<Rule>) -> (Vec<Issue>, Vec<(String, String)>) {
-    let pair = |r: &Rule| (r.lower.clone(), r.upper.clone());
+/// issues (orders broken in mostly the same rows told as one), those kept in
+/// every row as what was found to hold. Orders given by two others are left out.
+pub fn tell_orders(found: Vec<Order>) -> (Vec<Issue>, Vec<(String, String)>) {
+    let pair = |r: &Order| (r.lower.clone(), r.upper.clone());
     let all: HashSet<(String, String)> = found.iter().map(pair).collect();
-    let (held, found): (Vec<Rule>, Vec<Rule>) = found.into_iter().partition(|r| r.broken == 0);
+    let (held, found): (Vec<Order>, Vec<Order>) = found.into_iter().partition(|r| r.broken == 0);
     let kept: HashSet<(String, String)> = held.iter().map(pair).collect();
-    let given = |edges: &HashSet<(String, String)>, r: &Rule| edges.iter().any(|(a, b)| *a == r.lower && edges.contains(&(b.clone(), r.upper.clone())));
+    let given = |edges: &HashSet<(String, String)>, r: &Order| edges.iter().any(|(a, b)| *a == r.lower && edges.contains(&(b.clone(), r.upper.clone())));
     let held: Vec<(String, String)> = held.iter().filter(|r| !given(&kept, r)).map(pair).collect();
-    // A broken rule is left unnamed only where a rule giving it is broken too, and so told: one
+    // A broken order is left unnamed only where a order giving it is broken too, and so told: one
     // given by two kept in every row (where the middle value is missing) is told itself.
     let rows_of: HashMap<(String, String), HashSet<usize>> = found.iter().map(|r| (pair(r), r.rows.iter().copied().collect())).collect();
     let none = HashSet::new();
-    let told_by_others = |r: &Rule| {
+    let told_by_others = |r: &Order| {
         all.iter().any(|(a, b)| {
             let (first, second) = ((a.clone(), b.clone()), (b.clone(), r.upper.clone()));
             *a == r.lower
@@ -120,9 +120,9 @@ pub fn tell_orders(found: Vec<Rule>) -> (Vec<Issue>, Vec<(String, String)>) {
                 && r.rows.iter().all(|x| rows_of.get(&first).unwrap_or(&none).contains(x) || rows_of.get(&second).unwrap_or(&none).contains(x))
         })
     };
-    let found: Vec<Rule> = found.into_iter().filter(|r| !told_by_others(r)).collect();
-    // Rules broken in mostly the same rows are one issue (low ≤ open, low ≤ close: one bad low).
-    let mut groups: Vec<(Vec<Rule>, HashSet<usize>)> = Vec::new();
+    let found: Vec<Order> = found.into_iter().filter(|r| !told_by_others(r)).collect();
+    // Orders broken in mostly the same rows are one issue (low ≤ open, low ≤ close: one bad low).
+    let mut groups: Vec<(Vec<Order>, HashSet<usize>)> = Vec::new();
     for r in found {
         let set: HashSet<usize> = r.rows.iter().copied().collect();
         let near = groups.iter_mut().find(|g| g.1.intersection(&set).count() * 2 >= g.1.len().min(set.len()));
@@ -136,18 +136,18 @@ pub fn tell_orders(found: Vec<Rule>) -> (Vec<Issue>, Vec<(String, String)>) {
     }
     let issues = groups
         .into_iter()
-        .map(|(rules, set)| {
+        .map(|(orders, set)| {
             let mut rows: Vec<usize> = set.iter().copied().collect();
             rows.sort_unstable();
-            // Rows kept only up to a limit: then the most any rule has broken.
-            let count = rows.len().max(rules.iter().map(|r| r.broken).max().unwrap_or(0));
-            let compared = rules.iter().map(|r| r.compared).max().unwrap_or(0);
+            // Rows kept only up to a limit: then the most any order has broken.
+            let count = rows.len().max(orders.iter().map(|r| r.broken).max().unwrap_or(0));
+            let compared = orders.iter().map(|r| r.compared).max().unwrap_or(0);
             rows.truncate(5);
-            let names: Vec<Value> = rules.iter().map(|r| json!([r.lower, r.upper])).collect();
-            let condition = rules.iter().map(|r| format!("{} > {}", q(&r.lower), q(&r.upper))).collect::<Vec<_>>().join(" OR ");
-            // A likely error only where the rule held over many rows: on few, an exception may be the data's own.
+            let names: Vec<Value> = orders.iter().map(|r| json!([r.lower, r.upper])).collect();
+            let condition = orders.iter().map(|r| format!("{} > {}", q(&r.lower), q(&r.upper))).collect::<Vec<_>>().join(" OR ");
+            // A likely error only where the order held over many rows: on few, an exception may be the data's own.
             let weight = if compared >= 10_000 && count * 1000 <= compared { 3 } else { 2 };
-            Issue::new("order", weight, Some(&rules[0].lower), count, rows, json!({ "rules": names, "compared": compared })).when(condition)
+            Issue::new("order", weight, Some(&orders[0].lower), count, rows, json!({ "orders": names, "compared": compared })).when(condition)
         })
         .collect();
     (issues, held)

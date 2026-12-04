@@ -282,8 +282,8 @@ export function fineText(s: State, say: Say): string | null {
   const whole = s.whole?.phase === "done";
   if (!kinds.has("identical") && a.checked.length > 1 && !whole) out.push(say.fine.noDuplicateColumns);
   // Orders found to hold between columns: what the file keeps without being told.
-  const rules = a.rules ?? [];
-  if (rules.length) out.push(say.fine.orders(rulesText(rules, say), s.rows < s.total && !whole));
+  const orders = a.orders ?? [];
+  if (orders.length) out.push(say.fine.orders(ordersText(orders, say), s.rows < s.total && !whole));
   // Read in blocks from a large file: said of the rows read, not of the file.
   return out.length ? say.fine.lead(out, s.rows < s.total && !whole) : null;
 }
@@ -291,14 +291,14 @@ export function fineText(s: State, say: Say): string | null {
 /**
  * Orders between columns in words. Where they make layers, each column of one
  * below each of the next (low below open and close, both below high), as one
- * chain: "low ≤ open / close ≤ high"; else each rule, the first few.
+ * chain: "low ≤ open / close ≤ high"; else each order, the first few.
  */
-export function rulesText(rules: [string, string][], say: Say): string {
-  const nodes = [...new Set(rules.flat())];
+export function ordersText(orders: [string, string][], say: Say): string {
+  const nodes = [...new Set(orders.flat())];
   const level = new Map<string, number>();
   const at = (x: string, seen = 0): number => {
     if (level.has(x)) return level.get(x)!;
-    const below = rules.filter(([, b]) => b === x).map(([a]) => a);
+    const below = orders.filter(([, b]) => b === x).map(([a]) => a);
     const k = seen > nodes.length ? 0 : below.length ? 1 + Math.max(...below.map((b) => at(b, seen + 1))) : 0;
     level.set(x, k);
     return k;
@@ -306,15 +306,15 @@ export function rulesText(rules: [string, string][], say: Say): string {
   nodes.forEach((x) => at(x));
   const layers: string[][] = [];
   for (const x of nodes) (layers[level.get(x)!] ??= []).push(x);
-  const has = (a: string, b: string) => rules.some(([x, y]) => x === a && y === b);
+  const has = (a: string, b: string) => orders.some(([x, y]) => x === a && y === b);
   const full =
     layers.length > 1 &&
     layers.every((l) => l?.length) &&
-    rules.length === layers.slice(1).reduce((k, l, i) => k + l.length * layers[i].length, 0) &&
+    orders.length === layers.slice(1).reduce((k, l, i) => k + l.length * layers[i].length, 0) &&
     layers.slice(1).every((l, i) => l.every((b) => layers[i].every((a) => has(a, b))));
-  if (full && (layers.length > 2 || rules.length === 1)) return layers.map((l) => l.map(vn).join(" / ")).join(" ≤ ");
-  const shown = rules.slice(0, 3).map(([a, b]) => say.rule(vn(a), vn(b)));
-  return shown.join(", ") + (rules.length > 3 ? ` … (+${rules.length - 3})` : "");
+  if (full && (layers.length > 2 || orders.length === 1)) return layers.map((l) => l.map(vn).join(" / ")).join(" ≤ ");
+  const shown = orders.slice(0, 3).map(([a, b]) => say.orderOf(vn(a), vn(b)));
+  return shown.join(", ") + (orders.length > 3 ? ` … (+${orders.length - 3})` : "");
 }
 
 /** What could not be checked, and why: said, so a short list is not taken for a full one. */
@@ -443,7 +443,7 @@ export function issueText(i: Issue, say: Say, s: State, locale: string): string 
     case "repeated-rows":
       return say.repeatedRows(n(i.count), n(p.sets)) + (p.events ? ` ${say.copiesAtOneMoment}` : "");
     case "order":
-      return say.order(n(i.count), rulesText(p.rules as [string, string][], say), n(p.compared));
+      return say.order(n(i.count), ordersText(p.orders as [string, string][], say), n(p.compared));
     case "carried-forward":
       return say.carriedForward(n(i.count), col, n(p.least), n(p.runs), n(p.longest), g && p.series ? n(p.series) : null, g, freq ?? "regular");
     case "zeros-lost": {

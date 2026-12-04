@@ -111,9 +111,9 @@ export function shownIssues(s: State): Examined["issues"] {
 
 /** An issue as the same issue on a later check: what kind, where, and why. */
 export function issueKey(i: { kind: string; column?: string | null; p: unknown }): string {
-  const p = i.p as { reason?: string; columns?: string[]; value?: number; rules?: [string, string][] };
-  // Orders broken are told apart by their rules: two can start from the same column.
-  const cols = p.rules ? p.rules.map(([a, b]) => `${a}<=${b}`) : (p.columns ?? [i.column ?? ""]);
+  const p = i.p as { reason?: string; columns?: string[]; value?: number; orders?: [string, string][] };
+  // Orders broken are told apart by their orders: two can start from the same column.
+  const cols = p.orders ? p.orders.map(([a, b]) => `${a}<=${b}`) : (p.columns ?? [i.column ?? ""]);
   return [i.kind, cols.join("+"), p.reason ?? "", p.value ?? ""].join("|");
 }
 

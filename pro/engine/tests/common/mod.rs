@@ -49,7 +49,7 @@ pub fn streamed(d: &Data, s: &Settings, chunk: usize, threads: usize, most_rows:
     let plan = plan_of(d);
     let whole = examine_all(d, &plan, s);
     let pool = Arc::new(rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap());
-    let mut st = Stream::new(plan.clone(), s.clone(), calibrate_from(d, &plan, s, Some(whole.calib.clone())).with_rules(&whole), most_rows, threads * 2, Some(pool));
+    let mut st = Stream::new(plan.clone(), s.clone(), calibrate_from(d, &plan, s, Some(whole.calib.clone())).with_orders(&whole), most_rows, threads * 2, Some(pool));
     let mut a = 0;
     while a < d.rows {
         let b = (a + chunk).min(d.rows);

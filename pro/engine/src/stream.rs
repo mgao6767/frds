@@ -51,18 +51,18 @@ pub struct Calibration {
     /// Whether each entity's rows lie together in the file.
     pub contiguous: bool,
     /// Orders between columns the sample found in nearly every row (lower, upper): counted over every row.
-    pub rules: Vec<(String, String)>,
+    pub orders: Vec<(String, String)>,
 }
 
 impl Calibration {
     /// With every order the sample's check found, kept and broken, to count over every row.
-    pub fn with_rules(mut self, sample: &Examined) -> Calibration {
-        self.rules = sample.candidates.clone();
+    pub fn with_orders(mut self, sample: &Examined) -> Calibration {
+        self.orders = sample.candidates.clone();
         self
     }
 }
 
-/// Rows kept for each order broken, to tell rules broken in the same rows together.
+/// Rows kept for each order broken, to tell orders broken in the same rows together.
 const ORDER_ROWS: usize = 10_000;
 
 /// Issues the whole file cannot give in one pass: taken from the sample, and marked so.
@@ -140,7 +140,7 @@ pub fn calibrate_from(d: &Data, plan: &Plan, s: &Settings, settled: Option<Vec<(
             contiguous = runs as f64 <= distinct.len() as f64 * 1.01 + 8.0;
         }
     }
-    Calibration { cells, codes, continuous, contiguous, rules: vec![] }
+    Calibration { cells, codes, continuous, contiguous, orders: vec![] }
 }
 
 /// How often each value occurs, with the first rows holding it; given up past `most` values.
@@ -391,7 +391,7 @@ struct Part {
     /// Where each series' rows are together: how each measure stays put from period to period.
     held: IndexMap<String, crate::checks::Held>,
     /// Each order the sample found, over these rows: in the calibration's order.
-    orders: Vec<crate::checks::Rule>,
+    orders: Vec<crate::checks::Order>,
     /// Rows whose time runs back from the row before, in the same series; the first few.
     backwards: usize,
     back_rows: Vec<usize>,
@@ -952,10 +952,10 @@ fn take(sh: &Shared, mut b: Batch) -> Part {
     let col = |name: &str| b.columns.iter().find(|c| c.name == name).and_then(|c| c.numbers());
     part.orders = sh
         .cal
-        .rules
+        .orders
         .iter()
         .map(|(lo, hi)| {
-            let mut r = crate::checks::Rule { lower: lo.clone(), upper: hi.clone(), ..Default::default() };
+            let mut r = crate::checks::Order { lower: lo.clone(), upper: hi.clone(), ..Default::default() };
             if let (Some(l), Some(h)) = (col(lo), col(hi)) {
                 for (i, (&x, &y)) in l.iter().zip(h).enumerate() {
                     if x.is_finite() && y.is_finite() {
@@ -1304,8 +1304,8 @@ impl Stream {
             }
         }
         // Orders between columns, over every row: those still kept in nearly every row.
-        let rules = (!sh.cal.rules.is_empty()).then(|| {
-            let kept: Vec<crate::checks::Rule> = self.total.orders.iter().filter(|r| r.compared >= 200 && r.broken as f64 <= r.compared as f64 * 0.005).cloned().collect();
+        let orders = (!sh.cal.orders.is_empty()).then(|| {
+            let kept: Vec<crate::checks::Order> = self.total.orders.iter().filter(|r| r.compared >= 200 && r.broken as f64 <= r.compared as f64 * 0.005).cloned().collect();
             let (found, held) = crate::checks::tell_orders(kept);
             issues.extend(found);
             held
@@ -1337,7 +1337,7 @@ impl Stream {
             i
         };
         for i in &sample.issues {
-            let held_here = (i.kind == "carried-forward" && !self.total.held.is_empty()) || (i.kind == "order" && rules.is_some()) || (i.kind == "mixed-frequencies" && steps_here);
+            let held_here = (i.kind == "carried-forward" && !self.total.held.is_empty()) || (i.kind == "order" && orders.is_some()) || (i.kind == "mixed-frequencies" && steps_here);
             if (FROM_SAMPLE.contains(&i.kind) && !held_here) || (i.kind == "values" && i.reason() == Some("pair")) {
                 issues.push(from_sample(i));
             }
@@ -1424,7 +1424,7 @@ impl Stream {
         for i in out.issues.iter_mut().filter(|i| i.kind == "rows") {
             i.p.insert("scope".into(), Value::String("sample".into()));
         }
-        out.rules = rules.unwrap_or_else(|| sample.rules.clone());
+        out.orders = orders.unwrap_or_else(|| sample.orders.clone());
         out
     }
 }

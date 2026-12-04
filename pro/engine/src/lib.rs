@@ -6,7 +6,7 @@
 //! read a file of any size once, on all of a computer's processors.
 
 // Kept as the checks were first written, so the two engines can be read side
-// by side: `!(x > cut)` skips NaN on purpose, rules stay one branch each, and
+// by side: `!(x > cut)` skips NaN on purpose, orders stay one branch each, and
 // loops index several arrays at once.
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::needless_range_loop, clippy::if_same_then_else, clippy::unnecessary_sort_by, clippy::too_many_arguments)]
 

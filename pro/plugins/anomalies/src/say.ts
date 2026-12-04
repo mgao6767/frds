@@ -52,7 +52,7 @@ export interface Say {
   mostlyMissing(column: string, share: string): string;
   thinPeriods(list: string, entity: string, freq: Frequency): string;
   rowsOf(period: string, rows: string, of: string): string;
-  fine: { lead(items: string[], sampled: boolean): string; oneRowPer(key: string): string; noCopies: string; noCodes: string; onScale: string; textConsistent: string; datesInRange: string; noDuplicateColumns: string; orders(rules: string, read: boolean): string };
+  fine: { lead(items: string[], sampled: boolean): string; oneRowPer(key: string): string; noCopies: string; noCodes: string; onScale: string; textConsistent: string; datesInRange: string; noDuplicateColumns: string; orders(orders: string, read: boolean): string };
   gaps(entities: string, of: string, entity: string, count: string, freq: Frequency): string;
   levelShift(column: string, from: string, ratio: string, units: boolean): string;
   valuesSign(count: string, column: string): string;
@@ -71,9 +71,9 @@ export interface Say {
   /** After copies among rows at irregular times, where many rows share a moment. */
   copiesAtOneMoment: string;
   /** Rows breaking an order between columns that holds in every other row. */
-  order(count: string, rules: string, compared: string): string;
-  /** A rule between columns, lower then upper. */
-  rule(lower: string, upper: string): string;
+  order(count: string, orders: string, compared: string): string;
+  /** A order between columns, lower then upper. */
+  orderOf(lower: string, upper: string): string;
   carriedForward(count: string, column: string, least: string, runs: string, longest: string, series: string | null, entity: string | null, freq: Frequency): string;
   zerosLost(codes: string, column: string, length: string, examples: string, both: string | null): string;
   /** A code, and what it would be with its zeros. */
@@ -232,8 +232,8 @@ const en: Say = {
   keyShared: (sh, key) => `${sh} of rows share their ${key} with another row: is a column missing from the key?`,
   repeatedRows: (rows, sets) => `${rows} rows are exact copies of another (${sets} set${s(sets)}).`,
   copiesAtOneMoment: "Many rows here share their moment, so some alike may be real, such as several fills of one order.",
-  order: (c, rules, of) => `${c} row${s(c)} break${c === "1" ? "s" : ""} ${rules}, which holds in every other of the ${of} rows with both values: swapped or mistyped?`,
-  rule: (lo, hi) => `${lo} ≤ ${hi}`,
+  order: (c, orders, of) => `${c} row${s(c)} break${c === "1" ? "s" : ""} ${orders}, which holds in every other of the ${of} rows with both values: swapped or mistyped?`,
+  orderOf: (lo, hi) => `${lo} ≤ ${hi}`,
   carriedForward: (c, col, least, runs, longest, ser, ent, f) => {
     const per = freqEn[f][1];
     const one = per.replace(/s$/, "");
@@ -429,8 +429,8 @@ const zh: Say = {
   keyShared: (sh, key) => `${sh} 的行与其他行有相同的 ${key}：键是否缺少某一列？`,
   repeatedRows: (rows, sets) => `${rows} 行与其他行完全相同（${sets} 组）。`,
   copiesAtOneMoment: "这里许多行发生在同一时刻，因此部分相同的行可能是真实的，例如同一订单的多笔成交。",
-  order: (c, rules, of) => `${c} 行违反了 ${rules}，而在其余两值都有的 ${of} 行中这一关系都成立：是否两值颠倒或录入有误？`,
-  rule: (lo, hi) => `${lo} ≤ ${hi}`,
+  order: (c, orders, of) => `${c} 行违反了 ${orders}，而在其余两值都有的 ${of} 行中这一关系都成立：是否两值颠倒或录入有误？`,
+  orderOf: (lo, hi) => `${lo} ≤ ${hi}`,
   carriedForward: (c, col, least, runs, longest, ser, ent, f) => {
     const per = freqZh[f][1];
     const one = per.replace(/^个/, "");
