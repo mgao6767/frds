@@ -1,0 +1,231 @@
+"""End-to-end checks of Literature (frds Pro): a folder marked as literature
+from its menu, its PDFs (and those in a folder inside it) read in the
+background, the page's list, a paper's findings with the page they come
+from, a finding marked wrong, the grid, the line under a paper's title and
+the tab beside a dataset; on made-up papers in a folder of their own.
+
+    python -X utf8 e2e/literature_test.py <frds.exe> <scratch-folder>
+
+Screenshots go to $FRDS_E2E_SHOTS when it is set.
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from driver import App  # noqa: E402
+from shell_test import active_tab, invoke, tab_titles, tree_click  # noqa: E402
+from compare_test import choose, expand, right_click  # noqa: E402
+
+PAGE = "document.querySelector('.tab-body:not([hidden]) .lit')"
+
+
+def pdf(path, title, author, lines):
+    """A one-page PDF of (size, bold, text) lines, top to bottom, with a title and author in its Info."""
+    def esc(s):
+        return s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    y, ops = 760, []
+    for size, bold, text in lines:
+        y -= size + 8 if bold else size + 4
+        ops.append(f"BT /{'F2' if bold else 'F1'} {size} Tf 1 0 0 1 72 {y} Tm ({esc(text)}) Tj ET")
+    content = "\n".join(ops).encode("latin-1")
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
+        b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
+        f"<< /Title ({esc(title)}) /Author ({esc(author)}) >>".encode("latin-1"),
+    ]
+    out, offsets = bytearray(b"%PDF-1.4\n"), []
+    for i, o in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R /Info %d 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, len(objs), xref)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(out)
+
+
+def body(text):
+    return [(10, False, t) for t in text]
+
+
+def make_project(root):
+    shutil.rmtree(root, ignore_errors=True)
+    pdf(
+        os.path.join(root, "papers", "cash_holdings.pdf"),
+        "Cash Holdings and Credit Supply",
+        "Jane Smith; Wei Zhang",
+        [(16, True, "Cash Holdings and Credit Supply"), (10, False, "Jane Smith and Wei Zhang")]
+        + body(["Abstract. We study how firms hold cash when banks lend less, using U.S. firms over three decades."])
+        + [(12, True, "1. Introduction")]
+        + body(["Firms hold cash to insure against shocks to the supply of credit from their banks.", "Prior work uses quoted prices from TAQ to study liquidity, which we do not."])
+        + [(12, True, "2. Data and Sample")]
+        + body([
+            "We obtain stock returns from CRSP and accounting data from Compustat.",
+            "Our sample period is from 1990 to 2015 and includes 45,210 firm-year observations.",
+            "We exclude financial firms with SIC codes between 6000 and 6999 and utilities.",
+            "Cash is CHE divided by AT, both from Compustat.",
+        ])
+        + [(12, True, "3. Results")]
+        + body(["Cash holdings rise when credit supply falls, more so for small firms without bond ratings."]),
+    )
+    pdf(
+        os.path.join(root, "papers", "older", "analyst_forecasts.pdf"),
+        "Analyst Forecasts and Disclosure",
+        "Li Chen",
+        [(16, True, "Analyst Forecasts and Disclosure"), (10, False, "Li Chen")]
+        + [(12, True, "1. Introduction")]
+        + body(["Analysts revise their forecasts after firms disclose more about their plans for investment."])
+        + [(12, True, "2. Data")]
+        + body([
+            "We collect analyst forecasts from I/B/E/S and stock returns from CRSP.",
+            "The sample covers 2001 to 2019 and consists of 18,300 firm-quarter observations.",
+        ]),
+    )
+    pdf(
+        os.path.join(root, "papers", "theory.pdf"),
+        "A Model of Precautionary Saving by Firms",
+        "Ana Lopez",
+        [(16, True, "A Model of Precautionary Saving by Firms"), (10, False, "Ana Lopez")]
+        + [(12, True, "1. Introduction")]
+        + body(["We build a model in which a firm saves cash because its future access to credit is uncertain.", "The model predicts that saving rises with the variance of credit supply shocks to the firm."]),
+    )
+    os.makedirs(os.path.join(root, "data"), exist_ok=True)
+    with open(os.path.join(root, "data", "crsp_msf.csv"), "w", encoding="utf-8") as f:
+        f.write("permno,date,ret\n10001,2001-01-31,0.01\n10002,2001-01-31,-0.02\n")
+
+
+def papers(app):
+    return invoke(app, "pro_literature_papers") or {}
+
+
+def main(exe, scratch):
+    root = os.path.join(scratch, "literature-project")
+    data = os.path.join(scratch, "literature-data")
+    shutil.rmtree(data, ignore_errors=True)
+    make_project(root)
+    keys = os.path.join(scratch, "literature-keys")
+    shutil.rmtree(keys, ignore_errors=True)
+    os.makedirs(keys)
+    tool = os.path.join(HERE, "..", "scripts", "pro-licence.mjs")
+    node = lambda *a: subprocess.run(["node", tool, *a], capture_output=True, text=True, check=True).stdout.strip()
+    pem = os.path.join(keys, "test.pem")
+    node("keygen", pem)
+    public = "".join(b[2:] for b in re.findall(r"0x[0-9a-f]{2}", node("public", pem)))
+    key = node("issue", pem, "--name", "E2E Test", "--id", "T-1")
+    shots = os.environ.get("FRDS_E2E_SHOTS")
+
+    app = App(exe, args=[root], data_dir=data, env={"FRDS_LICENCE_TEST_KEY": public})
+    c = app.check
+    ready = "/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')"
+    try:
+        app.wait(ready, 60)
+        items = right_click(app, "papers")
+        c("without a licence, a folder is not offered as literature", not any("literature" in i for i in items))
+        app.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
+        invoke(app, "set_licence", {"key": key})
+        app.js("location.reload()")
+        app.wait(ready, 60)
+
+        items = right_click(app, "papers")
+        c("with one, a folder's menu offers Use as literature folder", "Use as literature folder" in items)
+        choose(app, "Use as literature folder")
+        badge = "[...document.querySelectorAll('.tree-row')].find(r => r.querySelector('.tree-name')?.textContent === 'papers')?.querySelector('.role-badge')"
+        c("the folder is marked in the side bar", app.wait(f"!!{badge}", 10))
+        expand(app, "papers")
+        c("and a folder inside it, faintly", app.wait("!![...document.querySelectorAll('.tree-row')].find(r => r.querySelector('.tree-name')?.textContent === 'older')?.querySelector('.role-badge.inherited')", 10))
+
+        # Read in the background.
+        done = False
+        for _ in range(60):
+            p = papers(app)
+            if p.get("papers") and not any(x["pending"] for x in p["papers"]):
+                done = True
+                break
+            app.wait("false", 0.5)
+        c("all three papers are read, the one in the folder inside it too", done and len(p["papers"]) == 3)
+        by = {os.path.basename(x["path"]): x for x in p.get("papers", [])}
+        cash = by.get("cash_holdings.pdf", {})
+        used = {d["id"] for d in cash.get("databases", []) if d["use"] == "used"}
+        c("a paper's databases are found: CRSP and Compustat used", {"crsp", "compustat"} <= used)
+        c("a database named only in passing (TAQ, in the introduction) is not counted as used", "taq" not in used)
+        c("its sample period is found", cash.get("period") == [1990, 2015])
+        c("its title comes from the PDF", cash.get("title") == "Cash Holdings and Credit Supply")
+        older = by.get("analyst_forecasts.pdf", {})
+        c("the other paper uses I/B/E/S, 2001 to 2019", "ibes" in {d["id"] for d in older.get("databases", [])} and older.get("period") == [2001, 2019])
+        c("the theory paper uses no database", not [d for d in by.get("theory.pdf", {}).get("databases", []) if d["use"] == "used"])
+
+        # The page, from the toolbar.
+        app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
+        c("Literature has a page of its own, listing the papers", app.wait(f"{PAGE}?.querySelectorAll('.lit-card').length === 3", 20))
+        app.js(f"[...{PAGE}.querySelectorAll('.lit-card')].find(b => /Cash Holdings/.test(b.innerText)).click()")
+        c("a paper's findings are shown with the sentences they come from", app.wait(f"/Data used/i.test({PAGE}?.querySelector('.lit-detail')?.innerText || '') && !!{PAGE}.querySelector('.lit-quote')", 20))
+        txt = app.js(f"{PAGE}.querySelector('.lit-detail').innerText")
+        c("with the sample period, its size and the filters", "1990–2015" in txt and "Financial firms excluded" in txt and "45,210 firm-year observations" in txt and "45210" not in txt)
+        c("the tab is named for the paper", active_tab(app) == "Literature: cash_holdings.pdf")
+        if shots:
+            app.screenshot(os.path.join(shots, "literature-page.png"))
+
+        # Narrowed to papers using a database.
+        app.js(f"[...{PAGE}.querySelectorAll('.lit-filters .lit-chip')].find(b => /^I\\/B\\/E\\/S/.test(b.innerText)).click()")
+        c("a database's chip narrows the list to papers using it", app.wait(f"{PAGE}.querySelectorAll('.lit-card').length === 1", 5))
+        app.js(f"[...{PAGE}.querySelectorAll('.lit-filters .lit-button')][0].click()")
+
+        # Marked wrong: left out of the list, and kept.
+        app.js(f"[...{PAGE}.querySelectorAll('.lit-finding')].find(f => f.querySelector('.lit-what')?.innerText === 'Compustat').querySelector('.lit-wrong').click()")
+        c("a finding marked wrong is struck out", app.wait(f"!![...{PAGE}.querySelectorAll('.lit-finding.wrong')].find(f => f.querySelector('.lit-what')?.innerText === 'Compustat')", 10))
+        cash = next((x for x in papers(app).get("papers", []) if x["path"].endswith("cash_holdings.pdf")), {})
+        c("and left out of the paper's databases", "compustat" not in {d["id"] for d in cash.get("databases", [])})
+
+        # The grid.
+        app.js(f"[...{PAGE}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Grid').click()")
+        c("the grid shows papers by databases", app.wait(f"{PAGE}?.querySelectorAll('.lit-grid tbody tr').length === 4 && {PAGE}.querySelectorAll('.lit-grid th.db').length >= 2", 10))
+        if shots:
+            app.screenshot(os.path.join(shots, "literature-grid.png"))
+        app.js(f"[...{PAGE}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Papers').click()")
+
+        # A sentence's page link opens the PDF there with it found.
+        app.wait(f"!!{PAGE}?.querySelector('.lit-quote .lit-link')", 10)
+        app.js(f"{PAGE}.querySelector('.lit-quote .lit-link').click()")
+        c("a finding's page link opens the PDF", app.wait("(document.querySelector('.tab.active .tab-title') || {}).innerText === 'cash_holdings.pdf'", 15))
+        c("at that page, with the sentence looked for", app.wait("(() => { const b = document.querySelector('.tab-body:not([hidden]) .frds-pdf-bar'); return !!b && b.querySelector('.page').value === '1' && /crsp/i.test(b.querySelector('.find').value); })()", 20))
+        c("and found, marked on the page", app.wait("!!document.querySelector('.tab-body:not([hidden]) .textLayer .highlight')", 15))
+        c("the paper's line shows the data it uses", app.wait("/Data:/.test(document.querySelector('.tab-body:not([hidden]) .lit-line')?.innerText || '') && !!document.querySelector('.tab-body:not([hidden]) .lit-line .lit-chip')", 15))
+        if shots:
+            app.screenshot(os.path.join(shots, "literature-paper.png"))
+
+        # A dataset: the database it comes from and the papers that use it.
+        expand(app, "data")
+        app.wait("[...document.querySelectorAll('.tree-row')].some(r => r.innerText.includes('crsp_msf.csv'))", 10)
+        tree_click(app, "crsp_msf.csv")
+        tab = "[...(document.querySelector('.tab-body:not([hidden])')?.querySelectorAll('.side-tabs button') || [])].find(b => b.innerText === 'Literature')"
+        c("a dataset has a Literature tab", app.wait(f"!!{tab}", 20))
+        app.js(f"{tab}.click()")
+        panel = "document.querySelector('.tab-body:not([hidden]) .lit-panel')"
+        c("which says it comes from CRSP and two papers use it", app.wait(f"/CRSP/.test({panel}?.innerText || '') && /2 of 3 papers/i.test({panel}?.innerText || '')", 20))
+        if shots:
+            app.screenshot(os.path.join(shots, "literature-dataset.png"))
+
+        # Taken off: the papers go.
+        # As the window names it (the scratch folder may be given by its short name).
+        invoke(app, "set_folder_role", {"path": papers(app)["folders"][0], "role": None})
+        c("a folder no longer literature takes its papers off", app.wait("false", 0.5) or not papers(app).get("papers"))
+    finally:
+        app.close()
+    print(f"{app.passes} passed, {len(app.failures)} failed")
+    return 1 if app.failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1], sys.argv[2]))

@@ -246,7 +246,7 @@ pub struct PaperRow {
     pub data_title: Option<String>,
 }
 
-/// Findings marked wrong are left out: databases (`db:<id>`), the period, the frequency, sizes (`size:<id>`),
+/// Findings marked wrong are left out: databases (`db:<id>`), the period, the frequency, sizes (`size:<label>`),
 /// filters (`filter:<id>`) and variables (`var:<database>:<mnemonic>`).
 pub fn without_wrong(mut f: Findings, wrong: &HashSet<String>) -> Findings {
     f.databases.retain(|d| !wrong.contains(&format!("db:{}", d.id)));
@@ -256,7 +256,7 @@ pub fn without_wrong(mut f: Findings, wrong: &HashSet<String>) -> Findings {
     if wrong.contains("frequency") {
         f.frequency = None;
     }
-    f.sizes.retain(|s| !wrong.contains(&format!("size:{}", s.id)));
+    f.sizes.retain(|s| !wrong.contains(&format!("size:{}", s.label)));
     f.filters.retain(|s| !wrong.contains(&format!("filter:{}", s.id)));
     f.variables.retain(|v| !wrong.contains(&format!("var:{}:{}", v.database, v.mnemonic)));
     f
@@ -282,10 +282,8 @@ pub fn row(pdf: &Pdf, read: Option<&Read>, stale: bool, wrong: &HashSet<String>)
             .unwrap_or_default(),
         period: findings.as_ref().and_then(|f| f.period.as_ref()).map(|p| (p.from, p.to)),
         frequency: findings.as_ref().and_then(|f| f.frequency.as_ref()).map(|v| v.label.clone()),
-        size: findings.as_ref().and_then(|f| f.sizes.first()).map(|v| match &v.value {
-            Some(n) => format!("{n} {}", v.label),
-            None => v.label.clone(),
-        }),
+        // A size's label says it whole ("45,210 firm-year observations"); its value is the number alone.
+        size: findings.as_ref().and_then(|f| f.sizes.first()).map(|v| v.label.clone()),
         confidence: findings.as_ref().map(|f| f.confidence),
         data_title: findings.as_ref().and_then(|f| f.data_title.clone()),
     }

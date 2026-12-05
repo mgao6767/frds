@@ -273,7 +273,7 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
     const sample: HTMLElement[] = [];
     if (f.period) sample.push(finding("period", [h("span", { class: "lit-muted" }, w.period), h("span", { class: "lit-what" }, periodText([f.period.from, f.period.to]))], [f.period.evidence]));
     if (f.frequency) sample.push(finding("frequency", [h("span", { class: "lit-muted" }, w.frequency), h("span", { class: "lit-what" }, f.frequency.label)], [f.frequency.evidence]));
-    for (const s of f.sizes) sample.push(finding(`size:${s.id}`, [h("span", { class: "lit-muted" }, w.size), h("span", { class: "lit-what" }, s.value ? `${s.value} ${s.label}` : s.label)], [s.evidence]));
+    for (const s of f.sizes) sample.push(finding(`size:${s.label}`, [h("span", { class: "lit-muted" }, w.size), h("span", { class: "lit-what" }, s.label)], [s.evidence]));
     if (sample.length) parts.push(h("h3", null, w.sample), h("div", null, sample));
     if (f.filters.length)
       parts.push(

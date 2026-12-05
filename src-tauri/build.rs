@@ -20,6 +20,7 @@ fn main() {
     // otherwise reruns it only for files it saw last time, so a plugin added
     // since (a new folder) would be missing from target/<profile>/plugins.
     println!("cargo:rerun-if-changed=plugins");
+    println!("cargo:rerun-if-changed=pdfium");
     tauri_build::build();
     // tauri_build copies them three folders up from OUT_DIR, which is
     // target/<profile> only in Cargo's older layout; in the newer one
@@ -35,6 +36,10 @@ fn main() {
         let to = profile.join("plugins");
         let _ = std::fs::remove_dir_all(&to);
         copy_dir(&root.join("plugins"), &to).expect("copying the plugins beside the app");
+        // PDFium (frds Pro's Literature), fetched by scripts/fetch-pdfium.mjs, likewise.
+        if root.join("pdfium").is_dir() {
+            copy_dir(&root.join("pdfium"), &profile.join("pdfium")).expect("copying PDFium beside the app");
+        }
     }
 }
 
