@@ -243,7 +243,19 @@ pub(super) fn single_query(sql: &str) -> Result<String> {
     if sql.is_empty() {
         return Err(Error::Other(t!("error.query.empty")));
     }
-    let first = sql.trim_start_matches('(').split_whitespace().next().unwrap_or("").to_ascii_uppercase();
+    // Comments before the query, such as a line saying what it checks, are skipped.
+    let mut rest = sql;
+    loop {
+        rest = rest.trim_start();
+        if let Some(after) = rest.strip_prefix("--") {
+            rest = after.split_once('\n').map_or("", |(_, r)| r);
+        } else if let Some(after) = rest.strip_prefix("/*") {
+            rest = after.split_once("*/").map_or("", |(_, r)| r);
+        } else {
+            break;
+        }
+    }
+    let first = rest.trim_start_matches('(').split_whitespace().next().unwrap_or("").to_ascii_uppercase();
     if !matches!(first.as_str(), "SELECT" | "WITH" | "FROM" | "VALUES" | "PIVOT" | "UNPIVOT" | "TABLE") {
         return Err(Error::Other(t!("error.query.readOnly")));
     }

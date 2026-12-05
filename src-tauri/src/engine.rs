@@ -1949,6 +1949,18 @@ mod tests {
     }
 
     #[test]
+    fn a_query_may_start_with_comments_but_still_only_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        assert_eq!(count(&e, dir.path(), "-- how many?\n/* a note */ SELECT 42"), 42);
+        let out = dir.path().join("x.csv");
+        let write = format!("-- harmless\nCOPY (SELECT 1) TO '{}'", out.display());
+        assert!(e.query(dir.path(), &[], &write).is_err());
+        assert!(e.query(dir.path(), &[], "-- only a comment").is_err());
+        assert!(!out.exists());
+    }
+
+    #[test]
     fn a_query_names_a_stata_file_twice() {
         let dir = tempfile::tempdir().unwrap();
         let e = engine();

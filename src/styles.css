@@ -1650,8 +1650,17 @@ button.primary.small {
 .lineage-node .node-name.stale {
   cursor: help;
 }
-.io-item.stale .io-line {
+/* Why a file may be out of date: on its own line, under the name, as long as it needs. */
+.schema .io-item.file-row.stale,
+.io-item.file-row.stale {
+  flex-wrap: wrap;
+}
+.schema .io-item.file-row.stale > .io-line,
+.io-item.file-row.stale > .io-line {
+  flex: 1 0 100%;
   white-space: normal;
+  overflow: visible;
+  margin-left: 22px;
 }
 
 /* The replication manifest (ManifestView). */
