@@ -110,6 +110,85 @@ pub fn read_pdf(pdfium: &Pdfium, bytes: &[u8], most_pages: u32) -> Result<Pages,
     Ok(out)
 }
 
+/// The same as [`read_pdf`], with pdf-inspector (pure Rust, on lopdf) reading the PDF instead of PDFium: its
+/// positioned text runs are split into characters spread across each run's width, then read into lines as
+/// PDFium's are. For comparing the two readers (the `inspector` feature).
+#[cfg(feature = "inspector")]
+pub fn read_inspector(bytes: &[u8], most_pages: u32) -> Result<Pages, String> {
+    let mut opts = pdf_inspector::PositionOptions::default();
+    // A heavy font counts as bold, as PDFium's weight does.
+    opts.bold_from_weight = std::env::var("FRDS_LIT_WEIGHT_BOLD").map_or(true, |v| v != "0");
+    // Only the pages read (pdf-inspector counts from 1).
+    let only: std::collections::HashSet<u32> = (1..=most_pages).collect();
+    let items = pdf_inspector::extract_text_with_positions_mem_with_options(bytes, Some(&only), opts).map_err(|e| format!("not a PDF frds can read: {e}"))?;
+    let pages = items.iter().map(|i| i.page).max().unwrap_or(0).min(most_pages);
+    let mut lines = Vec::new();
+    let mut letters = 0usize;
+    let mut heights = Vec::new();
+    for page in 1..=pages {
+        let on: Vec<&pdf_inspector::TextItem> = items.iter().filter(|i| i.page == page).collect();
+        // The page's size is not given; its text's extent stands in (columns are found from its middle).
+        let width = on.iter().map(|i| i.x + i.width).fold(0.0f32, f32::max).max(612.0);
+        let height = on.iter().map(|i| i.y + i.height).fold(0.0f32, f32::max).max(792.0);
+        heights.push(height);
+        let mut chars = Vec::new();
+        for i in on {
+            // Text set at an angle (a publisher's watermark running up the margin) is not the paper's.
+            let d = i.rotation.rem_euclid(360.0);
+            if d > 2.0 && d < 358.0 {
+                continue;
+            }
+            let cs: Vec<char> = i.text.chars().filter(|c| !c.is_control() || *c == '\t').collect();
+            if cs.is_empty() {
+                continue;
+            }
+            let step = i.width / cs.len() as f32;
+            for (k, c) in cs.iter().enumerate() {
+                if c.is_whitespace() {
+                    continue;
+                }
+                letters += 1;
+                let x0 = i.x + step * k as f32;
+                chars.push(Char { c: *c, x0, x1: x0 + step, y: i.y, size: i.font_size, bold: i.is_bold });
+            }
+        }
+        lines.extend(page_lines(page, &chars, width, height));
+    }
+    let scanned = pages > 0 && letters < 50 * pages.min(3) as usize;
+    let mut out = Pages { lines, pages, scanned };
+    drop_running(&mut out, |p| heights.get(p as usize - 1).copied().unwrap_or(792.0));
+    Ok(out)
+}
+
+/// pdf-inspector's own layout: its Markdown, page by page (its reading order across columns, its headings),
+/// as lines. A heading (`#`) or a line all in bold is a bold line a size up; tables' rows are kept as text.
+#[cfg(feature = "inspector")]
+pub fn read_markdown(bytes: &[u8], most_pages: u32) -> Result<Pages, String> {
+    let r = pdf_inspector::extract_pages_markdown_mem(bytes, None).map_err(|e| format!("not a PDF frds can read: {e}"))?;
+    let mut lines = Vec::new();
+    let mut letters = 0usize;
+    let pages = (r.pages.len() as u32).min(most_pages);
+    for (i, p) in r.pages.iter().take(most_pages as usize).enumerate() {
+        let page = i as u32 + 1;
+        for raw in p.markdown.lines() {
+            let t = raw.trim();
+            if t.is_empty() || t.starts_with("<!--") || t.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')) {
+                continue;
+            }
+            let hashes = t.chars().take_while(|c| *c == '#').count();
+            let (text, heading) = if hashes > 0 { (t[hashes..].trim().to_string(), true) } else { (t.to_string(), false) };
+            let all_bold = text.starts_with("**") && text.ends_with("**") && text.len() > 4;
+            let text = text.replace("**", "").replace("__", "").replace('|', " ");
+            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            letters += text.chars().filter(|c| c.is_alphanumeric()).count();
+            let (size, bold) = if heading { (12.0 - (hashes.min(4) as f32 - 1.0) * 0.5, true) } else if all_bold { (10.0, true) } else { (10.0, false) };
+            lines.push(Line { page, text: normalise(&text), size, bold, x0: 0.0, x1: 0.0, y: 0.0 });
+        }
+    }
+    let scanned = pages > 0 && letters < 50 * pages.min(3) as usize;
+    Ok(Pages { lines, pages, scanned })
+}
+
 /// A page's characters as fragments of lines (split where a gap is wider
 /// than a column gutter), then ordered: two columns one after the other.
 fn page_lines(page: u32, chars: &[Char], width: f32, _height: f32) -> Vec<Line> {

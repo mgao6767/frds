@@ -14,6 +14,11 @@ regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 toml = "0.8"
+# A second PDF reader, compared with PDFium (the "inspector" feature; not in the app's build).
+pdf-inspector = { version = "1.27", optional = true }
+
+[features]
+inspector = ["dep:pdf-inspector"]
 
 [dev-dependencies]
 lopdf = { version = "0.47", default-features = false }

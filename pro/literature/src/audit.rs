@@ -67,6 +67,73 @@ fn dump() {
     }
 }
 
+/// PDFium and pdf-inspector side by side on the folder's papers: reading time alone, papers with text, data
+/// sections found, words read. Prints counts and timings only.
+#[cfg(feature = "inspector")]
+#[test]
+#[ignore]
+fn readers() {
+    let Some(lib) = crate::text::tests::pdfium() else { return };
+    let papers = crate::structure::real::papers(std::env::var("FRDS_LIT_N").ok().and_then(|x| x.parse().ok()).unwrap_or(200));
+    // Reader, seconds, papers with text, data sections found, words, unreadable.
+    type Row = (&'static str, Vec<f64>, usize, usize, usize, usize);
+    let mut rows: Vec<Row> = vec![("PDFium", vec![], 0, 0, 0, 0), ("pdf-inspector", vec![], 0, 0, 0, 0), ("pdf-inspector Markdown", vec![], 0, 0, 0, 0)];
+    for p in &papers {
+        let bytes = std::fs::read(p).unwrap();
+        for (k, row) in rows.iter_mut().enumerate() {
+            let t = std::time::Instant::now();
+            let pages = match k {
+                0 => crate::text::read_pdf(&lib, &bytes, crate::MOST_PAGES),
+                1 => crate::text::read_inspector(&bytes, crate::MOST_PAGES),
+                _ => crate::text::read_markdown(&bytes, crate::MOST_PAGES),
+            };
+            row.1.push(t.elapsed().as_secs_f64());
+            let Ok(pages) = pages else {
+                row.5 += 1;
+                continue;
+            };
+            if pages.scanned {
+                continue;
+            }
+            row.2 += 1;
+            let paper = structure(&pages);
+            row.3 += usize::from(paper.data_found);
+            row.4 += paper.sentences.iter().map(|s| s.text.split_whitespace().count()).sum::<usize>();
+        }
+    }
+    // Where PDFium's text gives a data section and pdf-inspector's does not: that heading as each reads it.
+    if std::env::var("SHOW").is_ok() {
+        for p in &papers {
+            let bytes = std::fs::read(p).unwrap();
+            let (Ok(a), Ok(b)) = (crate::text::read_pdf(&lib, &bytes, crate::MOST_PAGES), crate::text::read_inspector(&bytes, crate::MOST_PAGES)) else { continue };
+            let (pa, pb) = (structure(&a), structure(&b));
+            if pa.data_found && !pb.data_found {
+                let title = pa.data_title.clone().unwrap_or_default();
+                let key: String = title.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+                let la = a.lines.iter().find(|l| l.text.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase() == key);
+                let lb = b.lines.iter().find(|l| l.text.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase().contains(&key));
+                println!(
+                    "  {}: PDFium {:?} {:?} | inspector {:?}",
+                    p.file_name().unwrap().to_string_lossy(),
+                    title,
+                    la.map(|l| (l.size, l.bold)),
+                    lb.map(|l| (l.text.chars().take(60).collect::<String>(), l.size, l.bold))
+                );
+            }
+        }
+    }
+    for (name, mut t, text, data, words, failed) in rows {
+        t.sort_by(f64::total_cmp);
+        println!(
+            "{name}: {} papers, text in {text}, data section found in {data}, {words} words, {failed} unreadable; read in median {:.3} s, slowest {:.2} s, all {:.1} s",
+            papers.len(),
+            t[t.len() / 2],
+            t.last().unwrap(),
+            t.iter().sum::<f64>()
+        );
+    }
+}
+
 #[test]
 #[ignore]
 fn audit() {
@@ -90,7 +157,18 @@ fn audit() {
         let Some((want, period)) = truth.get(&name) else { continue };
         papers += 1;
         let t = std::time::Instant::now();
-        let a = crate::analyse(&lib, &std::fs::read(&p).unwrap()).unwrap();
+        let bytes = std::fs::read(&p).unwrap();
+        // FRDS_LIT_READER=inspector reads with pdf-inspector instead of PDFium (the `inspector` feature).
+        #[cfg(feature = "inspector")]
+        let a = if std::env::var("FRDS_LIT_READER").is_ok_and(|r| r == "inspector") {
+            crate::text::read_inspector(&bytes, crate::MOST_PAGES).and_then(crate::analyse_pages).unwrap_or(crate::Analysis { scanned: false, pages: 0, findings: None })
+        } else if std::env::var("FRDS_LIT_READER").is_ok_and(|r| r == "markdown") {
+            crate::text::read_markdown(&bytes, crate::MOST_PAGES).and_then(crate::analyse_pages).unwrap_or(crate::Analysis { scanned: false, pages: 0, findings: None })
+        } else {
+            crate::analyse(&lib, &bytes).unwrap()
+        };
+        #[cfg(not(feature = "inspector"))]
+        let a = crate::analyse(&lib, &bytes).unwrap();
         times.push(t.elapsed().as_secs_f64());
         let got: std::collections::BTreeSet<String> = a.findings.as_ref().map(|f| f.databases.iter().filter(|d| d.use_ == crate::Use::Used).map(|d| d.id.clone()).collect()).unwrap_or_default();
         // What the rules found, a line a paper, for comparing them with a model (FRDS_LIT_RULES_OUT).
@@ -142,4 +220,46 @@ fn audit() {
     println!("{papers} papers labelled: databases used precision {precision:.2}, recall {recall:.2} ({tp} right, {fp} extra, {fneg} missed); period right in {periods_right} of {periods}");
     println!("time a paper: median {:.2} s, slowest {:.2} s", times.get(times.len() / 2).unwrap_or(&0.0), times.last().unwrap_or(&0.0));
     println!("by database (+extra, -missed): {misses:?}");
+}
+
+/// pdf-inspector's runs on one page of one paper (`FRDS_LIT_FILE`, `FRDS_LIT_PAGE`, `FRDS_LIT_GREP`), to see how
+/// it reports words.
+#[cfg(feature = "inspector")]
+#[test]
+#[ignore]
+fn inspector_runs() {
+    let (Ok(f), Ok(page), Ok(grep)) = (std::env::var("FRDS_LIT_FILE"), std::env::var("FRDS_LIT_PAGE"), std::env::var("FRDS_LIT_GREP")) else { return };
+    let page: u32 = page.parse().unwrap();
+    let items = pdf_inspector::extract_text_with_positions_mem(&std::fs::read(f).unwrap()).unwrap();
+    for (k, i) in items.iter().enumerate().filter(|(_, i)| i.page == page) {
+        if i.text.contains(&grep) || items.get(k.saturating_sub(1)).is_some_and(|p| p.text.contains(&grep)) {
+            println!("{:?} x {:.1} w {:.1} y {:.1} size {:.1} bold {}", i.text, i.x, i.width, i.y, i.font_size, i.is_bold);
+        }
+    }
+}
+
+/// The model's excerpts of each paper (`model::excerpts`), short and long, read by PDFium or by pdf-inspector
+/// (`FRDS_LIT_READER=inspector`), into `FRDS_LIT_EXCERPTS/short` and `/long`, for comparing what a model makes of
+/// each reader's text. Writes the user's papers' text to the scratch folder given; prints counts only.
+#[cfg(feature = "inspector")]
+#[test]
+#[ignore]
+fn excerpts() {
+    let (Some(lib), Ok(out)) = (crate::text::tests::pdfium(), std::env::var("FRDS_LIT_EXCERPTS")) else { return };
+    let inspector = std::env::var("FRDS_LIT_READER").is_ok_and(|r| r == "inspector");
+    let out = std::path::Path::new(&out);
+    std::fs::create_dir_all(out.join("short")).unwrap();
+    std::fs::create_dir_all(out.join("long")).unwrap();
+    let mut n = 0;
+    for p in crate::structure::real::papers(std::env::var("FRDS_LIT_N").ok().and_then(|x| x.parse().ok()).unwrap_or(200)) {
+        let bytes = std::fs::read(&p).unwrap();
+        let pages = if inspector { crate::text::read_inspector(&bytes, crate::MOST_PAGES) } else { crate::text::read_pdf(&lib, &bytes, crate::MOST_PAGES) };
+        let Ok(pages) = pages else { continue };
+        let ex = crate::model::excerpts(&structure(&pages));
+        let name = format!("{}.txt", p.file_name().unwrap().to_string_lossy());
+        std::fs::write(out.join("short").join(&name), ex.short).unwrap();
+        std::fs::write(out.join("long").join(&name), ex.long).unwrap();
+        n += 1;
+    }
+    println!("{n} papers' excerpts written");
 }

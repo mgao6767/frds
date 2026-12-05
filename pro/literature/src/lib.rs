@@ -22,7 +22,11 @@ pub const VERSION: u32 = 4;
 
 /// What a paper says about its data, from its PDF's bytes.
 pub fn analyse(pdfium: &pdfium_render::prelude::Pdfium, bytes: &[u8]) -> Result<Analysis, String> {
-    let pages = text::read_pdf(pdfium, bytes, MOST_PAGES)?;
+    analyse_pages(text::read_pdf(pdfium, bytes, MOST_PAGES)?)
+}
+
+/// What a paper says about its data, from its text already read.
+pub fn analyse_pages(pages: text::Pages) -> Result<Analysis, String> {
     if pages.scanned {
         return Ok(Analysis { scanned: true, pages: pages.pages, findings: None });
     }

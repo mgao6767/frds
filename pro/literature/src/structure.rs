@@ -71,6 +71,16 @@ fn data_title() -> &'static Regex {
     )
 }
 
+/// A data section's title, also when a PDF reader ran its words together ("Sampleanddata", "Researchdesign").
+fn is_data_title(title: &str) -> bool {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let glued = re(
+        &R,
+        r"(?i)^(?:the)?(?:data(?:and|sources?|description|collection)|samples?(?:selection|construction|description|anddata|and)|researchdesign|empirical(?:setting|design|strategy|framework|methodology|approach|specification)|researchmethod|variable(?:construction|definitions|measurement))",
+    );
+    data_title().is_match(title) || (!title.contains(' ') && glued.is_match(title))
+}
+
 fn references_title() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     re(&R, r"(?i)^(?:references|bibliography|works\s+cited|literature\s+cited|references\s+cited)$")
@@ -216,7 +226,7 @@ pub fn structure(p: &Pages) -> Paper {
         .skip(intro.map(|i| i + 1).unwrap_or(0))
         // After the introduction, or past the first page when there is no heading for it (tables make
         // thousands of short lines, so a share of the lines says little of where in the paper a heading is).
-        .find(|(i, h)| data_title().is_match(&h.title) && refs.is_none_or(|r| *i < r) && (intro.is_some() || h.page > 1))
+        .find(|(i, h)| is_data_title(&h.title) && refs.is_none_or(|r| *i < r) && (intro.is_some() || h.page > 1))
         .map(|(i, _)| i);
     let mut region = vec![Region::Body; n];
     for r in region.iter_mut().take(first_heading) {
