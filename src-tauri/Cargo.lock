@@ -1816,6 +1816,7 @@ dependencies = [
  "pdfium-render",
  "regex",
  "serde",
+ "serde_json",
  "toml 0.8.2",
 ]
 

@@ -38,6 +38,9 @@ pub struct DatabaseFinding {
     pub use_: Use,
     /// The strongest first, at most three.
     pub evidence: Vec<Evidence>,
+    /// A model, checking the rules, decided its use (stage 2).
+    #[serde(default, rename = "byModel")]
+    pub by_model: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -45,6 +48,9 @@ pub struct Period {
     pub from: i32,
     pub to: i32,
     pub evidence: Evidence,
+    /// Given by a model (stage 2).
+    #[serde(default, rename = "byModel")]
+    pub by_model: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -84,6 +90,9 @@ pub struct Findings {
     pub variables: Vec<Variable>,
     pub confidence: Confidence,
     pub data_title: Option<String>,
+    /// The model that checked these findings, if one did (stage 2).
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 fn re(cell: &'static OnceLock<Regex>, p: &str) -> &'static Regex {
@@ -192,6 +201,7 @@ fn databases_of(p: &Paper) -> Vec<DatabaseFinding> {
             family: d.family.clone(),
             use_,
             evidence: best.iter().take(3).map(|(_, s)| Evidence { page: s.page, sentence: s.text.clone() }).collect(),
+            by_model: false,
         });
     }
     // A paper using Markit's CDS data that also says just "Markit" means the same data, unless it is about lending shares.
@@ -350,7 +360,7 @@ pub(crate) fn period_candidates(p: &Paper, r: &Regex) -> Vec<(f32, Period)> {
             }
             // A longer span is likelier the whole sample than a part of it; an earlier sentence, likelier its statement.
             score += ((b - a).min(40) as f32) * 0.5 - (at as f32) * 0.05;
-            out.push((score, Period { from: a, to: b, evidence: Evidence { page: s.page, sentence: s.text.clone() } }));
+            out.push((score, Period { from: a, to: b, evidence: Evidence { page: s.page, sentence: s.text.clone() }, by_model: false }));
         }
         // A sample of one year ("firms with fiscal years ending in 1985"), only where the sentence states the
         // sample and gives no range; a range elsewhere in the paper is likelier.
@@ -364,7 +374,7 @@ pub(crate) fn period_candidates(p: &Paper, r: &Regex) -> Vec<(f32, Period)> {
                     Region::Body => if p.data_found { 0.0 } else { 20.0 },
                     _ => -10.0,
                 };
-                out.push((base - 15.0, Period { from: y, to: y, evidence: Evidence { page: s.page, sentence: s.text.clone() } }));
+                out.push((base - 15.0, Period { from: y, to: y, evidence: Evidence { page: s.page, sentence: s.text.clone() }, by_model: false }));
             }
         }
     }
@@ -517,6 +527,7 @@ pub fn findings(p: &Paper) -> Findings {
         variables: variables_of(p),
         confidence: if p.data_found { Confidence::Section } else { Confidence::Body },
         data_title: p.data_title.clone(),
+        model: None,
     }
 }
 

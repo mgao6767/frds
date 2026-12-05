@@ -10,6 +10,7 @@ pub mod findings;
 pub mod structure;
 pub mod text;
 pub mod datasets;
+pub mod model;
 
 pub use findings::{Confidence, DatabaseFinding, Evidence, Findings, Period, Use, Valued, Variable};
 pub use text::bind;
