@@ -420,6 +420,43 @@ run it first. A second stage, a small optional model downloaded on request
 for what the rules miss, is planned
 (`docs/superpowers/specs/2026-12-05-literature-design.md`).
 
+### A model checks the rules (stage 2)
+
+Optional. **Model** in the page's bar opens its set-up: a model on this
+computer, or the user's own subscription to a hosted one. Without either,
+Literature reads by rules alone.
+
+- *On this computer*: the page lists recommended models (`literature/models.toml`:
+  Llama 3.2 3B Instruct, then Qwen3 4B; 4-bit GGUF files, none over 5 GB)
+  with their size, licence, measured scores and a link to copy. The user
+  downloads one (frds never fetches a model) and chooses the file; one of a
+  listed name is checked against its SHA-256. It runs with llama.cpp's
+  server, which frds fetches on request (`src-tauri/runtime.toml`: release
+  b13002, the Vulkan build on Windows and Linux, Metal on macOS, each
+  checked against its published SHA-256) into the app's local data. The
+  server starts on the first question, on 127.0.0.1, and stops after five
+  idle minutes. On a GPU a paper takes about 5 s; on a processor alone
+  about a minute or two.
+- *The user's own subscription*: an OpenAI-compatible address or
+  Anthropic's, a model and a key; the key is kept in the system's keychain,
+  never in frds's files. Each paper's excerpt is then sent to that
+  provider, and nothing else; the set-up says so.
+
+After the rules' pass, the model checks each paper, a paper at a time
+(`literature/src/model.rs`, `src-tauri/src/literature.rs`): on a short
+excerpt (front matter, data section, every sentence naming a known
+database) it says of each database the rules found whether the paper uses
+it or only names it; on a long one (the paper from its start, the whole
+introduction included, then the data section) it gives the main sample
+period. Answers are JSON in a fixed shape (a grammar for llama.cpp, a
+schema or a tool for hosted models), its fields in the order asked: a quote
+asked before the last year lets a small model ramble until the answer is
+cut off. A claim counts only when its quote is in the excerpt (or six of
+its words in a row are); the model overturns the rules only so. What it
+changed is marked *checked by the model* in the page. Its checks are kept
+by paper and model, so another model checks again; a model failing three
+papers in a row stops and says why, the rules' findings standing.
+
 ### Accuracy
 
 Measured against labels of journal articles in accounting and finance,
@@ -434,7 +471,17 @@ the gap is the rules', not the labels'. Each new set scored near the
 held-out figures before it was tuned on, and tuning on it did not move
 them: rules have reached what they do well, and what remains (which of
 several periods is the paper's, a database named only in a table) is what
-stage 2's model is for. A paper takes 0.08 s (median). The misses are mostly databases named only
+stage 2's model is for. A paper takes 0.08 s (median).
+
+With Llama 3.2 3B checking them (stage 2), through the app's own path
+(the ignored test `literature::tests::audit_with_model`, with
+`FRDS_LIT_MODEL=<gguf>` and `FRDS_LIT_RUNTIME=<llama-server>`): on the 20
+held-out papers, precision 0.93, recall 0.84, and the period exactly in 15
+of 17; on 30 more, 0.94, 0.96 and 11 of 16. The bake-off that chose it
+(scratch harness, the same excerpts and questions) gave 0.95, 0.85 and 15
+of 17 held out. On so few papers one database moves precision by about two
+points, and the model's answers move with small changes to the text it is
+shown; the period, the rules' weakest finding, is where it helps most. The misses are mostly databases named only
 in tables or in words the catalogue does not know; the wrong periods are
 mostly a sub-period or one data set's years chosen over the whole sample.
 
