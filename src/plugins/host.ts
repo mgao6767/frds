@@ -376,6 +376,7 @@ function proEngine(path: string): ProEngine {
     else proWaiting.set(e.payload.id, [...(proWaiting.get(e.payload.id) ?? []), e.payload]);
   });
   return {
+    invoke: proCommands("frds.pro.")!.invoke,
     estimate: (off) => invoke("pro_estimate", { path, off: off ?? [] }),
     check: async (request, whole, on) => {
       await proListening;
@@ -399,6 +400,7 @@ export function makeDatasetContext(plugin: string, dataset: DatasetInfo, showCel
   return {
     pro: plugin.startsWith("frds.pro.") ? proEngine(dataset.path) : undefined,
     dataset,
+    openFile: (path, line, find) => window.dispatchEvent(new CustomEvent("frds:open-file", { detail: { path, line, find } })),
     readColumns: (columns, o) => readDatasetColumns(dataset.path, columns, o?.offset, o?.limit, o?.direct),
     scanColumns: (columns, o) => scanDatasetColumns(dataset.path, columns, o?.chunk ?? 100_000),
     showCell,

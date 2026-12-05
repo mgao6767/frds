@@ -113,6 +113,8 @@ export interface DatasetInfo {
 /** Values of some columns of a dataset, row by row. */
 /** frds Pro's Data check engine; see `DatasetContext.pro`. */
 export interface ProEngine {
+  /** Another of frds Pro's commands (`pro_…`), such as Literature's. Added in frds 3.0.0. */
+  invoke?<T>(command: string, args: Record<string, unknown>): Promise<T>;
   /** About how long each kind of check would take, and whether the file fits in one read. */
   estimate(off?: string[]): Promise<{ rows: number; columns: number; values: number; sampleRows: number; fits: boolean; quick: number; whole: number | null }>;
   /**
@@ -150,6 +152,8 @@ export interface ColumnData {
 
 export interface DatasetContext {
   dataset: DatasetInfo;
+  /** Open a file, at a line (a PDF's page), with a phrase found in it. Added in frds 3.0.0. */
+  openFile?(path: string, line?: number, find?: string): void;
   /**
    * Values of `columns` for rows `offset..offset+limit` (all rows by
    * default), at most 50 million values at a time. A large file not loaded

@@ -363,7 +363,10 @@ export default function App() {
       navOpen({ kind: "file-page", path, query });
     };
     const pluginPage = (e: Event) => navOpen({ kind: "plugin-page", query: (e as CustomEvent<{ query: string }>).detail.query });
-    const file = (e: Event) => openFile((e as CustomEvent<{ path: string }>).detail.path);
+    const file = (e: Event) => {
+      const { path, line, find } = (e as CustomEvent<{ path: string; line?: number; find?: string }>).detail;
+      openFile(path, { line, find: find ? `"${find.replace(/"/g, "")}"` : undefined });
+    };
     // A file as it was at a commit, from a plugin (Compare's history).
     const version = (e: Event) => {
       const { path, version: v } = (e as CustomEvent<{ path: string; version: string }>).detail;

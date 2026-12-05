@@ -1,0 +1,22 @@
+{
+  "id": "frds.pro.literature",
+  "name": "Literature (frds Pro)",
+  "version": "0.1.0",
+  "description": "Reads the PDFs in the folders you mark as literature and shows what data each paper uses: the databases, the sample period, frequency and size, the filters applied and the fields named, each with the sentence and page it comes from; and, for a dataset, the papers that use the database it comes from.",
+  "main": "index.js",
+  "minAppVersion": "3.0.0",
+  "contributes": {
+    "pages": [
+      "literature"
+    ],
+    "datasetPanels": [
+      "literature"
+    ],
+    "folderRoles": [
+      "literature"
+    ],
+    "paperInfo": [
+      "data"
+    ]
+  }
+}
