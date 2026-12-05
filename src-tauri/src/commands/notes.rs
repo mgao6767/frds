@@ -30,6 +30,7 @@ pub(crate) fn folder_roles(state: AppState<'_>) -> Result<std::collections::Hash
 pub(crate) fn set_folder_role(app: tauri::AppHandle, state: AppState<'_>, path: String, role: Option<String>) -> Result<()> {
     state.library.set_folder_role(state.current()?, &path, role.as_deref())?;
     let _ = app.emit("folder-roles", ());
+    crate::commands::literature::kick(&app);
     Ok(())
 }
 

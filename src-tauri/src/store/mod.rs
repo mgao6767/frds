@@ -131,6 +131,19 @@ pub struct ScanResult {
     pub available: bool,
 }
 
+/// A PDF as indexed.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Pdf {
+    pub path: String,
+    pub size: i64,
+    pub mtime: i64,
+    pub cloud: bool,
+    pub title: Option<String>,
+    pub authors: Option<String>,
+    pub journal: Option<String>,
+    pub year: Option<i64>,
+}
+
 /// The folders a query covers: one project's folders, as (id, path).
 #[derive(Debug, Clone, Default)]
 pub struct Scope {
@@ -657,6 +670,20 @@ impl Index {
         let db = self.db.lock().unwrap();
         let mut stmt = db.prepare(&format!("SELECT path FROM files WHERE folder_id IN {}", scope.ids()))?;
         let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// The project's PDFs, with what their metadata says (for frds Pro's Literature).
+    pub fn pdfs(&self, scope: &Scope) -> Result<Vec<Pdf>> {
+        let db = self.db.lock().unwrap();
+        let mut stmt = db.prepare(&format!(
+            "SELECT f.path, f.size, f.mtime, f.cloud, p.title, p.authors, p.journal, p.year FROM files f LEFT JOIN papers p ON p.file_id = f.id
+             WHERE f.folder_id IN {} AND f.ext = 'pdf'",
+            scope.ids()
+        ))?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Pdf { path: r.get(0)?, size: r.get(1)?, mtime: r.get(2)?, cloud: r.get(3)?, title: r.get(4)?, authors: r.get(5)?, journal: r.get(6)?, year: r.get(7)? })
+        })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 

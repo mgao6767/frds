@@ -254,6 +254,7 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("plugin.needsVersion", "needs frds {version} or later", "需要 frds {version} 或更高版本"),
     ("plugin.badMinVersion", "has an unreadable minAppVersion", "minAppVersion 无法识别"),
     ("plugin.needsPro", "needs frds Pro", "需要 frds Pro"),
+    ("literature.notInFolders", "the PDF is not in a literature folder of the open project", "该 PDF 不在当前项目的文献文件夹中"),
     ("compare.cannot", "this kind of file cannot be compared", "无法比较这类文件"),
     ("compare.notSameKind", "only files of the same kind can be compared", "只能比较同类文件"),
     ("compare.notDocx", "{name} is not a Word document (.docx) frds can read", "{name} 不是 frds 能读取的 Word 文档（.docx）"),

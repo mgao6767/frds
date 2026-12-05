@@ -20,6 +20,7 @@ mod jobs;
 mod library;
 mod licence;
 mod links;
+mod literature;
 mod meta;
 mod native_theme;
 mod papers;
@@ -146,6 +147,8 @@ impl indexer::Report for WindowReport {
     }
     fn done(&self, d: indexer::Done) {
         let _ = self.0.emit("index-done", d);
+        // New or changed papers in literature folders are read next (frds Pro).
+        commands::literature::kick(&self.0);
     }
 }
 
@@ -201,6 +204,9 @@ pub fn run() {
             app.manage(plugins);
             app.manage(Arc::new(pro::Checks::default()));
             app.manage(Arc::new(compare::Cache::default()));
+            let reader = Arc::new(literature::Reader::default());
+            let _ = reader.kept.set(literature::Kept::open(&local.join("literature.sqlite"))?);
+            app.manage(reader);
 
             app.manage(native_theme::Chosen::default());
             app_menu::install(app.handle(), &library)?;
@@ -248,6 +254,11 @@ pub fn run() {
             pro_compare_rows,
             folder_roles,
             set_folder_role,
+            commands::literature::pro_literature_papers,
+            commands::literature::pro_literature_paper,
+            commands::literature::pro_literature_mark_wrong,
+            commands::literature::pro_literature_read_cloud,
+            commands::literature::pro_literature_for_dataset,
             pro_compare_history,
             pro_compare_refs,
             pro_compare_changes,

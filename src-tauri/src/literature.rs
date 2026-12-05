@@ -1,0 +1,467 @@
+//! frds Pro's Literature in the app: the PDFs in a project's literature
+//! folders read in the background by the engine in `pro/literature`, what
+//! each says about its data kept until the PDF changes, and the papers that
+//! use the database a dataset comes from.
+//!
+//! Results are kept in their own small database by path, size and time
+//! modified (and the engine's version), not in the index, so rebuilding the
+//! index does not read every paper again. PDFium serves one call at a time,
+//! so papers are read one after another on one thread: about a tenth of a
+//! second each.
+
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+use frds_pro_literature::{Analysis, Findings, Use};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+use crate::error::{Error, Result};
+use crate::store::Pdf;
+
+/// The role a literature folder has in the library.
+pub const ROLE: &str = "literature";
+
+/// What reading one PDF came to.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Read {
+    pub analysis: Option<Analysis>,
+    pub error: Option<String>,
+}
+
+/// Results kept, by the PDF's path.
+pub struct Kept {
+    db: Mutex<Connection>,
+}
+
+fn db_err(e: rusqlite::Error) -> Error {
+    Error::Other(format!("literature: {e}"))
+}
+
+impl Kept {
+    pub fn open(file: &Path) -> Result<Kept> {
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        Self::init(Connection::open(file).map_err(db_err)?)
+    }
+
+    #[cfg(test)]
+    pub fn in_memory() -> Kept {
+        Self::init(Connection::open_in_memory().unwrap()).unwrap()
+    }
+
+    fn init(db: Connection) -> Result<Kept> {
+        db.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             CREATE TABLE IF NOT EXISTS read (path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime INTEGER NOT NULL, version INTEGER NOT NULL, json TEXT NOT NULL);",
+        )
+        .map_err(db_err)?;
+        Ok(Kept { db: Mutex::new(db) })
+    }
+
+    /// What was read from a PDF, whether or not it has changed since.
+    pub fn get(&self, path: &str) -> Option<Read> {
+        let db = self.db.lock().unwrap();
+        let json: Option<String> = db.query_row("SELECT json FROM read WHERE path = ?1", [path], |r| r.get(0)).optional().ok().flatten();
+        json.and_then(|j| serde_json::from_str(&j).ok())
+    }
+
+    /// Whether a PDF needs reading: never read, changed, or read by an older engine.
+    pub fn stale(&self, pdf: &Pdf) -> bool {
+        let db = self.db.lock().unwrap();
+        let kept: Option<(i64, i64, i64)> =
+            db.query_row("SELECT size, mtime, version FROM read WHERE path = ?1", [&pdf.path], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional().ok().flatten();
+        kept != Some((pdf.size, pdf.mtime, frds_pro_literature::VERSION as i64))
+    }
+
+    pub fn put(&self, pdf: &Pdf, read: &Read) -> Result<()> {
+        let json = serde_json::to_string(read).map_err(|e| Error::Other(e.to_string()))?;
+        self.db
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT OR REPLACE INTO read (path, size, mtime, version, json) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![pdf.path, pdf.size, pdf.mtime, frds_pro_literature::VERSION as i64, json],
+            )
+            .map_err(db_err)?;
+        Ok(())
+    }
+}
+
+fn key(p: &str) -> String {
+    p.replace('\\', "/").trim_end_matches('/').to_lowercase()
+}
+
+/// The PDFs in the literature folders (and the folders inside them).
+pub fn in_folders(pdfs: Vec<Pdf>, folders: &[String]) -> Vec<Pdf> {
+    let roots: Vec<String> = folders.iter().map(|f| format!("{}/", key(f))).collect();
+    let mut v: Vec<Pdf> = pdfs.into_iter().filter(|p| roots.iter().any(|r| key(&p.path).starts_with(r))).collect();
+    v.sort_by(|a, b| a.path.cmp(&b.path));
+    v
+}
+
+/// The PDFs to read: stale ones on this computer. A cloud-only PDF is read only when asked.
+pub fn to_read(pdfs: &[Pdf], kept: &Kept) -> Vec<Pdf> {
+    pdfs.iter().filter(|p| !p.cloud && kept.stale(p)).cloned().collect()
+}
+
+/// PDFium, from beside the app (bundled as a resource) or, in development, from `src-tauri/pdfium`.
+pub fn pdfium_path(resources: Option<PathBuf>) -> PathBuf {
+    let dir = match std::env::var_os("FRDS_PDFIUM_DIR") {
+        Some(d) => PathBuf::from(d),
+        None if cfg!(debug_assertions) => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("pdfium"),
+        None => resources.unwrap_or_default().join("pdfium"),
+    };
+    let name = if cfg!(windows) {
+        "pdfium.dll"
+    } else if cfg!(target_os = "macos") {
+        "libpdfium.dylib"
+    } else {
+        "libpdfium.so"
+    };
+    dir.join(name)
+}
+
+/// Read one PDF; a failure is kept as the paper's error, not lost.
+pub fn read_one(pdfium: &pdfium_render::prelude::Pdfium, path: &Path) -> Read {
+    match std::fs::read(path) {
+        Err(e) => Read { analysis: None, error: Some(e.to_string()) },
+        Ok(bytes) => match frds_pro_literature::analyse(pdfium, &bytes) {
+            Ok(a) => Read { analysis: Some(a), error: None },
+            Err(e) => Read { analysis: None, error: Some(e) },
+        },
+    }
+}
+
+/// Reading in the background, one pass at a time; asked again while reading, it passes again.
+#[derive(Default)]
+pub struct Reader {
+    pub kept: OnceLock<Kept>,
+    pdfium: OnceLock<std::result::Result<pdfium_render::prelude::Pdfium, String>>,
+    running: AtomicBool,
+    again: AtomicBool,
+    /// (read, to read) in this pass.
+    pub progress: Mutex<Option<(usize, usize)>>,
+}
+
+impl Reader {
+    pub fn pdfium(&self, resources: Option<PathBuf>) -> Result<&pdfium_render::prelude::Pdfium> {
+        self.pdfium.get_or_init(|| frds_pro_literature::bind(&pdfium_path(resources))).as_ref().map_err(|e| Error::Other(e.clone()))
+    }
+
+    pub fn kept(&self) -> Result<&Kept> {
+        self.kept.get().ok_or_else(|| Error::Other("literature: not ready".into()))
+    }
+
+    /// Start a pass unless one is running; if one is, it passes once more when through.
+    /// `list` gives the PDFs to consider each pass; `tell` hears each paper read.
+    pub fn kick(
+        self: &std::sync::Arc<Self>,
+        resources: Option<PathBuf>,
+        list: impl Fn() -> Vec<Pdf> + Send + 'static,
+        tell: impl Fn(usize, usize, &str) + Send + 'static,
+    ) {
+        if self.running.swap(true, Ordering::SeqCst) {
+            self.again.store(true, Ordering::SeqCst);
+            return;
+        }
+        let me = self.clone();
+        std::thread::spawn(move || {
+            loop {
+                me.again.store(false, Ordering::SeqCst);
+                let _ = me.pass(resources.clone(), &list, &tell);
+                if !me.again.load(Ordering::SeqCst) {
+                    break;
+                }
+            }
+            *me.progress.lock().unwrap() = None;
+            me.running.store(false, Ordering::SeqCst);
+            // Asked between the last check and now.
+            if me.again.swap(false, Ordering::SeqCst) {
+                me.kick(resources, list, tell);
+            }
+        });
+    }
+
+    fn pass(&self, resources: Option<PathBuf>, list: &dyn Fn() -> Vec<Pdf>, tell: &dyn Fn(usize, usize, &str)) -> Result<()> {
+        let kept = self.kept()?;
+        let todo = to_read(&list(), kept);
+        if todo.is_empty() {
+            return Ok(());
+        }
+        let pdfium = self.pdfium(resources)?;
+        let total = todo.len();
+        for (i, pdf) in todo.iter().enumerate() {
+            *self.progress.lock().unwrap() = Some((i, total));
+            // A folder taken off the list mid-pass stops the rest.
+            if self.again.load(Ordering::SeqCst) {
+                break;
+            }
+            let read = read_one(pdfium, Path::new(&pdf.path));
+            kept.put(pdf, &read)?;
+            tell(i + 1, total, &pdf.path);
+        }
+        Ok(())
+    }
+
+    pub fn reading(&self) -> bool {
+        self.running.load(Ordering::SeqCst)
+    }
+}
+
+/// A database a paper names, for the list.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NamedDb {
+    pub id: String,
+    pub name: String,
+    pub family: String,
+    #[serde(rename = "use")]
+    pub use_: Use,
+}
+
+/// A paper in the list.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperRow {
+    pub path: String,
+    pub title: Option<String>,
+    pub authors: Option<String>,
+    pub journal: Option<String>,
+    pub year: Option<i64>,
+    pub cloud: bool,
+    /// Not read yet (or changed since).
+    pub pending: bool,
+    pub scanned: bool,
+    pub pages: Option<u32>,
+    pub error: Option<String>,
+    pub databases: Vec<NamedDb>,
+    pub period: Option<(i32, i32)>,
+    pub frequency: Option<String>,
+    pub size: Option<String>,
+    pub confidence: Option<frds_pro_literature::Confidence>,
+    pub data_title: Option<String>,
+}
+
+/// Findings marked wrong are left out: databases (`db:<id>`), the period, the frequency, sizes (`size:<id>`),
+/// filters (`filter:<id>`) and variables (`var:<database>:<mnemonic>`).
+pub fn without_wrong(mut f: Findings, wrong: &HashSet<String>) -> Findings {
+    f.databases.retain(|d| !wrong.contains(&format!("db:{}", d.id)));
+    if wrong.contains("period") {
+        f.period = None;
+    }
+    if wrong.contains("frequency") {
+        f.frequency = None;
+    }
+    f.sizes.retain(|s| !wrong.contains(&format!("size:{}", s.id)));
+    f.filters.retain(|s| !wrong.contains(&format!("filter:{}", s.id)));
+    f.variables.retain(|v| !wrong.contains(&format!("var:{}:{}", v.database, v.mnemonic)));
+    f
+}
+
+pub fn row(pdf: &Pdf, read: Option<&Read>, stale: bool, wrong: &HashSet<String>) -> PaperRow {
+    let analysis = read.and_then(|r| r.analysis.as_ref());
+    let findings = analysis.and_then(|a| a.findings.clone()).map(|f| without_wrong(f, wrong));
+    PaperRow {
+        path: pdf.path.clone(),
+        title: pdf.title.clone(),
+        authors: pdf.authors.clone(),
+        journal: pdf.journal.clone(),
+        year: pdf.year,
+        cloud: pdf.cloud,
+        pending: stale,
+        scanned: analysis.is_some_and(|a| a.scanned),
+        pages: analysis.map(|a| a.pages),
+        error: read.and_then(|r| r.error.clone()),
+        databases: findings
+            .as_ref()
+            .map(|f| f.databases.iter().map(|d| NamedDb { id: d.id.clone(), name: d.name.clone(), family: d.family.clone(), use_: d.use_ }).collect())
+            .unwrap_or_default(),
+        period: findings.as_ref().and_then(|f| f.period.as_ref()).map(|p| (p.from, p.to)),
+        frequency: findings.as_ref().and_then(|f| f.frequency.as_ref()).map(|v| v.label.clone()),
+        size: findings.as_ref().and_then(|f| f.sizes.first()).map(|v| match &v.value {
+            Some(n) => format!("{n} {}", v.label),
+            None => v.label.clone(),
+        }),
+        confidence: findings.as_ref().map(|f| f.confidence),
+        data_title: findings.as_ref().and_then(|f| f.data_title.clone()),
+    }
+}
+
+/// A paper with everything found in it, each finding with where it was said.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperDetail {
+    pub row: PaperRow,
+    /// All findings, the wrong ones included, so they can be marked right again.
+    pub findings: Option<Findings>,
+    pub wrong: Vec<String>,
+}
+
+/// A paper using a dataset's database.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsingPaper {
+    pub path: String,
+    pub title: Option<String>,
+    pub year: Option<i64>,
+    pub database: String,
+    pub period: Option<(i32, i32)>,
+    pub page: Option<u32>,
+    pub sentence: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Counted {
+    pub id: String,
+    pub label: String,
+    pub papers: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColumnPapers {
+    pub column: String,
+    pub papers: Vec<String>,
+}
+
+/// What the literature says about a dataset's databases.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DatasetLit {
+    pub identities: Vec<frds_pro_literature::datasets::Identity>,
+    pub papers: Vec<UsingPaper>,
+    /// Sample filters those papers apply, most used first.
+    pub filters: Vec<Counted>,
+    /// The dataset's columns that those papers name in defining variables.
+    pub columns: Vec<ColumnPapers>,
+    /// Papers in the literature folders, and those not read yet.
+    pub total: usize,
+    pub pending: usize,
+}
+
+/// Papers that use a dataset's databases. `papers` are (pdf, findings with wrong ones left out).
+pub fn for_dataset(path: &str, columns: &[String], papers: &[(Pdf, Option<Findings>)]) -> DatasetLit {
+    let identities = frds_pro_literature::datasets::identify(path, columns);
+    let ids: HashSet<&str> = identities.iter().map(|i| i.database.as_str()).collect();
+    let mut using = Vec::new();
+    let mut filters: BTreeMap<String, (String, usize)> = BTreeMap::new();
+    let mut by_column: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let cols: std::collections::HashMap<String, &String> = columns.iter().map(|c| (c.to_lowercase(), c)).collect();
+    for (pdf, f) in papers {
+        let Some(f) = f else { continue };
+        let Some(d) = f.databases.iter().find(|d| d.use_ == Use::Used && ids.contains(d.id.as_str())) else { continue };
+        let first = d.evidence.first();
+        using.push(UsingPaper {
+            path: pdf.path.clone(),
+            title: pdf.title.clone(),
+            year: pdf.year,
+            database: d.id.clone(),
+            period: f.period.as_ref().map(|p| (p.from, p.to)),
+            page: first.map(|e| e.page),
+            sentence: first.map(|e| e.sentence.clone()),
+        });
+        for x in &f.filters {
+            filters.entry(x.id.clone()).or_insert((x.label.clone(), 0)).1 += 1;
+        }
+        let mut named = HashSet::new();
+        for v in f.variables.iter().filter(|v| ids.contains(v.database.as_str())) {
+            if let Some(c) = cols.get(&v.mnemonic.to_lowercase()) {
+                if named.insert(c.to_string()) {
+                    by_column.entry(c.to_string()).or_default().push(pdf.path.clone());
+                }
+            }
+        }
+    }
+    using.sort_by(|a, b| b.year.cmp(&a.year).then(a.path.cmp(&b.path)));
+    let mut filters: Vec<Counted> = filters.into_iter().map(|(id, (label, papers))| Counted { id, label, papers }).collect();
+    filters.sort_by(|a, b| b.papers.cmp(&a.papers).then(a.label.cmp(&b.label)));
+    let mut columns: Vec<ColumnPapers> = by_column.into_iter().map(|(column, papers)| ColumnPapers { column, papers }).collect();
+    columns.sort_by(|a, b| b.papers.len().cmp(&a.papers.len()).then(a.column.cmp(&b.column)));
+    DatasetLit { identities, papers: using, filters, columns, total: papers.len(), pending: papers.iter().filter(|p| p.1.is_none()).count() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pdf(path: &str, size: i64, mtime: i64) -> Pdf {
+        Pdf { path: path.into(), size, mtime, ..Default::default() }
+    }
+
+    #[test]
+    fn stale_until_read_and_again_when_changed() {
+        let kept = Kept::in_memory();
+        let a = pdf("C:/lit/a.pdf", 10, 100);
+        assert!(kept.stale(&a));
+        kept.put(&a, &Read { analysis: None, error: Some("x".into()) }).unwrap();
+        assert!(!kept.stale(&a));
+        assert_eq!(kept.get(&a.path).unwrap().error.as_deref(), Some("x"));
+        assert!(kept.stale(&pdf("C:/lit/a.pdf", 11, 100)), "a changed size");
+        assert!(kept.stale(&pdf("C:/lit/a.pdf", 10, 101)), "a changed time");
+        // Cloud-only PDFs wait to be asked for.
+        let mut c = pdf("C:/lit/c.pdf", 1, 1);
+        c.cloud = true;
+        assert!(to_read(&[a.clone(), c, pdf("C:/lit/b.pdf", 1, 1)], &kept).iter().map(|p| p.path.as_str()).eq(["C:/lit/b.pdf"]));
+    }
+
+    #[test]
+    fn only_papers_in_literature_folders_and_below() {
+        let all = vec![pdf("C:\\P\\Lit\\a.pdf", 1, 1), pdf("C:\\P\\Lit\\old\\b.pdf", 1, 1), pdf("C:\\P\\Literature2\\c.pdf", 1, 1), pdf("C:\\P\\d.pdf", 1, 1)];
+        let got: Vec<String> = in_folders(all, &["c:/p/lit/".into()]).into_iter().map(|p| p.path).collect();
+        assert_eq!(got, ["C:\\P\\Lit\\a.pdf", "C:\\P\\Lit\\old\\b.pdf"]);
+    }
+
+    fn findings(json: serde_json::Value) -> Findings {
+        serde_json::from_value(json).unwrap()
+    }
+
+    fn ev() -> serde_json::Value {
+        serde_json::json!({ "page": 3, "sentence": "We obtain returns from CRSP." })
+    }
+
+    #[test]
+    fn wrong_findings_left_out_and_datasets_matched() {
+        let f = findings(serde_json::json!({
+            "databases": [
+                { "id": "crsp", "name": "CRSP", "family": "returns", "use": "used", "evidence": [ev()] },
+                { "id": "compustat", "name": "Compustat", "family": "accounting", "use": "used", "evidence": [ev()] },
+            ],
+            "period": { "from": 1990, "to": 2010, "evidence": ev() },
+            "frequency": null, "sizes": [],
+            "filters": [{ "id": "financials", "label": "Financial firms excluded", "value": null, "evidence": ev() }],
+            "variables": [{ "mnemonic": "RET", "database": "crsp", "evidence": ev() }],
+            "confidence": "section", "dataTitle": "Data"
+        }));
+        let wrong: HashSet<String> = ["db:compustat".to_string(), "period".to_string()].into();
+        let r = row(&pdf("a.pdf", 1, 1), Some(&Read { analysis: Some(Analysis { scanned: false, pages: 30, findings: Some(f.clone()) }), error: None }), false, &wrong);
+        assert_eq!(r.databases.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["crsp"]);
+        assert_eq!(r.period, None);
+
+        let papers = vec![(pdf("a.pdf", 1, 1), Some(f)), (pdf("b.pdf", 1, 1), None)];
+        let lit = for_dataset("D:/wrds/crsp/sasdata/a_stock/msf.sas7bdat", &["PERMNO".into(), "DATE".into(), "RET".into()], &papers);
+        assert_eq!(lit.identities[0].database, "crsp");
+        assert_eq!(lit.papers.len(), 1);
+        assert_eq!(lit.papers[0].page, Some(3));
+        assert_eq!(lit.filters[0].papers, 1);
+        assert_eq!(lit.columns[0].column, "RET");
+        assert_eq!((lit.total, lit.pending), (2, 1));
+    }
+
+    /// A real PDF read and kept, when PDFium has been fetched (`node scripts/fetch-pdfium.mjs`).
+    #[test]
+    fn reads_a_pdf_when_pdfium_is_here() {
+        let Ok(pdfium) = frds_pro_literature::bind(&pdfium_path(None)) else { return };
+        let dir = std::env::temp_dir().join(format!("frds-lit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("not.pdf");
+        std::fs::write(&p, b"not a pdf").unwrap();
+        let r = read_one(&pdfium, &p);
+        assert!(r.analysis.is_none() && r.error.is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

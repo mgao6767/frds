@@ -29,7 +29,7 @@ pub fn analyse(pdfium: &pdfium_render::prelude::Pdfium, bytes: &[u8]) -> Result<
     Ok(Analysis { scanned: false, pages: pages.pages, findings: Some(findings::findings(&paper)) })
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Analysis {
     /// No text layer: nothing found.
     pub scanned: bool,
