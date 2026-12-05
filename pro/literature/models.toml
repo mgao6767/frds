@@ -1,8 +1,8 @@
 # Models recommended for checking what the rules found (stage 2), as listed in the Literature page.
-# The user downloads one from its page (frds never fetches a model) or picks a GGUF file they have;
-# a file with one of these names is checked against its SHA-256. None over 5 GB.
-# Scores: on 20 papers the rules were never tuned on (precision and recall of the databases used,
-# sample period exactly right), with the excerpts and questions in src/model.rs (December 2026).
+# None over 5 GB.
+# frds downloads the one the user picks, checked against its SHA-256. Scores: precision and recall of
+# the databases used on 20 papers the rules were never tuned on, the model checking the rules on
+# pdf-inspector's text as src/model.rs asks (December 2026).
 
 [[model]]
 id = "nuextract-2.0-4b"
@@ -13,7 +13,7 @@ sha256 = "97c2a6ab9b95f24fbbf4dca5d557a0959cdd2999635bae4b0a9b944f34fe5cd4"
 licence = "MIT"
 page = "https://huggingface.co/numind/NuExtract-2.0-4B-GGUF"
 link = "https://huggingface.co/numind/NuExtract-2.0-4B-GGUF/resolve/main/NuExtract-2.0-4B-Q4_K_M.gguf"
-scores = "precision 0.94, recall 0.88, period 15 of 17"
+scores = "precision 0.92, recall 0.88; 0.6 s a paper on a GPU"
 recommended = true
 # Made for extraction: asked with JSON templates.
 style = "template"
@@ -27,7 +27,7 @@ sha256 = "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff"
 licence = "Llama 3.2 Community License"
 page = "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF"
 link = "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf"
-scores = "precision 0.93, recall 0.84, period 15 of 17"
+scores = "precision 0.92, recall 0.84; 1.4 s a paper on a GPU"
 recommended = false
 
 [[model]]
@@ -39,5 +39,5 @@ sha256 = "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5"
 licence = "Apache 2.0"
 page = "https://huggingface.co/Qwen/Qwen3-4B-GGUF"
 link = "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf"
-scores = "precision 0.93, recall 0.84, period 15 of 17"
+scores = "precision 0.95, recall 0.82; 2.3 s a paper on a GPU"
 recommended = false

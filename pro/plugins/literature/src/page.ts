@@ -5,7 +5,7 @@
 
 import type { EmbeddedViewer, PageContext, ViewerHandle } from "../../../../src/plugins/types.ts";
 import { STYLES } from "./styles.ts";
-import { authorsShort, dbChip, fileName, h, message, periodText, phrase, quote, shortName, titleOf, type Findings, type NamedDb, type PaperDetail, type PaperRow, type Papers } from "./ui.ts";
+import { authorsShort, dbChip, fileName, h, message, phrase, quote, shortName, titleOf, type Findings, type NamedDb, type PaperDetail, type PaperRow, type Papers } from "./ui.ts";
 import { words } from "./words.ts";
 import { modelLabel, modelPanel } from "./model.ts";
 
@@ -24,7 +24,7 @@ interface State {
   /** The model's set-up is open. */
   setup?: boolean;
   sortBy: string | null;
-  /** Papers of these years only (by the year the paper gives, or its sample period's). */
+  /** Papers of these years only (by the year the paper gives). */
   from: number | null;
   to: number | null;
 }
@@ -127,7 +127,7 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
   const shown = (): PaperRow[] => {
     const q = st.query.trim().toLowerCase();
     return (st.data?.papers ?? []).filter((p) => {
-      const year = p.year ?? p.period?.[1] ?? null;
+      const year = p.year ?? null;
       if ((st.from !== null || st.to !== null) && (year === null || (st.from !== null && year < st.from) || (st.to !== null && year > st.to))) return false;
       if (st.only.size && ![...st.only].every((id) => p.databases.some((d) => d.id === id && d.use === "used"))) return false;
       if (!q) return true;
@@ -185,7 +185,7 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
   // From and to years, across the years the papers have.
   const years = () => {
     // The span the papers cover: their years, or their samples' first and last.
-    const ys = st.data!.papers.flatMap((p) => (p.year ? [p.year] : p.period ? [p.period[0], p.period[1]] : []));
+    const ys = st.data!.papers.flatMap((p) => (p.year ? [p.year] : []));
     if (!ys.length) return null;
     const lo = Math.min(...ys);
     const hi = Math.max(...ys);
@@ -227,7 +227,7 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
 
   const card = (p: PaperRow) => {
     const used = p.databases.filter((d) => d.use === "used");
-    const facts = [periodText(p.period), p.frequency, p.size].filter(Boolean).join(" · ");
+    const facts = [p.frequency, p.size].filter(Boolean).join(" · ");
     return h(
       "button",
       { class: `lit-card${p.path === st.selected ? " selected" : ""}${p.pending ? " pending" : ""}`, type: "button", onclick: () => select(p.path), title: p.path },
@@ -313,11 +313,11 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
         h("div", { class: "lit-finding-head" }, ...what, changedByModel.has(key) ? h("span", { class: "lit-by-model" }, w.byModel) : null, mark(key)),
         quotes.map((e) => quote(e, w.page(e.page), open)),
       );
-    const changedByModel = new Set([...f.databases.filter((x) => x.byModel).map((x) => `db:${x.id}`), ...(f.period?.byModel ? ["period"] : [])]);
+    const changedByModel = new Set(f.databases.filter((x) => x.byModel).map((x) => `db:${x.id}`));
     const used = f.databases.filter((x) => x.use === "used");
     const mentioned = f.databases.filter((x) => x.use === "mentioned");
     const parts: (HTMLElement | null)[] = [];
-    if (!used.length && !f.period && !f.sizes.length && !f.filters.length) parts.push(h("div", { class: "lit-note" }, w.nothingFound));
+    if (!used.length && !f.sizes.length && !f.filters.length) parts.push(h("div", { class: "lit-note" }, w.nothingFound));
     if (used.length)
       parts.push(
         h("h3", null, w.dataUsed),
@@ -328,7 +328,6 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
         ),
       );
     const sample: HTMLElement[] = [];
-    if (f.period) sample.push(finding("period", [h("span", { class: "lit-muted" }, w.period), h("span", { class: "lit-what" }, periodText([f.period.from, f.period.to]))], [f.period.evidence]));
     if (f.frequency) sample.push(finding("frequency", [h("span", { class: "lit-muted" }, w.frequency), h("span", { class: "lit-what" }, f.frequency.label)], [f.frequency.evidence]));
     for (const s of f.sizes) sample.push(finding(`size:${s.label}`, [h("span", { class: "lit-muted" }, w.size), h("span", { class: "lit-what" }, s.label)], [s.evidence]));
     if (sample.length) parts.push(h("h3", null, w.sample), h("div", null, sample));
@@ -355,7 +354,16 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
         ),
       );
     }
-    if (mentioned.length) parts.push(h("h3", { title: w.mentionedHint }, w.mentioned), h("div", { class: "lit-chips", title: w.mentionedHint }, mentioned.map((x) => dbChip(x, { onClick: x.evidence[0] ? () => open(x.evidence[0].page, phrase(x.evidence[0].sentence)) : undefined, title: x.name }))));
+    if (mentioned.length) {
+      // What the model moved here is shown with its reason; the rest, as chips.
+      const moved = mentioned.filter((x) => x.byModel);
+      const rest = mentioned.filter((x) => !x.byModel);
+      parts.push(
+        h("h3", { title: w.mentionedHint }, w.mentioned),
+        moved.length ? h("div", null, moved.map((x) => finding(`db:${x.id}`, [dbChip(x), h("span", { class: "lit-what" }, x.name)], x.evidence.slice(0, 1)))) : null,
+        rest.length ? h("div", { class: "lit-chips", title: w.mentionedHint }, rest.map((x) => dbChip(x, { onClick: x.evidence[0] ? () => open(x.evidence[0].page, phrase(x.evidence[0].sentence)) : undefined, title: x.name }))) : null,
+      );
+    }
     parts.push(h("div", { class: "lit-note" }, f.confidence === "section" && f.dataTitle ? w.fromSection(f.dataTitle) : w.fromBody));
     return h("div", { class: "lit-detail" }, head, notes, parts);
   };

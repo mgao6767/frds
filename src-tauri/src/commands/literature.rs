@@ -72,6 +72,8 @@ pub(crate) struct ModelStatus {
     pub name: Option<String>,
     /// (checked, to check) while checking.
     pub checking: Option<(usize, usize)>,
+    /// What is being downloaded ("runtime" or "model"), how much, of how much.
+    pub download: Option<(String, u64, u64)>,
     pub error: Option<String>,
 }
 
@@ -83,6 +85,7 @@ fn model_status(r: &Reader) -> ModelStatus {
             literature::ModelChoice::OpenAi { model, .. } | literature::ModelChoice::Anthropic { model } => model,
         }),
         checking: *r.model_progress.lock().unwrap(),
+        download: r.download.lock().unwrap().clone(),
         error: r.model_error.lock().unwrap().clone(),
     }
 }
@@ -164,11 +167,10 @@ pub(crate) async fn pro_literature_mark_wrong(
 pub(crate) async fn pro_literature_read_cloud(app: tauri::AppHandle, state: AppState<'_>, plugins: tauri::State<'_, PluginState>, reader: tauri::State<'_, Arc<Reader>>, path: String) -> Result<PaperDetail> {
     licensed(&plugins)?;
     let (s, r) = (state.inner().clone(), reader.inner().clone());
-    let resources = app.path().resource_dir().ok();
     let d = blocking(move || {
         let pdf = pdfs(&s).into_iter().find(|p| p.path == path).ok_or_else(|| Error::Other(crate::t!("literature.notInFolders")))?;
         s.gate(Path::new(&path), true)?;
-        let read = literature::read_one(r.pdfium(resources)?, Path::new(&path));
+        let read = literature::read_one(Path::new(&path));
         r.kept()?.put(&pdf, &read)?;
         detail(&s, &r, &path)
     })
@@ -240,6 +242,8 @@ pub(crate) struct Models {
     pub runtime: bool,
     /// There is a build of it for this computer.
     pub runtime_here: bool,
+    /// The listed models downloaded, by id.
+    pub downloaded: Vec<String>,
     pub status: ModelStatus,
 }
 
@@ -253,33 +257,9 @@ pub(crate) fn pro_literature_models(plugins: tauri::State<'_, PluginState>, read
         choice: reader.kept()?.choice(),
         runtime: crate::runtime::installed(&local).is_some(),
         runtime_here: crate::runtime::asset().is_some(),
+        downloaded: frds_pro_literature::model::listed_models().into_iter().filter(|m| std::fs::metadata(models_dir(&reader).join(&m.file)).is_ok_and(|x| x.len() == m.size)).map(|m| m.id).collect(),
         status: model_status(&reader),
     })
-}
-
-/// Fetch llama.cpp's server for this computer, checked against its published checksum (frds Pro).
-#[tauri::command]
-pub(crate) async fn pro_literature_runtime_fetch(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, reader: tauri::State<'_, Arc<Reader>>) -> Result<()> {
-    licensed(&plugins)?;
-    let r = reader.inner().clone();
-    let local = r.local.get().cloned().unwrap_or_default();
-    let told = app.clone();
-    blocking(move || {
-        let last = std::sync::Mutex::new(0u64);
-        crate::runtime::fetch(&local, |done, total| {
-            // Every megabyte or so.
-            let mut l = last.lock().unwrap();
-            if done - *l > 1 << 20 || done == total {
-                *l = done;
-                let _ = told.emit("literature-runtime", serde_json::json!({ "done": done, "total": total }));
-            }
-        })?;
-        use_choice(&r);
-        Ok(())
-    })
-    .await?;
-    kick(&app);
-    Ok(())
 }
 
 /// Remove the fetched runtime (frds Pro).
@@ -330,19 +310,106 @@ pub(crate) fn check_model_file(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Use a model file on this computer (frds Pro).
+/// Where frds keeps the models it downloads.
+fn models_dir(r: &Reader) -> PathBuf {
+    r.local.get().cloned().unwrap_or_default().join("models")
+}
+
+/// Download a recommended model to `dir`, checked against its published SHA-256 as it comes; `progress(read,
+/// total)` hears how far it is. A file already there and whole is kept.
+pub(crate) fn download_model(m: &frds_pro_literature::model::ListedModel, dir: &Path, progress: impl Fn(u64, u64)) -> Result<PathBuf> {
+    use std::io::{Read, Write};
+    let to = dir.join(&m.file);
+    if std::fs::metadata(&to).is_ok_and(|x| x.len() == m.size) {
+        return Ok(to);
+    }
+    std::fs::create_dir_all(dir)?;
+    let part = dir.join(format!("{}.part", m.file));
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(6 * 3600))).build().into();
+    let mut res = agent.get(&m.link).call().map_err(|e| Error::Other(format!("the model could not be downloaded: {e}")))?;
+    let mut reader = res.body_mut().with_config().limit(m.size + 1).reader();
+    let mut out = std::fs::File::create(&part)?;
+    let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut buf = vec![0; 1 << 20];
+    let mut done = 0u64;
+    loop {
+        let n = reader.read(&mut buf).map_err(|e| Error::Other(format!("the model could not be downloaded: {e}")))?;
+        if n == 0 {
+            break;
+        }
+        out.write_all(&buf[..n])?;
+        hash.update(&buf[..n]);
+        done += n as u64;
+        progress(done, m.size);
+    }
+    out.flush()?;
+    drop(out);
+    let got: String = hash.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    if done != m.size || got != m.sha256 {
+        let _ = std::fs::remove_file(&part);
+        return Err(Error::Other("the downloaded model did not match its published checksum, so it was not used".into()));
+    }
+    std::fs::rename(&part, &to)?;
+    Ok(to)
+}
+
+/// Download a recommended model, with llama.cpp to run it, and use it (frds Pro).
 #[tauri::command]
-pub(crate) async fn pro_literature_model_pick(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, reader: tauri::State<'_, Arc<Reader>>, path: String) -> Result<Models> {
+pub(crate) async fn pro_literature_model_download(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, reader: tauri::State<'_, Arc<Reader>>, id: String) -> Result<Models> {
     licensed(&plugins)?;
+    let m = frds_pro_literature::model::listed_models().into_iter().find(|m| m.id == id).ok_or_else(|| Error::Other(format!("no model {id}")))?;
     let r = reader.inner().clone();
-    blocking(move || {
-        check_model_file(Path::new(&path))?;
-        r.kept()?.set_choice(Some(&literature::ModelChoice::Local { path }))?;
+    let told = app.clone();
+    let done = blocking(move || {
+        let local = r.local.get().cloned().unwrap_or_default();
+        let say = |what: &str, done: u64, total: u64| {
+            *r.download.lock().unwrap() = Some((what.to_string(), done, total));
+            let _ = told.emit("literature-download", serde_json::json!({ "what": what, "done": done, "total": total }));
+        };
+        if crate::runtime::installed(&local).is_none() {
+            let last = std::sync::Mutex::new(0u64);
+            crate::runtime::fetch(&local, |done, total| {
+                let mut l = last.lock().unwrap();
+                if done - *l > 1 << 20 || done == total {
+                    *l = done;
+                    say("runtime", done, total);
+                }
+            })?;
+        }
+        let last = std::sync::Mutex::new(0u64);
+        let path = download_model(&m, &models_dir(&r), |done, total| {
+            let mut l = last.lock().unwrap();
+            if done - *l > 8 << 20 || done == total {
+                *l = done;
+                say("model", done, total);
+            }
+        })?;
+        *r.download.lock().unwrap() = None;
+        check_model_file(&path)?;
+        r.kept()?.set_choice(Some(&literature::ModelChoice::Local { path: path.to_string_lossy().into_owned() }))?;
         use_choice(&r);
         Ok(())
     })
-    .await?;
+    .await;
+    *reader.download.lock().unwrap() = None;
+    done?;
     kick(&app);
+    pro_literature_models(plugins, reader)
+}
+
+/// Remove a downloaded model's file, no longer using it if it was in use (frds Pro).
+#[tauri::command]
+pub(crate) fn pro_literature_model_remove(plugins: tauri::State<'_, PluginState>, reader: tauri::State<'_, Arc<Reader>>, id: String) -> Result<Models> {
+    licensed(&plugins)?;
+    let m = frds_pro_literature::model::listed_models().into_iter().find(|m| m.id == id).ok_or_else(|| Error::Other(format!("no model {id}")))?;
+    let path = models_dir(&reader).join(&m.file);
+    if let Some(literature::ModelChoice::Local { path: p }) = reader.kept()?.choice() {
+        if Path::new(&p) == path {
+            reader.kept()?.set_choice(None)?;
+            reader.set_model(None);
+        }
+    }
+    let _ = std::fs::remove_file(&path);
     pro_literature_models(plugins, reader)
 }
 
@@ -386,4 +453,81 @@ pub(crate) fn pro_literature_model_off(plugins: tauri::State<'_, PluginState>, r
     crate::model::keys::remove(crate::model::Kind::OpenAi);
     crate::model::keys::remove(crate::model::Kind::Anthropic);
     pro_literature_models(plugins, reader)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn listed(link: String, body: &str, sha: Option<&str>) -> frds_pro_literature::model::ListedModel {
+        let sha = sha.map(str::to_string).unwrap_or_else(|| ring::digest::digest(&ring::digest::SHA256, body.as_bytes()).as_ref().iter().map(|b| format!("{b:02x}")).collect());
+        frds_pro_literature::model::ListedModel {
+            id: "m".into(),
+            name: "M".into(),
+            file: "m.gguf".into(),
+            size: body.len() as u64,
+            sha256: sha,
+            licence: "MIT".into(),
+            page: String::new(),
+            link,
+            scores: String::new(),
+            recommended: true,
+            style: frds_pro_literature::model::Style::Template,
+        }
+    }
+
+    #[test]
+    fn a_model_is_downloaded_checked_and_kept() {
+        let dir = std::env::temp_dir().join(format!("frds-dl-{}-{}", std::process::id(), line!()));
+        let (port, _) = crate::model::tests::fake(vec![(200, "GGUF model bytes".into())]);
+        let m = listed(format!("http://127.0.0.1:{port}/m.gguf"), "GGUF model bytes", None);
+        let heard = std::sync::Mutex::new(0);
+        let path = download_model(&m, &dir, |d, _| *heard.lock().unwrap() = d).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "GGUF model bytes");
+        assert_eq!(*heard.lock().unwrap(), 16);
+        // Already there and whole: not fetched again (the fake server answers only once).
+        assert_eq!(download_model(&m, &dir, |_, _| {}).unwrap(), path);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_model_not_as_published_is_refused_and_nothing_kept() {
+        let dir = std::env::temp_dir().join(format!("frds-dl-{}-{}", std::process::id(), line!()));
+        let (port, _) = crate::model::tests::fake(vec![(200, "GGUF model bytes".into())]);
+        let m = listed(format!("http://127.0.0.1:{port}/m.gguf"), "GGUF model bytes", Some(&"0".repeat(64)));
+        assert!(download_model(&m, &dir, |_, _| {}).unwrap_err().to_string().contains("checksum"));
+        assert!(std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0) == 0, "no part file is left");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod real {
+    /// The whole set-up as a user's computer does it, over the network: llama.cpp's pinned build fetched, the
+    /// recommended model downloaded and checked, and asked once. `FRDS_LIT_REAL_SETUP=<an empty folder>`.
+    #[test]
+    #[ignore]
+    fn set_up_and_ask() {
+        let Ok(dir) = std::env::var("FRDS_LIT_REAL_SETUP") else { return };
+        let dir = std::path::PathBuf::from(dir);
+        let t = std::time::Instant::now();
+        let server = crate::runtime::fetch(&dir, |_, _| {}).unwrap();
+        println!("runtime fetched and checked in {:.0} s", t.elapsed().as_secs_f64());
+        let m = frds_pro_literature::model::listed_models().into_iter().find(|m| m.recommended).unwrap();
+        let t = std::time::Instant::now();
+        let path = super::download_model(&m, &dir.join("models"), |_, _| {}).unwrap();
+        super::check_model_file(&path).unwrap();
+        println!("{} downloaded and checked in {:.0} s", m.name, t.elapsed().as_secs_f64());
+        let local = crate::model::Local::new(&server, &path);
+        use crate::model::Provider;
+        let q = frds_pro_literature::model::TemplateQuestion {
+            document: "We obtain stock returns from CRSP. Prior studies use TAQ quotes, which we do not.".into(),
+            template: serde_json::json!({ "CRSP": ["used", "only mentioned"], "TAQ": ["used", "only mentioned"] }),
+            instructions: "For each database: \"used\" if THIS paper obtains data from it; \"only mentioned\" otherwise.".into(),
+        };
+        let t = std::time::Instant::now();
+        let a = local.ask_template(&q, 200).unwrap();
+        println!("asked in {:.1} s (loading included): {a}", t.elapsed().as_secs_f64());
+        assert!(a.contains("CRSP"));
+    }
 }

@@ -24,12 +24,11 @@ export interface PaperRow {
   pages: number | null;
   error: string | null;
   databases: NamedDb[];
-  period: [number, number] | null;
   frequency: string | null;
   size: string | null;
   confidence: "section" | "body" | null;
   dataTitle: string | null;
-  /** A model checked these findings, and what it changed (`db:<id>`, `period`). */
+  /** A model checked these findings, and what it changed (`db:<id>`). */
   checked?: boolean;
   modelChanged?: string[];
 }
@@ -38,6 +37,8 @@ export interface ModelStatus {
   using: string | null;
   name: string | null;
   checking: [number, number] | null;
+  /** What is being downloaded ("runtime" or "model"), how much, of how much. */
+  download: [string, number, number] | null;
   error: string | null;
 }
 export interface Papers {
@@ -54,7 +55,6 @@ export interface Valued {
 }
 export interface Findings {
   databases: (NamedDb & { evidence: Evidence[]; byModel?: boolean })[];
-  period: { from: number; to: number; evidence: Evidence; byModel?: boolean } | null;
   frequency: Valued | null;
   sizes: Valued[];
   filters: Valued[];
@@ -77,7 +77,7 @@ export interface Identity {
 }
 export interface DatasetLit {
   identities: Identity[];
-  papers: { path: string; title: string | null; year: number | null; database: string; period: [number, number] | null; page: number | null; sentence: string | null }[];
+  papers: { path: string; title: string | null; year: number | null; database: string; page: number | null; sentence: string | null }[];
   filters: { id: string; label: string; papers: number }[];
   columns: { column: string; papers: string[] }[];
   total: number;
@@ -122,11 +122,6 @@ export function authorsShort(authors: string | null): string {
   if (names.length > 3) return `${names[0]} et al.`;
   if (names.length > 1) return `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
   return names[0] ?? "";
-}
-
-export function periodText(p: [number, number] | null): string {
-  if (!p) return "";
-  return p[0] === p[1] ? String(p[0]) : `${p[0]}–${p[1]}`;
 }
 
 /** The words of a sentence to find in the PDF: its start, which is likelier to match the PDF's own text whole. */

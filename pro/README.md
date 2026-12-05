@@ -349,55 +349,54 @@ The end-to-end checks of the window cover Data check
 
 ## Literature (`frds.pro.literature`)
 
-What data the papers in a project use, read from their PDFs on this
+Which databases the papers in a project use, read from their PDFs on this
 computer. A folder of the project is marked **Use as literature folder** from
 its menu in the side bar (its folders inside it count too, and are marked
 faintly); its PDFs are read in the background, after each pass of the index,
-and again when one changes. Nothing is fetched and nothing is sent anywhere:
-only the PDFs already in the folder are read. A PDF only in the cloud is read
-when asked, after the usual ask to download it.
+and again when one changes. Only the PDFs already in the folder are read; a
+PDF only in the cloud is read when asked, after the usual ask to download it.
 
 **What is found.** For each paper: the databases it uses (CRSP, Compustat,
 I/B/E/S, DealScan, TRACE and 93 more), told from those it only mentions,
-such as in the literature it cites; its sample period, frequency (annual,
-quarterly, monthly, daily) and size; the filters it applies (financial
-firms excluded, common shares only, winsorised and 15 more); and the
-database fields it names in defining variables. Each finding comes with the
-sentence it was read from and its page, which opens the PDF there with the
-sentence found. A finding can be marked wrong; it is then left out of the
-list, the grid and datasets, and stays marked when the paper is read again.
+such as in the literature it cites; its frequency (annual, quarterly,
+monthly, daily) and size; the filters it applies (financial firms excluded,
+common shares only, winsorised and 15 more); and the database fields it
+names in defining variables. Each finding comes with the sentence it was
+read from and its page, which opens the PDF there with the sentence found.
+A finding can be marked wrong; it is then left out of the list, the grid
+and datasets, and stays marked when the paper is read again.
 
-**Where it shows.** **Literature** on the toolbar opens a page of the papers,
-each with the databases it uses (coloured by kind: market, accounting,
-analysts, bonds, deals…), searched and narrowed by database and years,
-beside one paper's findings and the paper itself, in frds's own PDF viewer
-(a finding's page link shows its sentence there); or a grid of papers by databases, used or only mentioned,
-sortable, with totals. A PDF's tab shows the data it uses under its title.
-Beside a dataset's schema, a **Literature** tab says which database it comes
-from (by its WRDS path, its file name and its columns: `crsp_msf.csv` with
-`permno` and `ret` is CRSP's monthly stock file), the papers that use that
-database, the filters they apply and the dataset's columns they name.
+**Where it shows.** **Literature** on the toolbar opens a page of the
+papers, each with the databases it uses (coloured by kind: market,
+accounting, analysts, bonds, deals…), searched and narrowed by database and
+year, beside one paper's findings and the paper itself in frds's own PDF
+viewer (a finding's page link shows its sentence there); or a grid of papers
+by databases, used or only mentioned, sortable, with totals. A PDF's tab
+shows the data it uses under its title. Beside a dataset's schema, a
+**Literature** tab says which database it comes from (by its WRDS path, its
+file name and its columns: `crsp_msf.csv` with `permno` and `ret` is CRSP's
+monthly stock file), the papers that use that database, the filters they
+apply and the dataset's columns they name.
 
 ### How a paper is read
 
-`literature/src/text.rs` reads a PDF's text with its layout using PDFium
-(chosen over pdf-extract on 40 journal articles: it tells bold type, which
-is how journals set section headings): lines with their size, boldness and
-place, two columns read one after the other, running heads and page numbers
-left out, text set at an angle (publishers' watermarks) left out, ligatures
-and spaced-out letters mended, and spaces worked out from the gaps between
-letters. A PDF with almost no text is a scan, and nothing is read from it.
-At most 80 pages are read. `structure.rs` finds the headings, the data
-section (the first heading after the introduction that names data, a sample
-or a research design, with its subsections), the appendix and the
-references, and splits the text into sentences, each with its page and
-part. `findings.rs` reads each sentence against the catalogue: a database is
-used when it is named in the data section or the appendix, or elsewhere
-where the authors say they get data from it; a sentence that cites others is
-a mention; the references never count. The sample period is scored by where
-it is stated (the data section, the abstract), how (sample period, our data
-covers, a sample of N), how long it is, and not from captions, citations or
-sub-periods.
+`literature/src/text.rs` reads a PDF's text with
+[pdf-inspector](https://github.com/firecrawl/pdf-inspector) (pure Rust, MIT):
+its positioned text runs, split into characters across each run's width,
+are read into lines with their size, boldness and place; two columns are
+read one after the other, running heads and page numbers left out, text set
+at an angle (publishers' watermarks) left out, ligatures and spaced-out
+letters mended. A paper is read in about 0.06 s. A PDF with almost no text
+is a scan, and nothing is read from it; that includes old scans whose only
+text is an invisible OCR layer, which pdf-inspector leaves out. At most 80
+pages are read. `structure.rs` finds the headings, the data section (the
+first heading after the introduction that names data, a sample or a
+research design, also with its words run together, with its subsections),
+the appendix and the references, and splits the text into sentences, each
+with its page and part. `findings.rs` reads each sentence against the
+catalogue: a database is used when it is named in the data section or the
+appendix, or elsewhere where the authors say they get data from it; a
+sentence that cites others is a mention; the references never count.
 
 The catalogue is data, not code: `literature/catalogue.toml` lists each
 database with how papers name it (regular expressions, and the patterns
@@ -409,126 +408,80 @@ papers already read are read again.
 
 In the app, results are kept by path, size, time modified and engine
 version in a small database of their own (`literature.sqlite`, beside the
-index), so rebuilding the index reads nothing again. PDFium serves one call
-at a time, so papers are read one after another: about a tenth of a second
-each.
+index), so rebuilding the index reads nothing again.
 
-PDFium is not checked in. `scripts/fetch-pdfium.mjs` fetches a pinned build
-(chromium/8193) for the platform, checks its SHA-256, and puts it in
-`src-tauri/pdfium/`, which the app bundles; `npm run tauri dev` and `build`
-run it first. A second stage, a small optional model downloaded on request
-for what the rules miss, is planned
-(`docs/superpowers/specs/2026-12-05-literature-design.md`).
+### A model checks the rules (optional)
 
-### A model checks the rules (stage 2)
+**Model** in the page's bar opens its set-up. Without a model, Literature
+reads by rules alone.
 
-Optional. **Model** in the page's bar opens its set-up: a model on this
-computer, or the user's own subscription to a hosted one. Without either,
-Literature reads by rules alone.
-
-- *On this computer*: the page lists recommended models (`literature/models.toml`:
-  NuExtract 2.0 4B, a model made for extraction, then Llama 3.2 3B Instruct
-  and Qwen3 4B; 4-bit GGUF files, none over 5 GB)
-  with their size, licence, measured scores and a link to copy. The user
-  downloads one (frds never fetches a model) and chooses the file; one of a
-  listed name is checked against its SHA-256. It runs with llama.cpp's
-  server, which frds fetches on request (`src-tauri/runtime.toml`: release
-  b13002, the Vulkan build on Windows and Linux, Metal on macOS, each
-  checked against its published SHA-256) into the app's local data. The
-  server starts on the first question, on 127.0.0.1, and stops after five
-  idle minutes. On a GPU a paper takes about 5 s; on a processor alone
-  about a minute or two.
+- *On this computer*: the page lists recommended models
+  (`literature/models.toml`: NuExtract 2.0 4B, a model made for extraction,
+  then Llama 3.2 3B Instruct and Qwen3 4B; 4-bit GGUF files, none over 5 GB)
+  with their size, licence and measured scores. The user picks one and frds
+  downloads it into the app's local data, checking it against its published
+  SHA-256, with llama.cpp's server to run it (`src-tauri/runtime.toml`:
+  release b13002, the Vulkan build on Windows and Linux, Metal on macOS, each
+  checked against its published SHA-256). The server starts on the first
+  question, on 127.0.0.1, and stops after five idle minutes. A paper takes
+  well under a second on a GPU and under a minute on a processor alone.
 - *The user's own subscription*: an OpenAI-compatible address or
   Anthropic's, a model and a key; the key is kept in the system's keychain,
   never in frds's files. Each paper's excerpt is then sent to that
   provider, and nothing else; the set-up says so.
 
-After the rules' pass, the model checks each paper, a paper at a time
-(`literature/src/model.rs`, `src-tauri/src/literature.rs`): on a short
-excerpt (front matter, data section, every sentence naming a known
-database) it says of each database the rules found whether the paper uses
-it or only names it; on a long one (the paper from its start, the whole
-introduction included, then the data section) it gives the main sample
-period. An extraction model (NuExtract) is asked with JSON templates
-instead: the database names, each "used" or "only mentioned", and the
-first and last year with the sentence stating them; its verdicts are
-grounded by the rules' own sentences for each database. The short excerpt
-is read from PDFium's text, the long one from pdf-inspector's (pure Rust),
-which gave the model the period more often (16 of 17 held-out papers
-against 13), PDFium's again when pdf-inspector finds no text, as in an old
-scan whose only text is an invisible OCR layer. Answers are JSON in a fixed shape (a grammar for llama.cpp, a
-schema or a tool for hosted models), its fields in the order asked: a quote
-asked before the last year lets a small model ramble until the answer is
-cut off. A claim counts only when its quote is in the excerpt (or six of
-its words in a row are); the model overturns the rules only so. What it
-changed is marked *checked by the model* in the page. Its checks are kept
-by paper and model, so another model checks again; a model failing three
-papers in a row stops and says why, the rules' findings standing.
+After the rules' pass, the model checks each paper (`literature/src/model.rs`,
+`src-tauri/src/literature.rs`): on an excerpt (front matter, data section,
+every sentence naming a known database) it says of each database the paper
+names whether the paper uses it or only mentions it. NuExtract is asked with
+a JSON template, one choice per database; an instruction model or a hosted
+one with instructions and a JSON schema, quoting the paper for each verdict.
+The model only takes a database the rules found used down to *mentioned*,
+grounded by a sentence of the paper it was shown; promoting a mention was
+wrong three times in four. What it changed is marked *checked by the model*
+in the page. Its checks are kept by paper and model, so another model checks
+again; a model failing three papers in a row stops and says why, the rules'
+findings standing.
 
 ### Accuracy
 
 Measured against labels of journal articles in accounting and finance,
 made by reading each paper (the labels are kept outside the repository).
-The rules were tuned on 148 articles: the databases a paper uses are found
-with precision 0.94 and recall 0.96, and the sample period exactly in 74 of
-94 that state one. On 20 more, kept apart and never used for tuning,
-precision 0.91, recall 0.88, and the period exactly in 11 of 17: the
-fairest guide to a new folder of papers. A second, independent
-labelling of those 20 agreed on every database and on 16 of 17 periods, so
-the gap is the rules', not the labels'. Each new set scored near the
-held-out figures before it was tuned on, and tuning on it did not move
-them: rules have reached what they do well, and what remains (which of
-several periods is the paper's, a database named only in a table) is what
-stage 2's model is for. A paper takes 0.08 s (median).
-
-With NuExtract 2.0 4B checking them (stage 2), through the app's own path:
-held out, precision 0.94, recall 0.88, and the period exactly in 15 of 17;
-on 30 more, 0.92, 0.96 and 12 of 16; about 1.5–2 s a paper on a GPU, about
-50 s on a processor alone. Of six models made for extraction (NuExtract3
-and 2.0 in two sizes, LFM2-Extract in two, Osmosis-Structure), it did best;
-the LFM2 and Osmosis models often answered outside the shape asked. With
-Llama 3.2 3B instead, through the app's own path
-(the ignored test `literature::tests::audit_with_model`, with
-`FRDS_LIT_MODEL=<gguf>` and `FRDS_LIT_RUNTIME=<llama-server>`): on the 20
-held-out papers, precision 0.93, recall 0.84, and the period exactly in 15
-of 17; on 30 more, 0.94, 0.96 and 11 of 16. The bake-off that chose it
-(scratch harness, the same excerpts and questions) gave 0.95, 0.85 and 15
-of 17 held out. On so few papers one database moves precision by about two
-points, and the model's answers move with small changes to the text it is
-shown; the period, the rules' weakest finding, is where it helps most. The misses are mostly databases named only
-in tables or in words the catalogue does not know; the wrong periods are
-mostly a sub-period or one data set's years chosen over the whole sample.
+The databases a paper uses, by rules alone, on the 148 articles they were
+tuned on: precision 0.93, recall 0.94. On 20 more, kept apart and never
+used for tuning: precision 0.89, recall 0.88; with NuExtract 2.0 4B checking
+them, through the app's own path, 0.92 and 0.88 (on 30 more, 0.94 and
+0.91), 0.6 s a paper on a GPU. Llama 3.2 3B: 0.92 and 0.84; Qwen3 4B: 0.95
+and 0.82. A second, independent labelling of the 20 agreed on every
+database. Of six models made for extraction tried (NuExtract3 and 2.0 in two
+sizes, LFM2-Extract in two, Osmosis-Structure), NuExtract 2.0 4B did best;
+the LFM2 and Osmosis models often answered outside the shape asked.
 
 ### Tests
 
 ```
-node scripts/fetch-pdfium.mjs
 cd pro/literature
 cargo test
 ```
 
 Ignored tests measure it on a folder of PDFs, read only, and print scores
 and timings only: `dump` writes each paper's data section and every
-sentence naming a known database, for labelling; `audit` sets what is found
-against labels (file, databases used, first year, last year, tab-separated):
+sentence naming a known database, for labelling; `audit` sets the databases
+found against labels (file and databases used, tab-separated); `excerpts`
+writes what a model is shown of each paper:
 
 ```
 FRDS_LIT_AUDIT=<folder> FRDS_LIT_DUMP=<out> cargo test --release audit::dump -- --ignored
 FRDS_LIT_AUDIT=<folder> FRDS_LIT_LABELS=<labels.tsv> SHOW=1 cargo test --release audit::audit -- --ignored --nocapture
 ```
 
-In the app, an ignored bench reads up to 200 PDFs under a folder as the
-app does, then times the pass after, which should find nothing to read
-(200 journal articles: 15.9 s, 0.08 s each, median):
-
-```
-cd src-tauri
-FRDS_LIT_BENCH=<folder> cargo test --release --lib literature::tests::bench_reading -- --ignored --nocapture
-```
-
-`FRDS_LIT_N` and `FRDS_LIT_SKIP` pick which papers, in name order;
-`SHOW_PERIODS` also prints the periods a wrongly dated paper offers, with
-their scores.
+`FRDS_LIT_N` and `FRDS_LIT_SKIP` pick which papers, in name order. In the
+app, `literature::tests::audit_with_model` (`FRDS_LIT_MODEL=<gguf>`,
+`FRDS_LIT_RUNTIME=<llama-server>`) measures a model through the app's own
+path, `literature::tests::bench_reading` (`FRDS_LIT_BENCH=<folder>`) times
+reading up to 200 PDFs, and `commands::literature::real::set_up_and_ask`
+(`FRDS_LIT_REAL_SETUP=<empty folder>`) fetches llama.cpp and the
+recommended model over the network and asks it once.
 
 ## Licence keys
 

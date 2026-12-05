@@ -103,10 +103,6 @@ jobs:
           workspaces: src-tauri -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # PDFium, which frds Pro's Literature reads PDFs with: a pinned build, checked by its SHA-256.
-      - name: PDFium
-        run: node scripts/fetch-pdfium.mjs
-
       - name: Rust tests
         working-directory: src-tauri
         run: cargo test

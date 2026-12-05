@@ -374,11 +374,10 @@ pub(crate) mod real {
     #[test]
     #[ignore]
     fn real_structure() {
-        let Some(lib) = crate::text::tests::pdfium() else { return };
         let (mut text, mut found, mut refs) = (0, 0, 0);
         let mut titles = std::collections::BTreeMap::new();
         for p in papers(40) {
-            let Ok(pages) = crate::text::read_pdf(&lib, &std::fs::read(&p).unwrap(), 80) else { continue };
+            let Ok(pages) = crate::text::read_pdf(&std::fs::read(&p).unwrap(), 80) else { continue };
             if pages.scanned {
                 continue;
             }
@@ -404,8 +403,8 @@ mod debug_one {
     #[test]
     #[ignore]
     fn one_structure() {
-        let (Some(lib), Ok(f)) = (crate::text::tests::pdfium(), std::env::var("ONE")) else { return };
-        let pages = crate::text::read_pdf(&lib, &std::fs::read(f).unwrap(), 80).unwrap();
+        let Ok(f) = std::env::var("ONE") else { return };
+        let pages = crate::text::read_pdf(&std::fs::read(f).unwrap(), 80).unwrap();
         let s = super::structure(&pages);
         for h in &s.headings {
             println!("{:>5} L{} p{} {}", h.line, h.level, h.page, h.title.chars().take(60).collect::<String>());

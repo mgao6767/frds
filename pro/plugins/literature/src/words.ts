@@ -32,7 +32,6 @@ export interface Words {
   mentioned: string;
   mentionedHint: string;
   sample: string;
-  period: string;
   frequency: string;
   size: string;
   filters: string;
@@ -64,18 +63,15 @@ export interface Words {
   close: string;
   onComputer: string;
   onComputerHow: string;
-  runtimeNeeded: string;
-  runtimeGet: string;
-  runtimeGetting: string;
   runtimeReady: string;
   runtimeRemove: string;
   runtimeNotHere: string;
   recommended: string;
   measured(scores: string): string;
-  copyLink: string;
-  copied: string;
-  chooseFile: string;
-  checkingFile: string;
+  download(size: string): string;
+  useIt: string;
+  remove: string;
+  downloading(what: "runtime" | "model", done: string, total: string): string;
   inUseLocal(file: string): string;
   inUseHosted(model: string): string;
   stopUsing: string;
@@ -121,7 +117,6 @@ const en: Words = {
   mentioned: "Also mentioned",
   mentionedHint: "Named, but not as data this paper uses (in the literature it cites, for instance).",
   sample: "Sample",
-  period: "Period",
   frequency: "Frequency",
   size: "Size",
   filters: "Filters",
@@ -167,23 +162,20 @@ const en: Words = {
   modelChecking: (n, d, t) => `Model: ${n}, checking ${d} of ${t}`,
   setupTitle: "A model to check what was found",
   setupWhat:
-    "A language model can read each paper again and check the databases the rules found and the sample period, changing a finding only when it quotes the paper. Without one, Literature works as it does now.",
+    "A language model can read each paper again and check the databases the rules found, changing a finding only when it quotes the paper. Without one, Literature works as it does now.",
   close: "Close",
   onComputer: "A model on this computer",
   onComputerHow:
-    "Download one of these files from its page (frds does not fetch models), then choose it here. It runs on this computer; nothing is sent anywhere. A GPU makes it fast (a few seconds a paper); on the processor alone a paper takes about a minute.",
-  runtimeNeeded: "It runs with llama.cpp, about 35 MB, fetched once and checked.",
-  runtimeGet: "Get llama.cpp",
-  runtimeGetting: "Getting llama.cpp…",
+    "Pick one and frds downloads it, with llama.cpp to run it (about 35 MB), each checked against its published checksum. It runs on this computer; nothing is sent anywhere. A GPU makes it fast (a second or two a paper); on the processor alone a paper takes under a minute.",
   runtimeReady: "llama.cpp is here",
   runtimeRemove: "Remove",
   runtimeNotHere: "There is no build of llama.cpp for this computer.",
   recommended: "Recommended",
   measured: (s) => `Measured on papers it had never seen: ${s}.`,
-  copyLink: "Copy download link",
-  copied: "Copied",
-  chooseFile: "Choose the model file…",
-  checkingFile: "Checking the file…",
+  download: (size) => `Download and use (${size})`,
+  useIt: "Use it",
+  remove: "Remove",
+  downloading: (what, d, t) => `Downloading ${what === "runtime" ? "llama.cpp" : "the model"}… ${d} of ${t}`,
   inUseLocal: (f) => `In use: ${f}, on this computer.`,
   inUseHosted: (m) => `In use: ${m}, with your key.`,
   stopUsing: "Stop using it",
@@ -230,7 +222,6 @@ const zh: Words = {
   mentioned: "另外提及",
   mentionedHint: "提到了，但不是本文使用的数据（例如在所引文献中）。",
   sample: "样本",
-  period: "期间",
   frequency: "频率",
   size: "规模",
   filters: "筛选条件",
@@ -275,22 +266,19 @@ const zh: Words = {
   modelOn: (n) => `模型：${n}`,
   modelChecking: (n, d, t) => `模型：${n}，正在核对 ${d} / ${t}`,
   setupTitle: "用模型核对读取结果",
-  setupWhat: "语言模型可以再次阅读每篇论文，核对规则找到的数据库和样本期间，只有在引用论文原文时才会更改结果。不使用模型时，文献功能照常工作。",
+  setupWhat: "语言模型可以再次阅读每篇论文，核对规则找到的数据库，只有在引用论文原文时才会更改结果。不使用模型时，文献功能照常工作。",
   close: "关闭",
   onComputer: "本机上的模型",
-  onComputerHow: "从模型页面下载下列文件之一（frds 不会下载模型），然后在此选择。模型在本机运行，不发送任何内容。有 GPU 时较快（每篇几秒）；仅用处理器时每篇约一分钟。",
-  runtimeNeeded: "模型通过 llama.cpp 运行，约 35 MB，只需获取一次并经过校验。",
-  runtimeGet: "获取 llama.cpp",
-  runtimeGetting: "正在获取 llama.cpp…",
+  onComputerHow: "选择一个模型，frds 会下载它以及运行它的 llama.cpp（约 35 MB），并按发布的校验值核对。模型在本机运行，不发送任何内容。有 GPU 时较快（每篇一两秒）；仅用处理器时每篇不到一分钟。",
   runtimeReady: "已有 llama.cpp",
   runtimeRemove: "移除",
   runtimeNotHere: "没有适用于本机的 llama.cpp 版本。",
   recommended: "推荐",
   measured: (s) => `在未见过的论文上测得：${s}。`,
-  copyLink: "复制下载链接",
-  copied: "已复制",
-  chooseFile: "选择模型文件…",
-  checkingFile: "正在检查文件…",
+  download: (size) => `下载并使用（${size}）`,
+  useIt: "使用",
+  remove: "移除",
+  downloading: (what, d, t) => `正在下载${what === "runtime" ? " llama.cpp" : "模型"}… ${d} / ${t}`,
   inUseLocal: (f) => `正在使用：本机上的 ${f}。`,
   inUseHosted: (m) => `正在使用：${m}（您的密钥）。`,
   stopUsing: "停止使用",

@@ -18,7 +18,6 @@ npm-debug.log*
 Thumbs.db
 *.swp
 src-tauri/plugins/
-src-tauri/pdfium/
 pro/literature/target/
 __pycache__/
 

@@ -156,44 +156,33 @@ pub enum ModelChoice {
     Anthropic { model: String },
 }
 
-/// Ask a model to check one paper's findings: its text read again for the excerpts, the two questions asked.
+/// Ask a model to check one paper's databases: its text read again for the excerpt, the question asked.
 /// An answer that is unusable changes nothing; a provider that cannot answer at all is an error.
-pub fn check_one(pdfium: &pdfium_render::prelude::Pdfium, provider: &dyn crate::model::Provider, path: &Path, rules: &Findings) -> Result<Findings> {
+pub fn check_one(provider: &dyn crate::model::Provider, path: &Path, rules: &Findings) -> Result<Findings> {
     use frds_pro_literature::model as m;
-    let bytes = std::fs::read(path)?;
-    // Each excerpt from the reader that served it best in the bake-off: the short one (the databases' check) from
-    // PDFium's text; the long one (the period) from pdf-inspector's, 16 of 17 held-out periods against 13 from
-    // PDFium's, unless pdf-inspector finds no text (an old scan's invisible OCR layer, which it leaves out).
-    let pdfium_pages = frds_pro_literature::text::read_pdf(pdfium, &bytes, frds_pro_literature::MOST_PAGES).map_err(Error::Other)?;
-    let mut ex = m::excerpts(&frds_pro_literature::structure::structure(&pdfium_pages));
-    if let Ok(p) = frds_pro_literature::text::read_inspector(&bytes, frds_pro_literature::MOST_PAGES) {
-        if !p.scanned {
-            ex.long = m::excerpts(&frds_pro_literature::structure::structure(&p)).long;
-        }
-    }
+    let mut f = rules.clone();
     let named = m::named(rules);
-    let (check, period) = match provider.style() {
-        m::Style::Chat => {
-            let check = if named.is_empty() { None } else { Some(provider.ask(&m::check_question(&ex, &named), 1500)?) };
-            (check, provider.ask(&m::period_question(&ex, &named), 1500)?)
-        }
-        // An extraction model fills in templates; its answers are put in the chat answers' shape.
+    if named.is_empty() {
+        f.model = Some(provider.id());
+        return Ok(f);
+    }
+    let bytes = std::fs::read(path)?;
+    let pages = frds_pro_literature::text::read_pdf(&bytes, frds_pro_literature::MOST_PAGES).map_err(Error::Other)?;
+    let ex = m::excerpts(&frds_pro_literature::structure::structure(&pages));
+    let check = match provider.style() {
+        m::Style::Chat => provider.ask(&m::check_question(&ex, &named), 1500)?,
+        // An extraction model fills in a template; its answer is put in the chat answer's shape.
         m::Style::Template => {
-            let check = if named.is_empty() { None } else { Some(provider.ask_template(&m::check_template(&ex, &named), 800)?) };
-            let period = provider.ask_template(&m::period_template(&ex), 800)?;
-            let (c, p) = m::from_template(rules, &ex, check.as_deref(), Some(&period));
-            (c, p.unwrap_or_default())
+            let answer = provider.ask_template(&m::check_template(&ex, &named), 800)?;
+            m::from_template(rules, &ex, Some(&answer)).unwrap_or_default()
         }
     };
     #[cfg(test)]
     if std::env::var("FRDS_LIT_SHOW_ANSWERS").is_ok_and(|v| path.to_string_lossy().contains(&v)) {
-        eprintln!("named: {named:?}\ncheck: {check:?}\nperiod: {period}");
-        if let Ok(to) = std::env::var("FRDS_LIT_SHOW_EXCERPT") {
-            let _ = std::fs::write(to, &ex.short);
-        }
+        eprintln!("named: {named:?}
+check: {check}");
     }
-    let mut f = rules.clone();
-    m::apply(&mut f, &ex, check.as_deref(), Some(&period), &provider.id());
+    m::apply(&mut f, &ex, Some(&check), &provider.id());
     Ok(f)
 }
 
@@ -214,34 +203,11 @@ pub fn to_read(pdfs: &[Pdf], kept: &Kept) -> Vec<Pdf> {
     pdfs.iter().filter(|p| !p.cloud && kept.stale(p)).cloned().collect()
 }
 
-/// PDFium, from beside the app (bundled as a resource) or, in development, from `src-tauri/pdfium`.
-pub fn pdfium_path(resources: Option<PathBuf>) -> PathBuf {
-    let dir = match std::env::var_os("FRDS_PDFIUM_DIR") {
-        Some(d) => PathBuf::from(d),
-        None if cfg!(debug_assertions) => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("pdfium"),
-        None => resources.unwrap_or_default().join("pdfium"),
-    };
-    let name = if cfg!(windows) {
-        "pdfium.dll"
-    } else if cfg!(target_os = "macos") {
-        "libpdfium.dylib"
-    } else {
-        "libpdfium.so"
-    };
-    dir.join(name)
-}
-
-/// PDFium, loaded once for the process (it can be bound only once).
-pub fn shared_pdfium(resources: Option<PathBuf>) -> Result<&'static pdfium_render::prelude::Pdfium> {
-    static P: OnceLock<std::result::Result<pdfium_render::prelude::Pdfium, String>> = OnceLock::new();
-    P.get_or_init(|| frds_pro_literature::bind(&pdfium_path(resources))).as_ref().map_err(|e| Error::Other(e.clone()))
-}
-
 /// Read one PDF; a failure is kept as the paper's error, not lost.
-pub fn read_one(pdfium: &pdfium_render::prelude::Pdfium, path: &Path) -> Read {
+pub fn read_one(path: &Path) -> Read {
     match std::fs::read(path) {
         Err(e) => Read { analysis: None, error: Some(e.to_string()) },
-        Ok(bytes) => match frds_pro_literature::analyse(pdfium, &bytes) {
+        Ok(bytes) => match frds_pro_literature::analyse(&bytes) {
             Ok(a) => Read { analysis: Some(a), error: None },
             Err(e) => Read { analysis: None, error: Some(e) },
         },
@@ -264,16 +230,14 @@ pub struct Reader {
     pub model_error: Mutex<Option<String>>,
     /// The app's local data, where the model's runtime is kept.
     pub local: OnceLock<PathBuf>,
+    /// A model or its runtime being downloaded: what, how much, of how much.
+    pub download: Mutex<Option<(String, u64, u64)>>,
 }
 
 /// Papers a model fails on in a row before its pass stops (a server that died, a key that ran out).
 const MOST_FAILURES: usize = 3;
 
 impl Reader {
-    pub fn pdfium(&self, resources: Option<PathBuf>) -> Result<&'static pdfium_render::prelude::Pdfium> {
-        shared_pdfium(resources)
-    }
-
     pub fn kept(&self) -> Result<&Kept> {
         self.kept.get().ok_or_else(|| Error::Other("literature: not ready".into()))
     }
@@ -308,12 +272,11 @@ impl Reader {
         });
     }
 
-    fn pass(&self, resources: Option<PathBuf>, list: &dyn Fn() -> Vec<Pdf>, tell: &dyn Fn(usize, usize, &str)) -> Result<()> {
+    fn pass(&self, _resources: Option<PathBuf>, list: &dyn Fn() -> Vec<Pdf>, tell: &dyn Fn(usize, usize, &str)) -> Result<()> {
         let kept = self.kept()?;
         let pdfs = list();
         let todo = to_read(&pdfs, kept);
         if !todo.is_empty() {
-            let pdfium = self.pdfium(resources.clone())?;
             let total = todo.len();
             for (i, pdf) in todo.iter().enumerate() {
                 *self.progress.lock().unwrap() = Some((i, total));
@@ -321,17 +284,17 @@ impl Reader {
                 if self.again.load(Ordering::SeqCst) {
                     return Ok(());
                 }
-                let read = read_one(pdfium, Path::new(&pdf.path));
+                let read = read_one(Path::new(&pdf.path));
                 kept.put(pdf, &read)?;
                 tell(i + 1, total, &pdf.path);
             }
             *self.progress.lock().unwrap() = None;
         }
-        self.model_pass(resources, &pdfs, tell)
+        self.model_pass(&pdfs, tell)
     }
 
     /// After the rules, the model checks the papers it has not checked (stage 2).
-    fn model_pass(&self, resources: Option<PathBuf>, pdfs: &[Pdf], tell: &dyn Fn(usize, usize, &str)) -> Result<()> {
+    fn model_pass(&self, pdfs: &[Pdf], tell: &dyn Fn(usize, usize, &str)) -> Result<()> {
         let Some((id, provider)) = self.model.lock().unwrap().clone() else { return Ok(()) };
         let kept = self.kept()?;
         let todo: Vec<(&Pdf, Findings)> = pdfs
@@ -342,7 +305,6 @@ impl Reader {
         if todo.is_empty() {
             return Ok(());
         }
-        let pdfium = self.pdfium(resources)?;
         let total = todo.len();
         let mut failures = 0;
         for (i, (pdf, rules)) in todo.iter().enumerate() {
@@ -351,7 +313,7 @@ impl Reader {
             if self.again.load(Ordering::SeqCst) || self.model.lock().unwrap().as_ref().is_none_or(|m| m.0 != id) {
                 break;
             }
-            match check_one(pdfium, provider.as_ref(), Path::new(&pdf.path), rules) {
+            match check_one(provider.as_ref(), Path::new(&pdf.path), rules) {
                 Ok(f) => {
                     failures = 0;
                     *self.model_error.lock().unwrap() = None;
@@ -416,24 +378,19 @@ pub struct PaperRow {
     pub pages: Option<u32>,
     pub error: Option<String>,
     pub databases: Vec<NamedDb>,
-    pub period: Option<(i32, i32)>,
     pub frequency: Option<String>,
     pub size: Option<String>,
     pub confidence: Option<frds_pro_literature::Confidence>,
     pub data_title: Option<String>,
     /// A model checked these findings (stage 2).
     pub checked: bool,
-    /// What the model changed: `db:<id>` and `period`.
+    /// What the model changed: `db:<id>`.
     pub model_changed: Vec<String>,
 }
 
 /// The findings a model changed, keyed as findings are marked wrong.
 pub fn model_changed(f: &Findings) -> Vec<String> {
-    let mut v: Vec<String> = f.databases.iter().filter(|d| d.by_model).map(|d| format!("db:{}", d.id)).collect();
-    if f.period.as_ref().is_some_and(|p| p.by_model) {
-        v.push("period".into());
-    }
-    v
+    f.databases.iter().filter(|d| d.by_model).map(|d| format!("db:{}", d.id)).collect()
 }
 
 /// A paper's reading with the findings to show in it (the model's check of them, when there is one).
@@ -445,13 +402,10 @@ pub fn with_findings(read: Option<Read>, f: Option<Findings>) -> Option<Read> {
     Some(read)
 }
 
-/// Findings marked wrong are left out: databases (`db:<id>`), the period, the frequency, sizes (`size:<label>`),
+/// Findings marked wrong are left out: databases (`db:<id>`), the frequency, sizes (`size:<label>`),
 /// filters (`filter:<id>`) and variables (`var:<database>:<mnemonic>`).
 pub fn without_wrong(mut f: Findings, wrong: &HashSet<String>) -> Findings {
     f.databases.retain(|d| !wrong.contains(&format!("db:{}", d.id)));
-    if wrong.contains("period") {
-        f.period = None;
-    }
     if wrong.contains("frequency") {
         f.frequency = None;
     }
@@ -479,7 +433,6 @@ pub fn row(pdf: &Pdf, read: Option<&Read>, stale: bool, wrong: &HashSet<String>)
             .as_ref()
             .map(|f| f.databases.iter().map(|d| NamedDb { id: d.id.clone(), name: d.name.clone(), family: d.family.clone(), use_: d.use_ }).collect())
             .unwrap_or_default(),
-        period: findings.as_ref().and_then(|f| f.period.as_ref()).map(|p| (p.from, p.to)),
         frequency: findings.as_ref().and_then(|f| f.frequency.as_ref()).map(|v| v.label.clone()),
         // A size's label says it whole ("45,210 firm-year observations"); its value is the number alone.
         size: findings.as_ref().and_then(|f| f.sizes.first()).map(|v| v.label.clone()),
@@ -508,7 +461,6 @@ pub struct UsingPaper {
     pub title: Option<String>,
     pub year: Option<i64>,
     pub database: String,
-    pub period: Option<(i32, i32)>,
     pub page: Option<u32>,
     pub sentence: Option<String>,
 }
@@ -560,7 +512,6 @@ pub fn for_dataset(path: &str, columns: &[String], papers: &[(Pdf, Option<Findin
             title: pdf.title.clone(),
             year: pdf.year,
             database: d.id.clone(),
-            period: f.period.as_ref().map(|p| (p.from, p.to)),
             page: first.map(|e| e.page),
             sentence: first.map(|e| e.sentence.clone()),
         });
@@ -630,16 +581,14 @@ mod tests {
                 { "id": "crsp", "name": "CRSP", "family": "returns", "use": "used", "evidence": [ev()] },
                 { "id": "compustat", "name": "Compustat", "family": "accounting", "use": "used", "evidence": [ev()] },
             ],
-            "period": { "from": 1990, "to": 2010, "evidence": ev() },
             "frequency": null, "sizes": [],
             "filters": [{ "id": "financials", "label": "Financial firms excluded", "value": null, "evidence": ev() }],
             "variables": [{ "mnemonic": "RET", "database": "crsp", "evidence": ev() }],
             "confidence": "section", "dataTitle": "Data"
         }));
-        let wrong: HashSet<String> = ["db:compustat".to_string(), "period".to_string()].into();
+        let wrong: HashSet<String> = ["db:compustat".to_string()].into();
         let r = row(&pdf("a.pdf", 1, 1), Some(&Read { analysis: Some(Analysis { scanned: false, pages: 30, findings: Some(f.clone()) }), error: None }), false, &wrong);
         assert_eq!(r.databases.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["crsp"]);
-        assert_eq!(r.period, None);
 
         let papers = vec![(pdf("a.pdf", 1, 1), Some(f)), (pdf("b.pdf", 1, 1), None)];
         let lit = for_dataset("D:/wrds/crsp/sasdata/a_stock/msf.sas7bdat", &["PERMNO".into(), "DATE".into(), "RET".into()], &papers);
@@ -658,7 +607,6 @@ mod tests {
     #[ignore]
     fn bench_reading() {
         let Some(dir) = std::env::var_os("FRDS_LIT_BENCH") else { return };
-        let pdfium = shared_pdfium(None).expect("PDFium (node scripts/fetch-pdfium.mjs)");
         let mut files = Vec::new();
         let mut stack = vec![PathBuf::from(dir)];
         while let Some(d) = stack.pop() {
@@ -687,7 +635,7 @@ mod tests {
         let (mut scanned, mut failed) = (0, 0);
         for pdf in to_read(&pdfs, &kept) {
             let t = std::time::Instant::now();
-            let read = read_one(pdfium, Path::new(&pdf.path));
+            let read = read_one(Path::new(&pdf.path));
             each.push(t.elapsed().as_secs_f64());
             scanned += usize::from(read.analysis.as_ref().is_some_and(|a| a.scanned));
             failed += usize::from(read.error.is_some());
@@ -725,7 +673,7 @@ mod tests {
     fn some_findings() -> Findings {
         serde_json::from_value(serde_json::json!({
             "databases": [{ "id": "crsp", "name": "CRSP", "family": "market", "use": "used", "evidence": [] }],
-            "period": null, "frequency": null, "sizes": [], "filters": [], "variables": [], "confidence": "section", "dataTitle": null
+            "frequency": null, "sizes": [], "filters": [], "variables": [], "confidence": "section", "dataTitle": null
         }))
         .unwrap()
     }
@@ -770,9 +718,6 @@ mod tests {
 
     #[test]
     fn a_failing_model_leaves_the_rules_and_stops() {
-        if shared_pdfium(None).is_err() {
-            return;
-        }
         let r = Reader::default();
         let _ = r.kept.set(Kept::in_memory());
         let kept = r.kept().unwrap();
@@ -784,7 +729,7 @@ mod tests {
         r.set_model(Some(std::sync::Arc::new(Fake("m", false))));
         r.again.store(false, Ordering::SeqCst);
         let told = std::sync::Mutex::new(0);
-        r.model_pass(None, &papers, &|_, _, _| *told.lock().unwrap() += 1).unwrap();
+        r.model_pass(&papers, &|_, _, _| *told.lock().unwrap() += 1).unwrap();
         assert_eq!(*told.lock().unwrap(), MOST_FAILURES, "it stops after {MOST_FAILURES} failures in a row");
         assert!(r.model_error.lock().unwrap().is_some());
         assert!(papers.iter().all(|p| kept.checked(p, "m").is_none()));
@@ -792,7 +737,7 @@ mod tests {
     }
 
     /// Literature with a model, measured through the app's own path: the rules, then `check_one` with llama.cpp's
-    /// server on a model file, scored against labels like the engine's audit (file, databases used, from, to).
+    /// server on a model file, scored against labels like the engine's audit (file, databases used).
     /// `FRDS_LIT_AUDIT=<folder of PDFs>`, `FRDS_LIT_LABELS=<labels.tsv>`, `FRDS_LIT_MODEL=<gguf>`,
     /// `FRDS_LIT_RUNTIME=<llama-server>`. Read only; prints scores and seconds a paper only.
     #[test]
@@ -803,26 +748,24 @@ mod tests {
         else {
             return;
         };
-        let pdfium = shared_pdfium(None).expect("PDFium");
         let provider = crate::model::Local::new(Path::new(&runtime), Path::new(&model));
         let mut truth = std::collections::HashMap::new();
         for l in std::fs::read_to_string(labels).unwrap().lines().skip(1).filter(|l| !l.trim().is_empty()) {
             let f: Vec<&str> = l.split('\t').collect();
             let dbs: HashSet<String> = f.get(1).unwrap_or(&"").split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
-            let per = f.get(2).and_then(|a| a.trim().parse::<i32>().ok()).zip(f.get(3).and_then(|b| b.trim().parse::<i32>().ok()));
-            truth.insert(f[0].trim().to_string(), (dbs, per));
+            truth.insert(f[0].trim().to_string(), dbs);
         }
-        let (mut tp, mut fp, mut fneg, mut periods, mut right, mut failed) = (0, 0, 0, 0, 0, 0);
+        let (mut tp, mut fp, mut fneg, mut failed) = (0, 0, 0, 0);
         let mut times = Vec::new();
         for e in walkdir::WalkDir::new(dir).into_iter().flatten() {
             let name = e.file_name().to_string_lossy().to_string();
-            let Some((want, wper)) = truth.get(&name) else { continue };
+            let Some(want) = truth.get(&name) else { continue };
             if crate::cloud::is_online_only(e.path()) {
                 continue;
             }
-            let Some(rules) = read_one(pdfium, e.path()).analysis.and_then(|a| a.findings) else { continue };
+            let Some(rules) = read_one(e.path()).analysis.and_then(|a| a.findings) else { continue };
             let t = std::time::Instant::now();
-            let f = match check_one(pdfium, &provider, e.path(), &rules) {
+            let f = match check_one(&provider, e.path(), &rules) {
                 Ok(f) => f,
                 Err(_) => {
                     failed += 1;
@@ -835,20 +778,16 @@ mod tests {
                 use std::io::Write;
                 let mut g: Vec<&String> = got.iter().collect();
                 g.sort();
-                let line = serde_json::json!({ "paper": name, "used": g, "period": f.period.as_ref().map(|p| [p.from, p.to]) });
+                let line = serde_json::json!({ "paper": name, "used": g });
                 let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open(out).unwrap(), "{line}");
             }
             tp += got.intersection(want).count();
             fp += got.difference(want).count();
             fneg += want.difference(&got).count();
-            if let Some(w) = wper {
-                periods += 1;
-                right += usize::from(f.period.as_ref().map(|p| (p.from, p.to)) == Some(*w));
-            }
         }
         times.sort_by(f64::total_cmp);
         println!(
-            "{} papers: databases used precision {:.2}, recall {:.2} ({tp} right, {fp} extra, {fneg} missed); period right in {right} of {periods}; {failed} failed; seconds a paper: median {:.1}",
+            "{} papers: databases used precision {:.2}, recall {:.2} ({tp} right, {fp} extra, {fneg} missed); {failed} failed; seconds a paper: median {:.1}",
             times.len(),
             tp as f64 / (tp + fp).max(1) as f64,
             tp as f64 / (tp + fneg).max(1) as f64,
@@ -856,15 +795,14 @@ mod tests {
         );
     }
 
-    /// A real PDF read and kept, when PDFium has been fetched (`node scripts/fetch-pdfium.mjs`).
+    /// A file that is not a PDF is kept as the paper's error.
     #[test]
-    fn reads_a_pdf_when_pdfium_is_here() {
-        let Ok(pdfium) = shared_pdfium(None) else { return };
+    fn a_file_that_is_not_a_pdf_is_an_error() {
         let dir = std::env::temp_dir().join(format!("frds-lit-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("not.pdf");
         std::fs::write(&p, b"not a pdf").unwrap();
-        let r = read_one(pdfium, &p);
+        let r = read_one(&p);
         assert!(r.analysis.is_none() && r.error.is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }

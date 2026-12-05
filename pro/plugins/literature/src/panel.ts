@@ -4,7 +4,7 @@
 
 import type { DatasetContext, ViewerHandle } from "../../../../src/plugins/types.ts";
 import { STYLES } from "./styles.ts";
-import { dbChip, h, message, periodText, quote, titleOf, type DatasetLit } from "./ui.ts";
+import { dbChip, h, message, quote, titleOf, type DatasetLit } from "./ui.ts";
 import { words } from "./words.ts";
 
 export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHandle {
@@ -45,7 +45,6 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
               "div",
               { class: "lit-paper" },
               h("div", { class: "lit-t" }, titleOf(p), p.year ? h("span", { class: "lit-muted" }, ` (${p.year})`) : null),
-              p.period ? h("div", { class: "lit-muted" }, periodText(p.period)) : null,
               p.sentence && p.page ? quote({ page: p.page, sentence: p.sentence }, w.page(p.page), open(p.path)) : null,
             ),
           );

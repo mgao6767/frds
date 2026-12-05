@@ -27,7 +27,7 @@ from compare_test import choose, expand, right_click  # noqa: E402
 PAGE = "document.querySelector('.tab-body:not([hidden]) .lit')"
 
 
-def pdf(path, title, author, lines):
+def pdf(path, title, author, lines, year=None):
     """A one-page PDF of (size, bold, text) lines, top to bottom, or (size, bold, text, x, y) lines placed
     where given, with a title and author in its Info."""
     def esc(s):
@@ -49,7 +49,7 @@ def pdf(path, title, author, lines):
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
         b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
-        f"<< /Title ({esc(title)}) /Author ({esc(author)}) >>".encode("latin-1"),
+        (f"<< /Title ({esc(title)}) /Author ({esc(author)})" + (f" /CreationDate (D:{year}0101000000)" if year else "") + " >>").encode("latin-1"),
     ]
     out, offsets = bytearray(b"%PDF-1.4\n"), []
     for i, o in enumerate(objs, 1):
@@ -85,7 +85,8 @@ def make_project(root):
         os.path.join(root, "papers", "cash_holdings.pdf"),
         "Cash Holdings and Credit Supply",
         "Jane Smith; Wei Zhang",
-        [(16, True, "Cash Holdings and Credit Supply"), (10, False, "Jane Smith and Wei Zhang")]
+        year=2015,
+        lines=[(16, True, "Cash Holdings and Credit Supply"), (10, False, "Jane Smith and Wei Zhang")]
         + body(["Abstract. We study how firms hold cash when banks lend less, using U.S. firms over three decades."])
         + [(12, True, "1. Introduction")]
         + body(["Firms hold cash to insure against shocks to the supply of credit from their banks.", "Prior work uses quoted prices from TAQ to study liquidity, which we do not."])
@@ -103,7 +104,8 @@ def make_project(root):
         os.path.join(root, "papers", "older", "analyst_forecasts.pdf"),
         "Analyst Forecasts and Disclosure",
         "Li Chen",
-        [(16, True, "Analyst Forecasts and Disclosure"), (10, False, "Li Chen")]
+        year=2019,
+        lines=[(16, True, "Analyst Forecasts and Disclosure"), (10, False, "Li Chen")]
         + [(12, True, "1. Introduction")]
         + body(["Analysts revise their forecasts after firms disclose more about their plans for investment."])
         + [(12, True, "2. Data")]
@@ -116,7 +118,8 @@ def make_project(root):
         os.path.join(root, "papers", "theory.pdf"),
         "A Model of Precautionary Saving by Firms",
         "Ana Lopez",
-        [(16, True, "A Model of Precautionary Saving by Firms"), (10, False, "Ana Lopez")]
+        year=2005,
+        lines=[(16, True, "A Model of Precautionary Saving by Firms"), (10, False, "Ana Lopez")]
         + [(12, True, "1. Introduction")]
         + body(["We build a model in which a firm saves cash because its future access to credit is uncertain.", "The model predicts that saving rises with the variance of credit supply shocks to the firm."]),
     )
@@ -126,7 +129,8 @@ def make_project(root):
         os.path.join(root, "papers", "mergers.pdf"),
         "Merger Waves and Credit",
         "Sam Park",
-        columns(
+        year=2010,
+        lines=columns(
             [(16, True, "Merger Waves and Credit"), (10, False, "Sam Park")],
             [(12, True, "1. Introduction")]
             + body([
@@ -156,7 +160,7 @@ def make_project(root):
 
 class FakeModel(http.server.BaseHTTPRequestHandler):
     """An OpenAI-compatible model for the test: for the paper that says "We obtain stock returns from CRSP." it
-    finds CRSP only mentioned and gives the period 1995 to 2018, quoting the paper; for others it changes nothing.
+    finds CRSP only mentioned, quoting the paper; for others it changes nothing.
     It counts the questions it is asked."""
 
     asked = 0
@@ -165,11 +169,11 @@ class FakeModel(http.server.BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         FakeModel.asked += 1
         system, user = body["messages"][0]["content"], body["messages"][1]["content"]
-        mine = "We obtain stock returns from CRSP." in user and "1995 to 2018" in user
+        mine = "fund holdings from Morningstar" in user
         if system.startswith("You check"):
-            answer = {"databases": [{"id": "crsp", "use": "mentioned", "quote": "We obtain stock returns from CRSP."}] if mine else [], "period": None}
+            answer = {"databases": [{"id": "crsp", "use": "mentioned", "quote": "We obtain stock returns from CRSP and fund holdings from Morningstar."}] if mine else []}
         else:
-            answer = {"databases": [], "period": {"from": 1995, "to": 2018, "quote": "Our sample period is from 1995 to 2018"} if mine else None}
+            answer = {"databases": []}
         out = json.dumps({"choices": [{"message": {"content": json.dumps(answer)}}]}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -236,13 +240,12 @@ def main(exe, scratch):
         used = {d["id"] for d in cash.get("databases", []) if d["use"] == "used"}
         c("a paper's databases are found: CRSP and Compustat used", {"crsp", "compustat"} <= used)
         c("a database named only in passing (TAQ, in the introduction) is not counted as used", "taq" not in used)
-        c("its sample period is found", cash.get("period") == [1990, 2015])
         c("its title comes from the PDF", cash.get("title") == "Cash Holdings and Credit Supply")
         older = by.get("analyst_forecasts.pdf", {})
-        c("the other paper uses I/B/E/S, 2001 to 2019", "ibes" in {d["id"] for d in older.get("databases", [])} and older.get("period") == [2001, 2019])
+        c("the other paper uses I/B/E/S", "ibes" in {d["id"] for d in older.get("databases", []) if d["use"] == "used"})
         c("the theory paper uses no database", not [d for d in by.get("theory.pdf", {}).get("databases", []) if d["use"] == "used"])
         mergers = by.get("mergers.pdf", {})
-        c("a two-column paper is read column by column: SDC and CRSP, 1985 to 2010", {"sdc", "crsp"} <= {d["id"] for d in mergers.get("databases", []) if d["use"] == "used"} and mergers.get("period") == [1985, 2010])
+        c("a two-column paper is read column by column: SDC and CRSP", {"sdc", "crsp"} <= {d["id"] for d in mergers.get("databases", []) if d["use"] == "used"})
         c("a PDF with no text is told to be a scan", by.get("scanned.pdf", {}).get("scanned") is True)
 
         # The page, from the toolbar.
@@ -251,7 +254,7 @@ def main(exe, scratch):
         app.js(f"[...{PAGE}.querySelectorAll('.lit-card')].find(b => /Cash Holdings/.test(b.innerText)).click()")
         c("a paper's findings are shown with the sentences they come from", app.wait(f"/Data used/i.test({PAGE}?.querySelector('.lit-detail')?.innerText || '') && !!{PAGE}.querySelector('.lit-quote')", 20))
         txt = app.js(f"{PAGE}.querySelector('.lit-detail').innerText")
-        c("with the sample period, its size and the filters", "1990–2015" in txt and "Financial firms excluded" in txt and "45,210 firm-year observations" in txt and "45210" not in txt)
+        c("with its size and the filters", "Financial firms excluded" in txt and "45,210 firm-year observations" in txt and "45210" not in txt)
         c("the tab is named for the paper", active_tab(app) == "Literature: cash_holdings.pdf")
         c("the paper itself is shown beside its findings, in frds's PDF viewer", app.wait(f"!!{PAGE}.querySelector('.lit-pdf .frds-pdf .textLayer')", 20))
         if shots:
@@ -315,12 +318,12 @@ def main(exe, scratch):
             [(16, True, "Cash Holdings and Credit Supply"), (12, True, "1. Introduction")]
             + body(["Firms hold cash to insure against shocks to the supply of credit from their banks."])
             + [(12, True, "2. Data")]
-            + body(["We obtain stock returns from CRSP.", "Our sample period is from 1995 to 2018 and includes 30,100 firm-year observations."]),
+            + body(["We obtain stock returns from CRSP and fund holdings from Morningstar.", "Our sample includes 30,100 fund-year observations."]),
         )
         again = False
         for _ in range(60):
             cash = next((x for x in papers(app).get("papers", []) if x["path"].endswith("cash_holdings.pdf")), {})
-            if cash.get("period") == [1995, 2018]:
+            if "morningstar" in {d["id"] for d in cash.get("databases", []) if d["use"] == "used"}:
                 again = True
                 break
             app.wait("false", 0.5)
@@ -337,9 +340,8 @@ def main(exe, scratch):
             if checked:
                 break
             app.wait("false", 0.5)
-        c("a model set up checks the papers, two questions each", bool(checked) and FakeModel.asked >= 2)
+        c("a model set up checks the papers", bool(checked) and FakeModel.asked >= 1)
         c("and overturns a finding only with a quote from the paper", bool(checked) and "db:crsp" in checked.get("modelChanged", []) and "crsp" not in {d["id"] for d in checked.get("databases", []) if d["use"] == "used"})
-        c("its period stands, from the paper", bool(checked) and checked.get("period") == [1995, 2018])
         others = [x for x in papers(app).get("papers", []) if not x["path"].endswith("cash_holdings.pdf") and not x["scanned"]]
         c("a paper whose answers change nothing keeps the rules' findings", all(not x.get("modelChanged") for x in others))
         app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")

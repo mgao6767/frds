@@ -23,10 +23,13 @@ export interface Models {
   choice: Choice | null;
   runtime: boolean;
   runtimeHere: boolean;
+  /** The listed models downloaded, by id. */
+  downloaded: string[];
   status: ModelStatus;
 }
 
 const gb = (n: number) => `${(n / 1024 ** 3).toFixed(1)} GB`;
+const amount = (n: number) => (n >= 1024 ** 3 ? gb(n) : `${Math.round(n / 1024 ** 2)} MB`);
 const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
 /** What the bar says of the model in use. */
@@ -42,13 +45,23 @@ export function modelPanel(into: HTMLElement, ctx: PageContext, w: Words, close:
   let models: Models | null = null;
   let busy: string | null = null;
   let error: string | null = null;
-  let copied: string | null = null;
   let hosted: { kind: "openai" | "anthropic"; endpoint: string; model: string; key: string } = { kind: "openai", endpoint: "https://api.openai.com/v1", model: "", key: "" };
 
   const act = async (label: string, f: () => Promise<Models | void>) => {
     busy = label;
     error = null;
     draw();
+    // A download takes minutes: how far it is, every second.
+    const watch = label === "download"
+      ? setInterval(() => {
+          void pro.invoke<Models>("pro_literature_models", {}).then((m) => {
+            if (busy) {
+              models = m;
+              draw();
+            }
+          });
+        }, 1000)
+      : null;
     try {
       const m = await f();
       models = m ?? (await pro.invoke<Models>("pro_literature_models", {}));
@@ -56,6 +69,7 @@ export function modelPanel(into: HTMLElement, ctx: PageContext, w: Words, close:
     } catch (e) {
       error = String(e);
     }
+    if (watch) clearInterval(watch);
     busy = null;
     draw();
   };
@@ -71,51 +85,31 @@ export function modelPanel(into: HTMLElement, ctx: PageContext, w: Words, close:
     const runtime = !m.runtimeHere
       ? h("div", { class: "lit-muted" }, w.runtimeNotHere)
       : m.runtime
-        ? h("div", { class: "lit-row" }, h("span", null, `✓ ${w.runtimeReady}`), h("button", { class: "lit-link", type: "button", onclick: () => act("runtime", () => pro.invoke("pro_literature_runtime_remove", {})) }, w.runtimeRemove))
-        : h(
-            "div",
-            { class: "lit-row" },
-            h("span", { class: "lit-muted" }, w.runtimeNeeded),
-            h("button", { class: "lit-button", type: "button", disabled: busy !== null, onclick: () => act("runtime", () => pro.invoke("pro_literature_runtime_fetch", {})) }, busy === "runtime" ? w.runtimeGetting : w.runtimeGet),
-          );
-    const listed = m.listed.map((x) =>
-      h(
+        ? h("div", { class: "lit-row" }, h("span", { class: "lit-muted" }, `✓ ${w.runtimeReady}`), h("button", { class: "lit-link", type: "button", disabled: busy !== null, onclick: () => act("runtime", () => pro.invoke("pro_literature_runtime_remove", {})) }, w.runtimeRemove))
+        : null;
+    const dl = m.status.download;
+    const progress = dl ? h("div", { class: "lit-note" }, w.downloading(dl[0] === "runtime" ? "runtime" : "model", amount(dl[1]), amount(dl[2]))) : null;
+    const listed = m.listed.map((x) => {
+      const have = m.downloaded.includes(x.id);
+      const inUse = !!local && fileName(local) === x.file;
+      const use = () => act("download", () => pro.invoke<Models>("pro_literature_model_download", { id: x.id }));
+      return h(
         "div",
-        { class: `lit-model${local && fileName(local) === x.file ? " on" : ""}` },
+        { class: `lit-model${inUse ? " on" : ""}` },
         h("div", { class: "lit-model-head" }, h("strong", null, x.name), x.recommended ? h("span", { class: "lit-tag" }, w.recommended) : null, h("span", { class: "lit-muted" }, `${gb(x.size)} · ${x.licence}`)),
         h("div", { class: "lit-muted" }, w.measured(x.scores)),
         h(
           "div",
           { class: "lit-row" },
-          h("code", { class: "lit-file" }, x.file),
-          h(
-            "button",
-            {
-              class: "lit-link",
-              type: "button",
-              title: x.link,
-              onclick: () => {
-                void navigator.clipboard.writeText(x.link).then(() => ((copied = x.id), draw()));
-              },
-            },
-            copied === x.id ? w.copied : w.copyLink,
-          ),
+          !have
+            ? h("button", { class: "lit-button lit-download", type: "button", disabled: busy !== null || !m.runtimeHere, onclick: use }, w.download(gb(x.size)))
+            : inUse
+              ? null
+              : h("button", { class: "lit-button", type: "button", disabled: busy !== null || !m.runtimeHere, onclick: use }, w.useIt),
+          have ? h("button", { class: "lit-link", type: "button", disabled: busy !== null, onclick: () => act("remove", () => pro.invoke<Models>("pro_literature_model_remove", { id: x.id })) }, w.remove) : null,
         ),
-      ),
-    );
-    const pick = h(
-      "button",
-      {
-        class: "lit-button",
-        type: "button",
-        disabled: busy !== null || !m.runtimeHere,
-        onclick: async () => {
-          const path = await ctx.pickFile(["gguf"]);
-          if (path) await act("pick", () => pro.invoke<Models>("pro_literature_model_pick", { path }));
-        },
-      },
-      busy === "pick" ? w.checkingFile : w.chooseFile,
-    );
+      );
+    });
     const field = (label: string, input: HTMLInputElement | HTMLSelectElement) => h("label", { class: "lit-field" }, h("span", { class: "lit-muted" }, label), input);
     const kind = h("select", null, h("option", { value: "openai", selected: hosted.kind === "openai" }, w.openaiCompatible), h("option", { value: "anthropic", selected: hosted.kind === "anthropic" }, "Anthropic")) as HTMLSelectElement;
     kind.onchange = () => ((hosted.kind = kind.value as "openai" | "anthropic"), draw());
@@ -142,9 +136,9 @@ export function modelPanel(into: HTMLElement, ctx: PageContext, w: Words, close:
         error || m.status.error ? h("div", { class: "lit-note lit-error" }, error ?? m.status.error) : null,
         h("h3", null, w.onComputer),
         h("p", { class: "lit-muted" }, w.onComputerHow),
-        runtime,
+        progress,
         h("div", { class: "lit-models" }, listed),
-        h("div", { class: "lit-row" }, pick, local ? h("span", { class: "lit-muted" }, `✓ ${fileName(local)}`) : null),
+        runtime,
         h("h3", null, w.ownSubscription),
         h("p", { class: "lit-muted" }, w.ownSubscriptionHow),
         h(
@@ -181,7 +175,7 @@ export function modelPanel(into: HTMLElement, ctx: PageContext, w: Words, close:
     })
     .catch((e) => {
       error = String(e);
-      models = { listed: [], choice: null, runtime: false, runtimeHere: false, status: { using: null, name: null, checking: null, error: null } };
+      models = { listed: [], choice: null, runtime: false, runtimeHere: false, downloaded: [], status: { using: null, name: null, checking: null, download: null, error: null } };
       draw();
     });
 }

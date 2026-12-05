@@ -1,10 +1,10 @@
 // The line under a paper's title, when it is in a literature folder: the
 // databases it uses (each opens the paper where it says so), its sample
-// period and frequency, and the way to the details.
+// frequency, and the way to the details.
 
 import type { PaperInfoContext, ViewerHandle } from "../../../../src/plugins/types.ts";
 import { STYLES } from "./styles.ts";
-import { dbChip, h, periodText, phrase, type PaperDetail } from "./ui.ts";
+import { dbChip, h, phrase, type PaperDetail } from "./ui.ts";
 import { words } from "./words.ts";
 
 export async function mountLine(element: HTMLElement, ctx: PaperInfoContext): Promise<ViewerHandle> {
@@ -25,7 +25,7 @@ export async function mountLine(element: HTMLElement, ctx: PaperInfoContext): Pr
   const f = d.findings;
   const wrong = new Set(d.wrong);
   const used = (f?.databases ?? []).filter((x) => x.use === "used" && !wrong.has(`db:${x.id}`));
-  const facts = [f?.period && !wrong.has("period") ? periodText([f.period.from, f.period.to]) : null, f?.frequency && !wrong.has("frequency") ? f.frequency.label : null].filter(Boolean).join(" · ");
+  const facts = f?.frequency && !wrong.has("frequency") ? f.frequency.label : "";
   const parts: (HTMLElement | null)[] = [
     h("span", { class: "lit-line-k" }, `${w.data}:`),
     d.row.pending ? h("span", { class: "lit-muted" }, w.pending) : null,

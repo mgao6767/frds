@@ -12,17 +12,16 @@ pub mod text;
 pub mod datasets;
 pub mod model;
 
-pub use findings::{Confidence, DatabaseFinding, Evidence, Findings, Period, Use, Valued, Variable};
-pub use text::bind;
+pub use findings::{Confidence, DatabaseFinding, Evidence, Findings, Use, Valued, Variable};
 
 /// Pages read at most: a paper's data section is never later.
 pub const MOST_PAGES: u32 = 80;
 /// Bumped when what is found changes, so papers already read are read again.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 /// What a paper says about its data, from its PDF's bytes.
-pub fn analyse(pdfium: &pdfium_render::prelude::Pdfium, bytes: &[u8]) -> Result<Analysis, String> {
-    analyse_pages(text::read_pdf(pdfium, bytes, MOST_PAGES)?)
+pub fn analyse(bytes: &[u8]) -> Result<Analysis, String> {
+    analyse_pages(text::read_pdf(bytes, MOST_PAGES)?)
 }
 
 /// What a paper says about its data, from its text already read.

@@ -48,8 +48,7 @@ base64 = "0.22"
 # frds Pro's Data check (source-available, run only with a licence key).
 frds-pro-engine = { path = "../pro/engine" }
 frds-pro-compare = { path = "../pro/compare" }
-frds-pro-literature = { path = "../pro/literature", features = ["inspector"] }
-pdfium-render = { version = "0.9", default-features = false, features = ["pdfium_latest", "thread_safe"] }
+frds-pro-literature = { path = "../pro/literature" }
 gix = { version = "0.91", default-features = false, features = ["sha1", "basic", "status", "max-performance"] }
 similar = "2"
 # frds Pro's Literature, stage 2: asking a model (a local llama.cpp server, or a hosted one with the user's key).

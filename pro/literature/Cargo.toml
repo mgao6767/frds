@@ -9,16 +9,12 @@ rust-version = "1.89"
 publish = false
 
 [dependencies]
-pdfium-render = { version = "0.9", default-features = false, features = ["pdfium_latest", "thread_safe"] }
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 toml = "0.8"
-# A second PDF reader (pure Rust): the text a model is shown (stage 2), and compared with PDFium's.
-pdf-inspector = { version = "1.27", optional = true }
-
-[features]
-inspector = ["dep:pdf-inspector"]
+# Reading PDFs, in pure Rust.
+pdf-inspector = "1.27"
 
 [dev-dependencies]
 lopdf = { version = "0.47", default-features = false }
