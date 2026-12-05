@@ -423,13 +423,19 @@ for what the rules miss, is planned
 
 Measured against labels of journal articles in accounting and finance,
 made by reading each paper (the labels are kept outside the repository).
-The rules were tuned on two sets of 40 articles: on the first, labelled
-twice independently and reconciled, the databases a paper uses are found
-with precision 0.96 and recall 0.92, and the sample period exactly in 22 of
-26 that state one; on the second, precision 0.93, recall 0.93, and the
-period in 17 of 21. On 20 more, kept apart and never used for tuning,
-precision 0.91, recall 0.88, and the period exactly in 10 of 17: the
-fairest guide to a new folder of papers. A paper takes 0.08 s (median). The misses are mostly databases named only
+The rules were tuned on three sets of about 40 articles: on the first,
+labelled twice independently and reconciled, the databases a paper uses are
+found with precision 0.96 and recall 0.92, and the sample period exactly in
+22 of 26 that state one; on the second, 0.93, 0.93 and 17 of 21; on the
+third, 0.91, 0.94 and 23 of 32. On 20 more, kept apart and never used for
+tuning, precision 0.91, recall 0.88, and the period exactly in 10 of 17:
+the fairest guide to a new folder of papers. A second, independent
+labelling of those 20 agreed on every database and on 16 of 17 periods, so
+the gap is the rules', not the labels'. Each new set scored near the
+held-out figures before it was tuned on, and tuning on it did not move
+them: rules have reached what they do well, and what remains (which of
+several periods is the paper's, a database named only in a table) is what
+stage 2's model is for. A paper takes 0.08 s (median). The misses are mostly databases named only
 in tables or in words the catalogue does not know; the wrong periods are
 mostly a sub-period or one data set's years chosen over the whole sample.
 

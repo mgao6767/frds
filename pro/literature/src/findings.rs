@@ -105,10 +105,24 @@ fn citation() -> &'static Regex {
     re(&R, r"\([A-Z][A-Za-z'\-]+(?: (?:et al\.|and [A-Z][A-Za-z'\-]+))?,? (?:19|20)\d\d[a-z]?(?:[;,] [^)]*)?\)|\b[A-Z][A-Za-z'\-]+(?: (?:et al\.|and [A-Z][A-Za-z'\-]+))? \((?:19|20)\d\d[a-z]?\)")
 }
 
+const BEGIN_WEIGHT: f32 = 10.0;
+
+/// Where the authors say their sample ends up.
+fn finals() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    re(&R, r"(?i)\bfinal sample\b|\bafter (?:applying|imposing|these)\b|\bresult(?:s|ing)? in (?:a|our) (?:final )?sample\b")
+}
+
+/// A sentence about what other authors did.
+fn theirs() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    re(&R, r"^(?:They|The authors|He|She|These authors)\b")
+}
+
 /// Where the authors say their sample starts.
 fn begins() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    re(&R, r"(?i)(?:we|I) (?:begin|start) with|initial sample|starting sample")
+    re(&R, r"(?i)\b(?:we|I) (?:begin|start) with\b|\binitial sample\b|\bstarting sample\b")
 }
 
 /// The first person: what the authors do.
@@ -185,6 +199,18 @@ fn databases_of(p: &Paper) -> Vec<DatabaseFinding> {
         static LENDING: OnceLock<Regex> = OnceLock::new();
         let lending = re(&LENDING, r"(?i)lend|borrow|Data ?Explorers|short");
         out.retain(|d| d.id != "markit" || d.evidence.iter().any(|e| lending.is_match(&e.sentence)));
+    } else if let Some(i) = out.iter().position(|d| d.id == "markit") {
+        // Markit, in a paper about credit default swaps and not lending shares, is Markit's CDS data.
+        static LENDING: OnceLock<Regex> = OnceLock::new();
+        let lending = re(&LENDING, r"(?i)lend|borrow|Data ?Explorers|short");
+        let cds = p.sentences.iter().filter(|s| s.region != Region::References && s.text.contains("CDS")).count();
+        if cds >= 5 && !out[i].evidence.iter().any(|e| lending.is_match(&e.sentence)) {
+            if let Some(db) = crate::catalogue::database("cds_markit") {
+                out[i].id = db.id.clone();
+                out[i].name = db.name.clone();
+                out[i].family = db.family.clone();
+            }
+        }
     }
     // Used first, then by family and name.
     out.sort_by(|a, b| (a.use_ != Use::Used).cmp(&(b.use_ != Use::Used)).then(a.name.cmp(&b.name)));
@@ -216,7 +242,7 @@ pub(crate) fn period_candidates(p: &Paper, r: &Regex) -> Vec<(f32, Period)> {
     static SAMPLE: OnceLock<Regex> = OnceLock::new();
     let about = re(&SAMPLE, r"(?i)\b(?:sample|period|data|observations|firm-years?|firms|years)\b");
     static MAIN: OnceLock<Regex> = OnceLock::new();
-    let main = re(&MAIN, r"(?i)\bsample period\b|\bour (?:final |full |main )?sample\b|\bsample (?:covers|spans|consists|comprises|includes|runs|extends|begins|starts)\b|\bthe (?:final |full )?sample (?:is|period)\b|\bour data (?:covers?|spans?|includes?|consists?|comprises?|runs?)\b|\bwe (?:examine|study|use|analy[sz]e|employ|construct|obtain|begin with|start with) (?:a|an|our) (?:final |initial |full )?sample\b|\b(?:a|our|the) (?:final |initial |full )?sample of [\d,]{3,}");
+    let main = re(&MAIN, r"(?i)\bsample period\b|\bour (?:final |full |main )?sample\b|\bsample (?:covers|spans|consists|comprises|includes|contains|runs|extends|begins|starts)\b|\bthe (?:final |full )?sample (?:is|period)\b|\bour data (?:covers?|spans?|includes?|consists?|comprises?|runs?)\b|\bwe (?:examine|study|use|analy[sz]e|employ|construct|obtain|begin with|start with) (?:a|an|our) (?:final |initial |full )?sample\b|\b(?:a|our|the) (?:final |initial |full )?sample of [\d,]{3,}");
     static PART: OnceLock<Regex> = OnceLock::new();
     let part = re(&PART, r"(?i)\bsub-?(?:samples?|periods?)\b|\bpre-|\bpost-|\bestimation (?:window|period)\b|\bevent window\b|\bholdout\b|\bout-of-sample\b|\brobustness\b|\bplacebo\b|\bfor (?:example|instance)\b");
     let mut out: Vec<(f32, Period)> = Vec::new();
@@ -257,7 +283,9 @@ pub(crate) fn period_candidates(p: &Paper, r: &Regex) -> Vec<(f32, Period)> {
                 }
             }
         }
-        if ranges.len() > 1 {
+        // Only separate periods are joined; overlapping ones are the same period stated two ways.
+        let separate = ranges.len() > 1 && ranges.iter().enumerate().all(|(i, x)| ranges.iter().skip(i + 1).all(|y| x.1 <= y.0 || y.1 <= x.0));
+        if separate {
             let (a, b) = (ranges.iter().map(|r| r.0).min().unwrap(), ranges.iter().map(|r| r.1).max().unwrap());
             if b - a <= 80 {
                 ranges.insert(0, (a, b));
@@ -278,9 +306,16 @@ pub(crate) fn period_candidates(p: &Paper, r: &Regex) -> Vec<(f32, Period)> {
                     score -= 60.0;
                 }
             }
-            // The sample the authors start from gives the whole period; later steps narrow it.
+            // The sample is what is left after the steps: where the authors start from is wider.
             if begins().is_match(&s.text) {
-                score += 15.0;
+                score -= BEGIN_WEIGHT;
+            }
+            if finals().is_match(&s.text) {
+                score += 10.0;
+            }
+            // Others' work, as a discussion of another paper describes it.
+            if theirs().is_match(&s.text) {
+                score -= 30.0;
             }
             if main.is_match(&s.text) {
                 score += 40.0;

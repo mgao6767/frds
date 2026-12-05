@@ -232,6 +232,8 @@ id = "bloomberg"
 name = "Bloomberg"
 family = "market"
 patterns = ['\bBloomberg\b']
+# An index named after it is not its data.
+not = ['(?i)Bloomberg Barclays', '(?i)Barclays[^.]{0,10}Bloomberg']
 
 [[database]]
 id = "datastream"
