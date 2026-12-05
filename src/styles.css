@@ -1347,6 +1347,14 @@ button.primary.small {
   user-select: text;
 }
 
+/* Lines plugins add under a paper's title (frds Pro's Literature: the data it uses). */
+.paper-info:empty {
+  display: none;
+}
+.paper-info {
+  margin-top: 6px;
+}
+
 .paper-meta {
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);

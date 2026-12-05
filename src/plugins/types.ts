@@ -248,7 +248,11 @@ export interface PageContext {
   pro?: { invoke<T>(command: string, args: Record<string, unknown>): Promise<T> };
   /** Ask for a file, of these extensions; null if none was picked. */
   pickFile(extensions: string[]): Promise<string | null>;
-  openFile(path: string, line?: number): void;
+  /**
+   * Open a file, at a line (a PDF's page), with a phrase found and marked in
+   * it (`find`, added in frds 3.0.0).
+   */
+  openFile(path: string, line?: number, find?: string): void;
   highlight(text: string, language: string): Token[][] | null;
   languageOf(path: string): string;
   assetUrl(relative: string): string;
@@ -330,6 +334,29 @@ export interface FilePage {
   mount(element: HTMLElement, ctx: FilePageContext): ViewerHandle | Promise<ViewerHandle>;
 }
 
+/** What a paper's information is given. Added in frds 3.0.0. */
+export interface PaperInfoContext {
+  path: string;
+  /** frds Pro's commands, for Pro plugins when a licence key is in place. */
+  pro?: { invoke<T>(command: string, args: Record<string, unknown>): Promise<T> };
+  /** Open one of this plugin's pages, with its state. */
+  openPage(page: string, arg?: string): void;
+  /** Show a page of this paper with a phrase found and marked. */
+  showInPaper(page: number, phrase?: string): void;
+  theme(): "light" | "dark";
+  onThemeChange(listener: (theme: "light" | "dark") => void): () => void;
+  locale: string;
+}
+
+/**
+ * A line under a paper's title and authors, such as the data it uses.
+ * Added in frds 3.0.0.
+ */
+export interface PaperInfo {
+  id: string;
+  mount(element: HTMLElement, ctx: PaperInfoContext): ViewerHandle | Promise<ViewerHandle>;
+}
+
 /**
  * A role a folder of a project can be given from its menu, such as
  * "literature". Added in frds 3.0.0.
@@ -360,6 +387,8 @@ export interface PluginApi {
   registerPage?(page: PluginPage): void;
   /** Added in frds 3.0.0; treat a missing method as no support. */
   registerFolderRole?(role: FolderRole): void;
+  /** Added in frds 3.0.0; treat a missing method as no support. */
+  registerPaperInfo?(info: PaperInfo): void;
 }
 
 /** What a plugin's main module exports. */

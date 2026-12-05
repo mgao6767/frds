@@ -122,7 +122,8 @@ export async function activate(api: PluginApi) {
         eventBus.dispatch("find", {
           source: null,
           type: "",
-          query: words,
+          // One phrase is found whole; several words, each.
+          query: words.length === 1 ? words[0] : words,
           caseSensitive: false,
           entireWord: false,
           highlightAll: true,
@@ -130,8 +131,13 @@ export async function activate(api: PluginApi) {
           matchDiacritics: false,
         });
       };
+      // The line a PDF is opened at is a page; finding starts from it.
+      const toPage = (n: number | null) => {
+        if (n && n >= 1 && n <= doc.numPages) viewer.currentPageNumber = n;
+      };
       eventBus.on("pagesinit", () => {
         viewer.currentScaleValue = "page-width";
+        toPage(ctx.focusLine);
         findWords(ctx.find ?? []);
       });
       eventBus.on("pagechanging", (e: { pageNumber: number }) => (($(".page") as HTMLInputElement).value = String(e.pageNumber)));
@@ -169,6 +175,7 @@ export async function activate(api: PluginApi) {
       const stopTheme = ctx.onThemeChange(applyTheme);
 
       return {
+        setFocusLine: toPage,
         dispose() {
           stopTheme();
           doc.destroy();

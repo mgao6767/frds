@@ -18,6 +18,8 @@ import type {
   FilePageContext,
   FileRef,
   FolderRole,
+  PaperInfo,
+  PaperInfoContext,
   PageContext,
   PluginPage,
   Highlighter,
@@ -56,6 +58,7 @@ const datasetPages: Registered<DatasetPage>[] = [];
 const filePages: Registered<FilePage>[] = [];
 const pages: Registered<PluginPage>[] = [];
 const folderRoles: Registered<FolderRole>[] = [];
+const paperInfos: Registered<PaperInfo>[] = [];
 let plugins: PluginInfo[] = [];
 let loaded: Promise<void> | null = null;
 const listeners = new Set<() => void>();
@@ -83,6 +86,7 @@ async function load(): Promise<void> {
       registerFilePage: (item) => filePages.push({ plugin: p.id, item }),
       registerPage: (item) => pages.push({ plugin: p.id, item }),
       registerFolderRole: (item) => folderRoles.push({ plugin: p.id, item }),
+      registerPaperInfo: (item) => paperInfos.push({ plugin: p.id, item }),
     };
     try {
       // The version in the URL makes the webview fetch a replaced plugin anew.
@@ -91,7 +95,7 @@ async function load(): Promise<void> {
     } catch (e) {
       // A broken plugin must not break the app; its file types fall back to the plain view.
       p.error = e instanceof Error ? e.message : String(e);
-      for (const list of [viewers, highlighters, blockRenderers, datasetPanels, datasetPages, filePages, pages, folderRoles] as Registered<unknown>[][]) {
+      for (const list of [viewers, highlighters, blockRenderers, datasetPanels, datasetPages, filePages, pages, folderRoles, paperInfos] as Registered<unknown>[][]) {
         for (let i = list.length - 1; i >= 0; i--) if (list[i].plugin === p.id) list.splice(i, 1);
       }
       console.error(`plugin ${p.id} failed to load`, e);
@@ -145,9 +149,32 @@ export function pluginPage(plugin: string, id: string): PluginPage | null {
   return pages.find((p) => p.plugin === plugin && p.item.id === id)?.item ?? null;
 }
 
-/** Open a plugin's page of its own in a tab. */
-export function openPluginPage(plugin: string, page: string) {
-  window.dispatchEvent(new CustomEvent("frds:open-plugin-page", { detail: { query: `${plugin}/${page}` } }));
+/** Open a plugin's page of its own in a tab, with its state if given. */
+export function openPluginPage(plugin: string, page: string, arg?: string) {
+  window.dispatchEvent(new CustomEvent("frds:open-plugin-page", { detail: { query: arg === undefined ? `${plugin}/${page}` : `${plugin}/${page}|${arg}` } }));
+}
+
+/** The lines plugins add under a paper's title. */
+export function paperInfoList(): { plugin: string; info: PaperInfo }[] {
+  return paperInfos.map((p) => ({ plugin: p.plugin, info: p.item }));
+}
+
+function proCommands(plugin: string): PageContext["pro"] {
+  return plugin.startsWith("frds.pro.")
+    ? { invoke: <T,>(command: string, args: Record<string, unknown>) => (command.startsWith("pro_") ? invoke<T>(command, args) : Promise.reject(new Error(`not a Pro command: ${command}`))) }
+    : undefined;
+}
+
+export function makePaperInfoContext(plugin: string, path: string, showInPaper: (page: number, phrase?: string) => void): PaperInfoContext {
+  return {
+    path,
+    pro: proCommands(plugin),
+    openPage: (page, arg) => openPluginPage(plugin, page, arg),
+    showInPaper,
+    theme: currentTheme,
+    onThemeChange,
+    locale: locale(),
+  };
 }
 
 /** The file pages offered for a file. */
@@ -387,7 +414,7 @@ export function makeDatasetContext(plugin: string, dataset: DatasetInfo, showCel
 export interface PageOptions {
   setArg(arg: string | null): void;
   setTitle(title: string): void;
-  openFile(path: string, line?: number): void;
+  openFile(path: string, line?: number, find?: string): void;
   folders: string[];
   fileTree?: PageContext["fileTree"];
 }
@@ -397,9 +424,7 @@ export function makePageContext(plugin: string, arg: string | null, opts: PageOp
     arg,
     setArg: opts.setArg,
     setTitle: opts.setTitle,
-    pro: plugin.startsWith("frds.pro.")
-      ? { invoke: <T,>(command: string, args: Record<string, unknown>) => (command.startsWith("pro_") ? invoke<T>(command, args) : Promise.reject(new Error(`not a Pro command: ${command}`))) }
-      : undefined,
+    pro: proCommands(plugin),
     pickFile: async (extensions) => {
       const { open } = await import("@tauri-apps/plugin-dialog");
       const picked = await open({ multiple: false, directory: false, filters: extensions.length ? [{ name: extensions.join(", "), extensions }] : undefined });

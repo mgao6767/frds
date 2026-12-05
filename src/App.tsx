@@ -615,9 +615,9 @@ export default function App() {
       case "dataset-page":
         return <DatasetPageView path={t.path!} query={t.query ?? ""} />;
       case "file-page":
-        return <FilePageView path={t.path!} query={t.query ?? ""} nonce={t.nonce} onQuery={(q) => nav.setQuery(keyOf(t), q)} openFile={(p, line) => openFile(p, { line })} />;
+        return <FilePageView path={t.path!} query={t.query ?? ""} nonce={t.nonce} onQuery={(q) => nav.setQuery(keyOf(t), q)} openFile={(p, line, find) => openFile(p, { line, find: find ? `"${find.replace(/"/g, "")}"` : undefined })} />;
       case "plugin-page":
-        return <FilePageView path={null} query={t.query ?? ""} nonce={t.nonce} onQuery={(q) => nav.setQuery(keyOf(t), q)} openFile={(p, line) => openFile(p, { line })} />;
+        return <FilePageView path={null} query={t.query ?? ""} nonce={t.nonce} onQuery={(q) => nav.setQuery(keyOf(t), q)} openFile={(p, line, find) => openFile(p, { line, find: find ? `"${find.replace(/"/g, "")}"` : undefined })} />;
       default:
         return null;
     }

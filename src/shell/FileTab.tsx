@@ -75,7 +75,12 @@ function CloudGate({ path, children }: { path: string; children: JSX.Element }) 
 
 export default function FileTab({ path, line, find: query, nonce, diskVersion }: Props) {
   const { openFile, bumpNotes, indexVersion } = useProject();
-  const find = useMemo(() => (query ? findWords(query) : []), [query]);
+  // One quoted phrase is found whole (a sentence a paper says, from Literature); otherwise word by word.
+  const find = useMemo(() => {
+    if (!query) return [];
+    const phrase = /^"([^"]{2,})"$/.exec(query.trim());
+    return phrase ? [phrase[1].toLowerCase()] : findWords(query);
+  }, [query]);
   const [entry] = useState<Entry>(() => entryFor(path));
   const openScript = (p: string, l: number) => openFile(p, { line: l });
   const notes = <NotesBar path={path} onSaved={bumpNotes} />;
@@ -108,7 +113,17 @@ export default function FileTab({ path, line, find: query, nonce, diskVersion }:
       );
       break;
     case "paper":
-      view = <PaperView key={key} entry={entry} extra={<>{links}{notes}</>} onOpenFile={(p, l) => openFile(p, { line: l })} find={find} />;
+      view = (
+        <PaperView
+          key={key}
+          entry={entry}
+          extra={<>{links}{notes}</>}
+          onOpenFile={(p, l) => openFile(p, { line: l })}
+          find={find}
+          page={line}
+          onShow={(page, phrase) => openFile(path, { line: page, find: phrase ? `"${phrase.replace(/"/g, "")}"` : undefined })}
+        />
+      );
       break;
     default:
       view = (

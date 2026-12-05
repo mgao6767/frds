@@ -15,7 +15,7 @@ interface Props {
   /** Bumped when the tab is opened again: the page starts afresh. */
   nonce: number;
   onQuery: (query: string) => void;
-  openFile: (path: string, line?: number) => void;
+  openFile: (path: string, line?: number, find?: string) => void;
 }
 
 /** A plugin's page, about a file or of its own, in a tab of its own. */
@@ -57,7 +57,7 @@ export default function FilePageView({ path, query, nonce, onQuery, openFile }: 
     const opts = {
       setArg: (a: string | null) => latest.current.onQuery(a === null ? head : `${head}|${a}`),
       setTitle: (title: string) => setFilePageTitle(head, path ?? "", title),
-      openFile: (p: string, line?: number) => latest.current.openFile(p, line),
+      openFile: (p: string, line?: number, find?: string) => latest.current.openFile(p, line, find),
       folders: latest.current.folders,
       fileTree: (element: HTMLElement, options: FileTreeOptions) => {
         const id = ++nextTree.current;
