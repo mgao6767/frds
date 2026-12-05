@@ -67,6 +67,13 @@ fn audit() {
         let a = crate::analyse(&lib, &std::fs::read(&p).unwrap()).unwrap();
         times.push(t.elapsed().as_secs_f64());
         let got: std::collections::BTreeSet<String> = a.findings.as_ref().map(|f| f.databases.iter().filter(|d| d.use_ == crate::Use::Used).map(|d| d.id.clone()).collect()).unwrap_or_default();
+        // What the rules found, a line a paper, for comparing them with a model (FRDS_LIT_RULES_OUT).
+        if let Ok(out) = std::env::var("FRDS_LIT_RULES_OUT") {
+            use std::io::Write;
+            let period = a.findings.as_ref().and_then(|f| f.period.as_ref()).map(|p| (p.from, p.to));
+            let line = format!("{{\"paper\": {:?}, \"used\": {:?}, \"period\": {}}}\n", name, got.iter().collect::<Vec<_>>(), period.map(|p| format!("[{}, {}]", p.0, p.1)).unwrap_or("null".into()));
+            std::fs::OpenOptions::new().create(true).append(true).open(out).unwrap().write_all(line.as_bytes()).unwrap();
+        }
         for d in got.intersection(want) {
             let _ = d;
             tp += 1;

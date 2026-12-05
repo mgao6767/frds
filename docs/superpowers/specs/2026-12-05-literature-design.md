@@ -101,29 +101,59 @@ found (it can be marked wrong, see Calls).
   is the dependent variable?"), answered from its data section with the
   sentences quoted.
 
+The first of these, and the reason stage 2 comes now: stage 1's rules fall
+short of the accuracy goals on papers they were not tuned on (precision
+0.91, recall 0.88, period exactly right in 11 of 17), and a model closes
+that gap. The sample-build summary, sources outside the catalogue and
+questions come after.
+
+**What the bake-off showed** (December 2026; five small instruction models,
+4-bit GGUF, run by llama.cpp's server, given the excerpt the labellers read:
+front matter, data section, every sentence naming a known database; 20
+held-out papers and 29 more; scores as stage 1's audit):
+
+- A model reading alone finds fewer databases than the rules (recall
+  0.46–0.81) but is better at the period on unseen papers (up to 15 of 17).
+- A model **checking the rules** does best for databases: shown each
+  database the paper names with the rules' verdict, it says *used* or *only
+  mentioned* with a quote, and overturns the rules only with a quote found
+  in the paper. Llama 3.2 3B so: precision 0.95, recall 0.85 held out
+  (0.98, 0.95 on the 29).
+- **Llama 3.2 3B checking the databases and Gemma 3 4B giving the period
+  meets every goal held out**: precision 0.95, recall 0.85, period 15 of 17
+  (0.88); on the 29, 0.98, 0.95 and 12 of 15. Llama alone for both: period
+  25 of 32 across the two sets (0.78).
+- Speed: on a GPU (RTX 3080) about 2–3 s a paper a model; on a CPU alone
+  (14 cores) about 40 s a paper a model. Each model is about 2 GB.
+
 **How:**
 
-- **Optional download**, never bundled: Settings ▸ Plugins ▸ Literature ▸
-  *Download the reading model*, showing its size and where it goes. The
-  model is a small instruction model in GGUF form, 4-bit (about 1–2 GB),
-  under a licence that allows this use (for example Qwen2.5 1.5B or 3B
-  Instruct, Apache 2.0); the runtime is llama.cpp's server, downloaded with
-  it for the platform (Windows, macOS, Linux; x64 and arm64), started by
-  frds when needed and stopped when idle. Downloads are checked against
-  their published SHA-256; removable in one click.
-- **Runs on an ordinary computer**: 8 GB of memory and a CPU are enough;
-  a GPU (Vulkan, Metal, CUDA where present) is used when there is one. On a
-  CPU, a paper's data section (about 3,000 tokens) takes about 10–60 s, so
-  the model works in the background, a paper at a time, after the rules,
-  and only on papers in literature folders; results are kept like stage
-  1's.
-- **Grounded and checkable**: the model is given only the paper's data
-  section and the rules' evidence, asked for JSON in a fixed shape
-  (constrained by a grammar), and every claim must quote a sentence that is
-  then found in the paper; claims without one are dropped. Model findings
-  are marked as such in the page.
-- **Private**: runs on the machine; nothing leaves it. (A cloud model with
-  the user's own key may come later; not in this design.)
+- **Where the model comes from — the user's choice, in Settings ▸ Plugins ▸
+  Literature ▸ Reading model:**
+  - *A model on this computer*: frds lists recommended models with their
+    size, licence and a link (Llama 3.2 3B Instruct for checking databases,
+    Gemma 3 4B for the period; others listed with their measured scores),
+    and the user downloads the one they choose themselves, or points frds
+    at a GGUF file they already have. frds checks a listed model against its
+    published SHA-256. The runtime, llama.cpp's server for the platform
+    (Windows, macOS, Linux; x64 and arm64; CUDA, Vulkan or Metal where
+    present), is fetched on request with its pinned SHA-256, like PDFium,
+    started by frds when needed and stopped when idle.
+  - *The user's own subscription*: an API key for a hosted model (an
+    OpenAI-compatible endpoint, or Anthropic's), kept in the system's
+    keychain. Off by default; the setting says plainly that each paper's
+    excerpt is then sent to that provider, and nothing else is.
+- **When it runs**: after the rules, in the background, a paper at a time,
+  only on papers in literature folders; two calls a paper (check the
+  databases, give the period), each kept like stage 1's results and read
+  again only when the PDF, the engine or the model changes.
+- **Grounded and checkable**: the model sees only the excerpt and the
+  rules' verdicts, answers JSON in a fixed shape (a grammar for local
+  models, a schema for hosted ones), and every claim quotes the paper; a
+  quote not found in it (six words in a row, at least) drops the claim.
+  What a model changed is marked as such in the page, with its quote, and
+  can be marked wrong like any finding.
+- **Without a model** everything works as in stage 1.
 
 ## Constraints
 
