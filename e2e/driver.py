@@ -8,33 +8,34 @@ the page can be inspected and clicked without moving the real mouse.
 import base64
 import json
 import os
+import socket
 import subprocess
 import time
 import urllib.request
 
 import websocket  # pip install websocket-client
 
-PORT = 9333
+def free_port():
+    """A port nothing listens on now. Each app gets its own, so one still
+    closing (its browser outlives it by a second or so) never answers for the next."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
-def port_free(seconds=15):
-    """Wait for the browser of an app just closed to let go of the debugging port.
-
-    It outlives the app by a second or so; an app started meanwhile cannot
-    open the port, and the next check would find the old browser's page."""
-    end = time.time() + seconds
-    while time.time() < end:
-        try:
-            urllib.request.urlopen(f"http://127.0.0.1:{PORT}/json", timeout=1)
-        except Exception:
-            return
-        time.sleep(0.2)
+def kill_tree(proc):
+    """Stop the app and the browser processes it started."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+    proc.kill()
+    proc.wait()
 
 
 class App:
     def __init__(self, exe, args=(), data_dir=None, env=None):
         e = dict(os.environ)
-        e["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={PORT}"
+        self.port = free_port()
+        e["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={self.port}"
         if data_dir:
             e["FRDS_DATA_DIR"] = data_dir
             # A browser profile of its own, so page storage never mixes with a real one.
@@ -46,14 +47,11 @@ class App:
                 with open(settings, "w", encoding="utf-8") as f:
                     json.dump({"language": "en"}, f)
         e.update(env or {})
-        port_free()
         self.proc = subprocess.Popen([exe, *args], env=e)
         try:
             self.ws = websocket.create_connection(self._target(), suppress_origin=True)
         except Exception:
-            # Left running, the app would hold the debugging port for the next one.
-            self.proc.kill()
-            self.proc.wait()
+            kill_tree(self.proc)
             raise
         self._id = 0
         # DevTools events received while waiting for replies, oldest first.
@@ -67,7 +65,7 @@ class App:
             if self.proc.poll() is not None:
                 raise RuntimeError(f"frds exited with code {self.proc.returncode} before showing a page")
             try:
-                pages = json.load(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/json"))
+                pages = json.load(urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json"))
                 for p in pages:
                     if p.get("type") == "page":
                         return p["webSocketDebuggerUrl"]
@@ -80,9 +78,7 @@ class App:
         try:
             self.ws.close()
         finally:
-            self.proc.kill()
-            self.proc.wait()
-            port_free()
+            kill_tree(self.proc)
 
     def cdp(self, method, params=None):
         self._id += 1

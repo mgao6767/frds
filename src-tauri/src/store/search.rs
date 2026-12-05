@@ -825,7 +825,24 @@ mod tests {
         write(r, "code/clean.py", b"# Compute leverage ratios\ndf = pd.read_csv('raw/msf.csv')\ndf['ret_lag'] = df.ret.shift()\ndf.to_csv('clean/panel.csv')\n");
         write(r, "code/excess.do", b"gen excess_ret = ret - rf\n");
         write(r, "notes/meeting.md", b"# Meeting\nWe should winsorize the returns.\n");
+        std::fs::create_dir_all(r.join("paper")).unwrap();
+        crate::docx::tests::write_docx(
+            &r.join("paper").join("draft.docx"),
+            r#"<w:p><w:r><w:t>Firms save cash for precautionary reasons.</w:t></w:r></w:p>"#,
+            Some(r#"<w:footnote w:id="1"><w:p><w:r><w:t>Data from Compustat.</w:t></w:r></w:p></w:footnote>"#),
+        );
         dir
+    }
+
+    #[test]
+    fn words_in_word_documents_are_found() {
+        let dir = project();
+        let (index, scope) = indexed(&[dir.path()]);
+        let none = |_: &str| Vec::<String>::new();
+        let h = index.search(&scope, "precautionary", &none, true, 20).unwrap();
+        assert_eq!(names(&h), ["draft.docx"]);
+        assert!(h[0].snippet.as_deref().unwrap().contains("«precautionary»"), "{:?}", h[0].snippet);
+        assert_eq!(names(&index.search(&scope, "compustat", &none, true, 20).unwrap()), ["draft.docx"], "footnotes too");
     }
 
     #[test]

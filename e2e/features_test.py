@@ -691,6 +691,11 @@ def run(app, demo, shared):
     before = app.js("document.querySelector('.tab-body:not([hidden]) .fx-docx-zoom').innerText")
     app.js("[...document.querySelectorAll('.tab-body:not([hidden]) .fx-docx-bar button')].find(b => b.innerText === '+').click()")
     c("it can be zoomed", app.wait(f"document.querySelector('.tab-body:not([hidden]) .fx-docx-zoom').innerText !== {json.dumps(before)}", 5))
+    app.type(".toolbar-search", "compustat annual")
+    app.key(".toolbar-search", "Enter")
+    c("search finds the words of a Word document", app.wait("[...document.querySelectorAll('.hit strong')].some(s => s.innerText === 'draft.docx')", 20))
+    app.js("[...document.querySelectorAll('.hit')].find(h => h.querySelector('strong').innerText === 'draft.docx').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))")
+    c("and opening it marks them", app.wait(f"[...({doc}?.querySelectorAll('mark.fx-find') || [])].some(m => /compustat/i.test(m.textContent))", 20))
     tree_click(app, "notes.docx", double=True)
     c("a file that is not a Word document says so", app.wait(
         "/could not be read as a Word document/.test(document.querySelector('.tab-body:not([hidden]) .fx-docx-page')?.shadowRoot?.textContent"

@@ -7,6 +7,7 @@ mod cloud;
 mod columns;
 mod commands;
 mod disk;
+mod docx;
 mod engine;
 mod error;
 mod files;

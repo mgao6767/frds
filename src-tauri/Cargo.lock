@@ -1911,6 +1911,7 @@ dependencies = [
  "memchr",
  "mimalloc",
  "notify-debouncer-mini",
+ "quick-xml 0.38.4",
  "rayon",
  "regex",
  "ring",

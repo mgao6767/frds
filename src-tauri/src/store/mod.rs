@@ -33,7 +33,8 @@ use crate::settings::Settings;
 /// 9: what scripts read and write is worked out across each folder (`links::project`).
 /// 10: a paper's title passes over typesetting stamps and garbled cover pages, and its year is the one it
 /// was published (`papers::read`).
-const VERSION: i64 = 10;
+/// 11: the words of Word documents are searchable (`docx::text`).
+const VERSION: i64 = 11;
 
 const SCHEMA: &str = "
 PRAGMA journal_mode = WAL;
@@ -347,6 +348,11 @@ fn read_content(f: &Found, settings: &Settings, machine: Option<&links::Machine>
             Err(e) => c.error = Some(e.to_string()),
         },
         Kind::Text if small && settings.index_contents => match read_text(&f.path) {
+            Ok(t) => c.body = t,
+            Err(e) => c.error = Some(e),
+        },
+        // Drafts in Word: their words, as the document now reads.
+        Kind::Other if small && settings.index_contents && crate::docx::is_word(&f.path) => match crate::docx::text(&f.path) {
             Ok(t) => c.body = t,
             Err(e) => c.error = Some(e),
         },
