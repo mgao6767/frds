@@ -32,8 +32,7 @@ const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 /** What the bar says of the model in use. */
 export function modelLabel(w: Words, m: ModelStatus | undefined): string {
   if (!m?.using) return w.modelOff;
-  const id = m.using;
-  const name = id.startsWith("local:") ? id.split(":")[1].replace(/\.gguf$/i, "") : id.split(":").slice(2).join(":") || id;
+  const name = m.name ?? m.using;
   return m.checking ? w.modelChecking(name, m.checking[0], m.checking[1]) : w.modelOn(name);
 }
 
@@ -182,7 +181,7 @@ export function modelPanel(into: HTMLElement, ctx: PageContext, w: Words, close:
     })
     .catch((e) => {
       error = String(e);
-      models = { listed: [], choice: null, runtime: false, runtimeHere: false, status: { using: null, checking: null, error: null } };
+      models = { listed: [], choice: null, runtime: false, runtimeHere: false, status: { using: null, name: null, checking: null, error: null } };
       draw();
     });
 }

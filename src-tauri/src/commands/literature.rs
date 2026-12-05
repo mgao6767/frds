@@ -68,6 +68,8 @@ pub(crate) struct Papers {
 pub(crate) struct ModelStatus {
     /// The model's id, when one is in use.
     pub using: Option<String>,
+    /// Its name as people know it: the file's, or the hosted model's.
+    pub name: Option<String>,
     /// (checked, to check) while checking.
     pub checking: Option<(usize, usize)>,
     pub error: Option<String>,
@@ -76,6 +78,10 @@ pub(crate) struct ModelStatus {
 fn model_status(r: &Reader) -> ModelStatus {
     ModelStatus {
         using: r.model.lock().unwrap().as_ref().map(|m| m.0.clone()),
+        name: r.kept().ok().and_then(|k| k.choice()).map(|c| match c {
+            literature::ModelChoice::Local { path } => Path::new(&path).file_stem().unwrap_or_default().to_string_lossy().into_owned(),
+            literature::ModelChoice::OpenAi { model, .. } | literature::ModelChoice::Anthropic { model } => model,
+        }),
         checking: *r.model_progress.lock().unwrap(),
         error: r.model_error.lock().unwrap().clone(),
     }

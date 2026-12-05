@@ -9,12 +9,14 @@ the tab beside a dataset; on made-up papers in a folder of their own.
 Screenshots go to $FRDS_E2E_SHOTS when it is set.
 """
 
+import http.server
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -152,6 +154,33 @@ def make_project(root):
         f.write("permno,date,ret\n10001,2001-01-31,0.01\n10002,2001-01-31,-0.02\n")
 
 
+class FakeModel(http.server.BaseHTTPRequestHandler):
+    """An OpenAI-compatible model for the test: for the paper that says "We obtain stock returns from CRSP." it
+    finds CRSP only mentioned and gives the period 1995 to 2018, quoting the paper; for others it changes nothing.
+    It counts the questions it is asked."""
+
+    asked = 0
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        FakeModel.asked += 1
+        system, user = body["messages"][0]["content"], body["messages"][1]["content"]
+        mine = "We obtain stock returns from CRSP." in user and "1995 to 2018" in user
+        if system.startswith("You check"):
+            answer = {"databases": [{"id": "crsp", "use": "mentioned", "quote": "We obtain stock returns from CRSP."}] if mine else [], "period": None}
+        else:
+            answer = {"databases": [], "period": {"from": 1995, "to": 2018, "quote": "Our sample period is from 1995 to 2018"} if mine else None}
+        out = json.dumps({"choices": [{"message": {"content": json.dumps(answer)}}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    def log_message(self, *a):
+        pass
+
+
 def papers(app):
     return invoke(app, "pro_literature_papers") or {}
 
@@ -172,7 +201,8 @@ def main(exe, scratch):
     key = node("issue", pem, "--name", "E2E Test", "--id", "T-1")
     shots = os.environ.get("FRDS_E2E_SHOTS")
 
-    app = App(exe, args=[root], data_dir=data, env={"FRDS_LICENCE_TEST_KEY": public})
+    # The keychain is the computer's: keys a test makes go under a name of their own.
+    app = App(exe, args=[root], data_dir=data, env={"FRDS_LICENCE_TEST_KEY": public, "FRDS_KEYRING_SERVICE": "frds-e2e-test"})
     c = app.check
     ready = "/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')"
     try:
@@ -295,6 +325,39 @@ def main(exe, scratch):
                 break
             app.wait("false", 0.5)
         c("a PDF changed on disk is read again", again)
+
+        # A model checks what the rules found (stage 2): a hosted one, the user's own, here a fake.
+        model = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeModel)
+        threading.Thread(target=model.serve_forever, daemon=True).start()
+        port = model.server_address[1]
+        invoke(app, "pro_literature_model_hosted", {"kind": "openai", "endpoint": f"http://127.0.0.1:{port}/v1", "model": "fake-model", "key": "test-key-not-real"})
+        checked = None
+        for _ in range(60):
+            checked = next((x for x in papers(app).get("papers", []) if x["path"].endswith("cash_holdings.pdf") and x.get("checked")), None)
+            if checked:
+                break
+            app.wait("false", 0.5)
+        c("a model set up checks the papers, two questions each", bool(checked) and FakeModel.asked >= 2)
+        c("and overturns a finding only with a quote from the paper", bool(checked) and "db:crsp" in checked.get("modelChanged", []) and "crsp" not in {d["id"] for d in checked.get("databases", []) if d["use"] == "used"})
+        c("its period stands, from the paper", bool(checked) and checked.get("period") == [1995, 2018])
+        others = [x for x in papers(app).get("papers", []) if not x["path"].endswith("cash_holdings.pdf") and not x["scanned"]]
+        c("a paper whose answers change nothing keeps the rules' findings", all(not x.get("modelChanged") for x in others))
+        app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
+        app.wait(f"[...({PAGE}?.querySelectorAll('.lit-card') || [])].some(b => /Cash Holdings/.test(b.innerText))", 15)
+        app.js(f"[...{PAGE}.querySelectorAll('.lit-card')].find(b => /Cash Holdings/.test(b.innerText)).click()")
+        c("the page says what the model changed", app.wait(f"/checked by the model/.test({PAGE}?.querySelector('.lit-detail')?.innerText || '')", 15))
+        c("and which model is in use", app.wait(f"/Model: fake-model/.test({PAGE}?.querySelector('.lit-model-button')?.innerText || '')", 15))
+        app.js(f"{PAGE}.querySelector('.lit-model-button').click()")
+        c("its set-up lists the recommended models and the subscription in use", app.wait(f"/Llama 3.2 3B/.test({PAGE}?.querySelector('.lit-setup')?.innerText || '') && /In use: fake-model/.test({PAGE}.querySelector('.lit-setup').innerText)", 15))
+        if shots:
+            app.screenshot(os.path.join(shots, "literature-model.png"))
+        stored = "".join(open(os.path.join(dp, f), "rb").read().decode("latin-1") for dp, _, fs in os.walk(data) for f in fs if not os.path.join(dp, f).startswith(os.path.join(data, "webview")))
+        c("the key is in no file of frds's", "test-key-not-real" not in stored)
+        invoke(app, "pro_literature_model_off")
+        back = next((x for x in papers(app).get("papers", []) if x["path"].endswith("cash_holdings.pdf")), {})
+        c("without the model the rules' findings are back", not back.get("checked") and "crsp" in {d["id"] for d in back.get("databases", []) if d["use"] == "used"})
+        app.js(f"[...{PAGE}.querySelectorAll('.lit-setup .lit-link')].find(b => b.innerText === 'Close')?.click()")
+        model.shutdown()
 
         # Taken off: the papers go.
         # As the window names it (the scratch folder may be given by its short name).

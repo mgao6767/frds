@@ -36,6 +36,7 @@ export interface PaperRow {
 /** The model checking what the rules found (stage 2). */
 export interface ModelStatus {
   using: string | null;
+  name: string | null;
   checking: [number, number] | null;
   error: string | null;
 }

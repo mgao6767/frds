@@ -268,8 +268,18 @@ pub mod keys {
     use super::Kind;
     use crate::error::{Error, Result};
 
+    /// The keychain's name for frds's keys; end-to-end tests of a development build use one of their own, so a
+    /// test never touches a real key.
+    fn service() -> String {
+        #[cfg(debug_assertions)]
+        if let Ok(s) = std::env::var("FRDS_KEYRING_SERVICE") {
+            return s;
+        }
+        "frds".into()
+    }
+
     fn entry(kind: Kind) -> Result<keyring::Entry> {
-        keyring::Entry::new("frds", &format!("literature-{kind:?}").to_lowercase()).map_err(|e| Error::Other(e.to_string()))
+        keyring::Entry::new(&service(), &format!("literature-{kind:?}").to_lowercase()).map_err(|e| Error::Other(e.to_string()))
     }
 
     pub fn set(kind: Kind, key: &str) -> Result<()> {
