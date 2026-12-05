@@ -5,5 +5,37 @@
 //! (`catalogue`); a dataset is matched to the database it comes from
 //! (`datasets`).
 
+pub mod catalogue;
+pub mod findings;
 pub mod structure;
 pub mod text;
+pub mod datasets;
+
+pub use findings::{Confidence, DatabaseFinding, Evidence, Findings, Period, Use, Valued, Variable};
+pub use text::bind;
+
+/// Pages read at most: a paper's data section is never later.
+pub const MOST_PAGES: u32 = 80;
+/// Bumped when what is found changes, so papers already read are read again.
+pub const VERSION: u32 = 1;
+
+/// What a paper says about its data, from its PDF's bytes.
+pub fn analyse(pdfium: &pdfium_render::prelude::Pdfium, bytes: &[u8]) -> Result<Analysis, String> {
+    let pages = text::read_pdf(pdfium, bytes, MOST_PAGES)?;
+    if pages.scanned {
+        return Ok(Analysis { scanned: true, pages: pages.pages, findings: None });
+    }
+    let paper = structure::structure(&pages);
+    Ok(Analysis { scanned: false, pages: pages.pages, findings: Some(findings::findings(&paper)) })
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Analysis {
+    /// No text layer: nothing found.
+    pub scanned: bool,
+    pub pages: u32,
+    pub findings: Option<Findings>,
+}
+
+#[cfg(test)]
+mod audit;

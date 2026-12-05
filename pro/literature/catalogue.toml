@@ -1,0 +1,663 @@
+# The databases Literature knows: how papers name them, which family they
+# belong to (for the page's colours), the tables a dataset file can be
+# recognised as, and the field names variable definitions use.
+#
+# patterns: regular expressions, case-sensitive unless they start with (?i);
+# acronyms are case-sensitive so "TRACE" is not "trace" and "ISS" is not "issue".
+# tables: paths (WRDS library folders and files), stems (file names), columns
+# (identifier columns a table has, all of which must be present).
+# not: patterns that, covering a mention, mean another database (Compustat Global is not Compustat).
+
+[[database]]
+id = "crsp"
+name = "CRSP"
+family = "market"
+patterns = ['\bCRSP\b', '(?i)Center for Research in Security Prices']
+mnemonics = ["PERMNO", "PERMCO", "RET", "RETX", "PRC", "SHROUT", "VOL", "SHRCD", "EXCHCD", "SICCD", "DLRET", "DLSTCD", "VWRETD", "EWRETD", "BIDLO", "ASKHI", "CFACPR", "CFACSHR", "NCUSIP"]
+tables = [
+  { id = "msf", name = "Monthly Stock File", paths = ["crsp/sasdata/a_stock/msf", "crsp_a_stock/msf", "crspa/msf", "crsp/msf"], stems = ["msf", "crsp_msf", "crspm", "crsp_monthly", "crspmsf"], columns = ["permno", "ret"] },
+  { id = "dsf", name = "Daily Stock File", paths = ["crsp/sasdata/a_stock/dsf", "crsp_a_stock/dsf", "crspa/dsf", "crsp/dsf"], stems = ["dsf", "crsp_dsf", "crspd", "crsp_daily", "crspdsf"], columns = ["permno", "ret", "date"] },
+  { id = "msenames", name = "Stock Names", paths = ["crsp/sasdata/a_stock/msenames", "crsp/sasdata/a_stock/dsenames"], stems = ["msenames", "dsenames", "stocknames"], columns = ["permno", "namedt", "nameendt"] },
+  { id = "msi", name = "Market Indexes", paths = ["crsp/sasdata/a_stock/msi", "crsp/sasdata/a_stock/dsi"], stems = ["msi", "dsi"], columns = ["vwretd", "ewretd"] },
+  { id = "mfdb", name = "Mutual Fund Database", paths = ["crsp/sasdata/q_mutualfunds", "crsp_q_mutualfunds"], stems = ["monthly_returns", "fund_summary", "crsp_mf"], columns = ["crsp_fundno"] },
+]
+
+[[database]]
+id = "ccm"
+name = "CRSP/Compustat Merged"
+family = "market"
+patterns = ['(?i)CRSP[/ -]+Compustat Merged', '\bCCM\b']
+mnemonics = ["LINKTYPE", "LINKPRIM", "LPERMNO", "LINKDT", "LINKENDDT"]
+tables = [
+  { id = "linktable", name = "Link Table", paths = ["crsp/sasdata/a_ccm/ccmxpf_linktable", "crsp/sasdata/a_ccm/ccmxpf_lnkhist", "crsp_a_ccm"], stems = ["ccmxpf_linktable", "ccmxpf_lnkhist", "ccm_link", "linktable", "ccmlink"], columns = ["gvkey", "lpermno"] },
+]
+
+[[database]]
+id = "compustat"
+name = "Compustat"
+family = "accounting"
+patterns = ['\bCOMPUSTAT\b', '\bCompustat\b']
+not = ['(?i)Compustat[ -]Global', '(?i)Compustat Bank']
+mnemonics = ["AT", "SALE", "REVT", "IB", "IBC", "NI", "CEQ", "CSHO", "PRCC_F", "PRCC_C", "DLTT", "DLC", "OIBDP", "OIADP", "XRD", "CAPX", "PPENT", "PPEGT", "CHE", "CH", "LT", "SEQ", "TXDITC", "TXDB", "PSTK", "PSTKL", "PSTKRV", "OANCF", "EMP", "ACT", "LCT", "INVT", "RECT", "DVC", "DV", "DVT", "XINT", "EBIT", "EBITDA", "COGS", "XSGA", "DP", "SPI", "AQC", "FYEAR", "DATADATE", "GVKEY", "SICH", "NAICSH", "ATQ", "SALEQ", "IBQ", "NIQ", "CEQQ", "CSHOQ", "PRCCQ", "LTQ", "RDQ", "FQTR", "FYEARQ", "AJEX", "MKVALT", "WCAP", "RE", "TXT", "PI", "XIDO", "DO", "GDWL", "INTAN", "AP", "LO", "AO", "MIB", "CSTK", "DLTIS", "DLTR", "SSTK", "PRSTKC", "FOPT"]
+tables = [
+  { id = "funda", name = "Fundamentals Annual", paths = ["comp/sasdata/naa/funda", "comp_na_daily_all/funda", "compa/funda", "comp/funda"], stems = ["funda", "comp_funda", "compustat_annual", "compa", "compann"], columns = ["gvkey", "fyear"] },
+  { id = "fundq", name = "Fundamentals Quarterly", paths = ["comp/sasdata/naa/fundq", "comp_na_daily_all/fundq", "compq/fundq", "comp/fundq"], stems = ["fundq", "comp_fundq", "compustat_quarterly", "compq"], columns = ["gvkey", "fyearq", "fqtr"] },
+  { id = "company", name = "Company", paths = ["comp/sasdata/naa/company", "comp/company"], stems = ["company", "comp_company"], columns = ["gvkey", "conm", "sic"] },
+  { id = "secd", name = "Security Daily", paths = ["comp/sasdata/naa/secd", "comp/secd"], stems = ["secd", "comp_secd"], columns = ["gvkey", "iid", "prccd"] },
+  { id = "segments", name = "Segments", paths = ["comp/sasdata/naa/seg", "comp_segments_hist_daily"], stems = ["wrds_segmerged", "seg_annual", "segments"], columns = ["gvkey", "stype", "sid"] },
+  { id = "ratings", name = "Ratings", paths = ["comp/sasdata/naa/adsprate", "comp/adsprate"], stems = ["adsprate", "splticrm"], columns = ["gvkey", "splticrm"] },
+]
+
+[[database]]
+id = "compustat_global"
+name = "Compustat Global"
+family = "international"
+patterns = ['(?i)Compustat[ -]Global']
+tables = [
+  { id = "g_funda", name = "Global Fundamentals Annual", paths = ["comp/sasdata/global/g_funda", "comp_global/g_funda"], stems = ["g_funda", "comp_g_funda"], columns = ["gvkey", "fyear", "curcd"] },
+]
+
+[[database]]
+id = "taq"
+name = "TAQ"
+family = "market"
+patterns = ['\bTAQ\b', '(?i)Trade and Quote']
+tables = [
+  { id = "ct", name = "Consolidated Trades", paths = ["taq/sasdata", "taqm_", "taq/ct"], stems = ["ct", "taq_trades", "ctm"], columns = ["sym_root", "time_m", "price"] },
+]
+
+[[database]]
+id = "ibes"
+name = "I/B/E/S"
+family = "analysts"
+patterns = ['I/B/E/S', '\bIBES\b', "(?i)Institutional Brokers'? Estimate System"]
+mnemonics = ["MEANEST", "MEDEST", "NUMEST", "STDEV", "ACTUAL", "FPEDATS", "STATPERS", "ANNDATS", "ANALYS", "ESTIMATOR", "FPI"]
+tables = [
+  { id = "statsum", name = "Summary Statistics", paths = ["ibes/sasdata/statsum", "ibes/statsum_epsus", "ibes/statsumu"], stems = ["statsum_epsus", "statsumu_epsus", "ibes_summary", "statsum"], columns = ["ticker", "fpedats", "meanest"] },
+  { id = "det", name = "Detail History", paths = ["ibes/sasdata/det", "ibes/det_epsus"], stems = ["det_epsus", "detu_epsus", "ibes_detail"], columns = ["ticker", "analys", "value"] },
+  { id = "actu", name = "Actuals", paths = ["ibes/act_epsus", "ibes/actu_epsus"], stems = ["act_epsus", "actu_epsus", "ibes_actuals"], columns = ["ticker", "pends", "value"] },
+  { id = "recd", name = "Recommendations", paths = ["ibes/recddet", "ibes/recdsum"], stems = ["recddet", "recdsum", "ibes_recs"], columns = ["ticker", "ireccd"] },
+]
+
+[[database]]
+id = "zacks"
+name = "Zacks"
+family = "analysts"
+patterns = ['\bZacks\b']
+
+[[database]]
+id = "firstcall"
+name = "First Call"
+family = "analysts"
+patterns = ['(?i)\bFirst ?Call\b']
+
+[[database]]
+id = "optionmetrics"
+name = "OptionMetrics"
+family = "options"
+patterns = ['(?i)\bOption ?Metrics\b', '\bIvy ?DB\b']
+mnemonics = ["IMPL_VOLATILITY", "DELTA", "VEGA", "GAMMA", "OPEN_INTEREST", "SECID", "BEST_BID", "BEST_OFFER", "STRIKE_PRICE"]
+tables = [
+  { id = "opprcd", name = "Option Prices", paths = ["optionm/opprcd", "optionm_all/opprcd"], stems = ["opprcd", "option_prices"], columns = ["secid", "strike_price", "impl_volatility"] },
+  { id = "vsurfd", name = "Volatility Surface", paths = ["optionm/vsurfd"], stems = ["vsurfd", "volatility_surface"], columns = ["secid", "days", "impl_volatility"] },
+]
+
+[[database]]
+id = "tr13f"
+name = "Thomson Reuters 13F"
+family = "ownership"
+patterns = ['\b13[ -]?F\b', '(?i)Thomson(?: Reuters| Financial)?[^.]{0,30}(?:Spectrum|Institutional Holdings|\bs34\b)', '(?i)CDA/Spectrum']
+tables = [
+  { id = "s34", name = "13F Holdings", paths = ["tfn/sasdata/s34", "tr_13f/s34", "tfn/s34"], stems = ["s34", "s34type1", "tr13f", "holdings_13f"], columns = ["mgrno", "shares"] },
+]
+
+[[database]]
+id = "tr_s12"
+name = "Thomson Reuters Mutual Fund Holdings (S12)"
+family = "funds"
+patterns = ['\bS12\b', '(?i)mutual fund holdings[^.]{0,30}Thomson']
+tables = [
+  { id = "s12", name = "S12 Holdings", paths = ["tfn/sasdata/s12", "tfn/s12"], stems = ["s12", "s12type1"], columns = ["fundno", "shares"] },
+]
+
+[[database]]
+id = "insiders"
+name = "Thomson Reuters Insider Filings"
+family = "ownership"
+patterns = ['(?i)Thomson(?: Reuters| Financial)?[^.]{0,20}Insider', '(?i)insider filings? data']
+tables = [
+  { id = "table1", name = "Insider Table 1", paths = ["tfn/sasdata/table1", "tr_insiders"], stems = ["insiders_table1", "tr_insiders"], columns = ["personid", "trancode"] },
+]
+
+[[database]]
+id = "factset_ownership"
+name = "FactSet Ownership (LionShares)"
+family = "ownership"
+patterns = ['(?i)\bLionShares\b', '(?i)FactSet Ownership']
+
+[[database]]
+id = "sdc"
+name = "SDC Platinum"
+family = "deals"
+patterns = ['\bSDC\b', '(?i)Securities Data Company', '(?i)SDC Platinum']
+
+[[database]]
+id = "dealscan"
+name = "DealScan"
+family = "deals"
+patterns = ['(?i)\bDeal ?Scan\b', '(?i)Loan Pricing Corporation', '\bLPC\b']
+tables = [
+  { id = "facility", name = "Facility", paths = ["tfn/dealscan", "dealscan/facility"], stems = ["facility", "dealscan_facility", "package", "borrowerbase"], columns = ["facilityid", "packageid"] },
+]
+
+[[database]]
+id = "capitaliq"
+name = "Capital IQ"
+family = "deals"
+patterns = ['(?i)\bCapital ?IQ\b', '(?i)S&P Capital IQ']
+tables = [
+  { id = "ciq", name = "Capital IQ", paths = ["ciq/", "ciq_"], stems = ["ciqcompany", "ciq_transactions", "capiq"], columns = ["companyid"] },
+]
+
+[[database]]
+id = "zephyr"
+name = "Zephyr"
+family = "deals"
+patterns = ['\bZephyr\b']
+
+[[database]]
+id = "venturexpert"
+name = "VentureXpert"
+family = "deals"
+patterns = ['(?i)\bVenture ?Xpert\b', '(?i)\bVenture ?Economics\b']
+
+[[database]]
+id = "pitchbook"
+name = "PitchBook"
+family = "deals"
+patterns = ['(?i)\bPitch ?Book\b']
+
+[[database]]
+id = "preqin"
+name = "Preqin"
+family = "funds"
+patterns = ['\bPreqin\b']
+
+[[database]]
+id = "crunchbase"
+name = "Crunchbase"
+family = "deals"
+patterns = ['(?i)\bCrunch ?base\b']
+
+[[database]]
+id = "ritter_ipo"
+name = "Jay Ritter's IPO data"
+family = "deals"
+patterns = ["(?i)Jay Ritter'?s?[^.]{0,30}(?:website|data|IPO)", '(?i)Ritter\s*\(\d{4}\)[^.]{0,30}IPO data']
+
+[[database]]
+id = "fisd"
+name = "Mergent FISD"
+family = "bonds"
+patterns = ['\bFISD\b', '(?i)Fixed Income Securities Database', '(?i)\bMergent\b']
+tables = [
+  { id = "issue", name = "Issue", paths = ["fisd/fisd_mergedissue", "fisd/issue"], stems = ["fisd_mergedissue", "fisd_issue", "mergedissue"], columns = ["issue_id", "offering_amt"] },
+]
+
+[[database]]
+id = "trace"
+name = "TRACE"
+family = "bonds"
+patterns = ['\bTRACE\b', '(?i)Trade Reporting and Compliance Engine']
+tables = [
+  { id = "trace", name = "TRACE Enhanced", paths = ["trace/trace_enhanced", "trace/sasdata"], stems = ["trace_enhanced", "trace", "bondret"], columns = ["cusip_id", "rptd_pr"] },
+]
+
+[[database]]
+id = "moodys"
+name = "Moody's"
+family = "bonds"
+patterns = ["\\bMoody'?s\\b(?:[^.]{0,30}(?:Default|DRS|rating|database|Analytics))"]
+
+[[database]]
+id = "sp_ratings"
+name = "S&P credit ratings"
+family = "bonds"
+patterns = ['(?i)(?:S&P|Standard (?:&|and) Poor.s)[^.]{0,20}(?:credit )?ratings?', '\bSPLTICRM\b']
+
+[[database]]
+id = "bloomberg"
+name = "Bloomberg"
+family = "market"
+patterns = ['\bBloomberg\b']
+
+[[database]]
+id = "datastream"
+name = "Datastream"
+family = "international"
+patterns = ['(?i)\bDatastream\b']
+
+[[database]]
+id = "worldscope"
+name = "Worldscope"
+family = "international"
+patterns = ['(?i)\bWorldscope\b']
+
+[[database]]
+id = "eikon"
+name = "Refinitiv Eikon"
+family = "international"
+patterns = ['(?i)\bEikon\b', '(?i)\bRefinitiv\b']
+not = ['(?i)Refinitiv (?:ESG|Asset ?4)']
+
+[[database]]
+id = "factset"
+name = "FactSet"
+family = "international"
+patterns = ['\bFactSet\b']
+not = ['(?i)FactSet Ownership']
+
+[[database]]
+id = "orbis"
+name = "Orbis"
+family = "international"
+patterns = ['\bOrbis\b', '(?i)Bureau van Dijk']
+
+[[database]]
+id = "amadeus"
+name = "Amadeus"
+family = "international"
+patterns = ['\bAmadeus\b']
+
+[[database]]
+id = "osiris"
+name = "Osiris"
+family = "international"
+patterns = ['\bOsiris\b']
+
+[[database]]
+id = "csmar"
+name = "CSMAR"
+family = "international"
+patterns = ['\bCSMAR\b', '(?i)China Stock Market (?:&|and) Accounting Research']
+
+[[database]]
+id = "wind"
+name = "Wind"
+family = "international"
+patterns = ['(?i)Wind (?:Information|Financial Terminal|Economic Database|database)']
+
+[[database]]
+id = "prowess"
+name = "CMIE Prowess"
+family = "international"
+patterns = ['\bProwess\b', '\bCMIE\b']
+
+[[database]]
+id = "execucomp"
+name = "ExecuComp"
+family = "governance"
+patterns = ['(?i)\bExecu ?Comp\b']
+mnemonics = ["TDC1", "TDC2", "SALARY", "BONUS", "OPTION_AWARDS_BLK_VALUE", "SHROWN_TOT", "CEOANN", "EXECID", "BECAMECEO", "LEFTOFC"]
+tables = [
+  { id = "anncomp", name = "Annual Compensation", paths = ["comp/sasdata/execcomp/anncomp", "execcomp/anncomp"], stems = ["anncomp", "execucomp", "execcomp"], columns = ["execid", "tdc1"] },
+]
+
+[[database]]
+id = "boardex"
+name = "BoardEx"
+family = "governance"
+patterns = ['(?i)\bBoard ?Ex\b']
+tables = [
+  { id = "boardex", name = "BoardEx", paths = ["boardex/"], stems = ["boardex", "na_wrds_org_composition", "na_dir_profile"], columns = ["directorid", "companyid"] },
+]
+
+[[database]]
+id = "iss"
+name = "ISS (RiskMetrics)"
+family = "governance"
+patterns = ['\bISS\b', '(?i)Institutional Shareholder Services', '(?i)\bRisk ?Metrics\b', '\bIRRC\b']
+tables = [
+  { id = "directors", name = "Directors", paths = ["risk/directors", "iss/directors", "risk_directors"], stems = ["rmdirectors", "iss_directors", "directors_legacy"], columns = ["director_detail_id"] },
+  { id = "governance", name = "Governance", paths = ["risk/governance", "risk_governance"], stems = ["rmgovernance", "iss_governance", "gindex"], columns = ["cn6"] },
+]
+
+[[database]]
+id = "audit_analytics"
+name = "Audit Analytics"
+family = "governance"
+patterns = ['(?i)\bAudit Analytics\b']
+tables = [
+  { id = "aa", name = "Audit Analytics", paths = ["audit/", "auditanalytics"], stems = ["auditopin", "auditfees", "auditnonreli", "feed"], columns = ["company_fkey"] },
+]
+
+[[database]]
+id = "kld"
+name = "KLD / MSCI ESG"
+family = "governance"
+patterns = ['\bKLD\b', '(?i)MSCI ESG', '(?i)\bKinder,? Lydenberg']
+
+[[database]]
+id = "asset4"
+name = "Refinitiv ESG (Asset4)"
+family = "governance"
+patterns = ['(?i)\bAsset ?4\b', '(?i)Refinitiv ESG']
+
+[[database]]
+id = "sustainalytics"
+name = "Sustainalytics"
+family = "governance"
+patterns = ['(?i)\bSustainalytics\b']
+
+[[database]]
+id = "gmi"
+name = "GMI Ratings / Corporate Library"
+family = "governance"
+patterns = ['(?i)\bGMI Ratings\b', '(?i)The Corporate Library']
+
+[[database]]
+id = "edgar"
+name = "SEC EDGAR"
+family = "text"
+patterns = ['\bEDGAR\b']
+
+[[database]]
+id = "ravenpack"
+name = "RavenPack"
+family = "text"
+patterns = ['(?i)\bRaven ?Pack\b']
+
+[[database]]
+id = "factiva"
+name = "Factiva"
+family = "text"
+patterns = ['(?i)\bFactiva\b']
+
+[[database]]
+id = "lexisnexis"
+name = "LexisNexis"
+family = "text"
+patterns = ['(?i)\bLexis ?Nexis\b']
+
+[[database]]
+id = "morningstar"
+name = "Morningstar"
+family = "funds"
+patterns = ['\bMorningstar\b']
+
+[[database]]
+id = "lipper"
+name = "Lipper"
+family = "funds"
+patterns = ['\bLipper\b']
+not = ['Lipper TASS']
+
+[[database]]
+id = "tass"
+name = "Lipper TASS"
+family = "funds"
+patterns = ['\bTASS\b']
+
+[[database]]
+id = "hfr"
+name = "HFR"
+family = "funds"
+patterns = ['\bHFR\b', '(?i)Hedge Fund Research']
+
+[[database]]
+id = "markit"
+name = "Markit"
+family = "market"
+patterns = ['(?i)\b(?:IHS )?Markit\b', '(?i)Data ?Explorers']
+
+[[database]]
+id = "callreports"
+name = "Call Reports / FR Y-9C"
+family = "banking"
+patterns = ['(?i)\bCall Reports?\b', '\bFR ?Y-?9C\b', '\bY-9C\b']
+
+[[database]]
+id = "fdic_sdi"
+name = "FDIC data"
+family = "banking"
+patterns = ['(?i)\bFDIC\b[^.]{0,30}(?:Statistics on Depository|Summary of Deposits|data)', '(?i)Summary of Deposits']
+
+[[database]]
+id = "hmda"
+name = "HMDA"
+family = "banking"
+patterns = ['\bHMDA\b', '(?i)Home Mortgage Disclosure Act']
+
+[[database]]
+id = "snl"
+name = "SNL Financial"
+family = "banking"
+patterns = ['\bSNL\b', '(?i)S&P Global Market Intelligence']
+
+[[database]]
+id = "fred"
+name = "FRED"
+family = "macro"
+patterns = ['\bFRED\b', '(?i)Federal Reserve Economic Data']
+
+[[database]]
+id = "bea"
+name = "BEA"
+family = "macro"
+patterns = ['\bBEA\b', '(?i)Bureau of Economic Analysis']
+
+[[database]]
+id = "bls"
+name = "BLS"
+family = "macro"
+patterns = ['\bBLS\b', '(?i)Bureau of Labor Statistics']
+
+[[database]]
+id = "census"
+name = "Census Bureau"
+family = "macro"
+patterns = ['(?i)\bCensus Bureau\b', '(?i)U\.?S\.? Census\b', '(?i)Census of (?:Manufactures|Population)', '(?i)\bCounty Business Patterns\b']
+
+[[database]]
+id = "ifs"
+name = "IMF IFS"
+family = "macro"
+patterns = ['(?i)International Financial Statistics', '\bIFS\b']
+
+[[database]]
+id = "wdi"
+name = "World Bank WDI"
+family = "macro"
+patterns = ['(?i)World Development Indicators', '\bWDI\b']
+
+[[database]]
+id = "oecd"
+name = "OECD data"
+family = "macro"
+patterns = ['\bOECD\b[^.]{0,30}(?:data|database|statistics)']
+
+[[database]]
+id = "pwt"
+name = "Penn World Table"
+family = "macro"
+patterns = ['(?i)Penn World Tables?']
+
+[[database]]
+id = "spf"
+name = "Survey of Professional Forecasters"
+family = "macro"
+patterns = ['(?i)Survey of Professional Forecasters', '\bSPF\b']
+
+[[database]]
+id = "michigan"
+name = "Michigan Surveys of Consumers"
+family = "macro"
+patterns = ['(?i)(?:University of )?Michigan[^.]{0,30}(?:Consumer Sentiment|Surveys? of Consumers)']
+
+[[database]]
+id = "ff_library"
+name = "Kenneth French's data library"
+family = "market"
+patterns = ["(?i)French'?s? (?:data )?(?:library|website|web ?site|web page)", '(?i)Kenneth (?:R\. )?French', '(?i)Ken French']
+
+[[database]]
+id = "goyal_welch"
+name = "Welch-Goyal predictors"
+family = "macro"
+patterns = ["(?i)Goyal'?s? (?:website|web ?site|data)", '(?i)Welch and Goyal\s*\(\d{4}\)[^.]{0,30}data']
+
+[[database]]
+id = "shiller"
+name = "Robert Shiller's data"
+family = "macro"
+patterns = ["(?i)Shiller'?s? (?:website|web ?site|data)"]
+
+[[database]]
+id = "cps"
+name = "Current Population Survey"
+family = "survey"
+patterns = ['(?i)Current Population Survey', '\bCPS\b']
+
+[[database]]
+id = "psid"
+name = "PSID"
+family = "survey"
+patterns = ['\bPSID\b', '(?i)Panel Study of Income Dynamics']
+
+[[database]]
+id = "nlsy"
+name = "NLSY"
+family = "survey"
+patterns = ['\bNLSY\d*\b', '(?i)National Longitudinal Survey of Youth']
+
+[[database]]
+id = "scf"
+name = "Survey of Consumer Finances"
+family = "survey"
+patterns = ['(?i)Survey of Consumer Finances', '\bSCF\b']
+
+[[database]]
+id = "acs"
+name = "American Community Survey"
+family = "survey"
+patterns = ['(?i)American Community Survey', '\bACS\b']
+
+[[database]]
+id = "ipums"
+name = "IPUMS"
+family = "survey"
+patterns = ['\bIPUMS\b']
+
+[[database]]
+id = "sipp"
+name = "SIPP"
+family = "survey"
+patterns = ['\bSIPP\b', '(?i)Survey of Income and Program Participation']
+
+[[database]]
+id = "uspto"
+name = "USPTO patents"
+family = "patents"
+patterns = ['\bUSPTO\b', '(?i)Patent and Trademark Office', '(?i)NBER [Pp]atent', '(?i)Google Patents', '(?i)PatentsView']
+
+[[database]]
+id = "kpss"
+name = "KPSS patent values"
+family = "patents"
+patterns = ['(?i)Kogan,? Papanikolaou,? Seru,? and Stoffman', '\bKPSS\b']
+
+[[database]]
+id = "lopucki"
+name = "UCLA-LoPucki Bankruptcy Research Database"
+family = "bonds"
+patterns = ['(?i)LoPucki', '(?i)Bankruptcy Research Database']
+
+[[database]]
+id = "compustat_execucomp_short"
+name = "Compustat short interest"
+family = "market"
+patterns = ['(?i)short interest[^.]{0,30}Compustat', '(?i)Compustat[^.]{0,30}short interest']
+
+[[database]]
+id = "wrds"
+name = "WRDS"
+family = "platform"
+patterns = ['\bWRDS\b', '(?i)Wharton Research Data Services']
+
+[[database]]
+id = "mergent_online"
+name = "Mergent Online"
+family = "bonds"
+patterns = ['(?i)Mergent Online']
+
+[[database]]
+id = "dtcc"
+name = "DTCC"
+family = "bonds"
+patterns = ['\bDTCC\b']
+
+[[database]]
+id = "cds_markit"
+name = "Markit CDS"
+family = "bonds"
+patterns = ['(?i)Markit[^.]{0,20}CDS', '(?i)CDS[^.]{0,20}Markit']
+
+[[database]]
+id = "nasdaq_itch"
+name = "NASDAQ ITCH"
+family = "market"
+patterns = ['\bITCH\b']
+
+[[database]]
+id = "cboe"
+name = "CBOE data"
+family = "options"
+patterns = ['\bCBOE\b[^.]{0,30}(?:data|VIX)', '\bVIX\b']
+
+[[database]]
+id = "issm"
+name = "ISSM"
+family = "market"
+patterns = ['\bISSM\b']
+
+[[database]]
+id = "compustat_bank"
+name = "Compustat Bank"
+family = "banking"
+patterns = ['(?i)Compustat Bank']
+
+[[database]]
+id = "eurekahedge"
+name = "Eurekahedge"
+family = "funds"
+patterns = ['(?i)\bEurekahedge\b']
+
+[[database]]
+id = "cisdm"
+name = "CISDM"
+family = "funds"
+patterns = ['\bCISDM\b']
+
+[[database]]
+id = "burgiss"
+name = "Burgiss"
+family = "funds"
+patterns = ['\bBurgiss\b']
+
+[[database]]
+id = "cambridge_associates"
+name = "Cambridge Associates"
+family = "funds"
+patterns = ['(?i)Cambridge Associates']
+
+[[database]]
+id = "nyse_tao"
+name = "NYSE TAQ / NYSE data"
+family = "market"
+patterns = ['(?i)NYSE (?:OpenBook|TAQ)']
+
+[[database]]
+id = "ssrn_text"
+name = "Conference call transcripts"
+family = "text"
+patterns = ['(?i)(?:earnings )?conference call transcripts?', '(?i)Seeking Alpha', '(?i)Thomson StreetEvents', '(?i)StreetEvents']

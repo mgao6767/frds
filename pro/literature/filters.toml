@@ -1,0 +1,100 @@
+# Sample filters papers apply, as they say them. A filter is found in a
+# sentence matching any of its patterns and, when it has verbs, one of
+# those too (so "financial firms" alone is not "financial firms excluded").
+# Patterns are case-insensitive. A pattern's first capture, when it has one,
+# is the filter's value (a price, a percentile).
+
+[[filter]]
+id = "no_financials"
+label = "Financial firms excluded"
+verbs = ['exclud', 'eliminat', 'drop', 'remov', 'omit', 'delet', 'not includ', 'excep', 'other than', 'non-?financial']
+patterns = ['financial (?:firms|institutions|companies|industr|services|sector)', 'SIC codes? (?:between |of |from )?6\d{3}\D{1,12}6\d{3}', '\bSIC 6\d{3}', 'banks?,? (?:and )?insurance', 'non-?financial firms']
+
+[[filter]]
+id = "no_utilities"
+label = "Utilities excluded"
+verbs = ['exclud', 'eliminat', 'drop', 'remov', 'omit', 'delet', 'other than', 'non-?utilit']
+patterns = ['utilit(?:y|ies)', 'SIC codes? (?:between |of |from )?49\d\d\D{1,12}49\d\d', 'regulated (?:firms|industries|utilities)']
+
+[[filter]]
+id = "share_codes"
+label = "Common shares only (share codes 10 and 11)"
+patterns = ['share codes? (?:of |equal to |in )?\(?10,? (?:and|or|,) ?11', 'SHRCD (?:in |=|of )?\(?10', 'ordinary common shares', 'common (?:stocks?|shares) (?:only|\(share code)']
+
+[[filter]]
+id = "exchanges"
+label = "NYSE, AMEX and NASDAQ stocks"
+patterns = ['exchange codes? (?:of |equal to |in )?\(?1,? 2,? (?:and|or) 3', 'NYSE,? (?:AMEX|Amex),? (?:and|or) (?:NASDAQ|Nasdaq)', 'NYSE/AMEX/NASDAQ', 'NYSE/Amex/Nasdaq', 'EXCHCD']
+
+[[filter]]
+id = "price"
+label = "Low-priced stocks excluded"
+patterns = ['(?:stock |share |closing )?prices? (?:below|less than|under|lower than|smaller than) \$ ?(\d+(?:\.\d+)?)', 'penny stocks', 'prices? (?:above|greater than|of at least|exceeding) \$ ?(\d+(?:\.\d+)?)']
+
+[[filter]]
+id = "winsorise"
+label = "Winsorised"
+patterns = ['winsori[sz](?:e|ed|ing|ation)[^.]{0,60}?(\d+(?:\.\d+)?)(?:st|th|%| percent)', 'winsori[sz](?:e|ed|ing|ation)']
+
+[[filter]]
+id = "truncate"
+label = "Truncated"
+patterns = ['truncat(?:e|ed|ing)[^.]{0,40}?(\d+(?:\.\d+)?)(?:st|th|%| percent)']
+
+[[filter]]
+id = "missing"
+label = "Observations with missing data dropped"
+verbs = ['exclud', 'eliminat', 'drop', 'remov', 'omit', 'delet', 'require', 'non-?missing']
+patterns = ['missing (?:data|values|information|observations|variables)', 'non-?missing', 'available data (?:on|for)']
+
+[[filter]]
+id = "positive_values"
+label = "Positive assets, sales or book equity required"
+patterns = ['(?:positive|non-?negative|greater than zero) (?:book (?:value of )?equity|total assets|assets|sales|book value)', 'negative book (?:value of )?equity', 'book equity (?:greater than|above) zero']
+
+[[filter]]
+id = "min_history"
+label = "Minimum history required"
+patterns = ['at least (\w+) (?:consecutive )?(?:years|months|quarters|observations|days) of (?:data|returns|history)', 'at least (\w+) (?:years|months|quarters) (?:of|in) (?:Compustat|CRSP)', 'minimum of (\w+) (?:years|months|quarters|observations)']
+
+[[filter]]
+id = "no_adr_reit"
+label = "ADRs, REITs and funds excluded"
+verbs = ['exclud', 'eliminat', 'drop', 'remov', 'omit', 'delet']
+patterns = ['\bADRs?\b', '\bREITs?\b', 'closed-end funds', 'real estate investment trusts', 'American depositary', 'unit trusts']
+
+[[filter]]
+id = "us_firms"
+label = "U.S. firms only"
+patterns = ['incorporated in the (?:U\.?S\.?|United States)', 'U\.?S\.?-(?:incorporated|based|listed) (?:firms|companies)', 'domestic (?:firms|companies)', 'headquartered in the (?:U\.?S\.?|United States)']
+
+[[filter]]
+id = "link_types"
+label = "CCM links LC and LU"
+patterns = ['link ?types? (?:of )?"?(?:LC|LU)', '\bLINKTYPE\b', 'LINKPRIM']
+
+[[filter]]
+id = "delisting"
+label = "Returns adjusted for delisting"
+patterns = ['delisting returns?', 'delisting (?:bias|adjust)', 'Shumway \(1997\)']
+
+[[filter]]
+id = "ff_timing"
+label = "Accounting data lagged to the next June"
+patterns = ['end of June of (?:year )?t ?\+ ?1', '(?:six|6)[- ]month lag', 'June of (?:each )?year t', 'at least (?:six|6) months (?:after|before)']
+
+[[filter]]
+id = "industries"
+label = "Fama-French industry definitions"
+patterns = ['Fama[- ](?:and[- ])?French\s*\(\d{4}\)[^.]{0,20}(\d+)[- ]industr', 'Fama[- ]French (\d+)[- ]industr', '\bFF ?(\d{2})\b', '(\d+) Fama[- ]French industr']
+
+[[filter]]
+id = "small_firms"
+label = "Small firms or micro caps excluded"
+verbs = ['exclud', 'eliminat', 'drop', 'remov', 'omit', 'delet']
+patterns = ['micro[- ]?caps?', 'smallest (?:decile|quintile|size)', 'market capitali[sz]ation (?:below|less than|under)', 'NYSE (?:20th|10th|fifth) percentile']
+
+[[filter]]
+id = "december_fye"
+label = "December fiscal year ends"
+patterns = ['fiscal year[- ]ends? (?:in |on )?December', 'December fiscal year[- ]ends?', 'calendar year[- ]end firms']
