@@ -104,6 +104,26 @@ button.lit-chip:hover { filter: brightness(0.96); }
 .lit .lit-dot.ring { background: transparent; border: 1.5px solid var(--fam-fg); width: 7px; height: 7px; opacity: 0.7; }
 .lit .lit-grid tbody tr:hover td { background: var(--bg-hover); }
 
+/* The model's set-up (stage 2). */
+.lit .lit-model-button { margin-left: 6px; }
+.lit .lit-setup { padding: 18px 22px 30px; max-width: 760px; overflow: auto; display: grid; gap: 8px; align-content: start; }
+.lit .lit-setup h2 { font-size: 15px; margin: 0; font-weight: 600; flex: 1; }
+.lit .lit-setup h3 { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 14px 0 0; font-weight: 600; }
+.lit .lit-setup p { margin: 0; line-height: 1.5; }
+.lit .lit-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.lit .lit-models { display: grid; gap: 6px; }
+.lit .lit-model { border: 1px solid var(--lit-line); border-radius: 8px; padding: 8px 12px; display: grid; gap: 4px; }
+.lit .lit-model.on { box-shadow: inset 3px 0 0 var(--accent); }
+.lit .lit-model-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.lit .lit-tag { font-size: 11px; border: 1px solid var(--accent); color: var(--accent); border-radius: 4px; padding: 0 5px; }
+.lit .lit-file { font-size: 11.5px; color: var(--muted); }
+.lit .lit-form { display: grid; grid-template-columns: max-content minmax(200px, 360px); gap: 6px 12px; align-items: center; }
+.lit .lit-form > button { grid-column: 2; justify-self: start; }
+.lit .lit-field { display: contents; }
+.lit .lit-form input, .lit .lit-form select { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--lit-line); border-radius: 6px; padding: 4px 8px; }
+.lit .lit-error { color: var(--danger, #c0392b); }
+.lit .lit-by-model { font-size: 11px; color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+
 /* The line under a paper's title. */
 .lit-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
 .lit-line .lit-line-k { color: var(--muted); font-weight: 600; }

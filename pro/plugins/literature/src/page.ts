@@ -7,6 +7,7 @@ import type { EmbeddedViewer, PageContext, ViewerHandle } from "../../../../src/
 import { STYLES } from "./styles.ts";
 import { authorsShort, dbChip, fileName, h, message, periodText, phrase, quote, shortName, titleOf, type Findings, type NamedDb, type PaperDetail, type PaperRow, type Papers } from "./ui.ts";
 import { words } from "./words.ts";
+import { modelLabel, modelPanel } from "./model.ts";
 
 /** How often to ask again: while reading, and otherwise (for folders newly marked). */
 const READING_MS = 1200;
@@ -20,6 +21,8 @@ interface State {
   query: string;
   only: Set<string>;
   view: "list" | "grid";
+  /** The model's set-up is open. */
+  setup?: boolean;
   sortBy: string | null;
   /** Papers of these years only (by the year the paper gives, or its sample period's). */
   from: number | null;
@@ -73,7 +76,7 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
       render();
     }
     if (!live) return;
-    timer = setTimeout(load, st.data?.reading ? READING_MS : IDLE_MS);
+    timer = setTimeout(load, st.data?.reading || st.data?.model?.checking ? READING_MS : IDLE_MS);
   };
 
   const loadDetail = async (draw = true) => {
@@ -161,6 +164,11 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
         h("h2", null, w.title),
         h("span", { class: "lit-muted" }, data.reading ? w.reading(data.reading[0], data.reading[1]) : w.papers(data.papers.length)),
         search,
+        h(
+          "button",
+          { class: `lit-button lit-model-button${st.setup ? " on" : ""}`, type: "button", title: data.model?.error ?? undefined, onclick: () => ((st.setup = !st.setup), render()) },
+          `${data.model?.error ? "⚠ " : ""}${modelLabel(w, data.model)}`,
+        ),
         h(
           "div",
           { class: "lit-seg" },
@@ -302,9 +310,10 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
       h(
         "div",
         { class: `lit-finding${wrong.has(key) ? " wrong" : ""}` },
-        h("div", { class: "lit-finding-head" }, ...what, mark(key)),
+        h("div", { class: "lit-finding-head" }, ...what, changedByModel.has(key) ? h("span", { class: "lit-by-model" }, w.byModel) : null, mark(key)),
         quotes.map((e) => quote(e, w.page(e.page), open)),
       );
+    const changedByModel = new Set([...f.databases.filter((x) => x.byModel).map((x) => `db:${x.id}`), ...(f.period?.byModel ? ["period"] : [])]);
     const used = f.databases.filter((x) => x.use === "used");
     const mentioned = f.databases.filter((x) => x.use === "mentioned");
     const parts: (HTMLElement | null)[] = [];
@@ -396,8 +405,19 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
   };
 
   let body: HTMLElement | null = null;
+  let setupPanel: HTMLElement | null = null;
   const renderBody = () => {
     if (!body || !st.data) return;
+    if (st.setup) {
+      // Kept while the page refreshes, so what is typed into it stays.
+      if (!setupPanel) {
+        setupPanel = h("div", { style: "flex: 1; min-height: 0; overflow: auto;" });
+        modelPanel(setupPanel, ctx, w, () => ((st.setup = false), (setupPanel = null), render()), () => void load());
+      }
+      body.replaceChildren(setupPanel);
+      return;
+    }
+    setupPanel = null;
     if (st.view === "grid") {
       body.replaceChildren(grid());
       return;

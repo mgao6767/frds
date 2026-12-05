@@ -56,6 +56,38 @@ export interface Words {
   columnsNamed: string;
   inPapers(n: number): string;
   family: Record<string, string>;
+  modelOff: string;
+  modelOn(name: string): string;
+  modelChecking(name: string, done: number, total: number): string;
+  setupTitle: string;
+  setupWhat: string;
+  close: string;
+  onComputer: string;
+  onComputerHow: string;
+  runtimeNeeded: string;
+  runtimeGet: string;
+  runtimeGetting: string;
+  runtimeReady: string;
+  runtimeRemove: string;
+  runtimeNotHere: string;
+  recommended: string;
+  measured(scores: string): string;
+  copyLink: string;
+  copied: string;
+  chooseFile: string;
+  checkingFile: string;
+  inUseLocal(file: string): string;
+  inUseHosted(model: string): string;
+  stopUsing: string;
+  ownSubscription: string;
+  ownSubscriptionHow: string;
+  provider: string;
+  openaiCompatible: string;
+  endpoint: string;
+  modelName: string;
+  key: string;
+  useSubscription: string;
+  byModel: string;
 }
 
 const en: Words = {
@@ -130,6 +162,41 @@ const en: Words = {
     survey: "Survey",
     text: "Text",
   },
+  modelOff: "Model: off",
+  modelOn: (n) => `Model: ${n}`,
+  modelChecking: (n, d, t) => `Model: ${n}, checking ${d} of ${t}`,
+  setupTitle: "A model to check what was found",
+  setupWhat:
+    "A language model can read each paper again and check the databases the rules found and the sample period, changing a finding only when it quotes the paper. Without one, Literature works as it does now.",
+  close: "Close",
+  onComputer: "A model on this computer",
+  onComputerHow:
+    "Download one of these files from its page (frds does not fetch models), then choose it here. It runs on this computer; nothing is sent anywhere. A GPU makes it fast (a few seconds a paper); on the processor alone a paper takes about a minute.",
+  runtimeNeeded: "It runs with llama.cpp, about 35 MB, fetched once and checked.",
+  runtimeGet: "Get llama.cpp",
+  runtimeGetting: "Getting llama.cpp…",
+  runtimeReady: "llama.cpp is here",
+  runtimeRemove: "Remove",
+  runtimeNotHere: "There is no build of llama.cpp for this computer.",
+  recommended: "Recommended",
+  measured: (s) => `Measured on papers it had never seen: ${s}.`,
+  copyLink: "Copy download link",
+  copied: "Copied",
+  chooseFile: "Choose the model file…",
+  checkingFile: "Checking the file…",
+  inUseLocal: (f) => `In use: ${f}, on this computer.`,
+  inUseHosted: (m) => `In use: ${m}, with your key.`,
+  stopUsing: "Stop using it",
+  ownSubscription: "Your own subscription",
+  ownSubscriptionHow:
+    "Use a hosted model with your own key instead. Each paper's excerpt (its opening, data section and the sentences naming a database) is then sent to that provider; nothing else is. The key is kept in this computer's keychain.",
+  provider: "Provider",
+  openaiCompatible: "OpenAI-compatible",
+  endpoint: "Address",
+  modelName: "Model",
+  key: "Key",
+  useSubscription: "Use it",
+  byModel: "checked by the model",
 };
 
 const zh: Words = {
@@ -204,6 +271,38 @@ const zh: Words = {
     survey: "调查",
     text: "文本",
   },
+  modelOff: "模型：未使用",
+  modelOn: (n) => `模型：${n}`,
+  modelChecking: (n, d, t) => `模型：${n}，正在核对 ${d} / ${t}`,
+  setupTitle: "用模型核对读取结果",
+  setupWhat: "语言模型可以再次阅读每篇论文，核对规则找到的数据库和样本期间，只有在引用论文原文时才会更改结果。不使用模型时，文献功能照常工作。",
+  close: "关闭",
+  onComputer: "本机上的模型",
+  onComputerHow: "从模型页面下载下列文件之一（frds 不会下载模型），然后在此选择。模型在本机运行，不发送任何内容。有 GPU 时较快（每篇几秒）；仅用处理器时每篇约一分钟。",
+  runtimeNeeded: "模型通过 llama.cpp 运行，约 35 MB，只需获取一次并经过校验。",
+  runtimeGet: "获取 llama.cpp",
+  runtimeGetting: "正在获取 llama.cpp…",
+  runtimeReady: "已有 llama.cpp",
+  runtimeRemove: "移除",
+  runtimeNotHere: "没有适用于本机的 llama.cpp 版本。",
+  recommended: "推荐",
+  measured: (s) => `在未见过的论文上测得：${s}。`,
+  copyLink: "复制下载链接",
+  copied: "已复制",
+  chooseFile: "选择模型文件…",
+  checkingFile: "正在检查文件…",
+  inUseLocal: (f) => `正在使用：本机上的 ${f}。`,
+  inUseHosted: (m) => `正在使用：${m}（您的密钥）。`,
+  stopUsing: "停止使用",
+  ownSubscription: "您自己的订阅",
+  ownSubscriptionHow: "也可以用您自己的密钥使用托管模型。此时每篇论文的摘录（开头、数据部分及提到数据库的句子）会发送给该服务商，不发送其他内容。密钥保存在本机的钥匙串中。",
+  provider: "服务商",
+  openaiCompatible: "兼容 OpenAI",
+  endpoint: "地址",
+  modelName: "模型",
+  key: "密钥",
+  useSubscription: "使用",
+  byModel: "经模型核对",
 };
 
 export function words(locale: string | undefined): Words {

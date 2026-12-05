@@ -29,11 +29,21 @@ export interface PaperRow {
   size: string | null;
   confidence: "section" | "body" | null;
   dataTitle: string | null;
+  /** A model checked these findings, and what it changed (`db:<id>`, `period`). */
+  checked?: boolean;
+  modelChanged?: string[];
+}
+/** The model checking what the rules found (stage 2). */
+export interface ModelStatus {
+  using: string | null;
+  checking: [number, number] | null;
+  error: string | null;
 }
 export interface Papers {
   folders: string[];
   papers: PaperRow[];
   reading: [number, number] | null;
+  model?: ModelStatus;
 }
 export interface Valued {
   id: string;
@@ -42,8 +52,8 @@ export interface Valued {
   evidence: Evidence;
 }
 export interface Findings {
-  databases: (NamedDb & { evidence: Evidence[] })[];
-  period: { from: number; to: number; evidence: Evidence } | null;
+  databases: (NamedDb & { evidence: Evidence[]; byModel?: boolean })[];
+  period: { from: number; to: number; evidence: Evidence; byModel?: boolean } | null;
   frequency: Valued | null;
   sizes: Valued[];
   filters: Valued[];
