@@ -89,11 +89,30 @@ fn unescape(s: &str) -> String {
     s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 }
 
-/// Titles that tools fill in from the file name rather than the paper.
+/// Titles that tools fill in from the file name or the typesetting job rather than the paper
+/// ("[09:15 31/3/2022 RFS-OP-REVF210101.tex]"), and text that is not words: a cover page in a font whose
+/// letters do not map to text reads "& L W D W L R Q  I R U".
 fn is_placeholder_title(t: &str) -> bool {
     let l = t.to_lowercase();
+    let words: Vec<&str> = t.split_whitespace().collect();
+    let letters = t.chars().filter(|c| c.is_alphabetic()).count();
+    let odd = t.chars().filter(|c| c.is_control() || *c == '\u{fffd}' || ('\u{e000}'..='\u{f8ff}').contains(c)).count();
     l.starts_with("microsoft word") || l.ends_with(".pdf") || l.ends_with(".docx") || l.ends_with(".doc")
-        || l.ends_with(".tex") || l == "untitled" || t.split_whitespace().count() < 2
+        || l.ends_with(".tex") || l.contains(".tex]") || l.contains(".tex ") || l == "untitled" || words.len() < 2
+        || odd > 0
+        || letters * 2 < t.chars().filter(|c| !c.is_whitespace()).count()
+        || words.iter().filter(|w| w.chars().count() == 1).count() * 2 > words.len()
+}
+
+/// The year an article was published, as its first pages say it: "Published online 12 May 2021",
+/// "Accepted 3 March 2020", "© 2022 The Authors". The latest such year, as an article accepted in one year
+/// is often published in the next.
+fn published_year(text: &str) -> Option<i32> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r"(?i)(?:©|\(c\)|copyright)\s*((?:19|20)\d{2})|(?:published|accepted|available online)[^.;\n]{0,40}?\b((?:19|20)\d{2})\b").unwrap()
+    });
+    re.captures_iter(text).filter_map(|c| c.get(1).or_else(|| c.get(2))).filter_map(|m| m.as_str().parse().ok()).max()
 }
 
 fn year_of(s: &str) -> Option<i32> {
@@ -157,17 +176,19 @@ pub fn read(path: &Path) -> Result<Paper> {
     let excerpt: String = excerpt.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(4000).collect();
     let x = xmp(&doc).unwrap_or_default();
 
+    // Each in turn, passing over one that is not the paper's title (a repository's copy may keep the
+    // typesetter's stamp in its XMP, or open with a cover page).
     let title = xmp_values(&x, "dc:title")
         .into_iter()
         .next()
-        .or_else(|| info_string(&doc, b"Title"))
         .filter(|t| !is_placeholder_title(t))
+        .or_else(|| info_string(&doc, b"Title").filter(|t| !is_placeholder_title(t)))
         .or_else(|| {
             // The first line of the first page that reads like a title.
             let page = *pages.values().next()?;
             first_page_lines(&doc, page)
                 .into_iter()
-                .find(|l| l.split_whitespace().count() >= 3 && l.len() < 200 && !doi_re().is_match(l))
+                .find(|l| l.split_whitespace().count() >= 3 && l.len() < 200 && !doi_re().is_match(l) && !is_placeholder_title(l))
         });
     let mut authors = xmp_values(&x, "dc:creator");
     if authors.is_empty() {
@@ -185,11 +206,13 @@ pub fn read(path: &Path) -> Result<Paper> {
         .or_else(|| doi_re().find(&x).map(|m| m.as_str().to_string()))
         .or_else(|| info_string(&doc, b"Subject").and_then(|s| doi_re().find(&s).map(|m| m.as_str().to_string())))
         .or_else(|| doi_re().find(&excerpt).map(|m| m.as_str().to_string()));
+    // The file's creation date last: a repository's copy is made years after the article.
     let year = xmp_values(&x, "prism:coverDate")
         .into_iter()
         .next()
-        .or_else(|| info_string(&doc, b"CreationDate"))
-        .and_then(|s| year_of(&s));
+        .and_then(|s| year_of(&s))
+        .or_else(|| published_year(&excerpt))
+        .or_else(|| info_string(&doc, b"CreationDate").and_then(|s| year_of(&s)));
     Ok(Paper { title, authors, journal, year, doi, pages: pages.len() as u32, excerpt })
 }
 
@@ -209,6 +232,22 @@ mod tests {
         assert_eq!(p.year, Some(2021));
         assert_eq!(p.pages, 1);
         assert!(p.excerpt.contains("Compustat and CRSP"));
+    }
+
+    #[test]
+    fn typesetting_stamps_and_garbled_text_are_not_titles() {
+        assert!(is_placeholder_title("[09:15 31/3/2022 RFS-OP-REVF210101.tex]"));
+        assert!(is_placeholder_title(" & L W D W L R Q  I R U  S X E O L V K H G  Y H U V L R Q"));
+        assert!(is_placeholder_title("\u{1}\u{2}\u{3} title"));
+        assert!(!is_placeholder_title("Responding to Activist Short Sellers: Allegations, Firm Responses, and Outcomes"));
+        assert!(!is_placeholder_title("ES Risks and Shareholder Voice"));
+    }
+
+    #[test]
+    fn the_year_published_comes_from_the_article() {
+        assert_eq!(published_year("Received 2 May 2019; Accepted 4 March 2020; Published online 1 May 2021. We study 1990 to 2015."), Some(2021));
+        assert_eq!(published_year("© 2022 The Authors. Published by Elsevier B.V."), Some(2022));
+        assert_eq!(published_year("Our sample runs from 1990 to 2015."), None);
     }
 
     #[test]

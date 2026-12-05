@@ -31,7 +31,9 @@ use crate::settings::Settings;
 
 /// Bump when the schema changes; an older index is then rebuilt from scratch.
 /// 9: what scripts read and write is worked out across each folder (`links::project`).
-const VERSION: i64 = 9;
+/// 10: a paper's title passes over typesetting stamps and garbled cover pages, and its year is the one it
+/// was published (`papers::read`).
+const VERSION: i64 = 10;
 
 const SCHEMA: &str = "
 PRAGMA journal_mode = WAL;
