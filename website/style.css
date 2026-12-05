@@ -437,6 +437,22 @@
     p { color: var(--night-muted); margin-block-start: 1rem; font-size: 1.15rem; }
   }
 
+  /* frds Pro */
+  .pro-hero h1 { max-inline-size: 16ch; }
+  .pro-jump {
+    display: grid; gap: 1rem; margin-block-start: 2.5rem; max-inline-size: 60rem;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    a {
+      display: grid; gap: 0.3rem; padding: 1.1rem 1.25rem; border: 1px solid var(--rule-strong); border-radius: var(--radius);
+      background: var(--card); text-decoration: none; color: inherit; transition: border-color 0.15s, transform 0.15s;
+    }
+    a:hover { border-color: var(--accent); transform: translateY(-2px); }
+    strong { font-family: var(--serif); font-size: 1.35rem; font-weight: 600; }
+    strong::after { content: " ↓"; color: var(--accent); font-family: var(--sans, inherit); font-size: 1rem; }
+    span { color: var(--muted); font-size: 0.98rem; }
+  }
+  .pro-grid-shot { background: var(--paper-deep); }
+
   /* Download and Python pages */
   .page-hero {
     padding-block: clamp(3.5rem, 6vw, 5.5rem) 2rem;

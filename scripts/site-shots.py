@@ -1,0 +1,147 @@
+"""Take frds Pro's screenshots for frds.io from the made-up demo project.
+
+    python scripts/site-demo.py <demo-folder>
+    python -X utf8 scripts/site-shots.py <frds.exe, a debug build> <demo-folder> <scratch-folder>
+
+The demo folder's path shows in some views, so give it a neutral one (on
+Windows, C:/Users/Public/frds-demo/momentum-leverage).
+
+The app is driven as the end-to-end checks drive it (e2e/driver.py), with a
+licence key made for the run (a debug build takes a test key). Each view is
+taken at 1280 by 800, twice the pixels, in the light and the dark theme, and
+written to website/img/<name>-<theme>-<1280|2560>.webp.
+
+Needs Pillow and websocket-client.
+"""
+
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "e2e"))
+from driver import App  # noqa: E402
+from shell_test import invoke, tree_click  # noqa: E402
+from compare_test import choose, expand, right_click  # noqa: E402
+
+IMG = os.path.join(HERE, "..", "website", "img")
+BODY = "document.querySelector('.tab-body:not([hidden])')"
+READY = "/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')"
+
+
+def licence(scratch):
+    keys = os.path.join(scratch, "shots-keys")
+    shutil.rmtree(keys, ignore_errors=True)
+    os.makedirs(keys)
+    tool = os.path.join(HERE, "pro-licence.mjs")
+    node = lambda *a: subprocess.run(["node", tool, *a], capture_output=True, text=True, check=True).stdout.strip()
+    pem = os.path.join(keys, "shots.pem")
+    node("keygen", pem)
+    public = "".join(b[2:] for b in re.findall(r"0x[0-9a-f]{2}", node("public", pem)))
+    return public, node("issue", pem, "--name", "Demo", "--id", "DEMO-1")
+
+
+def shoot(app, name, theme):
+    """The window as it is now, at twice the pixels and as is."""
+    time.sleep(0.8)
+    data = app.cdp("Page.captureScreenshot", {"format": "png"})["result"]["data"]
+    import base64
+
+    big = Image.open(io.BytesIO(base64.b64decode(data))).convert("RGB")
+    big.save(os.path.join(IMG, f"{name}-{theme}-2560.webp"), quality=86, method=6)
+    big.resize((1280, 800), Image.LANCZOS).save(os.path.join(IMG, f"{name}-{theme}-1280.webp"), quality=88, method=6)
+    print(f"  {name}-{theme}")
+
+
+def close_tabs(app):
+    app.js("[...document.querySelectorAll('.tab .tab-close')].forEach(b => b.click())")
+    time.sleep(0.5)
+
+
+def run(exe, demo, data, public, key, theme):
+    settings = os.path.join(data, "settings.json")
+    os.makedirs(data, exist_ok=True)
+    s = json.load(open(settings, encoding="utf-8")) if os.path.exists(settings) else {}
+    s.update({"language": "en", "theme": theme})
+    json.dump(s, open(settings, "w", encoding="utf-8"))
+    app = App(exe, args=[demo], data_dir=data, env={"FRDS_LICENCE_TEST_KEY": public})
+    try:
+        app.cdp("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 800, "deviceScaleFactor": 2, "mobile": False})
+        app.wait(READY, 120)
+        if not (invoke(app, "licence_status") or {}).get("licence"):
+            invoke(app, "set_licence", {"key": key})
+            app.js("location.reload()")
+            app.wait(READY, 120)
+        close_tabs(app)
+
+        # Literature: the folder of papers marked, read, and one paper shown with the PDF beside it.
+        roles = invoke(app, "pro_literature_papers") or {}
+        if not roles.get("folders"):
+            right_click(app, "literature")
+            choose(app, "Use as literature folder")
+        for _ in range(120):
+            p = invoke(app, "pro_literature_papers") or {}
+            if p.get("papers") and not any(x["pending"] for x in p["papers"]):
+                break
+            time.sleep(0.5)
+        app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
+        page = f"{BODY}.querySelector('.lit')"
+        app.wait(f"{page}?.querySelectorAll('.lit-card').length > 5", 30)
+        app.js(f"[...{page}.querySelectorAll('.lit-card')].find(b => /Momentum Crashes/.test(b.innerText)).click()")
+        app.wait(f"!!{page}.querySelector('.lit-pdf .frds-pdf .textLayer') && !!{page}.querySelector('.lit-quote')", 30)
+        app.js(f"{page}.querySelector('.lit-quote .lit-link').click()")
+        app.wait(f"!!{page}.querySelector('.lit-pdf .textLayer .highlight')", 15)
+        shoot(app, "pro-literature", theme)
+        app.js(f"[...{page}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Grid').click()")
+        app.wait(f"!!{page}.querySelector('.lit-grid')", 10)
+        shoot(app, "pro-literature-grid", theme)
+        close_tabs(app)
+
+        # Data check: the annual financials, its page with an issue opened.
+        for d in ("data", "raw"):
+            app.wait(f"[...document.querySelectorAll('.tree-row')].some(r => r.querySelector('.tree-name')?.textContent === '{d}')", 10)
+            expand(app, d)
+            time.sleep(0.5)
+        app.wait("[...document.querySelectorAll('.tree-row')].some(r => r.innerText.includes('firm_financials.dta'))", 10)
+        tree_click(app, "firm_financials.dta", double=True)
+        tab = f"[...({BODY}?.querySelectorAll('.side-tabs button') || [])].find(b => b.innerText === 'Data check')"
+        app.wait(f"!!{tab}", 30)
+        app.js(f"{tab}.click()")
+        app.wait(f"!!{BODY}.querySelector('.uv-open')", 60)
+        app.js(f"{BODY}.querySelector('.uv-open').click()")
+        uv = f"{BODY}.querySelector('.uv-page')"
+        app.wait(f"!!{uv}?.querySelector('.uv-issue') && !/…/.test({uv}.querySelector('.uv-status')?.innerText || '…')", 90)
+        app.js(f"(() => {{ const i = [...{uv}.querySelectorAll('.uv-issue')].find(li => /-99/.test(li.innerText)) || {uv}.querySelector('.uv-issue'); i.querySelector('.uv-issue-head').click(); }})()")
+        shoot(app, "pro-check", theme)
+        close_tabs(app)
+
+        # Compare: the paper against its first draft.
+        expand(app, "paper")
+        app.wait("[...document.querySelectorAll('.tree-row')].some(r => r.innerText.includes('main.tex'))", 10)
+        right_click(app, "main.tex")
+        choose(app, "Compare with…")
+        app.wait(f"/main_v1\\.tex/.test({BODY}?.innerText || '')", 30)
+        app.js(f"[...{BODY}.querySelectorAll('.cmp-item')].find(b => /main_v1/.test(b.innerText)).click()")
+        app.wait(f"/changed/.test({BODY}?.querySelector('.cmp-count')?.innerText || '')", 30)
+        shoot(app, "pro-compare", theme)
+    finally:
+        app.close()
+
+
+def main(exe, demo, scratch):
+    data = os.path.join(scratch, "shots-data")
+    shutil.rmtree(data, ignore_errors=True)
+    public, key = licence(scratch)
+    for theme in ("light", "dark"):
+        run(exe, demo, data, public, key, theme)
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:4])

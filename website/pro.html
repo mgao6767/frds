@@ -1,0 +1,121 @@
+---
+title: frds Pro · Check your data, compare drafts, read your literature
+description: frds Pro adds Data check, which finds what to look at in a dataset of any size; Compare, which shows what changed between versions of a script, a paper or a Word document; and Literature, which reads the PDFs in your folders for the data each paper uses.
+nav: pro
+bodyClass: pro-page
+---
+<main id="main">
+
+<section class="hero pro-hero">
+  <div class="wrap">
+    <p class="eyebrow">frds Pro</p>
+    <h1>The checks a careful coauthor <em>would make</em>.</h1>
+    <p class="lede">frds Pro adds three tools to frds Lite. Data check finds what to look at in a dataset, from codes for missing to rows saved twice. Compare shows what changed between two drafts. Literature reads the papers in your folders and lists the data each one uses. Everything runs on your computer.</p>
+    <ul class="pro-jump">
+      <li><a href="#check"><strong>Data check</strong><span>What to look at in a dataset</span></a></li>
+      <li><a href="#compare"><strong>Compare</strong><span>What changed between versions</span></a></li>
+      <li><a href="#literature"><strong>Literature</strong><span>What data the papers use</span></a></li>
+    </ul>
+  </div>
+</section>
+
+<div class="features">
+
+  <section id="check" class="feature">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Data check</p>
+        <h2>Find the problems <em>before</em> they reach a regression.</h2>
+        <p>Open a dataset and Data check works out what it is: a panel of firms by year, a daily series, events at irregular times. Then it checks it as that, and lists what to look at, most likely errors first, each with why and what to do about it.</p>
+        <ul class="ticks">
+          <li><code>-99</code> standing for missing, a value entered in thousands, an industry code that changes in one row</li>
+          <li>Rows saved twice, gaps in a firm's years, a file that steps from yearly to quarterly</li>
+          <li>The fix to paste in Stata, R, Python or SAS, and the rows to see in the grid</li>
+        </ul>
+        <dl class="speed">
+          <div><dt>2 s</dt><dd>to check every row of a 5-million-row monthly stock file</dd></div>
+          <div><dt>39 s</dt><dd>for a daily stock file of 108 million rows</dd></div>
+        </dl>
+      </div>
+      {{shot:pro-check|Data check on a made-up file of annual financials: 140 values of -99 in R&D, a value of assets about 1,000 times what is usual, and rows saved twice, each with what to do.}}
+    </div>
+  </section>
+
+  <section id="compare" class="feature">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Compare</p>
+        <h2>See what changed between <em>drafts</em>.</h2>
+        <p>Right-click a script, a LaTeX file or a Word document and choose Compare with. frds finds its other versions, wherever they are saved (<code>_v2</code>, <code>_old</code>, a backup folder), and shows the two side by side, the words that changed marked.</p>
+        <ul class="ticks">
+          <li>A paragraph rewrapped is not a change; a moved paragraph is linked to where it went</li>
+          <li>Hide comments, ignore spaces or case, swap sides, step from change to change</li>
+          <li>Word documents compared by their text, however Word split it</li>
+        </ul>
+      </div>
+      {{shot:pro-compare|Two drafts of a paper compared side by side: the abstract's changed words, a renamed section and a new sentence marked.}}
+    </div>
+  </section>
+
+  <section id="literature" class="feature">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Literature</p>
+        <h2>Know what data the literature <em>uses</em>.</h2>
+        <p>Mark a folder of PDFs as your literature, and frds reads each paper for the databases it uses: CRSP, Compustat, I/B/E/S, DealScan, TRACE and 93 more, leaving out those it only cites. Each comes with the sentence that says so, shown in the paper beside it.</p>
+        <ul class="ticks">
+          <li>Sample frequency, size, filters such as financial firms excluded, and the fields papers name</li>
+          <li>A grid of papers by databases, and the papers that use the database a dataset comes from</li>
+          <li>Optionally a language model checks the findings, run on your computer or through your own subscription</li>
+        </ul>
+        <dl class="speed">
+          <div><dt>98</dt><dd>databases of empirical finance and accounting it knows by name</dd></div>
+          <div><dt>3,000</dt><dd>papers read in under half a minute, on your computer</dd></div>
+        </dl>
+      </div>
+      {{shot:pro-literature|The Literature page: twelve made-up papers with the databases each uses, one paper's findings with the sentences they come from, and the paper itself with the sentence marked.}}
+    </div>
+  </section>
+
+  <section class="feature pro-grid-shot">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Literature, as a grid</p>
+        <h2>Every paper, every database, <em>one table</em>.</h2>
+        <p>Sort by a database to bring the papers that use it to the top, and narrow the list to papers using several at once. When you open a dataset, its Literature tab says which database it comes from and which of your papers use it.</p>
+      </div>
+      {{shot:pro-literature-grid|A grid of twelve made-up papers by the databases they use, with totals.}}
+    </div>
+  </section>
+
+</div>
+
+<section class="more">
+  <div class="wrap">
+    <header class="section-head">
+      <p class="eyebrow">Built like frds Lite</p>
+      <h2>Fast, private, and part of the app you <em>already use</em>.</h2>
+    </header>
+    <ul class="more-grid">
+      <li><h3>On your computer</h3><p>Datasets, drafts and PDFs are read where they are. Nothing is uploaded, and Literature reads only the PDFs already in your folders.</p></li>
+      <li><h3>Files of any size</h3><p>Data check reads a large file the way its disk is fastest, on every processor core, and says how long a check of every row will take before it starts.</p></li>
+      <li><h3>In the tabs you know</h3><p>Data check sits beside a dataset's schema, Compare is in a file's menu, and Literature has its own page and a line under each PDF's title.</p></li>
+      <li><h3>Plugins</h3><p>Each tool is a plugin that ships with frds and starts working with a licence key, so it updates without reinstalling the app.</p></li>
+      <li><h3>Your choice of model</h3><p>Literature works without a model. With one, pick a recommended model under 5 GB and frds downloads and runs it, or use your own subscription.</p></li>
+      <li><h3>English and 简体中文</h3><p>Every word of frds Pro is translated, like the rest of frds.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="cta">
+  <div class="wrap cta-inner">
+    <h2>frds Pro is <em>on the way</em>.</h2>
+    <p>Start with frds Lite today, free and open source. Pro builds on it, with the same projects and the same app.</p>
+    <div class="actions center">
+      <a class="button paper large" href="download.html">Download frds Lite</a>
+      <a class="text-link light" href="https://github.com/mgao6767/frds">Follow on GitHub <span aria-hidden="true">→</span></a>
+    </div>
+  </div>
+</section>
+
+</main>
