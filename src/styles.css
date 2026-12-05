@@ -1658,9 +1658,12 @@ button.primary.small {
 .schema .io-item.file-row.stale > .io-line,
 .io-item.file-row.stale > .io-line {
   flex: 1 0 100%;
+  box-sizing: border-box;
+  min-width: 0;
   white-space: normal;
-  overflow: visible;
-  margin-left: 22px;
+  overflow-wrap: anywhere;
+  margin-left: 0;
+  padding-left: 22px;
 }
 
 /* The replication manifest (ManifestView). */
