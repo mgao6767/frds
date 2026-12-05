@@ -12,6 +12,9 @@ export interface Words {
   list: string;
   grid: string;
   allDatabases: string;
+  years: string;
+  yearFrom: string;
+  yearTo: string;
   noFolder: string;
   noFolderHow: string;
   noPdfs: string;
@@ -66,6 +69,9 @@ const en: Words = {
   list: "Papers",
   grid: "Grid",
   allDatabases: "All databases",
+  years: "Years",
+  yearFrom: "From year",
+  yearTo: "To year",
   noFolder: "No literature folder yet.",
   noFolderHow: "Right-click a folder of papers in the side bar and choose Use as literature folder. Its PDFs, and those in the folders inside it, are read on this computer; nothing is sent anywhere.",
   noPdfs: "There are no PDFs in the literature folders.",
@@ -137,6 +143,9 @@ const zh: Words = {
   list: "论文",
   grid: "表格",
   allDatabases: "全部数据库",
+  years: "年份",
+  yearFrom: "起始年份",
+  yearTo: "截止年份",
   noFolder: "还没有文献文件夹。",
   noFolderHow: "在侧栏中右键点击存放论文的文件夹，选择“用作文献文件夹”。其中及其子文件夹中的 PDF 会在本机读取，不会发送到任何地方。",
   noPdfs: "文献文件夹中没有 PDF。",

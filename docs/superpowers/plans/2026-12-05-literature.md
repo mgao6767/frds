@@ -125,10 +125,9 @@ Where stage 1 differs from this plan:
 
 - Results are kept in a database of their own (`literature.sqlite`, beside the index), by path, size, time and engine version, not in the index: rebuilding the index would otherwise read every paper again.
 - Papers are read one after another, not with `rayon`: PDFium serves one call at a time.
-- The page has no year range; its search takes a year.
-- No ignored bench of 200 PDFs: the audit times each paper (0.09 s median).
-- The end-to-end PDFs are single-column; two-column reading is covered by `text.rs`'s tests.
-- Held out: 20 more articles, labelled once and not used for tuning, score precision 0.90, recall 0.85, period 10 of 17 (against 0.95, 0.92 and 22 of 26 on the 40 tuned on).
+- The year range goes by the year a paper gives or, failing that, its sample's last year.
+- The bench (`literature::tests::bench_reading`, `FRDS_LIT_BENCH=<folder>`) read 200 PDFs in 15.9 s (median 0.08 s, slowest 0.24 s); the pass after found nothing to read.
+- Held out: 20 more articles, labelled once and not used for tuning, score precision 0.90, recall 0.85, period 10 of 17 (against 0.95, 0.92 and 22 of 26 on the 40 tuned on): below the targets, which were met on the tuning set only. They are reported as they are; tuning on these 20 would leave nothing unseen to measure by.
 
 ### Stage 2
 

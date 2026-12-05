@@ -21,6 +21,9 @@ interface State {
   only: Set<string>;
   view: "list" | "grid";
   sortBy: string | null;
+  /** Papers of these years only (by the year the paper gives, or its sample period's). */
+  from: number | null;
+  to: number | null;
 }
 
 function parseArg(arg: string | null): Partial<State> {
@@ -38,7 +41,7 @@ export function tabTitle(arg: string | null, locale: string): string | null {
 export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle {
   const w = words(ctx.locale);
   const pro = ctx.pro;
-  const st: State = { data: null, error: null, selected: null, detail: null, query: "", only: new Set(), view: "list", sortBy: null, ...parseArg(ctx.arg) };
+  const st: State = { data: null, error: null, selected: null, detail: null, query: "", only: new Set(), view: "list", sortBy: null, from: null, to: null, ...parseArg(ctx.arg) };
   const root = h("div", { class: "lit" });
   const setTheme = (t: "light" | "dark") => root.classList.toggle("dark", t === "dark");
   setTheme(ctx.theme());
@@ -98,6 +101,8 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
   const shown = (): PaperRow[] => {
     const q = st.query.trim().toLowerCase();
     return (st.data?.papers ?? []).filter((p) => {
+      const year = p.year ?? p.period?.[1] ?? null;
+      if ((st.from !== null || st.to !== null) && (year === null || (st.from !== null && year < st.from) || (st.to !== null && year > st.to))) return false;
       if (st.only.size && ![...st.only].every((id) => p.databases.some((d) => d.id === id && d.use === "used"))) return false;
       if (!q) return true;
       const hay = [titleOf(p), p.authors ?? "", p.journal ?? "", String(p.year ?? ""), ...p.databases.map((d) => d.name)].join(" ").toLowerCase();
@@ -146,12 +151,31 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
     ];
   };
 
+  // From and to years, across the years the papers have.
+  const years = () => {
+    const ys = st.data!.papers.map((p) => p.year ?? p.period?.[1]).filter((y): y is number => typeof y === "number");
+    if (!ys.length) return null;
+    const lo = Math.min(...ys);
+    const hi = Math.max(...ys);
+    const box = (key: "from" | "to", placeholder: number) => {
+      const el = h("input", { type: "number", class: "lit-year", min: lo, max: hi, placeholder, value: st[key] ?? "", "aria-label": key === "from" ? w.yearFrom : w.yearTo }) as HTMLInputElement;
+      el.onchange = () => {
+        const n = el.value.trim() === "" ? null : Number(el.value);
+        st[key] = n !== null && Number.isFinite(n) ? n : null;
+        renderBody();
+      };
+      return el;
+    };
+    return h("span", { class: "lit-years" }, h("span", { class: "lit-muted" }, w.years), box("from", lo), "–", box("to", hi));
+  };
+
   const filters = () => {
     const dbs = usedDbs(st.data!.papers).slice(0, 24);
     if (!dbs.length) return null;
     return h(
       "div",
       { class: "lit-filters" },
+      years(),
       h("button", { class: `lit-button${st.only.size ? "" : " on"}`, type: "button", onclick: () => (st.only.clear(), render()) }, w.allDatabases),
       dbs.map((d) => {
         const chip = dbChip(d, {

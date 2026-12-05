@@ -450,6 +450,63 @@ mod tests {
         assert_eq!((lit.total, lit.pending), (2, 1));
     }
 
+    /// How long reading a literature folder takes: up to 200 PDFs under `FRDS_LIT_BENCH`, read
+    /// and kept as the app does, then the pass after it, which finds nothing to read. Read only;
+    /// prints counts and timings.
+    #[test]
+    #[ignore]
+    fn bench_reading() {
+        let Some(dir) = std::env::var_os("FRDS_LIT_BENCH") else { return };
+        let pdfium = frds_pro_literature::bind(&pdfium_path(None)).expect("PDFium (node scripts/fetch-pdfium.mjs)");
+        let mut files = Vec::new();
+        let mut stack = vec![PathBuf::from(dir)];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("pdf")) && !crate::cloud::is_online_only(&p) {
+                    files.push(p);
+                }
+            }
+        }
+        files.sort();
+        files.truncate(200);
+        let pdfs: Vec<Pdf> = files
+            .iter()
+            .filter_map(|p| {
+                let m = std::fs::metadata(p).ok()?;
+                let mtime = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
+                Some(Pdf { path: p.to_string_lossy().into_owned(), size: m.len() as i64, mtime, ..Default::default() })
+            })
+            .collect();
+        let kept = Kept::in_memory();
+        let start = std::time::Instant::now();
+        let mut each = Vec::new();
+        let (mut scanned, mut failed) = (0, 0);
+        for pdf in to_read(&pdfs, &kept) {
+            let t = std::time::Instant::now();
+            let read = read_one(&pdfium, Path::new(&pdf.path));
+            each.push(t.elapsed().as_secs_f64());
+            scanned += usize::from(read.analysis.as_ref().is_some_and(|a| a.scanned));
+            failed += usize::from(read.error.is_some());
+            kept.put(&pdf, &read).unwrap();
+        }
+        let total = start.elapsed().as_secs_f64();
+        let t = std::time::Instant::now();
+        let again = to_read(&pdfs, &kept).len();
+        let check = t.elapsed().as_secs_f64();
+        each.sort_by(f64::total_cmp);
+        println!(
+            "{} PDFs read in {total:.1} s: median {:.2} s, slowest {:.2} s; {scanned} scans, {failed} unreadable; the next pass found {again} to read in {:.3} s",
+            each.len(),
+            each.get(each.len() / 2).unwrap_or(&0.0),
+            each.last().unwrap_or(&0.0),
+            check
+        );
+        assert_eq!(again, 0);
+    }
+
     /// A real PDF read and kept, when PDFium has been fetched (`node scripts/fetch-pdfium.mjs`).
     #[test]
     fn reads_a_pdf_when_pdfium_is_here() {

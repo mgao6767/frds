@@ -26,13 +26,19 @@ PAGE = "document.querySelector('.tab-body:not([hidden]) .lit')"
 
 
 def pdf(path, title, author, lines):
-    """A one-page PDF of (size, bold, text) lines, top to bottom, with a title and author in its Info."""
+    """A one-page PDF of (size, bold, text) lines, top to bottom, or (size, bold, text, x, y) lines placed
+    where given, with a title and author in its Info."""
     def esc(s):
         return s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
     y, ops = 760, []
-    for size, bold, text in lines:
-        y -= size + 8 if bold else size + 4
-        ops.append(f"BT /{'F2' if bold else 'F1'} {size} Tf 1 0 0 1 72 {y} Tm ({esc(text)}) Tj ET")
+    for line in lines:
+        size, bold, text = line[:3]
+        if len(line) == 5:
+            x, at = line[3], line[4]
+        else:
+            y -= size + 8 if bold else size + 4
+            x, at = 72, y
+        ops.append(f"BT /{'F2' if bold else 'F1'} {size} Tf 1 0 0 1 {x} {at} Tm ({esc(text)}) Tj ET")
     content = "\n".join(ops).encode("latin-1")
     objs = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
@@ -54,6 +60,17 @@ def pdf(path, title, author, lines):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "wb") as f:
         f.write(out)
+
+
+def columns(head, left, right, top=700):
+    """A title across the page, then two columns side by side, each read top to bottom: (size, bold, text) lines."""
+    out = [(s, b, t, 72, 750 - 22 * i) for i, (s, b, t) in enumerate(head)]
+    for x, col in ((72, left), (320, right)):
+        y = top
+        for size, bold, text in col:
+            y -= size + 8 if bold else size + 4
+            out.append((size, bold, text, x, y))
+    return out
 
 
 def body(text):
@@ -100,6 +117,33 @@ def make_project(root):
         [(16, True, "A Model of Precautionary Saving by Firms"), (10, False, "Ana Lopez")]
         + [(12, True, "1. Introduction")]
         + body(["We build a model in which a firm saves cash because its future access to credit is uncertain.", "The model predicts that saving rises with the variance of credit supply shocks to the firm."]),
+    )
+    # Two columns: the data section is in the right one, its sentences running over lines, so it reads
+    # right only if each column is read top to bottom before the next.
+    pdf(
+        os.path.join(root, "papers", "mergers.pdf"),
+        "Merger Waves and Credit",
+        "Sam Park",
+        columns(
+            [(16, True, "Merger Waves and Credit"), (10, False, "Sam Park")],
+            [(12, True, "1. Introduction")]
+            + body([
+                "Mergers come in waves, and the waves",
+                "follow the supply of credit to buyers.",
+                "We ask whether cheaper credit makes",
+                "buyers pay more for their targets.",
+                "Buyers with banks that lend more pay",
+                "higher premiums in the years after.",
+            ]),
+            [(12, True, "2. Data")]
+            + body([
+                "We collect deal terms from SDC",
+                "Platinum and stock returns from CRSP.",
+                "Our sample period is from 1985 to",
+                "2010 and includes 3,214 deals by",
+                "public buyers of public targets.",
+            ]),
+        ),
     )
     # A scan: a page with no text on it.
     pdf(os.path.join(root, "papers", "scanned.pdf"), "A Scanned Paper", "Old Author", [])
@@ -156,7 +200,7 @@ def main(exe, scratch):
                 done = True
                 break
             app.wait("false", 0.5)
-        c("all four papers are read, the one in the folder inside it too", done and len(p["papers"]) == 4)
+        c("all five papers are read, the one in the folder inside it too", done and len(p["papers"]) == 5)
         by = {os.path.basename(x["path"]): x for x in p.get("papers", [])}
         cash = by.get("cash_holdings.pdf", {})
         used = {d["id"] for d in cash.get("databases", []) if d["use"] == "used"}
@@ -167,11 +211,13 @@ def main(exe, scratch):
         older = by.get("analyst_forecasts.pdf", {})
         c("the other paper uses I/B/E/S, 2001 to 2019", "ibes" in {d["id"] for d in older.get("databases", [])} and older.get("period") == [2001, 2019])
         c("the theory paper uses no database", not [d for d in by.get("theory.pdf", {}).get("databases", []) if d["use"] == "used"])
+        mergers = by.get("mergers.pdf", {})
+        c("a two-column paper is read column by column: SDC and CRSP, 1985 to 2010", {"sdc", "crsp"} <= {d["id"] for d in mergers.get("databases", []) if d["use"] == "used"} and mergers.get("period") == [1985, 2010])
         c("a PDF with no text is told to be a scan", by.get("scanned.pdf", {}).get("scanned") is True)
 
         # The page, from the toolbar.
         app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
-        c("Literature has a page of its own, listing the papers", app.wait(f"{PAGE}?.querySelectorAll('.lit-card').length === 4", 20))
+        c("Literature has a page of its own, listing the papers", app.wait(f"{PAGE}?.querySelectorAll('.lit-card').length === 5", 20))
         app.js(f"[...{PAGE}.querySelectorAll('.lit-card')].find(b => /Cash Holdings/.test(b.innerText)).click()")
         c("a paper's findings are shown with the sentences they come from", app.wait(f"/Data used/i.test({PAGE}?.querySelector('.lit-detail')?.innerText || '') && !!{PAGE}.querySelector('.lit-quote')", 20))
         txt = app.js(f"{PAGE}.querySelector('.lit-detail').innerText")
@@ -185,6 +231,12 @@ def main(exe, scratch):
         c("a database's chip narrows the list to papers using it", app.wait(f"{PAGE}.querySelectorAll('.lit-card').length === 1", 5))
         app.js(f"[...{PAGE}.querySelectorAll('.lit-filters .lit-button')][0].click()")
 
+        # Narrowed to some years: the papers say none, so their samples' last years count.
+        app.js(f"(() => {{ const i = {PAGE}.querySelectorAll('.lit-year'); i[0].value = '2011'; i[0].dispatchEvent(new Event('change')); }})()")
+        c("a year range narrows the list", app.wait(f"{PAGE}.querySelectorAll('.lit-card').length === 2", 5))
+        app.js(f"(() => {{ const i = {PAGE}.querySelectorAll('.lit-year'); i[0].value = ''; i[0].dispatchEvent(new Event('change')); }})()")
+        app.wait(f"{PAGE}.querySelectorAll('.lit-card').length === 5", 5)
+
         # Marked wrong: left out of the list, and kept.
         app.js(f"[...{PAGE}.querySelectorAll('.lit-finding')].find(f => f.querySelector('.lit-what')?.innerText === 'Compustat').querySelector('.lit-wrong').click()")
         c("a finding marked wrong is struck out", app.wait(f"!![...{PAGE}.querySelectorAll('.lit-finding.wrong')].find(f => f.querySelector('.lit-what')?.innerText === 'Compustat')", 10))
@@ -193,7 +245,7 @@ def main(exe, scratch):
 
         # The grid.
         app.js(f"[...{PAGE}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Grid').click()")
-        c("the grid shows papers by databases", app.wait(f"{PAGE}?.querySelectorAll('.lit-grid tbody tr').length === 5 && {PAGE}.querySelectorAll('.lit-grid th.db').length >= 2", 10))
+        c("the grid shows papers by databases", app.wait(f"{PAGE}?.querySelectorAll('.lit-grid tbody tr').length === 6 && {PAGE}.querySelectorAll('.lit-grid th.db').length >= 2", 10))
         if shots:
             app.screenshot(os.path.join(shots, "literature-grid.png"))
         app.js(f"[...{PAGE}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Papers').click()")
@@ -216,7 +268,7 @@ def main(exe, scratch):
         c("a dataset has a Literature tab", app.wait(f"!!{tab}", 20))
         app.js(f"{tab}.click()")
         panel = "document.querySelector('.tab-body:not([hidden]) .lit-panel')"
-        c("which says it comes from CRSP and two papers use it", app.wait(f"/CRSP/.test({panel}?.innerText || '') && /2 of 4 papers/i.test({panel}?.innerText || '')", 20))
+        c("which says it comes from CRSP and three papers use it", app.wait(f"/CRSP/.test({panel}?.innerText || '') && /3 of 5 papers/i.test({panel}?.innerText || '')", 20))
         if shots:
             app.screenshot(os.path.join(shots, "literature-dataset.png"))
 

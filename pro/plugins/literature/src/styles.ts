@@ -59,6 +59,8 @@ button.lit-chip:hover { filter: brightness(0.96); }
 .lit .lit-progress { height: 2px; background: var(--lit-line); position: relative; overflow: hidden; }
 .lit .lit-progress > div { position: absolute; inset: 0 auto 0 0; background: var(--accent); transition: width 0.3s; }
 .lit .lit-filters { display: flex; gap: 4px; flex-wrap: wrap; padding: 8px 16px; border-bottom: 1px solid var(--lit-line); align-items: center; }
+.lit .lit-years { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; }
+.lit .lit-year { width: 64px; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--lit-line); border-radius: 6px; padding: 2px 6px; }
 .lit .lit-filters .lit-count { font-size: 10.5px; opacity: 0.75; margin-left: 4px; font-weight: 500; }
 .lit .lit-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(280px, 38%) 1fr; }
 .lit .lit-list { overflow: auto; border-right: 1px solid var(--lit-line); }
