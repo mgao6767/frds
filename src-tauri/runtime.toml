@@ -1,0 +1,47 @@
+# llama.cpp's server, fetched when the user asks for a model on this computer (frds Pro's Literature,
+# stage 2). Pinned to release b13002, each file checked against the SHA-256 GitHub publishes for it.
+# The Vulkan builds use any GPU and fall back to the CPU; macOS builds use Metal.
+release = "b13002"
+
+[[asset]]
+os = "macos"
+arch = "aarch64"
+url = "https://github.com/ggml-org/llama.cpp/releases/download/b13002/llama-b13002-bin-macos-arm64.tar.gz"
+sha256 = "b5bed83367d570b3ba97f44b72c0b7a3a91d1d1200ee6d6036282cf1e4fb6d5d"
+size = 17079040
+
+[[asset]]
+os = "macos"
+arch = "x86_64"
+url = "https://github.com/ggml-org/llama.cpp/releases/download/b13002/llama-b13002-bin-macos-x64.tar.gz"
+sha256 = "9e630704fcb0068dc318f77877b11535bb88c19a200cbc74133d541fa8badb25"
+size = 12796820
+
+[[asset]]
+os = "linux"
+arch = "aarch64"
+url = "https://github.com/ggml-org/llama.cpp/releases/download/b13002/llama-b13002-bin-ubuntu-vulkan-arm64.tar.gz"
+sha256 = "04af621411ceb32ac87e8c754ed18c60812ff7e1f35f707a8e1431d2ab7ec522"
+size = 29319932
+
+[[asset]]
+os = "linux"
+arch = "x86_64"
+url = "https://github.com/ggml-org/llama.cpp/releases/download/b13002/llama-b13002-bin-ubuntu-vulkan-x64.tar.gz"
+sha256 = "a29daa218a0d97d88371fbac51d4ec51be214bd6a807f77a3d18e497b825b3d1"
+size = 36525023
+
+[[asset]]
+os = "windows"
+arch = "aarch64"
+url = "https://github.com/ggml-org/llama.cpp/releases/download/b13002/llama-b13002-bin-win-vulkan-arm64.zip"
+sha256 = "4cb14855dd9ce96ef47fd0652e7f7294ee308085c97e219bac6bbef301be0cb8"
+size = 26106267
+
+[[asset]]
+os = "windows"
+arch = "x86_64"
+url = "https://github.com/ggml-org/llama.cpp/releases/download/b13002/llama-b13002-bin-win-vulkan-x64.zip"
+sha256 = "3729ce9cdafa2d819e2c9cdbbcec3332666170201ce9d6924d84e99046dc124d"
+size = 38612643
+
