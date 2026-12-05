@@ -26,12 +26,16 @@ pub fn render(index: &Index, scope: &Scope, source: &dyn Fn(&str, &[String]) -> 
     let mut writers: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     let mut writes: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     let mut reads: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    // A script that runs another (a master do-file), or a LaTeX file that includes one.
+    let mut runs: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     for e in &g.edges {
         if e.write {
             writers.entry(e.to.as_str()).or_default().insert(e.from.as_str());
             writes.entry(e.from.as_str()).or_default().insert(e.to.as_str());
         } else if !is_script(&e.from) {
             reads.entry(e.to.as_str()).or_default().insert(e.from.as_str());
+        } else {
+            runs.entry(e.to.as_str()).or_default().insert(e.from.as_str());
         }
     }
     let names = |ids: Option<&BTreeSet<&str>>| -> String {
@@ -86,6 +90,10 @@ pub fn render(index: &Index, scope: &Scope, source: &dyn Fn(&str, &[String]) -> 
     }
     for (i, s) in order.iter().enumerate() {
         let mut parts = Vec::new();
+        if let Some(r) = runs.get(s) {
+            let tex = path[s].to_lowercase().ends_with(".tex");
+            parts.push(if tex { t!("manifest.includes", files = names(Some(r))) } else { t!("manifest.runs", files = names(Some(r))) });
+        }
         if let Some(r) = reads.get(s) {
             parts.push(t!("manifest.reads", files = names(Some(r))));
         }
@@ -284,6 +292,18 @@ mod tests {
         assert!(t1.contains("`code/reg.do`") &&t1.contains("`clean/b.csv`") && t1.contains("`code/clean.py`") && t1.contains("`raw/a.csv`"), "{t1}");
         assert!(m.lines().any(|l| l.starts_with("- `out/f1.png` (not found)")), "{m}");
         assert!(m.contains("- `raw/unused.csv`"), "an orphan is listed:\n{m}");
+    }
+
+    #[test]
+    fn a_master_script_says_what_it_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        write(r, "raw/a.csv", b"x\n1\n");
+        write(r, "clean.do", b"import delimited using raw/a.csv\nsave b.dta, replace\n");
+        write(r, "master.do", b"do clean.do\n");
+        let (index, scope) = indexed(&[r]);
+        let m = render(&index, &scope, &|_, _| None).unwrap();
+        assert!(m.lines().any(|l| l.contains("`master.do`: runs `clean.do`")), "{m}");
     }
 
     #[test]

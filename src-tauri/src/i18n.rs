@@ -182,6 +182,8 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("manifest.col.madeBy", "Made by", "生成脚本"),
     ("manifest.col.source", "Source", "来源"),
     ("manifest.rawInput", "raw input", "原始输入"),
+    ("manifest.runs", "runs {files}", "运行 {files}"),
+    ("manifest.includes", "includes {files}", "包含 {files}"),
     ("manifest.reads", "reads {files}", "读取 {files}"),
     ("manifest.writes", "writes {files}", "写出 {files}"),
     ("manifest.notMade", "not found", "未找到"),

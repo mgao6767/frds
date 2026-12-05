@@ -807,28 +807,25 @@ impl Engine {
                 loads.push((name.clone(), files[0].clone()));
             }
         }
-        let sql = if loads.is_empty() {
-            sql
-        } else {
-            let mut map = std::collections::HashMap::new();
-            for (name, file) in &loads {
-                self.open(file)?;
-                map.insert(name.clone(), self.whole(file, |relation, _| Ok(relation.to_string()))?);
-            }
-            replace_sources(&conn, &sql, &map)?
-        };
-        let sources = query_sources(&conn, &sql)?;
+        let mut map = std::collections::HashMap::new();
+        for (name, file) in &loads {
+            self.open(file)?;
+            map.insert(name.clone(), self.whole(file, |relation, _| Ok(relation.to_string()))?);
+        }
+        let swap = |sql: &str| if map.is_empty() { Ok(sql.to_string()) } else { replace_sources(&conn, sql, &map) };
         conn.execute_batch(&format!("SET file_search_path = {}", literal(&search.join(","))))?;
-        match self.store_result(&conn, &sql, Format::Query) {
+        match self.store_result(&conn, &swap(&sql)?, Format::Query) {
             // A CSV column changed type after the rows DuckDB sampled: read
             // the CSV files again, guessing types from all their rows. The
-            // rewritten query must read exactly the files already allowed.
+            // rewritten query must read exactly the files already allowed;
+            // it is rewritten as written, before other formats' files are
+            // swapped for their tables, which quotes names DuckDB's way.
             Err(e) if is_csv_conversion_error(&e) => {
                 let again = protect_csv_scans(&sql);
                 if query_sources(&conn, &again).ok().as_ref() != Some(&sources) {
                     return Err(e);
                 }
-                self.store_result(&conn, &again, Format::Query)
+                self.store_result(&conn, &swap(&again)?, Format::Query)
             }
             other => other,
         }
@@ -2318,6 +2315,25 @@ mod query_safety {
         });
         let rows = rx.recv_timeout(Duration::from_secs(30)).expect("query did not return").unwrap();
         assert_eq!(rows[0], [Some("30000".to_string()), Some("29999".to_string())]);
+    }
+
+    /// The same messy CSV beside a Stata file: the query with the Stata file
+    /// swapped for its table is read again with the CSV's types from all rows.
+    #[test]
+    fn a_messy_csv_beside_a_stata_file_returns() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = String::from("permno,ret\n");
+        for i in 0..30_000 {
+            s.push_str(&format!("{i},{}\n", if i == 25_000 { "C".to_string() } else { format!("0.{i}") }));
+        }
+        std::fs::write(dir.path().join("late.csv"), s).unwrap();
+        std::fs::copy(crate::meta::tests::fixture("funda_v118.dta"), dir.path().join("funda.dta")).unwrap();
+        let e = Engine::new(&std::env::temp_dir().join("frds-test-spill")).unwrap();
+        let n = e.open(&dir.path().join("funda.dta")).unwrap().row_count;
+        let sql = "SELECT (SELECT count(*) FROM 'funda.dta') + (SELECT count(TRY_CAST(ret AS DOUBLE)) FROM 'late.csv')";
+        let info = e.query(dir.path(), &[], sql).unwrap();
+        let got = e.rows(Path::new(&info.path), 0, 1).unwrap()[0][0].clone();
+        assert_eq!(got, Some((n + 29_999).to_string()));
     }
 }
 #[cfg(test)]
