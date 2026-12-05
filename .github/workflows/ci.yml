@@ -103,6 +103,10 @@ jobs:
           workspaces: src-tauri -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      # PDFium, which frds Pro's Literature reads PDFs with: a pinned build, checked by its SHA-256.
+      - name: PDFium
+        run: node scripts/fetch-pdfium.mjs
+
       - name: Rust tests
         working-directory: src-tauri
         run: cargo test
@@ -115,6 +119,11 @@ jobs:
       # frds Pro's Compare: reading scripts, LaTeX and Word documents, and the comparison.
       - name: frds Pro Compare's tests
         working-directory: pro/compare
+        run: cargo test
+
+      # frds Pro's Literature: a PDF's text and structure, and what it says about its data.
+      - name: frds Pro Literature's tests
+        working-directory: pro/literature
         run: cargo test
 
       # The same profile as the tests, so the bundled DuckDB (C++, the slowest

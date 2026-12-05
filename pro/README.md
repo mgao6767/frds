@@ -13,10 +13,12 @@ published so it can be read and checked, under the frds Pro licence
 | `plugins/anomalies/` | Data check's window: the tab beside the schema and the page of its own (TypeScript) |
 | `compare/` | Compare's engine, in Rust: a script, LaTeX source or Word document read into blocks, and two versions compared |
 | `plugins/compare/` | Compare's page: the picker of a file's versions and the two views (TypeScript) |
+| `literature/` | Literature's engine, in Rust: a PDF's text and structure, what it says about its data, and the catalogue of databases |
+| `plugins/literature/` | Literature's page, the line under a paper's title and the tab beside a dataset (TypeScript) |
 
 The app's side, which reads the file and runs the engine on all processors,
-is `src-tauri/src/pro.rs` for Data check and `src-tauri/src/compare.rs` for
-Compare.
+is `src-tauri/src/pro.rs` for Data check, `src-tauri/src/compare.rs` for
+Compare and `src-tauri/src/literature.rs` for Literature.
 
 ## Data check (`frds.pro.anomalies`)
 
@@ -342,7 +344,115 @@ app's memory. Variables change what it does:
 | `FRDS_PRO_MEMORY_MB` | the memory the check may use |
 
 The end-to-end checks of the window cover Data check
-(`e2e/features_test.py`) and Compare (`e2e/compare_test.py`) with a test key.
+(`e2e/features_test.py`), Compare (`e2e/compare_test.py`) and Literature
+(`e2e/literature_test.py`) with a test key.
+
+## Literature (`frds.pro.literature`)
+
+What data the papers in a project use, read from their PDFs on this
+computer. A folder of the project is marked **Use as literature folder** from
+its menu in the side bar (its folders inside it count too, and are marked
+faintly); its PDFs are read in the background, after each pass of the index,
+and again when one changes. Nothing is fetched and nothing is sent anywhere:
+only the PDFs already in the folder are read. A PDF only in the cloud is read
+when asked, after the usual ask to download it.
+
+**What is found.** For each paper: the databases it uses (CRSP, Compustat,
+I/B/E/S, DealScan, TRACE and 93 more), told from those it only mentions,
+such as in the literature it cites; its sample period, frequency (annual,
+quarterly, monthly, daily) and size; the filters it applies (financial
+firms excluded, common shares only, winsorised and 15 more); and the
+database fields it names in defining variables. Each finding comes with the
+sentence it was read from and its page, which opens the PDF there with the
+sentence found. A finding can be marked wrong; it is then left out of the
+list, the grid and datasets, and stays marked when the paper is read again.
+
+**Where it shows.** **Literature** on the toolbar opens a page of the papers,
+each with the databases it uses (coloured by kind: market, accounting,
+analysts, bonds, deals…), searched and narrowed by database, beside one
+paper's findings; or a grid of papers by databases, used or only mentioned,
+sortable, with totals. A PDF's tab shows the data it uses under its title.
+Beside a dataset's schema, a **Literature** tab says which database it comes
+from (by its WRDS path, its file name and its columns: `crsp_msf.csv` with
+`permno` and `ret` is CRSP's monthly stock file), the papers that use that
+database, the filters they apply and the dataset's columns they name.
+
+### How a paper is read
+
+`literature/src/text.rs` reads a PDF's text with its layout using PDFium
+(chosen over pdf-extract on 40 journal articles: it tells bold type, which
+is how journals set section headings): lines with their size, boldness and
+place, two columns read one after the other, running heads and page numbers
+left out, text set at an angle (publishers' watermarks) left out, ligatures
+and spaced-out letters mended, and spaces worked out from the gaps between
+letters. A PDF with almost no text is a scan, and nothing is read from it.
+At most 80 pages are read. `structure.rs` finds the headings, the data
+section (the first heading after the introduction that names data, a sample
+or a research design, with its subsections), the appendix and the
+references, and splits the text into sentences, each with its page and
+part. `findings.rs` reads each sentence against the catalogue: a database is
+used when it is named in the data section or the appendix, or elsewhere
+where the authors say they get data from it; a sentence that cites others is
+a mention; the references never count. The sample period is scored by where
+it is stated (the data section, the abstract), how (sample period, our data
+covers, a sample of N), how long it is, and not from captions, citations or
+sub-periods.
+
+The catalogue is data, not code: `literature/catalogue.toml` lists each
+database with how papers name it (regular expressions, and the patterns
+that rule a name out), its tables with their WRDS paths, file names and
+identifying columns, and its field names; `filters.toml` lists the sample
+filters. `datasets.rs` matches a dataset to a table by path, file name and
+columns. `literature::VERSION` is bumped when what is found changes, so
+papers already read are read again.
+
+In the app, results are kept by path, size, time modified and engine
+version in a small database of their own (`literature.sqlite`, beside the
+index), so rebuilding the index reads nothing again. PDFium serves one call
+at a time, so papers are read one after another: about a tenth of a second
+each.
+
+PDFium is not checked in. `scripts/fetch-pdfium.mjs` fetches a pinned build
+(chromium/8193) for the platform, checks its SHA-256, and puts it in
+`src-tauri/pdfium/`, which the app bundles; `npm run tauri dev` and `build`
+run it first. A second stage, a small optional model downloaded on request
+for what the rules miss, is planned
+(`docs/superpowers/specs/2026-12-05-literature-design.md`).
+
+### Accuracy
+
+Measured against labels of journal articles in accounting and finance,
+made by reading each paper (the labels are kept outside the repository): on
+the 40 articles the rules were tuned on, labelled twice independently and
+reconciled, the databases a paper uses are found with precision 0.95 and
+recall 0.92, and the sample period exactly in 22 of 26 that state one; on
+20 more, labelled once and not seen while tuning, precision 0.90, recall
+0.85, and the period exactly in 10 of 17. A
+paper takes 0.09 s (median). The misses are mostly databases named only
+in tables or in words the catalogue does not know; the wrong periods are
+mostly a sub-period or one data set's years chosen over the whole sample.
+
+### Tests
+
+```
+node scripts/fetch-pdfium.mjs
+cd pro/literature
+cargo test
+```
+
+Ignored tests measure it on a folder of PDFs, read only, and print scores
+and timings only: `dump` writes each paper's data section and every
+sentence naming a known database, for labelling; `audit` sets what is found
+against labels (file, databases used, first year, last year, tab-separated):
+
+```
+FRDS_LIT_AUDIT=<folder> FRDS_LIT_DUMP=<out> cargo test --release audit::dump -- --ignored
+FRDS_LIT_AUDIT=<folder> FRDS_LIT_LABELS=<labels.tsv> SHOW=1 cargo test --release audit::audit -- --ignored --nocapture
+```
+
+`FRDS_LIT_N` and `FRDS_LIT_SKIP` pick which papers, in name order;
+`SHOW_PERIODS` also prints the periods a wrongly dated paper offers, with
+their scores.
 
 ## Licence keys
 

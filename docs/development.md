@@ -23,9 +23,10 @@ python -X utf8 e2e/language_test.py src-tauri/target/debug/frds.exe <scratch-fol
 python -X utf8 e2e/session_test.py src-tauri/target/debug/frds.exe <scratch-folder>
 python -X utf8 e2e/compare_test.py src-tauri/target/debug/frds.exe <scratch-folder>
 python -X utf8 e2e/git_test.py src-tauri/target/debug/frds.exe <scratch-folder>
+python -X utf8 e2e/literature_test.py src-tauri/target/debug/frds.exe <scratch-folder>
 ```
 
-`shell_test.py` builds the demo project the others use, so it runs first. `compare_test.py` makes its own made-up files and drives frds Pro's Compare with a test licence key. `git_test.py` makes a repository with the `git` program (and is skipped without one) and checks the side bar's badges, the viewer's marks, the lineage graph's and Compare's history, versions and changes since a tag, and that nothing under `.git` changes. The Rust tests of `src-tauri/src/git.rs` also need the `git` program to make their repositories, and skip themselves without it.
+`shell_test.py` builds the demo project the others use, so it runs first. `compare_test.py` makes its own made-up files and drives frds Pro's Compare with a test licence key. `literature_test.py` writes three small PDFs of its own and drives frds Pro's Literature with a test licence key (PDFium must have been fetched; see below). `git_test.py` makes a repository with the `git` program (and is skipped without one) and checks the side bar's badges, the viewer's marks, the lineage graph's and Compare's history, versions and changes since a tag, and that nothing under `.git` changes. The Rust tests of `src-tauri/src/git.rs` also need the `git` program to make their repositories, and skip themselves without it.
 
 Compare is also checked over folders of real files, read only, by an ignored test that reports counts and timings (see [pro/README.md](../pro/README.md#tests-1)):
 
@@ -50,12 +51,15 @@ cargo test
 cargo test --release -- --ignored --nocapture   # timing on multi-million-row files
 ```
 
-frds Pro's Data check engine has tests of its own, and a bench that checks any file, and Compare's engine has tests of its own too; see [pro/README.md](../pro/README.md):
+frds Pro's Data check engine has tests of its own, and a bench that checks any file, and Compare's and Literature's engines have tests of their own too; see [pro/README.md](../pro/README.md). Literature reads PDFs with PDFium, which is not checked in: `node scripts/fetch-pdfium.mjs` fetches a pinned build, checks its SHA-256 and puts it in `src-tauri/pdfium/` (`npm run tauri dev` and `build` run it first), and the tests that need it skip themselves without it:
 
 ```bash
+node scripts/fetch-pdfium.mjs
 cd pro/engine
 cargo test --release
 cd ../compare
+cargo test
+cd ../literature
 cargo test
 ```
 
@@ -63,7 +67,7 @@ cargo test
 
 Two workflows in `.github/workflows/`:
 
-- `ci.yml` runs on each push to `main` and each pull request that changes the app (changes to Markdown, `docs/`, `website/` and `e2e/` alone do not run it). One Linux job runs `i18n-check.mjs`, the plugin build, `highlight-check.mjs` and the build of the window (which type checks). Then Windows, macOS and Linux run `cargo test`, the Data check engine's tests (`cargo test --release` in `pro/engine`), Compare's (`cargo test` in `pro/compare`) and `cargo clippy --all-targets --profile test -- -D warnings` on that build. Clippy uses the test profile so the bundled DuckDB, the slowest part, is compiled once. Only `main` saves the Rust cache; pull requests start from it. With a cold cache a run takes about 25 minutes on Windows; with a warm one, Cargo recompiles only frds itself.
+- `ci.yml` runs on each push to `main` and each pull request that changes the app (changes to Markdown, `docs/`, `website/` and `e2e/` alone do not run it). One Linux job runs `i18n-check.mjs`, the plugin build, `highlight-check.mjs` and the build of the window (which type checks). Then Windows, macOS and Linux run `cargo test`, the Data check engine's tests (`cargo test --release` in `pro/engine`), Compare's (`cargo test` in `pro/compare`), Literature's (`cargo test` in `pro/literature`, after fetching PDFium) and `cargo clippy --all-targets --profile test -- -D warnings` on that build. Clippy uses the test profile so the bundled DuckDB, the slowest part, is compiled once. Only `main` saves the Rust cache; pull requests start from it. With a cold cache a run takes about 25 minutes on Windows; with a warm one, Cargo recompiles only frds itself.
 - `release.yml` runs when a `v*` tag is pushed, or by hand from the Actions tab. It builds the Windows installers (NSIS and MSI), macOS disk images for Apple silicon and Intel, and a Linux AppImage, .deb and .rpm (on Ubuntu 22.04, so they run on older distributions too), and uploads them to a draft release named after the tag (by hand: `v` and the version in `package.json`). Publish the draft to release it; the notes point to `CHANGELOG.md`.
 
 The installers are not signed, so the first time frds is opened:

@@ -101,6 +101,8 @@ def make_project(root):
         + [(12, True, "1. Introduction")]
         + body(["We build a model in which a firm saves cash because its future access to credit is uncertain.", "The model predicts that saving rises with the variance of credit supply shocks to the firm."]),
     )
+    # A scan: a page with no text on it.
+    pdf(os.path.join(root, "papers", "scanned.pdf"), "A Scanned Paper", "Old Author", [])
     os.makedirs(os.path.join(root, "data"), exist_ok=True)
     with open(os.path.join(root, "data", "crsp_msf.csv"), "w", encoding="utf-8") as f:
         f.write("permno,date,ret\n10001,2001-01-31,0.01\n10002,2001-01-31,-0.02\n")
@@ -154,7 +156,7 @@ def main(exe, scratch):
                 done = True
                 break
             app.wait("false", 0.5)
-        c("all three papers are read, the one in the folder inside it too", done and len(p["papers"]) == 3)
+        c("all four papers are read, the one in the folder inside it too", done and len(p["papers"]) == 4)
         by = {os.path.basename(x["path"]): x for x in p.get("papers", [])}
         cash = by.get("cash_holdings.pdf", {})
         used = {d["id"] for d in cash.get("databases", []) if d["use"] == "used"}
@@ -165,10 +167,11 @@ def main(exe, scratch):
         older = by.get("analyst_forecasts.pdf", {})
         c("the other paper uses I/B/E/S, 2001 to 2019", "ibes" in {d["id"] for d in older.get("databases", [])} and older.get("period") == [2001, 2019])
         c("the theory paper uses no database", not [d for d in by.get("theory.pdf", {}).get("databases", []) if d["use"] == "used"])
+        c("a PDF with no text is told to be a scan", by.get("scanned.pdf", {}).get("scanned") is True)
 
         # The page, from the toolbar.
         app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
-        c("Literature has a page of its own, listing the papers", app.wait(f"{PAGE}?.querySelectorAll('.lit-card').length === 3", 20))
+        c("Literature has a page of its own, listing the papers", app.wait(f"{PAGE}?.querySelectorAll('.lit-card').length === 4", 20))
         app.js(f"[...{PAGE}.querySelectorAll('.lit-card')].find(b => /Cash Holdings/.test(b.innerText)).click()")
         c("a paper's findings are shown with the sentences they come from", app.wait(f"/Data used/i.test({PAGE}?.querySelector('.lit-detail')?.innerText || '') && !!{PAGE}.querySelector('.lit-quote')", 20))
         txt = app.js(f"{PAGE}.querySelector('.lit-detail').innerText")
@@ -190,7 +193,7 @@ def main(exe, scratch):
 
         # The grid.
         app.js(f"[...{PAGE}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Grid').click()")
-        c("the grid shows papers by databases", app.wait(f"{PAGE}?.querySelectorAll('.lit-grid tbody tr').length === 4 && {PAGE}.querySelectorAll('.lit-grid th.db').length >= 2", 10))
+        c("the grid shows papers by databases", app.wait(f"{PAGE}?.querySelectorAll('.lit-grid tbody tr').length === 5 && {PAGE}.querySelectorAll('.lit-grid th.db').length >= 2", 10))
         if shots:
             app.screenshot(os.path.join(shots, "literature-grid.png"))
         app.js(f"[...{PAGE}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Papers').click()")
@@ -213,9 +216,28 @@ def main(exe, scratch):
         c("a dataset has a Literature tab", app.wait(f"!!{tab}", 20))
         app.js(f"{tab}.click()")
         panel = "document.querySelector('.tab-body:not([hidden]) .lit-panel')"
-        c("which says it comes from CRSP and two papers use it", app.wait(f"/CRSP/.test({panel}?.innerText || '') && /2 of 3 papers/i.test({panel}?.innerText || '')", 20))
+        c("which says it comes from CRSP and two papers use it", app.wait(f"/CRSP/.test({panel}?.innerText || '') && /2 of 4 papers/i.test({panel}?.innerText || '')", 20))
         if shots:
             app.screenshot(os.path.join(shots, "literature-dataset.png"))
+
+        # A paper changed is read again.
+        pdf(
+            os.path.join(root, "papers", "cash_holdings.pdf"),
+            "Cash Holdings and Credit Supply",
+            "Jane Smith; Wei Zhang",
+            [(16, True, "Cash Holdings and Credit Supply"), (12, True, "1. Introduction")]
+            + body(["Firms hold cash to insure against shocks to the supply of credit from their banks."])
+            + [(12, True, "2. Data")]
+            + body(["We obtain stock returns from CRSP.", "Our sample period is from 1995 to 2018 and includes 30,100 firm-year observations."]),
+        )
+        again = False
+        for _ in range(60):
+            cash = next((x for x in papers(app).get("papers", []) if x["path"].endswith("cash_holdings.pdf")), {})
+            if cash.get("period") == [1995, 2018]:
+                again = True
+                break
+            app.wait("false", 0.5)
+        c("a PDF changed on disk is read again", again)
 
         # Taken off: the papers go.
         # As the window names it (the scratch folder may be given by its short name).
