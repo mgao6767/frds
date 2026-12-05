@@ -126,6 +126,7 @@ Heavy work belongs in a web worker (see Viewers): read the columns in the panel,
 | id | What it does |
 | --- | --- |
 | `frds.pdf` | PDF pages with zoom, page navigation and find (pdf.js) |
+| `frds.docx` | Word documents (.docx) laid out in pages, with headers, footers, footnotes, tables and pictures, zoom, find and tracked changes at will; nothing runs and nothing is fetched (docx-preview) |
 | `frds.highlight` | Colours Stata, SAS, Python, R, SQL, Julia, MATLAB, LaTeX, shell and PowerShell, with highlight.js |
 | `frds.markdown` | Shows Markdown, Quarto and R Markdown formatted, with maths typeset (KaTeX); code chunks are shown, not run |
 | `frds.notebook` | Jupyter notebooks: cells, saved text, tables and images; nothing is run |

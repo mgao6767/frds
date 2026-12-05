@@ -17,6 +17,20 @@ import websocket  # pip install websocket-client
 PORT = 9333
 
 
+def port_free(seconds=15):
+    """Wait for the browser of an app just closed to let go of the debugging port.
+
+    It outlives the app by a second or so; an app started meanwhile cannot
+    open the port, and the next check would find the old browser's page."""
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{PORT}/json", timeout=1)
+        except Exception:
+            return
+        time.sleep(0.2)
+
+
 class App:
     def __init__(self, exe, args=(), data_dir=None, env=None):
         e = dict(os.environ)
@@ -32,8 +46,15 @@ class App:
                 with open(settings, "w", encoding="utf-8") as f:
                     json.dump({"language": "en"}, f)
         e.update(env or {})
+        port_free()
         self.proc = subprocess.Popen([exe, *args], env=e)
-        self.ws = websocket.create_connection(self._target(), suppress_origin=True)
+        try:
+            self.ws = websocket.create_connection(self._target(), suppress_origin=True)
+        except Exception:
+            # Left running, the app would hold the debugging port for the next one.
+            self.proc.kill()
+            self.proc.wait()
+            raise
         self._id = 0
         # DevTools events received while waiting for replies, oldest first.
         self.events = []
@@ -41,7 +62,10 @@ class App:
         self.passes = 0
 
     def _target(self):
-        for _ in range(60):
+        # A new browser profile (a fresh data folder) can take a while to set up.
+        for _ in range(120):
+            if self.proc.poll() is not None:
+                raise RuntimeError(f"frds exited with code {self.proc.returncode} before showing a page")
             try:
                 pages = json.load(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/json"))
                 for p in pages:
@@ -58,6 +82,7 @@ class App:
         finally:
             self.proc.kill()
             self.proc.wait()
+            port_free()
 
     def cdp(self, method, params=None):
         self._id += 1

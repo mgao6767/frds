@@ -107,7 +107,7 @@ export const settings = {
 
   "settings.about": "About",
   "settings.thirdParty":
-    "Built with open-source software: Tauri (MIT or Apache 2.0), DuckDB (MIT), SQLite (public domain), tree-sitter and its grammars (MIT), Apache Arrow (Apache 2.0), calamine (MIT), pdf.js (Apache 2.0), highlight.js (BSD 3-Clause), marked (MIT), DOMPurify (Apache 2.0), KaTeX (MIT), Mermaid (MIT), React (MIT), Glide Data Grid (MIT), React Flow (MIT) and Material Icon Theme icons (MIT).",
+    "Built with open-source software: Tauri (MIT or Apache 2.0), DuckDB (MIT), SQLite (public domain), tree-sitter and its grammars (MIT), Apache Arrow (Apache 2.0), calamine (MIT), pdf.js (Apache 2.0), docx-preview (Apache 2.0), JSZip (MIT), highlight.js (BSD 3-Clause), marked (MIT), DOMPurify (Apache 2.0), KaTeX (MIT), Mermaid (MIT), React (MIT), Glide Data Grid (MIT), React Flow (MIT) and Material Icon Theme icons (MIT).",
 
   // Path variables
   "settings.pathVarPick": (name: string) => `What folder does ${name} stand for?`,

@@ -1,0 +1,13 @@
+{
+  "id": "frds.docx",
+  "name": "Word viewer",
+  "version": "1.0.0",
+  "description": "Shows Word documents (.docx) as Word lays them out: pages, headers and footers, footnotes, tables and pictures, with zoom, find and tracked changes at will. Nothing in the document runs and nothing is fetched from the internet. Built on docx-preview (Apache 2.0) and JSZip (MIT).",
+  "main": "index.js",
+  "minAppVersion": "3.0.0",
+  "contributes": { "viewers": ["docx", "docm", "dotx"] },
+  "assets": [
+    ["node_modules/docx-preview/LICENSE", "LICENSE-docx-preview.txt"],
+    ["node_modules/jszip/LICENSE.markdown", "LICENSE-jszip.md"]
+  ]
+}

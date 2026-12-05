@@ -25,6 +25,45 @@ from shell_test import CTRL, active_tab, invoke, invoke_error, menu, root_title,
 BODY = ".pane.focused .tab-body:not([hidden]), .pane:only-child .tab-body:not([hidden])"
 
 
+def word_document(path):
+    """A Word document: a heading, a link, a table, a footnote, and a picture on the internet (never fetched)."""
+    import zipfile
+    ns = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+          'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"')
+    rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    body = (
+        '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Cash holdings over the cycle</w:t></w:r></w:p>'
+        '<w:p><w:r><w:t xml:space="preserve">We study how firms hold cash, </w:t></w:r>'
+        '<w:hyperlink r:id="rLink"><w:r><w:t>see the data</w:t></w:r></w:hyperlink>'
+        '<w:r><w:footnoteReference w:id="1"/></w:r></w:p>'
+        '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid>'
+        '<w:tr><w:tc><w:p><w:r><w:t>beta</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>0.42</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
+        '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>'
+    )
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("[Content_Types].xml",
+                   '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                   '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                   '<Default Extension="xml" ContentType="application/xml"/>'
+                   '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+                   '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'
+                   '<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/></Types>')
+        z.writestr("_rels/.rels",
+                   f'<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                   f'<Relationship Id="rId1" Type="{rel}/officeDocument" Target="word/document.xml"/></Relationships>')
+        z.writestr("word/_rels/document.xml.rels",
+                   f'<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                   f'<Relationship Id="rStyles" Type="{rel}/styles" Target="styles.xml"/>'
+                   f'<Relationship Id="rNotes" Type="{rel}/footnotes" Target="footnotes.xml"/>'
+                   f'<Relationship Id="rLink" Type="{rel}/hyperlink" Target="https://example.invalid/data" TargetMode="External"/></Relationships>')
+        z.writestr("word/document.xml", f'<?xml version="1.0"?><w:document {ns}><w:body>{body}</w:body></w:document>')
+        z.writestr("word/styles.xml",
+                   f'<?xml version="1.0"?><w:styles {ns}><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/>'
+                   '<w:rPr><w:b/><w:sz w:val="32"/></w:rPr></w:style></w:styles>')
+        z.writestr("word/footnotes.xml",
+                   f'<?xml version="1.0"?><w:footnotes {ns}><w:footnote w:id="1"><w:p><w:r><w:t>Compustat annual, 1980 to 2023.</w:t></w:r></w:p></w:footnote></w:footnotes>')
+
+
 def context(app, selector_js):
     """Right-click an element; return the labels of the menu that opens."""
     app.js(f"""(() => {{ const el = {selector_js}; const r = el.getBoundingClientRect();
@@ -96,6 +135,9 @@ def main(exe, scratch):
 <h1>Regression table</h1><table><tr><td>beta</td><td>0.42</td></tr></table>
 <script>window.__pwned = 1</script><img src="x" onerror="window.__pwned = 2">
 <a href="https://example.invalid/">vendor</a></body></html>""")
+    word_document(os.path.join(shared, "draft.docx"))
+    with open(os.path.join(shared, "notes.docx"), "w", encoding="utf-8") as f:
+        f.write("not a Word document")
     with open(os.path.join(shared, "report.qmd"), "w", encoding="utf-8") as f:
         f.write('---\ntitle: "Leverage report"\nauthor:\n  - name: A. Author\ndate: 2026-01-01\n---\n\n## Data\n\n'
                 '::: {.callout-note}\nRead from `raw/crsp_msf.csv`.\n:::\n\n```{python}\n#| echo: false\nimport pandas as pd\n```\n')
@@ -632,6 +674,27 @@ def run(app, demo, shared):
     c("its links do not navigate the app", app.js("location.href") == href)
     app.js("document.querySelector('.tab-body:not([hidden]) .fx-html-bar button').click()")
     c("its source can be shown", app.wait("!document.querySelector('.tab-body:not([hidden]) .fx-html-source').hidden"))
+
+    # Word, laid out in pages, with nothing fetched and links going nowhere.
+    tree_click(app, "draft.docx", double=True)
+    doc = "document.querySelector('.tab-body:not([hidden]) .fx-docx-page > div')?.shadowRoot"
+    c("a Word document is shown in pages", app.wait(f"!!{doc}?.querySelector('section.docx')", 20))
+    c("with its heading, table and footnote", app.js(
+        f"(() => {{ const t = {doc}.textContent; return t.includes('Cash holdings over the cycle') && !!{doc}.querySelector('table')"
+        " && t.includes('0.42') && t.includes('Compustat annual, 1980 to 2023.'); })()"))
+    href = app.js("location.href")
+    app.js(f"{doc}.querySelector('a').click()")
+    time.sleep(0.5)
+    c("its links do not navigate the app", app.js("location.href") == href)
+    c("the page fits the pane", app.js(
+        f"{doc}.querySelector('section.docx').getBoundingClientRect().width <= document.querySelector('.tab-body:not([hidden]) .fx-docx-page').clientWidth"))
+    before = app.js("document.querySelector('.tab-body:not([hidden]) .fx-docx-zoom').innerText")
+    app.js("[...document.querySelectorAll('.tab-body:not([hidden]) .fx-docx-bar button')].find(b => b.innerText === '+').click()")
+    c("it can be zoomed", app.wait(f"document.querySelector('.tab-body:not([hidden]) .fx-docx-zoom').innerText !== {json.dumps(before)}", 5))
+    tree_click(app, "notes.docx", double=True)
+    c("a file that is not a Word document says so", app.wait(
+        "/could not be read as a Word document/.test(document.querySelector('.tab-body:not([hidden]) .fx-docx-page')?.shadowRoot?.textContent"
+        " ?? document.querySelector('.tab-body:not([hidden]) .fx-docx-page > div')?.shadowRoot?.textContent ?? '')", 20))
 
     # Path variables: $base is unknown; frds suggests a value from the files that exist.
     menu(app, "path-variables")
