@@ -452,6 +452,13 @@
     span { color: var(--muted); font-size: 0.98rem; }
   }
   .pro-grid-shot { background: var(--paper-deep); }
+  .credits {
+    padding-block: 2.5rem; border-block-start: 1px solid var(--rule); font-size: 0.95rem; color: var(--ink-soft);
+    summary { cursor: pointer; font-weight: 650; color: var(--ink); }
+    p { margin-block: 1rem; max-inline-size: 52rem; }
+    ol { padding-inline-start: 1.4rem; display: grid; gap: 0.35rem; max-inline-size: 60rem; }
+    a { overflow-wrap: anywhere; }
+  }
 
   /* Download and Python pages */
   .page-hero {

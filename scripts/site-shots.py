@@ -94,10 +94,9 @@ def run(exe, demo, data, public, key, theme):
         app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
         page = f"{BODY}.querySelector('.lit')"
         app.wait(f"{page}?.querySelectorAll('.lit-card').length > 5", 30)
-        app.js(f"[...{page}.querySelectorAll('.lit-card')].find(b => /Momentum Crashes/.test(b.innerText)).click()")
+        app.js(f"[...{page}.querySelectorAll('.lit-card')].find(b => /Responding to Activist Short Sellers/.test(b.innerText)).click()")
         app.wait(f"!!{page}.querySelector('.lit-pdf .frds-pdf .textLayer') && !!{page}.querySelector('.lit-quote')", 30)
-        app.js(f"{page}.querySelector('.lit-quote .lit-link').click()")
-        app.wait(f"!!{page}.querySelector('.lit-pdf .textLayer .highlight')", 15)
+        # The paper as it opens, before a finding's page link is followed (that fills the viewer's find box).
         shoot(app, "pro-literature", theme)
         app.js(f"[...{page}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Grid').click()")
         app.wait(f"!!{page}.querySelector('.lit-grid')", 10)
