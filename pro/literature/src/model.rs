@@ -74,14 +74,14 @@ pub fn excerpts(p: &Paper) -> Excerpts {
     let front = cap(&front, FRONT_CHARS);
     let data = upto(p.sentences.iter().filter(|s| s.region == main), SHORT_DATA_WORDS);
     let room = SHORT_CHARS.saturating_sub(front.chars().count() + named.chars().count());
-    let short = format!("## Front (first sentences)\n{front}\n## {main:?} (up to 2,500 words)\n{}\n## Sentences naming a known database\n{named}", cap(&data, room));
+    let short = format!("## Front (first sentences)\n{front}\n## {main:?} (up to 2,500 words)\n{}\n## Sentences naming a known database (outside the references)\n{named}", cap(&data, room));
 
     let opening = upto(p.sentences.iter().take_while(|s| s.region != Region::Data && s.region != Region::References), OPENING_WORDS);
     let data = if p.data_found { upto(p.sentences.iter().filter(|s| s.region == Region::Data), DATA_WORDS) } else { String::new() };
     let data = cap(&data, 16_000);
     let room = LONG_CHARS.saturating_sub(data.chars().count() + named.chars().count() + 200);
     let long = format!(
-        "## Opening (title, abstract, introduction; up to 5,000 words)\n{}\n## Data (up to 3,000 words)\n{data}\n## Sentences naming a known database\n{named}",
+        "## Opening (title, abstract, introduction; up to 5,000 words)\n{}\n## Data (up to 3,000 words)\n{data}\n## Sentences naming a known database (outside the references)\n{named}",
         cap(&opening, room)
     );
     Excerpts { short, long }
@@ -113,7 +113,7 @@ year of the paper's main (final) sample, with a quote, or null if the excerpt st
 fn period_schema() -> Value {
     json!({ "anyOf": [
         { "type": "null" },
-        { "type": "object", "properties": { "from": { "type": "integer" }, "to": { "type": "integer" }, "quote": { "type": "string" } }, "required": ["from", "to", "quote"] }
+        { "type": "object", "properties": { "from": { "type": "integer" }, "to": { "type": "integer" }, "quote": { "type": "string", "maxLength": 400 } }, "required": ["from", "to", "quote"] }
     ]})
 }
 
@@ -127,7 +127,7 @@ pub fn check_question(ex: &Excerpts, named: &[(String, String, bool)]) -> Questi
             "type": "object",
             "properties": {
                 "databases": { "type": "array", "items": { "type": "object",
-                    "properties": { "id": { "type": "string" }, "use": { "enum": ["used", "mentioned"] }, "quote": { "type": "string" } },
+                    "properties": { "id": { "type": "string" }, "use": { "enum": ["used", "mentioned"] }, "quote": { "type": "string", "maxLength": 400 } },
                     "required": ["id", "use", "quote"] } },
                 "period": period_schema()
             },
@@ -146,7 +146,7 @@ pub fn period_question(ex: &Excerpts, named: &[(String, String, bool)]) -> Quest
             "type": "object",
             "properties": {
                 "databases": { "type": "array", "items": { "type": "object",
-                    "properties": { "id": { "type": "string" }, "quote": { "type": "string" } }, "required": ["id", "quote"] } },
+                    "properties": { "id": { "type": "string" }, "quote": { "type": "string", "maxLength": 400 } }, "required": ["id", "quote"] } },
                 "period": period_schema()
             },
             "required": ["databases", "period"]
@@ -155,8 +155,13 @@ pub fn period_question(ex: &Excerpts, named: &[(String, String, bool)]) -> Quest
 }
 
 /// The databases a paper names, with the rules' verdicts, for [`check_question`].
+/// Listed in the catalogue's order, as the bake-off asked (a small model is sensitive to it).
 pub fn named(f: &Findings) -> Vec<(String, String, bool)> {
-    f.databases.iter().map(|d| (d.id.clone(), d.name.clone(), d.use_ == Use::Used)).collect()
+    databases()
+        .iter()
+        .filter_map(|c| f.databases.iter().find(|d| d.id == c.id))
+        .map(|d| (d.id.clone(), d.name.clone(), d.use_ == Use::Used))
+        .collect()
 }
 
 /// Lower case, anything not a letter or digit a space, spaces run together.
@@ -397,6 +402,11 @@ mod tests {
         assert_eq!(c.schema["properties"]["databases"]["items"]["properties"]["use"]["enum"][1], "mentioned");
         let p = period_question(&ex, &named(&f));
         assert!(p.user.contains(&ex.long));
+        // A local model's grammar follows the schema's order: the years before the quote, the verdict before its
+        // quote, or a long quote can use up the answer before the rest is given.
+        let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        assert_eq!(keys(&p.schema["properties"]["period"]["anyOf"][1]["properties"]), ["from", "to", "quote"]);
+        assert_eq!(keys(&c.schema["properties"]["databases"]["items"]["properties"]), ["id", "use", "quote"]);
     }
 
     #[test]

@@ -167,6 +167,13 @@ pub fn check_one(pdfium: &pdfium_render::prelude::Pdfium, provider: &dyn crate::
     let named = m::named(rules);
     let check = if named.is_empty() { None } else { Some(provider.ask(&m::check_question(&ex, &named), 1500)?) };
     let period = provider.ask(&m::period_question(&ex, &named), 1500)?;
+    #[cfg(test)]
+    if std::env::var("FRDS_LIT_SHOW_ANSWERS").is_ok_and(|v| path.to_string_lossy().contains(&v)) {
+        eprintln!("named: {named:?}\ncheck: {check:?}\nperiod: {period}");
+        if let Ok(to) = std::env::var("FRDS_LIT_SHOW_EXCERPT") {
+            let _ = std::fs::write(to, &ex.short);
+        }
+    }
     let mut f = rules.clone();
     m::apply(&mut f, &ex, check.as_deref(), Some(&period), &provider.id());
     Ok(f)
@@ -764,6 +771,71 @@ mod tests {
         assert!(r.model_error.lock().unwrap().is_some());
         assert!(papers.iter().all(|p| kept.checked(p, "m").is_none()));
         assert_eq!(r.served(&papers[0], Some(some_findings())).unwrap().databases[0].use_, Use::Used);
+    }
+
+    /// Literature with a model, measured through the app's own path: the rules, then `check_one` with llama.cpp's
+    /// server on a model file, scored against labels like the engine's audit (file, databases used, from, to).
+    /// `FRDS_LIT_AUDIT=<folder of PDFs>`, `FRDS_LIT_LABELS=<labels.tsv>`, `FRDS_LIT_MODEL=<gguf>`,
+    /// `FRDS_LIT_RUNTIME=<llama-server>`. Read only; prints scores and seconds a paper only.
+    #[test]
+    #[ignore]
+    fn audit_with_model() {
+        let (Some(dir), Some(labels), Some(model), Some(runtime)) =
+            (std::env::var_os("FRDS_LIT_AUDIT"), std::env::var_os("FRDS_LIT_LABELS"), std::env::var_os("FRDS_LIT_MODEL"), std::env::var_os("FRDS_LIT_RUNTIME"))
+        else {
+            return;
+        };
+        let pdfium = shared_pdfium(None).expect("PDFium");
+        let provider = crate::model::Local::new(Path::new(&runtime), Path::new(&model));
+        let mut truth = std::collections::HashMap::new();
+        for l in std::fs::read_to_string(labels).unwrap().lines().skip(1).filter(|l| !l.trim().is_empty()) {
+            let f: Vec<&str> = l.split('\t').collect();
+            let dbs: HashSet<String> = f.get(1).unwrap_or(&"").split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
+            let per = f.get(2).and_then(|a| a.trim().parse::<i32>().ok()).zip(f.get(3).and_then(|b| b.trim().parse::<i32>().ok()));
+            truth.insert(f[0].trim().to_string(), (dbs, per));
+        }
+        let (mut tp, mut fp, mut fneg, mut periods, mut right, mut failed) = (0, 0, 0, 0, 0, 0);
+        let mut times = Vec::new();
+        for e in walkdir::WalkDir::new(dir).into_iter().flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            let Some((want, wper)) = truth.get(&name) else { continue };
+            if crate::cloud::is_online_only(e.path()) {
+                continue;
+            }
+            let Some(rules) = read_one(pdfium, e.path()).analysis.and_then(|a| a.findings) else { continue };
+            let t = std::time::Instant::now();
+            let f = match check_one(pdfium, &provider, e.path(), &rules) {
+                Ok(f) => f,
+                Err(_) => {
+                    failed += 1;
+                    rules
+                }
+            };
+            times.push(t.elapsed().as_secs_f64());
+            let got: HashSet<String> = f.databases.iter().filter(|d| d.use_ == Use::Used).map(|d| d.id.clone()).collect();
+            if let Ok(out) = std::env::var("FRDS_LIT_MODEL_OUT") {
+                use std::io::Write;
+                let mut g: Vec<&String> = got.iter().collect();
+                g.sort();
+                let line = serde_json::json!({ "paper": name, "used": g, "period": f.period.as_ref().map(|p| [p.from, p.to]) });
+                let _ = writeln!(std::fs::OpenOptions::new().create(true).append(true).open(out).unwrap(), "{line}");
+            }
+            tp += got.intersection(want).count();
+            fp += got.difference(want).count();
+            fneg += want.difference(&got).count();
+            if let Some(w) = wper {
+                periods += 1;
+                right += usize::from(f.period.as_ref().map(|p| (p.from, p.to)) == Some(*w));
+            }
+        }
+        times.sort_by(f64::total_cmp);
+        println!(
+            "{} papers: databases used precision {:.2}, recall {:.2} ({tp} right, {fp} extra, {fneg} missed); period right in {right} of {periods}; {failed} failed; seconds a paper: median {:.1}",
+            times.len(),
+            tp as f64 / (tp + fp).max(1) as f64,
+            tp as f64 / (tp + fneg).max(1) as f64,
+            times.get(times.len() / 2).unwrap_or(&0.0)
+        );
     }
 
     /// A real PDF read and kept, when PDFium has been fetched (`node scripts/fetch-pdfium.mjs`).
