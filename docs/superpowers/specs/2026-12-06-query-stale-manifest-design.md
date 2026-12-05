@@ -17,7 +17,7 @@ Three features from a user's review of frds (2026-12-06). All three are in frds 
 - Each source that names such a file is loaded through the engine, exactly as the viewer opens it (`Engine::open`, then `whole`, which loads a large file into a temporary DuckDB file).
 - The source is then replaced in the query by that table. The replacement edits DuckDB's own syntax tree (`json_serialize_sql`, then `json_deserialize_sql`), so it never edits text and quoting can't fool it.
 - A glob over such files (`'raw/*.dta'`) is refused with a clear message, because globs mix formats and sizes.
-- The loaded table stays cached like an opened file, so the next query is fast. Closing the project frees it, as now.
+- A file loaded for a query is closed when the query has run, so a query leaves nothing in memory; a file already open in a tab stays open.
 
 **Not done.** Arguments such as `read_stata(...)`, and globs over such files.
 

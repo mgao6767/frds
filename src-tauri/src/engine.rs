@@ -807,25 +807,49 @@ impl Engine {
                 loads.push((name.clone(), files[0].clone()));
             }
         }
-        let mut map = std::collections::HashMap::new();
-        for (name, file) in &loads {
-            self.open(file)?;
-            map.insert(name.clone(), self.whole(file, |relation, _| Ok(relation.to_string()))?);
+        // Files loaded for this query alone are let go once it has run, so a
+        // query leaves nothing in memory; one already open in a tab stays.
+        let mut ours: Vec<PathBuf> = Vec::new();
+        let result = self.query_loaded(&conn, &sql, &sources, &search, &loads, &mut ours);
+        for f in &ours {
+            let _ = self.close(f);
         }
-        let swap = |sql: &str| if map.is_empty() { Ok(sql.to_string()) } else { replace_sources(&conn, sql, &map) };
+        result
+    }
+
+    fn query_loaded(
+        &self,
+        conn: &Connection,
+        sql: &str,
+        sources: &[String],
+        search: &[String],
+        loads: &[(String, PathBuf)],
+        ours: &mut Vec<PathBuf>,
+    ) -> Result<DatasetInfo> {
+        let mut map = std::collections::HashMap::new();
+        for (name, file) in loads {
+            // The name a tab opens it by, so a file open in one is found.
+            let file = std::fs::canonicalize(file).map(crate::files::strip_verbatim).unwrap_or_else(|_| file.clone());
+            if !self.opened.lock().unwrap().contains_key(&file) {
+                ours.push(file.clone());
+            }
+            self.open(&file)?;
+            map.insert(name.clone(), self.whole(&file, |relation, _| Ok(relation.to_string()))?);
+        }
+        let swap = |sql: &str| if map.is_empty() { Ok(sql.to_string()) } else { replace_sources(conn, sql, &map) };
         conn.execute_batch(&format!("SET file_search_path = {}", literal(&search.join(","))))?;
-        match self.store_result(&conn, &swap(&sql)?, Format::Query) {
+        match self.store_result(conn, &swap(sql)?, Format::Query) {
             // A CSV column changed type after the rows DuckDB sampled: read
             // the CSV files again, guessing types from all their rows. The
             // rewritten query must read exactly the files already allowed;
             // it is rewritten as written, before other formats' files are
             // swapped for their tables, which quotes names DuckDB's way.
             Err(e) if is_csv_conversion_error(&e) => {
-                let again = protect_csv_scans(&sql);
-                if query_sources(&conn, &again).ok().as_ref() != Some(&sources) {
+                let again = protect_csv_scans(sql);
+                if query_sources(conn, &again).ok().as_deref() != Some(sources) {
                     return Err(e);
                 }
-                self.store_result(&conn, &swap(&again)?, Format::Query)
+                self.store_result(conn, &swap(&again)?, Format::Query)
             }
             other => other,
         }
@@ -1958,6 +1982,26 @@ mod tests {
         assert!(e.query(dir.path(), &[], &write).is_err());
         assert!(e.query(dir.path(), &[], "-- only a comment").is_err());
         assert!(!out.exists());
+    }
+
+    #[test]
+    fn a_query_leaves_nothing_loaded_but_what_was_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        std::fs::copy(crate::meta::tests::fixture("funda_v118.dta"), dir.path().join("funda.dta")).unwrap();
+        std::fs::copy(crate::meta::tests::fixture("funda.sas7bdat"), dir.path().join("funda.sas7bdat")).unwrap();
+        assert!(count(&e, dir.path(), "SELECT count(*) FROM 'funda.dta'") > 0);
+        assert!(e.opened.lock().unwrap().is_empty(), "the query's own file is let go");
+        // Open in a tab, by the name the tab uses: it stays open.
+        let tab = crate::files::strip_verbatim(std::fs::canonicalize(dir.path().join("funda.sas7bdat")).unwrap());
+        e.open(&tab).unwrap();
+        e.set_large_bytes(1);
+        assert!(count(&e, dir.path(), "SELECT (SELECT count(*) FROM 'funda.sas7bdat') + (SELECT count(*) FROM 'funda.dta')") > 0);
+        let open: Vec<PathBuf> = e.opened.lock().unwrap().keys().cloned().collect();
+        assert_eq!(open, [tab]);
+        // A large file loaded to disk for the query: its temporary database file goes too.
+        let files = |d: &Path| std::fs::read_dir(d).map(|r| r.filter_map(|x| x.ok()).filter(|x| x.path().extension().is_some_and(|e| e == "duckdb")).count()).unwrap_or(0);
+        assert_eq!(files(&e.spill), 0, "no temporary database left in {}", e.spill.display());
     }
 
     #[test]
