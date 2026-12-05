@@ -1,0 +1,377 @@
+//! frds Pro's Literature, stage 2: asking a language model the engine's
+//! questions (`frds_pro_literature::model`). A provider is either llama.cpp's
+//! server run on this computer on a model file the user chose, or a hosted
+//! model with the user's own key. Answers are JSON in the question's shape.
+//!
+//! The local server is started on first use, on 127.0.0.1 and a free port,
+//! and stopped after five idle minutes and when frds no longer needs it; it
+//! is never left running.
+
+use std::io::Read;
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use frds_pro_literature::model::Question;
+use serde_json::{json, Value};
+
+use crate::error::{Error, Result};
+
+/// Answers a question with the model's text (JSON in the question's shape, if it behaved).
+pub trait Provider: Send + Sync {
+    /// Which model this is, for keeping results: changing it reads papers again.
+    fn id(&self) -> String;
+    fn ask(&self, q: &Question, max_tokens: u32) -> Result<String>;
+}
+
+/// The context the local server is started with: the long excerpt fits (about 16,000 tokens at most) with room to answer.
+const CONTEXT: u32 = 20_480;
+const START_WAIT: Duration = Duration::from_secs(120);
+const IDLE: Duration = Duration::from_secs(300);
+const ANSWER_WAIT: Duration = Duration::from_secs(600);
+
+fn agent(timeout: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder().timeout_global(Some(timeout)).http_status_as_error(false).build().into()
+}
+
+/// What a provider's refusal means, in a line, never with the key.
+fn refused(status: u16, body: &str) -> Error {
+    let why = match status {
+        401 | 403 => "the provider refused the key".to_string(),
+        429 => "the provider says too many requests, or no credit left".to_string(),
+        _ => format!("the model answered {status}"),
+    };
+    // A provider's own message helps (a model name it does not know); keep it short.
+    let detail: String = body.chars().filter(|c| !c.is_control()).take(160).collect();
+    Error::Other(if detail.is_empty() { why } else { format!("{why}: {detail}") })
+}
+
+fn chat_body(q: &Question, max_tokens: u32, model: Option<&str>) -> Value {
+    let mut body = json!({
+        "messages": [{ "role": "system", "content": q.system }, { "role": "user", "content": q.user }],
+        "temperature": 0,
+        "max_tokens": max_tokens,
+        "response_format": { "type": "json_schema", "json_schema": { "name": "answer", "schema": q.schema } },
+        // Qwen3 thinks aloud first unless told not to; other templates ignore this.
+        "chat_template_kwargs": { "enable_thinking": false },
+    });
+    if let Some(m) = model {
+        body["model"] = json!(m);
+        body.as_object_mut().unwrap().remove("chat_template_kwargs");
+    }
+    body
+}
+
+fn chat_content(v: &Value) -> Result<String> {
+    v["choices"][0]["message"]["content"].as_str().map(str::to_string).ok_or_else(|| Error::Other("the model's answer had no text".into()))
+}
+
+fn post(agent: &ureq::Agent, url: &str, headers: &[(&str, &str)], body: &Value) -> Result<Value> {
+    let mut req = agent.post(url);
+    for (k, v) in headers {
+        req = req.header(*k, *v);
+    }
+    let mut res = req.send_json(body).map_err(|e| Error::Other(format!("the model could not be reached: {e}")))?;
+    let status = res.status().as_u16();
+    let text = res.body_mut().read_to_string().unwrap_or_default();
+    if status >= 400 {
+        return Err(refused(status, &text));
+    }
+    serde_json::from_str(&text).map_err(|_| Error::Other("the model's answer was not JSON".into()))
+}
+
+struct Running {
+    child: Child,
+    port: u16,
+}
+
+struct Inner {
+    runtime: PathBuf,
+    model: PathBuf,
+    running: Mutex<Option<Running>>,
+    last: Mutex<Instant>,
+    /// Where the server's own messages go (why it would not start).
+    log: PathBuf,
+}
+
+impl Inner {
+    fn stop(&self) {
+        if let Some(mut r) = self.running.lock().unwrap().take() {
+            let _ = r.child.kill();
+            let _ = r.child.wait();
+        }
+    }
+
+    /// Stop the server when it has not been asked anything for `idle`.
+    fn stop_if_idle(&self, idle: Duration) -> bool {
+        if self.last.lock().unwrap().elapsed() >= idle && self.running.lock().unwrap().is_some() {
+            self.stop();
+            return true;
+        }
+        false
+    }
+}
+
+/// llama.cpp's server, on this computer, on a model file the user chose.
+pub struct Local {
+    inner: Arc<Inner>,
+}
+
+impl Local {
+    pub fn new(runtime: &Path, model: &Path) -> Local {
+        let log = std::env::temp_dir().join(format!("frds-llama-{}.log", std::process::id()));
+        let inner = Arc::new(Inner { runtime: runtime.into(), model: model.into(), running: Mutex::new(None), last: Mutex::new(Instant::now()), log });
+        // Stops the server when idle; ends when the provider is dropped.
+        let weak = Arc::downgrade(&inner);
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(30));
+            match weak.upgrade() {
+                Some(i) => {
+                    i.stop_if_idle(IDLE);
+                }
+                None => break,
+            }
+        });
+        Local { inner }
+    }
+
+    fn port(&self) -> Result<u16> {
+        let mut running = self.inner.running.lock().unwrap();
+        if let Some(r) = running.as_mut() {
+            if matches!(r.child.try_wait(), Ok(None)) {
+                return Ok(r.port);
+            }
+            *running = None;
+        }
+        let port = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| Error::Other(e.to_string()))?.port();
+        let log = std::fs::File::create(&self.inner.log).map_err(|e| Error::Other(e.to_string()))?;
+        let mut cmd = Command::new(&self.inner.runtime);
+        cmd.arg("-m")
+            .arg(&self.inner.model)
+            .args(["-c", &CONTEXT.to_string(), "-ngl", "99", "--jinja", "--host", "127.0.0.1", "--port", &port.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(log);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // No console window.
+            cmd.creation_flags(0x0800_0000);
+        }
+        let mut child = cmd.spawn().map_err(|e| Error::Other(format!("the model's runtime could not start: {e}")))?;
+        let health = agent(Duration::from_secs(2));
+        let start = Instant::now();
+        loop {
+            if let Ok(Some(status)) = child.try_wait() {
+                return Err(Error::Other(format!("the model's runtime stopped ({status}): {}", self.last_log_line())));
+            }
+            if health.get(&format!("http://127.0.0.1:{port}/health")).call().is_ok_and(|r| r.status() == 200) {
+                break;
+            }
+            if start.elapsed() > START_WAIT {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(Error::Other(format!("the model did not load in {} s: {}", START_WAIT.as_secs(), self.last_log_line())));
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        *running = Some(Running { child, port });
+        Ok(port)
+    }
+
+    fn last_log_line(&self) -> String {
+        let mut s = String::new();
+        let _ = std::fs::File::open(&self.inner.log).and_then(|mut f| f.read_to_string(&mut s));
+        s.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").chars().take(200).collect()
+    }
+}
+
+impl Drop for Local {
+    fn drop(&mut self) {
+        self.inner.stop();
+    }
+}
+
+impl Provider for Local {
+    fn id(&self) -> String {
+        let size = std::fs::metadata(&self.inner.model).map(|m| m.len()).unwrap_or(0);
+        format!("local:{}:{size}", self.inner.model.file_name().unwrap_or_default().to_string_lossy())
+    }
+
+    fn ask(&self, q: &Question, max_tokens: u32) -> Result<String> {
+        let port = self.port()?;
+        *self.inner.last.lock().unwrap() = Instant::now();
+        let v = post(&agent(ANSWER_WAIT), &format!("http://127.0.0.1:{port}/v1/chat/completions"), &[], &chat_body(q, max_tokens, None))?;
+        *self.inner.last.lock().unwrap() = Instant::now();
+        chat_content(&v)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// Any OpenAI-compatible endpoint (OpenAI, OpenRouter, a server of one's own).
+    OpenAi,
+    Anthropic,
+}
+
+/// A hosted model with the user's own key.
+pub struct Hosted {
+    pub kind: Kind,
+    pub endpoint: String,
+    pub model: String,
+    pub key: String,
+}
+
+pub const ANTHROPIC_ENDPOINT: &str = "https://api.anthropic.com/v1";
+
+impl Provider for Hosted {
+    fn id(&self) -> String {
+        format!("{:?}:{}:{}", self.kind, self.endpoint, self.model).to_lowercase()
+    }
+
+    fn ask(&self, q: &Question, max_tokens: u32) -> Result<String> {
+        let a = agent(ANSWER_WAIT);
+        let base = self.endpoint.trim_end_matches('/');
+        match self.kind {
+            Kind::OpenAi => {
+                let auth = format!("Bearer {}", self.key);
+                let v = post(&a, &format!("{base}/chat/completions"), &[("Authorization", &auth)], &chat_body(q, max_tokens, Some(&self.model)))?;
+                chat_content(&v)
+            }
+            Kind::Anthropic => {
+                // The answer's shape as a tool the model must call.
+                let body = json!({
+                    "model": self.model,
+                    "max_tokens": max_tokens,
+                    "temperature": 0,
+                    "system": q.system,
+                    "messages": [{ "role": "user", "content": q.user }],
+                    "tools": [{ "name": "answer", "description": "The answer, in this shape.", "input_schema": q.schema }],
+                    "tool_choice": { "type": "tool", "name": "answer" },
+                });
+                let v = post(&a, &format!("{base}/messages"), &[("x-api-key", &self.key), ("anthropic-version", "2023-06-01")], &body)?;
+                v["content"]
+                    .as_array()
+                    .and_then(|c| c.iter().find(|x| x["type"] == "tool_use"))
+                    .map(|x| x["input"].to_string())
+                    .ok_or_else(|| Error::Other("the model's answer had no text".into()))
+            }
+        }
+    }
+}
+
+/// The user's key for a hosted provider, kept in the system's keychain.
+pub mod keys {
+    use super::Kind;
+    use crate::error::{Error, Result};
+
+    fn entry(kind: Kind) -> Result<keyring::Entry> {
+        keyring::Entry::new("frds", &format!("literature-{kind:?}").to_lowercase()).map_err(|e| Error::Other(e.to_string()))
+    }
+
+    pub fn set(kind: Kind, key: &str) -> Result<()> {
+        entry(kind)?.set_password(key).map_err(|e| Error::Other(e.to_string()))
+    }
+
+    pub fn get(kind: Kind) -> Result<String> {
+        entry(kind)?.get_password().map_err(|_| Error::Other("no key is kept for this provider".into()))
+    }
+
+    pub fn remove(kind: Kind) {
+        if let Ok(e) = entry(kind) {
+            let _ = e.delete_credential();
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+
+    /// A server answering each connection with the next canned (status, body); it records each request's body.
+    pub(crate) fn fake(answers: Vec<(u16, String)>) -> (u16, Arc<Mutex<Vec<String>>>) {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let s = seen.clone();
+        std::thread::spawn(move || {
+            for (status, body) in answers {
+                let Ok((mut c, _)) = l.accept() else { return };
+                let mut r = BufReader::new(c.try_clone().unwrap());
+                let mut len = 0;
+                let mut head = String::new();
+                loop {
+                    let mut line = String::new();
+                    if r.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                    if let Some(v) = line.to_lowercase().strip_prefix("content-length:") {
+                        len = v.trim().parse().unwrap_or(0);
+                    }
+                    head.push_str(&line);
+                }
+                let mut b = vec![0; len];
+                let _ = r.read_exact(&mut b);
+                s.lock().unwrap().push(format!("{head}\n{}", String::from_utf8_lossy(&b)));
+                let _ = write!(c, "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        (port, seen)
+    }
+
+    fn q() -> Question {
+        Question { system: "sys".into(), user: "paper".into(), schema: json!({ "type": "object" }) }
+    }
+
+    #[test]
+    fn hosted_openai_sends_the_schema_and_reads_the_answer() {
+        let (port, seen) = fake(vec![(200, json!({ "choices": [{ "message": { "content": "{\"databases\":[]}" } }] }).to_string())]);
+        let h = Hosted { kind: Kind::OpenAi, endpoint: format!("http://127.0.0.1:{port}/v1"), model: "m1".into(), key: "sk-secret".into() };
+        assert_eq!(h.ask(&q(), 100).unwrap(), "{\"databases\":[]}");
+        let req = seen.lock().unwrap()[0].clone();
+        assert!(req.contains("POST /v1/chat/completions") && req.contains("json_schema") && req.replace(char::is_whitespace, "").contains("\"model\":\"m1\""), "{req}");
+        assert!(req.to_lowercase().contains("authorization: bearer sk-secret"));
+    }
+
+    #[test]
+    fn hosted_anthropic_answers_through_its_tool() {
+        let (port, seen) = fake(vec![(200, json!({ "content": [{ "type": "tool_use", "input": { "period": null } }] }).to_string())]);
+        let h = Hosted { kind: Kind::Anthropic, endpoint: format!("http://127.0.0.1:{port}/v1"), model: "claude".into(), key: "k".into() };
+        assert_eq!(h.ask(&q(), 100).unwrap(), "{\"period\":null}");
+        assert!(seen.lock().unwrap()[0].contains("\"tool_choice\""));
+    }
+
+    #[test]
+    fn a_refused_key_is_said_once_without_the_key() {
+        let (port, _) = fake(vec![(401, "{\"error\":\"invalid api key\"}".into())]);
+        let h = Hosted { kind: Kind::OpenAi, endpoint: format!("http://127.0.0.1:{port}/v1"), model: "m".into(), key: "sk-secret".into() };
+        let e = h.ask(&q(), 10).unwrap_err().to_string();
+        assert!(e.contains("refused the key") && !e.contains("sk-secret"), "{e}");
+    }
+
+    #[test]
+    fn a_runtime_that_cannot_start_says_so() {
+        let dir = std::env::temp_dir().join(format!("frds-model-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let l = Local::new(&dir.join("no-such-llama-server"), &dir.join("m.gguf"));
+        let e = l.ask(&q(), 10).unwrap_err().to_string();
+        assert!(e.contains("could not start"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_idle_server_is_stopped() {
+        let dir = std::env::temp_dir();
+        let l = Local::new(&dir.join("x"), &dir.join("m.gguf"));
+        // A long-running stand-in for the server.
+        let child = if cfg!(windows) { Command::new("ping").args(["-n", "60", "127.0.0.1"]).stdout(Stdio::null()).spawn() } else { Command::new("sleep").arg("60").spawn() }.unwrap();
+        *l.inner.running.lock().unwrap() = Some(Running { child, port: 1 });
+        assert!(!l.inner.stop_if_idle(Duration::from_secs(3600)));
+        assert!(l.inner.stop_if_idle(Duration::ZERO));
+        assert!(l.inner.running.lock().unwrap().is_none());
+    }
+}

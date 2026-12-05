@@ -21,6 +21,7 @@ mod library;
 mod licence;
 mod links;
 mod literature;
+mod model;
 mod meta;
 mod native_theme;
 mod papers;
