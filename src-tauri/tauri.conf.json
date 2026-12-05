@@ -4,9 +4,9 @@
   "version": "../package.json",
   "identifier": "io.frds.desktop",
   "build": {
-    "beforeDevCommand": "npm run build:plugins && npm run dev",
+    "beforeDevCommand": "npm run build:plugins && node scripts/fetch-pdfium.mjs && npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build:plugins && npm run build",
+    "beforeBuildCommand": "npm run build:plugins && node scripts/fetch-pdfium.mjs && npm run build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -100,7 +100,8 @@
       }
     ],
     "resources": [
-      "plugins/**/*"
+      "plugins/**/*",
+      "pdfium/*"
     ],
     "macOS": {
       "minimumSystemVersion": "11.0",

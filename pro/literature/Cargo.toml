@@ -1,0 +1,18 @@
+[package]
+name = "frds-pro-literature"
+version = "0.1.0"
+description = "frds Pro's Literature: what data the papers in a project use, read from their PDFs by rules"
+authors = ["Mingze Gao"]
+license-file = "../LICENSE"
+edition = "2021"
+rust-version = "1.89"
+publish = false
+
+[dependencies]
+pdfium-render = { version = "0.9", default-features = false, features = ["pdfium_latest", "thread_safe"] }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+
+[dev-dependencies]
+lopdf = { version = "0.47", default-features = false }

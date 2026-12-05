@@ -18,6 +18,8 @@ npm-debug.log*
 Thumbs.db
 *.swp
 src-tauri/plugins/
+src-tauri/pdfium/
+pro/literature/target/
 __pycache__/
 
 # The website, as built by scripts/build-site.mjs
