@@ -1815,9 +1815,20 @@ mod tests {
         assert_eq!(engine.open(&path).unwrap().row_count, 10);
         // DuckDB writes the new file beside the old and moves it over, which
         // Windows refuses while the statistics job is reading the old one.
+        // A virus scanner looking at the file just written can refuse it too,
+        // so the new file is copied over the old one until that is let go.
         engine.stats_jobs.idle();
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        write_fixture(dir.path(), "c.csv", 20);
+        let new = write_fixture(dir.path(), "c_new.csv", 20);
+        for tries in 1.. {
+            match std::fs::copy(&new, &path) {
+                Ok(_) => break,
+                Err(e) if tries < 50 => {
+                    eprintln!("retrying: {e}");
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                Err(e) => panic!("{e}"),
+            }
+        }
         assert_eq!(engine.open(&path).unwrap().row_count, 20);
     }
 

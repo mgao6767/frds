@@ -757,6 +757,10 @@ pub(crate) mod tests {
             f.git(&["config", "user.name", "Test"]);
             f.git(&["config", "user.email", "test@example.com"]);
             f.git(&["config", "core.autocrlf", "false"]);
+            // A commit can start git's upkeep in the background, which adds
+            // and removes files under .git while a test looks at them.
+            f.git(&["config", "maintenance.auto", "false"]);
+            f.git(&["config", "gc.auto", "0"]);
             Some(f)
         }
 

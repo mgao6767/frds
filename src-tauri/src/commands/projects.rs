@@ -131,7 +131,7 @@ pub(crate) struct LaunchTarget {
 /// Files the system hands to frds. Windows passes them on the command line;
 /// macOS sends them as events, also to a running frds.
 #[derive(Default)]
-pub(crate) struct Launches(std::sync::Mutex<std::collections::VecDeque<PathBuf>>);
+pub(crate) struct Launches(pub(crate) std::sync::Mutex<std::collections::VecDeque<PathBuf>>);
 
 /// A file opened from the Finder, else a folder or file passed on the
 /// command line (e.g. "Open with frds"): opens the project that contains it,
