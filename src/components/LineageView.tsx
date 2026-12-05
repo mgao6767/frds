@@ -233,7 +233,7 @@ function FocusPicker({ graph, onPick }: { graph: ProjectGraph; onPick: (f: Focus
 }
 
 export default function LineageView({ focus = null, focusNonce = 0, indexVersion, onOpen }: Props) {
-  const { show, scope } = useProject();
+  const { show, scope, openPage } = useProject();
   const git = useGitStatus();
   const theme = useTheme();
   const [graph, setGraph] = useState<ProjectGraph | null>(null);
@@ -549,6 +549,9 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
                   graph.edges.length,
                 )}
               </p>
+              <button className="link manifest-open" title={t("lineage.manifestHint")} onClick={() => openPage("manifest")}>
+                {t("lineage.manifest")}
+              </button>
             </PanelSection>
             <PanelSection id="lineage-broken" title={t("lineage.brokenLinks")} count={graph.broken.length}>
               {graph.broken.length === 0 && <div className="muted io-empty">{t("lineage.noneFound")}</div>}

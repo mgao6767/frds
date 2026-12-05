@@ -324,6 +324,8 @@ export interface ProjectGraph {
 }
 
 export const projectGraph = () => invoke<ProjectGraph>("project_graph");
+/** The project as a replication manifest, in Markdown. */
+export const replicationManifest = () => invoke<string>("replication_manifest");
 
 // --- Git, read only: what changed since the last commit --------------------------
 

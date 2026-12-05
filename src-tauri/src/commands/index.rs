@@ -74,3 +74,25 @@ pub(crate) async fn project_duplicates(state: AppState<'_>) -> Result<Duplicates
     let s = state.inner().clone();
     blocking(move || s.index.duplicates(&s.indexer.scope())).await
 }
+
+/// The project as a replication manifest, in Markdown. With a frds Pro
+/// licence, each dataset's source database is named where Literature's
+/// catalogue can tell it from the path and columns.
+#[tauri::command]
+pub(crate) async fn replication_manifest(state: AppState<'_>, plugins: tauri::State<'_, PluginState>) -> Result<String> {
+    let pro = crate::commands::data::licensed(&plugins).is_ok();
+    let s = state.inner().clone();
+    blocking(move || {
+        let source = move |path: &str, columns: &[String]| -> Option<String> {
+            if !pro {
+                return None;
+            }
+            frds_pro_literature::datasets::identify(path, columns).into_iter().next().map(|i| match i.table_name {
+                Some(t) => format!("{} ({t})", i.name),
+                None => i.name,
+            })
+        };
+        crate::manifest::render(&s.index, &s.indexer.scope(), &source)
+    })
+    .await
+}

@@ -22,6 +22,7 @@ mod library;
 mod licence;
 mod links;
 mod literature;
+mod manifest;
 mod model;
 mod runtime;
 mod meta;
@@ -295,6 +296,7 @@ pub fn run() {
             dataset_links,
             script_links,
             project_graph,
+            replication_manifest,
             column_lineage,
             column_names,
             definitions,

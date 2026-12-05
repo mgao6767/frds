@@ -12,6 +12,7 @@ import { parseVersion } from "../components/VersionView";
 const TITLES = {
   lineage: "app.lineage",
   query: "app.query",
+  manifest: "manifest.title",
   search: "app.search",
   settings: "app.settings",
   shortcuts: "app.shortcuts.title",

@@ -8,7 +8,7 @@
 
 import { useCallback, useMemo, useReducer } from "react";
 
-export type TabKind = "file" | "folder" | "lineage" | "query" | "search" | "settings" | "about" | "shortcuts" | "dataset-page" | "file-page" | "plugin-page";
+export type TabKind = "file" | "folder" | "lineage" | "query" | "manifest" | "search" | "settings" | "about" | "shortcuts" | "dataset-page" | "file-page" | "plugin-page";
 
 export interface Location {
   kind: TabKind;
@@ -287,7 +287,7 @@ function reducer(s: NavState, a: Action): NavState {
   }
 }
 
-const KINDS: TabKind[] = ["file", "folder", "lineage", "query", "search", "settings", "about", "shortcuts", "dataset-page", "file-page", "plugin-page"];
+const KINDS: TabKind[] = ["file", "folder", "lineage", "query", "manifest", "search", "settings", "about", "shortcuts", "dataset-page", "file-page", "plugin-page"];
 
 /** The tabs kept between sessions: each group's tabs, its active one, and
  * the group with the focus. Lines and searches are kept; highlighted words

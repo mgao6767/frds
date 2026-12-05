@@ -98,6 +98,9 @@ pub struct GraphEdge {
     pub to: String,
     pub line: u32,
     pub certain: bool,
+    /// The script writes the file (else it reads it, or runs another script).
+    #[serde(skip)]
+    pub write: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -168,7 +171,7 @@ fn stale_outputs(nodes: &[GraphNode], writes: &[(String, String)], reads: &[(Str
         let Some(&made) = time.get(file.as_str()) else { continue };
         // The newest of the script and its inputs, other than this file itself.
         let newest = std::iter::once(script.as_str())
-            .chain(inputs(script).into_iter())
+            .chain(inputs(script))
             .filter(|f| *f != file)
             .filter_map(|f| time.get(f).map(|t| (*t, f)))
             .max();
@@ -416,7 +419,9 @@ impl Index {
         // Reads of missing files, kept until we know whether a script writes them.
         let mut missing_reads: Vec<(BrokenLink, String)> = Vec::new();
         let mut written: HashSet<String> = HashSet::new();
-        let (mut writes, mut reads): (Vec<(String, String)>, Vec<(String, String)>) = (Vec::new(), Vec::new());
+        // (script, file) written and (file, script) read, by node id.
+        let mut writes: Vec<(String, String)> = Vec::new();
+        let mut reads: Vec<(String, String)> = Vec::new();
         for x in &refs {
             let r = &x.r;
             let script_id = path_key(&x.script);
@@ -456,7 +461,7 @@ impl Index {
                 Access::Write => (script_id, file_id),
             };
             if from != to && seen.insert((from.clone(), to.clone())) {
-                g.edges.push(GraphEdge { from, to, line: r.line, certain });
+                g.edges.push(GraphEdge { from, to, line: r.line, certain, write: r.access == Access::Write });
             }
         }
         // A missing input that some script writes is just not made yet.

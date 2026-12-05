@@ -9,6 +9,7 @@ import LineageView from "./components/LineageView";
 import { resolveLocale, setLocale, t } from "./i18n";
 import { FileIcon } from "./icons";
 import QueryView from "./components/QueryView";
+import ManifestView from "./components/ManifestView";
 import { loadPlugins, localTitle, notifyThemeChanged, onPluginsChanged, openPluginPage, pageList } from "./plugins/host";
 import FileTab from "./shell/FileTab";
 import FolderView from "./shell/FolderView";
@@ -427,6 +428,7 @@ export default function App() {
       "resume-indexing": () => api.pauseIndexing(false).then(() => setPaused(false)),
       plugins: () => openSettings("plugins"),
       "path-variables": () => openSettings("project"),
+      "open-manifest": () => nav.open({ kind: "manifest" }),
       about: () => setAbout(true),
       shortcuts: () => nav.open({ kind: "shortcuts" }),
     }),
@@ -609,6 +611,8 @@ export default function App() {
         );
       case "query":
         return <QueryView sql={t.query ?? null} nonce={t.nonce} />;
+      case "manifest":
+        return <ManifestView indexVersion={indexVersion} />;
       case "search":
         return <SearchView query={t.query ?? ""} onQuery={(q) => nav.setQuery(keyOf(t), q)} />;
       case "settings":

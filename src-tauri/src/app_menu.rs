@@ -112,6 +112,8 @@ fn build<R: Runtime>(app: &AppHandle<R>, library: &Library) -> tauri::Result<Men
         .item(&item("resume-indexing", &t!("menu.resume-indexing"), None)?)
         .separator()
         .item(&item("path-variables", &t!("menu.path-variables"), None)?)
+        .separator()
+        .item(&item("open-manifest", &t!("menu.open-manifest"), None)?)
         .build()?;
     let help = SubmenuBuilder::with_id(app, HELP_SUBMENU_ID, t!("menu.help"))
         .item(&item("plugins", &t!("menu.plugins"), None)?)

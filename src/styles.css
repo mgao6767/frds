@@ -1650,3 +1650,16 @@ button.primary.small {
 .io-item.stale .io-line {
   white-space: normal;
 }
+
+/* The replication manifest (ManifestView). */
+.manifest-view { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.manifest-actions { display: flex; gap: 6px; margin-left: auto; }
+.manifest-body { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 12px 24px 40px; }
+.manifest-source { font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: pre-wrap; }
+.manifest-prose { line-height: 1.5; max-width: 1100px; }
+.manifest-prose table { border-collapse: collapse; margin: 8px 0 16px; }
+.manifest-prose th, .manifest-prose td { border: 1px solid var(--border); padding: 3px 8px; text-align: left; vertical-align: top; }
+.manifest-prose code { font-family: ui-monospace, Consolas, monospace; font-size: 0.92em; background: var(--bg-alt); padding: 1px 4px; border-radius: 4px; }
+.manifest-prose h1 { font-size: 1.4em; }
+.manifest-prose h2 { font-size: 1.15em; border-bottom: 1px solid var(--border); padding-bottom: 4px; margin-top: 24px; }
+.lineage-side .manifest-open, .manifest-open { margin-top: 6px; }
