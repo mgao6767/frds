@@ -17,6 +17,7 @@
 - Pro: commands call `licensed()`; plugin id `frds.pro.literature`.
 - Speed: 200 PDFs < 60 s on first read (release, 8 cores); page first draw from kept results < 200 ms.
 - Accuracy on the labelled set: databases used precision ≥ 0.95, recall ≥ 0.85; period exact ≥ 0.80.
+  - *Accepted by the user (2026-12-05), after stage 2 and the move to pdf-inspector alone:* the period is no longer found; on 20 held-out papers the databases used are found with precision 0.92 and recall 0.88 (NuExtract 2.0 4B checking the rules), and that is the result taken.
 - The user's PDFs and the labels are never committed; only scores are reported.
 - English and Simplified Chinese; light and dark themes.
 - No `cargo fmt`. Commits as Adrian Gao, no attribution. Never push. Use the Edit/Write tools (not shell heredocs) for any code holding backslashes.
