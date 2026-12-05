@@ -92,6 +92,47 @@ pub(super) fn collect_sources(v: &serde_json::Value, out: &mut Vec<String>) -> R
     Ok(())
 }
 
+/// The query with each file named in `map` (as `query_sources` gives the
+/// name) read from the table it maps to instead: `ds_3`, or `ds_4.t` for a
+/// table in an attached database. The change is made to DuckDB's own syntax
+/// tree, so quoting and comments cannot hide or fake a name.
+pub(super) fn replace_sources(conn: &Connection, sql: &str, map: &std::collections::HashMap<String, String>) -> Result<String> {
+    let json: String = conn.query_row("SELECT json_serialize_sql(?::VARCHAR)", [sql], |r| r.get(0))?;
+    let mut v: serde_json::Value = serde_json::from_str(&json).map_err(|e| Error::Other(e.to_string()))?;
+    replace_in(&mut v, map);
+    let out: String = conn.query_row("SELECT json_deserialize_sql(?::JSON)", [v.to_string()], |r| r.get(0))?;
+    Ok(out)
+}
+
+fn replace_in(v: &mut serde_json::Value, map: &std::collections::HashMap<String, String>) {
+    use serde_json::Value;
+    match v {
+        Value::Object(o) => {
+            if o.get("type").and_then(Value::as_str) == Some("BASE_TABLE") {
+                let parts: Vec<String> = ["catalog_name", "schema_name", "table_name"]
+                    .iter()
+                    .filter_map(|k| o.get(*k).and_then(Value::as_str))
+                    .filter(|p| !p.is_empty())
+                    .map(str::to_string)
+                    .collect();
+                let joined = parts.join(".");
+                let relation = map.get(&joined).or_else(|| parts.last().and_then(|n| map.get(n)));
+                if let Some(rel) = relation {
+                    let (schema, table) = rel.split_once('.').unwrap_or(("", rel));
+                    o.insert("catalog_name".into(), Value::String(String::new()));
+                    o.insert("schema_name".into(), Value::String(schema.to_string()));
+                    o.insert("table_name".into(), Value::String(table.to_string()));
+                }
+            }
+            for x in o.values_mut() {
+                replace_in(x, map);
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|x| replace_in(x, map)),
+        _ => {}
+    }
+}
+
 /// Whether `v` is a constant or a list of constants; text ones go to `out`.
 pub(super) fn constant_strings(v: &serde_json::Value, out: &mut Vec<String>) -> bool {
     match v["class"].as_str() {

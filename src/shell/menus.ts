@@ -16,7 +16,10 @@ const OPENS = new Set(
   ),
 );
 
-const QUERYABLE = new Set(["csv", "tsv", "parquet", "pq", "json", "jsonl", "ndjson"]);
+// What a query can read: what DuckDB reads, and the formats frds loads for it.
+const QUERYABLE = new Set(
+  "csv tsv parquet pq json jsonl ndjson dta sav zsav sas7bdat xpt xport xlsx xlsm xls xlsb ods feather arrow ipc rds rdata rda".split(" "),
+);
 
 async function copy(ctx: ProjectContext, text: string, done: string) {
   try {

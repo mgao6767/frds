@@ -213,6 +213,11 @@ const MESSAGES: &[(&str, &str, &str)] = &[
         "请用带引号的纯文本写出 {name}() 读取的文件，例如 '{name}('raw/data.csv')'。",
     ),
     ("error.query.outside", "frds only reads files on this computer or in the project, not {name}.", "frds 只读取本机或项目中的文件，不读取 {name}。"),
+    (
+        "error.query.globLoadable",
+        "{name} matches Stata, SAS, SPSS, Excel, R or Feather files, which a query reads one at a time. Name each file, joined with UNION ALL BY NAME.",
+        "{name} 匹配到 Stata、SAS、SPSS、Excel、R 或 Feather 文件，查询只能逐个读取它们。请逐一写出每个文件，并用 UNION ALL BY NAME 连接。",
+    ),
     ("error.query.empty", "the query is empty", "查询为空"),
     ("error.csv.rejected", "{rows} rows did not fit the sampled types", "{rows} 行不符合抽样推断的类型"),
     ("error.csv.noColumns", "could not find the columns of this file", "无法找到此文件的列"),

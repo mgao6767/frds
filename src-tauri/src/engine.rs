@@ -792,11 +792,32 @@ impl Engine {
         let mut search: Vec<String> = vec![root.to_string_lossy().into_owned()];
         search.extend(folders.iter().filter(|f| Path::new(f) != root).cloned());
         let sources = query_sources(&conn, &sql)?;
+        // Files of formats DuckDB cannot read (Stata, SAS, SPSS, Excel, R,
+        // Feather) are loaded as the viewer loads them, then read from there.
+        let mut loads: Vec<(String, PathBuf)> = Vec::new();
         for name in &sources {
-            for f in source_files(&conn, name, &search)? {
-                allow(&f)?;
+            let files = source_files(&conn, name, &search)?;
+            for f in &files {
+                allow(f)?;
+            }
+            if files.iter().any(|f| Format::from_path(f).is_none() && crate::rows::loadable(f).is_some()) {
+                if files.len() != 1 || name.contains(['*', '?', '[']) {
+                    return Err(Error::Other(t!("error.query.globLoadable", name = name)));
+                }
+                loads.push((name.clone(), files[0].clone()));
             }
         }
+        let sql = if loads.is_empty() {
+            sql
+        } else {
+            let mut map = std::collections::HashMap::new();
+            for (name, file) in &loads {
+                self.open(file)?;
+                map.insert(name.clone(), self.whole(file, |relation, _| Ok(relation.to_string()))?);
+            }
+            replace_sources(&conn, &sql, &map)?
+        };
+        let sources = query_sources(&conn, &sql)?;
         conn.execute_batch(&format!("SET file_search_path = {}", literal(&search.join(","))))?;
         match self.store_result(&conn, &sql, Format::Query) {
             // A CSV column changed type after the rows DuckDB sampled: read
@@ -1900,6 +1921,74 @@ mod tests {
         assert_eq!(rows, [vec![Some("Alpha".into()), Some("1".into())], vec![Some("Beta".into()), Some("1".into())]]);
         e.close(&key).unwrap();
         assert!(e.rows(&key, 0, 1).is_err());
+    }
+
+    fn count(e: &Engine, root: &Path, sql: &str) -> i64 {
+        let info = e.query(root, &[], sql).unwrap();
+        let n = e.rows(Path::new(&info.path), 0, 1).unwrap()[0][0].clone().unwrap().parse().unwrap();
+        e.close(Path::new(&info.path)).unwrap();
+        n
+    }
+
+    #[test]
+    fn queries_read_stata_and_sas() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        let raw = dir.path().join("raw");
+        std::fs::create_dir(&raw).unwrap();
+        std::fs::copy(crate::meta::tests::fixture("funda_v118.dta"), raw.join("funda.dta")).unwrap();
+        std::fs::copy(crate::meta::tests::fixture("funda.sas7bdat"), raw.join("funda.sas7bdat")).unwrap();
+        std::fs::write(raw.join("names.csv"), "permno,company\n1,Alpha\n2,Beta\n").unwrap();
+        let stata = e.open(&raw.join("funda.dta")).unwrap().row_count as i64;
+        let sas = e.open(&raw.join("funda.sas7bdat")).unwrap().row_count as i64;
+        assert!(stata > 0 && sas > 0);
+        assert_eq!(count(&e, dir.path(), "SELECT count(*) FROM 'raw/funda.dta'"), stata);
+        assert_eq!(count(&e, dir.path(), "SELECT count(*) FROM \"raw/funda.sas7bdat\" AS f"), sas);
+        // With files DuckDB reads itself, in one query.
+        assert_eq!(
+            count(&e, dir.path(), "SELECT (SELECT count(*) FROM 'raw/funda.dta') + (SELECT count(*) FROM 'raw/names.csv')"),
+            stata + 2
+        );
+    }
+
+    #[test]
+    fn a_query_names_a_stata_file_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        std::fs::copy(crate::meta::tests::fixture("funda_v118.dta"), dir.path().join("funda.dta")).unwrap();
+        let n = e.open(&dir.path().join("funda.dta")).unwrap().row_count as i64;
+        assert_eq!(count(&e, dir.path(), "SELECT count(*) FROM 'funda.dta' a, 'funda.dta' b"), n * n);
+    }
+
+    #[test]
+    fn a_query_reads_a_large_stata_file_from_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        std::fs::copy(crate::meta::tests::fixture("funda_v118.dta"), dir.path().join("funda.dta")).unwrap();
+        let n = engine().open(&dir.path().join("funda.dta")).unwrap().row_count as i64;
+        e.set_large_bytes(1);
+        assert!(e.open(&dir.path().join("funda.dta")).unwrap().large);
+        assert_eq!(count(&e, dir.path(), "SELECT count(*) FROM 'funda.dta'"), n);
+    }
+
+    #[test]
+    fn a_glob_over_stata_files_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        std::fs::copy(crate::meta::tests::fixture("funda_v118.dta"), dir.path().join("a.dta")).unwrap();
+        std::fs::copy(crate::meta::tests::fixture("funda_v118.dta"), dir.path().join("b.dta")).unwrap();
+        let err = e.query(dir.path(), &[], "SELECT * FROM '*.dta'").unwrap_err().to_string();
+        assert!(err.contains("one at a time"), "{err}");
+    }
+
+    #[test]
+    fn a_refused_stata_file_is_not_loaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        std::fs::copy(crate::meta::tests::fixture("funda_v118.dta"), dir.path().join("funda.dta")).unwrap();
+        let refuse = |_: &Path| Err(Error::CloudOnly("x".into()));
+        assert!(e.query_with(dir.path(), &[], "SELECT * FROM 'funda.dta'", &refuse).is_err());
+        assert!(e.opened.lock().unwrap().is_empty());
     }
 
     #[test]
