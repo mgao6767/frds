@@ -347,15 +347,11 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
         data: {
           label: (
             <>
-              <div className="node-name">
+              {/* A file that may be out of date is marked by its style, so its name stays its name. */}
+              <div className={staleOf.has(n.path) ? "node-name stale" : "node-name"} title={staleOf.has(n.path) ? staleWhy(staleOf.get(n.path)!) : undefined}>
                 {show(n.path)}
                 {/* Changed since the last commit: what it feeds may be out of date. */}
                 <GitBadge status={git.files.get(gitKey(n.path))} />
-                {staleOf.has(n.path) && (
-                  <span className="stale-badge" title={staleWhy(staleOf.get(n.path)!)}>
-                    ⏱
-                  </span>
-                )}
               </div>
               {n.column && <div className="node-note">{describeRole(n.column, current?.kind === "column" ? current.name : "")}</div>}
             </>

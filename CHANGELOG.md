@@ -82,6 +82,7 @@ frds follows [semantic versioning](https://semver.org). The version is set in `p
 - Preview CSV, TSV, Parquet, JSON, Feather, Stata, SPSS, SAS and Excel files in a grid with schema, statistics, filters and sorting.
 - Index the variables of every dataset in a folder and search them.
 - Link Stata, Python, notebook, R, SQL, Julia and LaTeX files to the files they read and write.
-- Lineage graph with impact, broken links, orphans and duplicates.
-- SQL queries over files, tags, notes, smart folders, folder watching and job tracking.
+- Lineage graph with impact, broken links, orphans, duplicates, and outputs that may be out of date by file times (older than the script that writes them or what it reads).
+- A replication manifest (Index ▸ Replication Manifest): datasets, scripts in an order to run them, tables and figures with how each is made, and what to check before submitting, as Markdown to copy into a replication package's README.
+- SQL queries over files, Stata, SAS, SPSS, Excel, R and Feather included, tags, notes, smart folders, folder watching and job tracking.
 - Paper metadata from PDFs.

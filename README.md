@@ -30,11 +30,11 @@ Datasets, scripts, tables and drafts only make sense together. **frds** maps how
 ## What it does
 
 - **Follow a variable from raw file to result.** Lineage across Stata, Python, R, SQL, Julia, notebooks and LaTeX, down to a single column, with what a change would affect.
-- **Catch problems before a referee does.** Data saved twice, the same variable under two names, datasets no script uses, and scripts reading files that are not there.
+- **Catch problems before a referee does.** Data saved twice, the same variable under two names, datasets no script uses, scripts reading files that are not there, and tables older than the code that makes them. Then draft the replication package's README from the project itself.
 - **Look inside any file, instantly.** Stata, SAS, SPSS, Parquet, Feather, Excel, CSV and JSON in one grid, millions of rows included, with labels, missing values and column statistics.
 - **Search the whole project from one box.** File names, every variable of every dataset, code and comments, your notes, and the text of every PDF.
 - **Read scripts like an IDE.** What each script reads, writes and defines, syntax colouring for ten languages, and Ctrl+click to go to a definition.
-- **Ask your files in SQL.** DuckDB over the CSV, Parquet and JSON files in your folders.
+- **Ask your files in SQL.** DuckDB over every dataset in your folders, Stata and SAS included, to check merge keys before writing the merge.
 - **Made for real projects.** Folders across drives and Dropbox, co-authors' path macros, cloud-only files, tags and notes, running jobs, and plugins. Multilingual by design: English and 简体中文 today, with more languages easy to add.
 
 ## Get it

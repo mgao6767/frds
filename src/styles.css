@@ -1642,9 +1642,12 @@ button.primary.small {
 }
 
 /* A file that may be out of date (Lineage). */
-.lineage-node .node-name .stale-badge {
+.lineage-node .node-name.stale::after {
+  content: "⏱";
   margin-left: 6px;
   color: var(--warning, #c47f00);
+}
+.lineage-node .node-name.stale {
   cursor: help;
 }
 .io-item.stale .io-line {

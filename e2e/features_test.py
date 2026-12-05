@@ -136,6 +136,9 @@ def main(exe, scratch):
 <script>window.__pwned = 1</script><img src="x" onerror="window.__pwned = 2">
 <a href="https://example.invalid/">vendor</a></body></html>""")
     word_document(os.path.join(shared, "draft.docx"))
+    # An output made before the script that makes it changed: Lineage says it may be out of date.
+    two_days = time.time() - 2 * 86400
+    os.utime(os.path.join(demo, "clean", "crsp.parquet"), (two_days, two_days))
     with open(os.path.join(shared, "notes.docx"), "w", encoding="utf-8") as f:
         f.write("not a Word document")
     with open(os.path.join(shared, "report.qmd"), "w", encoding="utf-8") as f:
@@ -426,8 +429,10 @@ def run(app, demo, shared):
             subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
 
     # Query and lineage from a file.
-    c("Query this file is offered only where the Query tab can read the file", "Query this file" not in context(app, row("funda.dta")))
-    app.key(".context-menu", "Escape")
+    c("Query this file is offered for a Stata file", "Query this file" in context(app, row("funda.dta")))
+    choose(app, "Query this file")
+    c("and the query reads it", app.wait(f"document.querySelector('.tab.active .tab-title')?.innerText === 'Query' && !!document.querySelector('{BODY.split(',')[0]} canvas, {BODY.split(',')[1]} canvas')"
+      f" && /\d+ rows/.test(document.querySelector('{BODY.split(',')[0]} .data-header, {BODY.split(',')[1]} .data-header')?.innerText || '')", 30))
     context(app, row("crsp_msf.csv"))
     choose(app, "Query this file")
     c("Query this file runs a query on it", app.wait(f"document.querySelector('.tab.active .tab-title')?.innerText === 'Query' && !!document.querySelector('{BODY.split(',')[0]} canvas, {BODY.split(',')[1]} canvas')", 20))
@@ -456,6 +461,25 @@ def run(app, demo, shared):
     app.cdp("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": hx - 150, "y": hy, "button": "left", "buttons": 0, "clickCount": 1})
     c("the side panel widens when its edge is dragged", app.wait(f"{side}.getBoundingClientRect().width > {w0} + 100", 5))
     c("and nothing in it scrolls sideways", app.js(f"{side}.scrollWidth <= {side}.clientWidth + 1"))
+    # clean/crsp.parquet was made older than 02_merge.py, which writes it.
+    stale = f"[...document.querySelectorAll('{lin}.panel-section')].find(s => s.querySelector('.panel-title')?.textContent === 'May be out of date')"
+    c("Lineage lists an output older than what makes it", app.wait(
+        f"[...({stale}?.querySelectorAll('.file-row') || [])].some(r => r.innerText.includes('crsp.parquet') && /older than/.test(r.innerText))", 20))
+    c("and marks it in the graph", app.js(
+        f"[...document.querySelectorAll('{lin}.react-flow__node')].some(n => !!n.querySelector('.node-name.stale') && n.querySelector('.node-name').innerText.trim().endsWith('crsp.parquet'))"))
+    app.js(f"document.querySelector('{lin}.manifest-open').click()")
+    man = ".tab-body:not([hidden]) .manifest-prose"
+    c("the replication manifest opens from Lineage", app.wait(f"document.querySelector('.tab.active .tab-title')?.innerText === 'Replication manifest' && !!document.querySelector('{man} h2')", 20))
+    c("with its data, code, outputs and checks", app.js(
+        f"JSON.stringify([...document.querySelectorAll('{man} h2')].map(h => h.innerText)) === "
+        + json.dumps(json.dumps(["Data", "Code (in an order to run it)", "Tables, figures and other outputs", "Check before submitting"], separators=(",", ":")))))
+    c("listing a dataset with the script that makes it", app.js(
+        f"[...document.querySelectorAll('{man} tr')].some(r => r.innerText.includes('clean/crsp.parquet') && r.innerText.includes('code/02_merge.py'))"))
+    c("and the output that may be out of date", app.js(f"/clean\/crsp\.parquet.{{0,5}}: older than/.test(document.querySelector('{man}').innerText)"))
+    app.js("navigator.clipboard.writeText = async (t) => { window.__copied = t; }")
+    app.js("[...document.querySelectorAll('.tab-body:not([hidden]) .manifest-actions button')].find(b => b.innerText === 'Copy Markdown').click()")
+    c("and it can be copied as Markdown", app.wait("(window.__copied || '').startsWith('# Replication package') && /\| `[^`]*crsp\.parquet` \|/.test(window.__copied)", 5))
+    app.js("document.querySelector('.tab.active .tab-close')?.click()")
     app.js(f"document.querySelector('{lin}.focus-picker input').focus()")
     app.type(f"{lin}.focus-picker input", "ret")
     is_ret = "c.querySelector('.focus-choice-label').innerText === 'ret' && c.innerText.includes('column')"
