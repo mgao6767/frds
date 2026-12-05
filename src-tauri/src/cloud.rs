@@ -25,9 +25,20 @@ pub fn attributes_online_only(attrs: u32) -> bool {
     attrs & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_OFFLINE) != 0
 }
 
-/// macOS marks files whose contents have been evicted as "dataless".
+/// macOS marks files whose contents have been evicted as "dataless" (File Provider: Dropbox and OneDrive in
+/// ~/Library/CloudStorage, iCloud Drive).
 #[cfg(target_os = "macos")]
 const SF_DATALESS: u32 = 0x4000_0000;
+/// macOS's transparently compressed files keep their data out of the file's blocks; they are on disk.
+#[cfg(target_os = "macos")]
+const UF_COMPRESSED: u32 = 0x0000_0020;
+
+/// A placeholder: a size, but no blocks on disk. Dropbox's online-only files outside File Provider (a
+/// ~/Dropbox folder) are such, as are the files of cloud drives mounted with FUSE.
+#[cfg(any(unix, test))]
+pub fn placeholder(size: u64, blocks: u64) -> bool {
+    size > 0 && blocks == 0
+}
 
 /// From metadata already read, e.g. while listing a directory.
 pub fn metadata_online_only(meta: &Metadata) -> bool {
@@ -39,9 +50,15 @@ pub fn metadata_online_only(meta: &Metadata) -> bool {
     #[cfg(target_os = "macos")]
     {
         use std::os::macos::fs::MetadataExt;
-        meta.st_flags() & SF_DATALESS != 0
+        let flags = meta.st_flags();
+        meta.is_file() && (flags & SF_DATALESS != 0 || (flags & UF_COMPRESSED == 0 && placeholder(meta.st_size(), meta.st_blocks())))
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        use std::os::unix::fs::MetadataExt;
+        meta.is_file() && placeholder(meta.size(), meta.blocks())
+    }
+    #[cfg(not(any(windows, unix)))]
     {
         let _ = meta;
         false
@@ -96,6 +113,23 @@ mod tests {
         assert!(attributes_online_only(0x0004_0000));
         assert!(attributes_online_only(0x1000));
         assert!(!attributes_online_only(0x20 | 0x0008_0000)); // archive, pinned (always keep on device)
+    }
+
+    #[test]
+    fn placeholders_have_a_size_but_no_blocks() {
+        assert!(placeholder(1_000_000, 0));
+        assert!(!placeholder(1_000_000, 1960));
+        assert!(!placeholder(0, 0), "an empty file is on disk");
+    }
+
+    /// A file written here has blocks: it is on disk, not a placeholder.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_on_disk_is_not_online_only() {
+        let p = std::env::temp_dir().join(format!("frds-cloud-{}.txt", std::process::id()));
+        std::fs::write(&p, vec![b'x'; 100_000]).unwrap();
+        assert!(!is_online_only(&p));
+        let _ = std::fs::remove_file(&p);
     }
 
     #[test]

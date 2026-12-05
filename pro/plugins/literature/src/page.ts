@@ -9,9 +9,8 @@ import { dbChip, fileName, h, message, quote, shortName, titleOf, type Findings,
 import { words } from "./words.ts";
 import { modelLabel, modelPanel } from "./model.ts";
 
-/** How often to ask again: while reading, and otherwise (for folders newly marked). */
-const READING_MS = 1200;
-const IDLE_MS = 8000;
+/** Changes come in bursts (papers are read many a second): asked again at most this often. */
+const SETTLE_MS = 300;
 /** Papers drawn at a time, in the list and the grid; more as it is scrolled (a folder may hold thousands). */
 const CHUNK = 120;
 
@@ -54,8 +53,22 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
 
   let live = true;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  // Asked again when frds says what Literature shows has changed, or the index found new files; never on a timer.
+  const soon = () => {
+    if (!timer) timer = setTimeout(() => ((timer = null), void load()), SETTLE_MS);
+  };
+  const stopListening = [pro?.on("literature-changed", soon), pro?.on("index-done", soon)];
   let listScroll = 0;
   let gridScroll = 0;
+  // Where the detail was scrolled to, for the paper it was showing.
+  let detailScroll = { path: null as string | null, top: 0 };
+  // The details drawn last, kept while the paper they show is unchanged: the list may change as other papers
+  // are read, the open paper's details do not need drawing again.
+  let detailDrawn: { key: string; el: HTMLElement } | null = null;
+  // What the bar shows of how reading and the model are going, updated in place.
+  let barCount: HTMLElement | null = null;
+  let barProgress: HTMLElement | null = null;
+  let barModel: HTMLElement | null = null;
 
   const keep = () => {
     ctx.setArg(st.view === "grid" ? "grid" : st.selected ? `paper:${st.selected}` : null);
@@ -64,21 +77,35 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
 
   const load = async () => {
     if (!pro || !live) return;
-    if (timer) clearTimeout(timer);
     try {
       const data = await pro.invoke<Papers>("pro_literature_papers", {});
       if (!live) return;
-      const changed = JSON.stringify(data) !== JSON.stringify(st.data);
+      // While papers are read or checked, only the counts may change: those are updated in place, and the
+      // page is drawn again only when what it shows changes (so a paper's details keep their place).
+      const changed = shownOf(data) !== shownOf(st.data);
+      const moved = JSON.stringify(data) !== JSON.stringify(st.data);
       st.data = data;
       st.error = null;
       if (st.selected && changed) await loadDetail(false);
       if (changed) render();
+      else if (moved) progress();
     } catch (e) {
       st.error = String(e);
       render();
     }
-    if (!live) return;
-    timer = setTimeout(load, st.data?.reading || st.data?.model?.checking ? READING_MS : IDLE_MS);
+  };
+
+  /** What the page shows of the papers, without how far reading and checking have got. */
+  const shownOf = (d: Papers | null) =>
+    d ? JSON.stringify({ folders: d.folders, papers: d.papers, model: d.model && { ...d.model, checking: null, download: null }, reading: !!d.reading }) : "";
+
+  const progress = () => {
+    const data = st.data;
+    if (!data) return;
+    const read = data.papers.filter((p) => !p.pending).length;
+    if (barCount) barCount.textContent = data.reading ? w.reading(data.reading[0], data.reading[1]) : w.papers(data.papers.length);
+    if (barProgress) barProgress.style.width = `${Math.round((100 * read) / Math.max(1, data.papers.length))}%`;
+    if (barModel) barModel.textContent = `${data.model?.error ? "⚠ " : ""}${modelLabel(w, data.model)}`;
   };
 
   const loadDetail = async (draw = true) => {
@@ -162,13 +189,13 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
         "div",
         { class: "lit-bar" },
         h("h2", null, w.title),
-        h("span", { class: "lit-muted" }, data.reading ? w.reading(data.reading[0], data.reading[1]) : w.papers(data.papers.length)),
+        (barCount = h("span", { class: "lit-muted" }, data.reading ? w.reading(data.reading[0], data.reading[1]) : w.papers(data.papers.length))),
         search,
-        h(
+        (barModel = h(
           "button",
           { class: `lit-button lit-model-button${st.setup ? " on" : ""}`, type: "button", title: data.model?.error ?? undefined, onclick: () => ((st.setup = !st.setup), render()) },
           `${data.model?.error ? "⚠ " : ""}${modelLabel(w, data.model)}`,
-        ),
+        )),
         h(
           "div",
           { class: "lit-seg" },
@@ -177,8 +204,8 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
         ),
       ),
       data.reading || read < data.papers.length
-        ? h("div", { class: "lit-progress" }, h("div", { style: `width: ${Math.round((100 * read) / Math.max(1, data.papers.length))}%` }))
-        : null,
+        ? h("div", { class: "lit-progress" }, (barProgress = h("div", { style: `width: ${Math.round((100 * read) / Math.max(1, data.papers.length))}%` })))
+        : ((barProgress = null), null),
     ];
   };
 
@@ -405,16 +432,24 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
       const wrap = grid();
       body.replaceChildren(wrap);
       wrap.scrollTop = gridScroll;
-      wrap.onscroll = () => (gridScroll = wrap.scrollTop);
+      wrap.onscroll = () => wrap.isConnected && (gridScroll = wrap.scrollTop);
       return;
     }
     const list = shown();
     const listEl = h("div", { class: "lit-list" }, list.length ? list.slice(0, st.drawn).map(card) : message(w.noMatch), list.length > st.drawn ? more(list.length) : null);
     const row = st.data.papers.find((p) => p.path === st.selected);
     view(row);
-    body.replaceChildren(h("div", { class: `lit-body${viewing ? " with-pdf" : ""}` }, listEl, detail(), viewing ? pane : null));
+    const key = JSON.stringify([st.selected, st.detail, row ?? null, viewing]);
+    const detailEl = detailDrawn?.key === key ? detailDrawn.el : detail();
+    detailDrawn = { key, el: detailEl };
+    body.replaceChildren(h("div", { class: `lit-body${viewing ? " with-pdf" : ""}` }, listEl, detailEl, viewing ? pane : null));
     listEl.scrollTop = listScroll;
-    listEl.onscroll = () => (listScroll = listEl.scrollTop);
+    listEl.onscroll = () => listEl.isConnected && (listScroll = listEl.scrollTop);
+    // The same paper keeps its place when drawn again; another starts at its top.
+    if (detailScroll.path === st.selected) detailEl.scrollTop = detailScroll.top;
+    else detailScroll = { path: st.selected, top: 0 };
+    // An element taken off the page tells of one last scroll, to the top: that is not the reader's.
+    detailEl.onscroll = () => detailEl.isConnected && (detailScroll = { path: st.selected, top: detailEl.scrollTop });
   };
 
   const render = () => {
@@ -439,6 +474,7 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
       watcher?.disconnect();
       viewer?.dispose();
       if (timer) clearTimeout(timer);
+      for (const stop of stopListening) stop?.();
       stopTheme();
       root.remove();
     },

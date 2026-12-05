@@ -211,6 +211,10 @@ pub fn run() {
             app.manage(Arc::new(pro::Checks::default()));
             app.manage(Arc::new(compare::Cache::default()));
             let reader = Arc::new(literature::Reader::default());
+            let told = app.handle().clone();
+            let _ = reader.on_change.set(Box::new(move || {
+                let _ = told.emit("literature-changed", ());
+            }));
             let _ = reader.kept.set(literature::Kept::open(&local.join("literature.sqlite"))?);
             let _ = reader.local.set(local.clone());
             // A model chosen before (stage 2) is used again; a local one starts only when asked.

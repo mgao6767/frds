@@ -249,7 +249,7 @@ export interface PageContext {
   /** Name the tab (by default the page's title and the file's name). */
   setTitle(title: string): void;
   /** frds Pro's commands, for Pro plugins when a licence key is in place. */
-  pro?: { invoke<T>(command: string, args: Record<string, unknown>): Promise<T> };
+  pro?: ProCommands;
   /** Ask for a file, of these extensions; null if none was picked. */
   pickFile(extensions: string[]): Promise<string | null>;
   /**
@@ -351,11 +351,21 @@ export interface EmbeddedViewer {
   dispose(): void;
 }
 
+/** frds Pro's commands, for Pro plugins when a licence key is in place. */
+export interface ProCommands {
+  invoke<T>(command: string, args: Record<string, unknown>): Promise<T>;
+  /**
+   * Hear an event from frds Pro's engines, such as `literature-changed` (what Literature shows has changed) or
+   * `literature-download` (how far a model's download is). Returns a function that stops listening.
+   */
+  on(event: string, listener: (payload: unknown) => void): () => void;
+}
+
 /** What a paper's information is given. Added in frds 3.0.0. */
 export interface PaperInfoContext {
   path: string;
   /** frds Pro's commands, for Pro plugins when a licence key is in place. */
-  pro?: { invoke<T>(command: string, args: Record<string, unknown>): Promise<T> };
+  pro?: ProCommands;
   /** Open one of this plugin's pages, with its state. */
   openPage(page: string, arg?: string): void;
   /** Show a page of this paper with a phrase found and marked. */

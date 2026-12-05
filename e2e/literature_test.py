@@ -268,6 +268,17 @@ def main(exe, scratch):
         c("there is no year range and no marking findings wrong", not app.js(f"!!{PAGE}.querySelector('.lit-year, .lit-wrong')"))
         c("a paper's card gives its title and year, not its authors or journal", "Cash Holdings" in app.js(f"[...{PAGE}.querySelectorAll('.lit-card')].map(b => b.innerText).join('|')"))
         c("TAQ, only mentioned, is not shown with the paper", "TAQ" not in app.js(f"{PAGE}.querySelector('.lit-detail').innerText"))
+        # Drawn again (here by opening and closing the model's set-up), a paper's details keep their place.
+        # A small window, the same however often the page is drawn: the details scroll.
+        app.js("(() => { const st = document.createElement('style'); st.id = 'e2e-small'; st.textContent = '.lit .lit-detail { height: 150px; align-self: start; }'; document.head.append(st); })()")
+        app.js(f"(() => {{ const d = {PAGE}.querySelector('.lit-detail'); d.scrollTop = 80; d.dispatchEvent(new Event('scroll')); }})()")
+        scrolled = app.js(f"{PAGE}.querySelector('.lit-detail').scrollTop")
+        app.js(f"{PAGE}.querySelector('.lit-model-button').click()")
+        app.wait(f"!!{PAGE}.querySelector('.lit-setup')", 10)
+        app.js(f"{PAGE}.querySelector('.lit-model-button').click()")
+        app.wait(f"!!{PAGE}.querySelector('.lit-detail')", 10)
+        c("a paper's details keep their place when the page is drawn again", scrolled == 80 and app.wait(f"{PAGE}.querySelector('.lit-detail').scrollTop === 80", 5))
+        app.js("document.getElementById('e2e-small').remove()")
 
         # The grid.
         app.js(f"[...{PAGE}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Grid').click()")
@@ -302,7 +313,9 @@ def main(exe, scratch):
         if shots:
             app.screenshot(os.path.join(shots, "literature-dataset.png"))
 
-        # A paper changed is read again.
+        # A paper changed is read again, and the page open shows it by itself: it is told, it does not poll.
+        app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
+        app.wait(f"{PAGE}?.querySelectorAll('.lit-card').length === 5", 15)
         pdf(
             os.path.join(root, "papers", "cash_holdings.pdf"),
             "Cash Holdings and Credit Supply",
@@ -320,6 +333,7 @@ def main(exe, scratch):
                 break
             app.wait("false", 0.5)
         c("a PDF changed on disk is read again", again)
+        c("and the page open shows it, without being asked", app.wait(f"[...{PAGE}.querySelectorAll('.lit-card')].some(b => /Cash Holdings/.test(b.innerText) && /Morningstar/.test(b.innerText))", 10))
 
         # A model checks what the rules found (stage 2): a hosted one, the user's own, here a fake.
         model = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeModel)

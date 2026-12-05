@@ -161,7 +161,19 @@ export function paperInfoList(): { plugin: string; info: PaperInfo }[] {
 
 function proCommands(plugin: string): PageContext["pro"] {
   return plugin.startsWith("frds.pro.")
-    ? { invoke: <T,>(command: string, args: Record<string, unknown>) => (command.startsWith("pro_") ? invoke<T>(command, args) : Promise.reject(new Error(`not a Pro command: ${command}`))) }
+    ? {
+        invoke: <T,>(command: string, args: Record<string, unknown>) => (command.startsWith("pro_") ? invoke<T>(command, args) : Promise.reject(new Error(`not a Pro command: ${command}`))),
+        on: (event, listener) => {
+          // Stopped before listening began: let go as soon as it has.
+          let stop: (() => void) | null = null;
+          let stopped = false;
+          void listen(event, (e) => listener(e.payload)).then((un) => (stopped ? un() : (stop = un)));
+          return () => {
+            stopped = true;
+            stop?.();
+          };
+        },
+      }
     : undefined;
 }
 

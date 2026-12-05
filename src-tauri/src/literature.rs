@@ -263,12 +263,21 @@ pub struct Reader {
     pub local: OnceLock<PathBuf>,
     /// A model or its runtime being downloaded: what, how much, of how much.
     pub download: Mutex<Option<(String, u64, u64)>>,
+    /// Told whenever what the page shows changes (a paper read or checked, a pass begun or ended, the model
+    /// set or failing), so the window asks again then and only then.
+    pub on_change: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 /// Papers a model fails on in a row before its pass stops (a server that died, a key that ran out).
 const MOST_FAILURES: usize = 3;
 
 impl Reader {
+    pub fn changed(&self) {
+        if let Some(f) = self.on_change.get() {
+            f();
+        }
+    }
+
     pub fn kept(&self) -> Result<&Kept> {
         self.kept.get().ok_or_else(|| Error::Other("literature: not ready".into()))
     }
@@ -296,6 +305,7 @@ impl Reader {
             }
             *me.progress.lock().unwrap() = None;
             me.running.store(false, Ordering::SeqCst);
+            me.changed();
             // Asked between the last check and now.
             if me.again.swap(false, Ordering::SeqCst) {
                 me.kick(resources, list, tell);
@@ -318,6 +328,7 @@ impl Reader {
                 let read = read_one(Path::new(&pdf.path));
                 kept.put(pdf, &read)?;
                 tell(i + 1, total, &pdf.path);
+                self.changed();
             }
             *self.progress.lock().unwrap() = None;
         }
@@ -356,11 +367,13 @@ impl Reader {
                 }
             }
             tell(i + 1, total, &pdf.path);
+            self.changed();
             if failures >= MOST_FAILURES {
                 break;
             }
         }
         *self.model_progress.lock().unwrap() = None;
+        self.changed();
         Ok(())
     }
 
@@ -369,6 +382,7 @@ impl Reader {
         *self.model_error.lock().unwrap() = None;
         *self.model.lock().unwrap() = m.map(|p| (p.id(), p));
         self.again.store(true, Ordering::SeqCst);
+        self.changed();
     }
 
     /// The findings to show for a paper: the model's check of them when it has one for the current model.

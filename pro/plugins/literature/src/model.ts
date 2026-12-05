@@ -51,16 +51,20 @@ export function modelPanel(into: HTMLElement, ctx: PageContext, w: Words, close:
     busy = label;
     error = null;
     draw();
-    // A download takes minutes: how far it is, every second.
+    // A download takes minutes: how far it is, as frds tells it.
+    let asking = false;
     const watch = label === "download"
-      ? setInterval(() => {
+      ? pro.on("literature-download", () => {
+          if (asking) return;
+          asking = true;
           void pro.invoke<Models>("pro_literature_models", {}).then((m) => {
+            asking = false;
             if (busy) {
               models = m;
               draw();
             }
           });
-        }, 1000)
+        })
       : null;
     try {
       const m = await f();
@@ -69,7 +73,7 @@ export function modelPanel(into: HTMLElement, ctx: PageContext, w: Words, close:
     } catch (e) {
       error = String(e);
     }
-    if (watch) clearInterval(watch);
+    watch?.();
     busy = null;
     draw();
   };
