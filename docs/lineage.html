@@ -42,6 +42,7 @@
     <nav aria-label="Site">
       <ul id="site-menu" class="site-menu" popover="auto">
         <li><a href="/index.html#features">Features</a></li>
+        <li><a href="/pro.html">Pro</a></li>
         <li><a href="/docs/index.html" aria-current="page">Guide</a></li>
         <li><a href="https://github.com/mgao6767/frds">GitHub</a></li>
         <li class="menu-cta"><a class="button ink small" href="/download.html">Download</a></li>
@@ -89,7 +90,7 @@
 <p>Type a column name in the focus box, or choose "Show in lineage" on a variable, to see the datasets that have it, the scripts that set, change, use or pass it on, and every line that names it.</p>
 
 <h2 id="path-variables">Path variables</h2>
-<p>Paths are worked out from literal strings, Stata globals, locals and <code>cd</code>, and simple Python, R and Julia variables, <code>os.path.join</code>, <code>pathlib</code>, <code>file.path</code>, <code>joinpath</code> and <code>here()</code>. When a path can't be fully resolved, for example a <code>global root</code> pointing at a co-author's Dropbox, frds links on the trailing folder and file name and marks the link as uncertain.</p>
+<p>Paths are worked out across the project, as the scripts would build them, without running them: a master do-file's globals reach the do-files it runs, loops are followed over their values, Python scripts get the folders they import from the project's own modules (worked out from where each module is), R scripts get what the scripts they <code>source</code> set, and SAS programs follow <code>%let</code>, <code>libname</code> and <code>%include</code>. A part known only when the code runs, such as a year set from the data, is matched against the files that exist. When a path can't be fully resolved, for example a <code>global root</code> pointing at a co-author's Dropbox, frds links on the trailing folder and file name and marks the link as uncertain.</p>
 <p>Tell frds what <code>root</code> stands for on your computer, in <strong>Index ▸ Path Variables…</strong> or the Lineage panel, and those links resolve exactly. frds suggests the folder when the rest of a path matches one file.</p>
 <p>Master do-files often pick the folder by computer (<code>if c(username) == "..." global root ...</code>). With "Use this computer's details to work out paths" turned on in Settings, frds answers <code>c(username)</code>, <code>c(hostname)</code>, environment variables, <code>Path.home()</code>, <code>os.getenv</code>, <code>Sys.getenv</code> and <code>~</code> from this computer and follows the branch for it. It is off by default.</p>
 
@@ -128,6 +129,7 @@
       <h2>Product</h2>
       <ul>
         <li><a href="/index.html#features">Features</a></li>
+        <li><a href="/pro.html">frds Pro</a></li>
         <li><a href="/download.html">Download</a></li>
         <li><a href="/index.html#editions">Lite and Pro</a></li>
       </ul>

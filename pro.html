@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<script>
+  // The theme the visitor picked, or the system's.
+  (() => {
+    let saved = null;
+    try { saved = localStorage.getItem("frds-theme"); } catch {}
+    const system = matchMedia("(prefers-color-scheme: dark)");
+    const set = () => { document.documentElement.dataset.theme = saved === "light" || saved === "dark" ? saved : system.matches ? "dark" : "light"; };
+    set();
+    system.addEventListener("change", () => { try { saved = localStorage.getItem("frds-theme"); } catch {} set(); });
+  })();
+</script>
+<title>frds Pro · Check your data, compare drafts, read your literature</title>
+<meta name="description" content="frds Pro adds Data check, which finds what to look at in a dataset of any size; Compare, which shows what changed between versions of a script, a paper or a Word document; and Literature, which reads the PDFs in your folders for the data each paper uses.">
+<meta property="og:title" content="frds Pro · Check your data, compare drafts, read your literature">
+<meta property="og:description" content="frds Pro adds Data check, which finds what to look at in a dataset of any size; Compare, which shows what changed between versions of a script, a paper or a Word document; and Literature, which reads the PDFs in your folders for the data each paper uses.">
+<meta property="og:image" content="https://frds.io/img/banner-light.png">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="preload" href="/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+
+</head>
+<body class="pro-page">
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="/index.html" aria-label="frds, Financial Research Data Services, home">
+      <img src="/img/mark.png" alt="" width="30" height="30">
+      <span class="brand-name">frds</span>
+      <span class="brand-full">Financial Research<br>Data Services</span>
+    </a>
+    <button class="theme-toggle" type="button" aria-label="Use the light theme" title="Light or dark"><svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8.2 8.2 0 0 1 9.4 4a8.2 8.2 0 1 0 10.6 10.6z"/></svg></button>
+    <button class="menu-button" type="button" popovertarget="site-menu" aria-controls="site-menu">
+      <span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span>
+    </button>
+    <nav aria-label="Site">
+      <ul id="site-menu" class="site-menu" popover="auto">
+        <li><a href="/index.html#features">Features</a></li>
+        <li><a href="/pro.html" aria-current="page">Pro</a></li>
+        <li><a href="/docs/index.html">Guide</a></li>
+        <li><a href="https://github.com/mgao6767/frds">GitHub</a></li>
+        <li class="menu-cta"><a class="button ink small" href="/download.html">Download</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+<main id="main">
+
+<section class="hero pro-hero">
+  <div class="wrap">
+    <p class="eyebrow">frds Pro</p>
+    <h1>The checks a careful coauthor <em>would make</em>.</h1>
+    <p class="lede">frds Pro adds three tools to frds Lite. Data check finds what to look at in a dataset, from codes for missing to rows saved twice. Compare shows what changed between two drafts. Literature reads the papers in your folders and lists the data each one uses. Everything runs on your computer.</p>
+    <ul class="pro-jump">
+      <li><a href="#check"><strong>Data check</strong><span>What to look at in a dataset</span></a></li>
+      <li><a href="#compare"><strong>Compare</strong><span>What changed between versions</span></a></li>
+      <li><a href="#literature"><strong>Literature</strong><span>What data the papers use</span></a></li>
+    </ul>
+  </div>
+</section>
+
+<div class="features">
+
+  <section id="check" class="feature">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Data check</p>
+        <h2>Find the problems <em>before</em> they reach a regression.</h2>
+        <p>Open a dataset and Data check works out what it is: a panel of firms by year, a daily series, events at irregular times. Then it checks it as that, and lists what to look at, most likely errors first, each with why and what to do about it.</p>
+        <ul class="ticks">
+          <li><code>-99</code> standing for missing, a value entered in thousands, an industry code that changes in one row</li>
+          <li>Rows saved twice, gaps in a firm's years, a file that steps from yearly to quarterly</li>
+          <li>The fix to paste in Stata, R, Python or SAS, and the rows to see in the grid</li>
+        </ul>
+        <dl class="speed">
+          <div><dt>2 s</dt><dd>to check every row of a 5-million-row monthly stock file</dd></div>
+          <div><dt>39 s</dt><dd>for a daily stock file of 108 million rows</dd></div>
+        </dl>
+      </div>
+      <div class="shot">
+<button class="shot-open" type="button" popovertarget="zoom-pro-check-12" aria-label="Enlarge: Data check on a made-up file of annual financials: 140 values of -99 in R&amp;D, a value of assets about 1,000 times what is usual, and rows saved twice, each with what to do."><img class="for-dark" src="/img/pro-check-dark-1280.webp" srcset="/img/pro-check-dark-1280.webp 1280w, /img/pro-check-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="Data check on a made-up file of annual financials: 140 values of -99 in R&amp;D, a value of assets about 1,000 times what is usual, and rows saved twice, each with what to do." loading="lazy" decoding="async">
+<img class="for-light" src="/img/pro-check-light-1280.webp" srcset="/img/pro-check-light-1280.webp 1280w, /img/pro-check-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="Data check on a made-up file of annual financials: 140 values of -99 in R&amp;D, a value of assets about 1,000 times what is usual, and rows saved twice, each with what to do." loading="lazy" decoding="async"></button>
+<span class="shot-hint" aria-hidden="true">Click to enlarge</span>
+<div id="zoom-pro-check-12" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-pro-check-12" popovertargetaction="hide">Close</button>
+<img class="for-dark" src="/img/pro-check-dark-1280.webp" srcset="/img/pro-check-dark-1280.webp 1280w, /img/pro-check-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="Data check on a made-up file of annual financials: 140 values of -99 in R&amp;D, a value of assets about 1,000 times what is usual, and rows saved twice, each with what to do." loading="lazy" decoding="async">
+<img class="for-light" src="/img/pro-check-light-1280.webp" srcset="/img/pro-check-light-1280.webp 1280w, /img/pro-check-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="Data check on a made-up file of annual financials: 140 values of -99 in R&amp;D, a value of assets about 1,000 times what is usual, and rows saved twice, each with what to do." loading="lazy" decoding="async">
+</div>
+</div>
+    </div>
+  </section>
+
+  <section id="compare" class="feature">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Compare</p>
+        <h2>See what changed between <em>drafts</em>.</h2>
+        <p>Right-click a script, a LaTeX file or a Word document and choose Compare with. frds finds its other versions, wherever they are saved (<code>_v2</code>, <code>_old</code>, a backup folder), and shows the two side by side, the words that changed marked.</p>
+        <ul class="ticks">
+          <li>A paragraph rewrapped is not a change; a moved paragraph is linked to where it went</li>
+          <li>Hide comments, ignore spaces or case, swap sides, step from change to change</li>
+          <li>Word documents compared by their text, however Word split it</li>
+        </ul>
+      </div>
+      <div class="shot">
+<button class="shot-open" type="button" popovertarget="zoom-pro-compare-13" aria-label="Enlarge: Two drafts of a paper compared side by side: the abstract's changed words, a renamed section and a new sentence marked."><img class="for-dark" src="/img/pro-compare-dark-1280.webp" srcset="/img/pro-compare-dark-1280.webp 1280w, /img/pro-compare-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="Two drafts of a paper compared side by side: the abstract's changed words, a renamed section and a new sentence marked." loading="lazy" decoding="async">
+<img class="for-light" src="/img/pro-compare-light-1280.webp" srcset="/img/pro-compare-light-1280.webp 1280w, /img/pro-compare-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="Two drafts of a paper compared side by side: the abstract's changed words, a renamed section and a new sentence marked." loading="lazy" decoding="async"></button>
+<span class="shot-hint" aria-hidden="true">Click to enlarge</span>
+<div id="zoom-pro-compare-13" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-pro-compare-13" popovertargetaction="hide">Close</button>
+<img class="for-dark" src="/img/pro-compare-dark-1280.webp" srcset="/img/pro-compare-dark-1280.webp 1280w, /img/pro-compare-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="Two drafts of a paper compared side by side: the abstract's changed words, a renamed section and a new sentence marked." loading="lazy" decoding="async">
+<img class="for-light" src="/img/pro-compare-light-1280.webp" srcset="/img/pro-compare-light-1280.webp 1280w, /img/pro-compare-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="Two drafts of a paper compared side by side: the abstract's changed words, a renamed section and a new sentence marked." loading="lazy" decoding="async">
+</div>
+</div>
+    </div>
+  </section>
+
+  <section id="literature" class="feature">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Literature</p>
+        <h2>Know what data the literature <em>uses</em>.</h2>
+        <p>Mark a folder of PDFs as your literature, and frds reads each paper for the databases it uses: CRSP, Compustat, I/B/E/S, DealScan, TRACE and 93 more, leaving out those it only cites. Each comes with the sentence that says so, shown in the paper beside it.</p>
+        <ul class="ticks">
+          <li>Sample frequency, size, filters such as financial firms excluded, and the fields papers name</li>
+          <li>A grid of papers by databases, and the papers that use the database a dataset comes from</li>
+          <li>Optionally a language model checks the findings, run on your computer or through your own subscription</li>
+        </ul>
+        <dl class="speed">
+          <div><dt>98</dt><dd>databases of empirical finance and accounting it knows by name</dd></div>
+          <div><dt>3,000</dt><dd>papers read in under half a minute, on your computer</dd></div>
+        </dl>
+      </div>
+      <div class="shot">
+<button class="shot-open" type="button" popovertarget="zoom-pro-literature-14" aria-label="Enlarge: The Literature page: twenty open-access articles with the databases each uses, one article's findings with the sentences they come from, and the article itself with the sentence marked."><img class="for-dark" src="/img/pro-literature-dark-1280.webp" srcset="/img/pro-literature-dark-1280.webp 1280w, /img/pro-literature-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Literature page: twenty open-access articles with the databases each uses, one article's findings with the sentences they come from, and the article itself with the sentence marked." loading="lazy" decoding="async">
+<img class="for-light" src="/img/pro-literature-light-1280.webp" srcset="/img/pro-literature-light-1280.webp 1280w, /img/pro-literature-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="The Literature page: twenty open-access articles with the databases each uses, one article's findings with the sentences they come from, and the article itself with the sentence marked." loading="lazy" decoding="async"></button>
+<span class="shot-hint" aria-hidden="true">Click to enlarge</span>
+<div id="zoom-pro-literature-14" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-pro-literature-14" popovertargetaction="hide">Close</button>
+<img class="for-dark" src="/img/pro-literature-dark-1280.webp" srcset="/img/pro-literature-dark-1280.webp 1280w, /img/pro-literature-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Literature page: twenty open-access articles with the databases each uses, one article's findings with the sentences they come from, and the article itself with the sentence marked." loading="lazy" decoding="async">
+<img class="for-light" src="/img/pro-literature-light-1280.webp" srcset="/img/pro-literature-light-1280.webp 1280w, /img/pro-literature-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="The Literature page: twenty open-access articles with the databases each uses, one article's findings with the sentences they come from, and the article itself with the sentence marked." loading="lazy" decoding="async">
+</div>
+</div>
+    </div>
+  </section>
+
+  <section class="feature pro-grid-shot">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Literature, as a grid</p>
+        <h2>Every paper, every database, <em>one table</em>.</h2>
+        <p>Sort by a database to bring the papers that use it to the top, and narrow the list to papers using several at once. When you open a dataset, its Literature tab says which database it comes from and which of your papers use it.</p>
+      </div>
+      <div class="shot">
+<button class="shot-open" type="button" popovertarget="zoom-pro-literature-grid-15" aria-label="Enlarge: A grid of twenty open-access articles by the databases they use, with totals."><img class="for-dark" src="/img/pro-literature-grid-dark-1280.webp" srcset="/img/pro-literature-grid-dark-1280.webp 1280w, /img/pro-literature-grid-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A grid of twenty open-access articles by the databases they use, with totals." loading="lazy" decoding="async">
+<img class="for-light" src="/img/pro-literature-grid-light-1280.webp" srcset="/img/pro-literature-grid-light-1280.webp 1280w, /img/pro-literature-grid-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A grid of twenty open-access articles by the databases they use, with totals." loading="lazy" decoding="async"></button>
+<span class="shot-hint" aria-hidden="true">Click to enlarge</span>
+<div id="zoom-pro-literature-grid-15" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-pro-literature-grid-15" popovertargetaction="hide">Close</button>
+<img class="for-dark" src="/img/pro-literature-grid-dark-1280.webp" srcset="/img/pro-literature-grid-dark-1280.webp 1280w, /img/pro-literature-grid-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A grid of twenty open-access articles by the databases they use, with totals." loading="lazy" decoding="async">
+<img class="for-light" src="/img/pro-literature-grid-light-1280.webp" srcset="/img/pro-literature-grid-light-1280.webp 1280w, /img/pro-literature-grid-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A grid of twenty open-access articles by the databases they use, with totals." loading="lazy" decoding="async">
+</div>
+</div>
+    </div>
+  </section>
+
+</div>
+
+<section class="more">
+  <div class="wrap">
+    <header class="section-head">
+      <p class="eyebrow">Built like frds Lite</p>
+      <h2>Fast, private, and part of the app you <em>already use</em>.</h2>
+    </header>
+    <ul class="more-grid">
+      <li><h3>On your computer</h3><p>Datasets, drafts and PDFs are read where they are. Nothing is uploaded, and Literature reads only the PDFs already in your folders.</p></li>
+      <li><h3>Files of any size</h3><p>Data check reads a large file the way its disk is fastest, on every processor core, and says how long a check of every row will take before it starts.</p></li>
+      <li><h3>In the tabs you know</h3><p>Data check sits beside a dataset's schema, Compare is in a file's menu, and Literature has its own page and a line under each PDF's title.</p></li>
+      <li><h3>Plugins</h3><p>Each tool is a plugin that ships with frds and starts working with a licence key, so it updates without reinstalling the app.</p></li>
+      <li><h3>Your choice of model</h3><p>Literature works without a model. With one, pick a recommended model under 5 GB and frds downloads and runs it, or use your own subscription.</p></li>
+      <li><h3>English and 简体中文</h3><p>Every word of frds Pro is translated, like the rest of frds.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="credits">
+  <div class="wrap">
+    <details>
+      <summary>About the screenshots</summary>
+      <p>The datasets, scripts and drafts are a made-up project; every number in them is random. The papers in Literature are real: twenty articles published open access under the Creative Commons Attribution licence (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY</a>), from copies in open repositories. Their titles, authors and years were set in the PDFs' information from the journals' records; nothing else was changed. What Literature found in them is shown as it found it, mistakes included.</p>
+      <ol>
+      <li>Alcino F. Azevedo et al. (2024). The timing of voluntary delisting. <em>Journal of Financial Economics</em>. <a href="https://doi.org/10.1016/j.jfineco.2024.103832">doi:10.1016/j.jfineco.2024.103832</a></li>
+      <li>Dragana Cvijanović, Amil Dasgupta and Konstantinos E. Zachariadis (2022). The Wall Street stampede: Exit as governance with interacting blockholders. <em>Journal of Financial Economics</em>. <a href="https://doi.org/10.1016/j.jfineco.2022.02.005">doi:10.1016/j.jfineco.2022.02.005</a></li>
+      <li>Jiří Knesl (2022). Automation and the displacement of labor by capital: Asset pricing theory and empirical evidence. <em>Journal of Financial Economics</em>. <a href="https://doi.org/10.1016/j.jfineco.2022.11.003">doi:10.1016/j.jfineco.2022.11.003</a></li>
+      <li>Guido Baltussen, Laurens A. P. Swinkels and Pim van Vliet (2021). Global factor premiums. <em>Journal of Financial Economics</em>. <a href="https://doi.org/10.1016/j.jfineco.2021.06.030">doi:10.1016/j.jfineco.2021.06.030</a></li>
+      <li>Maria Chaderina, Patrick Weiß and Josef Zechner (2021). The maturity premium. <em>Journal of Financial Economics</em>. <a href="https://doi.org/10.1016/j.jfineco.2021.07.008">doi:10.1016/j.jfineco.2021.07.008</a></li>
+      <li>Marco Becht, Julian R. Franks and Hannes F. Wagner (2026). The Benefits of Access: Evidence From Private Meetings with Portfolio Firms. <em>The Journal of Finance</em>. <a href="https://doi.org/10.1111/jofi.13495">doi:10.1111/jofi.13495</a></li>
+      <li>Reiner Braun et al. (2026). Size, Returns, and Value: Do Private Equity Firms Allocate Capital According to Manager Skill? <em>The Journal of Finance</em>. <a href="https://doi.org/10.1111/jofi.70036">doi:10.1111/jofi.70036</a></li>
+      <li>Constantin Charles (2024). Memory Moves Markets. <em>Review of Financial Studies</em>. <a href="https://doi.org/10.1093/rfs/hhae086">doi:10.1093/rfs/hhae086</a></li>
+      <li>Yazhou Ellen He, Bige Kahraman and Michelle B. Lowry (2023). ES Risks and Shareholder Voice. <em>Review of Financial Studies</em>. <a href="https://doi.org/10.1093/rfs/hhad033">doi:10.1093/rfs/hhad033</a></li>
+      <li>Kent Daniel, Alexander Klos and Simon Rottke (2022). The Dynamics of Disagreement. <em>Review of Financial Studies</em>. <a href="https://doi.org/10.1093/rfs/hhac075">doi:10.1093/rfs/hhac075</a></li>
+      <li>Alessio Piccolo and Joel David Shapiro (2022). Credit Ratings and Market Information. <em>Review of Financial Studies</em>. <a href="https://doi.org/10.1093/rfs/hhac005">doi:10.1093/rfs/hhac005</a></li>
+      <li>Söhnke M. Bartram et al. (2021). Credit Default Swaps around the World. <em>Review of Financial Studies</em>. <a href="https://doi.org/10.1093/rfs/hhab092">doi:10.1093/rfs/hhab092</a></li>
+      <li>Dunhong Jin et al. (2021). Swing Pricing and Fragility in Open-End Mutual Funds. <em>Review of Financial Studies</em>. <a href="https://doi.org/10.1093/rfs/hhab022">doi:10.1093/rfs/hhab022</a></li>
+      <li>Diane K. Denis, Torsten Jochem and Anjana Rajamani (2019). Shareholder Governance and CEO Compensation: The Peer Effects of Say on Pay. <em>Review of Financial Studies</em>. <a href="https://doi.org/10.1093/rfs/hhz104">doi:10.1093/rfs/hhz104</a></li>
+      <li>Romain Boulland, Thomas Bourveau and Matthias Breuer (2025). Company Websites: A New Measure of Disclosure. <em>Journal of Accounting Research</em>. <a href="https://doi.org/10.1111/1475-679x.70007">doi:10.1111/1475-679x.70007</a></li>
+      <li>Karl V. Lins et al. (2024). Sexism, Culture, and Firm Value: Evidence from the Harvey Weinstein Scandal and the #MeToo Movement. <em>Journal of Accounting Research</em>. <a href="https://doi.org/10.1111/1475-679x.12573">doi:10.1111/1475-679x.12573</a></li>
+      <li>Janja Brendel and James Ryans (2021). Responding to Activist Short Sellers: Allegations, Firm Responses, and Outcomes. <em>Journal of Accounting Research</em>. <a href="https://doi.org/10.1111/1475-679x.12356">doi:10.1111/1475-679x.12356</a></li>
+      <li>Alper Darendeli et al. (2022). The role of corporate social responsibility (CSR) information in supply-chain contracting: Evidence from the expansion of CSR rating coverage. <em>Journal of Accounting and Economics</em>. <a href="https://doi.org/10.1016/j.jacceco.2022.101525">doi:10.1016/j.jacceco.2022.101525</a></li>
+      <li>Kostas Pappas et al. (2024). Government subsidies and income smoothing. <em>Contemporary Accounting Research</em>. <a href="https://doi.org/10.1111/1911-3846.12947">doi:10.1111/1911-3846.12947</a></li>
+      <li>Anna Bedford et al. (2023). CEO power and the strategic selection of accounting financial experts to the audit committee. <em>Contemporary Accounting Research</em>. <a href="https://doi.org/10.1111/1911-3846.12892">doi:10.1111/1911-3846.12892</a></li>
+      </ol>
+    </details>
+  </div>
+</section>
+
+<section class="cta">
+  <div class="wrap cta-inner">
+    <h2>frds Pro is <em>on the way</em>.</h2>
+    <p>Start with frds Lite today, free and open source. Pro builds on it, with the same projects and the same app.</p>
+    <div class="actions center">
+      <a class="button paper large" href="/download.html">Download frds Lite</a>
+      <a class="text-link light" href="https://github.com/mgao6767/frds">Follow on GitHub <span aria-hidden="true">→</span></a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-grid">
+    <div class="footer-brand">
+      <a class="brand" href="/index.html"><img src="/img/mark.png" alt="" width="30" height="30"><span class="brand-name">frds</span></a>
+      <p>Financial Research Data Services. A desktop workspace for empirical research projects.</p>
+    </div>
+    <nav aria-label="Product">
+      <h2>Product</h2>
+      <ul>
+        <li><a href="/index.html#features">Features</a></li>
+        <li><a href="/pro.html">frds Pro</a></li>
+        <li><a href="/download.html">Download</a></li>
+        <li><a href="/index.html#editions">Lite and Pro</a></li>
+      </ul>
+    </nav>
+    <nav aria-label="Guide">
+      <h2>Guide</h2>
+      <ul>
+        <li><a href="/docs/getting-started.html">Getting started</a></li>
+        <li><a href="/docs/search.html">Search</a></li>
+        <li><a href="/docs/lineage.html">Lineage</a></li>
+        <li><a href="/docs/plugins.html">Plugins</a></li>
+      </ul>
+    </nav>
+    <nav aria-label="Project">
+      <h2>Project</h2>
+      <ul>
+        <li><a href="https://github.com/mgao6767/frds">Source on GitHub</a></li>
+        <li><a href="https://github.com/mgao6767/frds/issues">Report a problem</a></li>
+        <li><a href="/python.html">frds Python package</a></li>
+      </ul>
+    </nav>
+  </div>
+  <div class="wrap footer-base">
+    <p>© 2020–2026 <a href="https://mingze-gao.com">Mingze Gao</a></p>
+  </div>
+</footer>
+<script>
+  // Light or dark, remembered on this device.
+  const toggle = document.querySelector(".theme-toggle");
+  const label = () => toggle.setAttribute("aria-label", document.documentElement.dataset.theme === "light" ? "Use the dark theme" : "Use the light theme");
+  label();
+  toggle.addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    const apply = () => { document.documentElement.dataset.theme = next; label(); };
+    if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(apply);
+    else apply();
+    try { localStorage.setItem("frds-theme", next); } catch {}
+  });
+</script>
+</body>
+</html>
