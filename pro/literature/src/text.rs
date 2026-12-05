@@ -83,12 +83,23 @@ pub fn read_pdf(pdfium: &Pdfium, bytes: &[u8], most_pages: u32) -> Result<Pages,
             if c.is_control() && c != '\t' {
                 continue;
             }
+            // Text set at an angle (a publisher's watermark running up the margin) is not the paper's.
+            if ch.angle_degrees().is_ok_and(|d| {
+                let d = d.rem_euclid(360.0);
+                d > 2.0 && d < 358.0
+            }) {
+                continue;
+            }
             let Ok(b) = ch.loose_bounds() else { continue };
             let size = ch.scaled_font_size().value;
             if !c.is_whitespace() {
                 letters += 1;
             }
-            chars.push(Char { c, x0: b.left().value, x1: b.right().value, y: b.bottom().value, size, bold: !c.is_whitespace() && is_bold(&ch) });
+            // Spaces are worked out from the gaps between letters: PDFium's own put some inside words ("W e", "c overs").
+            if c.is_whitespace() {
+                continue;
+            }
+            chars.push(Char { c, x0: b.left().value, x1: b.right().value, y: b.bottom().value, size, bold: is_bold(&ch) });
         }
         lines.extend(page_lines(i as u32 + 1, &chars, width, height));
     }

@@ -16,7 +16,7 @@ use serde::Serialize;
 
 use crate::text::{Line, Pages};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Region {
     /// Before the first heading: title, abstract, keywords.
@@ -353,6 +353,9 @@ pub(crate) mod real {
             use std::os::windows::fs::MetadataExt;
             std::fs::metadata(p).map(|m| m.file_attributes() & (0x0040_0000 | 0x0004_0000 | 0x1000) == 0).unwrap_or(false)
         });
+        // A held-out set starts further in (FRDS_LIT_SKIP).
+        let skip = std::env::var("FRDS_LIT_SKIP").ok().and_then(|x| x.parse().ok()).unwrap_or(0);
+        v.drain(..skip.min(v.len()));
         v.truncate(n);
         v
     }

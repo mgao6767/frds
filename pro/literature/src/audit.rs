@@ -13,7 +13,7 @@ use crate::structure::{structure, Region};
 fn dump() {
     let (Some(lib), Ok(out)) = (crate::text::tests::pdfium(), std::env::var("FRDS_LIT_DUMP")) else { return };
     std::fs::create_dir_all(&out).unwrap();
-    for p in crate::structure::real::papers(40) {
+    for p in crate::structure::real::papers(std::env::var("FRDS_LIT_N").ok().and_then(|x| x.parse().ok()).unwrap_or(40)) {
         let Ok(pages) = crate::text::read_pdf(&lib, &std::fs::read(&p).unwrap(), crate::MOST_PAGES) else { continue };
         let paper = structure(&pages);
         let name = p.file_name().unwrap().to_string_lossy().to_string();
@@ -92,6 +92,14 @@ fn audit() {
                 periods_right += 1;
             } else if std::env::var("SHOW").is_ok() {
                 println!("  period {got:?} for {want:?} in {name}");
+                if std::env::var("SHOW_PERIODS").is_ok() {
+                    let pages = crate::text::read_pdf(&lib, &std::fs::read(&p).unwrap(), crate::MOST_PAGES).unwrap();
+                    let paper = structure(&pages);
+                    for (score, c) in crate::findings::periods(&paper).into_iter().take(4) {
+                        let region = paper.sentences.iter().find(|s| s.text == c.evidence.sentence).map(|s| s.region);
+                        println!("      {score:>6.1} {}-{} {:?} {}", c.from, c.to, region, c.evidence.sentence.chars().take(150).collect::<String>());
+                    }
+                }
             }
         }
     }

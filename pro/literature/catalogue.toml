@@ -26,7 +26,7 @@ tables = [
 id = "ccm"
 name = "CRSP/Compustat Merged"
 family = "market"
-patterns = ['(?i)CRSP[/ -]+Compustat Merged', '\bCCM\b']
+patterns = ['(?i)CRSP[/ -]+Compustat Merged', '(?i)merged CRSP[/ -]+Compustat', '\bCCM\b']
 mnemonics = ["LINKTYPE", "LINKPRIM", "LPERMNO", "LINKDT", "LINKENDDT"]
 tables = [
   { id = "linktable", name = "Link Table", paths = ["crsp/sasdata/a_ccm/ccmxpf_linktable", "crsp/sasdata/a_ccm/ccmxpf_lnkhist", "crsp_a_ccm"], stems = ["ccmxpf_linktable", "ccmxpf_lnkhist", "ccm_link", "linktable", "ccmlink"], columns = ["gvkey", "lpermno"] },
@@ -106,7 +106,7 @@ tables = [
 id = "tr13f"
 name = "Thomson Reuters 13F"
 family = "ownership"
-patterns = ['\b13[ -]?F\b', '(?i)Thomson(?: Reuters| Financial)?[^.]{0,30}(?:Spectrum|Institutional Holdings|\bs34\b)', '(?i)CDA/Spectrum']
+patterns = ['(?i)\b13[ -]?F\b','(?i)Thomson(?: Reuters| Financial)?[^.]{0,30}(?:Spectrum|Institutional Holdings|\bs34\b)', '(?i)CDA/Spectrum']
 tables = [
   { id = "s34", name = "13F Holdings", paths = ["tfn/sasdata/s34", "tr_13f/s34", "tfn/s34"], stems = ["s34", "s34type1", "tr13f", "holdings_13f"], columns = ["mgrno", "shares"] },
 ]
@@ -199,7 +199,7 @@ patterns = ["(?i)Jay Ritter'?s?[^.]{0,30}(?:website|data|IPO)", '(?i)Ritter\s*\(
 id = "fisd"
 name = "Mergent FISD"
 family = "bonds"
-patterns = ['\bFISD\b', '(?i)Fixed Income Securities Database', '(?i)\bMergent\b']
+patterns = ['\bFISD\b', '(?i)Fixed Income Securities Database', "(?i)Mergent(?:'s)? (?:FISD|Fixed Income)"]
 tables = [
   { id = "issue", name = "Issue", paths = ["fisd/fisd_mergedissue", "fisd/issue"], stems = ["fisd_mergedissue", "fisd_issue", "mergedissue"], columns = ["issue_id", "offering_amt"] },
 ]
@@ -217,13 +217,15 @@ tables = [
 id = "moodys"
 name = "Moody's"
 family = "bonds"
-patterns = ["\\bMoody'?s\\b(?:[^.]{0,30}(?:Default|DRS|rating|database|Analytics))"]
+# A rating named as a variable is not the database; a source named as one is.
+patterns = ["\\bMoody'?s\\b[^.]{0,40}(?:Default Risk Service|\\bDRS\\b|database|Analytics|provid|Investors Service data|KMV)", "(?i)ratings? (?:data )?(?:are |is )?(?:from|obtained from|provided by) Moody"]
 
 [[database]]
 id = "sp_ratings"
 name = "S&P credit ratings"
 family = "bonds"
-patterns = ['(?i)(?:S&P|Standard (?:&|and) Poor.s)[^.]{0,20}(?:credit )?ratings?', '\bSPLTICRM\b']
+# As for Moody's: the ratings' source, not a rating as a variable (Compustat carries S&P ratings too).
+patterns = ['(?i)S&P (?:RatingsXpress|RatingsDirect)', '(?i)ratings? (?:data )?(?:are |is )?(?:from|obtained from|provided by) (?:S&P|Standard (?:&|and) Poor.s)']
 
 [[database]]
 id = "bloomberg"
@@ -261,7 +263,7 @@ not = ['(?i)FactSet Ownership']
 id = "orbis"
 name = "Orbis"
 family = "international"
-patterns = ['\bOrbis\b', '(?i)Bureau van Dijk']
+patterns = ['\bOrbis\b']
 
 [[database]]
 id = "amadeus"
@@ -377,7 +379,7 @@ patterns = ['(?i)\bFactiva\b']
 id = "lexisnexis"
 name = "LexisNexis"
 family = "text"
-patterns = ['(?i)\bLexis ?Nexis\b']
+patterns = ['(?i)\bLexis[- ]?Nexis\b']
 
 [[database]]
 id = "morningstar"
@@ -409,6 +411,7 @@ id = "markit"
 name = "Markit"
 family = "market"
 patterns = ['(?i)\b(?:IHS )?Markit\b', '(?i)Data ?Explorers']
+not = ['(?i)Markit[^.]{0,20}CDS', '(?i)CDS[^.]{0,20}Markit']
 
 [[database]]
 id = "callreports"
@@ -438,7 +441,7 @@ patterns = ['\bSNL\b', '(?i)S&P Global Market Intelligence']
 id = "fred"
 name = "FRED"
 family = "macro"
-patterns = ['\bFRED\b', '(?i)Federal Reserve Economic Data']
+patterns = ['\bFRED\b', '(?i)Federal Reserve Economic Data', '(?i)Federal Reserve Bank of St\.? Louis']
 
 [[database]]
 id = "bea"
@@ -661,3 +664,15 @@ id = "ssrn_text"
 name = "Conference call transcripts"
 family = "text"
 patterns = ['(?i)(?:earnings )?conference call transcripts?', '(?i)Seeking Alpha', '(?i)Thomson StreetEvents', '(?i)StreetEvents']
+
+[[database]]
+id = "fame"
+name = "FAME (Bureau van Dijk)"
+family = "international"
+patterns = ['\bFAME\b']
+
+[[database]]
+id = "sageworks"
+name = "Sageworks"
+family = "accounting"
+patterns = ['(?i)\bSageworks\b']

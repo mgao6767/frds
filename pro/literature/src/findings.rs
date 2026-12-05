@@ -150,7 +150,7 @@ fn databases_of(p: &Paper) -> Vec<DatabaseFinding> {
             continue;
         }
         // The strongest evidence first, then in the order of the paper.
-        best.sort_by(|a, b| b.0.cmp(&a.0));
+        best.sort_by_key(|b| std::cmp::Reverse(b.0));
         let top = best[0].0;
         let use_ = if top >= 2 || (top == 1 && !p.data_found) { Use::Used } else { Use::Mentioned };
         let use_ = if top == 1 && p.data_found {
@@ -184,35 +184,101 @@ fn data_first(p: &Paper) -> Vec<&Sentence> {
     v
 }
 
-fn period_of(p: &Paper) -> Option<Period> {
+fn period_re() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    let r = re(
+    re(
         &R,
         r"(?i)\b(?:from|between|over|during|for|spanning|covering|in|cover|covers|spans|of|includes?|including|with)\s+(?:the\s+)?(?:(?:sample\s+)?period\s+|years?\s+|fiscal\s+years?\s+|calendar\s+years?\s+)?(?:(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.?\s+(?:\d{1,2},?\s+)?)?((?:19|20)\d\d)\s*(?:to|through|thru|and|until|till|-|–|—)\s*(?:(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.?\s+(?:\d{1,2},?\s+)?)?((?:19|20)\d\d)\b|\b((?:19|20)\d\d)\s*[-–—]\s*((?:19|20)\d\d)\s+(?:sample\s+)?period\b",
-    );
+    )
+}
+
+fn period_of(p: &Paper) -> Option<Period> {
+    period_candidates(p, period_re()).into_iter().next().map(|c| c.1)
+}
+
+/// Every period a paper states with how likely it is the main sample's, likeliest first.
+pub(crate) fn period_candidates(p: &Paper, r: &Regex) -> Vec<(f32, Period)> {
     static SAMPLE: OnceLock<Regex> = OnceLock::new();
     let about = re(&SAMPLE, r"(?i)\b(?:sample|period|data|observations|firm-years?|firms|years)\b");
-    let mut best: Option<(i32, Period)> = None;
-    for (rank, s) in data_first(p).into_iter().enumerate().take(600) {
+    static MAIN: OnceLock<Regex> = OnceLock::new();
+    let main = re(&MAIN, r"(?i)\bsample period\b|\bour (?:final |full |main )?sample\b|\bsample (?:covers|spans|consists|comprises|includes|runs|extends|begins|starts)\b|\bthe (?:final |full )?sample (?:is|period)\b|\bour data (?:covers?|spans?|includes?|consists?|comprises?|runs?)\b|\bwe (?:examine|study|use|analy[sz]e|employ|construct|obtain|begin with|start with) (?:a|an|our) (?:final |initial |full )?sample\b|\b(?:a|our|the) (?:final |initial |full )?sample of [\d,]{3,}");
+    static PART: OnceLock<Regex> = OnceLock::new();
+    let part = re(&PART, r"(?i)\bsub-?(?:samples?|periods?)\b|\bpre-|\bpost-|\bestimation (?:window|period)\b|\bevent window\b|\bholdout\b|\bout-of-sample\b|\brobustness\b|\bplacebo\b|\bfor (?:example|instance)\b");
+    let mut out: Vec<(f32, Period)> = Vec::new();
+    let mut seen_in: HashMap<Region, usize> = HashMap::new();
+    for s in p.sentences.iter().filter(|s| s.region != Region::References) {
+        let at = {
+            let n = seen_in.entry(s.region).or_default();
+            *n += 1;
+            *n
+        };
         if !about.is_match(&s.text) {
             continue;
         }
-        for c in r.captures_iter(&s.text) {
-            let (a, b) = match (c.get(1), c.get(2), c.get(3), c.get(4)) {
-                (Some(a), Some(b), _, _) | (_, _, Some(a), Some(b)) => (a.as_str().parse::<i32>().ok()?, b.as_str().parse::<i32>().ok()?),
-                _ => continue,
-            };
-            if b < a || b - a > 80 || a < 1900 || b > 2035 {
-                continue;
-            }
-            // The first in the data section wins; one that names the sample period outright, over others.
-            let score = rank as i32 - if s.text.to_lowercase().contains("sample period") || s.text.to_lowercase().contains("our sample") { 1000 } else { 0 };
-            if best.as_ref().is_none_or(|(sc, _)| score < *sc) {
-                best = Some((score, Period { from: a, to: b, evidence: Evidence { page: s.page, sentence: s.text.clone() } }));
+        let mut ranges: Vec<(i32, i32)> = r
+            .captures_iter(&s.text)
+            .filter_map(|c| match (c.get(1), c.get(2), c.get(3), c.get(4)) {
+                (Some(a), Some(b), _, _) | (_, _, Some(a), Some(b)) => a.as_str().parse::<i32>().ok().zip(b.as_str().parse::<i32>().ok()),
+                _ => None,
+            })
+            .filter(|(a, b)| b >= a && b - a <= 80 && *a >= 1900 && *b <= 2035)
+            .collect();
+        // Two periods in one sentence ("1988–1991 and 1993–1996", one data set's years and another's) are
+        // one sample's; the second often has no "from" of its own.
+        if !ranges.is_empty() {
+            static BARE: OnceLock<Regex> = OnceLock::new();
+            let bare = re(&BARE, r"\b((?:19|20)\d\d)\s*[-–—]\s*((?:19|20)\d\d)\b");
+            for c in bare.captures_iter(&s.text) {
+                if let (Ok(a), Ok(b)) = (c[1].parse::<i32>(), c[2].parse::<i32>()) {
+                    if b >= a && b - a <= 80 && !ranges.contains(&(a, b)) {
+                        ranges.push((a, b));
+                    }
+                }
             }
         }
+        if ranges.len() > 1 {
+            let (a, b) = (ranges.iter().map(|r| r.0).min().unwrap(), ranges.iter().map(|r| r.1).max().unwrap());
+            if b - a <= 80 {
+                ranges.insert(0, (a, b));
+            }
+        }
+        for (a, b) in ranges {
+            let mut score = match s.region {
+                Region::Data => 30.0,
+                // The abstract and introduction's opening state the main sample.
+                Region::Front => 25.0,
+                Region::Body => if p.data_found { 0.0 } else { 20.0 },
+                Region::Appendix => -10.0,
+                Region::References => -100.0,
+            };
+            if main.is_match(&s.text) {
+                score += 40.0;
+            } else if s.text.to_lowercase().contains("sample") {
+                score += 10.0;
+            }
+            if part.is_match(&s.text) {
+                score -= 20.0;
+            }
+            // A table's or figure's caption describes what it shows, not the sample.
+            if s.text.trim_start().starts_with("Figure") || s.text.trim_start().starts_with("Table") || s.text.trim_start().starts_with("Panel") || s.text.trim_start().starts_with("Fig.") {
+                score -= 30.0;
+            }
+            if citation().is_match(&s.text) && !ours().is_match(&s.text) {
+                score -= 25.0;
+            }
+            // A longer span is likelier the whole sample than a part of it; an earlier sentence, likelier its statement.
+            score += ((b - a).min(40) as f32) * 0.5 - (at as f32) * 0.05;
+            out.push((score, Period { from: a, to: b, evidence: Evidence { page: s.page, sentence: s.text.clone() } }));
+        }
     }
-    best.map(|b| b.1)
+    out.sort_by(|x, y| y.0.total_cmp(&x.0));
+    out
+}
+
+/// Every period a paper states, likeliest first (for the audit).
+#[cfg(test)]
+pub(crate) fn periods(p: &Paper) -> Vec<(f32, Period)> {
+    period_candidates(p, period_re())
 }
 
 fn frequency_of(p: &Paper) -> Option<Valued> {
