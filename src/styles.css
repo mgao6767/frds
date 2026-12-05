@@ -1640,3 +1640,13 @@ button.primary.small {
 .version-view > .banner {
   flex: none;
 }
+
+/* A file that may be out of date (Lineage). */
+.lineage-node .node-name .stale-badge {
+  margin-left: 6px;
+  color: var(--warning, #c47f00);
+  cursor: help;
+}
+.io-item.stale .io-line {
+  white-space: normal;
+}

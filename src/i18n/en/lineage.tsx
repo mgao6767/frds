@@ -4,6 +4,13 @@ import type { ReactNode } from "react";
 import { formatNumber } from "../locale";
 import type { ColumnTouch, NodeKind } from "../../api";
 
+
+/** "3 hours", "2 days": how much later, roughly. */
+function later(s: number): string {
+  const [n, unit] = s < 3600 ? [Math.max(1, Math.round(s / 60)), "minute"] : s < 86400 ? [Math.round(s / 3600), "hour"] : [Math.round(s / 86400), "day"];
+  return `${n} ${unit}${n === 1 ? "" : "s"}`;
+}
+
 export const lineage = {
   "lineage.role.sets": (lines: string) => `sets at ${lines}`,
   "lineage.role.changes": (lines: string) => `changes at ${lines}`,
@@ -55,6 +62,10 @@ export const lineage = {
   "lineage.brokenLinks": "Broken links",
   "lineage.noneFound": "None found",
   "lineage.scriptLine": (script: string, line: number) => `${script}, line ${line}`,
+  "lineage.stale": "May be out of date",
+  "lineage.staleHint": "Files a script writes that are older than the script or what it reads. Run the script again if it changed. Sync apps and Git checkouts can change file times, so check before trusting this.",
+  "lineage.staleBecause": (name: string, seconds: number) => `older than ${name}, changed ${later(seconds)} later`,
+  "lineage.staleUpstream": (name: string) => `made from ${name}, which may be out of date`,
   "lineage.orphans": "Orphans",
   "lineage.orphansHint": "Datasets that no script reads or writes.",
   "lineage.duplicates": "Possible duplicates",

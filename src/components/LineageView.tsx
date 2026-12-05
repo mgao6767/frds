@@ -13,6 +13,7 @@ import {
   GraphNode,
   NodeKind,
   ProjectGraph,
+  Stale,
   projectDuplicates,
   projectGraph,
 } from "../api";
@@ -265,6 +266,9 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
     [graph, extra],
   );
   const byId = useMemo(() => new Map((full?.nodes ?? []).map((n) => [n.id, n])), [full]);
+  // Files that may be out of date, by path, and why, in words.
+  const staleOf = useMemo(() => new Map((graph?.stale ?? []).map((s) => [s.path, s])), [graph]);
+  const staleWhy = (s: Stale) => (s.upstream ? t("lineage.staleUpstream", fileName(s.because)) : t("lineage.staleBecause", fileName(s.because), s.newerBy));
 
   // Focus on what was asked for, once the graph has loaded.
   useEffect(() => {
@@ -347,6 +351,11 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
                 {show(n.path)}
                 {/* Changed since the last commit: what it feeds may be out of date. */}
                 <GitBadge status={git.files.get(gitKey(n.path))} />
+                {staleOf.has(n.path) && (
+                  <span className="stale-badge" title={staleWhy(staleOf.get(n.path)!)}>
+                    ⏱
+                  </span>
+                )}
               </div>
               {n.column && <div className="node-note">{describeRole(n.column, current?.kind === "column" ? current.name : "")}</div>}
             </>
@@ -558,6 +567,23 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
                   }
                 />
               ))}
+            </PanelSection>
+            <PanelSection id="lineage-stale" title={t("lineage.stale")} count={graph.stale.length}>
+              <p className="muted panel-note">{t("lineage.staleHint")}</p>
+              {graph.stale.map((s) => {
+                const node = graph.nodes.find((n) => n.path === s.path);
+                return (
+                  <FileRow
+                    key={s.path}
+                    path={s.path}
+                    shown={show(s.path)}
+                    className="openable stale"
+                    title={staleWhy(s)}
+                    onClick={() => node && onOpen(node)}
+                    end={<span className="muted io-line">{staleWhy(s)}</span>}
+                  />
+                );
+              })}
             </PanelSection>
             <PanelSection id="lineage-orphans" title={t("lineage.orphans")} count={graph.orphans.length}>
               <p className="muted panel-note">{t("lineage.orphansHint")}</p>

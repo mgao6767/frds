@@ -7,6 +7,12 @@ import type { Translation } from "../types";
 const KINDS = { dataset: "数据集", script: "脚本", file: "文件", missing: "未找到", column: "列" };
 const HOW = { sets: "设置", changes: "修改", uses: "使用" };
 
+
+/** 大约晚了多久："3 小时"、"2 天"。 */
+function later(s: number): string {
+  return s < 3600 ? `${Math.max(1, Math.round(s / 60))} 分钟` : s < 86400 ? `${Math.round(s / 3600)} 小时` : `${Math.round(s / 86400)} 天`;
+}
+
 export const lineage: Translation<typeof en> = {
   "lineage.role.sets": (lines) => `在第 ${lines} 行设置`,
   "lineage.role.changes": (lines) => `在第 ${lines} 行修改`,
@@ -48,6 +54,10 @@ export const lineage: Translation<typeof en> = {
   "lineage.brokenLinks": "失效链接",
   "lineage.noneFound": "未发现",
   "lineage.scriptLine": (script, line) => `${script}，第 ${line} 行`,
+  "lineage.stale": "可能已过时",
+  "lineage.staleHint": "脚本写出的文件比该脚本或它读取的文件更旧。如果脚本有改动，请重新运行。同步软件和 Git 检出可能改变文件时间，请核实后再采信。",
+  "lineage.staleBecause": (name, seconds) => `比 ${name} 旧，后者晚了 ${later(seconds)} 修改`,
+  "lineage.staleUpstream": (name) => `由 ${name} 生成，而它可能已过时`,
   "lineage.orphans": "孤立数据集",
   "lineage.orphansHint": "没有任何脚本读取或写入的数据集。",
   "lineage.duplicates": "可能重复",

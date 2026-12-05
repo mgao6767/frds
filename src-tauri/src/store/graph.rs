@@ -123,12 +123,84 @@ pub struct BrokenLink {
     pub target: String,
 }
 
+/// A file a script writes that is older than what makes it, so it may not
+/// show the current code or data. File times can be rewritten by sync apps
+/// and Git checkouts, hence "may".
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Stale {
+    pub path: String,
+    /// The newer script or input; with `upstream`, the out-of-date file it is made from.
+    pub because: String,
+    /// How much newer `because` is, in seconds (0 with `upstream`).
+    pub newer_by: i64,
+    pub upstream: bool,
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct ProjectGraph {
     pub nodes: Vec<GraphNode>,
     pub edges: Vec<GraphEdge>,
     pub orphans: Vec<String>,
     pub broken: Vec<BrokenLink>,
+    pub stale: Vec<Stale>,
+}
+
+/// Times closer than this are the same: file systems round them.
+const SAME_TIME: i64 = 2;
+
+/// The files scripts write that may be out of date: older than the script
+/// that writes them or than a file it reads, or made from such a file.
+/// `writes` are (script, file) and `reads` (file, script), by node id.
+fn stale_outputs(nodes: &[GraphNode], writes: &[(String, String)], reads: &[(String, String)]) -> Vec<Stale> {
+    let mut path: HashMap<&str, &str> = HashMap::new();
+    let mut time: HashMap<&str, i64> = HashMap::new();
+    for n in nodes.iter().filter(|n| n.kind != NodeKind::Missing) {
+        path.insert(&n.id, &n.path);
+        let modified = std::fs::metadata(&n.path).ok().filter(|m| m.is_file()).and_then(|m| m.modified().ok());
+        if let Some(t) = modified.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) {
+            time.insert(&n.id, t.as_secs() as i64);
+        }
+    }
+    let inputs = |script: &str| -> Vec<&str> { reads.iter().filter(|(_, s)| s == script).map(|(f, _)| f.as_str()).collect() };
+    let mut out: HashMap<&str, Stale> = HashMap::new();
+    for (script, file) in writes {
+        let Some(&made) = time.get(file.as_str()) else { continue };
+        // The newest of the script and its inputs, other than this file itself.
+        let newest = std::iter::once(script.as_str())
+            .chain(inputs(script).into_iter())
+            .filter(|f| *f != file)
+            .filter_map(|f| time.get(f).map(|t| (*t, f)))
+            .max();
+        if let Some((t, by)) = newest.filter(|(t, _)| t - made > SAME_TIME) {
+            let s = Stale { path: path[file.as_str()].to_string(), because: path[by].to_string(), newer_by: t - made, upstream: false };
+            match out.get(file.as_str()) {
+                Some(old) if old.newer_by >= s.newer_by => {}
+                _ => {
+                    out.insert(file, s);
+                }
+            }
+        }
+    }
+    // Made from a file that may be out of date: so may this one be.
+    loop {
+        let mut more = Vec::new();
+        for (script, file) in writes {
+            if out.contains_key(file.as_str()) || !time.contains_key(file.as_str()) {
+                continue;
+            }
+            if let Some(from) = inputs(script).into_iter().filter(|f| f != file).find(|f| out.contains_key(f)) {
+                more.push((file.as_str(), Stale { path: path[file.as_str()].to_string(), because: path[from].to_string(), newer_by: 0, upstream: true }));
+            }
+        }
+        if more.is_empty() {
+            break;
+        }
+        out.extend(more);
+    }
+    let mut list: Vec<Stale> = out.into_values().collect();
+    list.sort_by(|a, b| a.path.cmp(&b.path));
+    list
 }
 
 /// A reference with the script it is in and that script's folder.
@@ -344,6 +416,7 @@ impl Index {
         // Reads of missing files, kept until we know whether a script writes them.
         let mut missing_reads: Vec<(BrokenLink, String)> = Vec::new();
         let mut written: HashSet<String> = HashSet::new();
+        let (mut writes, mut reads): (Vec<(String, String)>, Vec<(String, String)>) = (Vec::new(), Vec::new());
         for x in &refs {
             let r = &x.r;
             let script_id = path_key(&x.script);
@@ -374,6 +447,9 @@ impl Index {
             };
             if r.access == Access::Write {
                 written.insert(file_id.clone());
+                writes.push((script_id.clone(), file_id.clone()));
+            } else {
+                reads.push((file_id.clone(), script_id.clone()));
             }
             let (from, to) = match r.access {
                 Access::Read => (file_id, script_id),
@@ -387,6 +463,7 @@ impl Index {
         g.broken = missing_reads.into_iter().filter(|(_, id)| !written.contains(id)).map(|(b, _)| b).collect();
         let linked: HashSet<&String> = g.edges.iter().flat_map(|e| [&e.from, &e.to]).collect();
         g.orphans = datasets.iter().filter(|d| !linked.contains(&path_key(Path::new(d)))).cloned().collect();
+        g.stale = stale_outputs(&g.nodes, &writes, &reads);
         Ok(g)
     }
 }
@@ -419,6 +496,67 @@ mod tests {
         assert!(candidates(&scope, &r("//other/s/x.csv"), &script, &root).is_empty());
         scope.vars = vec![("root".into(), r"\\other\s".into())];
         assert_eq!(candidates(&scope, &r("//other/s/x.csv"), &script, &root).len(), 1);
+    }
+
+    /// raw/a.csv → clean.py → clean/b.csv → reg.py → out/t1.csv, each file `ages[i]` hours old.
+    fn chain(ages: [u64; 5]) -> (tempfile::TempDir, ProjectGraph) {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        let files = [
+            write(r, "raw/a.csv", b"permno\n1\n"),
+            write(r, "clean.py", b"pd.read_csv('raw/a.csv').to_csv('clean/b.csv')\n"),
+            write(r, "clean/b.csv", b"permno\n1\n"),
+            write(r, "reg.py", b"pd.read_csv('clean/b.csv').to_csv('out/t1.csv')\n"),
+            write(r, "out/t1.csv", b"beta\n1\n"),
+        ];
+        let now = std::time::SystemTime::now();
+        for (f, h) in files.iter().zip(ages) {
+            let t = now - std::time::Duration::from_secs(h * 3600);
+            std::fs::File::options().write(true).open(f).unwrap().set_modified(t).unwrap();
+        }
+        let (index, scope) = indexed(&[r]);
+        let g = index.graph(&scope).unwrap();
+        (dir, g)
+    }
+
+    fn stale_names(g: &ProjectGraph) -> Vec<(String, String, bool)> {
+        let name = |p: &str| Path::new(p).file_name().unwrap().to_string_lossy().into_owned();
+        g.stale.iter().map(|s| (name(&s.path), name(&s.because), s.upstream)).collect()
+    }
+
+    #[test]
+    fn outputs_made_in_order_are_not_out_of_date() {
+        let (_d, g) = chain([5, 4, 3, 2, 1]);
+        assert!(g.stale.is_empty(), "{:?}", g.stale);
+        let (_d, g) = chain([1, 1, 1, 1, 1]);
+        assert!(g.stale.is_empty(), "the same time, as after a Git checkout: {:?}", g.stale);
+    }
+
+    #[test]
+    fn an_output_older_than_its_script_may_be_out_of_date() {
+        let (_d, g) = chain([5, 4, 3, 1, 2]);
+        assert_eq!(stale_names(&g), [("t1.csv".into(), "reg.py".into(), false)]);
+        assert_eq!(g.stale[0].newer_by, 3600);
+    }
+
+    #[test]
+    fn an_output_older_than_an_input_may_be_out_of_date_and_so_may_what_is_made_from_it() {
+        // raw/a.csv was downloaded again after clean/b.csv was made.
+        let (_d, g) = chain([1, 5, 4, 3, 2]);
+        assert_eq!(stale_names(&g), [("b.csv".into(), "a.csv".into(), false), ("t1.csv".into(), "b.csv".into(), true)]);
+    }
+
+    #[test]
+    fn a_file_read_and_written_by_one_script_is_not_compared_with_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        let script = write(r, "append.py", b"df = pd.read_csv('log.csv')\ndf.to_csv('log.csv')\n");
+        let log = write(r, "log.csv", b"a\n1\n");
+        let now = std::time::SystemTime::now();
+        std::fs::File::options().write(true).open(&script).unwrap().set_modified(now - std::time::Duration::from_secs(7200)).unwrap();
+        std::fs::File::options().write(true).open(&log).unwrap().set_modified(now).unwrap();
+        let (index, scope) = indexed(&[r]);
+        assert!(index.graph(&scope).unwrap().stale.is_empty());
     }
 
     #[test]

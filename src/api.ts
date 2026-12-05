@@ -305,11 +305,22 @@ export interface BrokenLink {
   target: string;
 }
 
+/** A file a script writes that is older than what makes it. */
+export interface Stale {
+  path: string;
+  /** The newer script or input; with `upstream`, the out-of-date file it is made from. */
+  because: string;
+  /** Seconds. */
+  newerBy: number;
+  upstream: boolean;
+}
+
 export interface ProjectGraph {
   nodes: GraphNode[];
   edges: GraphEdge[];
   orphans: string[];
   broken: BrokenLink[];
+  stale: Stale[];
 }
 
 export const projectGraph = () => invoke<ProjectGraph>("project_graph");
