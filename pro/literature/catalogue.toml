@@ -411,7 +411,7 @@ id = "markit"
 name = "Markit"
 family = "market"
 patterns = ['(?i)\b(?:IHS )?Markit\b', '(?i)Data ?Explorers']
-not = ['(?i)Markit[^.]{0,20}CDS', '(?i)CDS[^.]{0,20}Markit']
+not = ['(?i)Markit[^.]{0,40}CDS', '(?i)CDS[^.]{0,40}Markit']
 
 [[database]]
 id = "callreports"
@@ -603,7 +603,7 @@ patterns = ['\bDTCC\b']
 id = "cds_markit"
 name = "Markit CDS"
 family = "bonds"
-patterns = ['(?i)Markit[^.]{0,20}CDS', '(?i)CDS[^.]{0,20}Markit']
+patterns = ['(?i)Markit[^.]{0,40}CDS', '(?i)CDS[^.]{0,40}Markit']
 
 [[database]]
 id = "nasdaq_itch"

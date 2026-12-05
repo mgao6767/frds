@@ -95,7 +95,7 @@ fn acquisition() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     re(
         &R,
-        r"(?i)\b(?:we|our|this (?:paper|study|article))\b[^.;]{0,80}\b(?:obtain|collect|gather|download|retriev|extract|merg|match|link|use|employ|draw|rely|combin|construct|identif|start|begin|take|get|compile|supplement|augment)|\b(?:data|information|returns|prices|figures|variables|forecasts|holdings|ratings|filings|observations)\b[^.;]{0,40}\b(?:are|is|were|was|come|comes)\b[^.;]{0,20}\b(?:obtained|collected|taken|drawn|downloaded|retrieved|extracted|from|sourced|provided)|\b(?:obtained|collected|taken|drawn|downloaded|retrieved|extracted|sourced|provided by)\b[^.;]{0,30}\bfrom\b|\bfrom (?:the )?[A-Z][^.;]{0,40}\b(?:database|data ?set|files?|tapes?)\b|\bdata from\b|\bsample (?:of|consists|comprises|includes)\b",
+        r"(?i)\b(?:as reported (?:on|in|by)|as per (?:the )?|based on (?:data (?:from|in) )?|according to (?:the )?)[A-Z]|(?:\b(?:we|our|my|this (?:paper|study|article))\b|(?-i:(?:^|[^/\w])I ))[^.;]{0,80}\b(?:obtain|collect|gather|download|retriev|extract|merg|match|link|use|employ|draw|rely|combin|construct|identif|start|begin|take|get|compile|supplement|augment)|\b(?:data|information|returns|prices|figures|variables|forecasts|holdings|ratings|filings|observations)\b[^.;]{0,40}\b(?:are|is|were|was|come|comes)\b[^.;]{0,20}\b(?:obtained|collected|taken|drawn|downloaded|retrieved|extracted|from|sourced|provided)|\b(?:obtained|collected|taken|drawn|downloaded|retrieved|extracted|sourced|provided by)\b[^.;]{0,30}\bfrom\b|\bfrom (?:the )?[A-Z][^.;]{0,40}\b(?:database|data ?set|files?|tapes?)\b|\bdata from\b|\bsample (?:of|consists|comprises|includes)\b",
     )
 }
 
@@ -105,16 +105,24 @@ fn citation() -> &'static Regex {
     re(&R, r"\([A-Z][A-Za-z'\-]+(?: (?:et al\.|and [A-Z][A-Za-z'\-]+))?,? (?:19|20)\d\d[a-z]?(?:[;,] [^)]*)?\)|\b[A-Z][A-Za-z'\-]+(?: (?:et al\.|and [A-Z][A-Za-z'\-]+))? \((?:19|20)\d\d[a-z]?\)")
 }
 
+/// Where the authors say their sample starts.
+fn begins() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    re(&R, r"(?i)(?:we|I) (?:begin|start) with|initial sample|starting sample")
+}
+
 /// The first person: what the authors do.
 fn ours() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    re(&R, r"(?i)\b(?:we|our|us|this (?:paper|study|article))\b")
+    re(&R, r"(?i)\b(?:we|our|us|my|this (?:paper|study|article))\b|(?-i:(?:^|[^/\w])I )")
 }
 
 /// How strongly a sentence shows a named database is used: 2 used, 1 weakly, 0 mentioned.
-fn strength(s: &Sentence) -> u8 {
+fn strength(s: &Sentence, at: usize) -> u8 {
     let get = acquisition().is_match(&s.text);
-    let cites = citation().is_match(&s.text);
+    // A citation after the database is named ("Analyst data come from IBES, ... from Gompers et al. (2003)")
+    // is about something else in the sentence.
+    let cites = citation().find(&s.text).is_some_and(|m| m.start() < at);
     let mine = ours().is_match(&s.text);
     match s.region {
         Region::References => 0,
@@ -144,7 +152,8 @@ fn databases_of(p: &Paper) -> Vec<DatabaseFinding> {
             if s.region == Region::References || d.mentions(&s.text).is_empty() {
                 continue;
             }
-            best.push((strength(s), s));
+            let at = d.mentions(&s.text)[0].0;
+            best.push((strength(s, at), s));
         }
         if best.is_empty() {
             continue;
@@ -170,6 +179,12 @@ fn databases_of(p: &Paper) -> Vec<DatabaseFinding> {
             use_,
             evidence: best.iter().take(3).map(|(_, s)| Evidence { page: s.page, sentence: s.text.clone() }).collect(),
         });
+    }
+    // A paper using Markit's CDS data that also says just "Markit" means the same data, unless it is about lending shares.
+    if out.iter().any(|d| d.id == "cds_markit") {
+        static LENDING: OnceLock<Regex> = OnceLock::new();
+        let lending = re(&LENDING, r"(?i)lend|borrow|Data ?Explorers|short");
+        out.retain(|d| d.id != "markit" || d.evidence.iter().any(|e| lending.is_match(&e.sentence)));
     }
     // Used first, then by family and name.
     out.sort_by(|a, b| (a.use_ != Use::Used).cmp(&(b.use_ != Use::Used)).then(a.name.cmp(&b.name)));
@@ -215,6 +230,12 @@ pub(crate) fn period_candidates(p: &Paper, r: &Regex) -> Vec<(f32, Period)> {
         if !about.is_match(&s.text) {
             continue;
         }
+        // A table's rows run together into a "sentence" of numbers; its years are not a period.
+        let tokens: Vec<&str> = s.text.split_whitespace().collect();
+        let numeric = tokens.iter().filter(|t| t.trim_matches(|c: char| !c.is_alphanumeric()).parse::<f64>().is_ok()).count();
+        if tokens.len() > 15 && numeric * 10 > tokens.len() * 6 {
+            continue;
+        }
         let mut ranges: Vec<(i32, i32)> = r
             .captures_iter(&s.text)
             .filter_map(|c| match (c.get(1), c.get(2), c.get(3), c.get(4)) {
@@ -251,6 +272,16 @@ pub(crate) fn period_candidates(p: &Paper, r: &Regex) -> Vec<(f32, Period)> {
                 Region::Appendix => -10.0,
                 Region::References => -100.0,
             };
+            // Another study's period: a citation just before the years ("Khan and Watts (2009), which spans 1963–2005").
+            if let Some(at) = s.text.find(&a.to_string()) {
+                if citation().find_iter(&s.text[..at]).last().is_some_and(|m| at - m.end() < 60) {
+                    score -= 60.0;
+                }
+            }
+            // The sample the authors start from gives the whole period; later steps narrow it.
+            if begins().is_match(&s.text) {
+                score += 15.0;
+            }
             if main.is_match(&s.text) {
                 score += 40.0;
             } else if s.text.to_lowercase().contains("sample") {

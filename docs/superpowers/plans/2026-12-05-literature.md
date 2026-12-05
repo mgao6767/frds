@@ -127,7 +127,7 @@ Where stage 1 differs from this plan:
 - Papers are read one after another, not with `rayon`: PDFium serves one call at a time.
 - The year range goes by the year a paper gives or, failing that, its sample's last year.
 - The bench (`literature::tests::bench_reading`, `FRDS_LIT_BENCH=<folder>`) read 200 PDFs in 15.9 s (median 0.08 s, slowest 0.24 s); the pass after found nothing to read.
-- Held out: 20 more articles, labelled once and not used for tuning, score precision 0.90, recall 0.85, period 10 of 17 (against 0.95, 0.92 and 22 of 26 on the 40 tuned on): below the targets, which were met on the tuning set only. They are reported as they are; tuning on these 20 would leave nothing unseen to measure by.
+- The targets are met on the 40 articles tuned on (precision 0.96, recall 0.92, period 22 of 26 = 0.85). A second set of 40 was labelled to tune on further (now 0.93, 0.93, 17 of 21). On 20 articles held out and never tuned on: precision 0.91, recall 0.88, period 10 of 17 (0.59): recall meets its target there, precision and the period do not. They are reported as they are; tuning on those 20 would leave nothing unseen to measure by. Many of the remaining misses are judgement calls the labellers themselves flagged (several sample periods in one paper; a database behind one descriptive figure), which is what stage 2's model is for.
 
 ### Stage 2
 

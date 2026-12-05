@@ -422,13 +422,14 @@ for what the rules miss, is planned
 ### Accuracy
 
 Measured against labels of journal articles in accounting and finance,
-made by reading each paper (the labels are kept outside the repository): on
-the 40 articles the rules were tuned on, labelled twice independently and
-reconciled, the databases a paper uses are found with precision 0.95 and
-recall 0.92, and the sample period exactly in 22 of 26 that state one; on
-20 more, labelled once and not seen while tuning, precision 0.90, recall
-0.85, and the period exactly in 10 of 17. A
-paper takes 0.09 s (median). The misses are mostly databases named only
+made by reading each paper (the labels are kept outside the repository).
+The rules were tuned on two sets of 40 articles: on the first, labelled
+twice independently and reconciled, the databases a paper uses are found
+with precision 0.96 and recall 0.92, and the sample period exactly in 22 of
+26 that state one; on the second, precision 0.93, recall 0.93, and the
+period in 17 of 21. On 20 more, kept apart and never used for tuning,
+precision 0.91, recall 0.88, and the period exactly in 10 of 17: the
+fairest guide to a new folder of papers. A paper takes 0.08 s (median). The misses are mostly databases named only
 in tables or in words the catalogue does not know; the wrong periods are
 mostly a sub-period or one data set's years chosen over the whole sample.
 
