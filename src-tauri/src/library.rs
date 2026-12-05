@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::t;
 
-const VERSION: i64 = 3;
+const VERSION: i64 = 4;
 
 const SCHEMA: &str = "
 PRAGMA foreign_keys = ON;
@@ -49,6 +49,20 @@ CREATE TABLE IF NOT EXISTS project_tabs (
 CREATE TABLE IF NOT EXISTS session (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
+);
+-- Added in version 4: what a folder is for, such as literature (the papers
+-- frds Pro's Literature reads); any folder of a project, not only its top-level ones.
+CREATE TABLE IF NOT EXISTS folder_roles (
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    role TEXT NOT NULL,
+    PRIMARY KEY (project_id, path)
+);
+-- Added in version 4: findings of Literature the user marked wrong, by file and finding.
+CREATE TABLE IF NOT EXISTS literature_wrong (
+    path TEXT NOT NULL,
+    finding TEXT NOT NULL,
+    PRIMARY KEY (path, finding)
 );
 CREATE TABLE IF NOT EXISTS smart_folders (
     id INTEGER PRIMARY KEY,
@@ -362,6 +376,42 @@ impl Library {
         self.db.lock().unwrap().execute("DELETE FROM smart_folders WHERE id = ?1", [id])?;
         Ok(())
     }
+
+    /// The folders of a project given a role, with it.
+    pub fn folder_roles(&self, project: i64) -> Result<Vec<(String, String)>> {
+        let db = self.db.lock().unwrap();
+        let mut stmt = db.prepare("SELECT path, role FROM folder_roles WHERE project_id = ?1 ORDER BY path")?;
+        let rows = stmt.query_map([project], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Give a folder a role, or take it away (`None`).
+    pub fn set_folder_role(&self, project: i64, path: &str, role: Option<&str>) -> Result<()> {
+        let db = self.db.lock().unwrap();
+        match role {
+            Some(r) => db.execute("INSERT OR REPLACE INTO folder_roles (project_id, path, role) VALUES (?1, ?2, ?3)", params![project, path, r])?,
+            None => db.execute("DELETE FROM folder_roles WHERE project_id = ?1 AND path = ?2", params![project, path])?,
+        };
+        Ok(())
+    }
+
+    /// The findings of a file marked wrong.
+    pub fn wrong_findings(&self, path: &str) -> Result<Vec<String>> {
+        let db = self.db.lock().unwrap();
+        let mut stmt = db.prepare("SELECT finding FROM literature_wrong WHERE path = ?1")?;
+        let rows = stmt.query_map([path], |r| r.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn set_finding_wrong(&self, path: &str, finding: &str, wrong: bool) -> Result<()> {
+        let db = self.db.lock().unwrap();
+        if wrong {
+            db.execute("INSERT OR IGNORE INTO literature_wrong (path, finding) VALUES (?1, ?2)", params![path, finding])?;
+        } else {
+            db.execute("DELETE FROM literature_wrong WHERE path = ?1 AND finding = ?2", params![path, finding])?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -469,4 +519,29 @@ mod tests {
         db.execute_batch("PRAGMA user_version = 99").unwrap();
         assert!(Library::init(db).is_err());
     }
+
+    #[test]
+    fn folder_roles_and_wrong_findings() {
+        let lib = Library::in_memory();
+        let p = lib.create_project("p").unwrap();
+        let dir = std::env::temp_dir().join(format!("frds-roles-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("lit")).unwrap();
+        let root = lib.add_folder(p.id, &dir).unwrap().folders[0].clone();
+        let lit = format!("{root}{}lit", std::path::MAIN_SEPARATOR);
+        lib.set_folder_role(p.id, &lit, Some("literature")).unwrap();
+        assert_eq!(lib.folder_roles(p.id).unwrap(), [(lit.clone(), "literature".to_string())]);
+        // Removing and adding the top-level folder keeps the role of the one inside it.
+        lib.remove_folder(p.id, &root).unwrap();
+        lib.add_folder(p.id, &dir).unwrap();
+        assert_eq!(lib.folder_roles(p.id).unwrap().len(), 1);
+        lib.set_folder_role(p.id, &lit, None).unwrap();
+        assert!(lib.folder_roles(p.id).unwrap().is_empty());
+        lib.set_finding_wrong("a.pdf", "database:crsp", true).unwrap();
+        lib.set_finding_wrong("a.pdf", "database:crsp", true).unwrap();
+        assert_eq!(lib.wrong_findings("a.pdf").unwrap(), ["database:crsp"]);
+        lib.set_finding_wrong("a.pdf", "database:crsp", false).unwrap();
+        assert!(lib.wrong_findings("a.pdf").unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
 }

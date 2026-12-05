@@ -7,6 +7,8 @@ import { fileMenu } from "../shell/menus";
 import { useProject } from "../shell/project";
 import { PATH_DRAG } from "../shell/TabBar";
 import { gitKey, useGitStatus } from "../shell/git";
+import { offeredRoles, roleWithin, useFolderRoles } from "../shell/roles";
+import { localTitle } from "../plugins/host";
 import type { GitStatus } from "../api";
 
 const GIT_LETTER: Record<GitStatus, string> = { modified: "M", added: "A", untracked: "U" };
@@ -16,6 +18,19 @@ export function GitBadge({ status, folder }: { status?: GitStatus; folder?: bool
   if (status) return <span className={`git-badge git-${status}`} title={t(`files.git.${status}`)}>{GIT_LETTER[status]}</span>;
   if (folder) return <span className="git-dot" title={t("files.git.folder")} />;
   return null;
+}
+
+/** The mark beside a folder with a role (a literature folder), faint on its subfolders. */
+export function RoleBadge({ path, roles }: { path: string; roles: Map<string, string> }) {
+  const within = roleWithin(path, roles);
+  const role = within && offeredRoles().find((r) => r.id === within.role);
+  if (!within || !role) return null;
+  const name = localTitle(role);
+  return (
+    <span className={`role-badge${within.own ? "" : " inherited"}`} title={within.own ? name : t("files.role.inherited", name.toLowerCase())}>
+      {role.glyph}
+    </span>
+  );
 }
 
 interface Props {
@@ -50,6 +65,7 @@ export default function FileTree({ root, selected, onOpen, onOpenFolder, version
   const ctx = useProject();
   const menu = useContextMenu();
   const git = useGitStatus();
+  const roles = useFolderRoles();
 
   const load = useCallback(async (dir: string) => {
     try {
@@ -194,6 +210,7 @@ export default function FileTree({ root, selected, onOpen, onOpenFolder, version
                 {icons && <FileIcon name={e.name} dir={isDir} open={open} cloud={e.cloud} />}
                 <span className="tree-name">{e.name}</span>
                 {!icons && e.cloud && <span className="cloud-badge">☁</span>}
+                {isDir && <RoleBadge path={e.path} roles={roles} />}
                 <GitBadge status={isDir ? undefined : git.files.get(gitKey(e.path))} folder={isDir && git.dirs.has(gitKey(e.path))} />
               </div>
               {isDir && open && renderDir(e.path, depth + 1)}

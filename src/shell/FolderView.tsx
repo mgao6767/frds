@@ -6,7 +6,8 @@ import { useContextMenu } from "./ContextMenu";
 import { fileMenu } from "./menus";
 import { useProject } from "./project";
 import { PATH_DRAG } from "./TabBar";
-import { GitBadge } from "../components/FileTree";
+import { GitBadge, RoleBadge } from "../components/FileTree";
+import { useFolderRoles } from "./roles";
 import { gitKey, useGitStatus } from "./git";
 
 const KIND = {
@@ -24,6 +25,7 @@ type SortKey = "name" | "kind" | "size" | "modified";
 export default function FolderView({ path, diskVersion }: { path: string; diskVersion: number }) {
   const ctx = useProject();
   const git = useGitStatus();
+  const roles = useFolderRoles();
   const { openFile, openFolder, settings } = ctx;
   const menu = useContextMenu();
   const [entries, setEntries] = useState<Entry[] | null>(null);
@@ -114,6 +116,7 @@ export default function FolderView({ path, diskVersion }: { path: string; diskVe
                   {settings.fileIcons && <FileIcon name={e.name} dir={e.kind === "dir"} cloud={e.cloud} />}
                   <span>{e.name}</span>
                   {!settings.fileIcons && e.cloud && <span className="cloud-badge">☁</span>}
+                  {e.kind === "dir" && <RoleBadge path={e.path} roles={roles} />}
                   <GitBadge status={e.kind === "dir" ? undefined : git.files.get(gitKey(e.path))} folder={e.kind === "dir" && git.dirs.has(gitKey(e.path))} />
                 </td>
                 <td className="muted">{formatDate(e.modified)}</td>

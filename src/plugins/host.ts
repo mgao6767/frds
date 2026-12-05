@@ -17,6 +17,7 @@ import type {
   FilePage,
   FilePageContext,
   FileRef,
+  FolderRole,
   PageContext,
   PluginPage,
   Highlighter,
@@ -54,6 +55,7 @@ const datasetPanels: Registered<DatasetPanel>[] = [];
 const datasetPages: Registered<DatasetPage>[] = [];
 const filePages: Registered<FilePage>[] = [];
 const pages: Registered<PluginPage>[] = [];
+const folderRoles: Registered<FolderRole>[] = [];
 let plugins: PluginInfo[] = [];
 let loaded: Promise<void> | null = null;
 const listeners = new Set<() => void>();
@@ -80,6 +82,7 @@ async function load(): Promise<void> {
       registerDatasetPage: (item) => datasetPages.push({ plugin: p.id, item }),
       registerFilePage: (item) => filePages.push({ plugin: p.id, item }),
       registerPage: (item) => pages.push({ plugin: p.id, item }),
+      registerFolderRole: (item) => folderRoles.push({ plugin: p.id, item }),
     };
     try {
       // The version in the URL makes the webview fetch a replaced plugin anew.
@@ -88,7 +91,7 @@ async function load(): Promise<void> {
     } catch (e) {
       // A broken plugin must not break the app; its file types fall back to the plain view.
       p.error = e instanceof Error ? e.message : String(e);
-      for (const list of [viewers, highlighters, blockRenderers, datasetPanels, datasetPages, filePages, pages] as Registered<unknown>[][]) {
+      for (const list of [viewers, highlighters, blockRenderers, datasetPanels, datasetPages, filePages, pages, folderRoles] as Registered<unknown>[][]) {
         for (let i = list.length - 1; i >= 0; i--) if (list[i].plugin === p.id) list.splice(i, 1);
       }
       console.error(`plugin ${p.id} failed to load`, e);
@@ -125,6 +128,11 @@ export function datasetPage(plugin: string, id: string): DatasetPage | null {
 /** A plugin's file page, if that plugin is loaded and registered it. */
 export function filePage(plugin: string, id: string): FilePage | null {
   return filePages.find((p) => p.plugin === plugin && p.item.id === id)?.item ?? null;
+}
+
+/** The folder roles plugins offer. */
+export function folderRoleList(): FolderRole[] {
+  return folderRoles.map((r) => r.item);
 }
 
 /** Plugins' pages of their own, for the toolbar. */

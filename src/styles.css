@@ -643,6 +643,17 @@ code.var-name {
 }
 
 /* Git: what changed since the last commit (src/shell/git.ts). */
+/* A folder's role, such as literature: its own mark, faint on folders inside it. */
+.role-badge {
+  margin-left: 4px;
+  font-size: 11px;
+  color: var(--accent);
+  flex: none;
+}
+.role-badge.inherited {
+  opacity: 0.45;
+}
+
 .git-badge {
   margin-left: auto;
   padding-left: 6px;

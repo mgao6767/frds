@@ -19,6 +19,20 @@ pub(crate) fn list_tags(state: AppState<'_>) -> Result<Vec<(String, u64)>> {
     state.library.tags(&state.folders())
 }
 
+/// The open project's folders given a role, as path → role.
+#[tauri::command]
+pub(crate) fn folder_roles(state: AppState<'_>) -> Result<std::collections::HashMap<String, String>> {
+    Ok(state.library.folder_roles(state.current()?)?.into_iter().collect())
+}
+
+/// Give one of the open project's folders a role, or take it away (`role` null).
+#[tauri::command]
+pub(crate) fn set_folder_role(app: tauri::AppHandle, state: AppState<'_>, path: String, role: Option<String>) -> Result<()> {
+    state.library.set_folder_role(state.current()?, &path, role.as_deref())?;
+    let _ = app.emit("folder-roles", ());
+    Ok(())
+}
+
 #[tauri::command]
 pub(crate) fn list_smart_folders(state: AppState<'_>) -> Result<Vec<SmartFolder>> {
     state.library.smart_folders(state.current()?)

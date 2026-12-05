@@ -330,6 +330,19 @@ export interface FilePage {
   mount(element: HTMLElement, ctx: FilePageContext): ViewerHandle | Promise<ViewerHandle>;
 }
 
+/**
+ * A role a folder of a project can be given from its menu, such as
+ * "literature". Added in frds 3.0.0.
+ */
+export interface FolderRole {
+  id: string;
+  /** Its name, as in "Use as {title} folder". */
+  title: string;
+  titles?: Record<string, string>;
+  /** A character shown beside such folders in the side bar and folder lists. */
+  glyph: string;
+}
+
 export interface PluginApi {
   /** The running frds version, e.g. "3.0.0". */
   appVersion: string;
@@ -345,6 +358,8 @@ export interface PluginApi {
   registerFilePage?(page: FilePage): void;
   /** Added in frds 3.0.0; treat a missing method as no support. */
   registerPage?(page: PluginPage): void;
+  /** Added in frds 3.0.0; treat a missing method as no support. */
+  registerFolderRole?(role: FolderRole): void;
 }
 
 /** What a plugin's main module exports. */

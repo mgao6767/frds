@@ -3,7 +3,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { baseName, errorMessage, extOf, Kind, kindOf } from "../api";
 import { t } from "../i18n";
-import { filePagesFor, localCommand, openFilePage } from "../plugins/host";
+import { filePagesFor, localCommand, localTitle, openFilePage } from "../plugins/host";
+import { offeredRoles, roleOf, setFolderRole } from "./roles";
 import type { MenuItem } from "./ContextMenu";
 import type { ProjectContext } from "./project";
 
@@ -61,6 +62,12 @@ export function fileMenu(ctx: ProjectContext, path: string, kind: Kind = kindOf(
     return [
       { label: t("files.menu.openAsList"), onClick: () => ctx.openFolder(path) },
       { label: t("files.menu.searchFolder"), onClick: () => ctx.openSearch(`in:"${path.replace(/\\/g, "/")}/" `) },
+      // Roles plugins offer, such as a literature folder.
+      ...offeredRoles().map((r): MenuItem => {
+        const on = roleOf(path) === r.id;
+        const name = localTitle(r).toLowerCase();
+        return { label: on ? t("files.menu.stopRole", name) : t("files.menu.useRole", name), onClick: () => void setFolderRole(path, on ? null : r.id) };
+      }),
       "separator",
       ...system(ctx, path, true),
       "separator",

@@ -246,6 +246,8 @@ pub fn run() {
             pro_compare,
             pro_compare_versions,
             pro_compare_rows,
+            folder_roles,
+            set_folder_role,
             pro_compare_history,
             pro_compare_refs,
             pro_compare_changes,
