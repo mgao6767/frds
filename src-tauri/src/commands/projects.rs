@@ -58,6 +58,22 @@ pub(crate) fn close_project(app: tauri::AppHandle, state: AppState<'_>) -> Resul
     app.state::<JobRoot>().0.lock().unwrap().clear();
     state.indexer.set_scope(state.index.scope(&[])?);
     app_menu::refresh(&app, &state.library);
+    // What the project's work held, let go: datasets loaded, repositories opened, comparisons kept, and
+    // Literature's reading and its model (the model's server stops; the choice is kept for next time).
+    state.engine.close_all();
+    state.git.close_all();
+    if let Some(c) = app.try_state::<std::sync::Arc<crate::compare::Cache>>() {
+        *c.lock().unwrap() = crate::compare::Kept::default();
+    }
+    if let Some(r) = app.try_state::<std::sync::Arc<crate::literature::Reader>>() {
+        r.set_model(None);
+        if let Ok(k) = r.kept() {
+            k.forget_rows();
+        }
+    }
+    // Hand the freed memory back to the system now, not when the allocator gets round to it.
+    // SAFETY: mi_collect only returns free pages to the system; it is safe to call at any time.
+    unsafe { libmimalloc_sys::mi_collect(true) };
     Ok(())
 }
 

@@ -1,7 +1,7 @@
 """End-to-end checks of Literature (frds Pro): a folder marked as literature
 from its menu, its PDFs (and those in a folder inside it) read in the
 background, the page's list, a paper's findings with the page they come
-from, a finding marked wrong, the grid, the line under a paper's title and
+from, the grid, the line under a paper's title and
 the tab beside a dataset; on made-up papers in a folder of their own.
 
     python -X utf8 e2e/literature_test.py <frds.exe> <scratch-folder>
@@ -237,15 +237,15 @@ def main(exe, scratch):
         c("all five papers are read, the one in the folder inside it too", done and len(p["papers"]) == 5)
         by = {os.path.basename(x["path"]): x for x in p.get("papers", [])}
         cash = by.get("cash_holdings.pdf", {})
-        used = {d["id"] for d in cash.get("databases", []) if d["use"] == "used"}
+        used = {d["id"] for d in cash.get("databases", [])}
         c("a paper's databases are found: CRSP and Compustat used", {"crsp", "compustat"} <= used)
         c("a database named only in passing (TAQ, in the introduction) is not counted as used", "taq" not in used)
         c("its title comes from the PDF", cash.get("title") == "Cash Holdings and Credit Supply")
         older = by.get("analyst_forecasts.pdf", {})
-        c("the other paper uses I/B/E/S", "ibes" in {d["id"] for d in older.get("databases", []) if d["use"] == "used"})
-        c("the theory paper uses no database", not [d for d in by.get("theory.pdf", {}).get("databases", []) if d["use"] == "used"])
+        c("the other paper uses I/B/E/S", "ibes" in {d["id"] for d in older.get("databases", [])})
+        c("the theory paper uses no database", not by.get("theory.pdf", {}).get("databases", []))
         mergers = by.get("mergers.pdf", {})
-        c("a two-column paper is read column by column: SDC and CRSP", {"sdc", "crsp"} <= {d["id"] for d in mergers.get("databases", []) if d["use"] == "used"})
+        c("a two-column paper is read column by column: SDC and CRSP", {"sdc", "crsp"} <= {d["id"] for d in mergers.get("databases", [])})
         c("a PDF with no text is told to be a scan", by.get("scanned.pdf", {}).get("scanned") is True)
 
         # The page, from the toolbar.
@@ -265,17 +265,9 @@ def main(exe, scratch):
         c("a database's chip narrows the list to papers using it", app.wait(f"{PAGE}.querySelectorAll('.lit-card').length === 1", 5))
         app.js(f"[...{PAGE}.querySelectorAll('.lit-filters .lit-button')][0].click()")
 
-        # Narrowed to some years: the papers say none, so their samples' last years count.
-        app.js(f"(() => {{ const i = {PAGE}.querySelectorAll('.lit-year'); i[0].value = '2011'; i[0].dispatchEvent(new Event('change')); }})()")
-        c("a year range narrows the list", app.wait(f"{PAGE}.querySelectorAll('.lit-card').length === 2", 5))
-        app.js(f"(() => {{ const i = {PAGE}.querySelectorAll('.lit-year'); i[0].value = ''; i[0].dispatchEvent(new Event('change')); }})()")
-        app.wait(f"{PAGE}.querySelectorAll('.lit-card').length === 5", 5)
-
-        # Marked wrong: left out of the list, and kept.
-        app.js(f"[...{PAGE}.querySelectorAll('.lit-finding')].find(f => f.querySelector('.lit-what')?.innerText === 'Compustat').querySelector('.lit-wrong').click()")
-        c("a finding marked wrong is struck out", app.wait(f"!![...{PAGE}.querySelectorAll('.lit-finding.wrong')].find(f => f.querySelector('.lit-what')?.innerText === 'Compustat')", 10))
-        cash = next((x for x in papers(app).get("papers", []) if x["path"].endswith("cash_holdings.pdf")), {})
-        c("and left out of the paper's databases", "compustat" not in {d["id"] for d in cash.get("databases", [])})
+        c("there is no year range and no marking findings wrong", not app.js(f"!!{PAGE}.querySelector('.lit-year, .lit-wrong')"))
+        c("a paper's card gives its title and year, not its authors or journal", "Cash Holdings" in app.js(f"[...{PAGE}.querySelectorAll('.lit-card')].map(b => b.innerText).join('|')"))
+        c("TAQ, only mentioned, is not shown with the paper", "TAQ" not in app.js(f"{PAGE}.querySelector('.lit-detail').innerText"))
 
         # The grid.
         app.js(f"[...{PAGE}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Grid').click()")
@@ -323,7 +315,7 @@ def main(exe, scratch):
         again = False
         for _ in range(60):
             cash = next((x for x in papers(app).get("papers", []) if x["path"].endswith("cash_holdings.pdf")), {})
-            if "morningstar" in {d["id"] for d in cash.get("databases", []) if d["use"] == "used"}:
+            if "morningstar" in {d["id"] for d in cash.get("databases", [])}:
                 again = True
                 break
             app.wait("false", 0.5)
@@ -341,13 +333,13 @@ def main(exe, scratch):
                 break
             app.wait("false", 0.5)
         c("a model set up checks the papers", bool(checked) and FakeModel.asked >= 1)
-        c("and overturns a finding only with a quote from the paper", bool(checked) and "db:crsp" in checked.get("modelChanged", []) and "crsp" not in {d["id"] for d in checked.get("databases", []) if d["use"] == "used"})
+        c("and overturns a finding only with a quote from the paper", bool(checked) and "db:crsp" in checked.get("modelChanged", []) and "crsp" not in {d["id"] for d in checked.get("databases", [])})
         others = [x for x in papers(app).get("papers", []) if not x["path"].endswith("cash_holdings.pdf") and not x["scanned"]]
         c("a paper whose answers change nothing keeps the rules' findings", all(not x.get("modelChanged") for x in others))
         app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
         app.wait(f"[...({PAGE}?.querySelectorAll('.lit-card') || [])].some(b => /Cash Holdings/.test(b.innerText))", 15)
         app.js(f"[...{PAGE}.querySelectorAll('.lit-card')].find(b => /Cash Holdings/.test(b.innerText)).click()")
-        c("the page says what the model changed", app.wait(f"/checked by the model/.test({PAGE}?.querySelector('.lit-detail')?.innerText || '')", 15))
+        c("the page says what the model took out", app.wait(f"/took out CRSP/.test({PAGE}?.querySelector('.lit-detail')?.innerText || '')", 15))
         c("and which model is in use", app.wait(f"/Model: fake-model/.test({PAGE}?.querySelector('.lit-model-button')?.innerText || '')", 15))
         app.js(f"{PAGE}.querySelector('.lit-model-button').click()")
         c("its set-up lists the recommended models and the subscription in use", app.wait(f"/Llama 3.2 3B/.test({PAGE}?.querySelector('.lit-setup')?.innerText || '') && /In use: fake-model/.test({PAGE}.querySelector('.lit-setup').innerText)", 15))
@@ -357,7 +349,7 @@ def main(exe, scratch):
         c("the key is in no file of frds's", "test-key-not-real" not in stored)
         invoke(app, "pro_literature_model_off")
         back = next((x for x in papers(app).get("papers", []) if x["path"].endswith("cash_holdings.pdf")), {})
-        c("without the model the rules' findings are back", not back.get("checked") and "crsp" in {d["id"] for d in back.get("databases", []) if d["use"] == "used"})
+        c("without the model the rules' findings are back", not back.get("checked") and "crsp" in {d["id"] for d in back.get("databases", [])})
         app.js(f"[...{PAGE}.querySelectorAll('.lit-setup .lit-link')].find(b => b.innerText === 'Close')?.click()")
         model.shutdown()
 

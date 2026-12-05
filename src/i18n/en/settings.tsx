@@ -94,6 +94,8 @@ export const settings = {
     "Viewers and syntax highlighting come from plugins, so they can be updated without reinstalling frds. A newer copy in your plugin folder replaces the one shipped with the app.",
   "settings.pluginsChanged": "Plugin changes take effect after a reload.",
   "settings.reloadNow": "Reload now",
+  "settings.pluginsPro": "frds Pro features (need a licence key)",
+  "settings.pluginsBuiltIn": "Built in and installed",
   "settings.pluginShipped": "shipped",
   "settings.pluginInstalled": "installed",
   "settings.pluginFailed": (error: string) => `Failed to start: ${error}`,

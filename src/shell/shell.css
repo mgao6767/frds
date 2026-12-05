@@ -607,6 +607,27 @@
   white-space: nowrap;
 }
 
+.plugin-group {
+  margin: 12px 0;
+}
+
+.plugin-group h3 {
+  font-size: 13px;
+  margin: 0 0 4px;
+}
+
+.plugin-group.pro {
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  padding: 8px 12px;
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+
+.badge-pro {
+  background: var(--accent);
+  color: var(--bg, #fff);
+}
+
 .plugin-table .badge {
   margin-left: 4px;
   color: var(--muted);

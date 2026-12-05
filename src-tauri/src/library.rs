@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS folder_roles (
     role TEXT NOT NULL,
     PRIMARY KEY (project_id, path)
 );
--- Added in version 4: findings of Literature the user marked wrong, by file and finding.
+-- Added in version 4: findings of Literature the user marked wrong, by file and finding. No longer used.
 CREATE TABLE IF NOT EXISTS literature_wrong (
     path TEXT NOT NULL,
     finding TEXT NOT NULL,
@@ -395,23 +395,6 @@ impl Library {
         Ok(())
     }
 
-    /// The findings of a file marked wrong.
-    pub fn wrong_findings(&self, path: &str) -> Result<Vec<String>> {
-        let db = self.db.lock().unwrap();
-        let mut stmt = db.prepare("SELECT finding FROM literature_wrong WHERE path = ?1")?;
-        let rows = stmt.query_map([path], |r| r.get(0))?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
-    }
-
-    pub fn set_finding_wrong(&self, path: &str, finding: &str, wrong: bool) -> Result<()> {
-        let db = self.db.lock().unwrap();
-        if wrong {
-            db.execute("INSERT OR IGNORE INTO literature_wrong (path, finding) VALUES (?1, ?2)", params![path, finding])?;
-        } else {
-            db.execute("DELETE FROM literature_wrong WHERE path = ?1 AND finding = ?2", params![path, finding])?;
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]
@@ -521,7 +504,7 @@ mod tests {
     }
 
     #[test]
-    fn folder_roles_and_wrong_findings() {
+    fn folder_roles() {
         let lib = Library::in_memory();
         let p = lib.create_project("p").unwrap();
         let dir = std::env::temp_dir().join(format!("frds-roles-{}", std::process::id()));
@@ -536,11 +519,6 @@ mod tests {
         assert_eq!(lib.folder_roles(p.id).unwrap().len(), 1);
         lib.set_folder_role(p.id, &lit, None).unwrap();
         assert!(lib.folder_roles(p.id).unwrap().is_empty());
-        lib.set_finding_wrong("a.pdf", "database:crsp", true).unwrap();
-        lib.set_finding_wrong("a.pdf", "database:crsp", true).unwrap();
-        assert_eq!(lib.wrong_findings("a.pdf").unwrap(), ["database:crsp"]);
-        lib.set_finding_wrong("a.pdf", "database:crsp", false).unwrap();
-        assert!(lib.wrong_findings("a.pdf").unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

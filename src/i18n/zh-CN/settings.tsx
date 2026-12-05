@@ -89,6 +89,8 @@ export const settings: Translation<typeof en> = {
     "查看器和语法高亮来自插件，因此无需重新安装 frds 即可更新。插件文件夹中较新的版本会替换应用自带的版本。",
   "settings.pluginsChanged": "插件的更改在重新加载后生效。",
   "settings.reloadNow": "立即重新加载",
+  "settings.pluginsPro": "frds Pro 功能（需要许可证密钥）",
+  "settings.pluginsBuiltIn": "内置和已安装",
   "settings.pluginShipped": "自带",
   "settings.pluginInstalled": "已安装",
   "settings.pluginFailed": (error) => `启动失败：${error}`,

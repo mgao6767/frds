@@ -23,9 +23,8 @@ export async function mountLine(element: HTMLElement, ctx: PaperInfoContext): Pr
     return done;
   }
   const f = d.findings;
-  const wrong = new Set(d.wrong);
-  const used = (f?.databases ?? []).filter((x) => x.use === "used" && !wrong.has(`db:${x.id}`));
-  const facts = f?.frequency && !wrong.has("frequency") ? f.frequency.label : "";
+  const used = (f?.databases ?? []).filter((x) => x.use === "used");
+  const facts = f?.frequency ? f.frequency.label : "";
   const parts: (HTMLElement | null)[] = [
     h("span", { class: "lit-line-k" }, `${w.data}:`),
     d.row.pending ? h("span", { class: "lit-muted" }, w.pending) : null,

@@ -1346,6 +1346,14 @@ impl Engine {
         Ok(())
     }
 
+    /// Forget every file opened, as when a project is closed.
+    pub fn close_all(&self) {
+        let paths: Vec<PathBuf> = self.opened.lock().unwrap().keys().cloned().collect();
+        for p in paths {
+            let _ = self.close(&p);
+        }
+    }
+
     /// Forget a file and free any memory it used.
     pub fn close(&self, path: &Path) -> Result<()> {
         self.stats_jobs.cancel(path);

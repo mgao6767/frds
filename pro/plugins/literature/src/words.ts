@@ -12,9 +12,6 @@ export interface Words {
   list: string;
   grid: string;
   allDatabases: string;
-  years: string;
-  yearFrom: string;
-  yearTo: string;
   noFolder: string;
   noFolderHow: string;
   noPdfs: string;
@@ -29,21 +26,15 @@ export interface Words {
   openPdf: string;
   page(n: number): string;
   dataUsed: string;
-  mentioned: string;
-  mentionedHint: string;
   sample: string;
   frequency: string;
   size: string;
   filters: string;
   variables: string;
-  markWrong: string;
-  markRight: string;
-  wrongHint: string;
   fromSection(title: string): string;
   fromBody: string;
   data: string;
   details: string;
-  used: string;
   total: string;
   looksLike: string;
   notKnown: string;
@@ -83,7 +74,8 @@ export interface Words {
   modelName: string;
   key: string;
   useSubscription: string;
-  byModel: string;
+  takenOut(names: string): string;
+  more(n: number): string;
 }
 
 const en: Words = {
@@ -93,13 +85,10 @@ const en: Words = {
   panel: "Literature",
   papers: (n) => (n === 1 ? "1 paper" : `${n.toLocaleString()} papers`),
   reading: (d, t) => `Reading papers… ${d} of ${t}`,
-  search: "Search titles, authors, databases",
+  search: "Search titles and databases",
   list: "Papers",
   grid: "Grid",
   allDatabases: "All databases",
-  years: "Years",
-  yearFrom: "From year",
-  yearTo: "To year",
   noFolder: "No literature folder yet.",
   noFolderHow: "Right-click a folder of papers in the side bar and choose Use as literature folder. Its PDFs, and those in the folders inside it, are read on this computer; nothing is sent anywhere.",
   noPdfs: "There are no PDFs in the literature folders.",
@@ -114,21 +103,15 @@ const en: Words = {
   openPdf: "Open PDF",
   page: (n) => `p. ${n}`,
   dataUsed: "Data used",
-  mentioned: "Also mentioned",
-  mentionedHint: "Named, but not as data this paper uses (in the literature it cites, for instance).",
   sample: "Sample",
   frequency: "Frequency",
   size: "Size",
   filters: "Filters",
   variables: "Variables",
-  markWrong: "Wrong",
-  markRight: "Not wrong",
-  wrongHint: "Marked wrong: left out of the lists, the grid and datasets.",
   fromSection: (t) => `Read from the data section, “${t}”.`,
   fromBody: "No data section heading was found; this was read from the body of the paper.",
   data: "Data",
   details: "Details",
-  used: "used",
   total: "Papers",
   looksLike: "Comes from",
   notKnown: "Not recognised as a known database by its path, file name or columns.",
@@ -188,7 +171,8 @@ const en: Words = {
   modelName: "Model",
   key: "Key",
   useSubscription: "Use it",
-  byModel: "checked by the model",
+  takenOut: (names) => `The model checked this paper and took out ${names}: named, but not as data it uses.`,
+  more: (n) => `${n.toLocaleString()} more…`,
 };
 
 const zh: Words = {
@@ -198,13 +182,10 @@ const zh: Words = {
   panel: "文献",
   papers: (n) => `${n.toLocaleString()} 篇论文`,
   reading: (d, t) => `正在读取论文… ${d} / ${t}`,
-  search: "搜索标题、作者、数据库",
+  search: "搜索标题和数据库",
   list: "论文",
   grid: "表格",
   allDatabases: "全部数据库",
-  years: "年份",
-  yearFrom: "起始年份",
-  yearTo: "截止年份",
   noFolder: "还没有文献文件夹。",
   noFolderHow: "在侧栏中右键点击存放论文的文件夹，选择“用作文献文件夹”。其中及其子文件夹中的 PDF 会在本机读取，不会发送到任何地方。",
   noPdfs: "文献文件夹中没有 PDF。",
@@ -219,21 +200,15 @@ const zh: Words = {
   openPdf: "打开 PDF",
   page: (n) => `第 ${n} 页`,
   dataUsed: "使用的数据",
-  mentioned: "另外提及",
-  mentionedHint: "提到了，但不是本文使用的数据（例如在所引文献中）。",
   sample: "样本",
   frequency: "频率",
   size: "规模",
   filters: "筛选条件",
   variables: "变量",
-  markWrong: "有误",
-  markRight: "取消有误",
-  wrongHint: "已标为有误：不计入列表、表格和数据集。",
   fromSection: (t) => `读取自数据部分“${t}”。`,
   fromBody: "未找到数据部分的标题；以下读取自正文。",
   data: "数据",
   details: "详情",
-  used: "使用",
   total: "论文数",
   looksLike: "来自",
   notKnown: "根据路径、文件名或列名，未识别为已知数据库。",
@@ -290,7 +265,8 @@ const zh: Words = {
   modelName: "模型",
   key: "密钥",
   useSubscription: "使用",
-  byModel: "经模型核对",
+  takenOut: (names) => `模型核对了本文，去掉了 ${names}：文中提到，但不是本文使用的数据。`,
+  more: (n) => `还有 ${n.toLocaleString()} 篇…`,
 };
 
 export function words(locale: string | undefined): Words {

@@ -1,7 +1,6 @@
 // What the engine sends (src-tauri/src/literature.rs and pro/literature),
 // and the pieces the page, the paper line and the dataset tab share.
 
-export type Use = "used" | "mentioned";
 export interface Evidence {
   page: number;
   sentence: string;
@@ -10,13 +9,10 @@ export interface NamedDb {
   id: string;
   name: string;
   family: string;
-  use: Use;
 }
 export interface PaperRow {
   path: string;
   title: string | null;
-  authors: string | null;
-  journal: string | null;
   year: number | null;
   cloud: boolean;
   pending: boolean;
@@ -28,7 +24,7 @@ export interface PaperRow {
   size: string | null;
   confidence: "section" | "body" | null;
   dataTitle: string | null;
-  /** A model checked these findings, and what it changed (`db:<id>`). */
+  /** A model checked these findings, and the databases it took out (`db:<id>`). */
   checked?: boolean;
   modelChanged?: string[];
 }
@@ -54,7 +50,8 @@ export interface Valued {
   evidence: Evidence;
 }
 export interface Findings {
-  databases: (NamedDb & { evidence: Evidence[]; byModel?: boolean })[];
+  /** Those used, and those only named ("mentioned"), which are not shown. */
+  databases: (NamedDb & { use: "used" | "mentioned"; evidence: Evidence[]; byModel?: boolean })[];
   frequency: Valued | null;
   sizes: Valued[];
   filters: Valued[];
@@ -65,7 +62,6 @@ export interface Findings {
 export interface PaperDetail {
   row: PaperRow;
   findings: Findings | null;
-  wrong: string[];
 }
 export interface Identity {
   database: string;
@@ -111,19 +107,6 @@ export function titleOf(p: { title: string | null; path: string }): string {
   return p.title?.trim() || fileName(p.path).replace(/\.pdf$/i, "");
 }
 
-/** "Smith, Jones and Lee" or "Smith et al.": surnames from "First Last; First Last". */
-export function authorsShort(authors: string | null): string {
-  if (!authors) return "";
-  const names = authors
-    .split(/;\s*/)
-    .map((a) => a.trim())
-    .filter(Boolean)
-    .map((a) => (a.includes(",") ? a.split(",")[0] : (a.split(/\s+/).pop() ?? a)));
-  if (names.length > 3) return `${names[0]} et al.`;
-  if (names.length > 1) return `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
-  return names[0] ?? "";
-}
-
 /** The words of a sentence to find in the PDF: its start, which is likelier to match the PDF's own text whole. */
 export function phrase(sentence: string): string {
   return sentence
@@ -135,12 +118,12 @@ export function phrase(sentence: string): string {
     .replace(/[.,;:]+$/, "");
 }
 
-/** A database's chip, coloured by its family; a ring when only mentioned. */
-export function dbChip(d: { id: string; name: string; family: string; use?: Use }, opts: { onClick?: () => void; title?: string; on?: boolean } = {}): HTMLElement {
+/** A database's chip, coloured by its family. */
+export function dbChip(d: { id: string; name: string; family: string }, opts: { onClick?: () => void; title?: string; on?: boolean } = {}): HTMLElement {
   return h(
     opts.onClick ? "button" : "span",
     {
-      class: `lit-chip fam-${d.family}${d.use === "mentioned" ? " ring" : ""}${opts.on ? " on" : ""}`,
+      class: `lit-chip fam-${d.family}${opts.on ? " on" : ""}`,
       title: opts.title ?? d.name,
       onclick: opts.onClick,
       type: opts.onClick ? "button" : undefined,

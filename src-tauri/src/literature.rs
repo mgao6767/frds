@@ -5,9 +5,8 @@
 //!
 //! Results are kept in their own small database by path, size and time
 //! modified (and the engine's version), not in the index, so rebuilding the
-//! index does not read every paper again. PDFium serves one call at a time,
-//! so papers are read one after another on one thread: about a tenth of a
-//! second each.
+//! index does not read every paper again. Papers are read one after another
+//! on one thread, in well under a tenth of a second each.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -34,7 +33,13 @@ pub struct Read {
 /// Results kept, by the PDF's path.
 pub struct Kept {
     db: Mutex<Connection>,
+    /// Papers' rows for the list, by path, with the size, time modified and model they were made for: so a
+    /// folder of thousands of PDFs is not read back from the database and parsed each time the page asks.
+    rows: Mutex<std::collections::HashMap<String, KeptRow>>,
 }
+
+/// A paper's row with the size, time modified and model it was made for.
+type KeptRow = (i64, i64, Option<String>, PaperRow);
 
 fn db_err(e: rusqlite::Error) -> Error {
     Error::Other(format!("literature: {e}"))
@@ -61,7 +66,7 @@ impl Kept {
              CREATE TABLE IF NOT EXISTS choice (k TEXT PRIMARY KEY, v TEXT NOT NULL);",
         )
         .map_err(db_err)?;
-        Ok(Kept { db: Mutex::new(db) })
+        Ok(Kept { db: Mutex::new(db), rows: Mutex::default() })
     }
 
     /// What was read from a PDF, whether or not it has changed since.
@@ -94,7 +99,32 @@ impl Kept {
         json.and_then(|j| serde_json::from_str(&j).ok())
     }
 
+    /// A paper's row made before, while the PDF and the model are the same; its file's details as now.
+    pub fn row_kept(&self, pdf: &Pdf, model: Option<&str>) -> Option<PaperRow> {
+        let rows = self.rows.lock().unwrap();
+        let (size, mtime, m, row) = rows.get(&pdf.path)?;
+        if (*size, *mtime, m.as_deref()) != (pdf.size, pdf.mtime, model) {
+            return None;
+        }
+        let mut row = row.clone();
+        (row.title, row.year, row.cloud) = (pdf.title.clone(), pdf.year, pdf.cloud);
+        Some(row)
+    }
+
+    /// Keep a paper's row, once it is read.
+    pub fn keep_row(&self, pdf: &Pdf, model: Option<&str>, row: &PaperRow) {
+        if !row.pending {
+            self.rows.lock().unwrap().insert(pdf.path.clone(), (pdf.size, pdf.mtime, model.map(str::to_string), row.clone()));
+        }
+    }
+
+    /// Let go of the rows kept (a project closed).
+    pub fn forget_rows(&self) {
+        *self.rows.lock().unwrap() = Default::default();
+    }
+
     pub fn put_checked(&self, pdf: &Pdf, model: &str, f: &Findings) -> Result<()> {
+        self.rows.lock().unwrap().remove(&pdf.path);
         let json = serde_json::to_string(f).map_err(|e| Error::Other(e.to_string()))?;
         self.db
             .lock()
@@ -125,6 +155,7 @@ impl Kept {
     }
 
     pub fn put(&self, pdf: &Pdf, read: &Read) -> Result<()> {
+        self.rows.lock().unwrap().remove(&pdf.path);
         let json = serde_json::to_string(read).map_err(|e| Error::Other(e.to_string()))?;
         self.db
             .lock()
@@ -351,15 +382,13 @@ impl Reader {
     }
 }
 
-/// A database a paper names, for the list.
+/// A database a paper uses, for the list.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NamedDb {
     pub id: String,
     pub name: String,
     pub family: String,
-    #[serde(rename = "use")]
-    pub use_: Use,
 }
 
 /// A paper in the list.
@@ -368,8 +397,6 @@ pub struct NamedDb {
 pub struct PaperRow {
     pub path: String,
     pub title: Option<String>,
-    pub authors: Option<String>,
-    pub journal: Option<String>,
     pub year: Option<i64>,
     pub cloud: bool,
     /// Not read yet (or changed since).
@@ -388,7 +415,7 @@ pub struct PaperRow {
     pub model_changed: Vec<String>,
 }
 
-/// The findings a model changed, keyed as findings are marked wrong.
+/// The databases the model took out, as `db:<id>`.
 pub fn model_changed(f: &Findings) -> Vec<String> {
     f.databases.iter().filter(|d| d.by_model).map(|d| format!("db:{}", d.id)).collect()
 }
@@ -402,27 +429,20 @@ pub fn with_findings(read: Option<Read>, f: Option<Findings>) -> Option<Read> {
     Some(read)
 }
 
-/// Findings marked wrong are left out: databases (`db:<id>`), the frequency, sizes (`size:<label>`),
-/// filters (`filter:<id>`) and variables (`var:<database>:<mnemonic>`).
-pub fn without_wrong(mut f: Findings, wrong: &HashSet<String>) -> Findings {
-    f.databases.retain(|d| !wrong.contains(&format!("db:{}", d.id)));
-    if wrong.contains("frequency") {
-        f.frequency = None;
-    }
-    f.sizes.retain(|s| !wrong.contains(&format!("size:{}", s.label)));
-    f.filters.retain(|s| !wrong.contains(&format!("filter:{}", s.id)));
-    f.variables.retain(|v| !wrong.contains(&format!("var:{}:{}", v.database, v.mnemonic)));
+/// The databases a paper uses: what is shown of it. Those it only mentions are left out.
+pub fn used_only(mut f: Findings) -> Findings {
+    f.databases.retain(|d| d.use_ == Use::Used);
     f
 }
 
-pub fn row(pdf: &Pdf, read: Option<&Read>, stale: bool, wrong: &HashSet<String>) -> PaperRow {
+pub fn row(pdf: &Pdf, read: Option<&Read>, stale: bool) -> PaperRow {
     let analysis = read.and_then(|r| r.analysis.as_ref());
-    let findings = analysis.and_then(|a| a.findings.clone()).map(|f| without_wrong(f, wrong));
+    let all = analysis.and_then(|a| a.findings.clone());
+    let changed = all.as_ref().map(model_changed).unwrap_or_default();
+    let findings = all.map(used_only);
     PaperRow {
         path: pdf.path.clone(),
         title: pdf.title.clone(),
-        authors: pdf.authors.clone(),
-        journal: pdf.journal.clone(),
         year: pdf.year,
         cloud: pdf.cloud,
         pending: stale,
@@ -431,7 +451,7 @@ pub fn row(pdf: &Pdf, read: Option<&Read>, stale: bool, wrong: &HashSet<String>)
         error: read.and_then(|r| r.error.clone()),
         databases: findings
             .as_ref()
-            .map(|f| f.databases.iter().map(|d| NamedDb { id: d.id.clone(), name: d.name.clone(), family: d.family.clone(), use_: d.use_ }).collect())
+            .map(|f| f.databases.iter().map(|d| NamedDb { id: d.id.clone(), name: d.name.clone(), family: d.family.clone() }).collect())
             .unwrap_or_default(),
         frequency: findings.as_ref().and_then(|f| f.frequency.as_ref()).map(|v| v.label.clone()),
         // A size's label says it whole ("45,210 firm-year observations"); its value is the number alone.
@@ -439,7 +459,7 @@ pub fn row(pdf: &Pdf, read: Option<&Read>, stale: bool, wrong: &HashSet<String>)
         confidence: findings.as_ref().map(|f| f.confidence),
         data_title: findings.as_ref().and_then(|f| f.data_title.clone()),
         checked: findings.as_ref().is_some_and(|f| f.model.is_some()),
-        model_changed: findings.as_ref().map(model_changed).unwrap_or_default(),
+        model_changed: changed,
     }
 }
 
@@ -448,9 +468,8 @@ pub fn row(pdf: &Pdf, read: Option<&Read>, stale: bool, wrong: &HashSet<String>)
 #[serde(rename_all = "camelCase")]
 pub struct PaperDetail {
     pub row: PaperRow,
-    /// All findings, the wrong ones included, so they can be marked right again.
+    /// The databases it uses (with those the model took out, marked), and the rest found.
     pub findings: Option<Findings>,
-    pub wrong: Vec<String>,
 }
 
 /// A paper using a dataset's database.
@@ -495,7 +514,7 @@ pub struct DatasetLit {
     pub pending: usize,
 }
 
-/// Papers that use a dataset's databases. `papers` are (pdf, findings with wrong ones left out).
+/// Papers that use a dataset's databases. `papers` are (pdf, findings).
 pub fn for_dataset(path: &str, columns: &[String], papers: &[(Pdf, Option<Findings>)]) -> DatasetLit {
     let identities = frds_pro_literature::datasets::identify(path, columns);
     let ids: HashSet<&str> = identities.iter().map(|i| i.database.as_str()).collect();
@@ -575,19 +594,18 @@ mod tests {
     }
 
     #[test]
-    fn wrong_findings_left_out_and_datasets_matched() {
+    fn mentions_left_out_and_datasets_matched() {
         let f = findings(serde_json::json!({
             "databases": [
                 { "id": "crsp", "name": "CRSP", "family": "returns", "use": "used", "evidence": [ev()] },
-                { "id": "compustat", "name": "Compustat", "family": "accounting", "use": "used", "evidence": [ev()] },
+                { "id": "compustat", "name": "Compustat", "family": "accounting", "use": "mentioned", "evidence": [ev()] },
             ],
             "frequency": null, "sizes": [],
             "filters": [{ "id": "financials", "label": "Financial firms excluded", "value": null, "evidence": ev() }],
             "variables": [{ "mnemonic": "RET", "database": "crsp", "evidence": ev() }],
             "confidence": "section", "dataTitle": "Data"
         }));
-        let wrong: HashSet<String> = ["db:compustat".to_string()].into();
-        let r = row(&pdf("a.pdf", 1, 1), Some(&Read { analysis: Some(Analysis { scanned: false, pages: 30, findings: Some(f.clone()) }), error: None }), false, &wrong);
+        let r = row(&pdf("a.pdf", 1, 1), Some(&Read { analysis: Some(Analysis { scanned: false, pages: 30, findings: Some(f.clone()) }), error: None }), false);
         assert_eq!(r.databases.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["crsp"]);
 
         let papers = vec![(pdf("a.pdf", 1, 1), Some(f)), (pdf("b.pdf", 1, 1), None)];

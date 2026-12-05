@@ -133,6 +133,10 @@ impl App {
         let mut scope = self.index.scope(&project.folders)?;
         scope.vars = self.library.path_vars(project.id)?;
         *self.project.lock().unwrap() = Some(project.id);
+        // Literature's model, chosen before, is used again (a local one starts only when asked).
+        if let Some(r) = app.try_state::<Arc<literature::Reader>>() {
+            commands::literature::use_choice(&r);
+        }
         *app.state::<JobRoot>().0.lock().unwrap() = scope.folders.iter().map(|f| f.1.clone()).collect();
         self.indexer.set_scope(scope);
         Ok(())
@@ -261,7 +265,6 @@ pub fn run() {
             set_folder_role,
             commands::literature::pro_literature_papers,
             commands::literature::pro_literature_paper,
-            commands::literature::pro_literature_mark_wrong,
             commands::literature::pro_literature_read_cloud,
             commands::literature::pro_literature_for_dataset,
             commands::literature::pro_literature_models,

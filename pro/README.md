@@ -357,21 +357,25 @@ and again when one changes. Only the PDFs already in the folder are read; a
 PDF only in the cloud is read when asked, after the usual ask to download it.
 
 **What is found.** For each paper: the databases it uses (CRSP, Compustat,
-I/B/E/S, DealScan, TRACE and 93 more), told from those it only mentions,
+I/B/E/S, DealScan, TRACE and 93 more), leaving out those it only names,
 such as in the literature it cites; its frequency (annual, quarterly,
 monthly, daily) and size; the filters it applies (financial firms excluded,
 common shares only, winsorised and 15 more); and the database fields it
 names in defining variables. Each finding comes with the sentence it was
 read from and its page, which opens the PDF there with the sentence found.
-A finding can be marked wrong; it is then left out of the list, the grid
-and datasets, and stays marked when the paper is read again.
+Findings are read by rules and, optionally, a model, so some will be wrong;
+they are not edited by hand. Literature is about the data papers use, not
+a reference manager: it gives a paper's title and year, not its authors,
+journal or citation.
 
 **Where it shows.** **Literature** on the toolbar opens a page of the
 papers, each with the databases it uses (coloured by kind: market,
-accounting, analysts, bonds, deals…), searched and narrowed by database and
-year, beside one paper's findings and the paper itself in frds's own PDF
-viewer (a finding's page link shows its sentence there); or a grid of papers
-by databases, used or only mentioned, sortable, with totals. A PDF's tab
+accounting, analysts, bonds, deals…), searched by title and database and
+narrowed by database, beside one paper's findings and the paper itself in
+frds's own PDF viewer (a finding's page link shows its sentence there); or a
+grid of papers by the databases they use, sortable, with totals. Long lists
+are drawn a part at a time as they are scrolled, and each paper's row is
+kept in memory once read, so a folder of thousands of PDFs stays quick. A PDF's tab
 shows the data it uses under its title. Beside a dataset's schema, a
 **Literature** tab says which database it comes from (by its WRDS path, its
 file name and its columns: `crsp_msf.csv` with `permno` and `ret` is CRSP's
@@ -438,8 +442,8 @@ a JSON template, one choice per database; an instruction model or a hosted
 one with instructions and a JSON schema, quoting the paper for each verdict.
 The model only takes a database the rules found used down to *mentioned*,
 grounded by a sentence of the paper it was shown; promoting a mention was
-wrong three times in four. What it changed is marked *checked by the model*
-in the page. Its checks are kept by paper and model, so another model checks
+wrong three times in four. A database it takes out is no longer shown as
+used, and the paper's page says the model took it out. Its checks are kept by paper and model, so another model checks
 again; a model failing three papers in a row stops and says why, the rules'
 findings standing.
 

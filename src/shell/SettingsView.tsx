@@ -166,6 +166,40 @@ function Plugins() {
     }
   };
 
+  const isPro = (p: PluginInfo) => p.id.startsWith("frds.pro.");
+  const row = (p: PluginInfo) => {
+    const failed = loaded.get(p.id)?.error;
+    return (
+      <tr key={`${p.id}-${p.source}`}>
+        <td>
+          <div>
+            <strong>{p.name}</strong> <span className="muted">{p.version}</span>{" "}
+            <span className="badge">{p.source === "builtin" ? t("settings.pluginShipped") : t("settings.pluginInstalled")}</span>
+          </div>
+          <div className="muted">{p.description}</div>
+          {p.problem && <div className="error">{p.problem}</div>}
+          {failed && <div className="error">{t("settings.pluginFailed", failed)}</div>}
+          <div className="muted mono setting-hint">{p.id}</div>
+        </td>
+        <td className="plugin-actions">
+          <label>
+            <input
+              type="checkbox"
+              checked={p.enabled}
+              onChange={(e) => act(() => invoke("set_plugin_enabled", { id: p.id, enabled: e.target.checked }))}
+            />{" "}
+            {t("settings.pluginEnabled")}
+          </label>
+          {p.source === "user" && (
+            <button className="link" onClick={() => act(() => invoke("uninstall_plugin", { id: p.id }))}>
+              {t("settings.remove")}
+            </button>
+          )}
+        </td>
+      </tr>
+    );
+  };
+
   return (
     <section className="settings-section" id="plugins">
       <h2>{t("settings.plugins")}</h2>
@@ -179,42 +213,20 @@ function Plugins() {
         </div>
       )}
       {error && <div className="banner error">{error}</div>}
-      <table className="plugin-table">
-        <tbody>
-          {list.map((p) => {
-            const failed = loaded.get(p.id)?.error;
-            return (
-              <tr key={`${p.id}-${p.source}`}>
-                <td>
-                  <div>
-                    <strong>{p.name}</strong> <span className="muted">{p.version}</span>{" "}
-                    <span className="badge">{p.source === "builtin" ? t("settings.pluginShipped") : t("settings.pluginInstalled")}</span>
-                  </div>
-                  <div className="muted">{p.description}</div>
-                  {p.problem && <div className="error">{p.problem}</div>}
-                  {failed && <div className="error">{t("settings.pluginFailed", failed)}</div>}
-                  <div className="muted mono setting-hint">{p.id}</div>
-                </td>
-                <td className="plugin-actions">
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={p.enabled}
-                      onChange={(e) => act(() => invoke("set_plugin_enabled", { id: p.id, enabled: e.target.checked }))}
-                    />{" "}
-                    {t("settings.pluginEnabled")}
-                  </label>
-                  {p.source === "user" && (
-                    <button className="link" onClick={() => act(() => invoke("uninstall_plugin", { id: p.id }))}>
-                      {t("settings.remove")}
-                    </button>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <div className="plugin-group pro">
+        <h3>
+          <span className="badge badge-pro">Pro</span> {t("settings.pluginsPro")}{/* i18n-ignore: the edition's name */}
+        </h3>
+        <table className="plugin-table">
+          <tbody>{list.filter(isPro).map(row)}</tbody>
+        </table>
+      </div>
+      <div className="plugin-group">
+        <h3>{t("settings.pluginsBuiltIn")}</h3>
+        <table className="plugin-table">
+          <tbody>{list.filter((p) => !isPro(p)).map(row)}</tbody>
+        </table>
+      </div>
       <div className="settings-actions">
         <button
           onClick={async () => {

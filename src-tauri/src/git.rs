@@ -176,6 +176,12 @@ impl Repos {
         self.found.lock().unwrap().clear();
         *self.status.lock().unwrap() = None;
     }
+
+    /// Let go of every repository opened (their object caches with them), as when a project is closed.
+    pub fn close_all(&self) {
+        self.forget();
+        self.open.lock().unwrap().clear();
+    }
 }
 
 // --- Commits and history -----------------------------------------------------

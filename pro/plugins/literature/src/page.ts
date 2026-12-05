@@ -5,13 +5,15 @@
 
 import type { EmbeddedViewer, PageContext, ViewerHandle } from "../../../../src/plugins/types.ts";
 import { STYLES } from "./styles.ts";
-import { authorsShort, dbChip, fileName, h, message, phrase, quote, shortName, titleOf, type Findings, type NamedDb, type PaperDetail, type PaperRow, type Papers } from "./ui.ts";
+import { dbChip, fileName, h, message, quote, shortName, titleOf, type Findings, type NamedDb, type PaperDetail, type PaperRow, type Papers } from "./ui.ts";
 import { words } from "./words.ts";
 import { modelLabel, modelPanel } from "./model.ts";
 
 /** How often to ask again: while reading, and otherwise (for folders newly marked). */
 const READING_MS = 1200;
 const IDLE_MS = 8000;
+/** Papers drawn at a time, in the list and the grid; more as it is scrolled (a folder may hold thousands). */
+const CHUNK = 120;
 
 interface State {
   data: Papers | null;
@@ -24,9 +26,8 @@ interface State {
   /** The model's set-up is open. */
   setup?: boolean;
   sortBy: string | null;
-  /** Papers of these years only (by the year the paper gives). */
-  from: number | null;
-  to: number | null;
+  /** How many papers are drawn, in the list or the grid. */
+  drawn: number;
 }
 
 function parseArg(arg: string | null): Partial<State> {
@@ -44,7 +45,7 @@ export function tabTitle(arg: string | null, locale: string): string | null {
 export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle {
   const w = words(ctx.locale);
   const pro = ctx.pro;
-  const st: State = { data: null, error: null, selected: null, detail: null, query: "", only: new Set(), view: "list", sortBy: null, from: null, to: null, ...parseArg(ctx.arg) };
+  const st: State = { data: null, error: null, selected: null, detail: null, query: "", only: new Set(), view: "list", sortBy: null, drawn: CHUNK, ...parseArg(ctx.arg) };
   const root = h("div", { class: "lit" });
   const setTheme = (t: "light" | "dark") => root.classList.toggle("dark", t === "dark");
   setTheme(ctx.theme());
@@ -54,6 +55,7 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
   let live = true;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let listScroll = 0;
+  let gridScroll = 0;
 
   const keep = () => {
     ctx.setArg(st.view === "grid" ? "grid" : st.selected ? `paper:${st.selected}` : null);
@@ -127,11 +129,9 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
   const shown = (): PaperRow[] => {
     const q = st.query.trim().toLowerCase();
     return (st.data?.papers ?? []).filter((p) => {
-      const year = p.year ?? null;
-      if ((st.from !== null || st.to !== null) && (year === null || (st.from !== null && year < st.from) || (st.to !== null && year > st.to))) return false;
-      if (st.only.size && ![...st.only].every((id) => p.databases.some((d) => d.id === id && d.use === "used"))) return false;
+      if (st.only.size && ![...st.only].every((id) => p.databases.some((d) => d.id === id))) return false;
       if (!q) return true;
-      const hay = [titleOf(p), p.authors ?? "", p.journal ?? "", String(p.year ?? ""), ...p.databases.map((d) => d.name)].join(" ").toLowerCase();
+      const hay = [titleOf(p), String(p.year ?? ""), ...p.databases.map((d) => d.name)].join(" ").toLowerCase();
       return q.split(/\s+/).every((t) => hay.includes(t));
     });
   };
@@ -140,12 +140,11 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
   const usedDbs = (papers: PaperRow[]): (NamedDb & { n: number })[] => {
     const m = new Map<string, NamedDb & { n: number }>();
     for (const p of papers)
-      for (const d of p.databases)
-        if (d.use === "used") {
-          const e = m.get(d.id) ?? { ...d, n: 0 };
-          e.n += 1;
-          m.set(d.id, e);
-        }
+      for (const d of p.databases) {
+        const e = m.get(d.id) ?? { ...d, n: 0 };
+        e.n += 1;
+        m.set(d.id, e);
+      }
     return [...m.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
   };
 
@@ -155,6 +154,7 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
     const search = h("input", { type: "search", placeholder: w.search, value: st.query }) as HTMLInputElement;
     search.oninput = () => {
       st.query = search.value;
+      st.drawn = CHUNK;
       renderBody();
     };
     return [
@@ -182,33 +182,13 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
     ];
   };
 
-  // From and to years, across the years the papers have.
-  const years = () => {
-    // The span the papers cover: their years, or their samples' first and last.
-    const ys = st.data!.papers.flatMap((p) => (p.year ? [p.year] : []));
-    if (!ys.length) return null;
-    const lo = Math.min(...ys);
-    const hi = Math.max(...ys);
-    const box = (key: "from" | "to", placeholder: number) => {
-      const el = h("input", { type: "number", class: "lit-year", min: lo, max: hi, placeholder, value: st[key] ?? "", "aria-label": key === "from" ? w.yearFrom : w.yearTo }) as HTMLInputElement;
-      el.onchange = () => {
-        const n = el.value.trim() === "" ? null : Number(el.value);
-        st[key] = n !== null && Number.isFinite(n) ? n : null;
-        renderBody();
-      };
-      return el;
-    };
-    return h("span", { class: "lit-years" }, h("span", { class: "lit-muted" }, w.years), box("from", lo), "–", box("to", hi));
-  };
-
   const filters = () => {
     const dbs = usedDbs(st.data!.papers).slice(0, 24);
     if (!dbs.length) return null;
     return h(
       "div",
       { class: "lit-filters" },
-      years(),
-      h("button", { class: `lit-button${st.only.size ? "" : " on"}`, type: "button", onclick: () => (st.only.clear(), render()) }, w.allDatabases),
+      h("button", { class: `lit-button${st.only.size ? "" : " on"}`, type: "button", onclick: () => (st.only.clear(), (st.drawn = CHUNK), render()) }, w.allDatabases),
       dbs.map((d) => {
         const chip = dbChip(d, {
           on: st.only.has(d.id),
@@ -216,6 +196,7 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
           onClick: () => {
             if (st.only.has(d.id)) st.only.delete(d.id);
             else st.only.add(d.id);
+            st.drawn = CHUNK;
             render();
           },
         });
@@ -226,13 +207,13 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
   };
 
   const card = (p: PaperRow) => {
-    const used = p.databases.filter((d) => d.use === "used");
+    const used = p.databases;
     const facts = [p.frequency, p.size].filter(Boolean).join(" · ");
     return h(
       "button",
       { class: `lit-card${p.path === st.selected ? " selected" : ""}${p.pending ? " pending" : ""}`, type: "button", onclick: () => select(p.path), title: p.path },
       h("div", { class: "lit-t" }, titleOf(p)),
-      h("div", { class: "lit-by" }, [authorsShort(p.authors), p.year, p.journal].filter(Boolean).join(" · ")),
+      p.year ? h("div", { class: "lit-by" }, p.year) : null,
       used.length ? h("div", { class: "lit-chips" }, used.map((d) => dbChip(d))) : null,
       p.pending ? h("div", { class: "lit-facts" }, p.cloud ? "☁ " + w.pending : w.pending) : facts ? h("div", { class: "lit-facts" }, facts) : p.scanned ? h("div", { class: "lit-facts" }, w.scanned) : null,
     );
@@ -245,23 +226,6 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
     if (!row) return message(w.pickPaper);
     const path = row.path;
     const open = openAt(path);
-    const wrong = new Set(d?.wrong ?? []);
-    const mark = (key: string) =>
-      h(
-        "button",
-        {
-          class: "lit-link lit-wrong",
-          type: "button",
-          title: w.wrongHint,
-          onclick: async () => {
-            if (!pro) return;
-            st.detail = await pro.invoke<PaperDetail>("pro_literature_mark_wrong", { path, finding: key, wrong: !wrong.has(key) });
-            await load();
-            render();
-          },
-        },
-        wrong.has(key) ? w.markRight : w.markWrong,
-      );
     const head = h(
       "div",
       null,
@@ -269,7 +233,7 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
       h(
         "div",
         { class: "lit-head-meta" },
-        h("span", null, [row.authors?.split(/;\s*/).join(", "), row.year, row.journal].filter(Boolean).join(" · ")),
+        row.year ? h("span", null, row.year) : null,
         h("button", { class: "lit-link", type: "button", onclick: () => ctx.openFile(path) }, w.openPdf),
       ),
     );
@@ -306,16 +270,16 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
     const f: Findings | null = d?.findings ?? null;
     if (!f) return h("div", { class: "lit-detail" }, head, notes);
 
-    const finding = (key: string, what: (Node | string)[], quotes: { page: number; sentence: string }[]) =>
+    const finding = (_key: string, what: (Node | string)[], quotes: { page: number; sentence: string }[]) =>
       h(
         "div",
-        { class: `lit-finding${wrong.has(key) ? " wrong" : ""}` },
-        h("div", { class: "lit-finding-head" }, ...what, changedByModel.has(key) ? h("span", { class: "lit-by-model" }, w.byModel) : null, mark(key)),
+        { class: "lit-finding" },
+        h("div", { class: "lit-finding-head" }, ...what),
         quotes.map((e) => quote(e, w.page(e.page), open)),
       );
-    const changedByModel = new Set(f.databases.filter((x) => x.byModel).map((x) => `db:${x.id}`));
     const used = f.databases.filter((x) => x.use === "used");
-    const mentioned = f.databases.filter((x) => x.use === "mentioned");
+    // What the model took out: named in the paper, but not as data it uses.
+    const takenOut = f.databases.filter((x) => x.use !== "used" && x.byModel);
     const parts: (HTMLElement | null)[] = [];
     if (!used.length && !f.sizes.length && !f.filters.length) parts.push(h("div", { class: "lit-note" }, w.nothingFound));
     if (used.length)
@@ -354,16 +318,8 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
         ),
       );
     }
-    if (mentioned.length) {
-      // What the model moved here is shown with its reason; the rest, as chips.
-      const moved = mentioned.filter((x) => x.byModel);
-      const rest = mentioned.filter((x) => !x.byModel);
-      parts.push(
-        h("h3", { title: w.mentionedHint }, w.mentioned),
-        moved.length ? h("div", null, moved.map((x) => finding(`db:${x.id}`, [dbChip(x), h("span", { class: "lit-what" }, x.name)], x.evidence.slice(0, 1)))) : null,
-        rest.length ? h("div", { class: "lit-chips", title: w.mentionedHint }, rest.map((x) => dbChip(x, { onClick: x.evidence[0] ? () => open(x.evidence[0].page, phrase(x.evidence[0].sentence)) : undefined, title: x.name }))) : null,
-      );
-    }
+    if (takenOut.length)
+      parts.push(h("div", { class: "lit-note lit-by-model-note" }, w.takenOut(takenOut.map((x) => x.name).join(", "))));
     parts.push(h("div", { class: "lit-note" }, f.confidence === "section" && f.dataTitle ? w.fromSection(f.dataTitle) : w.fromBody));
     return h("div", { class: "lit-detail" }, head, notes, parts);
   };
@@ -373,11 +329,11 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
     const dbs = usedDbs(papers);
     if (st.sortBy) {
       const by = st.sortBy;
-      papers.sort((a, b) => Number(b.databases.some((d) => d.id === by && d.use === "used")) - Number(a.databases.some((d) => d.id === by && d.use === "used")) || titleOf(a).localeCompare(titleOf(b)));
+      papers.sort((a, b) => Number(b.databases.some((d) => d.id === by)) - Number(a.databases.some((d) => d.id === by)) || titleOf(a).localeCompare(titleOf(b)));
     }
     const cell = (p: PaperRow, db: NamedDb) => {
-      const d = p.databases.find((x) => x.id === db.id);
-      return h("td", { class: `cell fam-${db.family}`, title: d ? `${db.name}: ${d.use === "used" ? w.used : w.mentioned}` : undefined }, d ? h("span", { class: `lit-dot${d.use === "mentioned" ? " ring" : ""}` }) : null);
+      const d = p.databases.some((x) => x.id === db.id);
+      return h("td", { class: `cell fam-${db.family}`, title: d ? db.name : undefined }, d ? h("span", { class: "lit-dot" }) : null);
     };
     return h(
       "div",
@@ -391,14 +347,14 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
           h(
             "tr",
             null,
-            h("th", { class: "paper", onclick: () => ((st.sortBy = null), render()) }, w.total),
-            dbs.map((d) => h("th", { class: `db fam-${d.family}`, title: d.name, onclick: () => ((st.sortBy = d.id), render()) }, h("span", { style: "color: var(--fam-fg)" }, shortName(d.name)))),
+            h("th", { class: "paper", onclick: () => ((st.sortBy = null), (st.drawn = CHUNK), render()) }, w.total),
+            dbs.map((d) => h("th", { class: `db fam-${d.family}`, title: d.name, onclick: () => ((st.sortBy = d.id), (st.drawn = CHUNK), render()) }, h("span", { style: "color: var(--fam-fg)" }, shortName(d.name)))),
           ),
         ),
         h(
           "tbody",
           null,
-          papers.map((p) =>
+          papers.slice(0, st.drawn).map((p) =>
             h(
               "tr",
               null,
@@ -406,10 +362,29 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
               dbs.map((d) => cell(p, d)),
             ),
           ),
+          papers.length > st.drawn ? h("tr", { class: "lit-more-row" }, h("td", { class: "paper" }, more(papers.length))) : null,
           h("tr", { class: "totals" }, h("td", { class: "paper" }, w.papers(papers.length)), dbs.map((d) => h("td", { class: "cell" }, d.n))),
         ),
       ),
     );
+  };
+
+  // Drawing more papers when the end of those drawn comes into view.
+  let watcher: IntersectionObserver | null = null;
+  const more = (total: number) => {
+    const el = h("button", { class: "lit-link lit-more", type: "button", onclick: () => ((st.drawn += CHUNK), renderBody()) }, w.more(total - st.drawn));
+    watcher?.disconnect();
+    if (typeof IntersectionObserver !== "undefined") {
+      watcher = new IntersectionObserver((seen) => {
+        if (seen.some((x) => x.isIntersecting)) {
+          watcher?.disconnect();
+          st.drawn += CHUNK;
+          renderBody();
+        }
+      });
+      queueMicrotask(() => watcher?.observe(el));
+    }
+    return el;
   };
 
   let body: HTMLElement | null = null;
@@ -427,11 +402,14 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
     }
     setupPanel = null;
     if (st.view === "grid") {
-      body.replaceChildren(grid());
+      const wrap = grid();
+      body.replaceChildren(wrap);
+      wrap.scrollTop = gridScroll;
+      wrap.onscroll = () => (gridScroll = wrap.scrollTop);
       return;
     }
     const list = shown();
-    const listEl = h("div", { class: "lit-list" }, list.length ? list.map(card) : message(w.noMatch));
+    const listEl = h("div", { class: "lit-list" }, list.length ? list.slice(0, st.drawn).map(card) : message(w.noMatch), list.length > st.drawn ? more(list.length) : null);
     const row = st.data.papers.find((p) => p.path === st.selected);
     view(row);
     body.replaceChildren(h("div", { class: `lit-body${viewing ? " with-pdf" : ""}` }, listEl, detail(), viewing ? pane : null));
@@ -458,6 +436,7 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
   return {
     dispose() {
       live = false;
+      watcher?.disconnect();
       viewer?.dispose();
       if (timer) clearTimeout(timer);
       stopTheme();
