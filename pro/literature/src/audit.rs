@@ -17,18 +17,44 @@ fn dump() {
         let Ok(pages) = crate::text::read_pdf(&lib, &std::fs::read(&p).unwrap(), crate::MOST_PAGES) else { continue };
         let paper = structure(&pages);
         let name = p.file_name().unwrap().to_string_lossy().to_string();
-        let mut text = format!("# {name}\nscanned: {}\ndata section: {:?}\n\n## Front (first sentences)\n", pages.scanned, paper.data_title);
-        for s in paper.sentences.iter().filter(|s| s.region == Region::Front).take(12) {
-            text.push_str(&format!("{}\n", s.text));
-        }
+        let mut text = format!("# {name}\nscanned: {}\ndata section: {:?}\n\n", pages.scanned, paper.data_title);
         let main = if paper.data_found { Region::Data } else { Region::Body };
-        text.push_str(&format!("\n## {:?} (up to 2,500 words)\n", main));
-        let mut words = 0;
-        for s in paper.sentences.iter().filter(|s| s.region == main) {
-            text.push_str(&format!("[p{}] {}\n", s.page, s.text));
-            words += s.text.split_whitespace().count();
-            if words > 2500 {
-                break;
+        if std::env::var("FRDS_LIT_DUMP_FULL").is_ok() {
+            // For a model: the paper from its start (title, abstract, introduction, what comes before the data
+            // section) up to 5,000 words, then the data section up to 3,000.
+            text.push_str("## Opening (title, abstract, introduction; up to 5,000 words)\n");
+            let mut words = 0;
+            for s in paper.sentences.iter().take_while(|s| s.region != Region::Data && s.region != Region::References) {
+                text.push_str(&format!("[p{}] {}\n", s.page, s.text));
+                words += s.text.split_whitespace().count();
+                if words > 5000 {
+                    break;
+                }
+            }
+            if paper.data_found {
+                text.push_str("\n## Data (up to 3,000 words)\n");
+                let mut words = 0;
+                for s in paper.sentences.iter().filter(|s| s.region == Region::Data) {
+                    text.push_str(&format!("[p{}] {}\n", s.page, s.text));
+                    words += s.text.split_whitespace().count();
+                    if words > 3000 {
+                        break;
+                    }
+                }
+            }
+        } else {
+            text.push_str("## Front (first sentences)\n");
+            for s in paper.sentences.iter().filter(|s| s.region == Region::Front).take(12) {
+                text.push_str(&format!("{}\n", s.text));
+            }
+            text.push_str(&format!("\n## {:?} (up to 2,500 words)\n", main));
+            let mut words = 0;
+            for s in paper.sentences.iter().filter(|s| s.region == main) {
+                text.push_str(&format!("[p{}] {}\n", s.page, s.text));
+                words += s.text.split_whitespace().count();
+                if words > 2500 {
+                    break;
+                }
             }
         }
         text.push_str("\n## Sentences naming a known database (outside the references)\n");

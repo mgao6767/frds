@@ -125,14 +125,24 @@ held-out papers and 29 more; scores as stage 1's audit):
   25 of 32 across the two sets (0.78).
 - Speed: on a GPU (RTX 3080) about 2–3 s a paper a model; on a CPU alone
   (14 cores) about 40 s a paper a model. Each model is about 2 GB.
+- **More text** (the paper from its start: title, abstract, the whole
+  introduction, up to 5,000 words; then the data section up to 3,000; about
+  8,500 tokens against 4,000) helps the period and not the databases, and
+  not for every model (Gemma's period falls to 6 of 17). With it, **one
+  model meets every goal: Llama 3.2 3B (1.9 GB), checking the databases on
+  the short excerpt and giving the period from the long one**: held out,
+  precision 0.95, recall 0.85, period 15 of 17; on the 29, 0.98, 0.95, 11 of
+  15; both together 0.97, 0.90, 26 of 32 (0.81). Qwen3 4B (2.4 GB), the
+  same way, is close (0.95, 0.89, 0.81 together). Models are kept to 5 GB at
+  most (the user's limit).
 
 **How:**
 
 - **Where the model comes from — the user's choice, in Settings ▸ Plugins ▸
   Literature ▸ Reading model:**
   - *A model on this computer*: frds lists recommended models with their
-    size, licence and a link (Llama 3.2 3B Instruct for checking databases,
-    Gemma 3 4B for the period; others listed with their measured scores),
+    size, licence and a link (Llama 3.2 3B Instruct recommended, Qwen3 4B
+    second; others listed with their measured scores; none over 5 GB),
     and the user downloads the one they choose themselves, or points frds
     at a GGUF file they already have. frds checks a listed model against its
     published SHA-256. The runtime, llama.cpp's server for the platform
@@ -144,8 +154,9 @@ held-out papers and 29 more; scores as stage 1's audit):
     keychain. Off by default; the setting says plainly that each paper's
     excerpt is then sent to that provider, and nothing else is.
 - **When it runs**: after the rules, in the background, a paper at a time,
-  only on papers in literature folders; two calls a paper (check the
-  databases, give the period), each kept like stage 1's results and read
+  only on papers in literature folders; two calls a paper to the one model
+  (check the databases on the short excerpt, give the period from the long
+  one), each kept like stage 1's results and read
   again only when the PDF, the engine or the model changes.
 - **Grounded and checkable**: the model sees only the excerpt and the
   rules' verdicts, answers JSON in a fixed shape (a grammar for local
