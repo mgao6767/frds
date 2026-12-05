@@ -265,6 +265,13 @@ export interface PageContext {
   locale: string;
   /** The open project's folders. */
   folders: string[];
+  /**
+   * Draw a file into an element with frds's own viewer for it (a PDF with the
+   * PDF viewer), at a line (a PDF's page) with a phrase found; null when no
+   * viewer takes the file. `show` moves it to another page and phrase.
+   * Added in frds 3.0.0.
+   */
+  viewFile?(element: HTMLElement, path: string, at?: { line?: number; find?: string }): Promise<EmbeddedViewer | null>;
   /** A folder's files and folders, as the side bar lists them. */
   listDir(path: string): Promise<DirEntry[]>;
   /**
@@ -336,6 +343,12 @@ export interface FilePage {
   /** The tab's name from the page's state, before the page is drawn (as after a restart). */
   tabTitle?(file: FileRef, arg: string | null, locale: string): string | null;
   mount(element: HTMLElement, ctx: FilePageContext): ViewerHandle | Promise<ViewerHandle>;
+}
+
+/** A file drawn into a plugin's page by frds's own viewer (`PageContext.viewFile`). */
+export interface EmbeddedViewer {
+  show(line: number, find?: string): void;
+  dispose(): void;
 }
 
 /** What a paper's information is given. Added in frds 3.0.0. */

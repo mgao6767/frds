@@ -223,6 +223,7 @@ def main(exe, scratch):
         txt = app.js(f"{PAGE}.querySelector('.lit-detail').innerText")
         c("with the sample period, its size and the filters", "1990–2015" in txt and "Financial firms excluded" in txt and "45,210 firm-year observations" in txt and "45210" not in txt)
         c("the tab is named for the paper", active_tab(app) == "Literature: cash_holdings.pdf")
+        c("the paper itself is shown beside its findings, in frds's PDF viewer", app.wait(f"!!{PAGE}.querySelector('.lit-pdf .frds-pdf .textLayer')", 20))
         if shots:
             app.screenshot(os.path.join(shots, "literature-page.png"))
 
@@ -250,12 +251,16 @@ def main(exe, scratch):
             app.screenshot(os.path.join(shots, "literature-grid.png"))
         app.js(f"[...{PAGE}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Papers').click()")
 
-        # A sentence's page link opens the PDF there with it found.
+        # A sentence's page link shows it in the paper beside the findings.
         app.wait(f"!!{PAGE}?.querySelector('.lit-quote .lit-link')", 10)
         app.js(f"{PAGE}.querySelector('.lit-quote .lit-link').click()")
-        c("a finding's page link opens the PDF", app.wait("(document.querySelector('.tab.active .tab-title') || {}).innerText === 'cash_holdings.pdf'", 15))
-        c("at that page, with the sentence looked for", app.wait("(() => { const b = document.querySelector('.tab-body:not([hidden]) .frds-pdf-bar'); return !!b && b.querySelector('.page').value === '1' && /crsp/i.test(b.querySelector('.find').value); })()", 20))
-        c("and found, marked on the page", app.wait("!!document.querySelector('.tab-body:not([hidden]) .textLayer .highlight')", 15))
+        c("a finding's page link shows the paper at that page, with the sentence looked for", app.wait(f"(() => {{ const b = {PAGE}.querySelector('.lit-pdf .frds-pdf-bar'); return !!b && b.querySelector('.page').value === '1' && /CRSP/i.test(b.querySelector('.find').value); }})()", 20))
+        c("and found, marked on the page", app.wait(f"!!{PAGE}.querySelector('.lit-pdf .textLayer .highlight')", 15))
+        if shots:
+            app.screenshot(os.path.join(shots, "literature-page-pdf.png"))
+        # Open PDF: the paper's own tab.
+        app.js(f"[...{PAGE}.querySelectorAll('.lit-head-meta .lit-link')].find(b => b.innerText === 'Open PDF').click()")
+        c("Open PDF opens the paper in a tab of its own", app.wait("(document.querySelector('.tab.active .tab-title') || {}).innerText === 'cash_holdings.pdf' && !!document.querySelector('.tab-body:not([hidden]) .frds-pdf')", 15))
         c("the paper's line shows the data it uses", app.wait("/Data:/.test(document.querySelector('.tab-body:not([hidden]) .lit-line')?.innerText || '') && !!document.querySelector('.tab-body:not([hidden]) .lit-line .lit-chip')", 15))
         if shots:
             app.screenshot(os.path.join(shots, "literature-paper.png"))

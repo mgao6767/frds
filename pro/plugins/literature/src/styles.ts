@@ -63,6 +63,10 @@ button.lit-chip:hover { filter: brightness(0.96); }
 .lit .lit-year { width: 64px; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--lit-line); border-radius: 6px; padding: 2px 6px; }
 .lit .lit-filters .lit-count { font-size: 10.5px; opacity: 0.75; margin-left: 4px; font-weight: 500; }
 .lit .lit-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(280px, 38%) 1fr; }
+.lit .lit-body.with-pdf { grid-template-columns: minmax(240px, 22%) minmax(300px, 1fr) minmax(380px, 1.3fr); }
+.lit .lit-pdf { min-height: 0; min-width: 0; border-left: 1px solid var(--lit-line); display: flex; flex-direction: column; }
+.lit .lit-pdf-host { flex: 1; min-height: 0; position: relative; }
+@media (max-width: 1100px) { .lit .lit-body.with-pdf { grid-template-columns: minmax(220px, 30%) 1fr; grid-template-rows: 1fr 1fr; } .lit .lit-body.with-pdf .lit-list { grid-row: 1 / 3; } .lit .lit-pdf { border-left: 0; border-top: 1px solid var(--lit-line); } }
 .lit .lit-list { overflow: auto; border-right: 1px solid var(--lit-line); }
 .lit .lit-card { display: grid; gap: 4px; width: 100%; text-align: left; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--lit-line); background: none; cursor: pointer; }
 .lit .lit-card:hover { background: var(--bg-hover); }

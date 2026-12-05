@@ -3,7 +3,7 @@
 // grid of papers by databases. The engine reads papers in the background;
 // the page asks again while it does.
 
-import type { PageContext, ViewerHandle } from "../../../../src/plugins/types.ts";
+import type { EmbeddedViewer, PageContext, ViewerHandle } from "../../../../src/plugins/types.ts";
 import { STYLES } from "./styles.ts";
 import { authorsShort, dbChip, fileName, h, message, periodText, phrase, quote, shortName, titleOf, type Findings, type NamedDb, type PaperDetail, type PaperRow, type Papers } from "./ui.ts";
 import { words } from "./words.ts";
@@ -95,7 +95,30 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
     void loadDetail();
   };
 
-  const openAt = (path: string) => (page: number, phrase: string) => ctx.openFile(path, page, phrase);
+  // The paper itself, in frds's own PDF viewer beside its findings: kept while the page is redrawn, so it is not
+  // read again each time; a finding's page moves it there. Without one (an older frds), a finding opens the PDF's tab.
+  const pane = h("div", { class: "lit-pdf" });
+  let viewer: EmbeddedViewer | null = null;
+  let viewing: string | null = null;
+  const view = (row: PaperRow | undefined) => {
+    const path = row && !(row.pending && row.cloud) ? row.path : null;
+    if (path === viewing) return;
+    viewer?.dispose();
+    viewer = null;
+    viewing = path;
+    pane.replaceChildren();
+    if (!path || !ctx.viewFile) return;
+    const host = h("div", { class: "lit-pdf-host" });
+    pane.append(host);
+    void ctx.viewFile(host, path, { line: 1 }).then((v) => {
+      if (viewing === path && live) viewer = v;
+      else v?.dispose();
+    });
+  };
+  const openAt = (path: string) => (page: number, phrase: string) => {
+    if (viewer && viewing === path) viewer.show(page, phrase);
+    else ctx.openFile(path, page, phrase);
+  };
 
   // What is shown: the search and the databases picked.
   const shown = (): PaperRow[] => {
@@ -153,7 +176,8 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
 
   // From and to years, across the years the papers have.
   const years = () => {
-    const ys = st.data!.papers.map((p) => p.year ?? p.period?.[1]).filter((y): y is number => typeof y === "number");
+    // The span the papers cover: their years, or their samples' first and last.
+    const ys = st.data!.papers.flatMap((p) => (p.year ? [p.year] : p.period ? [p.period[0], p.period[1]] : []));
     if (!ys.length) return null;
     const lo = Math.min(...ys);
     const hi = Math.max(...ys);
@@ -380,7 +404,9 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
     }
     const list = shown();
     const listEl = h("div", { class: "lit-list" }, list.length ? list.map(card) : message(w.noMatch));
-    body.replaceChildren(h("div", { class: "lit-body" }, listEl, detail()));
+    const row = st.data.papers.find((p) => p.path === st.selected);
+    view(row);
+    body.replaceChildren(h("div", { class: `lit-body${viewing ? " with-pdf" : ""}` }, listEl, detail(), viewing ? pane : null));
     listEl.scrollTop = listScroll;
     listEl.onscroll = () => (listScroll = listEl.scrollTop);
   };
@@ -404,6 +430,7 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
   return {
     dispose() {
       live = false;
+      viewer?.dispose();
       if (timer) clearTimeout(timer);
       stopTheme();
       root.remove();

@@ -26,7 +26,7 @@ tables = [
 id = "ccm"
 name = "CRSP/Compustat Merged"
 family = "market"
-patterns = ['(?i)CRSP[/ -]+Compustat Merged', '(?i)merged CRSP[/ -]+Compustat', '\bCCM\b']
+patterns = ['(?i)CRSP[/ -]+Compustat Merged', '(?i)merged CRSP(?:[/ -]+| and )Compustat', '\bCCM\b', '(?i)link(?:ing)? table (?:provided by|from) WRDS', '(?i)CRSP[/ -]+Compustat link(?:ing)? table']
 mnemonics = ["LINKTYPE", "LINKPRIM", "LPERMNO", "LINKDT", "LINKENDDT"]
 tables = [
   { id = "linktable", name = "Link Table", paths = ["crsp/sasdata/a_ccm/ccmxpf_linktable", "crsp/sasdata/a_ccm/ccmxpf_lnkhist", "crsp_a_ccm"], stems = ["ccmxpf_linktable", "ccmxpf_lnkhist", "ccm_link", "linktable", "ccmlink"], columns = ["gvkey", "lpermno"] },
@@ -226,6 +226,8 @@ name = "S&P credit ratings"
 family = "bonds"
 # As for Moody's: the ratings' source, not a rating as a variable (Compustat carries S&P ratings too).
 patterns = ['(?i)S&P (?:RatingsXpress|RatingsDirect)', '(?i)ratings? (?:data )?(?:are |is )?(?:from|obtained from|provided by) (?:S&P|Standard (?:&|and) Poor.s)']
+# Compustat's own ratings item, by its name.
+not = ['(?i)S&P Domestic Long Term Issuer Credit Rating']
 
 [[database]]
 id = "bloomberg"
@@ -569,7 +571,7 @@ patterns = ['\bUSPTO\b', '(?i)Patent and Trademark Office', '(?i)NBER [Pp]atent'
 id = "kpss"
 name = "KPSS patent values"
 family = "patents"
-patterns = ['(?i)Kogan,? Papanikolaou,? Seru,? and Stoffman', '\bKPSS\b']
+patterns = ['(?i)Kogan,? Papanikolaou,? Seru,? and Stoffman', '\bKPSS\b', '(?i)patent data[^.]{0,40}\b(?:Kogan|Stoffman) et al\.', '(?i)\b(?:Kogan|Stoffman) et al\.[^.]{0,60}\bpatent']
 
 [[database]]
 id = "lopucki"

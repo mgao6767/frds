@@ -17,7 +17,7 @@ pub use text::bind;
 /// Pages read at most: a paper's data section is never later.
 pub const MOST_PAGES: u32 = 80;
 /// Bumped when what is found changes, so papers already read are read again.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// What a paper says about its data, from its PDF's bytes.
 pub fn analyse(pdfium: &pdfium_render::prelude::Pdfium, bytes: &[u8]) -> Result<Analysis, String> {

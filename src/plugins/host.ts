@@ -441,6 +441,20 @@ export function makePageContext(plugin: string, arg: string | null, opts: PageOp
     locale: locale(),
     folders: opts.folders,
     fileTree: opts.fileTree,
+    viewFile: async (element, path, at) => {
+      await loadPlugins();
+      const found = viewerFor(path);
+      if (!found) return null;
+      const ctx = makeContext(found.plugin, path, { focusLine: at?.line ?? null, find: at?.find ? [at.find] : [], openFile: opts.openFile });
+      const handle = await found.viewer.mount(element, fileRef(path), ctx);
+      return {
+        show: (line, find) => {
+          handle.setFocusLine?.(line);
+          if (find !== undefined) handle.setFind?.([find]);
+        },
+        dispose: () => handle.dispose(),
+      };
+    },
     openFileAt: (path, version) => window.dispatchEvent(new CustomEvent("frds:open-version", { detail: { path, version: JSON.stringify(version) } })),
     listDir: async (dir) =>
       (await listDir(dir)).map((e) => ({ name: e.name, path: e.path, dir: e.kind === "dir", ext: e.ext, size: e.size, modified: e.modified === null ? null : e.modified * 1000, cloud: e.cloud })),

@@ -95,7 +95,7 @@ fn acquisition() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     re(
         &R,
-        r"(?i)\b(?:as reported (?:on|in|by)|as per (?:the )?|based on (?:data (?:from|in) )?|according to (?:the )?)[A-Z]|(?:\b(?:we|our|my|this (?:paper|study|article))\b|(?-i:(?:^|[^/\w])I ))[^.;]{0,80}\b(?:obtain|collect|gather|download|retriev|extract|merg|match|link|use|employ|draw|rely|combin|construct|identif|start|begin|take|get|compile|supplement|augment)|\b(?:data|information|returns|prices|figures|variables|forecasts|holdings|ratings|filings|observations)\b[^.;]{0,40}\b(?:are|is|were|was|come|comes)\b[^.;]{0,20}\b(?:obtained|collected|taken|drawn|downloaded|retrieved|extracted|from|sourced|provided)|\b(?:obtained|collected|taken|drawn|downloaded|retrieved|extracted|sourced|provided by)\b[^.;]{0,30}\bfrom\b|\bfrom (?:the )?[A-Z][^.;]{0,40}\b(?:database|data ?set|files?|tapes?)\b|\bdata from\b|\bsample (?:of|consists|comprises|includes)\b",
+        r"(?i)\b(?:as reported (?:on|in|by)|as per (?:the )?|based on (?:data (?:from|in) )?|according to (?:the )?)[A-Z]|(?:\b(?:we|our|my|this (?:paper|study|article))\b|(?-i:(?:^|[^/\w])I ))[^.;]{0,80}\b(?:obtain|collect|gather|download|retriev|extract|merg|match|link|use|employ|draw|rely|combin|construct|identif|start|begin|take|get|compile|supplement|augment)|\b(?:data|information|returns|prices|figures|variables|forecasts|holdings|ratings|filings|observations)\b[^.;]{0,40}\b(?:are|is|were|was|come|comes)\b[^.;]{0,20}\b(?:obtained|collected|taken|drawn|downloaded|retrieved|extracted|from|sourced|provided)|\b(?:obtained|collected|taken|drawn|downloaded|retrieved|extracted|sourced|provided by)\b[^.;]{0,30}\bfrom\b|\bfrom (?:the )?[A-Z][^.;]{0,40}\b(?:database|data ?set|files?|tapes?|sample|universe)\b|\bintersection of\b|\bmust (?:also )?have (?:data|information)\b|\b(?:readily )?available (?:in|on|from) (?:the )?[A-Z]|\bdata from\b|\bsample (?:of|consists|comprises|includes)\b",
     )
 }
 
@@ -244,7 +244,7 @@ pub(crate) fn period_candidates(p: &Paper, r: &Regex) -> Vec<(f32, Period)> {
     static MAIN: OnceLock<Regex> = OnceLock::new();
     let main = re(&MAIN, r"(?i)\bsample period\b|\bour (?:final |full |main )?sample\b|\bsample (?:covers|spans|consists|comprises|includes|contains|runs|extends|begins|starts)\b|\bthe (?:final |full )?sample (?:is|period)\b|\bour data (?:covers?|spans?|includes?|consists?|comprises?|runs?)\b|\bwe (?:examine|study|use|analy[sz]e|employ|construct|obtain|begin with|start with) (?:a|an|our) (?:final |initial |full )?sample\b|\b(?:a|our|the) (?:final |initial |full )?sample of [\d,]{3,}");
     static PART: OnceLock<Regex> = OnceLock::new();
-    let part = re(&PART, r"(?i)\bsub-?(?:samples?|periods?)\b|\bpre-|\bpost-|\bestimation (?:window|period)\b|\bevent window\b|\bholdout\b|\bout-of-sample\b|\brobustness\b|\bplacebo\b|\bfor (?:example|instance)\b");
+    let part = re(&PART, r"(?i)\bsub-?(?:samples?|periods?)\b|\bpre-|\bpost-|\bestimation (?:window|period)\b|\bevent window\b|\bholdout\b|\bout-of-sample\b|\brobustness\b|\bplacebo\b|\bfor (?:example|instance)\b|\b(?:later|earlier|latter|first|second) (?:part|half)\b|\bdo not report\b|\bnot reported\b|\bunreported\b");
     let mut out: Vec<(f32, Period)> = Vec::new();
     let mut seen_in: HashMap<Region, usize> = HashMap::new();
     for s in p.sentences.iter().filter(|s| s.region != Region::References) {
@@ -253,17 +253,20 @@ pub(crate) fn period_candidates(p: &Paper, r: &Regex) -> Vec<(f32, Period)> {
             *n += 1;
             *n
         };
-        if !about.is_match(&s.text) {
+        // PDFs run numbers into words ("1986-1991for firms", "sample of12,672"); put the space back.
+        let text = spaced(&s.text);
+        if !about.is_match(&text) {
             continue;
         }
         // A table's rows run together into a "sentence" of numbers; its years are not a period.
-        let tokens: Vec<&str> = s.text.split_whitespace().collect();
+        let tokens: Vec<&str> = text.split_whitespace().collect();
         let numeric = tokens.iter().filter(|t| t.trim_matches(|c: char| !c.is_alphanumeric()).parse::<f64>().is_ok()).count();
         if tokens.len() > 15 && numeric * 10 > tokens.len() * 6 {
             continue;
         }
+        let states = main.is_match(&text);
         let mut ranges: Vec<(i32, i32)> = r
-            .captures_iter(&s.text)
+            .captures_iter(&text)
             .filter_map(|c| match (c.get(1), c.get(2), c.get(3), c.get(4)) {
                 (Some(a), Some(b), _, _) | (_, _, Some(a), Some(b)) => a.as_str().parse::<i32>().ok().zip(b.as_str().parse::<i32>().ok()),
                 _ => None,
@@ -271,11 +274,12 @@ pub(crate) fn period_candidates(p: &Paper, r: &Regex) -> Vec<(f32, Period)> {
             .filter(|(a, b)| b >= a && b - a <= 80 && *a >= 1900 && *b <= 2035)
             .collect();
         // Two periods in one sentence ("1988–1991 and 1993–1996", one data set's years and another's) are
-        // one sample's; the second often has no "from" of its own.
-        if !ranges.is_empty() {
+        // one sample's; the second often has no "from" of its own. A sentence stating the sample may give
+        // its years with none at all ("for any of the years, 1963–2013").
+        if !ranges.is_empty() || states {
             static BARE: OnceLock<Regex> = OnceLock::new();
             let bare = re(&BARE, r"\b((?:19|20)\d\d)\s*[-–—]\s*((?:19|20)\d\d)\b");
-            for c in bare.captures_iter(&s.text) {
+            for c in bare.captures_iter(&text) {
                 if let (Ok(a), Ok(b)) = (c[1].parse::<i32>(), c[2].parse::<i32>()) {
                     if b >= a && b - a <= 80 && !ranges.contains(&(a, b)) {
                         ranges.push((a, b));
@@ -300,45 +304,96 @@ pub(crate) fn period_candidates(p: &Paper, r: &Regex) -> Vec<(f32, Period)> {
                 Region::Appendix => -10.0,
                 Region::References => -100.0,
             };
-            // Another study's period: a citation just before the years ("Khan and Watts (2009), which spans 1963–2005").
-            if let Some(at) = s.text.find(&a.to_string()) {
-                if citation().find_iter(&s.text[..at]).last().is_some_and(|m| at - m.end() < 60) {
+            if let Some(at) = text.find(&a.to_string()) {
+                // Another study's period: a citation just before the years ("Khan and Watts (2009), which spans 1963–2005").
+                if citation().find_iter(&text[..at]).last().is_some_and(|m| at - m.end() < 60) {
                     score -= 60.0;
+                }
+                // Whose the years are, by what comes just before them: "Nikolaev's sample runs from 1994 through
+                // 2012, whereas ours runs from 2004 through 2019".
+                let mut from = at.saturating_sub(50);
+                while !text.is_char_boundary(from) {
+                    from -= 1;
+                }
+                let before = &text[from..at];
+                if owner_ours().is_match(before) {
+                    score += 12.0;
+                } else if owner_theirs().is_match(before) {
+                    score -= 12.0;
                 }
             }
             // The sample is what is left after the steps: where the authors start from is wider.
-            if begins().is_match(&s.text) {
+            if begins().is_match(&text) {
                 score -= BEGIN_WEIGHT;
             }
-            if finals().is_match(&s.text) {
+            if finals().is_match(&text) {
                 score += 10.0;
             }
             // Others' work, as a discussion of another paper describes it.
-            if theirs().is_match(&s.text) {
+            if theirs().is_match(&text) {
                 score -= 30.0;
             }
-            if main.is_match(&s.text) {
+            if states {
                 score += 40.0;
-            } else if s.text.to_lowercase().contains("sample") {
+            } else if text.to_lowercase().contains("sample") {
                 score += 10.0;
             }
-            if part.is_match(&s.text) {
+            if part.is_match(&text) {
                 score -= 20.0;
             }
             // A table's or figure's caption describes what it shows, not the sample.
-            if s.text.trim_start().starts_with("Figure") || s.text.trim_start().starts_with("Table") || s.text.trim_start().starts_with("Panel") || s.text.trim_start().starts_with("Fig.") {
+            if text.trim_start().starts_with("Figure") || text.trim_start().starts_with("Table") || text.trim_start().starts_with("Panel") || text.trim_start().starts_with("Fig.") {
                 score -= 30.0;
             }
-            if citation().is_match(&s.text) && !ours().is_match(&s.text) {
+            if citation().is_match(&text) && !ours().is_match(&text) {
                 score -= 25.0;
             }
             // A longer span is likelier the whole sample than a part of it; an earlier sentence, likelier its statement.
             score += ((b - a).min(40) as f32) * 0.5 - (at as f32) * 0.05;
             out.push((score, Period { from: a, to: b, evidence: Evidence { page: s.page, sentence: s.text.clone() } }));
         }
+        // A sample of one year ("firms with fiscal years ending in 1985"), only where the sentence states the
+        // sample and gives no range; a range elsewhere in the paper is likelier.
+        if out.iter().all(|o| o.1.evidence.sentence != s.text) && (states || text.to_lowercase().contains("sample")) {
+            static ONE: OnceLock<Regex> = OnceLock::new();
+            let one = re(&ONE, r"(?i)\b(?:fiscal )?years? (?:ending |ended )?in ((?:19|20)\d\d)\b");
+            if let Some(y) = one.captures(&text).and_then(|c| c[1].parse::<i32>().ok()) {
+                let base = match s.region {
+                    Region::Data => 30.0,
+                    Region::Front => 25.0,
+                    Region::Body => if p.data_found { 0.0 } else { 20.0 },
+                    _ => -10.0,
+                };
+                out.push((base - 15.0, Period { from: y, to: y, evidence: Evidence { page: s.page, sentence: s.text.clone() } }));
+            }
+        }
     }
     out.sort_by(|x, y| y.0.total_cmp(&x.0));
     out
+}
+
+/// A sentence with spaces put back between numbers and words that a PDF ran together.
+fn spaced(text: &str) -> String {
+    static R: OnceLock<Regex> = OnceLock::new();
+    let r = re(&R, r"(\d)([A-Za-z])|([A-Za-z])(\d)");
+    r.replace_all(text, |c: &regex::Captures| match (c.get(1), c.get(2), c.get(3), c.get(4)) {
+        (Some(d), Some(l), _, _) => format!("{} {}", d.as_str(), l.as_str()),
+        (_, _, Some(l), Some(d)) => format!("{} {}", l.as_str(), d.as_str()),
+        _ => c[0].to_string(),
+    })
+    .into_owned()
+}
+
+/// The authors' own, just before a period.
+fn owner_ours() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    re(&R, r"(?i)\b(?:ours|our|we|I)\b[^,;]*$")
+}
+
+/// Someone else's, just before a period.
+fn owner_theirs() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    re(&R, r"\b[A-Z][a-z]+'s\b[^,;]*$|\b(?:their|they)\b[^,;]*$")
 }
 
 /// Every period a paper states, likeliest first (for the audit).

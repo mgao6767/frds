@@ -369,8 +369,9 @@ list, the grid and datasets, and stays marked when the paper is read again.
 
 **Where it shows.** **Literature** on the toolbar opens a page of the papers,
 each with the databases it uses (coloured by kind: market, accounting,
-analysts, bonds, deals…), searched and narrowed by database, beside one
-paper's findings; or a grid of papers by databases, used or only mentioned,
+analysts, bonds, deals…), searched and narrowed by database and years,
+beside one paper's findings and the paper itself, in frds's own PDF viewer
+(a finding's page link shows its sentence there); or a grid of papers by databases, used or only mentioned,
 sortable, with totals. A PDF's tab shows the data it uses under its title.
 Beside a dataset's schema, a **Literature** tab says which database it comes
 from (by its WRDS path, its file name and its columns: `crsp_msf.csv` with
@@ -423,13 +424,11 @@ for what the rules miss, is planned
 
 Measured against labels of journal articles in accounting and finance,
 made by reading each paper (the labels are kept outside the repository).
-The rules were tuned on three sets of about 40 articles: on the first,
-labelled twice independently and reconciled, the databases a paper uses are
-found with precision 0.96 and recall 0.92, and the sample period exactly in
-22 of 26 that state one; on the second, 0.93, 0.93 and 17 of 21; on the
-third, 0.91, 0.94 and 23 of 32. On 20 more, kept apart and never used for
-tuning, precision 0.91, recall 0.88, and the period exactly in 10 of 17:
-the fairest guide to a new folder of papers. A second, independent
+The rules were tuned on 148 articles: the databases a paper uses are found
+with precision 0.94 and recall 0.96, and the sample period exactly in 74 of
+94 that state one. On 20 more, kept apart and never used for tuning,
+precision 0.91, recall 0.88, and the period exactly in 11 of 17: the
+fairest guide to a new folder of papers. A second, independent
 labelling of those 20 agreed on every database and on 16 of 17 periods, so
 the gap is the rules', not the labels'. Each new set scored near the
 held-out figures before it was tuned on, and tuning on it did not move
