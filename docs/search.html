@@ -16,9 +16,9 @@
   })();
 </script>
 <title>Search · frds guide</title>
-<meta name="description" content="Search names, variables, code, comments, notes and PDFs in frds from one box.">
+<meta name="description" content="Search names, variables, code, comments, notes, PDFs and Word documents in frds from one box.">
 <meta property="og:title" content="Search · frds guide">
-<meta property="og:description" content="Search names, variables, code, comments, notes and PDFs in frds from one box.">
+<meta property="og:description" content="Search names, variables, code, comments, notes, PDFs and Word documents in frds from one box.">
 <meta property="og:image" content="https://frds.io/img/banner-light.png">
 <link rel="icon" href="/favicon.png" type="image/png">
 <link rel="preload" href="/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin>
@@ -67,13 +67,13 @@
     <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/index.html">Guide</a><span>Search</span></nav>
     <article class="prose">
 <h1>Search</h1>
-<p>Search is one box for everything in the project: file names, the variables and labels of every dataset, and the text of scripts, notebooks, notes, text files and PDFs. Open it with the Search button or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>.</p>
+<p>Search is one box for everything in the project: file names, the variables and labels of every dataset, and the text of scripts, notebooks, notes, text files, PDFs and Word documents (footnotes included, tracked changes as the document now reads). Open it with the Search button or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>.</p>
 <figure class="shot"><div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-search-4" aria-label="Enlarge: Search results for leverage, with choices to narrow them by kind, where the word was found and file type."><img class="for-dark" src="/img/search-dark-1280.webp" srcset="/img/search-dark-1280.webp 1280w, /img/search-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="Search results for leverage, with choices to narrow them by kind, where the word was found and file type." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-search-7" aria-label="Enlarge: Search results for leverage, with choices to narrow them by kind, where the word was found and file type."><img class="for-dark" src="/img/search-dark-1280.webp" srcset="/img/search-dark-1280.webp 1280w, /img/search-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="Search results for leverage, with choices to narrow them by kind, where the word was found and file type." loading="lazy" decoding="async">
 <img class="for-light" src="/img/search-light-1280.webp" srcset="/img/search-light-1280.webp 1280w, /img/search-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="Search results for leverage, with choices to narrow them by kind, where the word was found and file type." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-search-4" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-search-4" popovertargetaction="hide">Close</button>
+<div id="zoom-search-7" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-search-7" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/search-dark-1280.webp" srcset="/img/search-dark-1280.webp 1280w, /img/search-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="Search results for leverage, with choices to narrow them by kind, where the word was found and file type." loading="lazy" decoding="async">
 <img class="for-light" src="/img/search-light-1280.webp" srcset="/img/search-light-1280.webp 1280w, /img/search-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="Search results for leverage, with choices to narrow them by kind, where the word was found and file type." loading="lazy" decoding="async">
 </div>
@@ -82,7 +82,7 @@
 <h2 id="results">Results</h2>
 <p>Results are ranked with BM25 and show the matching lines. <code>permno ret</code> finds the datasets that have both variables first, then the files that mention both words. Each result says where it matched.</p>
 <p>Under the box come choices with counts that narrow the results: by kind, by where the words were found (file name, variables, definitions, code and text, comments, notes), by file type and by project folder. Results can be grouped by kind, folder, file type or project folder, and sorted by relevance, name, date or size.</p>
-<p>Opening a result highlights what you searched for: the words in a script or paper, with a bar to step through them, or the matching columns of a dataset.</p>
+<p>Opening a result highlights what you searched for: the words in a script, paper or Word document, with a bar to step through them, or the matching columns of a dataset.</p>
 
 <h2 id="searching-code">Searching code</h2>
 <p>Scripts are read by their syntax:</p>
