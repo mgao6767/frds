@@ -14,7 +14,7 @@ regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 toml = "0.8"
-# A second PDF reader, compared with PDFium (the "inspector" feature; not in the app's build).
+# A second PDF reader (pure Rust): the text a model is shown (stage 2), and compared with PDFium's.
 pdf-inspector = { version = "1.27", optional = true }
 
 [features]

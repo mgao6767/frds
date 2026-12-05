@@ -161,12 +161,30 @@ pub enum ModelChoice {
 pub fn check_one(pdfium: &pdfium_render::prelude::Pdfium, provider: &dyn crate::model::Provider, path: &Path, rules: &Findings) -> Result<Findings> {
     use frds_pro_literature::model as m;
     let bytes = std::fs::read(path)?;
-    let pages = frds_pro_literature::text::read_pdf(pdfium, &bytes, frds_pro_literature::MOST_PAGES).map_err(Error::Other)?;
-    let paper = frds_pro_literature::structure::structure(&pages);
-    let ex = m::excerpts(&paper);
+    // Each excerpt from the reader that served it best in the bake-off: the short one (the databases' check) from
+    // PDFium's text; the long one (the period) from pdf-inspector's, 16 of 17 held-out periods against 13 from
+    // PDFium's, unless pdf-inspector finds no text (an old scan's invisible OCR layer, which it leaves out).
+    let pdfium_pages = frds_pro_literature::text::read_pdf(pdfium, &bytes, frds_pro_literature::MOST_PAGES).map_err(Error::Other)?;
+    let mut ex = m::excerpts(&frds_pro_literature::structure::structure(&pdfium_pages));
+    if let Ok(p) = frds_pro_literature::text::read_inspector(&bytes, frds_pro_literature::MOST_PAGES) {
+        if !p.scanned {
+            ex.long = m::excerpts(&frds_pro_literature::structure::structure(&p)).long;
+        }
+    }
     let named = m::named(rules);
-    let check = if named.is_empty() { None } else { Some(provider.ask(&m::check_question(&ex, &named), 1500)?) };
-    let period = provider.ask(&m::period_question(&ex, &named), 1500)?;
+    let (check, period) = match provider.style() {
+        m::Style::Chat => {
+            let check = if named.is_empty() { None } else { Some(provider.ask(&m::check_question(&ex, &named), 1500)?) };
+            (check, provider.ask(&m::period_question(&ex, &named), 1500)?)
+        }
+        // An extraction model fills in templates; its answers are put in the chat answers' shape.
+        m::Style::Template => {
+            let check = if named.is_empty() { None } else { Some(provider.ask_template(&m::check_template(&ex, &named), 800)?) };
+            let period = provider.ask_template(&m::period_template(&ex), 800)?;
+            let (c, p) = m::from_template(rules, &ex, check.as_deref(), Some(&period));
+            (c, p.unwrap_or_default())
+        }
+    };
     #[cfg(test)]
     if std::env::var("FRDS_LIT_SHOW_ANSWERS").is_ok_and(|v| path.to_string_lossy().contains(&v)) {
         eprintln!("named: {named:?}\ncheck: {check:?}\nperiod: {period}");

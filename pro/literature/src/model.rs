@@ -18,7 +18,7 @@ use crate::findings::{Evidence, Findings, Period, Use};
 use crate::structure::{Paper, Region, Sentence};
 
 /// Bumped when the questions or how answers are used change, so papers are checked again.
-pub const MODEL_VERSION: u32 = 1;
+pub const MODEL_VERSION: u32 = 2;
 
 const SHORT_CHARS: usize = 16_000;
 const FRONT_CHARS: usize = 1_500;
@@ -272,6 +272,82 @@ pub fn apply(f: &mut Findings, ex: &Excerpts, check: Option<&str>, period: Optio
     out
 }
 
+/// How a model is asked: in instructions with a JSON schema (an instruction model, or a hosted one), or with a
+/// JSON template, the document as the whole message (NuExtract, made for extraction).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Style {
+    #[default]
+    Chat,
+    Template,
+}
+
+/// A question for a template model: the document, its template and what the fields mean.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TemplateQuestion {
+    pub document: String,
+    pub template: Value,
+    pub instructions: String,
+}
+
+const CHECK_TEMPLATE: &str = "For each database: \"used\" if THIS paper obtains data from it for its own analysis; \
+\"only mentioned\" if it is only named for other studies, in a citation, or as a possible source.";
+const PERIOD_TEMPLATE: &str = "sample_period: the first and last year of the paper's main (final) sample, as the paper \
+states it; sentence: the sentence that states it, copied exactly. Leave null when the paper states none.";
+
+/// The check as a template: each database the paper names, used or only mentioned (on the short excerpt).
+pub fn check_template(ex: &Excerpts, named: &[(String, String, bool)]) -> TemplateQuestion {
+    let mut t = serde_json::Map::new();
+    for (_, name, _) in named {
+        t.insert(name.clone(), json!(["used", "only mentioned"]));
+    }
+    TemplateQuestion { document: ex.short.clone(), template: Value::Object(t), instructions: CHECK_TEMPLATE.into() }
+}
+
+/// The period as a template (on the long excerpt).
+pub fn period_template(ex: &Excerpts) -> TemplateQuestion {
+    TemplateQuestion {
+        document: ex.long.clone(),
+        template: json!({ "sample_period": { "first_year": "integer", "last_year": "integer" }, "sentence": "verbatim-string" }),
+        instructions: PERIOD_TEMPLATE.into(),
+    }
+}
+
+/// A template model's answers in the chat answers' shape, for [`apply`]: verdicts by name become verdicts by id
+/// (the quote is the database's own sentence where the rules found it, there being none in the answer), the
+/// period's sentence its quote.
+pub fn from_template(f: &Findings, ex: &Excerpts, check: Option<&str>, period: Option<&str>) -> (Option<String>, Option<String>) {
+    let short = norm(&ex.short);
+    let check = parse(check).map(|v| {
+        let databases: Vec<Value> = v
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(name, verdict)| {
+                let d = f.databases.iter().find(|d| &d.name == name)?;
+                let use_ = match verdict.as_str()? {
+                    "used" => "used",
+                    "only mentioned" => "mentioned",
+                    _ => return None,
+                };
+                // Grounded by the rules' own evidence for it: a sentence of the paper naming it, one the model was shown.
+                let quote = d.evidence.iter().find(|e| grounded(&e.sentence, &short)).or(d.evidence.first()).map(|e| e.sentence.clone()).unwrap_or_default();
+                Some(json!({ "id": d.id, "use": use_, "quote": quote }))
+            })
+            .collect();
+        json!({ "databases": databases, "period": null }).to_string()
+    });
+    let period = parse(period).map(|v| {
+        let p = &v["sample_period"];
+        let per = match (p["first_year"].as_i64(), p["last_year"].as_i64()) {
+            (Some(a), Some(b)) => json!({ "from": a, "to": b, "quote": v["sentence"].as_str().unwrap_or("") }),
+            _ => Value::Null,
+        };
+        json!({ "databases": [], "period": per }).to_string()
+    });
+    (check, period)
+}
+
 /// A model recommended for the questions here, from `models.toml`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ListedModel {
@@ -286,6 +362,18 @@ pub struct ListedModel {
     pub link: String,
     pub scores: String,
     pub recommended: bool,
+    /// How it is asked.
+    #[serde(default)]
+    pub style: Style,
+}
+
+/// How a model file is asked: as listed, or by its name (NuExtract's are templates).
+pub fn style_of(file_name: &str) -> Style {
+    listed_models()
+        .into_iter()
+        .find(|m| m.file == file_name)
+        .map(|m| m.style)
+        .unwrap_or(if file_name.to_lowercase().contains("nuextract") { Style::Template } else { Style::Chat })
 }
 
 /// The largest model file frds takes (the user's limit): 5 GB.
@@ -407,6 +495,27 @@ mod tests {
         let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
         assert_eq!(keys(&p.schema["properties"]["period"]["anyOf"][1]["properties"]), ["from", "to", "quote"]);
         assert_eq!(keys(&c.schema["properties"]["databases"]["items"]["properties"]), ["id", "use", "quote"]);
+    }
+
+    #[test]
+    fn template_answers_check_the_rules_and_give_the_period() {
+        let ex = excerpts(&paper(200));
+        let mut f = findings();
+        f.databases[2].evidence = vec![Evidence { page: 3, sentence: "Prior studies of liquidity use TAQ quotes, which we do not need here.".into() }];
+        let t = check_template(&ex, &named(&f));
+        assert_eq!(t.template["TAQ"], json!(["used", "only mentioned"]));
+        let (c, p) = from_template(
+            &f,
+            &ex,
+            Some(r#"{"CRSP": "used", "TAQ": "only mentioned", "Nowhere": "used"}"#),
+            Some(r#"{"sample_period": {"first_year": 1990, "last_year": 2015}, "sentence": "Our sample period runs from 1990 to 2015"}"#),
+        );
+        let a = apply(&mut f, &ex, c.as_deref(), p.as_deref(), "nuextract");
+        assert_eq!(f.databases.iter().find(|d| d.id == "taq").unwrap().use_, Use::Mentioned);
+        assert_eq!(f.period.as_ref().map(|p| (p.from, p.to)), Some((1990, 2015)));
+        assert_eq!(a.changed, ["db:taq", "period"]);
+        assert_eq!(style_of("NuExtract-2.0-4B-Q4_K_M.gguf"), Style::Template);
+        assert_eq!(style_of("Llama-3.2-3B-Instruct-Q4_K_M.gguf"), Style::Chat);
     }
 
     #[test]

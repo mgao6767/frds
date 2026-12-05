@@ -14,7 +14,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use frds_pro_literature::model::Question;
+use frds_pro_literature::model::{Question, Style, TemplateQuestion};
 use serde_json::{json, Value};
 
 use crate::error::{Error, Result};
@@ -24,6 +24,23 @@ pub trait Provider: Send + Sync {
     /// Which model this is, for keeping results: changing it reads papers again.
     fn id(&self) -> String;
     fn ask(&self, q: &Question, max_tokens: u32) -> Result<String>;
+    /// How it is asked: instructions with a schema, or a template (an extraction model such as NuExtract).
+    fn style(&self) -> Style {
+        Style::Chat
+    }
+    /// A template model's answer: the document as the message, the template and instructions in the chat template.
+    fn ask_template(&self, _q: &TemplateQuestion, _max_tokens: u32) -> Result<String> {
+        Err(Error::Other("this model is not asked with templates".into()))
+    }
+}
+
+/// A template model's text without what may wrap the JSON (a fence, a model's thinking).
+fn unwrap_json(text: &str) -> String {
+    let t = match (text.find("<think>"), text.find("</think>")) {
+        (Some(_), Some(e)) => &text[e + "</think>".len()..],
+        _ => text,
+    };
+    t.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim().to_string()
 }
 
 /// The context the local server is started with: the long excerpt fits (about 16,000 tokens at most) with room to answer.
@@ -206,6 +223,24 @@ impl Provider for Local {
         let v = post(&agent(ANSWER_WAIT), &format!("http://127.0.0.1:{port}/v1/chat/completions"), &[], &chat_body(q, max_tokens, None))?;
         *self.inner.last.lock().unwrap() = Instant::now();
         chat_content(&v)
+    }
+
+    fn style(&self) -> Style {
+        frds_pro_literature::model::style_of(&self.inner.model.file_name().unwrap_or_default().to_string_lossy())
+    }
+
+    fn ask_template(&self, q: &TemplateQuestion, max_tokens: u32) -> Result<String> {
+        let port = self.port()?;
+        *self.inner.last.lock().unwrap() = Instant::now();
+        let body = json!({
+            "messages": [{ "role": "user", "content": q.document }],
+            "temperature": 0,
+            "max_tokens": max_tokens,
+            "chat_template_kwargs": { "template": q.template.to_string(), "instructions": q.instructions, "enable_thinking": false },
+        });
+        let v = post(&agent(ANSWER_WAIT), &format!("http://127.0.0.1:{port}/v1/chat/completions"), &[], &body)?;
+        *self.inner.last.lock().unwrap() = Instant::now();
+        Ok(unwrap_json(&chat_content(&v)?))
     }
 }
 

@@ -5,6 +5,20 @@
 # sample period exactly right), with the excerpts and questions in src/model.rs (December 2026).
 
 [[model]]
+id = "nuextract-2.0-4b"
+name = "NuExtract 2.0 4B"
+file = "NuExtract-2.0-4B-Q4_K_M.gguf"
+size = 1929905888
+sha256 = "97c2a6ab9b95f24fbbf4dca5d557a0959cdd2999635bae4b0a9b944f34fe5cd4"
+licence = "MIT"
+page = "https://huggingface.co/numind/NuExtract-2.0-4B-GGUF"
+link = "https://huggingface.co/numind/NuExtract-2.0-4B-GGUF/resolve/main/NuExtract-2.0-4B-Q4_K_M.gguf"
+scores = "precision 0.94, recall 0.88, period 15 of 17"
+recommended = true
+# Made for extraction: asked with JSON templates.
+style = "template"
+
+[[model]]
 id = "llama-3.2-3b"
 name = "Llama 3.2 3B Instruct"
 file = "Llama-3.2-3B-Instruct-Q4_K_M.gguf"
@@ -13,8 +27,8 @@ sha256 = "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff"
 licence = "Llama 3.2 Community License"
 page = "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF"
 link = "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf"
-scores = "precision 0.95, recall 0.85, period 15 of 17"
-recommended = true
+scores = "precision 0.93, recall 0.84, period 15 of 17"
+recommended = false
 
 [[model]]
 id = "qwen3-4b"

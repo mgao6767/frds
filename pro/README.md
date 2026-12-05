@@ -427,7 +427,8 @@ computer, or the user's own subscription to a hosted one. Without either,
 Literature reads by rules alone.
 
 - *On this computer*: the page lists recommended models (`literature/models.toml`:
-  Llama 3.2 3B Instruct, then Qwen3 4B; 4-bit GGUF files, none over 5 GB)
+  NuExtract 2.0 4B, a model made for extraction, then Llama 3.2 3B Instruct
+  and Qwen3 4B; 4-bit GGUF files, none over 5 GB)
   with their size, licence, measured scores and a link to copy. The user
   downloads one (frds never fetches a model) and chooses the file; one of a
   listed name is checked against its SHA-256. It runs with llama.cpp's
@@ -448,7 +449,14 @@ excerpt (front matter, data section, every sentence naming a known
 database) it says of each database the rules found whether the paper uses
 it or only names it; on a long one (the paper from its start, the whole
 introduction included, then the data section) it gives the main sample
-period. Answers are JSON in a fixed shape (a grammar for llama.cpp, a
+period. An extraction model (NuExtract) is asked with JSON templates
+instead: the database names, each "used" or "only mentioned", and the
+first and last year with the sentence stating them; its verdicts are
+grounded by the rules' own sentences for each database. The short excerpt
+is read from PDFium's text, the long one from pdf-inspector's (pure Rust),
+which gave the model the period more often (16 of 17 held-out papers
+against 13), PDFium's again when pdf-inspector finds no text, as in an old
+scan whose only text is an invisible OCR layer. Answers are JSON in a fixed shape (a grammar for llama.cpp, a
 schema or a tool for hosted models), its fields in the order asked: a quote
 asked before the last year lets a small model ramble until the answer is
 cut off. A claim counts only when its quote is in the excerpt (or six of
@@ -473,7 +481,13 @@ them: rules have reached what they do well, and what remains (which of
 several periods is the paper's, a database named only in a table) is what
 stage 2's model is for. A paper takes 0.08 s (median).
 
-With Llama 3.2 3B checking them (stage 2), through the app's own path
+With NuExtract 2.0 4B checking them (stage 2), through the app's own path:
+held out, precision 0.94, recall 0.88, and the period exactly in 15 of 17;
+on 30 more, 0.92, 0.96 and 12 of 16; about 1.5–2 s a paper on a GPU, about
+50 s on a processor alone. Of six models made for extraction (NuExtract3
+and 2.0 in two sizes, LFM2-Extract in two, Osmosis-Structure), it did best;
+the LFM2 and Osmosis models often answered outside the shape asked. With
+Llama 3.2 3B instead, through the app's own path
 (the ignored test `literature::tests::audit_with_model`, with
 `FRDS_LIT_MODEL=<gguf>` and `FRDS_LIT_RUNTIME=<llama-server>`): on the 20
 held-out papers, precision 0.93, recall 0.84, and the period exactly in 15
