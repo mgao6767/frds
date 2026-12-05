@@ -267,10 +267,46 @@ pub fn apply(f: &mut Findings, ex: &Excerpts, check: Option<&str>, period: Optio
     out
 }
 
+/// A model recommended for the questions here, from `models.toml`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ListedModel {
+    pub id: String,
+    pub name: String,
+    pub file: String,
+    pub size: u64,
+    pub sha256: String,
+    pub licence: String,
+    /// The model's own page, for the user to read and download from.
+    pub page: String,
+    pub link: String,
+    pub scores: String,
+    pub recommended: bool,
+}
+
+/// The largest model file frds takes (the user's limit): 5 GB.
+pub const MOST_MODEL_BYTES: u64 = 5 * 1024 * 1024 * 1024;
+
+pub fn listed_models() -> Vec<ListedModel> {
+    #[derive(serde::Deserialize)]
+    struct File {
+        model: Vec<ListedModel>,
+    }
+    toml::from_str::<File>(include_str!("../models.toml")).expect("models.toml").model
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::findings::{Confidence, DatabaseFinding};
+
+    #[test]
+    fn listed_models_are_small_and_checkable() {
+        let m = listed_models();
+        assert!(m.iter().filter(|x| x.recommended).count() == 1);
+        for x in &m {
+            assert!(x.size <= MOST_MODEL_BYTES && x.sha256.len() == 64 && x.file.ends_with(".gguf") && x.link.ends_with(&x.file), "{x:?}");
+        }
+    }
 
     fn paper(words: usize) -> Paper {
         let mut sentences = vec![Sentence { page: 1, text: "We study how firms hold cash over the business cycle in the United States.".into(), region: Region::Front }];

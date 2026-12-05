@@ -208,6 +208,9 @@ pub fn run() {
             app.manage(Arc::new(compare::Cache::default()));
             let reader = Arc::new(literature::Reader::default());
             let _ = reader.kept.set(literature::Kept::open(&local.join("literature.sqlite"))?);
+            let _ = reader.local.set(local.clone());
+            // A model chosen before (stage 2) is used again; a local one starts only when asked.
+            commands::literature::use_choice(&reader);
             app.manage(reader);
 
             app.manage(native_theme::Chosen::default());
@@ -261,6 +264,12 @@ pub fn run() {
             commands::literature::pro_literature_mark_wrong,
             commands::literature::pro_literature_read_cloud,
             commands::literature::pro_literature_for_dataset,
+            commands::literature::pro_literature_models,
+            commands::literature::pro_literature_runtime_fetch,
+            commands::literature::pro_literature_runtime_remove,
+            commands::literature::pro_literature_model_pick,
+            commands::literature::pro_literature_model_hosted,
+            commands::literature::pro_literature_model_off,
             pro_compare_history,
             pro_compare_refs,
             pro_compare_changes,
