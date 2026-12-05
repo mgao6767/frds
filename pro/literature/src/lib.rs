@@ -5,4 +5,5 @@
 //! (`catalogue`); a dataset is matched to the database it comes from
 //! (`datasets`).
 
+pub mod structure;
 pub mod text;
