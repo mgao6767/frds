@@ -1,6 +1,6 @@
 ---
 title: Lineage and go to definition
-description: See which scripts read and write which files, follow a column, and go to where a name is defined.
+description: See which scripts read and write which files, what may be out of date, follow a column, draft a replication manifest, and go to where a name is defined.
 layout: doc
 ---
 <h1>Lineage and go to definition</h1>
@@ -12,7 +12,21 @@ layout: doc
 <h2>The Lineage tab</h2>
 <figure class="shot">{{shot:lineage|The lineage graph following the column ret: the files that have it, the scripts that pass it on or set it, and the files they write.}}</figure>
 <p>The Lineage button, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>, starts from the file in the active tab and draws what leads to it and what follows from it, one, two or all steps away. The side panel says what a change would affect ("if this changes, 2 scripts and 3 outputs are affected") and what the file depends on. <strong>Whole project</strong> draws everything, from raw data through scripts to tables, figures and the paper.</p>
-<p>The side panel also lists broken links (scripts reading files that don't exist), orphans (datasets no script uses), datasets that look like the same data saved twice, and variables that appear under different names.</p>
+<p>The side panel also lists broken links (scripts reading files that don't exist), files that may be out of date, orphans (datasets no script uses), datasets that look like the same data saved twice, and variables that appear under different names.</p>
+
+<h3>May be out of date</h3>
+<p>A file a script writes is listed when it is older than that script or than a file the script reads, with the reason: "older than 04_regressions.do, changed 3 days later". So is a file made from one of those: "made from table3.tex, which may be out of date". Such files are marked in the graph too. frds goes by the times the files were last changed, so it works with or without Git; sync apps and Git checkouts can change those times, so check before you rely on it.</p>
+
+<h2 id="manifest">Replication manifest</h2>
+<figure class="shot">{{shot:manifest|The replication manifest: datasets with their format, rows, variables and the script that makes each, then the scripts in an order to run them.}}</figure>
+<p><strong>Index ▸ Replication Manifest</strong>, or the link in Lineage's side panel, drafts the README a journal's data editor asks for, from what frds knows about the project:</p>
+<ul>
+  <li><strong>Data</strong>: every dataset, with its format, rows, variables, and the script that makes it, or "raw input". With frds Pro, the source database too, where Literature recognises it.</li>
+  <li><strong>Code</strong>: every script in an order to run it, with what each runs, reads and writes.</li>
+  <li><strong>Tables, figures and other outputs</strong>: each traced back through the scripts and data that make it to raw data.</li>
+  <li><strong>Check before submitting</strong>: broken links, orphans and outputs that may be out of date.</li>
+</ul>
+<p>It shows formatted, or as Markdown. <strong>Copy Markdown</strong> puts it on the clipboard for your README; frds writes nothing into your folders. Fill in what it leaves blank, such as where each raw dataset comes from and how to get it.</p>
 
 <h3>Follow a column</h3>
 <p>Type a column name in the focus box, or choose "Show in lineage" on a variable, to see the datasets that have it, the scripts that set, change, use or pass it on, and every line that names it.</p>

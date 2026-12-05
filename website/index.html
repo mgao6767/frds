@@ -84,11 +84,28 @@ bodyClass: home
           <dt>Same variable, different names</dt><dd><code>book_leverage</code> here, <code>lev</code> there, with the same label.</dd>
           <dt>Orphans</dt><dd>Datasets no script reads or writes.</dd>
           <dt>Broken links</dt><dd>Scripts that read files that are not there.</dd>
+          <dt>May be out of date</dt><dd>A table older than the script that makes it, or than the data that script reads: run it again before you send the draft. Git or not.</dd>
         </dl>
       </div>
       <figure class="health-figure">
-        {{crop:health|The project panel in frds listing broken links, orphan datasets, possible duplicates and the same variable under different names.}}
+        {{crop:health|The project panel in frds listing broken links, a table that may be out of date, orphan datasets, possible duplicates and the same variable under different names.}}
       </figure>
+    </div>
+  </section>
+
+  <section id="replication" class="feature">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Replication</p>
+        <h2>Draft the replication package's README <em>in one click</em>.</h2>
+        <p>When the data editor asks what produces each table, frds already knows. <strong>Index ▸ Replication Manifest</strong> lists every dataset with the script that makes it, every script in an order to run it, every table and figure traced back to raw data, and what to check before you submit, as Markdown to paste into your README.</p>
+        <ul class="ticks">
+          <li>Rows and variables of every dataset</li>
+          <li>Raw inputs told apart from data the code builds</li>
+          <li>Nothing written into your folders: you copy it</li>
+        </ul>
+      </div>
+      {{shot:manifest|The replication manifest in frds: every dataset with its format, rows, variables and the script that makes it, then the scripts in an order to run them.}}
     </div>
   </section>
 
@@ -97,7 +114,7 @@ bodyClass: home
       <div class="feature-text">
         <p class="eyebrow">Search</p>
         <h2>Search the whole project <em>at once</em>.</h2>
-        <p>File names, every variable and label in every dataset, the code and comments of every script, your notes, and the text of every PDF, ranked so the best match comes first.</p>
+        <p>File names, every variable and label in every dataset, the code and comments of every script, your notes, and the text of every PDF and Word document, ranked so the best match comes first.</p>
         <ul class="ticks">
           <li>Finds <code>lag</code> inside <code>ret_lag</code>, and the line it is on</li>
           <li>Narrow by kind, file type, folder, or where the words were found</li>
@@ -113,7 +130,7 @@ bodyClass: home
       <div class="feature-text">
         <p class="eyebrow">Viewer</p>
         <h2>Look inside any file, <em>instantly</em>.</h2>
-        <p>Stata, SAS, SPSS, R, Parquet, Feather, Excel, CSV and JSON open in one grid, millions of rows included, with no statistics package to launch. Variable labels, dates and missing values come through as they should, and PDFs, notebooks, Quarto and LaTeX open right beside them.</p>
+        <p>Stata, SAS, SPSS, R, Parquet, Feather, Excel, CSV and JSON open in one grid, millions of rows included, with no statistics package to launch. Variable labels, dates and missing values come through as they should, and PDFs, Word documents, notebooks, Quarto and LaTeX open right beside them.</p>
         <ul class="ticks">
           <li>Each column's type, missing values, summary statistics and most common values</li>
           <li>Filter rows with a condition, sort with a click</li>
@@ -149,13 +166,13 @@ bodyClass: home
       <div class="feature-text">
         <p class="eyebrow">Query</p>
         <h2>Ask your data a question <em>in SQL</em>.</h2>
-        <p>Check merge keys before writing the merge, or summarise a panel without opening a statistics package. DuckDB reads CSV, Parquet and JSON straight from your folders.</p>
-<pre class="code" tabindex="0" role="region" aria-label="An example query"><code><b>SELECT</b> industry, <b>count</b>(*) <b>AS</b> firm_months,
-       <b>round</b>(<b>avg</b>(ret), 4) <b>AS</b> mean_ret
-<b>FROM</b> <i>'data/raw/stock_returns_monthly.parquet'</i>
-<b>GROUP BY</b> industry</code></pre>
+        <p>Check merge keys before writing the merge, or summarise a panel without opening a statistics package. DuckDB reads your Stata, SAS, SPSS, Excel, Parquet, CSV and JSON files straight from your folders, and joins them to one another.</p>
+<pre class="code" tabindex="0" role="region" aria-label="An example query"><code><b>SELECT</b> firm_id, fyear, <b>count</b>(*) <b>AS</b> rows
+<b>FROM</b> <i>'data/raw/firm_financials.dta'</i>
+<b>GROUP BY ALL</b>
+<b>HAVING</b> <b>count</b>(*) > 1</code></pre>
       </div>
-      {{shot:query|The Query tab with the result of a SQL query over a Parquet file.}}
+      {{shot:query|The Query tab checking whether firm and year are unique in a Stata file: 2,212 firm-years appear more than once.}}
     </div>
   </section>
 
@@ -164,9 +181,10 @@ bodyClass: home
       <div class="feature-text">
         <p class="eyebrow">Papers</p>
         <h2>The paper is <em>part of the project</em>.</h2>
-        <p>A LaTeX file is linked to the tables, figures and bibliography it includes, so lineage runs from raw data to the PDF. PDFs open with find, notebooks with their saved outputs, and Quarto and Markdown formatted.</p>
+        <p>A LaTeX file is linked to the tables, figures and bibliography it includes, so lineage runs from raw data to the PDF. PDFs open with find, Word documents as Word lays them out, notebooks with their saved outputs, and Quarto and Markdown formatted.</p>
         <ul class="ticks">
           <li>PDFs listed with their title, authors and journal</li>
+          <li>Word drafts in pages, with tables, footnotes and tracked changes, and searched word for word</li>
           <li>Jupyter notebooks with tables and plots</li>
           <li>Tag any file and keep notes on it</li>
         </ul>
@@ -201,7 +219,7 @@ bodyClass: home
       <dl class="format-groups">
         <div class="kind-data"><dt>Data</dt><dd><span><svg><use href="#i-data"/></svg>Stata</span><span><svg><use href="#i-data"/></svg>SAS</span><span><svg><use href="#i-data"/></svg>SPSS</span><span><svg><use href="#i-data"/></svg>R</span><span><svg><use href="#i-data"/></svg>Parquet</span><span><svg><use href="#i-data"/></svg>Feather</span><span><svg><use href="#i-data"/></svg>CSV</span><span><svg><use href="#i-data"/></svg>Excel</span><span><svg><use href="#i-data"/></svg>JSON</span></dd></div>
         <div class="kind-code"><dt>Code</dt><dd><span><svg><use href="#i-code"/></svg>Stata</span><span><svg><use href="#i-code"/></svg>Python</span><span><svg><use href="#i-code"/></svg>R</span><span><svg><use href="#i-code"/></svg>Julia</span><span><svg><use href="#i-code"/></svg>SQL</span><span><svg><use href="#i-code"/></svg>SAS</span><span><svg><use href="#i-code"/></svg>MATLAB</span><span><svg><use href="#i-code"/></svg>Jupyter</span></dd></div>
-        <div class="kind-doc"><dt>Writing</dt><dd><span><svg><use href="#i-doc"/></svg>LaTeX</span><span><svg><use href="#i-doc"/></svg>PDF</span><span><svg><use href="#i-doc"/></svg>Quarto</span><span><svg><use href="#i-doc"/></svg>R Markdown</span><span><svg><use href="#i-doc"/></svg>Markdown</span></dd></div>
+        <div class="kind-doc"><dt>Writing</dt><dd><span><svg><use href="#i-doc"/></svg>LaTeX</span><span><svg><use href="#i-doc"/></svg>PDF</span><span><svg><use href="#i-doc"/></svg>Word</span><span><svg><use href="#i-doc"/></svg>Quarto</span><span><svg><use href="#i-doc"/></svg>R Markdown</span><span><svg><use href="#i-doc"/></svg>Markdown</span></dd></div>
       </dl>
     </div>
   </div>

@@ -1,18 +1,19 @@
 """Build the made-up research project shown in the frds.io screenshots.
 
-    python scripts/site-demo.py <target-folder>
+    python scripts/site-demo.py <target-folder> [--no-papers]
 
 Every number in it is random. The names are generic on purpose: the project
 looks like real empirical work without showing, or seeming to show, any
 licensed data.
 
-Needs pandas, pyarrow, openpyxl and duckdb.
+Needs pandas, pyarrow, openpyxl, python-docx and duckdb.
 
 For frds Pro's screenshots it also has a literature folder of 20 real
 articles, open access under CC BY and fetched from open repositories (the
 list, with each one's DOI, is scripts/site-papers.json; needs pypdf), an
 older draft of the paper to compare with, and a few problems planted in the
-annual financials for Data check to find.
+annual financials for Data check to find. --no-papers leaves the articles
+out, for frds Lite's screenshots.
 """
 
 import io
@@ -69,6 +70,51 @@ def literature(root):
         t = time.mktime((p["year"], 6, 1, 0, 0, 0, 0, 0, -1))
         os.utime(out, (t, t))
     print(f"{len(papers)} articles fetched into literature/")
+
+
+def settle_times(root):
+    """Files dated as a project's would be: raw data first, then the code, then
+    what the code makes. Then Table 3 is left from before 04_regressions.do was
+    changed for the referee, so frds says it may be out of date."""
+    now = time.time()
+    days = lambda n: now - n * 86400
+    for folder, age in [("data/raw", 30), ("code", 7), ("notebooks", 7), ("data/clean", 1), ("output", 1), ("paper", 1)]:
+        for d, _, files in os.walk(os.path.join(root, folder)):
+            for f in files:
+                os.utime(os.path.join(d, f), (days(age), days(age)))
+    # Given by a co-author, not made by any script here: as old as the raw data.
+    os.utime(os.path.join(root, "data", "clean", "leverage_annual.dta"), (days(30), days(30)))
+    os.utime(os.path.join(root, "code", "04_regressions.do"), (days(2), days(2)))
+    os.utime(os.path.join(root, "output", "tables", "table3.tex"), (days(5), days(5)))
+
+
+def word_draft(path):
+    """The response to the referees, in Word, as co-authors pass it around."""
+    from docx import Document
+    from docx.shared import Pt
+
+    d = Document()
+    d.styles["Normal"].font.size = Pt(11)
+    d.add_heading("Response to the referees", level=1)
+    d.add_paragraph("Momentum and leverage, second round. We thank both referees for their careful reading. "
+                    "Our answers follow each comment; page numbers refer to the revised manuscript.")
+    d.add_heading("Referee 2", level=2)
+    d.add_paragraph("Where does book_leverage come from?", style="List Number")
+    d.add_paragraph("It is built in code/01_clean_financials.do as total liabilities over total assets, "
+                    "winsorised at the 1st and 99th percentiles. The new footnote 7 says so.")
+    d.add_paragraph("Please add industry fixed effects to Table 3.", style="List Number")
+    d.add_paragraph("Done. The coefficient on leverage barely moves:")
+    t = d.add_table(rows=1, cols=3)
+    t.style = "Table Grid"
+    for c, h in zip(t.rows[0].cells, ["", "Original", "Industry FE"]):
+        c.text = h
+    for row in [("Leverage", "0.112**", "0.104**"), ("", "(0.051)", "(0.049)"), ("Observations", "24,060", "24,060")]:
+        for c, v in zip(t.add_row().cells, row):
+            c.text = v
+    d.add_paragraph("")
+    d.add_paragraph("Is the sample free of duplicated firm-years?", style="List Number")
+    d.add_paragraph("We found 60 firm-years saved twice in the raw financials and dropped them; nothing else changes.")
+    d.save(path)
 
 
 def main(root):
@@ -193,10 +239,13 @@ def main(root):
         "\\includegraphics{../output/figures/fig1_momentum}\n\\end{document}\n")
     write(root, "paper/main.tex", paper(True))
     write(root, "paper/main_v1.tex", paper(False))
+    word_draft(p("paper/referee_response.docx"))
+    settle_times(root)
     # The first draft is the older file, a month before.
     old = os.path.getmtime(p("paper/main.tex")) - 30 * 86400
     os.utime(p("paper/main_v1.tex"), (old, old))
-    literature(root)
+    if "--no-papers" not in sys.argv:
+        literature(root)
     write(root, "notes/referee_response.md", "# Response to referee 2\n\n1. *Where does `book_leverage` come from?* "
           "Built in `code/01_clean_financials.do` from total liabilities over total assets, winsorised at 1% and 99%.\n"
           "2. Re-run Table 3 with industry fixed effects.\n")

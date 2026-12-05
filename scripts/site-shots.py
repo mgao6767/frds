@@ -1,7 +1,11 @@
-"""Take frds Pro's screenshots for frds.io from the made-up demo project.
+"""Take frds's screenshots for frds.io from the made-up demo project.
 
-    python scripts/site-demo.py <demo-folder>
-    python -X utf8 scripts/site-shots.py <frds.exe, a debug build> <demo-folder> <scratch-folder>
+    python scripts/site-demo.py <demo-folder> [--no-papers]
+    python -X utf8 scripts/site-shots.py <frds.exe, a debug build> <demo-folder> <scratch-folder> [lite|pro]
+
+With `lite`, only frds Lite's (Query, project health, the replication
+manifest and a Word document), which need no papers in the demo; with `pro`,
+only frds Pro's; with neither, both.
 
 The demo folder's path shows in some views, so give it a neutral one (on
 Windows, C:/Users/Public/frds-demo/momentum-leverage).
@@ -60,9 +64,93 @@ def shoot(app, name, theme):
     print(f"  {name}-{theme}")
 
 
+def crop(app, selector, name, theme):
+    """One element, as is, at twice the pixels: a close-up."""
+    time.sleep(0.8)
+    r = app.js(f"(() => {{ const r = document.querySelector({json.dumps(selector)}).getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }})()")
+    clip = {"x": r[0], "y": r[1], "width": r[2], "height": r[3], "scale": 1}
+    data = app.cdp("Page.captureScreenshot", {"format": "png", "clip": clip, "captureBeyondViewport": True})["result"]["data"]
+    import base64
+
+    im = Image.open(io.BytesIO(base64.b64decode(data))).convert("RGB")
+    # The plain background below the last thing in it is left off.
+    from PIL import ImageChops
+
+    # (Borders along the left and the bottom are not content.)
+    body = im.crop((6, 0, im.width, im.height - 6))
+    bg = Image.new("RGB", body.size, im.getpixel((im.width // 2, im.height - 20)))
+    box = ImageChops.difference(body, bg).point(lambda v: 255 if v > 12 else 0).getbbox()
+    if box:
+        im = im.crop((0, 0, im.width, min(im.height, box[3] + 16)))
+    im.save(os.path.join(IMG, f"{name}-{theme}-2x.webp"), quality=88, method=6)
+    print(f"  {name}-{theme} (close-up)")
+
+
+def menu(app, item):
+    app.js(f"window.__TAURI_INTERNALS__.invoke('plugin:event|emit', {{event: 'menu', payload: {json.dumps(item)}}})")
+
+
+QUERY = """-- Is firm_id x fyear unique, before the merge?
+SELECT firm_id, fyear, count(*) AS rows
+FROM 'data/raw/firm_financials.dta'
+GROUP BY ALL
+HAVING count(*) > 1
+ORDER BY firm_id, fyear;"""
+
+
+def lite(app, theme):
+    """Query on a Stata file, the project's health, the replication manifest, a Word document."""
+    menu(app, "open-query")
+    ta = f"{BODY}.querySelector('.query-editor textarea')"
+    app.wait(f"!!{ta}", 20)
+    app.js(f"""(() => {{ const ta = {ta};
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, {json.dumps(QUERY)});
+      ta.dispatchEvent(new Event('input', {{bubbles: true}})); }})()""")
+    app.js(f"{BODY}.querySelector('.query-actions button.primary').click()")
+    app.wait(f"/\\d+ rows/.test({BODY}.querySelector('.query-view')?.innerText || '') && !!{BODY}.querySelector('canvas')", 60)
+    shoot(app, "query", theme)
+    close_tabs(app)
+
+    menu(app, "open-lineage")
+    side = f"{BODY}.querySelector('.lineage-side')"
+    app.wait(f"[...({side}?.querySelectorAll('.panel-title') || [])].some(t => t.textContent === 'May be out of date')", 60)
+    # Tall enough for every section of the panel.
+    app.cdp("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 1200, "deviceScaleFactor": 2, "mobile": False})
+    crop(app, ".tab-body:not([hidden]) .lineage-side", "health", theme)
+    app.cdp("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 800, "deviceScaleFactor": 2, "mobile": False})
+    app.js(f"{side}.querySelector('.manifest-open').click()")
+    app.wait(f"!!{BODY}.querySelector('.manifest-prose h2')", 30)
+    shoot(app, "manifest", theme)
+    close_tabs(app)
+
+    expand(app, "paper")
+    app.wait("[...document.querySelectorAll('.tree-row')].some(r => r.innerText.includes('referee_response.docx'))", 10)
+    tree_click(app, "referee_response.docx", double=True)
+    app.wait(f"!!{BODY}.querySelector('.fx-docx-page > div')?.shadowRoot?.querySelector('section.docx table')", 30)
+    shoot(app, "word", theme)
+    close_tabs(app)
+
+
 def close_tabs(app):
     app.js("[...document.querySelectorAll('.tab .tab-close')].forEach(b => b.click())")
     time.sleep(0.5)
+
+
+def run_lite(exe, demo, data, theme):
+    """frds Lite's shots, with no licence key, so no frds Pro on the toolbar."""
+    settings = os.path.join(data, "settings.json")
+    os.makedirs(data, exist_ok=True)
+    s = json.load(open(settings, encoding="utf-8")) if os.path.exists(settings) else {}
+    s.update({"language": "en", "theme": theme})
+    json.dump(s, open(settings, "w", encoding="utf-8"))
+    app = App(exe, args=[demo], data_dir=data)
+    try:
+        app.cdp("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 800, "deviceScaleFactor": 2, "mobile": False})
+        app.wait(READY, 120)
+        close_tabs(app)
+        lite(app, theme)
+    finally:
+        app.close()
 
 
 def run(exe, demo, data, public, key, theme):
@@ -134,13 +222,19 @@ def run(exe, demo, data, public, key, theme):
         app.close()
 
 
-def main(exe, demo, scratch):
-    data = os.path.join(scratch, "shots-data")
-    shutil.rmtree(data, ignore_errors=True)
-    public, key = licence(scratch)
-    for theme in ("light", "dark"):
-        run(exe, demo, data, public, key, theme)
+def main(exe, demo, scratch, which=None):
+    if which in (None, "lite"):
+        data = os.path.join(scratch, "shots-data-lite")
+        shutil.rmtree(data, ignore_errors=True)
+        for theme in ("light", "dark"):
+            run_lite(exe, demo, data, theme)
+    if which in (None, "pro"):
+        data = os.path.join(scratch, "shots-data")
+        shutil.rmtree(data, ignore_errors=True)
+        public, key = licence(scratch)
+        for theme in ("light", "dark"):
+            run(exe, demo, data, public, key, theme)
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:4])
+    main(*sys.argv[1:5])

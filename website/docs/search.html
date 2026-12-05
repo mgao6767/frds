@@ -1,16 +1,16 @@
 ---
 title: Search
-description: Search names, variables, code, comments, notes and PDFs in frds from one box.
+description: Search names, variables, code, comments, notes, PDFs and Word documents in frds from one box.
 layout: doc
 ---
 <h1>Search</h1>
-<p>Search is one box for everything in the project: file names, the variables and labels of every dataset, and the text of scripts, notebooks, notes, text files and PDFs. Open it with the Search button or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>.</p>
+<p>Search is one box for everything in the project: file names, the variables and labels of every dataset, and the text of scripts, notebooks, notes, text files, PDFs and Word documents (footnotes included, tracked changes as the document now reads). Open it with the Search button or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>.</p>
 <figure class="shot">{{shot:search|Search results for leverage, with choices to narrow them by kind, where the word was found and file type.}}</figure>
 
 <h2>Results</h2>
 <p>Results are ranked with BM25 and show the matching lines. <code>permno ret</code> finds the datasets that have both variables first, then the files that mention both words. Each result says where it matched.</p>
 <p>Under the box come choices with counts that narrow the results: by kind, by where the words were found (file name, variables, definitions, code and text, comments, notes), by file type and by project folder. Results can be grouped by kind, folder, file type or project folder, and sorted by relevance, name, date or size.</p>
-<p>Opening a result highlights what you searched for: the words in a script or paper, with a bar to step through them, or the matching columns of a dataset.</p>
+<p>Opening a result highlights what you searched for: the words in a script, paper or Word document, with a bar to step through them, or the matching columns of a dataset.</p>
 
 <h2>Searching code</h2>
 <p>Scripts are read by their syntax:</p>

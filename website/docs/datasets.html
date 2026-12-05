@@ -1,6 +1,6 @@
 ---
 title: Datasets and queries
-description: Look inside datasets in frds and run SQL over the project's files.
+description: Look inside datasets in frds and run SQL over the project's files, Stata and SAS included.
 layout: doc
 ---
 <h1>Datasets and queries</h1>
@@ -26,7 +26,13 @@ layout: doc
 <h2>The Query tab</h2>
 <p>The Query tab runs DuckDB SQL over the project's files. Name a file or a glob as a table:</p>
 <pre><code>SELECT * FROM 'raw/crsp_*.parquet'</code></pre>
-<p>or join two files to check merge keys before writing the merge in your own code. Right-click a data file and choose to query it to start from that file. The Query tab is for reading and summarising data, one query at a time.</p>
+<p>or join two files to check merge keys before writing the merge in your own code. Stata, SAS, SPSS, Excel, R and Feather files are named the same way, and can be joined with any other:</p>
+<pre><code>-- Is firm_id x fyear unique, before the merge?
+SELECT firm_id, fyear, count(*) AS rows
+FROM 'data/raw/firm_financials.dta'
+GROUP BY ALL HAVING count(*) &gt; 1</code></pre>
+<figure class="shot">{{shot:query|The Query tab checking whether firm and year are unique in a Stata file.}}</figure>
+<p>Those files are read as their tabs read them, a large one through a temporary file on disk, and let go when the query has run, so a query leaves nothing in memory. Name each one on its own: <code>*</code> works for CSV, Parquet and JSON files. Right-click a data file and choose to query it to start from that file. The Query tab is for reading and summarising data, one query at a time.</p>
 <h2>Large files</h2>
 <p>Files of 1 GB or more are not loaded. frds reads the rows on screen straight from the file, so they open at once and scroll to any row, using little memory. A CSV's rows are counted in the background, and the count shows as an estimate until then. Filters and sorts read the whole file when you ask for them, and write their results to a temporary file. The size is set in <strong>Settings ▸ Datasets</strong>. R and Excel files are always loaded.</p>
 <p>Statistics of Stata, SAS, SPSS and Feather files are worked out the way SAS's own <code>PROC MEANS</code> does: one pass over the file, read in order (the fastest way for any disk, a hard disk above all) and decoded on every core, each keeping a small summary of every column, merged at the end. On a hard disk, the disk sets the pace. Nothing is copied or loaded. Quartiles and distinct counts are close estimates; the rest are exact.</p>
