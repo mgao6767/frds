@@ -44,6 +44,17 @@ const LANE_H = 62;
 const DOT = 8;
 /** Dots stacked in one place before a count is shown instead. */
 const STACK = Math.floor((LANE_H - 10) / DOT);
+/** The tallest column, in a lane drawn as columns. */
+const COLUMN_H = LANE_H - 14;
+
+/** The files of one lane in one stretch of the strip, drawn as a column. */
+interface Column {
+  lane: Lane;
+  cx: number;
+  bottom: number;
+  top: number;
+  items: Item[];
+}
 const SESSIONS_SHOWN = 60;
 
 /** Code frds reads that is a document, not a script that is run: LaTeX and BibTeX. */
@@ -252,29 +263,52 @@ export default function TimelineView({ indexVersion }: { indexVersion: number })
   const laneY = (l: Lane) => AXIS_H + laneOn.indexOf(l) * LANE_H;
   const height = AXIS_H + laneOn.length * LANE_H + 8;
 
-  // Dots stacked where they would overlap; a count where the stack is full.
+  // A lane's files are dots, stacked where they would overlap; a lane with more in one
+  // place than a stack holds is drawn as columns instead, one a stretch of DOT pixels, as
+  // tall as the log of its files, which a click zooms into.
   const placed = useMemo(() => {
     const dots: { item: Item; cx: number; cy: number }[] = [];
-    const piles: { lane: Lane; cx: number; more: number }[] = [];
+    const columns: Column[] = [];
     for (const l of laneOn) {
-      const counts = new Map<number, number>();
-      const lane = inView.filter((i) => i.lane === l).sort((a, b) => a.time - b.time);
+      const buckets = new Map<number, Item[]>();
+      for (const item of inView) {
+        if (item.lane !== l) continue;
+        const b = Math.floor((x(item.time) - LABEL_W) / DOT);
+        (buckets.get(b) ?? buckets.set(b, []).get(b)!).push(item);
+      }
       const bottom = AXIS_H + laneOn.indexOf(l) * LANE_H + LANE_H - 8;
-      for (const item of lane) {
-        const bucket = Math.floor((x(item.time) - LABEL_W) / DOT);
-        const k = counts.get(bucket) ?? 0;
-        counts.set(bucket, k + 1);
-        const cx = LABEL_W + bucket * DOT + DOT / 2;
-        if (k < STACK) dots.push({ item, cx, cy: bottom - k * DOT });
-        else if (k === STACK) piles.push({ lane: l, cx, more: 1 });
-        else piles[piles.length - 1].more++;
+      const sizes = [...buckets.values()].map((b) => b.length);
+      const most = Math.max(0, ...sizes);
+      // Columns throughout when most places stack up (a wall of dots reads as nothing); else
+      // dots, and a full column for a pile too tall to stack.
+      const crowded = sizes.filter((n) => n * 2 >= STACK).length * 2 > sizes.length;
+      for (const [b, its] of buckets) {
+        const cx = LABEL_W + b * DOT + DOT / 2;
+        if (its.length <= STACK && !crowded) {
+          its.sort((a, c) => a.time - c.time).forEach((item, k) => dots.push({ item, cx, cy: bottom - k * DOT }));
+          continue;
+        }
+        const h = crowded ? 3 + (COLUMN_H - 3) * (Math.log1p(its.length) / Math.log1p(most)) : COLUMN_H;
+        columns.push({ lane: l, cx, bottom, top: bottom + 3 - h, items: its });
       }
     }
-    return { dots, piles };
+    return { dots, columns };
     // x depends on t0, t1 and plotW.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inView, laneOn.join(","), t0, t1, plotW]);
-  const where = useMemo(() => new Map(placed.dots.map((d) => [key(d.item.path), d])), [placed]);
+  // Where each file is drawn: its dot, or the top of its column.
+  const where = useMemo(() => {
+    const m = new Map<string, { cx: number; cy: number }>(placed.dots.map((d) => [key(d.item.path), d]));
+    for (const c of placed.columns) for (const i of c.items) m.set(key(i.path), { cx: c.cx, cy: c.top });
+    return m;
+  }, [placed]);
+  const zoomTo = (c: Column) => {
+    const times = c.items.map((i) => i.time);
+    const mid = (Math.min(...times) + Math.max(...times)) / 2;
+    const span = Math.max(((t1 - t0) * DOT * 8) / plotW, 10 * MINUTE);
+    setRange(null);
+    setView([mid - span / 2, mid + span / 2]);
+  };
 
   // The wheel pans; with Ctrl (Cmd) it zooms about the pointer.
   useEffect(() => {
@@ -472,11 +506,52 @@ export default function TimelineView({ indexVersion }: { indexVersion: number })
               </g>
             );
           })}
-          {placed.piles.map((p, i) => (
-            <text key={i} className="timeline-pile" x={p.cx} y={laneY(p.lane) + 9} textAnchor="middle">
-              +{formatNumber(p.more)}
-            </text>
-          ))}
+          {placed.columns.map((c) => {
+            const n = c.items.length;
+            const raw = c.items.filter((i) => i.raw).length;
+            const stale = c.items.filter((i) => i.stale).length;
+            const times = c.items.map((i) => i.time);
+            const [from, to] = [Math.min(...times), Math.max(...times)];
+            const has = (k: string) => c.items.some((i) => key(i.path) === k);
+            const on = !selected || has(key(selected)) || c.items.some((i) => related.has(key(i.path)));
+            const h = c.bottom + 3 - c.top;
+            // Bottom up: raw data, made, may be out of date.
+            const parts: [string, number][] = [
+              ["raw", raw],
+              ["made", n - raw - stale],
+              ["stale", stale],
+            ];
+            let y = c.bottom + 3;
+            return (
+              <g
+                key={`${c.lane}${c.cx}`}
+                className={`timeline-column lane-${c.lane}${on ? "" : " faded"}${selected && has(key(selected)) ? " selected" : ""}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!drag.current?.moved) zoomTo(c);
+                }}
+              >
+                <title>
+                  {[
+                    t(`timeline.count.${c.lane}` as "timeline.count.data", formatNumber(n)),
+                    from === to ? formatDate(from / 1000) : `${formatDate(from / 1000)} – ${formatDate(to / 1000)}`,
+                    raw ? `${formatNumber(raw)} ${t("timeline.raw")}` : "",
+                    stale ? `${formatNumber(stale)} ${t("timeline.mayBeStale")}` : "",
+                    t("timeline.zoomIn"),
+                  ]
+                    .filter(Boolean)
+                    .join("\n")}
+                </title>
+                <rect className="hit" x={c.cx - DOT / 2} y={c.bottom + 3 - COLUMN_H} width={DOT} height={COLUMN_H} />
+                {parts.map(([cls, k]) => {
+                  if (!k) return null;
+                  const ph = (h * k) / n;
+                  y -= ph;
+                  return <rect key={cls} className={cls} x={c.cx - DOT / 2 + 1} y={y} width={DOT - 2} height={ph} />;
+                })}
+              </g>
+            );
+          })}
         </svg>
       </div>
 

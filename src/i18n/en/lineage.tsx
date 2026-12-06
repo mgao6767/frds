@@ -113,6 +113,7 @@ export const lineage = {
   "timeline.mayBeStale": "may be out of date",
   "timeline.commit": "commit",
   "timeline.help": "Wheel to move, Ctrl+wheel to zoom, drag to pan",
+  "timeline.zoomIn": "Click to zoom in",
   "timeline.focus": "Focus here",
   "timeline.sessions": (n: string, files: string) => `${n} sessions, ${files} files in view`,
   "timeline.leftOut": (n: string) => `${n} files in bulk folders left out`,

@@ -104,6 +104,7 @@ export const lineage: Translation<typeof en> = {
   "timeline.mayBeStale": "可能已过时",
   "timeline.commit": "提交",
   "timeline.help": "滚轮移动，Ctrl+滚轮缩放，拖动平移",
+  "timeline.zoomIn": "点击放大",
   "timeline.focus": "聚焦于此",
   "timeline.sessions": (n, files) => `${n} 个时段，视图中 ${files} 个文件`,
   "timeline.leftOut": (n) => `未包含批量文件夹中的 ${n} 个文件`,
