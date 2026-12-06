@@ -171,6 +171,14 @@ impl Env {
         if e.is_empty() {
             return None;
         }
+        // A comprehension, `[partdir / f"{c}__A.csv" for c in codes]`: the paths it makes, as a
+        // pattern with the loop's names unknown.
+        if let Some(inner) = e.strip_prefix('[').and_then(|r| r.strip_suffix(']')).or_else(|| e.strip_prefix('(').and_then(|r| r.strip_suffix(')'))) {
+            if let Some(at) = top_level_for(inner) {
+                let (v, _) = self.eval(&inner[..at])?;
+                return Some((v, true));
+            }
+        }
         // Path(a) / "b" / c
         let parts = split_top(e, '/');
         if parts.len() > 1 {
@@ -567,6 +575,50 @@ fn subscript_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r#"^(os\.environ|ENV|Sys\.info\(\))\[\[?\s*["'](\w+)["']\s*\]\]?$"#).unwrap())
 }
 
+thread_local! {
+    /// What to take a condition frds cannot decide to be, for this read (`Assume`).
+    static ASSUME: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// While it lives, conditions frds cannot decide (`if FULL:`, set from an environment
+/// variable, say) are taken to hold, or not: a script is read once each way and what
+/// both find is kept, as a person reading it would say "one or the other". Without one,
+/// a name such a branch sets is unknown.
+pub(crate) struct Assume(Option<bool>);
+
+impl Assume {
+    pub(crate) fn new(holds: bool) -> Assume {
+        Assume(ASSUME.with(|a| a.replace(Some(holds))))
+    }
+}
+
+impl Drop for Assume {
+    fn drop(&mut self) {
+        ASSUME.with(|a| a.set(self.0));
+    }
+}
+
+/// A condition's value: what this computer says, else what is assumed, else unknown.
+fn decide(known: Option<bool>) -> Option<bool> {
+    known.or_else(|| ASSUME.with(|a| a.get()))
+}
+
+/// Whether the code at `at` runs, from the blocks around it: None outside any block;
+/// else Some(false) if a block around it does not run, Some(None) if one may or may
+/// not, Some(Some(true)) if all of them do.
+fn verdict(branches: &[(usize, usize, Option<bool>)], at: usize) -> Option<Option<bool>> {
+    let around: Vec<Option<bool>> = branches.iter().filter(|(s, e, _)| (*s..*e).contains(&at)).map(|b| b.2).collect();
+    if around.is_empty() {
+        None
+    } else if around.contains(&Some(false)) {
+        Some(Some(false))
+    } else if around.contains(&None) {
+        Some(None)
+    } else {
+        Some(Some(true))
+    }
+}
+
 /// Byte ranges of a script's `if`/`elif`/`else` blocks, with whether each
 /// runs on this computer: Some(false) when a condition such as
 /// `getpass.getuser() == "x"` rules it out, None when frds cannot tell.
@@ -587,12 +639,12 @@ fn branches(src: &str, env: &Env) -> Vec<(usize, usize, Option<bool>)> {
         }
         let ind = indent(line);
         let run = if let Some(c) = t.strip_prefix("if ").and_then(|c| c.strip_suffix(':')) {
-            let v = env.condition(c);
+            let v = decide(env.condition(c));
             taken.insert(ind, v);
             v
         } else if let Some(c) = t.strip_prefix("elif ").and_then(|c| c.strip_suffix(':')) {
             let before = taken.get(&ind).copied().flatten();
-            let v = if before == Some(true) { Some(false) } else { env.condition(c).filter(|_| before.is_some()) };
+            let v = if before == Some(true) { Some(false) } else { decide(env.condition(c)).filter(|_| before.is_some()) };
             taken.insert(ind, if before == Some(true) { Some(true) } else { v });
             v
         } else if t == "else:" {
@@ -602,15 +654,13 @@ fn branches(src: &str, env: &Env) -> Vec<(usize, usize, Option<bool>)> {
             taken.retain(|k, _| *k < ind);
             continue;
         };
-        if run != Some(true) {
-            // The block: following lines indented deeper than this one.
-            let end = lines[i + 1..]
-                .iter()
-                .find(|(_, l)| !l.trim().is_empty() && indent(l) <= ind)
-                .map(|(s, _)| *s)
-                .unwrap_or(src.len());
-            out.push((*start, end, run));
-        }
+        // The block: following lines indented deeper than this one.
+        let end = lines[i + 1..]
+            .iter()
+            .find(|(_, l)| !l.trim().is_empty() && indent(l) <= ind)
+            .map(|(s, _)| *s)
+            .unwrap_or(src.len());
+        out.push((*start, end, run));
     }
     out
 }
@@ -645,6 +695,70 @@ fn string_literal(e: &str) -> Option<(String, bool)> {
 }
 
 /// Split at a top-level operator, outside quotes and brackets.
+/// Where ` for ` begins a comprehension's loop in `s`, outside quotes and brackets.
+fn top_level_for(s: &str) -> Option<usize> {
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    for (i, c) in s.char_indices() {
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '"' | '\'' => quote = Some(c),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            ' ' if depth == 0 && s[i..].starts_with(" for ") && i > 0 => return Some(i),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// What a loop's name stands for where a call uses it: `f` in `[read_csv(f) for f in parts]`,
+/// or under `for f in parts:`, is one of `parts`, when `parts` holds paths.
+fn loop_value(src: &str, at: usize, name: &str, env: &Env) -> Option<String> {
+    static FOR: OnceLock<Regex> = OnceLock::new();
+    let re = FOR.get_or_init(|| Regex::new(r"\bfor\s+([A-Za-z_][\w\s,]*?)\s+in\s+([A-Za-z_][\w.]*)\s*(?:\]|\)|:|\bif\b|$)").unwrap());
+    let line_start = src[..at].rfind('\n').map_or(0, |i| i + 1);
+    let line_end = src[at..].find('\n').map_or(src.len(), |i| at + i);
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let here = indent(&src[line_start..line_end]);
+    // The call's own line (a comprehension), then the lines above it that it is indented under.
+    let mut lines = vec![&src[line_start..line_end]];
+    let mut deepest = here;
+    for l in src[..line_start].lines().rev().take(40) {
+        if l.trim().is_empty() {
+            continue;
+        }
+        if indent(l) < deepest {
+            deepest = indent(l);
+            lines.push(l);
+        }
+        if deepest == 0 {
+            break;
+        }
+    }
+    for l in lines {
+        for c in re.captures_iter(l) {
+            if c[1].split(',').any(|n| n.trim() == name) {
+                let iter = &c[2];
+                let (mut v, _) = env.eval(iter)?;
+                // A list of paths made by a comprehension is not kept as a value (it is a
+                // pattern): its last assignment above, read again.
+                if !v.contains('/') {
+                    let assigned = assignment_re().captures_iter(&src[..at]).filter(|a| &a[1] == iter).last()?;
+                    v = env.eval(assigned[2].trim())?.0;
+                }
+                return v.contains('/').then_some(v);
+            }
+        }
+    }
+    None
+}
+
 pub(crate) fn split_top(s: &str, op: char) -> Vec<String> {
     let mut out = Vec::new();
     let mut depth = 0i32;
@@ -707,7 +821,7 @@ fn assignment_re() -> &'static Regex {
 fn call_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        let names: Vec<&str> = RULES.iter().map(|r| r.name).chain(["open"]).chain(PATH_METHODS.iter().map(|m| m.0)).collect();
+        let names: Vec<&str> = RULES.iter().map(|r| r.name).chain(["open", "glob", "rglob", "iglob"]).chain(PATH_METHODS.iter().map(|m| m.0)).collect();
         Regex::new(&format!(r"(?:^|[^A-Za-z0-9_])({})\s*\(", names.join("|"))).unwrap()
     })
 }
@@ -761,8 +875,7 @@ fn extract_flat(src: &str, machine: Option<&super::Machine>, file: Option<&std::
             let (at, var, expr) = assignments.pop().unwrap();
             // Assignments in a branch that does not run here are left out;
             // in one frds cannot decide, the variable becomes unknown.
-            let mut inside = branches.iter().filter(|(s, e, _)| (*s..*e).contains(&at));
-            match inside.next().map(|b| b.2) {
+            match verdict(&branches, at) {
                 Some(Some(false)) => continue,
                 Some(None) => {
                     env.vars.remove(&var);
@@ -787,6 +900,27 @@ fn extract_flat(src: &str, machine: Option<&super::Machine>, file: Option<&std::
                 if mode.contains(['w', 'a', 'x']) { Access::Write } else { Access::Read }
             })
         });
+        // `P.glob("*__A.csv")`, `P.rglob(...)`, `glob.glob("raw/*.csv")`: the files read, as a
+        // pattern whose `*` and `?` are unknown parts, matched against the files there are.
+        if matches!(name.as_str(), "glob" | "rglob" | "iglob") {
+            let dotted = name.start() > 0 && src.as_bytes()[name.start() - 1] == b'.';
+            let recv = if dotted { receiver_before(&src, name.start() - 1) } else { "" };
+            let Some(arg) = path_argument(&args, 0, &["pattern", "pathname"]) else { continue };
+            let Some((pattern, unknown)) = env.eval(&arg) else { continue };
+            let target = if dotted && recv != "glob" {
+                let Some((base, base_unknown)) = env.eval(recv) else { continue };
+                if base_unknown && base.starts_with('{') && !base.contains(['/', '\\', '.']) {
+                    continue;
+                }
+                format!("{}/{}", base.trim_end_matches(['/', '\\']), pattern.trim_start_matches("./"))
+            } else {
+                pattern
+            };
+            let target = target.replace("**/", "{glob}/").replace("**", "{glob}").replace(['*', '?'], "{glob}");
+            let partial = unknown || target.contains("{glob}");
+            out.push(FileRef { access: Access::Read, line: line_of(&src, name.start()), target, base: None, partial });
+            continue;
+        }
         if let Some(access) = method {
             if name.start() == 0 || src.as_bytes()[name.start() - 1] != b'.' {
                 continue;
@@ -808,7 +942,13 @@ fn extract_flat(src: &str, machine: Option<&super::Machine>, file: Option<&std::
             (r.access, path_argument(&args, r.position, PATH_KEYWORDS))
         };
         let Some(arg) = arg else { continue };
-        let Some((target, partial)) = env.eval(&arg) else { continue };
+        let Some((mut target, mut partial)) = env.eval(&arg) else { continue };
+        // A loop's name: one of the paths it goes over.
+        if partial && is_identifier(arg.trim()) && !arg.contains('.') {
+            if let Some(v) = loop_value(&src, name.start(), arg.trim(), &env) {
+                (target, partial) = (v, true);
+            }
+        }
         if partial && target.starts_with('{') && !target.contains(['/', '\\', '.']) {
             continue; // a bare unknown variable tells us nothing
         }
@@ -1028,7 +1168,7 @@ pub(crate) fn module_vars(src: &str, machine: Option<&super::Machine>, file: Opt
             continue;
         }
         let (var, expr) = (c[1].to_string(), c[2].trim().to_string());
-        match branches.iter().find(|(s, e, _)| (*s..*e).contains(&at)).map(|b| b.2) {
+        match verdict(&branches, at) {
             Some(Some(false)) => continue,
             Some(None) => {
                 env.vars.remove(&var);
@@ -1231,11 +1371,13 @@ fn functions_at_calls(src: &str, machine: Option<&super::Machine>, file: Option<
                 found.push(r);
             }
         }
-        // In the body, a reference known at some call replaces what was not known there.
-        let solved: std::collections::HashSet<u32> = found.iter().filter(|r| !r.partial).map(|r| r.line).collect();
-        out.retain(|r| !(lines.contains(&r.line) && (solved.contains(&r.line) || r.partial)));
+        // In the body, a reference known at some call replaces what was not known there. A
+        // glob's pattern (`parts/{glob}__A.csv`) is as known as it gets, not waiting on a call.
+        let unknown = |r: &FileRef| r.partial && super::placeholders(&r.target).iter().any(|n| n != "glob");
+        let solved: std::collections::HashSet<u32> = found.iter().filter(|r| !unknown(r)).map(|r| r.line).collect();
+        out.retain(|r| !(lines.contains(&r.line) && (solved.contains(&r.line) || unknown(r))));
         for r in found {
-            if (!r.partial || !solved.contains(&r.line)) && !out.iter().any(|o| o.line == r.line && o.target == r.target && o.access == r.access) {
+            if (!unknown(&r) || !solved.contains(&r.line)) && !out.iter().any(|o| o.line == r.line && o.target == r.target && o.access == r.access) {
                 out.push(r);
             }
         }
@@ -1288,3 +1430,55 @@ pd.DataFrame().to_csv(f"{args.out_dir}/summary.csv")
         );
     }
 }
+
+
+#[cfg(test)]
+mod glob_tests {
+    use super::*;
+
+    #[test]
+    fn globs_are_read_as_patterns() {
+        let src = "import glob\nfrom pathlib import Path\nANN = Path('data/ann')\nPARTS = Path('clean') / 'parts'\n\
+                   for f in ANN.glob('*/listing.csv'):\n    pass\nany(PARTS.glob('*__A.csv'))\nfiles = glob.glob('raw/crsp_*.csv')\nfor p in PARTS.rglob('*.parquet'):\n    pass\n";
+        let got: Vec<(Access, String, bool)> = extract(src).into_iter().map(|r| (r.access, r.target, r.partial)).collect();
+        for want in ["data/ann/{glob}/listing.csv", "clean/parts/{glob}__A.csv", "raw/crsp_{glob}.csv", "clean/parts/{glob}.parquet"] {
+            assert!(got.contains(&(Access::Read, want.to_string(), true)), "{want} in {got:?}");
+        }
+    }
+
+    /// Paths made in a comprehension and read in another, as part files joined together are.
+    #[test]
+    fn paths_listed_in_a_comprehension_and_read_in_a_loop() {
+        let src = "from pathlib import Path
+CLEAN = Path('clean')
+partdir = CLEAN / 'parts'
+for k in OUTS:
+    parts = [partdir / f\"{c}__{k}.csv\" for c in codes]
+    frames = [pd.read_csv(f, dtype=str) for f in parts if f.exists()]
+for p in parts:
+    pd.read_parquet(p)
+";
+        let got: Vec<(u32, String)> = extract(src).into_iter().map(|r| (r.line, r.target)).collect();
+        assert!(got.contains(&(6, "clean/parts/{c}__{k}.csv".to_string())), "{got:?}");
+        assert!(got.contains(&(8, "clean/parts/{c}__{k}.csv".to_string())), "{got:?}");
+    }
+
+    /// In a function, beside a file worked out on the same line: the pattern is kept.
+    #[test]
+    fn a_glob_beside_a_known_file_in_a_function_is_kept() {
+        let src = "from pathlib import Path
+CLEAN = Path('clean')
+
+def run(workers=4):
+    partdir = CLEAN / 'parts'
+    stamp = partdir / '_version.txt'
+    if any(partdir.glob('*__A.csv')) and stamp.read_text() != 'v':
+        raise SystemExit(1)
+
+run()
+";
+        let got: Vec<String> = extract(src).into_iter().map(|r| r.target).collect();
+        assert!(got.contains(&"clean/parts/{glob}__A.csv".to_string()) && got.contains(&"clean/parts/_version.txt".to_string()), "{got:?}");
+    }
+}
+

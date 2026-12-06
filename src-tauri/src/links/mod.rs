@@ -9,6 +9,7 @@
 mod audit;
 mod julia;
 pub(crate) mod project;
+pub(crate) use project::Pattern;
 mod python;
 mod r;
 mod sas;

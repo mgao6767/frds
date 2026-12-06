@@ -421,12 +421,28 @@ impl Index {
     /// Bring one folder's files up to date. Only new and changed files are
     /// read. A folder that cannot be listed is marked unavailable and its
     /// files are kept.
+    #[cfg(test)]
     pub fn scan(
         &self,
         folder: (i64, &Path),
         settings: &Settings,
         note_of: &dyn Fn(&str) -> String,
+        progress: impl FnMut(u64, u64),
+    ) -> Result<ScanResult> {
+        self.scan_with(folder, settings, note_of, progress, &mut || {})
+    }
+
+    /// `scan`, calling `linked` as soon as what scripts read and write is
+    /// worked out, which comes before the folder's other files are read: in a
+    /// project with a hundred thousand text files, lineage is there in
+    /// seconds, not after all of them.
+    pub fn scan_with(
+        &self,
+        folder: (i64, &Path),
+        settings: &Settings,
+        note_of: &dyn Fn(&str) -> String,
         mut progress: impl FnMut(u64, u64),
+        linked: &mut dyn FnMut(),
     ) -> Result<ScanResult> {
         let (folder_id, root) = folder;
         let mut result = ScanResult::default();
@@ -464,15 +480,39 @@ impl Index {
             result.removed = gone.len() as u64;
         }
 
-        let changed: Vec<&Found> = found
+        let mut changed: Vec<&Found> = found
             .iter()
             .filter(|f| known.get(f.path.to_string_lossy().as_ref()).map(|k| (k.1, k.2, k.3)) != Some((f.size, f.mtime, f.cloud)))
             .collect();
+        // Scripts first, then datasets: lineage needs them, and they are few beside the
+        // texts, papers and other files a project can hold by the hundred thousand.
+        changed.sort_by_key(|f| match f.kind {
+            Kind::Code => 0,
+            Kind::Data => 1,
+            _ => 2,
+        });
+        let scripts = changed.iter().take_while(|f| f.kind == Kind::Code).count();
+        let datasets = scripts + changed[scripts..].iter().take_while(|f| f.kind == Kind::Data).count();
         let total = changed.len() as u64;
         progress(0, total);
         let duck = crate::engine::offline_connection()?;
         let machine = settings.resolve_with_computer.then(links::Machine::current);
+        let anything = !changed.is_empty() || result.removed > 0;
+        // What scripts read and write depends on one another (a master do-file's globals, a
+        // config module's paths) and on the files there are, all listed already, not on what the
+        // other files say: worked out again for the whole folder when anything in it changed, as
+        // soon as the scripts are read. Told then, and again once the datasets are in.
+        let mut step = |i: usize, this: &Self| -> Result<()> {
+            if i == scripts && anything {
+                this.link_pass(folder_id, root, &found, settings, machine.as_ref())?;
+                linked();
+            } else if i == datasets && datasets > scripts {
+                linked();
+            }
+            Ok(())
+        };
         for (i, f) in changed.iter().enumerate() {
+            step(i, self)?;
             let content = read_content(f, settings, machine.as_ref(), &duck);
             if content.error.is_some() {
                 result.failed += 1;
@@ -481,12 +521,7 @@ impl Index {
             result.updated += 1;
             progress(i as u64 + 1, total);
         }
-        // What scripts read and write depends on one another (a master do-file's globals, a
-        // config module's paths) and on the files there are: worked out again for the whole
-        // folder when anything in it changed.
-        if result.updated > 0 || result.removed > 0 {
-            self.link_pass(folder_id, root, &found, settings, machine.as_ref())?;
-        }
+        step(changed.len(), self)?;
         self.db.lock().unwrap().execute(
             "UPDATE folders SET available = 1, scanned = strftime('%s','now') WHERE id = ?1",
             [folder_id],
@@ -764,6 +799,36 @@ pub(crate) mod tests {
         assert_eq!(s.links, 1);
         let (m, err) = index.dataset(&dir.path().join("raw").join("broken.dta")).unwrap().unwrap();
         assert!(m.variables.is_empty() && err.unwrap().contains("Stata"));
+    }
+
+    /// A project with many text files (announcements, say) has its scripts read and linked
+    /// first: lineage is there before the texts are read.
+    #[test]
+    fn lineage_comes_before_the_other_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        // Text files that sort before the scripts' folder, as data/ comes before scripts/.
+        for i in 0..50 {
+            write(r, &format!("a_texts/{i:03}.txt"), b"announcement");
+        }
+        write(r, "data/raw.csv", b"permno\n1\n");
+        write(r, "scripts/paths.py", b"from pathlib import Path\nROOT = Path(__file__).resolve().parents[1]\nRAW = ROOT / 'data' / 'raw.csv'\n");
+        write(r, "scripts/clean.py", b"from paths import RAW\nimport pandas as pd\npd.read_csv(RAW)\n");
+        let index = Index::in_memory();
+        let scope = index.scope(&[r.to_string_lossy().into_owned()]).unwrap();
+        let mut seen = None;
+        index
+            .scan_with((scope.folders[0].0, scope.folders[0].1.as_path()), &Settings::default(), &|_| String::new(), |_, _| {}, &mut || {
+                let s = index.summary(&scope).unwrap();
+                let g = index.graph(&scope).unwrap();
+                seen = Some((s.scripts, s.texts, g.orphans.len(), g.edges.len()));
+            })
+            .unwrap();
+        let (scripts, texts, orphans, edges) = seen.expect("told when linked");
+        assert_eq!((scripts, texts), (2, 0), "scripts read, texts not yet");
+        assert_eq!(orphans, 0, "raw.csv is read by clean.py through paths.py");
+        assert!(edges >= 1);
+        assert_eq!(index.summary(&scope).unwrap().texts, 50, "and the texts after");
     }
 
     #[test]

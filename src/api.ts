@@ -228,6 +228,8 @@ export interface IndexProgress {
 }
 
 export const onIndexProgress = (f: (p: IndexProgress) => void) => listen<IndexProgress>("index-progress", (e) => f(e.payload));
+/** What scripts read and write is worked out, while the scan reads the rest of the folder. */
+export const onIndexLinked = (f: (summary: Summary) => void) => listen<Summary>("index-linked", (e) => f(e.payload));
 export const onIndexDone = (f: (d: { summary: Summary; changed: string[] }) => void) =>
   listen<{ summary: Summary; changed: string[] }>("index-done", (e) => f(e.payload));
 

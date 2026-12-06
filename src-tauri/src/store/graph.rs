@@ -467,7 +467,14 @@ impl Index {
         // A missing input that some script writes is just not made yet.
         g.broken = missing_reads.into_iter().filter(|(_, id)| !written.contains(id)).map(|(b, _)| b).collect();
         let linked: HashSet<&String> = g.edges.iter().flat_map(|e| [&e.from, &e.to]).collect();
-        g.orphans = datasets.iter().filter(|d| !linked.contains(&path_key(Path::new(d)))).cloned().collect();
+        // Files a script names by a pattern too many to draw one by one (`parts/{c}__A.csv`
+        // over a folder of one file per firm) are used all the same.
+        let patterns: Vec<links::Pattern> = refs.iter().filter(|x| x.r.partial).filter_map(|x| links::Pattern::new(&x.r.target, &x.root)).collect();
+        let named = |d: &str| {
+            let l = d.replace('\\', "/").to_lowercase();
+            patterns.iter().any(|p| p.is_match(&l))
+        };
+        g.orphans = datasets.iter().filter(|d| !linked.contains(&path_key(Path::new(d))) && !named(d)).cloned().collect();
         g.stale = stale_outputs(&g.nodes, &writes, &reads);
         Ok(g)
     }
@@ -527,6 +534,23 @@ mod tests {
     fn stale_names(g: &ProjectGraph) -> Vec<(String, String, bool)> {
         let name = |p: &str| Path::new(p).file_name().unwrap().to_string_lossy().into_owned();
         g.stale.iter().map(|s| (name(&s.path), name(&s.because), s.upstream)).collect()
+    }
+
+    /// One file per firm, named by a pattern in a loop: too many to draw one by one, and
+    /// not orphans.
+    #[test]
+    fn files_a_script_names_by_a_pattern_are_not_orphans() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        for i in 0..60 {
+            write(r, &format!("parts/f{i:03}__A.csv"), b"x\n1\n");
+        }
+        write(r, "unused.csv", b"x\n1\n");
+        write(r, "join.py", b"from pathlib import Path\nimport pandas as pd\nPARTS = Path(__file__).parent / 'parts'\nfor c in codes:\n    pd.read_csv(PARTS / f'{c}__A.csv')\n");
+        let (index, scope) = indexed(&[r]);
+        let g = index.graph(&scope).unwrap();
+        let names: Vec<String> = g.orphans.iter().map(|o| Path::new(o).file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["unused.csv"]);
     }
 
     #[test]
@@ -706,5 +730,51 @@ mod tests {
         }
         // The outputs are written where the config says, though they do not exist yet.
         assert!(g.nodes.iter().any(|n| n.path.replace('\\', "/").ends_with("data/clean/firms_2002.dta")), "{:?}", g.nodes);
+    }
+}
+
+/// The lineage graph of one real project, read only, with the index in memory:
+/// `FRDS_GRAPH_REAL=<project>`; what it links and what it leaves out.
+#[cfg(test)]
+mod real {
+    use super::*;
+
+    #[test]
+    #[ignore]
+    fn graph_of_a_real_project() {
+        let Ok(root) = std::env::var("FRDS_GRAPH_REAL") else { return };
+        let root = PathBuf::from(root);
+        let index = super::super::Index::in_memory();
+        let scope = index.scope(&[root.to_string_lossy().into_owned()]).unwrap();
+        let t = std::time::Instant::now();
+        let folder = (scope.folders[0].0, scope.folders[0].1.as_path());
+        // Told twice: links worked out once the scripts are read, then the datasets read. Stops
+        // there: the rest of a large project (texts, papers) is not needed for this.
+        let mut told = 0;
+        let _ = index.scan_with(folder, &crate::settings::Settings::default(), &|_| String::new(), |_, _| {}, &mut || {
+            told += 1;
+            let s = index.summary(&scope).unwrap();
+            let g = index.graph(&scope).unwrap();
+            let count = |k: NodeKind| g.nodes.iter().filter(|n| n.kind == k).count();
+            println!("linked after {:.1}s: {} scripts, {} datasets indexed", t.elapsed().as_secs_f64(), s.scripts, s.datasets);
+            println!(
+                "graph: {} datasets, {} scripts, {} files, {} missing; {} edges; {} orphans; {} broken; {} stale",
+                count(NodeKind::Dataset),
+                count(NodeKind::Script),
+                count(NodeKind::File),
+                count(NodeKind::Missing),
+                g.edges.len(),
+                g.orphans.len(),
+                g.broken.len(),
+                g.stale.len()
+            );
+            if told < 2 {
+                return;
+            }
+            for o in g.orphans.iter().take(25) {
+                println!("orphan: {o}");
+            }
+            std::process::exit(0);
+        });
     }
 }

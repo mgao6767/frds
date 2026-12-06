@@ -152,6 +152,8 @@ pub(crate) fn resolve(p: &Project, machine: Option<&Machine>) -> HashMap<PathBuf
     let mut found: HashMap<(PathBuf, u32, Access), [Vec<FileRef>; 2]> = HashMap::new();
     let mut globals: HashMap<String, HashSet<String>> = HashMap::new();
     let mut modules: HashMap<PathBuf, HashMap<String, String>> = HashMap::new();
+    // Python modules' names, read as if conditions frds cannot decide hold, and as if not.
+    let mut py_modules: [HashMap<PathBuf, HashMap<String, String>>; 2] = Default::default();
     // SAS libraries and macro variables, with the values programs give them.
     let mut sas_names: HashMap<String, HashSet<String>> = HashMap::new();
     // Do-files that run the most others first (a master), and a do-file another run reached is
@@ -204,10 +206,21 @@ pub(crate) fn resolve(p: &Project, machine: Option<&Machine>) -> HashMap<PathBuf
             out.insert(f.clone(), super::r::extract_in(&src, machine, &known));
         } else if matches!(lang, Language::Python | Language::Notebook) {
             let code = if lang == Language::Notebook { super::notebook_code(&src) } else { src };
-            let imported = python_imports(p, f, &code, machine, &mut modules, 0);
             // A notebook runs in its own folder, but has no `__file__`.
             let file = (lang == Language::Python).then_some(f.as_path());
-            out.insert(f.clone(), super::python::extract_in(&code, machine, file, &imported));
+            // Read as if conditions frds cannot decide hold, here and in the modules it
+            // imports, then as if they do not, and keep what both find.
+            let mut refs = Vec::new();
+            for (k, holds) in [true, false].into_iter().enumerate() {
+                let _assume = super::python::Assume::new(holds);
+                let imported = python_imports(p, f, &code, machine, &mut py_modules[k], 0);
+                for r in super::python::extract_in(&code, machine, file, &imported) {
+                    if !refs.contains(&r) {
+                        refs.push(r);
+                    }
+                }
+            }
+            out.insert(f.clone(), refs);
         } else {
             let mut refs = extract_on(lang, &src, machine);
             // A LaTeX document compiles to the PDF of the same name.
@@ -383,44 +396,66 @@ fn module_vars(p: &Project, module: &Path, machine: Option<&Machine>, memo: &mut
     vars
 }
 
-/// The files that exist where a path with unknown parts may point: each unknown part as any text
-/// in a name, or, at the start, as any folder. Only where the known parts say enough.
+/// A path with unknown parts as a pattern over the files that exist: each unknown part as
+/// any text in a name, or, at the start, as any folder. None where the known parts say too
+/// little (`{x}.csv`), or the only unknown is at the start (`$root/raw/x.dta`, which the
+/// lineage links by its tail, marked uncertain, offering the folder as the variable's value).
+pub(crate) struct Pattern {
+    re: regex::Regex,
+    ending: String,
+    under: String,
+}
+
+impl Pattern {
+    pub(crate) fn new(target: &str, root: &Path) -> Option<Pattern> {
+        let t = target.replace('\\', "/");
+        let names = placeholders(&t);
+        if names.is_empty() || (names.len() == 1 && super::placeholder_at_start(&t).is_some()) {
+            return None;
+        }
+        // Known text in the file's own name, or a known folder above it, besides any extension.
+        let file = t.rsplit('/').next().unwrap_or(&t);
+        let stem_known = super::placeholder_re().replace_all(file.rsplit_once('.').map_or(file, |(s, _)| s), "").chars().filter(|c| c.is_alphanumeric()).count();
+        let dirs_known = t.split('/').rev().skip(1).filter(|d| !d.is_empty() && placeholders(d).is_empty() && *d != "." && *d != "..").count();
+        // A name wholly unknown (`CLEAN / fname` in a loop, `{name}.dta`) says nothing of which
+        // file it is; known text between unknown parts (`{c}__{k}.csv`) does, in a known folder.
+        let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
+        let stem_text = super::placeholder_re().replace_all(stem, "");
+        if stem_text.trim().is_empty() || (stem_known < 2 && dirs_known == 0) {
+            return None;
+        }
+        let under = root.to_string_lossy().replace('\\', "/").to_lowercase();
+        // A path worked out to inside the project is matched as the part below it, as the files are.
+        let lower = t.to_lowercase();
+        let rel = lower.strip_prefix(&under).filter(|r| r.starts_with('/')).unwrap_or(&lower);
+        let mut re = String::from("(?:^|/)");
+        let mut rest = rel;
+        let mut first = true;
+        while let Some(m) = super::placeholder_re().find(rest) {
+            let lit = &rest[..m.start()];
+            re.push_str(&regex::escape(lit));
+            // A path's leading unknown is any folders; one inside a name is any text in it.
+            re.push_str(if first && lit.is_empty() { ".*" } else { "[^/]*" });
+            first = false;
+            rest = &rest[m.end()..];
+        }
+        re.push_str(&regex::escape(rest));
+        re.push('$');
+        Some(Pattern { re: regex::Regex::new(&re).ok()?, ending: rest.to_string(), under })
+    }
+
+    /// Whether a file, lower case with `/`, is one the pattern stands for.
+    pub(crate) fn is_match(&self, file: &str) -> bool {
+        // The known ending first, a cheap test, then the whole pattern.
+        file.ends_with(&self.ending) && self.re.is_match(file.strip_prefix(&self.under).unwrap_or(file))
+    }
+}
+
+/// The files that exist where a path with unknown parts may point (`Pattern`), when they are
+/// few enough to link one by one.
 fn matching(r: &FileRef, files: &[(String, &PathBuf)], root: &Path) -> Vec<FileRef> {
-    let t = r.target.replace('\\', "/");
-    let names = placeholders(&t);
-    if names.is_empty() {
-        return vec![];
-    }
-    // Unknown only at the start (`$root/raw/x.dta`): the lineage links it by its tail, marked
-    // uncertain, and offers the folder as the variable's value for the person to confirm.
-    if names.len() == 1 && super::placeholder_at_start(&t).is_some() {
-        return vec![];
-    }
-    // Known text in the file's own name, or a known folder above it, besides any extension.
-    let file = t.rsplit('/').next().unwrap_or(&t);
-    let stem_known = super::placeholder_re().replace_all(file.rsplit_once('.').map_or(file, |(s, _)| s), "").chars().filter(|c| c.is_alphanumeric()).count();
-    let dirs_known = t.split('/').rev().skip(1).filter(|d| !d.is_empty() && placeholders(d).is_empty() && *d != "." && *d != "..").count();
-    if stem_known < 2 && dirs_known == 0 {
-        return vec![];
-    }
-    let mut re = String::from("(?:^|/)");
-    let mut rest = t.as_str();
-    let mut first = true;
-    while let Some(m) = super::placeholder_re().find(rest) {
-        let lit = &rest[..m.start()];
-        re.push_str(&regex::escape(&lit.to_lowercase()));
-        // A path's leading unknown is any folders; one inside a name is any text in it.
-        re.push_str(if first && lit.is_empty() { ".*" } else { "[^/]*" });
-        first = false;
-        rest = &rest[m.end()..];
-    }
-    let ending = rest.to_lowercase();
-    re.push_str(&regex::escape(&ending));
-    re.push('$');
-    let Ok(re) = regex::Regex::new(&re) else { return vec![] };
-    let under = root.to_string_lossy().replace('\\', "/").to_lowercase();
-    // The known ending first, a cheap test, then the whole pattern.
-    let hits: Vec<&PathBuf> = files.iter().filter(|(l, _)| l.ends_with(&ending) && re.is_match(l.strip_prefix(&under).unwrap_or(l))).map(|(_, f)| *f).collect();
+    let Some(pattern) = Pattern::new(&r.target, root) else { return vec![] };
+    let hits: Vec<&PathBuf> = files.iter().filter(|(l, _)| pattern.is_match(l)).map(|(_, f)| *f).collect();
     if hits.is_empty() || hits.len() > MOST_MATCHES {
         return vec![];
     }
@@ -447,6 +482,42 @@ mod tests {
         assert!(p.has(Path::new("C:/P/Code/A.do")) == cfg!(any(windows, target_os = "macos")));
     }
 
+    /// A paths module that picks folders by a setting frds cannot know (an environment
+    /// variable): what scripts importing it read and write is found under either.
+    #[test]
+    fn a_paths_module_with_a_switch_is_read_both_ways() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let put = |rel: &str, text: &str| {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, text).unwrap();
+            p
+        };
+        put(
+            "code/py/study/paths.py",
+            "import os\nfrom pathlib import Path\n\nROOT = Path(__file__).resolve().parents[3]\nWHOLE = os.environ.get(\"STUDY_SAMPLE\", \"\").lower() == \"whole\"\n\
+             if WHOLE:\n    CLEAN = ROOT / \"data\" / \"clean\" / \"whole\"\nelse:\n    CLEAN = ROOT / \"data\" / \"clean\" / \"pilot\"\n",
+        );
+        let script = put(
+            "code/py/study/merge.py",
+            "import pandas as pd\nfrom paths import CLEAN, ROOT\n\ndf = pd.read_csv(CLEAN / \"firms.csv.gz\")\nfor c in codes:\n    pd.read_csv(CLEAN / \"parts\" / f\"{c}__A.csv\")\n",
+        );
+        let full = put("data/clean/whole/firms.csv.gz", "x");
+        let pilot = put("data/clean/pilot/firms.csv.gz", "x");
+        let part = put("data/clean/whole/parts/f001__A.csv", "x");
+        let files: Vec<PathBuf> = walkdir::WalkDir::new(root).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect();
+        let read = |p: &Path| std::fs::read_to_string(p).ok();
+        let p = Project::new(root, &files, &read);
+        let refs = resolve(&p, None);
+        let mine = refs.iter().find(|(f, _)| super::super::same_path(f, &script)).map(|(_, r)| r.clone()).unwrap_or_default();
+        let found = |want: &Path| {
+            mine.iter().any(|r| super::super::candidates(r, &script, root).iter().any(|c| super::super::same_path(c, want)))
+        };
+        assert!(found(&full) && found(&pilot), "both samples' files: {mine:?}");
+        assert!(found(&part), "the part files named by firm code: {mine:?}");
+    }
+
     #[test]
     fn unknown_parts_inside_names_match_files() {
         let root = Path::new("/p");
@@ -457,6 +528,9 @@ mod tests {
         assert_eq!(matching(&r("$root/raw/data_`yr'.dta"), &index, root).len(), 2);
         // Too little known, or unknown only at the start (left to the lineage, marked uncertain).
         assert!(matching(&r("`f'.dta"), &index, root).is_empty());
+        // A name wholly unknown, even in a known folder (`CLEAN / fname` in a loop), is not every file there.
+        assert!(matching(&r("/p/raw/{fname}"), &index, root).is_empty());
+        assert!(matching(&r("raw/{name}.dta"), &index, root).is_empty());
         assert!(matching(&r("$root/raw/other.dta"), &index, root).is_empty());
     }
 }

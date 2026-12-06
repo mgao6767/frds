@@ -287,6 +287,11 @@ export default function App() {
 
   useEffect(() => {
     const a = api.onIndexProgress(setProgress);
+    // Lineage and the counts are ready before the texts and papers are read.
+    const linked = api.onIndexLinked((summary) => {
+      setSummary(summary);
+      setIndexVersion((v) => v + 1);
+    });
     const b = api.onIndexDone(async ({ summary, changed }) => {
       setSummary(summary);
       setProgress(null);
@@ -318,6 +323,7 @@ export default function App() {
     return () => {
       a.then((f) => f());
       b.then((f) => f());
+      linked.then((f) => f());
     };
   }, [navOpen, notify]);
 

@@ -39,6 +39,8 @@ pub struct Done {
 pub trait Report: Send + Sync + 'static {
     fn progress(&self, p: Progress);
     fn done(&self, d: Done);
+    /// What scripts read and write is worked out, while a scan still reads the folder's other files.
+    fn linked(&self, _summary: Summary) {}
 }
 
 #[derive(Default)]
@@ -181,9 +183,20 @@ impl Indexer {
             let queued = self.queue.lock().unwrap().jobs.len();
             let r = report.clone();
             let f = folder.clone();
-            let _ = self.index.scan((id, &path), &settings, &*self.note_of, |done, total| {
-                r.progress(Progress { folder: f.clone(), done, total, queued })
-            });
+            let index = self.index.clone();
+            let linked_report = report.clone();
+            let scope_now = self.scope();
+            let _ = self.index.scan_with(
+                (id, &path),
+                &settings,
+                &*self.note_of,
+                |done, total| r.progress(Progress { folder: f.clone(), done, total, queued }),
+                &mut || {
+                    if let Ok(summary) = index.summary(&scope_now) {
+                        linked_report.linked(summary);
+                    }
+                },
+            );
             self.busy.store(false, Ordering::SeqCst);
             changed.sort();
             changed.dedup();

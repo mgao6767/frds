@@ -116,6 +116,24 @@ pub(crate) fn whole_project(root: &Path, files: &[PathBuf]) -> Vec<(PathBuf, Fil
     super::project::resolve(&p, None).into_iter().flat_map(|(f, refs)| refs.into_iter().map(move |r| (f.clone(), r))).collect()
 }
 
+/// One project, read only: `FRDS_LINK_AUDIT_ONE=<project>` and
+/// `FRDS_LINK_AUDIT_OUT=<file.tsv>` for every reference and what became of it.
+#[test]
+#[ignore]
+fn link_audit_one() {
+    let (Ok(root), Ok(out)) = (std::env::var("FRDS_LINK_AUDIT_ONE"), std::env::var("FRDS_LINK_AUDIT_OUT")) else { return };
+    let root = PathBuf::from(root);
+    let mut tsv = String::from("script\tline\taccess\tstate\ttarget\n");
+    let mut c: HashMap<&str, usize> = HashMap::new();
+    for (script, r, state) in project(&root, &whole_project) {
+        *c.entry(state).or_default() += 1;
+        let rel = script.strip_prefix(&root).unwrap_or(&script).to_string_lossy().replace('\\', "/");
+        tsv.push_str(&format!("{rel}\t{}\t{}\t{state}\t{}\n", r.line, r.access.as_str(), r.target.replace(['\t', '\n'], " ")));
+    }
+    std::fs::write(out, tsv).unwrap();
+    println!("{c:?}");
+}
+
 #[test]
 #[ignore]
 fn link_audit() {

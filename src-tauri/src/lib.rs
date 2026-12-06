@@ -153,6 +153,9 @@ impl indexer::Report for WindowReport {
     fn progress(&self, p: indexer::Progress) {
         let _ = self.0.emit("index-progress", p);
     }
+    fn linked(&self, summary: store::Summary) {
+        let _ = self.0.emit("index-linked", summary);
+    }
     fn done(&self, d: indexer::Done) {
         let _ = self.0.emit("index-done", d);
         // New or changed papers in literature folders are read next (frds Pro).
