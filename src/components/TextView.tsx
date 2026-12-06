@@ -18,6 +18,8 @@ interface Props {
   find?: string[];
   /** The file as it was at a commit (by its path then, after a rename), read only; marks of changes are not drawn. */
   version?: { rev: string; revPath?: string | null };
+  /** What to show at the right of a line: the data a script's line reads, writes or sets (`CodeMargin`). */
+  margin?: Map<number, ReactNode>;
 }
 
 const NONE: string[] = [];
@@ -126,7 +128,7 @@ function renderLine(tokens: Token[], hits: [number, number][], firstHit: number)
   return out;
 }
 
-export default function TextView({ entry, marks, focusLine, find = NONE, version }: Props) {
+export default function TextView({ entry, marks, focusLine, find = NONE, version, margin }: Props) {
   const [preview, setPreview] = useState<TextPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [words, setWords] = useState(find);
@@ -299,6 +301,7 @@ export default function TextView({ entry, marks, focusLine, find = NONE, version
                 {changes.length > 0 && <GitMark kind={changed.at.get(n)} deleted={changed.deletedBefore.has(n)} onClick={compareWithHead} />}
                 <span className="lineno">{n}</span>
                 <span className="line-text">{hits[i].length ? renderLine(line, hits[i], first) : line.map((t, j) => (t.kind === "plain" ? t.text : <span key={j} className={`tok-${t.kind}`}>{t.text}</span>))}</span>
+                {margin?.get(n)}
               </div>
             );
           })}

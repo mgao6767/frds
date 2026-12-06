@@ -474,6 +474,33 @@ impl Engine {
         format!("ds_{}", *id)
     }
 
+    /// Whether a file is open (in a tab, or for a query that is running).
+    pub fn is_open(&self, path: &Path) -> bool {
+        self.opened.lock().unwrap().contains_key(path)
+    }
+
+    /// Statistics of a file's columns for a glance (the margin of a script): those kept from
+    /// before, else, with `work_out`, worked out now and kept, the file let go again if it was
+    /// not open, so a glance leaves nothing in memory.
+    pub fn glance_stats(&self, path: &Path, work_out: bool) -> Result<Option<Vec<ColumnStats>>> {
+        if let crate::stats::Known::Ready(s) = self.stats_jobs.get(path) {
+            return Ok(Some(s));
+        }
+        if !work_out {
+            return Ok(None);
+        }
+        let was_open = self.is_open(path);
+        self.open(path)?;
+        let stats = self.stats(path);
+        if let Ok(s) = &stats {
+            self.stats_jobs.keep(path, s);
+        }
+        if !was_open {
+            let _ = self.close(path);
+        }
+        stats.map(Some)
+    }
+
     /// Open a file, or return the cached result if it has not changed on disk.
     pub fn open(&self, path: &Path) -> Result<DatasetInfo> {
         let meta = std::fs::metadata(path)?;
@@ -1985,6 +2012,22 @@ mod tests {
         assert!(e.query(dir.path(), &[], &write).is_err());
         assert!(e.query(dir.path(), &[], "-- only a comment").is_err());
         assert!(!out.exists());
+    }
+
+    /// A script's margin: kept statistics at once; others only when asked, worked out, kept,
+    /// and the file let go again.
+    #[test]
+    fn a_glance_works_out_statistics_only_when_asked_and_lets_go() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        let path = dir.path().join("funda.dta");
+        std::fs::copy(crate::meta::tests::fixture("funda_v118.dta"), &path).unwrap();
+        assert!(e.glance_stats(&path, false).unwrap().is_none(), "nothing worked out unasked");
+        assert!(!e.is_open(&path));
+        let s = e.glance_stats(&path, true).unwrap().expect("worked out when asked");
+        assert!(s.iter().any(|c| c.name == "at"));
+        assert!(!e.is_open(&path), "let go again");
+        assert_eq!(e.glance_stats(&path, false).unwrap(), Some(s), "and kept");
     }
 
     #[test]

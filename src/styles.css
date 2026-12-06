@@ -1770,3 +1770,63 @@ button.primary.small {
 .legend-edge.uncertain { stroke-dasharray: 5 4; }
 .legend-mark { color: var(--warning, #c47f00); }
 .legend-mark.git { font-size: 10px; font-weight: 700; color: var(--accent); border: 1px solid currentColor; border-radius: 3px; padding: 0 3px; }
+
+/* Data in the margin of a script (CodeMargin): a chip at the right of a line, kept in view. */
+.text-view .line-margin {
+  margin-left: auto;
+  position: sticky;
+  right: 0;
+  padding: 0 8px 0 24px;
+  background: linear-gradient(to right, transparent, var(--bg) 16px);
+  white-space: nowrap;
+  font-family: system-ui, sans-serif;
+  font-size: 11px;
+  line-height: 18px;
+}
+.margin-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-alt);
+  color: var(--fg);
+  cursor: pointer;
+  user-select: none;
+}
+.margin-chip:hover, .margin-chip:focus-visible { border-color: var(--accent); outline: none; }
+.margin-chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; flex: none; }
+.margin-chip.dataset::before { background: var(--badge-data); }
+.margin-chip.column::before { background: var(--badge-code); }
+.margin-chip code, .margin-card code { font-family: ui-monospace, Consolas, monospace; font-size: 11px; }
+.margin-spread line { stroke: var(--muted); stroke-width: 1; }
+.margin-spread rect { fill: color-mix(in srgb, var(--accent) 35%, transparent); stroke: var(--accent); stroke-width: 0.75; }
+.margin-spread line.median { stroke: var(--fg); stroke-width: 1.5; }
+.margin-card {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 320px;
+  max-height: 280px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  white-space: normal;
+  font-size: 12px;
+  color: var(--fg);
+  cursor: default;
+  user-select: text;
+}
+.margin-card-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.margin-vars { display: grid; gap: 2px; }
+.margin-var { display: flex; gap: 8px; justify-content: space-between; }
+.margin-var .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; text-align: right; }
+.margin-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 10px; }
+.margin-stat { display: flex; flex-direction: column; }
+.margin-actions { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }

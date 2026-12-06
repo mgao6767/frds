@@ -256,6 +256,7 @@ pub fn run() {
             open_dataset,
             read_rows,
             column_stats,
+            glance_stats,
             value_counts,
             stop_work,
             dataset_columns,

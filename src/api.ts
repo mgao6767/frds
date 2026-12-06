@@ -152,6 +152,8 @@ export const readRows = (path: string, offset: number, limit: number) => invoke<
 /** A file's statistics, or null while a background job works them out
  * (`onStatsReady` says when it has). */
 export const columnStats = (path: string) => invoke<ColumnStats[] | null>("column_stats", { path });
+/** Statistics for a glance (a script's margin): kept ones, or with `workOut` worked out now and let go. */
+export const glanceStats = (path: string, workOut: boolean) => invoke<ColumnStats[] | null>("glance_stats", { path, workOut });
 export const onStatsReady = (f: (path: string) => void) => listen<{ path: string }>("stats-ready", (e) => f(e.payload.path));
 /** The most common values of a column. With `keptOnly`, only ones counted
  * before (null if none), without counting. */

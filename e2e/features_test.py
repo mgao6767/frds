@@ -717,6 +717,15 @@ def run(app, demo, shared):
     app.js("document.querySelector('.tab-body:not([hidden]) .fx-html-bar button').click()")
     c("its source can be shown", app.wait("!document.querySelector('.tab-body:not([hidden]) .fx-html-source').hidden"))
 
+    # Data in the margin of a script: the dataset a line reads, its shape, and its columns on a click.
+    tree_click(app, "01_clean.do", double=True)
+    chip = "[...document.querySelectorAll('.tab-body:not([hidden]) .margin-chip.dataset')]"
+    c("a script's margin shows the shape of the dataset a line reads", app.wait(f"{chip}.some(c => /5 × 7/.test(c.innerText))", 20))
+    app.js(f"{chip}.find(c => /5 × 7/.test(c.innerText)).click()")
+    c("and its columns when clicked", app.wait("/gvkey/.test(document.querySelector('.margin-card')?.innerText || '') && /fyear/.test(document.querySelector('.margin-card').innerText)", 5))
+    app.js("window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
+    c("which Escape closes", app.wait("!document.querySelector('.margin-card')", 5))
+
     # Word, laid out in pages, with nothing fetched and links going nowhere.
     tree_click(app, "draft.docx", double=True)
     doc = "document.querySelector('.tab-body:not([hidden]) .fx-docx-page > div')?.shadowRoot"

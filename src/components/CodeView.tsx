@@ -4,6 +4,7 @@ import { formatNumber, t } from "../i18n";
 import { useProject } from "../shell/project";
 import PluginView from "./PluginView";
 import TextView from "./TextView";
+import { useMargin } from "./CodeMargin";
 import SidePanel from "./SidePanel";
 import { FileRow, PanelSection } from "./PanelSection";
 
@@ -105,6 +106,9 @@ export default function CodeView({ entry, indexVersion, focusLine, focusNonce, f
     return m;
   }, [links]);
 
+  // The data each line reads, writes or sets, in the margin.
+  const margin = useMargin(links);
+
   const pick = (u: FileUse) => {
     if (u.dataset && u.exists && u.path) onOpenDataset(u.path);
     else setLine(u.line);
@@ -132,7 +136,7 @@ export default function CodeView({ entry, indexVersion, focusLine, focusNonce, f
               marks={marks}
               find={find}
               onOpenFile={(p, l) => openFile(p, { line: l })}
-              fallback={<TextView entry={entry} marks={marks} focusLine={line} find={find} />}
+              fallback={<TextView entry={entry} marks={marks} focusLine={line} find={find} margin={margin} />}
             />
           ) : (
             <div className="message">{t("files.loading")}</div>

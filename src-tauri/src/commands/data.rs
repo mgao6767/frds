@@ -39,6 +39,20 @@ pub(crate) async fn column_stats(state: AppState<'_>, path: PathBuf) -> Result<O
     .await
 }
 
+/// Statistics of a file's columns for the margin of a script: kept ones, or worked out when asked.
+#[tauri::command]
+pub(crate) async fn glance_stats(state: AppState<'_>, path: PathBuf, work_out: bool) -> Result<Option<Vec<ColumnStats>>> {
+    let s = state.inner().clone();
+    blocking(move || {
+        // Never downloads a file kept only in the cloud, unless the person agreed for it.
+        if work_out {
+            s.gate(&path, s.agreed(&path))?;
+        }
+        s.engine.glance_stats(&path, work_out)
+    })
+    .await
+}
+
 #[tauri::command]
 pub(crate) async fn value_counts(state: AppState<'_>, path: PathBuf, column: String, kept_only: Option<bool>) -> Result<Option<stats::Counts>> {
     let s = state.inner().clone();
