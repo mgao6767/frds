@@ -300,6 +300,7 @@ pub fn run() {
             script_links,
             project_graph,
             replication_manifest,
+            index_bulk_folder,
             column_lineage,
             column_names,
             definitions,

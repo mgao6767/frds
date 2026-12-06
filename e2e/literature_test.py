@@ -211,6 +211,8 @@ def main(exe, scratch):
     ready = "/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')"
     try:
         app.wait(ready, 60)
+        # The counts come as soon as scripts are linked, which can be before the side bar is drawn.
+        app.wait("[...document.querySelectorAll('.tree-row .tree-name')].some(n => n.textContent === 'papers')", 30)
         items = right_click(app, "papers")
         c("without a licence, a folder is not offered as literature", not any("literature" in i for i in items))
         app.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")

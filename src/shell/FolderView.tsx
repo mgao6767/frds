@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Entry, errorMessage, formatBytes, formatDate, listDir } from "../api";
+import { Entry, errorMessage, formatBytes, formatDate, indexBulkFolder, listDir } from "../api";
 import { formatNumber, t } from "../i18n";
 import { FileIcon } from "../icons";
 import { useContextMenu } from "./ContextMenu";
@@ -73,8 +73,19 @@ export default function FolderView({ path, diskVersion }: { path: string; diskVe
   const files = entries.filter((e) => e.kind !== "dir");
   const cloud = entries.filter((e) => e.cloud).length;
 
+  // In a bulk folder (thousands of texts): their contents are indexed only when asked.
+  const key = (p: string) => p.replace(/\\/g, "/").toLowerCase();
+  const bulk = ctx.bulk.find((b) => key(path) === key(b.path) || key(path).startsWith(key(b.path) + "/"));
   return (
     <div className="folder-view">
+      {bulk && (
+        <div className="banner bulk-banner">
+          <span>{bulk.indexed ? t("files.bulk.indexed", formatNumber(bulk.files), bulk.ext) : t("files.bulk.names", formatNumber(bulk.files), bulk.ext)}</span>
+          <button className="link" onClick={() => void indexBulkFolder(bulk.path, !bulk.indexed)}>
+            {bulk.indexed ? t("files.bulk.stop") : t("files.bulk.index")}
+          </button>
+        </div>
+      )}
       <div className="folder-bar">
         <input className="search" placeholder={t("files.folder.filter")} value={filter} onChange={(e) => setFilter(e.target.value)} />
         <span className="muted">

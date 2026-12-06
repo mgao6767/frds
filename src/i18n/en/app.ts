@@ -18,6 +18,10 @@ export const app = {
   "app.showLineage": "Show lineage",
   "app.pathCopied": "Path copied.",
   "app.rescanning": "Looking for changes in every folder…",
+  "app.bulk.found": (folder: string, files: number, ext: string) =>
+    `${folder} holds ${files.toLocaleString("en")} .${ext} files: they are listed by name, and their contents are not read, so indexing stays quick.`,
+  "app.bulk.index": "Index their contents",
+  "app.bulk.indexing": (folder: string) => `Reading the files in ${folder}, on every core…`,
   "app.starting": "Starting…",
   "app.dismiss": "Dismiss",
 

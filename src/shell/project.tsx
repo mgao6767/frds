@@ -1,7 +1,7 @@
 // What every view needs to know about the open project.
 
 import { createContext, useContext } from "react";
-import { displayPath, Project, Settings } from "../api";
+import { BulkFolder, displayPath, Project, Settings } from "../api";
 import type { TabKind } from "./navigation";
 
 export interface OpenOptions {
@@ -20,6 +20,8 @@ export interface ProjectContext {
   scope: string;
   /** Bumped whenever the index changes. */
   indexVersion: number;
+  /** Bulk folders in the project (see `BulkFolder`). */
+  bulk: BulkFolder[];
   /** Bumped whenever notes or tags change. */
   notesVersion: number;
   bumpNotes: () => void;

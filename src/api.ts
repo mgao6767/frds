@@ -60,7 +60,21 @@ export interface Summary {
   links: number;
   cloud: number;
   unavailable: string[];
+  /** Folders of thousands of texts, listed by name unless asked for their contents. */
+  bulk: BulkFolder[];
 }
+
+export interface BulkFolder {
+  path: string;
+  /** The kind of file, by extension. */
+  ext: string;
+  files: number;
+  /** Their contents are read, as asked. */
+  indexed: boolean;
+}
+
+/** Read a bulk folder's files' contents too, or stop. */
+export const indexBulkFolder = (path: string, contents: boolean) => invoke<void>("index_bulk_folder", { path, contents });
 
 export const listProjects = () => invoke<Project[]>("list_projects");
 export const createProject = (name: string) => invoke<Project>("create_project", { name });

@@ -1678,3 +1678,6 @@ button.primary.small {
 .manifest-prose h1 { font-size: 1.4em; }
 .manifest-prose h2 { font-size: 1.15em; border-bottom: 1px solid var(--border); padding-bottom: 4px; margin-top: 24px; }
 .lineage-side .manifest-open, .manifest-open { margin-top: 6px; }
+
+/* A bulk folder's note (FolderView). */
+.bulk-banner { display: flex; gap: 12px; align-items: baseline; padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--bg-alt); font-size: 12px; }

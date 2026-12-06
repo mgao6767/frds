@@ -96,3 +96,23 @@ pub(crate) async fn replication_manifest(state: AppState<'_>, plugins: tauri::St
     })
     .await
 }
+
+/// Read the contents of a bulk folder's files too, or stop: its files are read again, on
+/// every core, by the scan this starts.
+#[tauri::command]
+pub(crate) async fn index_bulk_folder(state: AppState<'_>, path: String, contents: bool) -> Result<()> {
+    let s = state.inner().clone();
+    blocking(move || {
+        let mut settings = s.settings.get();
+        let key = crate::store::path_key_of(&path);
+        settings.bulk_indexed.retain(|b| crate::store::path_key_of(b) != key);
+        if contents {
+            settings.bulk_indexed.push(path.clone());
+        }
+        s.settings.set(settings)?;
+        s.index.forget_under(std::path::Path::new(&path))?;
+        s.indexer.rescan();
+        Ok(())
+    })
+    .await
+}

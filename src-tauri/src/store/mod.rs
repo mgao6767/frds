@@ -34,7 +34,8 @@ use crate::settings::Settings;
 /// 10: a paper's title passes over typesetting stamps and garbled cover pages, and its year is the one it
 /// was published (`papers::read`).
 /// 11: the words of Word documents are searchable (`docx::text`).
-const VERSION: i64 = 11;
+/// 12: bulk folders (`BULK_FILES`) are listed by name, their contents read when asked.
+const VERSION: i64 = 12;
 
 const SCHEMA: &str = "
 PRAGMA journal_mode = WAL;
@@ -44,6 +45,13 @@ CREATE TABLE IF NOT EXISTS folders (
     path TEXT NOT NULL UNIQUE,
     available INTEGER NOT NULL DEFAULT 1,
     scanned INTEGER
+);
+CREATE TABLE IF NOT EXISTS bulk (
+    folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    ext TEXT NOT NULL,
+    files INTEGER NOT NULL,
+    indexed INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS files (
     id INTEGER PRIMARY KEY,
@@ -122,7 +130,8 @@ pub struct Summary {
     pub links: u64,
     pub cloud: u64,
     /// Folders that could not be read last time, e.g. an unplugged drive.
-    pub unavailable: Vec<String>,
+    pub unavailable: Vec<String>,    /// Folders of thousands of texts, listed by name unless asked for their contents.
+    pub bulk: Vec<BulkFolder>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -262,6 +271,65 @@ fn walk(root: &Path, settings: &Settings, nested: &[PathBuf]) -> Vec<Found> {
         .collect()
 }
 
+/// A folder holding this many files of one kind, and little else, is a bulk folder (a
+/// corpus of announcements, one text per filing): its files are listed by name, and
+/// their contents read only when asked (`Settings::bulk_indexed`).
+pub const BULK_FILES: usize = 2000;
+
+/// A bulk folder found in a scan.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkFolder {
+    pub path: String,
+    /// The kind of file, by extension.
+    pub ext: String,
+    pub files: u64,
+    /// Their contents are read, as asked.
+    pub indexed: bool,
+}
+
+/// Whether a file's contents are what a bulk folder is made of: texts, papers, documents.
+fn bulky(f: &Found) -> bool {
+    matches!(f.kind, Kind::Text | Kind::Paper) || (f.kind == Kind::Other && crate::docx::is_word(&f.path))
+}
+
+fn ext_of(p: &Path) -> String {
+    p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase()
+}
+
+/// The bulk folders under `root`: for each kind of file, the deepest folders holding at
+/// least `BULK_FILES` of them that are nine in ten of all their files.
+fn bulk_folders(root: &Path, found: &[Found]) -> Vec<(PathBuf, String, usize)> {
+    let mut all: HashMap<&Path, usize> = HashMap::new();
+    let mut kind: HashMap<(&Path, String), usize> = HashMap::new();
+    for f in found {
+        let ext = bulky(f).then(|| ext_of(&f.path));
+        for dir in f.path.ancestors().skip(1).take_while(|d| d.starts_with(root)) {
+            *all.entry(dir).or_default() += 1;
+            if let Some(e) = &ext {
+                *kind.entry((dir, e.clone())).or_default() += 1;
+            }
+        }
+    }
+    let candidates: Vec<(&Path, &String, usize)> = kind
+        .iter()
+        .filter(|((d, _), n)| **n >= BULK_FILES && **n * 10 >= all[d] * 9)
+        .map(|((d, e), n)| (*d, e, *n))
+        .collect();
+    let mut out: Vec<(PathBuf, String, usize)> = candidates
+        .iter()
+        .filter(|(d, e, _)| !candidates.iter().any(|(d2, e2, _)| e2 == e && d2 != d && d2.starts_with(d)))
+        .map(|(d, e, n)| (d.to_path_buf(), (*e).clone(), *n))
+        .collect();
+    out.sort();
+    out
+}
+
+/// A path as the index compares paths (`graph::path_key`).
+pub fn path_key_of(p: &str) -> String {
+    graph::path_key(Path::new(p))
+}
+
 /// What was read from one file.
 #[derive(Default)]
 struct Content {
@@ -277,7 +345,8 @@ struct Content {
     error: Option<String>,
 }
 
-fn read_content(f: &Found, settings: &Settings, machine: Option<&links::Machine>, duck: &duckdb::Connection) -> Content {
+/// `duck` reads datasets; without it (files read on many threads, never datasets) they are listed by name.
+fn read_content(f: &Found, settings: &Settings, machine: Option<&links::Machine>, duck: Option<&duckdb::Connection>) -> Content {
     let mut c = Content::default();
     // Never read a cloud-only file while indexing: that would download it.
     if f.cloud {
@@ -291,9 +360,9 @@ fn read_content(f: &Found, settings: &Settings, machine: Option<&links::Machine>
         // Listed by name only: their variables cannot be read without
         // reading the whole file.
         Kind::Data if meta::reads_whole(&f.path) && f.size >= settings.large_file_mb.saturating_mul(1 << 20) => {}
-        Kind::Data => {
+        Kind::Data if duck.is_some() => {
             // Headers only; they are small even for large files.
-            let r = meta::read(&f.path, duck).map_err(|e| e.to_string());
+            let r = meta::read(&f.path, duck.unwrap()).map_err(|e| e.to_string());
             if let Ok(m) = &r {
                 c.vars_text = m
                     .variables
@@ -495,7 +564,6 @@ impl Index {
         let datasets = scripts + changed[scripts..].iter().take_while(|f| f.kind == Kind::Data).count();
         let total = changed.len() as u64;
         progress(0, total);
-        let duck = crate::engine::offline_connection()?;
         let machine = settings.resolve_with_computer.then(links::Machine::current);
         let anything = !changed.is_empty() || result.removed > 0;
         // What scripts read and write depends on one another (a master do-file's globals, a
@@ -511,17 +579,63 @@ impl Index {
             }
             Ok(())
         };
-        for (i, f) in changed.iter().enumerate() {
-            step(i, self)?;
-            let content = read_content(f, settings, machine.as_ref(), &duck);
-            if content.error.is_some() {
-                result.failed += 1;
+        // Scripts, then dataset headers (each thread with its own DuckDB connection), read on
+        // every core and stored a batch at a time; links are worked out between the two.
+        use rayon::prelude::*;
+        let mut done = 0usize;
+        for (phase, range) in [(0, 0..scripts), (1, scripts..datasets)] {
+            if phase == 1 {
+                step(scripts, self)?;
             }
-            self.store(folder_id, root, f, content, &note_of(&f.path.to_string_lossy()))?;
-            result.updated += 1;
-            progress(i as u64 + 1, total);
+            for chunk in changed[range].chunks(256) {
+                let items: Vec<(&Found, Content)> = chunk
+                    .par_iter()
+                    .map_init(
+                        || if phase == 1 { crate::engine::offline_connection().ok() } else { None },
+                        |duck, f| (*f, read_content(f, settings, machine.as_ref(), duck.as_ref())),
+                    )
+                    .collect();
+                result.failed += items.iter().filter(|(_, c)| c.error.is_some()).count() as u64;
+                self.store_all(folder_id, root, items, note_of)?;
+                done += chunk.len();
+                result.updated += chunk.len() as u64;
+                progress(done as u64, total);
+            }
         }
-        step(changed.len(), self)?;
+        if datasets > scripts {
+            step(datasets, self)?;
+        }
+
+        // Bulk folders: their files listed by name, unless asked for their contents too.
+        let bulk = bulk_folders(root, &found);
+        let asked = |d: &Path| settings.bulk_indexed.iter().any(|b| graph::path_key(Path::new(b)) == graph::path_key(d));
+        let skipped: Vec<(&PathBuf, &String)> = bulk.iter().filter(|(d, _, _)| !asked(d)).map(|(d, e, _)| (d, e)).collect();
+        let skip = |f: &Found| bulky(f) && skipped.iter().any(|(d, e)| f.path.starts_with(d) && ext_of(&f.path) == **e);
+        {
+            let mut db = self.db.lock().unwrap();
+            let tx = db.transaction()?;
+            tx.execute("DELETE FROM bulk WHERE folder_id = ?1", [folder_id])?;
+            for (d, e, n) in &bulk {
+                tx.execute(
+                    "INSERT INTO bulk (folder_id, path, ext, files, indexed) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![folder_id, d.to_string_lossy(), e, *n as u64, asked(d)],
+                )?;
+            }
+            tx.commit()?;
+        }
+
+        // The rest (texts, papers, documents), read on every core and stored a batch at a time.
+        for chunk in changed[datasets..].chunks(256) {
+            let items: Vec<(&Found, Content)> = chunk
+                .par_iter()
+                .map(|f| (*f, if skip(f) { Content::default() } else { read_content(f, settings, machine.as_ref(), None) }))
+                .collect();
+            result.failed += items.iter().filter(|(_, c)| c.error.is_some()).count() as u64;
+            self.store_all(folder_id, root, items, note_of)?;
+            done += chunk.len();
+            result.updated += chunk.len() as u64;
+            progress(done as u64, total);
+        }
         self.db.lock().unwrap().execute(
             "UPDATE folders SET available = 1, scanned = strftime('%s','now') WHERE id = ?1",
             [folder_id],
@@ -561,11 +675,20 @@ impl Index {
         Ok(())
     }
 
-    fn store(&self, folder_id: i64, root: &Path, f: &Found, c: Content, note: &str) -> Result<()> {
-        let path = f.path.to_string_lossy();
-        let ext = f.path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    /// Many files in one transaction: a folder of texts is stored as fast as it is read.
+    fn store_all(&self, folder_id: i64, root: &Path, items: Vec<(&Found, Content)>, note_of: &dyn Fn(&str) -> String) -> Result<()> {
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
+        for (f, c) in items {
+            Self::store_in(&tx, folder_id, root, f, c, &note_of(&f.path.to_string_lossy()))?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn store_in(tx: &rusqlite::Transaction, folder_id: i64, root: &Path, f: &Found, c: Content, note: &str) -> Result<()> {
+        let path = f.path.to_string_lossy();
+        let ext = f.path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
         let old: Option<i64> = tx.query_row("SELECT id FROM files WHERE path = ?1", [&path], |r| r.get(0)).optional()?;
         if let Some(id) = old {
             tx.execute("DELETE FROM docs WHERE rowid = ?1", [id])?;
@@ -611,6 +734,17 @@ impl Index {
             "INSERT INTO docs (rowid, name, vars, body, note, parts, comments) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![id, words_of(&rel), c.vars_text, c.body, note, parts, c.comments],
         )?;
+        Ok(())
+    }
+
+    /// Forget the files under `dir`, so the next scan reads them again (a bulk folder whose
+    /// contents are now asked for, or no longer).
+    pub fn forget_under(&self, dir: &Path) -> Result<()> {
+        let key = format!("{}%", dir.to_string_lossy());
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        tx.execute("DELETE FROM docs WHERE rowid IN (SELECT id FROM files WHERE path LIKE ?1)", [&key])?;
+        tx.execute("DELETE FROM files WHERE path LIKE ?1", [&key])?;
         tx.commit()?;
         Ok(())
     }
@@ -648,9 +782,14 @@ impl Index {
             links: count(format!("SELECT count(*) FROM refs r JOIN files f ON f.id = r.file_id WHERE f.folder_id IN {ids}"))?,
             cloud: count(format!("SELECT count(*) FROM files WHERE folder_id IN {ids} AND cloud = 1"))?,
             unavailable: Vec::new(),
+            bulk: Vec::new(),
         };
         let mut stmt = db.prepare(&format!("SELECT path FROM folders WHERE id IN {ids} AND available = 0"))?;
         s.unavailable = stmt.query_map([], |r| r.get(0))?.collect::<std::result::Result<_, _>>()?;
+        let mut stmt = db.prepare(&format!("SELECT path, ext, files, indexed FROM bulk WHERE folder_id IN {ids} ORDER BY path"))?;
+        s.bulk = stmt
+            .query_map([], |r| Ok(BulkFolder { path: r.get(0)?, ext: r.get(1)?, files: r.get(2)?, indexed: r.get(3)? }))?
+            .collect::<std::result::Result<_, _>>()?;
         Ok(s)
     }
 
@@ -799,6 +938,35 @@ pub(crate) mod tests {
         assert_eq!(s.links, 1);
         let (m, err) = index.dataset(&dir.path().join("raw").join("broken.dta")).unwrap().unwrap();
         assert!(m.variables.is_empty() && err.unwrap().contains("Stata"));
+    }
+
+    /// A folder of thousands of texts is listed by name, not read, unless asked; then read.
+    #[test]
+    fn bulk_folders_are_listed_by_name_until_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        for i in 0..BULK_FILES {
+            write(r, &format!("corpus/firm{}/{i:05}.txt", i % 7), b"announcement of drilling results");
+        }
+        write(r, "notes/plan.txt", b"remember the drilling programme");
+        let index = Index::in_memory();
+        let scope = index.scope(&[r.to_string_lossy().into_owned()]).unwrap();
+        let folder = (scope.folders[0].0, scope.folders[0].1.as_path());
+        let none = |_: &str| Vec::<String>::new();
+        let names = |q: &str| index.search(&scope, q, &none, true, 50).unwrap().into_iter().map(|h| h.name).collect::<Vec<_>>();
+        index.scan(folder, &Settings::default(), &|_| String::new(), |_, _| {}).unwrap();
+        let s = index.summary(&scope).unwrap();
+        assert_eq!(s.bulk.len(), 1, "{:?}", s.bulk);
+        assert!(s.bulk[0].path.ends_with("corpus") && s.bulk[0].ext == "txt" && s.bulk[0].files == BULK_FILES as u64 && !s.bulk[0].indexed);
+        assert_eq!(s.texts, BULK_FILES as u64 + 1, "listed");
+        assert_eq!(names("drilling"), ["plan.txt"], "only the note's words, not the corpus's");
+        assert_eq!(names("00042"), ["00042.txt"], "found by name");
+        // Asked for: read again, all of them.
+        let asked = Settings { bulk_indexed: vec![s.bulk[0].path.clone()], ..Settings::default() };
+        index.forget_under(Path::new(&s.bulk[0].path)).unwrap();
+        index.scan(folder, &asked, &|_| String::new(), |_, _| {}).unwrap();
+        assert!(index.summary(&scope).unwrap().bulk[0].indexed);
+        assert!(index.search(&scope, "drilling", &none, true, 5000).unwrap().len() > BULK_FILES, "the corpus's words too");
     }
 
     /// A project with many text files (announcements, say) has its scripts read and linked

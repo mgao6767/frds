@@ -777,4 +777,27 @@ mod real {
             std::process::exit(0);
         });
     }
+
+    /// The whole scan of a real project, read only: `FRDS_SCAN_REAL=<project>`; how long,
+    /// and the bulk folders it found.
+    #[test]
+    #[ignore]
+    fn scan_of_a_real_project() {
+        let Ok(root) = std::env::var("FRDS_SCAN_REAL") else { return };
+        let root = PathBuf::from(root);
+        let index = super::super::Index::in_memory();
+        let scope = index.scope(&[root.to_string_lossy().into_owned()]).unwrap();
+        let t = std::time::Instant::now();
+        let folder = (scope.folders[0].0, scope.folders[0].1.as_path());
+        let mut when = Vec::new();
+        let r = index
+            .scan_with(folder, &crate::settings::Settings::default(), &|_| String::new(), |_, _| {}, &mut || when.push(t.elapsed().as_secs_f64()))
+            .unwrap();
+        println!("scan: {:.1}s, told at {when:?}, {r:?}", t.elapsed().as_secs_f64());
+        let s = index.summary(&scope).unwrap();
+        println!("summary: {} files, {} scripts, {} datasets, {} texts", s.files, s.scripts, s.datasets, s.texts);
+        for b in &s.bulk {
+            println!("bulk: {} .{} files in {}", b.files, b.ext, b.path);
+        }
+    }
 }

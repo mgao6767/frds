@@ -285,6 +285,19 @@ export default function App() {
   const folders = useMemo(() => project?.folders ?? [], [project]);
   const show = useMemo(() => makeShow(folders), [folders]);
 
+  // A bulk folder found: said once, with the offer to read its files' contents too.
+  const toldBulk = useRef(new Set<string>());
+  useEffect(() => {
+    for (const b of summary?.bulk ?? []) {
+      if (b.indexed || toldBulk.current.has(b.path)) continue;
+      toldBulk.current.add(b.path);
+      notify(t("app.bulk.found", show(b.path), b.files, b.ext), {
+        label: t("app.bulk.index"),
+        run: () => void api.indexBulkFolder(b.path, true).then(() => notify(t("app.bulk.indexing", show(b.path)))),
+      });
+    }
+  }, [summary, show, notify]);
+
   useEffect(() => {
     const a = api.onIndexProgress(setProgress);
     // Lineage and the counts are ready before the texts and papers are read.
@@ -562,6 +575,7 @@ export default function App() {
             folders,
             scope: folders.join("|"),
             indexVersion,
+            bulk: summary?.bulk ?? [],
             notesVersion,
             bumpNotes: () => setNotesVersion((v) => v + 1),
             settings,
@@ -573,7 +587,7 @@ export default function App() {
             notify,
           }
         : null,
-    [project, settings, folders, indexVersion, notesVersion, show, openFile, openFolder, openSearch, openPage, notify],
+    [project, settings, folders, indexVersion, summary, notesVersion, show, openFile, openFolder, openSearch, openPage, notify],
   );
 
   if (!settings || starting) return <div className="message">{error ?? t("app.starting")}</div>;

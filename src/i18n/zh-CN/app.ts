@@ -18,6 +18,9 @@ export const app: Translation<typeof en> = {
   "app.showLineage": "查看数据血缘",
   "app.pathCopied": "已复制路径。",
   "app.rescanning": "正在检查所有文件夹中的更改…",
+  "app.bulk.found": (folder, files, ext) => `${folder} 中有 ${files.toLocaleString("zh-CN")} 个 .${ext} 文件：只按名称列出，不读取其内容，以便索引保持快速。`,
+  "app.bulk.index": "索引其内容",
+  "app.bulk.indexing": (folder) => `正在用所有处理器核心读取 ${folder} 中的文件…`,
   "app.starting": "正在启动…",
   "app.dismiss": "关闭",
 

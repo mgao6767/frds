@@ -96,6 +96,8 @@ pub struct Settings {
     pub max_index_mb: u32,
     /// Folder names to skip, e.g. "node_modules".
     pub skip_folders: Vec<String>,
+    /// Bulk folders whose files' contents are read all the same (see `store::BULK_FILES`).
+    pub bulk_indexed: Vec<String>,
     /// Work out paths that depend on this computer: its user name, host
     /// name, home folder and environment variables. Scripts are only read.
     pub resolve_with_computer: bool,
@@ -135,6 +137,7 @@ impl Default for Settings {
             skip_folders: ["node_modules", "__pycache__", "venv", ".venv", "site-packages", ".git", ".ipynb_checkpoints"]
                 .map(String::from)
                 .to_vec(),
+            bulk_indexed: Vec::new(),
             resolve_with_computer: false,
             cloud_files: CloudFiles::Ask,
             large_file_mb: 1024,
