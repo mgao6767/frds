@@ -11,3 +11,15 @@ notes = [
 
 [range]
 min = 0
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Placebos/ZZ1_currat_pchcurrat.do"
+verdict = "formula"
+note = "Where current assets are missing takes cash, receivables and inventory, and where current liabilities are missing takes accounts payable."
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (ca_cl)"
+verdict = "formula"
+note = "Falls back on sums of parts where the totals are missing; only where current liabilities are positive."

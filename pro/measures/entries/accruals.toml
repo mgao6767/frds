@@ -71,3 +71,9 @@ authors = "Sloan"
 year = 1996
 title = "Do Stock Prices Fully Reflect Information in Accruals and Cash Flows about Future Earnings?"
 journal = "The Accounting Review"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/Accruals.do"
+verdict = "formula"
+note = "Takes missing taxes payable as zero: the variant here. That code's data first takes as zero, where missing: current assets, cash, current liabilities and depreciation."

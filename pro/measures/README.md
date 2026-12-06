@@ -1,8 +1,9 @@
 # The book of measures
 
 The entries of frds Pro's Measures (`frds.pro.measures`): one file a measure
-in `entries/`, the tables they are built from in `tables.toml`, and the
-record of the entries whose code was run on real data in `verified.json`.
+in `entries/`, the tables they are built from and the published code they
+are read against in `tables.toml`, and the record of the entries whose code
+was run on real data in `verified.json`.
 The plugin (`../plugins/measures`) is built with these files inside it, so a
 newer plugin brings a newer book without a new frds.
 
@@ -42,6 +43,12 @@ doi = "10.1162/00335530360535162"
 min = 0
 max = 1
 note = "when common equity is positive"
+
+[[against]]                     # published code the definition was held against, line by line
+code = "openap"                 # a [[code]] of tables.toml
+file = "Signals/LegacyStataCode/Predictors/BookLeverage.do"
+verdict = "formula"             # same, formula or differs
+note = "Drops financial firms." # how it differs: needed unless the verdict is same
 ```
 
 A formula names the table's fields (in lower case) and earlier steps, with
@@ -72,6 +79,29 @@ value compares. A measure that needs one, or a loop, or a regression, is a
 built in `how`, and its code in each language under `[code]`, with
 `{field}` where a column is named (and `{data}` for the SAS dataset,
 `{source}` for the SQL table). See `entries/momentum.toml`.
+
+## Reading against published code
+
+An entry's definition is held against code a scholar has published, where
+there is some: a code base that goes with a paper (Chen and Zimmermann's
+Open Source Asset Pricing, Jensen, Kelly and Pedersen's replication of the
+factor literature, Coles, Daniel and Naveen's delta and vega program) or a
+journal's replication package. Each is a `[[code]]` in `tables.toml`, with
+the commit or the date of the copy read. An entry's `[[against]]` names the
+file and says one of three things:
+
+| | |
+|---|---|
+| `same` | That code builds the measure as the entry's standard formula does: the same terms, the same lags, the same treatment of missing values. |
+| `formula` | The formula is the same. What differs is what the code does with missing data (many take a missing item as zero) or which records it keeps, and the note says which. |
+| `differs` | The formula differs, and the note says how. Often the other code's way is a variant of the entry. |
+
+Read the code itself, at the version named, and compare the denominator, the
+lag and the handling of missing values before writing a verdict. Write the
+entry's code from its formula; do not copy the published code into an entry
+or a harness (Open Source Asset Pricing is under the GPL, and several of the
+others state no licence). An entry with no `[[against]]` says on its page
+that no published code was found.
 
 ## Checking
 
@@ -111,14 +141,36 @@ records in one fiscal year, sales of zero, a firm's code with leading zeros,
 a month missing, a return missing. A made-up measure looks two years back,
 which no entry does yet.
 
+A panel of executives named as ExecuComp's annual compensation is, too: a
+firm and year with no pay at all, one with fewer than five executives, one
+with two chief executives and one with none, pay tied at the fifth place.
+
 Run both after changing a generator or a recipe.
+
+## Option delta and vega
+
+ExecuComp's outstanding awards have not the four inputs these need. For the
+run on real data, `verify/awards.mjs` and `verify/awards_inputs.py` build
+them as Coles, Daniel and Naveen's program does: volatility from 60 months
+of CRSP returns, dividend yield from Compustat, and Treasury yields
+downloaded from FRED. Then:
+
+```
+python pro/measures/verify/values_delta_vega.py <scratch folder> <deltavega2023_for_posting.xlsx>
+```
+
+holds the results against the values those authors post
+(https://sites.temple.edu/lnaveen/data/). The values cannot be equal, for
+the reasons the script gives, so the test is of closeness, with its bounds
+fixed in the script: a rank correlation of at least 0.95 and a median
+difference of at most 10%. It prints whether each holds.
 
 Stata is not run by either: its code comes from the same formula as the
 others, and a recipe's Stata is written by hand.
 
 What the record means: the languages give the same values on real data. It
-does not mean the values match a published table. That check is still to do
-for each entry.
+does not mean the values match a published table. Only option delta and
+vega have been held against published values.
 
 Not covered by either harness:
 
@@ -133,3 +185,4 @@ Not covered by either harness:
 - Statistics computed from licensed data. `range` is for the bounds a
   definition leads one to expect (a share of assets is between 0 and 1).
 - Code adapted from a project whose licence does not allow it.
+- A verdict on published code that was not opened and read.

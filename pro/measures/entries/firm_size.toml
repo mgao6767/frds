@@ -20,3 +20,9 @@ formula = "log(sale)"
 id = "mve"
 name = "Log of market equity"
 formula = "log(prcc_f * csho)"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/Size.do"
+verdict = "differs"
+note = "The logarithm of market equity from CRSP, which is nearest the last variant here; the standard here is the logarithm of total assets."

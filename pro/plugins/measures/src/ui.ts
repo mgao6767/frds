@@ -252,6 +252,27 @@ export function entryView(o: EntryView): HTMLElement {
         entry.origin ? h("div", { class: "ms-muted" }, w.origin(entry.origin)) : null,
       );
 
+    // Read against code a scholar has published: another thing than having been run.
+    const held = entry.against.filter((a) => o.book.published.has(a.code));
+    if (!held.length) parts.push(h("h3", null, w.against), h("div", { class: "ms-muted ms-nocode" }, w.noCode));
+    else
+      parts.push(
+        h("h3", null, w.against),
+        h("div", { class: "ms-muted" }, w.againstWhat),
+        held.map((a) => {
+          const p = o.book.published.get(a.code)!;
+          return h(
+            "div",
+            { class: `ms-against ${a.verdict}` },
+            h("span", { class: "ms-verdict" }, a.verdict === "same" ? w.same : a.verdict === "formula" ? w.sameFormula : w.differs),
+            ` ${p.by} (${p.year}). ${p.title}.${p.journal ? ` ${p.journal}.` : ""} `,
+            h("span", { class: "ms-doi" }, a.file),
+            a.note ? h("div", { class: "ms-muted" }, a.note) : null,
+          );
+        }),
+        entry.values ? h("div", { class: "ms-against same ms-values" }, h("span", { class: "ms-verdict" }, w.valuesHeld), ` ${entry.values}`) : null,
+      );
+
     root.replaceChildren(...(parts.flat().filter((p) => p !== null && p !== undefined && p !== false) as (Node | string)[]));
   };
   draw();

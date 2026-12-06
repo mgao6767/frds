@@ -1,0 +1,23 @@
+id = "depreciation_rate"
+name = "Depreciation rate"
+area = "Assets"
+table = "compustat.funda"
+summary = "Depreciation and amortization as a share of net property, plant and equipment."
+aliases = ["depr", "dp_ppent"]
+formula = "dp / ppent"
+
+[range]
+min = 0
+
+[[source]]
+authors = "Holthausen and Larcker"
+year = 1992
+title = "The prediction of stock returns using financial statement information"
+journal = "Journal of Accounting and Economics"
+doi = "10.1016/0165-4101(92)90025-w"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Placebos/depr.do"
+verdict = "formula"
+note = "That code's data first takes as zero, where missing: depreciation."

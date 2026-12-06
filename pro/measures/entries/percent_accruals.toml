@@ -1,0 +1,30 @@
+id = "percent_accruals"
+name = "Percent accruals"
+area = "Earnings quality"
+table = "compustat.funda"
+summary = "Income before extraordinary items less operating cash flow, over the absolute value of that income: accruals as a share of earnings, not of assets."
+aliases = ["pctacc", "oaccruals_ni", "pct_accruals"]
+formula = "(ib - oancf) / abs(ib)"
+notes = [
+  "Missing where income is exactly zero, and where operating cash flow is missing (before 1988 for most firms).",
+  "The code read against divides by 0.01 where income is zero, and falls back on balance sheet accruals where operating cash flow is missing.",
+]
+
+[[source]]
+authors = "Hafzalla, Lundholm and Van Winkle"
+year = 2011
+title = "Percent Accruals"
+journal = "The Accounting Review"
+doi = "10.2308/accr.00000011"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/PctAcc.do"
+verdict = "formula"
+note = "Divides by 0.01 where income is zero; where operating cash flow is missing, takes accruals from the balance sheet."
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (oacc_x, oaccruals_ni)"
+verdict = "differs"
+note = "Over the absolute value of net income (with extraordinary items), and falls back on balance sheet accruals."

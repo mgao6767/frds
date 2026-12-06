@@ -1,0 +1,34 @@
+id = "nnco_change"
+name = "Change in net non-current operating assets"
+area = "Earnings quality"
+table = "compustat.funda"
+summary = "The year's change in non-current operating assets, net of non-current operating liabilities, as a share of total assets."
+aliases = ["chnncoa", "nncoa_gr1a", "d_nncoa"]
+formula = "nnco - lag(nnco)"
+notes = [
+  "Each year's level is divided by that year's assets before the change is taken.",
+]
+
+[[step]]
+name = "nnco"
+label = "Net non-current operating assets over assets"
+expr = "((at - act - ivao) - (lt - dlc - dltt)) / at"
+
+[[source]]
+authors = "Soliman"
+year = 2008
+title = "The Use of DuPont Analysis by Market Participants"
+journal = "The Accounting Review"
+doi = "10.2308/accr.2008.83.3.823"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/ChNNCOA.do"
+verdict = "formula"
+note = "That code's data first takes as zero, where missing: current assets and long-term investments."
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (nncoa_x, nncoa_gr1a)"
+verdict = "differs"
+note = "The change in the level, over the year's assets; non-current liabilities are total liabilities less current liabilities and long-term debt."

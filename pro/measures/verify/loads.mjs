@@ -11,11 +11,20 @@
 // Stata and SAS files. The data has what the code must get right: a firm
 // with a year missing, a firm with two records in one fiscal year, sales of
 // zero, a firm's code with leading zeros, a month missing, a return missing.
+// And an executive and year panel named as ExecuComp's annual compensation
+// is: a firm and year with no pay at all, one with fewer than five
+// executives, one with two chief executives and one with none, pay tied
+// at the fifth place, a chief executive with no pay or no date. And the
+// options executives hold, a row a grant, named as ExecuComp's outstanding
+// awards are, with the inputs option delta needs: a grant that has expired,
+// one at the money, rows with no options, an input missing, an executive
+// none of whose grants has a value.
 //
 // One measure with a lag from each table is run (sales growth, momentum),
-// and a made-up one that looks two years back, which no entry of the book
-// does yet, in SAS, R, Python and SQL (DuckDB), for every kind of file each
-// reads. Stata is not run.
+// a made-up one that looks two years back, and two of executives: one that
+// sums within a firm and year (pay slice) and one that reckons with a date
+// (CEO tenure); in SAS, R, Python and SQL (DuckDB), for every kind of file
+// each reads. Stata is not run.
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -65,7 +74,41 @@ for s in range(25):
             continue  # a month missing
         rows.append((10000 + s, d, np.nan if (s % 7 == 2 and k == 20) else round(float(rng.normal(0.01, 0.08)), 6)))
 msf = pd.DataFrame(rows, columns=["PERMNO", "DATE", "RET"]).sample(frac=1, random_state=4)
-for name, df in (("funda", funda), ("msf", msf)):
+rows, k = [], 0
+for i in range(30):
+    gvkey = f"{1000 + 7 * i:06d}"
+    for year in range(2015, 2019):
+        size = 3 if i % 8 == 1 else 7  # fewer than five executives
+        for j in range(size):
+            k += 1
+            pay = round(float(rng.uniform(300, 9000)), 3)
+            if i % 9 == 2 and year == 2016:
+                pay = np.nan  # a firm and year with no pay at all
+            if i % 7 == 3 and j in (4, 5):
+                pay = 1234.5  # tied at the fifth place
+            if i % 10 == 4 and j == 0 and year == 2017:
+                pay = np.nan  # a chief executive with no pay
+            ceo = "CEO" if j == 0 or (i % 6 == 5 and j == 1 and year == 2018) else ("CFO" if j == 2 else None)
+            if i % 11 == 6 and year == 2015:
+                ceo = None if ceo == "CEO" else ceo  # no chief executive
+            became = None if (j > 1 or (i % 5 == 0 and year == 2016)) else pd.Timestamp(2009 + (i + j) % 9, 1 + (i % 12), 15)
+            rows.append((gvkey, 50000 + i * 10 + j, year, pay, ceo, became))
+anncomp = pd.DataFrame(rows, columns=["gvkey", "co_per_rol", "year", "tdc1", "ceoann", "becameceo"]).sample(frac=1, random_state=5)
+anncomp["becameceo"] = pd.to_datetime(anncomp["becameceo"])
+rows = []
+for e in range(60):
+    for year in (2018, 2019):
+        end = pd.Timestamp(year, 12, 31)
+        for g in range(1 + e % 4):
+            price = round(float(rng.uniform(5, 120)), 2)
+            strike = price if (e + g) % 9 == 0 else round(float(rng.uniform(3, 150)), 2)  # at the money
+            expiry = end + pd.Timedelta(days=int(rng.integers(-300, 3400)) if (e + g) % 5 == 0 else int(rng.integers(30, 3400)))  # some expired
+            vested = None if (e + g) % 6 == 1 else round(float(rng.uniform(0, 400)), 3)
+            unvested = 0.0 if (e + g) % 4 == 2 else round(float(rng.uniform(0, 300)), 3)
+            sigma = None if e % 13 == 7 else round(float(rng.uniform(0.15, 0.9)), 4)  # an executive with no volatility: no value at all
+            rows.append((70000 + e, year, vested, unvested, strike, expiry, price, end, sigma, round(float(rng.uniform(0, 0.05)), 4), round(float(rng.uniform(0.005, 0.04)), 4)))
+awards = pd.DataFrame(rows, columns=["co_per_rol", "year", "opts_unex_exer", "opts_unex_unexer", "expric", "exdate", "prccf", "fyenddt", "sigma", "divyield", "rf"]).sample(frac=1, random_state=6)
+for name, df in (("funda", funda), ("msf", msf), ("anncomp", anncomp), ("awards", awards)):
     df.to_csv(f"${dir}/{name}.csv", index=False, date_format="%Y-%m-%d")
     df.to_parquet(f"${dir}/{name}.parquet", index=False)
     dates = [c for c in df.columns if str(df[c].dtype).startswith("datetime")]
@@ -80,9 +123,9 @@ if (tools.sas) {
       key: "make",
       program: [
         `libname made "${dir}/sas";`,
-        ...["funda", "msf"].flatMap((n) => [`proc import datafile="${dir}/${n}.csv" out=_in dbms=csv replace; guessingrows=max; run;`, `data made.${n}; set _in; run;`]),
+        ...["funda", "msf", "anncomp", "awards"].flatMap((n) => [`proc import datafile="${dir}/${n}.csv" out=_in dbms=csv replace; guessingrows=max; run;`, `data made.${n}; set _in; run;`]),
         // A firm's code is text with its leading zeros, as in the real file.
-        `data made.funda; set made.funda(rename=(gvkey=_g)); length gvkey $6; gvkey = put(_g, z6.); drop _g; run;`,
+        ...["funda", "anncomp"].map((n) => `data made.${n}; set made.${n}(rename=(gvkey=_g)); length gvkey $6; gvkey = put(_g, z6.); drop _g; run;`),
       ].join("\n"),
     },
   ]);
@@ -99,6 +142,10 @@ const CASES = [
   { id: "sales_growth", file: "funda", columns: ["gvkey", "fyear", "datadate", "indfmt", "datafmt", "popsrc", "consol", "sale"], keys: ["gvkey", "fyear"], dates: [] },
   { id: "sale_two_back", file: "funda", columns: ["gvkey", "fyear", "datadate", "indfmt", "datafmt", "popsrc", "consol", "sale"], keys: ["gvkey", "fyear"], dates: [] },
   { id: "momentum", file: "msf", columns: ["PERMNO", "DATE", "RET"], keys: ["PERMNO", "DATE"], dates: ["DATE"] },
+  { id: "pay_slice", file: "anncomp", columns: ["gvkey", "co_per_rol", "year", "tdc1", "ceoann", "becameceo"], keys: ["co_per_rol", "year"], dates: [] },
+  { id: "ceo_tenure", file: "anncomp", columns: ["gvkey", "co_per_rol", "year", "tdc1", "ceoann", "becameceo"], keys: ["co_per_rol", "year"], dates: [] },
+  { id: "option_delta", file: "awards", columns: ["co_per_rol", "year", "opts_unex_exer", "opts_unex_unexer", "expric", "exdate", "prccf", "fyenddt", "sigma", "divyield", "rf"], keys: ["co_per_rol", "year"], dates: [] },
+  { id: "option_vega", file: "awards", columns: ["co_per_rol", "year", "opts_unex_exer", "opts_unex_unexer", "expric", "exdate", "prccf", "fyenddt", "sigma", "divyield", "rf"], keys: ["co_per_rol", "year"], dates: [] },
 ];
 const runs = [];
 for (const c of CASES) {

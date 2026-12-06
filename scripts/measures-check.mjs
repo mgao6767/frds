@@ -104,6 +104,20 @@ if (import.meta.main) {
       expect("a firm's code is read as text", code("sales_growth", "python", "standard", target(ft, fundaCsv, fit(s.variants[0], ft, fundaCsv))), 'dtype={"gvkey": str}, parse_dates=["datadate"]');
     }
 
+    // A table's dates and codes are told to a file with no types, where the measure uses them.
+    const tenure = entry("ceo_tenure");
+    if (tenure) {
+      const at = b.tables.get(tenure.table);
+      const file = { path: "C:/p/raw/anncomp.csv", name: "anncomp.csv", format: "csv", columns: ["GVKEY", "CO_PER_ROL", "YEAR", "TDC1", "CEOANN", "BECAMECEO"], identities: [{ database: "execucomp", table: "anncomp" }] };
+      expect("a date a recipe reckons with is read as a date", code("ceo_tenure", "python", "standard", target(at, file, fit(tenure.variants[0], at, file))), 'parse_dates=["BECAMECEO"]', 'df["BECAMECEO"].dt.year');
+      const slice = entry("pay_slice");
+      if (slice) expect("a firm's code a recipe groups by is read as text", code("pay_slice", "python", "standard", target(at, file, fit(slice.variants[0], at, file))), '"GVKEY": str', 'groupby(["GVKEY", "YEAR"])["TDC1"]');
+    }
+
+    // What each entry was read against: the best verdict it has.
+    const best = (x) => (x.against.some((a) => a.verdict === "same") ? "same" : x.against.some((a) => a.verdict === "formula") ? "formula" : x.against.length ? "differs" : "none");
+    const count = (v) => b.entries.filter((x) => best(x) === v).length;
+
     // The entries whose run on real data still holds for the code as written now.
     const record = JSON.parse(readFileSync(join(root, "verified.json"), "utf8"));
     const held = b.entries.filter((x) => record[x.id]?.code === stamp(x, b.tables.get(x.table)));
@@ -111,6 +125,7 @@ if (import.meta.main) {
 
     for (const p of problems) console.error(p);
     console.log(`${held.length} of ${b.entries.length} measures' code was run on real data as it is now${stale.length ? ` (not: ${stale.join(", ")})` : ""}`);
+    console.log(`read against published code: ${count("same")} the same, ${count("formula")} the same formula, ${count("differs")} that only differs, ${count("none")} with no code found`);
     console.log(`${b.entries.length} measures, ${b.tables.size} tables, ${problems.length} problems`);
     process.exit(problems.length ? 1 : 0);
   }

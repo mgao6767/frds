@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join, resolve } from "node:path";
 import { stamp, write } from "../../plugins/measures/src/emit.ts";
 import { book } from "../../../scripts/measures-check.mjs";
+import { buildAwards } from "./awards.mjs";
 import { sasBatch, tools as findTools } from "./tools.mjs";
 
 const arg = (name) => {
@@ -37,6 +38,9 @@ const here = import.meta.dirname;
 const FILES = {
   "compustat.funda": { lib: "comp/sasdata/d_na", member: "funda", where: "fyear >= 2005" },
   "crsp.msf": { lib: "crsp/sasdata/a_stock", member: "msf", where: "date >= '01jan2012'd" },
+  "execucomp.anncomp": { lib: "comp/sasdata/execcomp", member: "anncomp", where: "year >= 1992" },
+  // Not a WRDS file as it is: the outstanding awards with the inputs option delta and vega need merged in.
+  "execucomp.awards": { build: buildAwards },
 };
 
 const tools = findTools();
@@ -49,7 +53,7 @@ if (!tools.sas) {
 const sas = (name, program) => [...sasBatch(work, name, [{ key: name, program }]).values()];
 
 /** A table's columns that hold dates. */
-const dates = (t) => [...(t.period === "month" ? [t.time] : []), ...(t.latest ? [t.latest.by] : [])];
+const dates = (t) => [...(t.period === "month" ? [t.time] : []), ...(t.latest ? [t.latest.by] : []), ...t.dates];
 
 const b = book();
 if (b.problems.length) {
@@ -69,7 +73,15 @@ for (const id of new Set(entries.map((e) => e.table))) {
   const cols = [...new Set([t.entity, t.time, ...(t.latest ? [t.latest.by] : []), ...(t.filter?.columns ?? []), ...Object.keys(t.fields)])];
   const csv = `${work}/${t.frame}.csv`;
   const list = `${work}/${t.frame}.columns`;
-  if (!existsSync(csv) || !existsSync(list) || readFileSync(list, "utf8") !== cols.join(" ")) {
+  if (f.build) {
+    if (!existsSync(csv) || !existsSync(`${work}/${t.frame}.sas7bdat`)) {
+      process.stdout.write(`building ${t.name} with its inputs... `);
+      f.build(data, work);
+      const errors = sas(`import_${t.frame}`, [`libname ext "${work}";`, `proc import datafile="${csv}" out=ext.${t.frame} dbms=csv replace; guessingrows=max; run;`].join("\n"));
+      if (errors.length) throw new Error(`SAS could not read ${csv}: ${errors[0]}`);
+      console.log("done");
+    }
+  } else if (!existsSync(csv) || !existsSync(list) || readFileSync(list, "utf8") !== cols.join(" ")) {
     process.stdout.write(`copying ${cols.length} columns of ${t.name}... `);
     const errors = sas(`extract_${t.frame}`, [
       `libname src "${data.replace(/\\/g, "/")}/${f.lib}" access=readonly;`,
@@ -85,7 +97,7 @@ for (const id of new Set(entries.map((e) => e.table))) {
   }
   const header = readFileSync(csv, "utf8").slice(0, 20000).split(/\r?\n/)[0].split(",");
   const names = Object.fromEntries(header.map((h) => [h.toLowerCase(), h]));
-  const textCols = [...(t.entityText ? [t.entity] : []), ...(t.filter?.columns ?? [])].map((c) => names[c]);
+  const textCols = [...(t.entityText ? [t.entity] : []), ...(t.filter?.columns ?? []), ...t.texts].map((c) => names[c]);
   tables.set(id, { t, csv, names, textCols, dateCols: dates(t).map((c) => names[c]), keys: [t.entity, t.time, ...(t.latest ? [t.latest.by] : [])].map((c) => names[c]), to: { names, path: null, filter: !!t.filter, latest: !!t.latest } });
 }
 
@@ -108,7 +120,7 @@ if (tools.sas) {
         `libname ext "${work}" access=readonly;`,
         `data ${run.t.frame}; set ext.${run.t.frame}; run;`,
         write(run.e, run.v, run.t, "sas", run.to),
-        `data _out; retain ${run.keys.join(" ")}; set ${run.t.frame}(keep=${run.keys.join(" ")} ${run.made}); format _numeric_ best32.;${run.dateCols.map((d) => ` format ${d} yymmdd10.;`).join("")} run;`,
+        `data _out; retain ${run.keys.join(" ")}; set ${run.t.frame}(keep=${run.keys.join(" ")} ${run.made}); format _numeric_ best32.;${run.dateCols.filter((d) => run.keys.includes(d)).map((d) => ` format ${d} yymmdd10.;`).join("")} run;`,
         `proc export data=_out outfile="${outFile(run, "sas")}" dbms=csv replace; run;`,
       ].join("\n"),
     })),

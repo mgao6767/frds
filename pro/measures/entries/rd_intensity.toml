@@ -23,3 +23,15 @@ formula = "xrd / at"
 
 [range]
 min = 0
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (rd_sale, rd_at)"
+verdict = "formula"
+note = "Sales fall back on revenue where missing. Research and development over assets is the last variant here."
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Placebos/rd_sale.do"
+verdict = "differs"
+note = "Of the year before, with zero set to missing."

@@ -1,0 +1,33 @@
+id = "employee_growth"
+name = "Employee growth"
+area = "Growth"
+table = "compustat.funda"
+summary = "The year's change in the number of employees, over the average of the two years: the hiring rate."
+aliases = ["hire", "emp_gr1", "hiring_rate", "hn"]
+formula = "(emp - lag(emp)) / ((emp + lag(emp)) / 2)"
+notes = [
+  "Missing when either year's employees are missing. The published codes differ here: one takes it as zero then, the other takes a growth of exactly zero as missing.",
+]
+
+[range]
+min = -2
+max = 2
+
+[[source]]
+authors = "Belo, Lin and Bazdresch"
+year = 2014
+title = "Labor Hiring, Investment, and Stock Return Predictability in the Cross Section"
+journal = "Journal of Political Economy"
+doi = "10.1086/674549"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/hire.do"
+verdict = "formula"
+note = "Sets the measure to zero where either year's employees are missing, and to missing before 1965."
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (emp_gr1)"
+verdict = "formula"
+note = "Sets the measure to missing where it is exactly zero."

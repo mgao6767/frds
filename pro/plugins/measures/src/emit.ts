@@ -388,8 +388,9 @@ export function write(entry: Entry, variant: Variant, table: Table, lang: Lang, 
   const say = COMMENT[lang];
   const out: string[] = [say(`${entry.name}${variant.id === "standard" ? "" : `: ${variant.name}`}`), say(`From ${table.name}. Written by frds Measures.`)];
   // What a file with no types of its own has to be told: the dates the code reckons with, and codes that are text.
-  const dates = [...(table.period === "month" ? [c.time] : []), ...(c.latest ? [c.latest] : [])];
-  const texts = table.entityText && to.names[table.entity] ? [c.entity] : [];
+  const used = (fields: string[]) => fields.filter((f) => variant.fields.includes(f)).map((f) => to.names[f] ?? f);
+  const dates = [...(table.period === "month" ? [c.time] : []), ...(c.latest ? [c.latest] : []), ...used(table.dates)];
+  const texts = [...(table.entityText && to.names[table.entity] ? [c.entity] : []), ...used(table.texts)];
   const loaded = to.path ? load(lang, to.path, table.frame, dates, texts) : { lines: [], from: lang === "sql" || lang === "sas" ? table.frame : "df" };
   const keep = to.filter && table.filter ? named(table.filter.code[lang], to.names) : null;
   const why = keep && table.filter!.note ? say(table.filter!.note) : null;

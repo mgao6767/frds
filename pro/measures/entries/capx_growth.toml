@@ -1,0 +1,29 @@
+id = "capx_growth"
+name = "Growth in capital expenditures"
+area = "Investment"
+table = "compustat.funda"
+summary = "Capital expenditures against those of two years before."
+aliases = ["grcapx", "capx_gr2"]
+formula = "(capx - lag(capx, 2)) / lag(capx, 2)"
+notes = [
+  "Looks two fiscal years back: missing when the firm has no record for that year.",
+]
+
+[[source]]
+authors = "Anderson and Garcia-Feijoo"
+year = 2006
+title = "Empirical Evidence on Capital Investment, Growth Options, and Security Returns"
+journal = "Journal of Finance"
+doi = "10.1111/j.1540-6261.2006.00833.x"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/ZZ1_grcapx_grcapx1y_grcapx3y.do"
+verdict = "formula"
+note = "Where capital expenditures are missing, takes the change in net property, plant and equipment, for firms two years or more in the file."
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (capx_gr2), char_macros.sas (var_growth)"
+verdict = "formula"
+note = "Missing where capital expenditures two years before are zero or less."

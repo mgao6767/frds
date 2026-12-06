@@ -1,0 +1,94 @@
+id = "kz_index"
+name = "Kaplan-Zingales index"
+area = "Financial constraints"
+table = "compustat.funda"
+summary = "A weighted sum of cash flow, Tobin's Q, leverage, dividends and cash that is higher for firms that look more financially constrained."
+aliases = ["kz", "kzindex", "kaplan_zingales"]
+formula = "-1.002 * cash_flow + 0.283 * q + 3.139 * leverage - 39.368 * dividends - 1.315 * cash"
+notes = [
+  "The five weights are the same in both published codes read against. Capital is net property, plant and equipment.",
+  "The two codes differ on the year of capital: one divides by last year's (the standard here), the other by this year's (the variant).",
+  "Market equity is the fiscal year's closing price times shares outstanding, from Compustat.",
+  "Deferred taxes are missing for many firms, and the measure with them.",
+]
+
+[[step]]
+name = "cash_flow"
+label = "Cash flow over last year's capital"
+expr = "(ib + dp) / lag(ppent)"
+
+[[step]]
+name = "q"
+label = "Tobin's Q"
+expr = "(at + prcc_f * csho - ceq - txdb) / at"
+
+[[step]]
+name = "leverage"
+label = "Debt over debt and equity"
+expr = "(dltt + dlc) / (dltt + dlc + seq)"
+
+[[step]]
+name = "dividends"
+label = "Dividends over last year's capital"
+expr = "(dvc + dvp) / lag(ppent)"
+
+[[step]]
+name = "cash"
+label = "Cash over last year's capital"
+expr = "che / lag(ppent)"
+
+[[variant]]
+id = "current"
+name = "Over the year's capital"
+formula = "-1.002 * cash_flow + 0.283 * q + 3.139 * leverage - 39.368 * dividends - 1.315 * cash"
+
+[[variant.step]]
+name = "cash_flow"
+label = "Cash flow over capital"
+expr = "(ib + dp) / ppent"
+
+[[variant.step]]
+name = "q"
+label = "Tobin's Q"
+expr = "(at + prcc_f * csho - ceq - txdb) / at"
+
+[[variant.step]]
+name = "leverage"
+label = "Debt over debt and equity"
+expr = "(dltt + dlc) / (dltt + dlc + seq)"
+
+[[variant.step]]
+name = "dividends"
+label = "Dividends over capital"
+expr = "(dvc + dvp) / ppent"
+
+[[variant.step]]
+name = "cash"
+label = "Cash over capital"
+expr = "che / ppent"
+
+[[source]]
+authors = "Lamont, Polk and Saa-Requejo"
+year = 2001
+title = "Financial Constraints and Stock Returns"
+journal = "Review of Financial Studies"
+doi = "10.1093/rfs/14.2.529"
+
+[[source]]
+authors = "Kaplan and Zingales"
+year = 1997
+title = "Do Investment-Cash Flow Sensitivities Provide Useful Measures of Financing Constraints?"
+journal = "Quarterly Journal of Economics"
+doi = "10.1162/003355397555163"
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/char_macros.sas (kz_index)"
+verdict = "differs"
+note = "The same weights and last year's capital; Q is with book equity that adds deferred taxes and takes preferred stock out, and dividends are total dividends."
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Placebos/KZ.do"
+verdict = "differs"
+note = "The same weights and parts, over this year's capital (the variant here), with CRSP's market equity."

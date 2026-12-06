@@ -493,8 +493,8 @@ recommended model over the network and asks it once.
 
 ## Measures (`frds.pro.measures`)
 
-A reference book of the measures empirical finance builds from Compustat and
-CRSP. frds stays read-only: the book shows a measure's code, to copy, and
+A reference book of the measures empirical finance builds from Compustat,
+CRSP and ExecuComp. frds stays read-only: the book shows a measure's code, to copy, and
 writes nothing to the project.
 
 ### An entry
@@ -502,7 +502,8 @@ writes nothing to the project.
 Each measure has its definition, drawn as a formula; the fields it needs,
 with what each is; the variants in use (return on assets over this year's
 assets, last year's, or their average); what to take care with; the papers it
-comes from; and its code in Stata, SAS, R, Python and SQL.
+comes from; the published code its definition was read against; and its
+code in Stata, SAS, R, Python and SQL.
 
 The code for a measure with a formula is written from the formula, so the
 five languages say the same thing, and the differences between them are
@@ -531,10 +532,22 @@ it is in frds's own Query.
   measures it can make, each opening where it is with its code for this
   file, and those it lacks columns for, with the columns.
 
+### Read against published code
+
+Where a scholar has published code that builds the measure, the entry's
+definition was held against it, line by line: Chen and Zimmermann's Open
+Source Asset Pricing, Jensen, Kelly and Pedersen's replication code, Coles,
+Daniel and Naveen's delta and vega program, and two journals' replication
+packages. The entry names the file and says whether that code builds the
+measure the same way, with the same formula but other handling of missing
+data or of the sample, or differently, and how. An entry no code was found
+for says so. Option delta and vega were also held against the values Coles,
+Daniel and Naveen post, and are close to them.
+
 ### Run on real data
 
 `pro/measures/verify` runs every entry's code in SAS, R, Python and SQL on
-real Compustat and CRSP files and compares the results row against row. An
+real Compustat, CRSP and ExecuComp files and compares the results row against row. An
 entry says on its page that this was done, in which languages and when; the
 record holds for the code as it was run, so a changed entry says it has not
 been run. A second harness runs the code as written for a file, loading
@@ -544,10 +557,14 @@ the entry format and how to add one.
 
 ### Limits
 
-- Compustat Fundamentals Annual and the CRSP Monthly Stock File only, and
-  the measures in `measures/entries`.
+- Compustat Fundamentals Annual, the CRSP Monthly Stock File and ExecuComp's
+  annual compensation and outstanding awards only, and the measures in
+  `measures/entries`.
+- Option delta and vega need four inputs ExecuComp's file has not, merged in
+  first, and are for fiscal 2006 on.
 - The record says the languages agree on real data, not that the values
-  match a published table.
+  match a published table. Only option delta and vega were held against
+  published values.
 - A file recognised only by its columns (`permno`, `ret`) is taken as the
   monthly file: frds cannot tell it from a daily one that way.
 - The Stata code that loads a CSV or a SAS file is written, not run.

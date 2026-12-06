@@ -18,3 +18,14 @@ doi = "10.1111/j.1540-6261.2008.01370.x"
 
 [range]
 min = -1
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/AssetGrowth.do"
+verdict = "same"
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (at_gr1), char_macros.sas (var_growth)"
+verdict = "formula"
+note = "Missing where last year's assets are zero or less; assets fall back on a sum of their parts where missing."

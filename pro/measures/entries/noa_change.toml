@@ -1,0 +1,43 @@
+id = "noa_change"
+name = "Change in net operating assets"
+area = "Investment"
+table = "compustat.funda"
+summary = "The year's change in net operating assets, as a share of last year's total assets."
+aliases = ["dnoa", "d_noa", "noa_gr1a"]
+formula = "(noa - lag(noa)) / lag(at)"
+notes = [
+  "Missing debt, minority interest and preferred stock are taken as zero, as in the code this was read against.",
+  "Needs the two fiscal years before in part: net operating assets of last year, and total assets of last year.",
+]
+
+[[step]]
+name = "noa"
+label = "Net operating assets"
+expr = "(at - che) - (at - coalesce(dltt, 0) - coalesce(mib, 0) - coalesce(dlc, 0) - coalesce(pstk, 0) - ceq)"
+
+[[source]]
+authors = "Hirshleifer, Hou, Teoh and Zhang"
+year = 2004
+title = "Do investors overvalue firms with bloated balance sheets?"
+journal = "Journal of Accounting and Economics"
+doi = "10.1016/j.jacceco.2004.10.002"
+
+[[source]]
+authors = "Hou, Xue and Zhang"
+year = 2015
+title = "Digesting Anomalies: An Investment Approach"
+journal = "Review of Financial Studies"
+doi = "10.1093/rfs/hhu068"
+note = "The change, as an investment measure."
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/dNoa.do"
+verdict = "formula"
+note = "That code's data first takes as zero, where missing: cash and short-term investments."
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (noa_gr1a)"
+verdict = "differs"
+note = "The same change over last year's assets, of net operating assets that also leave out long-term investments."

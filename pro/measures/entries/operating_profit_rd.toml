@@ -1,0 +1,29 @@
+id = "operating_profit_rd"
+name = "Operating profitability before R&D"
+area = "Profitability"
+table = "compustat.funda"
+summary = "Revenue less cost of goods sold and selling and administrative expenses, with research and development added back, as a share of total assets."
+aliases = ["operprofrd", "op_at", "opa"]
+formula = "(revt - cogs - xsga + coalesce(xrd, 0)) / at"
+notes = [
+  "Compustat's selling and administrative expenses include research and development, which is added back: missing research and development is taken as zero.",
+]
+
+[[source]]
+authors = "Ball, Gerakos, Linnainmaa and Nikolaev"
+year = 2015
+title = "Deflating profitability"
+journal = "Journal of Financial Economics"
+doi = "10.1016/j.jfineco.2015.02.004"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/OperProfRD.do"
+verdict = "formula"
+note = "Keeps ordinary common shares, drops financial firms and firms with missing market equity or common equity."
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (op_x, op_at)"
+verdict = "differs"
+note = "Operating income before depreciation (ebitda first) plus research and development."

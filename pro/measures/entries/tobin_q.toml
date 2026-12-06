@@ -52,3 +52,9 @@ year = 1997
 title = "Do Investment-Cash Flow Sensitivities Provide Useful Measures of Financing Constraints?"
 journal = "Quarterly Journal of Economics"
 doi = "10.1162/003355397555163"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Placebos/KZ.do"
+verdict = "formula"
+note = "The Q inside the Kaplan-Zingales index: the same terms, with market equity from CRSP at the month's end in the place of the calendar year's closing price times shares."

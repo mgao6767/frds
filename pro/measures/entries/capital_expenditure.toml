@@ -17,3 +17,9 @@ formula = "capx / lag(at)"
 
 [range]
 min = 0
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (capx_at)"
+verdict = "formula"
+note = "Assets fall back on a sum of their parts where missing."

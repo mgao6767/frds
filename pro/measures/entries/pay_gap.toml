@@ -1,0 +1,83 @@
+id = "pay_gap"
+name = "Pay gap (tournament incentives)"
+area = "Executive pay"
+table = "execucomp.anncomp"
+kind = "recipe"
+summary = "The chief executive's total compensation less the median total compensation of the firm's other executives, in thousands of dollars: the prize for the promotion."
+aliases = ["tournament", "ceo_pay_gap", "paygap", "vp_gap"]
+fields = ["gvkey", "year", "tdc1", "ceoann"]
+how = [
+  "In each firm and year, take the median total compensation (tdc1) of the executives whose ceoann is not CEO.",
+  "For the executive whose ceoann is CEO, take that median from total compensation.",
+  "Missing for other executives, and where the firm and year has no other executive with pay.",
+]
+notes = [
+  "Papers use its logarithm, which leaves out the firms where the chief executive is paid less than the median of the others.",
+  "With an even number of other executives the median is the mean of the middle two.",
+  "A firm and year with two executives marked CEO has a value for each, and neither is among the others.",
+]
+
+[[source]]
+authors = "Kale, Reis and Venkateswaran"
+year = 2009
+title = "Rank-Order Tournaments and Incentive Alignment: The Effect on Firm Performance"
+journal = "Journal of Finance"
+doi = "10.1111/j.1540-6261.2009.01470.x"
+
+[[source]]
+authors = "Kini and Williams"
+year = 2012
+title = "Tournament incentives, firm risk, and corporate policies"
+journal = "Journal of Financial Economics"
+doi = "10.1016/j.jfineco.2011.09.005"
+
+[code]
+stata = '''
+gen byte _ceo = {ceoann} == "CEO"
+* The median pay of the firm and year's other executives.
+bysort {gvkey} {year}: egen double _others = median(cond(_ceo, ., {tdc1}))
+gen double pay_gap = {tdc1} - _others if _ceo
+label variable pay_gap "Pay gap (tournament incentives)"
+drop _ceo _others
+'''
+sas = '''
+/* The median pay of the firm and year's other executives. */
+proc means data={data} noprint nway;
+  where {ceoann} ne "CEO";
+  class {gvkey} {year};
+  var {tdc1};
+  output out=_others(drop=_type_ _freq_) median=_others;
+run;
+proc sort data={data};
+  by {gvkey} {year};
+run;
+data {data};
+  merge {data}(in=_in) _others;
+  by {gvkey} {year};
+  if _in;
+  if {ceoann} = "CEO" and {tdc1} ne . and _others ne . then pay_gap = {tdc1} - _others;
+  label pay_gap = "Pay gap (tournament incentives)";
+  drop _others;
+run;
+'''
+r = '''
+df <- df |>
+  group_by({gvkey}, {year}) |>
+  # The median pay of the firm and year's other executives.
+  mutate(.others = median({tdc1}[is.na({ceoann}) | {ceoann} != "CEO"], na.rm = TRUE)) |>
+  ungroup() |>
+  mutate(pay_gap = if_else(!is.na({ceoann}) & {ceoann} == "CEO", {tdc1} - .others, NA_real_)) |>
+  select(-.others)
+'''
+python = '''
+ceo = df["{ceoann}"] == "CEO"
+# The median pay of the firm and year's other executives.
+others = df["{tdc1}"].where(~ceo).groupby([df["{gvkey}"], df["{year}"]]).transform("median")
+df["pay_gap"] = (df["{tdc1}"] - others).where(ceo)
+'''
+sql = '''
+select *,
+  case when "{ceoann}" = 'CEO' then "{tdc1}" - median(case when "{ceoann}" = 'CEO' then null else "{tdc1}" end) over (partition by "{gvkey}", "{year}") end as pay_gap
+from {source}
+{where}
+'''

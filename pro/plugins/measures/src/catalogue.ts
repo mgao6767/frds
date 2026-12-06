@@ -33,6 +33,9 @@ export interface Table {
   latest: { by: string; note: string } | null;
   /** The fields measures use, with what each is. */
   fields: Record<string, string>;
+  /** The fields that are dates, and those that are codes kept as text: what a file with no types has to be told. */
+  dates: string[];
+  texts: string[];
 }
 
 export interface Step {
@@ -64,6 +67,33 @@ export interface Source {
   note: string | null;
 }
 
+/** Code a scholar has published, which entries' definitions are read against. */
+export interface Published {
+  id: string;
+  by: string;
+  year: number;
+  title: string;
+  journal: string | null;
+  url: string;
+  /** The commit, or the date of the copy, that was read. */
+  version: string;
+}
+
+/** An entry's definition held against a file of published code. */
+export interface Against {
+  code: string;
+  /** The file, and where in it. */
+  file: string;
+  /**
+   * Whether that code builds the measure as the entry does: "same" in all;
+   * "formula" when the formula is the same and what differs is what it does
+   * with missing data or which records it keeps; "differs" when the formula does.
+   */
+  verdict: "same" | "formula" | "differs";
+  /** How it differs, or what else to know. */
+  note: string | null;
+}
+
 export interface Entry {
   id: string;
   name: string;
@@ -80,6 +110,10 @@ export interface Entry {
   sources: Source[];
   /** Where the entry's definition was taken from, when not from the sources read directly. */
   origin: string | null;
+  /** The published code the definition was read against, line by line. */
+  against: Against[];
+  /** Where the entry's values, run on real data, were held against values a scholar has published: what was found. */
+  values: string | null;
   /** What the values are expected to be, from the definition. */
   range: { min: number | null; max: number | null; note: string | null } | null;
   /** A recipe's steps in words, and its code. */
@@ -89,6 +123,8 @@ export interface Entry {
 
 export interface Catalogue {
   tables: Map<string, Table>;
+  /** The published code entries are read against, by id. */
+  published: Map<string, Published>;
   entries: Entry[];
   /** The areas in the order the book shows them. */
   areas: string[];
@@ -101,7 +137,21 @@ const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ?
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const rows = (v: unknown): Raw[] => (Array.isArray(v) ? v.filter((x): x is Raw => !!x && typeof x === "object") : []);
 
-function readTables(source: string, problems: string[]): Map<string, Table> {
+function readPublished(raw: Raw, problems: string[]): Map<string, Published> {
+  const out = new Map<string, Published>();
+  for (const c of rows(raw.code)) {
+    const id = text(c.id);
+    const need = ["by", "title", "url", "version"].filter((k) => !text(c[k]));
+    if (!id || need.length || typeof c.year !== "number") {
+      problems.push(`tables.toml: published code ${id ?? "?"} lacks ${need.join(", ") || "an id or a year"}`);
+      continue;
+    }
+    out.set(id, { id, by: text(c.by)!, year: c.year, title: text(c.title)!, journal: text(c.journal), url: text(c.url)!, version: text(c.version)! });
+  }
+  return out;
+}
+
+function readTables(source: string, problems: string[], published: Map<string, Published>): Map<string, Table> {
   const out = new Map<string, Table>();
   let raw: Raw;
   try {
@@ -110,6 +160,7 @@ function readTables(source: string, problems: string[]): Map<string, Table> {
     problems.push(`tables.toml: ${String(e)}`);
     return out;
   }
+  for (const [k, v] of readPublished(raw, problems)) published.set(k, v);
   for (const t of rows(raw.table)) {
     const id = text(t.id);
     const need = ["database", "table", "name", "entity", "time", "frame"].filter((k) => !text(t[k]));
@@ -138,7 +189,10 @@ function readTables(source: string, problems: string[]): Map<string, Table> {
       filter,
       latest: text((t.latest as Raw | undefined)?.by) ? { by: text((t.latest as Raw).by)!.toLowerCase(), note: text((t.latest as Raw).note) ?? "" } : null,
       fields,
+      dates: list(t.dates).map((c) => c.toLowerCase()),
+      texts: list(t.texts).map((c) => c.toLowerCase()),
     });
+    for (const c of [...list(t.dates), ...list(t.texts)]) if (!fields[c.toLowerCase()]) problems.push(`tables.toml: ${id} names "${c}" as a date or a text, which is not a field of it`);
   }
   return out;
 }
@@ -191,7 +245,7 @@ function readVariant(raw: Raw, id: string, name: string, result: string, table: 
   return { id, name, note: text(raw.note), steps, fields, lags };
 }
 
-function readEntry(file: string, source: string, tables: Map<string, Table>, problems: string[]): Entry | null {
+function readEntry(file: string, source: string, tables: Map<string, Table>, published: Map<string, Published>, problems: string[]): Entry | null {
   let raw: Raw;
   try {
     raw = parseToml(source) as Raw;
@@ -249,6 +303,19 @@ function readEntry(file: string, source: string, tables: Map<string, Table>, pro
     }
     sources.push({ authors, year: s.year, title, journal: text(s.journal), doi: text(s.doi), note: text(s.note) });
   }
+  const against: Against[] = [];
+  for (const a of rows(raw.against)) {
+    const code = text(a.code);
+    const where = text(a.file);
+    const verdict = a.verdict === "same" || a.verdict === "formula" || a.verdict === "differs" ? a.verdict : null;
+    if (!code || !where || !verdict) {
+      problems.push(`${file}: code a definition is read against needs a code, a file and a verdict (same, formula or differs)`);
+      continue;
+    }
+    if (!published.has(code)) problems.push(`${file}: no published code "${code}" in tables.toml`);
+    if (verdict !== "same" && !text(a.note)) problems.push(`${file}: code that is not the same (${where}) says how, in its note`);
+    against.push({ code, file: where, verdict, note: text(a.note) });
+  }
   const r = raw.range as Raw | undefined;
   return {
     id,
@@ -262,6 +329,8 @@ function readEntry(file: string, source: string, tables: Map<string, Table>, pro
     notes: list(raw.notes),
     sources,
     origin: text(raw.origin),
+    against,
+    values: text(raw.values),
     range: r ? { min: typeof r.min === "number" ? r.min : null, max: typeof r.max === "number" ? r.max : null, note: text(r.note) } : null,
     how: list(raw.how),
     code,
@@ -273,17 +342,18 @@ export function read(tablesSource: string, entrySources: Record<string, string>)
   const problems: string[] = [];
   // The same book however the files' lines end, so a recipe's code, and the mark of it, do not depend on the checkout.
   const lf = (text: string) => text.replace(/\r\n?/g, "\n");
-  const tables = readTables(lf(tablesSource), problems);
+  const published = new Map<string, Published>();
+  const tables = readTables(lf(tablesSource), problems, published);
   const entries: Entry[] = [];
   for (const file of Object.keys(entrySources).sort()) {
-    const e = readEntry(file, lf(entrySources[file]), tables, problems);
+    const e = readEntry(file, lf(entrySources[file]), tables, published, problems);
     if (!e) continue;
     if (entries.some((x) => x.id === e.id)) problems.push(`${file}: another entry has the id "${e.id}"`);
     else if (tables.has(e.table)) entries.push(e);
   }
   entries.sort((a, b) => a.name.localeCompare(b.name));
   const areas = [...new Set(entries.map((e) => e.area))].sort();
-  return { tables, entries, areas, problems };
+  return { tables, published, entries, areas, problems };
 }
 
 /** A dataset of the project's, as the app tells of it (src-tauri/src/commands/measures.rs). */

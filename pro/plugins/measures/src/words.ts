@@ -29,6 +29,13 @@ export interface Words {
   copied: string;
   care: string;
   sources: string;
+  against: string;
+  againstWhat: string;
+  same: string;
+  sameFormula: string;
+  noCode: string;
+  valuesHeld: string;
+  differs: string;
   origin(what: string): string;
   range(min: number | null, max: number | null, note: string | null): string;
   orMissing(value: string): string;
@@ -43,7 +50,7 @@ export interface Words {
   notKnownHow: string;
   canMake(n: number): string;
   noneReady: string;
-  noneForTable: string;
+  noneForTable(tables: string): string;
   needsMore(n: number): string;
   statusReady: string;
   statusPartial: string;
@@ -82,6 +89,13 @@ const en: Words = {
   copied: "Copied",
   care: "Take care",
   sources: "Sources",
+  against: "Read against published code",
+  againstWhat: "The definition was held, line by line, against code scholars have published. Same formula: the formula is the same, and what differs is what the code does with missing data or which records it keeps.",
+  same: "Same",
+  sameFormula: "Same formula",
+  valuesHeld: "Values",
+  noCode: "No published code was found to read this definition against.",
+  differs: "Differs",
   origin: (w) => `Definition from the ${w}.`,
   range: (min, max, note) =>
     `Expected ${min !== null && max !== null ? `between ${min} and ${max}` : min !== null ? `to be ${min} or more` : `to be ${max} or less`}${note ? `, ${note}` : ""}. A value outside comes from an unusual input, such as a negative amount, and is worth a look.`,
@@ -97,7 +111,7 @@ const en: Words = {
   notKnownHow: "Measures are offered for files from Compustat Fundamentals Annual and the CRSP Monthly Stock File. The Measures page on the toolbar has the whole book.",
   canMake: (n) => (n === 1 ? "This file can make 1 measure" : `This file can make ${n} measures`),
   noneReady: "This file has not all the columns of any measure.",
-  noneForTable: "The book has no measures built from this table yet. They are offered for Compustat Fundamentals Annual and the CRSP Monthly Stock File.",
+  noneForTable: (tables) => `The book has no measures built from this table yet. They are offered for: ${tables}.`,
   needsMore: (n) => (n === 1 ? "1 more needs columns the file lacks" : `${n} more need columns the file lacks`),
   statusReady: "This project's data can make it",
   statusPartial: "This project's data lacks some of its fields",
@@ -132,6 +146,13 @@ const zh: Words = {
   copied: "已复制",
   care: "注意",
   sources: "出处",
+  against: "与已公开的代码对照",
+  againstWhat: "此定义已与学者公开的代码逐行对照。“公式相同”指公式一致，不同之处在于对缺失值的处理或样本的筛选。",
+  same: "相同",
+  sameFormula: "公式相同",
+  valuesHeld: "数值",
+  noCode: "未找到可供对照的已公开代码。",
+  differs: "不同",
   origin: (w) => `定义取自 ${w}。`,
   range: (min, max, note) => `通常${min !== null && max !== null ? `介于 ${min} 与 ${max} 之间` : min !== null ? `不小于 ${min}` : `不大于 ${max}`}${note ? `（${note}）` : ""}。超出范围的值源于异常的输入（如负数），值得检查。`,
   orMissing: (v) => `缺失时取 ${v}`,
@@ -146,7 +167,7 @@ const zh: Words = {
   notKnownHow: "指标适用于 Compustat Fundamentals Annual 与 CRSP Monthly Stock File 的文件。工具栏上的“指标”页面有完整手册。",
   canMake: (n) => `此文件可构建 ${n} 个指标`,
   noneReady: "此文件不具备任何指标所需的全部列。",
-  noneForTable: "手册中尚无由此表构建的指标。目前适用于 Compustat Fundamentals Annual 与 CRSP Monthly Stock File。",
+  noneForTable: (tables) => `手册中尚无由此表构建的指标。目前适用于：${tables}。`,
   needsMore: (n) => `另有 ${n} 个指标缺少所需的列`,
   statusReady: "本项目数据可构建",
   statusPartial: "本项目数据缺少部分字段",

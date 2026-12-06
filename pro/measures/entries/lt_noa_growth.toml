@@ -1,0 +1,39 @@
+id = "lt_noa_growth"
+name = "Growth in long-term net operating assets"
+area = "Investment"
+table = "compustat.funda"
+summary = "The growth in net operating assets that is not accruals: the change in net operating assets over assets, less the year's working capital accruals over average assets."
+aliases = ["grltnoa", "lnoa_gr1a"]
+formula = "noa_op / at - lag(noa_op) / lag(at) - accr / ((at + lag(at)) / 2)"
+notes = [
+  "Net operating assets here are receivables, inventory, other current assets, net property, plant and equipment, intangibles and other assets, less accounts payable and other liabilities.",
+]
+
+[[step]]
+name = "noa_op"
+label = "Net operating assets"
+expr = "rect + invt + ppent + aco + intan + ao - ap - lco - lo"
+
+[[step]]
+name = "accr"
+label = "Working capital accruals"
+expr = "rect - lag(rect) + invt - lag(invt) + aco - lag(aco) - (ap - lag(ap) + lco - lag(lco)) - dp"
+
+[[source]]
+authors = "Fairfield, Whisenant and Yohn"
+year = 2003
+title = "Accrued Earnings and Growth: Implications for Future Profitability and Market Mispricing"
+journal = "The Accounting Review"
+doi = "10.2308/accr.2003.78.1.353"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/GrLTNOA.do"
+verdict = "formula"
+note = "That code's data first takes as zero, where missing: receivables, inventory, other current assets, intangibles, other assets, accounts payable, other liabilities and depreciation."
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (lnoa_x, lnoa_gr1a)"
+verdict = "differs"
+note = "The change in net property, intangibles and other assets less other liabilities plus depreciation, over the sum of the two years' assets."

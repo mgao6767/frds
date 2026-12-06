@@ -1,0 +1,62 @@
+id = "net_operating_assets"
+name = "Net operating assets"
+area = "Investment"
+table = "compustat.funda"
+summary = "Operating assets less operating liabilities, as a share of last year's total assets: how much of the balance sheet is past earnings not yet turned into cash."
+aliases = ["noa", "noa_at"]
+formula = "(op_assets - op_liab) / lag(at)"
+notes = [
+  "Operating liabilities are total assets less all that is financing: debt, minority interest, preferred stock and common equity.",
+  "Minority interest and preferred stock are missing for some firms, and the measure with them: the variant takes them as zero.",
+  "Divided by last year's assets: missing when the firm has no record for that year.",
+]
+
+[[step]]
+name = "op_assets"
+label = "Operating assets"
+expr = "at - che"
+
+[[step]]
+name = "op_liab"
+label = "Operating liabilities"
+expr = "at - dlc - dltt - mib - pstk - ceq"
+
+[[variant]]
+id = "zero"
+name = "Missing debt, minority interest and preferred stock as zero"
+formula = "(op_assets - op_liab) / lag(at)"
+
+[[variant.step]]
+name = "op_assets"
+label = "Operating assets"
+expr = "at - che"
+
+[[variant.step]]
+name = "op_liab"
+label = "Operating liabilities"
+expr = "at - coalesce(dlc, 0) - coalesce(dltt, 0) - coalesce(mib, 0) - coalesce(pstk, 0) - ceq"
+
+[[source]]
+authors = "Hirshleifer, Hou, Teoh and Zhang"
+year = 2004
+title = "Do investors overvalue firms with bloated balance sheets?"
+journal = "Journal of Accounting and Economics"
+doi = "10.1016/j.jacceco.2004.10.002"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/dNoa.do"
+verdict = "formula"
+note = "The level of net operating assets in that file, with missing debt, minority interest and preferred stock as zero: the variant here."
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/NOA.do"
+verdict = "differs"
+note = "Takes convertible debt in the place of debt in current liabilities, and leaves preferred stock in operating liabilities."
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (noa_x, noa_at)"
+verdict = "differs"
+note = "Also takes long-term investments (ivao) out of operating assets; operating liabilities are total liabilities less debt."

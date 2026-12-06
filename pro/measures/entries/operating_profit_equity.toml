@@ -1,0 +1,38 @@
+id = "operating_profit_equity"
+name = "Operating profitability (to equity)"
+area = "Profitability"
+table = "compustat.funda"
+summary = "Revenue less cost of goods sold, selling and administrative expenses and interest, as a share of common equity."
+aliases = ["operprof", "ope_be", "op", "rmw_char"]
+formula = "(revt - cogs - xsga - xint) / ceq"
+notes = [
+  "The profitability behind the profitability factor of the five-factor model.",
+  "Fama and French divide by book equity with deferred taxes and less preferred stock; the code read against divides by common equity, as here.",
+  "Common equity can be negative, and near zero it makes the ratio very large.",
+]
+
+[[source]]
+authors = "Fama and French"
+year = 2006
+title = "Profitability, investment and average returns"
+journal = "Journal of Financial Economics"
+doi = "10.1016/j.jfineco.2005.09.009"
+
+[[source]]
+authors = "Fama and French"
+year = 2015
+title = "A five-factor asset pricing model"
+journal = "Journal of Financial Economics"
+doi = "10.1016/j.jfineco.2014.10.010"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/OperProf.do"
+verdict = "formula"
+note = "Sets the measure to missing for the smallest third of firms by market equity."
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (ope_x, ope_be)"
+verdict = "differs"
+note = "Operating income before depreciation less interest, over book equity with deferred taxes and less preferred stock."

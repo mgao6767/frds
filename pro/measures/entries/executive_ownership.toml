@@ -1,0 +1,41 @@
+id = "executive_ownership"
+name = "Executive ownership"
+area = "Executive pay"
+table = "execucomp.anncomp"
+summary = "The executive's shares as a fraction of the firm's shares outstanding, options left out."
+aliases = ["ownership", "exec_own", "ceo_ownership", "managerial_ownership", "insider_ownership"]
+formula = "shrown_excl_opts_pct / 100"
+notes = [
+  "ExecuComp gives the percentage; this is the fraction.",
+  "The variant takes shares as reported in the proxy, which for many firms counts options that can be exercised within 60 days.",
+  "For every executive in the file. Managerial ownership of a firm is the sum over its executives; a chief executive's is the row where ceoann is CEO.",
+]
+
+[range]
+min = 0
+max = 1
+
+[[variant]]
+id = "reported"
+name = "Shares as reported"
+formula = "shrown_tot_pct / 100"
+
+[[source]]
+authors = "Jensen and Murphy"
+year = 1990
+title = "Performance Pay and Top-Management Incentives"
+journal = "Journal of Political Economy"
+doi = "10.1086/261677"
+
+[[source]]
+authors = "Mehran"
+year = 1995
+title = "Executive compensation structure, ownership, and firm performance"
+journal = "Journal of Financial Economics"
+doi = "10.1016/0304-405x(94)00809-f"
+
+[[against]]
+code = "bwz"
+file = "a01-07-execucomp.do (shrown_tot_pct)"
+verdict = "differs"
+note = "Shares as reported, in percent: the variant here, times 100."

@@ -1,0 +1,62 @@
+id = "external_financing"
+name = "Net external financing"
+area = "Financing"
+table = "compustat.funda"
+summary = "Cash raised from shareholders and lenders, net of what was paid back to them, as a share of average total assets."
+aliases = ["xfin", "netis_at", "external_finance"]
+formula = "(equity + debt) / ((at + lag(at)) / 2)"
+notes = [
+  "From the cash flow statement: stock sold less stock bought back and cash dividends, plus long-term debt issued less repaid and the change in current debt.",
+  "The change in current debt is missing for many firms and is taken as zero.",
+  "The published code read against scales the two parts by average assets and their sum by the year's assets: the variant.",
+]
+
+[[step]]
+name = "equity"
+label = "Net equity financing"
+expr = "sstk - prstkc - dv"
+
+[[step]]
+name = "debt"
+label = "Net debt financing"
+expr = "dltis - dltr + coalesce(dlcch, 0)"
+
+[[variant]]
+id = "current"
+name = "Over the year's assets"
+formula = "(equity + debt) / at"
+
+[[variant.step]]
+name = "equity"
+label = "Net equity financing"
+expr = "sstk - prstkc - dv"
+
+[[variant.step]]
+name = "debt"
+label = "Net debt financing"
+expr = "dltis - dltr + coalesce(dlcch, 0)"
+
+[[source]]
+authors = "Bradshaw, Richardson and Sloan"
+year = 2006
+title = "The relation between corporate financing activities, analysts' forecasts and stock returns"
+journal = "Journal of Accounting and Economics"
+doi = "10.1016/j.jacceco.2006.03.004"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/XFIN.do"
+verdict = "differs"
+note = "Divides by the year's total assets, not the average: the variant here. That code's data first takes as zero, where missing: stock sold and stock bought back."
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/NetEquityFinance.do, Predictors/NetDebtFinance.do"
+verdict = "formula"
+note = "The two parts, each over average assets; each set to missing where above one in absolute value."
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (netis_x, netis_at)"
+verdict = "differs"
+note = "Leaves dividends out, divides by the year's assets, and falls back on balance sheet changes where the cash flow items are missing."

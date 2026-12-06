@@ -307,6 +307,7 @@ patterns = ['(?i)\bExecu ?Comp\b']
 mnemonics = ["TDC1", "TDC2", "SALARY", "BONUS", "OPTION_AWARDS_BLK_VALUE", "SHROWN_TOT", "CEOANN", "EXECID", "BECAMECEO", "LEFTOFC"]
 tables = [
   { id = "anncomp", name = "Annual Compensation", paths = ["comp/sasdata/execcomp/anncomp", "execcomp/anncomp"], stems = ["anncomp", "execucomp", "execcomp"], columns = ["execid", "tdc1"] },
+  { id = "outstandingawards", name = "Outstanding Equity Awards", paths = ["comp/sasdata/execcomp/outstandingawards", "execcomp/outstandingawards"], stems = ["outstandingawards", "outstanding_awards"], columns = ["opts_unex_exer", "expric", "exdate"] },
 ]
 
 [[database]]

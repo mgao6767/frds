@@ -1,4 +1,9 @@
-# The tables measures are built from.
+# The tables measures are built from, and the published code their
+# definitions are read against.
+#
+# code: code a scholar has published, by the id entries name it by under
+#   [[against]]: who by, the paper it goes with, where it is, and the version
+#   (the commit, or the date of the copy) that was read.
 #
 # database, table: the database's id in Literature's catalogue
 #   (pro/literature/catalogue.toml) and the table's there, which a project's
@@ -11,6 +16,52 @@
 # latest: where a firm can have two records in one period, the column that tells
 #   them apart; the record with the latest is kept before looking at an earlier period.
 # fields: the fields entries may use, with what each is.
+# dates, texts: the fields that are dates, and those that are codes kept as
+#   text (a firm's code with leading zeros): what a CSV has to be told.
+
+[[code]]
+id = "openap"
+by = "Chen and Zimmermann"
+year = 2022
+title = "Open Source Cross-Sectional Asset Pricing"
+journal = "Critical Finance Review"
+url = "https://github.com/OpenSourceAP/CrossSection"
+version = "commit 9f05339"
+
+[[code]]
+id = "jkp"
+by = "Jensen, Kelly and Pedersen"
+year = 2023
+title = "Is There a Replication Crisis in Finance?"
+journal = "Journal of Finance"
+url = "https://github.com/bkelly-lab/ReplicationCrisis"
+version = "commit 67174c7"
+
+[[code]]
+id = "cdn"
+by = "Coles, Daniel and Naveen"
+year = 2013
+title = "Calculation of Compensation Incentives and Firm-Related Wealth Using Execucomp: Data, Program, and Explanation"
+url = "https://sites.temple.edu/lnaveen/data/"
+version = "deltavega_2013.txt, copy of 7 December 2026"
+
+[[code]]
+id = "bwz"
+by = "Balogh, Wright and Zein"
+year = 2024
+title = "Does Stakeholder Outrage Determine Executive Pay? Replication package"
+journal = "Review of Corporate Finance Studies"
+url = "https://doi.org/10.7910/DVN/6YXBRW"
+version = "version 2.0"
+
+[[code]]
+id = "bargeron"
+by = "Bargeron and co-authors"
+year = 2026
+title = "CEO Compensation Changes Following Acquisitions. Replication package"
+journal = "Journal of Financial and Quantitative Analysis"
+url = "https://doi.org/10.7910/DVN/Z0A9KO"
+version = "version 1.0"
 
 [[table]]
 id = "compustat.funda"
@@ -39,37 +90,68 @@ by = "datadate"
 note = "A firm that changed its fiscal year end has two records in one fiscal year: the later is kept."
 
 [table.fields]
-at = "Assets, total"
+aco = "Current assets, other"
 act = "Current assets, total"
+ao = "Assets, other"
+ap = "Accounts payable"
+at = "Assets, total"
 capx = "Capital expenditures"
 ceq = "Common equity, total"
 che = "Cash and short-term investments"
 cogs = "Cost of goods sold"
 csho = "Common shares outstanding, in millions"
 dlc = "Debt in current liabilities"
+dlcch = "Change in current debt (cash flow statement)"
+dltis = "Long-term debt issued"
+dltr = "Long-term debt repaid"
 dltt = "Long-term debt, total"
 dp = "Depreciation and amortization"
+drc = "Deferred revenue, current"
+drlt = "Deferred revenue, long-term"
+dv = "Cash dividends (cash flow statement)"
+dvc = "Dividends on common stock"
+dvp = "Dividends on preferred stock"
 ebit = "Earnings before interest and taxes"
+emp = "Employees, in thousands"
 ib = "Income before extraordinary items"
+intan = "Intangible assets, total"
+invt = "Inventories, total"
 itcb = "Investment tax credit (balance sheet)"
+ivao = "Investments and advances, other"
+ivst = "Short-term investments"
+lco = "Current liabilities, other"
 lct = "Current liabilities, total"
+lo = "Liabilities, other"
 lt = "Liabilities, total"
+mib = "Minority interest (balance sheet)"
 ni = "Net income (loss)"
+nopi = "Non-operating income (expense)"
+oancf = "Operating activities, net cash flow"
 oibdp = "Operating income before depreciation"
+ppegt = "Property, plant and equipment, gross"
 ppent = "Property, plant and equipment, net"
 prcc_c = "Share price at the calendar year's end"
 prcc_f = "Share price at the fiscal year's end"
+prstkc = "Purchase of common and preferred stock"
 pstk = "Preferred stock, carrying value"
 pstkl = "Preferred stock, liquidating value"
 pstkrv = "Preferred stock, redemption value"
 re = "Retained earnings"
+rect = "Receivables, total"
 revt = "Revenue, total"
 sale = "Sales (net)"
 seq = "Stockholders' equity"
+sstk = "Sale of common and preferred stock"
 txdb = "Deferred taxes (balance sheet)"
+txditc = "Deferred taxes and investment tax credit"
 txp = "Income taxes payable"
+txt = "Income taxes, total"
 wcap = "Working capital (balance sheet)"
+xacc = "Accrued expenses"
+xint = "Interest and related expense"
+xpp = "Prepaid expenses"
 xrd = "Research and development expense"
+xsga = "Selling, general and administrative expense"
 
 [[table]]
 id = "crsp.msf"
@@ -85,3 +167,54 @@ frame = "msf"
 ret = "Return in the month"
 prc = "Price at the month's end (negative when it is the average of bid and ask)"
 shrout = "Shares outstanding, in thousands"
+
+[[table]]
+id = "execucomp.anncomp"
+database = "execucomp"
+table = "anncomp"
+name = "ExecuComp Annual Compensation"
+entity = "co_per_rol"
+time = "year"
+period = "year"
+frame = "anncomp"
+dates = ["becameceo"]
+texts = ["gvkey", "ceoann"]
+
+[table.fields]
+becameceo = "Date the executive became chief executive"
+bonus = "Bonus"
+ceoann = "Says CEO where the executive was chief executive for all or most of the year"
+defer_balance_tot = "Deferred compensation, balance at the year's end (from 2006)"
+gvkey = "The firm's code"
+noneq_incent = "Non-equity incentive plan pay (from 2006)"
+option_awards_blk_value = "Options granted, at ExecuComp's Black-Scholes value (to 2006)"
+option_awards_fv = "Options granted, at the fair value the firm reports (from 2006)"
+pension_value_tot = "Present value of accumulated pension benefits (from 2006)"
+rstkgrnt = "Restricted stock granted, at its value (to 2006)"
+salary = "Salary"
+shrown_excl_opts_pct = "Shares owned, options left out, as a percentage of shares outstanding"
+shrown_tot_pct = "Shares owned as reported, as a percentage of shares outstanding"
+stock_awards_fv = "Stock granted, at its fair value (from 2006)"
+tdc1 = "Total compensation, with options at their value when granted"
+
+[[table]]
+id = "execucomp.awards"
+database = "execucomp"
+table = "outstandingawards"
+name = "ExecuComp Outstanding Equity Awards"
+entity = "co_per_rol"
+time = "year"
+period = "year"
+frame = "awards"
+dates = ["exdate", "fyenddt"]
+
+[table.fields]
+divyield = "The stock's dividend yield, as a fraction (not in the file: merged in, see the entry)"
+exdate = "The options' expiry date"
+expric = "The options' exercise price"
+fyenddt = "The date of the fiscal year's end (not in the file: merged in, see the entry)"
+opts_unex_exer = "Options held that can be exercised, in thousands"
+opts_unex_unexer = "Options held that cannot yet be exercised, in thousands"
+prccf = "Share price at the fiscal year's end"
+rf = "The risk-free rate for the options' remaining life, as a fraction (not in the file: merged in, see the entry)"
+sigma = "The annual volatility of the stock's return, as a fraction (not in the file: merged in, see the entry)"

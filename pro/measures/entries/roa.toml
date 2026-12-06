@@ -30,3 +30,9 @@ formula = "oibdp / at"
 id = "net"
 name = "Net income"
 formula = "ni / at"
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (ni_x, ni_at)"
+verdict = "formula"
+note = "Falls back on net income less extraordinary items where income before extraordinary items is missing."

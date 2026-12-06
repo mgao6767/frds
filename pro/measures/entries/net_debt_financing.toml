@@ -1,0 +1,29 @@
+id = "net_debt_financing"
+name = "Net debt financing"
+area = "Financing"
+table = "compustat.funda"
+summary = "Long-term debt issued less repaid, plus the change in current debt, as a share of average total assets."
+aliases = ["netdebtfinance", "dbnetis_at", "ddebt"]
+formula = "(dltis - dltr + coalesce(dlcch, 0)) / ((at + lag(at)) / 2)"
+notes = [
+  "The change in current debt is missing for many firms and is taken as zero.",
+]
+
+[[source]]
+authors = "Bradshaw, Richardson and Sloan"
+year = 2006
+title = "The relation between corporate financing activities, analysts' forecasts and stock returns"
+journal = "Journal of Accounting and Economics"
+doi = "10.1016/j.jacceco.2006.03.004"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/NetDebtFinance.do"
+verdict = "formula"
+note = "Sets the measure to missing where it is above one in absolute value."
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (dbnetis_x, dbnetis_at)"
+verdict = "differs"
+note = "Divides by the year's assets, and falls back on the change in book debt where the cash flow items are missing."

@@ -1,0 +1,31 @@
+id = "coa_change"
+name = "Change in current operating assets"
+area = "Earnings quality"
+table = "compustat.funda"
+summary = "The year's change in current assets other than cash, as a share of average total assets."
+aliases = ["delcoa", "coa_gr1a", "d_coa"]
+formula = "(coa - lag(coa)) / ((at + lag(at)) / 2)"
+
+[[step]]
+name = "coa"
+label = "Current operating assets"
+expr = "act - che"
+
+[[source]]
+authors = "Richardson, Sloan, Soliman and Tuna"
+year = 2005
+title = "Accrual reliability, earnings persistence and stock prices"
+journal = "Journal of Accounting and Economics"
+doi = "10.1016/j.jacceco.2005.04.005"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/DelCOA.do"
+verdict = "formula"
+note = "That code's data first takes as zero, where missing: current assets and cash."
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (coa_x, coa_gr1a)"
+verdict = "differs"
+note = "Divides by the year's total assets, not the average."

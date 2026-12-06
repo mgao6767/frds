@@ -1,0 +1,34 @@
+id = "net_fin_assets_change"
+name = "Change in net financial assets"
+area = "Financing"
+table = "compustat.funda"
+summary = "The year's change in financial assets less financial liabilities, as a share of average total assets."
+aliases = ["delnetfin", "nfna_gr1a", "d_nfa"]
+formula = "(nfa - lag(nfa)) / ((at + lag(at)) / 2)"
+notes = [
+  "Financial assets are short-term investments and investments and advances; financial liabilities are debt and preferred stock.",
+  "Missing investments and preferred stock are taken as zero, as in both published codes.",
+]
+
+[[step]]
+name = "nfa"
+label = "Net financial assets"
+expr = "coalesce(ivst, 0) + coalesce(ivao, 0) - (dltt + dlc + coalesce(pstk, 0))"
+
+[[source]]
+authors = "Richardson, Sloan, Soliman and Tuna"
+year = 2005
+title = "Accrual reliability, earnings persistence and stock prices"
+journal = "Journal of Accounting and Economics"
+doi = "10.1016/j.jacceco.2005.04.005"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/DelNetFin.do"
+verdict = "same"
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (nfna_x, nfna_gr1a)"
+verdict = "differs"
+note = "Divides by the year's total assets; preferred stock is at its redemption value first."

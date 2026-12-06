@@ -41,6 +41,12 @@ def make_project(root):
         for stock in (10001, 10002):
             for m in range(24):
                 f.write(f"{stock},{2019 + m // 12}-{m % 12 + 1:02d}-28,{0.01 * (m % 5 - 2):.2f},{-20.5 if m == 3 else 20 + m},{1000 + stock % 10}\n")
+    # ExecuComp's annual compensation: three firms' executives, the first of each the chief executive.
+    with open(os.path.join(root, "raw", "anncomp.csv"), "w", encoding="utf-8") as f:
+        f.write("gvkey,co_per_rol,execid,year,tdc1,salary,ceoann\n")
+        for firm in range(1, 4):
+            for person in range(6):
+                f.write(f"{firm:06d},{firm * 100 + person},{firm * 10 + person:05d},2020,{9000 - 1000 * person},{500 + 10 * person},{'CEO' if person == 0 else ''}\n")
     # Analysts' forecasts: a file frds knows, of a table the book has no measures of.
     with open(os.path.join(root, "raw", "ibes_statsum.csv"), "w", encoding="utf-8") as f:
         f.write("ticker,fpedats,statpers,meanest\nAAA,2020-12-31,2020-06-18,1.25\nBBB,2020-12-31,2020-06-18,0.40\n")
@@ -88,7 +94,7 @@ def main(exe, scratch):
         # What the app tells the plugin: the datasets that come from a known database.
         known = invoke(app, "pro_measures_datasets") or []
         by = {d["name"]: d for d in known}
-        c("the project's Compustat and CRSP files are recognised, and the table of results is not", set(by) == {"funda.csv", "crsp_msf.csv", "ibes_statsum.csv"})
+        c("the project's Compustat and CRSP files are recognised, and the table of results is not", set(by) == {"funda.csv", "crsp_msf.csv", "ibes_statsum.csv", "anncomp.csv"})
         c("each with its columns as the file names them", "RET" in by.get("crsp_msf.csv", {}).get("columns", []) and "dltt" in by.get("funda.csv", {}).get("columns", []))
 
         # The page, from the toolbar.
@@ -138,6 +144,17 @@ def main(exe, scratch):
         language("sql")
         ran = invoke(app, "run_query", {"sql": app.js(code)})
         c("a recipe's SQL, with a window over the months before, runs in frds's own Query too", bool(ran) and any(col.get("name") == "momentum" for col in ran.get("columns", [])))
+        detail = app.js(f"{PAGE}.querySelector('.ms-detail').innerText")
+        c("an entry names the published code its definition was read against, and how that code differs", bool(re.search("read against published code", detail, re.I)) and "Chen and Zimmermann (2022)" in detail and "Mom12m.do" in detail and bool(re.search("same formula", detail, re.I)) and "missing return as zero" in detail)
+        # A measure of executives, summed within the firm and year, on the project's ExecuComp file.
+        app.js(f"{card('CEO pay slice')}.click()")
+        app.wait(f"{PAGE}.querySelector('.ms-detail h1').innerText.startsWith('CEO pay slice')", 10)
+        txt = app.js(code)
+        ran = invoke(app, "run_query", {"sql": txt})
+        c("a measure of executives runs in frds's own Query on the project's ExecuComp file", "/raw/anncomp.csv'" in txt and bool(ran) and any(col.get("name") == "pay_slice" for col in ran.get("columns", [])))
+        app.js(f"{card('Pay gap (tournament incentives)')}.click()")
+        app.wait(f"{PAGE}.querySelector('.ms-detail h1').innerText.startsWith('Pay gap')", 10)
+        c("an entry no published code was found for says so", "No published code was found" in app.js(f"{PAGE}.querySelector('.ms-detail').innerText"))
         language("python")
 
         # A variant.
@@ -148,8 +165,8 @@ def main(exe, scratch):
         c("a variant has its own formula and code", 'prev("at")' in txt and "drop_duplicates" in txt and app.js(f"/t−1/.test({PAGE}.querySelector('.ms-math').innerText)"))
 
         # Search, and what the project's data can make.
-        app.js(f"(() => {{ const i = {PAGE}.querySelector('.ms-bar input[type=search]'); i.value = 'novy'; i.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
-        c("the search finds a measure by its author", app.wait(f"{PAGE}.querySelectorAll('.ms-card').length === 1 && !!{card('Gross profitability')}", 10))
+        app.js(f"(() => {{ const i = {PAGE}.querySelector('.ms-bar input[type=search]'); i.value = 'novy 2013'; i.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
+        c("the search finds a measure by its author and year", app.wait(f"{PAGE}.querySelectorAll('.ms-card').length === 1 && !!{card('Gross profitability')}", 10))
         app.js(f"(() => {{ const i = {PAGE}.querySelector('.ms-bar input[type=search]'); i.value = ''; i.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
         app.js(f"{PAGE}.querySelector('.ms-bar input[type=checkbox]').click()")
         c("the book can be narrowed to what the project's data can make", app.wait(f"(n => n > 3 && n < {total})({PAGE}.querySelectorAll('.ms-card').length) && !{card('Asset tangibility')} && !!{card('Sales growth')}", 10))

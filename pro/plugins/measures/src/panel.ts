@@ -36,7 +36,7 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
     ];
     // A file frds knows, of a table no entry is built from, lacks no columns: there is nothing yet to make.
     if (!fits.length) {
-      root.replaceChildren(...parts, h("p", { class: "ms-muted ms-none" }, w.noneForTable));
+      root.replaceChildren(...parts, h("p", { class: "ms-muted ms-none" }, w.noneForTable([...book.tables.values()].filter((t) => book.entries.some((e) => e.table === t.id)).map((t) => t.name).join("; "))));
       return;
     }
     parts.push(h("h3", null, can.length ? w.canMake(can.length) : w.noneReady));

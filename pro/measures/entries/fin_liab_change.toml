@@ -1,0 +1,33 @@
+id = "fin_liab_change"
+name = "Change in financial liabilities"
+area = "Financing"
+table = "compustat.funda"
+summary = "The year's change in debt and preferred stock, as a share of average total assets."
+aliases = ["delfinl", "fnl_gr1a", "d_finl"]
+formula = "(finl - lag(finl)) / ((at + lag(at)) / 2)"
+notes = [
+  "Missing preferred stock is taken as zero.",
+]
+
+[[step]]
+name = "finl"
+label = "Financial liabilities"
+expr = "dltt + dlc + coalesce(pstk, 0)"
+
+[[source]]
+authors = "Richardson, Sloan, Soliman and Tuna"
+year = 2005
+title = "Accrual reliability, earnings persistence and stock prices"
+journal = "Journal of Accounting and Economics"
+doi = "10.1016/j.jacceco.2005.04.005"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/DelFINL.do"
+verdict = "same"
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (fnl_x, fnl_gr1a)"
+verdict = "differs"
+note = "Divides by the year's total assets; preferred stock is at its redemption value first, and debt is the sum of what is there."

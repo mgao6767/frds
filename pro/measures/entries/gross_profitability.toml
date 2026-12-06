@@ -12,3 +12,15 @@ year = 2013
 title = "The other side of value: The gross profitability premium"
 journal = "Journal of Financial Economics"
 doi = "10.1016/j.jfineco.2013.01.003"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/GP.do"
+verdict = "formula"
+note = "Drops financial firms (SIC 6000 to 6999)."
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (gp_x, gp_at)"
+verdict = "formula"
+note = "Takes Compustat's gross profit item first, and sales less cost of goods sold where it is missing."

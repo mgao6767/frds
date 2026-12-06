@@ -36,6 +36,12 @@ journal = "Journal of Finance"
 doi = "10.2307/2329556"
 note = "Eleven months of returns lagged one month, the form used here."
 
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/Mom12m.do"
+verdict = "formula"
+note = "Dated a month earlier: its value in a month is this entry's value in the month after. Takes a missing return as zero, where this entry is then missing."
+
 [code]
 stata = '''
 gen _month = mofd({date})

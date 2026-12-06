@@ -13,3 +13,14 @@ notes = [
 [range]
 min = -1
 note = "when sales are not negative"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Placebos/sgr.do"
+verdict = "same"
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (sale_gr1), char_macros.sas (var_growth)"
+verdict = "formula"
+note = "Missing where last year's sales are zero or less; sales fall back on revenue where missing."

@@ -1,0 +1,95 @@
+id = "altman_z"
+name = "Altman's Z-score"
+area = "Distress"
+table = "compustat.funda"
+summary = "A weighted sum of five ratios (working capital, retained earnings, earnings before interest and taxes, market equity to liabilities, and sales) that is lower for firms nearer to bankruptcy."
+aliases = ["zscore", "z_score", "altman", "altmanz"]
+formula = "1.2 * wc + 1.4 * ret_earn + 3.3 * ebit_at + 0.6 * mve_lt + sales_at"
+notes = [
+  "The weights are as both published codes write them, with a weight of one on sales over assets.",
+  "Earnings before interest and taxes are net income plus interest and taxes, as in the code read against; the variant takes Compustat's own item.",
+  "Market equity is the fiscal year's closing price times shares outstanding, from Compustat. The published codes take it from CRSP.",
+  "Made for manufacturers: papers leave out financial firms and utilities.",
+]
+
+[[step]]
+name = "wc"
+label = "Working capital over assets"
+expr = "(act - lct) / at"
+
+[[step]]
+name = "ret_earn"
+label = "Retained earnings over assets"
+expr = "re / at"
+
+[[step]]
+name = "ebit_at"
+label = "Earnings before interest and taxes over assets"
+expr = "(ni + xint + txt) / at"
+
+[[step]]
+name = "mve_lt"
+label = "Market equity over liabilities"
+expr = "prcc_f * csho / lt"
+
+[[step]]
+name = "sales_at"
+label = "Sales over assets"
+expr = "revt / at"
+
+[[variant]]
+id = "ebit"
+name = "Compustat's earnings before interest and taxes"
+formula = "1.2 * wc + 1.4 * ret_earn + 3.3 * ebit_at + 0.6 * mve_lt + sales_at"
+
+[[variant.step]]
+name = "wc"
+label = "Working capital over assets"
+expr = "(act - lct) / at"
+
+[[variant.step]]
+name = "ret_earn"
+label = "Retained earnings over assets"
+expr = "re / at"
+
+[[variant.step]]
+name = "ebit_at"
+label = "Earnings before interest and taxes over assets"
+expr = "ebit / at"
+
+[[variant.step]]
+name = "mve_lt"
+label = "Market equity over liabilities"
+expr = "prcc_f * csho / lt"
+
+[[variant.step]]
+name = "sales_at"
+label = "Sales over assets"
+expr = "revt / at"
+
+[[source]]
+authors = "Altman"
+year = 1968
+title = "Financial Ratios, Discriminant Analysis and the Prediction of Corporate Bankruptcy"
+journal = "Journal of Finance"
+doi = "10.1111/j.1540-6261.1968.tb00843.x"
+
+[[source]]
+authors = "Dichev"
+year = 1998
+title = "Is the Risk of Bankruptcy a Systematic Risk?"
+journal = "Journal of Finance"
+doi = "10.1111/0022-1082.00046"
+note = "The score as a measure of bankruptcy risk in returns."
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Placebos/ZScore.do"
+verdict = "formula"
+note = "Market equity is CRSP's. Sets the measure to missing for SIC codes 4000 to 4999 and above 5999. That code's data first takes as zero, where missing: current assets and current liabilities."
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/char_macros.sas (altman_z)"
+verdict = "differs"
+note = "The same weights, with operating income before depreciation in the place of earnings before interest and taxes."

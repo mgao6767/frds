@@ -78,6 +78,9 @@ export const STYLES = `
 
 .ms-notes { margin: 0; padding-left: 18px; display: grid; gap: 4px; line-height: 1.5; }
 .ms-source { line-height: 1.5; }
+.ms-against { line-height: 1.5; margin-top: 6px; }
+.ms-against .ms-verdict { display: inline-block; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; font-size: 12px; color: var(--muted); }
+.ms-against.same .ms-verdict, .ms-against.formula .ms-verdict { color: var(--ms-ready); border-color: var(--ms-ready); }
 .ms-source .ms-doi { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 12px; user-select: text; }
 .ms-check { margin-top: 4px; padding: 8px 12px; border-radius: 6px; background: var(--ms-soft); line-height: 1.5; }
 .ms-check.yes { box-shadow: inset 3px 0 0 var(--ms-ready); }

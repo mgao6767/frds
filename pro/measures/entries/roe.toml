@@ -9,3 +9,15 @@ origin = "frds Python package (framework branch), docs/measures/roe.md"
 notes = [
   "Common equity can be negative, and near zero it makes the ratio very large: most papers drop or winsorise such firms.",
 ]
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/RoE.do"
+verdict = "differs"
+note = "Net income (ni) over common equity, where this entry takes income before extraordinary items."
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (ni_be)"
+verdict = "differs"
+note = "Over book equity with deferred taxes and less preferred stock."
