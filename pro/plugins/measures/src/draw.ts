@@ -75,14 +75,14 @@ export function tex(step: Step, table: Table, w: MathWords, period = "t"): strin
   return `${made} = ${show(step.tree)}`;
 }
 
-/** KaTeX's stylesheet, once, with its fonts from the plugin's own folder. */
+/** KaTeX's stylesheet, once, with its fonts from the plugin's own folder. Its own element: Markdown's has rules of its own. */
 function addStyle(assetUrl: (relative: string) => string) {
-  if (document.getElementById("frds-katex")) return;
+  if (document.getElementById("frds-measures-katex")) return;
   const fonts = assetUrl("katex-fonts/");
   // Only the woff2 fonts are shipped; every webview frds runs in reads them.
   const css = katexCss.replace(/,\s*url\(fonts\/[^)]+\.(?:woff|ttf)\) format\("(?:woff|truetype)"\)/g, "").replace(/url\(fonts\//g, `url(${fonts}`);
   const s = document.createElement("style");
-  s.id = "frds-katex";
+  s.id = "frds-measures-katex";
   s.textContent = css;
   document.head.appendChild(s);
 }

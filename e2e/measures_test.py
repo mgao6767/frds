@@ -117,7 +117,7 @@ def main(exe, scratch):
         app.js(f"{card('Book leverage')}.click()")
         c("an entry shows its formula typeset, as a fraction", app.wait(f"!!{PAGE}.querySelector('.ms-detail .ms-math .katex .mfrac') && {PAGE}.querySelector('.ms-detail h1').innerText === 'Book leverage'", 15))
         c("with what each field is on the field", app.js(f"[...{PAGE}.querySelectorAll('.ms-math [data-field]')].some(f => f.dataset.field === 'dltt' && f.title === 'Long-term debt, total')"))
-        c("and the fonts it is set in come with the plugin", app.js("(document.getElementById('frds-katex')?.textContent || '').includes('frds.pro.measures') || (document.getElementById('frds-katex')?.textContent || '').includes('katex-fonts')"))
+        c("and the fonts it is set in come with the plugin", app.js("(document.getElementById('frds-measures-katex')?.textContent || '').includes('katex-fonts')"))
         c("its fields with what each is", "Long-term debt, total" in app.js(f"{PAGE}.querySelector('.ms-grid').innerText"))
         language("stata")
         txt = app.js(code)
@@ -155,6 +155,10 @@ def main(exe, scratch):
         c("and a DOI to click, which opens the paper", app.js(f"{PAGE}.querySelector('.ms-ref button.ms-doi')?.dataset.doi") == "10.1111/j.1540-6261.1993.tb04702.x")
         why = app.js("window.__TAURI_INTERNALS__.invoke('pro_measures_open_doi', {doi: 'example.com/x'}).then(() => null, e => String(e))")
         c("only a DOI is opened", bool(why) and "not a DOI" in why)
+        # Opening a paper opens the system's browser, so it is done only when asked for (FRDS_E2E_OPEN_DOI=1).
+        if os.environ.get("FRDS_E2E_OPEN_DOI"):
+            why = app.js("window.__TAURI_INTERNALS__.invoke('pro_measures_open_doi', {doi: '10.1111/j.1540-6261.1993.tb04702.x'}).then(() => null, e => String(e))")
+            c("a DOI is handed to the system's browser", why is None)
         language("sql")
         ran = invoke(app, "run_query", {"sql": app.js(code)})
         c("a recipe's SQL, with a window over the months before, runs in frds's own Query too", bool(ran) and any(col.get("name") == "momentum" for col in ran.get("columns", [])))
