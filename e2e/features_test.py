@@ -737,7 +737,11 @@ def run(app, demo, shared):
     c("in lanes of scripts, datasets and outputs", app.wait(
         "['Scripts', 'Datasets', 'Outputs'].every(l => [...document.querySelectorAll('.timeline-lane text')].some(x => x.textContent === l))", 5))
     c("and grouped into sessions", app.wait("document.querySelectorAll('.timeline-session .timeline-row').length >= 5", 5))
+    # A session lists its first 30 files, so the script is found by the filter, as a user would.
+    app.type(".timeline-filter", "01_clean")
+    app.wait("[...document.querySelectorAll('.timeline-row')].some(r => /01_clean\.do/.test(r.innerText))", 5)
     app.js("[...document.querySelectorAll('.timeline-row')].find(r => /01_clean\.do/.test(r.innerText)).click()")
+    app.type(".timeline-filter", "")
     c("a script picked shows what it reads and writes",
       app.wait("/Reads/.test(document.querySelector('.timeline-detail')?.innerText || '') && /funda\.dta/.test(document.querySelector('.timeline-detail').innerText)", 5))
     c("with lines to them on the strip", app.wait("document.querySelectorAll('.timeline-link').length >= 1", 5))
