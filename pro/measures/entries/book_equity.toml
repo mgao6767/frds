@@ -2,13 +2,15 @@ id = "book_equity"
 name = "Book equity"
 area = "Capital structure"
 table = "compustat.funda"
-summary = "Stockholders' equity plus deferred taxes and investment tax credit, less preferred stock, in millions of dollars: book equity as Fama and French take it."
+summary = "Stockholders' equity plus deferred taxes and investment tax credit, less preferred stock, in millions of dollars: the book equity of book-to-market, as the replication code it is read against builds it."
 aliases = ["be", "bookeq", "be_ff"]
 formula = "equity + coalesce(txditc, 0) - coalesce(pref, 0)"
+origin = "published code it is read against"
 notes = [
   "Preferred stock is at its redemption value, then liquidating, then carrying value, whichever is there first.",
   "Stockholders' equity is Compustat's, or common equity plus preferred stock, or assets less liabilities, whichever is there first.",
   "Can be zero or negative. Papers drop those firms before taking book-to-market.",
+  "The entry Assets to book equity builds its book equity another way, as the code it was read against does: preferred stock at its carrying value first, and missing where preferred stock is.",
 ]
 
 [[step]]
@@ -20,13 +22,6 @@ expr = "coalesce(pstkrv, coalesce(pstkl, pstk))"
 name = "equity"
 label = "Stockholders' equity"
 expr = "coalesce(seq, coalesce(ceq + coalesce(pref, 0), at - lt))"
-
-[[source]]
-authors = "Davis, Fama and French"
-year = 2000
-title = "Characteristics, Covariances, and Average Returns: 1929 to 1997"
-journal = "Journal of Finance"
-doi = "10.1111/0022-1082.00209"
 
 [[against]]
 code = "jkp"

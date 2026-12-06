@@ -6,7 +6,7 @@ summary = "Long-term debt plus debt in current liabilities, over book equity."
 aliases = ["debt_be", "de_ratio", "d_e"]
 formula = "(dltt + dlc) / be"
 notes = [
-  "Book equity is stockholders' equity plus deferred taxes and investment tax credit, less preferred stock: the entry Book equity.",
+  "Book equity is stockholders' equity plus deferred taxes and investment tax credit, less preferred stock: the entry Book equity, and not the book equity of the entry Assets to book equity.",
   "Negative where book equity is, and very large where it is near zero.",
 ]
 

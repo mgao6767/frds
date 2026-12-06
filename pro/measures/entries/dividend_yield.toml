@@ -22,7 +22,7 @@ formula = "dvc / (prcc_f * csho)"
 code = "jkp"
 file = "GlobalFactors/accounting_chars.sas (div_x, div_me)"
 verdict = "formula"
-note = "Market equity is CRSP's, of the whole company. Dividends fall back on cash dividends paid where missing."
+note = "Market equity is CRSP's, of the whole company, in the month the accounts are taken to be public, not at the fiscal year's end. Dividends fall back on cash dividends paid where missing."
 
 [[against]]
 code = "openap"

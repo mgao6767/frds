@@ -28,7 +28,7 @@ doi = "10.1111/j.1540-6261.2007.01226.x"
 code = "jkp"
 file = "GlobalFactors/accounting_chars.sas (eqpo_x, eqpo_me)"
 verdict = "formula"
-note = "Market equity is CRSP's, of the whole company."
+note = "Market equity is CRSP's, of the whole company, in the month the accounts are taken to be public, not at the fiscal year's end."
 
 [[against]]
 code = "openap"

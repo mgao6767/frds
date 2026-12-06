@@ -26,4 +26,4 @@ note = "Market equity is CRSP's, six months before. Drops values of exactly zero
 code = "jkp"
 file = "GlobalFactors/accounting_chars.sas (eqnpo_x, eqnpo_me)"
 verdict = "differs"
-note = "All dividends, not those on common stock only, over CRSP's market equity."
+note = "All dividends, not those on common stock only, over CRSP's market equity in the month the accounts are taken to be public."

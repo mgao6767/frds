@@ -25,6 +25,14 @@ title = "The Stock Market Valuation of Research and Development Expenditures"
 journal = "Journal of Finance"
 doi = "10.1111/0022-1082.00411"
 
+[[source]]
+authors = "Li"
+year = 2011
+title = "Financial Constraints, R&D Investment, and Stock Returns"
+journal = "Review of Financial Studies"
+doi = "10.1093/rfs/hhr043"
+note = "The paper the code read against credits for this measure."
+
 [[against]]
 code = "jkp"
 file = "GlobalFactors/accounting_chars.sas (rd5_at)"

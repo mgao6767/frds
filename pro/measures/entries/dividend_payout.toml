@@ -10,13 +10,6 @@ notes = [
   "Dividends are all dividends declared, on common and preferred stock.",
 ]
 
-[[source]]
-authors = "Fama and French"
-year = 2001
-title = "Disappearing dividends: changing firm characteristics or lower propensity to pay?"
-journal = "Journal of Financial Economics"
-doi = "10.1016/s0304-405x(01)00038-1"
-
 [[against]]
 code = "jkp"
 file = "GlobalFactors/accounting_chars.sas (div_x, div_ni)"

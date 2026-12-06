@@ -9,6 +9,7 @@ notes = [
   "Fama and French's book leverage. Its logarithm is what they use.",
   "Preferred stock is at its carrying value, then redemption, then liquidating value, in the order of the code read against. Missing when all three are.",
   "Negative where book equity is.",
+  "The entry Book equity builds book equity another way, as the code it was read against does: preferred stock at its redemption value first, and zero where preferred stock is missing.",
 ]
 
 [[step]]
