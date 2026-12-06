@@ -1,0 +1,73 @@
+id = "accruals"
+name = "Accruals"
+area = "Earnings quality"
+table = "compustat.funda"
+summary = "The change in non-cash working capital, less depreciation, as a share of average total assets: the part of earnings that is not cash."
+aliases = ["acc", "accruals", "tacc", "total_accruals", "sloan"]
+formula = "((d_act - d_che) - (d_lct - d_dlc - d_txp) - dp) / ((at + lag(at)) / 2)"
+notes = [
+  "From the balance sheet, as in Sloan (1996). Later papers take accruals from the cash flow statement instead, as income less operating cash flow.",
+  "Each change is from the fiscal year before: missing when the firm has no record for that year.",
+  "Income taxes payable are missing for many firms, and the measure with them. Many papers take a missing change in taxes payable as zero: the variant.",
+]
+
+[[step]]
+name = "d_act"
+label = "Change in current assets"
+expr = "act - lag(act)"
+
+[[step]]
+name = "d_che"
+label = "Change in cash and short-term investments"
+expr = "che - lag(che)"
+
+[[step]]
+name = "d_lct"
+label = "Change in current liabilities"
+expr = "lct - lag(lct)"
+
+[[step]]
+name = "d_dlc"
+label = "Change in debt in current liabilities"
+expr = "dlc - lag(dlc)"
+
+[[step]]
+name = "d_txp"
+label = "Change in income taxes payable"
+expr = "txp - lag(txp)"
+
+[[variant]]
+id = "txp0"
+name = "Missing taxes payable as zero"
+formula = "((d_act - d_che) - (d_lct - d_dlc - d_txp) - dp) / ((at + lag(at)) / 2)"
+
+[[variant.step]]
+name = "d_act"
+label = "Change in current assets"
+expr = "act - lag(act)"
+
+[[variant.step]]
+name = "d_che"
+label = "Change in cash and short-term investments"
+expr = "che - lag(che)"
+
+[[variant.step]]
+name = "d_lct"
+label = "Change in current liabilities"
+expr = "lct - lag(lct)"
+
+[[variant.step]]
+name = "d_dlc"
+label = "Change in debt in current liabilities"
+expr = "dlc - lag(dlc)"
+
+[[variant.step]]
+name = "d_txp"
+label = "Change in income taxes payable, zero when missing"
+expr = "coalesce(txp - lag(txp), 0)"
+
+[[source]]
+authors = "Sloan"
+year = 1996
+title = "Do Stock Prices Fully Reflect Information in Accruals and Cash Flows about Future Earnings?"
+journal = "The Accounting Review"

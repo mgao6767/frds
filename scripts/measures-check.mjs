@@ -1,0 +1,102 @@
+// Check frds Pro's book of measures (pro/measures): every entry reads, names
+// only fields its table has, and code can be written from it in every
+// language; the formula language refuses what it should; and the code
+// written keeps what the languages were made to agree on. With
+// --show <id> [lang], print an entry's code.
+//
+//   node scripts/measures-check.mjs
+//   node scripts/measures-check.mjs --show book_leverage stata
+
+import { readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fit, LANGS, read } from "../pro/plugins/measures/src/catalogue.ts";
+import { stamp, target, write } from "../pro/plugins/measures/src/emit.ts";
+import { parse } from "../pro/plugins/measures/src/formula.ts";
+
+const root = resolve(import.meta.dirname, "..", "pro", "measures");
+
+/** The book as it is on disk. */
+export function book() {
+  const dir = join(root, "entries");
+  const entries = Object.fromEntries(readdirSync(dir).filter((f) => f.endsWith(".toml")).map((f) => [f, readFileSync(join(dir, f), "utf8")]));
+  return read(readFileSync(join(root, "tables.toml"), "utf8"), entries);
+}
+
+if (import.meta.main) {
+  const b = book();
+  const show = process.argv.indexOf("--show");
+  if (show > 0) {
+    const e = b.entries.find((x) => x.id === process.argv[show + 1]);
+    if (!e) throw new Error(`no entry ${process.argv[show + 1]}`);
+    const t = b.tables.get(e.table);
+    for (const l of process.argv[show + 2] ? [process.argv[show + 2]] : LANGS) for (const v of e.variants) console.log(`\n===== ${l} (${v.id})\n${write(e, v, t, l, target(t))}`);
+  } else {
+    const problems = [...b.problems];
+    for (const e of b.entries)
+      for (const v of e.variants)
+        for (const l of LANGS) {
+          try {
+            if (!write(e, v, b.tables.get(e.table), l, target(b.tables.get(e.table))).includes(v.steps.at(-1)?.name ?? e.id)) problems.push(`${e.id}: the ${l} code does not make it`);
+          } catch (err) {
+            problems.push(`${e.id} (${v.id}, ${l}): ${err.message}`);
+          }
+        }
+    // The formula language refuses what no language could write the same way.
+    const refused = (text) => {
+      try {
+        parse(text);
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    for (const bad of ["a +", "a b", "lag(a, 0)", "lag(a, b)", "sqrt(a)", "a > b", "(a", "coalesce(a)"]) if (!refused(bad)) problems.push(`the formula "${bad}" should be refused`);
+    const twice = read(`[[table]]\nid = "t"\ndatabase = "d"\nname = "T"\nentity = "id"\ntime = "year"\nframe = "t"\n[table.fields]\na = "A"\n`, {
+      "of_number.toml": `id = "of_number"\nname = "N"\narea = "A"\nsummary = "S"\ntable = "t"\nformula = "log(2) * a"\n`,
+      "no_field.toml": `id = "no_field"\nname = "N"\narea = "A"\nsummary = "S"\ntable = "t"\nformula = "a / b"\n`,
+    });
+    if (!twice.problems.some((p) => p.includes("log() of a number"))) problems.push("a function of a number alone should be a problem");
+    if (!twice.problems.some((p) => p.includes('"b" is not a field'))) problems.push("a field the table lacks should be a problem");
+
+    // What the languages were made to agree on is in the code written.
+    const entry = (id) => b.entries.find((e) => e.id === id);
+    const code = (id, lang, variant = "standard", to) => {
+      const e = entry(id);
+      const t = b.tables.get(e.table);
+      return write(e, e.variants.find((v) => v.id === variant), t, lang, to ?? target(t));
+    };
+    const expect = (what, text, ...has) => {
+      for (const h of has) if (!text.includes(h)) problems.push(`${what}: expected ${JSON.stringify(h)}`);
+    };
+    if (entry("book_leverage") && entry("sales_growth") && entry("firm_size") && entry("market_equity")) {
+      expect("book leverage in Stata", code("book_leverage", "stata"), "gen debt = dltt + dlc", "gen book_leverage = debt / (debt + ceq)", 'keep if indfmt == "INDL"');
+      expect("division by zero is kept from SAS", code("book_leverage", "sas"), "if _d1 then book_leverage = debt / _d1; else book_leverage = .;");
+      expect("division by zero is missing in R", code("book_leverage", "r"), "na_if(debt + ceq, 0)");
+      expect("division by zero is missing in Python", code("book_leverage", "python"), ".where(lambda s: s != 0)");
+      expect("division by zero is missing in SQL", code("book_leverage", "sql"), 'nullif("debt" + "ceq", 0)');
+      expect("the year before is the fiscal year less one, in Stata", code("sales_growth", "stata"), "bysort gvkey fyear (datadate): keep if _n == _N", "xtset _firm fyear", "L.sale");
+      expect("and in SAS", code("sales_growth", "sas"), "if last.fyear;", "if _e1 ne gvkey or _t1 ne fyear - 1 then _l1_sale = .;");
+      expect("and in R", code("sales_growth", "r"), "slice_max(datadate, n = 1, with_ties = FALSE)", "if_else(lag(t, n) == t - n, lag(x, n), NA)");
+      expect("and in Python", code("sales_growth", "python"), 'drop_duplicates(["gvkey", "fyear"], keep="last")', "period.groupby(firm).shift(n) == period - n");
+      expect("and in SQL", code("sales_growth", "sql"), "qualify row_number() over", 'lag("fyear", 1) over firm = "fyear" - 1');
+      expect("the logarithm of zero or less is missing", code("firm_size", "python") + code("firm_size", "sas") + code("firm_size", "sql"), ".where(lambda s: s > 0)", "if _x1 > 0 then", 'case when "at" > 0');
+      // A file's own names for its columns, and its path.
+      const e = entry("market_equity");
+      const t = b.tables.get(e.table);
+      const data = { path: "D:\\wrds\\crsp\\msf.sas7bdat", name: "msf.sas7bdat", format: "sas7bdat", columns: ["PERMNO", "DATE", "PRC", "SHROUT"], identities: [{ database: "crsp" }] };
+      const to = target(t, data, fit(e.variants[0], t, data));
+      expect("a file's own column names", code("market_equity", "python", "standard", to), 'pd.read_sas("D:/wrds/crsp/msf.sas7bdat"', 'df["PRC"].abs() * df["SHROUT"] / 1000');
+      expect("a SAS file is read through a read-only library", code("market_equity", "sas", "standard", to), 'libname src "D:/wrds/crsp" access=readonly;', "set src.msf;");
+    }
+
+    // The entries whose run on real data still holds for the code as written now.
+    const record = JSON.parse(readFileSync(join(root, "verified.json"), "utf8"));
+    const held = b.entries.filter((x) => record[x.id]?.code === stamp(x, b.tables.get(x.table)));
+    const stale = b.entries.filter((x) => !held.includes(x)).map((x) => x.id);
+
+    for (const p of problems) console.error(p);
+    console.log(`${held.length} of ${b.entries.length} measures' code was run on real data as it is now${stale.length ? ` (not: ${stale.join(", ")})` : ""}`);
+    console.log(`${b.entries.length} measures, ${b.tables.size} tables, ${problems.length} problems`);
+    process.exit(problems.length ? 1 : 0);
+  }
+}

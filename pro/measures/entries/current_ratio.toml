@@ -1,0 +1,13 @@
+id = "current_ratio"
+name = "Current ratio"
+area = "Liquidity"
+table = "compustat.funda"
+summary = "Current assets over current liabilities."
+aliases = ["cr", "curr_ratio", "current_ratio", "act_lct"]
+formula = "act / lct"
+notes = [
+  "Banks and insurers do not split their balance sheets into current and other, so it is missing for them.",
+]
+
+[range]
+min = 0

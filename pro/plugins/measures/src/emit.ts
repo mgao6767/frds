@@ -1,0 +1,405 @@
+// A measure's code in Stata, SAS, R, Python and SQL, written from its
+// formula so the five say the same thing, with the columns named as the
+// user's own file names them.
+//
+// What the languages do differently is settled here, once:
+//   - Division by zero gives a missing value. Stata does so itself; SAS is
+//     kept from dividing; R, Python and SQL are given a missing divisor.
+//   - The logarithm of zero or less is missing, the same ways.
+//   - An earlier period is the period before (the fiscal year less one, the
+//     month before), not the row before: missing when that period is not in
+//     the file for the firm.
+// pro/measures/verify runs all but the Stata on real data and compares them.
+
+import type { Dataset, Entry, Fit, Lang, Step, Table, Variant } from "./catalogue.ts";
+import { columns, has, type Node } from "./formula.ts";
+
+/** What code is written for: a file of the user's, or no file in particular. */
+export interface Target {
+  /** The file's own name for each column, by its lower-case name. */
+  names: Record<string, string>;
+  /** The file, to load it; null for code about no file in particular. */
+  path: string | null;
+  /** Whether the table's filter is written: the file has the columns it reads, or there is no file. */
+  filter: boolean;
+  /** Whether one record a firm and period can be kept: the file has the column that says which, or there is no file. */
+  latest: boolean;
+}
+
+export function target(table: Table, data?: Dataset, fit?: Fit): Target {
+  if (!data || !fit) return { names: {}, path: null, filter: !!table.filter, latest: !!table.latest };
+  return {
+    names: fit.names,
+    path: data.path.replace(/\\/g, "/"),
+    filter: !!table.filter && table.filter.columns.every((c) => fit.names[c]),
+    latest: !!table.latest && !!fit.names[table.latest.by],
+  };
+}
+
+type Show = (n: Node, prec?: number) => string;
+interface Hooks {
+  col(name: string, lag: number): string;
+  /** A division whose divisor may be zero; null to write it plainly. `atomic`: needs no brackets anywhere. */
+  div(left: Node, right: Node, show: Show): { text: string; atomic: boolean } | null;
+  call(fn: "coalesce" | "log" | "abs", args: Node[], show: Show): string;
+}
+
+const constant = (n: Node) => columns(n).length === 0;
+
+/** Writes a tree with the brackets it needs. `prec`: 1 in a sum, 2 in a product, 3 after a minus sign, 4 where only one thing may stand. */
+function printer(h: Hooks): Show {
+  const wrap = (s: string, mine: number, prec: number) => (mine < prec ? `(${s})` : s);
+  const show: Show = (n, prec = 0) => {
+    switch (n.kind) {
+      case "num":
+        return n.text;
+      case "col":
+        return h.col(n.name, n.lag);
+      case "neg":
+        return wrap(`-${show(n.of, 3)}`, 3, prec);
+      case "call":
+        return h.call(n.fn, n.args, show);
+      case "bin": {
+        if (n.op === "/" && !constant(n.right)) {
+          const d = h.div(n.left, n.right, show);
+          if (d) return d.atomic ? d.text : wrap(d.text, 2, prec);
+        }
+        const p = n.op === "+" || n.op === "-" ? 1 : 2;
+        const right = show(n.right, n.op === "-" || n.op === "/" ? p + 1 : p);
+        return wrap(`${show(n.left, p)} ${n.op} ${right}`, p, prec);
+      }
+    }
+  };
+  return show;
+}
+
+/** The lags of columns a step looks at, each once. */
+const lagged = (s: Step) => columns(s.tree).filter((c) => c.lag > 0);
+
+const PERIOD: Record<Table["period"], string> = { year: "year", month: "month" };
+
+interface Ctx {
+  table: Table;
+  variant: Variant;
+  /** A column's name as written: the file's own for a field, the step's for a step. */
+  name(column: string): string;
+  entity: string;
+  time: string;
+  /** The column whose latest record of a firm and period is kept first; null when that is not done. */
+  latest: string | null;
+}
+
+function context(table: Table, variant: Variant, to: Target): Ctx {
+  const name = (c: string) => to.names[c] ?? c;
+  return { table, variant, name, entity: name(table.entity), time: name(table.time), latest: variant.lags && table.latest && to.latest ? name(table.latest.by) : null };
+}
+
+// Stata
+
+function stata(c: Ctx): string[] {
+  const out: string[] = [];
+  const show = printer({
+    col: (name, lag) => (lag ? `L${lag === 1 ? "" : lag}.${c.name(name)}` : c.name(name)),
+    div: () => null,
+    call: (fn, a, show) => (fn === "coalesce" ? `cond(missing(${show(a[0])}), ${show(a[1])}, ${show(a[0])})` : fn === "log" ? `ln(${show(a[0])})` : `abs(${show(a[0])})`),
+  });
+  const drop: string[] = [];
+  if (c.latest) out.push(`* ${c.table.latest!.note}`, `bysort ${c.entity} ${c.time} (${c.latest}): keep if _n == _N`);
+  if (c.variant.lags) {
+    let id = c.entity;
+    let t = c.time;
+    if (c.table.entityText) {
+      out.push(`egen long _firm = group(${c.entity})`);
+      id = "_firm";
+      drop.push(id);
+    }
+    if (c.table.period === "month") {
+      out.push(`gen _month = mofd(${c.time})`);
+      t = "_month";
+      drop.push(t);
+    }
+    out.push(`xtset ${id} ${t}`);
+  }
+  for (const s of c.variant.steps) {
+    out.push(`gen ${s.name} = ${show(s.tree)}`);
+    if (s.label) out.push(`label variable ${s.name} "${s.label}"`);
+  }
+  if (drop.length) out.push(`drop ${drop.join(" ")}`);
+  return out;
+}
+
+// SAS
+
+/** A name SAS takes (32 characters at most) for a lagged column. */
+const sasLag = (name: string, lag: number) => `_l${lag}_${name}`.slice(0, 32);
+
+function sas(c: Ctx, frame: string): string[] {
+  const out: string[] = [];
+  if (c.latest)
+    out.push(`/* ${c.table.latest!.note} */`, `proc sort data=${frame};`, `  by ${c.entity} ${c.time} ${c.latest};`, `run;`, `data ${frame};`, `  set ${frame};`, `  by ${c.entity} ${c.time};`, `  if last.${c.time};`, `run;`);
+  else if (c.variant.lags) out.push(`proc sort data=${frame};`, `  by ${c.entity} ${c.time};`, `run;`);
+  out.push(`data ${frame};`, `  set ${frame};`);
+  const body: string[] = [];
+  let made = 0;
+  const hooks: Hooks = {
+    col: (name, lag) => (lag ? sasLag(c.name(name), lag) : c.name(name)),
+    // SAS writes a note and an error flag when it divides by zero, so it is kept from doing so.
+    div: (l, r, show) => {
+      const [left, right] = [show(l, 2), show(r)];
+      const k = ++made;
+      body.push(`_d${k} = ${right};`, `if _d${k} then _q${k} = ${left} / _d${k}; else _q${k} = .;`);
+      return { text: `_q${k}`, atomic: true };
+    },
+    call: (fn, a, show) => {
+      if (fn === "coalesce") return `coalesce(${show(a[0])}, ${show(a[1])})`;
+      if (fn === "abs") return `abs(${show(a[0])})`;
+      const k = ++made;
+      body.push(`_x${k} = ${show(a[0])};`, `if _x${k} > 0 then _g${k} = log(_x${k}); else _g${k} = .;`);
+      return `_g${k}`;
+    },
+  };
+  const show = printer(hooks);
+  let t = c.time;
+  if (c.variant.lags && c.table.period === "month") {
+    body.push(`_month = intck('month', '01jan1960'd, ${c.time});`);
+    t = "_month";
+  }
+  const keyed = new Set<number>();
+  const done = new Set<string>();
+  for (const s of c.variant.steps) {
+    // The lag of a column is taken on every row, then put out where it is of another firm or period.
+    for (const l of lagged(s)) {
+      const v = sasLag(c.name(l.name), l.lag);
+      if (done.has(v)) continue;
+      done.add(v);
+      const f = l.lag === 1 ? "lag" : `lag${l.lag}`;
+      if (!keyed.has(l.lag)) {
+        keyed.add(l.lag);
+        body.push(`_e${l.lag} = ${f}(${c.entity});`, `_t${l.lag} = ${f}(${t});`);
+      }
+      body.push(`${v} = ${f}(${c.name(l.name)});`, `if _e${l.lag} ne ${c.entity} or _t${l.lag} ne ${t} - ${l.lag} then ${v} = .;`);
+    }
+    // A step that is one division is put straight into its variable.
+    if (s.tree.kind === "bin" && s.tree.op === "/" && !constant(s.tree.right)) {
+      const [left, right] = [show(s.tree.left, 2), show(s.tree.right)];
+      const k = ++made;
+      body.push(`_d${k} = ${right};`, `if _d${k} then ${s.name} = ${left} / _d${k}; else ${s.name} = .;`);
+    } else body.push(`${s.name} = ${show(s.tree)};`);
+    if (s.label) body.push(`label ${s.name} = "${s.label}";`);
+  }
+  if (made || done.size || t !== c.time) body.push(`drop _:;`);
+  out.push(...body.map((l) => `  ${l}`), `run;`);
+  return out;
+}
+
+// R, with dplyr
+
+const rName = (n: string) => (/^[A-Za-z.][A-Za-z0-9._]*$/.test(n) ? n : `\`${n}\``);
+
+function r(c: Ctx): string[] {
+  const out: string[] = [];
+  const month = c.variant.lags && c.table.period === "month";
+  const t = month ? ".month" : rName(c.time);
+  const show = printer({
+    col: (name, lag) => (lag ? `prev(${rName(c.name(name))}, ${t}${lag === 1 ? "" : `, ${lag}`})` : rName(c.name(name))),
+    div: (l, r, show) => ({ text: `${show(l, 2)} / na_if(${show(r)}, 0)`, atomic: false }),
+    call: (fn, a, show) => (fn === "coalesce" ? `coalesce(${show(a[0])}, ${show(a[1])})` : fn === "log" ? `log(positive(${show(a[0])}))` : `abs(${show(a[0])})`),
+  });
+  if (c.variant.steps.some((s) => has(s.tree, "log"))) out.push(`# Zero and less have no logarithm.`, `positive <- function(x) if_else(x > 0, x, NA)`);
+  if (c.variant.lags) {
+    out.push(`# The value n ${PERIOD[c.table.period]}s earlier; missing when that ${PERIOD[c.table.period]} is not there.`, `prev <- function(x, t, n = 1) if_else(lag(t, n) == t - n, lag(x, n), NA)`);
+  }
+  const steps = c.variant.steps.map((s) => `${s.name} = ${show(s.tree)}`);
+  if (c.latest)
+    out.push(`# ${c.table.latest!.note}`, `df <- df |>`, `  group_by(${rName(c.entity)}, ${rName(c.time)}) |>`, `  slice_max(${rName(c.latest)}, n = 1, with_ties = FALSE) |>`, `  ungroup()`);
+  out.push(`df <- df |>`);
+  if (month) out.push(`  mutate(.month = as.integer(format(${rName(c.time)}, "%Y")) * 12L + as.integer(format(${rName(c.time)}, "%m"))) |>`);
+  if (c.variant.lags) out.push(`  arrange(${rName(c.entity)}, ${t}) |>`, `  group_by(${rName(c.entity)}) |>`);
+  out.push(`  mutate(`, ...steps.map((s, i) => `    ${s}${i < steps.length - 1 ? "," : ""}`), `  )${c.variant.lags ? " |>" : ""}`);
+  if (c.variant.lags) out.push(month ? `  ungroup() |>` : `  ungroup()`);
+  if (month) out.push(`  select(-.month)`);
+  return out;
+}
+
+// Python, with pandas
+
+function python(c: Ctx): string[] {
+  const out: string[] = [];
+  const q = (n: string) => JSON.stringify(n);
+  const df = (n: string) => `df[${q(c.name(n))}]`;
+  const show: Show = printer({
+    col: (name, lag) => (lag ? `prev(${q(c.name(name))}${lag === 1 ? "" : `, ${lag}`})` : df(name)),
+    div: (l, r, show) => ({ text: `${show(l, 2)} / ${show(r, 4)}.where(lambda s: s != 0)`, atomic: false }),
+    call: (fn, a, show) =>
+      fn === "coalesce" ? `${show(a[0], 4)}.fillna(${show(a[1])})` : fn === "log" ? `np.log(${show(a[0], 4)}.where(lambda s: s > 0))` : `${show(a[0], 4)}.abs()`,
+  });
+  if (c.latest) out.push(`# ${c.table.latest!.note}`, `df = df.sort_values(${q(c.latest)}).drop_duplicates([${q(c.entity)}, ${q(c.time)}], keep="last")`);
+  if (c.variant.lags) {
+    const unit = PERIOD[c.table.period];
+    out.push(
+      `df = df.sort_values([${q(c.entity)}, ${q(c.time)}])`,
+      c.table.period === "month" ? `period = df[${q(c.time)}].dt.year * 12 + df[${q(c.time)}].dt.month` : `period = df[${q(c.time)}]`,
+      ``,
+      `def prev(column, n=1):`,
+      `    """The column n ${unit}s earlier; missing when that ${unit} is not there."""`,
+      `    firm = df[${q(c.entity)}]`,
+      `    return df.groupby(firm)[column].shift(n).where(period.groupby(firm).shift(n) == period - n)`,
+      ``,
+    );
+  }
+  for (const s of c.variant.steps) out.push(`df[${q(s.name)}] = ${show(s.tree)}`);
+  return out;
+}
+
+// SQL, as DuckDB and frds's own Query read it
+
+function sql(c: Ctx, from: string, where: string | null): string[] {
+  const id = (n: string) => `"${n.replace(/"/g, '""')}"`;
+  const t = c.table.period === "month" ? `(year(${id(c.time)}) * 12 + month(${id(c.time)}))` : id(c.time);
+  let windowed = false;
+  const show = printer({
+    col: (name, lag) => {
+      if (!lag) return id(c.name(name));
+      windowed = true;
+      return `(case when lag(${t}, ${lag}) over firm = ${t} - ${lag} then lag(${id(c.name(name))}, ${lag}) over firm end)`;
+    },
+    div: (l, r, show) => ({ text: `${show(l, 2)} / nullif(${show(r)}, 0)`, atomic: false }),
+    call: (fn, a, show) => (fn === "coalesce" ? `coalesce(${show(a[0])}, ${show(a[1])})` : fn === "log" ? `(case when ${show(a[0])} > 0 then ln(${show(a[0])}) end)` : `abs(${show(a[0])})`),
+  });
+  // Each step reads the one before; the first reads the file, or its records kept.
+  const blocks: { name: string; lines: string[] }[] = [];
+  let source = from;
+  if (c.latest) {
+    blocks.push({
+      name: "records",
+      lines: [`select *`, `from ${from}`, ...(where ? [`where ${where}`] : []), `qualify row_number() over (partition by ${id(c.entity)}, ${id(c.time)} order by ${id(c.latest)} desc) = 1`],
+    });
+    source = "records";
+    where = null;
+  }
+  const steps = c.variant.steps;
+  let last: string[] = [];
+  steps.forEach((s, i) => {
+    windowed = false;
+    const lines = [`select *, ${show(s.tree)} as ${id(s.name)}`, `from ${source}`];
+    if (where) lines.push(`where ${where}`);
+    where = null;
+    if (windowed) lines.push(`window firm as (partition by ${id(c.entity)} order by ${t})`);
+    if (i === steps.length - 1) last = lines;
+    else {
+      blocks.push({ name: `step${i + 1}`, lines });
+      source = `step${i + 1}`;
+    }
+  });
+  const out: string[] = [];
+  blocks.forEach((b, i) => out.push(`${i === 0 ? "with" : "    "} ${b.name} as (`, ...b.lines.map((l) => `  ${l}`), `)${i < blocks.length - 1 ? "," : ""}`));
+  return [...out, ...last];
+}
+
+// The whole of it: what it is, the file loaded, the records kept, the measure.
+
+const COMMENT: Record<Lang, (s: string) => string> = {
+  stata: (s) => `* ${s}`,
+  sas: (s) => `/* ${s} */`,
+  r: (s) => `# ${s}`,
+  python: (s) => `# ${s}`,
+  sql: (s) => `-- ${s}`,
+};
+
+const ext = (path: string) => (path.split("/").pop() ?? "").split(".").pop()!.toLowerCase();
+const stem = (path: string) => (path.split("/").pop() ?? "").replace(/\.[^.]*$/, "");
+const folder = (path: string) => path.split("/").slice(0, -1).join("/");
+
+/** The lines that load a file, or say it has to be loaded another way; and for SAS, what the data is then called. */
+function load(lang: Lang, path: string, frame: string): { lines: string[]; from: string } {
+  const e = ext(path);
+  const note = (how: string) => [COMMENT[lang](how)];
+  switch (lang) {
+    case "stata":
+      if (e === "dta") return { lines: [`use "${path}", clear`], from: frame };
+      if (e === "sas7bdat") return { lines: [`import sas using "${path}", clear`], from: frame };
+      if (e === "csv") return { lines: [`import delimited "${path}", clear`], from: frame };
+      if (e === "xlsx" || e === "xls") return { lines: [`import excel "${path}", firstrow clear`], from: frame };
+      return { lines: note(`Load ${path} first: Stata does not read this kind of file itself.`), from: frame };
+    case "sas":
+      if (e === "sas7bdat") return { lines: [`libname src "${folder(path)}" access=readonly;`], from: `src.${stem(path)}` };
+      if (e === "dta" || e === "csv" || e === "xlsx") return { lines: [`proc import datafile="${path}" out=${frame} dbms=${e} replace;`, `run;`], from: frame };
+      return { lines: note(`Load ${path} into ${frame} first: SAS does not read this kind of file itself.`), from: frame };
+    case "r":
+      if (e === "dta") return { lines: [`df <- haven::read_dta("${path}")`], from: "df" };
+      if (e === "sas7bdat") return { lines: [`df <- haven::read_sas("${path}")`], from: "df" };
+      if (e === "sav") return { lines: [`df <- haven::read_sav("${path}")`], from: "df" };
+      if (e === "csv") return { lines: [`df <- readr::read_csv("${path}")`], from: "df" };
+      if (e === "parquet") return { lines: [`df <- arrow::read_parquet("${path}")`], from: "df" };
+      if (e === "feather" || e === "arrow") return { lines: [`df <- arrow::read_feather("${path}")`], from: "df" };
+      if (e === "rds") return { lines: [`df <- readRDS("${path}")`], from: "df" };
+      return { lines: note(`Load ${path} into df first.`), from: "df" };
+    case "python":
+      if (e === "dta") return { lines: [`import pandas as pd`, `df = pd.read_stata("${path}")`], from: "df" };
+      if (e === "sas7bdat") return { lines: [`import pandas as pd`, `df = pd.read_sas("${path}", encoding="latin-1")`], from: "df" };
+      if (e === "csv") return { lines: [`import pandas as pd`, `df = pd.read_csv("${path}")`], from: "df" };
+      if (e === "parquet") return { lines: [`import pandas as pd`, `df = pd.read_parquet("${path}")`], from: "df" };
+      if (e === "feather" || e === "arrow") return { lines: [`import pandas as pd`, `df = pd.read_feather("${path}")`], from: "df" };
+      return { lines: [`import pandas as pd`, `# Load ${path} into df first.`], from: "df" };
+    case "sql":
+      return { lines: [], from: `'${path.replace(/'/g, "''")}'` };
+  }
+}
+
+/** Text with `{field}` put as the file's own name for the field. */
+const named = (text: string, names: Record<string, string>) => text.replace(/\{([a-z_][a-z0-9_]*)\}/g, (_, f: string) => names[f] ?? f);
+
+/** The code for a measure in a language, for a file or for none in particular. */
+export function write(entry: Entry, variant: Variant, table: Table, lang: Lang, to: Target): string {
+  const c = context(table, variant, to);
+  const say = COMMENT[lang];
+  const out: string[] = [say(`${entry.name}${variant.id === "standard" ? "" : `: ${variant.name}`}`), say(`From ${table.name}. Written by frds Measures.`)];
+  const loaded = to.path ? load(lang, to.path, table.frame) : { lines: [], from: lang === "sql" || lang === "sas" ? table.frame : "df" };
+  const keep = to.filter && table.filter ? named(table.filter.code[lang], to.names) : null;
+  const why = keep && table.filter!.note ? say(table.filter!.note) : null;
+  const logs = variant.steps.some((s) => has(s.tree, "log"));
+  // A recipe's own code, with the file's names for its columns.
+  const recipe = (extra: Record<string, string> = {}) => named(entry.code[lang] ?? "", { ...to.names, ...extra }).split("\n");
+
+  if (lang === "sql") {
+    if (why) out.push(why);
+    out.push(...(entry.kind === "recipe" ? recipe({ source: loaded.from, where: keep ? `where ${keep}` : "" }).filter((l) => l.trim()) : sql(c, loaded.from, keep)));
+    return out.join("\n");
+  }
+  if (lang === "sas") {
+    out.push(...loaded.lines);
+    // The file is read into a work dataset, with the records kept, and left as it is.
+    if (loaded.from !== table.frame || keep) {
+      if (why) out.push(why);
+      out.push(`data ${table.frame};`, `  set ${loaded.from};`, ...(keep ? [`  where ${keep};`] : []), `run;`);
+    }
+    out.push(...(entry.kind === "recipe" ? recipe({ data: table.frame }) : sas(c, table.frame)));
+    return out.join("\n");
+  }
+  if (lang === "r") out.push(`library(dplyr)`);
+  if (lang === "python" && logs) out.push(`import numpy as np`);
+  out.push(...loaded.lines);
+  if (keep) {
+    if (why) out.push(why);
+    out.push(lang === "stata" ? `keep if ${keep}` : lang === "r" ? `df <- df |> filter(${keep})` : `df = df[${keep}].copy()`);
+  }
+  if (lang !== "stata" && (loaded.lines.length || keep)) out.push(``);
+  out.push(...(entry.kind === "recipe" ? recipe() : lang === "stata" ? stata(c) : lang === "r" ? r(c) : python(c)));
+  return out.join("\n");
+}
+
+/**
+ * A mark of an entry's code as it is written now, in every language and
+ * variant: the record of a run on real data (pro/measures/verified.json)
+ * holds for this code and no other.
+ */
+export function stamp(entry: Entry, table: Table): string {
+  const all = entry.variants.flatMap((v) => (["stata", "sas", "r", "python", "sql"] as Lang[]).map((l) => write(entry, v, table, l, target(table)))).join("\n\u0000");
+  let [a, b] = [0x811c9dc5, 0x01000193];
+  for (let i = 0; i < all.length; i++) {
+    const ch = all.charCodeAt(i);
+    a = Math.imul(a ^ ch, 0x01000193);
+    b = Math.imul(b + ch, 0x85ebca6b) ^ (b >>> 13);
+  }
+  return (a >>> 0).toString(16).padStart(8, "0") + (b >>> 0).toString(16).padStart(8, "0");
+}

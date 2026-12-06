@@ -1,0 +1,160 @@
+// The plugin's words, in the languages frds ships. The entries themselves
+// (names, summaries, notes) are in English.
+
+export interface Words {
+  title: string;
+  hint: string;
+  panel: string;
+  search: string;
+  onlyReady: string;
+  count(n: number): string;
+  noMatch: string;
+  pick: string;
+  recipe: string;
+  definition: string;
+  how: string;
+  variants: string;
+  standard: string;
+  fields: string;
+  yourColumn: string;
+  notInFile: string;
+  firm: string;
+  period: string;
+  written: string;
+  noFile: string;
+  ready: string;
+  lacks(columns: string): string;
+  code: string;
+  copy: string;
+  copied: string;
+  care: string;
+  sources: string;
+  origin(what: string): string;
+  range(min: number | null, max: number | null, note: string | null): string;
+  orMissing(value: string): string;
+  checked(langs: string, on: string, date: string): string;
+  stataNotRun: string;
+  notChecked: string;
+  noData: string;
+  needs: string;
+  looksLike: string;
+  by: string;
+  notKnown: string;
+  notKnownHow: string;
+  canMake(n: number): string;
+  noneReady: string;
+  needsMore(n: number): string;
+  statusReady: string;
+  statusPartial: string;
+  needsPro: string;
+}
+
+const LANG: Record<string, string> = { stata: "Stata", sas: "SAS", r: "R", python: "Python", sql: "SQL" };
+export const langName = (l: string) => LANG[l] ?? l;
+const listed = (items: string[], and: string) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} ${and} ${items[items.length - 1]}`);
+
+const en: Words = {
+  title: "Measures",
+  hint: "A reference book of measures, with code for your own data",
+  panel: "Measures",
+  search: "Search measures, fields, authors",
+  onlyReady: "This project's data can make",
+  count: (n) => (n === 1 ? "1 measure" : `${n} measures`),
+  noMatch: "No measure matches.",
+  pick: "Pick a measure to see how it is defined and built.",
+  recipe: "Recipe",
+  definition: "Definition",
+  how: "How it is built",
+  variants: "Variants",
+  standard: "Standard",
+  fields: "Fields",
+  yourColumn: "In your file",
+  notInFile: "not in the file",
+  firm: "the firm, or security",
+  period: "the period",
+  written: "Written for",
+  noFile: "No file in particular",
+  ready: "ready",
+  lacks: (c) => `lacks ${c}`,
+  code: "Code",
+  copy: "Copy",
+  copied: "Copied",
+  care: "Take care",
+  sources: "Sources",
+  origin: (w) => `Definition from the ${w}.`,
+  range: (min, max, note) =>
+    `Expected ${min !== null && max !== null ? `between ${min} and ${max}` : min !== null ? `to be ${min} or more` : `to be ${max} or less`}${note ? `, ${note}` : ""}. A value outside comes from an unusual input, such as a negative amount, and is worth a look.`,
+  orMissing: (v) => `or ${v} if missing`,
+  checked: (langs, on, date) => `The ${langs} code was run on ${on} on ${date} and gave the same values, row by row.`,
+  stataNotRun: "The Stata code is written from the same formula and was not run.",
+  notChecked: "This entry's code has not been run on real data.",
+  noData: "No dataset in this project is recognised as one this measure is built from. The code is written for no file in particular.",
+  needs: "Built from",
+  looksLike: "This looks like",
+  by: "by",
+  notKnown: "frds does not recognise where this file comes from.",
+  notKnownHow: "Measures are offered for files from Compustat Fundamentals Annual and the CRSP Monthly Stock File. The Measures page on the toolbar has the whole book.",
+  canMake: (n) => (n === 1 ? "This file can make 1 measure" : `This file can make ${n} measures`),
+  noneReady: "This file has not all the columns of any measure.",
+  needsMore: (n) => (n === 1 ? "1 more needs columns the file lacks" : `${n} more need columns the file lacks`),
+  statusReady: "This project's data can make it",
+  statusPartial: "This project's data lacks some of its fields",
+  needsPro: "Measures is part of frds Pro.",
+};
+
+const zh: Words = {
+  title: "指标",
+  hint: "指标手册，并按你的数据生成代码",
+  panel: "指标",
+  search: "搜索指标、字段、作者",
+  onlyReady: "本项目数据可构建",
+  count: (n) => `${n} 个指标`,
+  noMatch: "没有匹配的指标。",
+  pick: "选择一个指标，查看其定义与构建方法。",
+  recipe: "步骤",
+  definition: "定义",
+  how: "构建方法",
+  variants: "变体",
+  standard: "标准",
+  fields: "字段",
+  yourColumn: "你的文件中",
+  notInFile: "文件中没有",
+  firm: "公司或证券",
+  period: "期间",
+  written: "代码针对",
+  noFile: "不针对具体文件",
+  ready: "可用",
+  lacks: (c) => `缺少 ${c}`,
+  code: "代码",
+  copy: "复制",
+  copied: "已复制",
+  care: "注意",
+  sources: "出处",
+  origin: (w) => `定义取自 ${w}。`,
+  range: (min, max, note) => `通常${min !== null && max !== null ? `介于 ${min} 与 ${max} 之间` : min !== null ? `不小于 ${min}` : `不大于 ${max}`}${note ? `（${note}）` : ""}。超出范围的值源于异常的输入（如负数），值得检查。`,
+  orMissing: (v) => `缺失时取 ${v}`,
+  checked: (langs, on, date) => `${langs} 代码已于 ${date} 在 ${on} 上运行，逐行结果一致。`,
+  stataNotRun: "Stata 代码由同一公式生成，未运行。",
+  notChecked: "此条目的代码尚未在真实数据上运行。",
+  noData: "本项目中没有识别出可构建此指标的数据集。代码不针对具体文件。",
+  needs: "数据来源",
+  looksLike: "此文件看起来是",
+  by: "依据",
+  notKnown: "frds 未能识别此文件的来源。",
+  notKnownHow: "指标适用于 Compustat Fundamentals Annual 与 CRSP Monthly Stock File 的文件。工具栏上的“指标”页面有完整手册。",
+  canMake: (n) => `此文件可构建 ${n} 个指标`,
+  noneReady: "此文件不具备任何指标所需的全部列。",
+  needsMore: (n) => `另有 ${n} 个指标缺少所需的列`,
+  statusReady: "本项目数据可构建",
+  statusPartial: "本项目数据缺少部分字段",
+  needsPro: "指标是 frds Pro 的功能。",
+};
+
+export function words(locale: string | undefined): Words {
+  return locale?.toLowerCase().startsWith("zh") ? zh : en;
+}
+
+/** "SAS, R, Python and SQL", in the language shown. */
+export function langList(langs: string[], locale: string | undefined): string {
+  return locale?.toLowerCase().startsWith("zh") ? langs.map(langName).join("、") : listed(langs.map(langName), "and");
+}

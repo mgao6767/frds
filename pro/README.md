@@ -15,10 +15,14 @@ published so it can be read and checked, under the frds Pro licence
 | `plugins/compare/` | Compare's page: the picker of a file's versions and the two views (TypeScript) |
 | `literature/` | Literature's engine, in Rust: a PDF's text and structure, what it says about its data, and the catalogue of databases |
 | `plugins/literature/` | Literature's page, the line under a paper's title and the tab beside a dataset (TypeScript) |
+| `measures/` | Measures' book: an entry a measure, the tables they are built from, and the harness that runs their code on real data |
+| `plugins/measures/` | Measures' page and the tab beside a dataset, the formula language and the code written from it (TypeScript) |
 
 The app's side, which reads the file and runs the engine on all processors,
 is `src-tauri/src/pro.rs` for Data check, `src-tauri/src/compare.rs` for
-Compare and `src-tauri/src/literature.rs` for Literature.
+Compare and `src-tauri/src/literature.rs` for Literature. Measures needs
+only to know which datasets come from which database
+(`src-tauri/src/commands/measures.rs`); the rest is in its plugin.
 
 ## Data check (`frds.pro.anomalies`)
 
@@ -486,6 +490,64 @@ path, `literature::tests::bench_reading` (`FRDS_LIT_BENCH=<folder>`) times
 reading up to 200 PDFs, and `commands::literature::real::set_up_and_ask`
 (`FRDS_LIT_REAL_SETUP=<empty folder>`) fetches llama.cpp and the
 recommended model over the network and asks it once.
+
+## Measures (`frds.pro.measures`)
+
+A reference book of the measures empirical finance builds from Compustat and
+CRSP. frds stays read-only: the book shows a measure's code, to copy, and
+writes nothing to the project.
+
+### An entry
+
+Each measure has its definition, drawn as a formula; the fields it needs,
+with what each is; the variants in use (return on assets over this year's
+assets, last year's, or their average); what to take care with; the papers it
+comes from; and its code in Stata, SAS, R, Python and SQL.
+
+The code for a measure with a formula is written from the formula, so the
+five languages say the same thing, and the differences between them are
+settled once: division by zero and the logarithm of zero or less are
+missing, and "the year before" is the fiscal year less one, not the row
+above. A measure that needs a loop or a regression (momentum) is a recipe,
+with its steps in words and its code written out.
+
+### Written for the project's own files
+
+Literature's catalogue recognises which of the project's datasets are
+Compustat's annual file or CRSP's monthly file, by folder, name or columns.
+For such a file the code loads it by its path, names its columns as the file
+does (`RET`, not `ret`, in WRDS's CRSP), and keeps Compustat's standard
+records when the file still has the columns that say which. The SQL runs as
+it is in frds's own Query.
+
+### Where it shows
+
+- **Measures** on the toolbar: the book by area, searched by name, field or
+  author, narrowed to what the project's data can make. Each entry is marked
+  when a dataset of the project has all its fields, and half marked when one
+  lacks some.
+- **A dataset's Measures tab**: the database the file comes from, the
+  measures it can make, each opening where it is with its code for this
+  file, and those it lacks columns for, with the columns.
+
+### Run on real data
+
+`pro/measures/verify` runs every entry's code in SAS, R, Python and SQL on
+real Compustat and CRSP files and compares the results row against row. An
+entry says on its page that this was done, in which languages and when; the
+record holds for the code as it was run, so a changed entry says it has not
+been run. Stata is not run. See [measures/README.md](measures/README.md) for
+the entry format and how to add one.
+
+### Limits
+
+- Compustat Fundamentals Annual and the CRSP Monthly Stock File only, and
+  the measures in `measures/entries`.
+- The record says the languages agree on real data, not that the values
+  match a published table.
+- Entries are in English.
+- frds does not yet recognise a project's own variable as a measure, or
+  compare it with the standard definition.
 
 ## Licence keys
 

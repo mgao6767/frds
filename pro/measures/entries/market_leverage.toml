@@ -1,0 +1,26 @@
+id = "market_leverage"
+name = "Market leverage"
+area = "Capital structure"
+table = "compustat.funda"
+summary = "Debt as a share of debt plus the market value of common equity."
+aliases = ["mlev", "mktlev", "market_lev", "lev_mkt"]
+formula = "debt / (debt + mve)"
+notes = [
+  "The share price is the fiscal year's end, so equity is valued on the balance sheet's date.",
+  "Shares are in millions and the price in dollars, so market equity is in millions like the debt.",
+  "Missing when the price or the shares are, which is common for firms not listed in the year.",
+]
+
+[[step]]
+name = "debt"
+label = "Total debt"
+expr = "dltt + dlc"
+
+[[step]]
+name = "mve"
+label = "Market value of common equity"
+expr = "prcc_f * csho"
+
+[range]
+min = 0
+max = 1

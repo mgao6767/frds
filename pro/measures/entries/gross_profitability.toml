@@ -1,0 +1,14 @@
+id = "gross_profitability"
+name = "Gross profitability"
+area = "Profitability"
+table = "compustat.funda"
+summary = "Revenue less the cost of goods sold, as a share of total assets."
+aliases = ["gp", "gpa", "gp_at", "gprof", "gross_profit"]
+formula = "(revt - cogs) / at"
+
+[[source]]
+authors = "Novy-Marx"
+year = 2013
+title = "The other side of value: The gross profitability premium"
+journal = "Journal of Financial Economics"
+doi = "10.1016/j.jfineco.2013.01.003"

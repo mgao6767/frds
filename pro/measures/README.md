@@ -1,0 +1,108 @@
+# The book of measures
+
+The entries of frds Pro's Measures (`frds.pro.measures`): one file a measure
+in `entries/`, the tables they are built from in `tables.toml`, and the
+record of the entries whose code was run on real data in `verified.json`.
+The plugin (`../plugins/measures`) is built with these files inside it, so a
+newer plugin brings a newer book without a new frds.
+
+## An entry
+
+A measure with a formula:
+
+```toml
+id = "book_leverage"            # also the file's name and the variable made
+name = "Book leverage"
+area = "Capital structure"      # the heading it is listed under
+table = "compustat.funda"       # a table of tables.toml
+summary = "Debt as a share of debt plus the book value of common equity."
+aliases = ["lev", "leverage"]   # names a project's own variable often has
+formula = "debt / (debt + ceq)"
+origin = "frds Python package, measures/book_leverage.py"
+notes = ["Missing when either kind of debt or common equity is missing."]
+
+[[step]]                        # variables made first, in order
+name = "debt"
+label = "Total debt"
+expr = "dltt + dlc"
+
+[[variant]]                     # other definitions in use, each with its own formula (and steps)
+id = "lagged"
+name = "Over last year's assets"
+formula = "ib / lag(at)"
+
+[[source]]                      # only papers checked to exist; a DOI only when confirmed
+authors = "Gompers, Ishii and Metrick"
+year = 2003
+title = "Corporate Governance and Equity Prices"
+journal = "Quarterly Journal of Economics"
+doi = "10.1162/00335530360535162"
+
+[range]                         # what the values are expected to be, from the definition
+min = 0
+max = 1
+note = "when common equity is positive"
+```
+
+A formula names the table's fields (in lower case) and earlier steps, with
+`+ - * /`, brackets, numbers, and four functions:
+
+| | |
+|---|---|
+| `lag(x)`, `lag(x, 2)` | `x` one period earlier, or two, for the same firm |
+| `coalesce(x, y)` | `x`, or `y` where `x` is missing |
+| `log(x)` | the natural logarithm |
+| `abs(x)` | the absolute value |
+
+The code in Stata, SAS, R, Python and SQL is written from the formula
+(`../plugins/measures/src/emit.ts`), so the five say the same thing:
+
+- A missing input gives a missing result.
+- Division by zero gives a missing value, and so does the logarithm of zero or less.
+- An earlier period is the period before (the fiscal year less one, the month
+  before), not the row before: missing when the firm has no record then.
+- Where a table can have two records of a firm in one period (`latest` in
+  `tables.toml`), the later is kept before looking back.
+
+There are no comparisons, because the languages disagree on how a missing
+value compares. A measure that needs one, or a loop, or a regression, is a
+**recipe**: `kind = "recipe"`, the fields it uses in `fields`, how it is
+built in `how`, and its code in each language under `[code]`, with
+`{field}` where a column is named (and `{data}` for the SAS dataset,
+`{source}` for the SQL table). See `entries/momentum.toml`.
+
+## Checking
+
+```
+node scripts/measures-check.mjs                       # every entry reads; code can be written from it
+node scripts/measures-check.mjs --show roa python     # an entry's code
+```
+
+## Running on real data
+
+```
+node pro/measures/verify/verify.mjs --data <WRDS folder> --work <scratch folder> [--only id,id] [--write]
+```
+
+This runs every entry's code, in every variant, in SAS, R, Python and SQL
+(DuckDB) on a few years of the real tables, and compares the results row
+against row. The WRDS folder is opened read-only; the columns needed are
+copied to the scratch folder and everything else happens there. It prints
+whether the languages agree and nothing of the data. With `--write`, the
+entries whose code agreed are recorded in `verified.json`, each with a mark
+of the code that was run: an entry or a generator changed afterwards no
+longer matches its mark, and the page says its code has not been run.
+
+Stata is not run: its code comes from the same formula as the others, and a
+recipe's Stata is written by hand.
+
+What the record means: the languages give the same values on real data. It
+does not mean the values match a published table. That check is still to do
+for each entry.
+
+## What an entry must not have
+
+- A citation or a DOI not checked against a source.
+- Statistics computed from licensed data. `range` is for the bounds a
+  definition leads one to expect (a share of assets is between 0 and 1).
+- Code adapted from a project whose licence does not allow it.

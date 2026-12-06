@@ -1,0 +1,106 @@
+id = "momentum"
+name = "Momentum (months 12 to 2)"
+area = "Returns"
+table = "crsp.msf"
+kind = "recipe"
+summary = "A stock's return over the eleven months that end a month before this one."
+aliases = ["mom", "mom12", "mom_12_2", "ret_12_2", "prior_ret", "pr1yr"]
+fields = ["permno", "date", "ret"]
+how = [
+  "For each stock and month, take its returns in the months 12 back to 2 back: eleven months, leaving out the latest.",
+  "Compound them: multiply one plus each return, and take one from the product.",
+  "Missing when any of the eleven months is not in the file or has no return.",
+]
+notes = [
+  "The latest month is left out because of the reversal in one-month returns.",
+  "Months are counted on the calendar, not by rows: a stock that leaves the file and comes back has no momentum until eleven months in a row are there again.",
+  "Returns here are as the file gives them. Add delisting returns first if the sample needs them.",
+]
+
+[range]
+min = -1
+
+[[source]]
+authors = "Jegadeesh and Titman"
+year = 1993
+title = "Returns to Buying Winners and Selling Losers: Implications for Stock Market Efficiency"
+journal = "Journal of Finance"
+doi = "10.1111/j.1540-6261.1993.tb04702.x"
+note = "Past returns over 3 to 12 months, with and without a gap before the holding period."
+
+[[source]]
+authors = "Carhart"
+year = 1997
+title = "On Persistence in Mutual Fund Performance"
+journal = "Journal of Finance"
+doi = "10.2307/2329556"
+note = "Eleven months of returns lagged one month, the form used here."
+
+[code]
+stata = '''
+gen _month = mofd({date})
+xtset {permno} _month
+gen momentum = 1
+forvalues k = 2/12 {
+    quietly replace momentum = momentum * (1 + L`k'.{ret})
+}
+replace momentum = momentum - 1
+label variable momentum "Momentum (months 12 to 2)"
+drop _month
+'''
+sas = '''
+proc sort data={data};
+  by {permno} {date};
+run;
+data {data};
+  set {data};
+  by {permno};
+  /* The returns and months of the twelve rows before this one. */
+  array _r[12] _temporary_;
+  array _m[12] _temporary_;
+  _month = intck('month', '01jan1960'd, {date});
+  if first.{permno} then call missing(of _r[*], of _m[*]);
+  momentum = 1;
+  do _k = 2 to 12;
+    if momentum ne . and _m[_k] = _month - _k and _r[_k] ne . then momentum = momentum * (1 + _r[_k]);
+    else momentum = .;
+  end;
+  if momentum ne . then momentum = momentum - 1;
+  do _k = 12 to 2 by -1;
+    _r[_k] = _r[_k - 1];
+    _m[_k] = _m[_k - 1];
+  end;
+  _r[1] = {ret};
+  _m[1] = _month;
+  label momentum = "Momentum (months 12 to 2)";
+  drop _:;
+run;
+'''
+r = '''
+df <- df |>
+  mutate(.month = as.integer(format({date}, "%Y")) * 12L + as.integer(format({date}, "%m"))) |>
+  arrange({permno}, .month) |>
+  group_by({permno}) |>
+  mutate(
+    momentum = Reduce(`*`, lapply(2:12, function(k) 1 + if_else(lag(.month, k) == .month - k, lag({ret}, k), NA))) - 1
+  ) |>
+  ungroup() |>
+  select(-.month)
+'''
+python = '''
+df = df.sort_values(["{permno}", "{date}"])
+period = df["{date}"].dt.year * 12 + df["{date}"].dt.month
+firm = df["{permno}"]
+growth = 1.0
+for k in range(2, 13):
+    # The return k months earlier; missing when that month is not there.
+    earlier = df.groupby(firm)["{ret}"].shift(k).where(period.groupby(firm).shift(k) == period - k)
+    growth = growth * (1 + earlier)
+df["momentum"] = growth - 1
+'''
+sql = '''
+select * exclude (_month),
+  case when count("{ret}") over past = 11 then product(1 + "{ret}") over past - 1 end as momentum
+from (select *, year("{date}") * 12 + month("{date}") as _month from {source})
+window past as (partition by "{permno}" order by _month range between 12 preceding and 2 preceding)
+'''

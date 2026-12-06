@@ -1,0 +1,15 @@
+id = "sales_growth"
+name = "Sales growth"
+area = "Growth"
+table = "compustat.funda"
+summary = "The change in sales from the fiscal year before, as a share of that year's sales."
+aliases = ["sgr", "salesgr", "sale_growth", "sg"]
+formula = "sale / lag(sale) - 1"
+notes = [
+  "The year before is the fiscal year less one, not the row above: missing when the firm has no record for that year.",
+  "Missing when last year's sales were zero.",
+]
+
+[range]
+min = -1
+note = "when sales are not negative"

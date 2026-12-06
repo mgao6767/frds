@@ -118,6 +118,15 @@ CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5(
 );
 ";
 
+/// A dataset and its columns' names, as indexed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DatasetColumns {
+    pub path: String,
+    pub name: String,
+    pub format: String,
+    pub columns: Vec<String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Summary {
@@ -902,6 +911,28 @@ impl Index {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// The project's datasets with their columns' names, as indexed (for frds Pro's Measures).
+    pub fn dataset_columns(&self, scope: &Scope) -> Result<Vec<DatasetColumns>> {
+        let db = self.db.lock().unwrap();
+        let mut stmt = db.prepare(&format!(
+            "SELECT f.path, f.name, d.format, v.name FROM files f JOIN datasets d ON d.file_id = f.id LEFT JOIN variables v ON v.file_id = f.id
+             WHERE f.folder_id IN {} ORDER BY f.path, v.position",
+            scope.ids()
+        ))?;
+        let mut out: Vec<DatasetColumns> = Vec::new();
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let path: String = r.get(0)?;
+            if out.last().is_none_or(|d| d.path != path) {
+                out.push(DatasetColumns { path, name: r.get(1)?, format: r.get::<_, Option<String>>(2)?.unwrap_or_default(), columns: Vec::new() });
+            }
+            if let (Some(d), Some(c)) = (out.last_mut(), r.get::<_, Option<String>>(3)?) {
+                d.columns.push(c);
+            }
+        }
+        Ok(out)
+    }
+
     /// Whether the index lists a file as cloud-only.
     #[cfg(all(test, windows))]
     pub fn is_cloud(&self, path: &Path) -> Result<bool> {
@@ -971,6 +1002,11 @@ pub(crate) mod tests {
         assert_eq!(s.links, 1);
         let (m, err) = index.dataset(&dir.path().join("raw").join("broken.dta")).unwrap().unwrap();
         assert!(m.variables.is_empty() && err.unwrap().contains("Stata"));
+        // Every dataset with its columns, in the file's order; one that could not be read has none.
+        let all = index.dataset_columns(&scope).unwrap();
+        assert_eq!(all.len(), 3);
+        assert_eq!(all.iter().map(|d| d.columns.len()).sum::<usize>(), 7 + 3);
+        assert!(all.iter().any(|d| d.name == "broken.dta" && d.columns.is_empty()));
     }
 
     /// A folder of thousands of texts is listed by name, not read, unless asked; then read.

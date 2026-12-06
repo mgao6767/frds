@@ -1,0 +1,25 @@
+id = "rd_intensity"
+name = "R&D intensity"
+area = "Investment"
+table = "compustat.funda"
+summary = "Research and development expense as a share of sales."
+aliases = ["rd", "rnd", "rd_sale", "xrd_sale", "rdint", "rd_intensity"]
+formula = "xrd / sale"
+notes = [
+  "R&D is missing for most firms, which report none. Many papers take missing R&D as zero: the variant. The two give very different samples, so say which is used.",
+  "Some papers divide by assets instead of sales.",
+  "Very large for firms with little revenue yet, such as young drug developers.",
+]
+
+[[variant]]
+id = "zero"
+name = "Missing R&D as zero"
+formula = "coalesce(xrd, 0) / sale"
+
+[[variant]]
+id = "assets"
+name = "Over assets"
+formula = "xrd / at"
+
+[range]
+min = 0

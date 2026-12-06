@@ -1,0 +1,200 @@
+{
+  "accruals": {
+    "code": "86d82bd54a34ba02",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "asset_growth": {
+    "code": "8b4a30df4c4ef136",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "asset_tangibility": {
+    "code": "ed47ad3f4890b8c4",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "book_leverage": {
+    "code": "2086153c32733ce7",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "capital_expenditure": {
+    "code": "d91dbccfa79ebaef",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "cash_holdings": {
+    "code": "1892fa5cebb70bb6",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "current_ratio": {
+    "code": "c7ae4d6820a17cbd",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "firm_size": {
+    "code": "21305ec88a4c13d1",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "gross_profitability": {
+    "code": "db7b83730a3f9b1e",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "market_equity": {
+    "code": "7d24e8aeee4320ca",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "CRSP Monthly Stock File",
+    "date": "2026-12-06"
+  },
+  "market_leverage": {
+    "code": "95a17aac25f79304",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "market_to_book": {
+    "code": "a0104be653ea83fe",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "momentum": {
+    "code": "3b976ddd468e7f1d",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "CRSP Monthly Stock File",
+    "date": "2026-12-06"
+  },
+  "rd_intensity": {
+    "code": "338b50117ebca495",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "roa": {
+    "code": "df335464f67c3b78",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "roe": {
+    "code": "528f2297ece50823",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "sales_growth": {
+    "code": "b590c4a56026045e",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "tobin_q": {
+    "code": "aa9e0fe740be98a1",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  }
+}

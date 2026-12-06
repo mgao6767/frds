@@ -7,6 +7,12 @@ With `lite`, only frds Lite's (Query, project health, the replication
 manifest, Data in the margin, the Timeline and a Word document), which need no papers in the demo; with `pro`,
 only frds Pro's; with neither, both.
 
+    python scripts/site-demo.py <measures-folder> --measures
+    python -X utf8 scripts/site-shots.py <frds.exe> <measures-folder> <scratch-folder> measures
+
+takes frds Pro's Measures page from the small project made for it
+(C:/Users/Public/frds-demo/leverage-returns).
+
 The demo folder's path shows in some views, so give it a neutral one (on
 Windows, C:/Users/Public/frds-demo/momentum-leverage).
 
@@ -242,7 +248,41 @@ def run(exe, demo, data, public, key, theme):
         app.close()
 
 
+def run_measures(exe, demo, data, public, key, theme):
+    """Measures: an entry with its formula, its fields in the project's own file and its code."""
+    os.makedirs(data, exist_ok=True)
+    json.dump({"language": "en", "theme": theme}, open(os.path.join(data, "settings.json"), "w", encoding="utf-8"))
+    app = App(exe, args=[demo], data_dir=data, env={"FRDS_LICENCE_TEST_KEY": public})
+    try:
+        app.cdp("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 800, "deviceScaleFactor": 2, "mobile": False})
+        app.wait(READY, 120)
+        if not (invoke(app, "licence_status") or {}).get("licence"):
+            invoke(app, "set_licence", {"key": key})
+            app.js("location.reload()")
+            app.wait(READY, 120)
+        close_tabs(app)
+        app.wait("[...document.querySelectorAll('.toolbar-button')].some(b => /Measures/.test(b.innerText))", 30)
+        app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Measures/.test(b.innerText)).click()")
+        page = f"{BODY}.querySelector('.ms')"
+        app.wait(f"{page}?.querySelectorAll('.ms-card .ms-dot.ready').length > 3", 30)
+        app.js(f"[...{page}.querySelectorAll('.ms-card')].find(b => b.querySelector('.ms-name').innerText === 'Market leverage').click()")
+        app.wait(f"!!{page}.querySelector('.ms-detail .ms-frac')", 10)
+        app.js(f"{page}.querySelector('.ms-tab[data-language=stata]').click()")
+        shoot(app, "pro-measures", theme)
+        app.js(f"{page}.querySelector('.ms-detail .ms-code').scrollIntoView({{block: 'start'}})")
+        shoot(app, "pro-measures-code", theme)
+    finally:
+        app.close()
+
+
 def main(exe, demo, scratch, which=None):
+    if which == "measures":
+        data = os.path.join(scratch, "shots-data-measures")
+        shutil.rmtree(data, ignore_errors=True)
+        public, key = licence(scratch)
+        for theme in ("light", "dark"):
+            run_measures(exe, demo, data, public, key, theme)
+        return
     if which in (None, "lite"):
         data = os.path.join(scratch, "shots-data-lite")
         shutil.rmtree(data, ignore_errors=True)

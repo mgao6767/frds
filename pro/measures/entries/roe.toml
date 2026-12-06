@@ -1,0 +1,11 @@
+id = "roe"
+name = "Return on equity"
+area = "Profitability"
+table = "compustat.funda"
+summary = "Income before extraordinary items as a share of common equity."
+aliases = ["roe", "return_on_equity"]
+formula = "ib / ceq"
+origin = "frds Python package, measures/roe.py"
+notes = [
+  "Common equity can be negative, and near zero it makes the ratio very large: most papers drop or winsorise such firms.",
+]

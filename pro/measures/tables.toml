@@ -1,0 +1,84 @@
+# The tables measures are built from.
+#
+# database: the database's id in Literature's catalogue (pro/literature/catalogue.toml),
+#   which a project's datasets are recognised by.
+# entity, time: the columns that name the firm and the period. period says what
+#   the time column holds: "year" (a year's number) or "month" (a date in a month).
+# frame: what the data is called in code written for no file in particular.
+# filter: the records to keep before anything else, as a condition in each
+#   language, with {column} where a column is named.
+# latest: where a firm can have two records in one period, the column that tells
+#   them apart; the record with the latest is kept before looking at an earlier period.
+# fields: the fields entries may use, with what each is.
+
+[[table]]
+id = "compustat.funda"
+database = "compustat"
+name = "Compustat Fundamentals Annual"
+entity = "gvkey"
+entity_text = true
+time = "fyear"
+period = "year"
+frame = "funda"
+
+[table.filter]
+note = "The standard records: industrial format, standardised, domestic, consolidated."
+columns = ["indfmt", "datafmt", "popsrc", "consol"]
+
+[table.filter.code]
+stata = '{indfmt} == "INDL" & {datafmt} == "STD" & {popsrc} == "D" & {consol} == "C"'
+sas = '{indfmt} = "INDL" and {datafmt} = "STD" and {popsrc} = "D" and {consol} = "C"'
+r = '{indfmt} == "INDL", {datafmt} == "STD", {popsrc} == "D", {consol} == "C"'
+python = '(df["{indfmt}"] == "INDL") & (df["{datafmt}"] == "STD") & (df["{popsrc}"] == "D") & (df["{consol}"] == "C")'
+sql = '''"{indfmt}" = 'INDL' and "{datafmt}" = 'STD' and "{popsrc}" = 'D' and "{consol}" = 'C' '''
+
+[table.latest]
+by = "datadate"
+note = "A firm that changed its fiscal year end has two records in one fiscal year: the later is kept."
+
+[table.fields]
+at = "Assets, total"
+act = "Current assets, total"
+capx = "Capital expenditures"
+ceq = "Common equity, total"
+che = "Cash and short-term investments"
+cogs = "Cost of goods sold"
+csho = "Common shares outstanding, in millions"
+dlc = "Debt in current liabilities"
+dltt = "Long-term debt, total"
+dp = "Depreciation and amortization"
+ebit = "Earnings before interest and taxes"
+ib = "Income before extraordinary items"
+itcb = "Investment tax credit (balance sheet)"
+lct = "Current liabilities, total"
+lt = "Liabilities, total"
+ni = "Net income (loss)"
+oibdp = "Operating income before depreciation"
+ppent = "Property, plant and equipment, net"
+prcc_c = "Share price at the calendar year's end"
+prcc_f = "Share price at the fiscal year's end"
+pstk = "Preferred stock, carrying value"
+pstkl = "Preferred stock, liquidating value"
+pstkrv = "Preferred stock, redemption value"
+re = "Retained earnings"
+revt = "Revenue, total"
+sale = "Sales (net)"
+seq = "Stockholders' equity"
+txdb = "Deferred taxes (balance sheet)"
+txp = "Income taxes payable"
+wcap = "Working capital (balance sheet)"
+xrd = "Research and development expense"
+
+[[table]]
+id = "crsp.msf"
+database = "crsp"
+name = "CRSP Monthly Stock File"
+entity = "permno"
+time = "date"
+period = "month"
+frame = "msf"
+
+[table.fields]
+ret = "Return in the month"
+prc = "Price at the month's end (negative when it is the average of bid and ask)"
+shrout = "Shares outstanding, in thousands"

@@ -1,0 +1,26 @@
+id = "cash_holdings"
+name = "Cash holdings"
+area = "Assets"
+table = "compustat.funda"
+summary = "Cash and short-term investments as a share of total assets."
+aliases = ["cash", "cash_at", "che_at", "cashholdings", "cash_ratio"]
+formula = "che / at"
+notes = [
+  "Some papers divide by net assets instead, assets less cash: the variant. It can be far above 1 for firms that hold mostly cash.",
+]
+
+[[variant]]
+id = "net"
+name = "Over net assets"
+formula = "che / (at - che)"
+
+[[source]]
+authors = "Bates, Kahle and Stulz"
+year = 2009
+title = "Why Do U.S. Firms Hold So Much More Cash than They Used To?"
+journal = "Journal of Finance"
+doi = "10.1111/j.1540-6261.2009.01492.x"
+
+[range]
+min = 0
+max = 1

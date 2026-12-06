@@ -37,6 +37,7 @@
     "marked": "^15.0.12",
     "mermaid": "^12.4.1",
     "pdfjs-dist": "^4.10.38",
+    "smol-toml": "^1.9.1",
     "typescript": "~5.6",
     "vite": "^6.4.6"
   }

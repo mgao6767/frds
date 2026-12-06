@@ -1,6 +1,7 @@
 """Build the made-up research project shown in the frds.io screenshots.
 
     python scripts/site-demo.py <target-folder> [--no-papers]
+    python scripts/site-demo.py <target-folder> --measures
 
 Every number in it is random. The names are generic on purpose: the project
 looks like real empirical work without showing, or seeming to show, any
@@ -14,6 +15,10 @@ list, with each one's DOI, is scripts/site-papers.json; needs pypdf), an
 older draft of the paper to compare with, and a few problems planted in the
 annual financials for Data check to find. --no-papers leaves the articles
 out, for frds Lite's screenshots.
+
+--measures builds a second, small project instead, for the Measures
+screenshot: files laid out and named as Compustat's annual file and CRSP's
+monthly file are, so that frds recognises them, filled with random numbers.
 """
 
 import io
@@ -281,5 +286,40 @@ def main(root):
     print(f"demo project written to {root}")
 
 
+def measures_project(root):
+    """A project whose data frds Pro's Measures recognises: random numbers under the names Compustat's
+    annual file and CRSP's monthly file give their columns."""
+    rng = np.random.default_rng(7)
+    shutil.rmtree(root, ignore_errors=True)
+    os.makedirs(os.path.join(root, "data", "raw"))
+    firms, years = 400, range(2010, 2024)
+    rows = [(f"{1000 + i:06d}", y) for i in range(firms) for y in years]
+    n = len(rows)
+    at = np.exp(rng.normal(6, 1.6, n)).round(3)
+    funda = pd.DataFrame({
+        "gvkey": [r[0] for r in rows], "fyear": [r[1] for r in rows], "datadate": [pd.Timestamp(r[1], 12, 31) for r in rows],
+        "indfmt": "INDL", "datafmt": "STD", "popsrc": "D", "consol": "C",
+        "at": at, "dltt": (at * rng.uniform(0, 0.4, n)).round(3), "dlc": (at * rng.uniform(0, 0.1, n)).round(3),
+        "ceq": (at * rng.uniform(0.1, 0.7, n)).round(3), "sale": (at * rng.uniform(0.3, 1.6, n)).round(3),
+        "ib": (at * rng.normal(0.04, 0.08, n)).round(3), "ppent": (at * rng.uniform(0.05, 0.6, n)).round(3),
+        "capx": (at * rng.uniform(0, 0.12, n)).round(3), "che": (at * rng.uniform(0.01, 0.3, n)).round(3),
+        "prcc_f": rng.uniform(3, 120, n).round(2), "csho": np.exp(rng.normal(4, 1, n)).round(3),
+    })
+    funda.to_stata(os.path.join(root, "data", "raw", "funda.dta"), write_index=False, version=118)
+    months = pd.date_range("2018-01-31", "2023-12-31", freq="ME")
+    stocks = [10000 + i for i in range(300)]
+    m = len(months) * len(stocks)
+    pd.DataFrame({
+        "PERMNO": np.repeat(stocks, len(months)), "DATE": np.tile(months, len(stocks)),
+        "RET": rng.normal(0.01, 0.09, m).round(6), "PRC": rng.uniform(2, 150, m).round(2), "SHROUT": rng.integers(5_000, 900_000, m),
+    }).to_parquet(os.path.join(root, "data", "raw", "crsp_msf.parquet"), index=False)
+    write(root, "code/01_leverage.py", "import pandas as pd\n\nfunda = pd.read_stata(\"data/raw/funda.dta\")\n")
+    write(root, "README.md", "# Leverage and returns\n\nA made-up project. Every number in it is random.\n")
+    print(f"measures project written to {root}")
+
+
 if __name__ == "__main__":
-    main(sys.argv[1])
+    if "--measures" in sys.argv:
+        measures_project(sys.argv[1])
+    else:
+        main(sys.argv[1])
