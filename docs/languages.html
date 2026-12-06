@@ -137,6 +137,22 @@
     else apply();
     try { localStorage.setItem("frds-theme", next); } catch {}
   });
+
+  // Screenshots of one feature: a tab shows its slide, and the slide in view marks its tab.
+  for (const box of document.querySelectorAll("[data-shots]")) {
+    const track = box.querySelector(".shots-track");
+    const tabs = [...box.querySelectorAll(".shots-tab")];
+    const mark = (i) => tabs.forEach((t, k) => t.setAttribute("aria-current", String(k === i)));
+    tabs.forEach((tab, i) => tab.addEventListener("click", () => {
+      track.scrollTo({ left: i * track.clientWidth });
+      mark(i);
+    }));
+    let pending = 0;
+    track.addEventListener("scroll", () => {
+      cancelAnimationFrame(pending);
+      pending = requestAnimationFrame(() => mark(Math.round(track.scrollLeft / track.clientWidth)));
+    }, { passive: true });
+  }
 </script>
 </body>
 </html>

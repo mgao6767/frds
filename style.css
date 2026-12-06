@@ -229,6 +229,28 @@
     }
     &:hover .shot-hint, &:focus-within .shot-hint { opacity: 1; }
   }
+  /* Screenshots of one feature, one at a time: tabs above, a swipe between them. */
+  .shots {
+    .shots-tabs {
+      display: flex; flex-wrap: wrap; gap: 0.25rem; margin-block-end: 1rem;
+      inline-size: fit-content; padding: 0.25rem; border-radius: 999px; background: var(--card); border: 1px solid var(--rule);
+    }
+    .shots-tab {
+      padding: 0.4rem 1rem; border: 0; border-radius: 999px; background: none; color: var(--muted);
+      font: inherit; font-size: 0.92rem; font-weight: 600; cursor: pointer;
+      &:hover { color: var(--ink); }
+      &[aria-current="true"] { background: var(--ink); color: var(--paper); }
+    }
+    .shots-track {
+      display: grid; grid-auto-flow: column; grid-auto-columns: 100%;
+      overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none;
+      /* Room for the screenshots' shadow, which the scrolling would cut off. */
+      padding-block-end: 3rem; margin-block-end: -3rem;
+      &::-webkit-scrollbar { display: none; }
+    }
+    .shots-slide { scroll-snap-align: start; min-inline-size: 0; }
+    @media (prefers-reduced-motion: no-preference) { .shots-track { scroll-behavior: smooth; } }
+  }
   .zoom-view {
     inset: 0; margin: auto; padding: 0; border: 0; background: transparent;
     inline-size: min(96vw, 1600px); max-block-size: 94dvh; overflow: auto;
@@ -341,13 +363,16 @@
     display: grid; align-items: start;
     h2 { font-size: clamp(1.9rem, 1.35rem + 1.8vw, 2.8rem); margin-block: 0.9rem 1rem; }
     > p:not(.eyebrow) { color: var(--ink-soft); }
+    > p:not(.eyebrow) + p { margin-block-start: 0.9rem; }
+    /* The heading on the left; the words, in order and as many as there are, on the
+       right, the last row taking up any height the heading needs beyond them. */
     @media (width > 60rem) {
       grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); column-gap: 5rem;
-      > .eyebrow { grid-column: 1; grid-row: 1; }
-      > h2 { grid-column: 1; grid-row: 2 / span 2; margin-block: 0.9rem 0; }
-      > p:not(.eyebrow) { grid-column: 2; grid-row: 2; font-size: 1.15rem; margin-block-start: 0.9rem; }
-      > :is(ul, pre, dl) { grid-column: 2; grid-row: 3; margin-block-start: 1.25rem; }
-      > .speed { grid-row: 4; }
+      grid-template-rows: auto repeat(8, auto) 1fr;
+      > .eyebrow { grid-column: 1 / -1; grid-row: 1; }
+      > h2 { grid-column: 1; grid-row: 2 / -1; margin-block: 0.9rem 0; }
+      > p:not(.eyebrow) { grid-column: 2; font-size: 1.15rem; margin-block-start: 0.9rem; }
+      > :is(ul, pre, dl) { grid-column: 2; margin-block-start: 1.25rem; }
     }
   }
   /* A few measured numbers under a feature's ticks. */
@@ -451,7 +476,6 @@
     strong::after { content: " ↓"; color: var(--accent); font-family: var(--sans, inherit); font-size: 1rem; }
     span { color: var(--muted); font-size: 0.98rem; }
   }
-  .pro-grid-shot { background: var(--paper-deep); }
   .credits {
     padding-block: 2.5rem; border-block-start: 1px solid var(--rule); font-size: 0.95rem; color: var(--ink-soft);
     summary { cursor: pointer; font-weight: 650; color: var(--ink); }
@@ -644,11 +668,55 @@
 
   @media (prefers-reduced-motion: no-preference) {
     @supports ((animation-timeline: view()) and (animation-range: entry)) {
-      @keyframes rise { from { opacity: 0; translate: 0 2rem; } }
-      .feature-grid > *, .question-list li, .more-grid li {
+      /* Moving with the scroll, and back when scrolling back. */
+      @keyframes rise { from { opacity: 0; translate: 0 2.5rem; } }
+      .question-list li, .more-grid li {
         animation: rise linear backwards;
         animation-timeline: view();
-        animation-range: entry 0% entry 35%;
+        animation-range: entry 0% entry 70%;
+      }
+
+      /* A feature's words come in one after another: the label's line drawn, the
+         heading, then what is said beside it. */
+      @keyframes draw { from { inline-size: 0; } }
+      @keyframes rise-far { from { opacity: 0; translate: 0 4rem; } }
+      .feature-text > .eyebrow { animation: rise linear backwards; animation-timeline: view(); animation-range: entry 10% cover 25%; }
+      .feature-text > .eyebrow::before { animation: draw linear backwards; animation-timeline: view(); animation-range: entry 30% cover 30%; }
+      .feature-text > h2 { animation: rise-far linear backwards; animation-timeline: view(); animation-range: entry 0% cover 30%; }
+      .feature-text > :is(p:not(.eyebrow), ul, pre, dl) { animation: rise-far linear backwards; animation-timeline: view(); animation-range: entry 20% cover 35%; }
+
+      /* The screenshot comes up tipped back, smaller and faint, and settles flat,
+         facing the reader, by the middle of the screen. */
+      @keyframes land {
+        from { opacity: 0.15; transform: perspective(1800px) rotateX(22deg) scale(0.86); translate: 0 5rem; }
+        60% { opacity: 1; }
+      }
+      .feature-grid > :not(.feature-text) {
+        transform-origin: 50% 100%;
+        animation: land linear backwards; animation-timeline: view(); animation-range: entry 0% cover 45%;
+      }
+
+      /* Leaving: a feature's words fade and drift up as the next one comes in. */
+      @keyframes recede { to { opacity: 0.2; translate: 0 -3rem; } }
+      .feature .feature-text { animation: recede linear forwards; animation-timeline: view(); animation-range: exit 30% exit 100%; }
+
+      /* The line between features drawn across. */
+      .feature + .feature { position: relative; border-block-start-color: transparent; }
+      .feature + .feature::before {
+        content: ""; position: absolute; inset: -1px 0 auto; block-size: 1px; background: var(--rule-strong);
+        transform-origin: 0 50%;
+        animation: grow linear backwards; animation-timeline: view(); animation-range: entry 0% entry 60%;
+      }
+      @keyframes grow { from { scale: 0 1; } }
+    }
+
+    /* How far down the page, along the foot of the header. */
+    @supports (animation-timeline: scroll()) {
+      @keyframes progress { from { scale: 0 1; } }
+      .site-header::after {
+        content: ""; position: absolute; inset: auto 0 -1px; block-size: 2px; background: var(--accent);
+        transform-origin: 0 50%;
+        animation: progress linear both; animation-timeline: scroll(root);
       }
     }
     @supports (animation-timeline: view()) {
