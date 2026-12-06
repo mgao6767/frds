@@ -151,9 +151,10 @@ pub(crate) fn resolve(p: &Project, machine: Option<&Machine>) -> HashMap<PathBuf
     // From the run of the script itself (0), or of a script that runs it (1): the latter knows more.
     let mut found: HashMap<(PathBuf, u32, Access), [Vec<FileRef>; 2]> = HashMap::new();
     let mut globals: HashMap<String, HashSet<String>> = HashMap::new();
-    let mut modules: HashMap<PathBuf, HashMap<String, String>> = HashMap::new();
-    // Python modules' names, read as if conditions frds cannot decide hold, and as if not.
+    // Python modules' and sourced R scripts' names, read as if conditions frds cannot decide
+    // hold, and as if not.
     let mut py_modules: [HashMap<PathBuf, HashMap<String, String>>; 2] = Default::default();
+    let mut r_modules: [HashMap<PathBuf, HashMap<String, String>>; 2] = Default::default();
     // SAS libraries and macro variables, with the values programs give them.
     let mut sas_names: HashMap<String, HashSet<String>> = HashMap::new();
     // Do-files that run the most others first (a master), and a do-file another run reached is
@@ -177,17 +178,29 @@ pub(crate) fn resolve(p: &Project, machine: Option<&Machine>) -> HashMap<PathBuf
             if reached.iter().any(|r| super::same_path(r, f)) {
                 continue;
             }
-            let super::stata::Ran { refs, set, cut, entered } = super::stata::run_project(f, &src, machine, p);
+            // Run as if conditions frds cannot decide hold (`if "`c(username)'" == ...`), then as
+            // if not, keeping what both runs find and set.
+            let mut whole = true;
+            let mut all_entered = Vec::new();
+            for holds in [true, false] {
+                let _assume = super::python::Assume::new(holds);
+                let super::stata::Ran { refs, set, cut, entered } = super::stata::run_project(f, &src, machine, p);
+                whole &= !cut;
+                all_entered.extend(entered);
+                for (script, r) in refs {
+                    let inherited = usize::from(!super::same_path(&script, f));
+                    let at = found.entry((script, r.line, r.access)).or_default();
+                    if !at[inherited].contains(&r) {
+                        at[inherited].push(r);
+                    }
+                }
+                for (k, v) in set {
+                    globals.entry(k).or_default().extend(v);
+                }
+            }
             // A run cut short at its limits did not read all it reached: those are run on their own too.
-            if !cut {
-                reached.extend(entered);
-            }
-            for (script, r) in refs {
-                let inherited = usize::from(!super::same_path(&script, f));
-                found.entry((script, r.line, r.access)).or_default()[inherited].push(r);
-            }
-            for (k, v) in set {
-                globals.entry(k).or_default().extend(v);
+            if whole {
+                reached.extend(all_entered);
             }
         } else if lang == Language::Sas {
             let include = |target: &str, from: &Path| super::stata::Host::script(p, target, None, from);
@@ -202,8 +215,18 @@ pub(crate) fn resolve(p: &Project, machine: Option<&Machine>) -> HashMap<PathBuf
                 }
             }
         } else if lang == Language::R {
-            let known = r_sourced(p, f, &src, machine, &mut modules, 0);
-            out.insert(f.clone(), super::r::extract_in(&src, machine, &known));
+            // Both ways, as for Python, with what each way's sourced scripts set.
+            let mut refs = Vec::new();
+            for (k, holds) in [true, false].into_iter().enumerate() {
+                let _assume = super::python::Assume::new(holds);
+                let known = r_sourced(p, f, &src, machine, &mut r_modules[k], 0);
+                for r in super::r::extract_in(&src, machine, &known) {
+                    if !refs.contains(&r) {
+                        refs.push(r);
+                    }
+                }
+            }
+            out.insert(f.clone(), refs);
         } else if matches!(lang, Language::Python | Language::Notebook) {
             let code = if lang == Language::Notebook { super::notebook_code(&src) } else { src };
             // A notebook runs in its own folder, but has no `__file__`.
@@ -222,7 +245,16 @@ pub(crate) fn resolve(p: &Project, machine: Option<&Machine>) -> HashMap<PathBuf
             }
             out.insert(f.clone(), refs);
         } else {
-            let mut refs = extract_on(lang, &src, machine);
+            // Both ways, where the language has branches frds reads (Julia).
+            let mut refs = Vec::new();
+            for holds in [true, false] {
+                let _assume = super::python::Assume::new(holds);
+                for r in extract_on(lang, &src, machine) {
+                    if !refs.contains(&r) {
+                        refs.push(r);
+                    }
+                }
+            }
             // A LaTeX document compiles to the PDF of the same name.
             if lang == Language::Tex && src.contains(r"\documentclass") {
                 if let Some(stem) = f.file_stem() {
@@ -562,15 +594,15 @@ mod project_tests {
     /// A config run in a branch frds cannot decide (whose computer is it?) leaves its globals unknown
     /// after it, though the config's own paths use them.
     #[test]
-    fn globals_from_undecided_branches_stay_unknown() {
+    fn globals_from_undecided_branches_are_each_taken() {
         let (_d, out) = project(&[
             ("master.do", "if \"`c(username)'\" == \"a\" {\n  do cfg_a.do\n}\nelse {\n  do cfg_b.do\n}\nuse \"$root/x.dta\"\n"),
             ("cfg_a.do", "global root \"C:/a\"\nuse \"$root/a_only.dta\"\n"),
             ("cfg_b.do", "global root \"C:/b\"\n"),
         ]);
-        let master = of(&out, "master.do");
-        let x = master.iter().find(|r| r.target.ends_with("x.dta")).unwrap();
-        assert!(x.partial && x.target.starts_with("$root"), "{x:?}");
+        // Which configuration runs depends on who runs it: what each one gives is found.
+        let master: Vec<String> = of(&out, "master.do").iter().filter(|r| r.target.ends_with("x.dta")).map(|r| r.target.clone()).collect();
+        assert!(master.contains(&"C:/a/x.dta".to_string()) && master.contains(&"C:/b/x.dta".to_string()), "{master:?}");
         assert_eq!(of(&out, "cfg_a.do")[0].target, "C:/a/a_only.dta");
     }
 

@@ -634,6 +634,7 @@ impl Run<'_> {
                     self.command(f, *line, cmd["else".len()..].trim(), true);
                 } else if head == "if" {
                     let (v, rest) = condition(&cmd[2..], &f.macros);
+                    let v = super::python::decide(v);
                     if v != Some(false) && !rest.trim().is_empty() {
                         let rest = rest.trim().to_string();
                         self.command(f, *line, &rest, uncertain || v.is_none());
@@ -690,7 +691,7 @@ impl Run<'_> {
                 Some(true)
             } else {
                 let cond = header.strip_prefix("else").map(str::trim_start).unwrap_or(header);
-                condition(cond.strip_prefix("if").unwrap_or(cond), &f.macros).0
+                super::python::decide(condition(cond.strip_prefix("if").unwrap_or(cond), &f.macros).0)
             };
             let this = match taken {
                 Some(true) => Some(false),
@@ -1034,6 +1035,23 @@ mod tests {
 
     fn found(src: &str) -> Vec<(Access, u32, String, bool)> {
         extract(src).into_iter().map(|r| (r.access, r.line, r.target, r.partial)).collect()
+    }
+
+    /// A root picked by who runs it, which frds may not look up: read as if the first branch
+    /// runs, and as if the other does.
+    #[test]
+    fn a_switch_is_read_both_ways() {
+        let src = "if \"`c(username)'\" == \"jane\" {\n    global root \"D:/jane/proj\"\n}\nelse {\n    global root \"C:/proj\"\n}\nuse \"$root/raw/funda.dta\", clear\n";
+        let holds = {
+            let _a = crate::links::python::Assume::new(true);
+            found(src).into_iter().map(|f| f.2).collect::<Vec<_>>()
+        };
+        let not = {
+            let _a = crate::links::python::Assume::new(false);
+            found(src).into_iter().map(|f| f.2).collect::<Vec<_>>()
+        };
+        assert_eq!(holds, ["D:/jane/proj/raw/funda.dta"]);
+        assert_eq!(not, ["C:/proj/raw/funda.dta"]);
     }
 
     #[test]

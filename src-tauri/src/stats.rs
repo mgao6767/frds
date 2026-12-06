@@ -83,6 +83,8 @@ struct State {
     put_aside: bool,
     /// Whether the running job is urgent.
     urgent: bool,
+    /// The running job's work is done; it is being kept and told, too late to put aside.
+    finishing: bool,
 }
 
 pub type OnReady = Arc<dyn Fn(&Path) + Send + Sync>;
@@ -173,10 +175,11 @@ impl Stats {
 
     /// Run the job for `path` next, at full speed, putting aside a quiet job
     /// that is running for another file.
-    pub fn hurry(&self, path: &Path) {
+    /// Returns whether a job for another file, still at work, was put aside for it.
+    pub fn hurry(&self, path: &Path) -> bool {
         let mut s = self.state.lock().unwrap();
         if s.urgent {
-            return;
+            return false;
         }
         let mine = s.current.as_ref().is_some_and(|(p, _)| p == path);
         let job = if mine {
@@ -185,15 +188,17 @@ impl Stats {
         } else {
             s.queue.iter().position(|j| j.path == path).and_then(|i| s.queue.remove(i))
         };
-        let Some(job) = job else { return };
+        let Some(job) = job else { return false };
         s.queue.push_front(Job { urgent: true, ..job });
-        if s.current.is_some() {
+        if s.current.is_some() && !s.finishing {
             s.stop = true;
             s.put_aside = !mine;
             if let Some((_, h)) = &s.current {
                 h.interrupt();
             }
+            return !mine;
         }
+        false
     }
 
     /// Keep statistics worked out elsewhere, dropping the file's job.
@@ -216,16 +221,19 @@ impl Stats {
         }
     }
 
-    /// Drop a closed file's job, stopping it if it is running.
-    pub fn cancel(&self, path: &Path) {
+    /// Drop a closed file's job, stopping it if it is running. Returns whether it stopped
+    /// one still at work (one already done is kept).
+    pub fn cancel(&self, path: &Path) -> bool {
         let mut s = self.state.lock().unwrap();
         s.queue.retain(|j| j.path != path);
-        if s.current.as_ref().is_some_and(|(p, _)| p == path) {
+        if s.current.as_ref().is_some_and(|(p, _)| p == path) && !s.finishing {
             s.stop = true;
             if let Some((_, h)) = &s.current {
                 h.interrupt();
             }
+            return true;
         }
+        false
     }
 
     fn run(self: Arc<Stats>) {
@@ -238,34 +246,41 @@ impl Stats {
             }
         };
         loop {
+            // A job is taken and marked running in one step: `idle` never sees it in neither.
             let job = {
                 let mut s = self.state.lock().unwrap();
-                loop {
+                let job = loop {
                     if let Some(j) = s.queue.pop_front() {
                         break j;
                     }
                     s = self.wake.wait(s).unwrap();
-                }
-            };
-            if Stamp::of(&job.path) != Some(job.stamp) || self.entry(&job.path, job.stamp).is_some_and(|e| e.stats.is_some()) {
-                continue;
-            }
-            {
-                let mut s = self.state.lock().unwrap();
+                };
                 s.current = Some((job.path.clone(), conn.interrupt_handle()));
                 s.running = Some(job.clone());
                 s.stop = false;
                 s.put_aside = false;
+                s.finishing = false;
                 s.urgent = job.urgent;
+                job
+            };
+            if Stamp::of(&job.path) != Some(job.stamp) || self.entry(&job.path, job.stamp).is_some_and(|e| e.stats.is_some()) {
+                let mut s = self.state.lock().unwrap();
+                s.current = None;
+                s.running = None;
+                continue;
             }
             pace(&conn, job.urgent);
             let result = self.work_out(&conn, &job);
             let stopped = {
                 let mut s = self.state.lock().unwrap();
-                s.current = None;
-                s.running = None;
                 // A job stopped because its file closed is simply dropped.
                 let stopped = s.stop || result.as_ref().is_err_and(|e| e.to_string().contains("nterrupt"));
+                if stopped {
+                    s.current = None;
+                    s.running = None;
+                } else {
+                    s.finishing = true;
+                }
                 if stopped && s.put_aside && !s.queue.iter().any(|j| j.path == job.path) {
                     s.queue.push_back(Job { urgent: false, ..job.clone() });
                 }
@@ -284,6 +299,11 @@ impl Stats {
             if let Some(f) = notify {
                 f(&job.path);
             }
+            // Only now idle: the statistics are kept and told, so `idle` means done.
+            let mut s = self.state.lock().unwrap();
+            s.current = None;
+            s.running = None;
+            s.finishing = false;
         }
     }
 
@@ -291,9 +311,8 @@ impl Stats {
     #[cfg(test)]
     pub fn wait_running(&self, path: &Path) {
         while !self.state.lock().unwrap().current.as_ref().is_some_and(|(p, _)| p == path) {
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            std::thread::yield_now();
         }
-        std::thread::sleep(std::time::Duration::from_millis(50));
     }
 
     /// Wait until no job is queued or running (for tests).
@@ -521,11 +540,12 @@ mod tests {
             assert_eq!(e.background_stats(p).unwrap().as_ref(), Some(s), "{p:?}");
         }
         assert_eq!(e.stats_jobs.counts(&csv, "name"), Some(counts));
-        // Until the file changes.
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        // Until the file changes (dated a minute on, so the change shows on any file system).
         std::fs::write(&csv, "permno,ret,name
 1,9.5,x
 ").unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        std::fs::File::options().write(true).open(&csv).unwrap().set_modified(later).unwrap();
         e.open(&csv).unwrap();
         let s = wait_ready(&e, &csv);
         assert_eq!(s.iter().find(|c| c.name == "ret").unwrap().max.as_deref(), Some("9.5"));
@@ -606,17 +626,16 @@ mod tests {
         e.open(&first).unwrap();
         e.stats_jobs.wait_running(&first);
         e.open(&second).unwrap();
-        // On a slow machine the first may be done already; then there is
-        // nothing to put aside.
-        let first_done = rx.try_recv().ok() == Some(first.clone());
-        // Looking at the second puts the first, running quietly, aside.
-        assert!(e.background_stats(&second).unwrap().is_none() || first_done);
-        assert_eq!(rx.recv().unwrap(), second);
-        assert!(e.background_stats(&second).unwrap().is_some());
-        // The first is worked out afterwards all the same.
-        if !first_done {
-            assert_eq!(rx.recv().unwrap(), first);
+        // Looking at the second puts the first, running quietly, aside, unless it is
+        // already done; either way both are worked out, and one put aside comes second.
+        let aside = e.stats_jobs.hurry(&second);
+        let told = [rx.recv().unwrap(), rx.recv().unwrap()];
+        if aside {
+            assert_eq!(told, [second.clone(), first.clone()]);
+        } else {
+            assert!(told.contains(&first) && told.contains(&second), "{told:?}");
         }
+        assert!(e.background_stats(&second).unwrap().is_some());
         assert!(e.background_stats(&first).unwrap().is_some());
     }
 
@@ -665,10 +684,14 @@ mod tests {
         e.set_large_bytes(1);
         e.open(&csv).unwrap();
         e.stats_jobs.wait_running(&csv);
+        // Stopped at work, nothing is kept; done just before, it is, rightly.
+        let stopped = e.stats_jobs.cancel(&csv);
         e.close(&csv).unwrap();
         e.stats_jobs.idle();
-        assert!(e.stats_jobs.counts(&csv, "a").is_none());
-        e.open(&csv).unwrap();
-        assert!(e.background_stats(&csv).unwrap().is_none(), "nothing was kept from the stopped job");
+        if stopped {
+            assert!(e.stats_jobs.counts(&csv, "a").is_none());
+            e.open(&csv).unwrap();
+            assert!(e.background_stats(&csv).unwrap().is_none(), "nothing was kept from the stopped job");
+        }
     }
 }

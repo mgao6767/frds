@@ -95,19 +95,53 @@ pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
 
 /// With the values of names set by the scripts it `source`s.
 pub(crate) fn extract_in(src: &str, machine: Option<&super::Machine>, known: &std::collections::HashMap<String, String>) -> Vec<FileRef> {
-    let refs = super::extract_calls(&super::strip_hash_comments(src), machine, RULES, PATH_KEYWORDS, call_re(), assignment_re(), &["setwd"], known);
+    let src = super::strip_hash_comments(src);
+    let refs = super::extract_calls(&src, machine, RULES, PATH_KEYWORDS, call_re(), assignment_re(), &["setwd"], known, &super::brace_branches(&src));
     // `output = "latex"` names a format, not a file: a file written has a folder or an extension.
     refs.into_iter().filter(|r| r.access == Access::Read || r.partial || r.target.contains(['.', '/', '\\'])).collect()
 }
 
 /// The values a script's top-level names hold once it has run.
 pub(crate) fn vars(src: &str, machine: Option<&super::Machine>, known: &std::collections::HashMap<String, String>) -> std::collections::HashMap<String, String> {
-    super::script_vars(&super::strip_hash_comments(src), machine, assignment_re(), known)
+    super::script_vars(&super::strip_hash_comments(src), machine, assignment_re(), known, super::brace_branches)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn targets(src: &str) -> Vec<String> {
+        extract(src).into_iter().map(|r| r.target).collect()
+    }
+
+    /// A folder picked by a setting frds cannot know: read as if it holds, and as if not.
+    #[test]
+    fn a_switch_is_read_both_ways() {
+        let src = "if (Sys.getenv(\"SAMPLE\") == \"whole\") {\n  clean <- \"data/clean/whole\"\n} else {\n  clean <- \"data/clean/pilot\"\n}\ndf <- read.csv(file.path(clean, \"firms.csv\"))\n";
+        let holds = {
+            let _a = crate::links::python::Assume::new(true);
+            targets(src)
+        };
+        let not = {
+            let _a = crate::links::python::Assume::new(false);
+            targets(src)
+        };
+        assert_eq!(holds, ["data/clean/whole/firms.csv"]);
+        assert_eq!(not, ["data/clean/pilot/firms.csv"]);
+        // The names a sourced paths script sets, both ways too.
+        let paths = "if (Sys.getenv(\"SAMPLE\") == \"whole\") {\n  clean <- \"data/clean/whole\"\n} else {\n  clean <- \"data/clean/pilot\"\n}\n";
+        let _a = crate::links::python::Assume::new(true);
+        assert_eq!(vars(paths, None, &Default::default()).get("clean").map(String::as_str), Some("data/clean/whole"));
+    }
+
+    /// Files listed, then read in a loop or by `lapply`.
+    #[test]
+    fn listed_files_read_in_a_loop() {
+        let src = "files <- list.files(\"raw\", pattern = \"\\\\.csv$\", full.names = TRUE)\ndfs <- lapply(files, read.csv)\nfor (f in files) {\n  d <- read_csv(f)\n}\nall <- purrr::map_dfr(files, ~ readr::read_csv(.x))\ndtas <- Sys.glob(\"raw/*.dta\")\nfor (f in dtas) x <- read_dta(f)\n";
+        let got = targets(src);
+        assert_eq!(got.iter().filter(|t| *t == "raw/{glob}.csv").count(), 3, "{got:?}");
+        assert!(got.contains(&"raw/{glob}.dta".to_string()), "{got:?}");
+    }
 
     #[test]
     fn reads_and_writes() {

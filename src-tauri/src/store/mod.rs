@@ -1004,7 +1004,7 @@ pub(crate) mod tests {
         let dir = project();
         let (index, scope) = indexed(&[dir.path()]);
         assert_eq!(rescan(&index, &scope)[0].updated, 0);
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        // Another size, so the change shows whatever the file system's clock.
         write(dir.path(), "raw/msf.csv", b"permno,prc\n1,2\n");
         std::fs::remove_file(dir.path().join("notes").join("meeting.md")).unwrap();
         let r = rescan(&index, &scope);

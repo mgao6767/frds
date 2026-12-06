@@ -383,11 +383,12 @@ def run(app, demo, shared):
     # Reveal opens File Explorer at the file; the new window is closed again.
     before = explorer_windows()
     invoke(app, "reveal_in_folder", {"path": os.path.join(demo, "raw", "funda.dta")})
+    # A new Explorer window is titled for its folder only once it has opened it: wait for that.
     new = {}
-    for _ in range(40):
+    for _ in range(80):
         time.sleep(0.25)
         new = {h: t for h, t in explorer_windows().items() if h not in before}
-        if new:
+        if any(t.split(" - ")[0] == "raw" for t in new.values()):
             break
     c("Reveal in File Explorer opens the file's folder", any(t.split(" - ")[0] == "raw" for t in new.values()))
     for h in new:
@@ -540,7 +541,7 @@ def run(app, demo, shared):
             break
         app.js("document.querySelectorAll('.pane')[1].querySelector('.tab .tab-close').click()")
         time.sleep(0.2)
-    c("a pane with no tabs left goes away", app.js("document.querySelectorAll('.pane').length") == 1)
+    c("a pane with no tabs left goes away", app.wait("document.querySelectorAll('.pane').length === 1", 10))
 
     # Search: grouping and sorting, and highlighting in what it opens.
     app.type(".toolbar-search", "leverage")
@@ -740,19 +741,23 @@ def run(app, demo, shared):
     c("once set, the script's reads resolve to real files", not any(r["exists"] for r in before["reads"]) and all(r["exists"] for r in after["reads"]))
     c("and the variable is saved", ["base", sugg.replace("Use ", "")] in [list(x) for x in invoke(app, "path_variables")["set"]])
 
-    # Paths chosen by user name: unknown until frds may use this computer's details.
+    # Paths chosen by user name: without this computer's details, each way the script may go is
+    # followed, so the folder that exists is found; with them, this computer's branch.
     by_user = os.path.join(shared, "master_by_user.do")
-    links = invoke(app, "script_links", {"path": by_user})
-    c("a path chosen by user name is not guessed", links["reads"] and not links["reads"][0]["exists"] and "$proj" in links["reads"][0]["target"])
-    c("its macro is listed as unresolved", any(u["name"] == "proj" for u in invoke(app, "path_variables")["unresolved"]))
+    real = lambda: any(r["exists"] and r.get("path", "").lower().replace("\\", "/").endswith("shell-demo/raw/funda.dta")
+                       for r in invoke(app, "script_links", {"path": by_user})["reads"])
+    c("a path chosen by user name is followed both ways, finding the folder that exists", app.wait(
+        "window.__TAURI_INTERNALS__.invoke('script_links', {path: " + json.dumps(by_user) + "}).then(l => l.reads.some(r => r.exists))", 30) and real())
+    c("without asking who runs it", not invoke(app, "get_settings")["resolveWithComputer"])
     s = invoke(app, "get_settings")
     invoke(app, "set_settings", {"settings": {**s, "resolveWithComputer": True}})
     ok = app.wait("window.__TAURI_INTERNALS__.invoke('script_links', {path: " + json.dumps(by_user) + "}).then(l => l.reads.length > 0 && l.reads[0].exists)", 60)
     c("with this computer's details, its branch for this computer is followed", ok)
     c("and the link points at the real file", (invoke(app, "script_links", {"path": by_user})["reads"] or [{}])[0].get("path", "").lower().replace("\\", "/").endswith("shell-demo/raw/funda.dta"))
     invoke(app, "set_settings", {"settings": {**s, "resolveWithComputer": False}})
-    ok = app.wait("window.__TAURI_INTERNALS__.invoke('script_links', {path: " + json.dumps(by_user) + "}).then(l => l.reads.length > 0 && !l.reads[0].exists)", 60)
-    c("turning it off again forgets it", ok)
+    app.wait("window.__TAURI_INTERNALS__.invoke('get_settings').then(s => !s.resolveWithComputer)", 10)
+    c("turning it off again, the folder is still found both ways", app.wait(
+        "window.__TAURI_INTERNALS__.invoke('script_links', {path: " + json.dumps(by_user) + "}).then(l => l.reads.some(r => r.exists))", 60) and real())
 
     app.screenshot(os.path.join(os.path.dirname(demo), "features-final.png"))
 
@@ -903,13 +908,19 @@ def licence(app, demo, pro):
         # the file fits in a quick check's read (which then reads every row), else two, the last being every row.
         status = f"({body}?.querySelector('.uv-status')?.innerText || '')"
         every = f"/of every row/.test({status})"
-        whole = f"(t => /Checked \d+ columns? of/.test(t) && !/…/.test(t))({status})"
+        # Every row of a file small enough for one read: not the first rows, nor blocks spread through it.
+        whole = f"(t => /Checked \d+ columns? of [\d,]+ rows/.test(t) && !/first|blocks|…/.test(t))({status})"
         # The choices are settled once each says about how long it takes.
         asked = f"(b => b.length >= 1 && b.every(x => /about/.test(x.innerText)))([...({body}?.querySelectorAll('.uv-ask .uv-choice') || [])])"
         app.wait(f"{asked} || {every} || {whole}", 30)
         choices = app.js(f"{body}.querySelectorAll('.uv-ask .uv-choice').length") or 0
+        before = app.js(status) or ""
         app.js(f"[...{body}.querySelectorAll('.uv-ask .uv-choice')].pop()?.click()")
-        if not app.wait(whole if choices == 1 else every, 60) and choices:
+        # The check just chosen, finished: not what the panel said before it began.
+        done = whole if choices == 1 else every
+        if choices:
+            done = f"({done}) && {status} !== {json.dumps(before)}"
+        if not app.wait(done, 60) and choices:
             c(f"{name}: its check finishes", False)
         if shots:
             app.screenshot(os.path.join(shots, name.split(".")[0] + "-panel.png"))

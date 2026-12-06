@@ -451,6 +451,7 @@ pub(crate) fn extract_calls(
     assignment: &regex::Regex,
     chdir: &[&str],
     known: &std::collections::HashMap<String, String>,
+    branches: &[(usize, usize, Option<bool>)],
 ) -> Vec<FileRef> {
     let mut env = python::Env::new(machine);
     env.vars.extend(known.iter().map(|(k, v)| (k.clone(), v.clone())));
@@ -462,7 +463,11 @@ pub(crate) fn extract_calls(
     for m in calls.captures_iter(src) {
         let name = m.get(1).unwrap();
         while assignments.last().is_some_and(|(at, _, _)| *at < name.start()) {
-            let (_, var, expr) = assignments.pop().unwrap();
+            let (at, var, expr) = assignments.pop().unwrap();
+            // An assignment in a branch that does not run (as assumed) is left out.
+            if python::verdict(branches, at) == Some(Some(false)) {
+                continue;
+            }
             if let Some((v, false)) = env.eval(&expr) {
                 env.vars.insert(var, v);
             }
@@ -472,7 +477,13 @@ pub(crate) fn extract_calls(
         let args = split_args(inner);
         let (_, access, position) = rules.iter().find(|r| r.0 == name.as_str()).unwrap();
         let Some(arg) = python::path_argument(&args, *position, keywords) else { continue };
-        let Some((target, partial)) = env.eval(&arg) else { continue };
+        let Some((mut target, mut partial)) = env.eval(&arg) else { continue };
+        // A loop's name (`for (f in files)`, `for f in files`): one of the paths it goes over.
+        if partial && python::is_identifier(arg.trim()) && !arg.contains('.') {
+            if let Some(v) = python::loop_value(src, name.start(), arg.trim(), &env, assignment) {
+                (target, partial) = (v, true);
+            }
+        }
         if chdir.contains(&name.as_str()) {
             base = (!partial).then(|| match &base {
                 Some(b) if !is_absolute(&target) => join_parts(&[b.clone(), target]),
@@ -485,16 +496,43 @@ pub(crate) fn extract_calls(
         }
         out.push(FileRef { access: *access, line: line_of(src, name.start()), target, base: base.clone(), partial });
     }
+    // `lapply(files, read.csv)`, `map_dfr(files, ~ read_csv(.x))`: each of `files` read so.
+    static APPLY: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let apply = APPLY.get_or_init(|| {
+        regex::Regex::new(r"\b(?:lapply|sapply|vapply|map|map_dfr|map_df|map_dfc|walk|future_map|future_lapply|mclapply)\s*\(\s*([A-Za-z_.][\w.]*)\s*,\s*(?:~\s*|function\s*\(\w*\)\s*)?([\w.:]+)").unwrap()
+    });
+    for c in apply.captures_iter(src) {
+        let reader = c[2].rsplit("::").next().unwrap_or(&c[2]);
+        let Some((_, access, _)) = rules.iter().find(|r| r.0 == reader) else { continue };
+        let at = c.get(0).unwrap().start();
+        // The list's value where it is used, from its last assignment above.
+        let Some(assigned) = assignment.captures_iter(&src[..at]).filter(|a| a[1] == c[1]).last() else { continue };
+        let Some((target, _)) = env.eval(assigned[2].trim()) else { continue };
+        if target.contains(['/', '\\']) {
+            out.push(FileRef { access: *access, line: line_of(src, at), target, base: base.clone(), partial: true });
+        }
+    }
     out
 }
 
 /// The values a script's top-level names hold once it has run (R `source`, Julia `include`).
-pub(crate) fn script_vars(src: &str, machine: Option<&Machine>, assignment: &regex::Regex, known: &std::collections::HashMap<String, String>) -> std::collections::HashMap<String, String> {
+pub(crate) fn script_vars(
+    src: &str,
+    machine: Option<&Machine>,
+    assignment: &regex::Regex,
+    known: &std::collections::HashMap<String, String>,
+    branches: fn(&str) -> Branches,
+) -> std::collections::HashMap<String, String> {
     let mut env = python::Env::new(machine);
     env.vars.extend(known.iter().map(|(k, v)| (k.clone(), v.clone())));
+    let branches = branches(src);
     for c in assignment.captures_iter(src) {
-        if c.get(0).unwrap().as_str().starts_with([' ', '\t']) {
-            continue;
+        // The script's own names, and those set in its `if` blocks as they are taken to run.
+        match python::verdict(&branches, c.get(0).unwrap().start()) {
+            Some(Some(false)) => continue,
+            Some(Some(true)) => {}
+            _ if c.get(0).unwrap().as_str().starts_with([' ', '\t']) => continue,
+            _ => {}
         }
         match env.eval(c[2].trim()) {
             Some((v, false)) => {
@@ -506,6 +544,156 @@ pub(crate) fn script_vars(src: &str, machine: Option<&Machine>, assignment: &reg
         }
     }
     env.vars
+}
+
+/// Byte ranges of `if` blocks' insides, each with whether it runs (`python::verdict`).
+pub(crate) type Branches = Vec<(usize, usize, Option<bool>)>;
+
+/// The `if`/`else if`/`else` blocks of a language that writes them in braces (R):
+/// byte ranges of each block's inside, with whether it runs: what is assumed of a
+/// condition frds cannot decide (`python::Assume`), else not known.
+pub(crate) fn brace_branches(src: &str) -> Vec<(usize, usize, Option<bool>)> {
+    static IF: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let if_re = IF.get_or_init(|| regex::Regex::new(r"\bif\s*\(").unwrap());
+    let b = src.as_bytes();
+    // The index just past the `}` closing the `{` at `open`, skipping strings.
+    let close = |open: usize| -> Option<usize> {
+        let mut depth = 0i32;
+        let mut quote: Option<u8> = None;
+        let mut i = open;
+        while i < b.len() {
+            let c = b[i];
+            match quote {
+                Some(_) if c == b'\\' => i += 1,
+                Some(q) if c == q => quote = None,
+                Some(_) => {}
+                None if c == b'"' || c == b'\'' => quote = Some(c),
+                None if c == b'{' => depth += 1,
+                None if c == b'}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(i + 1);
+                    }
+                }
+                None => {}
+            }
+            i += 1;
+        }
+        None
+    };
+    let skip_ws = |mut i: usize| {
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        i
+    };
+    let mut out = Vec::new();
+    for m in if_re.find_iter(src) {
+        // An `else if` is part of the chain begun by the first `if`.
+        if src[..m.start()].trim_end().ends_with("else") {
+            continue;
+        }
+        let mut at = m.end() - 1;
+        let mut taken = Some(false);
+        // `(condition)`, then the block.
+        while let Some(cond) = balanced(src, at) {
+            let open = skip_ws(at + cond.len() + 2);
+            if b.get(open) != Some(&b'{') {
+                break;
+            }
+            let Some(end) = close(open) else { break };
+            let v = python::decide(None);
+            let this = match taken {
+                Some(true) => Some(false),
+                Some(false) => v,
+                None => v.filter(|x| !x),
+            };
+            out.push((open + 1, end - 1, this));
+            taken = match (taken, this) {
+                (Some(true), _) | (_, Some(true)) => Some(true),
+                (Some(false), Some(false)) => Some(false),
+                _ => None,
+            };
+            let next = skip_ws(end);
+            if !src[next..].starts_with("else") {
+                break;
+            }
+            let after = skip_ws(next + 4);
+            if src[after..].starts_with("if") {
+                let paren = skip_ws(after + 2);
+                if b.get(paren) != Some(&b'(') {
+                    break;
+                }
+                at = paren;
+                continue;
+            }
+            if b.get(after) == Some(&b'{') {
+                if let Some(end) = close(after) {
+                    let this = match taken {
+                        Some(true) => Some(false),
+                        Some(false) => Some(true),
+                        None => None,
+                    };
+                    out.push((after + 1, end - 1, this));
+                }
+            }
+            break;
+        }
+    }
+    out
+}
+
+/// The `if`/`elseif`/`else` blocks of a language that closes them with `end` (Julia), as
+/// `brace_branches` gives them.
+pub(crate) fn keyword_branches(src: &str) -> Vec<(usize, usize, Option<bool>)> {
+    const OPENERS: &[&str] = &["if", "for", "while", "function", "let", "begin", "try", "module", "struct", "mutable", "macro", "quote"];
+    let first = |l: &str| l.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or("").to_string();
+    // Per open block: whether it is an `if` chain, and that chain's segments so far.
+    struct Chain {
+        is_if: bool,
+        taken: Option<bool>,
+        start: usize,
+        this: Option<bool>,
+    }
+    let mut stack: Vec<Chain> = Vec::new();
+    let mut out = Vec::new();
+    let mut at = 0;
+    for line in src.split_inclusive('\n') {
+        let t = line.trim();
+        let w = first(t);
+        let next_line = at + line.len();
+        let opens_do = t.ends_with(" do") || t.contains(" do ") && !t.ends_with("end");
+        if w == "if" && !t.ends_with("end") {
+            let this = python::decide(None);
+            stack.push(Chain { is_if: true, taken: this, start: next_line, this });
+        } else if (w == "elseif" || w == "else") && stack.last().is_some_and(|c| c.is_if) {
+            let c = stack.last_mut().unwrap();
+            out.push((c.start, at, c.this));
+            let v = if w == "else" { Some(true) } else { python::decide(None) };
+            let this = match c.taken {
+                Some(true) => Some(false),
+                Some(false) => v,
+                None => v.filter(|x| !x),
+            };
+            c.taken = match (c.taken, this) {
+                (Some(true), _) | (_, Some(true)) => Some(true),
+                (Some(false), Some(false)) => Some(false),
+                _ => None,
+            };
+            c.start = next_line;
+            c.this = this;
+        } else if w == "end" {
+            if let Some(c) = stack.pop() {
+                if c.is_if {
+                    out.push((c.start, at, c.this));
+                }
+            }
+        } else if (OPENERS.contains(&w.as_str()) && !t.ends_with("end")) || opens_do {
+            stack.push(Chain { is_if: false, taken: None, start: next_line, this: None });
+        }
+        at = next_line;
+    }
+    out
 }
 
 /// Join path parts the way `os.path.join` and `file.path` do.

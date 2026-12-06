@@ -85,12 +85,36 @@ pub fn extract(src: &str) -> Vec<FileRef> {
 }
 
 pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
-    super::extract_calls(&prepare(src), machine, RULES, PATH_KEYWORDS, call_re(), assignment_re(), &["cd"], &std::collections::HashMap::new())
+    let src = prepare(src);
+    super::extract_calls(&src, machine, RULES, PATH_KEYWORDS, call_re(), assignment_re(), &["cd"], &std::collections::HashMap::new(), &super::keyword_branches(&src))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn targets(src: &str) -> Vec<String> {
+        extract(src).into_iter().map(|r| r.target).collect()
+    }
+
+    /// A folder picked by a setting frds cannot know, read as if it holds and as if not; files
+    /// listed and read in a loop.
+    #[test]
+    fn a_switch_both_ways_and_listed_files_in_a_loop() {
+        let src = "using CSV, DataFrames\nif get(ENV, \"SAMPLE\", \"\") == \"whole\"\n    clean = \"data/clean/whole\"\nelse\n    clean = \"data/clean/pilot\"\nend\nfirms = CSV.read(joinpath(clean, \"firms.csv\"), DataFrame)\n";
+        let holds = {
+            let _a = crate::links::python::Assume::new(true);
+            targets(src)
+        };
+        let not = {
+            let _a = crate::links::python::Assume::new(false);
+            targets(src)
+        };
+        assert_eq!(holds, ["data/clean/whole/firms.csv"]);
+        assert_eq!(not, ["data/clean/pilot/firms.csv"]);
+        let src = "using Glob\nfiles = glob(\"*.csv\", \"raw\")\nfor f in files\n    d = CSV.read(f, DataFrame)\nend\n";
+        assert_eq!(targets(src), ["raw/{glob}.csv"]);
+    }
 
     #[test]
     fn reads_and_writes() {

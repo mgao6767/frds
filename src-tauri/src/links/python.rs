@@ -166,6 +166,41 @@ impl Env {
         out
     }
 
+    /// The files a listing call stands for, as a pattern whose unknown parts are `{glob}`:
+    /// Python's `glob.glob("raw/*.csv")`, R's `list.files("raw", pattern = "\\.csv$")`, `dir()`,
+    /// `Sys.glob()` and `fs::dir_ls(path, glob =)`, Julia's `readdir(dir)` and `glob(pattern, dir)`.
+    fn listing(&self, func: &str, args: &[String]) -> Option<(String, bool)> {
+        let positional: Vec<&String> = args.iter().filter(|a| !is_keyword_arg(a)).collect();
+        let keyword = |k: &str| args.iter().find_map(|a| a.split_once('=').filter(|(n, _)| n.trim() == k).map(|(_, v)| v.trim().to_string()));
+        let value = |a: &str| self.eval(a);
+        let pattern = match func.trim_start_matches("fs::").trim_start_matches("Glob.") {
+            "glob.glob" | "glob.iglob" | "iglob" | "Sys.glob" => value(positional.first()?)?.0,
+            // Julia's `glob(pattern, dir)`; Python's `glob(pathname)` from `from glob import glob`.
+            "glob" if positional.len() >= 2 => {
+                let (dir, _) = value(positional[1])?;
+                format!("{}/{}", dir.trim_end_matches('/'), value(positional[0])?.0)
+            }
+            "glob" => value(positional.first()?)?.0,
+            "list.files" | "dir" => {
+                let dir = keyword("path").or_else(|| positional.first().map(|s| s.to_string())).map_or(Some((".".into(), false)), |d| value(&d))?.0;
+                let re = keyword("pattern").or_else(|| positional.get(1).map(|s| s.to_string())).and_then(|p| value(&p)).map(|v| v.0);
+                format!("{}/{}", dir.trim_end_matches('/'), re.as_deref().map_or(Some("*".to_string()), regex_as_glob)?)
+            }
+            "dir_ls" => {
+                let dir = keyword("path").or_else(|| positional.first().map(|s| s.to_string())).map_or(Some((".".into(), false)), |d| value(&d))?.0;
+                let name = match keyword("glob") {
+                    Some(g) => value(&g)?.0.rsplit('/').next().unwrap_or("*").to_string(),
+                    None => keyword("regexp").and_then(|r| value(&r)).map_or(Some("*".to_string()), |r| regex_as_glob(&r.0))?,
+                };
+                format!("{}/{}", dir.trim_end_matches('/'), name)
+            }
+            "readdir" => format!("{}/*", value(positional.first()?)?.0.trim_end_matches('/')),
+            _ => return None,
+        };
+        let pattern = pattern.replace("**/", "{glob}/").replace("**", "{glob}").replace(['*', '?'], "{glob}");
+        Some((pattern, true))
+    }
+
     fn eval_inner(&self, expr: &str) -> Option<(String, bool)> {
         let e = expr.trim();
         if e.is_empty() {
@@ -269,6 +304,9 @@ impl Env {
             if e.ends_with(')') {
                 let func = e[..open].trim();
                 let args = split_args(&e[open + 1..e.len() - 1]);
+                if let Some(v) = self.listing(func, &args) {
+                    return Some(v);
+                }
                 // `os.path.join` -> `join`, but R's `file.path` keeps its name.
                 let short = if func.ends_with("file.path") { "file.path" } else { func.rsplit('.').next().unwrap_or(func) };
                 return match short {
@@ -599,14 +637,14 @@ impl Drop for Assume {
 }
 
 /// A condition's value: what this computer says, else what is assumed, else unknown.
-fn decide(known: Option<bool>) -> Option<bool> {
+pub(crate) fn decide(known: Option<bool>) -> Option<bool> {
     known.or_else(|| ASSUME.with(|a| a.get()))
 }
 
 /// Whether the code at `at` runs, from the blocks around it: None outside any block;
 /// else Some(false) if a block around it does not run, Some(None) if one may or may
 /// not, Some(Some(true)) if all of them do.
-fn verdict(branches: &[(usize, usize, Option<bool>)], at: usize) -> Option<Option<bool>> {
+pub(crate) fn verdict(branches: &[(usize, usize, Option<bool>)], at: usize) -> Option<Option<bool>> {
     let around: Vec<Option<bool>> = branches.iter().filter(|(s, e, _)| (*s..*e).contains(&at)).map(|b| b.2).collect();
     if around.is_empty() {
         None
@@ -665,7 +703,7 @@ fn branches(src: &str, env: &Env) -> Vec<(usize, usize, Option<bool>)> {
     out
 }
 
-fn is_identifier(s: &str) -> bool {
+pub(crate) fn is_identifier(s: &str) -> bool {
     let mut c = s.chars();
     matches!(c.next(), Some(f) if f.is_alphabetic() || f == '_') && c.all(|c| c.is_alphanumeric() || c == '_' || c == '.')
 }
@@ -695,6 +733,36 @@ fn string_literal(e: &str) -> Option<(String, bool)> {
 }
 
 /// Split at a top-level operator, outside quotes and brackets.
+/// A file name pattern as R and fs write it, a regular expression such as `\\.csv$` or
+/// `^part_.*\\.rds$`, as a glob (`*.csv`, `part_*.rds`); None for one that says more than that.
+fn regex_as_glob(re: &str) -> Option<String> {
+    let mut r = re.replace("\\\\.", "\\.");
+    let start = r.starts_with('^');
+    let end = r.ends_with('$') && !r.ends_with("\\$");
+    r = r.trim_start_matches('^').to_string();
+    if end {
+        r.pop();
+    }
+    let mut out = String::new();
+    let mut chars = r.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => match chars.next() {
+                Some(n) if !n.is_alphanumeric() => out.push(n),
+                _ => return None,
+            },
+            '.' if chars.peek() == Some(&'*') || chars.peek() == Some(&'+') => {
+                chars.next();
+                out.push('*');
+            }
+            '.' => out.push('?'),
+            '[' | ']' | '(' | ')' | '{' | '}' | '|' | '+' | '*' | '?' | '^' | '$' => return None,
+            c => out.push(c),
+        }
+    }
+    Some(format!("{}{out}{}", if start { "" } else { "*" }, if end { "" } else { "*" }))
+}
+
 /// Where ` for ` begins a comprehension's loop in `s`, outside quotes and brackets.
 fn top_level_for(s: &str) -> Option<usize> {
     let mut depth = 0i32;
@@ -719,9 +787,9 @@ fn top_level_for(s: &str) -> Option<usize> {
 
 /// What a loop's name stands for where a call uses it: `f` in `[read_csv(f) for f in parts]`,
 /// or under `for f in parts:`, is one of `parts`, when `parts` holds paths.
-fn loop_value(src: &str, at: usize, name: &str, env: &Env) -> Option<String> {
+pub(crate) fn loop_value(src: &str, at: usize, name: &str, env: &Env, assignment: &Regex) -> Option<String> {
     static FOR: OnceLock<Regex> = OnceLock::new();
-    let re = FOR.get_or_init(|| Regex::new(r"\bfor\s+([A-Za-z_][\w\s,]*?)\s+in\s+([A-Za-z_][\w.]*)\s*(?:\]|\)|:|\bif\b|$)").unwrap());
+    let re = FOR.get_or_init(|| Regex::new(r"\bfor\s*\(?\s*([A-Za-z_][\w\s,]*?)\s+in\s+([A-Za-z_][\w.]*)\s*(?:\]|\)|:|\{|\bif\b|$)").unwrap());
     let line_start = src[..at].rfind('\n').map_or(0, |i| i + 1);
     let line_end = src[at..].find('\n').map_or(src.len(), |i| at + i);
     let indent = |l: &str| l.len() - l.trim_start().len();
@@ -749,7 +817,7 @@ fn loop_value(src: &str, at: usize, name: &str, env: &Env) -> Option<String> {
                 // A list of paths made by a comprehension is not kept as a value (it is a
                 // pattern): its last assignment above, read again.
                 if !v.contains('/') {
-                    let assigned = assignment_re().captures_iter(&src[..at]).filter(|a| &a[1] == iter).last()?;
+                    let assigned = assignment.captures_iter(&src[..at]).filter(|a| &a[1] == iter).last()?;
                     v = env.eval(assigned[2].trim())?.0;
                 }
                 return v.contains('/').then_some(v);
@@ -945,7 +1013,7 @@ fn extract_flat(src: &str, machine: Option<&super::Machine>, file: Option<&std::
         let Some((mut target, mut partial)) = env.eval(&arg) else { continue };
         // A loop's name: one of the paths it goes over.
         if partial && is_identifier(arg.trim()) && !arg.contains('.') {
-            if let Some(v) = loop_value(&src, name.start(), arg.trim(), &env) {
+            if let Some(v) = loop_value(&src, name.start(), arg.trim(), &env, assignment_re()) {
                 (target, partial) = (v, true);
             }
         }

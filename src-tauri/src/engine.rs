@@ -1074,7 +1074,10 @@ impl Engine {
     pub fn stats(&self, path: &Path) -> Result<Vec<ColumnStats>> {
         self.whole(path, |relation, _| {
             let work = self.work(path, Task::Stats)?;
-            crate::stats::summarize(&work.conn, relation)
+            let stats = crate::stats::summarize(&work.conn, relation);
+            // Stopped while it ran (the file closed): not wanted, however far DuckDB got.
+            work.check()?;
+            stats
         })
     }
 
@@ -1600,6 +1603,9 @@ mod tests {
         big.open(&sas).unwrap();
         small.open(&sas).unwrap();
         let cols = ["fyear".to_string(), "at".to_string()];
+        // Its pages are found by a scan in the background; reading the rows waits for it to
+        // get there, after which they can be found directly.
+        big.rows(&sas, 3, 4).unwrap();
         let direct = big.read_columns(&sas, &cols, 3, 4, true).unwrap();
         assert_eq!(direct.encode(), small.read_columns(&sas, &cols, 3, 4, false).unwrap().encode());
         assert!(big.read_columns(&dta, &["fyear".to_string()], 1, 2, true).err().is_some_and(|e| e.to_string().contains(NOT_DIRECT)));
@@ -1696,13 +1702,10 @@ mod tests {
         while e.busy.lock().unwrap().is_empty() {
             std::thread::yield_now();
         }
-        // An interrupt only reaches a query that has started.
-        std::thread::sleep(std::time::Duration::from_millis(100));
-        let t = Instant::now();
+        // Whether DuckDB had begun or not, a closed file's statistics are not returned.
         e.close(&path).unwrap();
         let r = stats.join().unwrap();
         assert!(r.as_ref().is_err_and(|e| e.to_string().contains("nterrupt")), "{:?}", r.map(|s| s.len()));
-        assert!(t.elapsed().as_millis() < 2000);
         assert!(e.busy.lock().unwrap().is_empty());
     }
 

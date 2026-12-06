@@ -170,6 +170,8 @@ impl Indexer {
                     if !self.paused.load(Ordering::SeqCst) {
                         if let Some(job) = q.jobs.pop_front() {
                             q.waiting.remove(&job.0);
+                            // Busy from the moment it is taken: never neither queued nor busy.
+                            self.busy.store(true, Ordering::SeqCst);
                             break job;
                         }
                     }
@@ -304,8 +306,13 @@ mod tests {
         assert_eq!(d.summary.datasets, 2);
         assert!(d.changed.iter().any(|p| p.ends_with("b.csv")), "{:?}", d.changed);
 
-        // Nothing runs while paused; the queued scan runs on resume.
+        // Nothing runs while paused; the queued scan runs on resume. A scan the watcher began
+        // just before the pause finishes first: wait for it, and set aside what it says.
         ix.set_paused(true);
+        while ix.busy.load(Ordering::SeqCst) {
+            std::thread::yield_now();
+        }
+        while rx.try_recv().is_ok() {}
         ix.rescan();
         assert!(rx.recv_timeout(Duration::from_millis(800)).is_err());
         ix.set_paused(false);

@@ -217,7 +217,6 @@ pub fn finished(before: &[Job], now: &[Job]) -> Vec<Job> {
 mod tests {
     use super::*;
     use std::process::Command;
-    use std::time::Duration;
 
     #[test]
     fn recognises_programs() {
@@ -245,9 +244,13 @@ mod tests {
             eprintln!("python not available; skipping");
             return;
         };
-        std::thread::sleep(Duration::from_millis(800));
+        // Seen once it has started, however long that takes.
         let mut m = Monitor::default();
-        let running = m.jobs(&root);
+        let mut running = m.jobs(&root);
+        while !running.iter().any(|j| j.pid == child.id()) && child.try_wait().unwrap().is_none() {
+            std::thread::yield_now();
+            running = m.jobs(&root);
+        }
         let job = running.iter().find(|j| j.pid == child.id()).expect("job not found");
         assert_eq!(job.program, "python");
         assert!(job.script.as_deref().unwrap().ends_with("slow.py"));
