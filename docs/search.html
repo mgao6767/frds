@@ -15,6 +15,13 @@
     system.addEventListener("change", () => { try { saved = localStorage.getItem("frds-theme"); } catch {} set(); });
   })();
 </script>
+<script>
+  // A page reached by its file's name is shown by its address: /pro.html as /pro, /docs/index.html as /docs/.
+  (() => {
+    const path = location.pathname.replace(/(^|\/)index\.html$/, "$1").replace(/\.html$/, "");
+    if (path !== location.pathname) history.replaceState(null, "", path + location.search + location.hash);
+  })();
+</script>
 <title>Search · frds guide</title>
 <meta name="description" content="Search names, variables, code, comments, notes, PDFs and Word documents in frds from one box.">
 <meta property="og:title" content="Search · frds guide">
@@ -24,13 +31,13 @@
 <link rel="preload" href="/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
-
+<link rel="canonical" href="https://frds.io/docs/search">
 </head>
 <body class="docs">
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header">
   <div class="wrap header-row">
-    <a class="brand" href="/index.html" aria-label="frds, Financial Research Data Services, home">
+    <a class="brand" href="/" aria-label="frds, Financial Research Data Services, home">
       <img src="/img/mark.png" alt="" width="30" height="30">
       <span class="brand-name">frds</span>
       <span class="brand-full">Financial Research<br>Data Services</span>
@@ -41,11 +48,11 @@
     </button>
     <nav aria-label="Site">
       <ul id="site-menu" class="site-menu" popover="auto">
-        <li><a href="/index.html#features">Features</a></li>
-        <li><a href="/pro.html">Pro</a></li>
-        <li><a href="/docs/index.html" aria-current="page">Guide</a></li>
+        <li><a href="/#features">Features</a></li>
+        <li><a href="/pro">Pro</a></li>
+        <li><a href="/docs/" aria-current="page">Guide</a></li>
         <li><a href="https://github.com/mgao6767/frds">GitHub</a></li>
-        <li class="menu-cta"><a class="button ink small" href="/download.html">Download</a></li>
+        <li class="menu-cta"><a class="button ink small" href="/download">Download</a></li>
       </ul>
     </nav>
   </div>
@@ -54,20 +61,26 @@
   <nav class="docs-nav" aria-label="Guide">
     <h2>Guide</h2>
     <ol>
-      <li><a href="/docs/index.html">Overview</a></li>
-      <li><a href="/docs/getting-started.html">Getting started</a></li>
-      <li><a href="/docs/search.html" aria-current="page">Search</a></li>
-      <li><a href="/docs/datasets.html">Datasets and queries</a></li>
-      <li><a href="/docs/lineage.html">Lineage and go to definition</a></li>
-      <li><a href="/docs/languages.html">Languages</a></li>
-      <li><a href="/docs/plugins.html">Plugins</a></li>
+      <li><a href="/docs/">Overview</a></li>
+      <li><a href="/docs/getting-started">Getting started</a></li>
+      <li><a href="/docs/search" aria-current="page">Search</a></li>
+      <li><a href="/docs/datasets">Datasets and queries</a></li>
+      <li><a href="/docs/lineage">Lineage and go to definition</a></li>
+      <li><a href="/docs/languages">Languages</a></li>
+      <li><a href="/docs/plugins">Plugins</a></li>
     </ol>
   </nav>
   <main id="main" class="docs-main">
-    <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/index.html">Guide</a><span>Search</span></nav>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Guide</a><span>Search</span></nav>
     <article class="prose">
 <h1>Search</h1>
-<p>Search is one box for everything in the project: file names, the variables and labels of every dataset, and the text of scripts, notebooks, notes, text files, PDFs and Word documents (footnotes included, tracked changes as the document now reads). Open it with the Search button or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>.</p>
+<p class="lead">Search is one box for everything in the project. Open it with the Search button or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>.</p>
+<p>It searches:</p>
+<ul>
+  <li>file names</li>
+  <li>the variables and labels of every dataset</li>
+  <li>the text of scripts, notebooks, notes, text files, PDFs and Word documents (footnotes included, tracked changes as the document now reads)</li>
+</ul>
 <figure class="shot"><div class="shot">
 <button class="shot-open" type="button" popovertarget="zoom-search-7" aria-label="Enlarge: Search results for leverage, with choices to narrow them by kind, where the word was found and file type."><img class="for-dark" src="/img/search-dark-1280.webp" srcset="/img/search-dark-1280.webp 1280w, /img/search-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="Search results for leverage, with choices to narrow them by kind, where the word was found and file type." loading="lazy" decoding="async">
 <img class="for-light" src="/img/search-light-1280.webp" srcset="/img/search-light-1280.webp 1280w, /img/search-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="Search results for leverage, with choices to narrow them by kind, where the word was found and file type." loading="lazy" decoding="async"></button>
@@ -80,9 +93,25 @@
 </div></figure>
 
 <h2 id="results">Results</h2>
-<p>Results are ranked with BM25 and show the matching lines. <code>permno ret</code> finds the datasets that have both variables first, then the files that mention both words. Each result says where it matched.</p>
-<p>Under the box come choices with counts that narrow the results: by kind, by where the words were found (file name, variables, definitions, code and text, comments, notes), by file type and by project folder. Results can be grouped by kind, folder, file type or project folder, and sorted by relevance, name, date or size.</p>
-<p>Opening a result highlights what you searched for: the words in a script, paper or Word document, with a bar to step through them, or the matching columns of a dataset.</p>
+<p>Results are ranked with BM25 and show the matching lines. Each result says where it matched.</p>
+<p><code>permno ret</code> finds the datasets that have both variables first, then the files that mention both words.</p>
+
+<h3>Narrowing, grouping and sorting</h3>
+<p>Under the box come choices with counts that narrow the results:</p>
+<ul>
+  <li>by kind</li>
+  <li>by where the words were found (file name, variables, definitions, code and text, comments, notes)</li>
+  <li>by file type</li>
+  <li>by project folder</li>
+</ul>
+<p>Results can be grouped by kind, folder, file type or project folder. They can be sorted by relevance, name, date or size.</p>
+
+<h3>Opening a result</h3>
+<p>Opening a result highlights what you searched for:</p>
+<ul>
+  <li>the words in a script, paper or Word document, with a bar to step through them</li>
+  <li>the matching columns of a dataset</li>
+</ul>
 
 <h2 id="searching-code">Searching code</h2>
 <p>Scripts are read by their syntax:</p>
@@ -108,11 +137,12 @@
   <tr><td><code>found:</code></td><td>where the words were found</td></tr>
 </table>
 </div>
-<p>The full list is under Search syntax in the app. A search, with its choices, can be saved as a smart folder.</p>
-<p>Search matches words, not meaning.</p>
+<p>The full list is under Search syntax in the app.</p>
+<p>A search, with its choices, can be saved as a smart folder.</p>
+<div class="note"><p>Search matches words, not meaning.</p></div>
 
     </article>
-    <nav class="pager" aria-label="Previous and next page"><a class="prev" href="/docs/getting-started.html"><small>Previous</small>Getting started</a><a class="next" href="/docs/datasets.html"><small>Next</small>Datasets and queries</a></nav>
+    <nav class="pager" aria-label="Previous and next page"><a class="prev" href="/docs/getting-started"><small>Previous</small>Getting started</a><a class="next" href="/docs/datasets"><small>Next</small>Datasets and queries</a></nav>
   </main>
   <aside class="docs-toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#results">Results</a></li><li><a href="#searching-code">Searching code</a></li><li><a href="#filters-you-can-type">Filters you can type</a></li></ul></aside>
 </div>
@@ -120,25 +150,25 @@
 <footer class="site-footer">
   <div class="wrap footer-grid">
     <div class="footer-brand">
-      <a class="brand" href="/index.html"><img src="/img/mark.png" alt="" width="30" height="30"><span class="brand-name">frds</span></a>
+      <a class="brand" href="/"><img src="/img/mark.png" alt="" width="30" height="30"><span class="brand-name">frds</span></a>
       <p>Financial Research Data Services. A desktop workspace for empirical research projects.</p>
     </div>
     <nav aria-label="Product">
       <h2>Product</h2>
       <ul>
-        <li><a href="/index.html#features">Features</a></li>
-        <li><a href="/pro.html">frds Pro</a></li>
-        <li><a href="/download.html">Download</a></li>
-        <li><a href="/index.html#editions">Lite and Pro</a></li>
+        <li><a href="/#features">Features</a></li>
+        <li><a href="/pro">frds Pro</a></li>
+        <li><a href="/download">Download</a></li>
+        <li><a href="/#editions">Lite and Pro</a></li>
       </ul>
     </nav>
     <nav aria-label="Guide">
       <h2>Guide</h2>
       <ul>
-        <li><a href="/docs/getting-started.html">Getting started</a></li>
-        <li><a href="/docs/search.html">Search</a></li>
-        <li><a href="/docs/lineage.html">Lineage</a></li>
-        <li><a href="/docs/plugins.html">Plugins</a></li>
+        <li><a href="/docs/getting-started">Getting started</a></li>
+        <li><a href="/docs/search">Search</a></li>
+        <li><a href="/docs/lineage">Lineage</a></li>
+        <li><a href="/docs/plugins">Plugins</a></li>
       </ul>
     </nav>
     <nav aria-label="Project">
@@ -146,7 +176,7 @@
       <ul>
         <li><a href="https://github.com/mgao6767/frds">Source on GitHub</a></li>
         <li><a href="https://github.com/mgao6767/frds/issues">Report a problem</a></li>
-        <li><a href="/python.html">frds Python package</a></li>
+        <li><a href="/python">frds Python package</a></li>
       </ul>
     </nav>
   </div>

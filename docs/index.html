@@ -15,6 +15,13 @@
     system.addEventListener("change", () => { try { saved = localStorage.getItem("frds-theme"); } catch {} set(); });
   })();
 </script>
+<script>
+  // A page reached by its file's name is shown by its address: /pro.html as /pro, /docs/index.html as /docs/.
+  (() => {
+    const path = location.pathname.replace(/(^|\/)index\.html$/, "$1").replace(/\.html$/, "");
+    if (path !== location.pathname) history.replaceState(null, "", path + location.search + location.hash);
+  })();
+</script>
 <title>The frds guide</title>
 <meta name="description" content="Short guides to frds: projects, search, datasets, lineage, languages and plugins.">
 <meta property="og:title" content="The frds guide">
@@ -24,13 +31,13 @@
 <link rel="preload" href="/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
-
+<link rel="canonical" href="https://frds.io/docs/">
 </head>
 <body class="docs">
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header">
   <div class="wrap header-row">
-    <a class="brand" href="/index.html" aria-label="frds, Financial Research Data Services, home">
+    <a class="brand" href="/" aria-label="frds, Financial Research Data Services, home">
       <img src="/img/mark.png" alt="" width="30" height="30">
       <span class="brand-name">frds</span>
       <span class="brand-full">Financial Research<br>Data Services</span>
@@ -41,11 +48,11 @@
     </button>
     <nav aria-label="Site">
       <ul id="site-menu" class="site-menu" popover="auto">
-        <li><a href="/index.html#features">Features</a></li>
-        <li><a href="/pro.html">Pro</a></li>
-        <li><a href="/docs/index.html" aria-current="page">Guide</a></li>
+        <li><a href="/#features">Features</a></li>
+        <li><a href="/pro">Pro</a></li>
+        <li><a href="/docs/" aria-current="page">Guide</a></li>
         <li><a href="https://github.com/mgao6767/frds">GitHub</a></li>
-        <li class="menu-cta"><a class="button ink small" href="/download.html">Download</a></li>
+        <li class="menu-cta"><a class="button ink small" href="/download">Download</a></li>
       </ul>
     </nav>
   </div>
@@ -54,32 +61,32 @@
   <nav class="docs-nav" aria-label="Guide">
     <h2>Guide</h2>
     <ol>
-      <li><a href="/docs/index.html" aria-current="page">Overview</a></li>
-      <li><a href="/docs/getting-started.html">Getting started</a></li>
-      <li><a href="/docs/search.html">Search</a></li>
-      <li><a href="/docs/datasets.html">Datasets and queries</a></li>
-      <li><a href="/docs/lineage.html">Lineage and go to definition</a></li>
-      <li><a href="/docs/languages.html">Languages</a></li>
-      <li><a href="/docs/plugins.html">Plugins</a></li>
+      <li><a href="/docs/" aria-current="page">Overview</a></li>
+      <li><a href="/docs/getting-started">Getting started</a></li>
+      <li><a href="/docs/search">Search</a></li>
+      <li><a href="/docs/datasets">Datasets and queries</a></li>
+      <li><a href="/docs/lineage">Lineage and go to definition</a></li>
+      <li><a href="/docs/languages">Languages</a></li>
+      <li><a href="/docs/plugins">Plugins</a></li>
     </ol>
   </nav>
   <main id="main" class="docs-main">
-    <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/index.html">Guide</a></nav>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Guide</a></nav>
     <article class="prose">
 <h1>Guide</h1>
 <p>frds brings a whole research project into view: datasets, the scripts that read and write them, papers, notes, Markdown, Quarto and notebooks. These short guides cover the main parts of the app.</p>
 <div class="grid">
-  <div class="card"><h3><a href="/docs/getting-started.html">Getting started</a></h3><p>Projects and folders, tabs, indexing and settings.</p></div>
-  <div class="card"><h3><a href="/docs/search.html">Search</a></h3><p>One box for names, variables, code, comments, notes, PDFs and Word documents.</p></div>
-  <div class="card"><h3><a href="/docs/datasets.html">Datasets and queries</a></h3><p>The data grid, filters, the schema panel and the Query tab.</p></div>
-  <div class="card"><h3><a href="/docs/lineage.html">Lineage and go to definition</a></h3><p>Which scripts read and write which files, what may be out of date, the replication manifest, and where a name is defined.</p></div>
-  <div class="card"><h3><a href="/docs/languages.html">Languages</a></h3><p>A multilingual interface, the languages of code, and adding a translation.</p></div>
-  <div class="card"><h3><a href="/docs/plugins.html">Plugins</a></h3><p>How viewers and highlighters are delivered, and how to write one.</p></div>
+  <div class="card"><h3><a href="/docs/getting-started">Getting started</a></h3><p>Projects and folders, tabs, indexing and settings.</p></div>
+  <div class="card"><h3><a href="/docs/search">Search</a></h3><p>One box for names, variables, code, comments, notes, PDFs and Word documents.</p></div>
+  <div class="card"><h3><a href="/docs/datasets">Datasets and queries</a></h3><p>The data grid, filters, the schema panel and the Query tab.</p></div>
+  <div class="card"><h3><a href="/docs/lineage">Lineage and go to definition</a></h3><p>Which scripts read and write which files, what may be out of date, the replication manifest, and where a name is defined.</p></div>
+  <div class="card"><h3><a href="/docs/languages">Languages</a></h3><p>A multilingual interface, the languages of code, and adding a translation.</p></div>
+  <div class="card"><h3><a href="/docs/plugins">Plugins</a></h3><p>How viewers and highlighters are delivered, and how to write one.</p></div>
 </div>
 <p>For everything in the current version, see the <a href="https://github.com/mgao6767/frds/blob/main/CHANGELOG.md">changelog</a> and <a href="https://github.com/mgao6767/frds/blob/main/docs/features.md">every feature in detail</a> on GitHub.</p>
 
     </article>
-    <nav class="pager" aria-label="Previous and next page"><a class="next" href="/docs/getting-started.html"><small>Next</small>Getting started</a></nav>
+    <nav class="pager" aria-label="Previous and next page"><a class="next" href="/docs/getting-started"><small>Next</small>Getting started</a></nav>
   </main>
   <aside class="docs-toc" aria-label="On this page"></aside>
 </div>
@@ -87,25 +94,25 @@
 <footer class="site-footer">
   <div class="wrap footer-grid">
     <div class="footer-brand">
-      <a class="brand" href="/index.html"><img src="/img/mark.png" alt="" width="30" height="30"><span class="brand-name">frds</span></a>
+      <a class="brand" href="/"><img src="/img/mark.png" alt="" width="30" height="30"><span class="brand-name">frds</span></a>
       <p>Financial Research Data Services. A desktop workspace for empirical research projects.</p>
     </div>
     <nav aria-label="Product">
       <h2>Product</h2>
       <ul>
-        <li><a href="/index.html#features">Features</a></li>
-        <li><a href="/pro.html">frds Pro</a></li>
-        <li><a href="/download.html">Download</a></li>
-        <li><a href="/index.html#editions">Lite and Pro</a></li>
+        <li><a href="/#features">Features</a></li>
+        <li><a href="/pro">frds Pro</a></li>
+        <li><a href="/download">Download</a></li>
+        <li><a href="/#editions">Lite and Pro</a></li>
       </ul>
     </nav>
     <nav aria-label="Guide">
       <h2>Guide</h2>
       <ul>
-        <li><a href="/docs/getting-started.html">Getting started</a></li>
-        <li><a href="/docs/search.html">Search</a></li>
-        <li><a href="/docs/lineage.html">Lineage</a></li>
-        <li><a href="/docs/plugins.html">Plugins</a></li>
+        <li><a href="/docs/getting-started">Getting started</a></li>
+        <li><a href="/docs/search">Search</a></li>
+        <li><a href="/docs/lineage">Lineage</a></li>
+        <li><a href="/docs/plugins">Plugins</a></li>
       </ul>
     </nav>
     <nav aria-label="Project">
@@ -113,7 +120,7 @@
       <ul>
         <li><a href="https://github.com/mgao6767/frds">Source on GitHub</a></li>
         <li><a href="https://github.com/mgao6767/frds/issues">Report a problem</a></li>
-        <li><a href="/python.html">frds Python package</a></li>
+        <li><a href="/python">frds Python package</a></li>
       </ul>
     </nav>
   </div>

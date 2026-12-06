@@ -15,6 +15,13 @@
     system.addEventListener("change", () => { try { saved = localStorage.getItem("frds-theme"); } catch {} set(); });
   })();
 </script>
+<script>
+  // A page reached by its file's name is shown by its address: /pro.html as /pro, /docs/index.html as /docs/.
+  (() => {
+    const path = location.pathname.replace(/(^|\/)index\.html$/, "$1").replace(/\.html$/, "");
+    if (path !== location.pathname) history.replaceState(null, "", path + location.search + location.hash);
+  })();
+</script>
 <title>Download frds</title>
 <meta name="description" content="Download frds Lite for Windows, macOS and Linux, free.">
 <meta property="og:title" content="Download frds">
@@ -24,13 +31,13 @@
 <link rel="preload" href="/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
-
+<link rel="canonical" href="https://frds.io/download">
 </head>
 <body class="subpage">
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header">
   <div class="wrap header-row">
-    <a class="brand" href="/index.html" aria-label="frds, Financial Research Data Services, home">
+    <a class="brand" href="/" aria-label="frds, Financial Research Data Services, home">
       <img src="/img/mark.png" alt="" width="30" height="30">
       <span class="brand-name">frds</span>
       <span class="brand-full">Financial Research<br>Data Services</span>
@@ -41,11 +48,11 @@
     </button>
     <nav aria-label="Site">
       <ul id="site-menu" class="site-menu" popover="auto">
-        <li><a href="/index.html#features">Features</a></li>
-        <li><a href="/pro.html">Pro</a></li>
-        <li><a href="/docs/index.html">Guide</a></li>
+        <li><a href="/#features">Features</a></li>
+        <li><a href="/pro">Pro</a></li>
+        <li><a href="/docs/">Guide</a></li>
         <li><a href="https://github.com/mgao6767/frds">GitHub</a></li>
-        <li class="menu-cta"><a class="button ink small" href="/download.html" aria-current="page">Download</a></li>
+        <li class="menu-cta"><a class="button ink small" href="/download" aria-current="page">Download</a></li>
       </ul>
     </nav>
   </div>
@@ -65,14 +72,41 @@
       <p class="lede">Free, for Windows, macOS and Linux. Open a project folder and see how everything in it connects.</p>
 
       
-      <div class="dl-card">
-        <p class="dl-detected">Coming soon</p>
-        <h2>The first release is on its way.</h2>
-        <p>frds Lite will be free for Windows, macOS and Linux. To hear when it is out, watch the project on GitHub and choose <em>Custom ▸ Releases</em>.</p>
-        <a class="button ink large" href="https://github.com/mgao6767/frds">Watch on GitHub</a>
-        <p class="dl-alt"><a href="/docs/">Read the guide</a><a href="https://github.com/mgao6767/frds/blob/main/CHANGELOG.md">What's in it</a></p>
-      </div>
       
+      <!-- One of these shows, for the visitor's computer. Windows is the default. -->
+      <div class="dl-card" data-for="windows">
+        <p class="dl-detected" hidden>For your Windows PC</p>
+        <a class="button ink large dl-button" href="https://github.com/mgao6767/frds/releases/download/v3.0.0/frds_3.0.0_x64-setup.exe">
+          <svg aria-hidden="true"><use href="#os-windows"/></svg>Download for Windows
+        </a>
+        <p class="dl-fine">frds Lite 3.0.0 · 64-bit installer · Windows 10 and 11</p>
+        <p class="dl-alt"><a href="https://github.com/mgao6767/frds/releases/download/v3.0.0/frds_3.0.0_x64_en-US.msi">MSI package</a><a href="https://github.com/mgao6767/frds/releases">All releases</a><a href="https://github.com/mgao6767/frds/blob/main/CHANGELOG.md">What's new</a></p>
+      </div>
+
+      <div class="dl-card" data-for="mac" hidden>
+        <p class="dl-detected">For your Mac</p>
+        <a class="button ink large dl-button" href="https://github.com/mgao6767/frds/releases/download/v3.0.0/frds_3.0.0_aarch64.dmg">
+          <svg aria-hidden="true"><use href="#os-mac"/></svg>Download for Mac
+        </a>
+        <p class="dl-fine">frds Lite 3.0.0 · Apple silicon (M1 and later) · macOS 11 or later</p>
+        <p class="dl-alt"><a href="https://github.com/mgao6767/frds/releases/download/v3.0.0/frds_3.0.0_x64.dmg">Intel Mac</a><a href="https://github.com/mgao6767/frds/releases">All releases</a><a href="https://github.com/mgao6767/frds/blob/main/CHANGELOG.md">What's new</a></p>
+      </div>
+
+      <div class="dl-card" data-for="linux" hidden>
+        <p class="dl-detected">For your Linux PC</p>
+        <a class="button ink large dl-button" href="https://github.com/mgao6767/frds/releases/download/v3.0.0/frds_3.0.0_amd64.AppImage">
+          <svg aria-hidden="true"><use href="#os-linux"/></svg>Download for Linux
+        </a>
+        <p class="dl-fine">frds Lite 3.0.0 · AppImage · 64-bit (x86-64)</p>
+        <p class="dl-alt"><a href="https://github.com/mgao6767/frds/releases/download/v3.0.0/frds_3.0.0_amd64.deb">.deb for Debian and Ubuntu</a><a href="https://github.com/mgao6767/frds/releases/download/v3.0.0/frds-3.0.0-1.x86_64.rpm">.rpm for Fedora</a><a href="https://github.com/mgao6767/frds/releases">All releases</a></p>
+      </div>
+
+      <div class="dl-card" data-for="mobile" hidden>
+        <p class="dl-detected">You're on a phone or tablet</p>
+        <h2>frds is a desktop app.</h2>
+        <p>Open this page on your computer to download it.</p>
+        <button class="button ink large dl-copy-link" type="button">Copy the link</button>
+      </div>
       
     </div>
 
@@ -101,25 +135,25 @@
         <header><svg aria-hidden="true"><use href="#os-windows"/></svg><h3>Windows</h3><span class="os-yours" hidden>Your system</span></header>
         <p class="os-req">Windows 10 and 11, 64-bit</p>
         <ul class="os-files">
-          <li><span>Installer <small>.exe</small></span><span class="soon">Coming soon</span></li>
-          <li><span>MSI package <small>.msi</small></span><span class="soon">Coming soon</span></li>
+          <li><span>Installer <small>.exe</small></span><a class="button ink small" href="https://github.com/mgao6767/frds/releases/download/v3.0.0/frds_3.0.0_x64-setup.exe"><svg aria-hidden="true"><use href="#i-arrow-down"/></svg>Download</a></li>
+          <li><span>MSI package <small>.msi</small></span><a class="button line small" href="https://github.com/mgao6767/frds/releases/download/v3.0.0/frds_3.0.0_x64_en-US.msi"><svg aria-hidden="true"><use href="#i-arrow-down"/></svg>Download</a></li>
         </ul>
       </article>
       <article class="os" data-os="mac">
         <header><svg aria-hidden="true"><use href="#os-mac"/></svg><h3>macOS</h3><span class="os-yours" hidden>Your system</span></header>
         <p class="os-req">macOS 11 or later</p>
         <ul class="os-files">
-          <li><span>Apple silicon <small>.dmg</small></span><span class="soon">Coming soon</span></li>
-          <li><span>Intel <small>.dmg</small></span><span class="soon">Coming soon</span></li>
+          <li><span>Apple silicon <small>.dmg</small></span><a class="button ink small" href="https://github.com/mgao6767/frds/releases/download/v3.0.0/frds_3.0.0_aarch64.dmg"><svg aria-hidden="true"><use href="#i-arrow-down"/></svg>Download</a></li>
+          <li><span>Intel <small>.dmg</small></span><a class="button line small" href="https://github.com/mgao6767/frds/releases/download/v3.0.0/frds_3.0.0_x64.dmg"><svg aria-hidden="true"><use href="#i-arrow-down"/></svg>Download</a></li>
         </ul>
       </article>
       <article class="os" data-os="linux">
         <header><svg aria-hidden="true"><use href="#os-linux"/></svg><h3>Linux</h3><span class="os-yours" hidden>Your system</span></header>
         <p class="os-req">Ubuntu 22.04 or later and similar, 64-bit</p>
         <ul class="os-files">
-          <li><span>AppImage <small>.AppImage</small></span><span class="soon">Coming soon</span></li>
-          <li><span>Debian, Ubuntu <small>.deb</small></span><span class="soon">Coming soon</span></li>
-          <li><span>Fedora, openSUSE <small>.rpm</small></span><span class="soon">Coming soon</span></li>
+          <li><span>AppImage <small>.AppImage</small></span><a class="button ink small" href="https://github.com/mgao6767/frds/releases/download/v3.0.0/frds_3.0.0_amd64.AppImage"><svg aria-hidden="true"><use href="#i-arrow-down"/></svg>Download</a></li>
+          <li><span>Debian, Ubuntu <small>.deb</small></span><a class="button line small" href="https://github.com/mgao6767/frds/releases/download/v3.0.0/frds_3.0.0_amd64.deb"><svg aria-hidden="true"><use href="#i-arrow-down"/></svg>Download</a></li>
+          <li><span>Fedora, openSUSE <small>.rpm</small></span><a class="button line small" href="https://github.com/mgao6767/frds/releases/download/v3.0.0/frds-3.0.0-1.x86_64.rpm"><svg aria-hidden="true"><use href="#i-arrow-down"/></svg>Download</a></li>
         </ul>
       </article>
     </div>
@@ -138,9 +172,9 @@
       <li data-steps="mac" hidden><h3>If macOS won't open it</h3><p>Right-click frds in Applications and choose <em>Open</em>. On macOS 15 and later, open it once, then choose <em>Open Anyway</em> in System Settings ▸ Privacy &amp; Security. frds is not notarised yet.</p></li>
       <li data-steps="linux" hidden><h3>Install it</h3><p>Open the .deb or .rpm with your software centre or package manager. Or make the AppImage executable (<code>chmod +x</code>) and run it.</p></li>
       <li data-steps="linux" hidden><h3>If the AppImage won't start</h3><p>It needs FUSE 2. On Ubuntu 22.04 and later, install it with <code>sudo apt install libfuse2</code>, or use the .deb instead.</p></li>
-      <li><h3>Open a project</h3><p>Choose a folder and frds starts indexing it. The <a href="/docs/getting-started.html">getting started guide</a> takes it from there.</p></li>
+      <li><h3>Open a project</h3><p>Choose a folder and frds starts indexing it. The <a href="/docs/getting-started">getting started guide</a> takes it from there.</p></li>
     </ol>
-    <p class="dl-footnote">Looking for the <code>frds</code> Python package? It is a separate, earlier project: see <a href="/python.html">the frds Python package</a>.</p>
+    <p class="dl-footnote">Looking for the <code>frds</code> Python package? It is a separate, earlier project: see <a href="/python">the frds Python package</a>.</p>
   </div>
 </section>
 </main>
@@ -179,25 +213,25 @@
 <footer class="site-footer">
   <div class="wrap footer-grid">
     <div class="footer-brand">
-      <a class="brand" href="/index.html"><img src="/img/mark.png" alt="" width="30" height="30"><span class="brand-name">frds</span></a>
+      <a class="brand" href="/"><img src="/img/mark.png" alt="" width="30" height="30"><span class="brand-name">frds</span></a>
       <p>Financial Research Data Services. A desktop workspace for empirical research projects.</p>
     </div>
     <nav aria-label="Product">
       <h2>Product</h2>
       <ul>
-        <li><a href="/index.html#features">Features</a></li>
-        <li><a href="/pro.html">frds Pro</a></li>
-        <li><a href="/download.html">Download</a></li>
-        <li><a href="/index.html#editions">Lite and Pro</a></li>
+        <li><a href="/#features">Features</a></li>
+        <li><a href="/pro">frds Pro</a></li>
+        <li><a href="/download">Download</a></li>
+        <li><a href="/#editions">Lite and Pro</a></li>
       </ul>
     </nav>
     <nav aria-label="Guide">
       <h2>Guide</h2>
       <ul>
-        <li><a href="/docs/getting-started.html">Getting started</a></li>
-        <li><a href="/docs/search.html">Search</a></li>
-        <li><a href="/docs/lineage.html">Lineage</a></li>
-        <li><a href="/docs/plugins.html">Plugins</a></li>
+        <li><a href="/docs/getting-started">Getting started</a></li>
+        <li><a href="/docs/search">Search</a></li>
+        <li><a href="/docs/lineage">Lineage</a></li>
+        <li><a href="/docs/plugins">Plugins</a></li>
       </ul>
     </nav>
     <nav aria-label="Project">
@@ -205,7 +239,7 @@
       <ul>
         <li><a href="https://github.com/mgao6767/frds">Source on GitHub</a></li>
         <li><a href="https://github.com/mgao6767/frds/issues">Report a problem</a></li>
-        <li><a href="/python.html">frds Python package</a></li>
+        <li><a href="/python">frds Python package</a></li>
       </ul>
     </nav>
   </div>

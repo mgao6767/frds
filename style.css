@@ -589,6 +589,32 @@
       h3 a:focus-visible { outline: none; }
     }
     figure.shot { margin-block: 1.75rem; }
+    /* What the page is about, in a line or two under its title. */
+    .lead { font-size: 1.3rem; line-height: 1.5; color: var(--ink); margin-block-start: 0.75rem; text-wrap: pretty; }
+    h2 { padding-block-start: 1.5rem; border-block-start: 1px solid var(--rule); scroll-margin-block-start: 5.5rem; }
+    h3 { scroll-margin-block-start: 5.5rem; }
+    p { text-wrap: pretty; }
+    strong { color: var(--ink); font-weight: 650; }
+    /* Something to keep in mind: a limit, a caution, a tip. */
+    .note {
+      padding: 0.85rem 1.1rem; border-radius: 8px; border: 1px solid var(--rule); border-inline-start: 3px solid var(--accent); background: var(--card); font-size: 1.02rem;
+      > * + * { margin-block-start: 0.5rem; }
+      p, li { color: var(--ink-soft); }
+    }
+    /* A list of things each with what it does: a command, a key, a word of the search. */
+    dl {
+      display: grid; gap: 0; border-block-start: 1px solid var(--rule);
+      @media (width > 40rem) { grid-template-columns: minmax(11rem, max-content) 1fr; }
+      dt { padding: 0.65rem 1.25rem 0.1rem 0; color: var(--ink); font-weight: 650; }
+      dd { padding: 0.1rem 0 0.65rem; margin: 0; color: var(--ink-soft); border-block-end: 1px solid var(--rule); }
+      @media (width > 40rem) { dt { padding-block: 0.65rem; border-block-end: 1px solid var(--rule); } dd { padding-block: 0.65rem; } }
+    }
+    /* Steps to follow in order. */
+    ol.steps {
+      padding: 0; list-style: none; counter-reset: s; display: grid; gap: 0.6rem;
+      li { counter-increment: s; position: relative; padding-inline-start: 2.4rem; }
+      li::before { content: counter(s); position: absolute; inset-inline-start: 0; inset-block-start: 0.1rem; inline-size: 1.6rem; block-size: 1.6rem; border-radius: 50%; display: grid; place-items: center; font-size: 0.85rem; font-weight: 700; color: var(--accent-ink); background: var(--accent-wash); }
+    }
   }
 
   /* Guide pages */

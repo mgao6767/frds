@@ -15,6 +15,13 @@
     system.addEventListener("change", () => { try { saved = localStorage.getItem("frds-theme"); } catch {} set(); });
   })();
 </script>
+<script>
+  // A page reached by its file's name is shown by its address: /pro.html as /pro, /docs/index.html as /docs/.
+  (() => {
+    const path = location.pathname.replace(/(^|\/)index\.html$/, "$1").replace(/\.html$/, "");
+    if (path !== location.pathname) history.replaceState(null, "", path + location.search + location.hash);
+  })();
+</script>
 <title>Languages · frds guide</title>
 <meta name="description" content="frds is built to be translated. It follows your computer's language, and new languages can be added.">
 <meta property="og:title" content="Languages · frds guide">
@@ -24,13 +31,13 @@
 <link rel="preload" href="/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
-
+<link rel="canonical" href="https://frds.io/docs/languages">
 </head>
 <body class="docs">
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header">
   <div class="wrap header-row">
-    <a class="brand" href="/index.html" aria-label="frds, Financial Research Data Services, home">
+    <a class="brand" href="/" aria-label="frds, Financial Research Data Services, home">
       <img src="/img/mark.png" alt="" width="30" height="30">
       <span class="brand-name">frds</span>
       <span class="brand-full">Financial Research<br>Data Services</span>
@@ -41,11 +48,11 @@
     </button>
     <nav aria-label="Site">
       <ul id="site-menu" class="site-menu" popover="auto">
-        <li><a href="/index.html#features">Features</a></li>
-        <li><a href="/pro.html">Pro</a></li>
-        <li><a href="/docs/index.html" aria-current="page">Guide</a></li>
+        <li><a href="/#features">Features</a></li>
+        <li><a href="/pro">Pro</a></li>
+        <li><a href="/docs/" aria-current="page">Guide</a></li>
         <li><a href="https://github.com/mgao6767/frds">GitHub</a></li>
-        <li class="menu-cta"><a class="button ink small" href="/download.html">Download</a></li>
+        <li class="menu-cta"><a class="button ink small" href="/download">Download</a></li>
       </ul>
     </nav>
   </div>
@@ -54,22 +61,35 @@
   <nav class="docs-nav" aria-label="Guide">
     <h2>Guide</h2>
     <ol>
-      <li><a href="/docs/index.html">Overview</a></li>
-      <li><a href="/docs/getting-started.html">Getting started</a></li>
-      <li><a href="/docs/search.html">Search</a></li>
-      <li><a href="/docs/datasets.html">Datasets and queries</a></li>
-      <li><a href="/docs/lineage.html">Lineage and go to definition</a></li>
-      <li><a href="/docs/languages.html" aria-current="page">Languages</a></li>
-      <li><a href="/docs/plugins.html">Plugins</a></li>
+      <li><a href="/docs/">Overview</a></li>
+      <li><a href="/docs/getting-started">Getting started</a></li>
+      <li><a href="/docs/search">Search</a></li>
+      <li><a href="/docs/datasets">Datasets and queries</a></li>
+      <li><a href="/docs/lineage">Lineage and go to definition</a></li>
+      <li><a href="/docs/languages" aria-current="page">Languages</a></li>
+      <li><a href="/docs/plugins">Plugins</a></li>
     </ol>
   </nav>
   <main id="main" class="docs-main">
-    <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/index.html">Guide</a><span>Languages</span></nav>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Guide</a><span>Languages</span></nav>
     <article class="prose">
 <h1>Languages</h1>
-<p>frds is built to be translated. Every word of the interface comes from translation tables, and the app follows your computer's language, or the one chosen in <strong>Settings ▸ Appearance ▸ Language</strong>. Today it ships in English and Simplified Chinese (简体中文); any Chinese locale gets Simplified Chinese for now, and other languages fall back to English until they are translated.</p>
-<p>The language covers the window, the menu bar, notifications, error messages and the shipped viewers, and switches without a restart. Errors that come from Windows or DuckDB are shown as the system words them.</p>
-<p>Filter words in the search box, such as <code>kind:</code> and <code>def:</code>, stay in English in every language.</p>
+<p class="lead">frds is built to be translated. The app follows your computer's language, or the one chosen in <strong>Settings ▸ Appearance ▸ Language</strong>.</p>
+<p>Every word of the interface comes from translation tables. Today frds ships in English and Simplified Chinese (简体中文).</p>
+<ul>
+  <li>Any Chinese locale gets Simplified Chinese for now.</li>
+  <li>Other languages fall back to English until they are translated.</li>
+</ul>
+<p>The language switches without a restart. It covers:</p>
+<ul>
+  <li>the window</li>
+  <li>the menu bar</li>
+  <li>notifications</li>
+  <li>error messages</li>
+  <li>the shipped viewers</li>
+</ul>
+<p>Errors that come from Windows or DuckDB are shown as the system words them.</p>
+<div class="note"><p>Filter words in the search box, such as <code>kind:</code> and <code>def:</code>, stay in English in every language.</p></div>
 
 <h2 id="languages-of-code">Languages of code</h2>
 <p>Separate from the interface, frds reads these kinds of files:</p>
@@ -80,10 +100,15 @@
 </ul>
 
 <h2 id="adding-a-language">Adding a language</h2>
-<p>The interface text is in <code>src/i18n/</code> for the window and <code>src-tauri/src/i18n.rs</code> for the menu bar, notifications and error messages. <a href="https://github.com/mgao6767/frds/blob/main/docs/translating.md">docs/translating.md</a> on GitHub describes how to add a language and how to check that nothing is left untranslated. Translations are welcome.</p>
+<p>Translations are welcome. The interface text is in:</p>
+<ul>
+  <li><code>src/i18n/</code> for the window.</li>
+  <li><code>src-tauri/src/i18n.rs</code> for the menu bar, notifications and error messages.</li>
+</ul>
+<p><a href="https://github.com/mgao6767/frds/blob/main/docs/translating.md">docs/translating.md</a> on GitHub describes how to add a language. It also describes how to check that nothing is left untranslated.</p>
 
     </article>
-    <nav class="pager" aria-label="Previous and next page"><a class="prev" href="/docs/lineage.html"><small>Previous</small>Lineage and go to definition</a><a class="next" href="/docs/plugins.html"><small>Next</small>Plugins</a></nav>
+    <nav class="pager" aria-label="Previous and next page"><a class="prev" href="/docs/lineage"><small>Previous</small>Lineage and go to definition</a><a class="next" href="/docs/plugins"><small>Next</small>Plugins</a></nav>
   </main>
   <aside class="docs-toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#languages-of-code">Languages of code</a></li><li><a href="#adding-a-language">Adding a language</a></li></ul></aside>
 </div>
@@ -91,25 +116,25 @@
 <footer class="site-footer">
   <div class="wrap footer-grid">
     <div class="footer-brand">
-      <a class="brand" href="/index.html"><img src="/img/mark.png" alt="" width="30" height="30"><span class="brand-name">frds</span></a>
+      <a class="brand" href="/"><img src="/img/mark.png" alt="" width="30" height="30"><span class="brand-name">frds</span></a>
       <p>Financial Research Data Services. A desktop workspace for empirical research projects.</p>
     </div>
     <nav aria-label="Product">
       <h2>Product</h2>
       <ul>
-        <li><a href="/index.html#features">Features</a></li>
-        <li><a href="/pro.html">frds Pro</a></li>
-        <li><a href="/download.html">Download</a></li>
-        <li><a href="/index.html#editions">Lite and Pro</a></li>
+        <li><a href="/#features">Features</a></li>
+        <li><a href="/pro">frds Pro</a></li>
+        <li><a href="/download">Download</a></li>
+        <li><a href="/#editions">Lite and Pro</a></li>
       </ul>
     </nav>
     <nav aria-label="Guide">
       <h2>Guide</h2>
       <ul>
-        <li><a href="/docs/getting-started.html">Getting started</a></li>
-        <li><a href="/docs/search.html">Search</a></li>
-        <li><a href="/docs/lineage.html">Lineage</a></li>
-        <li><a href="/docs/plugins.html">Plugins</a></li>
+        <li><a href="/docs/getting-started">Getting started</a></li>
+        <li><a href="/docs/search">Search</a></li>
+        <li><a href="/docs/lineage">Lineage</a></li>
+        <li><a href="/docs/plugins">Plugins</a></li>
       </ul>
     </nav>
     <nav aria-label="Project">
@@ -117,7 +142,7 @@
       <ul>
         <li><a href="https://github.com/mgao6767/frds">Source on GitHub</a></li>
         <li><a href="https://github.com/mgao6767/frds/issues">Report a problem</a></li>
-        <li><a href="/python.html">frds Python package</a></li>
+        <li><a href="/python">frds Python package</a></li>
       </ul>
     </nav>
   </div>

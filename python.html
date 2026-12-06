@@ -15,6 +15,13 @@
     system.addEventListener("change", () => { try { saved = localStorage.getItem("frds-theme"); } catch {} set(); });
   })();
 </script>
+<script>
+  // A page reached by its file's name is shown by its address: /pro.html as /pro, /docs/index.html as /docs/.
+  (() => {
+    const path = location.pathname.replace(/(^|\/)index\.html$/, "$1").replace(/\.html$/, "");
+    if (path !== location.pathname) history.replaceState(null, "", path + location.search + location.hash);
+  })();
+</script>
 <title>The frds Python package</title>
 <meta name="description" content="The frds Python package for financial research, its documentation on Read the Docs, and how it relates to the frds app.">
 <meta property="og:title" content="The frds Python package">
@@ -24,13 +31,13 @@
 <link rel="preload" href="/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
-
+<link rel="canonical" href="https://frds.io/python">
 </head>
 <body class="subpage">
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header">
   <div class="wrap header-row">
-    <a class="brand" href="/index.html" aria-label="frds, Financial Research Data Services, home">
+    <a class="brand" href="/" aria-label="frds, Financial Research Data Services, home">
       <img src="/img/mark.png" alt="" width="30" height="30">
       <span class="brand-name">frds</span>
       <span class="brand-full">Financial Research<br>Data Services</span>
@@ -41,11 +48,11 @@
     </button>
     <nav aria-label="Site">
       <ul id="site-menu" class="site-menu" popover="auto">
-        <li><a href="/index.html#features">Features</a></li>
-        <li><a href="/pro.html">Pro</a></li>
-        <li><a href="/docs/index.html">Guide</a></li>
+        <li><a href="/#features">Features</a></li>
+        <li><a href="/pro">Pro</a></li>
+        <li><a href="/docs/">Guide</a></li>
         <li><a href="https://github.com/mgao6767/frds">GitHub</a></li>
-        <li class="menu-cta"><a class="button ink small" href="/download.html">Download</a></li>
+        <li class="menu-cta"><a class="button ink small" href="/download">Download</a></li>
       </ul>
     </nav>
   </div>
@@ -70,32 +77,32 @@
   <h2>Source</h2>
   <p>Its source is on the <a href="https://github.com/mgao6767/frds/tree/python-legacy"><code>python-legacy</code></a> branch of the GitHub repository. The main branch now holds the frds app.</p>
   <h2>The frds app</h2>
-  <p>The rest of this site is about the frds desktop app, which carries the same aim to a whole research project: its datasets, code and papers, and how they connect. <a href="/index.html">See what it does</a>.</p>
+  <p>The rest of this site is about the frds desktop app, which carries the same aim to a whole research project: its datasets, code and papers, and how they connect. <a href="/">See what it does</a>.</p>
 </section>
 </main>
 
 <footer class="site-footer">
   <div class="wrap footer-grid">
     <div class="footer-brand">
-      <a class="brand" href="/index.html"><img src="/img/mark.png" alt="" width="30" height="30"><span class="brand-name">frds</span></a>
+      <a class="brand" href="/"><img src="/img/mark.png" alt="" width="30" height="30"><span class="brand-name">frds</span></a>
       <p>Financial Research Data Services. A desktop workspace for empirical research projects.</p>
     </div>
     <nav aria-label="Product">
       <h2>Product</h2>
       <ul>
-        <li><a href="/index.html#features">Features</a></li>
-        <li><a href="/pro.html">frds Pro</a></li>
-        <li><a href="/download.html">Download</a></li>
-        <li><a href="/index.html#editions">Lite and Pro</a></li>
+        <li><a href="/#features">Features</a></li>
+        <li><a href="/pro">frds Pro</a></li>
+        <li><a href="/download">Download</a></li>
+        <li><a href="/#editions">Lite and Pro</a></li>
       </ul>
     </nav>
     <nav aria-label="Guide">
       <h2>Guide</h2>
       <ul>
-        <li><a href="/docs/getting-started.html">Getting started</a></li>
-        <li><a href="/docs/search.html">Search</a></li>
-        <li><a href="/docs/lineage.html">Lineage</a></li>
-        <li><a href="/docs/plugins.html">Plugins</a></li>
+        <li><a href="/docs/getting-started">Getting started</a></li>
+        <li><a href="/docs/search">Search</a></li>
+        <li><a href="/docs/lineage">Lineage</a></li>
+        <li><a href="/docs/plugins">Plugins</a></li>
       </ul>
     </nav>
     <nav aria-label="Project">
@@ -103,7 +110,7 @@
       <ul>
         <li><a href="https://github.com/mgao6767/frds">Source on GitHub</a></li>
         <li><a href="https://github.com/mgao6767/frds/issues">Report a problem</a></li>
-        <li><a href="/python.html">frds Python package</a></li>
+        <li><a href="/python">frds Python package</a></li>
       </ul>
     </nav>
   </div>

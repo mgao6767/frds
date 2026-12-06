@@ -15,22 +15,29 @@
     system.addEventListener("change", () => { try { saved = localStorage.getItem("frds-theme"); } catch {} set(); });
   })();
 </script>
-<title>frds Pro · Check your data, compare drafts, read your literature</title>
-<meta name="description" content="frds Pro adds Data check, which finds what to look at in a dataset of any size; Compare, which shows what changed between versions of a script, a paper or a Word document; and Literature, which reads the PDFs in your folders for the data each paper uses.">
-<meta property="og:title" content="frds Pro · Check your data, compare drafts, read your literature">
-<meta property="og:description" content="frds Pro adds Data check, which finds what to look at in a dataset of any size; Compare, which shows what changed between versions of a script, a paper or a Word document; and Literature, which reads the PDFs in your folders for the data each paper uses.">
+<script>
+  // A page reached by its file's name is shown by its address: /pro.html as /pro, /docs/index.html as /docs/.
+  (() => {
+    const path = location.pathname.replace(/(^|\/)index\.html$/, "$1").replace(/\.html$/, "");
+    if (path !== location.pathname) history.replaceState(null, "", path + location.search + location.hash);
+  })();
+</script>
+<title>frds Pro · Even more powerful</title>
+<meta name="description" content="frds Pro is everything in frds Lite, and more. It all runs on your computer.">
+<meta property="og:title" content="frds Pro · Even more powerful">
+<meta property="og:description" content="frds Pro is everything in frds Lite, and more. It all runs on your computer.">
 <meta property="og:image" content="https://frds.io/img/banner-light.png">
 <link rel="icon" href="/favicon.png" type="image/png">
 <link rel="preload" href="/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
-
+<link rel="canonical" href="https://frds.io/pro">
 </head>
 <body class="pro-page">
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header">
   <div class="wrap header-row">
-    <a class="brand" href="/index.html" aria-label="frds, Financial Research Data Services, home">
+    <a class="brand" href="/" aria-label="frds, Financial Research Data Services, home">
       <img src="/img/mark.png" alt="" width="30" height="30">
       <span class="brand-name">frds</span>
       <span class="brand-full">Financial Research<br>Data Services</span>
@@ -41,11 +48,11 @@
     </button>
     <nav aria-label="Site">
       <ul id="site-menu" class="site-menu" popover="auto">
-        <li><a href="/index.html#features">Features</a></li>
-        <li><a href="/pro.html" aria-current="page">Pro</a></li>
-        <li><a href="/docs/index.html">Guide</a></li>
+        <li><a href="/#features">Features</a></li>
+        <li><a href="/pro" aria-current="page">Pro</a></li>
+        <li><a href="/docs/">Guide</a></li>
         <li><a href="https://github.com/mgao6767/frds">GitHub</a></li>
-        <li class="menu-cta"><a class="button ink small" href="/download.html">Download</a></li>
+        <li class="menu-cta"><a class="button ink small" href="/download">Download</a></li>
       </ul>
     </nav>
   </div>
@@ -55,14 +62,8 @@
 <section class="hero pro-hero">
   <div class="wrap">
     <p class="eyebrow">frds Pro</p>
-    <h1>The checks a careful coauthor <em>would make</em>.</h1>
-    <p class="lede">frds Pro adds four tools to frds Lite. Data check finds what to look at in a dataset, from codes for missing to rows saved twice. Compare shows what changed between two drafts. Literature reads the papers in your folders and lists the data each one uses. Measures is a reference book of standard measures, with code for your own files. Everything runs on your computer.</p>
-    <ul class="pro-jump">
-      <li><a href="#check"><strong>Data check</strong><span>What to look at in a dataset</span></a></li>
-      <li><a href="#compare"><strong>Compare</strong><span>What changed between versions</span></a></li>
-      <li><a href="#literature"><strong>Literature</strong><span>What data the papers use</span></a></li>
-      <li><a href="#measures"><strong>Measures</strong><span>Measures, with code</span></a></li>
-    </ul>
+    <h1>frds Pro is <em>even more powerful</em>.</h1>
+    <p class="lede">Everything in frds Lite, and more. It all runs on your computer.</p>
   </div>
 </section>
 
@@ -301,7 +302,7 @@
     <h2>frds Pro is <em>on the way</em>.</h2>
     <p>Start with frds Lite today, free and open source. Pro builds on it, with the same projects and the same app.</p>
     <div class="actions center">
-      <a class="button paper large" href="/download.html">Download frds Lite</a>
+      <a class="button paper large" href="/download">Download frds Lite</a>
       <a class="text-link light" href="https://github.com/mgao6767/frds">Follow on GitHub <span aria-hidden="true">→</span></a>
     </div>
   </div>
@@ -312,25 +313,25 @@
 <footer class="site-footer">
   <div class="wrap footer-grid">
     <div class="footer-brand">
-      <a class="brand" href="/index.html"><img src="/img/mark.png" alt="" width="30" height="30"><span class="brand-name">frds</span></a>
+      <a class="brand" href="/"><img src="/img/mark.png" alt="" width="30" height="30"><span class="brand-name">frds</span></a>
       <p>Financial Research Data Services. A desktop workspace for empirical research projects.</p>
     </div>
     <nav aria-label="Product">
       <h2>Product</h2>
       <ul>
-        <li><a href="/index.html#features">Features</a></li>
-        <li><a href="/pro.html">frds Pro</a></li>
-        <li><a href="/download.html">Download</a></li>
-        <li><a href="/index.html#editions">Lite and Pro</a></li>
+        <li><a href="/#features">Features</a></li>
+        <li><a href="/pro">frds Pro</a></li>
+        <li><a href="/download">Download</a></li>
+        <li><a href="/#editions">Lite and Pro</a></li>
       </ul>
     </nav>
     <nav aria-label="Guide">
       <h2>Guide</h2>
       <ul>
-        <li><a href="/docs/getting-started.html">Getting started</a></li>
-        <li><a href="/docs/search.html">Search</a></li>
-        <li><a href="/docs/lineage.html">Lineage</a></li>
-        <li><a href="/docs/plugins.html">Plugins</a></li>
+        <li><a href="/docs/getting-started">Getting started</a></li>
+        <li><a href="/docs/search">Search</a></li>
+        <li><a href="/docs/lineage">Lineage</a></li>
+        <li><a href="/docs/plugins">Plugins</a></li>
       </ul>
     </nav>
     <nav aria-label="Project">
@@ -338,7 +339,7 @@
       <ul>
         <li><a href="https://github.com/mgao6767/frds">Source on GitHub</a></li>
         <li><a href="https://github.com/mgao6767/frds/issues">Report a problem</a></li>
-        <li><a href="/python.html">frds Python package</a></li>
+        <li><a href="/python">frds Python package</a></li>
       </ul>
     </nav>
   </div>

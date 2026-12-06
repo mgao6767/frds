@@ -15,6 +15,13 @@
     system.addEventListener("change", () => { try { saved = localStorage.getItem("frds-theme"); } catch {} set(); });
   })();
 </script>
+<script>
+  // A page reached by its file's name is shown by its address: /pro.html as /pro, /docs/index.html as /docs/.
+  (() => {
+    const path = location.pathname.replace(/(^|\/)index\.html$/, "$1").replace(/\.html$/, "");
+    if (path !== location.pathname) history.replaceState(null, "", path + location.search + location.hash);
+  })();
+</script>
 <title>Plugins · frds guide</title>
 <meta name="description" content="Viewers and syntax highlighting in frds are plugins.">
 <meta property="og:title" content="Plugins · frds guide">
@@ -24,13 +31,13 @@
 <link rel="preload" href="/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
-
+<link rel="canonical" href="https://frds.io/docs/plugins">
 </head>
 <body class="docs">
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header">
   <div class="wrap header-row">
-    <a class="brand" href="/index.html" aria-label="frds, Financial Research Data Services, home">
+    <a class="brand" href="/" aria-label="frds, Financial Research Data Services, home">
       <img src="/img/mark.png" alt="" width="30" height="30">
       <span class="brand-name">frds</span>
       <span class="brand-full">Financial Research<br>Data Services</span>
@@ -41,11 +48,11 @@
     </button>
     <nav aria-label="Site">
       <ul id="site-menu" class="site-menu" popover="auto">
-        <li><a href="/index.html#features">Features</a></li>
-        <li><a href="/pro.html">Pro</a></li>
-        <li><a href="/docs/index.html" aria-current="page">Guide</a></li>
+        <li><a href="/#features">Features</a></li>
+        <li><a href="/pro">Pro</a></li>
+        <li><a href="/docs/" aria-current="page">Guide</a></li>
         <li><a href="https://github.com/mgao6767/frds">GitHub</a></li>
-        <li class="menu-cta"><a class="button ink small" href="/download.html">Download</a></li>
+        <li class="menu-cta"><a class="button ink small" href="/download">Download</a></li>
       </ul>
     </nav>
   </div>
@@ -54,20 +61,21 @@
   <nav class="docs-nav" aria-label="Guide">
     <h2>Guide</h2>
     <ol>
-      <li><a href="/docs/index.html">Overview</a></li>
-      <li><a href="/docs/getting-started.html">Getting started</a></li>
-      <li><a href="/docs/search.html">Search</a></li>
-      <li><a href="/docs/datasets.html">Datasets and queries</a></li>
-      <li><a href="/docs/lineage.html">Lineage and go to definition</a></li>
-      <li><a href="/docs/languages.html">Languages</a></li>
-      <li><a href="/docs/plugins.html" aria-current="page">Plugins</a></li>
+      <li><a href="/docs/">Overview</a></li>
+      <li><a href="/docs/getting-started">Getting started</a></li>
+      <li><a href="/docs/search">Search</a></li>
+      <li><a href="/docs/datasets">Datasets and queries</a></li>
+      <li><a href="/docs/lineage">Lineage and go to definition</a></li>
+      <li><a href="/docs/languages">Languages</a></li>
+      <li><a href="/docs/plugins" aria-current="page">Plugins</a></li>
     </ol>
   </nav>
   <main id="main" class="docs-main">
-    <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/index.html">Guide</a><span>Plugins</span></nav>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Guide</a><span>Plugins</span></nav>
     <article class="prose">
 <h1>Plugins</h1>
-<p>Viewers and syntax highlighting in frds are plugins. They ship with the app and can be updated on their own: a newer plugin placed in the plugin folder replaces the shipped one without reinstalling frds.</p>
+<p class="lead">Viewers and syntax highlighting in frds are plugins. They ship with the app and can be updated on their own.</p>
+<p>A newer plugin placed in the plugin folder replaces the shipped one without reinstalling frds.</p>
 
 <h2 id="shipped-plugins">Shipped plugins</h2>
 <ul>
@@ -94,10 +102,19 @@
   <li><strong>Shipped with frds</strong>, in the app's <code>plugins</code> resource folder.</li>
   <li><strong>Installed by you</strong>, in the <code>plugins</code> folder of frds's data folder. Settings ▸ Plugins ▸ Install from folder copies one there.</li>
 </ul>
-<p>When both have a plugin with the same id, the higher version is used, and your copy wins a tie. Plugins run with the same rights as frds's own interface, so install only plugins you trust.</p>
+<p>When both have a plugin with the same id, the higher version is used, and your copy wins a tie.</p>
+<div class="note"><p>Plugins run with the same rights as frds's own interface, so install only plugins you trust.</p></div>
 
 <h2 id="writing-a-plugin">Writing a plugin</h2>
-<p>A plugin is a folder with a <code>manifest.json</code> and an ES module that exports <code>activate(api)</code>. A plugin can register a viewer for some file extensions, a highlighter for some languages, a tab or page about a dataset, a page about a file offered in its menu, or a page of its own with a button on the toolbar.</p>
+<p>A plugin is a folder with a <code>manifest.json</code> and an ES module that exports <code>activate(api)</code>.</p>
+<p>A plugin can register:</p>
+<ul>
+  <li>a viewer for some file extensions</li>
+  <li>a highlighter for some languages</li>
+  <li>a tab or page about a dataset</li>
+  <li>a page about a file offered in its menu</li>
+  <li>a page of its own with a button on the toolbar</li>
+</ul>
 <pre><code>{
   "id": "example.markdown",
   "name": "Markdown viewer",
@@ -108,10 +125,47 @@
 <p>The full reference, including what a viewer can do and how it shows what a search found, is in <a href="https://github.com/mgao6767/frds/blob/main/docs/plugins.md">docs/plugins.md</a> on GitHub.</p>
 
 <h2 id="frds-pro">frds Pro</h2>
-<p>frds Pro adds plugins that ship with frds and start working with a licence key, entered in <strong>Settings ▸ Plugins ▸ frds Pro</strong> and checked offline. The first is <strong>Data check</strong>: a tab beside a dataset's schema, and a page of its own, that work out what the dataset is (a panel of firms by month, a daily series, events) and point to what to look at, such as codes for missing, values in other units, spikes, gaps, broken orders between columns and repeated keys, each with why and what to do next. Its checks are rules that can be turned on and off, and it reads files of any size, on all processors. <strong>Compare</strong> shows what changed between two versions of a script, a LaTeX source or a Word document, side by side or in one column, with the changed words marked and moved paragraphs linked. <strong>Compare with…</strong> in a file's menu finds its other versions for you (<code>paper_v2</code>, <code>paper (2)</code>, copies in a <code>backup</code> folder); <strong>Compare</strong> on the toolbar picks a file on each side from two trees like the side bar's. In Git, it also shows a file's history, any version of it, and everything changed since a tag. <strong>Literature</strong> reads the PDFs in the folders you mark as literature (from a folder's menu), on your computer, and shows what data each paper uses: the databases, its frequency and size, the filters it applies and the fields it names, each with the sentence and page it comes from; and, beside a dataset, the papers that use the database it comes from. Optionally, a language model checks what it found: one on your computer, which frds downloads and runs, or your own subscription to a hosted model. <strong>Measures</strong> is a reference book of the measures built from Compustat, CRSP and ExecuComp, on the toolbar and in a tab beside a dataset: each with its definition, sources, and code in Stata, SAS, R, Python and SQL written for your own file's columns. frds Lite, the free and open source app, has everything else.</p>
+<p>frds Pro adds plugins that ship with frds and start working with a licence key. The key is entered in <strong>Settings ▸ Plugins ▸ frds Pro</strong> and checked offline.</p>
+<p>frds Lite, the free and open source app, has everything else.</p>
+
+<h3>Data check</h3>
+<p>The first is <strong>Data check</strong>: a tab beside a dataset's schema, and a page of its own. They work out what the dataset is (a panel of firms by month, a daily series, events) and point to what to look at, such as:</p>
+<ul>
+  <li>codes for missing</li>
+  <li>values in other units</li>
+  <li>spikes</li>
+  <li>gaps</li>
+  <li>broken orders between columns</li>
+  <li>repeated keys</li>
+</ul>
+<p>Each comes with why and what to do next. Its checks are rules that can be turned on and off. It reads files of any size, on all processors.</p>
+
+<h3>Compare</h3>
+<p><strong>Compare</strong> shows what changed between two versions of a script, a LaTeX source or a Word document. It shows them side by side or in one column, with the changed words marked and moved paragraphs linked.</p>
+<dl>
+  <dt><strong>Compare with…</strong> in a file's menu</dt>
+  <dd>Finds its other versions for you (<code>paper_v2</code>, <code>paper (2)</code>, copies in a <code>backup</code> folder).</dd>
+  <dt><strong>Compare</strong> on the toolbar</dt>
+  <dd>Picks a file on each side from two trees like the side bar's.</dd>
+</dl>
+<p>In Git, it also shows a file's history, any version of it, and everything changed since a tag.</p>
+
+<h3>Literature</h3>
+<p><strong>Literature</strong> reads the PDFs in the folders you mark as literature (from a folder's menu), on your computer. It shows what data each paper uses:</p>
+<ul>
+  <li>the databases</li>
+  <li>its frequency and size</li>
+  <li>the filters it applies</li>
+  <li>the fields it names</li>
+</ul>
+<p>Each comes with the sentence and page it comes from. Beside a dataset, it shows the papers that use the database it comes from.</p>
+<p>Optionally, a language model checks what it found. It can be one on your computer, which frds downloads and runs, or your own subscription to a hosted model.</p>
+
+<h3>Measures</h3>
+<p><strong>Measures</strong> is a reference book of the measures built from Compustat, CRSP and ExecuComp. It is on the toolbar and in a tab beside a dataset. Each measure comes with its definition, sources, and code in Stata, SAS, R, Python and SQL written for your own file's columns.</p>
 
     </article>
-    <nav class="pager" aria-label="Previous and next page"><a class="prev" href="/docs/languages.html"><small>Previous</small>Languages</a></nav>
+    <nav class="pager" aria-label="Previous and next page"><a class="prev" href="/docs/languages"><small>Previous</small>Languages</a></nav>
   </main>
   <aside class="docs-toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#shipped-plugins">Shipped plugins</a></li><li><a href="#where-plugins-live">Where plugins live</a></li><li><a href="#writing-a-plugin">Writing a plugin</a></li><li><a href="#frds-pro">frds Pro</a></li></ul></aside>
 </div>
@@ -119,25 +173,25 @@
 <footer class="site-footer">
   <div class="wrap footer-grid">
     <div class="footer-brand">
-      <a class="brand" href="/index.html"><img src="/img/mark.png" alt="" width="30" height="30"><span class="brand-name">frds</span></a>
+      <a class="brand" href="/"><img src="/img/mark.png" alt="" width="30" height="30"><span class="brand-name">frds</span></a>
       <p>Financial Research Data Services. A desktop workspace for empirical research projects.</p>
     </div>
     <nav aria-label="Product">
       <h2>Product</h2>
       <ul>
-        <li><a href="/index.html#features">Features</a></li>
-        <li><a href="/pro.html">frds Pro</a></li>
-        <li><a href="/download.html">Download</a></li>
-        <li><a href="/index.html#editions">Lite and Pro</a></li>
+        <li><a href="/#features">Features</a></li>
+        <li><a href="/pro">frds Pro</a></li>
+        <li><a href="/download">Download</a></li>
+        <li><a href="/#editions">Lite and Pro</a></li>
       </ul>
     </nav>
     <nav aria-label="Guide">
       <h2>Guide</h2>
       <ul>
-        <li><a href="/docs/getting-started.html">Getting started</a></li>
-        <li><a href="/docs/search.html">Search</a></li>
-        <li><a href="/docs/lineage.html">Lineage</a></li>
-        <li><a href="/docs/plugins.html">Plugins</a></li>
+        <li><a href="/docs/getting-started">Getting started</a></li>
+        <li><a href="/docs/search">Search</a></li>
+        <li><a href="/docs/lineage">Lineage</a></li>
+        <li><a href="/docs/plugins">Plugins</a></li>
       </ul>
     </nav>
     <nav aria-label="Project">
@@ -145,7 +199,7 @@
       <ul>
         <li><a href="https://github.com/mgao6767/frds">Source on GitHub</a></li>
         <li><a href="https://github.com/mgao6767/frds/issues">Report a problem</a></li>
-        <li><a href="/python.html">frds Python package</a></li>
+        <li><a href="/python">frds Python package</a></li>
       </ul>
     </nav>
   </div>
