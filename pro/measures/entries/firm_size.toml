@@ -5,7 +5,7 @@ table = "compustat.funda"
 summary = "The natural logarithm of total assets."
 aliases = ["size", "lnat", "log_at", "logat", "ln_assets", "lnassets"]
 formula = "log(at)"
-origin = "frds Python package, measures/firm_size.py"
+origin = "frds Python package (framework branch), docs/measures/firm_size.md"
 notes = [
   "Assets are in millions of dollars of the year: deflate them first to compare across years.",
   "Missing when assets are zero or less, which have no logarithm.",

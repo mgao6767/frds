@@ -1,7 +1,8 @@
 # The tables measures are built from.
 #
-# database: the database's id in Literature's catalogue (pro/literature/catalogue.toml),
-#   which a project's datasets are recognised by.
+# database, table: the database's id in Literature's catalogue
+#   (pro/literature/catalogue.toml) and the table's there, which a project's
+#   datasets are recognised by.
 # entity, time: the columns that name the firm and the period. period says what
 #   the time column holds: "year" (a year's number) or "month" (a date in a month).
 # frame: what the data is called in code written for no file in particular.
@@ -14,6 +15,7 @@
 [[table]]
 id = "compustat.funda"
 database = "compustat"
+table = "funda"
 name = "Compustat Fundamentals Annual"
 entity = "gvkey"
 entity_text = true
@@ -72,6 +74,7 @@ xrd = "Research and development expense"
 [[table]]
 id = "crsp.msf"
 database = "crsp"
+table = "msf"
 name = "CRSP Monthly Stock File"
 entity = "permno"
 time = "date"

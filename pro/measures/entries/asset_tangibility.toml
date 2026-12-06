@@ -5,7 +5,7 @@ table = "compustat.funda"
 summary = "Net property, plant and equipment as a share of total assets."
 aliases = ["tang", "tangibility", "ppe_at", "ppent_at"]
 formula = "ppent / at"
-origin = "frds Python package, measures/asset_tangibility.py"
+origin = "frds Python package (framework branch), docs/measures/asset_tangibility.md"
 
 [range]
 min = 0

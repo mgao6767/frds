@@ -100,21 +100,29 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
   drawList();
   drawDetail();
 
-  // The project's datasets, from the index: the book is there before they are.
+  // The project's datasets, from the index: the book is there before they are,
+  // and they are asked for again when indexing finishes. An entry open is
+  // drawn again only when what it could be written for has changed.
   let live = true;
-  ctx.pro
-    ?.invoke<Dataset[]>("pro_measures_datasets", {})
-    .then((d) => {
-      if (!live) return;
-      datasets = d;
-      drawList();
-      drawDetail();
-    })
-    .catch(() => {});
+  const ask = () =>
+    ctx.pro
+      ?.invoke<Dataset[]>("pro_measures_datasets", {})
+      .then((d) => {
+        if (!live) return;
+        const same = JSON.stringify(d) === JSON.stringify(datasets);
+        datasets = d;
+        if (same) return;
+        drawList();
+        drawDetail();
+      })
+      .catch(() => {});
+  void ask();
+  const stopIndex = ctx.pro?.on?.("index-done", () => void ask());
 
   return {
     dispose() {
       live = false;
+      stopIndex?.();
       stopTheme();
       root.remove();
     },

@@ -6,9 +6,10 @@
 //   - Division by zero gives a missing value. Stata does so itself; SAS is
 //     kept from dividing; R, Python and SQL are given a missing divisor.
 //   - The logarithm of zero or less is missing, the same ways.
-//   - An earlier period is the period before (the fiscal year less one, the
-//     month before), not the row before: missing when that period is not in
-//     the file for the firm.
+//   - An earlier period is found by its period (the fiscal year less one,
+//     the month two before), not by counting rows back: it is missing only
+//     when the firm has no record of that period, whatever is missing between.
+//   - Numbers are kept in double precision, which Stata has to be asked for.
 // pro/measures/verify runs all but the Stata on real data and compares them.
 
 import type { Dataset, Entry, Fit, Lang, Step, Table, Variant } from "./catalogue.ts";
@@ -121,7 +122,7 @@ function stata(c: Ctx): string[] {
     out.push(`xtset ${id} ${t}`);
   }
   for (const s of c.variant.steps) {
-    out.push(`gen ${s.name} = ${show(s.tree)}`);
+    out.push(`gen double ${s.name} = ${show(s.tree)}`);
     if (s.label) out.push(`label variable ${s.name} "${s.label}"`);
   }
   if (drop.length) out.push(`drop ${drop.join(" ")}`);
@@ -167,17 +168,26 @@ function sas(c: Ctx, frame: string): string[] {
   const keyed = new Set<number>();
   const done = new Set<string>();
   for (const s of c.variant.steps) {
-    // The lag of a column is taken on every row, then put out where it is of another firm or period.
+    // A column n periods earlier is, of the n rows before, the one of the same firm and that period:
+    // the row n back only when no period between is missing. Each lag is taken on every row.
     for (const l of lagged(s)) {
       const v = sasLag(c.name(l.name), l.lag);
       if (done.has(v)) continue;
       done.add(v);
-      const f = l.lag === 1 ? "lag" : `lag${l.lag}`;
-      if (!keyed.has(l.lag)) {
-        keyed.add(l.lag);
-        body.push(`_e${l.lag} = ${f}(${c.entity});`, `_t${l.lag} = ${f}(${t});`);
+      for (let j = 1; j <= l.lag; j++) {
+        if (keyed.has(j)) continue;
+        keyed.add(j);
+        const f = j === 1 ? "lag" : `lag${j}`;
+        body.push(`_e${j} = ${f}(${c.entity});`, `_t${j} = ${f}(${t});`);
       }
-      body.push(`${v} = ${f}(${c.name(l.name)});`, `if _e${l.lag} ne ${c.entity} or _t${l.lag} ne ${t} - ${l.lag} then ${v} = .;`);
+      if (l.lag === 1) body.push(`${v} = lag(${c.name(l.name)});`, `if _e1 ne ${c.entity} or _t1 ne ${t} - 1 then ${v} = .;`);
+      else {
+        body.push(`${v} = .;`);
+        for (let j = 1; j <= l.lag; j++) {
+          const k = ++made;
+          body.push(`_c${k} = ${j === 1 ? "lag" : `lag${j}`}(${c.name(l.name)});`, `if _e${j} = ${c.entity} and _t${j} = ${t} - ${l.lag} then ${v} = _c${k};`);
+        }
+      }
     }
     // A step that is one division is put straight into its variable.
     if (s.tree.kind === "bin" && s.tree.op === "/" && !constant(s.tree.right)) {
@@ -207,14 +217,14 @@ function r(c: Ctx): string[] {
   });
   if (c.variant.steps.some((s) => has(s.tree, "log"))) out.push(`# Zero and less have no logarithm.`, `positive <- function(x) if_else(x > 0, x, NA)`);
   if (c.variant.lags) {
-    out.push(`# The value n ${PERIOD[c.table.period]}s earlier; missing when that ${PERIOD[c.table.period]} is not there.`, `prev <- function(x, t, n = 1) if_else(lag(t, n) == t - n, lag(x, n), NA)`);
+    out.push(`# The value n ${PERIOD[c.table.period]}s earlier; missing when that ${PERIOD[c.table.period]} is not there.`, `prev <- function(x, t, n = 1) x[match(t - n, t)]`);
   }
   const steps = c.variant.steps.map((s) => `${s.name} = ${show(s.tree)}`);
   if (c.latest)
     out.push(`# ${c.table.latest!.note}`, `df <- df |>`, `  group_by(${rName(c.entity)}, ${rName(c.time)}) |>`, `  slice_max(${rName(c.latest)}, n = 1, with_ties = FALSE) |>`, `  ungroup()`);
   out.push(`df <- df |>`);
   if (month) out.push(`  mutate(.month = as.integer(format(${rName(c.time)}, "%Y")) * 12L + as.integer(format(${rName(c.time)}, "%m"))) |>`);
-  if (c.variant.lags) out.push(`  arrange(${rName(c.entity)}, ${t}) |>`, `  group_by(${rName(c.entity)}) |>`);
+  if (c.variant.lags) out.push(`  group_by(${rName(c.entity)}) |>`);
   out.push(`  mutate(`, ...steps.map((s, i) => `    ${s}${i < steps.length - 1 ? "," : ""}`), `  )${c.variant.lags ? " |>" : ""}`);
   if (c.variant.lags) out.push(month ? `  ungroup() |>` : `  ungroup()`);
   if (month) out.push(`  select(-.month)`);
@@ -237,13 +247,13 @@ function python(c: Ctx): string[] {
   if (c.variant.lags) {
     const unit = PERIOD[c.table.period];
     out.push(
-      `df = df.sort_values([${q(c.entity)}, ${q(c.time)}])`,
+      `firm = df[${q(c.entity)}]`,
       c.table.period === "month" ? `period = df[${q(c.time)}].dt.year * 12 + df[${q(c.time)}].dt.month` : `period = df[${q(c.time)}]`,
       ``,
       `def prev(column, n=1):`,
       `    """The column n ${unit}s earlier; missing when that ${unit} is not there."""`,
-      `    firm = df[${q(c.entity)}]`,
-      `    return df.groupby(firm)[column].shift(n).where(period.groupby(firm).shift(n) == period - n)`,
+      `    values = pd.Series(df[column].to_numpy(), index=pd.MultiIndex.from_arrays([firm, period]))`,
+      `    return pd.Series(values.reindex(pd.MultiIndex.from_arrays([firm, period - n])).to_numpy(), index=df.index)`,
       ``,
     );
   }
@@ -256,12 +266,13 @@ function python(c: Ctx): string[] {
 function sql(c: Ctx, from: string, where: string | null): string[] {
   const id = (n: string) => `"${n.replace(/"/g, '""')}"`;
   const t = c.table.period === "month" ? `(year(${id(c.time)}) * 12 + month(${id(c.time)}))` : id(c.time);
-  let windowed = false;
+  // A window that holds the one row n periods earlier, if it is there: by the period, not by rows.
+  let windows = new Set<number>();
   const show = printer({
     col: (name, lag) => {
       if (!lag) return id(c.name(name));
-      windowed = true;
-      return `(case when lag(${t}, ${lag}) over firm = ${t} - ${lag} then lag(${id(c.name(name))}, ${lag}) over firm end)`;
+      windows.add(lag);
+      return `first_value(${id(c.name(name))}) over back${lag}`;
     },
     div: (l, r, show) => ({ text: `${show(l, 2)} / nullif(${show(r)}, 0)`, atomic: false }),
     call: (fn, a, show) => (fn === "coalesce" ? `coalesce(${show(a[0])}, ${show(a[1])})` : fn === "log" ? `(case when ${show(a[0])} > 0 then ln(${show(a[0])}) end)` : `abs(${show(a[0])})`),
@@ -280,11 +291,12 @@ function sql(c: Ctx, from: string, where: string | null): string[] {
   const steps = c.variant.steps;
   let last: string[] = [];
   steps.forEach((s, i) => {
-    windowed = false;
+    windows = new Set();
     const lines = [`select *, ${show(s.tree)} as ${id(s.name)}`, `from ${source}`];
     if (where) lines.push(`where ${where}`);
     where = null;
-    if (windowed) lines.push(`window firm as (partition by ${id(c.entity)} order by ${t})`);
+    const named = [...windows].sort((a, b) => a - b).map((n) => `back${n} as (partition by ${id(c.entity)} order by ${t} range between ${n} preceding and ${n} preceding)`);
+    if (named.length) lines.push(`window ${named.join(", ")}`);
     if (i === steps.length - 1) last = lines;
     else {
       blocks.push({ name: `step${i + 1}`, lines });
@@ -310,37 +322,58 @@ const ext = (path: string) => (path.split("/").pop() ?? "").split(".").pop()!.to
 const stem = (path: string) => (path.split("/").pop() ?? "").replace(/\.[^.]*$/, "");
 const folder = (path: string) => path.split("/").slice(0, -1).join("/");
 
-/** The lines that load a file, or say it has to be loaded another way; and for SAS, what the data is then called. */
-function load(lang: Lang, path: string, frame: string): { lines: string[]; from: string } {
+/**
+ * The lines that load a file, or say it has to be loaded another way; and
+ * for SAS, what the data is then called. A CSV has no types, so its `dates`
+ * are read as dates and its `texts` (a firm's code with leading zeros) as
+ * text, in the languages that would guess otherwise.
+ */
+function load(lang: Lang, path: string, frame: string, dates: string[], texts: string[]): { lines: string[]; from: string } {
   const e = ext(path);
   const note = (how: string) => [COMMENT[lang](how)];
+  const q = (n: string) => JSON.stringify(n);
   switch (lang) {
     case "stata":
       if (e === "dta") return { lines: [`use "${path}", clear`], from: frame };
       if (e === "sas7bdat") return { lines: [`import sas using "${path}", clear`], from: frame };
-      if (e === "csv") return { lines: [`import delimited "${path}", clear`], from: frame };
+      if (e === "csv")
+        return {
+          lines: [
+            // Stata would put the names in lower case, and reads a date as text.
+            `import delimited "${path}", clear case(preserve)`,
+            ...dates.flatMap((d) => [`* A date in a CSV is read as text: this takes it as year-month-day.`, `gen _date = date(${d}, "YMD")`, `drop ${d}`, `rename _date ${d}`, `format ${d} %td`]),
+          ],
+          from: frame,
+        };
       if (e === "xlsx" || e === "xls") return { lines: [`import excel "${path}", firstrow clear`], from: frame };
       return { lines: note(`Load ${path} first: Stata does not read this kind of file itself.`), from: frame };
     case "sas":
       if (e === "sas7bdat") return { lines: [`libname src "${folder(path)}" access=readonly;`], from: `src.${stem(path)}` };
-      if (e === "dta" || e === "csv" || e === "xlsx") return { lines: [`proc import datafile="${path}" out=${frame} dbms=${e} replace;`, `run;`], from: frame };
+      if (e === "csv") return { lines: [`proc import datafile="${path}" out=${frame} dbms=csv replace;`, `  guessingrows=max;`, `run;`], from: frame };
+      if (e === "dta" || e === "xlsx") return { lines: [`proc import datafile="${path}" out=${frame} dbms=${e} replace;`, `run;`], from: frame };
       return { lines: note(`Load ${path} into ${frame} first: SAS does not read this kind of file itself.`), from: frame };
     case "r":
       if (e === "dta") return { lines: [`df <- haven::read_dta("${path}")`], from: "df" };
       if (e === "sas7bdat") return { lines: [`df <- haven::read_sas("${path}")`], from: "df" };
       if (e === "sav") return { lines: [`df <- haven::read_sav("${path}")`], from: "df" };
-      if (e === "csv") return { lines: [`df <- readr::read_csv("${path}")`], from: "df" };
+      if (e === "csv") {
+        const types = [...texts.map((c) => `${rName(c)} = readr::col_character()`), ...dates.map((c) => `${rName(c)} = readr::col_date()`)];
+        return { lines: [`df <- readr::read_csv("${path}"${types.length ? `, col_types = readr::cols(${types.join(", ")})` : ""})`], from: "df" };
+      }
       if (e === "parquet") return { lines: [`df <- arrow::read_parquet("${path}")`], from: "df" };
       if (e === "feather" || e === "arrow") return { lines: [`df <- arrow::read_feather("${path}")`], from: "df" };
       if (e === "rds") return { lines: [`df <- readRDS("${path}")`], from: "df" };
       return { lines: note(`Load ${path} into df first.`), from: "df" };
     case "python":
-      if (e === "dta") return { lines: [`import pandas as pd`, `df = pd.read_stata("${path}")`], from: "df" };
-      if (e === "sas7bdat") return { lines: [`import pandas as pd`, `df = pd.read_sas("${path}", encoding="latin-1")`], from: "df" };
-      if (e === "csv") return { lines: [`import pandas as pd`, `df = pd.read_csv("${path}")`], from: "df" };
-      if (e === "parquet") return { lines: [`import pandas as pd`, `df = pd.read_parquet("${path}")`], from: "df" };
-      if (e === "feather" || e === "arrow") return { lines: [`import pandas as pd`, `df = pd.read_feather("${path}")`], from: "df" };
-      return { lines: [`import pandas as pd`, `# Load ${path} into df first.`], from: "df" };
+      if (e === "dta") return { lines: [`df = pd.read_stata("${path}")`], from: "df" };
+      if (e === "sas7bdat") return { lines: [`df = pd.read_sas("${path}", encoding="latin-1")`], from: "df" };
+      if (e === "csv") {
+        const types = [...(texts.length ? [`dtype={${texts.map((c) => `${q(c)}: str`).join(", ")}}`] : []), ...(dates.length ? [`parse_dates=[${dates.map(q).join(", ")}]`] : [])];
+        return { lines: [`df = pd.read_csv("${path}"${types.map((t) => `, ${t}`).join("")})`], from: "df" };
+      }
+      if (e === "parquet") return { lines: [`df = pd.read_parquet("${path}")`], from: "df" };
+      if (e === "feather" || e === "arrow") return { lines: [`df = pd.read_feather("${path}")`], from: "df" };
+      return { lines: [`# Load ${path} into df first.`], from: "df" };
     case "sql":
       return { lines: [], from: `'${path.replace(/'/g, "''")}'` };
   }
@@ -354,7 +387,10 @@ export function write(entry: Entry, variant: Variant, table: Table, lang: Lang, 
   const c = context(table, variant, to);
   const say = COMMENT[lang];
   const out: string[] = [say(`${entry.name}${variant.id === "standard" ? "" : `: ${variant.name}`}`), say(`From ${table.name}. Written by frds Measures.`)];
-  const loaded = to.path ? load(lang, to.path, table.frame) : { lines: [], from: lang === "sql" || lang === "sas" ? table.frame : "df" };
+  // What a file with no types of its own has to be told: the dates the code reckons with, and codes that are text.
+  const dates = [...(table.period === "month" ? [c.time] : []), ...(c.latest ? [c.latest] : [])];
+  const texts = table.entityText && to.names[table.entity] ? [c.entity] : [];
+  const loaded = to.path ? load(lang, to.path, table.frame, dates, texts) : { lines: [], from: lang === "sql" || lang === "sas" ? table.frame : "df" };
   const keep = to.filter && table.filter ? named(table.filter.code[lang], to.names) : null;
   const why = keep && table.filter!.note ? say(table.filter!.note) : null;
   const logs = variant.steps.some((s) => has(s.tree, "log"));
@@ -378,6 +414,7 @@ export function write(entry: Entry, variant: Variant, table: Table, lang: Lang, 
   }
   if (lang === "r") out.push(`library(dplyr)`);
   if (lang === "python" && logs) out.push(`import numpy as np`);
+  if (lang === "python" && (to.path || variant.lags)) out.push(`import pandas as pd`);
   out.push(...loaded.lines);
   if (keep) {
     if (why) out.push(why);

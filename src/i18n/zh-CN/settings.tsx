@@ -104,7 +104,7 @@ export const settings: Translation<typeof en> = {
 
   "settings.about": "关于",
   "settings.thirdParty":
-    "使用的开源软件：Tauri（MIT 或 Apache 2.0）、DuckDB (MIT)、SQLite（公有领域）、tree-sitter 及其语法 (MIT)、Apache Arrow (Apache 2.0)、calamine (MIT)、pdf.js (Apache 2.0)、docx-preview (Apache 2.0)、JSZip (MIT)、highlight.js（BSD 3-Clause）、marked (MIT)、DOMPurify (Apache 2.0)、KaTeX (MIT)、Mermaid (MIT)、React (MIT)、Glide Data Grid (MIT)、React Flow (MIT) 以及 Material Icon Theme 图标 (MIT)。",
+    "使用的开源软件：Tauri（MIT 或 Apache 2.0）、DuckDB (MIT)、SQLite（公有领域）、tree-sitter 及其语法 (MIT)、Apache Arrow (Apache 2.0)、calamine (MIT)、pdf.js (Apache 2.0)、docx-preview (Apache 2.0)、JSZip (MIT)、highlight.js（BSD 3-Clause）、marked (MIT)、DOMPurify (Apache 2.0)、smol-toml（BSD 3-Clause）、KaTeX (MIT)、Mermaid (MIT)、React (MIT)、Glide Data Grid (MIT)、React Flow (MIT) 以及 Material Icon Theme 图标 (MIT)。",
 
   "settings.pathVarPick": (name) => `${name} 代表哪个文件夹？`,
   "settings.pathVarsUnresolved": "frds 无法推算的路径",

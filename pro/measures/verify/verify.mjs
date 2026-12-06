@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join, resolve } from "node:path";
 import { stamp, write } from "../../plugins/measures/src/emit.ts";
 import { book } from "../../../scripts/measures-check.mjs";
+import { sasBatch, tools as findTools } from "./tools.mjs";
 
 const arg = (name) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -38,27 +39,14 @@ const FILES = {
   "crsp.msf": { lib: "crsp/sasdata/a_stock", member: "msf", where: "date >= '01jan2012'd" },
 };
 
-const SAS = process.env.FRDS_SAS ?? "C:/Program Files/SASHome/SASFoundation/9.4/sas.exe";
-const found = (cmd, args) => spawnSync(cmd, args, { stdio: "ignore" }).status === 0;
-const tools = {
-  sas: existsSync(SAS),
-  r: found("Rscript", ["-e", "library(dplyr); library(readr)"]),
-  python: found("python", ["-c", "import pandas, duckdb"]),
-};
-tools.sql = tools.python;
+const tools = findTools();
 if (!tools.sas) {
   console.error("SAS is needed to copy the data out of the WRDS files (set FRDS_SAS to sas.exe).");
   process.exit(2);
 }
 
 /** Run a SAS program; its log's errors, if any. */
-function sas(name, program) {
-  const file = join(work, `${name}.sas`);
-  writeFileSync(file, program);
-  spawnSync(SAS, ["-sysin", file, "-log", join(work, `${name}.log`), "-print", join(work, `${name}.lst`), "-nosplash", "-batch", "-noterminal"], { stdio: "ignore" });
-  const log = existsSync(join(work, `${name}.log`)) ? readFileSync(join(work, `${name}.log`), "utf8") : "ERROR: no log";
-  return log.split(/\r?\n/).filter((l) => /^ERROR/.test(l));
-}
+const sas = (name, program) => [...sasBatch(work, name, [{ key: name, program }]).values()];
 
 /** A table's columns that hold dates. */
 const dates = (t) => [...(t.period === "month" ? [t.time] : []), ...(t.latest ? [t.latest.by] : [])];
@@ -109,18 +97,24 @@ for (const run of runs) for (const l of ["sas", "r", "python", "sql"]) rmSync(ou
 const failed = new Map();
 const fail = (run, lang, why) => failed.set(`${run.key}.${lang}`, String(why).split("\n")[0].slice(0, 200));
 
-if (tools.sas)
-  for (const run of runs) {
-    const { t } = run;
-    const errors = sas(`run_${run.key}`, [
-      `libname ext "${work}" access=readonly;`,
-      `data ${t.frame}; set ext.${t.frame}; run;`,
-      write(run.e, run.v, t, "sas", run.to),
-      `data _out; retain ${run.keys.join(" ")}; set ${t.frame}(keep=${run.keys.join(" ")} ${run.made}); format _numeric_ best32.;${run.dateCols.map((d) => ` format ${d} yymmdd10.;`).join("")} run;`,
-      `proc export data=_out outfile="${outFile(run, "sas")}" dbms=csv replace; run;`,
-    ].join("\n"));
-    if (errors.length) fail(run, "sas", errors[0]);
-  }
+if (tools.sas) {
+  // Every run in one SAS session, each from an empty WORK library.
+  const errors = sasBatch(
+    work,
+    "run_sas",
+    runs.map((run) => ({
+      key: run.key,
+      program: [
+        `libname ext "${work}" access=readonly;`,
+        `data ${run.t.frame}; set ext.${run.t.frame}; run;`,
+        write(run.e, run.v, run.t, "sas", run.to),
+        `data _out; retain ${run.keys.join(" ")}; set ${run.t.frame}(keep=${run.keys.join(" ")} ${run.made}); format _numeric_ best32.;${run.dateCols.map((d) => ` format ${d} yymmdd10.;`).join("")} run;`,
+        `proc export data=_out outfile="${outFile(run, "sas")}" dbms=csv replace; run;`,
+      ].join("\n"),
+    })),
+  );
+  for (const run of runs) if (errors.has(run.key)) fail(run, "sas", errors.get(run.key));
+}
 
 const q = JSON.stringify;
 if (tools.r) {

@@ -1,0 +1,182 @@
+// Run the code as it is written for a file of the user's: loading the file
+// by its path, in each kind of file a language reads, and check that every
+// language and every kind of file gives the same values.
+//
+//   node pro/measures/verify/loads.mjs --work <scratch folder>
+//
+// verify.mjs loads the data itself, so it does not run the lines that load a
+// file. This does, on made-up data (no licensed file is needed): a firm and
+// year panel named as Compustat's annual file is, and a stock and month panel
+// named as CRSP's monthly file is, in capitals, each written as CSV, Parquet,
+// Stata and SAS files. The data has what the code must get right: a firm
+// with a year missing, a firm with two records in one fiscal year, sales of
+// zero, a firm's code with leading zeros, a month missing, a return missing.
+//
+// One measure with a lag from each table is run (sales growth, momentum),
+// and a made-up one that looks two years back, which no entry of the book
+// does yet, in SAS, R, Python and SQL (DuckDB), for every kind of file each
+// reads. Stata is not run.
+
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fit } from "../../plugins/measures/src/catalogue.ts";
+import { target, write } from "../../plugins/measures/src/emit.ts";
+import { book } from "../../../scripts/measures-check.mjs";
+import { sasBatch, tools as findTools } from "./tools.mjs";
+
+const at = process.argv.indexOf("--work");
+const work = at > 0 && resolve(process.argv[at + 1]).replace(/\\/g, "/");
+if (!work) {
+  console.error("usage: loads.mjs --work <scratch folder>");
+  process.exit(2);
+}
+const here = import.meta.dirname;
+const tools = findTools();
+const dir = `${work}/loads`;
+rmSync(dir, { recursive: true, force: true });
+mkdirSync(`${dir}/out`, { recursive: true });
+mkdirSync(`${dir}/sas`, { recursive: true });
+
+// 1. The made-up files.
+writeFileSync(
+  `${dir}/make.py`,
+  `
+import numpy as np, pandas as pd
+rng = np.random.default_rng(11)
+rows = []
+for i in range(40):
+    gvkey = f"{1000 + 7 * i:06d}"
+    for year in range(2012, 2021):
+        if i % 9 == 3 and year == 2016:
+            continue  # a year missing
+        sale = 0.0 if (i % 11 == 5 and year == 2014) else round(float(rng.uniform(10, 500)), 3)
+        rows.append((gvkey, year, pd.Timestamp(year, 12, 31), "INDL", "STD", "D", "C", sale))
+        if i % 13 == 2 and year == 2015:  # a change of fiscal year end: two records in the fiscal year
+            rows.append((gvkey, year, pd.Timestamp(year, 6, 30), "INDL", "STD", "D", "C", round(sale * 0.4, 3)))
+        if i % 10 == 0:  # a record in another format, which the filter takes out
+            rows.append((gvkey, year, pd.Timestamp(year, 12, 31), "FS", "STD", "D", "C", sale + 1))
+funda = pd.DataFrame(rows, columns=["gvkey", "fyear", "datadate", "indfmt", "datafmt", "popsrc", "consol", "sale"]).sample(frac=1, random_state=3)
+months = pd.date_range("2018-01-31", "2020-12-31", freq="ME")
+rows = []
+for s in range(25):
+    for k, d in enumerate(months):
+        if s % 6 == 1 and k == 14:
+            continue  # a month missing
+        rows.append((10000 + s, d, np.nan if (s % 7 == 2 and k == 20) else round(float(rng.normal(0.01, 0.08)), 6)))
+msf = pd.DataFrame(rows, columns=["PERMNO", "DATE", "RET"]).sample(frac=1, random_state=4)
+for name, df in (("funda", funda), ("msf", msf)):
+    df.to_csv(f"${dir}/{name}.csv", index=False, date_format="%Y-%m-%d")
+    df.to_parquet(f"${dir}/{name}.parquet", index=False)
+    dates = [c for c in df.columns if str(df[c].dtype).startswith("datetime")]
+    df.to_stata(f"${dir}/{name}.dta", write_index=False, version=114, convert_dates={c: "td" for c in dates})
+`,
+);
+execFileSync("python", [`${dir}/make.py`], { stdio: "inherit" });
+if (tools.sas) {
+  // SAS files of the same data, made by SAS from the CSVs.
+  const errors = sasBatch(dir, "make_sas", [
+    {
+      key: "make",
+      program: [
+        `libname made "${dir}/sas";`,
+        ...["funda", "msf"].flatMap((n) => [`proc import datafile="${dir}/${n}.csv" out=_in dbms=csv replace; guessingrows=max; run;`, `data made.${n}; set _in; run;`]),
+        // A firm's code is text with its leading zeros, as in the real file.
+        `data made.funda; set made.funda(rename=(gvkey=_g)); length gvkey $6; gvkey = put(_g, z6.); drop _g; run;`,
+      ].join("\n"),
+    },
+  ]);
+  if (errors.size) throw new Error(`SAS could not make the SAS files: ${[...errors.values()][0]}`);
+}
+
+// 2. Each language, each kind of file it reads, each measure.
+// Two years back, across a year the firm has no record of: the row before is not the year before.
+const b = book({
+  "sale_two_back.toml": `id = "sale_two_back"\nname = "Sales over two years back"\narea = "Check"\ntable = "compustat.funda"\nsummary = "For the check of lags of two periods."\nformula = "sale / lag(sale, 2) - lag(sale)"\n`,
+});
+const KINDS = { python: ["csv", "parquet", "dta", "sas7bdat"], r: ["csv", "parquet", "dta", "sas7bdat"], sas: ["csv", "dta", "sas7bdat"], sql: ["csv", "parquet"] };
+const CASES = [
+  { id: "sales_growth", file: "funda", columns: ["gvkey", "fyear", "datadate", "indfmt", "datafmt", "popsrc", "consol", "sale"], keys: ["gvkey", "fyear"], dates: [] },
+  { id: "sale_two_back", file: "funda", columns: ["gvkey", "fyear", "datadate", "indfmt", "datafmt", "popsrc", "consol", "sale"], keys: ["gvkey", "fyear"], dates: [] },
+  { id: "momentum", file: "msf", columns: ["PERMNO", "DATE", "RET"], keys: ["PERMNO", "DATE"], dates: ["DATE"] },
+];
+const runs = [];
+for (const c of CASES) {
+  const entry = b.entries.find((e) => e.id === c.id);
+  const table = b.tables.get(entry.table);
+  for (const lang of Object.keys(KINDS)) {
+    if (!tools[lang]) continue;
+    for (const kind of KINDS[lang]) {
+      if (kind === "sas7bdat" && !tools.sas) continue;
+      const path = kind === "sas7bdat" ? `${dir}/sas/${c.file}.sas7bdat` : `${dir}/${c.file}.${kind}`;
+      // The file as frds would tell of it: its path, its columns as it names them, the table it is.
+      const data = { path, name: `${c.file}.${kind}`, format: kind, columns: c.columns, identities: [{ database: table.database, table: table.tableId }] };
+      const code = write(entry, entry.variants[0], table, lang, target(table, data, fit(entry.variants[0], table, data)));
+      runs.push({ ...c, lang, kind, key: `${c.id}.${lang}-${kind}`, label: `${lang}-${kind}`, code, frame: table.frame, out: `${dir}/out/${c.id}.${lang}-${kind}.csv` });
+    }
+  }
+}
+const failed = new Map();
+const q = JSON.stringify;
+
+const py = runs.filter((r) => r.lang === "python" || r.lang === "sql");
+if (py.length) {
+  const lines = [`import duckdb, json`, `errors = {}`, `con = duckdb.connect()`];
+  for (const r of py) {
+    lines.push(`try:`);
+    if (r.lang === "python") lines.push(`    g = {}`, `    exec(${q(r.code)}, g)`, `    g["df"][${q([...r.keys, r.id])}].to_csv(${q(r.out)}, index=False)`);
+    else lines.push(`    con.execute("copy (select " + ${q([...r.keys, r.id].map((k) => `"${k}"`).join(", "))} + " from (" + ${q(r.code)} + ")) to '${r.out}' (header)")`);
+    lines.push(`except Exception as e:`, `    errors[${q(r.key)}] = repr(e)[:200]`);
+  }
+  lines.push(`json.dump(errors, open(${q(`${dir}/out/python.errors.json`)}, "w"))`);
+  writeFileSync(`${dir}/run.py`, lines.join("\n"));
+  spawnSync("python", [`${dir}/run.py`], { stdio: ["ignore", "ignore", "inherit"] });
+  const errors = existsSync(`${dir}/out/python.errors.json`) ? JSON.parse(readFileSync(`${dir}/out/python.errors.json`, "utf8")) : Object.fromEntries(py.map((r) => [r.key, "Python stopped"]));
+  for (const [k, v] of Object.entries(errors)) failed.set(k, v);
+}
+
+const rr = runs.filter((r) => r.lang === "r");
+if (rr.length) {
+  const lines = [`suppressPackageStartupMessages(library(dplyr))`];
+  for (const r of rr)
+    lines.push(`tryCatch(local({`, r.code, `readr::write_csv(df[, c(${[...r.keys, r.id].map(q).join(", ")})], ${q(r.out)}, na = "")`, `}), error = function(e) writeLines(conditionMessage(e), ${q(`${dir}/out/${r.key}.error`)}))`);
+  writeFileSync(`${dir}/run.R`, lines.join("\n"));
+  spawnSync("Rscript", [`${dir}/run.R`], { stdio: ["ignore", "ignore", "ignore"] });
+  for (const r of rr) if (existsSync(`${dir}/out/${r.key}.error`)) failed.set(r.key, readFileSync(`${dir}/out/${r.key}.error`, "utf8").split("\n")[0].slice(0, 200));
+}
+
+const ss = runs.filter((r) => r.lang === "sas");
+if (ss.length) {
+  const errors = sasBatch(
+    dir,
+    "run_sas",
+    ss.map((r) => ({
+      key: r.key,
+      program: [
+        r.code,
+        `data _out; retain ${r.keys.join(" ")}; set ${r.frame}(keep=${r.keys.join(" ")} ${r.id}); format _numeric_ best32.;${r.dates.map((d) => ` format ${d} yymmdd10.;`).join("")} run;`,
+        `proc export data=_out outfile="${r.out}" dbms=csv replace; run;`,
+      ].join("\n"),
+    })),
+  );
+  for (const [k, v] of errors) failed.set(k, v);
+}
+
+// 3. Every result against the first, row by row.
+let bad = 0;
+const groups = CASES.map((c) => ({ key: c.id, made: c.id, files: Object.fromEntries(runs.filter((r) => r.id === c.id && !failed.has(r.key) && existsSync(r.out)).map((r) => [r.label, r.out])) }));
+writeFileSync(`${dir}/runs.json`, JSON.stringify(groups));
+const verdicts = JSON.parse(execFileSync("python", [join(here, "compare.py"), `${dir}/runs.json`], { encoding: "utf8" }));
+for (const c of CASES) {
+  const mine = runs.filter((r) => r.id === c.id);
+  const errors = mine.filter((r) => failed.has(r.key)).map((r) => `${r.label} failed (${failed.get(r.key)})`);
+  const missing = mine.filter((r) => !failed.has(r.key) && !existsSync(r.out)).map((r) => `${r.label} wrote nothing`);
+  const problems = [...errors, ...missing, ...verdicts[c.id].problems];
+  const ran = Object.keys(verdicts[c.id].languages);
+  if (problems.length || ran.length < 2) {
+    bad++;
+    console.log(`DIFFER  ${c.id}: ${problems.join("; ") || "fewer than two ran"}`);
+  } else console.log(`agree   ${c.id}: ${ran.join(", ")}`);
+}
+console.log(`${CASES.length - bad} of ${CASES.length} agree, loading the file in ${runs.length} ways; Stata is not run`);
+process.exit(bad ? 1 : 0);

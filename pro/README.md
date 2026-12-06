@@ -507,17 +507,18 @@ comes from; and its code in Stata, SAS, R, Python and SQL.
 The code for a measure with a formula is written from the formula, so the
 five languages say the same thing, and the differences between them are
 settled once: division by zero and the logarithm of zero or less are
-missing, and "the year before" is the fiscal year less one, not the row
-above. A measure that needs a loop or a regression (momentum) is a recipe,
+missing, "the year before" is the fiscal year less one, not the row above,
+and numbers are kept in double precision. A measure that needs a loop or a regression (momentum) is a recipe,
 with its steps in words and its code written out.
 
 ### Written for the project's own files
 
 Literature's catalogue recognises which of the project's datasets are
 Compustat's annual file or CRSP's monthly file, by folder, name or columns.
-For such a file the code loads it by its path, names its columns as the file
-does (`RET`, not `ret`, in WRDS's CRSP), and keeps Compustat's standard
-records when the file still has the columns that say which. The SQL runs as
+For such a file the code loads it by its path (a CSV's dates read as dates,
+a firm's code as text), names its columns as the file does (`RET`, not
+`ret`, in WRDS's CRSP), and keeps Compustat's standard records when the file
+still has the columns that say which. The SQL runs as
 it is in frds's own Query.
 
 ### Where it shows
@@ -536,7 +537,9 @@ it is in frds's own Query.
 real Compustat and CRSP files and compares the results row against row. An
 entry says on its page that this was done, in which languages and when; the
 record holds for the code as it was run, so a changed entry says it has not
-been run. Stata is not run. See [measures/README.md](measures/README.md) for
+been run. A second harness runs the code as written for a file, loading
+made-up CSV, Parquet, Stata and SAS files in each language. Stata is not
+run by either. See [measures/README.md](measures/README.md) for
 the entry format and how to add one.
 
 ### Limits
@@ -545,6 +548,9 @@ the entry format and how to add one.
   the measures in `measures/entries`.
 - The record says the languages agree on real data, not that the values
   match a published table.
+- A file recognised only by its columns (`permno`, `ret`) is taken as the
+  monthly file: frds cannot tell it from a daily one that way.
+- The Stata code that loads a CSV or a SAS file is written, not run.
 - Entries are in English.
 - frds does not yet recognise a project's own variable as a measure, or
   compare it with the standard definition.

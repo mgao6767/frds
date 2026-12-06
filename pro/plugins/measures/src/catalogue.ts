@@ -11,8 +11,9 @@ export const LANGS: Lang[] = ["stata", "sas", "r", "python", "sql"];
 /** A table of a database, as a measure needs to know it. */
 export interface Table {
   id: string;
-  /** The database's id in Literature's catalogue, which datasets are recognised by. */
+  /** The database's id in Literature's catalogue, and the table's there, which datasets are recognised by. */
   database: string;
+  tableId: string;
   name: string;
   /** The column that names the firm (or security, bank), and whether it is text. */
   entity: string;
@@ -111,7 +112,7 @@ function readTables(source: string, problems: string[]): Map<string, Table> {
   }
   for (const t of rows(raw.table)) {
     const id = text(t.id);
-    const need = ["database", "name", "entity", "time", "frame"].filter((k) => !text(t[k]));
+    const need = ["database", "table", "name", "entity", "time", "frame"].filter((k) => !text(t[k]));
     if (!id || need.length) {
       problems.push(`tables.toml: table ${id ?? "?"} lacks ${need.join(", ") || "an id"}`);
       continue;
@@ -127,6 +128,7 @@ function readTables(source: string, problems: string[]): Map<string, Table> {
     out.set(id, {
       id,
       database: text(t.database)!,
+      tableId: text(t.table)!,
       name: text(t.name)!,
       entity: text(t.entity)!.toLowerCase(),
       entityText: t.entity_text === true,
@@ -295,7 +297,7 @@ export interface Dataset {
 
 /** How a dataset serves a variant of a measure. */
 export interface Fit {
-  /** It comes from the measure's database. */
+  /** It is the measure's table: CRSP's monthly file, not its daily one. */
   from: boolean;
   /** The fields it lacks (and the firm or period column, when the measure looks back). */
   missing: string[];
@@ -314,10 +316,10 @@ export function fit(variant: Variant, table: Table, data: Dataset): Fit {
   const have = new Map(data.columns.map((c) => [c.toLowerCase(), c]));
   const names: Record<string, string> = {};
   for (const [lc, c] of have) names[lc] = c;
-  return { from: data.identities.some((i) => i.database === table.database), missing: needs(variant, table).filter((f) => !have.has(f)), names };
+  return { from: data.identities.some((i) => i.database === table.database && i.table === table.tableId), missing: needs(variant, table).filter((f) => !have.has(f)), names };
 }
 
-/** Whether a dataset has all a variant needs, from the right database. */
+/** Whether a dataset is the variant's table and has all it needs. */
 export const ready = (f: Fit) => f.from && f.missing.length === 0;
 
 /** The entries a search finds: every word in the name, the summary, an alias, a field or an author. */

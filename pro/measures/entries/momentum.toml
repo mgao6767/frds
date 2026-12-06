@@ -13,7 +13,7 @@ how = [
 ]
 notes = [
   "The latest month is left out because of the reversal in one-month returns.",
-  "Months are counted on the calendar, not by rows: a stock that leaves the file and comes back has no momentum until eleven months in a row are there again.",
+  "Months are counted on the calendar, not by rows: a month the stock is not in the file for makes the measure missing only in the months whose eleven it falls in.",
   "Returns here are as the file gives them. Add delisting returns first if the sample needs them.",
 ]
 
@@ -40,7 +40,7 @@ note = "Eleven months of returns lagged one month, the form used here."
 stata = '''
 gen _month = mofd({date})
 xtset {permno} _month
-gen momentum = 1
+gen double momentum = 1
 forvalues k = 2/12 {
     quietly replace momentum = momentum * (1 + L`k'.{ret})
 }
@@ -62,7 +62,12 @@ data {data};
   if first.{permno} then call missing(of _r[*], of _m[*]);
   momentum = 1;
   do _k = 2 to 12;
-    if momentum ne . and _m[_k] = _month - _k and _r[_k] ne . then momentum = momentum * (1 + _r[_k]);
+    /* The month _k back is at most _k rows back, fewer when a month between is missing. */
+    _found = .;
+    do _j = 1 to _k;
+      if _m[_j] = _month - _k then _found = _r[_j];
+    end;
+    if momentum ne . and _found ne . then momentum = momentum * (1 + _found);
     else momentum = .;
   end;
   if momentum ne . then momentum = momentum - 1;
@@ -79,23 +84,24 @@ run;
 r = '''
 df <- df |>
   mutate(.month = as.integer(format({date}, "%Y")) * 12L + as.integer(format({date}, "%m"))) |>
-  arrange({permno}, .month) |>
   group_by({permno}) |>
   mutate(
-    momentum = Reduce(`*`, lapply(2:12, function(k) 1 + if_else(lag(.month, k) == .month - k, lag({ret}, k), NA))) - 1
+    # The return k months earlier is the stock's row of that month, if it has one.
+    momentum = Reduce(`*`, lapply(2:12, function(k) 1 + {ret}[match(.month - k, .month)])) - 1
   ) |>
   ungroup() |>
   select(-.month)
 '''
 python = '''
-df = df.sort_values(["{permno}", "{date}"])
-period = df["{date}"].dt.year * 12 + df["{date}"].dt.month
+import pandas as pd
+
 firm = df["{permno}"]
+period = df["{date}"].dt.year * 12 + df["{date}"].dt.month
+returns = pd.Series(df["{ret}"].to_numpy(), index=pd.MultiIndex.from_arrays([firm, period]))
 growth = 1.0
 for k in range(2, 13):
-    # The return k months earlier; missing when that month is not there.
-    earlier = df.groupby(firm)["{ret}"].shift(k).where(period.groupby(firm).shift(k) == period - k)
-    growth = growth * (1 + earlier)
+    # The return k months earlier; missing when the stock has no row of that month.
+    growth = growth * (1 + returns.reindex(pd.MultiIndex.from_arrays([firm, period - k])).to_numpy())
 df["momentum"] = growth - 1
 '''
 sql = '''

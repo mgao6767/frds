@@ -5,7 +5,7 @@ table = "compustat.funda"
 summary = "Income before extraordinary items as a share of total assets."
 aliases = ["roa", "return_on_assets"]
 formula = "ib / at"
-origin = "frds Python package, measures/roa.py"
+origin = "frds Python package (framework branch), docs/measures/roa.md"
 notes = [
   "Assets are the year's end. Some papers divide by the assets of the year before, or the average of the two: the variants.",
   "Papers also differ in the income they take: before extraordinary items here, operating income before depreciation or net income in the variants.",

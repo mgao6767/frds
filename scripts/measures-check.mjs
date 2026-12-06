@@ -15,11 +15,11 @@ import { parse } from "../pro/plugins/measures/src/formula.ts";
 
 const root = resolve(import.meta.dirname, "..", "pro", "measures");
 
-/** The book as it is on disk. */
-export function book() {
+/** The book as it is on disk, with any made-up entries a check adds (by file name). */
+export function book(more = {}) {
   const dir = join(root, "entries");
   const entries = Object.fromEntries(readdirSync(dir).filter((f) => f.endsWith(".toml")).map((f) => [f, readFileSync(join(dir, f), "utf8")]));
-  return read(readFileSync(join(root, "tables.toml"), "utf8"), entries);
+  return read(readFileSync(join(root, "tables.toml"), "utf8"), { ...entries, ...more });
 }
 
 if (import.meta.main) {
@@ -51,7 +51,7 @@ if (import.meta.main) {
       }
     };
     for (const bad of ["a +", "a b", "lag(a, 0)", "lag(a, b)", "sqrt(a)", "a > b", "(a", "coalesce(a)"]) if (!refused(bad)) problems.push(`the formula "${bad}" should be refused`);
-    const twice = read(`[[table]]\nid = "t"\ndatabase = "d"\nname = "T"\nentity = "id"\ntime = "year"\nframe = "t"\n[table.fields]\na = "A"\n`, {
+    const twice = read(`[[table]]\nid = "t"\ndatabase = "d"\ntable = "x"\nname = "T"\nentity = "id"\ntime = "year"\nframe = "t"\n[table.fields]\na = "A"\n`, {
       "of_number.toml": `id = "of_number"\nname = "N"\narea = "A"\nsummary = "S"\ntable = "t"\nformula = "log(2) * a"\n`,
       "no_field.toml": `id = "no_field"\nname = "N"\narea = "A"\nsummary = "S"\ntable = "t"\nformula = "a / b"\n`,
     });
@@ -69,24 +69,39 @@ if (import.meta.main) {
       for (const h of has) if (!text.includes(h)) problems.push(`${what}: expected ${JSON.stringify(h)}`);
     };
     if (entry("book_leverage") && entry("sales_growth") && entry("firm_size") && entry("market_equity")) {
-      expect("book leverage in Stata", code("book_leverage", "stata"), "gen debt = dltt + dlc", "gen book_leverage = debt / (debt + ceq)", 'keep if indfmt == "INDL"');
+      expect("book leverage in Stata", code("book_leverage", "stata"), "gen double debt = dltt + dlc", "gen double book_leverage = debt / (debt + ceq)", 'keep if indfmt == "INDL"');
       expect("division by zero is kept from SAS", code("book_leverage", "sas"), "if _d1 then book_leverage = debt / _d1; else book_leverage = .;");
       expect("division by zero is missing in R", code("book_leverage", "r"), "na_if(debt + ceq, 0)");
       expect("division by zero is missing in Python", code("book_leverage", "python"), ".where(lambda s: s != 0)");
       expect("division by zero is missing in SQL", code("book_leverage", "sql"), 'nullif("debt" + "ceq", 0)');
       expect("the year before is the fiscal year less one, in Stata", code("sales_growth", "stata"), "bysort gvkey fyear (datadate): keep if _n == _N", "xtset _firm fyear", "L.sale");
       expect("and in SAS", code("sales_growth", "sas"), "if last.fyear;", "if _e1 ne gvkey or _t1 ne fyear - 1 then _l1_sale = .;");
-      expect("and in R", code("sales_growth", "r"), "slice_max(datadate, n = 1, with_ties = FALSE)", "if_else(lag(t, n) == t - n, lag(x, n), NA)");
-      expect("and in Python", code("sales_growth", "python"), 'drop_duplicates(["gvkey", "fyear"], keep="last")', "period.groupby(firm).shift(n) == period - n");
-      expect("and in SQL", code("sales_growth", "sql"), "qualify row_number() over", 'lag("fyear", 1) over firm = "fyear" - 1');
+      expect("and in R", code("sales_growth", "r"), "slice_max(datadate, n = 1, with_ties = FALSE)", "prev <- function(x, t, n = 1) x[match(t - n, t)]");
+      expect("and in Python", code("sales_growth", "python"), 'drop_duplicates(["gvkey", "fyear"], keep="last")', "values.reindex(pd.MultiIndex.from_arrays([firm, period - n]))");
+      expect("and in SQL", code("sales_growth", "sql"), "qualify row_number() over", 'first_value("sale") over back1', 'order by "fyear" range between 1 preceding and 1 preceding');
       expect("the logarithm of zero or less is missing", code("firm_size", "python") + code("firm_size", "sas") + code("firm_size", "sql"), ".where(lambda s: s > 0)", "if _x1 > 0 then", 'case when "at" > 0');
       // A file's own names for its columns, and its path.
       const e = entry("market_equity");
       const t = b.tables.get(e.table);
-      const data = { path: "D:\\wrds\\crsp\\msf.sas7bdat", name: "msf.sas7bdat", format: "sas7bdat", columns: ["PERMNO", "DATE", "PRC", "SHROUT"], identities: [{ database: "crsp" }] };
+      const data = { path: "D:\\wrds\\crsp\\msf.sas7bdat", name: "msf.sas7bdat", format: "sas7bdat", columns: ["PERMNO", "DATE", "PRC", "SHROUT"], identities: [{ database: "crsp", table: "msf" }] };
       const to = target(t, data, fit(e.variants[0], t, data));
       expect("a file's own column names", code("market_equity", "python", "standard", to), 'pd.read_sas("D:/wrds/crsp/msf.sas7bdat"', 'df["PRC"].abs() * df["SHROUT"] / 1000');
       expect("a SAS file is read through a read-only library", code("market_equity", "sas", "standard", to), 'libname src "D:/wrds/crsp" access=readonly;', "set src.msf;");
+      // The daily file is CRSP's too, and is not the monthly one.
+      const daily = { path: "D:/wrds/crsp/dsf.sas7bdat", name: "dsf.sas7bdat", format: "sas7bdat", columns: ["PERMNO", "DATE", "RET", "PRC", "SHROUT"], identities: [{ database: "crsp", table: "dsf" }] };
+      if (fit(e.variants[0], t, daily).from) problems.push("CRSP's daily file should not serve a measure of the monthly file");
+      if (!fit(e.variants[0], t, { ...daily, identities: [{ database: "crsp", table: "msf" }] }).from) problems.push("CRSP's monthly file should serve its measures");
+      // A CSV has no types: its dates and codes are read as what they are.
+      const csv = { path: "C:/p/raw/crsp_msf.csv", name: "crsp_msf.csv", format: "csv", columns: ["PERMNO", "DATE", "RET"], identities: [{ database: "crsp", table: "msf" }] };
+      const m = entry("momentum");
+      const toCsv = target(t, csv, fit(m.variants[0], t, csv));
+      expect("a CSV's date is read as a date in Python", code("momentum", "python", "standard", toCsv), "import pandas as pd", 'pd.read_csv("C:/p/raw/crsp_msf.csv", parse_dates=["DATE"])');
+      expect("and in R", code("momentum", "r", "standard", toCsv), "col_types = readr::cols(DATE = readr::col_date())");
+      expect("and in Stata, which keeps the names' case", code("momentum", "stata", "standard", toCsv), "case(preserve)", 'gen _date = date(DATE, "YMD")', "gen double momentum = 1");
+      const fundaCsv = { path: "C:/p/raw/funda.csv", name: "funda.csv", format: "csv", columns: ["gvkey", "fyear", "datadate", "sale"], identities: [{ database: "compustat", table: "funda" }] };
+      const s = entry("sales_growth");
+      const ft = b.tables.get(s.table);
+      expect("a firm's code is read as text", code("sales_growth", "python", "standard", target(ft, fundaCsv, fit(s.variants[0], ft, fundaCsv))), 'dtype={"gvkey": str}, parse_dates=["datadate"]');
     }
 
     // The entries whose run on real data still holds for the code as written now.

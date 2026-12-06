@@ -21,7 +21,11 @@ for run in runs:
                 select cast(columns(*) as varchar) from read_csv('{path}', all_varchar=true, nullstr=['', '.', ' ', 'NA', 'NaN', 'nan'], header=true)""")
             names = [d[0] for d in con.execute(f'describe "{lang}"').fetchall()]
             # The columns before the last pick out a row; the last is the measure.
-            key = " || '|' || ".join(f"""coalesce(trim("{n}"), '')""" for n in names[:-1])
+            # A key that is a number is compared as one: 001004 read as text and 1004 read as a number are one firm.
+            # A date with a time of midnight after it (a timestamp written out) is the date.
+            key = " || '|' || ".join(
+                f"""coalesce(cast(try_cast(trim("{n}") as double) as varchar), regexp_replace(trim("{n}"), '^(\\d{{4}}-\\d{{2}}-\\d{{2}})[ T]00:00:00.*$', '\\1'), '')""" for n in names[:-1]
+            )
             con.execute(f"""create or replace table "{lang}" as
                 select {key} as firm, '' as period, try_cast("{names[-1]}" as double) as value from "{lang}" """)
             rows, distinct, filled = con.execute(f'select count(*), count(distinct (firm, period)), count(value) from "{lang}"').fetchone()

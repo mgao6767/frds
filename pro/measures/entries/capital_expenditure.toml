@@ -5,7 +5,7 @@ table = "compustat.funda"
 summary = "Capital expenditures as a share of total assets."
 aliases = ["capex", "capx_at", "capex_at", "inv", "investment"]
 formula = "capx / at"
-origin = "frds Python package, measures/capital_expenditure.py"
+origin = "frds Python package (framework branch), docs/measures/capital_expenditure.md"
 notes = [
   "Papers on investment often divide by the assets, or the capital, of the year before: the variant.",
 ]

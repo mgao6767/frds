@@ -5,7 +5,7 @@ table = "compustat.funda"
 summary = "The market value of common equity over its book value."
 aliases = ["mtb", "mb", "m2b", "mktbk", "market_to_book", "pb"]
 formula = "prcc_f * csho / ceq"
-origin = "frds Python package, measures/market_to_book.py"
+origin = "frds Python package (framework branch), docs/measures/market_to_book.md"
 notes = [
   "Negative when book equity is negative: most papers drop such firms.",
   "This is the ratio for equity. The ratio for assets is Tobin's Q.",

@@ -59,8 +59,10 @@ The code in Stata, SAS, R, Python and SQL is written from the formula
 
 - A missing input gives a missing result.
 - Division by zero gives a missing value, and so does the logarithm of zero or less.
-- An earlier period is the period before (the fiscal year less one, the month
-  before), not the row before: missing when the firm has no record then.
+- An earlier period is found by its period (the fiscal year less one, the
+  month two before), not by counting rows back: missing only when the firm
+  has no record of that period, whatever is missing between.
+- Numbers are kept in double precision, which Stata has to be asked for.
 - Where a table can have two records of a firm in one period (`latest` in
   `tables.toml`), the later is kept before looking back.
 
@@ -93,8 +95,26 @@ entries whose code agreed are recorded in `verified.json`, each with a mark
 of the code that was run: an entry or a generator changed afterwards no
 longer matches its mark, and the page says its code has not been run.
 
-Stata is not run: its code comes from the same formula as the others, and a
-recipe's Stata is written by hand.
+## Running the code that loads a file
+
+```
+node pro/measures/verify/loads.mjs --work <scratch folder>
+```
+
+The harness above loads the data itself, so it does not run the lines that
+load a file of the user's. This one does, on made-up data, and needs no
+licensed file: a panel named as Compustat's annual file is and one named as
+CRSP's monthly file is, each as CSV, Parquet, Stata and SAS files, loaded by
+the code as written for that file in SAS, R, Python and SQL, 13 ways a
+measure. The data has what the code must get right: a year missing, two
+records in one fiscal year, sales of zero, a firm's code with leading zeros,
+a month missing, a return missing. A made-up measure looks two years back,
+which no entry does yet.
+
+Run both after changing a generator or a recipe.
+
+Stata is not run by either: its code comes from the same formula as the
+others, and a recipe's Stata is written by hand.
 
 What the record means: the languages give the same values on real data. It
 does not mean the values match a published table. That check is still to do

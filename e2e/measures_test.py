@@ -103,7 +103,7 @@ def main(exe, scratch):
         language("stata")
         txt = app.js(code)
         c("its Stata code loads the project's own file", 'import delimited "' in txt and "/raw/funda.csv" in txt)
-        c("keeps the standard records and makes the measure", 'keep if indfmt == "INDL"' in txt and "gen book_leverage = debt / (debt + ceq)" in txt)
+        c("keeps the standard records and makes the measure", 'keep if indfmt == "INDL"' in txt and "gen double book_leverage = debt / (debt + ceq)" in txt)
         if shots:
             app.screenshot(os.path.join(shots, "measures-page.png"))
         language("python")
@@ -129,9 +129,13 @@ def main(exe, scratch):
         app.wait(f"{PAGE}.querySelector('.ms-detail h1').innerText.startsWith('Momentum')", 10)
         txt = app.js(code)
         c("the next entry opens in the language last chosen", app.js(f"{PAGE}.querySelector('.ms-tab.on').innerText") == "Python")
-        c("a recipe's code names the columns as the file does", '["RET"]' in txt and 'df.sort_values(["PERMNO", "DATE"])' in txt)
+        c("a recipe's code names the columns as the file does", 'df["RET"]' in txt and 'firm = df["PERMNO"]' in txt and 'parse_dates=["DATE"]' in txt)
         c("and says how it is built, in steps", app.js(f"{PAGE}.querySelectorAll('.ms-steps li').length") >= 3)
         c("with its sources", "Jegadeesh and Titman (1993)" in app.js(f"{PAGE}.querySelector('.ms-detail').innerText"))
+        language("sql")
+        ran = invoke(app, "run_query", {"sql": app.js(code)})
+        c("a recipe's SQL, with a window over the months before, runs in frds's own Query too", bool(ran) and any(col.get("name") == "momentum" for col in ran.get("columns", [])))
+        language("python")
 
         # A variant.
         app.js(f"{card('Return on assets')}.click()")

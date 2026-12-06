@@ -5,11 +5,12 @@ table = "compustat.funda"
 summary = "The market value of assets over their book value, where the market value is book assets plus the market value of common equity, less its book value and deferred taxes."
 aliases = ["q", "tobinq", "tobins_q", "tobin_q", "mtb_assets"]
 formula = "(at + prcc_c * csho - ceq - txdb) / at"
-origin = "frds Python package, measures/tobin_q.py"
+origin = "frds Python package (framework branch), docs/measures/tobin_q.md, for the definition quoted from Gompers, Ishii and Metrick; the package's own formula is the last variant"
 notes = [
   "The share price is the calendar year's end, as in Gompers, Ishii and Metrick (2003), so firms with different fiscal years are valued on one date.",
   "Deferred taxes are missing for many firms, and the measure with them. Many papers take missing deferred taxes as zero: the variant.",
   "The simple variant leaves deferred taxes out and takes the fiscal year's price; it is often called market to book of assets.",
+  "The frds Python package took book equity as stockholders' equity plus deferred taxes and investment tax credit, less preferred stock at its redemption, liquidating or carrying value, whichever is there first: the last variant.",
 ]
 
 [[variant]]
@@ -21,6 +22,21 @@ formula = "(at + prcc_c * csho - ceq - coalesce(txdb, 0)) / at"
 id = "simple"
 name = "Without deferred taxes"
 formula = "(at + prcc_f * csho - ceq) / at"
+
+[[variant]]
+id = "package"
+name = "Book equity as in the frds Python package"
+formula = "(at + prcc_c * csho - be) / at"
+
+[[variant.step]]
+name = "pref"
+label = "Preferred stock"
+expr = "coalesce(pstkrv, coalesce(pstkl, pstk))"
+
+[[variant.step]]
+name = "be"
+label = "Book equity"
+expr = "seq + txdb + itcb - pref"
 
 [[source]]
 authors = "Gompers, Ishii and Metrick"

@@ -5,7 +5,7 @@ table = "compustat.funda"
 summary = "Debt as a share of debt plus the book value of common equity."
 aliases = ["lev", "leverage", "book_lev", "blev", "bklev"]
 formula = "debt / (debt + ceq)"
-origin = "frds Python package, measures/book_leverage.py"
+origin = "frds Python package (framework branch), docs/measures/book_leverage.md"
 notes = [
   "Missing when either kind of debt or common equity is missing.",
   "Above 1, or negative, when common equity is negative.",

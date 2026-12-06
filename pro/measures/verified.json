@@ -1,6 +1,6 @@
 {
   "accruals": {
-    "code": "86d82bd54a34ba02",
+    "code": "a85305f1b20d9eab",
     "ran": [
       "sas",
       "r",
@@ -11,7 +11,7 @@
     "date": "2026-12-06"
   },
   "asset_growth": {
-    "code": "8b4a30df4c4ef136",
+    "code": "7f54b565f64a3b4e",
     "ran": [
       "sas",
       "r",
@@ -22,7 +22,7 @@
     "date": "2026-12-06"
   },
   "asset_tangibility": {
-    "code": "ed47ad3f4890b8c4",
+    "code": "b60cf2d403f9863f",
     "ran": [
       "sas",
       "r",
@@ -33,7 +33,7 @@
     "date": "2026-12-06"
   },
   "book_leverage": {
-    "code": "2086153c32733ce7",
+    "code": "04940bc87ae0cb4a",
     "ran": [
       "sas",
       "r",
@@ -44,7 +44,7 @@
     "date": "2026-12-06"
   },
   "capital_expenditure": {
-    "code": "d91dbccfa79ebaef",
+    "code": "664382f69d795874",
     "ran": [
       "sas",
       "r",
@@ -55,7 +55,7 @@
     "date": "2026-12-06"
   },
   "cash_holdings": {
-    "code": "1892fa5cebb70bb6",
+    "code": "e19ba8b69fc5fe9b",
     "ran": [
       "sas",
       "r",
@@ -66,7 +66,7 @@
     "date": "2026-12-06"
   },
   "current_ratio": {
-    "code": "c7ae4d6820a17cbd",
+    "code": "f85e54314b221075",
     "ran": [
       "sas",
       "r",
@@ -77,7 +77,7 @@
     "date": "2026-12-06"
   },
   "firm_size": {
-    "code": "21305ec88a4c13d1",
+    "code": "5e344c95a92bab07",
     "ran": [
       "sas",
       "r",
@@ -88,7 +88,7 @@
     "date": "2026-12-06"
   },
   "gross_profitability": {
-    "code": "db7b83730a3f9b1e",
+    "code": "9bfa37b04d9363d9",
     "ran": [
       "sas",
       "r",
@@ -99,7 +99,7 @@
     "date": "2026-12-06"
   },
   "market_equity": {
-    "code": "7d24e8aeee4320ca",
+    "code": "81885f610265a952",
     "ran": [
       "sas",
       "r",
@@ -110,7 +110,7 @@
     "date": "2026-12-06"
   },
   "market_leverage": {
-    "code": "95a17aac25f79304",
+    "code": "05db9d8750a5be4f",
     "ran": [
       "sas",
       "r",
@@ -121,7 +121,7 @@
     "date": "2026-12-06"
   },
   "market_to_book": {
-    "code": "a0104be653ea83fe",
+    "code": "a72d43a30f5b256e",
     "ran": [
       "sas",
       "r",
@@ -132,7 +132,7 @@
     "date": "2026-12-06"
   },
   "momentum": {
-    "code": "3b976ddd468e7f1d",
+    "code": "e4ea30fda0bb5741",
     "ran": [
       "sas",
       "r",
@@ -143,7 +143,7 @@
     "date": "2026-12-06"
   },
   "rd_intensity": {
-    "code": "338b50117ebca495",
+    "code": "20f186dece564a1e",
     "ran": [
       "sas",
       "r",
@@ -154,7 +154,7 @@
     "date": "2026-12-06"
   },
   "roa": {
-    "code": "df335464f67c3b78",
+    "code": "85e1b481f1290a0d",
     "ran": [
       "sas",
       "r",
@@ -165,7 +165,7 @@
     "date": "2026-12-06"
   },
   "roe": {
-    "code": "528f2297ece50823",
+    "code": "b51a44a017ddd39d",
     "ran": [
       "sas",
       "r",
@@ -176,7 +176,7 @@
     "date": "2026-12-06"
   },
   "sales_growth": {
-    "code": "b590c4a56026045e",
+    "code": "b01e19d38c084079",
     "ran": [
       "sas",
       "r",
@@ -187,7 +187,7 @@
     "date": "2026-12-06"
   },
   "tobin_q": {
-    "code": "aa9e0fe740be98a1",
+    "code": "0047900bc74bf81a",
     "ran": [
       "sas",
       "r",
