@@ -17,7 +17,15 @@
 // _doc.html with the guide's menu, a breadcrumb, the page's contents and the
 // previous and next pages (the order is GUIDE below). `{{shot:name|alt}}`
 // becomes a screenshot from img/<name>-<light|dark>-<1280|2560>.webp that
-// follows the site's theme and opens larger when clicked, `{{crop:name|alt}}`
+// follows the site's theme and opens larger when clicked; several screenshots of
+// one feature are a carousel, a line each, named on its tab:
+//
+//     {{shots
+//     name|Tab name|alt
+//     name|Tab name|alt
+//     }}
+//
+// `{{crop:name|alt}}`
 // is a close-up from img/<name>-<theme>-2x.webp, and `{{version}}` is the
 // app's version from package.json. `{{#released}}…{{/released}}` is kept only
 // once that version is released (RELEASED below), `{{^released}}…{{/released}}`
@@ -122,6 +130,37 @@ ${picture('loading="lazy" decoding="async"', "96vw")}
 </div>`;
 }
 
+let carousels = 0;
+
+/** Screenshots of one feature, one at a time: a tab for each above them, and a
+ * swipe or a scroll sideways between them. The site's script keeps the tabs in
+ * step with the slide in view. */
+function screenshots(rootPath, lines) {
+  const n = ++carousels;
+  const slides = lines
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => {
+      const [name, label, ...alt] = l.split("|");
+      return { name, label, alt: alt.join("|") };
+    });
+  const tabs = slides
+    .map((s, i) => `<button type="button" class="shots-tab" aria-controls="shots-${n}-${i}"${i ? "" : ' aria-current="true"'}>${escapeHtml(s.label)}</button>`)
+    .join("");
+  const track = slides
+    .map((s, i) => `<div class="shots-slide" id="shots-${n}-${i}" role="group" aria-label="${escapeHtml(s.label)}, ${i + 1} of ${slides.length}">
+${screenshot(rootPath, s.name, s.alt)}
+</div>`)
+    .join("\n");
+  return `<div class="shots" data-shots>
+<div class="shots-tabs">${tabs}</div>
+<div class="shots-track">
+${track}
+</div>
+</div>`;
+}
+
 /** A close-up from a screenshot, at twice its size, in the visitor's theme. */
 function crop(rootPath, name, alt) {
   const src = (theme) => `${rootPath}img/${name}-${theme}-2x.webp`;
@@ -179,6 +218,7 @@ function render(file, rel) {
   const pageDir = "/" + rel.split(/[\\/]/).slice(0, -1).map((p) => p + "/").join("");
   const { meta } = page;
   let body = page.body
+    .replace(/\{\{shots\r?\n([\s\S]*?)\}\}/g, (_, lines) => screenshots(rootPath, lines))
     .replace(/\{\{shot:([\w-]+)\|([^|}]*)\}\}/g, (_, name, alt) => screenshot(rootPath, name, alt))
     .replace(/\{\{crop:([\w-]+)\|([^|}]*)\}\}/g, (_, name, alt) => crop(rootPath, name, alt))
     .replace(/\{\{version\}\}/g, VERSION);

@@ -73,6 +73,22 @@ bodyClass: home
     </div>
   </section>
 
+  <section id="timeline" class="feature">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Timeline</p>
+        <h2>See what changed, and <em>when</em>.</h2>
+        <p>Scripts, datasets, outputs and documents by when they last changed, with your Git commits on the axis. Click Table 3 and see the code and data it is made from, and how long before or after it each one changed: a table older than the script that makes it is flagged.</p>
+        <ul class="ticks">
+          <li>Each working session's changes together, newest first</li>
+          <li>Raw data told apart from data the code builds</li>
+          <li>Thousands of files: busy stretches become columns you click to zoom into</li>
+        </ul>
+      </div>
+      {{shot:timeline|The Timeline of a project: Table 3 picked, linked to the script that makes it and the datasets it is made from, and flagged as possibly out of date because the script changed four days after it.}}
+    </div>
+  </section>
+
   <section id="health" class="feature health">
     <div class="wrap feature-grid">
       <div class="feature-text">
@@ -151,7 +167,6 @@ bodyClass: home
         <p class="eyebrow">Code</p>
         <h2>Read scripts the way you <em>think</em> about them.</h2>
         <p>Every script lists what it reads, what it writes, what it defines and the columns it creates. Ctrl+click a name to go to where it was set, in the same script or another.</p>
-        <p><strong>Timeline.</strong> Scripts, datasets and outputs by when they last changed, with your Git commits and each session's changes together: click a table to see when the code and data it is made from changed, before or after it. It keeps its shape with thousands of files: busy stretches become columns you click to zoom into.</p>
         <p><strong>Data in the margin.</strong> Next to <code>use</code> or <code>save</code>, the dataset's rows and columns; next to <code>gen</code>, that column as the script saves it; next to <code>reg</code> or <code>merge</code>, the columns the line uses; each with its median, spread and missing values. Nothing is run.</p>
         <ul class="ticks">
           <li>Syntax colouring for Stata, SAS, Python, R, SQL, Julia, MATLAB and more</li>
@@ -159,7 +174,10 @@ bodyClass: home
           <li>Comments searchable on their own, or left out of search</li>
         </ul>
       </div>
-      {{shot:script|A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets.}}
+      {{shots
+script|The script|A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets.
+margin|Data in the margin|A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values.
+}}
     </div>
   </section>
 

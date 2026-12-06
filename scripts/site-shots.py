@@ -4,7 +4,7 @@
     python -X utf8 scripts/site-shots.py <frds.exe, a debug build> <demo-folder> <scratch-folder> [lite|pro]
 
 With `lite`, only frds Lite's (Query, project health, the replication
-manifest and a Word document), which need no papers in the demo; with `pro`,
+manifest, Data in the margin, the Timeline and a Word document), which need no papers in the demo; with `pro`,
 only frds Pro's; with neither, both.
 
 The demo folder's path shows in some views, so give it a neutral one (on
@@ -99,7 +99,7 @@ ORDER BY firm_id, fyear;"""
 
 
 def lite(app, theme):
-    """Query on a Stata file, the project's health, the replication manifest, a Word document."""
+    """Query on a Stata file, the project's health, the replication manifest, Data in the margin, the Timeline, a Word document."""
     menu(app, "open-query")
     ta = f"{BODY}.querySelector('.query-editor textarea')"
     app.wait(f"!!{ta}", 20)
@@ -121,6 +121,26 @@ def lite(app, theme):
     app.js(f"{side}.querySelector('.manifest-open').click()")
     app.wait(f"!!{BODY}.querySelector('.manifest-prose h2')", 30)
     shoot(app, "manifest", theme)
+    close_tabs(app)
+
+    # Data in the margin: the cleaning script, the new column's statistics opened.
+    expand(app, "code")
+    app.wait("[...document.querySelectorAll('.tree-row')].some(r => r.innerText.includes('01_clean_financials.do'))", 10)
+    tree_click(app, "01_clean_financials.do", double=True)
+    chip = f"[...({BODY}?.querySelectorAll('.margin-chip.column') || [])].find(c => /book_leverage/.test(c.innerText))"
+    app.wait(f"!!{chip}?.querySelector('.margin-spread') && !!{BODY}.querySelector('.margin-chip.dataset')", 60)
+    app.js(f"{chip}.click()")
+    app.wait("!!document.querySelector('.margin-card .margin-spread-wide')", 10)
+    shoot(app, "margin", theme)
+    app.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
+    close_tabs(app)
+
+    # Timeline: Table 3 picked, with what it is made from and when each changed.
+    menu(app, "open-timeline")
+    app.wait(f"{BODY}?.querySelectorAll('.timeline-dot').length > 10", 30)
+    app.js(f"[...{BODY}.querySelectorAll('.timeline-row')].find(r => /table3\\.tex/.test(r.innerText)).click()")
+    app.wait(f"/Made by/.test({BODY}.querySelector('.timeline-detail')?.innerText || '')", 10)
+    shoot(app, "timeline", theme)
     close_tabs(app)
 
     expand(app, "paper")

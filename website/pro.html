@@ -65,7 +65,8 @@ bodyClass: pro-page
         <p>Mark a folder of PDFs as your literature, and frds reads each paper for the databases it uses: CRSP, Compustat, I/B/E/S, DealScan, TRACE and 93 more, leaving out those it only cites. Each comes with the sentence that says so, shown in the paper beside it.</p>
         <ul class="ticks">
           <li>Sample frequency, size, filters such as financial firms excluded, and the fields papers name</li>
-          <li>A grid of papers by databases, and the papers that use the database a dataset comes from</li>
+          <li>A grid of papers by databases: sort by one to bring its papers to the top, or narrow to papers using several</li>
+          <li>Open a dataset, and its Literature tab names the database it comes from and your papers that use it</li>
           <li>Optionally a language model checks the findings, run on your computer or through your own subscription</li>
         </ul>
         <dl class="speed">
@@ -73,18 +74,10 @@ bodyClass: pro-page
           <div><dt>3,000</dt><dd>papers read in under half a minute, on your computer</dd></div>
         </dl>
       </div>
-      {{shot:pro-literature|The Literature page: twenty open-access articles with the databases each uses, one article's findings with the sentences they come from, and the article itself with the sentence marked.}}
-    </div>
-  </section>
-
-  <section class="feature pro-grid-shot">
-    <div class="wrap feature-grid">
-      <div class="feature-text">
-        <p class="eyebrow">Literature, as a grid</p>
-        <h2>Every paper, every database, <em>one table</em>.</h2>
-        <p>Sort by a database to bring the papers that use it to the top, and narrow the list to papers using several at once. When you open a dataset, its Literature tab says which database it comes from and which of your papers use it.</p>
-      </div>
-      {{shot:pro-literature-grid|A grid of twenty open-access articles by the databases they use, with totals.}}
+      {{shots
+pro-literature|A paper|The Literature page: twenty open-access articles with the databases each uses, one article's findings with the sentences they come from, and the article itself with the sentence marked.
+pro-literature-grid|The grid|A grid of twenty open-access articles by the databases they use, with totals.
+}}
     </div>
   </section>
 

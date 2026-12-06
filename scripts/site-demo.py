@@ -73,19 +73,50 @@ def literature(root):
 
 
 def settle_times(root):
-    """Files dated as a project's would be: raw data first, then the code, then
-    what the code makes. Then Table 3 is left from before 04_regressions.do was
-    changed for the referee, so frds says it may be out of date."""
+    """Files dated as a project's would be, over two months, so the Timeline has
+    a story: the raw data downloaded in one sitting, then each script edited and
+    run, what it makes a few minutes after it. Table 3 is left from before
+    04_regressions.do was changed for the referee, so frds says it may be out of
+    date. Days ago, plus hours, for each file; anything not named keeps its
+    folder's age."""
     now = time.time()
-    days = lambda n: now - n * 86400
-    for folder, age in [("data/raw", 30), ("code", 7), ("notebooks", 7), ("data/clean", 1), ("output", 1), ("paper", 1)]:
+    when = lambda d: now - d * 86400
+    ages = {
+        "data/raw/firm_financials_old.dta": 74.1,
+        "data/raw/firm_financials.dta": 58.30, "data/raw/stock_returns_monthly.parquet": 58.29,
+        "data/raw/analyst_forecasts.csv": 58.28, "data/raw/factors.xlsx": 58.27,
+        # Given by a co-author, not made by any script here.
+        "data/clean/leverage_annual.dta": 51.6,
+        "README.md": 44.2,
+        "notebooks/explore.ipynb": 37.4,
+        "code/01_clean_financials.do": 21.25, "data/clean/financials.dta": 21.24,
+        "code/02_build_panel.py": 17.15, "data/clean/panel.parquet": 17.14,
+        "code/03_momentum.R": 13.10, "output/momentum_deciles.csv": 13.09, "output/figures/fig1_momentum.pdf": 13.09,
+        "code/05_summary.sql": 9.30, "output/summary_by_industry.parquet": 9.29, "output/tables/table1.tex": 9.29,
+        "code/00_master.do": 9.2,
+        "output/tables/table3.tex": 6.4,
+        "notes/todo.md": 4.1,
+        "notes/referee_response.md": 2.35, "code/04_regressions.do": 2.3,
+        "paper/referee_response.docx": 1.4,
+        "paper/main.tex": 0.9, "paper/main.pdf": 0.89,
+    }
+    folders = [("data/raw", 58), ("code", 9), ("notebooks", 37), ("data/clean", 21), ("output", 9), ("paper", 1), ("notes", 4)]
+    for folder, age in folders:
         for d, _, files in os.walk(os.path.join(root, folder)):
             for f in files:
-                os.utime(os.path.join(d, f), (days(age), days(age)))
-    # Given by a co-author, not made by any script here: as old as the raw data.
-    os.utime(os.path.join(root, "data", "clean", "leverage_annual.dta"), (days(30), days(30)))
-    os.utime(os.path.join(root, "code", "04_regressions.do"), (days(2), days(2)))
-    os.utime(os.path.join(root, "output", "tables", "table3.tex"), (days(5), days(5)))
+                os.utime(os.path.join(d, f), (when(age), when(age)))
+    for rel, age in ages.items():
+        if os.path.exists(os.path.join(root, rel)):
+            os.utime(os.path.join(root, rel), (when(age), when(age)))
+    # The first draft is the older file, a month before.
+    old = os.path.getmtime(os.path.join(root, "paper", "main.tex")) - 30 * 86400
+    os.utime(os.path.join(root, "paper", "main_v1.tex"), (old, old))
+    # The papers of the literature, saved now and then.
+    lit = os.path.join(root, "literature")
+    if os.path.isdir(lit):
+        for i, f in enumerate(sorted(os.listdir(lit))):
+            t = when(66 - i * 3.1)
+            os.utime(os.path.join(lit, f), (t, t))
 
 
 def word_draft(path):
@@ -240,16 +271,13 @@ def main(root):
     write(root, "paper/main.tex", paper(True))
     write(root, "paper/main_v1.tex", paper(False))
     word_draft(p("paper/referee_response.docx"))
-    settle_times(root)
-    # The first draft is the older file, a month before.
-    old = os.path.getmtime(p("paper/main.tex")) - 30 * 86400
-    os.utime(p("paper/main_v1.tex"), (old, old))
     if "--no-papers" not in sys.argv:
         literature(root)
     write(root, "notes/referee_response.md", "# Response to referee 2\n\n1. *Where does `book_leverage` come from?* "
           "Built in `code/01_clean_financials.do` from total liabilities over total assets, winsorised at 1% and 99%.\n"
           "2. Re-run Table 3 with industry fixed effects.\n")
     write(root, "notes/todo.md", "- Check the merge in 04_regressions.do\n- Which financials file is current: firm_financials.dta or firm_financials_old.dta?\n")
+    settle_times(root)
     print(f"demo project written to {root}")
 
 
