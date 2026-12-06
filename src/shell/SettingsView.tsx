@@ -305,6 +305,9 @@ export default function SettingsView({ settings, onChange, version, section, onP
         <Row label={t("settings.wrapLines")} hint={t("settings.wrapLinesHint")}>
           <input type="checkbox" checked={settings.wrapLines} onChange={(e) => set("wrapLines", e.target.checked)} />
         </Row>
+        <Row label={t("settings.dataInMargin")} hint={t("settings.dataInMarginHint")}>
+          <input type="checkbox" checked={settings.dataInMargin} onChange={(e) => set("dataInMargin", e.target.checked)} />
+        </Row>
         <div className="setting">
           <div className="setting-text">
             <div>{t("settings.statusBar")}</div>

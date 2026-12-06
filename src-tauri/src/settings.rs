@@ -78,6 +78,8 @@ pub struct Settings {
     pub file_icons: bool,
     /// Wrap long lines in scripts and text files instead of scrolling sideways.
     pub wrap_lines: bool,
+    /// Data in the margin: beside a script's lines, the datasets and columns they read, write or set.
+    pub data_in_margin: bool,
     // Tabs
     /// Single click opens a preview tab that the next single click replaces.
     pub preview_tabs: bool,
@@ -127,6 +129,7 @@ impl Default for Settings {
             show_hidden_files: false,
             file_icons: true,
             wrap_lines: false,
+            data_in_margin: true,
             preview_tabs: true,
             max_tabs: 12,
             watch_folders: true,

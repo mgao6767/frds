@@ -64,8 +64,10 @@ function find(item: Extract<Item, { kind: "column" }>, metas: Map<string, DataMe
 
 /** The margin of a script, by line. */
 export function useMargin(links: ScriptLinks | null): Map<number, ReactNode> {
-  const { indexVersion } = useProject();
-  const byLine = useMemo(() => (links ? items(links) : new Map<number, Item>()), [links]);
+  const { indexVersion, settings } = useProject();
+  // Off in Settings: nothing read, nothing worked out.
+  const on = settings.dataInMargin !== false;
+  const byLine = useMemo(() => (links && on ? items(links) : new Map<number, Item>()), [links, on]);
   const [metas, setMetas] = useState<Map<string, DataMeta | null>>(new Map());
   const [stats, setStats] = useState<Map<string, ColumnStats[] | null>>(new Map());
   const [working, setWorking] = useState<Set<string>>(new Set());

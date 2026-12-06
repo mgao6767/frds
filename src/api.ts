@@ -476,6 +476,7 @@ export interface Settings {
   fileIcons: boolean;
   /** Wrap long lines in scripts and text files instead of scrolling sideways. */
   wrapLines: boolean;
+  dataInMargin: boolean;
   previewTabs: boolean;
   maxTabs: number;
   watchFolders: boolean;

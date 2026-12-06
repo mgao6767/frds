@@ -19,6 +19,8 @@ export const settings: Translation<typeof en> = {
   "settings.fileIconsHint": "图标来自 Material Icon Theme（MIT 许可）",
   "settings.wrapLines": "长行自动换行",
   "settings.wrapLinesHint": "适用于脚本、文本文件和代码块。关闭时，长行可横向滚动。",
+  "settings.dataInMargin": "边栏数据",
+  "settings.dataInMarginHint": "在脚本各行旁显示其读取和写入的数据集以及生成的列及其统计量。小于大文件阈值的数据集会自动计算统计量。",
   "settings.statusBar": "状态栏显示",
   "settings.statusBarHint": "右侧显示 frds 自身对电脑的占用，以及项目所在磁盘的剩余空间",
   "settings.statusCpu": "处理器占用",

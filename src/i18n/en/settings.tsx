@@ -18,6 +18,8 @@ export const settings = {
   "settings.fileIconsHint": "Icons from Material Icon Theme (MIT licence)",
   "settings.wrapLines": "Wrap long lines",
   "settings.wrapLinesHint": "In scripts, text files and code blocks. Off, long lines scroll sideways.",
+  "settings.dataInMargin": "Data in the margin",
+  "settings.dataInMarginHint": "Beside a script's lines, the datasets they read and write and the columns they set, with their statistics. Statistics of datasets under the large-file size are worked out by themselves.",
   "settings.statusBar": "Status bar shows",
   "settings.statusBarHint": "On the right: what frds itself uses of the computer, and free space on the project's drive",
   "settings.statusCpu": "Processor use",
