@@ -112,6 +112,17 @@ if (import.meta.main) {
       expect("a screen keeps a value where its condition holds", code("dividend_payout", "sql", "positive") + code("dividend_payout", "r", "positive"), "case when cast(\"ni\" > 0 as integer) <> 0 then", "if_else(as.numeric(ni > 0) != 0,");
     }
 
+    // A sum within a group: before the panel is set in Stata, over a window in SQL; and a CSV's numbers said to be numbers.
+    if (entry("whited_wu")) {
+      const w = entry("whited_wu");
+      const wt = b.tables.get(w.table);
+      const stataCode = code("whited_wu", "stata");
+      expect("a sum within a group in Stata", stataCode, "gen double _group = floor(sich / 10)", "bysort _group fyear: egen double ind_sale = total(_of)", "replace ind_sale = . if missing(_group) | _have == 0", "L.ind_sale");
+      if (stataCode.indexOf("egen double ind_sale") > stataCode.indexOf("xtset")) problems.push("a sum within a group should come before the panel is set in Stata");
+      const file = { path: "C:/p/raw/funda.csv", name: "funda.csv", format: "csv", columns: ["gvkey", "fyear", "datadate", "ib", "dp", "at", "dvpsx_c", "dltt", "sale", "sich"], identities: [{ database: "compustat", table: "funda" }] };
+      expect("and in SQL, with a CSV's numbers said to be numbers", code("whited_wu", "sql", "standard", target(wt, file, fit(w.variants[0], wt, file))), `sum("sale") over (partition by floor("sich" / 10), "fyear")`, "read_csv('C:/p/raw/funda.csv', types={", "'sich': 'DOUBLE'");
+    }
+
     // A table's dates and codes are told to a file with no types, where the measure uses them.
     const tenure = entry("ceo_tenure");
     if (tenure) {

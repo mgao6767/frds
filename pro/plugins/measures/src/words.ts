@@ -41,6 +41,8 @@ export interface Words {
   orMissing(value: string): string;
   where: string;
   otherwise: string;
+  over: string;
+  samePeriod: string;
   checked(langs: string, on: string, date: string): string;
   stataNotRun: string;
   notChecked: string;
@@ -104,6 +106,8 @@ const en: Words = {
   orMissing: (v) => `or ${v} if missing`,
   where: "where",
   otherwise: "otherwise",
+  over: "over the records with the same",
+  samePeriod: "in the period",
   checked: (langs, on, date) => `The ${langs} code was run on ${on} on ${date} and gave the same values, row by row.`,
   stataNotRun: "The Stata code is written from the same formula and was not run.",
   notChecked: "This entry's code has not been run on real data.",
@@ -162,6 +166,8 @@ const zh: Words = {
   orMissing: (v) => `缺失时取 ${v}`,
   where: "当",
   otherwise: "否则",
+  over: "对下列取值相同的记录求和：",
+  samePeriod: "（同一期间内）",
   checked: (langs, on, date) => `${langs} 代码已于 ${date} 在 ${on} 上运行，逐行结果一致。`,
   stataNotRun: "Stata 代码由同一公式生成，未运行。",
   notChecked: "此条目的代码尚未在真实数据上运行。",

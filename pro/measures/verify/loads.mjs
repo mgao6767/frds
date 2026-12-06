@@ -21,7 +21,7 @@
 // none of whose grants has a value.
 //
 // One measure with a lag from each table is run (sales growth, momentum),
-// a made-up one that looks two years back, a made-up one of comparisons and
+// a made-up one that looks two years back, one of sums within an industry, a made-up one of comparisons and
 // choices where a side is missing (a year the firm has no record of), and
 // two of executives: one that
 // sums within a firm and year (pay slice) and one that reckons with a date
@@ -68,6 +68,9 @@ for i in range(40):
         if i % 10 == 0:  # a record in another format, which the filter takes out
             rows.append((gvkey, year, pd.Timestamp(year, 12, 31), "FS", "STD", "D", "C", sale + 1))
 funda = pd.DataFrame(rows, columns=["gvkey", "fyear", "datadate", "indfmt", "datafmt", "popsrc", "consol", "sale"]).sample(frac=1, random_state=3)
+funda["fopt"] = np.nan  # a field with no value in any row, as funds from operations is in recent years
+firm = funda["gvkey"].astype(int)
+funda["sich"] = (2000 + (firm % 7) * 10 + firm % 3).where(firm % 10 != 8)  # an industry code, missing for some firms
 months = pd.date_range("2018-01-31", "2020-12-31", freq="ME")
 rows = []
 for s in range(25):
@@ -128,6 +131,8 @@ if (tools.sas) {
         ...["funda", "msf", "anncomp", "awards"].flatMap((n) => [`proc import datafile="${dir}/${n}.csv" out=_in dbms=csv replace; guessingrows=max; run;`, `data made.${n}; set _in; run;`]),
         // A firm's code is text with its leading zeros, as in the real file.
         ...["funda", "anncomp"].map((n) => `data made.${n}; set made.${n}(rename=(gvkey=_g)); length gvkey $6; gvkey = put(_g, z6.); drop _g; run;`),
+        // A column with no value in any row is a number in the real file, where SAS reading the CSV made it text.
+        `data made.funda; set made.funda(rename=(fopt=_f)); fopt = input(vvalue(_f), ?? best32.); drop _f; run;`,
       ].join("\n"),
     },
   ]);
@@ -140,10 +145,17 @@ const b = book({
   // Every comparison and choice, with a side missing where the firm has no record of the year before.
   "choices.toml": [
     `id = "choices"`, `name = "Comparisons and choices"`, `area = "Check"`, `table = "compustat.funda"`, `summary = "For the check of comparisons with a missing side."`,
-    `formula = "coalesce(s1, 10) + coalesce(s2, 20) + s3 + coalesce(s4, 40) + s5 + s6 + coalesce(s7, 5) + coalesce(s8, 3)"`,
+    `formula = "coalesce(s1, 10) + coalesce(s2, 20) + s3 + coalesce(s4, 40) + s5 + s6 + coalesce(s7, 5) + coalesce(s8, 3) + coalesce(fopt, sale) / 1000"`,
     ...[["s1", "if(sale > lag(sale), 2, 3)"], ["s2", "min(sale, lag(sale))"], ["s3", "max(sale, 250)"], ["s4", "only(sale, sale < 300)"], ["s5", "coalesce(sale <= lag(sale, 2), 7)"], ["s6", "sale == 0"], ["s7", "sale != lag(sale)"], ["s8", "if(lag(sale) >= 200, sale / lag(sale), -1)"]].map(
       ([n, e]) => `[[step]]\nname = "${n}"\nlabel = "A step"\nexpr = "${e}"`,
     ),
+  ].join("\n") + "\n",
+  // Sums within an industry and year: of a value missing for some firms, of a ratio to an earlier sum, and one looked back at.
+  "sums.toml": [
+    `id = "sums"`, `name = "Sums within a group"`, `area = "Check"`, `table = "compustat.funda"`, `summary = "For the check of sums within a group."`,
+    `formula = "coalesce(share, 9) + coalesce(lag(big), 0) / 100000"`,
+    `[[step]]`, `name = "big"`, `label = "A sum"`, `expr = "only(sale, sale > 200)"`, `within = "floor(sich / 10)"`,
+    `[[step]]`, `name = "share"`, `label = "A sum of ratios"`, `expr = "sale / big * (sale / big)"`, `within = "floor(sich / 10)"`,
   ].join("\n") + "\n",
   "sale_two_back.toml": `id = "sale_two_back"\nname = "Sales over two years back"\narea = "Check"\ntable = "compustat.funda"\nsummary = "For the check of lags of two periods."\nformula = "sale / lag(sale, 2) - lag(sale)"\n`,
 });
@@ -151,7 +163,8 @@ const KINDS = { python: ["csv", "parquet", "dta", "sas7bdat"], r: ["csv", "parqu
 const CASES = [
   { id: "sales_growth", file: "funda", columns: ["gvkey", "fyear", "datadate", "indfmt", "datafmt", "popsrc", "consol", "sale"], keys: ["gvkey", "fyear"], dates: [] },
   { id: "sale_two_back", file: "funda", columns: ["gvkey", "fyear", "datadate", "indfmt", "datafmt", "popsrc", "consol", "sale"], keys: ["gvkey", "fyear"], dates: [] },
-  { id: "choices", file: "funda", columns: ["gvkey", "fyear", "datadate", "indfmt", "datafmt", "popsrc", "consol", "sale"], keys: ["gvkey", "fyear"], dates: [] },
+  { id: "choices", file: "funda", columns: ["gvkey", "fyear", "datadate", "indfmt", "datafmt", "popsrc", "consol", "sale", "fopt"], keys: ["gvkey", "fyear"], dates: [] },
+  { id: "sums", file: "funda", columns: ["gvkey", "fyear", "datadate", "indfmt", "datafmt", "popsrc", "consol", "sale", "sich"], keys: ["gvkey", "fyear"], dates: [] },
   { id: "momentum", file: "msf", columns: ["PERMNO", "DATE", "RET"], keys: ["PERMNO", "DATE"], dates: ["DATE"] },
   { id: "pay_slice", file: "anncomp", columns: ["gvkey", "co_per_rol", "year", "tdc1", "ceoann", "becameceo"], keys: ["co_per_rol", "year"], dates: [] },
   { id: "ceo_tenure", file: "anncomp", columns: ["gvkey", "co_per_rol", "year", "tdc1", "ceoann", "becameceo"], keys: ["co_per_rol", "year"], dates: [] },

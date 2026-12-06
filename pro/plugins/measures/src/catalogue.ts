@@ -44,6 +44,12 @@ export interface Step {
   label: string | null;
   expr: string;
   tree: Node;
+  /**
+   * When set, the step is a sum: of `tree` over the records that have the
+   * same value of this and are of the same period (a firm's industry's
+   * sales). Missing where this is missing, or where no record has a value.
+   */
+  within: Node | null;
 }
 
 export interface Variant {
@@ -56,6 +62,8 @@ export interface Variant {
   fields: string[];
   /** Whether a step looks at an earlier period, so the firm and the period are needed too. */
   lags: boolean;
+  /** Whether a step sums within a group, so the period is needed too. */
+  groups: boolean;
 }
 
 export interface Source {
@@ -210,13 +218,28 @@ function readVariant(raw: Raw, id: string, name: string, result: string, table: 
   const made = new Set<string>();
   const fields: string[] = [];
   let lags = false;
-  const add = (stepName: string, label: string | null, expr: string) => {
+  let groups = false;
+  const add = (stepName: string, label: string | null, expr: string, group: string | null = null) => {
     let tree: Node;
+    let within: Node | null = null;
     try {
       tree = parse(expr);
+      if (group) within = parse(group);
     } catch (e) {
       problems.push(`${where}: ${(e as Error).message}`);
       return false;
+    }
+    if (within) {
+      groups = true;
+      // A sum is over the records as they are, before anything looks back; and the sums come first.
+      if ([...columns(tree), ...columns(within)].some((c) => c.lag)) problems.push(`${where}: a sum within a group ("${stepName}") cannot look at an earlier period`);
+      if (steps.some((s) => !s.within)) problems.push(`${where}: a sum within a group ("${stepName}") comes before the steps that are not`);
+      const badGroup = unwritable(within);
+      if (badGroup) problems.push(`${where}: ${badGroup} in "${group}"`);
+      for (const c of columns(within)) {
+        if (!made.has(c.name) && table && !table.fields[c.name]) problems.push(`${where}: "${c.name}" is not a field of ${table.id} or an earlier step`);
+        if (!made.has(c.name) && !fields.includes(c.name)) fields.push(c.name);
+      }
     }
     const bad = unwritable(tree);
     if (bad) problems.push(`${where}: ${bad} in "${expr}"`);
@@ -228,7 +251,7 @@ function readVariant(raw: Raw, id: string, name: string, result: string, table: 
       if (table && !table.fields[c.name]) problems.push(`${where}: "${c.name}" is not a field of ${table.id} or an earlier step`);
       if (!fields.includes(c.name)) fields.push(c.name);
     }
-    steps.push({ name: stepName, label, expr, tree });
+    steps.push({ name: stepName, label, expr, tree, within });
     made.add(stepName);
     return true;
   };
@@ -239,10 +262,10 @@ function readVariant(raw: Raw, id: string, name: string, result: string, table: 
       problems.push(`${where}: a step needs a name and an expr`);
       continue;
     }
-    add(stepName, text(s.label), expr);
+    add(stepName, text(s.label), expr, text(s.within));
   }
-  if (!add(result, name, formula)) return null;
-  return { id, name, note: text(raw.note), steps, fields, lags };
+  if (!add(result, name, formula, text(raw.within))) return null;
+  return { id, name, note: text(raw.note), steps, fields, lags, groups };
 }
 
 function readEntry(file: string, source: string, tables: Map<string, Table>, published: Map<string, Published>, problems: string[]): Entry | null {
@@ -284,7 +307,7 @@ function readEntry(file: string, source: string, tables: Map<string, Table>, pub
   } else {
     const fields = list(raw.fields).map((f) => f.toLowerCase());
     for (const f of fields) if (table && !table.fields[f] && f !== table.entity && f !== table.time) problems.push(`${file}: "${f}" is not a field of ${table.id}`);
-    variants.push({ id: "standard", name, note: null, steps: [], fields, lags: true });
+    variants.push({ id: "standard", name, note: null, steps: [], fields, lags: true, groups: false });
     const given = (raw.code ?? {}) as Raw;
     for (const l of LANGS) {
       const c = typeof given[l] === "string" ? (given[l] as string).replace(/^\n+|\s+$/g, "") : "";
@@ -379,6 +402,7 @@ export interface Fit {
 export function needs(variant: Variant, table: Table): string[] {
   const all = [...variant.fields];
   if (variant.lags) for (const k of [table.entity, table.time]) if (!all.includes(k)) all.push(k);
+  if (variant.groups && !all.includes(table.time)) all.push(table.time);
   return all;
 }
 

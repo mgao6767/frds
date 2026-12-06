@@ -11,7 +11,7 @@ type Parts = (HTMLElement | string)[];
  * A step as an equation. `period`: the letter for the period ("t");
  * `orMissing(value)`: the words for "value where missing".
  */
-export function drawStep(step: Step, table: Table, period: string, orMissing: (value: string) => string, words: { where: string; otherwise: string } = { where: "where", otherwise: "otherwise" }): HTMLElement {
+export function drawStep(step: Step, table: Table, period: string, orMissing: (value: string) => string, words: { where: string; otherwise: string; over: string; samePeriod: string } = { where: "where", otherwise: "otherwise", over: "over the records with the same", samePeriod: "in the period" }): HTMLElement {
   const field = (name: string, lag: number) => h("span", { class: "ms-f", title: table.fields[name] ?? "" }, name, lag ? h("sub", null, `${period}−${lag}`) : null);
   const wrap = (parts: Parts, mine: number, prec: number): Parts => (mine < prec ? ["(", ...parts, ")"] : parts);
   const plain = (parts: Parts) => parts.map((v) => (typeof v === "string" ? v : v.textContent)).join("");
@@ -26,6 +26,7 @@ export function drawStep(step: Step, table: Table, period: string, orMissing: (v
       case "call":
         if (n.fn === "log") return ["ln(", ...show(n.args[0]), ")"];
         if (n.fn === "abs") return ["|", ...show(n.args[0]), "|"];
+        if (n.fn === "floor") return ["⌊", ...show(n.args[0]), "⌋"];
         if (n.fn === "min" || n.fn === "max") return [`${n.fn}(`, ...show(n.args[0]), ", ", ...show(n.args[1]), ")"];
         if (n.fn === "if") return [h("span", { class: "ms-or" }, "(", ...show(n.args[1]), h("small", null, ` ${words.where} `), ...show(n.args[0]), h("small", null, `, ${words.otherwise} `), ...show(n.args[2]), ")")];
         if (n.fn === "only") return [h("span", { class: "ms-or" }, "(", ...show(n.args[0]), h("small", null, ` ${words.where} `), ...show(n.args[1]), ")")];
@@ -42,5 +43,8 @@ export function drawStep(step: Step, table: Table, period: string, orMissing: (v
       }
     }
   };
-  return h("div", { class: "ms-eq" }, h("span", { class: "ms-f ms-made", title: step.label ?? "" }, step.name), " = ", ...show(step.tree));
+  const made = h("span", { class: "ms-f ms-made", title: step.label ?? "" }, step.name);
+  // A sum within a group: what is summed, and over which records.
+  if (step.within) return h("div", { class: "ms-eq" }, made, " = Σ ", ...show(step.tree, 2), h("small", null, ` ${words.over} `), ...show(step.within), h("small", null, ` ${words.samePeriod}`));
+  return h("div", { class: "ms-eq" }, made, " = ", ...show(step.tree));
 }

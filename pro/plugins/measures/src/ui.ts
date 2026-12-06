@@ -132,7 +132,7 @@ export function entryView(o: EntryView): HTMLElement {
         variant.note ? h("p", { class: "ms-muted" }, variant.note) : null,
       );
 
-    if (entry.kind === "formula") parts.push(h("h3", null, w.definition), h("div", { class: "ms-math" }, variant.steps.map((s) => drawStep(s, table, "t", w.orMissing, { where: w.where, otherwise: w.otherwise }))));
+    if (entry.kind === "formula") parts.push(h("h3", null, w.definition), h("div", { class: "ms-math" }, variant.steps.map((s) => drawStep(s, table, "t", w.orMissing, { where: w.where, otherwise: w.otherwise, over: w.over, samePeriod: w.samePeriod }))));
     else parts.push(h("h3", null, w.how), h("ol", { class: "ms-steps" }, entry.how.map((s) => h("li", null, s))));
 
     // The fields, with what each is and the file's own name for it.

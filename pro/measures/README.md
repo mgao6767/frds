@@ -64,6 +64,23 @@ A formula names the table's fields (in lower case) and earlier steps, with
 | `if(c, x, y)` | `x` where `c` is not zero, `y` where it is |
 | `min(x, y)`, `max(x, y)` | the smaller, the larger |
 | `only(x, c)` | `x` where `c` is not zero, missing elsewhere: a screen |
+| `floor(x)` | the whole number below |
+
+A step, or the formula itself, with `within` is a sum: of its expression over
+the records that have the same value of `within` and are of the same period.
+A firm's industry's sales are
+
+```toml
+[[step]]
+name = "ind_sale"
+expr = "sale"
+within = "floor(sich / 10)"     # the three-digit SIC code
+```
+
+The sum is over the records kept (the standard records, one a firm and
+period), missing where `within` is missing or where no record of the group
+has a value. Sums come before the other steps and cannot look at an earlier
+period themselves; a later step can look back at a sum (`lag(ind_sale)`).
 
 The code in Stata, SAS, R, Python and SQL is written from the formula
 (`../plugins/measures/src/emit.ts`), so the five say the same thing:
@@ -84,8 +101,7 @@ The code in Stata, SAS, R, Python and SQL is written from the formula
   `coalesce(dvc > 0, 0)`. "And" is a product of two comparisons, "or" their
   `max()`.
 
-A measure that needs a loop, a sum within a group, or a regression, is a
-**recipe**: `kind = "recipe"`, the fields it uses in `fields`, how it is
+A measure that needs a loop or a regression is a **recipe**: `kind = "recipe"`, the fields it uses in `fields`, how it is
 built in `how`, and its code in each language under `[code]`, with
 `{field}` where a column is named (and `{data}` for the SAS dataset,
 `{source}` for the SQL table). See `entries/momentum.toml`.
@@ -149,7 +165,8 @@ the code as written for that file in SAS, R, Python and SQL, 13 ways a
 measure. The data has what the code must get right: a year missing, two
 records in one fiscal year, sales of zero, a firm's code with leading zeros,
 a month missing, a return missing. A made-up measure looks two years back,
-and another makes every comparison and choice with a side missing.
+another makes every comparison and choice with a side missing and takes a
+field with no value in any row, and another sums within an industry.
 
 A panel of executives named as ExecuComp's annual compensation is, too: a
 firm and year with no pay at all, one with fewer than five executives, one
@@ -186,9 +203,7 @@ Not covered by either harness:
 
 - Stata, including its lines that load a CSV or a SAS file.
 - A record with no period (a missing fiscal year).
-- A CSV column with no value in any row, which DuckDB takes for text: the
-  SQL of a measure that uses it stops there. The harness gives every column
-  its type.
+- A sum within a group on a monthly table.
 - SAS reading a Stata file in a recent format: the harness writes an old one
   (version 114), which SAS reads.
 

@@ -1066,6 +1066,17 @@
     "on": "Compustat Fundamentals Annual",
     "date": "2026-12-06"
   },
+  "sales_concentration": {
+    "code": "ffb7691ac7928572",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
   "sales_growth": {
     "code": "b01e19d38c084079",
     "ran": [
@@ -1185,6 +1196,17 @@
       "sql"
     ],
     "on": "ExecuComp Annual Compensation",
+    "date": "2026-12-06"
+  },
+  "whited_wu": {
+    "code": "246418a589dc5054",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
     "date": "2026-12-06"
   }
 }

@@ -10,6 +10,7 @@
 //   if(c, x, y)    x where c is not zero, y where it is
 //   min(x, y), max(x, y)
 //   only(x, c)     x where c is not zero, missing elsewhere
+//   floor(x)       the whole number below
 //
 // A missing input gives a missing result, and so does division by zero. The
 // languages disagree on how a missing value compares (it is the largest
@@ -29,9 +30,9 @@ export type Node =
   | { kind: "call"; fn: Fn; args: Node[] };
 
 export type Cmp = ">" | ">=" | "<" | "<=" | "==" | "!=";
-export type Fn = "coalesce" | "log" | "abs" | "if" | "min" | "max" | "only";
+export type Fn = "coalesce" | "log" | "abs" | "if" | "min" | "max" | "only" | "floor";
 
-const FUNCTIONS: Record<string, number[]> = { lag: [1, 2], coalesce: [2], log: [1], abs: [1], if: [3], min: [2], max: [2], only: [2] };
+const FUNCTIONS: Record<string, number[]> = { lag: [1, 2], coalesce: [2], log: [1], abs: [1], if: [3], min: [2], max: [2], only: [2], floor: [1] };
 
 type Token = { kind: "num" | "name" | "op"; text: string };
 
@@ -154,7 +155,7 @@ export function has(n: Node, what: "div" | "log" | "choice"): boolean {
   if (n.kind === "bin") return (what === "div" && n.op === "/") || has(n.left, what) || has(n.right, what);
   if (n.kind === "cmp") return has(n.left, what) || has(n.right, what);
   if (n.kind === "neg") return has(n.of, what);
-  if (n.kind === "call") return (what === "log" && n.fn === "log") || (what === "choice" && (n.fn === "if" || n.fn === "min" || n.fn === "max")) || n.args.some((a) => has(a, what));
+  if (n.kind === "call") return (what === "log" && n.fn === "log") || (what === "choice" && (n.fn === "if" || n.fn === "min" || n.fn === "max" || n.fn === "floor")) || n.args.some((a) => has(a, what));
   return false;
 }
 

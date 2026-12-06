@@ -1,0 +1,103 @@
+id = "whited_wu"
+name = "Whited-Wu index"
+area = "Financial constraints"
+table = "compustat.funda"
+summary = "A weighted sum of cash flow, a dividend indicator, long-term debt, size, and the sales growth of the industry and of the firm, that is higher for firms that look more financially constrained."
+aliases = ["ww", "wwindex", "ww_index", "whitedwu"]
+formula = "-0.091 * cf - 0.062 * divpos + 0.021 * tltd - 0.044 * lnta + 0.102 * isg - 0.035 * sg"
+notes = [
+  "Whited and Wu estimate the index on quarterly data. The code read against applies it to annual data by dividing the annual flows (cash flow and the two growth rates) by four: the standard here. The variant leaves them as they are in the year.",
+  "The industry is the three-digit SIC code of Compustat's historical SIC code (sich), and its sales are the sum over the firms of the file in the fiscal year, after the standard records are kept. A file that is a sample of firms gives a sample's industry sales.",
+  "The historical SIC code starts in 1987 and is missing for some firms after: the index is missing for them. Fill it from the header SIC code first if the sample needs those firms.",
+  "The industry's growth is from the firm's own last year: its industry's sales then over its industry's sales now.",
+]
+
+[[step]]
+name = "ind_sale"
+label = "The industry's sales: all firms of the same three-digit SIC code in the year"
+expr = "sale"
+within = "floor(sich / 10)"
+
+[[step]]
+name = "cf"
+label = "Cash flow over assets"
+expr = "(ib + dp) / (4 * at)"
+
+[[step]]
+name = "divpos"
+label = "One where the firm pays a dividend"
+expr = "coalesce(dvpsx_c > 0, 0)"
+
+[[step]]
+name = "tltd"
+label = "Long-term debt over assets"
+expr = "dltt / at"
+
+[[step]]
+name = "lnta"
+label = "The logarithm of assets"
+expr = "log(at)"
+
+[[step]]
+name = "isg"
+label = "The industry's sales growth"
+expr = "(ind_sale / lag(ind_sale) - 1) / 4"
+
+[[step]]
+name = "sg"
+label = "The firm's sales growth"
+expr = "(sale / lag(sale) - 1) / 4"
+
+[[variant]]
+id = "annual"
+name = "Annual flows as they are"
+formula = "-0.091 * cf - 0.062 * divpos + 0.021 * tltd - 0.044 * lnta + 0.102 * isg - 0.035 * sg"
+
+[[variant.step]]
+name = "ind_sale"
+label = "The industry's sales: all firms of the same three-digit SIC code in the year"
+expr = "sale"
+within = "floor(sich / 10)"
+
+[[variant.step]]
+name = "cf"
+label = "Cash flow over assets"
+expr = "(ib + dp) / at"
+
+[[variant.step]]
+name = "divpos"
+label = "One where the firm pays a dividend"
+expr = "coalesce(dvpsx_c > 0, 0)"
+
+[[variant.step]]
+name = "tltd"
+label = "Long-term debt over assets"
+expr = "dltt / at"
+
+[[variant.step]]
+name = "lnta"
+label = "The logarithm of assets"
+expr = "log(at)"
+
+[[variant.step]]
+name = "isg"
+label = "The industry's sales growth"
+expr = "ind_sale / lag(ind_sale) - 1"
+
+[[variant.step]]
+name = "sg"
+label = "The firm's sales growth"
+expr = "sale / lag(sale) - 1"
+
+[[source]]
+authors = "Whited and Wu"
+year = 2006
+title = "Financial Constraints Risk"
+journal = "Review of Financial Studies"
+doi = "10.1093/rfs/hhj012"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Placebos/WW.do"
+verdict = "formula"
+note = "The industry is CRSP's three-digit SIC code, and its sales are summed over the firms of that code's monthly panel, which are those matched to CRSP. That code's data first takes missing depreciation as zero."

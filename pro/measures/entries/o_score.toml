@@ -7,7 +7,7 @@ aliases = ["oscore", "ohlson", "ohlson_o"]
 formula = "-1.32 - 0.407 * size + 6.03 * tlta - 1.43 * wcta + 0.076 * clca - 1.72 * oeneg - 2.37 * nita - 1.83 * futl + 0.285 * intwo - 0.521 * chin"
 notes = [
   "Ohlson takes size as the logarithm of total assets over a price index. No price index is in the file, so assets are as reported here, which moves the score by an amount that changes with the price level: compare firms within a year, or deflate assets first.",
-  "Funds from operations are Compustat's item, which ends in the late 1980s, and operating cash flow after.",
+  "Funds from operations are Compustat's item where it is there, and operating cash flow where it is not, as in one of the codes read against. The item has no value in recent years.",
   "The two published codes read differ from each other and from this: see each. The weights are the same in both, but for the last, 0.521 in one and 0.52 in the other.",
   "Made for industrial firms: papers leave out financial firms and utilities.",
 ]

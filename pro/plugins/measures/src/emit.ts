@@ -97,7 +97,7 @@ interface Ctx {
 
 function context(table: Table, variant: Variant, to: Target): Ctx {
   const name = (c: string) => to.names[c] ?? c;
-  return { table, variant, name, entity: name(table.entity), time: name(table.time), latest: variant.lags && table.latest && to.latest ? name(table.latest.by) : null };
+  return { table, variant, name, entity: name(table.entity), time: name(table.time), latest: (variant.lags || variant.groups) && table.latest && to.latest ? name(table.latest.by) : null };
 }
 
 // Stata
@@ -115,12 +115,26 @@ function stata(c: Ctx): string[] {
       if (fn === "abs") return `abs(${s[0]})`;
       if (fn === "if") return `cond(missing(${s[0]}), ., cond(${s[0]}, ${s[1]}, ${s[2]}))`;
       if (fn === "only") return `cond(missing(${s[1]}) | ${show(a[1], 4)} == 0, ., ${s[0]})`;
+      if (fn === "floor") return `floor(${s[0]})`;
       return `cond(missing(${s[0]}, ${s[1]}), ., ${fn}(${s[0]}, ${s[1]}))`;
     },
     cmp: (op, l, r, show) => `cond(missing(${show(l)}, ${show(r)}), ., ${show(l, 2)} ${op} ${show(r, 2)})`,
   });
   const drop: string[] = [];
   if (c.latest) out.push(`* ${c.table.latest!.note}`, `bysort ${c.entity} ${c.time} (${c.latest}): keep if _n == _N`);
+  // The sums within a group, before the data is set as a panel: sorting by the group would undo that.
+  for (const s of c.variant.steps.filter((x) => x.within)) {
+    out.push(
+      `* The sum over the records of the same group and ${PERIOD[c.table.period]}; missing where the group is, or none has a value.`,
+      `gen double _group = ${show(s.within!)}`,
+      `gen double _of = ${show(s.tree)}`,
+      `bysort _group ${c.time}: egen double ${s.name} = total(_of)`,
+      `by _group ${c.time}: egen long _have = count(_of)`,
+      `replace ${s.name} = . if missing(_group) | _have == 0`,
+      `drop _group _of _have`,
+    );
+    if (s.label) out.push(`label variable ${s.name} "${s.label}"`);
+  }
   if (c.variant.lags) {
     let id = c.entity;
     let t = c.time;
@@ -136,7 +150,7 @@ function stata(c: Ctx): string[] {
     }
     out.push(`xtset ${id} ${t}`);
   }
-  for (const s of c.variant.steps) {
+  for (const s of c.variant.steps.filter((x) => !x.within)) {
     out.push(`gen double ${s.name} = ${show(s.tree)}`);
     if (s.label) out.push(`label variable ${s.name} "${s.label}"`);
   }
@@ -153,7 +167,11 @@ function sas(c: Ctx, frame: string): string[] {
   const out: string[] = [];
   if (c.latest)
     out.push(`/* ${c.table.latest!.note} */`, `proc sort data=${frame};`, `  by ${c.entity} ${c.time} ${c.latest};`, `run;`, `data ${frame};`, `  set ${frame};`, `  by ${c.entity} ${c.time};`, `  if last.${c.time};`, `run;`);
-  else if (c.variant.lags) out.push(`proc sort data=${frame};`, `  by ${c.entity} ${c.time};`, `run;`);
+  const sums = c.variant.steps.filter((x) => x.within);
+  // Where the sums within a group go: before the sort the looking back needs, which their join would undo.
+  const before = out.length;
+  if (c.variant.lags && (sums.length || !c.latest)) out.push(`proc sort data=${frame};`, `  by ${c.entity} ${c.time};`, `run;`);
+  const main = out.length;
   out.push(`data ${frame};`, `  set ${frame};`);
   const body: string[] = [];
   let made = 0;
@@ -176,6 +194,7 @@ function sas(c: Ctx, frame: string): string[] {
       }
       // A missing value is the smallest number to SAS, and min() and max() pass it by: each is made missing here.
       const s = a.map((x) => show(x));
+      if (fn === "floor") return `floor(${s[0]})`;
       if (fn === "if") body.push(`_i${k} = ${s[0]};`, `if missing(_i${k}) then _r${k} = .; else if _i${k} then _r${k} = ${s[1]}; else _r${k} = ${s[2]};`);
       else if (fn === "only") body.push(`_i${k} = ${s[1]};`, `if _i${k} then _r${k} = ${s[0]}; else _r${k} = .;`);
       else body.push(`_a${k} = ${s[0]};`, `_b${k} = ${s[1]};`, `if missing(_a${k}) or missing(_b${k}) then _r${k} = .; else _r${k} = ${fn}(_a${k}, _b${k});`);
@@ -195,9 +214,34 @@ function sas(c: Ctx, frame: string): string[] {
     body.push(`_month = intck('month', '01jan1960'd, ${c.time});`);
     t = "_month";
   }
+  // Each sum: the group and what is summed are made in a step of their own, summed by the group and period, and joined back.
+  const pre: string[] = [];
+  for (const s of sums) {
+    const start = body.length;
+    const [group, of] = [show(s.within!), show(s.tree)];
+    const made0 = body.splice(start);
+    pre.push(
+      `/* The sum over the records of the same group and ${PERIOD[c.table.period]}; missing where the group is, or none has a value. */`,
+      `data ${frame};`,
+      `  set ${frame};`,
+      ...made0.map((l) => `  ${l}`),
+      `  _group = ${group};`,
+      `  _of = ${of};`,
+      `run;`,
+      `proc sql;`,
+      `  create table _sums as select _group, ${c.time}, sum(_of) as ${s.name} from ${frame} where _group is not null group by _group, ${c.time};`,
+      `  create table _joined as select a.*, b.${s.name} from ${frame} as a left join _sums as b on a._group = b._group and a.${c.time} = b.${c.time};`,
+      `quit;`,
+      `data ${frame};`,
+      `  set _joined;`,
+      `  drop _:;`,
+      ...(s.label ? [`  label ${s.name} = "${s.label}";`] : []),
+      `run;`,
+    );
+  }
   const keyed = new Set<number>();
   const done = new Set<string>();
-  for (const s of c.variant.steps) {
+  for (const s of c.variant.steps.filter((x) => !x.within)) {
     // A column n periods earlier is, of the n rows before, the one of the same firm and that period:
     // the row n back only when no period between is missing. Each lag is taken on every row.
     for (const l of lagged(s)) {
@@ -227,8 +271,10 @@ function sas(c: Ctx, frame: string): string[] {
     } else body.push(`${s.name} = ${show(s.tree)};`);
     if (s.label) body.push(`label ${s.name} = "${s.label}";`);
   }
-  if (made || done.size || t !== c.time) body.push(`drop _:;`);
-  out.push(...body.map((l) => `  ${l}`), `run;`);
+  if (body.length && (made || done.size || t !== c.time)) body.push(`drop _:;`);
+  if (body.length) out.push(...body.map((l) => `  ${l}`), `run;`);
+  else out.splice(main);
+  out.splice(before, 0, ...pre);
   return out;
 }
 
@@ -250,6 +296,7 @@ function r(c: Ctx): string[] {
       if (fn === "abs") return `abs(${s[0]})`;
       if (fn === "if") return `if_else(${show(a[0], 4)} != 0, as.numeric(${s[1]}), as.numeric(${s[2]}))`;
       if (fn === "only") return `if_else(${show(a[1], 4)} != 0, as.numeric(${s[0]}), NA_real_)`;
+      if (fn === "floor") return `floor(${s[0]})`;
       return `p${fn}(${s[0]}, ${s[1]})`;
     },
     cmp: (op, l, r, show) => `as.numeric(${show(l, 2)} ${op} ${show(r, 2)})`,
@@ -258,9 +305,21 @@ function r(c: Ctx): string[] {
   if (c.variant.lags) {
     out.push(`# The value n ${PERIOD[c.table.period]}s earlier; missing when that ${PERIOD[c.table.period]} is not there.`, `prev <- function(x, t, n = 1) x[match(t - n, t)]`);
   }
-  const steps = c.variant.steps.map((s) => `${s.name} = ${show(s.tree)}`);
+  const steps = c.variant.steps.filter((x) => !x.within).map((s) => `${s.name} = ${show(s.tree)}`);
+  const sums = c.variant.steps.filter((x) => x.within);
   if (c.latest)
     out.push(`# ${c.table.latest!.note}`, `df <- df |>`, `  group_by(${rName(c.entity)}, ${rName(c.time)}) |>`, `  slice_max(${rName(c.latest)}, n = 1, with_ties = FALSE) |>`, `  ungroup()`);
+  for (const s of sums)
+    out.push(
+      `# The sum over the records of the same group and ${PERIOD[c.table.period]}; missing where the group is, or none has a value.`,
+      `df <- df |>`,
+      `  group_by(.group = ${show(s.within!)}, ${rName(c.time)}) |>`,
+      `  mutate(${s.name} = if (all(is.na(${show(s.tree)}))) NA_real_ else sum(${show(s.tree)}, na.rm = TRUE)) |>`,
+      `  ungroup() |>`,
+      `  mutate(${s.name} = if_else(is.na(.group), NA_real_, ${s.name})) |>`,
+      `  select(-.group)`,
+    );
+  if (!steps.length) return out;
   out.push(`df <- df |>`);
   if (month) out.push(`  mutate(.month = as.integer(format(${rName(c.time)}, "%Y")) * 12L + as.integer(format(${rName(c.time)}, "%m"))) |>`);
   if (c.variant.lags) out.push(`  group_by(${rName(c.entity)}) |>`);
@@ -286,6 +345,7 @@ function python(c: Ctx): string[] {
       // A missing condition chooses neither: the result is missing there.
       if (fn === "if") return `pd.Series(np.where(${show(a[0], 4)} != 0, ${show(a[1])}, ${show(a[2])}), index=df.index).where(${show(a[0], 4)}.notna())`;
       if (fn === "only") return `(${show(a[0])} + 0 * ${show(a[1], 2)}).where(${show(a[1], 4)}.fillna(0) != 0)`;
+      if (fn === "floor") return `np.floor(${show(a[0])})`;
       return `np.${fn === "min" ? "minimum" : "maximum"}(${show(a[0])}, ${show(a[1])})`;
     },
     // The difference is missing where a side is, and it is the difference that is compared with zero.
@@ -305,7 +365,13 @@ function python(c: Ctx): string[] {
       ``,
     );
   }
-  for (const s of c.variant.steps) out.push(`df[${q(s.name)}] = ${show(s.tree)}`);
+  for (const s of c.variant.steps)
+    if (s.within)
+      out.push(
+        `# The sum over the records of the same group and ${PERIOD[c.table.period]}; missing where the group is, or none has a value.`,
+        `df[${q(s.name)}] = (${show(s.tree)}).groupby([${show(s.within)}, df[${q(c.time)}]]).transform("sum", min_count=1)`,
+      );
+    else out.push(`df[${q(s.name)}] = ${show(s.tree)}`);
   return out;
 }
 
@@ -330,6 +396,7 @@ function sql(c: Ctx, from: string, where: string | null): string[] {
       if (fn === "abs") return `abs(${s[0]})`;
       if (fn === "if") return `(case when ${show(a[0], 4)} <> 0 then ${s[1]} when ${show(a[0], 4)} = 0 then ${s[2]} end)`;
       if (fn === "only") return `(case when ${show(a[1], 4)} <> 0 then ${s[0]} end)`;
+      if (fn === "floor") return `floor(${s[0]})`;
       // least() and greatest() pass a missing value by.
       return `(case when ${show(a[0], 4)} is not null and ${show(a[1], 4)} is not null then ${fn === "min" ? "least" : "greatest"}(${s[0]}, ${s[1]}) end)`;
     },
@@ -350,7 +417,9 @@ function sql(c: Ctx, from: string, where: string | null): string[] {
   let last: string[] = [];
   steps.forEach((s, i) => {
     windows = new Set();
-    const lines = [`select *, ${show(s.tree)} as ${id(s.name)}`, `from ${source}`];
+    // A sum within a group: over the rows of the same group and period, where the group is known.
+    const value = s.within ? `case when ${show(s.within)} is not null then sum(${show(s.tree)}) over (partition by ${show(s.within)}, ${id(c.time)}) end` : show(s.tree);
+    const lines = [`select *, ${value} as ${id(s.name)}`, `from ${source}`];
     if (where) lines.push(`where ${where}`);
     where = null;
     const named = [...windows].sort((a, b) => a - b).map((n) => `back${n} as (partition by ${id(c.entity)} order by ${t} range between ${n} preceding and ${n} preceding)`);
@@ -386,7 +455,7 @@ const folder = (path: string) => path.split("/").slice(0, -1).join("/");
  * are read as dates and its `texts` (a firm's code with leading zeros) as
  * text, in the languages that would guess otherwise.
  */
-function load(lang: Lang, path: string, frame: string, dates: string[], texts: string[]): { lines: string[]; from: string } {
+function load(lang: Lang, path: string, frame: string, dates: string[], texts: string[], numbers: string[] = []): { lines: string[]; from: string } {
   const e = ext(path);
   const note = (how: string) => [COMMENT[lang](how)];
   const q = (n: string) => JSON.stringify(n);
@@ -432,8 +501,12 @@ function load(lang: Lang, path: string, frame: string, dates: string[], texts: s
       if (e === "parquet") return { lines: [`df = pd.read_parquet("${path}")`], from: "df" };
       if (e === "feather" || e === "arrow") return { lines: [`df = pd.read_feather("${path}")`], from: "df" };
       return { lines: [`# Load ${path} into df first.`], from: "df" };
-    case "sql":
-      return { lines: [], from: `'${path.replace(/'/g, "''")}'` };
+    case "sql": {
+      const file = `'${path.replace(/'/g, "''")}'`;
+      // A CSV column with no value in any row is taken for text, which a number cannot then stand in for: the numbers are said to be numbers.
+      if (ext(path) === "csv" && numbers.length) return { lines: [], from: `read_csv(${file}, types={${numbers.map((n) => `'${n.replace(/'/g, "''")}': 'DOUBLE'`).join(", ")}})` };
+      return { lines: [], from: file };
+    }
   }
 }
 
@@ -449,11 +522,15 @@ export function write(entry: Entry, variant: Variant, table: Table, lang: Lang, 
   const used = (fields: string[]) => fields.filter((f) => variant.fields.includes(f)).map((f) => to.names[f] ?? f);
   const dates = [...(table.period === "month" ? [c.time] : []), ...(c.latest ? [c.latest] : []), ...used(table.dates)];
   const texts = [...(table.entityText && to.names[table.entity] ? [c.entity] : []), ...used(table.texts)];
-  const loaded = to.path ? load(lang, to.path, table.frame, dates, texts) : { lines: [], from: lang === "sql" || lang === "sas" ? table.frame : "df" };
+  // The fields that are numbers, as the file names them: all but its dates, its codes and the firm's code.
+  const other = new Set([...table.dates, ...table.texts, ...(table.entityText ? [table.entity] : []), ...(table.period === "month" ? [table.time] : []), ...(table.latest ? [table.latest.by] : [])]);
+  const numbers = variant.fields.filter((f) => table.fields[f] && !other.has(f) && to.names[f]).map((f) => to.names[f]);
+  const loaded = to.path ? load(lang, to.path, table.frame, dates, texts, numbers) : { lines: [], from: lang === "sql" || lang === "sas" ? table.frame : "df" };
   const keep = to.filter && table.filter ? named(table.filter.code[lang], to.names) : null;
   const why = keep && table.filter!.note ? say(table.filter!.note) : null;
-  const logs = variant.steps.some((s) => has(s.tree, "log") || has(s.tree, "choice"));
-  const frames = variant.steps.some((s) => has(s.tree, "choice"));
+  const parts = variant.steps.flatMap((s) => (s.within ? [s.tree, s.within] : [s.tree]));
+  const logs = parts.some((n) => has(n, "log") || has(n, "choice"));
+  const frames = parts.some((n) => has(n, "choice"));
   // A recipe's own code, with the file's names for its columns.
   const recipe = (extra: Record<string, string> = {}) => named(entry.code[lang] ?? "", { ...to.names, ...extra }).split("\n");
 
