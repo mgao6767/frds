@@ -725,6 +725,9 @@ def run(app, demo, shared):
     c("and its columns when clicked", app.wait("/gvkey/.test(document.querySelector('.margin-card')?.innerText || '') && /fyear/.test(document.querySelector('.margin-card').innerText)", 5))
     app.js("window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
     c("which Escape closes", app.wait("!document.querySelector('.margin-card')", 5))
+    # The dataset the script saves is not there: the column it sets is not yet made, not guessed.
+    c("a column whose dataset is not made yet says so", app.wait(
+        "[...document.querySelectorAll('.tab-body:not([hidden]) .margin-chip.column')].some(c => /leverage/.test(c.innerText) && /not made yet/.test(c.innerText))", 10))
 
     # Word, laid out in pages, with nothing fetched and links going nowhere.
     tree_click(app, "draft.docx", double=True)

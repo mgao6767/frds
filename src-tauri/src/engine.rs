@@ -326,6 +326,18 @@ fn forget(conn: &Connection, o: Opened) {
     }
 }
 
+/// How far a glance at a file's statistics goes (`Engine::glance_stats`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Glance {
+    /// Only statistics kept from before.
+    Kept,
+    /// Worked out now if the file is under the large-file size.
+    Small,
+    /// Worked out now, whatever its size.
+    Any,
+}
+
 /// The error when rows asked for directly cannot be found that way.
 pub const NOT_DIRECT: &str = "frds: not directly";
 
@@ -480,14 +492,23 @@ impl Engine {
     }
 
     /// Statistics of a file's columns for a glance (the margin of a script): those kept from
-    /// before, else, with `work_out`, worked out now and kept, the file let go again if it was
+    /// before, else, as `work_out` says, worked out now and kept, the file let go again if it was
     /// not open, so a glance leaves nothing in memory.
-    pub fn glance_stats(&self, path: &Path, work_out: bool) -> Result<Option<Vec<ColumnStats>>> {
+    pub fn glance_stats(&self, path: &Path, work_out: Glance) -> Result<Option<Vec<ColumnStats>>> {
         if let crate::stats::Known::Ready(s) = self.stats_jobs.get(path) {
             return Ok(Some(s));
         }
-        if !work_out {
-            return Ok(None);
+        match work_out {
+            Glance::Kept => return Ok(None),
+            // A large file is read in full only when asked.
+            Glance::Small => {
+                let size = std::fs::metadata(path)?.len();
+                let format = Format::from_path(path).or_else(|| crate::rows::loadable(path));
+                if format.is_none_or(|f| self.is_large(f, size) || size >= self.large_bytes.load(Ordering::Relaxed)) {
+                    return Ok(None);
+                }
+            }
+            Glance::Any => {}
         }
         let was_open = self.is_open(path);
         self.open(path)?;
@@ -2022,12 +2043,16 @@ mod tests {
         let e = engine();
         let path = dir.path().join("funda.dta");
         std::fs::copy(crate::meta::tests::fixture("funda_v118.dta"), &path).unwrap();
-        assert!(e.glance_stats(&path, false).unwrap().is_none(), "nothing worked out unasked");
+        assert!(e.glance_stats(&path, Glance::Kept).unwrap().is_none(), "nothing worked out unasked");
         assert!(!e.is_open(&path));
-        let s = e.glance_stats(&path, true).unwrap().expect("worked out when asked");
+        // A large file, only when asked whatever its size.
+        e.set_large_bytes(1);
+        assert!(e.glance_stats(&path, Glance::Small).unwrap().is_none(), "a large file waits to be asked");
+        e.set_large_bytes(1 << 30);
+        let s = e.glance_stats(&path, Glance::Small).unwrap().expect("a small one at once");
         assert!(s.iter().any(|c| c.name == "at"));
         assert!(!e.is_open(&path), "let go again");
-        assert_eq!(e.glance_stats(&path, false).unwrap(), Some(s), "and kept");
+        assert_eq!(e.glance_stats(&path, Glance::Kept).unwrap(), Some(s), "and kept");
     }
 
     #[test]

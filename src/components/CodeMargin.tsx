@@ -1,6 +1,7 @@
 // Data in the margin of a script: beside a line that reads or writes a dataset, its shape;
-// beside a line that sets a column, that column as the script saves it. What the index holds
-// shows at once; a column's statistics are those kept from before, or worked out when asked.
+// beside a line that sets a column, that column as the script saves it. The datasets the script
+// saves are read to find which has the column; its statistics are those kept from before, worked
+// out at once for a file under the large-file size, or for a larger one when asked.
 
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -11,7 +12,13 @@ import { useProject } from "../shell/project";
 /** Datasets whose headers a script's margin reads at most. */
 const MOST_DATASETS = 40;
 
-type Item = { kind: "dataset"; use: FileUse } | { kind: "column"; name: string; line: number; dataset: string | null };
+type Item =
+  | { kind: "dataset"; use: FileUse }
+  /** `candidates`: the datasets the script saves, those after the line first (nearest first), then those before. */
+  | { kind: "column"; name: string; line: number; candidates: string[] };
+
+/** Where a column was found among the datasets a script saves. */
+type Found = { state: "checking" } | { state: "found"; dataset: string } | { state: "none"; checked: string[] } | { state: "unmade" };
 
 const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 const num = (v: string | null | undefined) => (v == null || v === "" || isNaN(Number(v)) ? null : Number(v));
@@ -30,13 +37,29 @@ function items(links: ScriptLinks): Map<number, Item> {
   for (const u of [...links.reads, ...links.writes]) {
     if (u.dataset && u.exists && u.path) out.set(u.line, { kind: "dataset", use: u });
   }
+  // Datasets the script saves that are not there: it has not been run.
+  const unmade = links.writes.some((u) => u.dataset && !u.exists);
   for (const d of links.defines) {
     if ((d.kind !== "column" && d.kind !== "change") || out.has(d.line)) continue;
-    // The dataset the script saves the column in: the next one it writes, else the last.
-    const into = writes.find((w) => w.line > d.line) ?? writes[writes.length - 1];
-    out.set(d.line, { kind: "column", name: d.name, line: d.line, dataset: into?.path ?? null });
+    if (!writes.length && !unmade) continue;
+    const after = writes.filter((w) => w.line > d.line).map((w) => w.path!);
+    const before = writes.filter((w) => w.line <= d.line).map((w) => w.path!).reverse();
+    out.set(d.line, { kind: "column", name: d.name, line: d.line, candidates: [...new Set([...after, ...before])] });
   }
   return out;
+}
+
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** The dataset a column is saved in: the first candidate whose columns, read from the file, have it. */
+function find(item: Extract<Item, { kind: "column" }>, metas: Map<string, DataMeta | null>): Found {
+  if (!item.candidates.length) return { state: "unmade" };
+  for (const p of item.candidates) {
+    const m = metas.get(p);
+    if (m === undefined) return { state: "checking" };
+    if (m?.variables.some((v) => same(v.name, item.name))) return { state: "found", dataset: p };
+  }
+  return { state: "none", checked: item.candidates };
 }
 
 /** The margin of a script, by line. */
@@ -45,51 +68,82 @@ export function useMargin(links: ScriptLinks | null): Map<number, ReactNode> {
   const byLine = useMemo(() => (links ? items(links) : new Map<number, Item>()), [links]);
   const [metas, setMetas] = useState<Map<string, DataMeta | null>>(new Map());
   const [stats, setStats] = useState<Map<string, ColumnStats[] | null>>(new Map());
+  const [working, setWorking] = useState<Set<string>>(new Set());
 
-  // Headers of the datasets named, and statistics kept of those columns are saved in.
+  // The columns of every dataset the script reads or saves, read from the files.
   useEffect(() => {
     let live = true;
-    const paths = [...new Set([...byLine.values()].flatMap((i) => (i.kind === "dataset" ? [i.use.path!] : i.dataset ? [i.dataset] : [])))].slice(0, MOST_DATASETS);
-    const withColumns = new Set([...byLine.values()].flatMap((i) => (i.kind === "column" && i.dataset ? [i.dataset] : [])));
+    const paths = [...new Set([...byLine.values()].flatMap((i) => (i.kind === "dataset" ? [i.use.path!] : i.candidates)))].slice(0, MOST_DATASETS);
     for (const p of paths) {
       datasetMeta(p)
         .then((m) => live && setMetas((x) => new Map(x).set(p, m)))
         .catch(() => live && setMetas((x) => new Map(x).set(p, null)));
-      if (withColumns.has(p)) {
-        glanceStats(p, false)
-          .then((s) => live && s && setStats((x) => new Map(x).set(p, s)))
-          .catch(() => {});
-      }
     }
     return () => {
       live = false;
     };
   }, [byLine, indexVersion]);
 
+  const found = useMemo(() => {
+    const out = new Map<number, Found>();
+    byLine.forEach((item, line) => item.kind === "column" && out.set(line, find(item, metas)));
+    return out;
+  }, [byLine, metas]);
+
+  // The statistics of the datasets columns are found in: kept ones, or worked out now for a file
+  // under the large-file size, one at a time; a larger one waits to be asked.
+  // A path holds no "|": the datasets as one string, so the work starts again only when they change.
+  const holding = useMemo(() => [...new Set([...found.values()].flatMap((f) => (f.state === "found" ? [f.dataset] : [])))].join("|"), [found]);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      for (const p of holding ? holding.split("|") : []) {
+        if (!live) return;
+        setWorking((w) => new Set(w).add(p));
+        try {
+          const s = await glanceStats(p, "small");
+          if (live && s) setStats((x) => new Map(x).set(p, s));
+        } catch {
+          // Only in the cloud, or unreadable: left to be asked for.
+        } finally {
+          if (live) {
+            setWorking((w) => {
+              const n = new Set(w);
+              n.delete(p);
+              return n;
+            });
+          }
+        }
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [holding, indexVersion]);
+
   return useMemo(() => {
     const out = new Map<number, ReactNode>();
     byLine.forEach((item, line) => {
       if (item.kind === "dataset") {
         out.set(line, <DatasetChip use={item.use} meta={metas.get(item.use.path!)} />);
-      } else {
-        const meta = item.dataset ? metas.get(item.dataset) : undefined;
-        const has = meta?.variables.some((v) => v.name.toLowerCase() === item.name.toLowerCase());
-        // A column the dataset does not have (a temporary one, or dropped later) is left out.
-        if (item.dataset && meta && !has) return;
-        out.set(
-          line,
-          <ColumnChip
-            name={item.name}
-            dataset={item.dataset}
-            meta={meta ?? null}
-            stats={item.dataset ? stats.get(item.dataset) ?? null : null}
-            onStats={(s) => item.dataset && setStats((x) => new Map(x).set(item.dataset!, s))}
-          />,
-        );
+        return;
       }
+      const f = found.get(line)!;
+      const dataset = f.state === "found" ? f.dataset : null;
+      out.set(
+        line,
+        <ColumnChip
+          name={item.name}
+          found={f}
+          meta={dataset ? metas.get(dataset) ?? null : null}
+          stats={dataset ? stats.get(dataset) ?? null : null}
+          working={!!dataset && working.has(dataset)}
+          onStats={(s) => dataset && setStats((x) => new Map(x).set(dataset, s))}
+        />,
+      );
     });
     return out;
-  }, [byLine, metas, stats]);
+  }, [byLine, metas, stats, found, working]);
 }
 
 /** A chip that opens a card when clicked, closed by clicking elsewhere or Escape. */
@@ -202,29 +256,34 @@ function Spread({ s }: { s: ColumnStats }) {
 
 function ColumnChip({
   name,
-  dataset,
+  found,
   meta,
   stats,
+  working: auto,
   onStats,
 }: {
   name: string;
-  dataset: string | null;
+  found: Found;
   meta: DataMeta | null;
   stats: ColumnStats[] | null;
+  /** Statistics being worked out by themselves (a small file). */
+  working: boolean;
   onStats: (s: ColumnStats[]) => void;
 }) {
-  const [working, setWorking] = useState(false);
+  const dataset = found.state === "found" ? found.dataset : null;
+  const [asked, setAsked] = useState(false);
+  const working = asked || auto;
   const [error, setError] = useState<string | null>(null);
   const v = meta?.variables.find((x) => x.name.toLowerCase() === name.toLowerCase());
   const s = stats?.find((x) => x.name.toLowerCase() === name.toLowerCase());
   const workOut = () => {
     if (!dataset) return;
-    setWorking(true);
+    setAsked(true);
     setError(null);
-    glanceStats(dataset, true)
+    glanceStats(dataset, "any")
       .then((r) => r && onStats(r))
       .catch((e) => setError(errorMessage(e)))
-      .finally(() => setWorking(false));
+      .finally(() => setAsked(false));
   };
   const label = s ? (
     <>
@@ -236,14 +295,20 @@ function ColumnChip({
   ) : (
     <>
       <code>{name}</code>
-      {dataset && <span className="muted">→ {fileName(dataset)}</span>}
+      {found.state === "checking" ? (
+        <span className="muted">…</span>
+      ) : dataset ? (
+        <span className="muted">{working ? t("files.margin.working") : `→ ${fileName(dataset)}`}</span>
+      ) : (
+        <span className="muted">{found.state === "unmade" ? t("files.margin.unmade") : t("files.margin.notSaved")}</span>
+      )}
     </>
   );
   return (
     <Chip
-      className="column"
+      className={`column${found.state === "none" ? " not-saved" : ""}`}
       label={label}
-      title={dataset ? t("files.margin.columnTitle", name, fileName(dataset)) : name}
+      title={dataset ? t("files.margin.columnTitle", name, fileName(dataset)) : found.state === "none" ? t("files.margin.notSavedTitle", name) : found.state === "unmade" ? t("files.margin.unmadeLong") : name}
       card={() => (
         <>
           <span className="margin-card-head">
@@ -278,13 +343,19 @@ function ColumnChip({
             </span>
           ) : dataset ? (
             <span className="margin-actions">
-              <span className="muted">{t("files.margin.notWorkedOut")}</span>
-              <button className="link" disabled={working} onClick={workOut}>
-                {working ? t("files.margin.working") : t("files.margin.workOut")}
-              </button>
+              <span className="muted">{working ? t("files.margin.working") : t("files.margin.notWorkedOut")}</span>
+              {!working && (
+                <button className="link" onClick={workOut}>
+                  {t("files.margin.workOut")}
+                </button>
+              )}
             </span>
+          ) : found.state === "unmade" ? (
+            <span className="muted">{t("files.margin.unmadeLong")}</span>
+          ) : found.state === "none" ? (
+            <span className="muted">{t("files.margin.notIn", found.checked.map(fileName).join(", "))}</span>
           ) : (
-            <span className="muted">{t("files.margin.noDataset")}</span>
+            <span className="muted">{t("files.margin.checking")}</span>
           )}
           {error && <span className="error">{error}</span>}
         </>
