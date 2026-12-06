@@ -59,7 +59,7 @@ const out = resolve(args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "
 // which is what frds asks to tell of a newer version. It is set here by hand
 // once the release is public, and is not package.json's version: main moves
 // on to the next version long before that one is out.
-const RELEASED_VERSION = null;
+const RELEASED_VERSION = "3.0.0";
 const RELEASED = RELEASED_VERSION !== null;
 // The version the pages name: the latest release, or before the first, the one being made.
 const VERSION = RELEASED_VERSION ?? JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
