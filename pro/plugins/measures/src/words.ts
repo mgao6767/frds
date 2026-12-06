@@ -43,6 +43,7 @@ export interface Words {
   notKnownHow: string;
   canMake(n: number): string;
   noneReady: string;
+  noneForTable: string;
   needsMore(n: number): string;
   statusReady: string;
   statusPartial: string;
@@ -96,6 +97,7 @@ const en: Words = {
   notKnownHow: "Measures are offered for files from Compustat Fundamentals Annual and the CRSP Monthly Stock File. The Measures page on the toolbar has the whole book.",
   canMake: (n) => (n === 1 ? "This file can make 1 measure" : `This file can make ${n} measures`),
   noneReady: "This file has not all the columns of any measure.",
+  noneForTable: "The book has no measures built from this table yet. They are offered for Compustat Fundamentals Annual and the CRSP Monthly Stock File.",
   needsMore: (n) => (n === 1 ? "1 more needs columns the file lacks" : `${n} more need columns the file lacks`),
   statusReady: "This project's data can make it",
   statusPartial: "This project's data lacks some of its fields",
@@ -144,6 +146,7 @@ const zh: Words = {
   notKnownHow: "指标适用于 Compustat Fundamentals Annual 与 CRSP Monthly Stock File 的文件。工具栏上的“指标”页面有完整手册。",
   canMake: (n) => `此文件可构建 ${n} 个指标`,
   noneReady: "此文件不具备任何指标所需的全部列。",
+  noneForTable: "手册中尚无由此表构建的指标。目前适用于 Compustat Fundamentals Annual 与 CRSP Monthly Stock File。",
   needsMore: (n) => `另有 ${n} 个指标缺少所需的列`,
   statusReady: "本项目数据可构建",
   statusPartial: "本项目数据缺少部分字段",

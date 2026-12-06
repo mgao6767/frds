@@ -33,8 +33,13 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
       ...data.identities.map((i) =>
         h("div", { class: "ms-id" }, h("strong", null, i.name), i.table_name ? h("span", null, `· ${i.table_name}`) : null, h("span", { class: "ms-muted" }, `(${w.by} ${i.evidence.join("; ")})`)),
       ),
-      h("h3", null, can.length ? w.canMake(can.length) : w.noneReady),
     ];
+    // A file frds knows, of a table no entry is built from, lacks no columns: there is nothing yet to make.
+    if (!fits.length) {
+      root.replaceChildren(...parts, h("p", { class: "ms-muted ms-none" }, w.noneForTable));
+      return;
+    }
+    parts.push(h("h3", null, can.length ? w.canMake(can.length) : w.noneReady));
     const row = (e: Entry) => [
       h(
         "button",

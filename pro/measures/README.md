@@ -120,6 +120,13 @@ What the record means: the languages give the same values on real data. It
 does not mean the values match a published table. That check is still to do
 for each entry.
 
+Not covered by either harness:
+
+- Stata, including its lines that load a CSV or a SAS file.
+- A record with no period (a missing fiscal year).
+- SAS reading a Stata file in a recent format: the harness writes an old one
+  (version 114), which SAS reads.
+
 ## What an entry must not have
 
 - A citation or a DOI not checked against a source.

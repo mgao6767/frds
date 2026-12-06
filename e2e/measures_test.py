@@ -41,6 +41,9 @@ def make_project(root):
         for stock in (10001, 10002):
             for m in range(24):
                 f.write(f"{stock},{2019 + m // 12}-{m % 12 + 1:02d}-28,{0.01 * (m % 5 - 2):.2f},{-20.5 if m == 3 else 20 + m},{1000 + stock % 10}\n")
+    # Analysts' forecasts: a file frds knows, of a table the book has no measures of.
+    with open(os.path.join(root, "raw", "ibes_statsum.csv"), "w", encoding="utf-8") as f:
+        f.write("ticker,fpedats,statpers,meanest\nAAA,2020-12-31,2020-06-18,1.25\nBBB,2020-12-31,2020-06-18,0.40\n")
     with open(os.path.join(root, "out", "table1.csv"), "w", encoding="utf-8") as f:
         f.write("term,coef,se\nleverage,0.12,0.03\n")
 
@@ -85,7 +88,7 @@ def main(exe, scratch):
         # What the app tells the plugin: the datasets that come from a known database.
         known = invoke(app, "pro_measures_datasets") or []
         by = {d["name"]: d for d in known}
-        c("the project's Compustat and CRSP files are recognised, and the table of results is not", set(by) == {"funda.csv", "crsp_msf.csv"})
+        c("the project's Compustat and CRSP files are recognised, and the table of results is not", set(by) == {"funda.csv", "crsp_msf.csv", "ibes_statsum.csv"})
         c("each with its columns as the file names them", "RET" in by.get("crsp_msf.csv", {}).get("columns", []) and "dltt" in by.get("funda.csv", {}).get("columns", []))
 
         # The page, from the toolbar.
@@ -165,6 +168,10 @@ def main(exe, scratch):
         c("a measure opens where it is, with its code for this file", app.wait(f"/funda\\.csv/.test({PANEL}.querySelector('.ms-open .ms-code pre')?.innerText || '')", 10))
         if shots:
             app.screenshot(os.path.join(shots, "measures-dataset.png"))
+        tree_click(app, "ibes_statsum.csv")
+        app.wait(f"!!{tab}", 20)
+        app.js(f"{tab}.click()")
+        c("a file of a table the book has no measures of is told so, not that it lacks columns", app.wait(f"/I\\/B\\/E\\/S/.test({PANEL}?.innerText || '') && /no measures built from this table yet/.test({PANEL}.innerText)", 15))
         expand(app, "out")
         app.wait("[...document.querySelectorAll('.tree-row')].some(r => r.innerText.includes('table1.csv'))", 10)
         tree_click(app, "table1.csv")
