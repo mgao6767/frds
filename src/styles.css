@@ -890,19 +890,46 @@ code.var-name {
 }
 
 .react-flow__node.lineage-node {
-  font-family: ui-monospace, "SF Mono", Consolas, monospace;
-  font-size: 11px;
-  width: 210px;
-  padding: 6px 8px;
+  font-size: 12px;
+  width: auto;
+  min-width: 150px;
+  /* COLUMN in LineageView.tsx leaves room for this and the edges. */
+  max-width: 300px;
+  padding: 5px 9px 5px 8px;
   border-radius: 6px;
   background: var(--bg);
   color: var(--fg);
   border: 1px solid var(--border);
   border-left-width: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   text-align: left;
+}
+
+/* A node: the file's icon and name, then its folder. */
+.lineage-node .node-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.lineage-node .node-head .file-icon { flex: none; width: 14px; height: 14px; }
+.lineage-node .node-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.lineage-node .node-dir {
+  margin-top: 1px;
+  padding-left: 19px;
+  font-size: 10.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lineage-node.is-upstream {
+  background: color-mix(in srgb, var(--badge-data) 12%, var(--bg));
 }
 
 .lineage-node.kind-dataset {
@@ -1681,3 +1708,65 @@ button.primary.small {
 
 /* A bulk folder's note (FolderView). */
 .bulk-banner { display: flex; gap: 12px; align-items: baseline; padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--bg-alt); font-size: 12px; }
+
+
+/* The file in focus stands out. */
+.react-flow__node.lineage-node.is-selected {
+  box-shadow: 0 0 0 2px var(--accent), 0 2px 10px color-mix(in srgb, var(--accent) 35%, transparent);
+  z-index: 10 !important;
+}
+
+/* The legend: what colours, lines and marks mean. */
+.legend-toggle {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 6;
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+  cursor: pointer;
+}
+.lineage-legend {
+  position: absolute;
+  top: 40px;
+  right: 10px;
+  z-index: 6;
+  width: min(340px, calc(100% - 20px));
+  max-height: calc(100% - 60px);
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+  font-size: 12px;
+}
+.lineage-legend-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.lineage-legend ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.lineage-legend li { display: flex; align-items: center; gap: 10px; }
+.lineage-legend p { margin: 8px 0 0; font-size: 11px; }
+.legend-swatch { flex: none; width: 36px; display: flex; justify-content: center; }
+.legend-node.lineage-node {
+  display: inline-block;
+  width: 30px;
+  height: 14px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  background: var(--bg);
+}
+.legend-node.kind-dataset { border-left-color: var(--badge-data); }
+.legend-node.kind-script { border-left-color: var(--badge-code); }
+.legend-node.kind-file { border-left-color: var(--badge-text); }
+.legend-node.kind-missing { border-style: dashed; border-left-color: var(--error); }
+.legend-node.is-selected { box-shadow: 0 0 0 2px var(--accent); }
+.legend-node.is-upstream { background: color-mix(in srgb, var(--badge-data) 12%, var(--bg)); }
+.legend-node.is-downstream { background: var(--bg-selected); }
+.legend-edge { stroke: var(--muted); stroke-width: 1.5; }
+.legend-edge.uncertain { stroke-dasharray: 5 4; }
+.legend-mark { color: var(--warning, #c47f00); }
+.legend-mark.git { font-size: 10px; font-weight: 700; color: var(--accent); border: 1px solid currentColor; border-radius: 3px; padding: 0 3px; }

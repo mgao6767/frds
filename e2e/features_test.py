@@ -441,6 +441,23 @@ def run(app, demo, shared):
     choose(app, "Show in lineage")
     c("Show in lineage selects the file", app.wait("!!document.querySelector('.react-flow__node.is-selected, .react-flow__node .is-selected')", 20))
     lin = ".tab-body:not([hidden]) "
+    # The file in focus is in the middle of the drawing, its name whole and readable.
+    sel = f"document.querySelector('{lin}.react-flow__node.is-selected')"
+    graph_box = f"document.querySelector('{lin}.lineage-graph').getBoundingClientRect()"
+    c("the file in focus is centred", app.wait(
+        f"(() => {{ const n = {sel}?.getBoundingClientRect(), g = {graph_box}; return n && Math.abs((n.x + n.width / 2) - (g.x + g.width / 2)) < 40 && Math.abs((n.y + n.height / 2) - (g.y + g.height / 2)) < 40; }})()", 10))
+    c("with its whole name, at a readable size", app.js(
+        f"(() => {{ const t = {sel}.querySelector('.node-name'); return t.innerText === '02_merge.py' && t.scrollWidth <= t.clientWidth && t.getBoundingClientRect().height >= 11; }})()"))
+    c("and its folder under it", app.js(f"({sel}.querySelector('.node-dir')?.innerText || '').endsWith('code')"))
+    # The legend says what colours and lines mean.
+    app.js(f"document.querySelector('{lin}.legend-toggle').click()")
+    c("the legend lists what the colours and lines mean", app.wait(
+        f"(t => /Dataset/.test(t) && /A guess/.test(t) && /May be out of date/.test(t))(document.querySelector('{lin}.lineage-legend')?.innerText || '')", 5))
+    app.js(f"document.querySelector('{lin}.legend-toggle').click()")
+    # A node has a menu: focus on it, and what the file's own menu offers.
+    items = context(app, f"[...document.querySelectorAll('{lin}.react-flow__node')].find(n => n.querySelector('.node-name')?.innerText === 'crsp.parquet')")
+    c("a node's menu offers to focus on it and the file's own menu", "Focus here" in items and "Copy path" in items and "Query this file" in items)
+    app.key(".context-menu", "Escape")
     drawn = lambda: app.js(f"[...document.querySelectorAll('{lin}.react-flow__node .node-name')].map(n => n.innerText)") or []
     c("and draws only what leads to it and follows from it", app.wait(
         f"[...document.querySelectorAll('{lin}.react-flow__node .node-name')].some(n => n.innerText.endsWith('crsp.parquet'))", 20)

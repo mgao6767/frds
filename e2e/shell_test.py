@@ -190,6 +190,11 @@ def run(app, demo, shared):
     app.wait("[...document.querySelectorAll('.tree-name')].some(n => n.innerText === 'main.pdf')")
     tree_click(app, "main.pdf", double=True)
     c("pdf pages render", app.wait("!!document.querySelector('.tab-body:not([hidden]) .page canvas, .tab-body:not([hidden]) .canvasWrapper canvas')", 30))
+    # The text layer (selection, find, links) lies exactly over the drawn page.
+    c("and the text over a page lies exactly on it", app.wait(
+        "(p => { if (!p?.querySelector('.textLayer span')) return false; const a = p.querySelector('canvas').getBoundingClientRect(), b = p.querySelector('.textLayer').getBoundingClientRect();"
+        " return Math.abs(a.width - b.width) < 1 && Math.abs(a.height - b.height) < 1 && Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1; })"
+        "(document.querySelector('.tab-body:not([hidden]) .pdfViewer .page'))", 30))
     tree_click(app, "main.tex", double=True)
     c("latex is highlighted", app.wait("document.querySelectorAll('.tab-body:not([hidden]) .tok-keyword').length > 3", 20))
 

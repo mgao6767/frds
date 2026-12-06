@@ -53,6 +53,9 @@ const STYLE = `
 .frds-pdf-bar .find { width: 160px; margin-left: auto; }
 .frds-pdf-bar .muted { opacity: 0.7; }
 .frds-pdf-scroll { position: absolute; inset: 0; overflow: auto; }
+/* pdf.js sizes a page's text and link layers for its own box model, the border outside the page;
+   the app's border-box would shrink the drawn page inside its border and leave them out of place. */
+.frds-pdf .pdfViewer .page { box-sizing: content-box; }
 .frds-pdf-holder { position: relative; flex: 1; }
 .frds-pdf.dark .page canvas { filter: invert(0.9) hue-rotate(180deg); }
 `;

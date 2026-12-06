@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { GitBadge } from "./FileTree";
 import { gitKey, useGitStatus } from "../shell/git";
-import { Background, Controls, Edge, FitViewOptions, MarkerType, Node, ReactFlow, useNodesInitialized, useReactFlow } from "@xyflow/react";
+import { Background, ControlButton, Controls, Edge, FitViewOptions, MarkerType, Node, ReactFlow, useNodesInitialized, useReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import {
   ColumnLineage,
@@ -24,6 +24,8 @@ import { useProject } from "../shell/project";
 import SidePanel from "./SidePanel";
 import { FileRow, PanelSection } from "./PanelSection";
 import { FileIcon } from "../icons";
+import { useContextMenu, type MenuItem } from "../shell/ContextMenu";
+import { fileMenu } from "../shell/menus";
 
 interface Props {
   /** What to focus on: a file's path, or `column:<name>`. */
@@ -39,8 +41,11 @@ type Focus = { kind: "file"; id: string } | { kind: "column"; name: string } | n
 /** How many steps away from a focused file to draw. */
 type Depth = 1 | 2 | 0;
 
-const COLUMN = 260;
-const ROW = 64;
+/** Room for the widest node (`max-width` in styles.css) and the edges between columns. */
+const COLUMN = 350;
+const ROW = 62;
+/** Readable at the least: a project too big for the pane opens at this, to be scrolled. */
+const READABLE = 0.85;
 /** Files with no link drawn at most; the rest are counted. */
 const MAX_UNLINKED = 300;
 /** The id of the heading over the files with no link. */
@@ -100,19 +105,88 @@ function layoutUnlinked(
 }
 
 /** Fit the view to some of its nodes once they are measured, after React
- * Flow's own first fit (which fits them all). */
-function FitOnce({ options }: { options: FitViewOptions }) {
+ * Flow's own first fit (which fits them all); with a file in focus, centre on it. */
+function FitOnce({ options, centre }: { options: FitViewOptions; centre: string[] | null }) {
   const flow = useReactFlow();
   const ready = useNodesInitialized();
   const done = useRef(false);
   useEffect(() => {
     if (!ready || done.current) return;
     done.current = true;
+    // A file in focus is centred by React Flow's own first fit.
+    if (centre) return;
     const timer = setTimeout(() => flow.fitView(options), 0);
     return () => clearTimeout(timer);
-  }, [ready, flow, options]);
+  }, [ready, flow, options, centre]);
   return null;
 }
+
+/** Put a node in the middle of the view, at full size. */
+function centreOn(flow: ReturnType<typeof useReactFlow>, id: string) {
+  const n = flow.getNode(id);
+  if (!n) return;
+  const w = n.measured?.width ?? 200;
+  const h = n.measured?.height ?? 40;
+  void flow.setCenter(n.position.x + w / 2, n.position.y + h / 2, { zoom: Math.max(flow.getZoom(), READABLE), duration: 200 });
+}
+
+/** The control that centres the view on the file in focus. */
+function CentreButton({ ids }: { ids: string[] | null }) {
+  const flow = useReactFlow();
+  if (!ids) return null;
+  return (
+    <ControlButton title={t("lineage.centre")} onClick={() => centreOn(flow, ids[0])}>
+      ◎
+    </ControlButton>
+  );
+}
+
+const LEGEND_SELECTED = "kind-script is-selected"; // i18n-ignore: CSS classes
+const LEGEND_UPSTREAM = "kind-script is-upstream"; // i18n-ignore: CSS classes
+const LEGEND_DOWNSTREAM = "kind-script is-downstream"; // i18n-ignore: CSS classes
+/** Ctrl or Cmd with the wheel zooms. */
+const ZOOM_KEYS = ["Control", "Meta"]; // i18n-ignore: key names
+
+/** What the drawing's colours, lines and marks mean. */
+function Legend({ onClose }: { onClose: () => void }) {
+  const item = (swatch: ReactNode, text: string) => (
+    <li>
+      <span className="legend-swatch">{swatch}</span>
+      <span>{text}</span>
+    </li>
+  );
+  const node = (cls: string) => <span className={`legend-node lineage-node ${cls}`} />;
+  return (
+    <div className="lineage-legend" role="dialog" aria-label={t("lineage.legend")}>
+      <div className="lineage-legend-head">
+        <strong>{t("lineage.legend")}</strong>
+        <button className="link" onClick={onClose}>
+          {t("lineage.legendClose")}
+        </button>
+      </div>
+      <ul>
+        {item(node("kind-dataset"), t("lineage.legend.dataset"))}
+        {item(node("kind-script"), t("lineage.legend.script"))}
+        {item(node("kind-file"), t("lineage.legend.file"))}
+        {item(node("kind-missing"), t("lineage.legend.missing"))}
+        {item(node(LEGEND_SELECTED), t("lineage.legend.selected"))}
+        {item(node(LEGEND_UPSTREAM), t("lineage.legend.upstream"))}
+        {item(node(LEGEND_DOWNSTREAM), t("lineage.legend.downstream"))}
+        {item(<svg width="34" height="10"><line x1="0" y1="5" x2="34" y2="5" className="legend-edge" /></svg>, t("lineage.legend.edge"))}
+        {item(<svg width="34" height="10"><line x1="0" y1="5" x2="34" y2="5" className="legend-edge uncertain" /></svg>, t("lineage.legend.uncertain"))}
+        {item(<span className="legend-mark">⏱</span>, t("lineage.legend.stale"))}
+        {item(<span className="legend-mark git">M</span>, t("lineage.legend.git"))}
+      </ul>
+      <p className="muted">{t("lineage.legend.how")}</p>
+    </div>
+  );
+}
+
+/** A path's folder, as people read it. */
+const folderOf = (shown: string) => {
+  const cut = Math.max(shown.lastIndexOf("/"), shown.lastIndexOf("\\"));
+  return cut > 0 ? shown.slice(0, cut) : "";
+};
 
 /** Nodes reachable from `start` in one direction, at most `steps` away (0: any). */
 function reach(g: ProjectGraph, start: string, forward: boolean, steps = 0): Set<string> {
@@ -233,7 +307,10 @@ function FocusPicker({ graph, onPick }: { graph: ProjectGraph; onPick: (f: Focus
 }
 
 export default function LineageView({ focus = null, focusNonce = 0, indexVersion, onOpen }: Props) {
-  const { show, scope, openPage } = useProject();
+  const project = useProject();
+  const { show, scope, openPage } = project;
+  const menu = useContextMenu();
+  const [legend, setLegend] = useState(false);
   const git = useGitStatus();
   const theme = useTheme();
   const [graph, setGraph] = useState<ProjectGraph | null>(null);
@@ -347,12 +424,15 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
         data: {
           label: (
             <>
-              {/* A file that may be out of date is marked by its style, so its name stays its name. */}
-              <div className={staleOf.has(n.path) ? "node-name stale" : "node-name"} title={staleOf.has(n.path) ? staleWhy(staleOf.get(n.path)!) : undefined}>
-                {show(n.path)}
+              <div className="node-head" title={staleOf.has(n.path) ? `${show(n.path)}
+${staleWhy(staleOf.get(n.path)!)}` : show(n.path)}>
+                <FileIcon name={fileName(n.path)} />
+                {/* A file that may be out of date is marked by its style, so its name stays its name. */}
+                <span className={staleOf.has(n.path) ? "node-name stale" : "node-name"}>{fileName(n.path)}</span>
                 {/* Changed since the last commit: what it feeds may be out of date. */}
                 <GitBadge status={git.files.get(gitKey(n.path))} />
               </div>
+              {folderOf(show(n.path)) && <div className="node-dir">{folderOf(show(n.path))}</div>}
               {n.column && <div className="node-note">{describeRole(n.column, current?.kind === "column" ? current.name : "")}</div>}
             </>
           ),
@@ -396,6 +476,20 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
   if (!graph) return <div className="message">{t("lineage.building")}</div>;
 
   const open = (n: GraphNode) => n.kind !== "missing" && onOpen(n, n.line);
+  // The file in focus and the files next to it: what the view centres on.
+  const centre = selected && shown ? [selected, ...shown.edges.flatMap((e) => (e.from === selected ? [e.to] : e.to === selected ? [e.from] : []))] : null;
+  // A node's menu: focus or centre on it, then what the file's own menu offers.
+  const nodeMenu = (ev: ReactMouseEvent, id: string) => {
+    ev.preventDefault();
+    const n = shown?.nodes.find((x) => x.id === id);
+    if (!n) return;
+    const here: MenuItem[] = [{ label: t("lineage.focusHere"), onClick: () => pick({ kind: "file", id: n.id }) }];
+    if (n.kind === "missing") {
+      menu.show(ev, [...here, "separator", { label: t("files.menu.copyPath"), onClick: () => void navigator.clipboard.writeText(n.path) }]);
+    } else {
+      menu.show(ev, [...here, "separator", ...fileMenu(project, n.path)]);
+    }
+  };
   const sel = selected ? byId.get(selected) : null;
   const impacted = [...downstream].map((id) => byId.get(id)!).filter(Boolean);
   const impactedScripts = impacted.filter((n) => n.kind === "script");
@@ -431,6 +525,10 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
           </button>
         </div>
         <div className="lineage-graph">
+          <button className="legend-toggle" aria-expanded={legend} onClick={() => setLegend((v) => !v)}>
+            {t("lineage.legend")}
+          </button>
+          {legend && <Legend onClose={() => setLegend(false)} />}
           {current?.kind === "column" && !column ? (
             <div className="message">{t("lineage.following", current.name)}</div>
           ) : nodes.length === 0 ? (
@@ -445,11 +543,17 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
               colorMode={theme}
               nodes={nodes}
               edges={edges}
+              // The whole drawing at a readable size, or the file in focus in the middle, its neighbours either side.
               fitView
-              fitViewOptions={{ maxZoom: 1 }}
+              fitViewOptions={centre ? { nodes: [{ id: centre[0] }], minZoom: READABLE, maxZoom: READABLE } : { minZoom: READABLE, maxZoom: 1 }}
               minZoom={0.1}
+              // The wheel scrolls, as in any long page; with Ctrl or Cmd it zooms.
+              panOnScroll
+              zoomOnScroll={false}
+              zoomActivationKeyCode={ZOOM_KEYS}
               nodesConnectable={false}
               nodesDraggable
+              onNodeContextMenu={(ev, n) => n.id !== UNLINKED_LABEL && nodeMenu(ev, n.id)}
               onNodeClick={(_, n) => n.id !== UNLINKED_LABEL && pick({ kind: "file", id: n.id })}
               onNodeDoubleClick={(_, n) => {
                 const node = shown?.nodes.find((x) => x.id === n.id);
@@ -458,9 +562,11 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
               proOptions={{ hideAttribution: true }}
             >
               <Background gap={24} size={1} />
-              <Controls showInteractive={false} fitViewOptions={{ maxZoom: 1 }} />
+              <Controls showInteractive={false} fitViewOptions={{ maxZoom: 1 }}>
+                <CentreButton ids={centre} />
+              </Controls>
               {/* maxZoom: one file on its own would otherwise fill the pane. */}
-              <FitOnce options={fitOptions} />
+              <FitOnce options={fitOptions} centre={centre} />
             </ReactFlow>
           )}
           {lonely && <div className="lineage-note">{t("lineage.fileAlone", fileName(lonely))}</div>}
