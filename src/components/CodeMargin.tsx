@@ -6,6 +6,7 @@
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ColumnStats, DataMeta, datasetMeta, errorMessage, FileUse, glanceStats, ScriptLinks } from "../api";
+import type { Token } from "../plugins/types";
 import { formatNumber, t } from "../i18n";
 import { useProject } from "../shell/project";
 
@@ -62,8 +63,84 @@ function find(item: Extract<Item, { kind: "column" }>, metas: Map<string, DataMe
   return { state: "none", checked: item.candidates };
 }
 
-/** The margin of a script, by line. */
-export function useMargin(links: ScriptLinks | null): Map<number, ReactNode> {
+/** A column a line uses, as the dataset it is read from spells it. */
+type Use = { name: string; dataset: string };
+
+/** Lines looked through for the columns they use, at most. */
+const MOST_LINES = 20000;
+/** Columns a line's chip names before "+n". */
+const NAMED = 3;
+const WORD = /[\p{L}_][\p{L}\p{N}_]*/gu;
+const QUOTED = /^(?:[rbuf]{0,2})(["'`])([\p{L}_][\p{L}\p{N}_]*)\1$/iu;
+
+/** The names a line could use a column by: words in its code, and a whole quoted name (`df["at"]`); not its comments. */
+function namesIn(tokens: Token[]): string[] {
+  const out: string[] = [];
+  for (const t of tokens) {
+    if (t.kind === "plain") out.push(...(t.text.match(WORD) ?? []));
+    else if (t.kind === "string") {
+      const m = QUOTED.exec(t.text.trim());
+      if (m) out.push(m[2]);
+    }
+  }
+  return out;
+}
+
+/** The columns each line uses, besides lines that read or write a dataset or set a column: names
+ * that are columns of the datasets the script reads (the nearest read before the line first), or
+ * of the dataset a column the script set earlier is saved in. */
+function usesByLine(lines: Token[][], links: ScriptLinks, taken: Map<number, Item>, metas: Map<string, DataMeta | null>, found: Map<number, Found>): Map<number, Use[]> {
+  const out = new Map<number, Use[]>();
+  const reads = links.reads.filter((u) => u.dataset && u.exists && u.path).sort((a, b) => a.line - b.line);
+  // Each dataset's columns by name, and by name in lower case for languages that ignore case.
+  const columns = new Map<string, { exact: Set<string>; lower: Map<string, string> }>();
+  for (const [p, m] of metas) {
+    if (!m) continue;
+    columns.set(p, { exact: new Set(m.variables.map((v) => v.name)), lower: new Map(m.variables.map((v) => [v.name.toLowerCase(), v.name])) });
+  }
+  // Columns the script sets, and where each is saved, from the line it is set on.
+  const set: { line: number; lc: string; dataset: string }[] = [];
+  taken.forEach((item, line) => {
+    const f = found.get(line);
+    if (item.kind === "column" && f?.state === "found") set.push({ line, lc: item.name.toLowerCase(), dataset: f.dataset });
+  });
+  if (!reads.length && !set.length) return out;
+  const n = Math.min(lines.length, MOST_LINES);
+  for (let i = 0; i < n; i++) {
+    const line = i + 1;
+    if (taken.has(line)) continue;
+    const names = namesIn(lines[i]);
+    if (!names.length) continue;
+    const order = [...reads.filter((r) => r.line < line).reverse(), ...reads.filter((r) => r.line >= line)].map((r) => r.path!);
+    const uses: Use[] = [];
+    const seen = new Set<string>();
+    for (const w of names) {
+      const lc = w.toLowerCase();
+      if (seen.has(lc)) continue;
+      let use: Use | null = null;
+      for (const p of order) {
+        const c = columns.get(p);
+        if (!c) continue;
+        if (c.exact.has(w)) use = { name: w, dataset: p };
+        else if (c.lower.has(lc)) use = { name: c.lower.get(lc)!, dataset: p };
+        if (use) break;
+      }
+      if (!use) {
+        const s = set.find((x) => x.lc === lc && x.line < line);
+        if (s) use = { name: w, dataset: s.dataset };
+      }
+      if (use) {
+        seen.add(lc);
+        uses.push(use);
+      }
+    }
+    if (uses.length) out.set(line, uses);
+  }
+  return out;
+}
+
+/** The margin of a script, by line, given its lines as drawn (for the columns each line uses). */
+export function useMargin(links: ScriptLinks | null, lines: Token[][] | null): Map<number, ReactNode> {
   const { indexVersion, settings } = useProject();
   // Off in Settings: nothing read, nothing worked out.
   const on = settings.dataInMargin !== false;
@@ -92,10 +169,15 @@ export function useMargin(links: ScriptLinks | null): Map<number, ReactNode> {
     return out;
   }, [byLine, metas]);
 
+  const uses = useMemo(() => (links && lines && on ? usesByLine(lines, links, byLine, metas, found) : new Map<number, Use[]>()), [links, lines, on, byLine, metas, found]);
+
   // The statistics of the datasets columns are found in: kept ones, or worked out now for a file
   // under the large-file size, one at a time; a larger one waits to be asked.
   // A path holds no "|": the datasets as one string, so the work starts again only when they change.
-  const holding = useMemo(() => [...new Set([...found.values()].flatMap((f) => (f.state === "found" ? [f.dataset] : [])))].join("|"), [found]);
+  const holding = useMemo(
+    () => [...new Set([...[...found.values()].flatMap((f) => (f.state === "found" ? [f.dataset] : [])), ...[...uses.values()].flatMap((u) => u.map((x) => x.dataset))])].join("|"),
+    [found, uses],
+  );
   useEffect(() => {
     let live = true;
     (async () => {
@@ -144,8 +226,14 @@ export function useMargin(links: ScriptLinks | null): Map<number, ReactNode> {
         />,
       );
     });
+    uses.forEach((u, line) =>
+      out.set(
+        line,
+        <UsesChip uses={u} metas={metas} stats={stats} working={working} onStats={(p, s) => setStats((x) => new Map(x).set(p, s))} />,
+      ),
+    );
     return out;
-  }, [byLine, metas, stats, found, working]);
+  }, [byLine, metas, stats, found, working, uses]);
 }
 
 /** A chip that opens a card when clicked, closed by clicking elsewhere or Escape. */
@@ -359,6 +447,101 @@ function ColumnChip({
           ) : (
             <span className="muted">{t("files.margin.checking")}</span>
           )}
+          {error && <span className="error">{error}</span>}
+        </>
+      )}
+    />
+  );
+}
+
+const statOf = (stats: ColumnStats[] | null | undefined, name: string) => stats?.find((x) => same(x.name, name));
+
+/** The columns a line uses: one with its spread and median, several by name; a click gives each. */
+function UsesChip({
+  uses,
+  metas,
+  stats,
+  working,
+  onStats,
+}: {
+  uses: Use[];
+  metas: Map<string, DataMeta | null>;
+  stats: Map<string, ColumnStats[] | null>;
+  working: Set<string>;
+  onStats: (path: string, s: ColumnStats[]) => void;
+}) {
+  const [asked, setAsked] = useState<Set<string>>(new Set());
+  const [error, setError] = useState<string | null>(null);
+  const one = uses.length === 1 ? statOf(stats.get(uses[0].dataset), uses[0].name) : undefined;
+  const workOut = (p: string) => {
+    setAsked((a) => new Set(a).add(p));
+    setError(null);
+    glanceStats(p, "any")
+      .then((r) => r && onStats(p, r))
+      .catch((e) => setError(errorMessage(e)))
+      .finally(() =>
+        setAsked((a) => {
+          const n = new Set(a);
+          n.delete(p);
+          return n;
+        }),
+      );
+  };
+  const label = one ? (
+    <>
+      <code>{uses[0].name}</code>
+      <Spread s={one} />
+      <span>{num(one.q50) !== null ? t("files.margin.median", short(one.q50)) : t("files.margin.distinct", one.approxUnique ?? "?")}</span>
+    </>
+  ) : (
+    <>
+      <code>{uses.slice(0, NAMED).map((u) => u.name).join(", ")}</code>
+      {uses.length > NAMED && <span className="muted">+{formatNumber(uses.length - NAMED)}</span>}
+    </>
+  );
+  const datasets = [...new Set(uses.map((u) => u.dataset))];
+  return (
+    <Chip
+      className="uses"
+      label={label}
+      title={t("files.margin.usesTitle", uses.map((u) => u.name).join(", "))}
+      card={() => (
+        <>
+          <span className="margin-card-head">
+            <strong>{t("files.margin.uses", formatNumber(uses.length))}</strong>
+            <span className="muted">{t("files.margin.from", datasets.map(fileName).join(", "))}</span>
+          </span>
+          <span className="margin-uses">
+            {uses.map((u) => {
+              const s = statOf(stats.get(u.dataset), u.name);
+              const v = metas.get(u.dataset)?.variables.find((x) => same(x.name, u.name));
+              return (
+                <span key={u.dataset + u.name} className="margin-use">
+                  <code>{u.name}</code>
+                  <span className="muted margin-use-label">{v?.label || v?.dtype || ""}</span>
+                  {s ? (
+                    <>
+                      <Spread s={s} />
+                      <span>{num(s.q50) !== null ? short(s.q50) : t("files.margin.distinct", s.approxUnique ?? "?")}</span>
+                      <span className="muted">{num(s.nullPercentage) ? t("files.margin.missing", short(s.nullPercentage)) : ""}</span>
+                    </>
+                  ) : (
+                    <span className="muted margin-use-wait">{working.has(u.dataset) || asked.has(u.dataset) ? t("files.margin.working") : ""}</span>
+                  )}
+                </span>
+              );
+            })}
+          </span>
+          {datasets
+            .filter((p) => !stats.get(p) && !working.has(p) && !asked.has(p))
+            .map((p) => (
+              <span key={p} className="margin-actions">
+                <span className="muted">{t("files.margin.notWorkedOutIn", fileName(p))}</span>
+                <button className="link" onClick={() => workOut(p)}>
+                  {t("files.margin.workOut")}
+                </button>
+              </span>
+            ))}
           {error && <span className="error">{error}</span>}
         </>
       )}

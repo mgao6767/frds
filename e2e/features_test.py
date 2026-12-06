@@ -726,6 +726,8 @@ def run(app, demo, shared):
     app.js("window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
     c("which Escape closes", app.wait("!document.querySelector('.margin-card')", 5))
     # The dataset the script saves is not there: the column it sets is not yet made, not guessed.
+    c("a line names the columns it uses of the dataset the script reads", app.wait(
+        "[...document.querySelectorAll('.tab-body:not([hidden]) .margin-chip.uses')].some(c => /gvkey, fyear, at/.test(c.innerText) && /\+1/.test(c.innerText))", 10))
     c("a column whose dataset is not made yet says so", app.wait(
         "[...document.querySelectorAll('.tab-body:not([hidden]) .margin-chip.column')].some(c => /leverage/.test(c.innerText) && /not made yet/.test(c.innerText))", 10))
 

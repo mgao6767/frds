@@ -1,4 +1,4 @@
-import { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { definitions, Entry, errorMessage, gitShowText, readText, TextPreview } from "../api";
 import { useLineChanges } from "../shell/git";
 import { filePage, openFilePage } from "../plugins/host";
@@ -20,6 +20,8 @@ interface Props {
   version?: { rev: string; revPath?: string | null };
   /** What to show at the right of a line: the data a script's line reads, writes or sets (`CodeMargin`). */
   margin?: Map<number, ReactNode>;
+  /** Told the lines as drawn, once read and coloured. */
+  onLines?: (lines: Token[][]) => void;
 }
 
 const NONE: string[] = [];
@@ -128,7 +130,7 @@ function renderLine(tokens: Token[], hits: [number, number][], firstHit: number)
   return out;
 }
 
-export default function TextView({ entry, marks, focusLine, find = NONE, version, margin }: Props) {
+export default function TextView({ entry, marks, focusLine, find = NONE, version, margin, onLines }: Props) {
   const [preview, setPreview] = useState<TextPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [words, setWords] = useState(find);
@@ -235,6 +237,30 @@ export default function TextView({ entry, marks, focusLine, find = NONE, version
       preview.text.split("\n").map((l) => [{ text: l, kind: "plain" as const }])
     );
   }, [preview, entry.path]);
+  useEffect(() => {
+    if (preview) onLines?.(lines);
+  }, [lines, preview, onLines]);
+
+  // Where each line with something in the margin is, measured, so wrapped lines are followed too.
+  const pre = useRef<HTMLPreElement>(null);
+  const [tops, setTops] = useState<Map<number, number>>(new Map());
+  const marginKey = margin ? [...margin.keys()].join(",") : "";
+  useLayoutEffect(() => {
+    const el = pre.current;
+    if (!el || !marginKey) return;
+    const measure = () => {
+      const next = new Map<number, number>();
+      for (const n of marginKey.split(",")) {
+        const line = el.querySelector<HTMLElement>(`[data-line="${n}"]`);
+        if (line) next.set(Number(n), line.offsetTop);
+      }
+      setTops((old) => (old.size === next.size && [...next].every(([k, v]) => old.get(k) === v) ? old : next));
+    };
+    measure();
+    const seen = new ResizeObserver(measure);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [marginKey, lines]);
 
   const re = useMemo(
     () =>
@@ -280,7 +306,7 @@ export default function TextView({ entry, marks, focusLine, find = NONE, version
         </div>
       )}
       <div
-        className={`text-view${isCode ? " code-names" : ""}`}
+        className={`text-view${isCode ? " code-names" : ""}${margin?.size ? " has-margin" : ""}`}
         ref={container}
         tabIndex={-1}
         onClick={onClick}
@@ -288,7 +314,9 @@ export default function TextView({ entry, marks, focusLine, find = NONE, version
         onKeyDown={onKeyDown}
         title={isCode ? t("files.text.ctrlClickHint") : undefined}
       >
-        <pre>
+        <div className="text-view-body">
+        <div className="text-view-code">
+        <pre ref={pre}>
           {lines.map((line, i) => {
             const n = i + 1;
             const mark = marks?.get(n);
@@ -301,11 +329,24 @@ export default function TextView({ entry, marks, focusLine, find = NONE, version
                 {changes.length > 0 && <GitMark kind={changed.at.get(n)} deleted={changed.deletedBefore.has(n)} onClick={compareWithHead} />}
                 <span className="lineno">{n}</span>
                 <span className="line-text">{hits[i].length ? renderLine(line, hits[i], first) : line.map((t, j) => (t.kind === "plain" ? t.text : <span key={j} className={`tok-${t.kind}`}>{t.text}</span>))}</span>
-                {margin?.get(n)}
               </div>
             );
           })}
         </pre>
+        </div>
+        {/* Beside the code, not over it: only the code scrolls sideways, and each entry is level with its line. */}
+        {margin && margin.size > 0 && (
+          <div className="text-view-margin">
+            {[...margin].map(([n, node]) =>
+              tops.has(n) ? (
+                <div key={n} className="margin-slot" style={{ top: tops.get(n) }}>
+                  {node}
+                </div>
+              ) : null,
+            )}
+          </div>
+        )}
+        </div>
         {preview.truncated && <div className="message">{t("files.text.truncated")}</div>}
       </div>
     </div>

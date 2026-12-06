@@ -1771,20 +1771,42 @@ button.primary.small {
 .legend-mark { color: var(--warning, #c47f00); }
 .legend-mark.git { font-size: 10px; font-weight: 700; color: var(--accent); border: 1px solid currentColor; border-radius: 3px; padding: 0 3px; }
 
-/* Data in the margin of a script (CodeMargin): a chip at the right of a line, kept in view. */
-.text-view .line-margin {
-  margin-left: auto;
+/* Data in the margin of a script (CodeMargin): a column beside the code, each entry level with its line. */
+.text-view-body { display: flex; width: max-content; min-width: 100%; min-height: 100%; position: relative; } /* lines' offsetTop are from here */
+.text-view.has-margin .text-view-code { flex: 1; }
+:root[data-wrap] .text-view-body { width: auto; }
+:root[data-wrap] .text-view.has-margin .text-view-code { min-width: 0; }
+.text-view-margin {
   position: sticky;
   right: 0;
-  padding: 0 8px 0 24px;
-  background: linear-gradient(to right, transparent, var(--bg) 16px);
-  white-space: nowrap;
+  z-index: 1;
+  flex: none;
+  width: clamp(160px, 26vw, 300px);
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+}
+.text-view-margin .margin-slot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  padding: 0 8px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+}
+.text-view .line-margin {
+  display: flex;
+  min-width: 0;
   font-family: system-ui, sans-serif;
   font-size: 11px;
-  line-height: 18px;
+  line-height: 14px;
+  white-space: nowrap;
 }
 .margin-chip {
   display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
   align-items: center;
   gap: 6px;
   padding: 0 7px;
@@ -1799,6 +1821,12 @@ button.primary.small {
 .margin-chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; flex: none; }
 .margin-chip.dataset::before { background: var(--badge-data); }
 .margin-chip.column::before { background: var(--badge-code); }
+.margin-chip.uses { background: transparent; }
+.margin-chip.uses::before { background: var(--accent); }
+.margin-uses { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; gap: 3px 8px; align-items: center; }
+.margin-use { display: contents; }
+.margin-use-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.margin-use-wait { grid-column: span 3; }
 .margin-chip.column.not-saved { opacity: 0.7; border-style: dashed; }
 .margin-chip.column.not-saved::before { background: var(--muted); }
 .margin-chip code, .margin-card code { font-family: ui-monospace, Consolas, monospace; font-size: 11px; }
@@ -1832,3 +1860,4 @@ button.primary.small {
 .margin-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 10px; }
 .margin-stat { display: flex; flex-direction: column; }
 .margin-actions { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.margin-card-head strong { white-space: nowrap; }
