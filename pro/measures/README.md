@@ -52,7 +52,7 @@ note = "Drops financial firms." # how it differs: needed unless the verdict is s
 ```
 
 A formula names the table's fields (in lower case) and earlier steps, with
-`+ - * /`, brackets, numbers, and four functions:
+`+ - * /`, brackets, numbers, comparisons, and these functions:
 
 | | |
 |---|---|
@@ -60,6 +60,10 @@ A formula names the table's fields (in lower case) and earlier steps, with
 | `coalesce(x, y)` | `x`, or `y` where `x` is missing |
 | `log(x)` | the natural logarithm |
 | `abs(x)` | the absolute value |
+| `x > y` (also `>=` `<` `<=` `==` `!=`) | 1 where it holds, 0 where it does not |
+| `if(c, x, y)` | `x` where `c` is not zero, `y` where it is |
+| `min(x, y)`, `max(x, y)` | the smaller, the larger |
+| `only(x, c)` | `x` where `c` is not zero, missing elsewhere: a screen |
 
 The code in Stata, SAS, R, Python and SQL is written from the formula
 (`../plugins/measures/src/emit.ts`), so the five say the same thing:
@@ -72,9 +76,15 @@ The code in Stata, SAS, R, Python and SQL is written from the formula
 - Numbers are kept in double precision, which Stata has to be asked for.
 - Where a table can have two records of a firm in one period (`latest` in
   `tables.toml`), the later is kept before looking back.
+- A comparison with a missing side is missing, and so are `if()` of a
+  missing condition and `min()` or `max()` of a missing value. The languages
+  disagree here when left to themselves: a missing value is the largest
+  number in Stata and the smallest in SAS, and Stata's and SAS's `min()` pass
+  it by. Where a missing value should count as "no", the formula says so:
+  `coalesce(dvc > 0, 0)`. "And" is a product of two comparisons, "or" their
+  `max()`.
 
-There are no comparisons, because the languages disagree on how a missing
-value compares. A measure that needs one, or a loop, or a regression, is a
+A measure that needs a loop, a sum within a group, or a regression, is a
 **recipe**: `kind = "recipe"`, the fields it uses in `fields`, how it is
 built in `how`, and its code in each language under `[code]`, with
 `{field}` where a column is named (and `{data}` for the SAS dataset,
@@ -139,7 +149,7 @@ the code as written for that file in SAS, R, Python and SQL, 13 ways a
 measure. The data has what the code must get right: a year missing, two
 records in one fiscal year, sales of zero, a firm's code with leading zeros,
 a month missing, a return missing. A made-up measure looks two years back,
-which no entry does yet.
+and another makes every comparison and choice with a side missing.
 
 A panel of executives named as ExecuComp's annual compensation is, too: a
 firm and year with no pay at all, one with fewer than five executives, one
@@ -176,6 +186,9 @@ Not covered by either harness:
 
 - Stata, including its lines that load a CSV or a SAS file.
 - A record with no period (a missing fiscal year).
+- A CSV column with no value in any row, which DuckDB takes for text: the
+  SQL of a measure that uses it stops there. The harness gives every column
+  its type.
 - SAS reading a Stata file in a recent format: the harness writes an old one
   (version 114), which SAS reads.
 

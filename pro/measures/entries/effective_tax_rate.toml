@@ -10,8 +10,13 @@ notes = [
   "The tax expense in the accounts. Cash taxes paid (txpd) over pretax income is the cash rate.",
 ]
 
+[[variant]]
+id = "positive"
+name = "Where pretax income is positive"
+formula = "only(txt / pi, pi > 0)"
+
 [[against]]
 code = "jkp"
 file = "GlobalFactors/accounting_chars.sas (pi_x, tax_pi)"
 verdict = "formula"
-note = "Only where pretax income is positive; pretax income falls back on its parts where missing."
+note = "Only where pretax income is positive: the variant here. Pretax income falls back on its parts where missing."

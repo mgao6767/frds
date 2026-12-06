@@ -21,7 +21,9 @@
 // none of whose grants has a value.
 //
 // One measure with a lag from each table is run (sales growth, momentum),
-// a made-up one that looks two years back, and two of executives: one that
+// a made-up one that looks two years back, a made-up one of comparisons and
+// choices where a side is missing (a year the firm has no record of), and
+// two of executives: one that
 // sums within a firm and year (pay slice) and one that reckons with a date
 // (CEO tenure); in SAS, R, Python and SQL (DuckDB), for every kind of file
 // each reads. Stata is not run.
@@ -135,12 +137,21 @@ if (tools.sas) {
 // 2. Each language, each kind of file it reads, each measure.
 // Two years back, across a year the firm has no record of: the row before is not the year before.
 const b = book({
+  // Every comparison and choice, with a side missing where the firm has no record of the year before.
+  "choices.toml": [
+    `id = "choices"`, `name = "Comparisons and choices"`, `area = "Check"`, `table = "compustat.funda"`, `summary = "For the check of comparisons with a missing side."`,
+    `formula = "coalesce(s1, 10) + coalesce(s2, 20) + s3 + coalesce(s4, 40) + s5 + s6 + coalesce(s7, 5) + coalesce(s8, 3)"`,
+    ...[["s1", "if(sale > lag(sale), 2, 3)"], ["s2", "min(sale, lag(sale))"], ["s3", "max(sale, 250)"], ["s4", "only(sale, sale < 300)"], ["s5", "coalesce(sale <= lag(sale, 2), 7)"], ["s6", "sale == 0"], ["s7", "sale != lag(sale)"], ["s8", "if(lag(sale) >= 200, sale / lag(sale), -1)"]].map(
+      ([n, e]) => `[[step]]\nname = "${n}"\nlabel = "A step"\nexpr = "${e}"`,
+    ),
+  ].join("\n") + "\n",
   "sale_two_back.toml": `id = "sale_two_back"\nname = "Sales over two years back"\narea = "Check"\ntable = "compustat.funda"\nsummary = "For the check of lags of two periods."\nformula = "sale / lag(sale, 2) - lag(sale)"\n`,
 });
 const KINDS = { python: ["csv", "parquet", "dta", "sas7bdat"], r: ["csv", "parquet", "dta", "sas7bdat"], sas: ["csv", "dta", "sas7bdat"], sql: ["csv", "parquet"] };
 const CASES = [
   { id: "sales_growth", file: "funda", columns: ["gvkey", "fyear", "datadate", "indfmt", "datafmt", "popsrc", "consol", "sale"], keys: ["gvkey", "fyear"], dates: [] },
   { id: "sale_two_back", file: "funda", columns: ["gvkey", "fyear", "datadate", "indfmt", "datafmt", "popsrc", "consol", "sale"], keys: ["gvkey", "fyear"], dates: [] },
+  { id: "choices", file: "funda", columns: ["gvkey", "fyear", "datadate", "indfmt", "datafmt", "popsrc", "consol", "sale"], keys: ["gvkey", "fyear"], dates: [] },
   { id: "momentum", file: "msf", columns: ["PERMNO", "DATE", "RET"], keys: ["PERMNO", "DATE"], dates: ["DATE"] },
   { id: "pay_slice", file: "anncomp", columns: ["gvkey", "co_per_rol", "year", "tdc1", "ceoann", "becameceo"], keys: ["co_per_rol", "year"], dates: [] },
   { id: "ceo_tenure", file: "anncomp", columns: ["gvkey", "co_per_rol", "year", "tdc1", "ceoann", "becameceo"], keys: ["co_per_rol", "year"], dates: [] },

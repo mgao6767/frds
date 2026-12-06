@@ -13,7 +13,7 @@
 // pro/measures/verify runs all but the Stata on real data and compares them.
 
 import type { Dataset, Entry, Fit, Lang, Step, Table, Variant } from "./catalogue.ts";
-import { columns, has, type Node } from "./formula.ts";
+import { columns, has, type Cmp, type Fn, type Node } from "./formula.ts";
 
 /** What code is written for: a file of the user's, or no file in particular. */
 export interface Target {
@@ -42,7 +42,10 @@ interface Hooks {
   col(name: string, lag: number): string;
   /** A division whose divisor may be zero; null to write it plainly. `atomic`: needs no brackets anywhere. */
   div(left: Node, right: Node, show: Show): { text: string; atomic: boolean } | null;
-  call(fn: "coalesce" | "log" | "abs", args: Node[], show: Show): string;
+  /** A function; its text stands by itself, needing no brackets anywhere. */
+  call(fn: Fn, args: Node[], show: Show): string;
+  /** A comparison, missing where a side is; its text stands by itself too. */
+  cmp(op: Cmp, left: Node, right: Node, show: Show): string;
 }
 
 const constant = (n: Node) => columns(n).length === 0;
@@ -60,6 +63,8 @@ function printer(h: Hooks): Show {
         return wrap(`-${show(n.of, 3)}`, 3, prec);
       case "call":
         return h.call(n.fn, n.args, show);
+      case "cmp":
+        return h.cmp(n.op, n.left, n.right, show);
       case "bin": {
         if (n.op === "/" && !constant(n.right)) {
           const d = h.div(n.left, n.right, show);
@@ -102,7 +107,17 @@ function stata(c: Ctx): string[] {
   const show = printer({
     col: (name, lag) => (lag ? `L${lag === 1 ? "" : lag}.${c.name(name)}` : c.name(name)),
     div: () => null,
-    call: (fn, a, show) => (fn === "coalesce" ? `cond(missing(${show(a[0])}), ${show(a[1])}, ${show(a[0])})` : fn === "log" ? `ln(${show(a[0])})` : `abs(${show(a[0])})`),
+    // A missing value is the largest number to Stata, and min() and max() pass it by: each is made missing here.
+    call: (fn, a, show) => {
+      const s = a.map((x) => show(x));
+      if (fn === "coalesce") return `cond(missing(${s[0]}), ${s[1]}, ${s[0]})`;
+      if (fn === "log") return `ln(${s[0]})`;
+      if (fn === "abs") return `abs(${s[0]})`;
+      if (fn === "if") return `cond(missing(${s[0]}), ., cond(${s[0]}, ${s[1]}, ${s[2]}))`;
+      if (fn === "only") return `cond(missing(${s[1]}) | ${show(a[1], 4)} == 0, ., ${s[0]})`;
+      return `cond(missing(${s[0]}, ${s[1]}), ., ${fn}(${s[0]}, ${s[1]}))`;
+    },
+    cmp: (op, l, r, show) => `cond(missing(${show(l)}, ${show(r)}), ., ${show(l, 2)} ${op} ${show(r, 2)})`,
   });
   const drop: string[] = [];
   if (c.latest) out.push(`* ${c.table.latest!.note}`, `bysort ${c.entity} ${c.time} (${c.latest}): keep if _n == _N`);
@@ -155,8 +170,23 @@ function sas(c: Ctx, frame: string): string[] {
       if (fn === "coalesce") return `coalesce(${show(a[0])}, ${show(a[1])})`;
       if (fn === "abs") return `abs(${show(a[0])})`;
       const k = ++made;
-      body.push(`_x${k} = ${show(a[0])};`, `if _x${k} > 0 then _g${k} = log(_x${k}); else _g${k} = .;`);
-      return `_g${k}`;
+      if (fn === "log") {
+        body.push(`_x${k} = ${show(a[0])};`, `if _x${k} > 0 then _g${k} = log(_x${k}); else _g${k} = .;`);
+        return `_g${k}`;
+      }
+      // A missing value is the smallest number to SAS, and min() and max() pass it by: each is made missing here.
+      const s = a.map((x) => show(x));
+      if (fn === "if") body.push(`_i${k} = ${s[0]};`, `if missing(_i${k}) then _r${k} = .; else if _i${k} then _r${k} = ${s[1]}; else _r${k} = ${s[2]};`);
+      else if (fn === "only") body.push(`_i${k} = ${s[1]};`, `if _i${k} then _r${k} = ${s[0]}; else _r${k} = .;`);
+      else body.push(`_a${k} = ${s[0]};`, `_b${k} = ${s[1]};`, `if missing(_a${k}) or missing(_b${k}) then _r${k} = .; else _r${k} = ${fn}(_a${k}, _b${k});`);
+      return `_r${k}`;
+    },
+    cmp: (op, l, r, show) => {
+      const [left, right] = [show(l), show(r)];
+      const k = ++made;
+      const sasOp = op === "==" ? "=" : op === "!=" ? "ne" : op;
+      body.push(`_a${k} = ${left};`, `_b${k} = ${right};`, `if missing(_a${k}) or missing(_b${k}) then _r${k} = .; else _r${k} = (_a${k} ${sasOp} _b${k});`);
+      return `_r${k}`;
     },
   };
   const show = printer(hooks);
@@ -213,7 +243,16 @@ function r(c: Ctx): string[] {
   const show = printer({
     col: (name, lag) => (lag ? `prev(${rName(c.name(name))}, ${t}${lag === 1 ? "" : `, ${lag}`})` : rName(c.name(name))),
     div: (l, r, show) => ({ text: `${show(l, 2)} / na_if(${show(r)}, 0)`, atomic: false }),
-    call: (fn, a, show) => (fn === "coalesce" ? `coalesce(${show(a[0])}, ${show(a[1])})` : fn === "log" ? `log(positive(${show(a[0])}))` : `abs(${show(a[0])})`),
+    call: (fn, a, show) => {
+      const s = a.map((x) => show(x));
+      if (fn === "coalesce") return `coalesce(${s[0]}, ${s[1]})`;
+      if (fn === "log") return `log(positive(${s[0]}))`;
+      if (fn === "abs") return `abs(${s[0]})`;
+      if (fn === "if") return `if_else(${show(a[0], 4)} != 0, as.numeric(${s[1]}), as.numeric(${s[2]}))`;
+      if (fn === "only") return `if_else(${show(a[1], 4)} != 0, as.numeric(${s[0]}), NA_real_)`;
+      return `p${fn}(${s[0]}, ${s[1]})`;
+    },
+    cmp: (op, l, r, show) => `as.numeric(${show(l, 2)} ${op} ${show(r, 2)})`,
   });
   if (c.variant.steps.some((s) => has(s.tree, "log"))) out.push(`# Zero and less have no logarithm.`, `positive <- function(x) if_else(x > 0, x, NA)`);
   if (c.variant.lags) {
@@ -240,8 +279,17 @@ function python(c: Ctx): string[] {
   const show: Show = printer({
     col: (name, lag) => (lag ? `prev(${q(c.name(name))}${lag === 1 ? "" : `, ${lag}`})` : df(name)),
     div: (l, r, show) => ({ text: `${show(l, 2)} / ${show(r, 4)}.where(lambda s: s != 0)`, atomic: false }),
-    call: (fn, a, show) =>
-      fn === "coalesce" ? `${show(a[0], 4)}.fillna(${show(a[1])})` : fn === "log" ? `np.log(${show(a[0], 4)}.where(lambda s: s > 0))` : `${show(a[0], 4)}.abs()`,
+    call: (fn, a, show) => {
+      if (fn === "coalesce") return `${show(a[0], 4)}.fillna(${show(a[1])})`;
+      if (fn === "log") return `np.log(${show(a[0], 4)}.where(lambda s: s > 0))`;
+      if (fn === "abs") return `${show(a[0], 4)}.abs()`;
+      // A missing condition chooses neither: the result is missing there.
+      if (fn === "if") return `pd.Series(np.where(${show(a[0], 4)} != 0, ${show(a[1])}, ${show(a[2])}), index=df.index).where(${show(a[0], 4)}.notna())`;
+      if (fn === "only") return `(${show(a[0])} + 0 * ${show(a[1], 2)}).where(${show(a[1], 4)}.fillna(0) != 0)`;
+      return `np.${fn === "min" ? "minimum" : "maximum"}(${show(a[0])}, ${show(a[1])})`;
+    },
+    // The difference is missing where a side is, and it is the difference that is compared with zero.
+    cmp: (op, l, r, show) => `(${show(l, 1)} - ${show(r, 2)}).pipe(lambda d: (d ${op} 0).astype(float).where(d.notna()))`,
   });
   if (c.latest) out.push(`# ${c.table.latest!.note}`, `df = df.sort_values(${q(c.latest)}).drop_duplicates([${q(c.entity)}, ${q(c.time)}], keep="last")`);
   if (c.variant.lags) {
@@ -275,7 +323,17 @@ function sql(c: Ctx, from: string, where: string | null): string[] {
       return `first_value(${id(c.name(name))}) over back${lag}`;
     },
     div: (l, r, show) => ({ text: `${show(l, 2)} / nullif(${show(r)}, 0)`, atomic: false }),
-    call: (fn, a, show) => (fn === "coalesce" ? `coalesce(${show(a[0])}, ${show(a[1])})` : fn === "log" ? `(case when ${show(a[0])} > 0 then ln(${show(a[0])}) end)` : `abs(${show(a[0])})`),
+    call: (fn, a, show) => {
+      const s = a.map((x) => show(x));
+      if (fn === "coalesce") return `coalesce(${s[0]}, ${s[1]})`;
+      if (fn === "log") return `(case when ${s[0]} > 0 then ln(${s[0]}) end)`;
+      if (fn === "abs") return `abs(${s[0]})`;
+      if (fn === "if") return `(case when ${show(a[0], 4)} <> 0 then ${s[1]} when ${show(a[0], 4)} = 0 then ${s[2]} end)`;
+      if (fn === "only") return `(case when ${show(a[1], 4)} <> 0 then ${s[0]} end)`;
+      // least() and greatest() pass a missing value by.
+      return `(case when ${show(a[0], 4)} is not null and ${show(a[1], 4)} is not null then ${fn === "min" ? "least" : "greatest"}(${s[0]}, ${s[1]}) end)`;
+    },
+    cmp: (op, l, r, show) => `cast(${show(l, 2)} ${op === "==" ? "=" : op === "!=" ? "<>" : op} ${show(r, 2)} as integer)`,
   });
   // Each step reads the one before; the first reads the file, or its records kept.
   const blocks: { name: string; lines: string[] }[] = [];
@@ -394,7 +452,8 @@ export function write(entry: Entry, variant: Variant, table: Table, lang: Lang, 
   const loaded = to.path ? load(lang, to.path, table.frame, dates, texts) : { lines: [], from: lang === "sql" || lang === "sas" ? table.frame : "df" };
   const keep = to.filter && table.filter ? named(table.filter.code[lang], to.names) : null;
   const why = keep && table.filter!.note ? say(table.filter!.note) : null;
-  const logs = variant.steps.some((s) => has(s.tree, "log"));
+  const logs = variant.steps.some((s) => has(s.tree, "log") || has(s.tree, "choice"));
+  const frames = variant.steps.some((s) => has(s.tree, "choice"));
   // A recipe's own code, with the file's names for its columns.
   const recipe = (extra: Record<string, string> = {}) => named(entry.code[lang] ?? "", { ...to.names, ...extra }).split("\n");
 
@@ -415,7 +474,7 @@ export function write(entry: Entry, variant: Variant, table: Table, lang: Lang, 
   }
   if (lang === "r") out.push(`library(dplyr)`);
   if (lang === "python" && logs) out.push(`import numpy as np`);
-  if (lang === "python" && (to.path || variant.lags)) out.push(`import pandas as pd`);
+  if (lang === "python" && (to.path || variant.lags || frames)) out.push(`import pandas as pd`);
   out.push(...loaded.lines);
   if (keep) {
     if (why) out.push(why);

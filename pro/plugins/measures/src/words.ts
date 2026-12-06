@@ -39,6 +39,8 @@ export interface Words {
   origin(what: string): string;
   range(min: number | null, max: number | null, note: string | null): string;
   orMissing(value: string): string;
+  where: string;
+  otherwise: string;
   checked(langs: string, on: string, date: string): string;
   stataNotRun: string;
   notChecked: string;
@@ -100,6 +102,8 @@ const en: Words = {
   range: (min, max, note) =>
     `Expected ${min !== null && max !== null ? `between ${min} and ${max}` : min !== null ? `to be ${min} or more` : `to be ${max} or less`}${note ? `, ${note}` : ""}. A value outside comes from an unusual input, such as a negative amount, and is worth a look.`,
   orMissing: (v) => `or ${v} if missing`,
+  where: "where",
+  otherwise: "otherwise",
   checked: (langs, on, date) => `The ${langs} code was run on ${on} on ${date} and gave the same values, row by row.`,
   stataNotRun: "The Stata code is written from the same formula and was not run.",
   notChecked: "This entry's code has not been run on real data.",
@@ -156,6 +160,8 @@ const zh: Words = {
   origin: (w) => `定义取自 ${w}。`,
   range: (min, max, note) => `通常${min !== null && max !== null ? `介于 ${min} 与 ${max} 之间` : min !== null ? `不小于 ${min}` : `不大于 ${max}`}${note ? `（${note}）` : ""}。超出范围的值源于异常的输入（如负数），值得检查。`,
   orMissing: (v) => `缺失时取 ${v}`,
+  where: "当",
+  otherwise: "否则",
   checked: (langs, on, date) => `${langs} 代码已于 ${date} 在 ${on} 上运行，逐行结果一致。`,
   stataNotRun: "Stata 代码由同一公式生成，未运行。",
   notChecked: "此条目的代码尚未在真实数据上运行。",

@@ -11,7 +11,7 @@ type Parts = (HTMLElement | string)[];
  * A step as an equation. `period`: the letter for the period ("t");
  * `orMissing(value)`: the words for "value where missing".
  */
-export function drawStep(step: Step, table: Table, period: string, orMissing: (value: string) => string): HTMLElement {
+export function drawStep(step: Step, table: Table, period: string, orMissing: (value: string) => string, words: { where: string; otherwise: string } = { where: "where", otherwise: "otherwise" }): HTMLElement {
   const field = (name: string, lag: number) => h("span", { class: "ms-f", title: table.fields[name] ?? "" }, name, lag ? h("sub", null, `${period}−${lag}`) : null);
   const wrap = (parts: Parts, mine: number, prec: number): Parts => (mine < prec ? ["(", ...parts, ")"] : parts);
   const plain = (parts: Parts) => parts.map((v) => (typeof v === "string" ? v : v.textContent)).join("");
@@ -26,7 +26,13 @@ export function drawStep(step: Step, table: Table, period: string, orMissing: (v
       case "call":
         if (n.fn === "log") return ["ln(", ...show(n.args[0]), ")"];
         if (n.fn === "abs") return ["|", ...show(n.args[0]), "|"];
+        if (n.fn === "min" || n.fn === "max") return [`${n.fn}(`, ...show(n.args[0]), ", ", ...show(n.args[1]), ")"];
+        if (n.fn === "if") return [h("span", { class: "ms-or" }, "(", ...show(n.args[1]), h("small", null, ` ${words.where} `), ...show(n.args[0]), h("small", null, `, ${words.otherwise} `), ...show(n.args[2]), ")")];
+        if (n.fn === "only") return [h("span", { class: "ms-or" }, "(", ...show(n.args[0]), h("small", null, ` ${words.where} `), ...show(n.args[1]), ")")];
         return [h("span", { class: "ms-or" }, "(", ...show(n.args[0]), h("small", null, ` ${orMissing(plain(show(n.args[1])))}`), ")")];
+      case "cmp":
+        // One where it holds, zero where it does not: Iverson's bracket.
+        return ["[", ...show(n.left), ` ${{ ">": ">", ">=": "≥", "<": "<", "<=": "≤", "==": "=", "!=": "≠" }[n.op]} `, ...show(n.right), "]"];
       case "bin": {
         // A fraction stands by itself: what is above and below needs no brackets.
         if (n.op === "/") return [h("span", { class: "ms-frac" }, h("span", { class: "ms-top" }, ...show(n.left)), h("span", { class: "ms-bottom" }, ...show(n.right)))];

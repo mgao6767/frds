@@ -9,8 +9,13 @@ notes = [
   "Negative where working capital is, where it has no meaning: the code read against keeps firms with positive working capital.",
 ]
 
+[[variant]]
+id = "positive"
+name = "Where working capital is positive"
+formula = "only(sale / (act - lct), act - lct > 0)"
+
 [[against]]
 code = "jkp"
 file = "GlobalFactors/accounting_chars.sas (nwc_x, sale_nwc)"
 verdict = "formula"
-note = "Only where working capital is positive. Sales fall back on revenue where missing."
+note = "Only where working capital is positive: the variant here. Sales fall back on revenue where missing."

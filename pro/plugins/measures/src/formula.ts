@@ -1,15 +1,22 @@
 // A measure's formula: a small language of columns, numbers, + - * /,
-// brackets and four functions, read into a tree that each language's code
-// is written from (emit.ts) and that the page draws (draw.ts).
+// brackets, comparisons and a few functions, read into a tree that each
+// language's code is written from (emit.ts) and that the page draws (draw.ts).
 //
 //   lag(x)         x one period earlier for the same firm (lag(x, 2): two)
 //   coalesce(x, y) x, or y where x is missing
 //   log(x)         the natural logarithm; missing unless x is positive
 //   abs(x)         the absolute value
+//   x > y          1 where it holds and 0 where it does not (also >= < <= == !=)
+//   if(c, x, y)    x where c is not zero, y where it is
+//   min(x, y), max(x, y)
+//   only(x, c)     x where c is not zero, missing elsewhere
 //
-// A missing input gives a missing result, and so does division by zero.
-// There are no comparisons: the languages disagree on how a missing value
-// compares, so a measure that needs one is written out as a recipe instead.
+// A missing input gives a missing result, and so does division by zero. The
+// languages disagree on how a missing value compares (it is the largest
+// number in Stata, the smallest in SAS, and neither in the others), so here
+// a comparison with a missing side is missing, in every language; and so is
+// if() of a missing condition, and min() or max() of a missing value. Where
+// a missing value should count as "no", say so: coalesce(x > 0, 0).
 
 export type Node =
   | { kind: "num"; text: string }
@@ -17,15 +24,20 @@ export type Node =
   | { kind: "col"; name: string; lag: number }
   | { kind: "neg"; of: Node }
   | { kind: "bin"; op: "+" | "-" | "*" | "/"; left: Node; right: Node }
-  | { kind: "call"; fn: "coalesce" | "log" | "abs"; args: Node[] };
+  /** 1 where the comparison holds, 0 where it does not, missing where a side is. */
+  | { kind: "cmp"; op: Cmp; left: Node; right: Node }
+  | { kind: "call"; fn: Fn; args: Node[] };
 
-const FUNCTIONS: Record<string, number[]> = { lag: [1, 2], coalesce: [2], log: [1], abs: [1] };
+export type Cmp = ">" | ">=" | "<" | "<=" | "==" | "!=";
+export type Fn = "coalesce" | "log" | "abs" | "if" | "min" | "max" | "only";
+
+const FUNCTIONS: Record<string, number[]> = { lag: [1, 2], coalesce: [2], log: [1], abs: [1], if: [3], min: [2], max: [2], only: [2] };
 
 type Token = { kind: "num" | "name" | "op"; text: string };
 
 function tokens(text: string): Token[] {
   const out: Token[] = [];
-  const re = /\s*(?:(\d+(?:\.\d+)?)|([A-Za-z_][A-Za-z0-9_]*)|([-+*/(),]))/y;
+  const re = /\s*(?:(\d+(?:\.\d+)?)|([A-Za-z_][A-Za-z0-9_]*)|(>=|<=|==|!=|[-+*/(),<>]))/y;
   let at = 0;
   while (at < text.length) {
     if (/^\s*$/.test(text.slice(at))) break;
@@ -51,6 +63,13 @@ export function parse(text: string): Node {
   };
   const isOp = (...ops: string[]) => peek()?.kind === "op" && ops.includes(peek().text);
 
+  // A comparison binds least, and does not chain: a > b > c is refused.
+  const compare = (): Node => {
+    const left = sum();
+    if (!isOp(">", ">=", "<", "<=", "==", "!=")) return left;
+    const op = take().text as Cmp;
+    return { kind: "cmp", op, left, right: sum() };
+  };
   const sum = (): Node => {
     let left = product();
     while (isOp("+", "-")) left = { kind: "bin", op: take().text as "+" | "-", left, right: product() };
@@ -72,7 +91,7 @@ export function parse(text: string): Node {
     const t = take();
     if (t.kind === "num") return { kind: "num", text: t.text };
     if (t.kind === "op" && t.text === "(") {
-      const inside = sum();
+      const inside = compare();
       take(")");
       return inside;
     }
@@ -81,10 +100,10 @@ export function parse(text: string): Node {
     const fn = t.text.toLowerCase();
     if (!FUNCTIONS[fn]) throw new Error(`no function "${t.text}" (there are ${Object.keys(FUNCTIONS).join(", ")})`);
     take("(");
-    const args: Node[] = [sum()];
+    const args: Node[] = [compare()];
     while (isOp(",")) {
       take();
-      args.push(sum());
+      args.push(compare());
     }
     take(")");
     if (!FUNCTIONS[fn].includes(args.length)) throw new Error(`${fn}() takes ${FUNCTIONS[fn].join(" or ")} values, in "${text}"`);
@@ -93,10 +112,10 @@ export function parse(text: string): Node {
       if (by && !(by.kind === "num" && /^[1-9]\d?$/.test(by.text))) throw new Error(`lag(x, n) takes a whole number of periods, in "${text}"`);
       return shift(args[0], by ? Number((by as { text: string }).text) : 1);
     }
-    return { kind: "call", fn: fn as "coalesce" | "log" | "abs", args };
+    return { kind: "call", fn: fn as Fn, args };
   };
 
-  const tree = sum();
+  const tree = compare();
   if (i < toks.length) throw new Error(`unexpected "${toks[i].text}" in "${text}"`);
   return tree;
 }
@@ -111,6 +130,7 @@ function shift(n: Node, by: number): Node {
     case "neg":
       return { kind: "neg", of: shift(n.of, by) };
     case "bin":
+    case "cmp":
       return { ...n, left: shift(n.left, by), right: shift(n.right, by) };
     case "call":
       return { ...n, args: n.args.map((a) => shift(a, by)) };
@@ -122,18 +142,19 @@ export function columns(n: Node, into: { name: string; lag: number }[] = []): { 
   if (n.kind === "col") {
     if (!into.some((c) => c.name === n.name && c.lag === n.lag)) into.push({ name: n.name, lag: n.lag });
   } else if (n.kind === "neg") columns(n.of, into);
-  else if (n.kind === "bin") {
+  else if (n.kind === "bin" || n.kind === "cmp") {
     columns(n.left, into);
     columns(n.right, into);
   } else if (n.kind === "call") n.args.forEach((a) => columns(a, into));
   return into;
 }
 
-/** Whether a tree divides or takes a logarithm: where a language needs care. */
-export function has(n: Node, what: "div" | "log"): boolean {
+/** Whether a tree divides, takes a logarithm, or chooses (if, min, max): where a language needs care, or a library. */
+export function has(n: Node, what: "div" | "log" | "choice"): boolean {
   if (n.kind === "bin") return (what === "div" && n.op === "/") || has(n.left, what) || has(n.right, what);
+  if (n.kind === "cmp") return has(n.left, what) || has(n.right, what);
   if (n.kind === "neg") return has(n.of, what);
-  if (n.kind === "call") return (what === "log" && n.fn === "log") || n.args.some((a) => has(a, what));
+  if (n.kind === "call") return (what === "log" && n.fn === "log") || (what === "choice" && (n.fn === "if" || n.fn === "min" || n.fn === "max")) || n.args.some((a) => has(a, what));
   return false;
 }
 
@@ -143,5 +164,6 @@ export function unwritable(n: Node): string | null {
   if (n.kind === "call") return bare(n.args[0]) ? `${n.fn}() of a number` : n.args.map(unwritable).find(Boolean) ?? null;
   if (n.kind === "neg") return unwritable(n.of);
   if (n.kind === "bin") return unwritable(n.left) ?? unwritable(n.right);
+  if (n.kind === "cmp") return bare(n) ? "a comparison of numbers" : unwritable(n.left) ?? unwritable(n.right);
   return null;
 }

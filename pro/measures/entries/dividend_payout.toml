@@ -10,8 +10,13 @@ notes = [
   "Dividends are all dividends declared, on common and preferred stock.",
 ]
 
+[[variant]]
+id = "positive"
+name = "Where income is positive"
+formula = "only(dvt / ni, ni > 0)"
+
 [[against]]
 code = "jkp"
 file = "GlobalFactors/accounting_chars.sas (div_x, div_ni)"
 verdict = "formula"
-note = "Only where net income is positive. Dividends fall back on cash dividends paid where missing."
+note = "Only where net income is positive: the variant here. Dividends fall back on cash dividends paid where missing."

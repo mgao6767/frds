@@ -1,0 +1,20 @@
+id = "debt_issuer"
+name = "Debt issuer"
+area = "Financing"
+table = "compustat.funda"
+summary = "One for a firm that issued long-term debt in the year, zero for one that did not."
+aliases = ["debtissuance", "debt_issue_dummy"]
+formula = "coalesce(dltis > 0, 0)"
+notes = [
+  "A firm with missing issuance counts as issuing none, as in the code read against.",
+]
+
+[range]
+min = 0
+max = 1
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/DebtIssuance.do"
+verdict = "formula"
+note = "Missing for shares other than ordinary common shares and where book-to-market is missing."

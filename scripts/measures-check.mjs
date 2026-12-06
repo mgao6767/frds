@@ -50,7 +50,7 @@ if (import.meta.main) {
         return true;
       }
     };
-    for (const bad of ["a +", "a b", "lag(a, 0)", "lag(a, b)", "sqrt(a)", "a > b", "(a", "coalesce(a)"]) if (!refused(bad)) problems.push(`the formula "${bad}" should be refused`);
+    for (const bad of ["a +", "a b", "lag(a, 0)", "lag(a, b)", "sqrt(a)", "a > b > c", "a >", "if(a, b)", "(a", "coalesce(a)"]) if (!refused(bad)) problems.push(`the formula "${bad}" should be refused`);
     const twice = read(`[[table]]\nid = "t"\ndatabase = "d"\ntable = "x"\nname = "T"\nentity = "id"\ntime = "year"\nframe = "t"\n[table.fields]\na = "A"\n`, {
       "of_number.toml": `id = "of_number"\nname = "N"\narea = "A"\nsummary = "S"\ntable = "t"\nformula = "log(2) * a"\n`,
       "no_field.toml": `id = "no_field"\nname = "N"\narea = "A"\nsummary = "S"\ntable = "t"\nformula = "a / b"\n`,
@@ -102,6 +102,14 @@ if (import.meta.main) {
       const s = entry("sales_growth");
       const ft = b.tables.get(s.table);
       expect("a firm's code is read as text", code("sales_growth", "python", "standard", target(ft, fundaCsv, fit(s.variants[0], ft, fundaCsv))), 'dtype={"gvkey": str}, parse_dates=["datadate"]');
+    }
+
+    // A comparison with a missing side is missing in every language, which each has to be made to say.
+    if (entry("repurchaser") && entry("dividend_payout")) {
+      expect("a comparison in Stata, where a missing value is the largest number", code("repurchaser", "stata"), "cond(missing(prstkc, 0), ., prstkc > 0)");
+      expect("in SAS, where it is the smallest", code("repurchaser", "sas"), "if missing(_a1) or missing(_b1) then _r1 = .; else _r1 = (_a1 > _b1);");
+      expect("in R, Python and SQL", code("repurchaser", "r") + code("repurchaser", "python") + code("repurchaser", "sql"), "as.numeric(prstkc > 0)", "(d > 0).astype(float).where(d.notna())", 'cast("prstkc" > 0 as integer)');
+      expect("a screen keeps a value where its condition holds", code("dividend_payout", "sql", "positive") + code("dividend_payout", "r", "positive"), "case when cast(\"ni\" > 0 as integer) <> 0 then", "if_else(as.numeric(ni > 0) != 0,");
     }
 
     // A table's dates and codes are told to a file with no types, where the measure uses them.

@@ -150,10 +150,11 @@ if (tools.r) {
 
 if (tools.python) {
   const lines = [`import duckdb, pandas as pd, numpy as np, traceback`, `bases = {}`, `con = duckdb.connect()`, `errors = {}`];
-  for (const { t, csv, textCols, dateCols } of tables.values()) {
+  // Every column is given its type: one that is all empty in the years copied would else be taken for text.
+  for (const { t, csv, names, textCols, dateCols } of tables.values()) {
     lines.push(
       `bases[${q(t.id)}] = pd.read_csv(${q(csv)}, na_values=[".", " "], dtype={${textCols.map((c) => `${q(c)}: str`).join(", ")}}, parse_dates=[${dateCols.map(q).join(", ")}])`,
-      `con.execute("""create view ${t.frame} as select * from read_csv(${q(csv).replace(/"/g, "'")}, nullstr=['', '.', ' '], types={${[...textCols.map((c) => `'${c}': 'VARCHAR'`), ...dateCols.map((c) => `'${c}': 'DATE'`)].join(", ")}})""")`,
+      `con.execute("""create view ${t.frame} as select * from read_csv(${q(csv).replace(/"/g, "'")}, nullstr=['', '.', ' '], types={${[...textCols.map((c) => `'${c}': 'VARCHAR'`), ...dateCols.map((c) => `'${c}': 'DATE'`), ...Object.values(names).filter((c) => !textCols.includes(c) && !dateCols.includes(c)).map((c) => `'${c}': 'DOUBLE'`)].join(", ")}})""")`,
     );
   }
   for (const run of runs) {

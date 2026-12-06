@@ -155,6 +155,11 @@ def main(exe, scratch):
         app.js(f"{card('Pay gap (tournament incentives)')}.click()")
         app.wait(f"{PAGE}.querySelector('.ms-detail h1').innerText.startsWith('Pay gap')", 10)
         c("an entry no published code was found for says so", "No published code was found" in app.js(f"{PAGE}.querySelector('.ms-detail').innerText"))
+        # A comparison: drawn in a bracket, and made missing where a side is in each language.
+        app.js(f"{card('Share repurchaser')}.click()")
+        app.wait(f"{PAGE}.querySelector('.ms-detail h1').innerText.startsWith('Share repurchaser')", 10)
+        txt = app.js(code)
+        c("a comparison is drawn in a bracket, and its code gives missing where a side is", "[prstkc > 0]" in app.js(f"{PAGE}.querySelector('.ms-math').innerText").replace("\n", "") and 'cast("prstkc" > 0 as integer)' in txt)
         language("python")
 
         # A variant.

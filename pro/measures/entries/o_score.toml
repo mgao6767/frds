@@ -1,0 +1,77 @@
+id = "o_score"
+name = "Ohlson's O-score"
+area = "Distress"
+table = "compustat.funda"
+summary = "A weighted sum of nine measures of size, leverage, liquidity and earnings that is higher for firms nearer to bankruptcy."
+aliases = ["oscore", "ohlson", "ohlson_o"]
+formula = "-1.32 - 0.407 * size + 6.03 * tlta - 1.43 * wcta + 0.076 * clca - 1.72 * oeneg - 2.37 * nita - 1.83 * futl + 0.285 * intwo - 0.521 * chin"
+notes = [
+  "Ohlson takes size as the logarithm of total assets over a price index. No price index is in the file, so assets are as reported here, which moves the score by an amount that changes with the price level: compare firms within a year, or deflate assets first.",
+  "Funds from operations are Compustat's item, which ends in the late 1980s, and operating cash flow after.",
+  "The two published codes read differ from each other and from this: see each. The weights are the same in both, but for the last, 0.521 in one and 0.52 in the other.",
+  "Made for industrial firms: papers leave out financial firms and utilities.",
+]
+
+[[step]]
+name = "size"
+label = "Size: the logarithm of total assets"
+expr = "log(at)"
+
+[[step]]
+name = "tlta"
+label = "Liabilities over assets"
+expr = "lt / at"
+
+[[step]]
+name = "wcta"
+label = "Working capital over assets"
+expr = "(act - lct) / at"
+
+[[step]]
+name = "clca"
+label = "Current liabilities over current assets"
+expr = "lct / act"
+
+[[step]]
+name = "oeneg"
+label = "One where liabilities are more than assets"
+expr = "lt > at"
+
+[[step]]
+name = "nita"
+label = "Income over assets"
+expr = "ib / at"
+
+[[step]]
+name = "futl"
+label = "Funds from operations over liabilities"
+expr = "coalesce(fopt, oancf) / lt"
+
+[[step]]
+name = "intwo"
+label = "One where income was negative in both of the last two years"
+expr = "(ib < 0) * (lag(ib) < 0)"
+
+[[step]]
+name = "chin"
+label = "Change in income, scaled"
+expr = "(ib - lag(ib)) / (abs(ib) + abs(lag(ib)))"
+
+[[source]]
+authors = "Ohlson"
+year = 1980
+title = "Financial Ratios and the Probabilistic Prediction of Bankruptcy"
+journal = "Journal of Accounting Research"
+doi = "10.2307/2490395"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/OScore.do"
+verdict = "differs"
+note = "Assets over a GNP price index; the loss term is one where the two years' income adds up to less than zero, not where each is negative; then made into one for the highest tenth of the month and zero for the lowest seven; missing for SIC codes 4000 to 4999 and above 5999."
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/char_macros.sas (ohlson_o)"
+verdict = "differs"
+note = "Debt over assets in the place of liabilities over assets; pretax income plus depreciation for funds from operations; net income; assets as reported, as here."
