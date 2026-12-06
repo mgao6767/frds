@@ -1,0 +1,16 @@
+id = "special_items"
+name = "Special items"
+area = "Earnings quality"
+table = "compustat.funda"
+summary = "Special items as a share of total assets: the unusual or non-recurring gains and losses in income."
+aliases = ["spi_at", "nonrecurring"]
+formula = "spi / at"
+notes = [
+  "Negative for a loss, as most are: restructuring charges, write-downs, impairments.",
+]
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (spi_at)"
+verdict = "formula"
+note = "Assets fall back on a sum of their parts where missing."

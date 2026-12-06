@@ -1,0 +1,17 @@
+id = "effective_tax_rate"
+name = "Effective tax rate"
+area = "Taxes"
+table = "compustat.funda"
+summary = "Income taxes as a share of pretax income."
+aliases = ["etr", "tax_pi", "gaap_etr"]
+formula = "txt / pi"
+notes = [
+  "Has no meaning where pretax income is zero or negative: papers keep firms with positive pretax income, as the code read against does, and often bound the rate between 0 and 1.",
+  "The tax expense in the accounts. Cash taxes paid (txpd) over pretax income is the cash rate.",
+]
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (pi_x, tax_pi)"
+verdict = "formula"
+note = "Only where pretax income is positive; pretax income falls back on its parts where missing."

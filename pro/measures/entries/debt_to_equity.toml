@@ -1,0 +1,32 @@
+id = "debt_to_equity"
+name = "Debt to equity"
+area = "Capital structure"
+table = "compustat.funda"
+summary = "Long-term debt plus debt in current liabilities, over book equity."
+aliases = ["debt_be", "de_ratio", "d_e"]
+formula = "(dltt + dlc) / be"
+notes = [
+  "Book equity is stockholders' equity plus deferred taxes and investment tax credit, less preferred stock: the entry Book equity.",
+  "Negative where book equity is, and very large where it is near zero.",
+]
+
+[[step]]
+name = "pref"
+label = "Preferred stock"
+expr = "coalesce(pstkrv, coalesce(pstkl, pstk))"
+
+[[step]]
+name = "equity"
+label = "Stockholders' equity"
+expr = "coalesce(seq, coalesce(ceq + coalesce(pref, 0), at - lt))"
+
+[[step]]
+name = "be"
+label = "Book equity"
+expr = "equity + coalesce(txditc, 0) - coalesce(pref, 0)"
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (debt_x, be_x, debt_be)"
+verdict = "formula"
+note = "Debt there is the sum of long-term and current debt that are there, so one may be missing. Book equity of zero or less is missing there."

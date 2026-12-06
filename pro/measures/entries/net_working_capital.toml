@@ -1,0 +1,13 @@
+id = "net_working_capital"
+name = "Net working capital"
+area = "Liquidity"
+table = "compustat.funda"
+summary = "Current assets less current liabilities, as a share of total assets."
+aliases = ["nwc_at", "nwc", "wc_at"]
+formula = "(act - lct) / at"
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (nwc_x, nwc_at)"
+verdict = "formula"
+note = "Current assets, current liabilities and assets each fall back on a sum of their parts where missing."

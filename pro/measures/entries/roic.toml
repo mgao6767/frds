@@ -1,0 +1,20 @@
+id = "roic"
+name = "Return on invested capital"
+area = "Profitability"
+table = "compustat.funda"
+summary = "Earnings before interest and taxes, less non-operating income, over common equity plus liabilities less cash."
+aliases = ["return_on_capital", "roc"]
+formula = "(ebit - nopi) / (ceq + lt - che)"
+origin = "published code it is read against, which credits a working paper of Brown and Rowe (2007)"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Placebos/roic.do"
+verdict = "formula"
+note = "That code's data first takes as zero, where missing: non-operating income and cash."
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (fi_x, bev_x, fi_bev)"
+verdict = "differs"
+note = "Net income plus interest, over book enterprise value."

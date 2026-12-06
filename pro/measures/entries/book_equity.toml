@@ -1,0 +1,35 @@
+id = "book_equity"
+name = "Book equity"
+area = "Capital structure"
+table = "compustat.funda"
+summary = "Stockholders' equity plus deferred taxes and investment tax credit, less preferred stock, in millions of dollars: book equity as Fama and French take it."
+aliases = ["be", "bookeq", "be_ff"]
+formula = "equity + coalesce(txditc, 0) - coalesce(pref, 0)"
+notes = [
+  "Preferred stock is at its redemption value, then liquidating, then carrying value, whichever is there first.",
+  "Stockholders' equity is Compustat's, or common equity plus preferred stock, or assets less liabilities, whichever is there first.",
+  "Can be zero or negative. Papers drop those firms before taking book-to-market.",
+]
+
+[[step]]
+name = "pref"
+label = "Preferred stock"
+expr = "coalesce(pstkrv, coalesce(pstkl, pstk))"
+
+[[step]]
+name = "equity"
+label = "Stockholders' equity"
+expr = "coalesce(seq, coalesce(ceq + coalesce(pref, 0), at - lt))"
+
+[[source]]
+authors = "Davis, Fama and French"
+year = 2000
+title = "Characteristics, Covariances, and Average Returns: 1929 to 1997"
+journal = "Journal of Finance"
+doi = "10.1111/0022-1082.00209"
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (pstk_x, seq_x, txditc_x, be_x)"
+verdict = "formula"
+note = "Where deferred taxes and investment tax credit are missing as one item, takes the two apart; sets book equity of zero or less to missing."

@@ -1,7 +1,7 @@
 {
   "id": "frds.pro.measures",
   "name": "Measures (frds Pro)",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A reference book of the measures empirical finance builds from Compustat and CRSP: each one's definition, the fields it needs, what to take care with and where it comes from, and its code in Stata, SAS, R, Python and SQL, written for your own file's column names. Beside a dataset, the measures it can make. frds shows the code; it writes nothing to your project.",
   "main": "index.js",
   "minAppVersion": "3.0.0",

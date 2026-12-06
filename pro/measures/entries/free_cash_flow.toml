@@ -1,0 +1,21 @@
+id = "free_cash_flow"
+name = "Free cash flow"
+area = "Profitability"
+table = "compustat.funda"
+summary = "Operating cash flow less capital expenditures, as a share of total assets."
+aliases = ["fcf", "fcf_at", "fcf_sale"]
+formula = "(oancf - capx) / at"
+notes = [
+  "Cash from operations after investment in fixed capital, before anything paid to or raised from investors.",
+]
+
+[[variant]]
+id = "sales"
+name = "Over sales"
+formula = "(oancf - capx) / sale"
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (fcf_x, fcf_sale)"
+verdict = "differs"
+note = "The same free cash flow, over sales: the variant here. Where operating cash flow is missing, takes income less accruals."

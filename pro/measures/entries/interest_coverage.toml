@@ -1,0 +1,16 @@
+id = "interest_coverage"
+name = "Interest coverage"
+area = "Capital structure"
+table = "compustat.funda"
+summary = "Earnings before interest and taxes, over interest expense: how many times over the firm earns its interest."
+aliases = ["ebit_int", "coverage", "times_interest_earned", "icr"]
+formula = "ebit / xint"
+notes = [
+  "Missing for a firm with no interest expense, which is the safest of all: handle those before reading it as a measure of distress.",
+]
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (ebit_x, ebit_int)"
+verdict = "formula"
+note = "Earnings before interest and taxes fall back on operating income after depreciation where missing."

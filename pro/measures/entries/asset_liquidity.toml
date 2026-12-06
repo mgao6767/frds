@@ -1,0 +1,34 @@
+id = "asset_liquidity"
+name = "Asset liquidity"
+area = "Assets"
+table = "compustat.funda"
+summary = "How readily the firm's assets could be sold: cash in full, three quarters of other current assets and half of tangible fixed assets, as a share of last year's total assets."
+aliases = ["aliq_at", "assetliquidity", "liquidity_score"]
+formula = "(che + 0.75 * (act - che) + 0.5 * (at - act - coalesce(intan, 0))) / lag(at)"
+notes = [
+  "Intangible assets count for nothing. Compustat's intangibles include goodwill, so taking goodwill out as well, as one of the published codes does, takes it out twice: the variant.",
+]
+
+[[variant]]
+id = "goodwill"
+name = "Goodwill also left out"
+formula = "(che + 0.75 * (act - che) + 0.5 * (at - act - coalesce(gdwl, 0) - coalesce(intan, 0))) / lag(at)"
+
+[[source]]
+authors = "Ortiz-Molina and Phillips"
+year = 2014
+title = "Real Asset Illiquidity and the Cost of Capital"
+journal = "Journal of Financial and Quantitative Analysis"
+doi = "10.1017/s0022109014000210"
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (aliq_x, aliq_at)"
+verdict = "formula"
+note = "Current assets and assets fall back on sums of their parts where missing; missing where last year's assets are zero or less."
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Placebos/AssetLiquidityBook.do"
+verdict = "differs"
+note = "Takes goodwill out as well as intangibles: the variant here."

@@ -1,0 +1,19 @@
+id = "equity_issuance"
+name = "Equity issuance"
+area = "Financing"
+table = "compustat.funda"
+summary = "Stock sold as a share of total assets."
+aliases = ["eqis_at", "stock_issuance", "seo"]
+formula = "sstk / at"
+notes = [
+  "Sales of common and preferred stock, from the cash flow statement. It counts stock sold to employees who exercise options.",
+]
+
+[range]
+min = 0
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (eqis_x, eqis_at)"
+verdict = "formula"
+note = "Assets fall back on a sum of their parts where missing."

@@ -1,0 +1,16 @@
+id = "operating_cash_flow"
+name = "Operating cash flow"
+area = "Profitability"
+table = "compustat.funda"
+summary = "Operating cash flow as a share of total assets."
+aliases = ["ocf_at", "cfo", "cfo_at"]
+formula = "oancf / at"
+notes = [
+  "Operating cash flow is from the cash flow statement, which most firms have from 1988.",
+]
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (ocf_x, ocf_at)"
+verdict = "formula"
+note = "Where operating cash flow is missing, takes income less accruals. Assets fall back on a sum of their parts where missing."

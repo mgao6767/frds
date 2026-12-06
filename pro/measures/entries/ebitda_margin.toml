@@ -1,0 +1,13 @@
+id = "ebitda_margin"
+name = "EBITDA margin"
+area = "Profitability"
+table = "compustat.funda"
+summary = "Operating income before depreciation, as a share of sales."
+aliases = ["ebitda_sale", "operating_margin_bd"]
+formula = "oibdp / sale"
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (ebitda_x, ebitda_sale)"
+verdict = "formula"
+note = "Takes Compustat's EBITDA item first, then operating income before depreciation. Sales fall back on revenue where missing."

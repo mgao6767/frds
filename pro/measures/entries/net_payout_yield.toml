@@ -1,0 +1,29 @@
+id = "net_payout_yield"
+name = "Net payout yield"
+area = "Payout"
+table = "compustat.funda"
+summary = "Dividends on common stock plus stock bought back, less stock sold, as a share of market equity."
+aliases = ["eqnpo_me", "netpayoutyield"]
+formula = "(dvc + prstkc - sstk) / (prcc_f * csho)"
+notes = [
+  "Market equity is the fiscal year's closing price times shares outstanding, from Compustat. The published codes take it from CRSP.",
+]
+
+[[source]]
+authors = "Boudoukh, Michaely, Richardson and Roberts"
+year = 2007
+title = "On the Importance of Measuring Payout Yield: Implications for Empirical Asset Pricing"
+journal = "Journal of Finance"
+doi = "10.1111/j.1540-6261.2007.01226.x"
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/NetPayoutYield.do"
+verdict = "formula"
+note = "Market equity is CRSP's, six months before. Drops values of exactly zero, financial firms, and firms with common equity of zero or less."
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (eqnpo_x, eqnpo_me)"
+verdict = "differs"
+note = "All dividends, not those on common stock only, over CRSP's market equity."

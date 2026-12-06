@@ -1,0 +1,13 @@
+id = "net_payout"
+name = "Net payout"
+area = "Payout"
+table = "compustat.funda"
+summary = "Dividends plus stock bought back, less stock sold, as a share of total assets."
+aliases = ["eqnpo_at", "net_payout_at"]
+formula = "(dvt + prstkc - sstk) / at"
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (eqnpo_x, eqnpo_at)"
+verdict = "formula"
+note = "Stock bought and stock sold each count as zero where one of them is missing. Assets fall back on a sum of their parts where missing."

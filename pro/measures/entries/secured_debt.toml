@@ -1,0 +1,17 @@
+id = "secured_debt"
+name = "Secured debt share"
+area = "Capital structure"
+table = "compustat.funda"
+summary = "Mortgages and other secured debt, as a share of all debt."
+aliases = ["secured", "secured_share"]
+formula = "dm / (dltt + dlc)"
+origin = "published code it is read against, which credits Valta (2016, Journal of Financial and Quantitative Analysis)"
+
+[range]
+min = 0
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Placebos/secured.do"
+verdict = "formula"
+note = "Sets the measure to zero where long-term debt is missing or zero, or current debt is missing. That code's data first takes missing secured debt as zero."

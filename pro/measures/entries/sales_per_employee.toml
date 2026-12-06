@@ -1,0 +1,25 @@
+id = "sales_per_employee"
+name = "Sales per employee"
+area = "Efficiency"
+table = "compustat.funda"
+summary = "Sales over the number of employees, in thousands of dollars a head."
+aliases = ["sale_emp", "labor_productivity"]
+formula = "sale / emp"
+notes = [
+  "Sales are in millions and employees in thousands, so the ratio is in thousands of dollars.",
+]
+
+[range]
+min = 0
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (sale_emp)"
+verdict = "formula"
+note = "Sales fall back on revenue where missing."
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Placebos/LaborforceEfficiency.do"
+verdict = "differs"
+note = "The year's growth in this ratio."

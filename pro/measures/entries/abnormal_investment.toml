@@ -1,0 +1,34 @@
+id = "abnormal_investment"
+name = "Abnormal investment"
+area = "Investment"
+table = "compustat.funda"
+summary = "Capital expenditures over sales, against the mean of that ratio in the three years before."
+aliases = ["capex_abn", "ci", "abn_capex"]
+formula = "ce / ((lag(ce) + lag(ce, 2) + lag(ce, 3)) / 3) - 1"
+notes = [
+  "Looks three fiscal years back: missing when the firm has no record of one of them.",
+]
+
+[[step]]
+name = "ce"
+label = "Capital expenditures over sales"
+expr = "capx / sale"
+
+[[source]]
+authors = "Titman, Wei and Xie"
+year = 2004
+title = "Capital Investments and Stock Returns"
+journal = "Journal of Financial and Quantitative Analysis"
+doi = "10.1017/s0022109000003173"
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (capex_abn)"
+verdict = "formula"
+note = "Sales fall back on revenue where missing."
+
+[[against]]
+code = "openap"
+file = "Signals/LegacyStataCode/Predictors/Investment.do"
+verdict = "differs"
+note = "Capital expenditures over revenue, over the mean of that ratio in the last 36 months with this year's in it, and not less one; missing where revenue is under 10 million."

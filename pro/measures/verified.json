@@ -1,6 +1,28 @@
 {
+  "abnormal_investment": {
+    "code": "656127926eefd80d",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
   "accruals": {
     "code": "a85305f1b20d9eab",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "advertising_intensity": {
+    "code": "86b77c6b0847dfff",
     "ran": [
       "sas",
       "r",
@@ -23,6 +45,17 @@
   },
   "asset_growth": {
     "code": "7f54b565f64a3b4e",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "asset_liquidity": {
+    "code": "75bc32d06efa1e77",
     "ran": [
       "sas",
       "r",
@@ -65,6 +98,17 @@
     "on": "Compustat Fundamentals Annual",
     "date": "2026-12-06"
   },
+  "book_equity": {
+    "code": "00aac2cfec4204b1",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
   "book_leverage": {
     "code": "04940bc87ae0cb4a",
     "ran": [
@@ -89,6 +133,28 @@
   },
   "capx_growth": {
     "code": "ca068e86e939ee62",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "cash_conversion_cycle": {
+    "code": "07c3e35e19698f80",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "cash_flow_margin": {
+    "code": "ba94e365adf4ebea",
     "ran": [
       "sas",
       "r",
@@ -131,6 +197,17 @@
     "on": "Compustat Fundamentals Annual",
     "date": "2026-12-06"
   },
+  "cash_ratio": {
+    "code": "ff94d1a5c3df35db",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
   "ceo_tenure": {
     "code": "f7c57a6f9220101a",
     "ran": [
@@ -164,6 +241,17 @@
     "on": "Compustat Fundamentals Annual",
     "date": "2026-12-06"
   },
+  "cost_of_debt": {
+    "code": "d9724e5da3be58e4",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
   "current_ratio": {
     "code": "f85e54314b221075",
     "ran": [
@@ -175,8 +263,129 @@
     "on": "Compustat Fundamentals Annual",
     "date": "2026-12-06"
   },
+  "days_inventory": {
+    "code": "0f680d7976bdcd36",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "days_payables": {
+    "code": "ff03f24dc03f4742",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "days_receivables": {
+    "code": "29ec13bd857760c5",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "debt_to_assets": {
+    "code": "d43574af804cb5e2",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "debt_to_ebitda": {
+    "code": "78d2929820a34236",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "debt_to_equity": {
+    "code": "d4685cb6b3ecf290",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
   "depreciation_rate": {
     "code": "604b4accbc2478a8",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "dividend_payout": {
+    "code": "9b12d6df710dd4c9",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "dividend_yield": {
+    "code": "87f55cc8b0e64a24",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "dividends_to_assets": {
+    "code": "d6e5047d005413ae",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "ebitda_margin": {
+    "code": "b7c912008ea13ddd",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "effective_tax_rate": {
+    "code": "edff4e2753825c04",
     "ran": [
       "sas",
       "r",
@@ -199,6 +408,17 @@
   },
   "equity_change": {
     "code": "78bdedb78804155c",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "equity_issuance": {
+    "code": "dbcee654433060d5",
     "ran": [
       "sas",
       "r",
@@ -263,6 +483,28 @@
     "on": "Compustat Fundamentals Annual",
     "date": "2026-12-06"
   },
+  "free_cash_flow": {
+    "code": "b7fe885507c27279",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "gross_margin": {
+    "code": "8e4d994633b9fc0a",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
   "gross_profitability": {
     "code": "9bfa37b04d9363d9",
     "ran": [
@@ -285,8 +527,30 @@
     "on": "ExecuComp Annual Compensation",
     "date": "2026-12-06"
   },
+  "interest_coverage": {
+    "code": "98a4660d63727af7",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
   "inventory_change": {
     "code": "2bdcc9d552183e59",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "inventory_turnover": {
+    "code": "01454f1589d561db",
     "ran": [
       "sas",
       "r",
@@ -428,6 +692,50 @@
     "on": "Compustat Fundamentals Annual",
     "date": "2026-12-06"
   },
+  "net_payout": {
+    "code": "59a4e17100dda7d0",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "net_payout_yield": {
+    "code": "621b180a93c857d8",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "net_profit_margin": {
+    "code": "f9485f51bfeaa5d9",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "net_working_capital": {
+    "code": "531e4e6053128ee0",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
   "nnco_change": {
     "code": "8218b80956b4774a",
     "ran": [
@@ -461,8 +769,41 @@
     "on": "Compustat Fundamentals Annual",
     "date": "2026-12-06"
   },
+  "ocf_to_debt": {
+    "code": "413adaa78392660e",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "operating_cash_flow": {
+    "code": "484443da214d0fff",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
   "operating_leverage": {
     "code": "5b567ed4107e45df",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "operating_margin": {
+    "code": "a885dd1e1f310b8c",
     "ran": [
       "sas",
       "r",
@@ -549,6 +890,28 @@
     "on": "ExecuComp Annual Compensation",
     "date": "2026-12-06"
   },
+  "payables_turnover": {
+    "code": "6803db29ce2ede87",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "payout_yield": {
+    "code": "ead7a08eb5854b55",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
   "percent_accruals": {
     "code": "62228017579b24bd",
     "ran": [
@@ -582,8 +945,30 @@
     "on": "Compustat Fundamentals Annual",
     "date": "2026-12-06"
   },
+  "rd_capital": {
+    "code": "3e22def613b9ec1d",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
   "rd_intensity": {
     "code": "20f186dece564a1e",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "repurchases_to_assets": {
+    "code": "248aae2fd0d021e6",
     "ran": [
       "sas",
       "r",
@@ -615,8 +1000,30 @@
     "on": "Compustat Fundamentals Annual",
     "date": "2026-12-06"
   },
+  "roic": {
+    "code": "e1eb878c71bdbda2",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
   "sales_growth": {
     "code": "b01e19d38c084079",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "sales_per_employee": {
+    "code": "19d3e72e7c1111e8",
     "ran": [
       "sas",
       "r",
@@ -639,6 +1046,50 @@
   },
   "sales_to_receivables": {
     "code": "00605eebfca078f5",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "sales_to_working_capital": {
+    "code": "c36ca0f99604ce9e",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "secured_debt": {
+    "code": "841b479af44fdfd2",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "short_term_debt_share": {
+    "code": "6600b986ef6e1248",
+    "ran": [
+      "sas",
+      "r",
+      "python",
+      "sql"
+    ],
+    "on": "Compustat Fundamentals Annual",
+    "date": "2026-12-06"
+  },
+  "special_items": {
+    "code": "cc3ef238c7657a27",
     "ran": [
       "sas",
       "r",

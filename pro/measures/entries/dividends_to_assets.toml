@@ -1,0 +1,16 @@
+id = "dividends_to_assets"
+name = "Dividends to assets"
+area = "Payout"
+table = "compustat.funda"
+summary = "Dividends as a share of total assets."
+aliases = ["div_at", "dividends"]
+formula = "dvt / at"
+
+[range]
+min = 0
+
+[[against]]
+code = "jkp"
+file = "GlobalFactors/accounting_chars.sas (div_x, div_at)"
+verdict = "formula"
+note = "Dividends fall back on cash dividends paid where missing. Assets fall back on a sum of their parts where missing."
