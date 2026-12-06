@@ -2,8 +2,8 @@
 // shown whole (definition, fields, code, what to take care with, sources).
 
 import type { Token } from "../../../../src/plugins/types.ts";
-import { checked } from "./book.ts";
-import { fit, LANGS, needs, ready, type Catalogue, type Dataset, type Entry, type Lang } from "./catalogue.ts";
+import { checked, paper } from "./book.ts";
+import { fit, LANGS, needs, ready, type Catalogue, type Dataset, type Entry, type Lang, type Source } from "./catalogue.ts";
 import { drawStep } from "./draw.ts";
 import { target, write } from "./emit.ts";
 import { langList, langName, type Words } from "./words.ts";
@@ -83,6 +83,37 @@ export interface EntryView {
   only?: Dataset;
   /** Syntax colouring, where the host gives it. */
   highlight?: (text: string, language: string) => Token[][] | null;
+  /** Where the plugin's own files are, for the fonts formulas are set in. */
+  assetUrl: (relative: string) => string;
+  /** Open a paper's page at doi.org in the browser. */
+  openDoi: (doi: string) => void;
+}
+
+/** A DOI that opens the paper's page when clicked. */
+function doiLink(doi: string, o: EntryView): HTMLElement {
+  return h("button", { type: "button", class: "ms-doi", title: o.w.openDoi, "data-doi": doi, onclick: () => o.openDoi(doi) }, doi);
+}
+
+/**
+ * A paper, set out as phds.io sets a reference out: the title; the authors,
+ * surnames in bold; the journal in italics with the year, volume, issue and
+ * pages; and the DOI, which opens the paper.
+ */
+function reference(s: Source, o: EntryView): HTMLElement {
+  const more = s.doi ? paper(s.doi) : null;
+  // Full names where Crossref has them; else the surnames the entry gives.
+  const people: Child[] = more?.authors?.length
+    ? more.authors.flatMap((a, i) => [i ? "; " : "", a.given ? `${a.given} ` : "", h("strong", null, a.family)])
+    : s.authors.split(/, | and /).flatMap((a, i) => [i ? "; " : "", h("strong", null, a)]);
+  const issue = more?.volume ? ` ${more.volume}${more.issue ? `(${more.issue})` : ""}` : "";
+  return h(
+    "div",
+    { class: "ms-ref" },
+    h("div", { class: "ms-ref-title" }, s.title),
+    h("div", { class: "ms-ref-authors" }, people),
+    h("div", { class: "ms-ref-where" }, s.journal ? h("em", null, s.journal) : null, ` ${s.year}${issue}${more?.pages ? `, ${more.pages.replace("-", "–")}` : ""}`, s.doi ? doiLink(s.doi, o) : null),
+    s.note ? h("div", { class: "ms-muted" }, s.note) : null,
+  );
 }
 
 /** An entry shown whole. What is picked in it (a variant, a language, a file) redraws it. */
@@ -132,7 +163,7 @@ export function entryView(o: EntryView): HTMLElement {
         variant.note ? h("p", { class: "ms-muted" }, variant.note) : null,
       );
 
-    if (entry.kind === "formula") parts.push(h("h3", null, w.definition), h("div", { class: "ms-math" }, variant.steps.map((s) => drawStep(s, table, "t", w.orMissing, { where: w.where, otherwise: w.otherwise, over: w.over, samePeriod: w.samePeriod }))));
+    if (entry.kind === "formula") parts.push(h("h3", null, w.definition), h("div", { class: "ms-math" }, variant.steps.map((s) => drawStep(s, table, w.math, o.assetUrl))));
     else parts.push(h("h3", null, w.how), h("ol", { class: "ms-steps" }, entry.how.map((s) => h("li", null, s))));
 
     // The fields, with what each is and the file's own name for it.
@@ -240,15 +271,7 @@ export function entryView(o: EntryView): HTMLElement {
     if (entry.sources.length || entry.origin)
       parts.push(
         h("h3", null, w.sources),
-        entry.sources.map((s) =>
-          h(
-            "div",
-            { class: "ms-source" },
-            `${s.authors} (${s.year}). ${s.title}${/[.?!]$/.test(s.title) ? "" : "."}${s.journal ? ` ${s.journal}.` : ""} `,
-            s.doi ? h("span", { class: "ms-doi" }, `doi:${s.doi}`) : null,
-            s.note ? h("div", { class: "ms-muted" }, s.note) : null,
-          ),
-        ),
+        entry.sources.map((s) => reference(s, o)),
         entry.origin ? h("div", { class: "ms-muted" }, w.origin(entry.origin)) : null,
       );
 
@@ -266,7 +289,9 @@ export function entryView(o: EntryView): HTMLElement {
             { class: `ms-against ${a.verdict}` },
             h("span", { class: "ms-verdict" }, a.verdict === "same" ? w.same : a.verdict === "formula" ? w.sameFormula : w.differs),
             ` ${p.by} (${p.year}). ${p.title}.${p.journal ? ` ${p.journal}.` : ""} `,
-            h("span", { class: "ms-doi" }, a.file),
+            h("span", { class: "ms-file" }, a.file),
+            // A replication package with a DOI opens as a paper does.
+            p.url.startsWith("https://doi.org/") ? doiLink(p.url.slice("https://doi.org/".length), o) : null,
             a.note ? h("div", { class: "ms-muted" }, a.note) : null,
           );
         }),

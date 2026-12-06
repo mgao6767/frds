@@ -285,6 +285,7 @@ pub fn run() {
             commands::literature::pro_literature_model_off,
             commands::measures::pro_measures_datasets,
             commands::measures::pro_measures_dataset,
+            commands::measures::pro_measures_open_doi,
             pro_compare_history,
             pro_compare_refs,
             pro_compare_changes,

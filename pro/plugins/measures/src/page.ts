@@ -1,4 +1,5 @@
-// The Measures page: the book down the left, by area, and an entry on the
+// The Measures page: the book's groups down the left, as Settings lists its
+// pages; the measures of the group picked, by area; and an entry on the
 // right, with its code for one of the project's own datasets.
 
 import type { PageContext, ViewerHandle } from "../../../../src/plugins/types.ts";
@@ -21,7 +22,10 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
   let query = "";
   let onlyReady = false;
   let picked: string | null = ctx.arg;
+  // The group shown: null for all of the book. An entry the tab opens on shows its group.
+  let group: string | null = book.groups.find((g) => g.areas.includes(book.entries.find((e) => e.id === picked)?.area ?? ""))?.name ?? null;
 
+  const nav = h("nav", { class: "ms-groups" });
   const list = h("div", { class: "ms-list" });
   const detail = h("div", { class: "ms-detail" });
   const count = h("span", { class: "ms-count" });
@@ -30,15 +34,47 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
 
   const drawDetail = () => {
     const e = book.entries.find((x) => x.id === picked);
-    detail.replaceChildren(e ? entryView({ entry: e, book, w, locale: ctx.locale, datasets, highlight: (t, l) => ctx.highlight(t, l) }) : message(w.pick));
+    detail.replaceChildren(
+      e
+        ? entryView({
+            entry: e,
+            book,
+            w,
+            locale: ctx.locale,
+            datasets,
+            highlight: (t, l) => ctx.highlight(t, l),
+            assetUrl: (r) => ctx.assetUrl(r),
+            openDoi: (doi) => void ctx.pro?.invoke("pro_measures_open_doi", { doi }).catch(() => {}),
+          })
+        : message(w.pick),
+    );
     detail.scrollTop = 0;
   };
 
   const drawList = () => {
     const found = shown();
     count.textContent = w.count(found.length);
+    // The groups, each with how many of the measures found are in it.
+    const groupButton = (name: string | null, label: string, n: number) =>
+      h(
+        "button",
+        {
+          type: "button",
+          class: `${name === group ? "on" : ""}${n ? "" : " none"}`,
+          "aria-current": name === group ? "page" : undefined,
+          "data-group": name ?? "",
+          onclick: () => {
+            group = name;
+            drawList();
+            list.scrollTop = 0;
+          },
+        },
+        h("span", null, label),
+        h("span", { class: "ms-n" }, String(n)),
+      );
+    nav.replaceChildren(groupButton(null, w.all, found.length), ...book.groups.map((g) => groupButton(g.name, g.name, found.filter((e) => g.areas.includes(e.area)).length)));
     const parts: HTMLElement[] = [];
-    for (const area of book.areas) {
+    for (const area of group === null ? book.groups.flatMap((g) => g.areas) : (book.groups.find((g) => g.name === group)?.areas ?? [])) {
       const inArea = found.filter((e) => e.area === area);
       if (!inArea.length) continue;
       parts.push(h("div", { class: "ms-area" }, area));
@@ -95,7 +131,7 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
       ),
       count,
     ),
-    h("div", { class: "ms-body" }, list, detail),
+    h("div", { class: "ms-body" }, nav, list, detail),
   );
   drawList();
   drawDetail();

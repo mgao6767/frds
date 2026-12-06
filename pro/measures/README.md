@@ -129,6 +129,21 @@ or a harness (Open Source Asset Pricing is under the GPL, and several of the
 others state no licence). An entry with no `[[against]]` says on its page
 that no published code was found.
 
+## The papers
+
+`papers.json` has, for each DOI the entries cite, what Crossref has of the
+paper: the authors' full names, the volume, the issue and the pages. The page
+sets a source out with them, and with the entry's own authors, year and
+journal where a paper is not there. After adding a source with a DOI:
+
+```
+python scripts/measures-papers.py
+```
+
+asks Crossref for the DOIs not yet in the file (slowly, and under a client
+name that says nothing of the project). `[[group]]` in `tables.toml` gathers
+the areas under the headings the page lists down its side.
+
 ## Checking
 
 ```

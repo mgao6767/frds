@@ -56,7 +56,7 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
         h("span", { class: "ms-twist" }, open === e.id ? "▾" : "▸"),
         h("span", { class: "ms-sum" }, e.summary),
       ),
-      open === e.id ? h("div", { class: "ms-open" }, entryView({ entry: e, book, w, locale: ctx.locale, datasets: [data], only: data })) : null,
+      open === e.id ? h("div", { class: "ms-open" }, entryView({ entry: e, book, w, locale: ctx.locale, datasets: [data], only: data, assetUrl: (r) => ctx.assetUrl(r), openDoi: (doi) => void ctx.pro?.invoke?.("pro_measures_open_doi", { doi })?.catch(() => {}) })) : null,
     ];
     for (const e of can) parts.push(...(row(e).filter(Boolean) as HTMLElement[]));
     if (lacking.length) {

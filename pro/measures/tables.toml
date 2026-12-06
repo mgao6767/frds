@@ -19,6 +19,33 @@
 # dates, texts: the fields that are dates, and those that are codes kept as
 #   text (a firm's code with leading zeros): what a CSV has to be told.
 
+# group: the headings the page lists down its side, each with the areas under
+#   it, in the order shown. An area under none is listed under "Other".
+
+[[group]]
+name = "Capital structure and payout"
+areas = ["Capital structure", "Financing", "Payout"]
+
+[[group]]
+name = "Profitability and efficiency"
+areas = ["Profitability", "Efficiency", "Growth", "Taxes"]
+
+[[group]]
+name = "Investment and assets"
+areas = ["Investment", "Assets", "Liquidity"]
+
+[[group]]
+name = "Valuation, size and returns"
+areas = ["Valuation", "Size", "Returns"]
+
+[[group]]
+name = "Earnings quality and distress"
+areas = ["Earnings quality", "Distress", "Financial constraints", "Financial strength", "Industry"]
+
+[[group]]
+name = "Executives"
+areas = ["Executive pay", "Executive incentives"]
+
 [[code]]
 id = "openap"
 by = "Chen and Zimmermann"

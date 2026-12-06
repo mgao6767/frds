@@ -1,6 +1,8 @@
 // The plugin's words, in the languages frds ships. The entries themselves
 // (names, summaries, notes) are in English.
 
+import type { MathWords } from "./draw.ts";
+
 export interface Words {
   title: string;
   hint: string;
@@ -38,11 +40,10 @@ export interface Words {
   differs: string;
   origin(what: string): string;
   range(min: number | null, max: number | null, note: string | null): string;
-  orMissing(value: string): string;
-  where: string;
-  otherwise: string;
-  over: string;
-  samePeriod: string;
+  /** The words a formula is written with. */
+  math: MathWords;
+  openDoi: string;
+  all: string;
   checked(langs: string, on: string, date: string): string;
   stataNotRun: string;
   notChecked: string;
@@ -103,11 +104,9 @@ const en: Words = {
   origin: (w) => `Definition from the ${w}.`,
   range: (min, max, note) =>
     `Expected ${min !== null && max !== null ? `between ${min} and ${max}` : min !== null ? `to be ${min} or more` : `to be ${max} or less`}${note ? `, ${note}` : ""}. A value outside comes from an unusual input, such as a negative amount, and is worth a look.`,
-  orMissing: (v) => `or ${v} if missing`,
-  where: "where",
-  otherwise: "otherwise",
-  over: "over the records with the same",
-  samePeriod: "in the period",
+  math: { orMissing: (x, y) => `${x}\\;\\text{or}\\;${y}\\;\\text{if missing}`, where: "where", otherwise: "otherwise", if: "if", same: "same" },
+  openDoi: "Open the paper at doi.org, in the browser",
+  all: "All measures",
   checked: (langs, on, date) => `The ${langs} code was run on ${on} on ${date} and gave the same values, row by row.`,
   stataNotRun: "The Stata code is written from the same formula and was not run.",
   notChecked: "This entry's code has not been run on real data.",
@@ -163,11 +162,9 @@ const zh: Words = {
   differs: "不同",
   origin: (w) => `定义取自 ${w}。`,
   range: (min, max, note) => `通常${min !== null && max !== null ? `介于 ${min} 与 ${max} 之间` : min !== null ? `不小于 ${min}` : `不大于 ${max}`}${note ? `（${note}）` : ""}。超出范围的值源于异常的输入（如负数），值得检查。`,
-  orMissing: (v) => `缺失时取 ${v}`,
-  where: "当",
-  otherwise: "否则",
-  over: "对下列取值相同的记录求和：",
-  samePeriod: "（同一期间内）",
+  math: { orMissing: (x, y) => `${x}\\;\\text{，缺失时取}\\;${y}`, where: "当", otherwise: "否则", if: "当", same: "同" },
+  openDoi: "在浏览器中打开该论文（doi.org）",
+  all: "全部指标",
   checked: (langs, on, date) => `${langs} 代码已于 ${date} 在 ${on} 上运行，逐行结果一致。`,
   stataNotRun: "Stata 代码由同一公式生成，未运行。",
   notChecked: "此条目的代码尚未在真实数据上运行。",

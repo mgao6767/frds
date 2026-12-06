@@ -266,11 +266,18 @@ def run_measures(exe, demo, data, public, key, theme):
         page = f"{BODY}.querySelector('.ms')"
         app.wait(f"{page}?.querySelectorAll('.ms-card .ms-dot.ready').length > 3", 30)
         app.js(f"[...{page}.querySelectorAll('.ms-card')].find(b => b.querySelector('.ms-name').innerText === 'Market leverage').click()")
-        app.wait(f"!!{page}.querySelector('.ms-detail .ms-frac')", 10)
+        app.wait(f"!!{page}.querySelector('.ms-detail .katex .mfrac')", 10)
         app.js(f"{page}.querySelector('.ms-tab[data-language=stata]').click()")
         shoot(app, "pro-measures", theme)
         app.js(f"{page}.querySelector('.ms-detail .ms-code').scrollIntoView({{block: 'start'}})")
         shoot(app, "pro-measures-code", theme)
+        # A measure with a sum within an industry and a choice, and the papers and published code it is from.
+        app.js(f"[...{page}.querySelectorAll('.ms-groups button')].find(b => /Earnings quality/.test(b.innerText)).click()")
+        app.js(f"[...{page}.querySelectorAll('.ms-card')].find(b => b.querySelector('.ms-name').innerText === 'Whited-Wu index').click()")
+        app.wait(f"{page}.querySelector('.ms-detail h1').innerText === 'Whited-Wu index' && !!{page}.querySelector('.ms-detail .ms-ref')", 10)
+        shoot(app, "pro-measures-index", theme)
+        app.js(f"{page}.querySelector('.ms-detail .ms-ref').parentElement.querySelector('.ms-check').scrollIntoView({{block: 'start'}})")
+        shoot(app, "pro-measures-sources", theme)
     finally:
         app.close()
 

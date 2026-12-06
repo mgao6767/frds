@@ -16,7 +16,14 @@ export const STYLES = `
 .ms-bar label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; }
 .ms-bar .ms-count { margin-left: auto; color: var(--muted); white-space: nowrap; }
 
-.ms-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(250px, 30%) 1fr; }
+.ms-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 200px minmax(240px, 26%) 1fr; }
+/* The groups, listed down the left as Settings lists its pages. */
+.ms-groups { padding: 12px 8px; border-right: 1px solid var(--ms-line); overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+.ms-groups button { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; text-align: left; border: 0; background: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; line-height: 1.35; }
+.ms-groups button:hover { background: var(--bg-hover); }
+.ms-groups button.on { background: var(--bg-selected); font-weight: 600; }
+.ms-groups button.none { color: var(--muted); }
+.ms-groups .ms-n { font-size: 11.5px; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 .ms-list { overflow: auto; border-right: 1px solid var(--ms-line); }
 .ms-area { position: sticky; top: 0; z-index: 1; padding: 6px 14px; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; background: var(--bg); border-bottom: 1px solid var(--ms-line); }
 .ms-card { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; width: 100%; text-align: left; padding: 8px 14px; border: 0; border-bottom: 1px solid var(--ms-line); background: none; cursor: pointer; }
@@ -40,17 +47,13 @@ export const STYLES = `
 .ms-chip:hover { background: var(--bg-hover); }
 .ms-chip.on { background: var(--bg-selected); border-color: var(--accent); font-weight: 600; }
 
-.ms-math { background: var(--ms-soft); border-radius: 8px; padding: 12px 16px; display: grid; gap: 12px; overflow-x: auto; }
-.ms-eq { display: flex; align-items: center; gap: 0; flex-wrap: nowrap; white-space: pre; font-size: 14px; line-height: 1.4; }
-.ms-f { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 13px; cursor: default; }
-.ms-f[title]:not([title=""]) { border-bottom: 1px dotted var(--muted); }
-.ms-f sub { font-size: 9.5px; margin-left: 1px; font-family: inherit; }
-.ms-made { font-weight: 600; }
-.ms-frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; margin: 0 3px; }
-.ms-frac > .ms-top { padding: 0 6px 2px; border-bottom: 1px solid currentColor; display: flex; align-items: center; white-space: pre; }
-.ms-frac > .ms-bottom { padding: 2px 6px 0; display: flex; align-items: center; white-space: pre; }
-.ms-or { display: inline-flex; align-items: baseline; white-space: pre; }
-.ms-or small { color: var(--muted); font-size: 11px; }
+.ms-math { background: var(--ms-soft); border-radius: 8px; padding: 14px 18px; display: grid; gap: 14px; overflow-x: auto; overflow-y: hidden; }
+/* Each step is an equation set by KaTeX, from the left. */
+.ms-eq { min-width: 0; }
+.ms-eq .katex-display { margin: 0; text-align: left; }
+.ms-eq .katex-display > .katex { text-align: left; padding-left: 0; }
+.ms-eq .katex { font-size: 1.12em; }
+.ms-eq .ms-tf { border-bottom: 1px dotted var(--muted); cursor: help; }
 .ms-steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; line-height: 1.5; }
 
 .ms-grid { display: grid; grid-template-columns: max-content minmax(0, max-content) max-content; gap: 3px 18px; align-items: baseline; justify-content: start; }
@@ -77,11 +80,19 @@ export const STYLES = `
 .dark .ms-code .tok-keyword, .ms.dark .ms-code .tok-keyword { color: var(--syntax-keyword, #c4b5fd); }
 
 .ms-notes { margin: 0; padding-left: 18px; display: grid; gap: 4px; line-height: 1.5; }
-.ms-source { line-height: 1.5; }
+/* A paper, as phds.io sets one out: title, authors with surnames in bold, journal in italics, DOI. */
+.ms-ref { line-height: 1.5; padding: 6px 0; display: grid; gap: 1px; }
+.ms-ref + .ms-ref { border-top: 1px solid var(--ms-line); }
+.ms-ref-title { font-weight: 600; font-size: 13.5px; }
+.ms-ref-authors strong { font-weight: 600; }
+.ms-ref-where { color: var(--muted); display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; }
+.ms-ref-where em { color: var(--fg); }
 .ms-against { line-height: 1.5; margin-top: 6px; }
 .ms-against .ms-verdict { display: inline-block; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; font-size: 12px; color: var(--muted); }
 .ms-against.same .ms-verdict, .ms-against.formula .ms-verdict { color: var(--ms-ready); border-color: var(--ms-ready); }
-.ms-source .ms-doi { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 12px; user-select: text; }
+.ms-doi { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 12px; border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; user-select: text; }
+.ms-doi:hover { text-decoration-thickness: 2px; }
+.ms-file { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 12px; user-select: text; margin-right: 8px; }
 .ms-check { margin-top: 4px; padding: 8px 12px; border-radius: 6px; background: var(--ms-soft); line-height: 1.5; }
 .ms-check.yes { box-shadow: inset 3px 0 0 var(--ms-ready); }
 
@@ -99,5 +110,5 @@ export const STYLES = `
 .ms-panel .ms-open { padding: 4px 8px 16px; border-bottom: 1px solid var(--ms-line); min-width: 0; }
 .ms-panel .ms-entry h1 { display: none; }
 .ms-panel .ms-short { display: flex; justify-content: space-between; gap: 12px; padding: 3px 8px; }
-@media (max-width: 760px) { .ms-body { grid-template-columns: 1fr; grid-template-rows: minmax(120px, 36%) 1fr; } .ms-list { border-right: 0; border-bottom: 1px solid var(--ms-line); } }
+@media (max-width: 900px) { .ms-body { grid-template-columns: minmax(200px, 34%) 1fr; } .ms-groups { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--ms-line); padding: 6px 8px; } }
 `;

@@ -499,7 +499,8 @@ writes nothing to the project.
 
 ### An entry
 
-Each measure has its definition, drawn as a formula; the fields it needs,
+Each measure has its definition, typeset as a formula (by KaTeX, from TeX
+written from the formula's tree); the fields it needs,
 with what each is; the variants in use (return on assets over this year's
 assets, last year's, or their average); what to take care with; the papers it
 comes from; the published code its definition was read against; and its
@@ -524,8 +525,9 @@ it is in frds's own Query.
 
 ### Where it shows
 
-- **Measures** on the toolbar: the book by area, searched by name, field or
-  author, narrowed to what the project's data can make. Each entry is marked
+- **Measures** on the toolbar: the book's groups down the left, as Settings
+  lists its pages, and the measures of the group picked by area; searched by
+  name, field or author, narrowed to what the project's data can make. Each entry is marked
   when a dataset of the project has all its fields, and half marked when one
   lacks some.
 - **A dataset's Measures tab**: the database the file comes from, the

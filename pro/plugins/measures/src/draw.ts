@@ -1,50 +1,106 @@
-// A formula drawn: divisions as fractions, an earlier period as a
-// subscript, each field named with what it is when pointed at.
+// A formula typeset: written as TeX from its tree and set by KaTeX, with
+// each field named with what it is when pointed at.
 
+import katex from "katex";
+import katexCss from "katex/dist/katex.min.css?raw";
 import type { Step, Table } from "./catalogue.ts";
-import type { Node } from "./formula.ts";
+import type { Cmp, Node } from "./formula.ts";
 import { h } from "./ui.ts";
 
-type Parts = (HTMLElement | string)[];
+/** The words a formula is written with, as TeX takes them. */
+export interface MathWords {
+  /** x, or y where x is missing: the two as TeX, put into words. */
+  orMissing(x: string, y: string): string;
+  where: string;
+  otherwise: string;
+  if: string;
+  /** "same", for a sum over the records with the same value of something. */
+  same: string;
+}
+
+/** Plain words inside a formula. */
+const text = (s: string) =>
+  `\\text{${s.replace(/[\\{}$&#%_^~]/g, (c) => (c === "\\" ? "\\textbackslash{}" : c === "^" ? "\\textasciicircum{}" : c === "~" ? "\\textasciitilde{}" : `\\${c}`))}}`;
+/** A field's or a step's name. */
+const name = (s: string) => `\\mathit{${s.replace(/_/g, "\\_")}}`;
+const OPS: Record<Cmp, string> = { ">": ">", ">=": "\\ge", "<": "<", "<=": "\\le", "==": "=", "!=": "\\ne" };
 
 /**
- * A step as an equation. `period`: the letter for the period ("t");
- * `orMissing(value)`: the words for "value where missing".
+ * A step as TeX. `period` is the letter for the period ("t"); a field with a
+ * description in `table` says it when pointed at.
  */
-export function drawStep(step: Step, table: Table, period: string, orMissing: (value: string) => string, words: { where: string; otherwise: string; over: string; samePeriod: string } = { where: "where", otherwise: "otherwise", over: "over the records with the same", samePeriod: "in the period" }): HTMLElement {
-  const field = (name: string, lag: number) => h("span", { class: "ms-f", title: table.fields[name] ?? "" }, name, lag ? h("sub", null, `${period}−${lag}`) : null);
-  const wrap = (parts: Parts, mine: number, prec: number): Parts => (mine < prec ? ["(", ...parts, ")"] : parts);
-  const plain = (parts: Parts) => parts.map((v) => (typeof v === "string" ? v : v.textContent)).join("");
-  const show = (n: Node, prec = 0): Parts => {
+export function tex(step: Step, table: Table, w: MathWords, period = "t"): string {
+  const field = (n: string, lag: number) => {
+    // A field of the table is marked with its name: what it is is put on it once set (drawStep).
+    const shown = table.fields[n] ? `\\htmlClass{ms-tf}{\\htmlData{field=${n}}{${name(n)}}}` : name(n);
+    return lag ? `${shown}_{${period}-${lag}}` : shown;
+  };
+  const wrap = (s: string, mine: number, prec: number) => (mine < prec ? `\\left(${s}\\right)` : s);
+  // A condition said as it is, where it is a comparison; else that it is not zero.
+  const condition = (n: Node) => (n.kind === "cmp" ? `${show(n.left)} ${OPS[n.op]} ${show(n.right)}` : `${show(n, 1)} \\ne 0`);
+  const show = (n: Node, prec = 0): string => {
     switch (n.kind) {
       case "num":
-        return [n.text];
+        return n.text;
       case "col":
-        return [field(n.name, n.lag)];
+        return field(n.name, n.lag);
       case "neg":
-        return wrap(["−", ...show(n.of, 3)], 3, prec);
-      case "call":
-        if (n.fn === "log") return ["ln(", ...show(n.args[0]), ")"];
-        if (n.fn === "abs") return ["|", ...show(n.args[0]), "|"];
-        if (n.fn === "floor") return ["⌊", ...show(n.args[0]), "⌋"];
-        if (n.fn === "min" || n.fn === "max") return [`${n.fn}(`, ...show(n.args[0]), ", ", ...show(n.args[1]), ")"];
-        if (n.fn === "if") return [h("span", { class: "ms-or" }, "(", ...show(n.args[1]), h("small", null, ` ${words.where} `), ...show(n.args[0]), h("small", null, `, ${words.otherwise} `), ...show(n.args[2]), ")")];
-        if (n.fn === "only") return [h("span", { class: "ms-or" }, "(", ...show(n.args[0]), h("small", null, ` ${words.where} `), ...show(n.args[1]), ")")];
-        return [h("span", { class: "ms-or" }, "(", ...show(n.args[0]), h("small", null, ` ${orMissing(plain(show(n.args[1])))}`), ")")];
+        return wrap(`-${show(n.of, 3)}`, 3, prec);
       case "cmp":
-        // One where it holds, zero where it does not: Iverson's bracket.
-        return ["[", ...show(n.left), ` ${{ ">": ">", ">=": "≥", "<": "<", "<=": "≤", "==": "=", "!=": "≠" }[n.op]} `, ...show(n.right), "]"];
+        // One where it holds, zero where it does not.
+        return `\\mathbf{1}\\left[${condition(n)}\\right]`;
+      case "call": {
+        const a = n.args;
+        if (n.fn === "log") return `\\ln\\left(${show(a[0])}\\right)`;
+        if (n.fn === "abs") return `\\left|${show(a[0])}\\right|`;
+        if (n.fn === "floor") return `\\left\\lfloor ${show(a[0])} \\right\\rfloor`;
+        if (n.fn === "min" || n.fn === "max") return `\\${n.fn}\\left(${show(a[0])},\\, ${show(a[1])}\\right)`;
+        if (n.fn === "if") return `\\begin{cases} ${show(a[1])} & ${text(`${w.if} `)}${condition(a[0])} \\\\ ${show(a[2])} & ${text(w.otherwise)} \\end{cases}`;
+        if (n.fn === "only") return `\\left(${show(a[0])}\\;${text(w.where)}\\;${condition(a[1])}\\right)`;
+        return `\\left(${w.orMissing(show(a[0]), show(a[1]))}\\right)`;
+      }
       case "bin": {
         // A fraction stands by itself: what is above and below needs no brackets.
-        if (n.op === "/") return [h("span", { class: "ms-frac" }, h("span", { class: "ms-top" }, ...show(n.left)), h("span", { class: "ms-bottom" }, ...show(n.right)))];
+        // Full size at every depth: a fraction within a fraction would else be set small.
+        if (n.op === "/") return `\\dfrac{${show(n.left)}}{${show(n.right)}}`;
         const p = n.op === "*" ? 2 : 1;
-        const sign = n.op === "*" ? " × " : n.op === "-" ? " − " : " + ";
-        return wrap([...show(n.left, p), sign, ...show(n.right, n.op === "-" ? p + 1 : p)], p, prec);
+        const sign = n.op === "*" ? "\\times" : n.op;
+        return wrap(`${show(n.left, p)} ${sign} ${show(n.right, n.op === "-" ? p + 1 : p)}`, p, prec);
       }
     }
   };
-  const made = h("span", { class: "ms-f ms-made", title: step.label ?? "" }, step.name);
+  const made = `\\mathbf{${step.name.replace(/_/g, "\\_")}}`;
   // A sum within a group: what is summed, and over which records.
-  if (step.within) return h("div", { class: "ms-eq" }, made, " = Σ ", ...show(step.tree, 2), h("small", null, ` ${words.over} `), ...show(step.within), h("small", null, ` ${words.samePeriod}`));
-  return h("div", { class: "ms-eq" }, made, " = ", ...show(step.tree));
+  if (step.within) return `${made} = \\sum_{${text(`${w.same} `)}${show(step.within)},\\ ${period}} ${show(step.tree, 2)}`;
+  return `${made} = ${show(step.tree)}`;
+}
+
+/** KaTeX's stylesheet, once, with its fonts from the plugin's own folder. */
+function addStyle(assetUrl: (relative: string) => string) {
+  if (document.getElementById("frds-katex")) return;
+  const fonts = assetUrl("katex-fonts/");
+  // Only the woff2 fonts are shipped; every webview frds runs in reads them.
+  const css = katexCss.replace(/,\s*url\(fonts\/[^)]+\.(?:woff|ttf)\) format\("(?:woff|truetype)"\)/g, "").replace(/url\(fonts\//g, `url(${fonts}`);
+  const s = document.createElement("style");
+  s.id = "frds-katex";
+  s.textContent = css;
+  document.head.appendChild(s);
+}
+
+/** A step as an equation, typeset. The formula as written is kept on the element (`data-formula`). */
+export function drawStep(step: Step, table: Table, w: MathWords, assetUrl: (relative: string) => string): HTMLElement {
+  addStyle(assetUrl);
+  const el = h("div", { class: "ms-eq", "data-formula": `${step.name} = ${step.expr}`, title: step.label ?? "" });
+  katex.render(tex(step, table, w), el, {
+    displayMode: true,
+    fleqn: true,
+    throwOnError: false,
+    output: "html",
+    strict: false,
+    // Only the two commands the formulas are written with: a field's name, and the class that marks it.
+    trust: (context) => context.command === "\\htmlData" || context.command === "\\htmlClass",
+  });
+  // What each field is, said when it is pointed at.
+  el.querySelectorAll<HTMLElement>("[data-field]").forEach((f) => (f.title = table.fields[f.dataset.field ?? ""] ?? ""));
+  return el;
 }

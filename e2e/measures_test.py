@@ -103,11 +103,21 @@ def main(exe, scratch):
         c("its page lists the book by area", app.wait(f"{PAGE}?.querySelectorAll('.ms-card').length >= 15 && {PAGE}.querySelectorAll('.ms-area').length >= 5", 20))
         total = app.js(f"{PAGE}.querySelectorAll('.ms-card').length")
         c("and says how many measures there are", app.js(f"{PAGE}.querySelector('.ms-count').innerText") == f"{total} measures")
+        # The groups down the left, as Settings lists its pages.
+        groups = app.js(f"[...{PAGE}.querySelectorAll('.ms-groups button')].map(b => b.dataset.group)")
+        c("the book's groups are listed down the left, all of it first", len(groups) >= 6 and groups[0] == "" and "Executives" in groups and app.js(f"{PAGE}.querySelector('.ms-groups button.on').dataset.group") == "")
+        app.js(f"[...{PAGE}.querySelectorAll('.ms-groups button')].find(b => b.dataset.group === 'Executives').click()")
+        c("a group shows its measures and no others", app.wait(f"!!{card('CEO pay slice')} && !{card('Book leverage')} && {PAGE}.querySelectorAll('.ms-card').length < {total}", 10))
+        c("and the count beside each group adds up to the book", app.js(f"[...{PAGE}.querySelectorAll('.ms-groups button')].slice(1).reduce((n, b) => n + Number(b.querySelector('.ms-n').innerText), 0)") == total)
+        app.js(f"{PAGE}.querySelector('.ms-groups button').click()")
+        app.wait(f"!!{card('Book leverage')}", 10)
         c("a measure the project's data can make is marked, one it lacks a field of half marked", app.wait(f"!!{card('Book leverage')}.querySelector('.ms-dot.ready') && !!{card('Asset tangibility')}.querySelector('.ms-dot.partial')", 15))
 
         # An entry: its formula drawn, its fields, its code for the project's own file.
         app.js(f"{card('Book leverage')}.click()")
-        c("an entry shows its formula as a fraction", app.wait(f"!!{PAGE}.querySelector('.ms-detail .ms-math .ms-frac') && {PAGE}.querySelector('.ms-detail h1').innerText === 'Book leverage'", 15))
+        c("an entry shows its formula typeset, as a fraction", app.wait(f"!!{PAGE}.querySelector('.ms-detail .ms-math .katex .mfrac') && {PAGE}.querySelector('.ms-detail h1').innerText === 'Book leverage'", 15))
+        c("with what each field is on the field", app.js(f"[...{PAGE}.querySelectorAll('.ms-math [data-field]')].some(f => f.dataset.field === 'dltt' && f.title === 'Long-term debt, total')"))
+        c("and the fonts it is set in come with the plugin", app.js("(document.getElementById('frds-katex')?.textContent || '').includes('frds.pro.measures') || (document.getElementById('frds-katex')?.textContent || '').includes('katex-fonts')"))
         c("its fields with what each is", "Long-term debt, total" in app.js(f"{PAGE}.querySelector('.ms-grid').innerText"))
         language("stata")
         txt = app.js(code)
@@ -140,7 +150,11 @@ def main(exe, scratch):
         c("the next entry opens in the language last chosen", app.js(f"{PAGE}.querySelector('.ms-tab.on').innerText") == "Python")
         c("a recipe's code names the columns as the file does", 'df["RET"]' in txt and 'firm = df["PERMNO"]' in txt and 'parse_dates=["DATE"]' in txt)
         c("and says how it is built, in steps", app.js(f"{PAGE}.querySelectorAll('.ms-steps li').length") >= 3)
-        c("with its sources", "Jegadeesh and Titman (1993)" in app.js(f"{PAGE}.querySelector('.ms-detail').innerText"))
+        ref = app.js(f"{PAGE}.querySelector('.ms-ref').innerText")
+        c("with its sources, each with its authors' names, its journal, year, volume and pages", "Narasimhan Jegadeesh; Sheridan Titman" in ref and "Journal of Finance" in ref and "1993 48(1), 65–91" in ref)
+        c("and a DOI to click, which opens the paper", app.js(f"{PAGE}.querySelector('.ms-ref button.ms-doi')?.dataset.doi") == "10.1111/j.1540-6261.1993.tb04702.x")
+        why = app.js("window.__TAURI_INTERNALS__.invoke('pro_measures_open_doi', {doi: 'example.com/x'}).then(() => null, e => String(e))")
+        c("only a DOI is opened", bool(why) and "not a DOI" in why)
         language("sql")
         ran = invoke(app, "run_query", {"sql": app.js(code)})
         c("a recipe's SQL, with a window over the months before, runs in frds's own Query too", bool(ran) and any(col.get("name") == "momentum" for col in ran.get("columns", [])))
@@ -159,7 +173,7 @@ def main(exe, scratch):
         app.js(f"{card('Share repurchaser')}.click()")
         app.wait(f"{PAGE}.querySelector('.ms-detail h1').innerText.startsWith('Share repurchaser')", 10)
         txt = app.js(code)
-        c("a comparison is drawn in a bracket, and its code gives missing where a side is", "[prstkc > 0]" in app.js(f"{PAGE}.querySelector('.ms-math').innerText").replace("\n", "") and 'cast("prstkc" > 0 as integer)' in txt)
+        c("a comparison is drawn in a bracket, and its code gives missing where a side is", app.js(f"{PAGE}.querySelector('.ms-math .ms-eq').dataset.formula") == "repurchaser = prstkc > 0" and app.js(f"!!{PAGE}.querySelector('.ms-math .katex .mathbf')") and 'cast("prstkc" > 0 as integer)' in txt)
         language("python")
 
         # A variant.
@@ -167,7 +181,7 @@ def main(exe, scratch):
         app.wait(f"{PAGE}.querySelector('.ms-detail h1').innerText === 'Return on assets'", 10)
         app.js(f"{PAGE}.querySelector('.ms-chip[data-variant=lagged]').click()")
         txt = app.js(code)
-        c("a variant has its own formula and code", 'prev("at")' in txt and "drop_duplicates" in txt and app.js(f"/t−1/.test({PAGE}.querySelector('.ms-math').innerText)"))
+        c("a variant has its own formula and code", 'prev("at")' in txt and "drop_duplicates" in txt and app.js(f"/lag\\(at\\)/.test({PAGE}.querySelector('.ms-math .ms-eq:last-child').dataset.formula) && /t−1/.test({PAGE}.querySelector('.ms-math').innerText)"))
 
         # Search, and what the project's data can make.
         app.js(f"(() => {{ const i = {PAGE}.querySelector('.ms-bar input[type=search]'); i.value = 'novy 2013'; i.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")

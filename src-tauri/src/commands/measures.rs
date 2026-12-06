@@ -59,6 +59,13 @@ pub(crate) async fn pro_measures_dataset(state: AppState<'_>, plugins: tauri::St
     .await
 }
 
+/// Open a paper's page at doi.org in the system's browser (frds Pro). Only a DOI is taken.
+#[tauri::command]
+pub(crate) fn pro_measures_open_doi(plugins: tauri::State<'_, PluginState>, doi: String) -> Result<()> {
+    licensed(&plugins)?;
+    crate::files::open_doi(&doi)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

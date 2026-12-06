@@ -136,6 +136,8 @@ export interface Catalogue {
   entries: Entry[];
   /** The areas in the order the book shows them. */
   areas: string[];
+  /** The areas gathered under a few headings, as the page lists them down its side; every area is in one. */
+  groups: { name: string; areas: string[] }[];
   /** What is wrong with the files, for the check; the app shows what could be read. */
   problems: string[];
 }
@@ -360,6 +362,31 @@ function readEntry(file: string, source: string, tables: Map<string, Table>, pub
   };
 }
 
+/** The headings the areas are gathered under (`[[group]]` in tables.toml); an area under none is under the last, "Other". */
+function readGroups(source: string, areas: string[], problems: string[]): { name: string; areas: string[] }[] {
+  let raw: Raw = {};
+  try {
+    raw = parseToml(source) as Raw;
+  } catch {
+    // Said already, where the tables were read.
+  }
+  const out: { name: string; areas: string[] }[] = [];
+  const placed = new Set<string>();
+  for (const g of rows(raw.group)) {
+    const name = text(g.name);
+    if (!name) {
+      problems.push("tables.toml: a group needs a name");
+      continue;
+    }
+    const mine = list(g.areas).filter((a) => areas.includes(a) && !placed.has(a));
+    for (const a of mine) placed.add(a);
+    if (mine.length) out.push({ name, areas: mine });
+  }
+  const rest = areas.filter((a) => !placed.has(a));
+  if (rest.length) out.push({ name: "Other", areas: rest });
+  return out;
+}
+
 /** The book, from its files' text: `tables.toml`, and each entry by its file's name. */
 export function read(tablesSource: string, entrySources: Record<string, string>): Catalogue {
   const problems: string[] = [];
@@ -376,7 +403,8 @@ export function read(tablesSource: string, entrySources: Record<string, string>)
   }
   entries.sort((a, b) => a.name.localeCompare(b.name));
   const areas = [...new Set(entries.map((e) => e.area))].sort();
-  return { tables, published, entries, areas, problems };
+  const groups = readGroups(lf(tablesSource), areas, problems);
+  return { tables, published, entries, areas, groups, problems };
 }
 
 /** A dataset of the project's, as the app tells of it (src-tauri/src/commands/measures.rs). */
