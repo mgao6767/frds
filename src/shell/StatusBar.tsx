@@ -1,4 +1,4 @@
-import { IndexProgress, Summary } from "../api";
+import { IndexProgress, openDownloadPage, Summary } from "../api";
 import JobsIndicator from "../components/JobsIndicator";
 import UsageIndicator from "../components/UsageIndicator";
 import { t } from "../i18n";
@@ -10,12 +10,14 @@ interface Props {
   onPause: (paused: boolean) => void;
   onJobFinished: (message: string) => void;
   show: (path: string) => string;
+  /** A newer frds that is out, if frds has heard of one. */
+  update: string | null;
 }
 
 /** What the index holds, or what indexing is doing; running jobs, and what
  * frds uses of the computer. Rescanning is in the side bar and the Index
  * menu. */
-export default function StatusBar({ summary, progress, paused, onPause, onJobFinished, show }: Props) {
+export default function StatusBar({ summary, progress, paused, onPause, onJobFinished, show, update }: Props) {
   const s = summary;
   return (
     <footer className="status-bar">
@@ -45,6 +47,12 @@ export default function StatusBar({ summary, progress, paused, onPause, onJobFin
         </button>
       )}
       <span className="status-spacer" />
+      {/* A newer release: the download page opens in the browser. frds installs nothing itself. */}
+      {update && (
+        <button className="link status-update" title={t("app.status.updateHint")} onClick={() => void openDownloadPage().catch(() => {})}>
+          {t("app.status.update", update)}
+        </button>
+      )}
       <UsageIndicator />
       <JobsIndicator onFinished={onJobFinished} />
     </footer>

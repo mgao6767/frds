@@ -4,6 +4,7 @@ description: Look inside datasets in frds and run SQL over the project's files, 
 layout: doc
 ---
 <h1>Datasets and queries</h1>
+<p class="lead">This page covers opening a dataset, filtering and sorting it, the schema panel, the Query tab and large files.</p>
 <figure class="shot">{{shot:dataset|A CSV file open in frds, with the schema panel on the right.}}</figure>
 
 <h2>Opening a dataset</h2>
@@ -14,28 +15,70 @@ layout: doc
   <li>R (.rds, .RData and .rda): data frames, tibbles and data.tables, matrices and vectors, without R installed</li>
   <li>Excel</li>
 </ul>
-<p>Files with millions of rows open too: the grid fetches only the rows on screen. Stata, SPSS, SAS and R dates and missing values are read as such, and R factors show their labels. An .RData file with several objects shows its largest data frame and names the rest. Messy CSV files still open: a column that turns to text halfway down is read as text, and Latin-1 files and files with ragged rows are read with relaxed settings and a note saying so.</p>
+<p>Files with millions of rows open too: the grid fetches only the rows on screen.</p>
+<h3>How files are read</h3>
+<ul>
+  <li>Stata, SPSS, SAS and R dates and missing values are read as such.</li>
+  <li>R factors show their labels.</li>
+  <li>An .RData file with several objects shows its largest data frame and names the rest.</li>
+</ul>
+<p>Messy CSV files still open:</p>
+<ul>
+  <li>A column that turns to text halfway down is read as text.</li>
+  <li>Latin-1 files and files with ragged rows are read with relaxed settings and a note saying so.</li>
+</ul>
 
 <h2>Filter and sort</h2>
-<p>Type a SQL condition in the filter box, such as <code>ret &gt; 0.05 AND ticker = 'IBM'</code>, to show only the rows that match. Click a column header to sort.</p>
+<ul>
+  <li>To show only the rows that match, type a SQL condition in the filter box, such as <code>ret &gt; 0.05 AND ticker = 'IBM'</code>.</li>
+  <li>To sort, click a column header.</li>
+</ul>
 
 <h2>The schema panel</h2>
-<p>The schema panel lists each column's type, missing values, unique count, summary statistics and most common values, and the variable labels of Stata, SPSS and SAS files. Statistics are worked out in the background: first, on every processor core, for the file you are looking at, and quietly for the other open files. <strong>View ▸ Toggle Schema Panel</strong> shows or hides it.</p>
+<p>The schema panel lists:</p>
+<ul>
+  <li>each column's type, missing values, unique count, summary statistics and most common values</li>
+  <li>the variable labels of Stata, SPSS and SAS files</li>
+</ul>
+<p><strong>View ▸ Toggle Schema Panel</strong> shows or hides it.</p>
+<p>Statistics are worked out in the background: first, on every processor core, for the file you are looking at, and quietly for the other open files.</p>
+<h3>Scripts that create or use the dataset</h3>
 <p>Above the grid, frds lists the scripts that create the dataset and the scripts that use it. Expand a column to see the script lines that mention it.</p>
 
 <h2>The Query tab</h2>
-<p>The Query tab runs DuckDB SQL over the project's files. Name a file or a glob as a table:</p>
+<p>The Query tab runs DuckDB SQL over the project's files. It is for reading and summarising data, one query at a time.</p>
+<p>Right-click a data file and choose to query it to start from that file.</p>
+<h3>Naming files as tables</h3>
+<p>Name a file or a glob as a table:</p>
 <pre><code>SELECT * FROM 'raw/crsp_*.parquet'</code></pre>
-<p>or join two files to check merge keys before writing the merge in your own code. Stata, SAS, SPSS, Excel, R and Feather files are named the same way, and can be joined with any other:</p>
+<p>Or join two files to check merge keys before writing the merge in your own code. Stata, SAS, SPSS, Excel, R and Feather files are named the same way, and can be joined with any other:</p>
 <pre><code>-- Is firm_id x fyear unique, before the merge?
 SELECT firm_id, fyear, count(*) AS rows
 FROM 'data/raw/firm_financials.dta'
 GROUP BY ALL HAVING count(*) &gt; 1</code></pre>
 <figure class="shot">{{shot:query|The Query tab checking whether firm and year are unique in a Stata file.}}</figure>
-<p>Those files are read as their tabs read them, a large one through a temporary file on disk, and let go when the query has run, so a query leaves nothing in memory. Name each one on its own: <code>*</code> works for CSV, Parquet and JSON files. Right-click a data file and choose to query it to start from that file. The Query tab is for reading and summarising data, one query at a time.</p>
+<h3>Stata, SAS, SPSS, Excel, R and Feather files</h3>
+<p>Those files are read as their tabs read them, a large one through a temporary file on disk. They are let go when the query has run, so a query leaves nothing in memory.</p>
+<div class="note"><p>Name each one on its own: <code>*</code> works for CSV, Parquet and JSON files.</p></div>
+
 <h2>Large files</h2>
-<p>Files of 1 GB or more are not loaded. frds reads the rows on screen straight from the file, so they open at once and scroll to any row, using little memory. A CSV's rows are counted in the background, and the count shows as an estimate until then. Filters and sorts read the whole file when you ask for them, and write their results to a temporary file. The size is set in <strong>Settings ▸ Datasets</strong>. R and Excel files are always loaded.</p>
-<p>Statistics of Stata, SAS, SPSS and Feather files are worked out the way SAS's own <code>PROC MEANS</code> does: one pass over the file, read in order (the fastest way for any disk, a hard disk above all) and decoded on every core, each keeping a small summary of every column, merged at the end. On a hard disk, the disk sets the pace. Nothing is copied or loaded. Quartiles and distinct counts are close estimates; the rest are exact.</p>
+<p>Files of 1 GB or more are not loaded. frds reads the rows on screen straight from the file, so they open at once and scroll to any row, using little memory.</p>
+<p>The size is set in <strong>Settings ▸ Datasets</strong>.</p>
+<ul>
+  <li>A CSV's rows are counted in the background, and the count shows as an estimate until then.</li>
+  <li>Filters and sorts read the whole file when you ask for them, and write their results to a temporary file.</li>
+  <li>R and Excel files are always loaded.</li>
+</ul>
+<h3>Statistics</h3>
+<p>Statistics of Stata, SAS, SPSS and Feather files are worked out the way SAS's own <code>PROC MEANS</code> does: one pass over the file.</p>
+<ul>
+  <li>The file is read in order (the fastest way for any disk, a hard disk above all).</li>
+  <li>It is decoded on every core, each keeping a small summary of every column, merged at the end.</li>
+  <li>On a hard disk, the disk sets the pace.</li>
+  <li>Nothing is copied or loaded.</li>
+  <li>Quartiles and distinct counts are close estimates; the rest are exact.</li>
+</ul>
+<h3>Example speeds</h3>
 <p>For example, on a 20-thread Windows PC with an SSD:</p>
 <ul>
   <li>A 47 GB SAS dataset of 33 million rows and 163 columns opens in 0.03 s, and any row is a millisecond away.</li>
@@ -43,4 +86,4 @@ GROUP BY ALL HAVING count(*) &gt; 1</code></pre>
   <li>A 2.7 GB SAS dataset of 2 million rows and 160 columns shows the statistics of every column in 3 s.</li>
   <li>Filtering a 1.5 GB Stata dataset takes a fraction of a second, and sorting its 40 million rows 3 s, once it has been read for the first such request.</li>
 </ul>
-<p>Queries, and filters of files small enough to load, hold their results in memory, so very large results need enough RAM.</p>
+<div class="note"><p>Queries, and filters of files small enough to load, hold their results in memory, so very large results need enough RAM.</p></div>

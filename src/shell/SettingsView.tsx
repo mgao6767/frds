@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { errorMessage, Settings } from "../api";
+import { openDownloadPage, errorMessage, Settings } from "../api";
 import { LANGUAGE_NAMES, Locale, t } from "../i18n";
 import { pluginList, PluginInfo } from "../plugins/host";
 import PathVariables from "./PathVariables";
@@ -11,6 +11,8 @@ interface Props {
   settings: Settings;
   onChange: (s: Settings) => void;
   version: string;
+  /** A newer frds that is out, if frds has heard of one. */
+  update: string | null;
   /** The page to show, or a section of one (as menus and links name them). */
   section?: string;
   /** Show another page: kept as the tab's own, so it comes back with the tab. */
@@ -246,7 +248,7 @@ function Plugins() {
   );
 }
 
-export default function SettingsView({ settings, onChange, version, section, onPage }: Props) {
+export default function SettingsView({ settings, onChange, version, update, section, onPage }: Props) {
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => onChange({ ...settings, [key]: value });
   const edition = useEdition();
   const [skip, setSkip] = useState(settings.skipFolders.join(", "));
@@ -346,6 +348,9 @@ export default function SettingsView({ settings, onChange, version, section, onP
             <option value="restore">{t("settings.startupRestore")}</option>
             <option value="fresh">{t("settings.startupFresh")}</option>
           </select>
+        </Row>
+        <Row label={t("settings.checkUpdates")} hint={t("settings.checkUpdatesHint")}>
+          <input type="checkbox" checked={settings.checkUpdates} onChange={(e) => set("checkUpdates", e.target.checked)} />
         </Row>
         <Row label={t("settings.previewTabs")} hint={t("settings.previewTabsHint")}>
           <input type="checkbox" checked={settings.previewTabs} onChange={(e) => set("previewTabs", e.target.checked)} />
@@ -478,6 +483,14 @@ export default function SettingsView({ settings, onChange, version, section, onP
         <p>
           <strong>frds</strong> {t(edition === "pro" ? "app.about.editionPro" : "app.about.edition")} {version}{/* i18n-ignore: the app name */}
         </p>
+        {update && (
+          <p>
+            {t("app.status.update", update)}{" "}
+            <button className="link" onClick={() => void openDownloadPage().catch(() => {})}>
+              {t("settings.updateOpen")}
+            </button>
+          </p>
+        )}
         <p>{t("app.about.purpose")}</p>
         <p className="muted">{t("app.about.licence")}</p>
         <p className="muted">{t("settings.thirdParty")}</p>

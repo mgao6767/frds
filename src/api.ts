@@ -521,7 +521,13 @@ export interface Settings {
   statusMemory: boolean;
   statusDiskIo: boolean;
   statusDiskFree: boolean;
+  /** Ask frds's website, at most once a day, whether a newer frds is out. */
+  checkUpdates: boolean;
 }
+
+/** The newer frds that is out, if there is one and frds is set to look. */
+export const checkUpdate = () => invoke<string | null>("check_update");
+export const openDownloadPage = () => invoke<void>("open_download_page");
 
 export const getSettings = () => invoke<Settings>("get_settings");
 export const setSettings = (settings: Settings) => invoke<Settings>("set_settings", { settings });

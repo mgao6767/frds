@@ -28,7 +28,7 @@
 // `{{crop:name|alt}}`
 // is a close-up from img/<name>-<theme>-2x.webp, and `{{version}}` is the
 // app's version from package.json. `{{#released}}…{{/released}}` is kept only
-// once that version is released (RELEASED below), `{{^released}}…{{/released}}`
+// once a release is out (RELEASED_VERSION below), `{{^released}}…{{/released}}`
 // only before; before, links to release downloads also become "Coming soon".
 // Files starting with `_` are not published.
 //
@@ -54,11 +54,15 @@ const flag = (name) => {
 };
 const out = resolve(args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--serve") || join(root, "dist-site"));
 
-// The app's version, for the download links: release v<version> must be published.
-const VERSION = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
-// Set to true once release v<VERSION> is published on GitHub, so the download
-// page links to its files; until then downloads say "Coming soon".
-const RELEASED = false;
+// The latest release published on GitHub, such as "3.0.0"; null before the
+// first. The download page links to its files, and latest.json names it,
+// which is what frds asks to tell of a newer version. It is set here by hand
+// once the release is public, and is not package.json's version: main moves
+// on to the next version long before that one is out.
+const RELEASED_VERSION = null;
+const RELEASED = RELEASED_VERSION !== null;
+// The version the pages name: the latest release, or before the first, the one being made.
+const VERSION = RELEASED_VERSION ?? JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
 
 // Keeps or drops the released and not-yet-released parts of a page, and
 // before a release turns links to its files into "Coming soon".
@@ -186,8 +190,9 @@ const slug = (text) =>
 /** A guide page: its menu, breadcrumb, contents and previous and next pages. */
 function guidePage(body, here) {
   const toc = [];
-  body = body.replace(/<h2>([\s\S]*?)<\/h2>/g, (_, text) => {
-    const id = slug(text);
+  // Every section is listed, one that names its own id too.
+  body = body.replace(/<h2(?: id="([^"]*)")?>([\s\S]*?)<\/h2>/g, (_, own, text) => {
+    const id = own || slug(text);
     toc.push(`<li><a href="#${id}">${text.replace(/<[^>]+>/g, "")}</a></li>`);
     return `<h2 id="${id}">${text}</h2>`;
   });
@@ -231,7 +236,8 @@ function render(file, rel) {
       title: escapeHtml(title ?? "frds"),
       description: escapeHtml(meta.description ?? ""),
       root: rootPath,
-      head: meta.head ?? "",
+      // The page's address without ".html": how it is linked, and what search engines are told.
+      head: `<link rel="canonical" href="https://frds.io${clean("/" + rel.split(/[\\/]/).join("/"))}">${meta.head ? "\n" + meta.head : ""}`,
       bodyClass: escapeHtml([meta.bodyClass, meta.layout === "doc" ? "docs" : ""].filter(Boolean).join(" ")),
       content: body,
     },
@@ -239,7 +245,12 @@ function render(file, rel) {
   ), pageDir);
 }
 
-/** Make the page's relative links absolute from the site's root. */
+/** A page's address as it is linked: without ".html", and a folder's index as the folder (/pro, /docs/, /). */
+function clean(path) {
+  return path.replace(/(^|\/)index\.html(?=$|#)/, "$1").replace(/\.html(?=$|#)/, "");
+}
+
+/** Make the page's relative links absolute from the site's root, and its links to pages without ".html". */
 function absolute(html, pageDir) {
   const fix = (url) => {
     if (/^(?:[a-z]+:|\/|#|$)/i.test(url)) return url;
@@ -247,7 +258,7 @@ function absolute(html, pageDir) {
     return u.pathname + u.hash;
   };
   return html
-    .replace(/\b(href|src)="([^"]*)"/g, (_, attr, url) => `${attr}="${fix(url)}"`)
+    .replace(/\b(href|src)="([^"]*)"/g, (_, attr, url) => `${attr}="${attr === "href" ? clean(fix(url)) : fix(url)}"`)
     .replace(/\b(srcset|imagesrcset)="([^"]*)"/g, (_, attr, set) =>
       `${attr}="${set.split(",").map((part) => part.trim().replace(/^\S+/, fix)).join(", ")}"`);
 }
@@ -326,6 +337,8 @@ for (const entry of readdirSync(out)) {
 build(site, out);
 await bundleFlow();
 writeFileSync(join(out, "CNAME"), "frds.io\n");
+// What frds asks, at most once a day, to tell of a newer version (src-tauri/src/update.rs): only the number.
+if (RELEASED) writeFileSync(join(out, "latest.json"), JSON.stringify({ version: RELEASED_VERSION }) + "\n");
 if (!existsSync(join(out, ".nojekyll"))) writeFileSync(join(out, ".nojekyll"), "");
 
 const legacy = readFileSync(join(site, "legacy-paths.txt"), "utf8")

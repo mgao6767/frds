@@ -117,6 +117,8 @@ pub struct Settings {
     pub status_memory: bool,
     pub status_disk_io: bool,
     pub status_disk_free: bool,
+    /// Ask frds's website, at most once a day, whether a newer frds is out.
+    pub check_updates: bool,
 }
 
 impl Default for Settings {
@@ -149,6 +151,7 @@ impl Default for Settings {
             status_memory: true,
             status_disk_io: false,
             status_disk_free: false,
+            check_updates: true,
         }
     }
 }

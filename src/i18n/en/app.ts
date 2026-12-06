@@ -79,6 +79,8 @@ export const app = {
   "app.status.indexing": "Indexing…",
   "app.status.pause": "Pause",
   "app.status.resume": "Resume",
+  "app.status.update": (version: string) => `frds ${version} is out`,
+  "app.status.updateHint": "Open the download page in your browser. frds downloads and installs nothing itself.",
 
   // Keyboard shortcuts
   "app.shortcuts.title": "Keyboard shortcuts",

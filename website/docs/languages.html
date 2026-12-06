@@ -4,9 +4,22 @@ description: frds is built to be translated. It follows your computer's language
 layout: doc
 ---
 <h1>Languages</h1>
-<p>frds is built to be translated. Every word of the interface comes from translation tables, and the app follows your computer's language, or the one chosen in <strong>Settings ▸ Appearance ▸ Language</strong>. Today it ships in English and Simplified Chinese (简体中文); any Chinese locale gets Simplified Chinese for now, and other languages fall back to English until they are translated.</p>
-<p>The language covers the window, the menu bar, notifications, error messages and the shipped viewers, and switches without a restart. Errors that come from Windows or DuckDB are shown as the system words them.</p>
-<p>Filter words in the search box, such as <code>kind:</code> and <code>def:</code>, stay in English in every language.</p>
+<p class="lead">frds is built to be translated. The app follows your computer's language, or the one chosen in <strong>Settings ▸ Appearance ▸ Language</strong>.</p>
+<p>Every word of the interface comes from translation tables. Today frds ships in English and Simplified Chinese (简体中文).</p>
+<ul>
+  <li>Any Chinese locale gets Simplified Chinese for now.</li>
+  <li>Other languages fall back to English until they are translated.</li>
+</ul>
+<p>The language switches without a restart. It covers:</p>
+<ul>
+  <li>the window</li>
+  <li>the menu bar</li>
+  <li>notifications</li>
+  <li>error messages</li>
+  <li>the shipped viewers</li>
+</ul>
+<p>Errors that come from Windows or DuckDB are shown as the system words them.</p>
+<div class="note"><p>Filter words in the search box, such as <code>kind:</code> and <code>def:</code>, stay in English in every language.</p></div>
 
 <h2>Languages of code</h2>
 <p>Separate from the interface, frds reads these kinds of files:</p>
@@ -17,4 +30,9 @@ layout: doc
 </ul>
 
 <h2>Adding a language</h2>
-<p>The interface text is in <code>src/i18n/</code> for the window and <code>src-tauri/src/i18n.rs</code> for the menu bar, notifications and error messages. <a href="https://github.com/mgao6767/frds/blob/main/docs/translating.md">docs/translating.md</a> on GitHub describes how to add a language and how to check that nothing is left untranslated. Translations are welcome.</p>
+<p>Translations are welcome. The interface text is in:</p>
+<ul>
+  <li><code>src/i18n/</code> for the window.</li>
+  <li><code>src-tauri/src/i18n.rs</code> for the menu bar, notifications and error messages.</li>
+</ul>
+<p><a href="https://github.com/mgao6767/frds/blob/main/docs/translating.md">docs/translating.md</a> on GitHub describes how to add a language. It also describes how to check that nothing is left untranslated.</p>

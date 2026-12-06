@@ -8,6 +8,27 @@ pub(crate) fn system_language() -> &'static str {
     i18n::Lang::system().code()
 }
 
+/// The newer frds that is out, if there is one and the person has frds look
+/// (Settings). The website is asked at most once a day; nothing is said when
+/// it cannot be reached.
+#[tauri::command]
+pub(crate) async fn check_update(app: tauri::AppHandle, state: AppState<'_>) -> Result<Option<String>> {
+    if !state.settings.get().check_updates {
+        return Ok(None);
+    }
+    let data = match std::env::var_os("FRDS_DATA_DIR") {
+        Some(d) => std::path::PathBuf::from(d),
+        None => app.path().app_data_dir().map_err(|e| Error::Other(e.to_string()))?,
+    };
+    blocking(move || Ok(update::check(&data, env!("CARGO_PKG_VERSION")))).await
+}
+
+/// Open frds's download page in the system's browser.
+#[tauri::command]
+pub(crate) fn open_download_page() -> Result<()> {
+    files::open_web(update::DOWNLOAD)
+}
+
 #[tauri::command]
 pub(crate) fn get_settings(state: AppState<'_>) -> Settings {
     state.settings.get()

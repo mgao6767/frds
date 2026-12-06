@@ -2,7 +2,9 @@
 
 frds follows [semantic versioning](https://semver.org). The version is set in `package.json`, which the app reads, and repeated in `src-tauri/Cargo.toml`; a test checks that the two agree.
 
-## 3.0.0 (in progress)
+## 3.0.0
+
+- frds says when a newer version is out. At most once a day it asks frds.io for the number of the latest release, and a notice in the status bar (and under About) opens the download page. Only the request for that one file is sent, nothing about the person or the project; frds downloads and installs nothing itself; and it can be turned off under Settings ▸ Startup and tabs.
 
 - frds is now a desktop app. Versions up to 2.4.1 were the frds Python package, which continues on the `python-legacy` branch and on PyPI; the app's versions carry on from 3.0.0 so the two never share a number.
 

@@ -54,6 +54,17 @@ async function chooseFolder(title: string): Promise<string | null> {
 export default function App() {
   const [version, setVersion] = useState("");
   const [settings, setSettings] = useState<Settings | null>(null);
+  // A newer frds that is out, when frds is set to look: asked of frds.io at most once a day.
+  const [update, setUpdate] = useState<string | null>(null);
+  const checkUpdates = settings?.checkUpdates;
+  useEffect(() => {
+    if (!checkUpdates) return setUpdate(null);
+    let live = true;
+    api.checkUpdate().then((v) => live && setUpdate(v)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [checkUpdates]);
   // The language, from the settings, set before anything below works out
   // text; changing it redraws the window.
   const lang = resolveLocale(settings?.language);
@@ -640,7 +651,7 @@ export default function App() {
       case "search":
         return <SearchView query={t.query ?? ""} onQuery={(q) => nav.setQuery(keyOf(t), q)} />;
       case "settings":
-        return <SettingsView settings={settings} onChange={saveSettings} version={version} section={t.query} onPage={openSettings} />;
+        return <SettingsView settings={settings} onChange={saveSettings} version={version} update={update} section={t.query} onPage={openSettings} />;
       case "shortcuts":
         return <Shortcuts />;
       case "dataset-page":
@@ -747,6 +758,7 @@ export default function App() {
           onPause={(p) => run(p ? "pause-indexing" : "resume-indexing")}
           onJobFinished={(m) => notify(m)}
           show={show}
+          update={update}
         />
         <Notices notices={notices} onDismiss={(id) => setNotices((x) => x.filter((n) => n.id !== id))} />
       </div>

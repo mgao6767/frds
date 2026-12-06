@@ -4,18 +4,41 @@ description: See which scripts read and write which files, what may be out of da
 layout: doc
 ---
 <h1>Lineage and go to definition</h1>
+<p class="lead">This page covers how frds finds which scripts read and write which files, the Lineage tab, the replication manifest, path variables and go to definition.</p>
 
 <h2>Which scripts read and write which files</h2>
-<p>frds reads Stata do-files, Python scripts, Jupyter notebooks, R, SQL, Julia and LaTeX files and finds the files they read and write: <code>use</code>, <code>merge</code>, <code>save</code>, <code>pd.read_csv</code>, <code>to_parquet</code>, <code>fread</code>, <code>saveRDS</code>, <code>COPY ... TO</code>, <code>CSV.write</code> and many more. It works this out from the text of the scripts. Stata <code>do</code>, <code>run</code> and <code>include</code> count as reading the do-file they run, and a <code>.tex</code> file reads the tables, figures and bibliographies it includes.</p>
+<p>frds reads scripts and finds the files they read and write. It works this out from the text of the scripts.</p>
+<p>It reads:</p>
+<ul>
+  <li>Stata do-files</li>
+  <li>Python scripts</li>
+  <li>Jupyter notebooks</li>
+  <li>R, SQL, Julia and LaTeX files</li>
+</ul>
+<p>The reads and writes it finds are <code>use</code>, <code>merge</code>, <code>save</code>, <code>pd.read_csv</code>, <code>to_parquet</code>, <code>fread</code>, <code>saveRDS</code>, <code>COPY ... TO</code>, <code>CSV.write</code> and many more.</p>
+<p>Stata <code>do</code>, <code>run</code> and <code>include</code> count as reading the do-file they run. A <code>.tex</code> file reads the tables, figures and bibliographies it includes.</p>
 <p>Each dataset shows the scripts that create and use it. Each script lists its inputs and outputs and the columns it sets, and flags files that don't exist.</p>
 
 <h2>The Lineage tab</h2>
 <figure class="shot">{{shot:lineage|The lineage graph following the column ret: the files that have it, the scripts that pass it on or set it, and the files they write.}}</figure>
-<p>The Lineage button, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>, starts from the file in the active tab and draws what leads to it and what follows from it, one, two or all steps away. The side panel says what a change would affect ("if this changes, 2 scripts and 3 outputs are affected") and what the file depends on. <strong>Whole project</strong> draws everything, from raw data through scripts to tables, figures and the paper.</p>
-<p>The side panel also lists broken links (scripts reading files that don't exist), files that may be out of date, orphans (datasets no script uses), datasets that look like the same data saved twice, and variables that appear under different names.</p>
+<p>The Lineage button, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>, starts from the file in the active tab. It draws what leads to that file and what follows from it, one, two or all steps away.</p>
+<p><strong>Whole project</strong> draws everything, from raw data through scripts to tables, figures and the paper.</p>
+
+<h3>The side panel</h3>
+<p>The side panel says what a change would affect ("if this changes, 2 scripts and 3 outputs are affected") and what the file depends on.</p>
+<p>It also lists:</p>
+<ul>
+  <li>broken links (scripts reading files that don't exist)</li>
+  <li>files that may be out of date</li>
+  <li>orphans (datasets no script uses)</li>
+  <li>datasets that look like the same data saved twice</li>
+  <li>variables that appear under different names</li>
+</ul>
 
 <h3>May be out of date</h3>
-<p>A file a script writes is listed when it is older than that script or than a file the script reads, with the reason: "older than 04_regressions.do, changed 3 days later". So is a file made from one of those: "made from table3.tex, which may be out of date". Such files are marked in the graph too. frds goes by the times the files were last changed, so it works with or without Git; sync apps and Git checkouts can change those times, so check before you rely on it.</p>
+<p>A file a script writes is listed when it is older than that script or than a file the script reads. It is listed with the reason: "older than 04_regressions.do, changed 3 days later".</p>
+<p>So is a file made from one of those: "made from table3.tex, which may be out of date". Such files are marked in the graph too.</p>
+<div class="note"><p>frds goes by the times the files were last changed, so it works with or without Git. Sync apps and Git checkouts can change those times, so check before you rely on it.</p></div>
 
 <h2 id="manifest">Replication manifest</h2>
 <figure class="shot">{{shot:manifest|The replication manifest: datasets with their format, rows, variables and the script that makes each, then the scripts in an order to run them.}}</figure>
@@ -26,15 +49,44 @@ layout: doc
   <li><strong>Tables, figures and other outputs</strong>: each traced back through the scripts and data that make it to raw data.</li>
   <li><strong>Check before submitting</strong>: broken links, orphans and outputs that may be out of date.</li>
 </ul>
-<p>It shows formatted, or as Markdown. <strong>Copy Markdown</strong> puts it on the clipboard for your README; frds writes nothing into your folders. Fill in what it leaves blank, such as where each raw dataset comes from and how to get it.</p>
+<p>It shows formatted, or as Markdown. <strong>Copy Markdown</strong> puts it on the clipboard for your README. frds writes nothing into your folders.</p>
+<div class="note"><p>Fill in what it leaves blank, such as where each raw dataset comes from and how to get it.</p></div>
 
 <h3>Follow a column</h3>
-<p>Type a column name in the focus box, or choose "Show in lineage" on a variable, to see the datasets that have it, the scripts that set, change, use or pass it on, and every line that names it.</p>
+<p>Type a column name in the focus box, or choose "Show in lineage" on a variable, to see:</p>
+<ul>
+  <li>the datasets that have it</li>
+  <li>the scripts that set, change, use or pass it on</li>
+  <li>every line that names it</li>
+</ul>
 
 <h2>Path variables</h2>
-<p>Paths are worked out across the project, as the scripts would build them, without running them: a master do-file's globals reach the do-files it runs, loops are followed over their values, Python scripts get the folders they import from the project's own modules (worked out from where each module is), R scripts get what the scripts they <code>source</code> set, and SAS programs follow <code>%let</code>, <code>libname</code> and <code>%include</code>. A part known only when the code runs, such as a year set from the data, is matched against the files that exist. When a path can't be fully resolved, for example a <code>global root</code> pointing at a co-author's Dropbox, frds links on the trailing folder and file name and marks the link as uncertain.</p>
-<p>Tell frds what <code>root</code> stands for on your computer, in <strong>Index ▸ Path Variables…</strong> or the Lineage panel, and those links resolve exactly. frds suggests the folder when the rest of a path matches one file.</p>
-<p>Master do-files often pick the folder by computer (<code>if c(username) == "..." global root ...</code>). With "Use this computer's details to work out paths" turned on in Settings, frds answers <code>c(username)</code>, <code>c(hostname)</code>, environment variables, <code>Path.home()</code>, <code>os.getenv</code>, <code>Sys.getenv</code> and <code>~</code> from this computer and follows the branch for it. It is off by default.</p>
+<p>Paths are worked out across the project, as the scripts would build them, without running them:</p>
+<ul>
+  <li>A master do-file's globals reach the do-files it runs.</li>
+  <li>Loops are followed over their values.</li>
+  <li>Python scripts get the folders they import from the project's own modules (worked out from where each module is).</li>
+  <li>R scripts get what the scripts they <code>source</code> set.</li>
+  <li>SAS programs follow <code>%let</code>, <code>libname</code> and <code>%include</code>.</li>
+</ul>
+<p>A part known only when the code runs, such as a year set from the data, is matched against the files that exist.</p>
+
+<h3>Paths that can't be fully resolved</h3>
+<p>A path sometimes can't be fully resolved, for example a <code>global root</code> pointing at a co-author's Dropbox. frds then links on the trailing folder and file name and marks the link as uncertain.</p>
+<p>Tell frds what <code>root</code> stands for on your computer, and those links resolve exactly. You do this in <strong>Index ▸ Path Variables…</strong> or the Lineage panel. frds suggests the folder when the rest of a path matches one file.</p>
+
+<h3>Folders picked by computer</h3>
+<p>Master do-files often pick the folder by computer (<code>if c(username) == "..." global root ...</code>). Settings has an option for this, "Use this computer's details to work out paths". It is off by default.</p>
+<p>With it turned on, frds answers these from this computer and follows the branch for it:</p>
+<ul>
+  <li><code>c(username)</code></li>
+  <li><code>c(hostname)</code></li>
+  <li>environment variables</li>
+  <li><code>Path.home()</code></li>
+  <li><code>os.getenv</code></li>
+  <li><code>Sys.getenv</code></li>
+  <li><code>~</code></li>
+</ul>
 
 <h2 id="definition">Go to definition</h2>
 <figure class="shot">{{shot:script|A Stata do-file with the files it reads and writes and the column it sets listed beside the code.}}</figure>

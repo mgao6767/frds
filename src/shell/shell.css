@@ -344,6 +344,12 @@
   white-space: nowrap;
 }
 
+/* A newer frds is out: the one thing in the status bar that asks to be clicked. */
+.status-bar button.status-update {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .status-spacer {
   flex: 1;
 }

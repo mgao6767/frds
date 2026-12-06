@@ -4,13 +4,35 @@ description: Search names, variables, code, comments, notes, PDFs and Word docum
 layout: doc
 ---
 <h1>Search</h1>
-<p>Search is one box for everything in the project: file names, the variables and labels of every dataset, and the text of scripts, notebooks, notes, text files, PDFs and Word documents (footnotes included, tracked changes as the document now reads). Open it with the Search button or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>.</p>
+<p class="lead">Search is one box for everything in the project. Open it with the Search button or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>.</p>
+<p>It searches:</p>
+<ul>
+  <li>file names</li>
+  <li>the variables and labels of every dataset</li>
+  <li>the text of scripts, notebooks, notes, text files, PDFs and Word documents (footnotes included, tracked changes as the document now reads)</li>
+</ul>
 <figure class="shot">{{shot:search|Search results for leverage, with choices to narrow them by kind, where the word was found and file type.}}</figure>
 
 <h2>Results</h2>
-<p>Results are ranked with BM25 and show the matching lines. <code>permno ret</code> finds the datasets that have both variables first, then the files that mention both words. Each result says where it matched.</p>
-<p>Under the box come choices with counts that narrow the results: by kind, by where the words were found (file name, variables, definitions, code and text, comments, notes), by file type and by project folder. Results can be grouped by kind, folder, file type or project folder, and sorted by relevance, name, date or size.</p>
-<p>Opening a result highlights what you searched for: the words in a script, paper or Word document, with a bar to step through them, or the matching columns of a dataset.</p>
+<p>Results are ranked with BM25 and show the matching lines. Each result says where it matched.</p>
+<p><code>permno ret</code> finds the datasets that have both variables first, then the files that mention both words.</p>
+
+<h3>Narrowing, grouping and sorting</h3>
+<p>Under the box come choices with counts that narrow the results:</p>
+<ul>
+  <li>by kind</li>
+  <li>by where the words were found (file name, variables, definitions, code and text, comments, notes)</li>
+  <li>by file type</li>
+  <li>by project folder</li>
+</ul>
+<p>Results can be grouped by kind, folder, file type or project folder. They can be sorted by relevance, name, date or size.</p>
+
+<h3>Opening a result</h3>
+<p>Opening a result highlights what you searched for:</p>
+<ul>
+  <li>the words in a script, paper or Word document, with a bar to step through them</li>
+  <li>the matching columns of a dataset</li>
+</ul>
 
 <h2>Searching code</h2>
 <p>Scripts are read by their syntax:</p>
@@ -36,5 +58,6 @@ layout: doc
   <tr><td><code>found:</code></td><td>where the words were found</td></tr>
 </table>
 </div>
-<p>The full list is under Search syntax in the app. A search, with its choices, can be saved as a smart folder.</p>
-<p>Search matches words, not meaning.</p>
+<p>The full list is under Search syntax in the app.</p>
+<p>A search, with its choices, can be saved as a smart folder.</p>
+<div class="note"><p>Search matches words, not meaning.</p></div>

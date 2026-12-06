@@ -4,34 +4,94 @@ description: Open a project in frds: folders, tabs, indexing and settings.
 layout: doc
 ---
 <h1>Getting started</h1>
-<p>frds runs on your computer and needs no account. <a href="../download.html">Download it</a>, install it and open it.</p>
+<p class="lead">frds runs on your computer and needs no account. <a href="../download.html">Download it</a>, install it and open it.</p>
 
 <h2>Projects and folders</h2>
 <p>A project in frds is a set of folders, like a media library. The folders can be anywhere: on different drives, or in Dropbox and OneDrive. frds remembers each project and its folders.</p>
-<ul>
-  <li><strong>File ▸ New Project…</strong> starts a project from a folder.</li>
-  <li><strong>File ▸ Add Folder to Project…</strong> adds another folder to the open project.</li>
-  <li><strong>File ▸ Open Project</strong> switches between projects.</li>
-  <li><strong>File ▸ Close Project</strong> returns to the welcome screen, which lists recent projects.</li>
-</ul>
+<dl>
+  <dt><strong>File ▸ New Project…</strong></dt>
+  <dd>Starts a project from a folder.</dd>
+  <dt><strong>File ▸ Add Folder to Project…</strong></dt>
+  <dd>Adds another folder to the open project.</dd>
+  <dt><strong>File ▸ Open Project</strong></dt>
+  <dd>Switches between projects.</dd>
+  <dt><strong>File ▸ Close Project</strong></dt>
+  <dd>Returns to the welcome screen, which lists recent projects.</dd>
+</dl>
+
+<h3>When frds starts</h3>
 <p>When frds starts, it picks up the project and tabs you had open. To start on the welcome screen instead, choose <strong>Start fresh</strong> under <strong>Settings ▸ Startup and tabs</strong>.</p>
 <p>You can also start frds on a folder or a file. On Windows, the installer adds "Open with frds" for data files in File Explorer.</p>
 
 <h2>The side bar and tabs</h2>
-<p>The side bar shows each folder of the project as a tree. A single click previews a file in a tab that the next click replaces; a double click keeps it open. A folder opens as a list with sizes, kinds and dates that you can sort. In a project kept in Git, files changed since the last commit are marked (M modified, A added, U not yet in Git), and the viewer marks the lines that changed.</p>
+<p>The side bar shows each folder of the project as a tree.</p>
+<ul>
+  <li>A single click previews a file in a tab that the next click replaces.</li>
+  <li>A double click keeps it open.</li>
+  <li>A folder opens as a list with sizes, kinds and dates that you can sort.</li>
+</ul>
+
+<h3>Files changed in Git</h3>
+<p>In a project kept in Git, files changed since the last commit are marked:</p>
+<ul>
+  <li>M modified</li>
+  <li>A added</li>
+  <li>U not yet in Git</li>
+</ul>
+<p>The viewer marks the lines that changed.</p>
+
+<h3>Moving between files and tabs</h3>
 <ul>
   <li><kbd>Alt</kbd>+<kbd>Left</kbd> and <kbd>Alt</kbd>+<kbd>Right</kbd>, or the mouse's side buttons, go back and forward through everything you opened, including closed tabs.</li>
   <li>Drag tabs to reorder them, into another pane, or to a pane's right edge to split the window into up to three panes.</li>
-  <li>Right-click a file, folder or tab for what you can do with it: open it to the side, show it in lineage, query it, reveal it in File Explorer, or copy its path.</li>
+  <li>Right-click a file, folder or tab for what you can do with it:
+    <ul>
+      <li>open it to the side</li>
+      <li>show it in lineage</li>
+      <li>query it</li>
+      <li>reveal it in File Explorer</li>
+      <li>copy its path</li>
+    </ul>
+  </li>
 </ul>
 
 <h2>Indexing</h2>
-<p>When a project opens, frds indexes its folders in the background: file names, the variables of every dataset, and the text of scripts, notebooks, notes, PDFs and Word documents. The status bar shows how many files, datasets, variables, scripts and papers it found. The index follows changes as they happen. <strong>Index ▸ Rescan Project</strong> (<kbd>F5</kbd>) and a periodic rescan catch anything missed, and indexing can be paused.</p>
-<p>Datasets are read for their headers only while indexing, and a rescan reads again only the files that changed.</p>
-<p>Files that OneDrive, Dropbox or iCloud keep online only are marked with a cloud. frds leaves them out of indexing, and opening one asks first, or not, as set in Settings.</p>
+<p>When a project opens, frds indexes its folders in the background:</p>
+<ul>
+  <li>file names</li>
+  <li>the variables of every dataset</li>
+  <li>the text of scripts, notebooks, notes, PDFs and Word documents</li>
+</ul>
+<p>The status bar shows how many files, datasets, variables, scripts and papers it found.</p>
+
+<h3>Keeping the index up to date</h3>
+<p>The index follows changes as they happen. <strong>Index ▸ Rescan Project</strong> (<kbd>F5</kbd>) and a periodic rescan catch anything missed. Indexing can be paused.</p>
+<p>Datasets are read for their headers only while indexing. A rescan reads again only the files that changed.</p>
+
+<h3>Cloud files</h3>
+<p>Files that OneDrive, Dropbox or iCloud keep online only are marked with a cloud. frds leaves them out of indexing. Opening one asks first, or not, as set in Settings.</p>
 
 <h2>Settings</h2>
-<p><strong>File ▸ Settings…</strong> opens Settings, in pages listed down the left. They cover the theme (light, dark or follow the system), the interface language, what frds does when it starts, what search reads, cloud files and plugins. <strong>Help ▸ About frds</strong> shows the version and licence. <strong>Help ▸ Keyboard Shortcuts</strong> lists the shortcuts.</p>
+<p><strong>File ▸ Settings…</strong> opens Settings, in pages listed down the left. They cover:</p>
+<ul>
+  <li>the theme (light, dark or follow the system)</li>
+  <li>the interface language</li>
+  <li>what frds does when it starts</li>
+  <li>what search reads</li>
+  <li>cloud files</li>
+  <li>plugins</li>
+</ul>
+<dl>
+  <dt><strong>Help ▸ About frds</strong></dt>
+  <dd>Shows the version and licence.</dd>
+  <dt><strong>Help ▸ Keyboard Shortcuts</strong></dt>
+  <dd>Lists the shortcuts.</dd>
+</dl>
+
+<h3>Newer versions</h3>
+<p>At most once a day, frds asks frds.io for the number of the latest release. When one is newer, a notice in the status bar opens the download page.</p>
+<p>Nothing about you or your project is sent, and frds downloads and installs nothing itself. Turn it off under <strong>Settings ▸ Startup and tabs</strong>.</p>
 
 <h2>Tags and notes</h2>
-<p>Tag any dataset or script and write notes on it, from the bar at the top of the file. Tags and notes are kept with the index in frds's data folder, not in the project, and search finds them (<code>tag:crsp</code>).</p>
+<p>Tag any dataset or script and write notes on it, from the bar at the top of the file. Search finds tags and notes (<code>tag:crsp</code>).</p>
+<div class="note"><p>Tags and notes are kept with the index in frds's data folder, not in the project.</p></div>

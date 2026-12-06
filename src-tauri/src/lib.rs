@@ -33,6 +33,7 @@ mod pro;
 mod profile;
 mod rows;
 mod settings;
+mod update;
 mod stats;
 mod store;
 mod syntax;
@@ -322,6 +323,8 @@ pub fn run() {
             get_settings,
             system_language,
             set_settings,
+            check_update,
+            open_download_page,
             disk_space,
             app_usage,
             list_plugins,

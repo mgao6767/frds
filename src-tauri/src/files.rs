@@ -261,16 +261,21 @@ pub fn open_doi(doi: &str) -> Result<()> {
     if !is_doi(doi) {
         return Err(crate::error::Error::Other(format!("not a DOI: {doi}")));
     }
-    let url = format!("https://doi.org/{doi}");
+    open_web(&format!("https://doi.org/{doi}"))
+}
+
+/// Hand a web address to the system's browser. Only for addresses frds makes itself
+/// (a DOI's page, its own download page): never one read from a file or the network.
+pub fn open_web(url: &str) -> Result<()> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         std::process::Command::new("explorer.exe").raw_arg(format!("\"{url}\"")).spawn()?;
     }
     #[cfg(target_os = "macos")]
-    std::process::Command::new("open").arg(&url).spawn()?;
+    std::process::Command::new("open").arg(url).spawn()?;
     #[cfg(all(unix, not(target_os = "macos")))]
-    std::process::Command::new("xdg-open").arg(&url).spawn()?;
+    std::process::Command::new("xdg-open").arg(url).spawn()?;
     Ok(())
 }
 
