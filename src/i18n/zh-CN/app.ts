@@ -32,12 +32,14 @@ export const app: Translation<typeof en> = {
   "app.queryHint": "用 SQL 查询项目文件（Ctrl+Shift+Q）",
   "app.search": "搜索",
   "app.lineage": "数据血缘",
+  "app.timelineHint": "按最后修改时间排列的脚本、数据集和输出",
   "app.query": "查询",
   "app.settings": "设置",
 
   // An open project with no tabs
   "app.start.search": "查找文件、变量，以及代码、备注和论文中的文字。",
   "app.start.lineage": "查看哪些脚本读取和写入哪些数据，从原始文件一直到论文。",
+  "app.start.timeline": "查看每个脚本、数据集和输出最后修改于何时，以及哪些文件一起改动。",
   "app.start.query": "对项目文件运行 SQL（可跨文件连接），用来读取和汇总数据。",
   "app.empty.intro": "从侧边栏打开一个文件，或从下面任选一项开始。",
   "app.empty.hint": (files) =>

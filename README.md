@@ -34,6 +34,7 @@ Datasets, scripts, tables and drafts only make sense together. **frds** maps how
 - **Look inside any file, instantly.** Stata, SAS, SPSS, Parquet, Feather, Excel, CSV and JSON in one grid, millions of rows included, with labels, missing values and column statistics.
 - **Search the whole project from one box.** File names, every variable of every dataset, code and comments, your notes, and the text of every PDF.
 - **Read scripts like an IDE.** What each script reads, writes and defines, syntax colouring for ten languages, and Ctrl+click to go to a definition.
+- **See when things happened.** A timeline of scripts, datasets and outputs by when they last changed, with Git commits, what changed together in each session, and outputs older than the code that makes them.
 - **See the data beside the code.** Data in the margin: next to `use` or `save`, the dataset's rows and columns; next to `gen`, that column as the script saves it; next to `reg` or `merge`, the columns the line uses; each with its median, spread and missing values.
 - **Ask your files in SQL.** DuckDB over every dataset in your folders, Stata and SAS included, to check merge keys before writing the merge.
 - **Made for real projects.** Folders across drives and Dropbox, co-authors' path macros, cloud-only files, tags and notes, running jobs, and plugins. Multilingual by design: English and 简体中文 today, with more languages easy to add.

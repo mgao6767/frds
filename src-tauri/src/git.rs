@@ -325,6 +325,21 @@ pub fn history(repo: &Repo, rel: &str, after: Option<&str>, limit: usize) -> Res
     Ok(History { commits: out, next: None })
 }
 
+/// A repository's latest commits, newest first, along first parents from HEAD (the Timeline).
+pub fn recent_commits(repo: &Repo, limit: usize) -> Result<Vec<Commit>> {
+    let r = &repo.repo;
+    let Ok(head) = r.head_id() else { return Ok(Vec::new()) };
+    let mut out = Vec::new();
+    for info in r.rev_walk([head.detach()]).first_parent_only().all().map_err(err)? {
+        if out.len() >= limit {
+            break;
+        }
+        let c = r.find_commit(info.map_err(err)?.id).map_err(err)?;
+        out.push(commit_info(&c, "")?);
+    }
+    Ok(out)
+}
+
 /// A file's history as Compare offers it.
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -877,6 +892,9 @@ pub(crate) mod tests {
         // An untracked file has no history.
         f.write("code/new.do", b"x\n");
         assert!(history(&repo, "code/new.do", None, 50).unwrap().commits.is_empty());
+        // The repository's latest commits, whatever they changed (the Timeline).
+        let recent: Vec<String> = recent_commits(&repo, 3).unwrap().into_iter().map(|c| c.summary).collect();
+        assert_eq!(recent, ["c5 change clean", "c4 rename", "c3 change a"]);
         assert_eq!(before, f.snapshot(), "nothing under .git changed");
     }
 

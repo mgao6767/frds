@@ -164,6 +164,7 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("menu.open-lineage", "Lineage", "数据血缘"),
     ("menu.open-query", "Query", "查询"),
     ("menu.open-manifest", "Replication Manifest", "复现清单"),
+    ("menu.open-timeline", "Timeline", "时间线"),
     ("manifest.title", "Replication package", "复现材料包"),
     (
         "manifest.intro",

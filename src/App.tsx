@@ -10,6 +10,7 @@ import { resolveLocale, setLocale, t } from "./i18n";
 import { FileIcon } from "./icons";
 import QueryView from "./components/QueryView";
 import ManifestView from "./components/ManifestView";
+import TimelineView from "./components/TimelineView";
 import { loadPlugins, localTitle, notifyThemeChanged, onPluginsChanged, openPluginPage, pageList } from "./plugins/host";
 import FileTab from "./shell/FileTab";
 import FolderView from "./shell/FolderView";
@@ -448,6 +449,7 @@ export default function App() {
       plugins: () => openSettings("plugins"),
       "path-variables": () => openSettings("project"),
       "open-manifest": () => nav.open({ kind: "manifest" }),
+      "open-timeline": () => nav.open({ kind: "timeline" }),
       about: () => setAbout(true),
       shortcuts: () => nav.open({ kind: "shortcuts" }),
     }),
@@ -633,6 +635,8 @@ export default function App() {
         return <QueryView sql={t.query ?? null} nonce={t.nonce} />;
       case "manifest":
         return <ManifestView indexVersion={indexVersion} />;
+      case "timeline":
+        return <TimelineView indexVersion={indexVersion} />;
       case "search":
         return <SearchView query={t.query ?? ""} onQuery={(q) => nav.setQuery(keyOf(t), q)} />;
       case "settings":
@@ -671,6 +675,9 @@ export default function App() {
           </button>
           <button className="toolbar-button" onClick={() => openPage("query")} title={t("app.queryHint")}>
             ⌨ {t("app.query")}
+          </button>
+          <button className="toolbar-button" onClick={() => openPage("timeline")} title={t("app.timelineHint")}>
+            ◷ {t("timeline.title")}
           </button>
           {/* Plugins' pages of their own, such as Compare. */}
           {pluginPages.map(({ plugin, page }) => (
@@ -789,6 +796,7 @@ const STARTS = [
   { kind: "search", glyph: "⌕", titleKey: "app.search", textKey: "app.start.search" },
   { kind: "lineage", glyph: "⇄", titleKey: "app.lineage", textKey: "app.start.lineage" },
   { kind: "query", glyph: "⌨", titleKey: "app.query", textKey: "app.start.query" },
+  { kind: "timeline", glyph: "◷", titleKey: "timeline.title", textKey: "app.start.timeline" },
 ] as const;
 
 function EmptyProject({ summary, onOpen }: { summary: Summary | null; onOpen: (kind: TabKind) => void }) {

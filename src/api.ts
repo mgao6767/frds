@@ -316,6 +316,8 @@ export interface GraphEdge {
   to: string;
   line: number;
   certain: boolean;
+  /** `from`, a script, writes `to`; else `to` reads (or runs) `from`. */
+  write: boolean;
 }
 
 export interface BrokenLink {
@@ -343,6 +345,30 @@ export interface ProjectGraph {
 }
 
 export const projectGraph = () => invoke<ProjectGraph>("project_graph");
+/** A file on the Timeline: its kind, and when it last changed (ms). */
+export interface TimedFile {
+  path: string;
+  kind: Kind;
+  size: number;
+  mtime: number;
+}
+/** A commit on the Timeline, with its repository's folder. */
+export interface RepoCommit {
+  repo: string;
+  id: string;
+  short: string;
+  /** ms */
+  time: number;
+  author: string;
+  summary: string;
+}
+export interface Timeline {
+  files: TimedFile[];
+  /** Files in bulk folders, or beyond the most shown. */
+  leftOut: number;
+  commits: RepoCommit[];
+}
+export const timeline = () => invoke<Timeline>("timeline");
 /** The project as a replication manifest, in Markdown. */
 export const replicationManifest = () => invoke<string>("replication_manifest");
 

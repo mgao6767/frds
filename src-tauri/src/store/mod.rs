@@ -208,6 +208,16 @@ fn mtime_ms(m: &std::fs::Metadata) -> i64 {
     m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
+/// A file on the Timeline: its kind as `kind_name` gives it, and when it last changed, in ms.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TimedFile {
+    pub path: String,
+    pub kind: String,
+    pub size: i64,
+    pub mtime: i64,
+}
+
 fn kind_name(k: Kind) -> &'static str {
     match k {
         Kind::Dir => "dir",
@@ -855,6 +865,29 @@ impl Index {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// The project's files by when they last changed, newest first, for the Timeline: at most
+    /// `most`, and none in bulk folders (thousands of texts or PDFs of one kind). Also how many
+    /// were left out.
+    pub fn timed_files(&self, scope: &Scope, most: usize) -> Result<(Vec<TimedFile>, u64)> {
+        let db = self.db.lock().unwrap();
+        let ids = scope.ids();
+        let mut stmt = db.prepare(&format!("SELECT path FROM bulk WHERE folder_id IN {ids}"))?;
+        let bulk: Vec<PathBuf> = stmt.query_map([], |r| r.get::<_, String>(0))?.filter_map(|p| p.ok().map(PathBuf::from)).collect();
+        let mut stmt = db.prepare(&format!("SELECT path, kind, size, mtime FROM files WHERE folder_id IN {ids} AND kind != 'dir' ORDER BY mtime DESC"))?;
+        let rows = stmt.query_map([], |r| Ok(TimedFile { path: r.get(0)?, kind: r.get(1)?, size: r.get(2)?, mtime: r.get(3)? }))?;
+        let mut out = Vec::new();
+        let mut left_out = 0;
+        for f in rows {
+            let f = f?;
+            if out.len() >= most || bulk.iter().any(|b| Path::new(&f.path).starts_with(b)) {
+                left_out += 1;
+            } else {
+                out.push(f);
+            }
+        }
+        Ok((out, left_out))
+    }
+
     /// The project's PDFs, with what their metadata says (for frds Pro's Literature).
     pub fn pdfs(&self, scope: &Scope) -> Result<Vec<Pdf>> {
         let db = self.db.lock().unwrap();
@@ -961,6 +994,10 @@ pub(crate) mod tests {
         assert_eq!(s.texts, BULK_FILES as u64 + 1, "listed");
         assert_eq!(names("drilling"), ["plan.txt"], "only the note's words, not the corpus's");
         assert_eq!(names("00042"), ["00042.txt"], "found by name");
+        // The Timeline leaves them out, and counts them.
+        let (timed, left_out) = index.timed_files(&scope, 10).unwrap();
+        assert!(timed.len() == 1 && timed[0].path.ends_with("plan.txt") && timed[0].kind == "text" && timed[0].mtime > 0, "{timed:?}");
+        assert_eq!(left_out, BULK_FILES as u64);
         // Asked for: read again, all of them.
         let asked = Settings { bulk_indexed: vec![s.bulk[0].path.clone()], ..Settings::default() };
         index.forget_under(Path::new(&s.bulk[0].path)).unwrap();

@@ -75,6 +75,49 @@ pub(crate) async fn project_duplicates(state: AppState<'_>) -> Result<Duplicates
     blocking(move || s.index.duplicates(&s.indexer.scope())).await
 }
 
+/// Files of the Timeline at most; the newest are kept.
+const TIMELINE_FILES: usize = 50_000;
+/// Commits of each repository on the Timeline at most.
+const TIMELINE_COMMITS: usize = 300;
+
+/// A commit on the Timeline, with the folder of its repository.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RepoCommit {
+    repo: String,
+    #[serde(flatten)]
+    commit: crate::git::Commit,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Timeline {
+    files: Vec<crate::store::TimedFile>,
+    /// Files in bulk folders, or beyond the most shown.
+    left_out: u64,
+    commits: Vec<RepoCommit>,
+}
+
+/// The project's files by when they last changed, and its repositories' recent commits.
+#[tauri::command]
+pub(crate) async fn timeline(state: AppState<'_>) -> Result<Timeline> {
+    let s = state.inner().clone();
+    blocking(move || {
+        let scope = s.indexer.scope();
+        let (files, left_out) = s.index.timed_files(&scope, TIMELINE_FILES)?;
+        let paths: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
+        let mut commits = Vec::new();
+        for repo in s.git.of_project(&s.folders(), &paths) {
+            let name = repo.work.to_string_lossy().to_string();
+            for c in crate::git::recent_commits(&repo, TIMELINE_COMMITS).unwrap_or_default() {
+                commits.push(RepoCommit { repo: name.clone(), commit: c });
+            }
+        }
+        Ok(Timeline { files, left_out, commits })
+    })
+    .await
+}
+
 /// The project as a replication manifest, in Markdown. With a frds Pro
 /// licence, each dataset's source database is named where Literature's
 /// catalogue can tell it from the path and columns.

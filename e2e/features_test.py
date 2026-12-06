@@ -731,6 +731,18 @@ def run(app, demo, shared):
     c("a column whose dataset is not made yet says so", app.wait(
         "[...document.querySelectorAll('.tab-body:not([hidden]) .margin-chip.column')].some(c => /leverage/.test(c.innerText) && /not made yet/.test(c.innerText))", 10))
 
+    # The Timeline: files in lanes by when they last changed, grouped into sessions; a file's links.
+    app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Timeline/.test(b.innerText)).click()")
+    c("the Timeline shows the project's files as dots", app.wait("document.querySelectorAll('.timeline-dot').length >= 5", 20))
+    c("in lanes of scripts, datasets and outputs", app.wait(
+        "['Scripts', 'Datasets', 'Outputs'].every(l => [...document.querySelectorAll('.timeline-lane text')].some(x => x.textContent === l))", 5))
+    c("and grouped into sessions", app.wait("document.querySelectorAll('.timeline-session .timeline-row').length >= 5", 5))
+    app.js("[...document.querySelectorAll('.timeline-row')].find(r => /01_clean\.do/.test(r.innerText)).click()")
+    c("a script picked shows what it reads and writes",
+      app.wait("/Reads/.test(document.querySelector('.timeline-detail')?.innerText || '') && /funda\.dta/.test(document.querySelector('.timeline-detail').innerText)", 5))
+    c("with lines to them on the strip", app.wait("document.querySelectorAll('.timeline-link').length >= 1", 5))
+    app.js("document.querySelector('.tab.active .tab-close, .tab.active [aria-label=Close]')?.click()")
+
     # Word, laid out in pages, with nothing fetched and links going nowhere.
     tree_click(app, "draft.docx", double=True)
     doc = "document.querySelector('.tab-body:not([hidden]) .fx-docx-page > div')?.shadowRoot"

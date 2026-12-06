@@ -1864,3 +1864,67 @@ button.primary.small {
 .margin-stat { display: flex; flex-direction: column; }
 .margin-actions { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
 .margin-card-head strong { white-space: nowrap; }
+
+/* Timeline (TimelineView): lanes of files by when they last changed. */
+.timeline-view { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; }
+.timeline-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.timeline-controls { display: flex; gap: 8px; align-items: center; }
+.timeline-controls .segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.timeline-controls .segmented button { border: none; border-radius: 0; background: transparent; padding: 3px 10px; }
+.timeline-controls .segmented button + button { border-left: 1px solid var(--border); }
+.timeline-controls .segmented button.active, .timeline-controls .segmented button:hover { background: var(--bg-selected); }
+.timeline-filter { width: 180px; }
+.timeline-view { --lane-scripts: var(--badge-code); --lane-data: var(--badge-data); --lane-outputs: var(--number); --lane-documents: var(--accent); --stale: var(--warning, #c47f00); }
+.lane-scripts { --lane: var(--lane-scripts); }
+.lane-data { --lane: var(--lane-data); }
+.lane-outputs { --lane: var(--lane-outputs); }
+.lane-documents { --lane: var(--lane-documents); }
+.timeline-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--border); font-size: 12px; }
+.timeline-lane-toggle { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.timeline-swatch { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--lane); flex: none; }
+.timeline-key { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.timeline-help { margin-left: auto; }
+.timeline-chart { flex: none; border-bottom: 1px solid var(--border); cursor: grab; user-select: none; touch-action: none; }
+.timeline-chart:active { cursor: grabbing; }
+.timeline-chart svg { display: block; }
+.timeline-tick line { stroke: var(--border); }
+.timeline-tick text { fill: var(--muted); font-size: 11px; }
+.timeline-view .commit { stroke: var(--fg); stroke-width: 1.5; opacity: 0.55; }
+.timeline-view .commit:hover { opacity: 1; stroke-width: 2.5; }
+.timeline-lane rect.even { fill: transparent; }
+.timeline-lane rect.odd { fill: var(--bg-alt); }
+.timeline-lane text { fill: var(--muted); font-size: 12px; }
+.timeline-view circle.dot { fill: var(--lane); }
+.timeline-view circle.raw { fill: var(--bg); stroke: var(--lane, var(--badge-data)); stroke-width: 1.5; }
+.timeline-view circle.stale-ring { fill: none; stroke: var(--stale); stroke-width: 1.5; }
+.timeline-legend .timeline-key circle.dot { fill: var(--muted); }
+.timeline-dot { cursor: pointer; }
+.timeline-dot:hover circle { stroke: var(--fg); stroke-width: 1.5; }
+.timeline-dot.faded { opacity: 0.18; }
+.timeline-dot.selected circle.dot, .timeline-dot.selected circle.raw { stroke: var(--fg); stroke-width: 2; }
+.timeline-link { stroke: var(--accent); stroke-width: 1.25; opacity: 0.7; }
+.timeline-pile { fill: var(--muted); font-size: 10px; }
+.timeline-session-band { fill: color-mix(in srgb, var(--accent) 12%, transparent); stroke: color-mix(in srgb, var(--accent) 40%, transparent); }
+.timeline-below { flex: 1; min-height: 0; display: flex; }
+.timeline-sessions { flex: 1; min-width: 0; overflow: auto; padding: 8px 12px 16px; }
+.timeline-sessions-head { font-size: 12px; padding-bottom: 6px; }
+.timeline-session { padding: 6px 0 8px; border-bottom: 1px solid var(--border); }
+.timeline-session header { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; padding-bottom: 4px; }
+.timeline-summary { margin-left: auto; font-size: 12px; }
+.timeline-row { display: flex; align-items: center; gap: 6px; padding: 2px 6px; border-radius: 4px; cursor: pointer; font-size: 13px; }
+.timeline-row:hover { background: var(--bg-hover); }
+.timeline-row.selected { background: var(--bg-selected); }
+.timeline-row.related { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.timeline-name { white-space: nowrap; }
+.timeline-folder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; font-size: 12px; }
+.timeline-time { font-size: 12px; font-variant-numeric: tabular-nums; }
+.timeline-stale, .timeline-stale-note { color: var(--stale); font-size: 12px; white-space: nowrap; }
+.timeline-stale-note { white-space: normal; }
+.timeline-more { padding: 2px 6px; font-size: 12px; }
+.timeline-limit { font-size: 12px; margin-top: 12px; }
+.timeline-detail { width: 300px; flex: none; border-left: 1px solid var(--border); padding: 12px; overflow: auto; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.timeline-detail-head { display: flex; gap: 6px; align-items: center; word-break: break-all; }
+.timeline-related { display: flex; flex-direction: column; gap: 2px; }
+.timeline-related-row { display: flex; gap: 6px; align-items: center; text-align: left; }
+.timeline-related-row .muted { margin-left: auto; white-space: nowrap; font-size: 12px; }
+.timeline-detail-actions { display: flex; gap: 8px; margin-top: 4px; }

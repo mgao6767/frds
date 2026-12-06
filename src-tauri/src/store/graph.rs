@@ -99,7 +99,6 @@ pub struct GraphEdge {
     pub line: u32,
     pub certain: bool,
     /// The script writes the file (else it reads it, or runs another script).
-    #[serde(skip)]
     pub write: bool,
 }
 
