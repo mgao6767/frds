@@ -668,11 +668,55 @@
 
   @media (prefers-reduced-motion: no-preference) {
     @supports ((animation-timeline: view()) and (animation-range: entry)) {
-      @keyframes rise { from { opacity: 0; translate: 0 2rem; } }
-      .feature-grid > *, .question-list li, .more-grid li {
+      /* Moving with the scroll, and back when scrolling back. */
+      @keyframes rise { from { opacity: 0; translate: 0 2.5rem; } }
+      .question-list li, .more-grid li {
         animation: rise linear backwards;
         animation-timeline: view();
-        animation-range: entry 0% entry 35%;
+        animation-range: entry 0% entry 70%;
+      }
+
+      /* A feature's words come in one after another: the label's line drawn, the
+         heading, then what is said beside it. */
+      @keyframes draw { from { inline-size: 0; } }
+      @keyframes rise-far { from { opacity: 0; translate: 0 4rem; } }
+      .feature-text > .eyebrow { animation: rise linear backwards; animation-timeline: view(); animation-range: entry 10% cover 25%; }
+      .feature-text > .eyebrow::before { animation: draw linear backwards; animation-timeline: view(); animation-range: entry 30% cover 30%; }
+      .feature-text > h2 { animation: rise-far linear backwards; animation-timeline: view(); animation-range: entry 0% cover 30%; }
+      .feature-text > :is(p:not(.eyebrow), ul, pre, dl) { animation: rise-far linear backwards; animation-timeline: view(); animation-range: entry 20% cover 35%; }
+
+      /* The screenshot comes up tipped back, smaller and faint, and settles flat,
+         facing the reader, by the middle of the screen. */
+      @keyframes land {
+        from { opacity: 0.15; transform: perspective(1800px) rotateX(22deg) scale(0.86); translate: 0 5rem; }
+        60% { opacity: 1; }
+      }
+      .feature-grid > :not(.feature-text) {
+        transform-origin: 50% 100%;
+        animation: land linear backwards; animation-timeline: view(); animation-range: entry 0% cover 45%;
+      }
+
+      /* Leaving: a feature's words fade and drift up as the next one comes in. */
+      @keyframes recede { to { opacity: 0.2; translate: 0 -3rem; } }
+      .feature .feature-text { animation: recede linear forwards; animation-timeline: view(); animation-range: exit 30% exit 100%; }
+
+      /* The line between features drawn across. */
+      .feature + .feature { position: relative; border-block-start-color: transparent; }
+      .feature + .feature::before {
+        content: ""; position: absolute; inset: -1px 0 auto; block-size: 1px; background: var(--rule-strong);
+        transform-origin: 0 50%;
+        animation: grow linear backwards; animation-timeline: view(); animation-range: entry 0% entry 60%;
+      }
+      @keyframes grow { from { scale: 0 1; } }
+    }
+
+    /* How far down the page, along the foot of the header. */
+    @supports (animation-timeline: scroll()) {
+      @keyframes progress { from { scale: 0 1; } }
+      .site-header::after {
+        content: ""; position: absolute; inset: auto 0 -1px; block-size: 2px; background: var(--accent);
+        transform-origin: 0 50%;
+        animation: progress linear both; animation-timeline: scroll(root);
       }
     }
     @supports (animation-timeline: view()) {
