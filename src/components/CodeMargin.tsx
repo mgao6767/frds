@@ -330,16 +330,41 @@ function DatasetChip({ use, meta }: { use: FileUse; meta: DataMeta | null | unde
   );
 }
 
-/** A column's spread at a glance: its middle half as a box, the median as a tick, between min and max. */
-function Spread({ s }: { s: ColumnStats }) {
+/** A column's spread as a boxplot: the middle half as a box, the median as a bar, whiskers to the
+ * furthest values within 1.5 times the box's width, and a dot at an end with values beyond, so a
+ * long tail does not squeeze the box to nothing. Its five numbers on hovering. */
+function Spread({ s, width = 60 }: { s: ColumnStats; width?: number }) {
   const [lo, a, m, b, hi] = [s.min, s.q25, s.q50, s.q75, s.max].map(num);
   if (lo === null || hi === null || a === null || b === null || m === null || hi <= lo) return null;
-  const x = (v: number) => 2 + ((v - lo) / (hi - lo)) * 56;
+  const reach = 1.5 * (b - a);
+  let from = Math.max(lo, a - reach);
+  let to = Math.min(hi, b + reach);
+  if (to <= from) [from, to] = [lo, hi];
+  const left = lo < from;
+  const right = hi > to;
+  const h = width > 80 ? 14 : 10;
+  const mid = h / 2;
+  // Room at each end for the dot of values beyond.
+  const x0 = left ? 6 : 2;
+  const x1 = width - (right ? 6 : 2);
+  const x = (v: number) => x0 + ((Math.min(to, Math.max(from, v)) - from) / (to - from)) * (x1 - x0);
+  const title = [
+    `${t("files.margin.stat.min")} ${short(s.min)}`,
+    `${t("files.margin.stat.q25")} ${short(s.q25)}`,
+    `${t("files.margin.stat.median")} ${short(s.q50)}`,
+    `${t("files.margin.stat.q75")} ${short(s.q75)}`,
+    `${t("files.margin.stat.max")} ${short(s.max)}`,
+  ].join(" · ");
   return (
-    <svg className="margin-spread" width="60" height="10" aria-hidden="true">
-      <line x1="2" y1="5" x2="58" y2="5" />
-      <rect x={x(a)} y="1.5" width={Math.max(1, x(b) - x(a))} height="7" />
-      <line className="median" x1={x(m)} y1="0.5" x2={x(m)} y2="9.5" />
+    <svg className="margin-spread" width={width} height={h} role="img" aria-label={title}>
+      <title>{title}</title>
+      <line x1={x(from)} y1={mid} x2={x(to)} y2={mid} />
+      <line x1={x(from)} y1={mid - 2.5} x2={x(from)} y2={mid + 2.5} />
+      <line x1={x(to)} y1={mid - 2.5} x2={x(to)} y2={mid + 2.5} />
+      <rect x={x(a)} y={1.5} width={Math.max(1.5, x(b) - x(a))} height={h - 3} />
+      <line className="median" x1={x(m)} y1={0.5} x2={x(m)} y2={h - 0.5} />
+      {left && <circle cx={2} cy={mid} r={1.5} />}
+      {right && <circle cx={width - 2} cy={mid} r={1.5} />}
     </svg>
   );
 }
@@ -408,6 +433,11 @@ function ColumnChip({
             <span className="muted">{[v?.dtype, dataset ? t("files.margin.in", fileName(dataset)) : null].filter(Boolean).join(" · ")}</span>
           </span>
           {v?.label && <span>{v.label}</span>}
+          {s && (
+            <span className="margin-spread-wide">
+              <Spread s={s} width={290} />
+            </span>
+          )}
           {s ? (
             <span className="margin-stats">
               {(

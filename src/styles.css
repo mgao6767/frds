@@ -1833,6 +1833,9 @@ button.primary.small {
 .margin-spread line { stroke: var(--muted); stroke-width: 1; }
 .margin-spread rect { fill: color-mix(in srgb, var(--accent) 35%, transparent); stroke: var(--accent); stroke-width: 0.75; }
 .margin-spread line.median { stroke: var(--fg); stroke-width: 1.5; }
+.margin-spread circle { fill: var(--muted); }
+.margin-spread { flex: none; }
+.margin-spread-wide { display: block; padding: 2px 0; }
 .margin-card {
   position: fixed;
   z-index: 50;
