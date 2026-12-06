@@ -16,6 +16,14 @@ title = "Deflating profitability"
 journal = "Journal of Financial Economics"
 doi = "10.1016/j.jfineco.2015.02.004"
 
+[[source]]
+authors = "Ball, Gerakos, Linnainmaa and Nikolaev"
+year = 2016
+title = "Accruals, cash flows, and operating profitability in the cross section of stock returns"
+journal = "Journal of Financial Economics"
+doi = "10.1016/j.jfineco.2016.03.002"
+note = "The paper the code read against credits for this measure."
+
 [[against]]
 code = "openap"
 file = "Signals/LegacyStataCode/Predictors/OperProfRD.do"

@@ -22,4 +22,5 @@ note = "That code's data first takes as zero, where missing: inventory."
 [[against]]
 code = "jkp"
 file = "GlobalFactors/accounting_chars.sas (ppeinv_x, ppeinv_gr1a)"
-verdict = "same"
+verdict = "formula"
+note = "Assets fall back on a sum of their parts where missing; missing where last year's assets are zero or less."

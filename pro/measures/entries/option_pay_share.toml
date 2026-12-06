@@ -25,7 +25,7 @@ doi = "10.1016/0304-405x(94)00809-f"
 [[against]]
 code = "cdn"
 file = "deltavega_2013.txt (the check of total compensation: tdc1old, tdc1new)"
-verdict = "formula"
+verdict = "differs"
 note = "Builds no share of pay: it names the grant items that total compensation is made of in each reporting format, which are the ones taken here."
 
 [[against]]

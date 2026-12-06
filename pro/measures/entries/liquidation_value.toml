@@ -35,7 +35,8 @@ doi = "10.1111/j.1540-6261.2009.01452.x"
 [[against]]
 code = "jkp"
 file = "GlobalFactors/accounting_chars.sas (tangibility)"
-verdict = "same"
+verdict = "formula"
+note = "Assets fall back on a sum of their parts where missing, and negative cash is taken as missing."
 
 [[against]]
 code = "openap"
