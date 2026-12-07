@@ -166,9 +166,10 @@ impl indexer::Report for WindowReport {
 }
 
 pub fn run() {
-    let spill_dir = std::env::temp_dir().join("frds").join("duckdb");
-    // The data engine's temporary files: the first of frds's own folders (see own.rs).
-    own::claim(&spill_dir);
+    // frds's temporary files (the data engine's, a local model's log): the first of its own folders (see own.rs).
+    let temporary = std::env::temp_dir().join("frds");
+    own::claim(&temporary);
+    let spill_dir = temporary.join("duckdb");
     let engine = Arc::new(Engine::new(&spill_dir).expect("failed to start DuckDB"));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())

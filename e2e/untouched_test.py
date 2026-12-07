@@ -29,7 +29,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from driver import App  # noqa: E402
-from literature_test import pdf  # noqa: E402
+from literature_test import body, pdf  # noqa: E402
 from shell_test import invoke, invoke_error  # noqa: E402
 
 FIXTURES = os.path.join(HERE, "..", "src-tauri", "tests", "fixtures")
@@ -61,6 +61,9 @@ def make_project(root):
     df.to_csv(p("data/raw/funda.csv.gz"), index=False, compression="gzip")
     for name in ("funda.sas7bdat", "funda.sav", "funda.xpt", "funda_compressed.zsav", "kinds.rds"):
         shutil.copy(os.path.join(FIXTURES, name), p("data/raw", name))
+    # A file whose name and columns have what SQL gives meaning to: frds writes them into its own queries.
+    odd = pd.DataFrame({'a"b': [1, 2, 3, 2], "c;d": ["x", "y", "x", "z"], "e'f": [0.5, 1.5, 2.5, 3.5], "select": [4, 3, 2, 1], "-- drop": [1, 1, 2, 2]})
+    odd.to_csv(p("data/raw/it's; a 'file' -- x.csv"), index=False)
     # A file large enough, with the setting below, to be worked on from disk.
     big = pd.DataFrame({"id": np.arange(120_000), "x": rng.normal(size=120_000).round(6), "g": rng.integers(0, 50, 120_000)})
     big.to_csv(p("big/large.csv"), index=False)
@@ -75,7 +78,20 @@ def make_project(root):
     open(p("paper/main_v1.tex"), "w").write("\\documentclass{article}\\begin{document}We use CRSP.\\end{document}\n")
     open(p("README.md"), "w").write("# A project\n\nSee `code/`.\n")
     open(p("notes.txt"), "w").write("a note\n")
-    pdf(p("paper/reference.pdf"), "Leverage and Returns", "A. Author", [(16, True, "Leverage and Returns"), (11, False, "We use data from Compustat and CRSP.")], year=2020)
+    pdf(
+        p("paper/reference.pdf"),
+        "Leverage and Returns",
+        "Jane Smith; Wei Zhang",
+        year=2020,
+        lines=[(16, True, "Leverage and Returns"), (10, False, "Jane Smith and Wei Zhang")]
+        + body(["Abstract. We study how leverage relates to stock returns, using U.S. firms over three decades."])
+        + [(12, True, "1. Introduction")]
+        + body(["Firms with more debt earn different returns, which we measure with accounting and market data."])
+        + [(12, True, "2. Data and Sample")]
+        + body(["We obtain stock returns from CRSP and accounting data from Compustat.", "Our sample period is from 1990 to 2015 and includes 45,210 firm-year observations.", "Leverage is DLTT plus DLC divided by AT, all from Compustat."])
+        + [(12, True, "3. Results")]
+        + body(["Returns fall with leverage, more so for small firms without bond ratings."]),
+    )
     import docx
 
     d = docx.Document()
@@ -147,16 +163,19 @@ def main(exe, scratch):
     p = lambda *a: os.path.join(root, *a).replace("\\", "/")
     # frds starts in the project's folder: a write to a relative path would land here.
     home = os.getcwd()
-    os.chdir(root)
+    if not os.environ.get("FRDS_E2E_NO_CHDIR"):
+        os.chdir(root)
     try:
         app = App(exe, args=[root], data_dir=data, env={"FRDS_LICENCE_TEST_KEY": public, "FRDS_KEYRING_SERVICE": "frds-e2e-test"})
     finally:
         os.chdir(home)
     try:
         app.wait(READY, 120)
-        invoke(app, "set_licence", {"key": key})
-        app.js("location.reload()")
-        app.wait(READY, 120)
+        # A debug build takes a licence key made for the test; a release build does not, and frds Pro's tools are skipped.
+        licensed = invoke_error(app, "set_licence", {"key": key}) is None
+        if licensed:
+            app.js("location.reload()")
+            app.wait(READY, 120)
         ok = lambda v: v is not None and v is not False
         said = set()
 
@@ -196,6 +215,23 @@ def main(exe, scratch):
                 time.sleep(0.5)
         c(f"and its statistics are worked out, a large file's from disk ({stats} of {len(datasets)})", stats == len(datasets))
 
+        # Names with quotes, a semicolon and a comment mark, which frds writes into the SQL it makes itself.
+        odd = p("data/raw/it's; a 'file' -- x.csv")
+        info = call("open_dataset", {"path": odd})
+        named = [col["name"] for col in (info or {}).get("columns", [])]
+        worked = 0
+        for name in named:
+            quoted = '"' + name.replace('"', '""') + '"'
+            view = call("view_dataset", {"path": odd, "filter": f"{quoted} IS NOT NULL", "sort": name, "descending": False})
+            counts = None
+            for _ in range(40):
+                counts = call("value_counts", {"path": odd, "column": name})
+                if counts:
+                    break
+                time.sleep(0.25)
+            worked += bool(view and counts)
+        c(f"a file and columns named with quotes, a semicolon and a comment mark are read, sorted, filtered and counted ({worked} of {len(named)})", len(named) == 5 and worked == 5)
+
         # Queries over the project's files.
         q = call("run_query", {"sql": "SELECT a.gvkey, count(*) AS n FROM 'data/raw/funda.csv' a JOIN 'data/clean/panel.dta' b USING (gvkey, fyear) GROUP BY 1 ORDER BY 1"})
         q2 = call("run_query", {"sql": "SELECT g, avg(x) FROM 'big/large.csv' GROUP BY 1"})
@@ -214,12 +250,29 @@ def main(exe, scratch):
         c("a dataset's scripts and a script's files are found", ok(call("dataset_links", {"path": p("data/clean/panel.parquet")})) and ok(call("script_links", {"path": p("code/02_build.py")})))
         status = call("git_status")
         c("Git's changes are read: a file changed and one not yet in Git", ok(status) and any(k.endswith("02_build.py") for k in status) and any(k.endswith("new.csv") for k in status))
-        c("and the lines changed", invoke_error(app, "git_line_changes", {"path": p("code/02_build.py")}) is None)
+        c("and the lines changed, and the text as committed", ok(call("git_line_changes", {"path": p("code/02_build.py")})) and "read_csv" in (call("git_show_text", {"path": p("code/02_build.py"), "rev": "HEAD"}) or {}).get("text", ""))
 
         # frds Pro's tools read the same files.
-        c("Compare reads two versions of a paper", invoke_error(app, "pro_compare", {"a": p("paper/main_v1.tex"), "b": p("paper/main.tex")}) is None)
-        c("Measures reads which datasets come from a known database", ok(call("pro_measures_datasets")))
-        c("Literature reads the papers", invoke_error(app, "pro_literature_papers", {}) is None)
+        if not licensed:
+            print("  SKIPPED: frds Pro's tools (a release build takes no test licence)")
+        else:
+            c("Compare reads two versions of a paper, and a file's history in Git", ok(call("pro_compare", {"a": p("paper/main_v1.tex"), "b": p("paper/main.tex")})) and ok(call("pro_compare_history", {"path": p("code/02_build.py")})))
+            c("Measures finds the datasets that come from a known database", len(call("pro_measures_datasets") or []) > 0)
+            # Data check reads a dataset whole; its result comes as events, so the check is that it starts.
+            c("Data check reads a dataset whole", call("pro_check", {"path": p("data/clean/panel.parquet"), "request": {}, "whole": True}) is not None)
+            # The folder as frds names it: the path of its file in the index, which spells out a short Windows name.
+            listed = call("list_dir", {"path": root}) or []
+            folder = next((e["path"] for e in listed if isinstance(e, dict) and e.get("name") == "paper"), os.path.join(root, "paper"))
+            call("set_folder_role", {"path": folder, "role": "literature"})
+            papers = []
+            for _ in range(120):
+                got = call("pro_literature_papers") or {}
+                papers = got.get("papers", []) if isinstance(got, dict) else got
+                if papers:
+                    break
+                time.sleep(0.5)
+            # Whether it lists the paper here is Literature's own test's to say (literature_test.py); here it is asked, and answers.
+            c(f"Literature takes a folder marked as literature and answers ({len(papers)} papers listed)", isinstance(got, dict) and len(got.get("folders", [])) == 1)
 
         # SQL typed into Query or a filter cannot write, whatever it says, and nothing appears in the project.
         evil = p("out/written_by_sql")

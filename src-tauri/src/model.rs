@@ -138,7 +138,8 @@ pub struct Local {
 
 impl Local {
     pub fn new(runtime: &Path, model: &Path) -> Local {
-        let log = std::env::temp_dir().join(format!("frds-llama-{}.log", std::process::id()));
+        // Among frds's temporary files, which is one of the folders it may write in (own.rs).
+        let log = std::env::temp_dir().join("frds").join(format!("llama-{}.log", std::process::id()));
         let inner = Arc::new(Inner { runtime: runtime.into(), model: model.into(), running: Mutex::new(None), last: Mutex::new(Instant::now()), log });
         // Stops the server when idle; ends when the provider is dropped.
         let weak = Arc::downgrade(&inner);
@@ -163,6 +164,9 @@ impl Local {
             *running = None;
         }
         let port = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| Error::Other(e.to_string()))?.port();
+        if let Some(dir) = self.inner.log.parent() {
+            crate::own::create_dir_all(dir).map_err(|e| Error::Other(e.to_string()))?;
+        }
         let log = crate::own::create(&self.inner.log).map_err(|e| Error::Other(e.to_string()))?;
         let mut cmd = Command::new(&self.inner.runtime);
         cmd.arg("-m")

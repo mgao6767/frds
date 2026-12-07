@@ -78,6 +78,10 @@ for (const [f, lines] of sources) {
     for (const [re, what] of WRITES) if (re.test(l)) problems.push(`${rel}:${i + 1}: ${what}, not through own.rs: ${l.trim().slice(0, 120)}`);
     if (OPENS.test(l)) problems.push(`${rel}:${i + 1}: a database file opened without own::check: ${l.trim().slice(0, 120)}`);
     if (DUCKDB.test(l) && !lines.slice(Math.max(0, i - 4), i + 1).some((x) => x.includes("own::check("))) problems.push(`${rel}:${i + 1}: DuckDB told to write a file whose path was not checked just before: ${l.trim().slice(0, 120)}`);
+    // An archive unpacked writes many files: where to is checked on the same line.
+    if (/\.(extract|unpack)\s*\(/.test(l) && /(zip|tar|Archive)/i.test(lines.slice(Math.max(0, i - 2), i + 1).join(" ")) && !l.includes("own::check(")) problems.push(`${rel}:${i + 1}: an archive unpacked to a folder not checked on that line: ${l.trim().slice(0, 120)}`);
+    // Only frds's start names a folder as its own: a claim elsewhere could name a project's.
+    if (/\bown::claim\s*\(/.test(l) && rel !== "src-tauri/src/lib.rs") problems.push(`${rel}:${i + 1}: a folder claimed as frds's own outside its start (lib.rs): ${l.trim().slice(0, 120)}`);
     if (/\bCommand::new\s*\(/.test(l) && !PROGRAMS[rel]) problems.push(`${rel}:${i + 1}: a program started in a file not listed in writes-check.mjs: ${l.trim().slice(0, 120)}`);
   }
 }
