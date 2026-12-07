@@ -296,12 +296,12 @@ pub(crate) fn download_model(m: &frds_pro_literature::model::ListedModel, dir: &
     if std::fs::metadata(&to).is_ok_and(|x| x.len() == m.size) {
         return Ok(to);
     }
-    std::fs::create_dir_all(dir)?;
+    crate::own::create_dir_all(dir)?;
     let part = dir.join(format!("{}.part", m.file));
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(6 * 3600))).build().into();
     let mut res = agent.get(&m.link).call().map_err(|e| Error::Other(format!("the model could not be downloaded: {e}")))?;
     let mut reader = res.body_mut().with_config().limit(m.size + 1).reader();
-    let mut out = std::fs::File::create(&part)?;
+    let mut out = crate::own::create(&part)?;
     let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
     let mut buf = vec![0; 1 << 20];
     let mut done = 0u64;
@@ -319,10 +319,10 @@ pub(crate) fn download_model(m: &frds_pro_literature::model::ListedModel, dir: &
     drop(out);
     let got: String = hash.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect();
     if done != m.size || got != m.sha256 {
-        let _ = std::fs::remove_file(&part);
+        let _ = crate::own::remove_file(&part);
         return Err(Error::Other("the downloaded model did not match its published checksum, so it was not used".into()));
     }
-    std::fs::rename(&part, &to)?;
+    crate::own::rename(&part, &to)?;
     Ok(to)
 }
 
@@ -382,7 +382,7 @@ pub(crate) fn pro_literature_model_remove(plugins: tauri::State<'_, PluginState>
             reader.set_model(None);
         }
     }
-    let _ = std::fs::remove_file(&path);
+    let _ = crate::own::remove_file(&path);
     pro_literature_models(plugins, reader)
 }
 

@@ -285,13 +285,13 @@ impl Drop for Work<'_> {
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.spill);
+        let _ = crate::own::remove_dir_all(&self.spill);
     }
 }
 
 fn remove_db_file(file: &Path) {
-    let _ = std::fs::remove_file(file);
-    let _ = std::fs::remove_file(file.with_extension("duckdb.wal"));
+    let _ = crate::own::remove_file(file);
+    let _ = crate::own::remove_file(file.with_extension("duckdb.wal"));
 }
 
 /// A folder for one engine's temporary files, inside `spill`, named for
@@ -311,7 +311,7 @@ fn work_dir(spill: &Path) -> PathBuf {
             let pid = sysinfo::Pid::from_u32(pid);
             system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
             if system.process(pid).is_none() {
-                let _ = std::fs::remove_dir_all(e.path());
+                let _ = crate::own::remove_dir_all(e.path());
             }
         }
     }
@@ -322,7 +322,7 @@ fn work_dir(spill: &Path) -> PathBuf {
 fn forget(conn: &Connection, o: Opened) {
     drop_relation(conn, &o.relation);
     if let Some(f) = o.file {
-        let _ = std::fs::remove_file(f);
+        let _ = crate::own::remove_file(f);
     }
 }
 
@@ -801,11 +801,13 @@ impl Engine {
         if !current.is_empty() {
             return Ok(current);
         }
-        std::fs::create_dir_all(&self.spill)?;
+        crate::own::create_dir_all(&self.spill)?;
         let name = self.fresh_table_name();
         let file = self.spill.join(format!("{name}.duckdb"));
         remove_db_file(&file);
         let conn = self.connection()?;
+        // The one database file DuckDB is given to write: among frds's temporary files, or not at all.
+        crate::own::check(&file)?;
         conn.execute_batch(&format!("ATTACH {} AS {name}", literal(&file.to_string_lossy())))?;
         let loaded = conn
             .execute_batch(&format!("USE {name}"))
@@ -984,13 +986,15 @@ impl Engine {
         // Wrapping the query in CREATE TABLE AS or COPY means only a query is
         // accepted, never a statement that writes files or changes settings.
         let (relation, file) = if on_disk {
-            std::fs::create_dir_all(&self.spill)?;
+            crate::own::create_dir_all(&self.spill)?;
             let file = self.spill.join(format!("{table}.parquet"));
-            let _ = std::fs::remove_file(&file);
+            let _ = crate::own::remove_file(&file);
+            // The one file a query's rows are written to: among frds's temporary files, or not at all.
+            crate::own::check(&file)?;
             let name = literal(&file.to_string_lossy());
             let written = conn.execute(&format!("COPY ({sql}) TO {name} (FORMAT parquet)"), []);
             if let Err(e) = written {
-                let _ = std::fs::remove_file(&file);
+                let _ = crate::own::remove_file(&file);
                 return Err(e.into());
             }
             (format!("read_parquet({name})"), Some(file))

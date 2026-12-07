@@ -163,7 +163,7 @@ impl Local {
             *running = None;
         }
         let port = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| Error::Other(e.to_string()))?.port();
-        let log = std::fs::File::create(&self.inner.log).map_err(|e| Error::Other(e.to_string()))?;
+        let log = crate::own::create(&self.inner.log).map_err(|e| Error::Other(e.to_string()))?;
         let mut cmd = Command::new(&self.inner.runtime);
         cmd.arg("-m")
             .arg(&self.inner.model)

@@ -208,9 +208,9 @@ impl Store {
     pub fn set(&self, s: Settings) -> Result<Settings> {
         let s = s.clamped();
         if let Some(dir) = self.file.parent() {
-            std::fs::create_dir_all(dir)?;
+            crate::own::create_dir_all(dir)?;
         }
-        std::fs::write(&self.file, serde_json::to_string_pretty(&s).unwrap_or_default())?;
+        crate::own::write(&self.file, serde_json::to_string_pretty(&s).unwrap_or_default())?;
         *self.current.write().unwrap() = s.clone();
         Ok(s)
     }

@@ -48,9 +48,9 @@ fn db_err(e: rusqlite::Error) -> Error {
 impl Kept {
     pub fn open(file: &Path) -> Result<Kept> {
         if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir)?;
+            crate::own::create_dir_all(dir)?;
         }
-        Self::init(Connection::open(file).map_err(db_err)?)
+        Self::init(Connection::open(crate::own::check(file)?).map_err(db_err)?)
     }
 
     #[cfg(test)]

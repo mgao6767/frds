@@ -27,6 +27,7 @@ mod model;
 mod runtime;
 mod meta;
 mod native_theme;
+mod own;
 mod papers;
 mod plugins;
 mod pro;
@@ -166,6 +167,8 @@ impl indexer::Report for WindowReport {
 
 pub fn run() {
     let spill_dir = std::env::temp_dir().join("frds").join("duckdb");
+    // The data engine's temporary files: the first of frds's own folders (see own.rs).
+    own::claim(&spill_dir);
     let engine = Arc::new(Engine::new(&spill_dir).expect("failed to start DuckDB"));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -175,9 +178,15 @@ pub fn run() {
         .setup(move |app| {
             // FRDS_DATA_DIR keeps test runs away from a user's real data.
             let (data, local) = match std::env::var_os("FRDS_DATA_DIR") {
-                Some(d) => (PathBuf::from(&d), PathBuf::from(d).join("local")),
+                Some(d) => {
+                    let d = std::path::absolute(PathBuf::from(d))?;
+                    (d.clone(), d.join("local"))
+                }
                 None => (app.path().app_data_dir()?, app.path().app_local_data_dir()?),
             };
+            // Everything frds keeps is in these two folders, and it writes nowhere else.
+            own::claim(&data);
+            own::claim(&local);
             let library = Arc::new(Library::open(&data.join("library.sqlite"))?);
             let settings = Arc::new(settings::Store::open(&data.join("settings.json")));
             // The memory the person set aside for data, if not the quarter DuckDB starts with.

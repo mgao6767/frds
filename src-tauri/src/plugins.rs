@@ -179,21 +179,21 @@ pub fn install(from: &Path, user: &Path) -> Result<Manifest> {
         return Err(Error::Other(t!("error.plugin.id", id = m.id)));
     }
     if dest.exists() {
-        std::fs::remove_dir_all(&dest)?;
+        crate::own::remove_dir_all(&dest)?;
     }
     copy_dir(from, &dest)?;
     Ok(m)
 }
 
 fn copy_dir(from: &Path, to: &Path) -> Result<()> {
-    std::fs::create_dir_all(to)?;
+    crate::own::create_dir_all(to)?;
     for e in std::fs::read_dir(from)? {
         let e = e?;
         let target = to.join(e.file_name());
         if e.file_type()?.is_dir() {
             copy_dir(&e.path(), &target)?;
         } else {
-            std::fs::copy(e.path(), target)?;
+            crate::own::copy_in(e.path(), target)?;
         }
     }
     Ok(())
@@ -205,7 +205,7 @@ pub fn uninstall(id: &str, user: &Path) -> Result<()> {
     if !valid_id(id) || read_manifest(&dir).is_none() {
         return Err(Error::Other(t!("error.plugin.notUser", id = id)));
     }
-    std::fs::remove_dir_all(dir)?;
+    crate::own::remove_dir_all(dir)?;
     Ok(())
 }
 

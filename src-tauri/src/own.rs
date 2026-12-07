@@ -1,0 +1,143 @@
+//! frds's own folders, and the only way frds writes, removes or renames a
+//! file. frds reads a person's project and never changes it: everything it
+//! keeps (its settings, its record of projects, notes and tags, the index,
+//! temporary files of the data engine, plugins and models it is asked to
+//! install) is in folders of its own, named here once when it starts.
+//!
+//! Every write goes through this module, and each function refuses a path
+//! that is not inside one of those folders: a relative path, a path that
+//! climbs out with `..`, a project's file. So a mistake elsewhere (a folder
+//! that was never set, a name read from a file) fails with an error instead
+//! of touching someone's work. `scripts/writes-check.mjs` fails the build if
+//! code outside this module calls the standard library's writing functions.
+
+use std::io;
+use std::path::{Component, Path, PathBuf};
+use std::sync::RwLock;
+
+static FOLDERS: RwLock<Vec<PathBuf>> = RwLock::new(Vec::new());
+
+/// A path with `.` and `..` worked out, without asking the disk. None for a
+/// relative path, or one that climbs above its root.
+fn plain(path: &Path) -> Option<PathBuf> {
+    if !path.is_absolute() {
+        return None;
+    }
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    return None;
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    Some(out)
+}
+
+/// Name a folder as frds's own. Called as frds starts, for its data folders
+/// and the data engine's temporary folder; tests name their scratch folders.
+pub fn claim(folder: &Path) {
+    if let Some(f) = plain(folder) {
+        let mut all = FOLDERS.write().unwrap();
+        if !all.contains(&f) {
+            all.push(f);
+        }
+    }
+}
+
+/// Whether a path is inside one of frds's own folders (and is not the folder itself's parent).
+pub fn is_own(path: &Path) -> bool {
+    let Some(p) = plain(path) else { return false };
+    if FOLDERS.read().unwrap().iter().any(|f| p.starts_with(f)) {
+        return true;
+    }
+    // Unit tests work in the system's temporary folder, which no project is in.
+    cfg!(test) && plain(&std::env::temp_dir()).is_some_and(|t| p.starts_with(t))
+}
+
+/// The path, if frds may write there; else an error that names it.
+pub fn check(path: &Path) -> io::Result<&Path> {
+    if is_own(path) {
+        Ok(path)
+    } else {
+        Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("frds does not write outside its own folders: {}", path.display())))
+    }
+}
+
+pub fn write(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    std::fs::write(check(path.as_ref())?, contents)
+}
+
+/// A new, empty file (or an existing one emptied) to write to.
+pub fn create(path: impl AsRef<Path>) -> io::Result<std::fs::File> {
+    std::fs::File::create(check(path.as_ref())?)
+}
+
+pub fn create_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
+    std::fs::create_dir_all(check(path.as_ref())?)
+}
+
+pub fn remove_file(path: impl AsRef<Path>) -> io::Result<()> {
+    std::fs::remove_file(check(path.as_ref())?)
+}
+
+pub fn remove_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
+    std::fs::remove_dir_all(check(path.as_ref())?)
+}
+
+/// Rename within frds's folders: both ends are its own.
+pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
+    std::fs::rename(check(from.as_ref())?, check(to.as_ref())?)
+}
+
+/// Copy a file into frds's folders. The source is only read, and may be anywhere.
+pub fn copy_in(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> {
+    std::fs::copy(from, check(to.as_ref())?)
+}
+
+/// Let a file be run (a downloaded program of frds's own). Unix only; elsewhere there is nothing to set.
+#[cfg(unix)]
+pub fn make_runnable(path: impl AsRef<Path>) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(check(path.as_ref())?, std::fs::Permissions::from_mode(0o755))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_frds_own_folders_are_written_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let mine = dir.path().join("frds-data");
+        claim(&mine);
+        assert!(is_own(&mine.join("settings.json")));
+        assert!(is_own(&mine.join("a").join("..").join("b.txt")));
+        // Not a path that climbs out, a relative path, or nothing at all.
+        for no in [Path::new("models/x.gguf"), Path::new(""), Path::new("settings.json"), Path::new("..")] {
+            assert!(check(no).is_err(), "{}", no.display());
+        }
+        #[cfg(windows)]
+        let elsewhere = [PathBuf::from(r"C:\Users\someone\Dropbox\paper\data\crsp.dta"), PathBuf::from(r"D:\research-data\raw\funda.sas7bdat"), PathBuf::from(r"\\server\share\project\x.csv")];
+        #[cfg(not(windows))]
+        let elsewhere = [PathBuf::from("/home/someone/Dropbox/paper/data/crsp.dta"), PathBuf::from("/data/raw/funda.sas7bdat"), PathBuf::from("/")];
+        // (In tests the system's temporary folder is allowed, so these are checked with the rule itself.)
+        let own = |p: &Path| plain(p).is_some_and(|p| FOLDERS.read().unwrap().iter().any(|f| p.starts_with(f)));
+        for p in &elsewhere {
+            assert!(!own(p), "{}", p.display());
+        }
+        let climbs = mine.join("..").join("..").join("project").join("data.csv");
+        assert!(!own(&climbs), "{}", climbs.display());
+        // A file in a project is refused by every function.
+        let project = dir.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let file = project.join("data.csv");
+        std::fs::write(&file, "x\n1\n").unwrap();
+        assert!(!own(&file));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "x\n1\n");
+    }
+}

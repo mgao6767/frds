@@ -50,9 +50,9 @@ pub(crate) fn set_plugin_enabled(state: tauri::State<'_, PluginState>, id: Strin
         disabled.insert(id);
     }
     if let Some(dir) = state.disabled_file.parent() {
-        std::fs::create_dir_all(dir)?;
+        crate::own::create_dir_all(dir)?;
     }
-    std::fs::write(&state.disabled_file, serde_json::to_string(&disabled).unwrap_or_default())?;
+    crate::own::write(&state.disabled_file, serde_json::to_string(&disabled).unwrap_or_default())?;
     Ok(())
 }
 
@@ -97,16 +97,16 @@ pub(crate) fn licence_status(state: tauri::State<'_, PluginState>) -> LicenceSta
 pub(crate) fn set_licence(app: tauri::AppHandle, state: tauri::State<'_, PluginState>, key: String) -> Result<licence::Licence> {
     let l = licence::verify(&key, &licence::accepted_keys(), licence::today()).map_err(|e| Error::Other(licence_problem(e)))?;
     if let Some(dir) = state.licence_file.parent() {
-        std::fs::create_dir_all(dir)?;
+        crate::own::create_dir_all(dir)?;
     }
-    std::fs::write(&state.licence_file, key.trim())?;
+    crate::own::write(&state.licence_file, key.trim())?;
     state.refresh(&app.package_info().version.to_string());
     Ok(l)
 }
 
 #[tauri::command]
 pub(crate) fn remove_licence(app: tauri::AppHandle, state: tauri::State<'_, PluginState>) -> Result<()> {
-    match std::fs::remove_file(&state.licence_file) {
+    match crate::own::remove_file(&state.licence_file) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
         _ => {}
     }

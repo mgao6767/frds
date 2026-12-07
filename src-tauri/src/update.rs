@@ -74,7 +74,7 @@ pub fn check(data: &Path, current: &str) -> Option<String> {
         }
         heard.asked = now;
         if let Ok(text) = serde_json::to_string(&heard) {
-            let _ = std::fs::write(&file, text);
+            let _ = crate::own::write(&file, text);
         }
     }
     newer(current, heard.version.as_deref()?)

@@ -52,6 +52,10 @@ jobs:
       - name: Measures' entries
         run: node scripts/measures-check.mjs
 
+      # frds changes nothing of a person's: every write goes through own.rs.
+      - name: Writes stay in frds's own folders
+        run: node scripts/writes-check.mjs
+
       - name: Syntax highlighting
         run: node scripts/highlight-check.mjs
 

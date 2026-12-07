@@ -2,6 +2,10 @@
 
 frds follows [semantic versioning](https://semver.org). The version is set in `package.json`, which the app reads, and repeated in `src-tauri/Cargo.toml`; a test checks that the two agree.
 
+## 3.0.1 (in progress)
+
+- frds cannot change a person's files, and this is now held by the code and not only by intent: every write, removal and rename goes through one module that refuses any path outside frds's own folders, a check in CI fails if code elsewhere writes, and an end-to-end test compares a whole project, its Git repository too, byte for byte before and after every feature has read it. Nothing was found being written: this closes the door on mistakes.
+
 ## 3.0.0
 
 - frds says when a newer version is out. At most once a day it asks frds.io for the number of the latest release, and a notice in the status bar (and under About) opens the download page. Only the request for that one file is sent, nothing about the person or the project; frds downloads and installs nothing itself; and it can be turned off under Settings ▸ Startup and tabs.

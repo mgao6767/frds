@@ -57,7 +57,7 @@ pub fn installed(local: &Path) -> Option<PathBuf> {
 }
 
 pub fn remove(local: &Path) {
-    let _ = std::fs::remove_dir_all(local.join("llama"));
+    let _ = crate::own::remove_dir_all(local.join("llama"));
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -93,20 +93,17 @@ fn install(local: &Path, a: &Asset, bytes: &[u8]) -> Result<PathBuf> {
         return Err(Error::Other("the downloaded runtime did not match its published checksum, so it was not used".into()));
     }
     let to = dir(local);
-    let _ = std::fs::remove_dir_all(&to);
-    std::fs::create_dir_all(&to)?;
+    let _ = crate::own::remove_dir_all(&to);
+    crate::own::create_dir_all(&to)?;
     if a.url.ends_with(".zip") {
         let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| Error::Other(e.to_string()))?;
-        z.extract(&to).map_err(|e| Error::Other(e.to_string()))?;
+        z.extract(crate::own::check(&to)?).map_err(|e| Error::Other(e.to_string()))?;
     } else {
-        tar::Archive::new(flate2::read::GzDecoder::new(bytes)).unpack(&to)?;
+        tar::Archive::new(flate2::read::GzDecoder::new(bytes)).unpack(crate::own::check(&to)?)?;
     }
     let server = find(&to).ok_or_else(|| Error::Other("the runtime has no llama-server".into()))?;
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755));
-    }
+    let _ = crate::own::make_runnable(&server);
     Ok(server)
 }
 

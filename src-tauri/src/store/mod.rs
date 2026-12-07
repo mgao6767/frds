@@ -452,17 +452,17 @@ fn read_content(f: &Found, settings: &Settings, machine: Option<&links::Machine>
 impl Index {
     pub fn open(file: &Path) -> Result<Index> {
         if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir)?;
+            crate::own::create_dir_all(dir)?;
         }
-        let db = Connection::open(file)?;
+        let db = Connection::open(crate::own::check(file)?)?;
         let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version != VERSION {
             // The index is a cache: start again rather than migrate.
             drop(db);
             for suffix in ["", "-wal", "-shm"] {
-                let _ = std::fs::remove_file(format!("{}{suffix}", file.display()));
+                let _ = crate::own::remove_file(format!("{}{suffix}", file.display()));
             }
-            return Self::init(Connection::open(file)?);
+            return Self::init(Connection::open(crate::own::check(file)?)?);
         }
         Self::init(db)
     }

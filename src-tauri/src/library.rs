@@ -133,9 +133,9 @@ pub fn canonical_folder(path: &Path) -> Result<PathBuf> {
 impl Library {
     pub fn open(file: &Path) -> Result<Library> {
         if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir)?;
+            crate::own::create_dir_all(dir)?;
         }
-        Self::init(Connection::open(file)?)
+        Self::init(Connection::open(crate::own::check(file)?)?)
     }
 
     #[cfg(test)]
