@@ -53,7 +53,13 @@ const KNOWN = [
     hasNot: ["fyear", "datadate"],
     roles: { entity: "gvkey" },
     note: "One row per firm: what is fixed for a firm, such as its industry code. Merged onto a firm-year panel with expect = \"m:1\" on gvkey. Its columns are constant within a firm, so firm fixed effects absorb them.",
-    suggest: (step) => [{ step: { id: step, kind: "load", file: null, roles: { entity: "gvkey" } }, why: "One row per firm, named by gvkey." }],
+    suggest: (step) => [
+      { step: { id: step, kind: "load", file: null, roles: { entity: "gvkey" } }, why: "One row per firm, named by gvkey." },
+      {
+        step: { id: "nonfinancial", kind: "restrict", from: "<the merge of the firm-years with this file>", keep: "(sic < 4900 or sic > 4999) and (sic < 6000 or sic > 6999)", note: "Utilities and financial firms are left out, as is usual." },
+        why: "Papers on corporate finance usually leave out financial firms (SIC 6000-6999) and utilities (4900-4999), whose balance sheets and regulation differ. A restriction after the merge, on the industry code (sic) this file brings.",
+      },
+    ],
   },
 ];
 

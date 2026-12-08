@@ -13,11 +13,20 @@ import { columns, parse as parseFormula } from "../../pro/plugins/measures/src/f
 import { write as writeMeasure } from "../../pro/plugins/measures/src/emit.ts";
 import { condColumns, condProblems, condPython, condSql, condStata, parseCond } from "./cond.mjs";
 
-export const KINDS = ["load", "restrict", "construct", "merge", "regress"];
+export const KINDS = ["load", "restrict", "construct", "winsorise", "merge", "regress", "summarize"];
+/** Steps that make a table, not data: no step reads them. */
+const OUTPUTS = new Set(["regress", "summarize"]);
 const ID = /^[a-z][a-z0-9_]*$/;
 const COLUMN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const fmt = (n) => Number(n).toLocaleString("en-US");
 const isText = (t) => /VARCHAR/i.test(t ?? "");
+/** 1st, 2nd, 3rd, 99th; a fraction as it is (0.5th). */
+const ordinal = (n) => {
+  const r = +n.toFixed(2);
+  if (!Number.isInteger(r)) return `${r}th`;
+  const t = r % 100;
+  return `${r}${t >= 11 && t <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[r % 10] ?? "th")}`;
+};
 
 // --- Step types: what each takes -------------------------------------------
 
@@ -33,7 +42,7 @@ export const STEP_TYPES = {
     example: { id: "screened", kind: "restrict", from: "funda", keep: "indfmt == 'INDL' and datafmt == 'STD' and popsrc == 'D' and consol == 'C'", latest: { by: "datadate" } },
   },
   construct: {
-    doc: "New columns from formulas, in order: + - * / ( ), lag(x) or lag(x, n) for the value n periods earlier (by period, not by row; missing when that period has no row), log, abs, min, max, if(c, a, b), coalesce, comparisons. Division by zero and log of zero or less are missing. A lag needs one row per entity and time.",
+    doc: "New columns from formulas, in order. Operators: + - * / ( ) and comparisons (> >= < <= == !=, 1 where true, 0 where false). Functions: lag(x) or lag(x, n) for the value n periods earlier (by period, not by row; missing when that period has no row); log(x); abs(x); floor(x), e.g. floor(sic / 100) for a two-digit industry; min(a, b); max(a, b); if(c, a, b); coalesce(a, b), a or b where a is missing; only(x, c), x where c holds and missing elsewhere. Missing values: any missing input gives a missing result, and so do division by zero and the log of zero or less: no need to guard against them. A lag needs one row per entity and time.",
     params: { from: "step id", define: "{ name = formula, ... } in order; a later formula may use an earlier name" },
     example: { id: "vars", kind: "construct", from: "screened", define: { lev: "(dltt + dlc) / at", roa: "ib / lag(at)" } },
   },
@@ -42,12 +51,27 @@ export const STEP_TYPES = {
     params: { left: "step id", right: "step id", on: "[key columns]", expect: "1:1 | m:1 | 1:m", keep: "left | matched | all" },
     example: { id: "panel", kind: "merge", left: "vars", right: "company", on: ["gvkey"], expect: "m:1", keep: "left" },
   },
+  winsorise: {
+    doc: "Set each column's values below its `at[0]` quantile to that quantile and above its `at[1]` quantile to that one (by default the 1st and 99th percentiles), over all rows or, with `by`, within each value of `by` (each year, say). Rows are not dropped; missing values stay missing. A quantile is Stata's default definition (the average of two values where n × p falls on a whole number, else the next value up), worked out exactly in every language, so the scripts agree to the last digit. `at` is given to a hundredth of a percent.",
+    params: { from: "step id", columns: "[columns]", at: "[low, high] as fractions, [0.01, 0.99] by default", by: "column, optional" },
+    example: { id: "trimmed", kind: "winsorise", from: "panel", columns: ["roa", "lev"], at: [0.01, 0.99], by: "fyear" },
+  },
   regress: {
-    doc: "Linear regression of y on x with fixed effects absorbed and standard errors clustered (reghdfe in Stata, pyfixest in Python), with its table. Rows with a missing y, x, fixed effect or cluster are left out, and so are singletons (groups of one row), as reghdfe and pyfixest do.",
-    params: { from: "step id", y: "column", x: "[columns]", fe: "[columns], optional", cluster: "[columns], optional", table: "path of the table to write (.tex)" },
-    example: { id: "main", kind: "regress", from: "panel", y: "roa", x: ["lev", "size"], fe: ["gvkey", "fyear"], cluster: ["gvkey"], table: "out/table1.tex" },
+    doc: "Linear regressions with fixed effects absorbed and standard errors clustered (reghdfe in Stata, pyfixest in Python), each model a column of one table. Give one model (y, x, fe, cluster) or several (`models`, a list of { y, x, fe, cluster, title }). A fixed effect may be an interaction, `sic2#fyear` for industry-by-year. With `same_sample` (the default for several models) every model uses the rows that have every variable of every model. Rows with a missing value are left out, and so are singletons, as reghdfe and pyfixest do. `labels` names variables and fixed effects in the table.",
+    params: { from: "step id", y: "column (one model)", x: "[columns] (one model)", fe: "[columns or a#b], optional", cluster: "[columns], optional", models: "[{ y, x, fe, cluster, title }] (several models)", same_sample: "true or false", labels: "{ column = label }", table: "path of the table to write (.tex)" },
+    example: { id: "main", kind: "regress", from: "panel", models: [{ y: "roa", x: ["lev", "size"], fe: ["fyear"], cluster: ["gvkey"] }, { y: "roa", x: ["lev", "size"], fe: ["gvkey", "fyear"], cluster: ["gvkey"] }], labels: { lev: "Book leverage", size: "Log total assets", gvkey: "Firm", fyear: "Year" }, table: "out/table2.tex" },
+  },
+  summarize: {
+    doc: "A table of summary statistics of numeric columns: observations, mean, standard deviation, 25th percentile, median and 75th percentile, each over the rows where the column is not missing. `labels` names the columns in the table.",
+    params: { from: "step id", columns: "[columns]", labels: "{ column = label }", table: "path of the table to write (.tex)" },
+    example: { id: "stats", kind: "summarize", from: "trimmed", columns: ["roa", "lev", "size"], labels: { roa: "Return on assets" }, table: "out/table1.tex" },
   },
 };
+
+/** A regress step's models, one or several, each { y, x, fe, cluster, title }. */
+export const modelsOf = (s) => (Array.isArray(s.models) ? s.models : [{ y: s.y, x: s.x, fe: s.fe, cluster: s.cluster, title: s.title }]).map((m) => ({ y: m.y, x: m.x ?? [], fe: m.fe ?? [], cluster: m.cluster ?? [], title: m.title }));
+/** A fixed effect's columns: `a#b` is a and b together. */
+const feCols = (f) => f.split("#");
 
 /** The steps a step reads. */
 const inputsOf = (s) => (s.kind === "merge" ? [s.left, s.right] : s.kind === "load" ? [] : [s.from]);
@@ -58,13 +82,13 @@ export function shapeProblems(step, earlier) {
   if (!step || typeof step !== "object") return ["a step is a table of parameters"];
   if (!ID.test(step.id ?? "")) p.push("`id` is lower-case letters, digits and _, starting with a letter");
   if (!KINDS.includes(step.kind)) return [...p, `\`kind\` is one of ${KINDS.join(", ")}`];
-  const allowed = new Set(["id", "kind", "save", ...Object.keys(STEP_TYPES[step.kind].params)]);
+  const allowed = new Set(["id", "kind", "save", "note", ...Object.keys(STEP_TYPES[step.kind].params)]);
   for (const k of Object.keys(step)) if (!allowed.has(k)) p.push(`${step.kind} takes no \`${k}\` (it takes ${[...allowed].filter((x) => x !== "id" && x !== "kind").join(", ")})`);
   const ids = new Set(earlier.map((s) => s.id));
   if (ids.has(step.id)) p.push(`a step ${step.id} is already in the plan`);
   for (const i of inputsOf(step)) if (!ids.has(i)) p.push(i ? `no step ${i} comes before this one` : "an input step is missing");
   const kindOf = (id) => earlier.find((s) => s.id === id)?.kind;
-  for (const i of inputsOf(step)) if (kindOf(i) === "regress") p.push(`${i} is a regression, not data`);
+  for (const i of inputsOf(step)) if (OUTPUTS.has(kindOf(i))) p.push(`${i} makes a table, not data`);
   const cols = (v, name) => {
     if (!Array.isArray(v) || !v.every((c) => COLUMN.test(c))) p.push(`\`${name}\` is a list of column names`);
   };
@@ -101,16 +125,36 @@ export function shapeProblems(step, earlier) {
       if (!["1:1", "m:1", "1:m"].includes(step.expect)) p.push("`expect` is 1:1, m:1 or 1:m");
       if (!["left", "matched", "all"].includes(step.keep)) p.push("`keep` is left, matched or all");
       break;
-    case "regress":
-      if (!COLUMN.test(step.y ?? "")) p.push("`y` is a column");
-      cols(step.x, "x");
-      if (step.fe !== undefined) cols(step.fe, "fe");
-      if (step.cluster !== undefined) cols(step.cluster, "cluster");
+    case "winsorise":
+      cols(step.columns, "columns");
+      if (step.at !== undefined && !(Array.isArray(step.at) && step.at.length === 2 && step.at.every((a) => typeof a === "number" && a > 0 && a < 1 && Math.abs(a * 10000 - Math.round(a * 10000)) < 1e-9) && step.at[0] < step.at[1])) p.push("`at` is [low, high], two fractions between 0 and 1 to a hundredth of a percent (0.01 for the 1st percentile), low first");
+      if (step.by !== undefined && !COLUMN.test(step.by)) p.push("`by` is a column");
+      break;
+    case "regress": {
+      if (step.models !== undefined && (step.y !== undefined || step.x !== undefined)) p.push("give either one model (y, x, fe, cluster) or `models`, not both");
+      if (step.models !== undefined && (!Array.isArray(step.models) || !step.models.length)) p.push("`models` is a list of { y, x, fe, cluster, title }");
+      else
+        modelsOf(step).forEach((m, k) => {
+          const at = step.models ? `model ${k + 1}: ` : "";
+          if (!COLUMN.test(m.y ?? "")) p.push(`${at}\`y\` is a column`);
+          if (!Array.isArray(m.x) || !m.x.length || !m.x.every((c) => COLUMN.test(c))) p.push(`${at}\`x\` is a list of column names`);
+          if (!Array.isArray(m.fe) || !m.fe.every((f) => feCols(f).every((c) => COLUMN.test(c)))) p.push(`${at}\`fe\` is a list of columns, or of a#b for an interaction`);
+          if (!Array.isArray(m.cluster) || !m.cluster.every((c) => COLUMN.test(c))) p.push(`${at}\`cluster\` is a list of column names`);
+        });
+      if (step.same_sample !== undefined && typeof step.same_sample !== "boolean") p.push("`same_sample` is true or false");
+      if (step.labels !== undefined && (typeof step.labels !== "object" || !Object.values(step.labels).every((l) => typeof l === "string"))) p.push("`labels` is { column = label }");
       if (typeof step.table !== "string" || !step.table.endsWith(".tex")) p.push("`table` is the path of a .tex file to write");
-      if (step.save !== undefined) p.push("a regression saves its table, not a dataset");
+      break;
+    }
+    case "summarize":
+      cols(step.columns, "columns");
+      if (step.labels !== undefined && (typeof step.labels !== "object" || !Object.values(step.labels).every((l) => typeof l === "string"))) p.push("`labels` is { column = label }");
+      if (typeof step.table !== "string" || !step.table.endsWith(".tex")) p.push("`table` is the path of a .tex file to write");
       break;
   }
-  if (step.save !== undefined && step.kind !== "regress" && !(typeof step.save === "string" && /\.(dta|parquet|csv)$/.test(step.save))) p.push("`save` is the path of a .dta, .parquet or .csv file");
+  if (step.save !== undefined && OUTPUTS.has(step.kind)) p.push(`${step.kind} writes its table, not a dataset`);
+  if (step.note !== undefined && typeof step.note !== "string") p.push("`note` is a sentence on why the step is there");
+  if (step.save !== undefined && !OUTPUTS.has(step.kind) && !(typeof step.save === "string" && /\.(dta|parquet|csv)$/.test(step.save))) p.push("`save` is the path of a .dta, .parquet or .csv file");
   return p;
 }
 
@@ -310,47 +354,106 @@ const CHECKS = {
     return { types, rows, roles: L.roles, pairs };
   },
 
+  async winsorise(step, { db, info, r }) {
+    const input = info.get(step.from);
+    const [lo, hi] = step.at ?? [0.01, 0.99];
+    for (const c of step.columns) {
+      if (!input.types.has(c)) r.problems.push(`no column ${c} in ${step.from}`);
+      else if (isText(input.types.get(c))) r.problems.push(`${c} is text, not a number`);
+    }
+    if (step.by !== undefined && !input.types.has(step.by)) r.problems.push(`no column ${step.by} in ${step.from}`);
+    else if (step.by !== undefined && isText(input.types.get(step.by))) r.problems.push(`winsorising within ${step.by} needs it to be a number (a year, say)`);
+    if (r.problems.length) return null;
+    // Each column's cutoffs, by Stata's default definition of a quantile (Hyndman and Fan's type 2).
+    const g = step.by ? q(step.by) : "1";
+    const cuts = step.columns.map((c, k) => {
+      const valid = `${q(c)} is not null and not isnan(${q(c)})`;
+      // n × p as a whole number of ten-thousandths, so whether it falls on a whole number is exact.
+      const at = (p) => {
+        const bp = Math.round(p * 10000);
+        return `case when (n * ${bp}) % 10000 = 0 and n * ${bp} >= 10000 then (max(x) filter (where k = (n * ${bp}) // 10000) + max(x) filter (where k = (n * ${bp}) // 10000 + 1)) / 2 else max(x) filter (where k = (n * ${bp}) // 10000 + 1) end`;
+      };
+      return `c${k} as (select g, ${at(lo)} as lo, ${at(hi)} as hi from (select ${g} as g, ${q(c)} as x, row_number() over (partition by ${g} order by ${q(c)}) as k, count(*) over (partition by ${g}) as n from ${view(step.from)} where ${valid}) group by g, n)`;
+    });
+    const joins = step.columns.map((_, k) => `left join c${k} on c${k}.g is not distinct from ${step.by ? `b.${q(step.by)}` : "1"}`).join(" ");
+    const replace = step.columns.map((c, k) => `case when b.${q(c)} is null or isnan(b.${q(c)}) then b.${q(c)} when b.${q(c)} < c${k}.lo then c${k}.lo when b.${q(c)} > c${k}.hi then c${k}.hi else b.${q(c)} end as ${q(c)}`).join(", ");
+    await db.exec(`create or replace view ${view(step.id)} as with ${cuts.join(", ")} select b.* replace (${replace}) from ${view(step.from)} b ${joins}`);
+    const counts = [];
+    for (const [k, c] of step.columns.entries()) {
+      const [low, high] = (await db.rows(`with ${cuts[k]} select count(*) filter (where b.${q(c)} < c${k}.lo), count(*) filter (where b.${q(c)} > c${k}.hi) from ${view(step.from)} b left join c${k} on c${k}.g is not distinct from ${step.by ? `b.${q(step.by)}` : "1"} where b.${q(c)} is not null and not isnan(b.${q(c)})`))[0].map(Number);
+      counts.push({ column: c, low, high });
+      r.facts.push(`${c}: ${fmt(low)} values raised to the ${ordinal(lo * 100)} percentile, ${fmt(high)} lowered to the ${ordinal(hi * 100)}${step.by ? ` (within each ${step.by})` : ""}`);
+    }
+    const { types, rows } = await described(db, step.id);
+    return { types, rows, roles: input.roles, counts, at: [lo, hi] };
+  },
+
   async regress(step, { db, info, r }) {
     const input = info.get(step.from);
-    const fe = step.fe ?? [];
-    const cluster = step.cluster ?? [];
-    const all = [step.y, ...step.x, ...fe, ...cluster];
-    for (const c of new Set(all)) if (!input.types.has(c)) r.problems.push(`no column ${c} in ${step.from}${step.x.includes(c) || c === step.y ? " (construct it first, or check its name)" : ""}`);
-    for (const c of [step.y, ...step.x]) if (input.types.has(c) && isText(input.types.get(c))) r.problems.push(`${c} is text, not a number`);
+    const models = modelsOf(step);
+    const vars = (m) => [m.y, ...m.x, ...m.fe.flatMap(feCols), ...m.cluster];
+    for (const [k, m] of models.entries()) {
+      const at = models.length > 1 ? `model ${k + 1}: ` : "";
+      for (const c of new Set(vars(m))) if (!input.types.has(c)) r.problems.push(`${at}no column ${c} in ${step.from}${m.x.includes(c) || c === m.y ? " (construct it first, or check its name)" : ""}`);
+      for (const c of [m.y, ...m.x]) if (input.types.has(c) && isText(input.types.get(c))) r.problems.push(`${at}${c} is text, not a number`);
+    }
     if (r.problems.length) return null;
-    const used = [...new Set(all)];
-    const notMissing = used.map((c) => (isText(input.types.get(c)) ? `${q(c)} is not null` : `${q(c)} is not null and not isnan(${q(c)})`)).join(" and ");
-    await db.exec(`create or replace table r_${step.id} as select ${used.map(q).join(", ")} from ${view(step.from)} where ${notMissing}`);
-    const sample = Number(await db.one(`select count(*) from r_${step.id}`));
-    // Singletons, left out until none is left, as reghdfe and pyfixest do.
-    let singletons = 0;
-    for (let round = 0; round < 100 && fe.length; round++) {
-      let dropped = 0;
-      for (const f of fe) {
-        const before = Number(await db.one(`select count(*) from r_${step.id}`));
-        await db.exec(`delete from r_${step.id} where ${q(f)} in (select ${q(f)} from r_${step.id} group by ${q(f)} having count(*) = 1)`);
-        dropped += before - Number(await db.one(`select count(*) from r_${step.id}`));
-      }
-      singletons += dropped;
-      if (!dropped) break;
+    const same = step.same_sample ?? models.length > 1;
+    const allVars = [...new Set(models.flatMap(vars))];
+    const valid = (c) => (isText(input.types.get(c)) ? `${q(c)} is not null` : `${q(c)} is not null and not isnan(${q(c)})`);
+    if (same) {
+      const n = Number(await db.one(`select count(*) from ${view(step.from)} where ${allVars.map(valid).join(" and ")}`));
+      r.facts.push(`the same rows for every model: ${fmt(n)} with every variable of every model`);
     }
-    const n = sample - singletons;
-    r.facts.push(`${fmt(sample)} rows with no missing value; ${singletons ? `${fmt(singletons)} singletons left out, ` : ""}${fmt(n)} used`);
-    if (n <= step.x.length + 1) r.problems.push(`${fmt(n)} rows are too few for ${step.x.length} regressors`);
-    for (const x of step.x)
-      for (const f of fe) {
-        const constant = await db.one(`select coalesce(bool_and(c <= 1), true) from (select count(distinct ${q(x)}) c from r_${step.id} group by ${q(f)})`);
-        if (constant) r.problems.push(`${x} does not vary within ${f}: the ${f} fixed effects absorb it, so it cannot be estimated. Leave it out of x, or ${f} out of fe`);
+    const out = [];
+    for (const [k, m] of models.entries()) {
+      const at = models.length > 1 ? `model ${k + 1}: ` : "";
+      const used = same ? allVars : [...new Set(vars(m))];
+      const t = `r_${step.id}_${k}`;
+      const feExpr = m.fe.map((f, j) => `${feCols(f).length > 1 ? `concat_ws('#', ${feCols(f).map((c) => `${q(c)}::varchar`).join(", ")})` : q(f)} as _fe${j}`);
+      await db.exec(`create or replace table ${t} as select ${[...new Set([m.y, ...m.x, ...m.cluster])].map(q).join(", ")}${feExpr.length ? `, ${feExpr.join(", ")}` : ""} from ${view(step.from)} where ${used.map(valid).join(" and ")}`);
+      const sample = Number(await db.one(`select count(*) from ${t}`));
+      let singletons = 0;
+      for (let round = 0; round < 100 && m.fe.length; round++) {
+        let dropped = 0;
+        for (const j of m.fe.keys()) {
+          const before = Number(await db.one(`select count(*) from ${t}`));
+          await db.exec(`delete from ${t} where _fe${j} in (select _fe${j} from ${t} group by _fe${j} having count(*) = 1)`);
+          dropped += before - Number(await db.one(`select count(*) from ${t}`));
+        }
+        singletons += dropped;
+        if (!dropped) break;
       }
-    if (Number(await db.one(`select count(distinct ${q(step.y)}) from r_${step.id}`)) <= 1) r.problems.push(`${step.y} has one value in the sample`);
-    let clusters = null;
-    if (cluster.length) {
-      clusters = Number(await db.one(`select count(*) from (select distinct ${cluster.map(q).join(", ")} from r_${step.id})`));
-      r.facts.push(`${fmt(clusters)} clusters of ${cluster.join(" × ")}`);
-      if (clusters < 50) r.warnings.push(`${clusters} clusters are few for clustered standard errors`);
+      const n = sample - singletons;
+      r.facts.push(`${at}${fmt(n)} rows used${singletons ? ` (${fmt(singletons)} singletons left out)` : ""}`);
+      if (n <= m.x.length + 1) r.problems.push(`${at}${fmt(n)} rows are too few for ${m.x.length} regressors`);
+      for (const x of m.x)
+        for (const [j, f] of m.fe.entries()) {
+          const constant = await db.one(`select coalesce(bool_and(c <= 1), true) from (select count(distinct ${q(x)}) c from ${t} group by _fe${j})`);
+          if (constant) r.problems.push(`${at}${x} does not vary within ${f}: the ${f} fixed effects absorb it, so it cannot be estimated. Leave it out of x, or ${f} out of fe`);
+        }
+      if (Number(await db.one(`select count(distinct ${q(m.y)}) from ${t}`)) <= 1) r.problems.push(`${at}${m.y} has one value in the sample`);
+      let clusters = null;
+      if (m.cluster.length) {
+        clusters = Number(await db.one(`select count(*) from (select distinct ${m.cluster.map(q).join(", ")} from ${t})`));
+        if (clusters < 50) r.warnings.push(`${at}${clusters} clusters are few for clustered standard errors`);
+      }
+      out.push({ n, clusters });
     }
-    for (const f of fe) r.facts.push(`${fmt(await db.one(`select count(distinct ${q(f)}) from r_${step.id}`))} values of ${f}`);
-    return { types: input.types, n, clusters };
+    return { types: input.types, models: out, same, allVars };
+  },
+
+  async summarize(step, { db, info, r }) {
+    const input = info.get(step.from);
+    for (const c of step.columns) {
+      if (!input.types.has(c)) r.problems.push(`no column ${c} in ${step.from}`);
+      else if (isText(input.types.get(c))) r.problems.push(`${c} is text, not a number`);
+    }
+    if (r.problems.length) return null;
+    const counts = [];
+    for (const c of step.columns) counts.push(Number(await db.one(`select count(*) from ${view(step.from)} where ${q(c)} is not null and not isnan(${q(c)})`)));
+    r.facts.push(`${step.columns.length} columns, each over its rows with a value`);
+    return { types: input.types, counts };
   },
 };
 
@@ -455,25 +558,83 @@ function stata(plan, info) {
         out.push(`merge ${s.expect} ${s.on.join(" ")} using \`${s.right}', keep(${keepOpt})`, `assert _N == ${i.rows}`, `quietly count if _merge == 3`, `assert r(N) == ${i.pairs}`, `drop _merge`);
         break;
       }
+      case "winsorise": {
+        out.push(...use(s.from));
+        const bp = i.at.map((a) => Math.round(a * 10000));
+        const by = s.by ? `by ${s.by}: ` : "";
+        for (const [k, c] of s.columns.entries()) {
+          const n = i.counts[k];
+          // Stata's default quantile, worked out exactly from the sorted values (not with _pctile, which rounds it to float).
+          const q = (b, name) =>
+            `${by}generate double ${name} = cond(mod(_w_n * ${b}, 10000) == 0 & _w_n * ${b} >= 10000, (${c}[floor(_w_n * ${b} / 10000)] + ${c}[floor(_w_n * ${b} / 10000) + 1]) / 2, ${c}[floor(_w_n * ${b} / 10000) + 1])`;
+          out.push(
+            `* ${c}: values below its ${ordinal(i.at[0] * 100)} percentile and above its ${ordinal(i.at[1] * 100)}${s.by ? ` within each ${s.by}` : ""} set to them`,
+            s.by ? `bysort ${s.by}: egen long _w_n = count(${c})` : `egen long _w_n = count(${c})`,
+            s.by ? `sort ${s.by} ${c}` : `sort ${c}`,
+            q(bp[0], "_w_lo"),
+            q(bp[1], "_w_hi"),
+            `quietly count if ${c} < _w_lo & !missing(${c}, _w_lo)`,
+            `local low = r(N)`,
+            `quietly count if ${c} > _w_hi & !missing(${c}, _w_hi)`,
+            `local high = r(N)`,
+            `quietly replace ${c} = _w_lo if ${c} < _w_lo & !missing(${c}, _w_lo)`,
+            `quietly replace ${c} = _w_hi if ${c} > _w_hi & !missing(${c}, _w_hi)`,
+            `drop _w_n _w_lo _w_hi`,
+            `assert \`low' == ${n.low} & \`high' == ${n.high}`,
+          );
+        }
+        out.push(`assert _N == ${i.rows}`);
+        break;
+      }
       case "regress": {
         out.push(...use(s.from));
         const t = i.types;
+        const models = modelsOf(s);
+        const label = (c) => s.labels?.[c] ?? c;
         const num = (c) => (isText(t.get(c)) ? `_g_${c}` : c);
-        const groups = [...new Set([...(s.fe ?? []), ...(s.cluster ?? [])])].filter((c) => isText(t.get(c)));
+        const groups = [...new Set(models.flatMap((m) => [...m.fe.flatMap(feCols), ...m.cluster]))].filter((c) => isText(t.get(c)));
         for (const c of groups) out.push(`egen long _g_${c} = group(${c})`);
-        const absorb = s.fe?.length ? `absorb(${s.fe.map(num).join(" ")})` : "noabsorb";
-        const vce = s.cluster?.length ? ` vce(cluster ${s.cluster.map(num).join(" ")})` : "";
-        out.push(`reghdfe ${s.y} ${s.x.join(" ")}, ${absorb}${vce}`, `assert e(N) == ${i.n}`, ...s.x.map((v) => `assert _se[${v}] > 0 & _se[${v}] < .`));
-        if (i.clusters !== null) out.push(`assert e(N_clust) == ${i.clusters}`);
-        out.push(...mkdirsStata(s.table), `eststo ${s.id}`, `esttab ${s.id} using "${s.table}", replace booktabs b(%9.4f) se(%9.4f) star(* 0.10 ** 0.05 *** 0.01)`);
-        if (groups.length) out.push(`drop ${groups.map((c) => `_g_${c}`).join(" ")}`);
+        for (const [c, l] of Object.entries(s.labels ?? {})) if (t.has(c)) out.push(`label variable ${c} "${l.replace(/"/g, "'")}"`);
+        if (i.same) out.push(`* Every model on the rows that have every variable of every model.`, `generate byte _sample = !missing(${i.allVars.join(", ")})`);
+        const allFe = [...new Set(models.flatMap((m) => m.fe))];
+        const names = [];
+        models.forEach((m, k) => {
+          const name = models.length > 1 ? `${s.id}_${k + 1}` : s.id;
+          names.push(name);
+          const absorb = m.fe.length ? `absorb(${m.fe.map((f) => feCols(f).map(num).join("#")).join(" ")})` : "noabsorb";
+          const vce = m.cluster.length ? ` vce(cluster ${m.cluster.map(num).join(" ")})` : "";
+          out.push(`reghdfe ${m.y} ${m.x.join(" ")}${i.same ? " if _sample" : ""}, ${absorb}${vce}`, `assert e(N) == ${i.models[k].n}`, ...m.x.map((v) => `assert _se[${v}] > 0 & _se[${v}] < .`));
+          if (i.models[k].clusters !== null) out.push(`assert e(N_clust) == ${i.models[k].clusters}`);
+          allFe.forEach((f, j) => out.push(`estadd local fe${j} "${m.fe.includes(f) ? "Yes" : "No"}"`));
+          out.push(`eststo ${name}`);
+        });
+        const feLabels = allFe.map((f) => `"${feCols(f).map(label).join(" $\\times$ ")} fixed effects"`);
+        const stats = `stats(${[...allFe.map((_, j) => `fe${j}`), "N", "r2"].join(" ")}, labels(${[...feLabels, `"Observations"`, `"R-squared"`].join(" ")}) fmt(${[...allFe.map(() => "%s"), "%9.0fc", "%9.3f"].join(" ")}))`;
+        const sameY = models.every((m) => m.y === models[0].y);
+        const header = sameY ? ` mgroups("${label(models[0].y)}", pattern(1${" 0".repeat(models.length - 1)}) prefix(\\multicolumn{@span}{c}{) suffix(}) span erepeat(\\cmidrule(lr){@span}))` : "";
+        const titles = (models.some((m) => m.title) ? ` mtitles(${models.map((m) => `"${m.title ?? ""}"`).join(" ")})` : " nomtitles") + header;
+        out.push(...mkdirsStata(s.table), `esttab ${names.join(" ")} using "${s.table}", replace booktabs label b(%9.3f) se(%9.3f) star(* 0.10 ** 0.05 *** 0.01) keep(${[...new Set(models.flatMap((m) => m.x))].join(" ")}) ${stats}${titles}`);
+        const drop = [...groups.map((c) => `_g_${c}`), ...(i.same ? ["_sample"] : [])];
+        if (drop.length) out.push(`drop ${drop.join(" ")}`);
         out.push(`estimates clear`);
+        break;
+      }
+      case "summarize": {
+        out.push(...use(s.from));
+        s.columns.forEach((c, k) => out.push(`quietly count if !missing(${c})`, `assert r(N) == ${i.counts[k]}`));
+        for (const [c, l] of Object.entries(s.labels ?? {})) out.push(`label variable ${c} "${l.replace(/"/g, "'")}"`);
+        out.push(
+          `estpost tabstat ${s.columns.join(" ")}, statistics(count mean sd p25 p50 p75) columns(statistics)`,
+          ...mkdirsStata(s.table),
+          `esttab using "${s.table}", replace booktabs label nonumber nomtitle noobs cells("count(fmt(%9.0fc)) mean(fmt(%9.3f)) sd(fmt(%9.3f)) p25(fmt(%9.3f)) p50(fmt(%9.3f)) p75(fmt(%9.3f))") collabels("N" "Mean" "SD" "P25" "Median" "P75")`,
+          `estimates clear`,
+        );
         break;
       }
     }
     if (s.save) out.push(...mkdirsStata(s.save), `save "${s.save}", replace`);
     if (keep.has(s.id)) out.push(`tempfile ${s.id}`, `save \`${s.id}'`);
-    if (s.kind !== "regress") current = s.id;
+    if (!OUTPUTS.has(s.kind)) current = s.id;
   }
   return out.join("\n") + "\n";
 }
@@ -490,6 +651,41 @@ function python(plan, info) {
     ``,
     `d = {}  # each step's data, by its id`,
   ];
+  if (plan.steps.some((s) => s.kind === "winsorise"))
+    out.push(
+      ``,
+      ``,
+      `def winsorise(s, low, high):`,
+      `    """s with values beyond its low and high quantiles (in ten-thousandths) set to them; how many of each.`,
+      `    A quantile is Stata's default definition, worked out exactly: the average of two values where n × p`,
+      `    falls on a whole number, else the next value up."""`,
+      `    v = np.sort(s.dropna().to_numpy())`,
+      `    if not len(v):`,
+      `        return s, 0, 0`,
+      ``,
+      `    def at(bp):`,
+      `        i, rest = divmod(len(v) * bp, 10000)`,
+      `        return (v[i - 1] + v[i]) / 2 if rest == 0 and i >= 1 else v[i]`,
+      ``,
+      `    a, b = at(low), at(high)`,
+      `    return s.clip(lower=a, upper=b), int((s < a).sum()), int((s > b).sum())`,
+    );
+  if (plan.steps.some((s) => s.kind === "summarize"))
+    out.push(
+      ``,
+      ``,
+      `def summary_table(df, columns, labels, path):`,
+      `    """Observations, mean, SD and quartiles of each column over its rows with a value, as a LaTeX table."""`,
+      `    rows = []`,
+      `    for c in columns:`,
+      `        v = df[c].dropna().to_numpy()`,
+      `        q = np.quantile(v, [0.25, 0.5, 0.75], method="averaged_inverted_cdf")`,
+      String.raw`        rows.append(f"{labels.get(c, c)} & {len(v):,} & {v.mean():.3f} & {v.std(ddof=1):.3f} & {q[0]:.3f} & {q[1]:.3f} & {q[2]:.3f} \\\\")`,
+      String.raw`    head = "\\begin{tabular}{l*{6}{r}}\n\\toprule\n & N & Mean & SD & P25 & Median & P75 \\\\\n\\midrule"`,
+      `    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)`,
+      `    with open(path, "w") as f:`,
+      String.raw`        f.write("\n".join([head, *rows, "\\bottomrule", "\\end{tabular}"]) + "\n")`,
+    );
   for (const s of plan.steps) {
     const i = info.get(s.id);
     out.push("", `# --- ${s.id} (${s.kind}) [${mark(s)}] ---`);
@@ -520,21 +716,54 @@ function python(plan, info) {
         out.push(`df = d["${s.left}"].merge(d["${s.right}"], on=[${s.on.map((k) => `"${k}"`).join(", ")}], how="${how}", validate="${s.expect}", indicator=True)`, `assert len(df) == ${i.rows}`, `assert (df["_merge"] == "both").sum() == ${i.pairs}`, `df = df.drop(columns="_merge")`);
         break;
       }
+      case "winsorise": {
+        const [lo, hi] = i.at.map((a) => Math.round(a * 10000));
+        out.push(`df = d["${s.from}"].copy()`);
+        for (const [k, c] of s.columns.entries()) {
+          const n = i.counts[k];
+          if (s.by)
+            out.push(
+              `parts = [winsorise(g, ${lo}, ${hi}) for _, g in df.groupby("${s.by}", dropna=False)["${c}"]]`,
+              `df["${c}"] = pd.concat([p[0] for p in parts])`,
+              `assert sum(p[1] for p in parts) == ${n.low} and sum(p[2] for p in parts) == ${n.high}`,
+            );
+          else out.push(`df["${c}"], low, high = winsorise(df["${c}"], ${lo}, ${hi})`, `assert low == ${n.low} and high == ${n.high}`);
+        }
+        out.push(`assert len(df) == ${i.rows}`);
+        break;
+      }
       case "regress": {
-        const fe = s.fe?.length ? ` | ${s.fe.join(" + ")}` : "";
-        const vcov = s.cluster?.length ? `{"CRV1": "${s.cluster.join("+")}"}` : `"iid"`;
-        out.push(
-          `fit_${s.id} = pf.feols("${s.y} ~ ${s.x.join(" + ")}${fe}", data=d["${s.from}"], vcov=${vcov})`,
-          `assert fit_${s.id}._N == ${i.n}`,
-          `# pyfixest leaves out a regressor the fixed effects absorb: each must have been estimated.`,
-          `assert set([${s.x.map((v) => `"${v}"`).join(", ")}]) <= set(fit_${s.id}.coef().index)`,
-          ...(i.clusters !== null && s.cluster.length === 1 ? [`assert fit_${s.id}._G[0] == ${i.clusters}`] : []),
-        );
-        out.push(`os.makedirs(os.path.dirname("${s.table}") or ".", exist_ok=True)`, `pf.etable([fit_${s.id}], type="tex", file_name="${s.table}")`);
+        const models = modelsOf(s);
+        const data = i.same ? "sample" : `d["${s.from}"]`;
+        if (i.same) out.push(`# Every model on the rows that have every variable of every model.`, `sample = d["${s.from}"].dropna(subset=[${i.allVars.map((c) => `"${c}"`).join(", ")}])`);
+        const names = [];
+        models.forEach((m, k) => {
+          const name = models.length > 1 ? `fit_${s.id}_${k + 1}` : `fit_${s.id}`;
+          names.push(name);
+          const fe = m.fe.length ? ` | ${m.fe.map((f) => feCols(f).join("^")).join(" + ")}` : "";
+          const vcov = m.cluster.length ? `{"CRV1": "${m.cluster.join("+")}"}` : `"iid"`;
+          out.push(
+            `${name} = pf.feols("${m.y} ~ ${m.x.join(" + ")}${fe}", data=${data}, vcov=${vcov})`,
+            `assert ${name}._N == ${i.models[k].n}`,
+            `# pyfixest leaves out a regressor the fixed effects absorb: each must have been estimated.`,
+            `assert set([${m.x.map((v) => `"${v}"`).join(", ")}]) <= set(${name}.coef().index)`,
+            ...(i.models[k].clusters !== null && m.cluster.length === 1 ? [`assert ${name}._G[0] == ${i.models[k].clusters}`] : []),
+          );
+        });
+        const labels = s.labels ? `, labels={${Object.entries(s.labels).map(([c, l]) => `"${c}": "${l.replace(/"/g, "'")}"`).join(", ")}}` : "";
+        const felabels = s.labels ? `, felabels={${[...new Set(models.flatMap((m) => m.fe))].map((f) => [...new Set([feCols(f).join("^"), feCols(f).join(":")])].map((key) => `"${key}": "${feCols(f).map((c) => s.labels?.[c] ?? c).join(" $\\\\times$ ")} fixed effects"`).join(", ")).join(", ")}}` : "";
+        const heads = models.some((m) => m.title) ? `, model_heads=[${models.map((m) => `"${m.title ?? ""}"`).join(", ")}]` : "";
+        out.push(`os.makedirs(os.path.dirname("${s.table}") or ".", exist_ok=True)`, `pf.etable([${names.join(", ")}], type="tex", file_name="${s.table}"${labels}${felabels}${heads})`);
+        break;
+      }
+      case "summarize": {
+        out.push(`df = d["${s.from}"]`);
+        s.columns.forEach((c, k) => out.push(`assert df["${c}"].notna().sum() == ${i.counts[k]}`));
+        out.push(`summary_table(df, [${s.columns.map((c) => `"${c}"`).join(", ")}], {${Object.entries(s.labels ?? {}).map(([c, l]) => `"${c}": "${l.replace(/"/g, "'")}"`).join(", ")}}, "${s.table}")`);
         break;
       }
     }
-    if (s.kind !== "regress") out.push(`d["${s.id}"] = df`);
+    if (!OUTPUTS.has(s.kind)) out.push(`d["${s.id}"] = df`);
     if (s.save) {
       const e = extname(s.save).toLowerCase();
       out.push(`os.makedirs(os.path.dirname("${s.save}") or ".", exist_ok=True)`);
