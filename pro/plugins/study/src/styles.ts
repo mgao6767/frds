@@ -3,10 +3,10 @@
 export const STYLES = `
 .sp { --sp-line: var(--border, rgba(127,127,127,0.3)); --sp-soft: var(--bg-alt, rgba(127,127,127,0.07));
   --sp-ok: #15803d; --sp-warn: #b45309;
-  --k-load: #2563eb; --k-restrict: #7c3aed; --k-construct: #0d9488; --k-winsorise: #0891b2; --k-merge: #c2410c; --k-regress: #be185d; --k-summarize: #4d7c0f;
+  --k-load: #2563eb; --k-restrict: #7c3aed; --k-construct: #0d9488; --k-select: #475569; --k-aggregate: #9333ea; --k-annotate: #0369a1; --k-winsorise: #0891b2; --k-merge: #c2410c; --k-regress: #be185d; --k-summarize: #4d7c0f;
   position: absolute; inset: 0; overflow: auto; color: var(--fg); background: var(--bg); font-size: 13px; line-height: 1.5; }
 .sp.dark { --sp-ok: #86efac; --sp-warn: #fbbf24;
-  --k-load: #93c5fd; --k-restrict: #c4b5fd; --k-construct: #5eead4; --k-winsorise: #67e8f9; --k-merge: #fdba74; --k-regress: #f9a8d4; --k-summarize: #bef264; }
+  --k-load: #93c5fd; --k-restrict: #c4b5fd; --k-construct: #5eead4; --k-select: #cbd5e1; --k-aggregate: #d8b4fe; --k-annotate: #7dd3fc; --k-winsorise: #67e8f9; --k-merge: #fdba74; --k-regress: #f9a8d4; --k-summarize: #bef264; }
 .sp button { font: inherit; color: inherit; }
 .sp a, .sp .sp-link { color: var(--accent); cursor: pointer; text-decoration: none; background: none; border: 0; padding: 0; }
 .sp a:hover, .sp .sp-link:hover { text-decoration: underline; }

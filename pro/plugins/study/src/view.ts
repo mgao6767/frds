@@ -221,7 +221,7 @@ export async function mountPlan(element: HTMLElement, file: FileRef, ctx: Viewer
   const roles = new Map<string, { entity?: string; time?: string }>();
   const steps = h("ol", { class: "sp-steps" });
   plan.steps.forEach((s, n) => {
-    const kind = ["load", "restrict", "construct", "winsorise", "merge", "regress", "summarize"].includes(s.kind) ? s.kind : "load";
+    const kind = ["load", "select", "restrict", "construct", "aggregate", "annotate", "winsorise", "merge", "regress", "summarize"].includes(s.kind) ? s.kind : "load";
     const inputs = s.kind === "merge" ? [s.left, s.right] : s.kind === "load" ? [] : [s.from];
     const r = s.kind === "load" ? ((s.roles as { entity?: string; time?: string }) ?? {}) : roles.get(String(s.kind === "merge" ? s.left : s.from)) ?? {};
     roles.set(s.id, r);
@@ -242,6 +242,26 @@ export async function mountPlan(element: HTMLElement, file: FileRef, ctx: Viewer
         }
         const latest = s.latest as { by?: string } | undefined;
         if (latest?.by && r.entity && r.time) p(w.latest(r.entity, r.time, latest.by));
+        const one = s.one_per as { keys?: string[]; largest?: string } | undefined;
+        if (one?.keys && one.largest) p(w.onePer(one.keys.join(" × "), one.largest));
+        break;
+      }
+      case "select": {
+        if (Array.isArray(s.columns)) p(`${w.keepsColumns}: `, ...list(s.columns as string[], w), ".");
+        const ren = Object.entries((s.rename as Record<string, string>) ?? {});
+        if (ren.length) body.append(h("div", { class: "sp-chips" }, ren.map(([a, b]) => h("span", { class: "sp-chip" }, h("b", null, a), `→ ${b}`))));
+        if (s.distinct) p(w.distinct);
+        break;
+      }
+      case "aggregate": {
+        const by = (s.by as string[]) ?? [];
+        p(by.length ? w.aggregateBy(by.join(" × ")) : w.aggregateAll);
+        body.append(h("div", { class: "sp-chips" }, Object.entries((s.compute as Record<string, string>) ?? {}).map(([n, st]) => h("span", { class: "sp-chip" }, h("b", null, n), st))));
+        break;
+      }
+      case "annotate": {
+        p(w.annotate(((s.by as string[]) ?? []).join(" × ")));
+        body.append(h("div", { class: "sp-chips" }, Object.entries((s.add as Record<string, string>) ?? {}).map(([n, st]) => h("span", { class: "sp-chip" }, h("b", null, n), st))));
         break;
       }
       case "construct": {

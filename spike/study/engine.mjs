@@ -12,8 +12,9 @@ import { parse as parseToml } from "smol-toml";
 import { columns, parse as parseFormula } from "../../pro/plugins/measures/src/formula.ts";
 import { write as writeMeasure } from "../../pro/plugins/measures/src/emit.ts";
 import { condColumns, condProblems, condPython, condSql, condStata, parseCond } from "./cond.mjs";
+import { EXTRA } from "./steps2.mjs";
 
-export const KINDS = ["load", "restrict", "construct", "winsorise", "merge", "regress", "summarize"];
+export const KINDS = ["load", "select", "restrict", "construct", "aggregate", "annotate", "winsorise", "merge", "regress", "summarize"];
 /** Steps that make a table, not data: no step reads them. */
 const OUTPUTS = new Set(["regress", "summarize"]);
 const ID = /^[a-z][a-z0-9_]*$/;
@@ -69,6 +70,10 @@ export const STEP_TYPES = {
 };
 
 /** A regress step's models, one or several, each { y, x, fe, cluster, title }. */
+for (const [kind, t] of Object.entries(EXTRA)) if (t.doc) STEP_TYPES[kind] = { doc: t.doc, params: t.params, example: t.example };
+/** The step type of steps2.mjs that takes this step, if one does. */
+const extra = (step) => (EXTRA[step.kind]?.handles(step) ? EXTRA[step.kind] : null);
+
 export const modelsOf = (s) => (Array.isArray(s.models) ? s.models : [{ y: s.y, x: s.x, fe: s.fe, cluster: s.cluster, title: s.title }]).map((m) => ({ y: m.y, x: m.x ?? [], fe: m.fe ?? [], cluster: m.cluster ?? [], title: m.title }));
 /** A fixed effect's columns: `a#b` is a and b together. */
 const feCols = (f) => f.split("#");
@@ -92,7 +97,8 @@ export function shapeProblems(step, earlier) {
   const cols = (v, name) => {
     if (!Array.isArray(v) || !v.every((c) => COLUMN.test(c))) p.push(`\`${name}\` is a list of column names`);
   };
-  switch (step.kind) {
+  if (extra(step)) p.push(...extra(step).shape(step));
+  else switch (step.kind) {
     case "load":
       if (typeof step.file !== "string") p.push("`file` is the path of a file in the project");
       if (step.roles && (typeof step.roles !== "object" || !COLUMN.test(step.roles.entity ?? "") || (step.roles.time !== undefined && !COLUMN.test(step.roles.time)))) p.push("`roles` is { entity = column, time = column }");
@@ -219,7 +225,7 @@ export async function checkPlan(plan, db, project) {
       continue;
     }
     try {
-      const found = await CHECKS[step.kind](step, { db, project, info, r });
+      const found = await (extra(step)?.check ?? CHECKS[step.kind])(step, { db, project, info, r });
       if (r.problems.length) r.state = "failed";
       else info.set(step.id, found);
     } catch (e) {
@@ -540,7 +546,8 @@ function stata(plan, info) {
   for (const s of plan.steps) {
     const i = info.get(s.id);
     out.push("", `* --- ${s.id} (${s.kind}) [${mark(s)}] ---`);
-    switch (s.kind) {
+    if (extra(s)) out.push(...extra(s).stata(s, i, use, info));
+    else switch (s.kind) {
       case "load":
         if (extname(s.file).toLowerCase() === ".dta") out.push(`use "${s.file}", clear`);
         else if (extname(s.file).toLowerCase() === ".csv") out.push(`import delimited using "${s.file}", clear varnames(1) case(preserve)`);
@@ -614,7 +621,7 @@ function stata(plan, info) {
           const absorb = m.fe.length ? `absorb(${m.fe.map((f) => feCols(f).map(num).join("#")).join(" ")})` : "noabsorb";
           const vce = m.cluster.length ? ` vce(cluster ${m.cluster.map(num).join(" ")})` : "";
           out.push(`reghdfe ${m.y} ${m.x.join(" ")}${i.same ? " if _sample" : ""}, ${absorb}${vce}`, `assert e(N) == ${i.models[k].n}`, ...m.x.map((v) => `assert _se[${v}] > 0 & _se[${v}] < .`));
-          if (i.models[k].clusters !== null) out.push(`assert e(N_clust) == ${i.models[k].clusters}`);
+          if (i.models[k].clusters !== null && m.cluster.length === 1) out.push(`assert e(N_clust) == ${i.models[k].clusters}`);
           allFe.forEach((f, j) => out.push(`estadd local fe${j} "${m.fe.includes(f) ? "Yes" : "No"}"`));
           out.push(`eststo ${name}`);
         });
@@ -645,9 +652,10 @@ function stata(plan, info) {
         break;
       }
     }
-    if (s.save) out.push(...mkdirsStata(s.save), `save "${s.save}", replace`);
+    if (s.save) out.push(...mkdirsStata(s.save), s.save.endsWith(".csv") ? `export delimited using "${s.save}", replace` : `save "${s.save}", replace`);
     if (keep.has(s.id)) out.push(`tempfile ${s.id}`, `save \`${s.id}'`);
-    if (!OUTPUTS.has(s.kind)) current = s.id;
+    // A table's step leaves its input in memory, having loaded it if it was not there.
+    current = OUTPUTS.has(s.kind) ? s.from : s.id;
   }
   return out.join("\n") + "\n";
 }
@@ -752,7 +760,8 @@ function python(plan, info) {
   for (const s of plan.steps) {
     const i = info.get(s.id);
     out.push("", `# --- ${s.id} (${s.kind}) [${mark(s)}] ---`);
-    switch (s.kind) {
+    if (extra(s)) out.push(...extra(s).python(s, i, info));
+    else switch (s.kind) {
       case "load": {
         const e = extname(s.file).toLowerCase();
         const read = e === ".dta" ? `pd.read_stata("${s.file}", convert_categoricals=False)` : e === ".parquet" ? `pd.read_parquet("${s.file}")` : `pd.read_csv("${s.file}")`;
@@ -811,6 +820,7 @@ function python(plan, info) {
             `# pyfixest leaves out a regressor the fixed effects absorb: each must have been estimated.`,
             `assert set([${m.x.map((v) => `"${v}"`).join(", ")}]) <= set(${name}.coef().index)`,
             ...(i.models[k].clusters !== null && m.cluster.length === 1 ? [`assert ${name}._G[0] == ${i.models[k].clusters}`] : []),
+            ...(m.cluster.length > 1 ? [`if np.linalg.eigvalsh(${name}._vcov).min() < 0:`, `    print("${name}: the two-way clustered variance is not positive semi-definite; reghdfe adjusts it and pyfixest does not, so these standard errors differ from Stata's")`] : []),
           );
         });
         const labels = s.labels ? `, labels={${Object.entries(s.labels).map(([c, l]) => `"${c}": "${l.replace(/"/g, "'")}"`).join(", ")}}` : "";

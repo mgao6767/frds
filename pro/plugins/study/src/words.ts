@@ -20,6 +20,12 @@ export interface Words {
   relation: Record<string, (left: string, right: string) => string>;
   keep: Record<string, (left: string) => string>;
   model: string;
+  onePer: (keys: string, by: string) => string;
+  keepsColumns: string;
+  distinct: string;
+  aggregateBy: (by: string) => string;
+  aggregateAll: string;
+  annotate: (by: string) => string;
   models: (n: number) => string;
   winsorise: (lo: string, hi: string, by: string | null) => string;
   winsoriseKeeps: string;
@@ -50,7 +56,7 @@ const en: Words = {
   steps: (n) => `${n} step${n === 1 ? "" : "s"}`,
   compiledTo: (lang) => `compiled to ${lang} in`,
   lang: { stata: "Stata", python: "Python" },
-  kinds: { load: "Load", restrict: "Restrict", construct: "Construct", winsorise: "Winsorise", merge: "Merge", regress: "Regress", summarize: "Summarize" },
+  kinds: { load: "Load", restrict: "Restrict", construct: "Construct", select: "Select", aggregate: "Aggregate", annotate: "Annotate", winsorise: "Winsorise", merge: "Merge", regress: "Regress", summarize: "Summarize" },
   from: "from",
   and: "and",
   reads: "Reads",
@@ -71,6 +77,12 @@ const en: Words = {
     all: () => "Keeps every row of both sides.",
   },
   model: "Estimates",
+  onePer: (keys, by) => `Then one row per ${keys}: the one with the largest ${by}.`,
+  keepsColumns: "Keeps the columns",
+  distinct: "Drops rows that repeat another in every column.",
+  aggregateBy: (by) => `One row per ${by}, with:`,
+  aggregateAll: "One row for all the data, with:",
+  annotate: (by) => `Adds to each row statistics of its ${by}:`,
   models: (n) => `Estimates ${n} models, the columns of one table`,
   winsorise: (lo, hi, by) => `Sets values below the ${lo} percentile and above the ${hi}${by ? ` within each ${by}` : ""} to those percentiles, for`,
   winsoriseKeeps: "No row is dropped; missing values stay missing.",
@@ -101,7 +113,7 @@ const zh: Words = {
   steps: (n) => `${n} 个步骤`,
   compiledTo: (lang) => `编译为 ${lang}，位于`,
   lang: { stata: "Stata", python: "Python" },
-  kinds: { load: "读取", restrict: "筛选", construct: "构造", winsorise: "缩尾", merge: "合并", regress: "回归", summarize: "描述统计" },
+  kinds: { load: "读取", restrict: "筛选", construct: "构造", select: "选列", aggregate: "汇总", annotate: "组内统计", winsorise: "缩尾", merge: "合并", regress: "回归", summarize: "描述统计" },
   from: "来自",
   and: "和",
   reads: "读取",
@@ -122,6 +134,12 @@ const zh: Words = {
     all: () => "保留两边的所有行。",
   },
   model: "估计",
+  onePer: (keys, by) => `然后每个 ${keys} 保留一行：${by} 最大的那一行。`,
+  keepsColumns: "保留以下列",
+  distinct: "删除各列完全重复的行。",
+  aggregateBy: (by) => `每个 ${by} 一行，计算：`,
+  aggregateAll: "全部数据合为一行，计算：",
+  annotate: (by) => `为每行加上其所在 ${by} 的统计量：`,
   models: (n) => `估计 ${n} 个模型，作为同一张表的各列`,
   winsorise: (lo, hi, by) => `将低于第 ${lo} 百分位、高于第 ${hi} 百分位的值${by ? `（在每个 ${by} 内）` : ""}设为该百分位，变量为`,
   winsoriseKeeps: "不删除任何行；缺失值仍为缺失。",

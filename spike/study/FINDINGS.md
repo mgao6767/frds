@@ -84,3 +84,28 @@ The question was whether the workflow can produce a study whose tables go into a
 - Both still wrote a short script to look at the data first, and wanted to compile the LaTeX to look at it (not allowed in these runs).
 
 **Still to do.** A table's notes could be written from the plan itself (the sample from the restrictions, the definitions from the formulas and labels, the winsorising from its step), where now the agent writes them; minus signs in Stata's tables are hyphens (`esttab` writes them so) where Python's are `$-$`; a third run would tell whether an agent now leaves the tables as they are.
+
+## A real project's pipeline (third round)
+
+The question was whether the workflow can reproduce, pretty closely, the empirical pipeline of a real project: about 400 lines, a Python bridge from five raw licensed extracts to two canonical files, then Stata scripts that build a measure for groups of entities, a panel and two regression tables (with a summary table and a figure). The project's own folder was only read; everything ran in a scratch copy, and nothing of it is in this repository. The figure was left out.
+
+**The reference first.** The project's own pipeline, rerun here from its raw extracts with its root path changed, reproduces every saved output, ignoring line endings: so these outputs are what a plan can be held to.
+
+**What the plan needed that the spike did not have** (now in `expr.mjs` and `steps2.mjs`, the engine handing steps to them):
+
+- one expression language for rows kept, new columns and group statistics, with text (missing is `""`, as in Stata), dates (`year()`, `month()` as Stata's monthly number, `ym()`), `inrange()`, `contains()` (literal words, ignoring case: regex dialects differ between the languages), `lower()`, `trim()`, `missing()`, `if()`, `coalesce()`;
+- `select` (columns, renames, exact duplicates), `aggregate` (one row per group: count, sum, mean, median, min, max, mode with Stata's minmode, count of distinct values, and `same()`, the value every row of a group shares, checked), `annotate` (a group's statistics on each row, as `egen` with `by`), `restrict` with one row per key (the largest of a column, a tie failing the check), Parquet read in Stata 19 (`import parquet`), and merges that match a missing key to a missing key, as Stata and pandas do (the check counts them).
+
+**Result.** A hand-written plan of 38 steps, from the raw extracts to both tables, passes its checks (about a minute on this data), compiles to a Stata script and a Python script, and both run from start to end with every assertion holding (69 in Stata). Against the project's own outputs:
+
+- the bridge's canonical file: the same rows, and every column checked identical in every row;
+- the group measure: the same groups, the same mode and count for each, the mean equal to 7.5e-8 (the project keeps it in single precision);
+- the panel: the same counts in its sample flow, the same rows, its variables equal to 1e-6 (single precision again), every month the same;
+- the first table: the plan's Stata gives the project's printed estimates exactly, to the six decimals printed, in all four columns; the second table to within 5e-6, as single precision allows.
+
+The plan's Python agrees with its Stata to about 1e-7 everywhere but one column's standard errors: its two-way clustered variance is not positive semi-definite, and reghdfe adjusts it where pyfixest does not (setting negative eigenvalues to zero closes most of the gap, not all, so reghdfe's adjustment is something more). The compiled Python now says so when it happens.
+
+**What running it in Stata found** that the checks in DuckDB could not: a mode that keeps its source's name cannot be made by `egen` while the source is there; Stata's names are 32 characters at most; and a step that only reads its input (a regression, a summary) leaves that input in memory, which the compiler had not tracked. Each is fixed; the lesson is that a plan's checks must be run in every target language, not only in the checking engine.
+
+**What the original relies on** that a plan makes explicit: its variables are single precision (Stata's `gen` without `double`), so a plan in double agrees to about 1e-7, not the last digit; and it keeps "the first row" of each group, which is well defined only because the columns used later are the same on every row, which `same()` now checks.
+
