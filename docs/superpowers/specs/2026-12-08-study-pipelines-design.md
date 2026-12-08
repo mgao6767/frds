@@ -97,6 +97,21 @@ table = "out/table2.tex"
 
 The screens in `screened` are what make Compustat's annual file unique by firm and year. Without them the check on `lag(at)` in `vars` fails: a lag needs entity × time to be unique, and frds says so with the duplicate rows, before any code exists.
 
+### How a plan is written
+
+A study has two phases of different natures.
+
+**Planning is judgement**, and the agent does it with the researcher, consulting frds as the expert on the project. The agent does not write the plan from memory; it builds it through frds:
+
+1. It asks what is there (`describe_project`, `describe_dataset`): the datasets, what each is (frds recognises Compustat's annual file, CRSP's monthly file and the others Measures knows), their keys and whether they are unique, their columns, statistics and roles, and what Data check found.
+2. It asks what is usually done (`suggest_steps`): for a recognised dataset, the standard steps frds knows (Compustat's screens, a lag by fiscal year, the file that links Compustat to CRSP), from the same tables Measures is built on; and, from Literature, how papers in the project's literature folders specify the same relation (their fixed effects, clustering, controls), each with its quote and page. Suggestions are offered, never added by themselves.
+3. It adds, changes and removes steps (`add_step`, `change_step`, `remove_step`). frds checks each step as it is added, against its schema and against the data, and answers with the check result and the whole plan as text. A mistake shows at the step that made it, and the plan's text is always well formed, because frds writes it.
+4. It saves the plan in the project (frds writes nothing there), and the researcher reviews it, on the plan's page in frds or as a diff in Git. **Approving the plan is the researcher's checkpoint**: the one place their judgement is asked for, and short to read.
+
+The plan file may also be edited by hand; `check_plan` checks it the same way, whoever wrote it.
+
+**Execution is mechanical.** Once the plan is approved, nothing is left to decide: compile it, write the script where the plan says, run it, and confirm with `verify_plan` and lineage that what is on disk is what the plan compiles to. Any agent with a short fixed instruction can do it, and the instruction is part of what `frds-mcp` gives the agent.
+
 ### Steps
 
 A step is the one abstraction. Every kind of step has the same parts:
@@ -151,9 +166,10 @@ Four, enough for a first study:
 A command-line program, `frds-mcp`, that an agent such as Claude Code starts over stdio. Tools:
 
 - **Project**: the project's folders, files, lineage, a dataset's columns, statistics and inferred roles, where a variable is defined, Data check issues, Literature findings.
-- **Plans**: `step_types` (each type's schema and documentation), `check_plan` (every step's result), `compile_plan` (the script, for the path in the plan), `verify_plan` (the script on disk against the plan).
+- **Planning**: `describe_project`, `describe_dataset`, `suggest_steps`, `step_types` (each type's schema and documentation), and `add_step`, `change_step`, `remove_step` (each checked at once, answered with the whole plan as text).
+- **Plans**: `check_plan` (every step's result, for a plan however written), `compile_plan` (the script, for the path in the plan), `verify_plan` (the script on disk against the plan).
 
-The agent's loop is: read the project, write or extend the plan, check it, fix what fails, compile, write the script where the plan says, run it.
+The agent's loop is the two phases above: build the plan through the planning tools, save it, have it approved, then compile, write the script, run it and verify.
 
 **The index without the app.** `frds-mcp` uses frds's index, in frds's data folder. When the app is open, it keeps the index current and `frds-mcp` reads it. When it is not, `frds-mcp` brings the folders it is asked about up to date itself, with the same indexing code (a scan only reads what changed), writing only to frds's own folders under the same gate (`own.rs`). One process writes at a time, by a lock in frds's data folder; the other waits or reads. Files an agent creates during a session are seen on the next scan, which `frds-mcp` runs before answering a question about lineage. A folder that is in no project is not indexed: the tools say so and name the folder to add in frds.
 
@@ -175,7 +191,7 @@ The formula language and its printers are TypeScript in the Measures plugin toda
 
 ## Phases
 
-1. **A spike, first, to test the riskiest assumption: that agents write plans well and researchers can review them.** Throwaway: the TypeScript engine already runs under Node in `measures-check.mjs`. A small script reads a plan, compiles `restrict`, `construct`, `merge` and `regress` to Stata, and does the simplest checks in DuckDB. Claude Code is given the plan format and one real study to do. What it gets wrong in the format, what a researcher needs to see to trust the plan, and whether a one-script plan reads well decide the format before anything is built to last.
+1. **A spike, first, to test the riskiest assumption: that agents write plans well and researchers can review them.** Throwaway: the TypeScript engine already runs under Node in `measures-check.mjs`. A small MCP server in Node offers the planning tools (`describe_dataset`, `suggest_steps` with Compustat's screens, `add_step` with the simplest checks in DuckDB) and `compile_plan` for `restrict`, `construct`, `merge` and `regress` in Stata. Claude Code is given one real study to do through it, and the researcher reviews the plan it saves. What it gets wrong in the format, what a researcher needs to see to trust the plan, and whether a one-script plan reads well decide the format before anything is built to last.
 2. **Project tools in `frds-mcp`**, read only, with the index handled as above. Useful at once and free of risk.
 3. **The engine in Rust**, Measures moved onto it with identical output.
 4. **Plans in earnest**: the four step types in Stata, checks, assertions, compile, verify, and the plan page in the app.
