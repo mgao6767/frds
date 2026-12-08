@@ -11,7 +11,7 @@ The spike (this folder, throwaway) tried phase 1 of the design in `docs/superpow
    - A constant regressor (`sic` with firm fixed effects): "sic does not vary within gvkey: the gvkey fixed effects absorb it".
    - A missing column: "no column roe in panel (construct it first, or check its name)".
 3. **The compiled Python matches a hand-written pyfixest reference** (`spike/study/reference.py`, written without the engine): the rows used, every coefficient and every standard error are identical to the last digit, on the script as last compiled. Every assertion in it held, the number of rows used among them, which the check works out itself (missing values and singletons left out, as reghdfe and pyfixest do).
-4. **The compiled Stata script is handed over, never run**: Stata is not on this machine. Its lines for the merge's matches and for each regressor's standard error were written without being run anywhere.
+4. **The compiled Stata script runs in Stata 19** (StataNow, with reghdfe, ftools and estout as installed), from start to end: every one of its assertions holds and the table is written. reghdfe's estimates agree with pyfixest's on the same rows: coefficients to about 1e-14 relative (floating point), standard errors to about 1e-9 (the tolerance of reghdfe's iterative demeaning).
 5. This file.
 
 ## Checks as assertions: a gap, closed
@@ -59,7 +59,6 @@ My reading, which needs yours: the point is whether a researcher can review it. 
 
 ## Not tried
 
-- Running the Stata script (handed over).
 - R; monthly data (CRSP), where a lag is by month; large files: checking the whole plan took about a second here, and re-checks every step on each change, which will need each step's result kept by its mark for files the size of CRSP's daily file.
 - An agent recovering from a failing check (above).
 - Literature's suggestions in `suggest_steps` (no papers in the throwaway project).
