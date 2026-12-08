@@ -18,6 +18,13 @@ export interface ViewerContext {
   /** The file's contents. */
   readBytes(): Promise<Uint8Array>;
   readText(): Promise<string>;
+  /**
+   * The text of a file beside the viewed one, or in a folder under it
+   * (`code/study.do`), read the same way; null when it is not there. No
+   * absolute path and no `..`. Added in frds 3.0.1; treat a missing value as
+   * unable to read anything else.
+   */
+  readNearby?(relative: string): Promise<string | null>;
   /** A URL for a file shipped inside the plugin's own folder. */
   assetUrl(relative: string): string;
   /** The app's current theme, and changes to it. */

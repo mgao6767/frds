@@ -1,0 +1,16 @@
+{
+  "id": "frds.pro.study",
+  "name": "Study plans (frds Pro)",
+  "version": "0.1.0",
+  "description": "Shows a study's plan (study.toml): its steps in order, each said in words, its formulas and its regression typeset, where its data come from and go, and whether the compiled script still matches it. frds shows the plan; it writes nothing to your project.",
+  "main": "index.js",
+  "minAppVersion": "3.0.0",
+  "contributes": {
+    "viewers": ["toml"]
+  },
+  "assets": [
+    ["node_modules/smol-toml/LICENSE", "LICENSE-smol-toml"],
+    ["node_modules/katex/LICENSE", "LICENSE-katex.txt"],
+    ["node_modules/katex/dist/fonts", "katex-fonts", ".woff2"]
+  ]
+}

@@ -69,6 +69,7 @@ export function activate(api) {
 | `openFile(path, line?)` | open another file in frds (a PDF's line is a page) |
 | `focusLine`, `marks` | a line to show, and the lines where a script reads or writes files |
 | `renderBlock(element, language, source)` | draw a fenced code block with the plugin that draws its language (see Block renderers); `null` if none does |
+| `readNearby(relative)` | the text of a file beside the viewed one or in a folder under it (`code/study.do`), read as the viewed file is; `null` when it is not there. No absolute path and no `..` (added in 3.0.1; treat a missing `readNearby` as unable to read other files) |
 
 Web workers must be started from the app's own origin. Fetch the worker script with `assetUrl` and start it from a `Blob` URL.
 

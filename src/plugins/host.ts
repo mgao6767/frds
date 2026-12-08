@@ -490,6 +490,17 @@ export function makeContext(
   const ctx: ViewerContext = {
     readBytes: async () => new Uint8Array(await readFileBytes(path)),
     readText: async () => new TextDecoder().decode(await readFileBytes(path)),
+    async readNearby(relative) {
+      // A file beside the viewed one or in a folder under it, read as the viewed one is; null when it is not there.
+      if (!relative || /^([a-z]:|[\\/])/i.test(relative) || relative.split(/[\\/]/).includes("..")) return null;
+      const sep = path.includes("\\") ? "\\" : "/";
+      const dir = path.slice(0, Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")));
+      try {
+        return new TextDecoder().decode(await readFileBytes(`${dir}${sep}${relative.split(/[\\/]/).join(sep)}`));
+      } catch {
+        return null;
+      }
+    },
     assetUrl: (relative) => pluginUrl(plugin, relative),
     theme: currentTheme,
     onThemeChange,
