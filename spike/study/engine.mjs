@@ -37,7 +37,7 @@ export const STEP_TYPES = {
     example: { id: "funda", kind: "load", file: "data/raw/funda.dta", roles: { entity: "gvkey", time: "fyear" } },
   },
   restrict: {
-    doc: "Keep the rows where `keep` holds (comparisons joined by `and`, `or`; a comparison with a missing value is false), and, with `latest`, one row per entity and time: the one with the largest `latest.by`. Either or both.",
+    doc: "Keep the rows where `keep` holds (comparisons joined by `and`, `or`, with brackets; a comparison with a missing value is false; `x != missing` keeps the rows where x has a value, `x == missing` those where it has none), and, with `latest`, one row per entity and time: the one with the largest `latest.by` (which fails if two rows share it). Either or both.",
     params: { from: "step id", keep: "condition, e.g. at > 0 and indfmt == 'INDL'", latest: "{ by = column }, optional" },
     example: { id: "screened", kind: "restrict", from: "funda", keep: "indfmt == 'INDL' and datafmt == 'STD' and popsrc == 'D' and consol == 'C'", latest: { by: "datadate" } },
   },
@@ -58,12 +58,12 @@ export const STEP_TYPES = {
   },
   regress: {
     doc: "Linear regressions with fixed effects absorbed and standard errors clustered (reghdfe in Stata, pyfixest in Python), each model a column of one table. Give one model (y, x, fe, cluster) or several (`models`, a list of { y, x, fe, cluster, title }). A fixed effect may be an interaction, `sic2#fyear` for industry-by-year. With `same_sample` (the default for several models) every model uses the rows that have every variable of every model. Rows with a missing value are left out, and so are singletons, as reghdfe and pyfixest do. `labels` names variables and fixed effects in the table.",
-    params: { from: "step id", y: "column (one model)", x: "[columns] (one model)", fe: "[columns or a#b], optional", cluster: "[columns], optional", models: "[{ y, x, fe, cluster, title }] (several models)", same_sample: "true or false", labels: "{ column = label }", table: "path of the table to write (.tex)" },
+    params: { from: "step id", y: "column (one model)", x: "[columns] (one model)", fe: "[columns or a#b], optional", cluster: "[columns], optional", models: "[{ y, x, fe, cluster, title }] (several models)", same_sample: "true or false", labels: "{ column = label }", table: "path of the table to write (.tex)", caption: "the table's caption, optional", label: "its LaTeX label, e.g. tab:main, optional", notes: "the notes under it (sample, definitions), optional; the standard errors and stars are said by themselves" },
     example: { id: "main", kind: "regress", from: "panel", models: [{ y: "roa", x: ["lev", "size"], fe: ["fyear"], cluster: ["gvkey"] }, { y: "roa", x: ["lev", "size"], fe: ["gvkey", "fyear"], cluster: ["gvkey"] }], labels: { lev: "Book leverage", size: "Log total assets", gvkey: "Firm", fyear: "Year" }, table: "out/table2.tex" },
   },
   summarize: {
     doc: "A table of summary statistics of numeric columns: observations, mean, standard deviation, 25th percentile, median and 75th percentile, each over the rows where the column is not missing. `labels` names the columns in the table.",
-    params: { from: "step id", columns: "[columns]", labels: "{ column = label }", table: "path of the table to write (.tex)" },
+    params: { from: "step id", columns: "[columns]", labels: "{ column = label }", table: "path of the table to write (.tex)", caption: "the table's caption, optional", label: "its LaTeX label, optional", notes: "the notes under it, optional" },
     example: { id: "stats", kind: "summarize", from: "trimmed", columns: ["roa", "lev", "size"], labels: { roa: "Return on assets" }, table: "out/table1.tex" },
   },
 };
@@ -154,6 +154,7 @@ export function shapeProblems(step, earlier) {
   }
   if (step.save !== undefined && OUTPUTS.has(step.kind)) p.push(`${step.kind} writes its table, not a dataset`);
   if (step.note !== undefined && typeof step.note !== "string") p.push("`note` is a sentence on why the step is there");
+  for (const k of ["caption", "label", "notes"]) if (step[k] !== undefined && typeof step[k] !== "string") p.push(`\`${k}\` is text`);
   if (step.save !== undefined && !OUTPUTS.has(step.kind) && !(typeof step.save === "string" && /\.(dta|parquet|csv)$/.test(step.save))) p.push("`save` is the path of a .dta, .parquet or .csv file");
   return p;
 }
@@ -271,6 +272,12 @@ const CHECKS = {
       if (!input.roles.entity || !input.roles.time) r.problems.push("`latest` keeps one row per entity and time: the input's roles name no entity and time");
       if (!input.types.has(step.latest.by)) r.problems.push(`no column ${step.latest.by} in the input`);
       else qualify = `qualify row_number() over (partition by ${q(input.roles.entity)}, ${q(input.roles.time)} order by ${q(step.latest.by)} desc nulls first) = 1`;
+    }
+    if (step.latest && !r.problems.length) {
+      // The latest record must be one: a tie would be broken differently by each language.
+      const [e, t, by] = [q(input.roles.entity), q(input.roles.time), q(step.latest.by)];
+      const ties = Number(await db.one(`select count(*) from (select ${e}, ${t} from (select *, max(${by}) over (partition by ${e}, ${t}) as _top, count(*) over (partition by ${e}, ${t}) as _n from ${view(step.from)} ${where}) where _n > 1 and (${by} = _top or (_top is null and ${by} is null)) group by ${e}, ${t} having count(*) > 1)`));
+      if (ties) r.problems.push(`latest cannot choose in ${fmt(ties)} ${input.roles.entity} × ${input.roles.time} keys: two or more of their rows share the latest ${step.latest.by}. Use a column that tells them apart, or restrict first`);
     }
     if (r.problems.length) return null;
     await db.exec(`create or replace view ${view(step.id)} as select * from ${view(step.from)} ${where} ${qualify}`);
@@ -502,6 +509,9 @@ const mlines = (step, info, lang) => {
     .slice(2); // its two lines naming the measure
 };
 
+/** Text as a Stata string: compound quotes, and $ and ` escaped so no macro is expanded. */
+const stataText = (t) => "`\"" + String(t).replace(/[$`]/g, (c) => "\\" + c) + "\"'";
+
 /** Stata makes one folder at a time: each folder on the way to a file, if it is not there. */
 const mkdirsStata = (file) => {
   const parts = file.split("/").slice(0, -1);
@@ -613,7 +623,10 @@ function stata(plan, info) {
         const sameY = models.every((m) => m.y === models[0].y);
         const header = sameY ? ` mgroups("${label(models[0].y)}", pattern(1${" 0".repeat(models.length - 1)}) prefix(\\multicolumn{@span}{c}{) suffix(}) span erepeat(\\cmidrule(lr){@span}))` : "";
         const titles = (models.some((m) => m.title) ? ` mtitles(${models.map((m) => `"${m.title ?? ""}"`).join(" ")})` : " nomtitles") + header;
-        out.push(...mkdirsStata(s.table), `esttab ${names.join(" ")} using "${s.table}", replace booktabs label b(%9.3f) se(%9.3f) star(* 0.10 ** 0.05 *** 0.01) keep(${[...new Set(models.flatMap((m) => m.x))].join(" ")}) ${stats}${titles}`);
+        const clusterNote = models.every((m) => m.cluster.join() === models[0].cluster.join()) && models[0].cluster.length ? `Standard errors clustered by ${models[0].cluster.map(label).join(" and ")} in parentheses.` : "Standard errors in parentheses.";
+        const caption = s.caption ? ` title(${stataText(`${s.caption}${s.label ? `\\label{${s.label}}` : ""}`)})` : "";
+        const notes = ` nonotes addnotes(${stataText(`${clusterNote} *, ** and *** denote significance at the 10\\%, 5\\% and 1\\% levels.${s.notes ? ` ${s.notes}` : ""}`)})`;
+        out.push(...mkdirsStata(s.table), `esttab ${names.join(" ")} using "${s.table}", replace booktabs label b(%9.3f) se(%9.3f) star(* 0.10 ** 0.05 *** 0.01) keep(${[...new Set(models.flatMap((m) => m.x))].join(" ")}) ${stats}${titles}${caption}${notes}`);
         const drop = [...groups.map((c) => `_g_${c}`), ...(i.same ? ["_sample"] : [])];
         if (drop.length) out.push(`drop ${drop.join(" ")}`);
         out.push(`estimates clear`);
@@ -626,7 +639,7 @@ function stata(plan, info) {
         out.push(
           `estpost tabstat ${s.columns.join(" ")}, statistics(count mean sd p25 p50 p75) columns(statistics)`,
           ...mkdirsStata(s.table),
-          `esttab using "${s.table}", replace booktabs label nonumber nomtitle noobs cells("count(fmt(%9.0fc)) mean(fmt(%9.3f)) sd(fmt(%9.3f)) p25(fmt(%9.3f)) p50(fmt(%9.3f)) p75(fmt(%9.3f))") collabels("N" "Mean" "SD" "P25" "Median" "P75")`,
+          `esttab using "${s.table}", replace booktabs label nonumber nomtitle noobs cells("count(fmt(%9.0fc)) mean(fmt(%9.3f)) sd(fmt(%9.3f)) p25(fmt(%9.3f)) p50(fmt(%9.3f)) p75(fmt(%9.3f))") collabels("N" "Mean" "SD" "P25" "Median" "P75")${s.caption ? ` title(${stataText(`${s.caption}${s.label ? `\\label{${s.label}}` : ""}`)})` : ""}${s.notes ? ` addnotes(${stataText(s.notes)})` : ""}`,
           `estimates clear`,
         );
         break;
@@ -670,11 +683,23 @@ function python(plan, info) {
       `    a, b = at(low), at(high)`,
       `    return s.clip(lower=a, upper=b), int((s < a).sum()), int((s > b).sum())`,
     );
+  if (plan.steps.some((s) => OUTPUTS.has(s.kind)))
+    out.push(
+      ``,
+      ``,
+      `def write_table(tex, path, caption=None, label=None):`,
+      `    """A table's LaTeX, in a captioned table float when it has a caption."""`,
+      String.raw`    if caption:`,
+      String.raw`        tex = "\n".join(["\\begin{table}[!htbp]", "\\centering", "\\caption{" + caption + (f"\\label{{{label}}}" if label else "") + "}", tex, "\\end{table}"])`,
+      `    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)`,
+      `    with open(path, "w", encoding="utf-8") as f:`,
+      String.raw`        f.write(tex + "\n")`,
+    );
   if (plan.steps.some((s) => s.kind === "summarize"))
     out.push(
       ``,
       ``,
-      `def summary_table(df, columns, labels, path):`,
+      `def summary_table(df, columns, labels, path, caption=None, label=None, notes=None):`,
       `    """Observations, mean, SD and quartiles of each column over its rows with a value, as a LaTeX table."""`,
       `    rows = []`,
       `    for c in columns:`,
@@ -682,9 +707,10 @@ function python(plan, info) {
       `        q = np.quantile(v, [0.25, 0.5, 0.75], method="averaged_inverted_cdf")`,
       String.raw`        rows.append(f"{labels.get(c, c)} & {len(v):,} & {v.mean():.3f} & {v.std(ddof=1):.3f} & {q[0]:.3f} & {q[1]:.3f} & {q[2]:.3f} \\\\")`,
       String.raw`    head = "\\begin{tabular}{l*{6}{r}}\n\\toprule\n & N & Mean & SD & P25 & Median & P75 \\\\\n\\midrule"`,
-      `    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)`,
-      `    with open(path, "w") as f:`,
-      String.raw`        f.write("\n".join([head, *rows, "\\bottomrule", "\\end{tabular}"]) + "\n")`,
+      String.raw`    body = "\n".join([head, *rows, "\\bottomrule", "\\end{tabular}"])`,
+      String.raw`    if notes:`,
+      String.raw`        body += "\n\\par\\smallskip\\begin{minipage}{\\linewidth}\\footnotesize " + notes + "\\end{minipage}"`,
+      `    write_table(body, path, caption, label)`,
     );
   for (const s of plan.steps) {
     const i = info.get(s.id);
@@ -753,13 +779,18 @@ function python(plan, info) {
         const labels = s.labels ? `, labels={${Object.entries(s.labels).map(([c, l]) => `"${c}": "${l.replace(/"/g, "'")}"`).join(", ")}}` : "";
         const felabels = s.labels ? `, felabels={${[...new Set(models.flatMap((m) => m.fe))].map((f) => [...new Set([feCols(f).join("^"), feCols(f).join(":")])].map((key) => `"${key}": "${feCols(f).map((c) => s.labels?.[c] ?? c).join(" $\\\\times$ ")} fixed effects"`).join(", ")).join(", ")}}` : "";
         const heads = models.some((m) => m.title) ? `, model_heads=[${models.map((m) => `"${m.title ?? ""}"`).join(", ")}]` : "";
-        out.push(`os.makedirs(os.path.dirname("${s.table}") or ".", exist_ok=True)`, `pf.etable([${names.join(", ")}], type="tex", file_name="${s.table}"${labels}${felabels}${heads})`);
+        const clusterNote = models.every((m) => m.cluster.join() === models[0].cluster.join()) && models[0].cluster.length ? `Standard errors clustered by ${models[0].cluster.map((c) => s.labels?.[c] ?? c).join(" and ")} in parentheses.` : "Standard errors in parentheses.";
+        const notes = `${clusterNote} *, ** and *** denote significance at the 10\\%, 5\\% and 1\\% levels.${s.notes ? ` ${s.notes}` : ""}`;
+        out.push(
+          `table = pf.etable([${names.join(", ")}], type="tex", notes=${JSON.stringify(notes)}${labels}${felabels}${heads})`,
+          `write_table(table, "${s.table}", ${JSON.stringify(s.caption ?? null).replace("null", "None")}, ${JSON.stringify(s.label ?? null).replace("null", "None")})`,
+        );
         break;
       }
       case "summarize": {
         out.push(`df = d["${s.from}"]`);
         s.columns.forEach((c, k) => out.push(`assert df["${c}"].notna().sum() == ${i.counts[k]}`));
-        out.push(`summary_table(df, [${s.columns.map((c) => `"${c}"`).join(", ")}], {${Object.entries(s.labels ?? {}).map(([c, l]) => `"${c}": "${l.replace(/"/g, "'")}"`).join(", ")}}, "${s.table}")`);
+        out.push(`summary_table(df, [${s.columns.map((c) => `"${c}"`).join(", ")}], {${Object.entries(s.labels ?? {}).map(([c, l]) => `"${c}": "${l.replace(/"/g, "'")}"`).join(", ")}}, "${s.table}", ${JSON.stringify(s.caption ?? null).replace("null", "None")}, ${JSON.stringify(s.label ?? null).replace("null", "None")}, ${JSON.stringify(s.notes ?? null).replace("null", "None")})`);
         break;
       }
     }

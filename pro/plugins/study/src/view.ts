@@ -90,6 +90,13 @@ function typeset(latex: string, title: string): HTMLElement {
   return el;
 }
 
+/** 1st, 2nd, 3rd, 99th; a fraction as it is (0.5th). */
+const ordinal = (n: number) => {
+  const r = +n.toFixed(2);
+  if (!Number.isInteger(r)) return `${r}th`;
+  const t = r % 100;
+  return `${r}${t >= 11 && t <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[r % 10] ?? "th"}`;
+};
 const mathName = (s: string) => `\\mathit{${s.replace(/_/g, "\\_")}}`;
 const textName = (s: string) => `\\text{${s.replace(/_/g, "\\_")}}`;
 
@@ -214,7 +221,7 @@ export async function mountPlan(element: HTMLElement, file: FileRef, ctx: Viewer
   const roles = new Map<string, { entity?: string; time?: string }>();
   const steps = h("ol", { class: "sp-steps" });
   plan.steps.forEach((s, n) => {
-    const kind = ["load", "restrict", "construct", "merge", "regress"].includes(s.kind) ? s.kind : "load";
+    const kind = ["load", "restrict", "construct", "winsorise", "merge", "regress", "summarize"].includes(s.kind) ? s.kind : "load";
     const inputs = s.kind === "merge" ? [s.left, s.right] : s.kind === "load" ? [] : [s.from];
     const r = s.kind === "load" ? ((s.roles as { entity?: string; time?: string }) ?? {}) : roles.get(String(s.kind === "merge" ? s.left : s.from)) ?? {};
     roles.set(s.id, r);
@@ -260,15 +267,55 @@ export async function mountPlan(element: HTMLElement, file: FileRef, ctx: Viewer
         if (keep) p(keep(String(s.left)));
         break;
       }
+      case "winsorise": {
+        const cols = (s.columns as string[]) ?? [];
+        const [lo, hi] = (s.at as number[]) ?? [0.01, 0.99];
+        p(w.winsorise(ordinal(lo * 100), ordinal(hi * 100), s.by ? String(s.by) : null), " ", ...list(cols, w), ".");
+        p(h("span", { class: "sp-from" }, w.winsoriseKeeps));
+        break;
+      }
+      case "summarize": {
+        const cols = (s.columns as string[]) ?? [];
+        const labels = (s.labels as Record<string, string>) ?? {};
+        p(`${w.summarize}:`);
+        body.append(h("div", { class: "sp-chips" }, cols.map((c) => h("span", { class: "sp-chip" }, labels[c] ? h("b", null, c) : null, labels[c] ?? c))));
+        if (s.table) p(`${w.table}: `, fileLink(String(s.table)));
+        break;
+      }
       case "regress": {
-        const x = (s.x as string[]) ?? [];
-        const fe = (s.fe as string[]) ?? [];
-        const cl = (s.cluster as string[]) ?? [];
+        type Model = { y?: string; x?: string[]; fe?: string[]; cluster?: string[]; title?: string };
+        const models: Model[] = Array.isArray(s.models) ? (s.models as Model[]) : [{ y: s.y as string, x: s.x as string[], fe: s.fe as string[], cluster: s.cluster as string[] }];
+        const labels = (s.labels as Record<string, string>) ?? {};
+        const label = (c: string) => labels[c] ?? c;
         const greek = ["\\alpha", "\\gamma", "\\delta", "\\eta", "\\lambda"];
-        const rhs = [...x.map((v, i) => `\\beta_{${i + 1}}\\, ${mathName(v)}`), ...fe.map((f, i) => `${greek[i % greek.length]}_{${textName(f)}}`), "\\varepsilon"];
-        p(`${w.model}:`);
-        body.append(h("div", { class: "sp-math" }, typeset(`${mathName(String(s.y))} = ${rhs.join(" + ")}`, `${s.y} ~ ${x.join(" + ")}${fe.length ? ` | ${fe.join(" + ")}` : ""}`)));
-        p(fe.length ? w.fe(fe.join(` ${w.and} `)) : w.noFe, "; ", cl.length ? w.cluster(cl.join(` ${w.and} `)) : w.noCluster, ".");
+        const feTex = (f: string) => f.split("#").map(textName).join(" \\times ");
+        p(models.length > 1 ? `${w.models(models.length)}:` : `${w.model}:`);
+        const math = h("div", { class: "sp-math" });
+        models.forEach((m, k) => {
+          const x = m.x ?? [];
+          const fe = m.fe ?? [];
+          const rhs = [...x.map((v, i) => `\\beta_{${i + 1}}\\, ${mathName(v)}`), ...fe.map((f, i) => `${greek[i % greek.length]}_{${feTex(f)}}`), "\\varepsilon"];
+          const head = models.length > 1 ? `\\text{(${k + 1})}\\quad ` : "";
+          math.append(typeset(`${head}${mathName(String(m.y))} = ${rhs.join(" + ")}`, `${m.y} ~ ${x.join(" + ")}${fe.length ? ` | ${fe.join(" + ")}` : ""}`));
+        });
+        body.append(math);
+        // The fixed effects and clustering of each column, as the table will show them.
+        const allFe = [...new Set(models.flatMap((m) => m.fe ?? []))];
+        if (models.length > 1 && allFe.length) {
+          const grid = h("table", { class: "sp-grid" },
+            h("thead", null, h("tr", null, h("th", null, ""), models.map((m, k) => h("th", null, m.title ?? `(${k + 1})`)))),
+            h("tbody", null,
+              allFe.map((f) => h("tr", null, h("td", null, w.feRow(f.split("#").map(label).join(" × "))), models.map((m) => h("td", null, (m.fe ?? []).includes(f) ? "✓" : "")))),
+              h("tr", null, h("td", null, w.clusterRow), models.map((m) => h("td", null, (m.cluster ?? []).map(label).join(", ") || "–"))),
+            ));
+          body.append(grid);
+          if (s.same_sample !== false) p(h("span", { class: "sp-from" }, w.sameSample));
+        } else {
+          const m = models[0];
+          const fe = m.fe ?? [];
+          const cl = m.cluster ?? [];
+          p(fe.length ? w.fe(fe.map((f) => f.split("#").map(label).join(" × ")).join(` ${w.and} `)) : w.noFe, "; ", cl.length ? w.cluster(cl.map(label).join(` ${w.and} `)) : w.noCluster, ".");
+        }
         if (s.table) p(`${w.table}: `, fileLink(String(s.table)));
         break;
       }
@@ -276,6 +323,7 @@ export async function mountPlan(element: HTMLElement, file: FileRef, ctx: Viewer
         body.append(h("pre", { class: "sp-text" }, JSON.stringify(s, null, 2)));
     }
     if (s.save) p(`${w.saves} `, fileLink(String(s.save)), ".");
+    if (typeof s.note === "string") body.prepend(h("p", { class: "sp-why" }, s.note));
     const card = h(
       "div",
       { class: "sp-card" },

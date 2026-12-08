@@ -22,6 +22,7 @@ export function parseCond(text) {
     else if (m[2] !== undefined || m[3] !== undefined) toks.push({ t: "str", v: m[2] ?? m[3] });
     else if (m[4]) toks.push({ t: "op", v: m[4] });
     else if (["and", "or"].includes(m[5].toLowerCase())) toks.push({ t: m[5].toLowerCase() });
+    else if (m[5].toLowerCase() === "missing") toks.push({ t: "missing", v: "missing" });
     else if (m[5].toLowerCase() === "not") throw new Error("`not` is not part of a condition: write the comparison the other way (`!=` for `==`, `<=` for `>`)");
     else toks.push({ t: "col", v: m[5] });
   }
@@ -34,7 +35,7 @@ export function parseCond(text) {
   };
   const operand = () => {
     const k = toks[i++];
-    if (!k || !["num", "str", "col"].includes(k.t)) throw new Error("expected a column, a number or a 'text' in the condition");
+    if (!k || !["num", "str", "col", "missing"].includes(k.t)) throw new Error("expected a column, a number, a 'text' or missing in the condition");
     return k;
   };
   const atom = () => {
@@ -49,6 +50,10 @@ export function parseCond(text) {
     if (!op || op.t !== "op" || ["(", ")"].includes(op.v)) throw new Error(`expected a comparison (==, !=, >, >=, <, <=) after ${left.v}`);
     const right = operand();
     if (left.t !== "col" && right.t !== "col") throw new Error("a comparison needs a column on one side");
+    if (left.t === "missing" || right.t === "missing") {
+      if (!["==", "!="].includes(op.v) || (left.t === "missing") === (right.t === "missing")) throw new Error("missing is compared with a column, with == or != (x != missing keeps the rows where x has a value)");
+      return { kind: "missing", col: left.t === "col" ? left.v : right.v, has: op.v === "!=" };
+    }
     return { kind: "cmp", op: op.v, left, right };
   };
   const and = () => {
@@ -67,7 +72,8 @@ export function parseCond(text) {
 }
 
 export function condColumns(n, into = new Set()) {
-  if (n.kind === "cmp") {
+  if (n.kind === "missing") into.add(n.col);
+  else if (n.kind === "cmp") {
     for (const s of [n.left, n.right]) if (s.t === "col") into.add(s.v);
   } else {
     n.parts.forEach((p) => condColumns(p, into));
@@ -80,6 +86,10 @@ export function condProblems(n, types) {
   const out = [];
   const isText = (t) => /VARCHAR|STRING/i.test(t);
   const walk = (x) => {
+    if (x.kind === "missing") {
+      if (!types.has(x.col)) out.push(`no column ${x.col} in the input`);
+      return;
+    }
     if (x.kind !== "cmp") return x.parts.forEach(walk);
     for (const s of [x.left, x.right]) if (s.t === "col" && !types.has(s.v)) out.push(`no column ${s.v} in the input`);
     const kind = (s) => (s.t === "col" ? (types.has(s.v) ? (isText(types.get(s.v)) ? "text" : "number") : null) : s.t === "str" ? "text" : "number");
@@ -95,24 +105,27 @@ const SQL_OP = { "==": "=", "!=": "<>" };
 const quoteSql = (s) => (s.t === "col" ? `"${s.v}"` : s.t === "str" ? `'${s.v.replace(/'/g, "''")}'` : s.v);
 
 export function condSql(n) {
+  if (n.kind === "missing") return `${quoteSql({ t: "col", v: n.col })} is ${n.has ? "not " : ""}null`;
   if (n.kind === "cmp") return `${quoteSql(n.left)} ${SQL_OP[n.op] ?? n.op} ${quoteSql(n.right)}`;
-  const inner = n.parts.map((p) => (p.kind === "cmp" || p.kind === n.kind ? condSql(p) : `(${condSql(p)})`));
+  const inner = n.parts.map((p) => (p.kind === "cmp" || p.kind === "missing" || p.kind === n.kind ? condSql(p) : `(${condSql(p)})`));
   return inner.join(` ${n.kind} `);
 }
 
 /** Stata: `& !missing(x)` for each number column compared, since a missing number is larger than every number there. */
 export function condStata(n, types) {
+  if (n.kind === "missing") return `${n.has ? "!" : ""}missing(${n.col})`;
   if (n.kind === "cmp") {
     const side = (s) => (s.t === "str" ? `"${s.v}"` : s.v);
     const guards = [n.left, n.right].filter((s) => s.t === "col" && !/VARCHAR/i.test(types.get(s.v) ?? "")).map((s) => `!missing(${s.v})`);
     const cmp = `${side(n.left)} ${n.op} ${side(n.right)}`;
     return guards.length ? `(${[...guards, cmp].join(" & ")})` : cmp;
   }
-  return n.parts.map((p) => (p.kind === "cmp" ? condStata(p, types) : `(${condStata(p, types)})`)).join(n.kind === "and" ? " & " : " | ");
+  return n.parts.map((p) => (p.kind === "cmp" || p.kind === "missing" ? condStata(p, types) : `(${condStata(p, types)})`)).join(n.kind === "and" ? " & " : " | ");
 }
 
 /** pandas: a mask; `.notna()` for each column compared, since NaN != x is true there. */
 export function condPython(n, frame = "df") {
+  if (n.kind === "missing") return `${frame}["${n.col}"].${n.has ? "notna" : "isna"}()`;
   if (n.kind === "cmp") {
     const side = (s) => (s.t === "col" ? `${frame}["${s.v}"]` : s.t === "str" ? `"${s.v}"` : s.v);
     const guards = [n.left, n.right].filter((s) => s.t === "col").map((s) => `${frame}["${s.v}"].notna()`);

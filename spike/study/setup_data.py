@@ -42,7 +42,10 @@ if any(line.startswith("ERROR") for line in log.splitlines()):
     sys.exit(1)
 
 f = pd.read_csv(os.path.join(work, "funda.csv"), dtype={"gvkey": str, "indfmt": str, "datafmt": str, "popsrc": str, "consol": str})
-f["datadate"] = pd.to_datetime(f["datadate"], format="mixed")
+# SAS writes a date as its number of days since 1 January 1960; read as anything else, every date is the same.
+days = pd.to_numeric(f["datadate"], errors="coerce")
+f["datadate"] = pd.to_datetime(days, unit="D", origin="1960-01-01") if days.notna().any() else pd.to_datetime(f["datadate"], format="mixed")
+assert f["datadate"].nunique() > 1, "the dates did not read"
 f.to_stata(os.path.join(raw, "funda.dta"), write_index=False, convert_dates={"datadate": "td"}, version=118)
 n = pd.read_csv(os.path.join(work, "names.csv"), dtype={"gvkey": str, "sic": str})
 n["sic"] = pd.to_numeric(n["sic"], errors="coerce")

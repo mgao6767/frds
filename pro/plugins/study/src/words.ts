@@ -20,6 +20,13 @@ export interface Words {
   relation: Record<string, (left: string, right: string) => string>;
   keep: Record<string, (left: string) => string>;
   model: string;
+  models: (n: number) => string;
+  winsorise: (lo: string, hi: string, by: string | null) => string;
+  winsoriseKeeps: string;
+  summarize: string;
+  feRow: (name: string) => string;
+  clusterRow: string;
+  sameSample: string;
   fe: (list: string) => string;
   noFe: string;
   cluster: (list: string) => string;
@@ -43,7 +50,7 @@ const en: Words = {
   steps: (n) => `${n} step${n === 1 ? "" : "s"}`,
   compiledTo: (lang) => `compiled to ${lang} in`,
   lang: { stata: "Stata", python: "Python" },
-  kinds: { load: "Load", restrict: "Restrict", construct: "Construct", merge: "Merge", regress: "Regress" },
+  kinds: { load: "Load", restrict: "Restrict", construct: "Construct", winsorise: "Winsorise", merge: "Merge", regress: "Regress", summarize: "Summarize" },
   from: "from",
   and: "and",
   reads: "Reads",
@@ -64,6 +71,13 @@ const en: Words = {
     all: () => "Keeps every row of both sides.",
   },
   model: "Estimates",
+  models: (n) => `Estimates ${n} models, the columns of one table`,
+  winsorise: (lo, hi, by) => `Sets values below the ${lo} percentile and above the ${hi}${by ? ` within each ${by}` : ""} to those percentiles, for`,
+  winsoriseKeeps: "No row is dropped; missing values stay missing.",
+  summarize: "A table of summary statistics (observations, mean, SD and quartiles) of",
+  feRow: (name) => `${name} fixed effects`,
+  clusterRow: "Clustered by",
+  sameSample: "Every column uses the same rows: those with every variable of every model.",
   fe: (list) => `Fixed effects for ${list}`,
   noFe: "No fixed effects",
   cluster: (list) => `standard errors clustered by ${list}`,
@@ -87,7 +101,7 @@ const zh: Words = {
   steps: (n) => `${n} 个步骤`,
   compiledTo: (lang) => `编译为 ${lang}，位于`,
   lang: { stata: "Stata", python: "Python" },
-  kinds: { load: "读取", restrict: "筛选", construct: "构造", merge: "合并", regress: "回归" },
+  kinds: { load: "读取", restrict: "筛选", construct: "构造", winsorise: "缩尾", merge: "合并", regress: "回归", summarize: "描述统计" },
   from: "来自",
   and: "和",
   reads: "读取",
@@ -108,6 +122,13 @@ const zh: Words = {
     all: () => "保留两边的所有行。",
   },
   model: "估计",
+  models: (n) => `估计 ${n} 个模型，作为同一张表的各列`,
+  winsorise: (lo, hi, by) => `将低于第 ${lo} 百分位、高于第 ${hi} 百分位的值${by ? `（在每个 ${by} 内）` : ""}设为该百分位，变量为`,
+  winsoriseKeeps: "不删除任何行；缺失值仍为缺失。",
+  summarize: "描述统计表（观测数、均值、标准差与四分位数），变量为",
+  feRow: (name) => `${name} 固定效应`,
+  clusterRow: "聚类",
+  sameSample: "各列使用相同的行：即每个模型的所有变量都不缺失的行。",
   fe: (list) => `控制 ${list} 固定效应`,
   noFe: "不含固定效应",
   cluster: (list) => `标准误按 ${list} 聚类`,

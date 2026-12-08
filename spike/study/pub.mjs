@@ -20,7 +20,7 @@ export const PUB = {
     { id: "sample", kind: "restrict", from: "firms", keep: "(sic < 4900 or sic > 4999) and (sic < 6000 or sic > 6999)", note: "Utilities and financial firms are left out, as is usual." },
     { id: "vars", kind: "construct", from: "sample", define: { lev: "(dltt + dlc) / at", size: "log(at)", roa: "ib / lag(at)", growth: "sale / lag(sale) - 1", sic2: "floor(sic / 100)" } },
     { id: "trimmed", kind: "winsorise", from: "vars", columns: ["roa", "lev", "growth"], at: [0.01, 0.99], by: "fyear", note: "Extreme values set to the 1st and 99th percentiles of each year." },
-    { id: "stats", kind: "summarize", from: "trimmed", columns: ["roa", "lev", "size", "growth"], labels: { roa: "Return on assets", lev: "Book leverage", size: "Log total assets", growth: "Sales growth" }, table: "out/table1.tex" },
+    { id: "stats", kind: "summarize", from: "trimmed", columns: ["roa", "lev", "size", "growth"], labels: { roa: "Return on assets", lev: "Book leverage", size: "Log total assets", growth: "Sales growth" }, table: "out/table1.tex", caption: "Summary statistics", label: "tab:summary", notes: "The sample is Compustat firm-years from 2006 to 2020, excluding financial firms and utilities. Variables are winsorized at the 1st and 99th percentiles of each year. Firms with assets of at least \\$1 million are kept." },
     {
       id: "main", kind: "regress", from: "trimmed",
       models: [
@@ -30,6 +30,9 @@ export const PUB = {
       ],
       labels: { roa: "Return on assets", lev: "Book leverage", size: "Log total assets", growth: "Sales growth", gvkey: "Firm", fyear: "Year", sic2: "Industry" },
       table: "out/table2.tex",
+      caption: "Leverage and profitability",
+      label: "tab:main",
+      notes: "Return on assets is income before extraordinary items over the previous year's total assets; book leverage is long-term debt plus debt in current liabilities over total assets.",
     },
   ],
 };

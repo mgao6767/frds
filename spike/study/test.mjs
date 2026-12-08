@@ -33,7 +33,11 @@ export const PLANTED = {
   "a wrong merge relation": variant((p) => (p.steps[4].expect = "1:1")),
   "a constant regressor": variant((p) => p.steps[5].x.push("sic")),
   "a missing column": variant((p) => (p.steps[5].x = ["lev", "roe"])),
+  "a latest record that cannot be chosen (a tie)": variant((p) => ((p.steps[1].keep = "indfmt == 'INDL' and datafmt == 'STD' and popsrc == 'D' and consol == 'C'"), (p.steps[1].latest = { by: "fyear" }))),
 };
+
+/** Must pass: the same plan, keeping only the rows with a value of roa by `roa != missing`. */
+export const WITH_MISSING = variant((p) => p.steps.splice(3, 0, { id: "has_roa", kind: "restrict", from: "vars", keep: "roa != missing and lev != missing" }) && p.steps.forEach((s) => s.left === "vars" && (s.left = "has_roa")));
 
 if (import.meta.main) {
   const db = new Db();
@@ -47,6 +51,8 @@ if (import.meta.main) {
   console.log("The plan that should pass:");
   const good = await checkPlan(GOOD, db, project);
   show(good.results);
+  console.log("\nThe plan with x != missing (should pass):");
+  show((await checkPlan(WITH_MISSING, db, project)).results);
   for (const [name, plan] of Object.entries(PLANTED)) {
     console.log(`\nPlanted: ${name}`);
     show((await checkPlan(plan, db, project)).results);

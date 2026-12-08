@@ -148,7 +148,12 @@ const TOOLS = {
       out.push("Columns:");
       for (const [c, t] of types) {
         const miss = Number(await db.one(`select count(*) filter (where "${c}" is null${/VARCHAR/.test(t) ? "" : ` or isnan("${c}"::double)`}) from look`).catch(() => 0));
-        out.push(`  ${c} (${/VARCHAR/.test(t) ? "text" : /DATE|TIMESTAMP/.test(t) ? "date" : "number"})${miss ? `, missing in ${fmt(miss)} rows` : ""}`);
+        let range = "";
+        if (/DATE|TIMESTAMP/.test(t)) {
+          const [lo, hi, n] = (await db.rows(`select min("${c}")::date, max("${c}")::date, count(distinct "${c}") from look`))[0];
+          range = n <= 1 ? `, the same date in every row (${lo}): check how it was read` : `, from ${lo} to ${hi}, ${fmt(n)} distinct`;
+        }
+        out.push(`  ${c} (${/VARCHAR/.test(t) ? "text" : /DATE|TIMESTAMP/.test(t) ? "date" : "number"})${miss ? `, missing in ${fmt(miss)} rows` : ""}${range}`);
       }
       return out.join("\n");
     },
