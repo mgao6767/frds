@@ -138,7 +138,7 @@ export function what(expanded, models, provenance) {
       const stats = Object.entries(step.compute);
       const by = step.by?.length ? step.by.join(" × ") : null;
       if (by && stats.every(([, st]) => /^\s*same\s*\(/.test(st)))
-        return [`One row per ${by}, keeping ${list(stats.map(([n, st]) => { const a = /\((.*)\)/.exec(st)[1].trim(); return a === n ? n : `${a} (as ${n})`; }))}: columns that are the same in every row of a ${by}.`];
+        return [`One row per ${by}, keeping ${list(stats.map(([n, st]) => { const a = /\((.*)\)/.exec(st)[1].trim(); return a === n ? n : `${a} (as ${n})`; }))}: ${stats.length === 1 ? "a column that is" : "columns that are"} the same in every row of a ${by}.`];
       return [`${by ? `One row per ${by}` : "One row for all the data"}, with:`, ...stats.map(([n, st]) => `  ${n} = ${stat(st)}`)];
     }
     case "annotate":
@@ -172,7 +172,10 @@ function asserts(step, info) {
     case "construct":
       return info?.lags ? "one row per entity and time before a lag" : null;
     case "aggregate":
-      return Object.values(step.compute).some((st) => /^\s*same\s*\(/.test(st)) ? "rows" : "rows";
+      {
+        const same = Object.values(step.compute).map((st) => /^\s*same\s*\(\s*(\w+)\s*\)/.exec(st)?.[1]).filter(Boolean);
+        return same.length ? `rows; ${list(same)} the same within each ${step.by?.length ? step.by.join(" × ") : "group"}` : "rows";
+      }
     case "annotate":
       return null;
     case "merge":
@@ -220,9 +223,10 @@ export function header(c, n, step, mark, inputs, info, infoOf, models, provenanc
   };
   // Data sets in two columns: the id, and its rows to the right.
   const data = (items) => {
-    const w = Math.max(...items.map(([id]) => id.length));
-    const r = Math.max(...items.map(([, rows]) => (rows === undefined ? 0 : fmt(rows).length)));
-    return items.map(([id, rows, extra]) => `${id.padEnd(w)}${rows === undefined ? "" : `  ${fmt(rows).padStart(r)} rows`}${extra ?? ""}`);
+    const counted = items.filter(([, rows]) => rows !== undefined);
+    const w = Math.max(0, ...counted.map(([id]) => id.length));
+    const r = Math.max(0, ...counted.map(([, rows]) => fmt(rows).length));
+    return items.map(([id, rows]) => (rows === undefined ? id : `${id.padEnd(w)}  ${fmt(rows).padStart(r)} ${rows === 1 ? "row" : "rows"}`));
   };
   field("Purpose", [step.why ?? step.note ?? "(not given)"]);
   if (step.reference) field("Reference", [step.reference]);
@@ -233,16 +237,22 @@ export function header(c, n, step, mark, inputs, info, infoOf, models, provenanc
   if (provenance?.uses?.length) field("Uses", provenance.uses.map((d) => `${d.name} = ${d.text}${d.kind === "constant" && /^ym\(/.test(d.text) ? ` (${say(d.text)})` : ""}`));
   const isTable = step.kind === "regress" || step.kind === "summarize";
   const ins = inputs.map((id) => [id, infoOf(id)?.rows]);
-  const outs = [isTable ? [step.table] : [step.id, info?.rows, step.save ? `, saved to ${step.save}` : ""]];
+  const outs = [isTable ? [step.table] : [step.id, info?.rows]];
   const both = data([...ins, ...outs]);
   if (ins.length) field("Input", both.slice(0, ins.length));
-  field("Output", both.slice(ins.length));
+  field("Output", [...both.slice(ins.length), ...(step.save && !isTable ? [`saved to ${step.save}`] : [])]);
   if (info?.unit) field("Unit", [info.unit.length ? info.unit.join(" × ") : "(one row)"]);
+  // What the review found that a reader should know (what a statistic discarded), and what it warned of and the plan left as it is.
+  if (info?.notes?.length) field("Found", info.notes);
+  if (info?.warnings?.length) field("Warning", info.warnings);
   const a = asserts(step, info);
   if (a) field("Asserts", [a]);
   out.push(rule("="));
   return out;
 }
+
+/** Step numbers as a reader says them: "step 21", "steps 32, 33 and 37". */
+const steps = (ns) => (ns.length === 1 ? `step ${ns[0]}` : `steps ${ns.slice(0, -1).join(", ")} and ${ns[ns.length - 1]}`);
 
 /**
  * The plan's definitions, once, after the contents: each constant and
@@ -260,15 +270,17 @@ export function definitions(c, defs, templates) {
   for (const kind of ["constant", "expression"]) {
     const ds = (defs ?? []).filter((d) => d.kind === kind);
     if (!ds.length) continue;
+    if (out.length > 3) out.push(`${c}`);
     out.push(`${c}   ${kind === "constant" ? "Constants" : "Expressions"}:`);
     for (const d of ds) {
       const value = `${d.text}${kind === "constant" && /^ym\(/.test(d.text) ? ` (${say(d.text)})` : ""}`;
-      push(`  ${d.name.padEnd(w)}  `, `${value}. ${d.why}`);
+      push(`  ${d.name.padEnd(w)}  `, `${value}. ${d.why}${d.usedIn?.length ? ` Used in ${steps(d.usedIn)}.` : ""}`);
     }
   }
   for (const t of templates ?? []) {
+    out.push(`${c}`);
     out.push(`${c}   Template ${t.id}(${Object.entries(t.params ?? {}).map(([p, type]) => `${p}: ${type}`).join(", ")}):`);
-    push("  ", t.why);
+    push("  ", `${t.why}${t.usedIn?.length ? ` Used in ${steps(t.usedIn)}.` : ""}`);
     for (const s of t.steps) push("    ", `${s.kind} ${Object.entries(s.define ?? s.add ?? s.compute ?? {}).map(([k, v]) => `${k} = ${v}`).join("; ")}`);
   }
   return out;

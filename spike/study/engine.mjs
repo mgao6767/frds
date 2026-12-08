@@ -13,8 +13,9 @@ import { columns, parse as parseFormula } from "../../pro/plugins/measures/src/f
 import { write as writeMeasure } from "../../pro/plugins/measures/src/emit.ts";
 import { condColumns, condProblems, condPython, condSql, condStata, parseCond } from "./cond.mjs";
 import { EXTRA } from "./steps2.mjs";
-import { contents, definitions, header } from "./explain.mjs";
+import { contents, definitions, header, what } from "./explain.mjs";
 import { expandPlan } from "./defs.mjs";
+import { nameClashes, purposeWarning, reviewStep } from "./review.mjs";
 
 export const KINDS = ["load", "select", "restrict", "construct", "aggregate", "annotate", "winsorise", "merge", "regress", "summarize"];
 /** Steps that make a table, not data: no step reads them. */
@@ -89,7 +90,7 @@ export function shapeProblems(step, earlier) {
   if (!step || typeof step !== "object") return ["a step is a table of parameters"];
   if (!ID.test(step.id ?? "")) p.push("`id` is lower-case letters, digits and _, starting with a letter");
   if (!KINDS.includes(step.kind)) return [...p, `\`kind\` is one of ${KINDS.join(", ")}`];
-  const allowed = new Set(["id", "kind", "save", "note", "why", "reference", ...Object.keys(STEP_TYPES[step.kind].params)]);
+  const allowed = new Set(["id", "kind", "save", "note", "why", "reference", "guard", ...Object.keys(STEP_TYPES[step.kind].params)]);
   for (const k of Object.keys(step)) if (!allowed.has(k)) p.push(`${step.kind} takes no \`${k}\` (it takes ${[...allowed].filter((x) => x !== "id" && x !== "kind").join(", ")})`);
   const ids = new Set(earlier.map((s) => s.id));
   if (ids.has(step.id)) p.push(`a step ${step.id} is already in the plan`);
@@ -162,6 +163,7 @@ export function shapeProblems(step, earlier) {
   }
   if (step.save !== undefined && OUTPUTS.has(step.kind)) p.push(`${step.kind} writes its table, not a dataset`);
   if (step.note !== undefined && typeof step.note !== "string") p.push("`note` is a sentence on why the step is there");
+  if (step.guard !== undefined && step.guard !== true) p.push("`guard` is true: the step is kept to guard against a later extract, and changes nothing in this one");
   if (step.why !== undefined && typeof step.why !== "string") p.push("`why` is a sentence on why the step is there");
   if (step.reference !== undefined && typeof step.reference !== "string") p.push("`reference` is a citation, e.g. Fama and French (1993)");
   if (step.why !== undefined && step.note !== undefined) p.push("give `why` or `note`, not both");
@@ -248,12 +250,24 @@ export async function checkPlan(plan, db, project) {
       if (r.problems.length) r.state = "failed";
       else {
         if (found && !OUTPUTS.has(step.kind)) found.unit = await unitOf(step, found, info, db);
+        // The review: does the step change what it seems to, and is its why a why?
+        const rv = found ? await reviewStep(step, found, info, db) : { warnings: [], notes: [] };
+        const pv = ex.provenance.get(step.id);
+        const pw = purposeWarning(step, what(step, step.kind === "regress" ? modelsOf(step) : [], pv).join(" "));
+        r.warnings.push(...rv.warnings, ...(pw ? [pw] : []));
+        if (found) Object.assign(found, { notes: rv.notes, warnings: [...r.warnings] });
         info.set(step.id, found);
       }
     } catch (e) {
       r.state = "failed";
       r.problems.push(e.message);
     }
+  }
+  // A definition named as a column: a formula's meaning would depend on which the reader thinks of.
+  const clash = nameClashes(ex.definitions, info);
+  if (clash.length) {
+    const d = results.find((x) => x.id === "(definitions)") ?? (results.unshift({ id: "(definitions)", kind: "definitions", state: "ok", facts: [], problems: [], warnings: [] }), results[0]);
+    d.warnings.push(...clash);
   }
   return { results, info, expanded: ex };
 }
@@ -565,7 +579,13 @@ export async function compilePlan(plan, db, project, language = plan.study.langu
   const { results, info, expanded } = await checkPlan(plan, db, project);
   const failing = results.filter((r) => r.state !== "ok");
   if (failing.length) return { problems: failing.map((r) => `${r.id}: ${r.problems.join("; ")}`), results };
-  const flat = { ...plan, steps: expanded.steps, provenance: expanded.provenance, definitions: expanded.definitions, templateList: expanded.templates };
+  const usedIn = new Map();
+  expanded.steps.forEach((s, k) => {
+    const pv = expanded.provenance.get(s.id);
+    for (const d of pv?.uses ?? []) usedIn.set(d.name, [...(usedIn.get(d.name) ?? []), k + 1]);
+    if (pv?.template) usedIn.set(`template ${pv.template}`, [...(usedIn.get(`template ${pv.template}`) ?? []), k + 1]);
+  });
+  const flat = { ...plan, steps: expanded.steps, provenance: expanded.provenance, definitions: expanded.definitions.map((d) => ({ ...d, usedIn: usedIn.get(d.name) ?? [] })), templateList: expanded.templates.map((t) => ({ ...t, usedIn: usedIn.get(`template ${t.id}`) ?? [] })) };
   const text = language === "stata" ? stata(flat, info) : python(flat, info);
   return { path: `${plan.study.script}.${language === "stata" ? "do" : "py"}`, text, results };
 }
@@ -594,6 +614,7 @@ function stata(plan, info) {
     `*`,
     ...contents("*", plan, info),
     ...definitions("*", plan.definitions, plan.templateList),
+    "",
     `version 16`,
     `clear all`,
     `set more off`,

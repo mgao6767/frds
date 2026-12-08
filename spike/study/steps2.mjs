@@ -319,7 +319,8 @@ export const EXTRA = {
       const by = s.by ?? [];
       const out = [...use(s.from)];
       if (by.length && i.stats.every((st) => st.fn === "same")) {
-        // Every column is the same in every row of a group (as the check found): the group's first row is the group.
+        // Every column is the same in every row of a group (as the check found, and as asserted here): the group's first row is the group.
+        for (const st of i.stats) out.push(`bysort ${by.join(" ")} (${st.arg}): assert ${st.arg}[1] == ${st.arg}[_N]`);
         out.push(`bysort ${by.join(" ")}: keep if _n == 1`, `keep ${[...by, ...i.stats.map((st) => st.arg)].join(" ")}`);
         const ren = i.stats.filter((st) => st.name !== st.arg);
         if (ren.length) out.push(`rename (${ren.map((st) => st.arg).join(" ")}) (${ren.map((st) => st.name).join(" ")})`);
@@ -328,6 +329,8 @@ export const EXTRA = {
       }
       const parts = [];
       const extraBy = [];
+      // same(x) claims x never differs within a group: asserted, not assumed.
+      for (const st of i.stats.filter((x) => x.fn === "same")) out.push(by.length ? `bysort ${by.join(" ")} (${st.arg}): assert ${st.arg}[1] == ${st.arg}[_N]` : `sort ${st.arg}`, ...(by.length ? [] : [`assert ${st.arg}[1] == ${st.arg}[_N]`]));
       for (const [k, st] of i.stats.entries()) {
         if (st.fn === "mode") {
           // Under a short name of its own first (Stata's names are 32 characters at most): the mode may take its source's name, which egen cannot make while the source is there.
@@ -357,13 +360,15 @@ export const EXTRA = {
       if (by.length && i.stats.every((st) => st.fn === "same")) {
         const ren = i.stats.filter((st) => st.name !== st.arg);
         return [
-          `# Every column is the same in every row of a group (as the check found): the group's first row is the group.`,
+          `# Every column is the same in every row of a group (as the check found, and as asserted here): the group's first row is the group.`,
+          `assert (d["${s.from}"].groupby(${pyList(by)}, dropna=False)[${pyList(i.stats.map((st) => st.arg))}].nunique(dropna=False) <= 1).all().all()`,
           `df = d["${s.from}"].drop_duplicates(${pyList(by)})[${pyList([...by, ...i.stats.map((st) => st.arg)])}]${ren.length ? `.rename(columns={${ren.map((st) => `"${st.arg}": "${st.name}"`).join(", ")}})` : ""}`,
           `assert len(df) == ${i.rows}`,
         ];
       }
       const keys = by.length ? by : ["_all"];
-      const out = [`g = d["${s.from}"]${by.length ? "" : ".assign(_all=0)"}.groupby(${pyList(keys)}, dropna=False)`];
+      const sames = i.stats.filter((x) => x.fn === "same").map((x) => x.arg);
+      const out = [...(sames.length ? [`assert (d["${s.from}"]${by.length ? "" : ".assign(_all=0)"}.groupby(${pyList(keys)}, dropna=False)[${pyList(sames)}].nunique(dropna=False) <= 1).all().all()`] : []), `g = d["${s.from}"]${by.length ? "" : ".assign(_all=0)"}.groupby(${pyList(keys)}, dropna=False)`];
       const named = i.stats.map((st) => {
         const col = st.arg ?? keys[0];
         const how = { rows: '"size"', count: `lambda v: (v != "").sum() if v.dtype == object else v.count()`, sum: '"sum"', mean: '"mean"', median: '"median"', min: '"min"', max: '"max"', count_distinct: `lambda v: v[v != ""].nunique() if v.dtype == object else v.nunique()`, mode: "mode_of", same: '"first"' }[st.fn];
