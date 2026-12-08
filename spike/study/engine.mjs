@@ -623,7 +623,7 @@ function stata(plan, info) {
         const sameY = models.every((m) => m.y === models[0].y);
         const header = sameY ? ` mgroups("${label(models[0].y)}", pattern(1${" 0".repeat(models.length - 1)}) prefix(\\multicolumn{@span}{c}{) suffix(}) span erepeat(\\cmidrule(lr){@span}))` : "";
         const titles = (models.some((m) => m.title) ? ` mtitles(${models.map((m) => `"${m.title ?? ""}"`).join(" ")})` : " nomtitles") + header;
-        const clusterNote = models.every((m) => m.cluster.join() === models[0].cluster.join()) && models[0].cluster.length ? `Standard errors clustered by ${models[0].cluster.map(label).join(" and ")} in parentheses.` : "Standard errors in parentheses.";
+        const clusterNote = models.every((m) => m.cluster.join() === models[0].cluster.join()) && models[0].cluster.length ? `Standard errors clustered by ${models[0].cluster.map((c) => label(c).replace(/^[A-Z](?![A-Z])/, (x) => x.toLowerCase())).join(" and ")} in parentheses.` : "Standard errors in parentheses.";
         const caption = s.caption ? ` title(${stataText(`${s.caption}${s.label ? `\\label{${s.label}}` : ""}`)})` : "";
         const notes = ` nonotes addnotes(${stataText(`${clusterNote} *, ** and *** denote significance at the 10\\%, 5\\% and 1\\% levels.${s.notes ? ` ${s.notes}` : ""}`)})`;
         out.push(...mkdirsStata(s.table), `esttab ${names.join(" ")} using "${s.table}", replace booktabs label b(%9.3f) se(%9.3f) star(* 0.10 ** 0.05 *** 0.01) keep(${[...new Set(models.flatMap((m) => m.x))].join(" ")}) ${stats}${titles}${caption}${notes}`);
@@ -694,6 +694,43 @@ function python(plan, info) {
       `    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)`,
       `    with open(path, "w", encoding="utf-8") as f:`,
       String.raw`        f.write(tex + "\n")`,
+    );
+  if (plan.steps.some((s) => s.kind === "regress"))
+    out.push(
+      ``,
+      ``,
+      `def regression_table(fits, xs, labels, depvar, fe_rows, notes):`,
+      `    """Coefficients with stars and standard errors in parentheses, a row for each kind of fixed effect,`,
+      `    observations and R-squared: a table as journals set them (booktabs, threeparttable)."""`,
+      String.raw`    num = lambda v: ("$-$" + f"{abs(v):.3f}") if v < 0 and f"{abs(v):.3f}" != "0.000" else f"{abs(v):.3f}"`,
+      String.raw`    star = lambda p: "$^{" + "*" * sum(p < c for c in (0.10, 0.05, 0.01)) + "}$" if p < 0.10 else ""`,
+      `    k = len(fits)`,
+      String.raw`    out = ["\\begin{threeparttable}", "\\begin{tabular}{l*{%d}{c}}" % k, "\\toprule"]`,
+      `    if depvar:`,
+      String.raw`        out += [" & \\multicolumn{%d}{c}{%s} \\\\" % (k, depvar), "\\cmidrule(lr){2-%d}" % (k + 1)]`,
+      String.raw`    out += [" & " + " & ".join(f"({i + 1})" for i in range(k)) + " \\\\", "\\midrule"]`,
+      `    for j, x in enumerate(xs):`,
+      `        cells, ses = [], []`,
+      `        for f in fits:`,
+      `            if x in f.coef().index:`,
+      `                cells.append(num(f.coef()[x]) + star(f.pvalue()[x]))`,
+      `                ses.append(f"({f.se()[x]:.3f})")`,
+      `            else:`,
+      `                cells.append("")`,
+      `                ses.append("")`,
+      String.raw`        out += [labels.get(x, x) + " & " + " & ".join(cells) + " \\\\", " & " + " & ".join(ses) + " \\\\"]`,
+      `        if j < len(xs) - 1:`,
+      String.raw`            out.append("\\addlinespace")`,
+      String.raw`    out.append("\\midrule")`,
+      `    for name, marks in fe_rows:`,
+      String.raw`        out.append(name + " & " + " & ".join("Yes" if m else "No" for m in marks) + " \\\\")`,
+      String.raw`    out.append("Observations & " + " & ".join(f"{f._N:,}" for f in fits) + " \\\\")`,
+      String.raw`    out.append("R-squared & " + " & ".join(f"{f._r2:.3f}" for f in fits) + " \\\\")`,
+      String.raw`    out += ["\\bottomrule", "\\end{tabular}"]`,
+      `    if notes:`,
+      String.raw`        out += ["\\begin{tablenotes}[flushleft]\\footnotesize", "\\item " + notes, "\\end{tablenotes}"]`,
+      String.raw`    out.append("\\end{threeparttable}")`,
+      String.raw`    return "\n".join(out)`,
     );
   if (plan.steps.some((s) => s.kind === "summarize"))
     out.push(
@@ -779,10 +816,16 @@ function python(plan, info) {
         const labels = s.labels ? `, labels={${Object.entries(s.labels).map(([c, l]) => `"${c}": "${l.replace(/"/g, "'")}"`).join(", ")}}` : "";
         const felabels = s.labels ? `, felabels={${[...new Set(models.flatMap((m) => m.fe))].map((f) => [...new Set([feCols(f).join("^"), feCols(f).join(":")])].map((key) => `"${key}": "${feCols(f).map((c) => s.labels?.[c] ?? c).join(" $\\\\times$ ")} fixed effects"`).join(", ")).join(", ")}}` : "";
         const heads = models.some((m) => m.title) ? `, model_heads=[${models.map((m) => `"${m.title ?? ""}"`).join(", ")}]` : "";
-        const clusterNote = models.every((m) => m.cluster.join() === models[0].cluster.join()) && models[0].cluster.length ? `Standard errors clustered by ${models[0].cluster.map((c) => s.labels?.[c] ?? c).join(" and ")} in parentheses.` : "Standard errors in parentheses.";
+        const clusterNote = models.every((m) => m.cluster.join() === models[0].cluster.join()) && models[0].cluster.length ? `Standard errors clustered by ${models[0].cluster.map((c) => (s.labels?.[c] ?? c).replace(/^[A-Z](?![A-Z])/, (x) => x.toLowerCase())).join(" and ")} in parentheses.` : "Standard errors in parentheses.";
         const notes = `${clusterNote} *, ** and *** denote significance at the 10\\%, 5\\% and 1\\% levels.${s.notes ? ` ${s.notes}` : ""}`;
+        void labels; void felabels; void heads;
+        const allFe = [...new Set(models.flatMap((m) => m.fe))];
+        const feName = (f) => `${feCols(f).map((c) => s.labels?.[c] ?? c).join(" $\\times$ ")} fixed effects`;
+        const feRows = `[${allFe.map((f) => `(${JSON.stringify(feName(f))}, [${models.map((m) => (m.fe.includes(f) ? "True" : "False")).join(", ")}])`).join(", ")}]`;
+        const xs = [...new Set(models.flatMap((m) => m.x))];
+        const sameY = models.every((m) => m.y === models[0].y);
         out.push(
-          `table = pf.etable([${names.join(", ")}], type="tex", notes=${JSON.stringify(notes)}${labels}${felabels}${heads})`,
+          `table = regression_table([${names.join(", ")}], [${xs.map((x) => `"${x}"`).join(", ")}], {${Object.entries(s.labels ?? {}).map(([c, l]) => `${JSON.stringify(c)}: ${JSON.stringify(l)}`).join(", ")}}, ${sameY ? JSON.stringify(s.labels?.[models[0].y] ?? models[0].y) : "None"}, ${feRows}, ${JSON.stringify(notes)})`,
           `write_table(table, "${s.table}", ${JSON.stringify(s.caption ?? null).replace("null", "None")}, ${JSON.stringify(s.label ?? null).replace("null", "None")})`,
         );
         break;

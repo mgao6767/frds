@@ -279,7 +279,8 @@ export async function mountPlan(element: HTMLElement, file: FileRef, ctx: Viewer
         const labels = (s.labels as Record<string, string>) ?? {};
         p(`${w.summarize}:`);
         body.append(h("div", { class: "sp-chips" }, cols.map((c) => h("span", { class: "sp-chip" }, labels[c] ? h("b", null, c) : null, labels[c] ?? c))));
-        if (s.table) p(`${w.table}: `, fileLink(String(s.table)));
+        if (s.table) p(`${w.table}: `, fileLink(String(s.table)), s.caption ? h("span", null, ` · “${String(s.caption)}”`) : null, s.label ? h("code", { class: "sp-from" }, ` ${String(s.label)}`) : null);
+        if (typeof s.notes === "string") p(h("span", { class: "sp-from" }, s.notes));
         break;
       }
       case "regress": {
@@ -316,7 +317,8 @@ export async function mountPlan(element: HTMLElement, file: FileRef, ctx: Viewer
           const cl = m.cluster ?? [];
           p(fe.length ? w.fe(fe.map((f) => f.split("#").map(label).join(" × ")).join(` ${w.and} `)) : w.noFe, "; ", cl.length ? w.cluster(cl.map(label).join(` ${w.and} `)) : w.noCluster, ".");
         }
-        if (s.table) p(`${w.table}: `, fileLink(String(s.table)));
+        if (s.table) p(`${w.table}: `, fileLink(String(s.table)), s.caption ? h("span", null, ` · “${String(s.caption)}”`) : null, s.label ? h("code", { class: "sp-from" }, ` ${String(s.label)}`) : null);
+        if (typeof s.notes === "string") p(h("span", { class: "sp-from" }, s.notes));
         break;
       }
       default:

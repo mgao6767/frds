@@ -62,3 +62,25 @@ My reading, which needs yours: the point is whether a researcher can review it. 
 - R; monthly data (CRSP), where a lag is by month; large files: checking the whole plan took about a second here, and re-checks every step on each change, which will need each step's result kept by its mark for files the size of CRSP's daily file.
 - An agent recovering from a failing check (above).
 - Literature's suggestions in `suggest_steps` (no papers in the throwaway project).
+
+## A study for a paper (second round)
+
+The question was whether the workflow can produce a study whose tables go into a paper as they are. The spike gained what the first runs went free-form for, and what this test found missing:
+
+- `winsorise`, per column and optionally within each year. A quantile is Stata's default definition, worked out exactly in every language (Stata's `_pctile` returns it rounded to float precision, so the spike sorts and picks the order statistics itself);
+- `regress` with several models a table on one sample, interacted fixed effects (`sic2#fyear`), variable labels, a caption, a LaTeX label and notes; the standard errors' clustering and the stars are said by themselves;
+- `summarize`, a table of summary statistics;
+- `x != missing` in conditions; a `note` on any step; every formula function documented;
+- a check that fails when the latest record of a firm-year cannot be chosen (a tie);
+- in `describe_dataset`, a date's range, so a date read wrongly shows.
+
+**Agreement.** A plan with Compustat's screens, the company file, financials and utilities left out, five variables, winsorising within each year, a summary table and three columns of fixed effects (year; firm and year; firm and industry × year) runs in Stata 19 and in Python with every assertion holding. The winsorised data are identical in every row; the record kept for each repeated firm-year is the same; the models use the same rows, with coefficients equal to about 1e-14 and standard errors to about 1e-9; and both tables are the same in every cell as printed (24 and 33 cells). The plan the agent built itself (below) also runs in Stata with its 35 assertions holding and the same estimates.
+
+**What the agents did with a publication brief** (two runs; the brief asked for tables to go into a paper as they are, following the field's conventions, and named nothing else):
+
+- Both built the whole study through the tools, every step passing at once: the standard screens, the company file with financials and utilities left out (frds's suggestion), the regression of leverage on lagged profitability that the capital-structure literature runs, winsorising, a summary table and four or five columns of fixed effects, with notes on the steps and, in the second run, captions and notes on the tables.
+- **They found what frds missed.** The first agent saw that the throwaway data's `datadate` was one date in every row: the spike's own data setup had read SAS's day counts as nanoseconds. frds's checks did not see it, because a `latest` with every row tied still picks a row. Now a tie fails the check, `describe_dataset` gives a date's range and says when it is the same in every row, and the setup reads the dates as SAS writes them.
+- **The tables were the last thing done by hand.** The first run rewrote both tables in free-form code, estimating the regressions again, to add captions and notes. The second, with captions and notes in the plan, still retypeset the Python tables, reusing frds's fits this time, because pyfixest's `etable` output was "not paper-ready". frds now writes the Python regression table itself, in the layout Stata's `esttab` gives, so the two languages' tables are alike and ready as they are.
+- Both still wrote a short script to look at the data first, and wanted to compile the LaTeX to look at it (not allowed in these runs).
+
+**Still to do.** A table's notes could be written from the plan itself (the sample from the restrictions, the definitions from the formulas and labels, the winsorising from its step), where now the agent writes them; minus signs in Stata's tables are hyphens (`esttab` writes them so) where Python's are `$-$`; a third run would tell whether an agent now leaves the tables as they are.
