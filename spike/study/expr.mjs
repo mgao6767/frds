@@ -311,8 +311,11 @@ export function stataOf(n, types) {
           return `${x.op === "==" ? "" : "!"}missing(${s(v)})`;
         }
         if (kind(x.a) === "text") return `(${s(x.a)} ${x.op} ${s(x.b)})`;
-        const guards = [x.a, x.b].filter((y) => !constant(y)).map((y) => `!missing(${s(y)})`);
-        return `(${[...guards, `${s(x.a)} ${x.op} ${s(x.b)}`].join(" & ")})`;
+        // A missing number is larger than every number in Stata: a side needs a guard only where that would make the comparison hold.
+        const guardA = !constant(x.a) && (x.op === ">" || x.op === ">=" || x.op === "!=" || (x.op === "==" && !constant(x.b)));
+        const guardB = !constant(x.b) && (x.op === "<" || x.op === "<=" || x.op === "!=");
+        const guards = [...(guardA ? [x.a] : []), ...(guardB ? [x.b] : [])].map((y) => `!missing(${s(y)})`);
+        return guards.length ? `(${[...guards, `${s(x.a)} ${x.op} ${s(x.b)}`].join(" & ")})` : `(${s(x.a)} ${x.op} ${s(x.b)})`;
       }
       case "and":
       case "or":
@@ -395,7 +398,8 @@ export function pythonOf(n, types, frame = "df") {
           return asFloat(x.op === "==" ? isMissing : `~${isMissing}`);
         }
         if (kind(x.a) === "text") return asFloat(`${series(x.a)} ${x.op} ${p(x.b)}`);
-        const guards = [x.a, x.b].filter((y) => !scalar(y)).map((y) => `${p(y)}.notna()`);
+        // NaN compares false in pandas, except NaN != x, which is true: only != needs a guard.
+        const guards = x.op === "!=" ? [x.a, x.b].filter((y) => !scalar(y)).map((y) => `${p(y)}.notna()`) : [];
         return asFloat([...guards, `(${series(x.a)} ${x.op} ${p(x.b)})`].join(" & "));
       }
       case "and":

@@ -318,6 +318,14 @@ export const EXTRA = {
     stata(s, i, use) {
       const by = s.by ?? [];
       const out = [...use(s.from)];
+      if (by.length && i.stats.every((st) => st.fn === "same")) {
+        // Every column is the same in every row of a group (as the check found): the group's first row is the group.
+        out.push(`bysort ${by.join(" ")}: keep if _n == 1`, `keep ${[...by, ...i.stats.map((st) => st.arg)].join(" ")}`);
+        const ren = i.stats.filter((st) => st.name !== st.arg);
+        if (ren.length) out.push(`rename (${ren.map((st) => st.arg).join(" ")}) (${ren.map((st) => st.name).join(" ")})`);
+        out.push(`assert _N == ${i.rows}`);
+        return out;
+      }
       const parts = [];
       const extraBy = [];
       for (const [k, st] of i.stats.entries()) {
@@ -332,7 +340,7 @@ export const EXTRA = {
           out.push(`egen byte _a${k} = tag(${[...by, st.arg].join(" ")})`, `quietly replace _a${k} = 0 if missing(${st.arg})`);
           parts.push(`(sum) ${st.name}=_a${k}`);
         } else {
-          if (!isText(i.inTypes.get(st.arg))) out.push(`quietly recast double ${st.arg}`);
+          if (["mean", "median", "sum"].includes(st.fn) && !isText(i.inTypes.get(st.arg))) out.push(`quietly recast double ${st.arg}`);
           parts.push(`(${st.fn === "same" ? (isText(i.inTypes.get(st.arg)) ? "firstnm" : "min") : st.fn}) ${st.name}=${st.arg}`);
         }
       }
@@ -346,6 +354,14 @@ export const EXTRA = {
     },
     python(s, i) {
       const by = s.by ?? [];
+      if (by.length && i.stats.every((st) => st.fn === "same")) {
+        const ren = i.stats.filter((st) => st.name !== st.arg);
+        return [
+          `# Every column is the same in every row of a group (as the check found): the group's first row is the group.`,
+          `df = d["${s.from}"].drop_duplicates(${pyList(by)})[${pyList([...by, ...i.stats.map((st) => st.arg)])}]${ren.length ? `.rename(columns={${ren.map((st) => `"${st.arg}": "${st.name}"`).join(", ")}})` : ""}`,
+          `assert len(df) == ${i.rows}`,
+        ];
+      }
       const keys = by.length ? by : ["_all"];
       const out = [`g = d["${s.from}"]${by.length ? "" : ".assign(_all=0)"}.groupby(${pyList(keys)}, dropna=False)`];
       const named = i.stats.map((st) => {

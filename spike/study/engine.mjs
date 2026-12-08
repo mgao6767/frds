@@ -13,6 +13,7 @@ import { columns, parse as parseFormula } from "../../pro/plugins/measures/src/f
 import { write as writeMeasure } from "../../pro/plugins/measures/src/emit.ts";
 import { condColumns, condProblems, condPython, condSql, condStata, parseCond } from "./cond.mjs";
 import { EXTRA } from "./steps2.mjs";
+import { contents, header } from "./explain.mjs";
 
 export const KINDS = ["load", "select", "restrict", "construct", "aggregate", "annotate", "winsorise", "merge", "regress", "summarize"];
 /** Steps that make a table, not data: no step reads them. */
@@ -87,7 +88,7 @@ export function shapeProblems(step, earlier) {
   if (!step || typeof step !== "object") return ["a step is a table of parameters"];
   if (!ID.test(step.id ?? "")) p.push("`id` is lower-case letters, digits and _, starting with a letter");
   if (!KINDS.includes(step.kind)) return [...p, `\`kind\` is one of ${KINDS.join(", ")}`];
-  const allowed = new Set(["id", "kind", "save", "note", ...Object.keys(STEP_TYPES[step.kind].params)]);
+  const allowed = new Set(["id", "kind", "save", "note", "why", ...Object.keys(STEP_TYPES[step.kind].params)]);
   for (const k of Object.keys(step)) if (!allowed.has(k)) p.push(`${step.kind} takes no \`${k}\` (it takes ${[...allowed].filter((x) => x !== "id" && x !== "kind").join(", ")})`);
   const ids = new Set(earlier.map((s) => s.id));
   if (ids.has(step.id)) p.push(`a step ${step.id} is already in the plan`);
@@ -160,6 +161,8 @@ export function shapeProblems(step, earlier) {
   }
   if (step.save !== undefined && OUTPUTS.has(step.kind)) p.push(`${step.kind} writes its table, not a dataset`);
   if (step.note !== undefined && typeof step.note !== "string") p.push("`note` is a sentence on why the step is there");
+  if (step.why !== undefined && typeof step.why !== "string") p.push("`why` is a sentence on why the step is there");
+  if (step.why !== undefined && step.note !== undefined) p.push("give `why` or `note`, not both");
   for (const k of ["caption", "label", "notes"]) if (step[k] !== undefined && typeof step[k] !== "string") p.push(`\`${k}\` is text`);
   if (step.save !== undefined && !OUTPUTS.has(step.kind) && !(typeof step.save === "string" && /\.(dta|parquet|csv)$/.test(step.save))) p.push("`save` is the path of a .dta, .parquet or .csv file");
   return p;
@@ -529,6 +532,8 @@ function stata(plan, info) {
     `* ${plan.study.name}`,
     `* Compiled by frds from the study's plan; change the plan and compile again rather than this file.`,
     `* Run from the project's folder. Needs reghdfe, ftools and estout (ssc install ftools, ssc install reghdfe, ssc install estout).`,
+    `*`,
+    ...contents("*", plan),
     `version 16`,
     `clear all`,
     `set more off`,
@@ -545,7 +550,7 @@ function stata(plan, info) {
   const use = (id) => (current === id ? [] : [`use \`${id}', clear`]);
   for (const s of plan.steps) {
     const i = info.get(s.id);
-    out.push("", `* --- ${s.id} (${s.kind}) [${mark(s)}] ---`);
+    out.push("", ...header("*", plan.steps.indexOf(s) + 1, s, mark(s), inputsOf(s), i, (id) => info.get(id), s.kind === "regress" ? modelsOf(s) : []));
     if (extra(s)) out.push(...extra(s).stata(s, i, use, info));
     else switch (s.kind) {
       case "load":
@@ -665,6 +670,8 @@ function python(plan, info) {
     `# ${plan.study.name}`,
     `# Compiled by frds from the study's plan; change the plan and compile again rather than this file.`,
     `# Run from the project's folder. Needs pandas and pyfixest.`,
+    `#`,
+    ...contents("#", plan),
     `import os`,
     `import numpy as np`,
     `import pandas as pd`,
@@ -759,7 +766,7 @@ function python(plan, info) {
     );
   for (const s of plan.steps) {
     const i = info.get(s.id);
-    out.push("", `# --- ${s.id} (${s.kind}) [${mark(s)}] ---`);
+    out.push("", ...header("#", plan.steps.indexOf(s) + 1, s, mark(s), inputsOf(s), i, (id) => info.get(id), s.kind === "regress" ? modelsOf(s) : []));
     if (extra(s)) out.push(...extra(s).python(s, i, info));
     else switch (s.kind) {
       case "load": {

@@ -86,8 +86,9 @@ def mark(step):
 def script_for(plan_text):
     plan = tomllib.loads(plan_text)
     lines = ["* Leverage and profitability", "* Compiled by frds from the study's plan."]
-    for s in plan["step"]:
-        lines += ["", f"* --- {s['id']} ({s['kind']}) [{mark(s)}] ---", "* (code)"]
+    for k, s in enumerate(plan["step"], 1):
+        title = f"{k}. {s['kind'].upper()}  {s['id']}"
+        lines += ["", "*" + "-" * 79, f"* {title}{' ' * max(2, 69 - len(title))}[{mark(s)}]", "*   What    (frds's sentence)", "*" + "-" * 79, "* (code)"]
     return "\n".join(lines) + "\n"
 
 

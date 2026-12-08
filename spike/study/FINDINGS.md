@@ -109,3 +109,11 @@ The plan's Python agrees with its Stata to about 1e-7 everywhere but one column'
 
 **What the original relies on** that a plan makes explicit: its variables are single precision (Stata's `gen` without `double`), so a plan in double agrees to about 1e-7, not the last digit; and it keeps "the first row" of each group, which is well defined only because the columns used later are the same on every row, which `same()` now checks.
 
+## A script that reads with little effort (the protocol)
+
+A compiled script is read by someone checking a study, so each step now opens with the same block, in Stata and Python alike: its number, operation and name, then `What` (a sentence frds writes from the step: formulas exactly as written, conditions in words), `Why` (the plan's own reason), `In` and `Out` (with the rows the check found), `Params` (only the settings the rest does not show) and `Checks` (what its assertions hold the run to). A list of every step heads the script. The code under it is what a person would write: a guard against Stata's missing values only where a comparison needs one, `bysort g: keep if _n == 1` for one row a group where the check found the rows agree, and no needless `recast`.
+
+The protocol is given to agents with the tools: one operation a step; an id that names the data it makes; and a `why` on every step, which `add_step` refuses to do without. A plan written by hand may leave it out, and the script then says it is missing.
+
+A paraphrase of a formula is a risk: the first version of `What` dropped brackets (it read a * (1 - b) as a * 1 - b). Formulas are now shown as written; only conditions are put in words, with brackets where the order of operations needs them.
+

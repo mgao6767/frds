@@ -27,7 +27,15 @@ const INSTRUCTIONS = `frds's study tools: an empirical study as a declared plan 
 Work in two phases.
 1. Plan. Learn the data with describe_project and describe_dataset, and ask suggest_steps what is usually done with a dataset frds recognises. Start a plan with start_plan, then build it only with add_step, change_step and remove_step: each checks the step against the data at once and answers with the whole plan as text. Do not write or edit the plan file yourself: save the text the tools answer, as it is, to the plan's path (study.toml unless you chose another). Fix every step that fails before going on. Step kinds and their parameters: step_types.
 2. Run. When check_plan passes, compile_plan gives the script and the path to save it to. Save it there unchanged, and run it from the project's folder. Its assertions stop it if the data differ from what frds checked.
-Free-form code is for what no step type covers; say so when you write any.`;
+Free-form code is for what no step type covers; say so when you write any.
+
+How a step is written (the protocol). A plan is read by a researcher who did not write it, and the compiled script by someone checking it, both with little effort. So every step is one operation, written the same way:
+- kind: the operation (load, select, restrict, construct, aggregate, annotate, merge, winsorise, regress, summarize). One operation a step: do not fold several changes into one restrict or construct when they have separate reasons.
+- id: a short noun for the data the step makes (screened, firm_years, industry_sales), not a verb; it is the name later steps read it by.
+- its inputs: from (or left and right for a merge), naming earlier steps.
+- its parameters, as step_types gives them.
+- why: one sentence on why the step is there, in the study's terms (the sample's definition, the paper's convention it follows, the problem it guards against). Required: add_step refuses a step without it. Not what the step does: frds writes that itself.
+The compiled script heads each step with the same block: What (written by frds), Why (yours), In and Out (with rows), Params, and Checks (what its assertions hold the run to).`;
 
 // --- What frds knows about datasets ----------------------------------------
 
@@ -212,6 +220,7 @@ const TOOLS = {
       const at = after ? plan.steps.findIndex((s) => s.id === after) + 1 : plan.steps.length;
       if (after && at === 0) throw new Error(`no step ${after} in the plan`);
       const shape = shapeProblems(step, plan.steps.slice(0, at));
+      if (typeof (step.why ?? step.note) !== "string" || !String(step.why ?? step.note).trim()) shape.push("every step says why it is there: give `why`, one sentence in the study's terms");
       if (shape.length) return { error: true, text: `The step was not added:\n${shape.map((p) => `  ${p}`).join("\n")}` };
       plan.steps.splice(at, 0, step);
       return `${await stepResult(plan, step.id)}${saveNote(path, plan)}`;
