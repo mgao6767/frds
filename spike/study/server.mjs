@@ -35,7 +35,8 @@ How a step is written (the protocol). A plan is read by a researcher who did not
 - its inputs: from (or left and right for a merge), naming earlier steps.
 - its parameters, as step_types gives them.
 - why: one sentence on why the step is there, in the study's terms (the sample's definition, the paper's convention it follows, the problem it guards against). Required: add_step refuses a step without it. Not what the step does: frds writes that itself.
-The compiled script heads each step with the same block: What (written by frds), Why (yours), In and Out (with rows), Params, and Checks (what its assertions hold the run to).`;
+- reference (optional): the paper or convention the step follows, as a citation, e.g. "Fama and French (1993)". Only one you know to be right: leave it out rather than guess.
+The compiled script gives each step a docstring of tagged lines: @step, @op, @id and @mark, then @purpose (your why), @reference, @operation (written by frds), @input and @output (with rows), @unit (what one row is, where frds found it so) and @asserts.`;
 
 // --- What frds knows about datasets ----------------------------------------
 

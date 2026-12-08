@@ -88,7 +88,7 @@ export function shapeProblems(step, earlier) {
   if (!step || typeof step !== "object") return ["a step is a table of parameters"];
   if (!ID.test(step.id ?? "")) p.push("`id` is lower-case letters, digits and _, starting with a letter");
   if (!KINDS.includes(step.kind)) return [...p, `\`kind\` is one of ${KINDS.join(", ")}`];
-  const allowed = new Set(["id", "kind", "save", "note", "why", ...Object.keys(STEP_TYPES[step.kind].params)]);
+  const allowed = new Set(["id", "kind", "save", "note", "why", "reference", ...Object.keys(STEP_TYPES[step.kind].params)]);
   for (const k of Object.keys(step)) if (!allowed.has(k)) p.push(`${step.kind} takes no \`${k}\` (it takes ${[...allowed].filter((x) => x !== "id" && x !== "kind").join(", ")})`);
   const ids = new Set(earlier.map((s) => s.id));
   if (ids.has(step.id)) p.push(`a step ${step.id} is already in the plan`);
@@ -162,6 +162,7 @@ export function shapeProblems(step, earlier) {
   if (step.save !== undefined && OUTPUTS.has(step.kind)) p.push(`${step.kind} writes its table, not a dataset`);
   if (step.note !== undefined && typeof step.note !== "string") p.push("`note` is a sentence on why the step is there");
   if (step.why !== undefined && typeof step.why !== "string") p.push("`why` is a sentence on why the step is there");
+  if (step.reference !== undefined && typeof step.reference !== "string") p.push("`reference` is a citation, e.g. Fama and French (1993)");
   if (step.why !== undefined && step.note !== undefined) p.push("give `why` or `note`, not both");
   for (const k of ["caption", "label", "notes"]) if (step[k] !== undefined && typeof step[k] !== "string") p.push(`\`${k}\` is text`);
   if (step.save !== undefined && !OUTPUTS.has(step.kind) && !(typeof step.save === "string" && /\.(dta|parquet|csv)$/.test(step.save))) p.push("`save` is the path of a .dta, .parquet or .csv file");
@@ -230,13 +231,55 @@ export async function checkPlan(plan, db, project) {
     try {
       const found = await (extra(step)?.check ?? CHECKS[step.kind])(step, { db, project, info, r });
       if (r.problems.length) r.state = "failed";
-      else info.set(step.id, found);
+      else {
+        if (found && !OUTPUTS.has(step.kind)) found.unit = await unitOf(step, found, info, db);
+        info.set(step.id, found);
+      }
     } catch (e) {
       r.state = "failed";
       r.problems.push(e.message);
     }
   }
   return { results, info };
+}
+
+/**
+ * What one row of a step's data is: the columns it is identified by, from
+ * what the step does (a load's roles, one row per key, an aggregation's
+ * groups, a merge onto its left side's rows), and only where the data are
+ * found to have one row per those columns. [] for a single row; null when
+ * nothing can be said.
+ */
+async function unitOf(step, found, info, db) {
+  const input = (id) => info.get(id)?.unit ?? null;
+  let keys = null;
+  switch (step.kind) {
+    case "load":
+      keys = step.roles?.entity ? [step.roles.entity, ...(step.roles.time ? [step.roles.time] : [])] : null;
+      break;
+    case "select": {
+      const u = input(step.from);
+      const kept = step.columns ?? null;
+      keys = u && (!kept || u.every((c) => kept.includes(c))) ? u.map((c) => step.rename?.[c] ?? c) : null;
+      break;
+    }
+    case "restrict":
+      keys = step.one_per ? step.one_per.keys : found.one ? found.one.keys : input(step.from);
+      break;
+    case "aggregate":
+      keys = step.by ?? [];
+      break;
+    case "merge":
+      keys = step.expect === "m:1" || step.expect === "1:1" ? (step.keep === "all" ? null : input(step.left)) : null;
+      break;
+    default:
+      keys = input(step.from);
+  }
+  if (!keys) return null;
+  if (!keys.length) return found.rows === 1 ? [] : null;
+  if (!keys.every((c) => found.types?.has(c))) return null;
+  const repeats = Number(await db.one(`select count(*) from (select 1 from ${view(step.id)} group by ${keys.map(q).join(", ")} having count(*) > 1)`));
+  return repeats ? null : keys;
 }
 
 /** Rows that repeat a key, and how many keys repeat. */
@@ -533,7 +576,7 @@ function stata(plan, info) {
     `* Compiled by frds from the study's plan; change the plan and compile again rather than this file.`,
     `* Run from the project's folder. Needs reghdfe, ftools and estout (ssc install ftools, ssc install reghdfe, ssc install estout).`,
     `*`,
-    ...contents("*", plan),
+    ...contents("*", plan, info),
     `version 16`,
     `clear all`,
     `set more off`,
@@ -671,7 +714,7 @@ function python(plan, info) {
     `# Compiled by frds from the study's plan; change the plan and compile again rather than this file.`,
     `# Run from the project's folder. Needs pandas and pyfixest.`,
     `#`,
-    ...contents("#", plan),
+    ...contents("#", plan, info),
     `import os`,
     `import numpy as np`,
     `import pandas as pd`,

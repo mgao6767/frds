@@ -117,3 +117,5 @@ The protocol is given to agents with the tools: one operation a step; an id that
 
 A paraphrase of a formula is a risk: the first version of `What` dropped brackets (it read a * (1 - b) as a * 1 - b). Formulas are now shown as written; only conditions are put in words, with brackets where the order of operations needs them.
 
+The block is now a docstring for people and programs alike: tagged lines (`@step n @op kind @id id @mark hex`, then `@purpose`, optional `@reference`, `@operation`, `@input` and `@output` as `id rows=n`, `@unit`, `@asserts`), continued lines indented under their value, so one pattern parses every step back into a record. It does not repeat the parameters: the plan file is the specification, and the code is under the docstring. `@unit` (what one row is) is printed only where the check found one row per those columns, and a contents list of every step with its rows and unit opens the script: read down, it is the sample's flow. A step may cite the paper or convention it follows (`reference`, optional; agents are told to leave it out rather than guess).
+

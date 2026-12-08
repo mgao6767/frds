@@ -1,22 +1,22 @@
-// The standard header of a step in a compiled script, the same in Stata and
-// Python, so the script reads with little effort:
+// The docstring of a step in a compiled script, the same in Stata and Python,
+// for people and for programs alike (the grammar is at `header` below):
 //
-//   *------------------------------------------------------------------------------
-//   * 4. RESTRICT  decade                                                [85a8760e]
-//   *
-//   *   What    Keeps the rows where the year of datadate is between 2010 and 2019
-//   *           and at > 0.
-//   *   Why     The sample period, and firms with assets.
-//   *   In      funda (309,786 rows)
-//   *   Out     decade (151,020 rows)
-//   *   Params  keep = "inrange(year(datadate), 2010, 2019) and at > 0"
-//   *   Checks  the rows kept
-//   *------------------------------------------------------------------------------
+//   *===============================================================================
+//   * @step 4 @op restrict @id decade @mark 85a8760e
+//   *-------------------------------------------------------------------------------
+//   * @purpose    The sample period, and firms with assets.
+//   * @operation  Keep the rows where the year of datadate is between 2010 and
+//   *             2019 and at > 0.
+//   * @input      funda rows=309786
+//   * @output     decade rows=151020
+//   * @unit       gvkey fyear
+//   * @asserts    rows
+//   *===============================================================================
 //
-// `What` is written by frds from the step itself; `Why` is the plan's own
-// (the agent must give one); `In` and `Out` are the data, with the rows the
-// check found; `Checks` names what the assertions under it hold the run to.
-// The mark in brackets ties the section to the step's specification.
+// `purpose` and `reference` are the plan's; `operation` is written by frds
+// from the step; input and output carry the rows the check found; `unit` is
+// printed only where the check found one row per those columns. The plan
+// file is the specification: the docstring does not repeat its parameters.
 
 import { parseExpr } from "./expr.mjs";
 
@@ -104,26 +104,26 @@ const stat = (text) => {
 export function what(step, models) {
   switch (step.kind) {
     case "load":
-      return [`Reads ${step.file}.${step.roles?.entity ? ` One row per ${[step.roles.entity, step.roles.time].filter(Boolean).join(" × ")}.` : ""}`];
+      return [`Read ${step.file}.${step.roles?.entity ? ` One row per ${[step.roles.entity, step.roles.time].filter(Boolean).join(" × ")}.` : ""}`];
     case "select": {
       const parts = [];
-      if (step.columns) parts.push(`Keeps the columns ${list(step.columns)}.`);
+      if (step.columns) parts.push(`Keep the columns ${list(step.columns)}.`);
       const ren = Object.entries(step.rename ?? {});
-      if (ren.length) parts.push(`Renames ${list(ren.map(([a, b]) => `${a} to ${b}`))}.`);
-      if (step.distinct) parts.push("Drops rows that repeat another in every column.");
+      if (ren.length) parts.push(`Rename ${list(ren.map(([a, b]) => `${a} to ${b}`))}.`);
+      if (step.distinct) parts.push("Drop rows that repeat another in every column.");
       return [parts.join(" ")];
     }
     case "restrict": {
       const parts = [];
-      if (step.keep !== undefined) parts.push(`Keeps the rows where ${say(step.keep)}.`);
-      const then = parts.length ? "Then keeps" : "Keeps";
+      if (step.keep !== undefined) parts.push(`Keep the rows where ${say(step.keep)}.`);
+      const then = parts.length ? "Then keep" : "Keep";
       if (step.one_per) parts.push(`${then} one row per ${step.one_per.keys.join(" × ")}: the one with the largest ${step.one_per.largest}.`);
       if (step.latest) parts.push(`${then} one row per entity and time: the one with the latest ${step.latest.by}.`);
       return [parts.join(" ")];
     }
     case "construct":
       // The formulas as written: they are the specification, and a paraphrase could mislead.
-      return ["Makes:", ...Object.entries(step.define).map(([n, f]) => `  ${n} = ${f}`)];
+      return ["Make:", ...Object.entries(step.define).map(([n, f]) => `  ${n} = ${f}`)];
     case "aggregate": {
       const stats = Object.entries(step.compute);
       const by = step.by?.length ? step.by.join(" × ") : null;
@@ -132,99 +132,108 @@ export function what(step, models) {
       return [`${by ? `One row per ${by}` : "One row for all the data"}, with:`, ...stats.map(([n, st]) => `  ${n} = ${stat(st)}`)];
     }
     case "annotate":
-      return [`Adds to each row, over the rows of its ${step.by.join(" × ")}:`, ...Object.entries(step.add).map(([n, st]) => `  ${n} = ${stat(st)}`)];
+      return [`Add to each row, over the rows of its ${step.by.join(" × ")}:`, ...Object.entries(step.add).map(([n, st]) => `  ${n} = ${stat(st)}`)];
     case "merge": {
       const rel = { "1:1": "one row to one", "m:1": `many rows of ${step.left} to one of ${step.right}`, "1:m": `one row of ${step.left} to many of ${step.right}` }[step.expect];
       const keep = { left: `every row of ${step.left}, matched or not`, matched: "the rows found on both sides", all: "every row of both" }[step.keep];
-      return [`Joins ${step.left} with ${step.right} on ${list(step.on)}: ${rel}. Keeps ${keep}.`];
+      return [`Join ${step.left} with ${step.right} on ${list(step.on)}: ${rel}. Keep ${keep}.`];
     }
     case "winsorise": {
       const [lo, hi] = step.at ?? [0.01, 0.99];
-      return [`Sets values of ${list(step.columns)} below their ${lo * 100}th percentile and above their ${hi * 100}th${step.by ? `, within each ${step.by},` : ""} to those percentiles. No row is dropped.`];
+      return [`Set values of ${list(step.columns)} below their ${lo * 100}th percentile and above their ${hi * 100}th${step.by ? `, within each ${step.by},` : ""} to those percentiles. No row is dropped.`];
     }
     case "regress":
-      return [`Estimates ${models.length} model${models.length > 1 ? "s, the columns of one table" : ""}:`, ...models.map((m, k) => `  (${k + 1}) ${m.y} on ${list(m.x)}${m.fe.length ? `; fixed effects ${list(m.fe)}` : ""}; ${m.cluster.length ? `clustered by ${list(m.cluster)}` : "not clustered"}`), ...(step.table ? [`Writes the table to ${step.table}.`] : [])];
+      return [`Estimate ${models.length} model${models.length > 1 ? "s, the columns of one table" : ""}:`, ...models.map((m, k) => `  (${k + 1}) ${m.y} on ${list(m.x)}${m.fe.length ? `; fixed effects ${list(m.fe)}` : ""}; ${m.cluster.length ? `clustered by ${list(m.cluster)}` : "not clustered"}`), ...(step.table ? [`Write the table to ${step.table}.`] : [])];
     case "summarize":
-      return [`A table of summary statistics (N, mean, SD, quartiles) of ${list(step.columns)}, written to ${step.table}.`];
+      return [`Write a table of summary statistics (N, mean, SD, quartiles) of ${list(step.columns)}, written to ${step.table}.`];
   }
   return [];
 }
 
-/** The parameters as the plan declares them, one a line. */
-function params(step) {
-  const skip = new Set(["id", "kind", "why", "note", "from", "left", "right", "file", "table", "save", "define", "compute", "add", "models", "columns", "rename"]);
-  const value = (v) => (Array.isArray(v) ? `[${v.map(value).join(", ")}]` : v && typeof v === "object" ? `{ ${Object.entries(v).map(([k, x]) => `${k} = ${value(x)}`).join(", ")} }` : typeof v === "string" ? (/^[\w./]+$/.test(v) ? v : JSON.stringify(v)) : String(v));
-  return Object.entries(step)
-    .filter(([k]) => !skip.has(k))
-    .map(([k, v]) => (v && typeof v === "object" && !Array.isArray(v) ? `${k}: ${Object.entries(v).map(([a, x]) => `${a} = ${value(x)}`).join("; ")}` : `${k} = ${value(v)}`));
-}
-
-/** What the assertions under the header hold the run to. */
-function checks(step, info) {
+/** What the assertions under the header hold the run to, as short phrases separated by "; ". */
+function asserts(step, info) {
   switch (step.kind) {
     case "load":
-      return "the rows read";
+      return "rows";
     case "select":
+      return "rows";
     case "restrict":
-      return step.one_per || step.latest ? "the rows kept; one row per key (no tie, as checked)" : "the rows kept";
+      return step.one_per || step.latest ? "rows; one row per key (no tie)" : "rows";
     case "construct":
-      return info?.lags ? "one row per entity and time before a lag" : "(none: new columns only)";
+      return info?.lags ? "one row per entity and time before a lag" : null;
     case "aggregate":
-      return Object.values(step.compute).some((st) => /^\s*same\s*\(/.test(st)) ? "the groups; each same() column the same in every row of its group (as checked)" : "the groups";
+      return Object.values(step.compute).some((st) => /^\s*same\s*\(/.test(st)) ? "rows" : "rows";
     case "annotate":
-      return "(none: new columns only)";
+      return null;
     case "merge":
-      return `the rows after; the rows found on both sides; the relation ${step.expect}`;
+      return `rows; rows matched; relation ${step.expect}`;
     case "winsorise":
-      return "how many values were set to each percentile; the rows";
+      return "values set to each percentile; rows";
     case "regress":
-      return "the rows each model uses; every regressor estimated; the clusters, where one variable clusters";
+      return "rows used by each model; every regressor estimated; clusters where one variable clusters";
     case "summarize":
-      return "how many rows have each column";
+      return "rows with each column";
   }
-  return "";
+  return null;
 }
 
 /**
- * A step's header in a script, as comment lines starting with `c` ("*" in
- * Stata, "#" in Python). `n` is its number in the plan; `inputs` its inputs'
- * ids; `info` what its check found, and `infoOf` the same for its inputs.
+ * A step's docstring in a script: tagged lines, one field a line, that a
+ * person reads as labelled fields and a program parses with one pattern:
+ *
+ *   <c> @step <n> @op <kind> @id <id> @mark <8 hex digits>
+ *   <c> @<tag> <value>              (a field)
+ *   <c> <13 spaces><text>           (its value, continued)
+ *
+ * Tags, in order: purpose (the plan's why), reference (optional), operation
+ * (written by frds from the step), input (one a line: <id> rows=<n>), output
+ * (<id> rows=<n>, or the table's path), unit (the columns one row is
+ * identified by, only where the check found it so), asserts (what the
+ * assertions under it hold the run to). A field with nothing to say is left out.
  */
 export function header(c, n, step, mark, inputs, info, infoOf, models) {
-  const rule = `${c}${"-".repeat(WIDTH - c.length)}`;
-  const title = `${n}. ${step.kind.toUpperCase()}  ${step.id}`;
-  const out = [rule, `${c} ${title}${" ".repeat(Math.max(2, WIDTH - c.length - 1 - title.length - mark.length - 2))}[${mark}]`, `${c}`];
-  // A field: its name, then its lines wrapped under one another. A line that
-  // starts with two spaces is an item, indented, and its own continuation more.
-  const field = (name, lines) => {
-    const blank = `${c}   ${" ".repeat(8)}`;
+  const rule = (ch) => `${c}${ch.repeat(WIDTH - c.length)}`;
+  const out = [rule("="), `${c} @step ${n} @op ${step.kind} @id ${step.id} @mark ${mark}`, rule("-")];
+  const field = (tag, lines) => {
+    const first = `${c} @${tag}`.padEnd(c.length + 13);
+    // Continued lines start where the value does.
+    const next = c + " ".repeat(first.length - c.length);
     lines.forEach((line, k) => {
       const item = line.startsWith("  ");
-      const first = `${k === 0 ? `${c}   ${name.padEnd(8)}` : blank}${item ? "  " : ""}`;
-      const next = `${blank}${item ? "      " : ""}`;
-      wrap(line.trim(), WIDTH - next.length).forEach((w, j) => out.push(`${j === 0 ? first : next}${w}`));
+      const head = k === 0 ? first : next;
+      wrap(line.trim(), WIDTH - next.length - (item ? 6 : 0)).forEach((w, j) => out.push(`${j === 0 ? head : next}${item ? (j === 0 ? "  " : "      ") : ""}${w}`));
     });
   };
-  field("What", what(step, models));
-  const why = step.why ?? step.note;
-  field("Why", [why ?? "(not given)"]);
-  if (inputs.length) field("In", inputs.map((id) => `${id}${infoOf(id)?.rows !== undefined ? ` (${fmt(infoOf(id).rows)} rows)` : ""}`));
+  field("purpose", [step.why ?? step.note ?? "(not given)"]);
+  if (step.reference) field("reference", [step.reference]);
+  field("operation", what(step, models));
+  if (inputs.length) field("input", inputs.map((id) => `${id}${infoOf(id)?.rows !== undefined ? ` rows=${infoOf(id).rows}` : ""}`));
   const isTable = step.kind === "regress" || step.kind === "summarize";
-  field("Out", [isTable ? step.table : `${step.id}${info?.rows !== undefined ? ` (${fmt(info.rows)} rows)` : ""}${step.save ? `, saved to ${step.save}` : ""}`]);
-  const ps = params(step);
-  if (ps.length) field("Params", ps);
-  field("Checks", [checks(step, info)]);
-  out.push(rule);
+  field("output", [isTable ? step.table : `${step.id}${info?.rows !== undefined ? ` rows=${info.rows}` : ""}${step.save ? ` saved=${step.save}` : ""}`]);
+  if (info?.unit) field("unit", [info.unit.length ? info.unit.join(" ") : "(one row)"]);
+  const a = asserts(step, info);
+  if (a) field("asserts", [a]);
+  out.push(rule("="));
   return out;
 }
 
-/** The contents of a script: every step, numbered, with what it makes. */
-export function contents(c, plan) {
-  const out = [`${c} Steps:`];
-  plan.steps.forEach((s, k) => {
-    const made = s.kind === "regress" || s.kind === "summarize" ? s.table : s.save ? `${s.id} -> ${s.save}` : s.id;
-    const from = s.kind === "merge" ? `${s.left} + ${s.right}` : s.from ?? s.file ?? "";
-    out.push(`${c}   ${String(k + 1).padStart(2)}. ${s.kind.toUpperCase().padEnd(10)} ${String(s.id).padEnd(20)} ${from ? `from ${from}` : ""}${made !== s.id ? ` => ${made}` : ""}`.trimEnd());
+/** The contents of a script: every step, numbered, with its inputs, output rows and unit; read down, the sample's flow. */
+export function contents(c, plan, info) {
+  const rows = plan.steps.map((s, k) => {
+    const i = info?.get(s.id);
+    const isTable = s.kind === "regress" || s.kind === "summarize";
+    return [
+      String(k + 1),
+      s.kind,
+      s.id,
+      isTable ? "-" : i?.rows !== undefined ? String(i.rows) : "",
+      isTable ? s.table : i?.unit ? (i.unit.length ? i.unit.join(" ") : "(one row)") : "",
+      s.kind === "merge" ? `${s.left} ${s.right}` : s.from ?? s.file ?? "",
+    ];
   });
-  return out;
+  const head = ["step", "op", "id", "rows", "unit", "inputs"];
+  // Columns as wide as their widest entry; numbers to the right.
+  const width = head.map((h, j) => Math.max(h.length, ...rows.map((r) => r[j].length)));
+  const line = (r) => `${c}   ${r.map((v, j) => (j === 0 || j === 3 ? v.padStart(width[j]) : j === r.length - 1 ? v : v.padEnd(width[j]))).join("  ")}`.trimEnd();
+  return [`${c} @contents`, line(head), ...rows.map(line)];
 }

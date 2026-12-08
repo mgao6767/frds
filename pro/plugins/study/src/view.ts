@@ -46,7 +46,9 @@ export function mark(step: Step): string {
 export function sections(script: string): Map<string, string> {
   const out = new Map<string, string>();
   for (const m of script.matchAll(/^(?:\*|#) --- ([a-z][a-z0-9_]*) \(\w+\) \[([0-9a-f]{8})\] ---$/gm)) out.set(m[1], m[2]);
-  // The standard header: "* 4. RESTRICT  decade    [85a8760e]".
+  // The docstring: "* @step 4 @op restrict @id decade @mark 85a8760e".
+  for (const m of script.matchAll(/^(?:\*|#) @step \d+ @op \w+ @id ([a-z][a-z0-9_]*) @mark ([0-9a-f]{8})$/gm)) out.set(m[1], m[2]);
+  // An earlier header: "* 4. RESTRICT  decade    [85a8760e]".
   for (const m of script.matchAll(/^(?:\*|#) \d+\. [A-Z]+ {2}([a-z][a-z0-9_]*) +\[([0-9a-f]{8})\]$/gm)) out.set(m[1], m[2]);
   return out;
 }
@@ -348,6 +350,7 @@ export async function mountPlan(element: HTMLElement, file: FileRef, ctx: Viewer
     }
     if (s.save) p(`${w.saves} `, fileLink(String(s.save)), ".");
     const why = typeof s.why === "string" ? s.why : s.note;
+    if (typeof s.reference === "string") body.prepend(h("p", { class: "sp-from" }, s.reference));
     if (typeof why === "string") body.prepend(h("p", { class: "sp-why" }, why));
     const card = h(
       "div",
