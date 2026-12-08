@@ -397,6 +397,12 @@ const mlines = (step, info, lang) => {
     .slice(2); // its two lines naming the measure
 };
 
+/** Stata makes one folder at a time: each folder on the way to a file, if it is not there. */
+const mkdirsStata = (file) => {
+  const parts = file.split("/").slice(0, -1);
+  return parts.map((_, i) => `capture mkdir "${parts.slice(0, i + 1).join("/")}"`);
+};
+
 function stata(plan, info) {
   const out = [
     `* ${plan.study.name}`,
@@ -457,13 +463,13 @@ function stata(plan, info) {
         const vce = s.cluster?.length ? ` vce(cluster ${s.cluster.map(num).join(" ")})` : "";
         out.push(`reghdfe ${s.y} ${s.x.join(" ")}, ${absorb}${vce}`, `assert e(N) == ${i.n}`);
         if (i.clusters !== null) out.push(`assert e(N_clust) == ${i.clusters}`);
-        out.push(`eststo ${s.id}`, `esttab ${s.id} using "${s.table}", replace booktabs b(%9.4f) se(%9.4f) star(* 0.10 ** 0.05 *** 0.01)`);
+        out.push(...mkdirsStata(s.table), `eststo ${s.id}`, `esttab ${s.id} using "${s.table}", replace booktabs b(%9.4f) se(%9.4f) star(* 0.10 ** 0.05 *** 0.01)`);
         if (groups.length) out.push(`drop ${groups.map((c) => `_g_${c}`).join(" ")}`);
         out.push(`estimates clear`);
         break;
       }
     }
-    if (s.save) out.push(`save "${s.save}", replace`);
+    if (s.save) out.push(...mkdirsStata(s.save), `save "${s.save}", replace`);
     if (keep.has(s.id)) out.push(`tempfile ${s.id}`, `save \`${s.id}'`);
     if (s.kind !== "regress") current = s.id;
   }
@@ -475,6 +481,7 @@ function python(plan, info) {
     `# ${plan.study.name}`,
     `# Compiled by frds from the study's plan; change the plan and compile again rather than this file.`,
     `# Run from the project's folder. Needs pandas and pyfixest.`,
+    `import os`,
     `import numpy as np`,
     `import pandas as pd`,
     `import pyfixest as pf`,
@@ -515,13 +522,14 @@ function python(plan, info) {
         const fe = s.fe?.length ? ` | ${s.fe.join(" + ")}` : "";
         const vcov = s.cluster?.length ? `{"CRV1": "${s.cluster.join("+")}"}` : `"iid"`;
         out.push(`fit_${s.id} = pf.feols("${s.y} ~ ${s.x.join(" + ")}${fe}", data=d["${s.from}"], vcov=${vcov})`, `assert fit_${s.id}._N == ${i.n}`);
-        out.push(`pf.etable([fit_${s.id}], type="tex", file_name="${s.table}")`);
+        out.push(`os.makedirs(os.path.dirname("${s.table}") or ".", exist_ok=True)`, `pf.etable([fit_${s.id}], type="tex", file_name="${s.table}")`);
         break;
       }
     }
     if (s.kind !== "regress") out.push(`d["${s.id}"] = df`);
     if (s.save) {
       const e = extname(s.save).toLowerCase();
+      out.push(`os.makedirs(os.path.dirname("${s.save}") or ".", exist_ok=True)`);
       out.push(e === ".dta" ? `df.to_stata("${s.save}", write_index=False)` : e === ".parquet" ? `df.to_parquet("${s.save}", index=False)` : `df.to_csv("${s.save}", index=False)`);
     }
   }
