@@ -10,9 +10,25 @@ The spike (this folder, throwaway) tried phase 1 of the design in `docs/superpow
    - A wrong merge relation (`1:1` for firm-years onto firms): "The data are m:1: is expect = "m:1" what you mean?"
    - A constant regressor (`sic` with firm fixed effects): "sic does not vary within gvkey: the gvkey fixed effects absorb it".
    - A missing column: "no column roe in panel (construct it first, or check its name)".
-3. **The compiled Python matches a hand-written pyfixest reference** (`spike/study/reference.py`, written without the engine): the rows used, every coefficient and every standard error are identical to the last digit. Every assertion in the compiled script held, the number of rows used among them, which the check works out itself (missing values and singletons left out, as reghdfe and pyfixest do).
-4. **The compiled Stata script** was handed over to be run, since Stata is not on this machine. Not run yet.
+3. **The compiled Python matches a hand-written pyfixest reference** (`spike/study/reference.py`, written without the engine): the rows used, every coefficient and every standard error are identical to the last digit, on the script as last compiled. Every assertion in it held, the number of rows used among them, which the check works out itself (missing values and singletons left out, as reghdfe and pyfixest do).
+4. **The compiled Stata script is handed over, never run**: Stata is not on this machine. Its lines for the merge's matches and for each regressor's standard error were written without being run anywhere.
 5. This file.
+
+## Checks as assertions: a gap, closed
+
+The goal asks that each check also be an assertion in the code. A review found three that were not, as first written:
+
+- **The rows a merge matches.** The code asserted the rows after the merge, which for `keep = "left"` under `m:1` equal the left side's whatever matched. Now the rows found on both sides are counted in the check (as Stata's `_merge == 3` and pandas' `indicator` count them) and asserted.
+- **A regressor the fixed effects absorb.** Nothing was asserted. reghdfe and pyfixest both leave such a regressor out and go on (pyfixest without a word: it is simply not among the coefficients). Now Stata asserts each regressor's standard error is positive and not missing, and Python that each regressor is among the coefficients.
+- **The clusters.** Stata asserted them; Python did not. Now both do.
+
+`spike/study/tamper.py` runs the compiled Python, compiled for the data as it was, on three copies each changed in one thing. All three stop at an assertion:
+
+- a row of the annual file dropped: at the load's row count;
+- a firm repeated in the company file: at the merge's row count (pandas' `validate` would have stopped it next);
+- a firm's code in the company file changed so it matches nothing, with every file's row count unchanged: at the count of matched rows, the assertion added above, and no other.
+
+Lesson for the real thing: an assertion has to be tested by running the code on data it should refuse, not only by its holding on the data it was written from.
 
 ## What the agents got wrong, or went around
 
@@ -39,7 +55,7 @@ The spike (this folder, throwaway) tried phase 1 of the design in `docs/superpow
 
 ## Does one script per plan read well?
 
-Yes, at this size. Each step is a section headed by its id, kind and mark, and each assertion sits under the step it checks. The Stata script reads like one a researcher would write (`keep if`, `bysort … keep if _n == _N`, `isid`, `xtset` and `L.at`, `merge m:1 … keep(master match)`, `reghdfe`, `esttab`). The Python script is longer: the Measures engine's helper for lags (`prev`) is written into every `construct` step that lags. It should be written once at the top. With a dozen steps and a few tables the single script should still read well; splitting it is not needed yet.
+My reading, which needs yours: the point is whether a researcher can review it. I think yes, at this size. Each step is a section headed by its id, kind and mark, and each assertion sits under the step it checks. The Stata script reads like one a researcher would write (`keep if`, `bysort … keep if _n == _N`, `isid`, `xtset` and `L.at`, `merge m:1 … keep(master match)`, `reghdfe`, `esttab`). The Python script is longer: the Measures engine's helper for lags (`prev`) is written into every `construct` step that lags. It should be written once at the top. With a dozen steps and a few tables the single script should still read well; splitting it is not needed yet.
 
 ## Not tried
 

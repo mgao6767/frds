@@ -301,11 +301,13 @@ const CHECKS = {
     const how = { left: "left join", matched: "join", all: "full join" }[step.keep];
     await db.exec(`create or replace view ${view(step.id)} as select * from ${view(step.left)} ${how} ${view(step.right)} using (${step.on.map(q).join(", ")})`);
     const matched = Number(await db.one(`select count(*) from ${view(step.left)} l where exists (select 1 from ${view(step.right)} r where ${step.on.map((k) => `l.${q(k)} = r.${q(k)}`).join(" and ")})`));
+    // The rows of the result found on both sides, as Stata's _merge == 3 and pandas' indicator count them: asserted in the code.
+    const pairs = Number(await db.one(`select count(*) from ${view(step.left)} join ${view(step.right)} using (${step.on.map(q).join(", ")})`));
     const { types, rows } = await described(db, step.id);
     r.facts.push(`${fmt(L.rows)} rows of ${step.left}, ${fmt(matched)} of them matched in ${step.right}; ${fmt(rows)} rows after`);
     if (!matched) r.problems.push(`no row of ${step.left} matched ${step.right} on ${keys}`);
     else if (matched < L.rows * 0.5) r.warnings.push(`only ${Math.round((100 * matched) / L.rows)}% of ${step.left}'s rows matched`);
-    return { types, rows, roles: L.roles };
+    return { types, rows, roles: L.roles, pairs };
   },
 
   async regress(step, { db, info, r }) {
@@ -407,7 +409,7 @@ function stata(plan, info) {
   const out = [
     `* ${plan.study.name}`,
     `* Compiled by frds from the study's plan; change the plan and compile again rather than this file.`,
-    `* Run from the project's folder. Needs reghdfe and estout (ssc install reghdfe, ssc install estout).`,
+    `* Run from the project's folder. Needs reghdfe, ftools and estout (ssc install ftools, ssc install reghdfe, ssc install estout).`,
     `version 16`,
     `clear all`,
     `set more off`,
@@ -450,7 +452,7 @@ function stata(plan, info) {
       case "merge": {
         out.push(...use(s.left));
         const keepOpt = { left: "master match", matched: "match", all: "master using match" }[s.keep];
-        out.push(`merge ${s.expect} ${s.on.join(" ")} using \`${s.right}', keep(${keepOpt}) nogenerate`, `assert _N == ${i.rows}`);
+        out.push(`merge ${s.expect} ${s.on.join(" ")} using \`${s.right}', keep(${keepOpt})`, `assert _N == ${i.rows}`, `quietly count if _merge == 3`, `assert r(N) == ${i.pairs}`, `drop _merge`);
         break;
       }
       case "regress": {
@@ -461,7 +463,7 @@ function stata(plan, info) {
         for (const c of groups) out.push(`egen long _g_${c} = group(${c})`);
         const absorb = s.fe?.length ? `absorb(${s.fe.map(num).join(" ")})` : "noabsorb";
         const vce = s.cluster?.length ? ` vce(cluster ${s.cluster.map(num).join(" ")})` : "";
-        out.push(`reghdfe ${s.y} ${s.x.join(" ")}, ${absorb}${vce}`, `assert e(N) == ${i.n}`);
+        out.push(`reghdfe ${s.y} ${s.x.join(" ")}, ${absorb}${vce}`, `assert e(N) == ${i.n}`, ...s.x.map((v) => `assert _se[${v}] > 0 & _se[${v}] < .`));
         if (i.clusters !== null) out.push(`assert e(N_clust) == ${i.clusters}`);
         out.push(...mkdirsStata(s.table), `eststo ${s.id}`, `esttab ${s.id} using "${s.table}", replace booktabs b(%9.4f) se(%9.4f) star(* 0.10 ** 0.05 *** 0.01)`);
         if (groups.length) out.push(`drop ${groups.map((c) => `_g_${c}`).join(" ")}`);
@@ -515,13 +517,19 @@ function python(plan, info) {
       }
       case "merge": {
         const how = { left: "left", matched: "inner", all: "outer" }[s.keep];
-        out.push(`df = d["${s.left}"].merge(d["${s.right}"], on=[${s.on.map((k) => `"${k}"`).join(", ")}], how="${how}", validate="${s.expect}")`, `assert len(df) == ${i.rows}`);
+        out.push(`df = d["${s.left}"].merge(d["${s.right}"], on=[${s.on.map((k) => `"${k}"`).join(", ")}], how="${how}", validate="${s.expect}", indicator=True)`, `assert len(df) == ${i.rows}`, `assert (df["_merge"] == "both").sum() == ${i.pairs}`, `df = df.drop(columns="_merge")`);
         break;
       }
       case "regress": {
         const fe = s.fe?.length ? ` | ${s.fe.join(" + ")}` : "";
         const vcov = s.cluster?.length ? `{"CRV1": "${s.cluster.join("+")}"}` : `"iid"`;
-        out.push(`fit_${s.id} = pf.feols("${s.y} ~ ${s.x.join(" + ")}${fe}", data=d["${s.from}"], vcov=${vcov})`, `assert fit_${s.id}._N == ${i.n}`);
+        out.push(
+          `fit_${s.id} = pf.feols("${s.y} ~ ${s.x.join(" + ")}${fe}", data=d["${s.from}"], vcov=${vcov})`,
+          `assert fit_${s.id}._N == ${i.n}`,
+          `# pyfixest leaves out a regressor the fixed effects absorb: each must have been estimated.`,
+          `assert set([${s.x.map((v) => `"${v}"`).join(", ")}]) <= set(fit_${s.id}.coef().index)`,
+          ...(i.clusters !== null && s.cluster.length === 1 ? [`assert fit_${s.id}._G[0] == ${i.clusters}`] : []),
+        );
         out.push(`os.makedirs(os.path.dirname("${s.table}") or ".", exist_ok=True)`, `pf.etable([fit_${s.id}], type="tex", file_name="${s.table}")`);
         break;
       }
