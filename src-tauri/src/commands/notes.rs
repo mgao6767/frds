@@ -28,7 +28,15 @@ pub(crate) fn folder_roles(state: AppState<'_>) -> Result<std::collections::Hash
 /// Give one of the open project's folders a role, or take it away (`role` null).
 #[tauri::command]
 pub(crate) fn set_folder_role(app: tauri::AppHandle, state: AppState<'_>, path: String, role: Option<String>) -> Result<()> {
-    state.library.set_folder_role(state.current()?, &path, role.as_deref())?;
+    let project = state.current()?;
+    // The folder as the index names its files (a Windows short name such as ADRIAN~1 spelt out),
+    // or roles would not match them; a folder no longer there keeps the spelling it was given.
+    let folder = crate::library::canonical_folder(std::path::Path::new(&path)).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| path.clone());
+    if folder != path {
+        // A role kept under another spelling of the same folder goes.
+        state.library.set_folder_role(project, &path, None)?;
+    }
+    state.library.set_folder_role(project, &folder, role.as_deref())?;
     let _ = app.emit("folder-roles", ());
     crate::commands::literature::kick(&app);
     Ok(())

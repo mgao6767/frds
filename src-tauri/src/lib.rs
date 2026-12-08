@@ -266,6 +266,11 @@ pub fn run() {
         .register_uri_scheme_protocol("frds-plugin", |ctx, request| serve_plugin(ctx.app_handle(), &request))
         .setup(move |app| {
             if let Err(e) = start(app, engine) {
+                // The window is already open, and with nothing behind it would show a developer's
+                // error: only the message is left.
+                for w in app.webview_windows().values() {
+                    let _ = w.hide();
+                }
                 cannot_start(&e.to_string());
             }
             Ok(())

@@ -260,10 +260,9 @@ def main(exe, scratch):
             c("Measures finds the datasets that come from a known database", len(call("pro_measures_datasets") or []) > 0)
             # Data check reads a dataset whole; its result comes as events, so the check is that it starts.
             c("Data check reads a dataset whole", call("pro_check", {"path": p("data/clean/panel.parquet"), "request": {}, "whole": True}) is not None)
-            # The folder as frds names it: the path of its file in the index, which spells out a short Windows name.
-            listed = call("list_dir", {"path": root}) or []
-            folder = next((e["path"] for e in listed if isinstance(e, dict) and e.get("name") == "paper"), os.path.join(root, "paper"))
-            call("set_folder_role", {"path": folder, "role": "literature"})
+            # The folder as given: under a short Windows name (ADRIAN~1) where the scratch folder has one,
+            # which frds spells out as the index does.
+            call("set_folder_role", {"path": p("paper"), "role": "literature"})
             papers = []
             for _ in range(120):
                 got = call("pro_literature_papers") or {}
@@ -271,8 +270,7 @@ def main(exe, scratch):
                 if papers:
                     break
                 time.sleep(0.5)
-            # Whether it lists the paper here is Literature's own test's to say (literature_test.py); here it is asked, and answers.
-            c(f"Literature takes a folder marked as literature and answers ({len(papers)} papers listed)", isinstance(got, dict) and len(got.get("folders", [])) == 1)
+            c(f"Literature reads the paper in a folder marked as literature ({len(papers)} listed)", len(papers) == 1 and papers[0]["path"].endswith("reference.pdf"))
 
         # SQL typed into Query or a filter cannot write, whatever it says, and nothing appears in the project.
         evil = p("out/written_by_sql")
