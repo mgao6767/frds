@@ -100,8 +100,18 @@ const stat = (text) => {
   return `${STAT_WORDS[m[1]] ?? m[1]} ${say(m[2])}`;
 };
 
+/** The plan's own wording of a step's formulas and condition, where it uses definitions by name. */
+function pick(original, expanded) {
+  const out = {};
+  if (original.keep !== undefined && expanded.keep !== undefined) out.keep = original.keep;
+  if (original.define && expanded.define && Object.keys(original.define).join() === Object.keys(expanded.define).join()) out.define = original.define;
+  if (original.add && expanded.add) out.add = original.add;
+  return out;
+}
+
 /** What a step does, in a sentence or a few lines. */
-export function what(step, models) {
+export function what(expanded, models, provenance) {
+  const step = provenance?.written && provenance.written.kind === expanded.kind ? { ...expanded, ...pick(provenance.written, expanded) } : expanded;
   switch (step.kind) {
     case "load":
       return [`Read ${step.file}.${step.roles?.entity ? ` One row per ${[step.roles.entity, step.roles.time].filter(Boolean).join(" × ")}.` : ""}`];
@@ -192,7 +202,7 @@ function asserts(step, info) {
  * Asserts (what the assertions under it hold the run to). A field with
  * nothing to say is left out.
  */
-export function header(c, n, step, mark, inputs, info, infoOf, models) {
+export function header(c, n, step, mark, inputs, info, infoOf, models, provenance) {
   const rule = (ch) => `${c}${ch.repeat(WIDTH - c.length)}`;
   const title = `${c} Step ${n}  ${step.kind}  ${step.id}`;
   const out = [rule("="), `${title}${" ".repeat(Math.max(2, WIDTH - title.length - mark.length - 2))}[${mark}]`, rule("-")];
@@ -216,7 +226,11 @@ export function header(c, n, step, mark, inputs, info, infoOf, models) {
   };
   field("Purpose", [step.why ?? step.note ?? "(not given)"]);
   if (step.reference) field("Reference", [step.reference]);
-  field("Operation", what(step, models));
+  // A step from a template says which, and with what.
+  if (provenance?.template) field("From", [`template ${provenance.template} (${Object.entries(provenance.with ?? {}).map(([k, v]) => `${k} = ${v}`).join(", ")})`]);
+  // The definitions it uses: the script shows them expanded; here they are by name, as the plan writes them.
+  field("Operation", what(step, models, provenance));
+  if (provenance?.uses?.length) field("Uses", provenance.uses.map((d) => `${d.name} = ${d.text}${d.kind === "constant" && /^ym\(/.test(d.text) ? ` (${say(d.text)})` : ""}`));
   const isTable = step.kind === "regress" || step.kind === "summarize";
   const ins = inputs.map((id) => [id, infoOf(id)?.rows]);
   const outs = [isTable ? [step.table] : [step.id, info?.rows, step.save ? `, saved to ${step.save}` : ""]];
@@ -227,6 +241,36 @@ export function header(c, n, step, mark, inputs, info, infoOf, models) {
   const a = asserts(step, info);
   if (a) field("Asserts", [a]);
   out.push(rule("="));
+  return out;
+}
+
+/**
+ * The plan's definitions, once, after the contents: each constant and
+ * expression with its value and why, and each template with its
+ * parameters, steps and why. Steps' Uses and From lines point here.
+ */
+export function definitions(c, defs, templates) {
+  if (!defs?.length && !templates?.length) return [];
+  const out = [`${c}`, `${c} Definitions`, `${c}`];
+  const w = Math.max(...(defs ?? []).map((d) => d.name.length), 0);
+  const push = (head, text) => {
+    const pad = `${c}   ${" ".repeat(head.length)}`;
+    wrap(text, WIDTH - pad.length).forEach((t, k) => out.push(k === 0 ? `${c}   ${head}${t}` : `${pad}${t}`));
+  };
+  for (const kind of ["constant", "expression"]) {
+    const ds = (defs ?? []).filter((d) => d.kind === kind);
+    if (!ds.length) continue;
+    out.push(`${c}   ${kind === "constant" ? "Constants" : "Expressions"}:`);
+    for (const d of ds) {
+      const value = `${d.text}${kind === "constant" && /^ym\(/.test(d.text) ? ` (${say(d.text)})` : ""}`;
+      push(`  ${d.name.padEnd(w)}  `, `${value}. ${d.why}`);
+    }
+  }
+  for (const t of templates ?? []) {
+    out.push(`${c}   Template ${t.id}(${Object.entries(t.params ?? {}).map(([p, type]) => `${p}: ${type}`).join(", ")}):`);
+    push("  ", t.why);
+    for (const s of t.steps) push("    ", `${s.kind} ${Object.entries(s.define ?? s.add ?? s.compute ?? {}).map(([k, v]) => `${k} = ${v}`).join("; ")}`);
+  }
   return out;
 }
 

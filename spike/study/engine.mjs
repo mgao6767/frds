@@ -13,7 +13,8 @@ import { columns, parse as parseFormula } from "../../pro/plugins/measures/src/f
 import { write as writeMeasure } from "../../pro/plugins/measures/src/emit.ts";
 import { condColumns, condProblems, condPython, condSql, condStata, parseCond } from "./cond.mjs";
 import { EXTRA } from "./steps2.mjs";
-import { contents, header } from "./explain.mjs";
+import { contents, definitions, header } from "./explain.mjs";
+import { expandPlan } from "./defs.mjs";
 
 export const KINDS = ["load", "select", "restrict", "construct", "aggregate", "annotate", "winsorise", "merge", "regress", "summarize"];
 /** Steps that make a table, not data: no step reads them. */
@@ -181,6 +182,15 @@ const tomlValue = (v) => {
 export function planText(plan) {
   const out = ["[study]"];
   for (const [k, v] of Object.entries(plan.study)) out.push(`${k} = ${tomlValue(v)}`);
+  for (const [section, defs] of [["constants", plan.constants], ["expressions", plan.expressions]]) {
+    if (!defs || !Object.keys(defs).length) continue;
+    out.push("", `[${section}]`);
+    for (const [k, v] of Object.entries(defs)) out.push(`${k} = ${tomlValue(v)}`);
+  }
+  for (const t of plan.templates ?? []) {
+    out.push("", "[[template]]");
+    for (const [k, v] of Object.entries(t)) out.push(`${k} = ${tomlValue(v)}`);
+  }
   for (const s of plan.steps) {
     out.push("", "[[step]]");
     for (const [k, v] of Object.entries(s)) out.push(`${k} = ${tomlValue(v)}`);
@@ -190,12 +200,14 @@ export function planText(plan) {
 
 export function readPlan(text) {
   const t = parseToml(text);
-  const plan = { study: t.study ?? {}, steps: t.step ?? [] };
+  const plan = { study: t.study ?? {}, steps: t.step ?? [], constants: t.constants, expressions: t.expressions, templates: t.template };
   const problems = [];
   if (!plan.study.name) problems.push("[study] needs a name");
   if (!["stata", "python"].includes(plan.study.language)) problems.push("[study] language is stata or python");
   if (typeof plan.study.script !== "string") problems.push("[study] script is the path the compiled script is to be written to, without its extension");
-  plan.steps.forEach((s, i) => problems.push(...shapeProblems(s, plan.steps.slice(0, i)).map((m) => `step ${s.id ?? i + 1}: ${m}`)));
+  const ex = expandPlan(plan);
+  problems.push(...ex.problems);
+  ex.steps.forEach((s, i) => problems.push(...shapeProblems(s, ex.steps.slice(0, i)).map((m) => `step ${s.id ?? i + 1}: ${m}`)));
   return { plan, problems };
 }
 
@@ -213,10 +225,13 @@ export async function checkPlan(plan, db, project) {
   await db.reset();
   const results = [];
   const info = new Map();
-  for (const [i, step] of plan.steps.entries()) {
+  const ex = expandPlan(plan);
+  if (ex.problems.length || ex.warnings.length) results.push({ id: "(definitions)", kind: "definitions", state: ex.problems.length ? "failed" : "ok", facts: [], problems: ex.problems, warnings: ex.warnings });
+  if (ex.problems.length) return { results, info, expanded: ex };
+  for (const [i, step] of ex.steps.entries()) {
     const r = { id: step.id, kind: step.kind, state: "ok", facts: [], problems: [], warnings: [] };
     results.push(r);
-    const shape = shapeProblems(step, plan.steps.slice(0, i));
+    const shape = shapeProblems(step, ex.steps.slice(0, i));
     if (shape.length) {
       r.state = "failed";
       r.problems.push(...shape);
@@ -240,7 +255,7 @@ export async function checkPlan(plan, db, project) {
       r.problems.push(e.message);
     }
   }
-  return { results, info };
+  return { results, info, expanded: ex };
 }
 
 /**
@@ -547,10 +562,11 @@ export function mark(step) {
 
 /** The script for a plan in a language: { path, text }, or { problems } when a step did not pass its check. */
 export async function compilePlan(plan, db, project, language = plan.study.language) {
-  const { results, info } = await checkPlan(plan, db, project);
+  const { results, info, expanded } = await checkPlan(plan, db, project);
   const failing = results.filter((r) => r.state !== "ok");
   if (failing.length) return { problems: failing.map((r) => `${r.id}: ${r.problems.join("; ")}`), results };
-  const text = language === "stata" ? stata(plan, info) : python(plan, info);
+  const flat = { ...plan, steps: expanded.steps, provenance: expanded.provenance, definitions: expanded.definitions, templateList: expanded.templates };
+  const text = language === "stata" ? stata(flat, info) : python(flat, info);
   return { path: `${plan.study.script}.${language === "stata" ? "do" : "py"}`, text, results };
 }
 
@@ -577,6 +593,7 @@ function stata(plan, info) {
     `* Run from the project's folder. Needs reghdfe, ftools and estout (ssc install ftools, ssc install reghdfe, ssc install estout).`,
     `*`,
     ...contents("*", plan, info),
+    ...definitions("*", plan.definitions, plan.templateList),
     `version 16`,
     `clear all`,
     `set more off`,
@@ -593,7 +610,8 @@ function stata(plan, info) {
   const use = (id) => (current === id ? [] : [`use \`${id}', clear`]);
   for (const s of plan.steps) {
     const i = info.get(s.id);
-    out.push("", ...header("*", plan.steps.indexOf(s) + 1, s, mark(s), inputsOf(s), i, (id) => info.get(id), s.kind === "regress" ? modelsOf(s) : []));
+    const pv = plan.provenance?.get(s.id);
+    out.push("", ...header("*", plan.steps.indexOf(s) + 1, s, mark(pv?.original ?? s), inputsOf(s), i, (id) => info.get(id), s.kind === "regress" ? modelsOf(s) : [], pv));
     if (extra(s)) out.push(...extra(s).stata(s, i, use, info));
     else switch (s.kind) {
       case "load":
@@ -715,6 +733,7 @@ function python(plan, info) {
     `# Run from the project's folder. Needs pandas and pyfixest.`,
     `#`,
     ...contents("#", plan, info),
+    ...definitions("#", plan.definitions, plan.templateList),
     `import os`,
     `import numpy as np`,
     `import pandas as pd`,
@@ -809,7 +828,8 @@ function python(plan, info) {
     );
   for (const s of plan.steps) {
     const i = info.get(s.id);
-    out.push("", ...header("#", plan.steps.indexOf(s) + 1, s, mark(s), inputsOf(s), i, (id) => info.get(id), s.kind === "regress" ? modelsOf(s) : []));
+    const pv = plan.provenance?.get(s.id);
+    out.push("", ...header("#", plan.steps.indexOf(s) + 1, s, mark(pv?.original ?? s), inputsOf(s), i, (id) => info.get(id), s.kind === "regress" ? modelsOf(s) : [], pv));
     if (extra(s)) out.push(...extra(s).python(s, i, info));
     else switch (s.kind) {
       case "load": {
