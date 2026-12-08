@@ -2,21 +2,21 @@
 // for people and for programs alike (the grammar is at `header` below):
 //
 //   *===============================================================================
-//   * @step 4 @op restrict @id decade @mark 85a8760e
+//   * Step 4  restrict  decade                                          [85a8760e]
 //   *-------------------------------------------------------------------------------
-//   * @purpose    The sample period, and firms with assets.
-//   * @operation  Keep the rows where the year of datadate is between 2010 and
+//   * Purpose:    The sample period, and firms with assets.
+//   * Operation:  Keep the rows where the year of datadate is between 2010 and
 //   *             2019 and at > 0.
-//   * @input      funda rows=309786
-//   * @output     decade rows=151020
-//   * @unit       gvkey fyear
-//   * @asserts    rows
+//   * Input:      funda   309,786 rows
+//   * Output:     decade  151,020 rows
+//   * Unit:       gvkey × fyear
+//   * Asserts:    rows
 //   *===============================================================================
 //
-// `purpose` and `reference` are the plan's; `operation` is written by frds
-// from the step; input and output carry the rows the check found; `unit` is
-// printed only where the check found one row per those columns. The plan
-// file is the specification: the docstring does not repeat its parameters.
+// Purpose and Reference are the plan's; Operation is written by frds from
+// the step; Input and Output carry the rows the check found; Unit is printed
+// only where the check found one row per those columns. The plan file is the
+// specification: the docstring does not repeat its parameters.
 
 import { parseExpr } from "./expr.mjs";
 
@@ -178,41 +178,54 @@ function asserts(step, info) {
 }
 
 /**
- * A step's docstring in a script: tagged lines, one field a line, that a
- * person reads as labelled fields and a program parses with one pattern:
+ * A step's docstring in a script, for people and programs alike: labelled
+ * fields in fixed columns, from a fixed vocabulary, so one pattern parses it.
  *
- *   <c> @step <n> @op <kind> @id <id> @mark <8 hex digits>
- *   <c> @<tag> <value>              (a field)
- *   <c> <13 spaces><text>           (its value, continued)
+ *   <c> Step <n>  <kind>  <id> ... [<mark>]        the step
+ *   <c> <Label>: <value>                           a field, value from column 14
+ *   <c>             <text>                         the value continued
  *
- * Tags, in order: purpose (the plan's why), reference (optional), operation
- * (written by frds from the step), input (one a line: <id> rows=<n>), output
- * (<id> rows=<n>, or the table's path), unit (the columns one row is
- * identified by, only where the check found it so), asserts (what the
- * assertions under it hold the run to). A field with nothing to say is left out.
+ * Labels, in order: Purpose (the plan's why), Reference (optional),
+ * Operation (written by frds from the step), Input and Output (one data set
+ * a line: its id, then its rows, or a table's path), Unit (the columns one
+ * row is identified by, joined by " × ", only where the check found it so),
+ * Asserts (what the assertions under it hold the run to). A field with
+ * nothing to say is left out.
  */
 export function header(c, n, step, mark, inputs, info, infoOf, models) {
   const rule = (ch) => `${c}${ch.repeat(WIDTH - c.length)}`;
-  const out = [rule("="), `${c} @step ${n} @op ${step.kind} @id ${step.id} @mark ${mark}`, rule("-")];
-  const field = (tag, lines) => {
-    const first = `${c} @${tag}`.padEnd(c.length + 13);
-    // Continued lines start where the value does.
-    const next = c + " ".repeat(first.length - c.length);
+  const title = `${c} Step ${n}  ${step.kind}  ${step.id}`;
+  const out = [rule("="), `${title}${" ".repeat(Math.max(2, WIDTH - title.length - mark.length - 2))}[${mark}]`, rule("-")];
+  const first = (label) => `${c} ${`${label}:`.padEnd(11)} `;
+  const next = c + " ".repeat(first("x").length - c.length);
+  const field = (label, lines) => {
     lines.forEach((line, k) => {
       const item = line.startsWith("  ");
-      const head = k === 0 ? first : next;
-      wrap(line.trim(), WIDTH - next.length - (item ? 6 : 0)).forEach((w, j) => out.push(`${j === 0 ? head : next}${item ? (j === 0 ? "  " : "      ") : ""}${w}`));
+      const head = k === 0 ? first(label) : next;
+      // A line that fits keeps its spacing (columns line up); a longer one is wrapped at its words.
+      const room = WIDTH - next.length - (item ? 2 : 0);
+      const parts = line.trim().length <= room ? [line.trim()] : wrap(line.trim(), WIDTH - next.length - (item ? 6 : 0));
+      parts.forEach((w, j) => out.push(`${j === 0 ? head : next}${item ? (j === 0 ? "  " : "      ") : ""}${w}`));
     });
   };
-  field("purpose", [step.why ?? step.note ?? "(not given)"]);
-  if (step.reference) field("reference", [step.reference]);
-  field("operation", what(step, models));
-  if (inputs.length) field("input", inputs.map((id) => `${id}${infoOf(id)?.rows !== undefined ? ` rows=${infoOf(id).rows}` : ""}`));
+  // Data sets in two columns: the id, and its rows to the right.
+  const data = (items) => {
+    const w = Math.max(...items.map(([id]) => id.length));
+    const r = Math.max(...items.map(([, rows]) => (rows === undefined ? 0 : fmt(rows).length)));
+    return items.map(([id, rows, extra]) => `${id.padEnd(w)}${rows === undefined ? "" : `  ${fmt(rows).padStart(r)} rows`}${extra ?? ""}`);
+  };
+  field("Purpose", [step.why ?? step.note ?? "(not given)"]);
+  if (step.reference) field("Reference", [step.reference]);
+  field("Operation", what(step, models));
   const isTable = step.kind === "regress" || step.kind === "summarize";
-  field("output", [isTable ? step.table : `${step.id}${info?.rows !== undefined ? ` rows=${info.rows}` : ""}${step.save ? ` saved=${step.save}` : ""}`]);
-  if (info?.unit) field("unit", [info.unit.length ? info.unit.join(" ") : "(one row)"]);
+  const ins = inputs.map((id) => [id, infoOf(id)?.rows]);
+  const outs = [isTable ? [step.table] : [step.id, info?.rows, step.save ? `, saved to ${step.save}` : ""]];
+  const both = data([...ins, ...outs]);
+  if (ins.length) field("Input", both.slice(0, ins.length));
+  field("Output", both.slice(ins.length));
+  if (info?.unit) field("Unit", [info.unit.length ? info.unit.join(" × ") : "(one row)"]);
   const a = asserts(step, info);
-  if (a) field("asserts", [a]);
+  if (a) field("Asserts", [a]);
   out.push(rule("="));
   return out;
 }
@@ -226,8 +239,8 @@ export function contents(c, plan, info) {
       String(k + 1),
       s.kind,
       s.id,
-      isTable ? "-" : i?.rows !== undefined ? String(i.rows) : "",
-      isTable ? s.table : i?.unit ? (i.unit.length ? i.unit.join(" ") : "(one row)") : "",
+      isTable ? "-" : i?.rows !== undefined ? fmt(i.rows) : "",
+      isTable ? s.table : i?.unit ? (i.unit.length ? i.unit.join(" × ") : "(one row)") : "",
       s.kind === "merge" ? `${s.left} ${s.right}` : s.from ?? s.file ?? "",
     ];
   });
@@ -235,5 +248,5 @@ export function contents(c, plan, info) {
   // Columns as wide as their widest entry; numbers to the right.
   const width = head.map((h, j) => Math.max(h.length, ...rows.map((r) => r[j].length)));
   const line = (r) => `${c}   ${r.map((v, j) => (j === 0 || j === 3 ? v.padStart(width[j]) : j === r.length - 1 ? v : v.padEnd(width[j]))).join("  ")}`.trimEnd();
-  return [`${c} @contents`, line(head), ...rows.map(line)];
+  return [`${c} Contents`, `${c}`, line(head), ...rows.map(line)];
 }

@@ -46,7 +46,9 @@ export function mark(step: Step): string {
 export function sections(script: string): Map<string, string> {
   const out = new Map<string, string>();
   for (const m of script.matchAll(/^(?:\*|#) --- ([a-z][a-z0-9_]*) \(\w+\) \[([0-9a-f]{8})\] ---$/gm)) out.set(m[1], m[2]);
-  // The docstring: "* @step 4 @op restrict @id decade @mark 85a8760e".
+  // The docstring: "* Step 4  restrict  decade    [85a8760e]".
+  for (const m of script.matchAll(/^(?:\*|#) Step \d+ {2}\w+ {2}([a-z][a-z0-9_]*) +\[([0-9a-f]{8})\]$/gm)) out.set(m[1], m[2]);
+  // Earlier forms: "* @step 4 @op restrict @id decade @mark 85a8760e".
   for (const m of script.matchAll(/^(?:\*|#) @step \d+ @op \w+ @id ([a-z][a-z0-9_]*) @mark ([0-9a-f]{8})$/gm)) out.set(m[1], m[2]);
   // An earlier header: "* 4. RESTRICT  decade    [85a8760e]".
   for (const m of script.matchAll(/^(?:\*|#) \d+\. [A-Z]+ {2}([a-z][a-z0-9_]*) +\[([0-9a-f]{8})\]$/gm)) out.set(m[1], m[2]);

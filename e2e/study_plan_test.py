@@ -87,7 +87,8 @@ def script_for(plan_text):
     plan = tomllib.loads(plan_text)
     lines = ["* Leverage and profitability", "* Compiled by frds from the study's plan."]
     for k, s in enumerate(plan["step"], 1):
-        lines += ["", "*" + "=" * 79, f"* @step {k} @op {s['kind']} @id {s['id']} @mark {mark(s)}", "*" + "-" * 79, "* @operation  (frds's sentence)", "*" + "=" * 79, "* (code)"]
+        title = f"* Step {k}  {s['kind']}  {s['id']}"
+        lines += ["", "*" + "=" * 79, f"{title}{' ' * max(2, 68 - len(title))}[{mark(s)}]", "*" + "-" * 79, "* Operation:  (frds's sentence)", "*" + "=" * 79, "* (code)"]
     return "\n".join(lines) + "\n"
 
 
