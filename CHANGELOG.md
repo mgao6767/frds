@@ -5,6 +5,11 @@ frds follows [semantic versioning](https://semver.org). The version is set in `p
 ## 3.0.1 (in progress)
 
 - frds cannot change a person's files, and this is now held by the code and not only by intent: every write, removal and rename goes through one module that refuses any path outside frds's own folders, a check in CI fails if code elsewhere writes, and an end-to-end test compares a whole project, its Git repository too, byte for byte before and after every feature has read it. Nothing was found being written: this closes the door on mistakes.
+- A damaged or half-copied file can no longer close frds. A Feather file whose footer or compressed buffers named sizes larger than the file (or the computer) made frds ask for that much memory and stop; such a file, and metadata the Arrow library stops on, are now an unreadable file like any other. Every reader of datasets was run over its test files cut short at many points and with bytes overwritten, and every reader of scripts over its samples cut at every character and with letters of other alphabets put in at every place: none stops.
+- The lineage graph no longer fails when a script reads a file on a network share the project does not use, and the SAS reader no longer stops on a letter after a closing quote.
+- A failure in one part of frds no longer stops the rest: the indexer and statistics go on to their next file, and what they shared is not left locked for every later command.
+- If frds cannot start (a library written by a newer version, say), it says why in a message, where it had closed without a word. A damaged index is made again, as a cache is.
+- Measures' long formulas (an index of ten terms) break across lines to fit the page instead of running off its edge. The status bar says 1 script, not 1 scripts.
 
 ## 3.0.0
 

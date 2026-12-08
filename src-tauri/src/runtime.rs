@@ -172,9 +172,9 @@ mod tests {
         let (port, _) = crate::model::tests::fake(vec![(200, "not the runtime".into())]);
         let a = Asset { os: "x".into(), arch: "x".into(), url: format!("http://127.0.0.1:{port}/a.zip"), sha256: sha256_hex(&bytes), size: 100 };
         let seen = std::sync::Mutex::new(0);
-        let e = fetch_asset(&l, &a, |n, _| *seen.lock().unwrap() = n).unwrap_err().to_string();
+        let e = fetch_asset(&l, &a, |n, _| *seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = n).unwrap_err().to_string();
         assert!(e.contains("checksum"), "{e}");
-        assert_eq!(*seen.lock().unwrap(), "not the runtime".len() as u64);
+        assert_eq!(*seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner), "not the runtime".len() as u64);
         let _ = std::fs::remove_dir_all(&l);
     }
 }

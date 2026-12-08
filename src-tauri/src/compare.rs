@@ -176,7 +176,7 @@ pub fn pair(a: &Path, b: &Path, sides: &[SideOpts; 2], o: &Options, older_first:
     let ((dl, le), (dr, re)) = (read_bytes(&l.path, &l.bytes, fam, o)?, read_bytes(&r.path, &r.bytes, fam, o)?);
     let compared = compare(&dl, &dr, fam, o);
     let v = view(&compared, CONTEXT);
-    let mut k = cache.lock().unwrap();
+    let mut k = cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     k.next += 1;
     let id = k.next;
     k.list.push_back((id, Arc::new(compared)));
@@ -201,7 +201,7 @@ pub fn pair(a: &Path, b: &Path, sides: &[SideOpts; 2], o: &Options, older_first:
 
 /// Rows `[from, to)` of a comparison kept, to open a fold; None once it is no longer kept.
 pub fn rows(cache: &Cache, id: u64, from: usize, to: usize) -> Option<View> {
-    let c = cache.lock().unwrap().list.iter().find(|(i, _)| *i == id).map(|(_, c)| c.clone())?;
+    let c = cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).list.iter().find(|(i, _)| *i == id).map(|(_, c)| c.clone())?;
     Some(view_range(&c, from, to))
 }
 

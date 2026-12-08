@@ -40,7 +40,7 @@ impl Index {
         let lc = name.to_lowercase();
         let ids = scope.ids();
         let (has, touches) = {
-            let db = self.db.lock().unwrap();
+            let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
 
             // The datasets with the column, and every spelling of its name.
             let mut has: HashSet<String> = HashSet::new();
@@ -165,7 +165,7 @@ impl Index {
     /// Distinct names of dataset columns, and of columns scripts set, that
     /// start with `prefix` (ignoring case), shortest first.
     pub fn column_names(&self, scope: &Scope, prefix: &str, limit: usize) -> Result<Vec<String>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let ids = scope.ids();
         let pattern = format!("{}*", prefix.to_lowercase().replace(['*', '?', '['], ""));
         let mut stmt = db.prepare(&format!(

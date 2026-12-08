@@ -19,6 +19,8 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "~2.11", features = ["tray-icon"] }
 tauri-plugin-dialog = "~2.7"
+# A message when frds cannot start, before there is a window (the dialog plugin already uses it).
+rfd = { version = "0.16", default-features = false, features = ["common-controls-v6"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 duckdb = { version = "~1.10506", features = ["bundled", "parquet", "json", "appender-arrow"] }

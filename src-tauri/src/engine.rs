@@ -155,7 +155,7 @@ impl Large {
 
 impl Drop for Large {
     fn drop(&mut self) {
-        if let Some((conn, name, file)) = self.attached.lock().unwrap().take() {
+        if let Some((conn, name, file)) = self.attached.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
             let _ = conn.execute_batch(&format!("DETACH {name}"));
             remove_db_file(&file);
         }
@@ -273,7 +273,7 @@ impl Work<'_> {
 
 impl Drop for Work<'_> {
     fn drop(&mut self) {
-        let mut busy = self.engine.busy.lock().unwrap();
+        let mut busy = self.engine.busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(v) = busy.get_mut(&self.path) {
             v.retain(|(_, h, _)| !Arc::ptr_eq(h, &self.handle));
             if v.is_empty() {
@@ -455,7 +455,7 @@ impl Engine {
 
     /// Call `f` when the rows of a large file have been counted.
     pub fn on_counted(&self, f: OnCounted) {
-        *self.on_counted.lock().unwrap() = Some(f);
+        *self.on_counted.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(f);
     }
 
     /// Whether a file is read a page at a time. Excel and R files are
@@ -471,24 +471,24 @@ impl Engine {
         let conn = self.connection()?;
         let handle = conn.interrupt_handle();
         let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        self.busy.lock().unwrap().entry(path.to_path_buf()).or_default().push((task, handle.clone(), stopped.clone()));
+        self.busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(path.to_path_buf()).or_default().push((task, handle.clone(), stopped.clone()));
         Ok(Work { engine: self, path: path.to_path_buf(), handle, stopped, conn })
     }
 
     /// A connection to the shared database for use on the current thread.
     pub(crate) fn connection(&self) -> Result<Connection> {
-        Ok(self.conn.lock().unwrap().try_clone()?)
+        Ok(self.conn.lock().unwrap_or_else(std::sync::PoisonError::into_inner).try_clone()?)
     }
 
     pub(crate) fn fresh_table_name(&self) -> String {
-        let mut id = self.next_id.lock().unwrap();
+        let mut id = self.next_id.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         *id += 1;
         format!("ds_{}", *id)
     }
 
     /// Whether a file is open (in a tab, or for a query that is running).
     pub fn is_open(&self, path: &Path) -> bool {
-        self.opened.lock().unwrap().contains_key(path)
+        self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains_key(path)
     }
 
     /// Statistics of a file's columns for a glance (the margin of a script): those kept from
@@ -526,7 +526,7 @@ impl Engine {
     pub fn open(&self, path: &Path) -> Result<DatasetInfo> {
         let meta = std::fs::metadata(path)?;
         let modified = meta.modified().ok();
-        if let Some(o) = self.opened.lock().unwrap().get(path) {
+        if let Some(o) = self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(path) {
             if o.modified == modified {
                 if let Some(source) = &o.stats {
                     self.stats_jobs.queue(path, source.clone());
@@ -544,7 +544,7 @@ impl Engine {
 
         if self.is_large(format, meta.len()) {
             if let Some((info, large)) = self.open_large(&conn, path, format, meta.len())? {
-                let relation = large.relation.lock().unwrap().clone();
+                let relation = large.relation.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
                 let stats = Some(if relation.is_empty() {
                     crate::stats::Source::Rows
                 } else {
@@ -679,7 +679,7 @@ impl Engine {
             self.stats_jobs.queue(path, source.clone());
         }
         let previous = {
-            let mut opened = self.opened.lock().unwrap();
+            let mut opened = self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if self.close_count(path) != closes_before {
                 drop(opened);
                 forget(conn, o);
@@ -697,7 +697,7 @@ impl Engine {
     /// read pages from it as they are shown.
     /// `None` when the file cannot be read in pieces after all.
     fn open_large(&self, conn: &Connection, path: &Path, format: Format, size: u64) -> Result<Option<(DatasetInfo, Large)>> {
-        let notify = self.on_counted.lock().unwrap().clone();
+        let notify = self.on_counted.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         let key = path.to_path_buf();
         let on_counted: crate::window::OnCounted = Box::new(move |n| {
             if let Some(f) = notify {
@@ -796,8 +796,8 @@ impl Engine {
     /// temporary files, for work that needs every row of a format DuckDB
     /// cannot read itself. Only the first caller loads; others wait.
     fn load_large(&self, path: &Path, l: &Large) -> Result<String> {
-        let _one = l.loading.lock().unwrap();
-        let current = l.relation.lock().unwrap().clone();
+        let _one = l.loading.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let current = l.relation.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         if !current.is_empty() {
             return Ok(current);
         }
@@ -819,9 +819,9 @@ impl Engine {
             remove_db_file(&file);
             return Err(e);
         }
-        *l.attached.lock().unwrap() = Some((self.connection()?, name.clone(), file));
+        *l.attached.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((self.connection()?, name.clone(), file));
         let relation = format!("{name}.t");
-        *l.relation.lock().unwrap() = relation.clone();
+        *l.relation.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = relation.clone();
         Ok(relation)
     }
 
@@ -880,7 +880,7 @@ impl Engine {
         for (name, file) in loads {
             // The name a tab opens it by, so a file open in one is found.
             let file = std::fs::canonicalize(file).map(crate::files::strip_verbatim).unwrap_or_else(|_| file.clone());
-            if !self.opened.lock().unwrap().contains_key(&file) {
+            if !self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains_key(&file) {
                 ours.push(file.clone());
             }
             self.open(&file)?;
@@ -1016,15 +1016,15 @@ impl Engine {
             }
         };
         let info = DatasetInfo { path: key.clone(), format, row_count: row_count as u64, columns, ..DatasetInfo::default() };
-        self.opened.lock().unwrap().insert(PathBuf::from(&key), Opened { info: info.clone(), ..o });
+        self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(PathBuf::from(&key), Opened { info: info.clone(), ..o });
         Ok(info)
     }
 
     fn relation_of(&self, path: &Path) -> Result<(String, DatasetInfo, Option<Arc<Large>>)> {
-        let opened = self.opened.lock().unwrap();
+        let opened = self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let o = opened.get(path).ok_or_else(|| Error::NotOpen(path.display().to_string()))?;
         let relation = match &o.large {
-            Some(l) => l.relation.lock().unwrap().clone(),
+            Some(l) => l.relation.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone(),
             None => o.relation.clone(),
         };
         Ok((relation, o.info(), o.large.clone()))
@@ -1043,7 +1043,7 @@ impl Engine {
         match f(&relation, &info) {
             Err(e) if is_csv_conversion_error(&e) || e.to_string().contains("Conversion Error") => match large.as_ref().and_then(|l| l.exact.as_ref().map(|x| (l, x))) {
                 Some((l, exact)) if *exact != relation => {
-                    *l.relation.lock().unwrap() = exact.clone();
+                    *l.relation.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = exact.clone();
                     f(exact, &info)
                 }
                 _ => Err(e),
@@ -1053,7 +1053,7 @@ impl Engine {
     }
 
     fn close_count(&self, path: &Path) -> u64 {
-        self.closes.lock().unwrap().get(path).copied().unwrap_or(0)
+        self.closes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(path).copied().unwrap_or(0)
     }
 
     /// Rows `offset..offset+limit`, with every value rendered as text.
@@ -1091,7 +1091,7 @@ impl Engine {
     /// The most common values of a column with their counts, missing values
     /// included, most common first.
     pub fn value_counts(&self, path: &Path, column: &str, limit: u64) -> Result<Vec<(Option<String>, u64)>> {
-        let file = self.opened.lock().unwrap().get(path).is_some_and(|o| o.stats.is_some());
+        let file = self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(path).is_some_and(|o| o.stats.is_some());
         if file {
             if let Some(c) = self.stats_jobs.counts(path, column) {
                 return Ok(c);
@@ -1144,7 +1144,7 @@ impl Engine {
         let (file, large) = self
             .opened
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(path)
             .map(|o| (o.stats.is_some(), o.large.is_some()))
             .ok_or_else(|| Error::NotOpen(path.display().to_string()))?;
@@ -1168,7 +1168,7 @@ impl Engine {
 
     #[cfg(test)]
     pub fn busy_with(&self, path: &Path) -> Vec<Task> {
-        self.busy.lock().unwrap().get(path).map(|v| v.iter().map(|(t, _, _)| *t).collect()).unwrap_or_default()
+        self.busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(path).map(|v| v.iter().map(|(t, _, _)| *t).collect()).unwrap_or_default()
     }
 
     /// Columns `names` of rows `offset..offset+limit` of an open file, as
@@ -1428,7 +1428,7 @@ impl Engine {
 
     /// Stop work of one kind running on an open file.
     pub fn stop(&self, path: &Path, task: Task) {
-        if let Some(running) = self.busy.lock().unwrap().get(path) {
+        if let Some(running) = self.busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(path) {
             for (_, h, stopped) in running.iter().filter(|(t, _, _)| *t == task) {
                 stopped.store(true, Ordering::Relaxed);
                 h.interrupt();
@@ -1439,13 +1439,13 @@ impl Engine {
     /// How much memory DuckDB may use, from the setting for memory.
     pub fn set_memory(&self, bytes: u64) -> Result<()> {
         let mb = (bytes >> 20).max(1024);
-        self.conn.lock().unwrap().execute_batch(&format!("SET memory_limit = '{mb}MB';"))?;
+        self.conn.lock().unwrap_or_else(std::sync::PoisonError::into_inner).execute_batch(&format!("SET memory_limit = '{mb}MB';"))?;
         Ok(())
     }
 
     /// Forget every file opened, as when a project is closed.
     pub fn close_all(&self) {
-        let paths: Vec<PathBuf> = self.opened.lock().unwrap().keys().cloned().collect();
+        let paths: Vec<PathBuf> = self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).keys().cloned().collect();
         for p in paths {
             let _ = self.close(&p);
         }
@@ -1454,15 +1454,15 @@ impl Engine {
     /// Forget a file and free any memory it used.
     pub fn close(&self, path: &Path) -> Result<()> {
         self.stats_jobs.cancel(path);
-        if let Some(running) = self.busy.lock().unwrap().remove(path) {
+        if let Some(running) = self.busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(path) {
             for (_, h, stopped) in running {
                 stopped.store(true, Ordering::Relaxed);
                 h.interrupt();
             }
         }
         let removed = {
-            let mut opened = self.opened.lock().unwrap();
-            *self.closes.lock().unwrap().entry(path.to_path_buf()).or_insert(0) += 1;
+            let mut opened = self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            *self.closes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(path.to_path_buf()).or_insert(0) += 1;
             opened.remove(path)
         };
         if let Some(o) = removed {
@@ -1517,7 +1517,7 @@ mod tests {
         opener.join().unwrap();
         let conn = e.connection().unwrap();
         let tables: i64 = conn.query_row("SELECT count(*) FROM duckdb_tables()", [], |r| r.get(0)).unwrap();
-        let open = e.opened.lock().unwrap().len() as i64;
+        let open = e.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len() as i64;
         assert_eq!(tables, open, "every loaded table belongs to an open file");
     }
 
@@ -1569,7 +1569,7 @@ mod tests {
             let v = e.view(&path, Some("permno >= 49990"), Some(("permno", true))).unwrap();
             assert_eq!(v.row_count, 10, "{name}");
             assert_eq!(e.rows(Path::new(&v.path), 0, 1).unwrap()[0][0].as_deref(), Some("49999"), "{name}");
-            let file = e.opened.lock().unwrap()[Path::new(&v.path)].file.clone().unwrap();
+            let file = e.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[Path::new(&v.path)].file.clone().unwrap();
             assert!(file.exists());
             e.close(Path::new(&v.path)).unwrap();
             assert!(!file.exists(), "{name}: the result's file is removed with it");
@@ -1600,7 +1600,7 @@ mod tests {
             let first = &info.columns[0].name;
             let v = e.view(&path, None, Some((first, true))).unwrap();
             assert_eq!(v.row_count, info.row_count, "{name}");
-            let file = e.opened.lock().unwrap()[&path].large.as_ref().unwrap().attached.lock().unwrap().as_ref().unwrap().2.clone();
+            let file = e.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[&path].large.as_ref().unwrap().attached.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().unwrap().2.clone();
             assert!(file.exists(), "{name}");
             e.close(Path::new(&v.path)).unwrap();
             e.close(&path).unwrap();
@@ -1751,14 +1751,14 @@ mod tests {
         e.open(&path).unwrap();
         let (e2, p2) = (e.clone(), path.clone());
         let stats = std::thread::spawn(move || e2.stats(&p2));
-        while e.busy.lock().unwrap().is_empty() {
+        while e.busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty() {
             std::thread::yield_now();
         }
         // Whether DuckDB had begun or not, a closed file's statistics are not returned.
         e.close(&path).unwrap();
         let r = stats.join().unwrap();
         assert!(r.as_ref().is_err_and(|e| e.to_string().contains("nterrupt")), "{:?}", r.map(|s| s.len()));
-        assert!(e.busy.lock().unwrap().is_empty());
+        assert!(e.busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty());
     }
 
     #[test]
@@ -2066,13 +2066,13 @@ mod tests {
         std::fs::copy(crate::meta::tests::fixture("funda_v118.dta"), dir.path().join("funda.dta")).unwrap();
         std::fs::copy(crate::meta::tests::fixture("funda.sas7bdat"), dir.path().join("funda.sas7bdat")).unwrap();
         assert!(count(&e, dir.path(), "SELECT count(*) FROM 'funda.dta'") > 0);
-        assert!(e.opened.lock().unwrap().is_empty(), "the query's own file is let go");
+        assert!(e.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty(), "the query's own file is let go");
         // Open in a tab, by the name the tab uses: it stays open.
         let tab = crate::files::strip_verbatim(std::fs::canonicalize(dir.path().join("funda.sas7bdat")).unwrap());
         e.open(&tab).unwrap();
         e.set_large_bytes(1);
         assert!(count(&e, dir.path(), "SELECT (SELECT count(*) FROM 'funda.sas7bdat') + (SELECT count(*) FROM 'funda.dta')") > 0);
-        let open: Vec<PathBuf> = e.opened.lock().unwrap().keys().cloned().collect();
+        let open: Vec<PathBuf> = e.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).keys().cloned().collect();
         assert_eq!(open, [tab]);
         // A large file loaded to disk for the query: its temporary database file goes too.
         let files = |d: &Path| std::fs::read_dir(d).map(|r| r.filter_map(|x| x.ok()).filter(|x| x.path().extension().is_some_and(|e| e == "duckdb")).count()).unwrap_or(0);
@@ -2116,7 +2116,7 @@ mod tests {
         std::fs::copy(crate::meta::tests::fixture("funda_v118.dta"), dir.path().join("funda.dta")).unwrap();
         let refuse = |_: &Path| Err(Error::CloudOnly("x".into()));
         assert!(e.query_with(dir.path(), &[], "SELECT * FROM 'funda.dta'", &refuse).is_err());
-        assert!(e.opened.lock().unwrap().is_empty());
+        assert!(e.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty());
     }
 
     #[test]
@@ -2190,7 +2190,7 @@ mod tests {
         // Reading the Parquet file again goes through the gate.
         let seen = Mutex::new(Vec::new());
         e.view_with(&data, None, None, &|p| {
-            seen.lock().unwrap().push(p.to_path_buf());
+            seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(p.to_path_buf());
             Ok(())
         })
         .unwrap();
@@ -2249,11 +2249,11 @@ mod tests {
         write_fixture(&dir.path().join("raw"), "a_2021.parquet", 3);
         let seen = Mutex::new(Vec::new());
         let note = |p: &Path| {
-            seen.lock().unwrap().push(p.file_name().unwrap().to_string_lossy().into_owned());
+            seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(p.file_name().unwrap().to_string_lossy().into_owned());
             Ok(())
         };
         e.query_with(dir.path(), &[], "SELECT * FROM \"raw/a_*.parquet\"", &note).unwrap();
-        let mut got = seen.lock().unwrap().clone();
+        let mut got = seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         got.sort();
         assert_eq!(got, ["a_2020.parquet", "a_2021.parquet"]);
 

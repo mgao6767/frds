@@ -19,7 +19,7 @@ pub fn parse(theme: crate::settings::Theme) -> Option<Theme> {
 
 /// Apply a theme to the windows, the menu bar and drop-down menus.
 pub fn apply(app: &AppHandle, theme: Option<Theme>) {
-    *app.state::<Chosen>().0.lock().unwrap() = theme;
+    *app.state::<Chosen>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = theme;
     app.set_theme(theme);
     // `set_theme` also themes the menu bar of each window that has one;
     // the drop-down menus need Windows told separately.
@@ -37,7 +37,7 @@ pub fn apply(app: &AppHandle, theme: Option<Theme>) {
 
 /// Re-apply the chosen theme, e.g. after the menu is rebuilt.
 pub fn reapply(app: &AppHandle) {
-    let theme = *app.state::<Chosen>().0.lock().unwrap();
+    let theme = *app.state::<Chosen>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     apply(app, theme);
 }
 

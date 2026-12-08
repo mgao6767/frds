@@ -122,19 +122,19 @@ impl Stats {
     }
 
     pub fn on_ready(&self, f: OnReady) {
-        *self.on_ready.lock().unwrap() = Some(f);
+        *self.on_ready.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(f);
     }
 
     /// The kept entry for a file, if it is for the file as it is now.
     fn entry(&self, path: &Path, stamp: Stamp) -> Option<Entry> {
-        let cache = self.cache.lock().unwrap();
+        let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         cache.get(path).filter(|e| e.stamp == Some(stamp)).cloned()
     }
 
     fn update(&self, path: &Path, stamp: Stamp, f: impl FnOnce(&mut Entry)) {
         let mut e = self.entry(path, stamp).unwrap_or_else(|| Entry { stamp: Some(stamp), ..Entry::default() });
         f(&mut e);
-        self.cache.lock().unwrap().insert(path.to_path_buf(), e);
+        self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(path.to_path_buf(), e);
     }
 
     /// Work out a file's statistics in the background unless they are kept.
@@ -143,7 +143,7 @@ impl Stats {
         if self.entry(path, stamp).is_some_and(|e| e.stats.is_some()) {
             return;
         }
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if s.failed.get(path).is_some_and(|(st, _)| *st == stamp) || s.current.as_ref().is_some_and(|(p, _)| p == path) {
             return;
         }
@@ -160,7 +160,7 @@ impl Stats {
         if let Some(stats) = self.entry(path, stamp).and_then(|e| e.stats) {
             return Known::Ready(stats);
         }
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some((st, e)) = s.failed.get(path) {
             if *st == stamp {
                 return Known::Failed(e.clone());
@@ -177,7 +177,7 @@ impl Stats {
     /// that is running for another file.
     /// Returns whether a job for another file, still at work, was put aside for it.
     pub fn hurry(&self, path: &Path) -> bool {
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if s.urgent {
             return false;
         }
@@ -224,7 +224,7 @@ impl Stats {
     /// Drop a closed file's job, stopping it if it is running. Returns whether it stopped
     /// one still at work (one already done is kept).
     pub fn cancel(&self, path: &Path) -> bool {
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         s.queue.retain(|j| j.path != path);
         if s.current.as_ref().is_some_and(|(p, _)| p == path) && !s.finishing {
             s.stop = true;
@@ -248,12 +248,12 @@ impl Stats {
         loop {
             // A job is taken and marked running in one step: `idle` never sees it in neither.
             let job = {
-                let mut s = self.state.lock().unwrap();
+                let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 let job = loop {
                     if let Some(j) = s.queue.pop_front() {
                         break j;
                     }
-                    s = self.wake.wait(s).unwrap();
+                    s = self.wake.wait(s).unwrap_or_else(std::sync::PoisonError::into_inner);
                 };
                 s.current = Some((job.path.clone(), conn.interrupt_handle()));
                 s.running = Some(job.clone());
@@ -264,15 +264,17 @@ impl Stats {
                 job
             };
             if Stamp::of(&job.path) != Some(job.stamp) || self.entry(&job.path, job.stamp).is_some_and(|e| e.stats.is_some()) {
-                let mut s = self.state.lock().unwrap();
+                let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 s.current = None;
                 s.running = None;
                 continue;
             }
             pace(&conn, job.urgent);
-            let result = self.work_out(&conn, &job);
+            // A panic while working one file out fails that file, not the statistics thread.
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.work_out(&conn, &job)))
+                .unwrap_or_else(|_| Err(Error::Other("statistics stopped on an error".into())));
             let stopped = {
-                let mut s = self.state.lock().unwrap();
+                let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 // A job stopped because its file closed is simply dropped.
                 let stopped = s.stop || result.as_ref().is_err_and(|e| e.to_string().contains("nterrupt"));
                 if stopped {
@@ -295,12 +297,12 @@ impl Stats {
             if let Ok(stats) = result {
                 self.update(&job.path, job.stamp, |e| e.stats = Some(stats));
             }
-            let notify = self.on_ready.lock().unwrap().clone();
+            let notify = self.on_ready.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
             if let Some(f) = notify {
                 f(&job.path);
             }
             // Only now idle: the statistics are kept and told, so `idle` means done.
-            let mut s = self.state.lock().unwrap();
+            let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             s.current = None;
             s.running = None;
             s.finishing = false;
@@ -310,7 +312,7 @@ impl Stats {
     /// Wait until the job for `path` is running (for tests).
     #[cfg(test)]
     pub fn wait_running(&self, path: &Path) {
-        while !self.state.lock().unwrap().current.as_ref().is_some_and(|(p, _)| p == path) {
+        while !self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).current.as_ref().is_some_and(|(p, _)| p == path) {
             std::thread::yield_now();
         }
     }
@@ -320,7 +322,7 @@ impl Stats {
     pub fn idle(&self) {
         loop {
             {
-                let s = self.state.lock().unwrap();
+                let s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if s.queue.is_empty() && s.current.is_none() {
                     return;
                 }
@@ -365,7 +367,7 @@ impl Stats {
             // Read in one pass on as many threads as the job may use.
             Source::Rows => {
                 let threads = if job.urgent { std::thread::available_parallelism().map_or(4, |n| n.get()) } else { 1 };
-                let stop = || self.state.lock().unwrap().stop;
+                let stop = || self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).stop;
                 crate::profile::profile(&job.path, threads, &stop)
             }
         }

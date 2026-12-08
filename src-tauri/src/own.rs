@@ -42,7 +42,7 @@ fn plain(path: &Path) -> Option<PathBuf> {
 /// and the data engine's temporary folder; tests name their scratch folders.
 pub fn claim(folder: &Path) {
     if let Some(f) = plain(folder) {
-        let mut all = FOLDERS.write().unwrap();
+        let mut all = FOLDERS.write().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !all.contains(&f) {
             all.push(f);
         }
@@ -52,7 +52,7 @@ pub fn claim(folder: &Path) {
 /// Whether a path is inside one of frds's own folders (and is not the folder itself's parent).
 pub fn is_own(path: &Path) -> bool {
     let Some(p) = plain(path) else { return false };
-    if FOLDERS.read().unwrap().iter().any(|f| p.starts_with(f)) {
+    if FOLDERS.read().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|f| p.starts_with(f)) {
         return true;
     }
     // Unit tests work in the system's temporary folder, which no project is in.
@@ -126,7 +126,7 @@ mod tests {
         #[cfg(not(windows))]
         let elsewhere = [PathBuf::from("/home/someone/Dropbox/paper/data/crsp.dta"), PathBuf::from("/data/raw/funda.sas7bdat"), PathBuf::from("/")];
         // (In tests the system's temporary folder is allowed, so these are checked with the rule itself.)
-        let own = |p: &Path| plain(p).is_some_and(|p| FOLDERS.read().unwrap().iter().any(|f| p.starts_with(f)));
+        let own = |p: &Path| plain(p).is_some_and(|p| FOLDERS.read().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|f| p.starts_with(f)));
         for p in &elsewhere {
             assert!(!own(p), "{}", p.display());
         }

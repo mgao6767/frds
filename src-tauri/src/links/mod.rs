@@ -7,6 +7,8 @@
 
 #[cfg(test)]
 mod audit;
+#[cfg(test)]
+mod odd_text;
 mod julia;
 pub(crate) mod project;
 pub(crate) use project::Pattern;

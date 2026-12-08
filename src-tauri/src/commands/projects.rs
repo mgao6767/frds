@@ -54,8 +54,8 @@ pub(crate) async fn open_project(app: tauri::AppHandle, state: AppState<'_>, id:
 #[tauri::command]
 pub(crate) fn close_project(app: tauri::AppHandle, state: AppState<'_>) -> Result<()> {
     state.library.close_project()?;
-    *state.project.lock().unwrap() = None;
-    app.state::<JobRoot>().0.lock().unwrap().clear();
+    *state.project.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    app.state::<JobRoot>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     state.indexer.set_scope(state.index.scope(&[])?);
     app_menu::refresh(&app, &state.library);
     // What the project's work held, let go: datasets loaded, repositories opened, comparisons kept, and
@@ -63,7 +63,7 @@ pub(crate) fn close_project(app: tauri::AppHandle, state: AppState<'_>) -> Resul
     state.engine.close_all();
     state.git.close_all();
     if let Some(c) = app.try_state::<std::sync::Arc<crate::compare::Cache>>() {
-        *c.lock().unwrap() = crate::compare::Kept::default();
+        *c.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = crate::compare::Kept::default();
     }
     if let Some(r) = app.try_state::<std::sync::Arc<crate::literature::Reader>>() {
         r.set_model(None);
@@ -97,7 +97,7 @@ pub(crate) async fn add_folder(app: tauri::AppHandle, state: AppState<'_>, proje
         s.git.forget();
         let p = s.library.add_folder(project, &path)?;
         s.index.prune(&s.library.all_folders()?)?;
-        if *s.project.lock().unwrap() == Some(project) {
+        if *s.project.lock().unwrap_or_else(std::sync::PoisonError::into_inner) == Some(project) {
             s.activate(&app, &p)?;
         }
         Ok(p)
@@ -113,7 +113,7 @@ pub(crate) async fn remove_folder(app: tauri::AppHandle, state: AppState<'_>, pr
         s.git.forget();
         let p = s.library.remove_folder(project, &path)?;
         s.index.prune(&s.library.all_folders()?)?;
-        if *s.project.lock().unwrap() == Some(project) {
+        if *s.project.lock().unwrap_or_else(std::sync::PoisonError::into_inner) == Some(project) {
             s.activate(&app, &p)?;
         }
         Ok(p)
@@ -138,7 +138,7 @@ pub(crate) struct Launches(pub(crate) std::sync::Mutex<std::collections::VecDequ
 /// or makes one for its folder.
 #[tauri::command]
 pub(crate) fn launch_target(state: AppState<'_>, launches: tauri::State<'_, Launches>) -> Result<Option<LaunchTarget>> {
-    let opened = launches.0.lock().unwrap().pop_front();
+    let opened = launches.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pop_front();
     let arg = match opened {
         Some(p) => p,
         None => {

@@ -224,7 +224,7 @@ pub(super) fn path_key(p: &Path) -> String {
 
 impl Index {
     fn refs(&self, scope: &Scope, filter: &str, arg: &str) -> Result<Vec<Ref>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut stmt = db.prepare(&format!(
             "SELECT f.path, f.folder_id, r.access, r.line, r.target, r.base, r.partial
              FROM refs r JOIN files f ON f.id = r.file_id
@@ -358,7 +358,7 @@ impl Index {
                 Access::Write => out.writes.push(entry),
             }
         }
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut stmt = db.prepare(&format!(
             "SELECT d.name, d.kind, d.line FROM defs d JOIN files f ON f.id = d.file_id
              WHERE f.path = ?1 AND f.folder_id IN {} AND d.kind NOT IN {} ORDER BY d.line",
@@ -373,7 +373,7 @@ impl Index {
     /// How data flows through the project.
     pub fn graph(&self, scope: &Scope) -> Result<ProjectGraph> {
         let (datasets, scripts): (Vec<String>, Vec<String>) = {
-            let db = self.db.lock().unwrap();
+            let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let list = |kind: &str| -> Result<Vec<String>> {
                 let mut stmt = db.prepare(&format!("SELECT path FROM files WHERE folder_id IN {} AND kind = ?1", scope.ids()))?;
                 let rows = stmt.query_map([kind], |r| r.get(0))?;
@@ -441,8 +441,12 @@ impl Index {
             {
                 (path_key(Path::new(d)), false)
             } else {
-                let likely = cands.iter().max_by_key(|c| (votes.get(&path_key(c)).copied().unwrap_or(0), scope.contains(c))).unwrap();
-                let shown = if r.partial { r.target.clone() } else { likely.to_string_lossy().into_owned() };
+                // No candidate at all (a share the project does not use): the script's own name for it.
+                let likely = cands.iter().max_by_key(|c| (votes.get(&path_key(c)).copied().unwrap_or(0), scope.contains(c)));
+                let shown = match likely {
+                    Some(l) if !r.partial => l.to_string_lossy().into_owned(),
+                    _ => r.target.clone(),
+                };
                 let id = if r.partial { format!("?{}", r.target) } else { path_key(Path::new(&shown)) };
                 if r.access == Access::Read && !r.partial {
                     missing_reads.push((BrokenLink { script: x.script.to_string_lossy().into_owned(), line: r.line, target: r.target.clone() }, id.clone()));
@@ -537,6 +541,18 @@ mod tests {
 
     /// One file per firm, named by a pattern in a loop: too many to draw one by one, and
     /// not orphans.
+    /// A file on a share the project does not use is never looked at: the graph
+    /// shows it as missing, by the name the script gives it, and is still drawn.
+    #[test]
+    fn a_file_on_a_share_outside_the_project_is_drawn_as_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        write(r, "a.py", b"import pandas as pd\ndf = pd.read_csv(r'\\\\server\\s\\x.csv')\ndf2 = pd.read_csv('//server/s/y.csv')\n");
+        let (index, scope) = indexed(&[r]);
+        let g = index.graph(&scope).unwrap();
+        assert_eq!(g.broken.len(), 2, "{:?}", g.broken);
+    }
+
     #[test]
     fn files_a_script_names_by_a_pattern_are_not_orphans() {
         let dir = tempfile::tempdir().unwrap();

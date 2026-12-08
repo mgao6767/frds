@@ -31,7 +31,7 @@ impl PluginState {
     pub(crate) fn refresh(&self, app_version: &str) -> Vec<plugins::Plugin> {
         let pro = matches!(self.licence(), Some(Ok(_)));
         let found = plugins::discover(&self.builtin, &self.user, &self.disabled(), app_version, pro);
-        *self.found.write().unwrap() = found.clone();
+        *self.found.write().unwrap_or_else(std::sync::PoisonError::into_inner) = found.clone();
         found
     }
 }
@@ -123,7 +123,7 @@ pub(crate) fn plugin_folder(state: tauri::State<'_, PluginState>) -> String {
 /// Serve plugin files at frds-plugin://localhost/<id>/<path>.
 pub(crate) fn serve_plugin(app: &tauri::AppHandle, request: &tauri::http::Request<Vec<u8>>) -> tauri::http::Response<Vec<u8>> {
     let state = app.state::<PluginState>();
-    let found = state.found.read().unwrap();
+    let found = state.found.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     let response = tauri::http::Response::builder().header("Access-Control-Allow-Origin", "*");
     match plugins::resolve(&found, request.uri().path()).and_then(|f| std::fs::read(&f).ok().map(|b| (f, b))) {
         Some((file, bytes)) => response.header("Content-Type", plugins::mime_of(&file)).body(bytes).unwrap_or_default(),

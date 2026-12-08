@@ -91,9 +91,10 @@ function addStyle(assetUrl: (relative: string) => string) {
 export function drawStep(step: Step, table: Table, w: MathWords, assetUrl: (relative: string) => string): HTMLElement {
   addStyle(assetUrl);
   const el = h("div", { class: "ms-eq", "data-formula": `${step.name} = ${step.expr}`, title: step.label ?? "" });
-  katex.render(tex(step, table, w), el, {
-    displayMode: true,
-    fleqn: true,
+  // Set as display maths, but in a line of its own text: a long sum (an index of ten terms) then
+  // breaks after a + or a = to fit the page, where display mode would run off its right edge.
+  katex.render(`\\displaystyle ${tex(step, table, w)}`, el, {
+    displayMode: false,
     throwOnError: false,
     output: "html",
     strict: false,

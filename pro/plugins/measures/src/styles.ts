@@ -50,9 +50,9 @@ export const STYLES = `
 .ms-math { background: var(--ms-soft); border-radius: 8px; padding: 14px 18px; display: grid; gap: 14px; overflow-x: auto; overflow-y: hidden; }
 /* Each step is an equation set by KaTeX, from the left. */
 .ms-eq { min-width: 0; }
-.ms-eq .katex-display { margin: 0; text-align: left; }
-.ms-eq .katex-display > .katex { text-align: left; padding-left: 0; }
-.ms-eq .katex { font-size: 1.12em; }
+/* A long equation wraps, its later lines set in under its start. */
+.ms-eq { padding-left: 1.5em; text-indent: -1.5em; line-height: 2.2; }
+.ms-eq .katex { font-size: 1.12em; text-indent: 0; }
 .ms-eq .ms-tf { border-bottom: 1px dotted var(--muted); cursor: help; }
 .ms-steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; line-height: 1.5; }
 

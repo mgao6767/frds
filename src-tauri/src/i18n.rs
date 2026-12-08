@@ -93,11 +93,11 @@ fn first_apple_language(out: &str) -> Option<String> {
 static CURRENT: RwLock<Lang> = RwLock::new(Lang::En);
 
 pub fn set_current(lang: Lang) {
-    *CURRENT.write().unwrap() = lang;
+    *CURRENT.write().unwrap_or_else(std::sync::PoisonError::into_inner) = lang;
 }
 
 pub fn current() -> Lang {
-    *CURRENT.read().unwrap()
+    *CURRENT.read().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// `key` in `lang`, with `{name}` replaced by each argument.
@@ -271,7 +271,8 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("error.unreadable", "this file cannot be read", "无法读取此文件"),
     ("error.cannotOpen", "cannot open {path}: {error}", "无法打开 {path}：{error}"),
     ("error.notFolder", "{path} is not a folder", "{path} 不是文件夹"),
-    ("error.newerLibrary", "this library was written by a newer frds", "此资料库由更新版本的 frds 写入"),
+    ("error.cannotStart", "frds could not start: {error}\n\nYour projects and files are unchanged.", "frds 无法启动：{error}\n\n您的项目和文件均未改动。"),
+    ("error.newerLibrary", "its library was written by a newer version of frds; install that version again (frds.io/download)", "其资料库由更新版本的 frds 写入；请重新安装该版本（frds.io/download）"),
     ("error.noSuchProject", "no project {id}", "没有编号为 {id} 的项目"),
     ("error.variableName", "a path variable's name is letters, digits and _ only", "路径变量名只能包含字母、数字和 _"),
     ("error.variableValue", "give the folder the variable stands for", "请指定该变量代表的文件夹"),

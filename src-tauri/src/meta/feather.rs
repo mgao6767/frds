@@ -15,8 +15,17 @@ use crate::rows::{value_at, ColType, Sink};
 use crate::window::{bytes_at, Page, Paged, Window};
 
 fn open(path: &Path) -> Result<FileReader<BufReader<File>>> {
-    FileReader::try_new(BufReader::new(File::open(path)?), None)
-        .map_err(|e| Error::Other(t!("error.unreadableFormat", format = "Feather", error = e)))
+    // Arrow sets aside memory for each batch at the size the footer gives: a damaged footer is refused first.
+    batch_rows(path)?;
+    let file = File::open(path)?;
+    guarded(|| FileReader::try_new(BufReader::new(file), None).map_err(bad))
+}
+
+/// Arrow stops with a panic on some damaged metadata (a type it does not
+/// know, a buffer outside the data) where it could have said so: here that
+/// is an error like any other unreadable file.
+fn guarded<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err(bad("the file is damaged")))
 }
 
 fn kind_of(t: &DataType) -> ColType {
@@ -68,15 +77,54 @@ fn batch_rows(path: &Path) -> Result<Vec<u64>> {
     let len = i32::from_le_bytes(tail[..4].try_into().unwrap()) as u64;
     let footer = bytes_at(&f, size.checked_sub(10 + len).ok_or_else(|| bad("bad footer"))?, len as usize)?;
     let footer = arrow_ipc::root_as_footer(&footer).map_err(bad)?;
+    // Every block, of batches and of dictionaries, lies within the file.
+    let inside = |b: &arrow_ipc::Block| {
+        let (o, m, n) = (b.offset(), i64::from(b.metaDataLength()), b.bodyLength());
+        o >= 0 && m >= 0 && n >= 0 && o.checked_add(m).and_then(|x| x.checked_add(n)).is_some_and(|end| end as u64 <= size)
+    };
+    if !footer.recordBatches().iter().flatten().chain(footer.dictionaries().iter().flatten()).all(inside) {
+        return Err(bad("bad footer"));
+    }
+    // A compressed buffer starts with its size uncompressed, and Arrow sets aside that much
+    // memory before reading it: a size no computer could hold is a damaged file.
+    let most = {
+        let mut system = sysinfo::System::new();
+        system.refresh_memory();
+        (system.total_memory() / 2).max(1 << 30)
+    };
     let mut out = Vec::new();
-    for block in footer.recordBatches().iter().flatten() {
+    let batches = footer.recordBatches().into_iter().flatten().map(|b| (b, true));
+    let dictionaries = footer.dictionaries().into_iter().flatten().map(|b| (b, false));
+    for (block, is_batch) in batches.chain(dictionaries) {
         let meta = bytes_at(&f, block.offset() as u64, block.metaDataLength() as usize)?;
         // A message starts with 0xFFFFFFFF and its length, or in older
         // files with the length alone.
         let skip = if meta.starts_with(&[0xFF; 4]) { 8 } else { 4 };
         let message = arrow_ipc::root_as_message(meta.get(skip..).ok_or_else(|| bad("bad batch"))?).map_err(bad)?;
-        let batch = message.header_as_record_batch().ok_or_else(|| bad("bad batch"))?;
-        out.push(batch.length().max(0) as u64);
+        let batch = match (is_batch, message.header_as_record_batch(), message.header_as_dictionary_batch()) {
+            (true, Some(b), _) => b,
+            (false, _, Some(d)) => d.data().ok_or_else(|| bad("bad dictionary"))?,
+            _ => return Err(bad("bad batch")),
+        };
+        if batch.compression().is_some() {
+            let body = block.offset() as u64 + block.metaDataLength() as u64;
+            for buf in batch.buffers().into_iter().flatten() {
+                if buf.offset() < 0 || buf.length() < 0 || buf.offset().saturating_add(buf.length()) > block.bodyLength() {
+                    return Err(bad("bad buffer"));
+                }
+                if buf.length() >= 8 {
+                    let head = bytes_at(&f, body + buf.offset() as u64, 8)?;
+                    let size = i64::from_le_bytes(head.try_into().map_err(|_| bad("bad buffer"))?);
+                    // -1: stored uncompressed.
+                    if size < -1 || size as u64 > most && size != -1 {
+                        return Err(bad("bad buffer"));
+                    }
+                }
+            }
+        }
+        if is_batch {
+            out.push(batch.length().max(0) as u64);
+        }
     }
     Ok(out)
 }
@@ -103,14 +151,11 @@ pub fn parts(path: &Path, n: usize) -> Result<Option<Vec<crate::profile::Part>>>
                 sink.columns(&columns)?;
                 let mut reader = open(&p)?;
                 for b in from..from + count {
-                    reader.set_index(b as usize).map_err(bad)?;
-                    let batch = reader.next().ok_or_else(|| bad("missing batch"))?.map_err(bad)?;
-                    let cols: Vec<_> = batch
-                        .columns()
-                        .iter()
-                        .zip(kinds.iter())
-                        .map(|(c, k)| arrow_cast::cast(c, &target(*k)).map_err(bad))
-                        .collect::<Result<_>>()?;
+                    let cols: Vec<_> = guarded(|| {
+                        reader.set_index(b as usize).map_err(bad)?;
+                        let batch = reader.next().ok_or_else(|| bad("missing batch"))?.map_err(bad)?;
+                        batch.columns().iter().zip(kinds.iter()).map(|(c, k)| arrow_cast::cast(c, &target(*k)).map_err(bad)).collect::<Result<_>>()
+                    })?;
                     sink.batch(cols)?;
                 }
                 Ok(())
@@ -145,10 +190,20 @@ pub fn window(path: &Path) -> Result<Paged> {
 
 impl Window for FeatherWindow {
     fn rows(&self, offset: u64, limit: u64) -> Result<Page> {
+        guarded(|| self.page(offset, limit))
+    }
+
+    fn count(&self) -> Option<u64> {
+        self.starts.last().copied()
+    }
+}
+
+impl FeatherWindow {
+    fn page(&self, offset: u64, limit: u64) -> Result<Page> {
         let total = *self.starts.last().unwrap();
         let end = (offset + limit).min(total);
         let mut out = Vec::new();
-        let mut reader = self.reader.lock().unwrap();
+        let mut reader = self.reader.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut at = offset;
         while at < end {
             let b = self.starts.partition_point(|&s| s <= at) - 1;
@@ -169,29 +224,22 @@ impl Window for FeatherWindow {
         }
         Ok(out)
     }
-
-    fn count(&self) -> Option<u64> {
-        self.starts.last().copied()
-    }
 }
 
 /// Read every row into `sink`.
 pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
-    let reader = open(path)?;
+    let mut reader = open(path)?;
     let schema = reader.schema();
     let kinds: Vec<ColType> = schema.fields().iter().map(|f| kind_of(f.data_type())).collect();
     let columns: Vec<(String, ColType)> = schema.fields().iter().map(|f| f.name().clone()).zip(kinds.iter().copied()).collect();
     sink.columns(&columns)?;
-    for batch in reader {
-        let batch = batch.map_err(|e| Error::Other(t!("error.unreadableFormat", format = "Feather", error = e)))?;
+    while let Some(cols) = guarded(|| {
+        let Some(batch) = reader.next() else { return Ok(None) };
+        let batch = batch.map_err(bad)?;
         // Bring every column to one of the few types rows are made of;
         // categoricals (dictionaries) become text.
-        let cols: Vec<_> = batch
-            .columns()
-            .iter()
-            .zip(&kinds)
-            .map(|(c, k)| arrow_cast::cast(c, &target(*k)).map_err(|e| Error::Other(e.to_string())))
-            .collect::<Result<_>>()?;
+        batch.columns().iter().zip(&kinds).map(|(c, k)| arrow_cast::cast(c, &target(*k)).map_err(|e| Error::Other(e.to_string()))).collect::<Result<Vec<_>>>().map(Some)
+    })? {
         // Already columns: they go to the table as they are.
         sink.batch(cols)?;
     }

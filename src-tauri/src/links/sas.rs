@@ -186,8 +186,9 @@ impl Program<'_> {
     /// A word naming a file: a quoted path (macros expanded), or a fileref.
     fn file(&self, w: &str) -> Option<(String, bool)> {
         let t = w.trim();
-        if t.len() >= 2 && (t.starts_with('"') || t.starts_with('\'')) {
-            let inner = &t[1..t.len() - 1];
+        if let Some(q) = t.chars().next().filter(|c| *c == '"' || *c == '\'') {
+            // To the closing quote: what follows it (a letter typed by mistake) is not the path.
+            let inner = t[1..].split(q).next().unwrap_or_default();
             // Macros resolve in double quotes only.
             return Some(if t.starts_with('"') { self.expand(inner) } else { (inner.to_string(), false) });
         }

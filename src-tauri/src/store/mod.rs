@@ -455,9 +455,10 @@ impl Index {
             crate::own::create_dir_all(dir)?;
         }
         let db = Connection::open(crate::own::check(file)?)?;
-        let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if version != VERSION {
-            // The index is a cache: start again rather than migrate.
+        // A file that is not a database (damaged, or cut short by a full disk) reads as no version.
+        let version: Option<i64> = db.query_row("PRAGMA user_version", [], |r| r.get(0)).ok();
+        if version != Some(VERSION) {
+            // The index is a cache: start again rather than migrate or repair.
             drop(db);
             for suffix in ["", "-wal", "-shm"] {
                 let _ = crate::own::remove_file(format!("{}{suffix}", file.display()));
@@ -480,7 +481,7 @@ impl Index {
 
     /// The folder rows for `paths`, created when new.
     pub fn scope(&self, paths: &[String]) -> Result<Scope> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut folders = Vec::new();
         for p in paths {
             db.execute("INSERT OR IGNORE INTO folders (path) VALUES (?1)", [p])?;
@@ -492,7 +493,7 @@ impl Index {
 
     /// Forget folders no project uses any more.
     pub fn prune(&self, keep: &[String]) -> Result<u64> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut stmt = db.prepare("SELECT id, path FROM folders")?;
         let all: Vec<(i64, String)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<std::result::Result<_, _>>()?;
         let mut removed = 0;
@@ -535,14 +536,14 @@ impl Index {
         let (folder_id, root) = folder;
         let mut result = ScanResult::default();
         if std::fs::read_dir(root).is_err() {
-            self.db.lock().unwrap().execute("UPDATE folders SET available = 0 WHERE id = ?1", [folder_id])?;
+            self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner).execute("UPDATE folders SET available = 0 WHERE id = ?1", [folder_id])?;
             return Ok(result);
         }
         result.available = true;
 
         // Other indexed folders inside this one are scanned on their own.
         let nested: Vec<PathBuf> = {
-            let db = self.db.lock().unwrap();
+            let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let mut stmt = db.prepare("SELECT path FROM folders WHERE id != ?1")?;
             let rows = stmt.query_map([folder_id], |r| r.get::<_, String>(0))?;
             rows.filter_map(|r| r.ok()).map(PathBuf::from).filter(|p| p.starts_with(root) && p != root).collect()
@@ -550,7 +551,7 @@ impl Index {
         let found = walk(root, settings, &nested);
 
         let known: HashMap<String, (i64, u64, i64, bool)> = {
-            let db = self.db.lock().unwrap();
+            let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let mut stmt = db.prepare("SELECT path, id, size, mtime, cloud FROM files WHERE folder_id = ?1")?;
             let rows = stmt.query_map([folder_id], |r| Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))))?;
             rows.collect::<std::result::Result<_, _>>()?
@@ -558,7 +559,7 @@ impl Index {
         let seen: HashSet<String> = found.iter().map(|f| f.path.to_string_lossy().into_owned()).collect();
         let gone: Vec<i64> = known.iter().filter(|(p, _)| !seen.contains(*p)).map(|(_, v)| v.0).collect();
         if !gone.is_empty() {
-            let mut db = self.db.lock().unwrap();
+            let mut db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let tx = db.transaction()?;
             for id in &gone {
                 tx.execute("DELETE FROM docs WHERE rowid = ?1", [id])?;
@@ -631,7 +632,7 @@ impl Index {
         let skipped: Vec<(&PathBuf, &String)> = bulk.iter().filter(|(d, _, _)| !asked(d)).map(|(d, e, _)| (d, e)).collect();
         let skip = |f: &Found| bulky(f) && skipped.iter().any(|(d, e)| f.path.starts_with(d) && ext_of(&f.path) == **e);
         {
-            let mut db = self.db.lock().unwrap();
+            let mut db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let tx = db.transaction()?;
             tx.execute("DELETE FROM bulk WHERE folder_id = ?1", [folder_id])?;
             for (d, e, n) in &bulk {
@@ -655,7 +656,7 @@ impl Index {
             result.updated += chunk.len() as u64;
             progress(done as u64, total);
         }
-        self.db.lock().unwrap().execute(
+        self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner).execute(
             "UPDATE folders SET available = 1, scanned = strftime('%s','now') WHERE id = ?1",
             [folder_id],
         )?;
@@ -677,7 +678,7 @@ impl Index {
         };
         let project = links::project::Project::new(root, &files, &read);
         let resolved = links::project::resolve(&project, machine);
-        let mut db = self.db.lock().unwrap();
+        let mut db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tx = db.transaction()?;
         for (path, refs) in resolved {
             let key = path.to_string_lossy();
@@ -696,7 +697,7 @@ impl Index {
 
     /// Many files in one transaction: a folder of texts is stored as fast as it is read.
     fn store_all(&self, folder_id: i64, root: &Path, items: Vec<(&Found, Content)>, note_of: &dyn Fn(&str) -> String) -> Result<()> {
-        let mut db = self.db.lock().unwrap();
+        let mut db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tx = db.transaction()?;
         for (f, c) in items {
             Self::store_in(&tx, folder_id, root, f, c, &note_of(&f.path.to_string_lossy()))?;
@@ -760,7 +761,7 @@ impl Index {
     /// contents are now asked for, or no longer).
     pub fn forget_under(&self, dir: &Path) -> Result<()> {
         let key = format!("{}%", dir.to_string_lossy());
-        let mut db = self.db.lock().unwrap();
+        let mut db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tx = db.transaction()?;
         tx.execute("DELETE FROM docs WHERE rowid IN (SELECT id FROM files WHERE path LIKE ?1)", [&key])?;
         tx.execute("DELETE FROM files WHERE path LIKE ?1", [&key])?;
@@ -770,7 +771,7 @@ impl Index {
 
     /// Keep a file's note searchable after it changes.
     pub fn set_note_text(&self, path: &str, note: &str) -> Result<()> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(id) = db.query_row("SELECT id FROM files WHERE path = ?1", [path], |r| r.get::<_, i64>(0)).optional()? {
             let (name, vars, body, parts, comments): (String, String, String, String, String) = db.query_row(
                 "SELECT name, vars, body, parts, comments FROM docs WHERE rowid = ?1",
@@ -787,7 +788,7 @@ impl Index {
     }
 
     pub fn summary(&self, scope: &Scope) -> Result<Summary> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let ids = scope.ids();
         let count = |sql: String| db.query_row(&sql, [], |r| r.get::<_, u64>(0));
         let by_kind = |k: &str| format!("SELECT count(*) FROM files WHERE folder_id IN {ids} AND kind = '{k}'");
@@ -814,7 +815,7 @@ impl Index {
 
     /// A dataset's variables as indexed, and why it could not be read, if so.
     pub fn dataset(&self, path: &Path) -> Result<Option<(DataMeta, Option<String>)>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let row = db
             .query_row(
                 "SELECT f.id, d.format, d.nrows, d.label, f.error FROM files f JOIN datasets d ON d.file_id = f.id WHERE f.path = ?1",
@@ -831,7 +832,7 @@ impl Index {
     }
 
     pub fn paper(&self, path: &Path) -> Result<Option<crate::papers::Paper>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         Ok(db
             .query_row(
                 "SELECT p.title, p.authors, p.journal, p.year, p.doi, p.pages, d.body FROM files f
@@ -855,20 +856,20 @@ impl Index {
     /// Make the next scan read again the files that could not be read, so
     /// their messages are in the language now shown.
     pub fn mark_stale_errors(&self) -> Result<()> {
-        self.db.lock().unwrap().execute("UPDATE files SET mtime = -1 WHERE error IS NOT NULL", [])?;
+        self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner).execute("UPDATE files SET mtime = -1 WHERE error IS NOT NULL", [])?;
         Ok(())
     }
 
     /// Make the next scan read every file again, after a setting that
     /// changes what is read from them.
     pub fn mark_stale(&self) -> Result<()> {
-        self.db.lock().unwrap().execute("UPDATE files SET mtime = -1", [])?;
+        self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner).execute("UPDATE files SET mtime = -1", [])?;
         Ok(())
     }
 
     /// Every file the index lists in the scope's folders.
     pub fn file_paths(&self, scope: &Scope) -> Result<Vec<String>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut stmt = db.prepare(&format!("SELECT path FROM files WHERE folder_id IN {}", scope.ids()))?;
         let rows = stmt.query_map([], |r| r.get(0))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -878,7 +879,7 @@ impl Index {
     /// `most`, and none in bulk folders (thousands of texts or PDFs of one kind). Also how many
     /// were left out.
     pub fn timed_files(&self, scope: &Scope, most: usize) -> Result<(Vec<TimedFile>, u64)> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let ids = scope.ids();
         let mut stmt = db.prepare(&format!("SELECT path FROM bulk WHERE folder_id IN {ids}"))?;
         let bulk: Vec<PathBuf> = stmt.query_map([], |r| r.get::<_, String>(0))?.filter_map(|p| p.ok().map(PathBuf::from)).collect();
@@ -899,7 +900,7 @@ impl Index {
 
     /// The project's PDFs, with what their metadata says (for frds Pro's Literature).
     pub fn pdfs(&self, scope: &Scope) -> Result<Vec<Pdf>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut stmt = db.prepare(&format!(
             "SELECT f.path, f.size, f.mtime, f.cloud, p.title, p.authors, p.journal, p.year FROM files f LEFT JOIN papers p ON p.file_id = f.id
              WHERE f.folder_id IN {} AND f.ext = 'pdf'",
@@ -913,7 +914,7 @@ impl Index {
 
     /// The project's datasets with their columns' names, as indexed (for frds Pro's Measures).
     pub fn dataset_columns(&self, scope: &Scope) -> Result<Vec<DatasetColumns>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut stmt = db.prepare(&format!(
             "SELECT f.path, f.name, d.format, v.name FROM files f JOIN datasets d ON d.file_id = f.id LEFT JOIN variables v ON v.file_id = f.id
              WHERE f.folder_id IN {} ORDER BY f.path, v.position",
@@ -936,7 +937,7 @@ impl Index {
     /// Whether the index lists a file as cloud-only.
     #[cfg(all(test, windows))]
     pub fn is_cloud(&self, path: &Path) -> Result<bool> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         Ok(db
             .query_row("SELECT cloud FROM files WHERE path = ?1", [path.to_string_lossy()], |r| r.get::<_, bool>(0))
             .optional()?
@@ -947,6 +948,16 @@ impl Index {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// The index is a cache: a damaged file is started again, and frds still opens.
+    #[test]
+    fn a_damaged_index_is_made_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("index.sqlite");
+        std::fs::write(&file, b"not a database, half written".repeat(200)).unwrap();
+        let index = Index::open(&file).unwrap();
+        assert_eq!(index.summary(&Scope { folders: vec![], vars: vec![] }).unwrap().files, 0);
+    }
 
     pub fn write(root: &Path, rel: &str, text: &[u8]) -> PathBuf {
         let p = root.join(rel);

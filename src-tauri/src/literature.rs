@@ -71,14 +71,14 @@ impl Kept {
 
     /// What was read from a PDF, whether or not it has changed since.
     pub fn get(&self, path: &str) -> Option<Read> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let json: Option<String> = db.query_row("SELECT json FROM read WHERE path = ?1", [path], |r| r.get(0)).optional().ok().flatten();
         json.and_then(|j| serde_json::from_str(&j).ok())
     }
 
     /// Whether a PDF needs reading: never read, changed, or read by an older engine.
     pub fn stale(&self, pdf: &Pdf) -> bool {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let kept: Option<(i64, i64, i64)> =
             db.query_row("SELECT size, mtime, version FROM read WHERE path = ?1", [&pdf.path], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional().ok().flatten();
         kept != Some((pdf.size, pdf.mtime, frds_pro_literature::VERSION as i64))
@@ -86,7 +86,7 @@ impl Kept {
 
     /// The findings a model checked, while the PDF, the engine and the model are the same as when it did.
     pub fn checked(&self, pdf: &Pdf, model: &str) -> Option<Findings> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let json: Option<String> = db
             .query_row(
                 "SELECT json FROM checked WHERE path = ?1 AND size = ?2 AND mtime = ?3 AND version = ?4 AND model = ?5",
@@ -101,7 +101,7 @@ impl Kept {
 
     /// A paper's row made before, while the PDF and the model are the same; its file's details as now.
     pub fn row_kept(&self, pdf: &Pdf, model: Option<&str>) -> Option<PaperRow> {
-        let rows = self.rows.lock().unwrap();
+        let rows = self.rows.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (size, mtime, m, row) = rows.get(&pdf.path)?;
         if (*size, *mtime, m.as_deref()) != (pdf.size, pdf.mtime, model) {
             return None;
@@ -114,21 +114,21 @@ impl Kept {
     /// Keep a paper's row, once it is read.
     pub fn keep_row(&self, pdf: &Pdf, model: Option<&str>, row: &PaperRow) {
         if !row.pending {
-            self.rows.lock().unwrap().insert(pdf.path.clone(), (pdf.size, pdf.mtime, model.map(str::to_string), row.clone()));
+            self.rows.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(pdf.path.clone(), (pdf.size, pdf.mtime, model.map(str::to_string), row.clone()));
         }
     }
 
     /// Let go of the rows kept (a project closed).
     pub fn forget_rows(&self) {
-        *self.rows.lock().unwrap() = Default::default();
+        *self.rows.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Default::default();
     }
 
     pub fn put_checked(&self, pdf: &Pdf, model: &str, f: &Findings) -> Result<()> {
-        self.rows.lock().unwrap().remove(&pdf.path);
+        self.rows.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&pdf.path);
         let json = serde_json::to_string(f).map_err(|e| Error::Other(e.to_string()))?;
         self.db
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .execute(
                 "INSERT OR REPLACE INTO checked (path, size, mtime, version, model, json) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![pdf.path, pdf.size, pdf.mtime, checked_version(), model, json],
@@ -139,13 +139,13 @@ impl Kept {
 
     /// The model the user chose, if any (stage 2).
     pub fn choice(&self) -> Option<ModelChoice> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let v: Option<String> = db.query_row("SELECT v FROM choice WHERE k = 'model'", [], |r| r.get(0)).optional().ok().flatten();
         v.and_then(|v| serde_json::from_str(&v).ok())
     }
 
     pub fn set_choice(&self, c: Option<&ModelChoice>) -> Result<()> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         match c {
             Some(c) => db.execute("INSERT OR REPLACE INTO choice (k, v) VALUES ('model', ?1)", [serde_json::to_string(c).unwrap()]),
             None => db.execute("DELETE FROM choice WHERE k = 'model'", []),
@@ -155,11 +155,11 @@ impl Kept {
     }
 
     pub fn put(&self, pdf: &Pdf, read: &Read) -> Result<()> {
-        self.rows.lock().unwrap().remove(&pdf.path);
+        self.rows.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&pdf.path);
         let json = serde_json::to_string(read).map_err(|e| Error::Other(e.to_string()))?;
         self.db
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .execute(
                 "INSERT OR REPLACE INTO read (path, size, mtime, version, json) VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![pdf.path, pdf.size, pdf.mtime, frds_pro_literature::VERSION as i64, json],
@@ -303,7 +303,7 @@ impl Reader {
                     break;
                 }
             }
-            *me.progress.lock().unwrap() = None;
+            *me.progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             me.running.store(false, Ordering::SeqCst);
             me.changed();
             // Asked between the last check and now.
@@ -320,7 +320,7 @@ impl Reader {
         if !todo.is_empty() {
             let total = todo.len();
             for (i, pdf) in todo.iter().enumerate() {
-                *self.progress.lock().unwrap() = Some((i, total));
+                *self.progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((i, total));
                 // A folder taken off the list mid-pass stops the rest.
                 if self.again.load(Ordering::SeqCst) {
                     return Ok(());
@@ -330,14 +330,14 @@ impl Reader {
                 tell(i + 1, total, &pdf.path);
                 self.changed();
             }
-            *self.progress.lock().unwrap() = None;
+            *self.progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         }
         self.model_pass(&pdfs, tell)
     }
 
     /// After the rules, the model checks the papers it has not checked (stage 2).
     fn model_pass(&self, pdfs: &[Pdf], tell: &dyn Fn(usize, usize, &str)) -> Result<()> {
-        let Some((id, provider)) = self.model.lock().unwrap().clone() else { return Ok(()) };
+        let Some((id, provider)) = self.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() else { return Ok(()) };
         let kept = self.kept()?;
         let todo: Vec<(&Pdf, Findings)> = pdfs
             .iter()
@@ -350,20 +350,20 @@ impl Reader {
         let total = todo.len();
         let mut failures = 0;
         for (i, (pdf, rules)) in todo.iter().enumerate() {
-            *self.model_progress.lock().unwrap() = Some((i, total));
+            *self.model_progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((i, total));
             // Asked to pass again, or the model changed: stop here; the next pass takes over.
-            if self.again.load(Ordering::SeqCst) || self.model.lock().unwrap().as_ref().is_none_or(|m| m.0 != id) {
+            if self.again.load(Ordering::SeqCst) || self.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().is_none_or(|m| m.0 != id) {
                 break;
             }
             match check_one(provider.as_ref(), Path::new(&pdf.path), rules) {
                 Ok(f) => {
                     failures = 0;
-                    *self.model_error.lock().unwrap() = None;
+                    *self.model_error.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                     kept.put_checked(pdf, &id, &f)?;
                 }
                 Err(e) => {
                     failures += 1;
-                    *self.model_error.lock().unwrap() = Some(e.to_string());
+                    *self.model_error.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(e.to_string());
                 }
             }
             tell(i + 1, total, &pdf.path);
@@ -372,22 +372,22 @@ impl Reader {
                 break;
             }
         }
-        *self.model_progress.lock().unwrap() = None;
+        *self.model_progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         self.changed();
         Ok(())
     }
 
     /// Use this model from now on (or none): papers are checked again by it.
     pub fn set_model(&self, m: Option<std::sync::Arc<dyn crate::model::Provider>>) {
-        *self.model_error.lock().unwrap() = None;
-        *self.model.lock().unwrap() = m.map(|p| (p.id(), p));
+        *self.model_error.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        *self.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = m.map(|p| (p.id(), p));
         self.again.store(true, Ordering::SeqCst);
         self.changed();
     }
 
     /// The findings to show for a paper: the model's check of them when it has one for the current model.
     pub fn served(&self, pdf: &Pdf, rules: Option<Findings>) -> Option<Findings> {
-        let id = self.model.lock().unwrap().as_ref().map(|m| m.0.clone());
+        let id = self.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|m| m.0.clone());
         id.and_then(|id| self.kept().ok()?.checked(pdf, &id)).or(rules)
     }
 
@@ -727,7 +727,7 @@ mod tests {
         let c = ModelChoice::OpenAi { endpoint: "https://x/v1".into(), model: "m".into() };
         kept.set_choice(Some(&c)).unwrap();
         assert_eq!(kept.choice(), Some(c));
-        let json = kept.db.lock().unwrap().query_row("SELECT v FROM choice", [], |r| r.get::<_, String>(0)).unwrap();
+        let json = kept.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner).query_row("SELECT v FROM choice", [], |r| r.get::<_, String>(0)).unwrap();
         assert!(!json.contains("key"), "no key is kept with the choice: {json}");
         kept.set_choice(None).unwrap();
         assert!(kept.choice().is_none());
@@ -761,9 +761,9 @@ mod tests {
         r.set_model(Some(std::sync::Arc::new(Fake("m", false))));
         r.again.store(false, Ordering::SeqCst);
         let told = std::sync::Mutex::new(0);
-        r.model_pass(&papers, &|_, _, _| *told.lock().unwrap() += 1).unwrap();
-        assert_eq!(*told.lock().unwrap(), MOST_FAILURES, "it stops after {MOST_FAILURES} failures in a row");
-        assert!(r.model_error.lock().unwrap().is_some());
+        r.model_pass(&papers, &|_, _, _| *told.lock().unwrap_or_else(std::sync::PoisonError::into_inner) += 1).unwrap();
+        assert_eq!(*told.lock().unwrap_or_else(std::sync::PoisonError::into_inner), MOST_FAILURES, "it stops after {MOST_FAILURES} failures in a row");
+        assert!(r.model_error.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some());
         assert!(papers.iter().all(|p| kept.checked(p, "m").is_none()));
         assert_eq!(r.served(&papers[0], Some(some_findings())).unwrap().databases[0].use_, Use::Used);
     }

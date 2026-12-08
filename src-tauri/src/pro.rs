@@ -288,7 +288,7 @@ fn events(app: tauri::AppHandle, id: u64) -> impl Fn(&str, serde_json::Value) + 
 
 impl Checks {
     fn get(&self, id: u64) -> Result<Arc<Check>> {
-        self.open.lock().unwrap().get(&id).cloned().ok_or_else(|| Error::Other("no such check".into()))
+        self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&id).cloned().ok_or_else(|| Error::Other("no such check".into()))
     }
 
     /// Start a check of `path`; `whole` to go on to every row. Returns its number; the rest comes as events.
@@ -296,7 +296,7 @@ impl Checks {
     pub fn start(self: &Arc<Self>, app: tauri::AppHandle, engine: Arc<Engine>, path: PathBuf, req: Request, whole: bool, memory: u64) -> u64 {
         let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
         let check = Arc::new(Check { path: path.clone(), stop: AtomicBool::new(false), sample: Mutex::new(None), plan: Mutex::new(None), whole: Mutex::new(None) });
-        self.open.lock().unwrap().insert(id, check.clone());
+        self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(id, check.clone());
         std::thread::spawn(move || {
             let tell = events(app, id);
             if let Err(e) = run(&tell, &engine, &check, &req, whole, memory) {
@@ -315,18 +315,18 @@ impl Checks {
             let tell = events(app, id);
             let r = (|| -> Result<()> {
                 if level_only {
-                    if let Some(w) = check.whole.lock().unwrap().as_mut() {
+                    if let Some(w) = check.whole.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
                         w.stream.off = req.off.clone();
-                        let sample = check.sample.lock().unwrap().clone().ok_or_else(|| Error::Other("nothing read".into()))?;
+                        let sample = check.sample.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().ok_or_else(|| Error::Other("nothing read".into()))?;
                         let map = sample.row_of.clone();
                         let e = w.stream.result(&w.sample, req.level.unwrap_or(Level::Balanced), &|r| map.as_ref().map_or(r, |m| m[r]), &w.times);
                         tell("whole", json!({ "analysis": e, "level": true }));
                         return Ok(());
                     }
                 }
-                *check.whole.lock().unwrap() = None;
-                let sample = check.sample.lock().unwrap().clone().ok_or_else(|| Error::Other("nothing read".into()))?;
-                let base = check.plan.lock().unwrap().clone().ok_or_else(|| Error::Other("nothing read".into()))?;
+                *check.whole.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                let sample = check.sample.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().ok_or_else(|| Error::Other("nothing read".into()))?;
+                let base = check.plan.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().ok_or_else(|| Error::Other("nothing read".into()))?;
                 examine_sample(&tell, &sample, &base, &req).map(|_| ())
             })();
             if let Err(e) = r {
@@ -343,14 +343,14 @@ impl Checks {
     }
 
     pub fn close(&self, id: u64) {
-        if let Some(c) = self.open.lock().unwrap().remove(&id) {
+        if let Some(c) = self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&id) {
             c.stop.store(true, Ordering::Relaxed);
         }
     }
 
     /// Stop the checks of a file being closed.
     pub fn close_path(&self, path: &Path) {
-        self.open.lock().unwrap().retain(|_, c| {
+        self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner).retain(|_, c| {
             let keep = c.path != path;
             if !keep {
                 c.stop.store(true, Ordering::Relaxed);
@@ -409,8 +409,8 @@ fn run(tell: Tell, engine: &Arc<Engine>, check: &Check, req: &Request, whole: bo
     let read_seconds = t.elapsed().as_secs_f64();
     let base = plan_of(&sample.data);
     tell("plan", json!({ "plan": base, "rows": sample.data.rows, "total": sample.total, "blocks": sample.blocks, "readSeconds": read_seconds }));
-    *check.sample.lock().unwrap() = Some(sample.clone());
-    *check.plan.lock().unwrap() = Some(base.clone());
+    *check.sample.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(sample.clone());
+    *check.plan.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(base.clone());
     let (plan, settings, examined) = examine_sample(tell, &sample, &base, req)?;
     if !whole || sample.total as usize <= sample.data.rows || check.stop.load(Ordering::Relaxed) {
         return Ok(());
@@ -497,7 +497,7 @@ fn run(tell: Tell, engine: &Arc<Engine>, check: &Check, req: &Request, whole: bo
     // What the file is, counted over every row: entities, periods, how balanced.
     let shape = stream.shape(&plan.shape);
     tell("whole", json!({ "analysis": e, "seconds": started.elapsed().as_secs_f64(), "together": together, "split": stream.split, "shape": shape }));
-    *check.whole.lock().unwrap() = Some(Whole { stream, sample: examined, times });
+    *check.whole.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Whole { stream, sample: examined, times });
     Ok(())
 }
 
@@ -522,7 +522,7 @@ mod tests {
         let peak = std::sync::atomic::AtomicU64::new(0);
         let shown = std::sync::atomic::AtomicU64::new(0);
         let memory = || {
-            let m = monitor.lock().unwrap().sample().memory / (1 << 20);
+            let m = monitor.lock().unwrap_or_else(std::sync::PoisonError::into_inner).sample().memory / (1 << 20);
             peak.fetch_max(m, Ordering::Relaxed);
             m
         };

@@ -36,7 +36,7 @@ pub(crate) fn track_jobs(app: tauri::AppHandle) {
         let mut running: Vec<jobs::Job> = Vec::new();
         let mut last: Vec<PathBuf> = Vec::new();
         loop {
-            let roots = app.state::<JobRoot>().0.lock().unwrap().clone();
+            let roots = app.state::<JobRoot>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
             if roots != last {
                 running.clear();
                 last = roots.clone();

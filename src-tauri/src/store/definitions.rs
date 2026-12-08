@@ -61,7 +61,7 @@ impl Index {
         };
         let here = from.map(path_key);
         let folder = from.and_then(|f| f.parent()).map(path_key);
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut stmt = db.prepare(&format!(
             "SELECT f.path, d.line, d.kind, d.name FROM defs d JOIN files f ON f.id = d.file_id
              WHERE f.folder_id IN {} AND d.name_lc = ?1",

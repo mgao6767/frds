@@ -74,14 +74,14 @@ pub(crate) struct ModelStatus {
 
 fn model_status(r: &Reader) -> ModelStatus {
     ModelStatus {
-        using: r.model.lock().unwrap().as_ref().map(|m| m.0.clone()),
+        using: r.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|m| m.0.clone()),
         name: r.kept().ok().and_then(|k| k.choice()).map(|c| match c {
             literature::ModelChoice::Local { path } => Path::new(&path).file_stem().unwrap_or_default().to_string_lossy().into_owned(),
             literature::ModelChoice::OpenAi { model, .. } | literature::ModelChoice::Anthropic { model } => model,
         }),
-        checking: *r.model_progress.lock().unwrap(),
-        download: r.download.lock().unwrap().clone(),
-        error: r.model_error.lock().unwrap().clone(),
+        checking: *r.model_progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+        download: r.download.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone(),
+        error: r.model_error.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone(),
     }
 }
 
@@ -99,7 +99,7 @@ pub(crate) async fn pro_literature_papers(app: tauri::AppHandle, state: AppState
     let r = reader.inner().clone();
     let papers = blocking(move || {
         let kept = r.kept()?;
-        let model = r.model.lock().unwrap().as_ref().map(|m| m.0.clone());
+        let model = r.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|m| m.0.clone());
         let papers = pdfs(&s)
             .iter()
             .map(|p| {
@@ -111,7 +111,7 @@ pub(crate) async fn pro_literature_papers(app: tauri::AppHandle, state: AppState
                 })
             })
             .collect();
-        Ok(Papers { folders: folders(&s), papers, reading: *r.progress.lock().unwrap(), model: model_status(&r) })
+        Ok(Papers { folders: folders(&s), papers, reading: *r.progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner), model: model_status(&r) })
     })
     .await?;
     if papers.papers.iter().any(|p| p.pending && !p.cloud) && !reader.reading() {
@@ -200,7 +200,7 @@ pub(crate) fn use_choice(r: &Reader) {
             Ok(p) => r.set_model(Some(p)),
             Err(e) => {
                 r.set_model(None);
-                *r.model_error.lock().unwrap() = Some(e.to_string());
+                *r.model_error.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(e.to_string());
             }
         },
     }
@@ -336,13 +336,13 @@ pub(crate) async fn pro_literature_model_download(app: tauri::AppHandle, plugins
     let done = blocking(move || {
         let local = r.local.get().cloned().unwrap_or_default();
         let say = |what: &str, done: u64, total: u64| {
-            *r.download.lock().unwrap() = Some((what.to_string(), done, total));
+            *r.download.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((what.to_string(), done, total));
             let _ = told.emit("literature-download", serde_json::json!({ "what": what, "done": done, "total": total }));
         };
         if crate::runtime::installed(&local).is_none() {
             let last = std::sync::Mutex::new(0u64);
             crate::runtime::fetch(&local, |done, total| {
-                let mut l = last.lock().unwrap();
+                let mut l = last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if done - *l > 1 << 20 || done == total {
                     *l = done;
                     say("runtime", done, total);
@@ -351,20 +351,20 @@ pub(crate) async fn pro_literature_model_download(app: tauri::AppHandle, plugins
         }
         let last = std::sync::Mutex::new(0u64);
         let path = download_model(&m, &models_dir(&r), |done, total| {
-            let mut l = last.lock().unwrap();
+            let mut l = last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if done - *l > 8 << 20 || done == total {
                 *l = done;
                 say("model", done, total);
             }
         })?;
-        *r.download.lock().unwrap() = None;
+        *r.download.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         check_model_file(&path)?;
         r.kept()?.set_choice(Some(&literature::ModelChoice::Local { path: path.to_string_lossy().into_owned() }))?;
         use_choice(&r);
         Ok(())
     })
     .await;
-    *reader.download.lock().unwrap() = None;
+    *reader.download.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     done?;
     kick(&app);
     pro_literature_models(plugins, reader)
@@ -455,9 +455,9 @@ mod tests {
         let (port, _) = crate::model::tests::fake(vec![(200, "GGUF model bytes".into())]);
         let m = listed(format!("http://127.0.0.1:{port}/m.gguf"), "GGUF model bytes", None);
         let heard = std::sync::Mutex::new(0);
-        let path = download_model(&m, &dir, |d, _| *heard.lock().unwrap() = d).unwrap();
+        let path = download_model(&m, &dir, |d, _| *heard.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = d).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "GGUF model bytes");
-        assert_eq!(*heard.lock().unwrap(), 16);
+        assert_eq!(*heard.lock().unwrap_or_else(std::sync::PoisonError::into_inner), 16);
         // Already there and whole: not fetched again (the fake server answers only once).
         assert_eq!(download_model(&m, &dir, |_, _| {}).unwrap(), path);
         let _ = std::fs::remove_dir_all(&dir);

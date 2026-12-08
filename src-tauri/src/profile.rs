@@ -136,7 +136,7 @@ pub fn scan_blocks(b: Blocks, names: &[String], tx: &std::sync::mpsc::SyncSender
                 }
                 Ok(None) => return,
                 Err(e) => {
-                    *failed.lock().unwrap() = Some(e);
+                    *failed.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(e);
                     return;
                 }
             }
@@ -170,7 +170,7 @@ pub fn scan_blocks(b: Blocks, names: &[String], tx: &std::sync::mpsc::SyncSender
                 }
             }
         }
-        match failed.lock().unwrap().take() {
+        match failed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
             Some(e) => {
                 let _ = tx.send(Err(e));
             }
@@ -248,7 +248,7 @@ fn run_blocks<'a>(b: Blocks, threads: usize, stop: &'a (dyn Fn() -> bool + Sync)
                     sum.columns(columns)?;
                     let mut result = Ok(());
                     loop {
-                        let Ok(block) = rx.lock().unwrap().recv() else { break };
+                        let Ok(block) = rx.lock().unwrap_or_else(std::sync::PoisonError::into_inner).recv() else { break };
                         // After a failure, keep taking blocks so the reader,
                         // which stops on seeing it, is never left waiting.
                         if result.is_ok() {
@@ -287,7 +287,7 @@ fn run_parts<'a>(parts: Vec<Part>, threads: usize, stop: &'a (dyn Fn() -> bool +
                     }
                     let mut sum = Summary { cols: Vec::new(), rows: 0, target: per_thread, stop };
                     loop {
-                        let Some(part) = queue.lock().unwrap().pop() else { break };
+                        let Some(part) = queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pop() else { break };
                         part(&mut sum)?;
                     }
                     Ok((!sum.cols.is_empty()).then_some(sum))

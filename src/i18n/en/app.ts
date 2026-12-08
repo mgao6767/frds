@@ -73,7 +73,7 @@ export const app = {
   "app.status.details": (texts: number, links: number) => `${formatNumber(texts)} text files · ${formatNumber(links)} links between files`,
   "app.status.unavailable": (folders: string[]) => `Not available: ${folders.join(", ")}`,
   "app.status.summary": (files: number, datasets: number, variables: number, scripts: number) =>
-    `${formatNumber(files)} file${s(files)} · ${formatNumber(datasets)} datasets · ${formatNumber(variables)} variables · ${formatNumber(scripts)} scripts`,
+    `${formatNumber(files)} file${s(files)} · ${formatNumber(datasets)} dataset${s(datasets)} · ${formatNumber(variables)} variable${s(variables)} · ${formatNumber(scripts)} script${s(scripts)}`,
   "app.status.papers": (n: number) => `${formatNumber(n)} paper${s(n)}`,
   "app.status.cloud": (n: number) => `☁ ${formatNumber(n)} only in the cloud`,
   "app.status.indexing": "Indexing…",

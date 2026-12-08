@@ -100,17 +100,17 @@ impl Repos {
         let dir = if path.is_dir() { path.to_path_buf() } else { path.parent()?.to_path_buf() };
         let dk = key(&dir);
         let work = {
-            let cached = self.found.lock().unwrap().get(&dk).cloned();
+            let cached = self.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&dk).cloned();
             match cached {
                 Some(w) => w?,
                 None => {
                     let w = self.discover(&dir, folders);
-                    self.found.lock().unwrap().insert(dk, w.clone());
+                    self.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(dk, w.clone());
                     w?
                 }
             }
         };
-        let ts = self.open.lock().unwrap().get(&work)?.clone();
+        let ts = self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&work)?.clone();
         let mut repo = ts.to_thread_local();
         // Trees and commits read again and again (a history walk) come from memory.
         repo.object_cache_size_if_unset(16 * 1024 * 1024);
@@ -138,7 +138,7 @@ impl Repos {
                 }
             }
         }
-        self.open.lock().unwrap().entry(wk.clone()).or_insert(ts);
+        self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(wk.clone()).or_insert(ts);
         Some(wk)
     }
 
@@ -173,14 +173,14 @@ impl Repos {
 
     /// Forget what was found, so a new `git init` or a removed repository is seen.
     pub fn forget(&self) {
-        self.found.lock().unwrap().clear();
-        *self.status.lock().unwrap() = None;
+        self.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+        *self.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
     /// Let go of every repository opened (their object caches with them), as when a project is closed.
     pub fn close_all(&self) {
         self.forget();
-        self.open.lock().unwrap().clear();
+        self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     }
 }
 
@@ -451,7 +451,7 @@ fn worktree(repo: &gix::Repository, e: &gix::index::Entry, full: &Path) -> Now {
 /// ones among them are those Git neither tracks nor ignores). By lower-cased full path.
 pub fn status(repos: &Repos, folders: &[String], files: &[String]) -> Arc<HashMap<String, Status>> {
     let stamp = format!("{folders:?}{}", files.len());
-    if let Some((at, s, m)) = repos.status.lock().unwrap().as_ref() {
+    if let Some((at, s, m)) = repos.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref() {
         if at.elapsed() < STATUS_FRESH && *s == stamp {
             return m.clone();
         }
@@ -462,7 +462,7 @@ pub fn status(repos: &Repos, folders: &[String], files: &[String]) -> Arc<HashMa
         let _ = repo_status(repos, &repo, folders, &scope, files, &mut out);
     }
     let m = Arc::new(out);
-    *repos.status.lock().unwrap() = Some((Instant::now(), stamp, m.clone()));
+    *repos.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((Instant::now(), stamp, m.clone()));
     m
 }
 

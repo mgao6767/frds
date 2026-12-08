@@ -99,7 +99,7 @@ pub(crate) async fn dataset_scan(
     blocking(move || {
         s.gate_in_place(&path)?;
         let scan = s.engine.scan_columns(&path, &columns, chunk, false)?;
-        let mut scans = s.scans.lock().unwrap();
+        let mut scans = s.scans.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         scans.next += 1;
         let id = scans.next;
         scans.open.insert(id, Arc::new(std::sync::Mutex::new(scan)));
@@ -117,16 +117,16 @@ pub(crate) async fn dataset_scan_next(state: AppState<'_>, id: u64) -> Result<ta
         let scan = s
             .scans
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .open
             .get(&id)
             .cloned()
             .ok_or_else(|| Error::Other("no such scan".into()))?;
-        let next = scan.lock().unwrap().next();
+        let next = scan.lock().unwrap_or_else(std::sync::PoisonError::into_inner).next();
         let chunk = match next {
             Ok(Some(c)) => c,
             other => {
-                s.scans.lock().unwrap().open.remove(&id);
+                s.scans.lock().unwrap_or_else(std::sync::PoisonError::into_inner).open.remove(&id);
                 match other {
                     Err(e) => return Err(e),
                     _ => columns::Columns {
@@ -144,7 +144,7 @@ pub(crate) async fn dataset_scan_next(state: AppState<'_>, id: u64) -> Result<ta
 /// Stop a scan before it is through; its reader stops at its next chunk.
 #[tauri::command]
 pub(crate) fn dataset_scan_close(state: AppState<'_>, id: u64) {
-    state.scans.lock().unwrap().open.remove(&id);
+    state.scans.lock().unwrap_or_else(std::sync::PoisonError::into_inner).open.remove(&id);
 }
 
 /// Whether a frds Pro licence key is in place; the Pro commands ask first.

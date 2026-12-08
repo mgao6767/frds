@@ -162,7 +162,7 @@ impl Library {
     }
 
     pub fn projects(&self) -> Result<Vec<Project>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut stmt = db.prepare("SELECT id, name, opened FROM projects ORDER BY opened DESC, name")?;
         let rows: Vec<(i64, String, i64)> =
             stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<std::result::Result<_, _>>()?;
@@ -185,7 +185,7 @@ impl Library {
     pub fn create_project(&self, name: &str) -> Result<Project> {
         let name = name.trim();
         let name = if name.is_empty() { "Untitled project" } else { name };
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let at = now();
         db.execute("INSERT INTO projects (name, created, opened) VALUES (?1, ?2, ?2)", params![name, at])?;
         Ok(Project { id: db.last_insert_rowid(), name: name.into(), folders: Vec::new(), opened: at })
@@ -193,13 +193,13 @@ impl Library {
 
     /// Delete a project. Its folders and files are untouched.
     pub fn delete_project(&self, id: i64) -> Result<()> {
-        self.db.lock().unwrap().execute("DELETE FROM projects WHERE id = ?1", [id])?;
+        self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner).execute("DELETE FROM projects WHERE id = ?1", [id])?;
         Ok(())
     }
 
     /// The path variables set for a project, as (name, value).
     pub fn path_vars(&self, project: i64) -> Result<Vec<(String, String)>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut stmt = db.prepare("SELECT name, value FROM path_vars WHERE project_id = ?1 ORDER BY name")?;
         let rows = stmt.query_map([project], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -215,7 +215,7 @@ impl Library {
         if value.is_empty() {
             return Err(Error::Other(t!("error.variableValue")));
         }
-        self.db.lock().unwrap().execute(
+        self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner).execute(
             "INSERT INTO path_vars (project_id, name, value) VALUES (?1, ?2, ?3)
              ON CONFLICT (project_id, name) DO UPDATE SET value = excluded.value",
             params![project, name, value],
@@ -224,14 +224,14 @@ impl Library {
     }
 
     pub fn remove_path_var(&self, project: i64, name: &str) -> Result<()> {
-        self.db.lock().unwrap().execute("DELETE FROM path_vars WHERE project_id = ?1 AND name = ?2", params![project, name])?;
+        self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner).execute("DELETE FROM path_vars WHERE project_id = ?1 AND name = ?2", params![project, name])?;
         Ok(())
     }
 
     /// Remember that a project was opened, so it is listed first next time
     /// and opened again when frds starts.
     pub fn touch_project(&self, id: i64) -> Result<()> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         db.execute("UPDATE projects SET opened = ?2 WHERE id = ?1", params![id, now()])?;
         db.execute("INSERT OR REPLACE INTO session (key, value) VALUES ('project', ?1)", [id.to_string()])?;
         Ok(())
@@ -239,13 +239,13 @@ impl Library {
 
     /// Remember that no project is open, as after Close Project.
     pub fn close_project(&self) -> Result<()> {
-        self.db.lock().unwrap().execute("DELETE FROM session WHERE key = 'project'", [])?;
+        self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner).execute("DELETE FROM session WHERE key = 'project'", [])?;
         Ok(())
     }
 
     /// The project that was open when frds last quit, if it still exists.
     pub fn open_project_id(&self) -> Result<Option<i64>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let id: Option<String> = db.query_row("SELECT value FROM session WHERE key = 'project'", [], |r| r.get(0)).optional()?;
         let Some(id) = id.and_then(|v| v.parse::<i64>().ok()) else { return Ok(None) };
         let exists: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?1)", [id], |r| r.get(0))?;
@@ -254,11 +254,11 @@ impl Library {
 
     /// The tabs a project had open, as the window saved them (JSON).
     pub fn tabs(&self, project: i64) -> Result<Option<String>> {
-        Ok(self.db.lock().unwrap().query_row("SELECT tabs FROM project_tabs WHERE project_id = ?1", [project], |r| r.get(0)).optional()?)
+        Ok(self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner).query_row("SELECT tabs FROM project_tabs WHERE project_id = ?1", [project], |r| r.get(0)).optional()?)
     }
 
     pub fn save_tabs(&self, project: i64, tabs: &str) -> Result<()> {
-        self.db.lock().unwrap().execute("INSERT OR REPLACE INTO project_tabs (project_id, tabs) VALUES (?1, ?2)", params![project, tabs])?;
+        self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner).execute("INSERT OR REPLACE INTO project_tabs (project_id, tabs) VALUES (?1, ?2)", params![project, tabs])?;
         Ok(())
     }
 
@@ -273,7 +273,7 @@ impl Library {
             return Ok(current);
         }
         {
-            let db = self.db.lock().unwrap();
+            let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             for f in current.folders.iter().filter(|f| inside(Path::new(f), &path)) {
                 db.execute("DELETE FROM project_folders WHERE project_id = ?1 AND path = ?2", params![project, f])?;
             }
@@ -286,13 +286,13 @@ impl Library {
     }
 
     pub fn remove_folder(&self, project: i64, path: &str) -> Result<Project> {
-        self.db.lock().unwrap().execute("DELETE FROM project_folders WHERE project_id = ?1 AND path = ?2", params![project, path])?;
+        self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner).execute("DELETE FROM project_folders WHERE project_id = ?1 AND path = ?2", params![project, path])?;
         self.project(project)
     }
 
     /// Every folder in any project, for deciding what the index keeps.
     pub fn all_folders(&self) -> Result<Vec<String>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut stmt = db.prepare("SELECT DISTINCT path FROM project_folders")?;
         let rows = stmt.query_map([], |r| r.get(0))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -301,7 +301,7 @@ impl Library {
     // Notes and tags, keyed by path so they survive reindexing.
 
     pub fn note(&self, path: &str) -> Result<Note> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let row: Option<(String, String)> = db
             .query_row("SELECT tags, note FROM notes WHERE path = ?1", [path], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
@@ -311,7 +311,7 @@ impl Library {
     pub fn set_note(&self, path: &str, note: &Note) -> Result<Note> {
         let tags = clean_tags(&note.tags);
         let text = note.note.trim().to_string();
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if tags.is_empty() && text.is_empty() {
             db.execute("DELETE FROM notes WHERE path = ?1", [path])?;
         } else {
@@ -326,7 +326,7 @@ impl Library {
 
     /// Notes of files under any of `folders`, as (path, note).
     pub fn notes_under(&self, folders: &[String]) -> Result<Vec<(String, Note)>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut stmt = db.prepare("SELECT path, tags, note FROM notes")?;
         let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
         let mut out = Vec::new();
@@ -357,14 +357,14 @@ impl Library {
     }
 
     pub fn smart_folders(&self, project: i64) -> Result<Vec<SmartFolder>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut stmt = db.prepare("SELECT id, name, query FROM smart_folders WHERE project_id = ?1 ORDER BY name")?;
         let rows = stmt.query_map([project], |r| Ok(SmartFolder { id: r.get(0)?, name: r.get(1)?, query: r.get(2)? }))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     pub fn add_smart_folder(&self, project: i64, name: &str, query: &str) -> Result<SmartFolder> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         db.execute(
             "INSERT INTO smart_folders (project_id, name, query) VALUES (?1, ?2, ?3)",
             params![project, name.trim(), query.trim()],
@@ -373,13 +373,13 @@ impl Library {
     }
 
     pub fn remove_smart_folder(&self, id: i64) -> Result<()> {
-        self.db.lock().unwrap().execute("DELETE FROM smart_folders WHERE id = ?1", [id])?;
+        self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner).execute("DELETE FROM smart_folders WHERE id = ?1", [id])?;
         Ok(())
     }
 
     /// The folders of a project given a role, with it.
     pub fn folder_roles(&self, project: i64) -> Result<Vec<(String, String)>> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut stmt = db.prepare("SELECT path, role FROM folder_roles WHERE project_id = ?1 ORDER BY path")?;
         let rows = stmt.query_map([project], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -387,7 +387,7 @@ impl Library {
 
     /// Give a folder a role, or take it away (`None`).
     pub fn set_folder_role(&self, project: i64, path: &str, role: Option<&str>) -> Result<()> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         match role {
             Some(r) => db.execute("INSERT OR REPLACE INTO folder_roles (project_id, path, role) VALUES (?1, ?2, ?3)", params![project, path, r])?,
             None => db.execute("DELETE FROM folder_roles WHERE project_id = ?1 AND path = ?2", params![project, path])?,

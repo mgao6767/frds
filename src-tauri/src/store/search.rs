@@ -320,7 +320,7 @@ impl Index {
             return Ok(SearchResult::default());
         }
         let ids = scope.ids();
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
 
         // Candidates: (file id) -> (score, snippet), best first.
         let mut order: Vec<i64> = Vec::new();
@@ -512,7 +512,7 @@ impl Index {
             }
             None => HashSet::new(),
         };
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let ids = scope.ids();
         let mut found = uses_in(&db, &ids, name)?;
         // Lines that create or change the variable, from the scripts' syntax.
@@ -555,7 +555,7 @@ impl Index {
 
     /// Datasets saved twice, and variables that appear under different names.
     pub fn duplicates(&self, scope: &Scope) -> Result<Duplicates> {
-        let db = self.db.lock().unwrap();
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let ids = scope.ids();
         let mut out = Duplicates::default();
         let mut stmt = db.prepare(&format!(

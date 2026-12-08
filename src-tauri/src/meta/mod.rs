@@ -7,6 +7,8 @@ pub(crate) mod rds;
 pub(crate) mod sas;
 pub(crate) mod spss;
 pub(crate) mod stata;
+#[cfg(test)]
+mod damaged;
 
 use std::path::Path;
 

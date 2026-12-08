@@ -88,14 +88,14 @@ impl Indexer {
     }
 
     pub fn scope(&self) -> Scope {
-        self.scope.lock().unwrap().clone()
+        self.scope.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     /// Switch to another project's folders: watch them and scan them.
     pub fn set_scope(self: &Arc<Self>, scope: Scope) {
-        *self.scope.lock().unwrap() = scope.clone();
+        *self.scope.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = scope.clone();
         {
-            let mut q = self.queue.lock().unwrap();
+            let mut q = self.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             q.jobs.retain(|j| scope.folders.iter().any(|f| f.0 == j.0));
             q.waiting = q.jobs.iter().map(|j| j.0).collect();
         }
@@ -106,7 +106,7 @@ impl Indexer {
     /// New path variables for the current project; nothing needs rescanning,
     /// since they are applied when links are looked up.
     pub fn set_vars(&self, vars: Vec<(String, String)>) {
-        self.scope.lock().unwrap().vars = vars;
+        self.scope.lock().unwrap_or_else(std::sync::PoisonError::into_inner).vars = vars;
     }
 
     /// Queue every folder of the current project.
@@ -122,7 +122,7 @@ impl Indexer {
     }
 
     fn enqueue(&self, id: i64, path: PathBuf, changed: Vec<String>) {
-        let mut q = self.queue.lock().unwrap();
+        let mut q = self.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if q.waiting.insert(id) {
             q.jobs.push_back((id, path, changed));
         } else if let Some(job) = q.jobs.iter_mut().find(|j| j.0 == id) {
@@ -133,7 +133,7 @@ impl Indexer {
 
     /// Watch the current folders, or stop watching if that is turned off.
     pub fn rewatch(self: &Arc<Self>) {
-        let mut watchers = self.watchers.lock().unwrap();
+        let mut watchers = self.watchers.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         watchers.clear();
         if !self.settings.get().watch_folders {
             return;
@@ -165,7 +165,7 @@ impl Indexer {
     fn run(self: Arc<Self>, report: Arc<dyn Report>) {
         loop {
             let job = {
-                let mut q = self.queue.lock().unwrap();
+                let mut q = self.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 loop {
                     if !self.paused.load(Ordering::SeqCst) {
                         if let Some(job) = q.jobs.pop_front() {
@@ -175,30 +175,36 @@ impl Indexer {
                             break job;
                         }
                     }
-                    q = self.wake.wait(q).unwrap();
+                    q = self.wake.wait(q).unwrap_or_else(std::sync::PoisonError::into_inner);
                 }
             };
             self.busy.store(true, Ordering::SeqCst);
             let (id, path, mut changed) = job;
             let folder = path.to_string_lossy().into_owned();
             let settings = self.settings.get();
-            let queued = self.queue.lock().unwrap().jobs.len();
+            let queued = self.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner).jobs.len();
             let r = report.clone();
             let f = folder.clone();
             let index = self.index.clone();
             let linked_report = report.clone();
             let scope_now = self.scope();
-            let _ = self.index.scan_with(
-                (id, &path),
-                &settings,
-                &*self.note_of,
-                |done, total| r.progress(Progress { folder: f.clone(), done, total, queued }),
-                &mut || {
-                    if let Ok(summary) = index.summary(&scope_now) {
-                        linked_report.linked(summary);
-                    }
-                },
-            );
+            // A panic in one folder's scan (a file no reader expected) ends that scan, not the indexer.
+            let scanned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _ = self.index.scan_with(
+                    (id, &path),
+                    &settings,
+                    &*self.note_of,
+                    |done, total| r.progress(Progress { folder: f.clone(), done, total, queued }),
+                    &mut || {
+                        if let Ok(summary) = index.summary(&scope_now) {
+                            linked_report.linked(summary);
+                        }
+                    },
+                );
+            }));
+            if scanned.is_err() {
+                eprintln!("the scan of {folder} stopped on an error");
+            }
             self.busy.store(false, Ordering::SeqCst);
             changed.sort();
             changed.dedup();
@@ -270,7 +276,7 @@ mod tests {
     impl Report for ToChannel {
         fn progress(&self, _: Progress) {}
         fn done(&self, d: Done) {
-            let _ = self.0.lock().unwrap().send(d);
+            let _ = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).send(d);
         }
     }
 

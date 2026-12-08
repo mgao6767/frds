@@ -69,8 +69,14 @@ pub fn read_at(f: &File, mut offset: u64, buf: &mut [u8]) -> io::Result<usize> {
     Ok(done)
 }
 
-/// `len` bytes from `offset`, which must all be there.
+/// `len` bytes from `offset`, which must all be there. A length read from a
+/// damaged file can be anything: it is checked against the file before any
+/// memory is set aside for it.
 pub fn bytes_at(f: &File, offset: u64, len: usize) -> Result<Vec<u8>> {
+    let size = f.metadata()?.len();
+    if offset.checked_add(len as u64).is_none_or(|end| end > size) {
+        return Err(Error::Other("the file ended early".into()));
+    }
     let mut buf = vec![0; len];
     if read_at(f, offset, &mut buf)? < len {
         return Err(Error::Other("the file ended early".into()));
@@ -180,12 +186,12 @@ impl<T: Clone> Marks<T> {
     }
 
     pub fn push(&self, new: impl IntoIterator<Item = T>) {
-        self.state.lock().unwrap().marks.extend(new);
+        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).marks.extend(new);
         self.grew.notify_all();
     }
 
     pub fn finish(&self, total: Result<u64>) {
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         match total {
             Ok(n) => s.total = Some(n),
             Err(e) => s.error = Some(e.to_string()),
@@ -205,12 +211,12 @@ impl<T: Clone> Marks<T> {
     }
 
     pub fn total(&self) -> Option<u64> {
-        self.state.lock().unwrap().total
+        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).total
     }
 
     /// Mark `i`, waiting for the scan to reach it; `None` past the end.
     pub fn get(&self, i: usize) -> Result<Option<T>> {
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         loop {
             if let Some(m) = s.marks.get(i) {
                 return Ok(Some(m.clone()));
@@ -221,7 +227,7 @@ impl<T: Clone> Marks<T> {
             if s.total.is_some() || self.stopped() {
                 return Ok(None);
             }
-            s = self.grew.wait(s).unwrap();
+            s = self.grew.wait(s).unwrap_or_else(std::sync::PoisonError::into_inner);
         }
     }
 
@@ -230,13 +236,13 @@ impl<T: Clone> Marks<T> {
     /// As `last_where`, but without waiting: None while the scan has not
     /// yet gone past.
     pub fn found_where(&self, before: impl Fn(&T) -> bool) -> Option<Option<T>> {
-        let s = self.state.lock().unwrap();
+        let s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let n = s.marks.partition_point(&before);
         (n < s.marks.len() || s.total.is_some()).then(|| n.checked_sub(1).map(|i| s.marks[i].clone()))
     }
 
     pub fn last_where(&self, before: impl Fn(&T) -> bool) -> Result<Option<T>> {
-        let mut s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         loop {
             let n = s.marks.partition_point(&before);
             if n < s.marks.len() || s.total.is_some() || self.stopped() {
@@ -245,7 +251,7 @@ impl<T: Clone> Marks<T> {
             if let Some(e) = &s.error {
                 return Err(Error::Other(e.clone()));
             }
-            s = self.grew.wait(s).unwrap();
+            s = self.grew.wait(s).unwrap_or_else(std::sync::PoisonError::into_inner);
         }
     }
 }

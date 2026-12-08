@@ -1914,6 +1914,7 @@ dependencies = [
  "quick-xml 0.38.4",
  "rayon",
  "regex",
+ "rfd",
  "ring",
  "rusqlite",
  "semver",

@@ -129,19 +129,19 @@ impl App {
     }
 
     fn current(&self) -> Result<i64> {
-        self.project.lock().unwrap().ok_or_else(|| Error::Other(t!("error.noProject")))
+        self.project.lock().unwrap_or_else(std::sync::PoisonError::into_inner).ok_or_else(|| Error::Other(t!("error.noProject")))
     }
 
     /// Point the indexer, job monitor and index at a project's folders.
     fn activate(&self, app: &tauri::AppHandle, project: &Project) -> Result<()> {
         let mut scope = self.index.scope(&project.folders)?;
         scope.vars = self.library.path_vars(project.id)?;
-        *self.project.lock().unwrap() = Some(project.id);
+        *self.project.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(project.id);
         // Literature's model, chosen before, is used again (a local one starts only when asked).
         if let Some(r) = app.try_state::<Arc<literature::Reader>>() {
             commands::literature::use_choice(&r);
         }
-        *app.state::<JobRoot>().0.lock().unwrap() = scope.folders.iter().map(|f| f.1.clone()).collect();
+        *app.state::<JobRoot>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = scope.folders.iter().map(|f| f.1.clone()).collect();
         self.indexer.set_scope(scope);
         Ok(())
     }
@@ -165,83 +165,109 @@ impl indexer::Report for WindowReport {
     }
 }
 
+/// What frds does as its window opens: its folders, library, settings, index
+/// and workers. An error here is told to the person (`cannot_start`).
+fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    // FRDS_DATA_DIR keeps test runs away from a user's real data.
+    let (data, local) = match std::env::var_os("FRDS_DATA_DIR") {
+        Some(d) => {
+            let d = std::path::absolute(PathBuf::from(d))?;
+            (d.clone(), d.join("local"))
+        }
+        None => (app.path().app_data_dir()?, app.path().app_local_data_dir()?),
+    };
+    // Everything frds keeps is in these two folders, and it writes nowhere else.
+    own::claim(&data);
+    own::claim(&local);
+    let library = Arc::new(Library::open(&data.join("library.sqlite"))?);
+    let settings = Arc::new(settings::Store::open(&data.join("settings.json")));
+    // The memory the person set aside for data, if not the quarter DuckDB starts with.
+    if settings.get().memory_mb > 0 {
+        let _ = engine.set_memory(settings.get().memory_bytes());
+    }
+    i18n::set_current(settings.get().language.resolve());
+    let settings_theme = settings.get().theme;
+    let index = Arc::new(Index::open(&local.join("index.sqlite"))?);
+    index.prune(&library.all_folders()?)?;
+    let notes = library.clone();
+    let note_of = Box::new(move |p: &str| {
+        notes.note(p).map(|n| format!("{} {}", n.tags.join(" "), n.note)).unwrap_or_default()
+    });
+    let indexer = indexer::Indexer::start(index.clone(), settings.clone(), note_of, Arc::new(WindowReport(app.handle().clone())));
+    let ready = app.handle().clone();
+    engine.stats_jobs.on_ready(Arc::new(move |path: &Path| {
+        let _ = ready.emit("stats-ready", serde_json::json!({ "path": path }));
+    }));
+    let counted = app.handle().clone();
+    engine.on_counted(Arc::new(move |path: &Path, rows: u64| {
+        let _ = counted.emit("dataset-counted", serde_json::json!({ "path": path, "rows": rows }));
+    }));
+    let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default(), agreed: Default::default(), usage: Default::default(), scans: Default::default(), git: Default::default() });
+    app.manage(state);
+
+    // Shipped plugins are app resources. Development builds read them
+    // from the source tree, where `npm run build:plugins` puts them.
+    let builtin = match std::env::var_os("FRDS_BUILTIN_PLUGINS") {
+        Some(d) => PathBuf::from(d),
+        None if cfg!(debug_assertions) => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("plugins"),
+        None => app.path().resource_dir()?.join("plugins"),
+    };
+    let plugins = PluginState::new(builtin, &data);
+    plugins.refresh(&app.package_info().version.to_string());
+    app.manage(plugins);
+    app.manage(Arc::new(pro::Checks::default()));
+    app.manage(Arc::new(compare::Cache::default()));
+    let reader = Arc::new(literature::Reader::default());
+    let told = app.handle().clone();
+    let _ = reader.on_change.set(Box::new(move || {
+        let _ = told.emit("literature-changed", ());
+    }));
+    let _ = reader.kept.set(literature::Kept::open(&local.join("literature.sqlite"))?);
+    let _ = reader.local.set(local.clone());
+    // A model chosen before (stage 2) is used again; a local one starts only when asked.
+    commands::literature::use_choice(&reader);
+    app.manage(reader);
+
+    app.manage(native_theme::Chosen::default());
+    app_menu::install(app.handle(), &library)?;
+    native_theme::apply(app.handle(), native_theme::parse(settings_theme));
+    add_tray(app)?;
+    track_jobs(app.handle().clone());
+    Ok(())
+}
+
+/// frds cannot start: say why in a message of the system's own, since there
+/// is no window yet to say it in, and stop. Without this a release build
+/// (which has no console) would close without a word.
+fn cannot_start(why: &str) -> ! {
+    eprintln!("frds cannot start: {why}");
+    let _ = rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title("frds")
+        .set_description(t!("error.cannotStart", error = why))
+        .set_buttons(rfd::MessageButtons::Ok)
+        .show();
+    std::process::exit(1)
+}
+
 pub fn run() {
     // frds's temporary files (the data engine's, a local model's log): the first of its own folders (see own.rs).
     let temporary = std::env::temp_dir().join("frds");
     own::claim(&temporary);
     let spill_dir = temporary.join("duckdb");
-    let engine = Arc::new(Engine::new(&spill_dir).expect("failed to start DuckDB"));
+    let engine = match Engine::new(&spill_dir) {
+        Ok(e) => Arc::new(e),
+        Err(e) => cannot_start(&e.to_string()),
+    };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri::plugin::Builder::<tauri::Wry>::new("stay-in-app").on_navigation(|_, url| stays_in_app(url)).build())
         .register_uri_scheme_protocol("frds-plugin", |ctx, request| serve_plugin(ctx.app_handle(), &request))
         .setup(move |app| {
-            // FRDS_DATA_DIR keeps test runs away from a user's real data.
-            let (data, local) = match std::env::var_os("FRDS_DATA_DIR") {
-                Some(d) => {
-                    let d = std::path::absolute(PathBuf::from(d))?;
-                    (d.clone(), d.join("local"))
-                }
-                None => (app.path().app_data_dir()?, app.path().app_local_data_dir()?),
-            };
-            // Everything frds keeps is in these two folders, and it writes nowhere else.
-            own::claim(&data);
-            own::claim(&local);
-            let library = Arc::new(Library::open(&data.join("library.sqlite"))?);
-            let settings = Arc::new(settings::Store::open(&data.join("settings.json")));
-            // The memory the person set aside for data, if not the quarter DuckDB starts with.
-            if settings.get().memory_mb > 0 {
-                let _ = engine.set_memory(settings.get().memory_bytes());
+            if let Err(e) = start(app, engine) {
+                cannot_start(&e.to_string());
             }
-            i18n::set_current(settings.get().language.resolve());
-            let settings_theme = settings.get().theme;
-            let index = Arc::new(Index::open(&local.join("index.sqlite"))?);
-            index.prune(&library.all_folders()?)?;
-            let notes = library.clone();
-            let note_of = Box::new(move |p: &str| {
-                notes.note(p).map(|n| format!("{} {}", n.tags.join(" "), n.note)).unwrap_or_default()
-            });
-            let indexer = indexer::Indexer::start(index.clone(), settings.clone(), note_of, Arc::new(WindowReport(app.handle().clone())));
-            let ready = app.handle().clone();
-            engine.stats_jobs.on_ready(Arc::new(move |path: &Path| {
-                let _ = ready.emit("stats-ready", serde_json::json!({ "path": path }));
-            }));
-            let counted = app.handle().clone();
-            engine.on_counted(Arc::new(move |path: &Path, rows: u64| {
-                let _ = counted.emit("dataset-counted", serde_json::json!({ "path": path, "rows": rows }));
-            }));
-            let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default(), agreed: Default::default(), usage: Default::default(), scans: Default::default(), git: Default::default() });
-            app.manage(state);
-
-            // Shipped plugins are app resources. Development builds read them
-            // from the source tree, where `npm run build:plugins` puts them.
-            let builtin = match std::env::var_os("FRDS_BUILTIN_PLUGINS") {
-                Some(d) => PathBuf::from(d),
-                None if cfg!(debug_assertions) => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("plugins"),
-                None => app.path().resource_dir()?.join("plugins"),
-            };
-            let plugins = PluginState::new(builtin, &data);
-            plugins.refresh(&app.package_info().version.to_string());
-            app.manage(plugins);
-            app.manage(Arc::new(pro::Checks::default()));
-            app.manage(Arc::new(compare::Cache::default()));
-            let reader = Arc::new(literature::Reader::default());
-            let told = app.handle().clone();
-            let _ = reader.on_change.set(Box::new(move || {
-                let _ = told.emit("literature-changed", ());
-            }));
-            let _ = reader.kept.set(literature::Kept::open(&local.join("literature.sqlite"))?);
-            let _ = reader.local.set(local.clone());
-            // A model chosen before (stage 2) is used again; a local one starts only when asked.
-            commands::literature::use_choice(&reader);
-            app.manage(reader);
-
-            app.manage(native_theme::Chosen::default());
-            app_menu::install(app.handle(), &library)?;
-            native_theme::apply(app.handle(), native_theme::parse(settings_theme));
-            add_tray(app)?;
-            track_jobs(app.handle().clone());
             Ok(())
         })
         .manage(JobRoot::default())
@@ -359,7 +385,7 @@ fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
     if let tauri::RunEvent::Opened { urls } = event {
         let paths: Vec<PathBuf> = urls.iter().filter_map(|u| u.to_file_path().ok()).collect();
         let n = paths.len();
-        app.state::<Launches>().0.lock().unwrap().extend(paths);
+        app.state::<Launches>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend(paths);
         for _ in 0..n {
             let _ = app.emit("launch", ());
         }

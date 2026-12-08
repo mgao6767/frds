@@ -115,7 +115,7 @@ struct Inner {
 
 impl Inner {
     fn stop(&self) {
-        if let Some(mut r) = self.running.lock().unwrap().take() {
+        if let Some(mut r) = self.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
             let _ = r.child.kill();
             let _ = r.child.wait();
         }
@@ -123,7 +123,7 @@ impl Inner {
 
     /// Stop the server when it has not been asked anything for `idle`.
     fn stop_if_idle(&self, idle: Duration) -> bool {
-        if self.last.lock().unwrap().elapsed() >= idle && self.running.lock().unwrap().is_some() {
+        if self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner).elapsed() >= idle && self.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some() {
             self.stop();
             return true;
         }
@@ -156,7 +156,7 @@ impl Local {
     }
 
     fn port(&self) -> Result<u16> {
-        let mut running = self.inner.running.lock().unwrap();
+        let mut running = self.inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(r) = running.as_mut() {
             if matches!(r.child.try_wait(), Ok(None)) {
                 return Ok(r.port);
@@ -223,9 +223,9 @@ impl Provider for Local {
 
     fn ask(&self, q: &Question, max_tokens: u32) -> Result<String> {
         let port = self.port()?;
-        *self.inner.last.lock().unwrap() = Instant::now();
+        *self.inner.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Instant::now();
         let v = post(&agent(ANSWER_WAIT), &format!("http://127.0.0.1:{port}/v1/chat/completions"), &[], &chat_body(q, max_tokens, None))?;
-        *self.inner.last.lock().unwrap() = Instant::now();
+        *self.inner.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Instant::now();
         chat_content(&v)
     }
 
@@ -235,7 +235,7 @@ impl Provider for Local {
 
     fn ask_template(&self, q: &TemplateQuestion, max_tokens: u32) -> Result<String> {
         let port = self.port()?;
-        *self.inner.last.lock().unwrap() = Instant::now();
+        *self.inner.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Instant::now();
         let body = json!({
             "messages": [{ "role": "user", "content": q.document }],
             "temperature": 0,
@@ -243,7 +243,7 @@ impl Provider for Local {
             "chat_template_kwargs": { "template": q.template.to_string(), "instructions": q.instructions, "enable_thinking": false },
         });
         let v = post(&agent(ANSWER_WAIT), &format!("http://127.0.0.1:{port}/v1/chat/completions"), &[], &body)?;
-        *self.inner.last.lock().unwrap() = Instant::now();
+        *self.inner.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Instant::now();
         Ok(unwrap_json(&chat_content(&v)?))
     }
 }
@@ -365,7 +365,7 @@ pub(crate) mod tests {
                 }
                 let mut b = vec![0; len];
                 let _ = r.read_exact(&mut b);
-                s.lock().unwrap().push(format!("{head}\n{}", String::from_utf8_lossy(&b)));
+                s.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!("{head}\n{}", String::from_utf8_lossy(&b)));
                 let _ = write!(c, "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
             }
         });
@@ -381,7 +381,7 @@ pub(crate) mod tests {
         let (port, seen) = fake(vec![(200, json!({ "choices": [{ "message": { "content": "{\"databases\":[]}" } }] }).to_string())]);
         let h = Hosted { kind: Kind::OpenAi, endpoint: format!("http://127.0.0.1:{port}/v1"), model: "m1".into(), key: "sk-secret".into() };
         assert_eq!(h.ask(&q(), 100).unwrap(), "{\"databases\":[]}");
-        let req = seen.lock().unwrap()[0].clone();
+        let req = seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[0].clone();
         assert!(req.contains("POST /v1/chat/completions") && req.contains("json_schema") && req.replace(char::is_whitespace, "").contains("\"model\":\"m1\""), "{req}");
         assert!(req.to_lowercase().contains("authorization: bearer sk-secret"));
     }
@@ -391,7 +391,7 @@ pub(crate) mod tests {
         let (port, seen) = fake(vec![(200, json!({ "content": [{ "type": "tool_use", "input": { "period": null } }] }).to_string())]);
         let h = Hosted { kind: Kind::Anthropic, endpoint: format!("http://127.0.0.1:{port}/v1"), model: "claude".into(), key: "k".into() };
         assert_eq!(h.ask(&q(), 100).unwrap(), "{\"period\":null}");
-        assert!(seen.lock().unwrap()[0].contains("\"tool_choice\""));
+        assert!(seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[0].contains("\"tool_choice\""));
     }
 
     #[test]
@@ -418,9 +418,9 @@ pub(crate) mod tests {
         let l = Local::new(&dir.join("x"), &dir.join("m.gguf"));
         // A long-running stand-in for the server.
         let child = if cfg!(windows) { Command::new("ping").args(["-n", "60", "127.0.0.1"]).stdout(Stdio::null()).spawn() } else { Command::new("sleep").arg("60").spawn() }.unwrap();
-        *l.inner.running.lock().unwrap() = Some(Running { child, port: 1 });
+        *l.inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Running { child, port: 1 });
         assert!(!l.inner.stop_if_idle(Duration::from_secs(3600)));
         assert!(l.inner.stop_if_idle(Duration::ZERO));
-        assert!(l.inner.running.lock().unwrap().is_none());
+        assert!(l.inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_none());
     }
 }

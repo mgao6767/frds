@@ -31,7 +31,7 @@ impl SqlWindow {
         let found = count.clone();
         std::thread::spawn(move || {
             if let Ok(n) = counter.query_row(&sql, [], |r| r.get::<_, i64>(0)) {
-                *found.lock().unwrap() = Some(n as u64);
+                *found.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(n as u64);
                 on_counted(n as u64);
             }
         });
@@ -41,7 +41,7 @@ impl SqlWindow {
 
 impl Window for SqlWindow {
     fn rows(&self, offset: u64, limit: u64) -> Result<Page> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut stmt = conn.prepare(&format!("{} LIMIT {limit} OFFSET {offset}", self.select))?;
         let n = self.ncol;
         let rows = stmt.query_map([], |r| (0..n).map(|i| r.get::<_, Option<String>>(i)).collect::<duckdb::Result<Vec<_>>>())?;
@@ -49,7 +49,7 @@ impl Window for SqlWindow {
     }
 
     fn count(&self) -> Option<u64> {
-        *self.count.lock().unwrap()
+        *self.count.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 
