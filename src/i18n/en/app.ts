@@ -72,6 +72,10 @@ export const app = {
   "app.status.queued": (n: number) => `${formatNumber(n)} more folder${s(n)} waiting`,
   "app.status.details": (texts: number, links: number) => `${formatNumber(texts)} text files · ${formatNumber(links)} links between files`,
   "app.status.unavailable": (folders: string[]) => `Not available: ${folders.join(", ")}`,
+  "app.loose.note": (name: string) => `${name} is open on its own, outside any project.`,
+  "app.loose.makeProject": "Open its folder as a project",
+  "app.loose.projects": "Projects",
+  "app.loose.empty": "The file is closed. Projects, above, goes back to your projects.",
   "app.status.summary": (files: number, datasets: number, variables: number, scripts: number) =>
     `${formatNumber(files)} file${s(files)} · ${formatNumber(datasets)} dataset${s(datasets)} · ${formatNumber(variables)} variable${s(variables)} · ${formatNumber(scripts)} script${s(scripts)}`,
   "app.status.papers": (n: number) => `${formatNumber(n)} paper${s(n)}`,

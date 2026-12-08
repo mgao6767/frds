@@ -43,6 +43,9 @@ const Ctx = createContext<ProjectContext | null>(null);
 
 export const ProjectProvider = Ctx.Provider;
 
+/** The project a file opened on its own is shown in: no folders, nothing indexed, no notes kept. */
+export const ALONE = -1;
+
 export function useProject(): ProjectContext {
   const c = useContext(Ctx);
   if (!c) throw new Error("useProject outside a project");

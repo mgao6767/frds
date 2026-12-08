@@ -9,7 +9,7 @@ import PaperView from "../components/PaperView";
 import PluginView from "../components/PluginView";
 import TextView from "../components/TextView";
 import { t } from "../i18n";
-import { useProject } from "./project";
+import { ALONE, useProject } from "./project";
 
 interface Props {
   path: string;
@@ -74,7 +74,9 @@ function CloudGate({ path, children }: { path: string; children: JSX.Element }) 
 }
 
 export default function FileTab({ path, line, find: query, nonce, diskVersion }: Props) {
-  const { openFile, bumpNotes, indexVersion } = useProject();
+  const { openFile, bumpNotes, indexVersion, project } = useProject();
+  // A file on its own has no project's scripts to link it to, and no project to keep notes in.
+  const alone = project.id === ALONE;
   // One quoted phrase is found whole (a sentence a paper says, from Literature); otherwise word by word.
   const find = useMemo(() => {
     if (!query) return [];
@@ -83,8 +85,8 @@ export default function FileTab({ path, line, find: query, nonce, diskVersion }:
   }, [query]);
   const [entry] = useState<Entry>(() => entryFor(path));
   const openScript = (p: string, l: number) => openFile(p, { line: l });
-  const notes = <NotesBar path={path} onSaved={bumpNotes} />;
-  const links = (
+  const notes = alone ? null : <NotesBar path={path} onSaved={bumpNotes} />;
+  const links = alone ? null : (
     <DatasetLinksBar path={path} indexVersion={indexVersion} onOpenScript={openScript} />
   );
   const key = `${path}#${diskVersion}`;

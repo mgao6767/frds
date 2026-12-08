@@ -69,6 +69,10 @@ export const app: Translation<typeof en> = {
   "app.status.queued": (n) => `还有 ${formatNumber(n)} 个文件夹在等待`,
   "app.status.details": (texts, links) => `${formatNumber(texts)} 个文本文件 · 文件之间有 ${formatNumber(links)} 个链接`,
   "app.status.unavailable": (folders) => `不可用：${folders.join("、")}`,
+  "app.loose.note": (name) => `${name} 单独打开，不属于任何项目。`,
+  "app.loose.makeProject": "将其所在文件夹作为项目打开",
+  "app.loose.projects": "项目",
+  "app.loose.empty": "文件已关闭。点击上方的“项目”返回您的项目。",
   "app.status.summary": (files, datasets, variables, scripts) =>
     `${formatNumber(files)} 个文件 · ${formatNumber(datasets)} 个数据集 · ${formatNumber(variables)} 个变量 · ${formatNumber(scripts)} 个脚本`,
   "app.status.papers": (n) => `${formatNumber(n)} 篇论文`,

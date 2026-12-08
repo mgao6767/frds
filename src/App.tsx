@@ -17,7 +17,7 @@ import FolderView from "./shell/FolderView";
 import { ContextMenuProvider } from "./shell/ContextMenu";
 import { keyOf, SavedTabs, savedTabs, Tab, TabKind, useNavigation } from "./shell/navigation";
 import Pane from "./shell/Pane";
-import { makeShow, OpenOptions, ProjectContext, ProjectProvider } from "./shell/project";
+import { ALONE, makeShow, OpenOptions, ProjectContext, ProjectProvider } from "./shell/project";
 import SearchView from "./shell/SearchView";
 import SettingsView from "./shell/SettingsView";
 import DatasetPageView from "./components/DatasetPageView";
@@ -71,6 +71,9 @@ export default function App() {
   setLocale(lang);
   const [projects, setProjects] = useState<Project[]>([]);
   const [project, setProject] = useState<Project | null>(null);
+  // A file opened on its own (Open with frds on a file outside every project): no project is
+  // opened, made or indexed for it, and the project last open stays the one to start with.
+  const [loose, setLoose] = useState<string | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [progress, setProgress] = useState<IndexProgress | null>(null);
   const [paused, setPaused] = useState(false);
@@ -141,10 +144,11 @@ export default function App() {
   const edition = useEdition();
   useEffect(() => {
     const shown = edition === "pro" ? `${version} ${t("app.about.editionPro")}` : version;
-    const title = project ? `${project.name} — frds ${shown}` : `frds ${shown}`; // i18n-ignore
+    const name = project?.name ?? (loose ? baseName(loose) : null);
+    const title = name ? `${name} — frds ${shown}` : `frds ${shown}`; // i18n-ignore
     document.title = title;
     getCurrentWindow().setTitle(title).catch(() => {});
-  }, [project, version, edition]);
+  }, [project, loose, version, edition]);
 
   // --- Projects --------------------------------------------------------------
 
@@ -174,6 +178,7 @@ export default function App() {
           else resetNav();
         }
         projectId.current = id;
+        setLoose(null);
         setProject(opened.project);
         setSummary(opened.summary);
         setProgress(null);
@@ -187,7 +192,35 @@ export default function App() {
     [navOpen, resetNav, loadNav, saveTabsNow, notify, refreshProjects],
   );
 
+  /** Open a file on its own, in a window of its own tabs; nothing of a project is kept. */
+  const openLoose = useCallback(
+    (file: string) => {
+      resetNav();
+      api.openAlone(file).catch(() => {});
+      setLoose(file);
+      navOpen({ kind: "file", path: file });
+    },
+    [resetNav, navOpen],
+  );
+
+  /** The file opened on its own, made part of the project of its folder (found, or made). */
+  const projectOfLoose = useCallback(async () => {
+    if (!loose) return;
+    try {
+      const p = await api.projectForFile(loose);
+      await openProject(p.id, loose);
+    } catch (e) {
+      notify(errorMessage(e));
+    }
+  }, [loose, openProject, notify]);
+
   const closeProject = useCallback(async () => {
+    // A file on its own closes to the welcome screen, and the project to start with next time is kept.
+    if (loose) {
+      setLoose(null);
+      resetNav();
+      return;
+    }
     saveTabsNow();
     try {
       await api.closeProject();
@@ -201,7 +234,7 @@ export default function App() {
     setProgress(null);
     resetNav();
     refreshProjects();
-  }, [saveTabsNow, resetNav, notify, refreshProjects]);
+  }, [loose, saveTabsNow, resetNav, notify, refreshProjects]);
 
   // Tabs are kept as they change, a moment after the last change.
   useEffect(() => {
@@ -215,11 +248,20 @@ export default function App() {
   const launches = useRef<Promise<void>>(Promise.resolve());
   const openProjectRef = useRef(openProject);
   openProjectRef.current = openProject;
+  const openLooseRef = useRef(openLoose);
+  openLooseRef.current = openLoose;
+  const navOpenRef = useRef(navOpen);
+  navOpenRef.current = navOpen;
   useEffect(() => {
     const un = api.onLaunch(() => {
       launches.current = launches.current.then(async () => {
         const target = await api.launchTarget().catch(() => null);
-        if (target) await openProjectRef.current(target.project.id, target.file);
+        if (target?.project) await openProjectRef.current(target.project.id, target.file);
+        // A file outside every project: a tab in the project open now, else on its own.
+        else if (target?.file) {
+          if (projectId.current !== null) navOpenRef.current({ kind: "file", path: target.file });
+          else openLooseRef.current(target.file);
+        }
       });
     });
     return () => {
@@ -235,7 +277,9 @@ export default function App() {
       try {
         await refreshProjects();
         const target = await api.launchTarget().catch(() => null);
-        if (target) await openProject(target.project.id, target.file);
+        if (target?.project) await openProject(target.project.id, target.file);
+        // Opened with a file outside every project: that file alone, never the last project.
+        else if (target?.file) openLoose(target.file);
         else {
           const s = await api.getSettings().catch(() => null);
           const last = s?.startup === "fresh" ? null : await api.lastProject().catch(() => null);
@@ -480,10 +524,10 @@ export default function App() {
         openProject(Number(id.slice("open-project-".length)));
         return;
       }
-      if (!project && !["new-project", "add-folder", "settings", "about", "plugins", "shortcuts", "theme-system", "theme-light", "theme-dark", "zoom-in", "zoom-out", "zoom-reset"].includes(id)) return;
+      if (!project && !(loose ? LOOSE_ACTIONS : NO_PROJECT_ACTIONS).includes(id)) return;
       actions[id]?.();
     },
-    [actions, openProject, project],
+    [actions, openProject, project, loose],
   );
 
   // Listen once; the latest `run` is read through a ref.
@@ -580,11 +624,13 @@ export default function App() {
 
   // --- Rendering ------------------------------------------------------------------
 
+  // A file on its own is shown in a project of no folders, so every view of a file works as in a project.
+  const shown = useMemo(() => project ?? (loose ? { id: ALONE, name: baseName(loose), folders: [], opened: 0 } : null), [project, loose]);
   const ctx: ProjectContext | null = useMemo(
     () =>
-      project && settings
+      shown && settings
         ? {
-            project,
+            project: shown,
             folders,
             scope: folders.join("|"),
             indexVersion,
@@ -600,14 +646,14 @@ export default function App() {
             notify,
           }
         : null,
-    [project, settings, folders, indexVersion, summary, notesVersion, show, openFile, openFolder, openSearch, openPage, notify],
+    [shown, settings, folders, indexVersion, summary, notesVersion, show, openFile, openFolder, openSearch, openPage, notify],
   );
 
   if (!settings || starting) return <div className="message">{error ?? t("app.starting")}</div>;
 
   const aboutDialog = about && <AboutDialog version={version} onClose={() => setAbout(false)} />;
 
-  if (!project || !ctx) {
+  if (!shown || !ctx) {
     return (
       <>
       {aboutDialog}
@@ -678,18 +724,25 @@ export default function App() {
             →
           </button>
           <Breadcrumbs tab={active} folders={folders} onFolder={openFolder} />
-          <button className="toolbar-button" onClick={() => openSearch("")} title={t("app.searchProject")}>
-            ⌕ {t("app.search")}
-          </button>
-          <button className="toolbar-button" onClick={() => run("open-lineage")} title={t("app.lineageHint")}>
-            ⇄ {t("app.lineage")}
-          </button>
+          {/* Search, Lineage and the Timeline are about a project's files: not for a file on its own. */}
+          {!loose && (
+            <button className="toolbar-button" onClick={() => openSearch("")} title={t("app.searchProject")}>
+              ⌕ {t("app.search")}
+            </button>
+          )}
+          {!loose && (
+            <button className="toolbar-button" onClick={() => run("open-lineage")} title={t("app.lineageHint")}>
+              ⇄ {t("app.lineage")}
+            </button>
+          )}
           <button className="toolbar-button" onClick={() => openPage("query")} title={t("app.queryHint")}>
             ⌨ {t("app.query")}
           </button>
-          <button className="toolbar-button" onClick={() => openPage("timeline")} title={t("app.timelineHint")}>
-            ◷ {t("timeline.title")}
-          </button>
+          {!loose && (
+            <button className="toolbar-button" onClick={() => openPage("timeline")} title={t("app.timelineHint")}>
+              ◷ {t("timeline.title")}
+            </button>
+          )}
           {/* Plugins' pages of their own, such as Compare. */}
           {pluginPages.map(({ plugin, page }) => (
             <button
@@ -702,7 +755,7 @@ export default function App() {
               {localTitle(page)}
             </button>
           ))}
-          <input
+          {!loose && <input
             className="search toolbar-search"
             placeholder={t("app.searchProject")}
             onKeyDown={(e) => {
@@ -712,11 +765,22 @@ export default function App() {
               }
             }}
             spellCheck={false}
-          />
+          />}
         </header>
+        {loose && (
+          <div className="loose-bar">
+            <span title={loose}>{t("app.loose.note", baseName(loose))}</span>
+            <button className="link" onClick={() => void projectOfLoose()}>
+              {t("app.loose.makeProject")}
+            </button>
+            <button className="link" onClick={() => void closeProject()}>
+              {t("app.loose.projects")}
+            </button>
+          </div>
+        )}
         <main className="main">
           <Sidebar
-            hidden={!sidebar}
+            hidden={!sidebar || !!loose}
             projects={projects}
             selected={active?.kind === "file" ? (active.path ?? null) : null}
             searchQuery={active?.kind === "search" ? (active.query ?? "") : ""}
@@ -738,7 +802,7 @@ export default function App() {
                 isLast={i === state.groups.length - 1}
                 focused={g.id === state.focus && state.groups.length > 1}
                 render={renderTab}
-                empty={i === 0 ? <EmptyProject summary={summary} onOpen={openPage} /> : null}
+                empty={i === 0 ? (loose ? <p className="message">{t("app.loose.empty")}</p> : <EmptyProject summary={summary} onOpen={openPage} />) : null}
                 onFocus={() => g.id !== state.focus && nav.focus(g.id)}
                 onActivate={(id) => nav.activate(g.id, id)}
                 onClose={(id) => nav.close(g.id, id)}
@@ -759,6 +823,7 @@ export default function App() {
           onJobFinished={(m) => notify(m)}
           show={show}
           update={update}
+          alone={!!loose}
         />
         <Notices notices={notices} onDismiss={(id) => setNotices((x) => x.filter((n) => n.id !== id))} />
       </div>
@@ -800,6 +865,10 @@ function Breadcrumbs({ tab, folders, onFolder }: { tab: Tab | null; folders: str
     </div>
   );
 }
+
+/** What the menu and shortcuts may do with no project open, and with a file open on its own. */
+const NO_PROJECT_ACTIONS = ["new-project", "add-folder", "settings", "about", "plugins", "shortcuts", "theme-system", "theme-light", "theme-dark", "zoom-in", "zoom-out", "zoom-reset"];
+const LOOSE_ACTIONS = [...NO_PROJECT_ACTIONS, "close-project", "close-tab", "reopen-tab", "copy-path", "toggle-schema", "open-query", "split-right", "next-tab", "prev-tab", "back", "forward"];
 
 /** A path dragged in from the side bar: a folder when it has no extension. */
 const kindOfPath = (path: string): "file" | "folder" => (api.kindOf(path) === "other" && !api.extOf(path) ? "folder" : "file");

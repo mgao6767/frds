@@ -71,6 +71,9 @@ struct App {
     scans: std::sync::Mutex<Scans>,
     /// The project's Git repositories, read only.
     git: git::Repos,
+    /// The folder of a file open on its own, outside every project: where Query looks for
+    /// the files it names, as it looks in a project's folders. Nothing in it is indexed.
+    alone: std::sync::Mutex<Option<PathBuf>>,
 }
 
 #[derive(Default)]
@@ -125,7 +128,11 @@ impl App {
     }
 
     fn folders(&self) -> Vec<String> {
-        self.indexer.scope().paths()
+        let folders = self.indexer.scope().paths();
+        match self.alone.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref() {
+            Some(dir) if folders.is_empty() => vec![dir.to_string_lossy().into_owned()],
+            _ => folders,
+        }
     }
 
     fn current(&self) -> Result<i64> {
@@ -137,6 +144,7 @@ impl App {
         let mut scope = self.index.scope(&project.folders)?;
         scope.vars = self.library.path_vars(project.id)?;
         *self.project.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(project.id);
+        *self.alone.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         // Literature's model, chosen before, is used again (a local one starts only when asked).
         if let Some(r) = app.try_state::<Arc<literature::Reader>>() {
             commands::literature::use_choice(&r);
@@ -202,7 +210,7 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     engine.on_counted(Arc::new(move |path: &Path, rows: u64| {
         let _ = counted.emit("dataset-counted", serde_json::json!({ "path": path, "rows": rows }));
     }));
-    let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default(), agreed: Default::default(), usage: Default::default(), scans: Default::default(), git: Default::default() });
+    let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default(), agreed: Default::default(), usage: Default::default(), scans: Default::default(), git: Default::default(), alone: Default::default() });
     app.manage(state);
 
     // Shipped plugins are app resources. Development builds read them
@@ -289,6 +297,8 @@ pub fn run() {
             add_folder,
             remove_folder,
             launch_target,
+            open_alone,
+            project_for_file,
             list_dir,
             read_text,
             read_file_bytes,

@@ -131,7 +131,10 @@ def main(exe, scratch):
         shutil.rmtree(fresh, ignore_errors=True)
         app = App(exe, args=[os.path.join(demo, "raw", "funda.dta")], data_dir=fresh)
         try:
-            launch_on_file(app, "a new project for its folder")
+            # A file no project holds opens on its own (e2e/open_alone_test.py tells the rest).
+            c = app.check
+            c("launching on a file no project holds opens it on its own", app.wait("!!document.querySelector('.loose-bar') && document.querySelector('.tab.active .tab-title')?.innerText === 'funda.dta'", 30))
+            c("and makes no project for its folder", invoke(app, "list_projects") == [])
         finally:
             app.close()
         tally(app)

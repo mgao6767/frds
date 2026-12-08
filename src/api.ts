@@ -87,7 +87,12 @@ export const lastProject = () => invoke<number | null>("last_project");
 export const saveTabs = (project: number, tabs: string) => invoke<void>("save_tabs", { project, tabs });
 export const addFolder = (project: number, path: string) => invoke<Project>("add_folder", { project, path });
 export const removeFolder = (project: number, path: string) => invoke<Project>("remove_folder", { project, path });
-export const launchTarget = () => invoke<{ project: Project; file: string | null } | null>("launch_target");
+/** What frds was opened with: a project (with a file in it), or a file outside every project, to open on its own. */
+export const launchTarget = () => invoke<{ project: Project | null; file: string | null } | null>("launch_target");
+/** The project of a file opened on its own: the one holding its folder, or one made for it. */
+/** A file is open on its own: Query looks for files in its folder. */
+export const openAlone = (path: string) => invoke<void>("open_alone", { path });
+export const projectForFile = (path: string) => invoke<Project>("project_for_file", { path });
 /** macOS sends files opened from the Finder while frds runs; fetch each with `launchTarget`. */
 export const onLaunch = (f: () => void) => listen("launch", () => f());
 /** The rows of a large file have been counted. */

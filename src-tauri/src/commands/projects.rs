@@ -55,6 +55,7 @@ pub(crate) async fn open_project(app: tauri::AppHandle, state: AppState<'_>, id:
 pub(crate) fn close_project(app: tauri::AppHandle, state: AppState<'_>) -> Result<()> {
     state.library.close_project()?;
     *state.project.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    *state.alone.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     app.state::<JobRoot>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     state.indexer.set_scope(state.index.scope(&[])?);
     app_menu::refresh(&app, &state.library);
@@ -124,7 +125,9 @@ pub(crate) async fn remove_folder(app: tauri::AppHandle, state: AppState<'_>, pr
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LaunchTarget {
-    project: Project,
+    /// The project to open: the one holding the file, or one for a folder. None for a file
+    /// outside every project, which opens on its own.
+    project: Option<Project>,
     file: Option<String>,
 }
 
@@ -134,8 +137,11 @@ pub(crate) struct LaunchTarget {
 pub(crate) struct Launches(pub(crate) std::sync::Mutex<std::collections::VecDeque<PathBuf>>);
 
 /// A file opened from the Finder, else a folder or file passed on the
-/// command line (e.g. "Open with frds"): opens the project that contains it,
-/// or makes one for its folder.
+/// command line (e.g. "Open with frds"). A file in a project opens that
+/// project; a file outside every project opens on its own, with no project
+/// made or indexed for it; a folder opens the project that holds it, or one
+/// made for it. A path that cannot be read still opens on its own, to say
+/// so, rather than frds falling back on the last project.
 #[tauri::command]
 pub(crate) fn launch_target(state: AppState<'_>, launches: tauri::State<'_, Launches>) -> Result<Option<LaunchTarget>> {
     let opened = launches.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pop_front();
@@ -146,15 +152,47 @@ pub(crate) fn launch_target(state: AppState<'_>, launches: tauri::State<'_, Laun
             PathBuf::from(arg)
         }
     };
-    let Ok(path) = std::fs::canonicalize(arg) else { return Ok(None) };
+    let Ok(path) = std::fs::canonicalize(&arg) else {
+        return Ok(Some(LaunchTarget { project: None, file: Some(arg.to_string_lossy().into_owned()) }));
+    };
     let path = files::strip_verbatim(path);
-    let (dir, file) = if path.is_dir() { (path.clone(), None) } else { (path.parent().unwrap_or(&path).to_path_buf(), Some(path.clone())) };
     if let Some(p) = state.library.projects()?.into_iter().find(|p| p.folders.iter().any(|f| path.starts_with(f))) {
-        return Ok(Some(LaunchTarget { project: p, file: file.map(|f| f.to_string_lossy().into_owned()) }));
+        let file = (!path.is_dir()).then(|| path.to_string_lossy().into_owned());
+        return Ok(Some(LaunchTarget { project: Some(p), file }));
     }
-    let root = files::project_root(&dir).unwrap_or(&dir).to_path_buf();
+    if !path.is_dir() {
+        return Ok(Some(LaunchTarget { project: None, file: Some(path.to_string_lossy().into_owned()) }));
+    }
+    Ok(Some(LaunchTarget { project: Some(project_for(&state, &path)?), file: None }))
+}
+
+/// The project for a folder: the one that holds it, or a new one for the folder (or the
+/// repository or R project it is in).
+fn project_for(state: &crate::App, dir: &std::path::Path) -> Result<Project> {
+    if let Some(p) = state.library.projects()?.into_iter().find(|p| p.folders.iter().any(|f| dir.starts_with(f))) {
+        return Ok(p);
+    }
+    let root = files::project_root(dir).unwrap_or(dir).to_path_buf();
     let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Project".into());
     let p = state.library.create_project(&name)?;
-    let p = state.library.add_folder(p.id, &root)?;
-    Ok(Some(LaunchTarget { project: p, file: file.map(|f| f.to_string_lossy().into_owned()) }))
+    state.library.add_folder(p.id, &root)
+}
+
+/// A file opened on its own: no project is open, and Query looks for files in the file's folder.
+/// What frds records as the project to start with next time is left as it is.
+#[tauri::command]
+pub(crate) fn open_alone(state: AppState<'_>, path: String) -> Result<()> {
+    let file = PathBuf::from(&path);
+    *state.project.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    *state.alone.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = file.parent().map(|d| d.to_path_buf());
+    Ok(())
+}
+
+/// A file opened on its own, made part of a project at the person's asking: the project of
+/// its folder, found or made.
+#[tauri::command]
+pub(crate) fn project_for_file(state: AppState<'_>, path: String) -> Result<Project> {
+    let file = files::strip_verbatim(std::fs::canonicalize(&path)?);
+    let dir = if file.is_dir() { file.clone() } else { file.parent().unwrap_or(&file).to_path_buf() };
+    project_for(&state, &dir)
 }

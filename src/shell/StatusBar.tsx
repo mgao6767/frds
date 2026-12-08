@@ -12,12 +12,14 @@ interface Props {
   show: (path: string) => string;
   /** A newer frds that is out, if frds has heard of one. */
   update: string | null;
+  /** A file is open on its own: there is no index to tell of. */
+  alone?: boolean;
 }
 
 /** What the index holds, or what indexing is doing; running jobs, and what
  * frds uses of the computer. Rescanning is in the side bar and the Index
  * menu. */
-export default function StatusBar({ summary, progress, paused, onPause, onJobFinished, show, update }: Props) {
+export default function StatusBar({ summary, progress, paused, onPause, onJobFinished, show, update, alone }: Props) {
   const s = summary;
   return (
     <footer className="status-bar">
@@ -36,7 +38,7 @@ export default function StatusBar({ summary, progress, paused, onPause, onJobFin
             {s.papers ? ` · ${t("app.status.papers", s.papers)}` : ""}
             {s.cloud > 0 && ` · ${t("app.status.cloud", s.cloud)}`}
           </span>
-        ) : (
+        ) : alone ? null : (
           <span>{t("app.status.indexing")}</span>
         )}
       </span>

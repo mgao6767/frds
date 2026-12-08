@@ -125,6 +125,23 @@ button.link {
   min-height: 40px;
 }
 
+/* A file open on its own: what that means, and the way to its project or back to projects. */
+.loose-bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.92em;
+}
+
+.loose-bar > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .path {
   overflow: hidden;
   text-overflow: ellipsis;
