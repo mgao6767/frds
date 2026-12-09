@@ -13,11 +13,11 @@ layout: doc
 <h2>Connect an agent</h2>
 <p>frds answers agents over MCP while it is open, for the project open in it.</p>
 <ol>
-  <li>In frds, open your project and turn on <strong>Settings ▸ Plugins ▸ Agents ▸ Let agents connect</strong>. frds then listens at <code>http://127.0.0.1:4747/mcp</code>; the port can be changed there.</li>
+  <li>In frds, open your project and turn on <strong>Settings ▸ Plugins ▸ Agents ▸ Let agents connect</strong>. frds then listens at <code>http://127.0.0.1:6767/mcp</code>; the port can be changed there.</li>
   <li>Add that address to your agent as an MCP server over HTTP. In Claude Code:
-<pre class="code" tabindex="0"><code>claude mcp add --transport http frds http://127.0.0.1:4747/mcp</code></pre>
+<pre class="code" tabindex="0"><code>claude mcp add --transport http frds http://127.0.0.1:6767/mcp</code></pre>
   In a client configured with JSON:
-<pre class="code" tabindex="0"><code>{ "mcpServers": { "frds": { "type": "http", "url": "http://127.0.0.1:4747/mcp" } } }</code></pre></li>
+<pre class="code" tabindex="0"><code>{ "mcpServers": { "frds": { "type": "http", "url": "http://127.0.0.1:6767/mcp" } } }</code></pre></li>
   <li>Ask it to build the study with frds. When it connects, frds tells it how to work and names the project's folder.</li>
 </ol>
 <p>The agent learns the data (<code>describe_project</code>, <code>describe_dataset</code>, <code>suggest_steps</code>), starts a blueprint (<code>start_blueprint</code>, or <code>load_blueprint</code> to go on with a saved one), adds, changes and removes steps (<code>add_step</code>, <code>change_step</code>, <code>remove_step</code>), each checked against the data at once, then checks the saved blueprint and compiles it (<code>check_blueprint</code>, <code>compile_blueprint</code>). <code>operations</code> lists the operations and functions below. frds writes nothing to your project: the agent saves the blueprint and the script it is given. Only programs on your computer can connect; web pages cannot.</p>

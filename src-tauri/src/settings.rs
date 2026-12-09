@@ -157,7 +157,7 @@ impl Default for Settings {
             status_disk_free: false,
             check_updates: true,
             agents: false,
-            agents_port: 4747,
+            agents_port: 6767,
         }
     }
 }

@@ -160,7 +160,7 @@ function Agents({ settings, set }: { settings: Settings; set: <K extends keyof S
         <input type="checkbox" checked={settings.agents} onChange={(e) => set("agents", e.target.checked)} />
       </Row>
       <Row label={t("settings.agentsPort")} hint={t("settings.agentsPortHint")}>
-        <input type="number" min={1024} max={65535} value={settings.agentsPort} onChange={(e) => set("agentsPort", Math.min(65535, Math.max(1024, Number(e.target.value) || 4747)))} />
+        <input type="number" min={1024} max={65535} value={settings.agentsPort} onChange={(e) => set("agentsPort", Math.min(65535, Math.max(1024, Number(e.target.value) || 6767)))} />
       </Row>
       {settings.agents && status.address && (
         <div className="setting">

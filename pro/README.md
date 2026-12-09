@@ -583,20 +583,20 @@ frds turns an empirical study into a blueprint. Each step (load, select, filter,
 ### What the preview has
 
 - **A blueprint opens as its steps:** `blueprint.toml`, or any TOML file that is one, each step said in words, its formulas and regressions typeset, where its data come from and go, and whether the compiled script beside it still matches it, step by step. Any other TOML file opens as text.
-- **Agents build blueprints through frds**, over MCP, while frds is open: Settings ▸ Plugins ▸ Agents ▸ Let agents connect (off until turned on). frds then listens at `http://127.0.0.1:4747/mcp` (the port can be changed), for programs on this computer only, and answers for the project open in frds. frds writes nothing to the project: the agent saves the blueprint and the script it is given.
+- **Agents build blueprints through frds**, over MCP, while frds is open: Settings ▸ Plugins ▸ Agents ▸ Let agents connect (off until turned on). frds then listens at `http://127.0.0.1:6767/mcp` (the port can be changed), for programs on this computer only, and answers for the project open in frds. frds writes nothing to the project: the agent saves the blueprint and the script it is given.
 
 ### Connecting an agent
 
 Turn on Let agents connect, open the project in frds, and add the address to the agent as an MCP server over HTTP. For Claude Code:
 
 ```
-claude mcp add --transport http frds http://127.0.0.1:4747/mcp
+claude mcp add --transport http frds http://127.0.0.1:6767/mcp
 ```
 
 Other clients take it in their MCP configuration:
 
 ```json
-{ "mcpServers": { "frds": { "type": "http", "url": "http://127.0.0.1:4747/mcp" } } }
+{ "mcpServers": { "frds": { "type": "http", "url": "http://127.0.0.1:6767/mcp" } } }
 ```
 
 The server tells the agent how to work when it connects, and names the project's folder: learn the data (`describe_project`, `describe_dataset`, `suggest_steps`), start a blueprint (`start_blueprint`, or `load_blueprint` for a saved one), build it only with `add_step`, `change_step` and `remove_step` (each checked against the data at once), then `check_blueprint` and `compile_blueprint`; `operations` lists the operations and functions.
