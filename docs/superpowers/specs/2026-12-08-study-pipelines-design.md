@@ -163,6 +163,8 @@ Four, enough for a first study:
 
 ## How agents reach it
 
+**As built (December 2026).** Not a separate `frds-mcp` program but frds itself: while frds is open and agents are turned on (Settings ▸ Plugins ▸ Agents, off until then), it answers MCP's Streamable HTTP at `http://127.0.0.1:4747/mcp`, for programs on this computer only, about the project open in it. So a user adds one address to their agent, and needs no Node, Python or copy of this repository; the licence and the promise not to write are the app's own. The tools and the engine stay JavaScript and run in a Web Worker of the Blueprint plugin, started on the first request; frds's backend (`src-tauri/src/blueprint.rs`) holds the endpoint and the DuckDB the engine checks in, reading the project's files only and running only statements that read. Nothing more runs at start than a thread waiting for connections, and frds starts as fast with agents on as off. The same modules run under Node for tests (`pro/blueprint`). What follows is the first design, kept for its reasons.
+
 A command-line program, `frds-mcp`, that a coding agent starts over stdio. Tools:
 
 - **Project**: the project's folders, files, lineage, a dataset's columns, statistics and inferred roles, where a variable is defined, Data check issues, Literature findings.

@@ -5,10 +5,22 @@ layout: doc
 ---
 <h1>Blueprint <span class="tag-preview">Preview</span></h1>
 <p class="lead">frds turns an empirical study into a blueprint. Each step (load, select, filter, derive, aggregate, join, append, reshape, estimate, table) is a specification that frds checks against the data and compiles into standard code in the researcher's language. Agents and people build a study by declaring steps. frds makes each step do what it says, the same way every time, and keeps the record of how every number was made.</p>
-<p>Blueprint is part of frds Pro, as a preview. In the app today, a blueprint opens as its steps: each said in words, its formulas and regressions typeset, where its data come from and go, and whether the compiled script beside it still matches it. Agents build a blueprint through frds's MCP tools, which check each step against the data as it is added; those tools, and compiling, are being tested and come to the app later. This page describes the whole feature, so you can read and write blueprints now.</p>
+<p>Blueprint is part of frds Pro, as a preview. An agent on your computer builds a blueprint through frds, and a blueprint opens in frds as its steps: each said in words, its formulas and regressions typeset, where its data come from and go, and whether the compiled script beside it still matches it.</p>
 
 <h2>Why a blueprint</h2>
 <p>The agent writes no code: it states each step and why, and frds generates the script from them. The script reads the same for the same blueprint every time, and runs without frds or an agent. Reviewing the study is reading its steps.</p>
+
+<h2>Connect an agent</h2>
+<p>frds answers agents over MCP while it is open, for the project open in it.</p>
+<ol>
+  <li>In frds, open your project and turn on <strong>Settings ▸ Plugins ▸ Agents ▸ Let agents connect</strong>. frds then listens at <code>http://127.0.0.1:4747/mcp</code>; the port can be changed there.</li>
+  <li>Add that address to your agent as an MCP server over HTTP. In Claude Code:
+<pre class="code" tabindex="0"><code>claude mcp add --transport http frds http://127.0.0.1:4747/mcp</code></pre>
+  In a client configured with JSON:
+<pre class="code" tabindex="0"><code>{ "mcpServers": { "frds": { "type": "http", "url": "http://127.0.0.1:4747/mcp" } } }</code></pre></li>
+  <li>Ask it to build the study with frds. When it connects, frds tells it how to work and names the project's folder.</li>
+</ol>
+<p>The agent learns the data (<code>describe_project</code>, <code>describe_dataset</code>, <code>suggest_steps</code>), starts a blueprint (<code>start_blueprint</code>, or <code>load_blueprint</code> to go on with a saved one), adds, changes and removes steps (<code>add_step</code>, <code>change_step</code>, <code>remove_step</code>), each checked against the data at once, then checks the saved blueprint and compiles it (<code>check_blueprint</code>, <code>compile_blueprint</code>). <code>operations</code> lists the operations and functions below. frds writes nothing to your project: the agent saves the blueprint and the script it is given. Only programs on your computer can connect; web pages cannot.</p>
 
 <h2>A blueprint</h2>
 <p>A blueprint is a TOML file, <code>blueprint.toml</code> by default. It starts with the study: its name, the language it compiles to, where the script goes, and the version of the blueprint language it is written in. Then come the steps, in order.</p>
@@ -82,7 +94,7 @@ why = "Within-firm variation, net of years, with errors that may be correlated w
 
 <h2>Limits of the preview</h2>
 <ul>
-  <li>The app shows blueprints; checking and compiling are not in the app yet.</li>
+  <li>The project's first folder, and one agent's requests at a time.</li>
   <li>Stata and Python only. Stata cannot read compressed CSV files, and the compiled script says so.</li>
   <li>Not yet expressed: splitting one row into several by a delimited text, and the counts a publication table puts under a regression (fixed-effect groups, clusters, the outcome's mean).</li>
   <li>Steps that need judgment beyond the operations (a fuzzy match, say) stay free-form code, which a blueprint reads as an input.</li>

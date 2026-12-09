@@ -17,7 +17,8 @@ published so it can be read and checked, under the frds Pro licence
 | `plugins/literature/` | Literature's page, the line under a paper's title and the tab beside a dataset (TypeScript) |
 | `measures/` | Measures' book: an entry a measure, the tables they are built from, and the harness that runs their code on real data |
 | `plugins/measures/` | Measures' page and the tab beside a dataset, the formula language and the code written from it (TypeScript) |
-| `plugins/blueprint/` | Blueprint's view of a study's blueprint (TypeScript); a preview, with its checking and compiling still in `spike/blueprint` |
+| `plugins/blueprint/` | Blueprint: the view of a blueprint (TypeScript), and the engine and the tools agents use (`engine/`, JavaScript, run in a worker) |
+| `blueprint/` | Blueprint under Node, for tests: the host, the stdio server, the planted mistakes and what the first rounds found |
 
 The app's side, which reads the file and runs the engine on all processors,
 is `src-tauri/src/pro.rs` for Data check, `src-tauri/src/compare.rs` for
@@ -581,8 +582,30 @@ frds turns an empirical study into a blueprint. Each step (load, select, filter,
 
 ### What the preview has
 
-- **In the app:** a study's blueprint (`blueprint.toml`, or any TOML file that is one) opens as its steps: each said in words, its formulas and regressions typeset, where its data come from and go, and whether the compiled script beside it still matches it, step by step. Any other TOML file opens as text. frds writes nothing to the project.
-- **Not yet in the app:** checking a blueprint against the data and compiling it. They are in `spike/blueprint`, an MCP server (`node spike/blueprint/server.mjs --project <folder>`) that an agent builds a blueprint with, one checked step at a time, and that compiles it to Stata or Python. It needs Node and Python with DuckDB.
+- **A blueprint opens as its steps:** `blueprint.toml`, or any TOML file that is one, each step said in words, its formulas and regressions typeset, where its data come from and go, and whether the compiled script beside it still matches it, step by step. Any other TOML file opens as text.
+- **Agents build blueprints through frds**, over MCP, while frds is open: Settings ▸ Plugins ▸ Agents ▸ Let agents connect (off until turned on). frds then listens at `http://127.0.0.1:4747/mcp` (the port can be changed), for programs on this computer only, and answers for the project open in frds. frds writes nothing to the project: the agent saves the blueprint and the script it is given.
+
+### Connecting an agent
+
+Turn on Let agents connect, open the project in frds, and add the address to the agent as an MCP server over HTTP. For Claude Code:
+
+```
+claude mcp add --transport http frds http://127.0.0.1:4747/mcp
+```
+
+Other clients take it in their MCP configuration:
+
+```json
+{ "mcpServers": { "frds": { "type": "http", "url": "http://127.0.0.1:4747/mcp" } } }
+```
+
+The server tells the agent how to work when it connects, and names the project's folder: learn the data (`describe_project`, `describe_dataset`, `suggest_steps`), start a blueprint (`start_blueprint`, or `load_blueprint` for a saved one), build it only with `add_step`, `change_step` and `remove_step` (each checked against the data at once), then `check_blueprint` and `compile_blueprint`; `operations` lists the operations and functions.
+
+### How it is built
+
+- **The endpoint** (`src-tauri/src/blueprint.rs`): a thread that waits for connections, started only when agents are turned on, so frds starts as fast either way (measured: the same time to a project's window, with frds Pro, on and off). It speaks MCP's Streamable HTTP, answering each request with JSON; refuses requests from web pages (any `Origin`, or a `Host` other than `127.0.0.1` or `localhost` at its port); checks the licence itself; and hands each request to the plugin, one at a time.
+- **The tools** (`engine/tools.mjs`, with the engine beside it) run in a Web Worker of the plugin (`src/worker.ts`), started on the first request, so the window's thread stays free. The same modules run under Node for tests (`pro/blueprint/server.mjs`, over stdio), with the host the only difference.
+- **The host** (`pro_blueprint_db`): a DuckDB connection of its own, made on first use, spilling to a folder of frds's own; files of the open project's first folder only, named relative to it, never absolute or with `..`, never downloaded from the cloud; Stata and the other formats DuckDB cannot read are read by frds's own readers. It runs only statements that read: a single query (never one that names a file or a table function other than DuckDB's catalog), a table or view made from one, a drop, a delete from a table.
 
 ### The blueprint language
 
@@ -600,17 +623,18 @@ The compiled script is ordinary Stata (`reghdfe`, `esttab`) or Python (pandas, `
 
 ### Tests
 
-- `spike/blueprint/test.mjs`: planted mistakes (screens left out, a wrong merge relation, a constant regressor, a missing column, an old step in a new blueprint, a blueprint newer than frds), each caught at the step that makes it.
-- The compiled Python agrees with a hand-written `pyfixest` reference to the last digit; the compiled Stata runs in Stata 19 with every assertion holding; `spike/blueprint/tamper.py` runs a compiled script on data changed in one thing, and it stops.
+- `pro/blueprint/test.mjs` (under Node): planted mistakes (screens left out, a wrong merge relation, a constant regressor, a missing column, an old step in a new blueprint, a blueprint newer than frds), each caught at the step that makes it.
+- The compiled Python agrees with a hand-written `pyfixest` reference to the last digit; the compiled Stata runs in Stata 19 with every assertion holding; `pro/blueprint/tamper.py` runs a compiled script on data changed in one thing, and it stops.
 - Blueprints saved in version 0, upgraded and run, write byte for byte the tables and data the old scripts wrote.
 - Two real projects' pipelines were rebuilt as blueprints: one's first table exactly to the six decimals printed and its second to within 5e-6, the other's headline table to three decimals, with one cell off by 0.001.
-- `e2e/blueprint_test.py` drives the view in a built frds.
+- frds's own host and the Node host give the same answers: three blueprints compiled through frds's endpoint and through the Node server give the same scripts, line for line, every row count the checks found included (frds's Stata reader against pandas', Rust's DuckDB against Python's). The same with frds minimised.
+- `e2e/blueprint_test.py` drives the view in a built frds; `e2e/blueprint_agents_test.py` builds, checks and compiles a blueprint as an agent, over HTTP, and checks the refusals (no licence, a web page, another host, a file outside the project), that nothing in the project changed, and that turned off, frds stops listening. A real MCP client was also connected over HTTP and used the tools.
 
-What the spike found, round by round: [spike/blueprint/FINDINGS.md](../spike/blueprint/FINDINGS.md).
+What the first rounds found: [blueprint/FINDINGS.md](blueprint/FINDINGS.md).
 
 ### Limits
 
-- The preview only shows blueprints; checking and compiling are not in the app yet.
+- The project's first folder only, and one agent's requests at a time. Drafts are kept while frds runs, not saved: the agent saves the blueprint as it goes.
 - Stata and Python only; Stata cannot read compressed CSV files, and is told so.
 - Not yet expressed: splitting one row into several by a delimited text, and the counts a publication table puts under a regression (fixed-effect groups, clusters, the outcome's mean).
 - Steps that need judgment beyond the operations (a fuzzy match, say) stay free-form code, which a blueprint reads as an input.

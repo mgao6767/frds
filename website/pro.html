@@ -111,7 +111,14 @@ pro-measures-sources|Its sources|What to take care with, the paper with its auth
         <h2>Agents declare the steps. <em>frds generates the code</em>.</h2>
         <p>frds turns an empirical study into a blueprint. Each step (load, select, filter, derive, aggregate, join, append, reshape, estimate, table) is a specification that frds checks against the data and compiles into standard code in the researcher&#39;s language. Agents and people build a study by declaring steps. frds makes each step do what it says, the same way every time, and keeps the record of how every number was made.</p>
         <p>The agent writes no code: it states each step and why, and frds generates the script from them. The script reads the same for the same blueprint every time, and runs without frds or an agent.</p>
-        <p class="preview-note">Agents work through frds&#39;s MCP tools. This preview shows blueprints; the tools come later.</p>
+        <ol class="bp-setup">
+          <li>In frds, open your project and turn on <strong>Settings ▸ Plugins ▸ Agents ▸ Let agents connect</strong>.</li>
+          <li>Add frds to your agent as an MCP server. In Claude Code:
+            <div class="cmd"><code>claude mcp add --transport http frds http://127.0.0.1:4747/mcp</code><button type="button" class="cmd-copy">Copy</button></div>
+            In other agents, add the address <code>http://127.0.0.1:4747/mcp</code> as an MCP server over HTTP.</li>
+          <li>Ask: <em>&ldquo;With frds, build a blueprint of this study and compile it to Stata.&rdquo;</em></li>
+        </ol>
+        <p class="preview-note">A preview, in frds Pro. frds answers only programs on this computer, while it is open, and writes nothing to your project.</p>
       </div>
       <figure class="bp-figure" aria-label="A step of a blueprint and the Stata frds compiles from it. The row counts are made up.">
         <figcaption>blueprint.toml</figcaption>
@@ -205,3 +212,14 @@ why = <i>"Compustat's standard screens. A firm that changed its fiscal year end 
 </section>
 
 </main>
+<script>
+  for (const b of document.querySelectorAll(".cmd-copy")) {
+    b.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(b.previousElementSibling.textContent);
+        b.textContent = "Copied";
+        setTimeout(() => (b.textContent = "Copy"), 1500);
+      } catch {}
+    });
+  }
+</script>

@@ -101,6 +101,8 @@ A page's `ctx.viewFile(element, path, { line, find })` draws a file into an elem
 
 `registerPaperInfo({ id, mount })` adds a line under a paper's title, authors and journal in its tab (added in 3.0.0; treat a missing `registerPaperInfo` as no support). `mount(element, ctx)` gets `ctx.path`; `ctx.showInPaper(page, phrase)` to show a page of the paper with a phrase found; `ctx.openPage(page, arg)` to open one of the plugin's own pages with its state; `ctx.theme`, `ctx.onThemeChange`, `ctx.locale`; and, for frds Pro plugins, `ctx.pro.invoke`. List them under `contributes.paperInfo` in the manifest.
 
+`api.pro` gives frds Pro plugins frds Pro's commands and events from the start (`api.pro.invoke`, `api.pro.on`), not only in a view: Blueprint uses it to answer agents. `api.assetUrl(relative)` is a URL for a file shipped in the plugin's folder, as views have it, for a Web Worker started when needed (see `workers` in the manifest). Both were added in 3.0.1; treat a missing one as no support.
+
 `ctx` gives the panel:
 
 | | |
