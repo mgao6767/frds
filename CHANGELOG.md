@@ -2,7 +2,7 @@
 
 frds follows [semantic versioning](https://semver.org). The version is set in `package.json`, which the app reads, and repeated in `src-tauri/Cargo.toml`; a test checks that the two agree.
 
-## 3.0.1 (in progress)
+## 3.0.1
 
 - A file opened with frds (Open with in File Explorer, or from the Finder) that no project holds opens on its own: no project is made for its folder and nothing is indexed, and the project last open is still the one frds starts with. Query finds files in its folder by name; Data check and Measures work as in a project; a bar above it offers to open its folder as a project, or to go back to the projects. A file in a project opens that project, as before, and a path frds cannot read opens on its own to say so, never the last project.
 - frds cannot change a person's files, and this is now held by the code and not only by intent: every write, removal and rename goes through one module that refuses any path outside frds's own folders, a check in CI fails if code elsewhere writes, and an end-to-end test compares a whole project, its Git repository too, byte for byte before and after every feature has read it. Nothing was found being written: this closes the door on mistakes.
