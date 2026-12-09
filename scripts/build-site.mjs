@@ -40,6 +40,8 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { OPS } from "../spike/blueprint/ops.mjs";
+import { FUNCTIONS } from "../spike/blueprint/expr.mjs";
 
 // Where the documentation of the frds Python package lives now.
 const PYTHON_DOCS = "https://frds.readthedocs.io/en/latest/";
@@ -108,6 +110,7 @@ const GUIDE = [
   ["lineage", "Lineage and go to definition"],
   ["languages", "Languages"],
   ["plugins", "Plugins"],
+  ["blueprint", "Blueprint (preview)"],
 ];
 
 let zooms = 0;
@@ -214,6 +217,34 @@ function guidePage(body, here) {
   });
 }
 
+// Blueprint's reference, written from the engine's own table of operations and
+// functions (spike/blueprint), so the guide says what frds accepts.
+const codeSpans = (text) => escapeHtml(text).replace(/`([^`]+)`/g, "<code>$1</code>");
+const tomlValue = (v) =>
+  Array.isArray(v) ? `[${v.map(tomlValue).join(", ")}]` : v && typeof v === "object" ? `{ ${Object.entries(v).map(([k, x]) => `${k} = ${tomlValue(x)}`).join(", ")} }` : JSON.stringify(v);
+function blueprintOperations() {
+  return Object.entries(OPS)
+    .map(([name, op]) => {
+      const params = Object.entries(op.params ?? {}).map(([p, d]) => `<dt><code>${escapeHtml(p)}</code></dt><dd>${codeSpans(d)}</dd>`).join("");
+      const example = ["[[step]]", ...Object.entries(op.example ?? {}).map(([k, v]) => `${k} = ${tomlValue(v)}`)].join("\n");
+      return `<h3 id="op-${name}"><code>${name}</code></h3>\n<p>${codeSpans(op.doc)}</p>\n<dl class="params">${params}</dl>\n<pre class="code" tabindex="0"><code>${escapeHtml(example)}</code></pre>`;
+    })
+    .join("\n");
+}
+function blueprintFunctions() {
+  const kinds = [
+    ["row", "Row-wise, from the row's own values"],
+    ["row or group", "Row-wise with two arguments, a group function with one"],
+    ["group", "Group functions, over the rows of each group of derive's <code>by</code> (or all rows)"],
+    ["panel", "Panel functions, n periods away in the data's entity and time, not n rows"],
+    ["ordered", "Ordered functions, over the rows of each group in derive's <code>order</code>"],
+  ];
+  const args = (a) => (a.length === 1 ? `${a[0]} argument${a[0] === 1 ? "" : "s"}` : a[1] === 99 ? `${a[0]} or more arguments` : `${a[0]} or ${a[1]} arguments`);
+  return `<dl class="params">${kinds
+    .map(([k, label]) => `<dt>${label}</dt><dd>${Object.entries(FUNCTIONS).filter(([, f]) => f.kind === k).map(([n, f]) => `<code>${n}</code> <small>(${args(f.args)})</small>`).join(", ")}</dd>`)
+    .join("")}</dl>`;
+}
+
 function render(file, rel) {
   const page = parse(readFileSync(file, "utf8"));
   if (!page) return null;
@@ -226,7 +257,9 @@ function render(file, rel) {
     .replace(/\{\{shots\r?\n([\s\S]*?)\}\}/g, (_, lines) => screenshots(rootPath, lines))
     .replace(/\{\{shot:([\w-]+)\|([^|}]*)\}\}/g, (_, name, alt) => screenshot(rootPath, name, alt))
     .replace(/\{\{crop:([\w-]+)\|([^|}]*)\}\}/g, (_, name, alt) => crop(rootPath, name, alt))
-    .replace(/\{\{version\}\}/g, VERSION);
+    .replace(/\{\{version\}\}/g, VERSION)
+    .replace(/\{\{blueprint:operations\}\}/g, () => blueprintOperations())
+    .replace(/\{\{blueprint:functions\}\}/g, () => blueprintFunctions());
   body = releaseState(body);
   if (meta.layout === "doc") body = guidePage(body, rel.split(/[\\/]/).pop().replace(/\.html$/, ""));
   const title = meta.layout === "doc" && !/frds/.test(meta.title) ? `${meta.title} · frds guide` : meta.title;

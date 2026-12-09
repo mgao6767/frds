@@ -17,6 +17,7 @@ published so it can be read and checked, under the frds Pro licence
 | `plugins/literature/` | Literature's page, the line under a paper's title and the tab beside a dataset (TypeScript) |
 | `measures/` | Measures' book: an entry a measure, the tables they are built from, and the harness that runs their code on real data |
 | `plugins/measures/` | Measures' page and the tab beside a dataset, the formula language and the code written from it (TypeScript) |
+| `plugins/blueprint/` | Blueprint's view of a study's blueprint (TypeScript); a preview, with its checking and compiling still in `spike/blueprint` |
 
 The app's side, which reads the file and runs the engine on all processors,
 is `src-tauri/src/pro.rs` for Data check, `src-tauri/src/compare.rs` for
@@ -573,6 +574,46 @@ the entry format and how to add one.
 - Entries are in English.
 - frds does not yet recognise a project's own variable as a measure, or
   compare it with the standard definition.
+
+## Blueprint (`frds.pro.blueprint`), a preview
+
+frds turns an empirical study into a blueprint. Each step (load, select, filter, derive, aggregate, join, append, reshape, estimate, table) is a specification that frds checks against the data and compiles into standard code in the researcher's language. Agents and people build a study by declaring steps. frds makes each step do what it says, the same way every time, and keeps the record of how every number was made.
+
+### What the preview has
+
+- **In the app:** a study's blueprint (`blueprint.toml`, or any TOML file that is one) opens as its steps: each said in words, its formulas and regressions typeset, where its data come from and go, and whether the compiled script beside it still matches it, step by step. Any other TOML file opens as text. frds writes nothing to the project.
+- **Not yet in the app:** checking a blueprint against the data and compiling it. They are in `spike/blueprint`, an MCP server (`node spike/blueprint/server.mjs --project <folder>`) that an agent builds a blueprint with, one checked step at a time, and that compiles it to Stata or Python. It needs Node and Python with DuckDB.
+
+### The blueprint language
+
+A blueprint is a TOML file: `[study]` (its name, its language, where the compiled script goes, and the version of the blueprint language it is written in), then one `[[step]]` a step. Each step has an `id` (the data it makes), an `op`, its inputs, its parameters, and `why`: why it is there, in the study's terms. frds writes what the step does itself.
+
+Ten operations, each with one kind of effect, borrowed from SQL, dplyr and tidyr and Stata rather than invented: `load`, `select` (columns), `filter` (rows), `derive` (new columns), `aggregate` (one row per group), `join`, `append`, `reshape`, `estimate` (regressions, a table) and `table` (descriptive statistics). Computation is in one expression language: row-wise functions, group functions (`mean`, `median`, `sd`, `winsor`, `rank`, …), panel functions (`lag`, `lead`, by period, not by row) and ordered functions (`previous`, `cumsum`, `cummax`). A new need is a new function, not a new operation. Constants, named expressions and templates are expanded before the check, so every step is checked as written out, and the compiled script has no macro or function.
+
+Versions: a blueprint names its version; frds reads every version it has written, upgrading as it reads, and refuses one newer than itself. Within a version, changes are additive only. The design: [docs/superpowers/specs/2026-12-09-study-operations-design.md](../docs/superpowers/specs/2026-12-09-study-operations-design.md).
+
+### Checked, compiled, asserted
+
+Every step is checked in DuckDB when it is added: keys that are not unique, merges that multiply rows, lags over gaps, regressors the fixed effects absorb, columns that are not there. A review warns where a step changes nothing (a condition that removes no row, a statistic of values that never differ) unless it is declared a guard. Each step's data is kept by a key of its specification and inputs, so a change costs only what it changes: a 41-step blueprint over 945,000 rows is checked in about 4 s the first time and in under a second after a change.
+
+The compiled script is ordinary Stata (`reghdfe`, `esttab`) or Python (pandas, `pyfixest`) that runs without frds. Each step opens with a docstring (Purpose, Operation, Input, Output, Unit, Asserts), and what was checked is asserted, so a run on different data stops instead of going on.
+
+### Tests
+
+- `spike/blueprint/test.mjs`: planted mistakes (screens left out, a wrong merge relation, a constant regressor, a missing column, an old step in a new blueprint, a blueprint newer than frds), each caught at the step that makes it.
+- The compiled Python agrees with a hand-written `pyfixest` reference to the last digit; the compiled Stata runs in Stata 19 with every assertion holding; `spike/blueprint/tamper.py` runs a compiled script on data changed in one thing, and it stops.
+- Blueprints saved in version 0, upgraded and run, write byte for byte the tables and data the old scripts wrote.
+- Two real projects' pipelines were rebuilt as blueprints: one's first table exactly to the six decimals printed and its second to within 5e-6, the other's headline table to three decimals, with one cell off by 0.001.
+- `e2e/blueprint_test.py` drives the view in a built frds.
+
+What the spike found, round by round: [spike/blueprint/FINDINGS.md](../spike/blueprint/FINDINGS.md).
+
+### Limits
+
+- The preview only shows blueprints; checking and compiling are not in the app yet.
+- Stata and Python only; Stata cannot read compressed CSV files, and is told so.
+- Not yet expressed: splitting one row into several by a delimited text, and the counts a publication table puts under a regression (fixed-effect groups, clusters, the outcome's mean).
+- Steps that need judgment beyond the operations (a fuzzy match, say) stay free-form code, which a blueprint reads as an input.
 
 ## Licence keys
 

@@ -1,0 +1,90 @@
+---
+title: Blueprint (preview)
+description: frds Pro's Blueprint, a preview: an empirical study as a blueprint of steps that frds checks against the data and compiles into standard Stata or Python.
+layout: doc
+---
+<h1>Blueprint <span class="tag-preview">Preview</span></h1>
+<p class="lead">frds turns an empirical study into a blueprint. Each step (load, select, filter, derive, aggregate, join, append, reshape, estimate, table) is a specification that frds checks against the data and compiles into standard code in the researcher's language. Agents and people build a study by declaring steps. frds makes each step do what it says, the same way every time, and keeps the record of how every number was made.</p>
+<p>Blueprint is part of frds Pro, as a preview. In the app today, a blueprint opens as its steps: each said in words, its formulas and regressions typeset, where its data come from and go, and whether the compiled script beside it still matches it. Checking a blueprint against the data and compiling it, and the tools an agent builds one with, are being tested and come to the app later. This page describes the whole feature, so you can read and write blueprints now.</p>
+
+<h2>Why a blueprint</h2>
+<p>An agent can now do much of an empirical study, but each writes its scripts its own way: a merge in one style here, a regression with hand-rolled clustering there. To trust any of it, you have to read all of it. Yet most steps of a study have a standard way of being done, and most mistakes are of a few kinds: keys that are not unique, merges that multiply rows, lags taken by row rather than by period, missing values compared as numbers.</p>
+<p>A blueprint states each step once, with why it is there. frds checks it against the data, and the code is what the blueprint compiles to, so reviewing the blueprint is reviewing the study.</p>
+
+<h2>A blueprint</h2>
+<p>A blueprint is a TOML file, <code>blueprint.toml</code> by default. It starts with the study: its name, the language it compiles to, where the script goes, and the version of the blueprint language it is written in. Then come the steps, in order.</p>
+<pre class="code" tabindex="0"><code>[study]
+name = "Leverage and profitability"
+language = "stata"
+script = "code/frds/study"
+version = 1
+
+[[step]]
+id = "funda"
+op = "load"
+file = "data/raw/funda.dta"
+roles = { entity = "gvkey", time = "fyear" }
+why = "Compustat's annual fundamentals: the firm is gvkey, the period the fiscal year."
+
+[[step]]
+id = "screened"
+op = "filter"
+from = "funda"
+where = "indfmt == 'INDL' and datafmt == 'STD' and popsrc == 'D' and consol == 'C' and at &gt; 0"
+by = ["gvkey", "fyear"]
+first = "-datadate"
+why = "The standard screens. A firm that changed its fiscal year end has two records that year; the later is kept, so a lag is defined."
+
+[[step]]
+id = "vars"
+op = "derive"
+from = "screened"
+define = { lev = "(dltt + dlc) / at", size = "log(at)", roa = "ib / lag(at)" }
+why = "Profitability over the assets the firm began the year with, as the capital structure literature measures it."
+
+[[step]]
+id = "main"
+op = "estimate"
+from = "vars"
+y = "roa"
+x = ["lev", "size"]
+fe = ["gvkey", "fyear"]
+cluster = ["gvkey"]
+table = "out/table1.tex"
+why = "Within-firm variation, net of years, with errors that may be correlated within a firm."</code></pre>
+<p>Every step has an <code>id</code>, a short noun for the data it makes, which later steps read it by; an <code>op</code>, one of the ten operations; its inputs (<code>from</code>, or <code>left</code> and <code>right</code> for a join); its parameters; and <code>why</code>, the reason for the step in the study's terms. frds writes what the step does itself, so <code>why</code> is never a description of the step. A step may also give a <code>reference</code> (the paper or convention it follows), and a step kept only against a later extract (a duplicate drop that drops nothing today) says <code>guard = true</code>.</p>
+<p>A blueprint can name constants, formulas and templates once and use them in several steps. They are written out before the check, so every step is checked as if written in full, and the compiled script holds no macro or function.</p>
+
+<h2>What frds checks</h2>
+<p>Each step is checked against the data as it is added, and the steps after it are checked against what it makes:</p>
+<ul>
+  <li>keys that are not unique where a step needs them to be, and joins whose data are not the relation the step says (1:1, m:1, 1:m, m:m)</li>
+  <li>lags and leads by period, not by row, so a gap in a firm's years gives a missing value</li>
+  <li>regressors that the fixed effects absorb, and models whose rows differ when they should not</li>
+  <li>columns that are not there, and a first row of a group that a tie leaves undecided</li>
+  <li>steps that change nothing: a condition that removes no row, a statistic of values that never differ within a group, a column with one value everywhere</li>
+</ul>
+<p>The check also says what each step did (rows in and out, what one row is, what a statistic discarded), so you see the data's side of every choice.</p>
+
+<h2>The compiled script</h2>
+<p>A blueprint compiles into one script in Stata (<code>reghdfe</code>, <code>esttab</code>) or Python (pandas, <code>pyfixest</code>), in the field's standard style, that runs without frds. Each step opens with a docstring of labelled fields (Purpose, Operation, Input, Output, Unit, Asserts), and what was checked is asserted, so a run on data that differ from what frds checked stops instead of going on. frds tests the two languages against each other on the same blueprints, and against Stata and Python written by hand.</p>
+<p>The script is not edited by hand: change the blueprint and compile again. frds shows, step by step, whether the script on disk is still what the blueprint compiles to.</p>
+
+<h2>Operations</h2>
+<p>Ten operations, each with one kind of effect on the data, borrowed from SQL, dplyr and tidyr and Stata rather than invented. Computation is in the expression language, not in more operations: a new need is a new function. This reference is written from frds's own table of operations, so it is what frds accepts.</p>
+{{blueprint:operations}}
+
+<h2>Functions</h2>
+<p>Expressions are written as in Stata or SQL: <code>(dltt + dlc) / at</code>, <code>at &gt; 0 and sic != 6000</code>, <code>'INDL'</code> for text. Division by zero and the logarithm of zero or less are missing, a comparison with a missing number is false, and group, panel and ordered functions may sit inside a larger expression (<code>at - mean(at)</code>).</p>
+{{blueprint:functions}}
+
+<h2>Versions</h2>
+<p>A blueprint names the version of the blueprint language it is written in. frds reads every version it has written, upgrading an older blueprint as it reads it, with the same meaning, and refuses a blueprint newer than itself. Within a version, changes only add; a change of meaning takes a new version and an upgrade. A blueprint written today means the same thing in later versions of frds.</p>
+
+<h2>Limits of the preview</h2>
+<ul>
+  <li>The app shows blueprints; checking and compiling are not in the app yet.</li>
+  <li>Stata and Python only. Stata cannot read compressed CSV files, and the compiled script says so.</li>
+  <li>Not yet expressed: splitting one row into several by a delimited text, and the counts a publication table puts under a regression (fixed-effect groups, clusters, the outcome's mean).</li>
+  <li>Steps that need judgment beyond the operations (a fuzzy match, say) stay free-form code, which a blueprint reads as an input.</li>
+</ul>

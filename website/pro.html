@@ -104,6 +104,57 @@ pro-measures-sources|Its sources|What to take care with, the paper with its auth
     </div>
   </section>
 
+  <section id="blueprint" class="feature">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Blueprint <span class="tag-preview">Preview</span></p>
+        <h2>Every step of the study, <em>stated, checked and compiled</em>.</h2>
+        <p>frds turns an empirical study into a blueprint. Each step (load, select, filter, derive, aggregate, join, append, reshape, estimate, table) is a specification that frds checks against the data and compiles into standard code in the researcher&#39;s language. Agents and people build a study by declaring steps. frds makes each step do what it says, the same way every time, and keeps the record of how every number was made.</p>
+        <p>An agent can now do much of a study, but each writes its scripts its own way, and you have to read all of it to trust any of it. A blueprint is read step by step, each with why it is there, and the code is what the blueprint compiles to.</p>
+        <ul class="ticks">
+          <li>Ten operations, borrowed from SQL, dplyr and Stata, and one expression language for the rest: group, panel and ordered functions</li>
+          <li>Each step checked against the data as it is added: keys that are not unique, merges that multiply rows, lags across gaps, regressors the fixed effects absorb</li>
+          <li>A warning where a step changes nothing, and a reason asked of every step</li>
+          <li>Ordinary Stata (<code>reghdfe</code>, <code>esttab</code>) or Python (pandas, <code>pyfixest</code>) that runs without frds, each step under a note of what it does and why</li>
+          <li>What was checked is asserted in the script, so a run on changed data stops instead of going on</li>
+          <li>A blueprint states its version, so one written today means the same thing in later versions of frds</li>
+        </ul>
+        <p class="preview-note">In this preview, a blueprint opens in frds as its steps in words, with its formulas and regressions typeset and whether the compiled script still matches it. Checking and compiling, and the tools an agent builds a blueprint with, are being tested and come to the app later.</p>
+        <dl class="speed">
+          <div><dt>4 s</dt><dd>to check a 41-step blueprint over nearly a million rows; under 1 s after a change</dd></div>
+          <div><dt>2</dt><dd>real projects rebuilt as blueprints, their tables matching the published ones to within 0.001</dd></div>
+        </dl>
+      </div>
+      <figure class="bp-figure" aria-label="A step of a blueprint and the Stata frds compiles from it. The row counts are made up.">
+        <figcaption>blueprint.toml</figcaption>
+<pre class="code" tabindex="0"><code><b>[[step]]</b>
+id = <i>"screened"</i>
+op = <i>"filter"</i>
+from = <i>"funda"</i>
+where = <i>"indfmt == 'INDL' and datafmt == 'STD' and at &gt; 0"</i>
+by = [<i>"gvkey"</i>, <i>"fyear"</i>]
+first = <i>"-datadate"</i>
+why = <i>"Compustat's standard screens. A firm that changed its fiscal year end has two records that year; the later is kept, so a lag is defined."</i></code></pre>
+        <figcaption>code/frds/study.do</figcaption>
+<pre class="code" tabindex="0"><code><i>* Step 2  filter  screened                                   [3f1c09a2]
+*----------------------------------------------------------------------
+* Purpose:    Compustat's standard screens. A firm that changed its
+*             fiscal year end has two records that year; the later is
+*             kept, so a lag is defined.
+* Operation:  Keep the rows where indfmt == "INDL" and datafmt == "STD"
+*             and at &gt; 0. Then keep one row per gvkey × fyear: the one
+*             with the largest datadate.
+* Input:      funda     52,410 rows
+* Output:     screened  48,906 rows
+* Unit:       gvkey × fyear
+* Asserts:    rows; one row per key (no tie)</i>
+<b>keep if</b> (indfmt == "INDL") &amp; (datafmt == "STD") &amp; (!missing(at) &amp; at &gt; 0)
+<b>bysort</b> gvkey fyear (datadate): <b>keep if</b> _n == _N
+<b>assert</b> _N == 48906</code></pre>
+      </figure>
+    </div>
+  </section>
+
 </div>
 
 <section class="more">
@@ -115,7 +166,7 @@ pro-measures-sources|Its sources|What to take care with, the paper with its auth
     <ul class="more-grid">
       <li><h3>On your computer</h3><p>Datasets, drafts and PDFs are read where they are. Nothing is uploaded, and Literature reads only the PDFs already in your folders.</p></li>
       <li><h3>Files of any size</h3><p>Data check reads a large file the way its disk is fastest, on every processor core, and says how long a check of every row will take before it starts.</p></li>
-      <li><h3>In the tabs you know</h3><p>Data check sits beside a dataset's schema, Compare is in a file's menu, and Literature has its own page and a line under each PDF's title.</p></li>
+      <li><h3>In the tabs you know</h3><p>Data check sits beside a dataset's schema, Compare is in a file's menu, Literature has its own page and a line under each PDF's title, and a blueprint opens like any other file.</p></li>
       <li><h3>Plugins</h3><p>Each tool is a plugin that ships with frds and starts working with a licence key, so it updates without reinstalling the app.</p></li>
       <li><h3>Your choice of model</h3><p>Literature works without a model. With one, pick a recommended model under 5 GB and frds downloads and runs it, or use your own subscription.</p></li>
       <li><h3>English and 简体中文</h3><p>Every word of frds Pro is translated, like the rest of frds.</p></li>

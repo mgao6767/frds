@@ -382,6 +382,19 @@
     dt { font-family: var(--serif); font-size: 2.2rem; font-weight: 600; line-height: 1; letter-spacing: -0.02em; color: var(--accent-display); font-variant-numeric: tabular-nums; }
     dd { margin-block-start: 0.4rem; color: var(--muted); font-size: 0.95rem; line-height: 1.4; }
   }
+  /* A feature that is a preview: a tag beside its name, and what is in the app so far. */
+  .tag-preview { display: inline-block; margin-inline-start: 0.5rem; padding: 0.1rem 0.55rem; border: 1px dashed var(--rule-strong); border-radius: 999px; font-size: 0.75em; letter-spacing: 0.04em; color: var(--muted); vertical-align: 0.1em; }
+  .feature-text > p.preview-note { font-size: 1rem; color: var(--muted); }
+  /* A blueprint's step beside the code compiled from it. */
+  .bp-figure {
+    display: grid; gap: 0.5rem 2rem; min-inline-size: 0;
+    figcaption { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); }
+    pre.code { margin-block-start: 0; font-size: 0.8rem; white-space: pre; }
+    @media (width > 70rem) {
+      grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); grid-auto-flow: column; grid-template-rows: auto 1fr;
+      pre.code:first-of-type { white-space: pre-wrap; }
+    }
+  }
   .feature .shot .shot-open { box-shadow: 0 1px 0 #0000000a, 0 30px 70px -30px light-dark(#3b2a1a66, #000000bb); }
   .health { background: var(--card); }
   .health .feature-grid { align-items: center; @media (width > 60rem) { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 5rem; } }
