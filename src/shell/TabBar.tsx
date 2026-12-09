@@ -8,7 +8,7 @@ import { Drop, MAX_GROUPS, Tab } from "./navigation";
 import { datasetPage, filePage, fileRef, pluginPage, filePagesFor, filePageTitle, localCommand, localTitle, onPluginsChanged, openFilePage } from "../plugins/host";
 import { useProject } from "./project";
 import { parseVersion } from "../components/VersionView";
-import { isRole, roleLabel, typeLabel } from "./fileRoles";
+import { roleTabTitle } from "./fileRoles";
 
 const TITLES = {
   lineage: "app.lineage",
@@ -51,13 +51,12 @@ export function tabTitle(t: Tab): string {
     const named = page?.tabTitle?.(fileRef(t.path ?? ""), bar < 0 ? null : q.slice(bar + 1), locale());
     return named || (page ? `${localTitle(page)} · ${baseName(t.path ?? "")}` : baseName(t.path ?? ""));
   }
-  if (t.kind === "roles") return isRole(t.query) ? roleLabel(t.query) : "";
-  if (t.kind === "types") return typeLabel(t.query ?? "");
+  if (t.kind === "roles") return roleTabTitle(t.query);
   const key = TITLES[t.kind as keyof typeof TITLES];
   return key ? tr(key) : t.kind;
 }
 
-const GLYPH: Record<string, string> = { lineage: "⇄", query: "⌨", timeline: "◷", search: "⌕", settings: "⚙", shortcuts: "⌘", "dataset-page": "◆", "file-page": "◇", "plugin-page": "◇", roles: "▤", types: "▤" };
+const GLYPH: Record<string, string> = { lineage: "⇄", query: "⌨", timeline: "◷", search: "⌕", settings: "⚙", shortcuts: "⌘", "dataset-page": "◆", "file-page": "◇", "plugin-page": "◇", roles: "▤" };
 
 /** What is being dragged: a tab, or a file from the side bar. */
 export const TAB_DRAG = "application/x-frds-tab";

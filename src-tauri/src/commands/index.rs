@@ -139,18 +139,7 @@ pub(crate) async fn file_role_counts(state: AppState<'_>) -> Result<crate::roles
     .await
 }
 
-/// How many of the project's files are of each type (extension).
-#[tauri::command]
-pub(crate) async fn file_type_counts(state: AppState<'_>) -> Result<crate::roles::TypeCounts> {
-    let s = state.inner().clone();
-    blocking(move || {
-        let roles = s.roles.get(&s.index, &s.indexer.scope())?;
-        Ok(crate::roles::types(&roles, &fixes(&s)))
-    })
-    .await
-}
-
-/// One page of the files with a role, or of a type, sorted and filtered.
+/// One page of the files with a role, of one type if asked, sorted and filtered.
 #[tauri::command]
 pub(crate) async fn file_role_page(state: AppState<'_>, query: crate::roles::PageQuery) -> Result<crate::roles::RolePage> {
     let s = state.inner().clone();

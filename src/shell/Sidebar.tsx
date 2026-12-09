@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import RoleGroups, { TypeGroups } from "../components/RoleGroups";
+import RoleGroups from "../components/RoleGroups";
 import { baseName, Entry, kindOf, Project } from "../api";
 import FileTree from "../components/FileTree";
 import SmartFolders from "../components/SmartFolders";
@@ -45,7 +45,6 @@ export default function Sidebar(p: Props) {
   const tabs: [View, string][] = [
     ["folders", t("files.roles.folders")],
     ["roles", t("files.roles.roles")],
-    ["types", t("files.roles.types")],
   ];
 
   return (
@@ -107,8 +106,7 @@ export default function Sidebar(p: Props) {
         </div>
       )}
       <div className="sidebar-scroll">
-        {grouped && view === "roles" && <RoleGroups selected={p.selected} onOpen={(path, o) => p.onOpen(entryOf(path), o)} />}
-        {grouped && view === "types" && <TypeGroups selected={p.selected} onOpen={(path, o) => p.onOpen(entryOf(path), o)} />}
+        {grouped && <RoleGroups selected={p.selected} onOpen={(path, o) => p.onOpen(entryOf(path), o)} />}
         {folders.length === 0 && (
           <div className="tree-note">
             {t("files.sidebar.noFolders")}
@@ -194,15 +192,14 @@ export default function Sidebar(p: Props) {
   );
 }
 
-type View = "folders" | "roles" | "types";
+type View = "folders" | "roles";
 
 const viewKey = (project: number) => `frds.sidebar.view.${project}`; // i18n-ignore: a storage key
 
 /** The view last chosen for a project: by folder unless Roles was. */
 function savedView(project: number): View {
   try {
-    const v = localStorage.getItem(viewKey(project));
-    return v === "roles" || v === "types" ? v : "folders";
+    return localStorage.getItem(viewKey(project)) === "roles" ? "roles" : "folders";
   } catch {
     return "folders";
   }

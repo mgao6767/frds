@@ -164,14 +164,25 @@ def role_row(app, role, name):
     return f"[...document.querySelectorAll('.role-group[data-role={role}] .tree-row')].find(r => r.querySelector('.tree-name')?.innerText === {json.dumps(name)})"
 
 
+def open_type(app, role, ext):
+    """Open one type of a role's files in the side bar, when the role is split by type."""
+    app.js(f"document.querySelector('.role-group[data-role={role}] .type-group[data-ext=\"{ext}\"] .type-row')?.click()")
+
+
 def roles(app, c):
     app.js("[...document.querySelectorAll('.sidebar-switch button')][1].click()")
     c("the side bar switches to roles", app.wait("document.querySelectorAll('.role-group').length === 6", 20))
-    counts = invoke(app, "file_role_counts")["counts"]
+    full = invoke(app, "file_role_counts")
+    counts = full["counts"]
     c("each role shows its count", app.wait(f"Number(document.querySelector('.role-group[data-role=script] .role-count')?.innerText.replace(/\\D/g, '')) === {counts['script']}") and counts["script"] > 0 and counts["raw"] > 0)
 
     app.js("document.querySelector('.role-group[data-role=raw] .role-title').click()")
-    c("a role opens in place with its files", app.wait(f"!!{role_row(app, 'raw', 'crsp_msf.csv')}", 20))
+    raw_types = full["types"]["raw"]
+    c("a role opens to its types, most common first", app.wait(f"document.querySelectorAll('.role-group[data-role=raw] .type-group').length === {len(raw_types)}", 20)
+      and app.js("document.querySelector('.role-group[data-role=raw] .type-group').dataset.ext") == raw_types[0]["ext"]
+      and sum(x["count"] for x in raw_types) == counts["raw"])
+    open_type(app, "raw", "csv")
+    c("and a type to its files", app.wait(f"!!{role_row(app, 'raw', 'crsp_msf.csv')}", 20))
 
     # Role ▸ Outputs from the file's menu moves it, and marks it as the user's choice.
     raw, out = counts["raw"], counts["output"]
@@ -183,6 +194,8 @@ def roles(app, c):
     c("choosing one moves the file", app.wait(f"Number(document.querySelector('.role-group[data-role=raw] .role-count')?.innerText.replace(/\\D/g, '')) === {raw - 1}", 10)
       and role_count(app, "output") == out + 1)
     app.js("document.querySelector('.role-group[data-role=output] .role-title').click()")
+    app.wait("!!document.querySelector('.role-group[data-role=output] .type-group, .role-group[data-role=output] .windowed')")
+    open_type(app, "output", "csv")
     c("and marks it as set by hand", app.wait(f"!!{role_row(app, 'output', 'crsp_msf.csv')}?.querySelector('.role-set')", 20))
     invoke(app, "set_file_role", {"path": app.js(f"{role_row(app, 'output', 'crsp_msf.csv')}.dataset.path"), "role": None})
     c("Automatic gives it back its own role", app.wait(f"Number(document.querySelector('.role-group[data-role=raw] .role-count')?.innerText.replace(/\\D/g, '')) === {raw}", 10))
@@ -196,17 +209,10 @@ def roles(app, c):
     biggest = invoke(app, "file_role_page", {"query": {"role": "script", "sort": "size", "desc": True, "filter": "", "offset": 0, "limit": 1}})["files"][0]["path"]
     c("sorted by size, largest first", app.wait(f"document.querySelector('.tab-body:not([hidden]) .role-tr[data-path]')?.dataset.path === {json.dumps(biggest)}", 10))
 
-    # By type: each extension with its count, largest first, opened as a tab.
-    app.js("[...document.querySelectorAll('.sidebar-switch button')][2].click()")
-    types = invoke(app, "file_type_counts")["types"]
-    top = types[0]
-    c("the side bar groups files by type", app.wait(f"document.querySelectorAll('.role-group[data-ext]').length === {len(types)}", 20)
-      and app.js("document.querySelector('.role-group[data-ext]').dataset.ext") == top["ext"])
-    app.js(f"document.querySelector('.role-group[data-ext=\"{top['ext']}\"] .role-title').click()")
-    c("a type opens in place", app.wait(f"document.querySelectorAll('.role-group[data-ext=\"{top['ext']}\"] .tree-row[data-path]').length === {min(top['count'], 15)}", 20))
-    app.js(f"document.querySelector('.role-group[data-ext=\"{top['ext']}\"] .role-name').click()")
-    c("and as a tab", app.wait(f"document.querySelector('.tab.active .tab-title')?.innerText === '.{top['ext']}'")
-      and app.wait(f"document.querySelectorAll('.tab-body:not([hidden]) .role-tr[data-path]').length === {min(top['count'], 15)}", 20))
+    # A type's name opens the role's files of that type as a tab.
+    app.js("document.querySelector('.role-group[data-role=raw] .type-group[data-ext=csv] .type-name').click()")
+    c("a type opens as a tab", app.wait("document.querySelector('.tab.active .tab-title')?.innerText === 'Raw data · .csv'")
+      and app.wait("[...document.querySelectorAll('.tab-body:not([hidden]) .role-tr[data-path]')].every(r => r.dataset.path.endsWith('.csv'))"))
 
     app.js("document.querySelector('.sidebar-switch button').click()")
     c("and back to folders", app.wait("document.querySelectorAll('.root-folder').length > 0 && !document.querySelector('.role-group')"))

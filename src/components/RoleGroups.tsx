@@ -1,14 +1,12 @@
-// The side bar's Roles and Types views: the project's files by what they are
-// for, or by their extension, each group with its count, opened in place a
-// page at a time.
+// The side bar's view by role: the project's files by what they are for, each
+// role split by type (extension), with counts, opened in place a page at a time.
 
-import { ReactNode, useState } from "react";
-import { baseName, fileRolePage, RoleFile, RolePageQuery } from "../api";
+import { useState } from "react";
+import { baseName, FileRole, fileRolePage, RoleFile } from "../api";
 import { formatNumber, t } from "../i18n";
 import { FileIcon } from "../icons";
 import { useContextMenu } from "../shell/ContextMenu";
-import { KIND } from "../shell/FolderView";
-import { roleLabel, ROLES, typeLabel, useRoleCounts, useTypeCounts } from "../shell/fileRoles";
+import { roleLabel, ROLES, roleTabQuery, typeLabel, useRoleCounts } from "../shell/fileRoles";
 import { gitKey, useGitStatus } from "../shell/git";
 import { fileMenu } from "../shell/menus";
 import { useProject } from "../shell/project";
@@ -23,47 +21,13 @@ interface Props {
   onOpen: (path: string, opts: { preview: boolean }) => void;
 }
 
-/** One group: its key, name, count, the files it asks for, and the tab it opens as. */
-interface Group {
-  id: string;
-  label: ReactNode;
-  count: number;
-  query: Pick<RolePageQuery, "role" | "ext">;
-  openTab: () => void;
-}
-
-export default function RoleGroups(p: Props) {
+export default function RoleGroups({ selected, onOpen }: Props) {
   const ctx = useProject();
   const { counts, version } = useRoleCounts(true);
-  if (!counts) return <div className="tree-note">{t("files.roles.loading")}</div>;
-  const groups = ROLES.map(
-    (r): Group => ({ id: r, label: roleLabel(r), count: counts.counts[r] ?? 0, query: { role: r }, openTab: () => ctx.openPage("roles", r) }),
-  );
-  return <Groups {...p} kind="role" groups={groups} bulk={counts.bulk} version={version} />;
-}
-
-export function TypeGroups(p: Props) {
-  const ctx = useProject();
-  const { counts, version } = useTypeCounts(true);
-  if (!counts) return <div className="tree-note">{t("files.roles.loading")}</div>;
-  const groups = counts.types.map(
-    (x): Group => ({
-      id: x.ext,
-      label: (
-        <>
-          {typeLabel(x.ext)} <span className="muted type-kind">{t(KIND[x.kind])}</span>
-        </>
-      ),
-      count: x.count,
-      query: { ext: x.ext },
-      openTab: () => ctx.openPage("types", x.ext),
-    }),
-  );
-  return <Groups {...p} kind="type" groups={groups} bulk={counts.bulk} version={version} />;
-}
-
-function Groups({ selected, onOpen, kind, groups, bulk, version }: Props & { kind: "role" | "type"; groups: Group[]; bulk: number; version: number }) {
+  // Open roles by role, open types by "role|ext".
   const [open, setOpen] = useState<Set<string>>(new Set());
+  if (!counts) return <div className="tree-note">{t("files.roles.loading")}</div>;
+
   const toggle = (id: string) =>
     setOpen((o) => {
       const n = new Set(o);
@@ -72,45 +36,75 @@ function Groups({ selected, onOpen, kind, groups, bulk, version }: Props & { kin
       return n;
     });
 
+  const files = (role: FileRole, ext: string | undefined, total: number, indent: number) => (
+    <WindowedList<RoleFile>
+      total={total}
+      rowHeight={ROW_HEIGHT}
+      maxHeight="60vh"
+      resetKey={`${roleTabQuery(role, ext)}:${version}`}
+      fetch={(offset, limit) => fileRolePage({ role, ...(ext !== undefined ? { ext } : {}), sort: "name", desc: false, filter: "", offset, limit }).then((r) => r.files)}
+      render={(f) => (f ? <RoleRow file={f} selected={selected === f.path} onOpen={onOpen} indent={indent} /> : <div className="tree-row" />)}
+    />
+  );
+
   return (
-    <div className={`role-groups ${kind}-groups`}>
-      {groups.map((g) => {
-        const expanded = open.has(g.id) && g.count > 0;
+    <div className="role-groups">
+      {ROLES.map((r) => {
+        const n = counts.counts[r] ?? 0;
+        const types = counts.types[r] ?? [];
+        const expanded = open.has(r) && n > 0;
         return (
-          <div key={g.id} className="role-group" data-role={kind === "role" ? g.id : undefined} data-ext={kind === "type" ? g.id : undefined}>
-            <div className="sidebar-title root-title role-title" onClick={() => toggle(g.id)}>
-              <span className="tree-caret">{g.count === 0 ? "" : expanded ? "▾" : "▸"}</span>
+          <div key={r} className="role-group" data-role={r}>
+            <div className="sidebar-title root-title role-title" onClick={() => toggle(r)}>
+              <span className="tree-caret">{n === 0 ? "" : expanded ? "▾" : "▸"}</span>
               <span
                 className="tree-name role-name"
                 title={t("files.roles.openList")}
                 onClick={(e) => {
                   e.stopPropagation();
-                  g.openTab();
+                  ctx.openPage("roles", r);
                 }}
               >
-                {g.label}
+                {roleLabel(r)}
               </span>
-              <span className="muted role-count">{formatNumber(g.count)}</span>
+              <span className="muted role-count">{formatNumber(n)}</span>
             </div>
-            {expanded && (
-              <WindowedList<RoleFile>
-                total={g.count}
-                rowHeight={ROW_HEIGHT}
-                maxHeight="60vh"
-                resetKey={`${g.id}:${version}`}
-                fetch={(offset, limit) => fileRolePage({ ...g.query, sort: "name", desc: false, filter: "", offset, limit }).then((r) => r.files)}
-                render={(f) => (f ? <RoleRow file={f} selected={selected === f.path} onOpen={onOpen} /> : <div className="tree-row" />)}
-              />
-            )}
+            {/* A role of one type lists its files at once; otherwise its types come first. */}
+            {expanded && types.length <= 1 && files(r, undefined, n, 20)}
+            {expanded &&
+              types.length > 1 &&
+              types.map((x) => {
+                const id = `${r}|${x.ext}`;
+                const on = open.has(id);
+                return (
+                  <div key={id} className="type-group" data-ext={x.ext}>
+                    <div className="tree-row type-row" style={{ paddingLeft: 20 }} onClick={() => toggle(id)}>
+                      <span className="tree-caret">{on ? "▾" : "▸"}</span>
+                      <span
+                        className="tree-name type-name"
+                        title={t("files.roles.openList")}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          ctx.openPage("roles", roleTabQuery(r, x.ext));
+                        }}
+                      >
+                        {typeLabel(x.ext)}
+                      </span>
+                      <span className="muted role-count">{formatNumber(x.count)}</span>
+                    </div>
+                    {on && files(r, x.ext, x.count, 34)}
+                  </div>
+                );
+              })}
           </div>
         );
       })}
-      {bulk > 0 && <div className="tree-note muted">{t("files.roles.bulk", formatNumber(bulk))}</div>}
+      {counts.bulk > 0 && <div className="tree-note muted">{t("files.roles.bulk", formatNumber(counts.bulk))}</div>}
     </div>
   );
 }
 
-function RoleRow({ file, selected, onOpen }: { file: RoleFile; selected: boolean; onOpen: Props["onOpen"] }) {
+function RoleRow({ file, selected, onOpen, indent }: { file: RoleFile; selected: boolean; onOpen: Props["onOpen"]; indent: number }) {
   const ctx = useProject();
   const menu = useContextMenu();
   const git = useGitStatus();
@@ -120,7 +114,7 @@ function RoleRow({ file, selected, onOpen }: { file: RoleFile; selected: boolean
     <div
       className={`tree-row kind-${file.kind}${selected ? " selected" : ""}`}
       data-path={file.path}
-      style={{ paddingLeft: 20 }}
+      style={{ paddingLeft: indent }}
       title={file.path}
       draggable
       onDragStart={(ev) => {

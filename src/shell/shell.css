@@ -1182,14 +1182,16 @@ mark.find-hit.current {
   white-space: nowrap;
 }
 
-/* Files by type: extensions as written, not in capitals */
-.type-groups .role-title .role-name {
-  text-transform: none;
-  letter-spacing: 0;
-  font-size: 13px;
+/* A role's types, under it in the side bar */
+.type-row .type-name {
+  flex: none;
 }
 
-.type-kind {
-  font-weight: 400;
-  margin-left: 4px;
+.type-row .type-name:hover {
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.type-row .role-count {
+  font-size: 0.9em;
 }

@@ -422,7 +422,6 @@ pub fn run() {
             set_folder_role,
             set_file_role,
             file_role_counts,
-            file_type_counts,
             file_role_page,
             commands::literature::pro_literature_papers,
             commands::literature::pro_literature_paper,

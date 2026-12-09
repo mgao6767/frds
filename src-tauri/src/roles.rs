@@ -1,8 +1,7 @@
 //! What each file of a project is for: raw data, derived data, a script, an
 //! output, a document or something else. Worked out from the lineage graph,
 //! once per project until the index changes, and corrected by the user's own
-//! choices from the library. The side bar's Roles and Types views and
-//! Timeline read it.
+//! choices from the library. The side bar's view by role and Timeline read it.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -132,41 +131,13 @@ fn fixed(e: &Entry, fixes: &HashMap<String, String>) -> Option<FileRole> {
     fixes.get(&e.key).and_then(|r| FileRole::parse(r))
 }
 
-/// How many files each role has, and how many were left out for being in bulk folders.
+/// How many files each role has, split by type (extension), and how many were
+/// left out for being in bulk folders.
 #[derive(Debug, Serialize, PartialEq)]
 pub struct RoleCounts {
     pub counts: HashMap<FileRole, u64>,
-    pub bulk: u64,
-}
-
-pub fn counts(c: &Classified, fixes: &HashMap<String, String>) -> RoleCounts {
-    let mut out = RoleCounts { counts: FileRole::ALL.iter().map(|r| (*r, 0)).collect(), bulk: 0 };
-    for e in &c.files {
-        let fix = fixed(e, fixes);
-        if e.bulk && fix.is_none() {
-            out.bulk += 1;
-        } else {
-            *out.counts.entry(fix.unwrap_or(e.auto)).or_default() += 1;
-        }
-    }
-    out
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SortKey {
-    Name,
-    Folder,
-    Kind,
-    Size,
-    Modified,
-}
-
-/// How many files of each type (extension) there are, most first, and how
-/// many were left out for being in bulk folders.
-#[derive(Debug, Serialize, PartialEq)]
-pub struct TypeCounts {
-    pub types: Vec<TypeCount>,
+    /// Each role's types, the most common first.
+    pub types: HashMap<FileRole, Vec<TypeCount>>,
     pub bulk: u64,
 }
 
@@ -179,22 +150,41 @@ pub struct TypeCount {
     pub count: u64,
 }
 
-pub fn types(c: &Classified, fixes: &HashMap<String, String>) -> TypeCounts {
-    let mut by: HashMap<&str, (&str, u64)> = HashMap::new();
+pub fn counts(c: &Classified, fixes: &HashMap<String, String>) -> RoleCounts {
+    let mut counts: HashMap<FileRole, u64> = FileRole::ALL.iter().map(|r| (*r, 0)).collect();
+    let mut by: HashMap<(FileRole, &str), (&str, u64)> = HashMap::new();
     let mut bulk = 0;
     for e in &c.files {
-        if e.bulk && fixed(e, fixes).is_none() {
+        let fix = fixed(e, fixes);
+        if e.bulk && fix.is_none() {
             bulk += 1;
             continue;
         }
-        by.entry(e.ext.as_str()).or_insert((e.kind.as_str(), 0)).1 += 1;
+        let role = fix.unwrap_or(e.auto);
+        *counts.entry(role).or_default() += 1;
+        by.entry((role, e.ext.as_str())).or_insert((e.kind.as_str(), 0)).1 += 1;
     }
-    let mut types: Vec<TypeCount> = by.into_iter().map(|(ext, (kind, count))| TypeCount { ext: ext.to_string(), kind: kind.to_string(), count }).collect();
-    types.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.ext.cmp(&b.ext)));
-    TypeCounts { types, bulk }
+    let mut types: HashMap<FileRole, Vec<TypeCount>> = FileRole::ALL.iter().map(|r| (*r, Vec::new())).collect();
+    for ((role, ext), (kind, count)) in by {
+        types.entry(role).or_default().push(TypeCount { ext: ext.to_string(), kind: kind.to_string(), count });
+    }
+    for list in types.values_mut() {
+        list.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.ext.cmp(&b.ext)));
+    }
+    RoleCounts { counts, types, bulk }
 }
 
-/// One page of a role's files, or a type's (`ext`, which wins), sorted and filtered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SortKey {
+    Name,
+    Folder,
+    Kind,
+    Size,
+    Modified,
+}
+
+/// One page of a role's files, of one type if `ext` is given, sorted and filtered.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PageQuery {
@@ -237,10 +227,7 @@ pub fn page(c: &Classified, fixes: &HashMap<String, String>, q: &PageQuery) -> R
         .iter()
         .filter_map(|e| {
             let fix = fixed(e, fixes);
-            let wanted = match &q.ext {
-                Some(x) => e.ext == x.to_lowercase(),
-                None => Some(fix.unwrap_or(e.auto)) == q.role,
-            };
+            let wanted = q.role.is_none_or(|r| r == fix.unwrap_or(e.auto)) && q.ext.as_ref().is_none_or(|x| e.ext == x.to_lowercase());
             if !wanted || (e.bulk && fix.is_none()) {
                 return None;
             }
@@ -418,18 +405,23 @@ mod tests {
     }
 
     #[test]
-    fn types_counted_by_extension() {
+    fn roles_split_by_type() {
         let c = Classified::new(
-            vec![source("/p/a.DTA", "data", 1, false), source("/p/b.dta", "data", 1, false), source("/p/c.do", "code", 1, false), source("/p/README", "other", 1, false), source("/p/bulk/d.dta", "data", 1, true)],
-            vec![FileRole::Raw, FileRole::Raw, FileRole::Script, FileRole::Other, FileRole::Raw],
+            vec![source("/p/a.DTA", "data", 1, false), source("/p/b.dta", "data", 1, false), source("/p/c.csv", "data", 1, false), source("/p/README", "other", 1, false), source("/p/bulk/d.dta", "data", 1, true)],
+            vec![FileRole::Raw, FileRole::Raw, FileRole::Raw, FileRole::Other, FileRole::Raw],
         );
-        let n = types(&c, &HashMap::new());
-        let got: Vec<(&str, u64)> = n.types.iter().map(|t| (t.ext.as_str(), t.count)).collect();
-        assert_eq!(got, [("dta", 2), ("", 1), ("do", 1)]);
+        let n = counts(&c, &HashMap::new());
+        let raw: Vec<(&str, u64)> = n.types[&FileRole::Raw].iter().map(|t| (t.ext.as_str(), t.count)).collect();
+        assert_eq!(raw, [("dta", 2), ("csv", 1)]);
+        assert_eq!(n.types[&FileRole::Other][0].ext, "");
+        assert!(n.types[&FileRole::Script].is_empty());
         assert_eq!(n.bulk, 1);
-        let q = PageQuery { role: None, ext: Some("dta".into()), sort: SortKey::Name, desc: false, filter: String::new(), offset: 0, limit: 10 };
-        let p = page(&c, &HashMap::new(), &q);
-        assert_eq!(p.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["/p/a.DTA", "/p/b.dta"]);
+        // A role's files of one type; a correction moves a file's type with it.
+        let f = fixes(&[("/p/b.dta", "script")]);
+        let q = PageQuery { role: Some(FileRole::Raw), ext: Some("dta".into()), sort: SortKey::Name, desc: false, filter: String::new(), offset: 0, limit: 10 };
+        let p = page(&c, &f, &q);
+        assert_eq!(p.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["/p/a.DTA"]);
+        assert_eq!(counts(&c, &f).types[&FileRole::Script][0].ext, "dta");
     }
 
     #[test]
