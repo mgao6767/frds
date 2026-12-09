@@ -42,6 +42,19 @@ pub(crate) fn set_folder_role(app: tauri::AppHandle, state: AppState<'_>, path: 
     Ok(())
 }
 
+/// Give one of the open project's files a role, or let frds work it out again (`role` null).
+#[tauri::command]
+pub(crate) fn set_file_role(app: tauri::AppHandle, state: AppState<'_>, path: String, role: Option<String>) -> Result<()> {
+    if let Some(r) = &role {
+        if crate::roles::FileRole::parse(r).is_none() {
+            return Err(Error::Other(format!("unknown role: {r}")));
+        }
+    }
+    state.library.set_file_role(state.current()?, &path, role.as_deref())?;
+    let _ = app.emit("file-roles", ());
+    Ok(())
+}
+
 #[tauri::command]
 pub(crate) fn list_smart_folders(state: AppState<'_>) -> Result<Vec<SmartFolder>> {
     state.library.smart_folders(state.current()?)

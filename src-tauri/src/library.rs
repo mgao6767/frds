@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::t;
 
-const VERSION: i64 = 4;
+const VERSION: i64 = 5;
 
 const SCHEMA: &str = "
 PRAGMA foreign_keys = ON;
@@ -69,6 +69,14 @@ CREATE TABLE IF NOT EXISTS smart_folders (
     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     query TEXT NOT NULL
+);
+-- Added in version 5: the role the user gave a file (raw, derived, script,
+-- output, document, other) in place of the one frds works out, by path key.
+CREATE TABLE IF NOT EXISTS file_roles (
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    role TEXT NOT NULL,
+    PRIMARY KEY (project_id, path)
 );
 ";
 
@@ -395,6 +403,25 @@ impl Library {
         Ok(())
     }
 
+    /// The roles the user gave a project's files, by path key.
+    pub fn file_roles(&self, project: i64) -> Result<std::collections::HashMap<String, String>> {
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut stmt = db.prepare("SELECT path, role FROM file_roles WHERE project_id = ?1")?;
+        let rows = stmt.query_map([project], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Give a file a role, or let frds work it out again (`None`).
+    pub fn set_file_role(&self, project: i64, path: &str, role: Option<&str>) -> Result<()> {
+        let key = crate::store::path_key_of(path);
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        match role {
+            Some(r) => db.execute("INSERT OR REPLACE INTO file_roles (project_id, path, role) VALUES (?1, ?2, ?3)", params![project, key, r])?,
+            None => db.execute("DELETE FROM file_roles WHERE project_id = ?1 AND path = ?2", params![project, key])?,
+        };
+        Ok(())
+    }
+
 }
 
 #[cfg(test)]
@@ -520,6 +547,31 @@ mod tests {
         lib.set_folder_role(p.id, &lit, None).unwrap();
         assert!(lib.folder_roles(p.id).unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn file_roles_round_trip() {
+        let lib = Library::in_memory();
+        let p = lib.create_project("p").unwrap();
+        lib.set_file_role(p.id, "C:\\P\\Raw\\A.dta", Some("raw")).unwrap();
+        let key = crate::store::path_key_of("c:/p/raw/a.dta");
+        if cfg!(windows) {
+            assert_eq!(lib.file_roles(p.id).unwrap().get(&key).map(String::as_str), Some("raw"));
+            // Another spelling of the same path takes it away.
+            lib.set_file_role(p.id, "c:/p/raw/a.dta", None).unwrap();
+            assert!(lib.file_roles(p.id).unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn upgrades_a_version_4_library() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL, created INTEGER NOT NULL, opened INTEGER NOT NULL DEFAULT 0); INSERT INTO projects VALUES (1, 'old', 0, 0); PRAGMA user_version = 4;").unwrap();
+        let lib = Library::init(db).unwrap();
+        lib.set_file_role(1, "/x/a.dta", Some("script")).unwrap();
+        assert_eq!(lib.file_roles(1).unwrap().len(), 1);
+        let v: i64 = lib.db.lock().unwrap().query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, 5);
     }
 
 }

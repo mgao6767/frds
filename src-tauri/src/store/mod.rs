@@ -11,6 +11,8 @@ mod columns;
 mod definitions;
 
 pub use graph::{DatasetLinks, NodeKind, ProjectGraph, ScriptLinks, UnresolvedVar};
+#[cfg(test)]
+pub use graph::{GraphEdge, GraphNode};
 pub use columns::ColumnLineage;
 pub use definitions::DefSite;
 pub use search::{Duplicates, SearchResult, VariableUse};
@@ -216,6 +218,18 @@ pub struct TimedFile {
     pub kind: String,
     pub size: i64,
     pub mtime: i64,
+    /// Its role (raw data, script…), filled in by the `timeline` command.
+    pub role: Option<crate::roles::FileRole>,
+}
+
+/// A file as the side bar's Roles view starts from it: in a bulk folder or not.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoleSource {
+    pub path: String,
+    pub kind: String,
+    pub size: i64,
+    pub mtime: i64,
+    pub bulk: bool,
 }
 
 fn kind_name(k: Kind) -> &'static str {
@@ -875,7 +889,7 @@ impl Index {
         let mut stmt = db.prepare(&format!("SELECT path FROM bulk WHERE folder_id IN {ids}"))?;
         let bulk: Vec<PathBuf> = stmt.query_map([], |r| r.get::<_, String>(0))?.filter_map(|p| p.ok().map(PathBuf::from)).collect();
         let mut stmt = db.prepare(&format!("SELECT path, kind, size, mtime FROM files WHERE folder_id IN {ids} AND kind != 'dir' ORDER BY mtime DESC"))?;
-        let rows = stmt.query_map([], |r| Ok(TimedFile { path: r.get(0)?, kind: r.get(1)?, size: r.get(2)?, mtime: r.get(3)? }))?;
+        let rows = stmt.query_map([], |r| Ok(TimedFile { path: r.get(0)?, kind: r.get(1)?, size: r.get(2)?, mtime: r.get(3)?, role: None }))?;
         let mut out = Vec::new();
         let mut left_out = 0;
         for f in rows {
@@ -887,6 +901,23 @@ impl Index {
             }
         }
         Ok((out, left_out))
+    }
+
+    /// Every file of the project but folders, however many, each marked when it is in a bulk folder.
+    pub fn role_files(&self, scope: &Scope) -> Result<Vec<RoleSource>> {
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let ids = scope.ids();
+        let mut stmt = db.prepare(&format!("SELECT path FROM bulk WHERE folder_id IN {ids}"))?;
+        let bulk: Vec<PathBuf> = stmt.query_map([], |r| r.get::<_, String>(0))?.filter_map(|p| p.ok().map(PathBuf::from)).collect();
+        let mut stmt = db.prepare(&format!("SELECT path, kind, size, mtime FROM files WHERE folder_id IN {ids} AND kind != 'dir'"))?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?)))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (path, kind, size, mtime) = row?;
+            let bulk = !bulk.is_empty() && bulk.iter().any(|b| Path::new(&path).starts_with(b));
+            out.push(RoleSource { path, kind, size, mtime, bulk });
+        }
+        Ok(out)
     }
 
     /// The project's PDFs, with what their metadata says (for frds Pro's Literature).

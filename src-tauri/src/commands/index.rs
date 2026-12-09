@@ -104,7 +104,12 @@ pub(crate) async fn timeline(state: AppState<'_>) -> Result<Timeline> {
     let s = state.inner().clone();
     blocking(move || {
         let scope = s.indexer.scope();
-        let (files, left_out) = s.index.timed_files(&scope, TIMELINE_FILES)?;
+        let (mut files, left_out) = s.index.timed_files(&scope, TIMELINE_FILES)?;
+        let roles = s.roles.get(&s.index, &scope)?;
+        let fixes = fixes(&s);
+        for f in &mut files {
+            f.role = roles.role_of(&f.path, &fixes);
+        }
         let paths: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
         let mut commits = Vec::new();
         for repo in s.git.of_project(&s.folders(), &paths) {
@@ -114,6 +119,33 @@ pub(crate) async fn timeline(state: AppState<'_>) -> Result<Timeline> {
             }
         }
         Ok(Timeline { files, left_out, commits })
+    })
+    .await
+}
+
+/// The roles the user gave the open project's files.
+fn fixes(s: &App) -> std::collections::HashMap<String, String> {
+    s.current().and_then(|p| s.library.file_roles(p)).unwrap_or_default()
+}
+
+/// How many of the project's files have each role.
+#[tauri::command]
+pub(crate) async fn file_role_counts(state: AppState<'_>) -> Result<crate::roles::RoleCounts> {
+    let s = state.inner().clone();
+    blocking(move || {
+        let roles = s.roles.get(&s.index, &s.indexer.scope())?;
+        Ok(crate::roles::counts(&roles, &fixes(&s)))
+    })
+    .await
+}
+
+/// One page of the files with a role, sorted and filtered.
+#[tauri::command]
+pub(crate) async fn file_role_page(state: AppState<'_>, query: crate::roles::PageQuery) -> Result<crate::roles::RolePage> {
+    let s = state.inner().clone();
+    blocking(move || {
+        let roles = s.roles.get(&s.index, &s.indexer.scope())?;
+        Ok(crate::roles::page(&roles, &fixes(&s), &query))
     })
     .await
 }

@@ -33,6 +33,7 @@ mod papers;
 mod plugins;
 mod pro;
 mod profile;
+mod roles;
 mod rows;
 mod settings;
 mod update;
@@ -72,6 +73,8 @@ struct App {
     scans: std::sync::Mutex<Scans>,
     /// The project's Git repositories, read only.
     git: git::Repos,
+    /// Each file's role, worked out once until the index changes.
+    roles: roles::RoleCache,
     /// The folder of a file open on its own, outside every project: where Query looks for
     /// the files it names, as it looks in a project's folders. Nothing in it is indexed.
     alone: std::sync::Mutex<Option<PathBuf>>,
@@ -160,14 +163,25 @@ impl App {
 
 struct WindowReport(tauri::AppHandle);
 
+impl WindowReport {
+    /// Files' roles are worked out again when next asked.
+    fn forget_roles(&self) {
+        if let Some(s) = self.0.try_state::<Arc<App>>() {
+            s.roles.clear();
+        }
+    }
+}
+
 impl indexer::Report for WindowReport {
     fn progress(&self, p: indexer::Progress) {
         let _ = self.0.emit("index-progress", p);
     }
     fn linked(&self, summary: store::Summary) {
+        self.forget_roles();
         let _ = self.0.emit("index-linked", summary);
     }
     fn done(&self, d: indexer::Done) {
+        self.forget_roles();
         let _ = self.0.emit("index-done", d);
         // New or changed papers in literature folders are read next (frds Pro).
         commands::literature::kick(&self.0);
@@ -216,7 +230,7 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     engine.on_counted(Arc::new(move |path: &Path, rows: u64| {
         let _ = counted.emit("dataset-counted", serde_json::json!({ "path": path, "rows": rows }));
     }));
-    let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default(), agreed: Default::default(), usage: Default::default(), scans: Default::default(), git: Default::default(), alone: Default::default() });
+    let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default(), agreed: Default::default(), usage: Default::default(), scans: Default::default(), git: Default::default(), alone: Default::default(), roles: Default::default() });
     app.manage(state);
 
     // Shipped plugins are app resources. Development builds read them
@@ -406,6 +420,9 @@ pub fn run() {
             pro_compare_rows,
             folder_roles,
             set_folder_role,
+            set_file_role,
+            file_role_counts,
+            file_role_page,
             commands::literature::pro_literature_papers,
             commands::literature::pro_literature_paper,
             commands::literature::pro_literature_read_cloud,
