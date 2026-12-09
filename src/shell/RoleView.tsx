@@ -1,4 +1,4 @@
-// A role's files across every folder of the project, as a sortable list like
+// A role's files, or a type's, across every folder of the project, as a sortable list like
 // a folder's, drawn a screenful at a time and sorted by the index.
 
 import { useEffect, useState } from "react";
@@ -8,7 +8,7 @@ import { FileIcon } from "../icons";
 import { GitBadge } from "../components/FileTree";
 import WindowedList from "../components/WindowedList";
 import { useContextMenu } from "./ContextMenu";
-import { roleLabel, useRolesVersion } from "./fileRoles";
+import { roleLabel, typeLabel, useRolesVersion } from "./fileRoles";
 import { KIND } from "./FolderView";
 import { gitKey, useGitStatus } from "./git";
 import { fileMenu } from "./menus";
@@ -17,7 +17,8 @@ import { PATH_DRAG } from "./TabBar";
 
 const ROW = 26;
 
-export default function RoleView({ role }: { role: FileRole }) {
+/** A role's files (`role`), or a type's (`ext`). */
+export default function RoleView({ role, ext }: { role?: FileRole; ext?: string }) {
   const ctx = useProject();
   const menu = useContextMenu();
   const git = useGitStatus();
@@ -33,8 +34,8 @@ export default function RoleView({ role }: { role: FileRole }) {
     return () => clearTimeout(id);
   }, [typed]);
 
-  const query = { role, sort: sort.key, desc: sort.desc, filter };
-  const reset = `${role}|${sort.key}|${sort.desc}|${filter}|${version}`;
+  const query = { ...(ext !== undefined ? { ext } : { role }), sort: sort.key, desc: sort.desc, filter };
+  const reset = `${role}|${ext}|${sort.key}|${sort.desc}|${filter}|${version}`;
 
   useEffect(() => {
     let live = true;
@@ -101,9 +102,9 @@ export default function RoleView({ role }: { role: FileRole }) {
   };
 
   return (
-    <div className="folder-view role-view" data-role={role}>
+    <div className="folder-view role-view" data-role={role} data-ext={ext}>
       <div className="folder-bar">
-        <strong>{roleLabel(role)}</strong>
+        <strong>{ext !== undefined ? typeLabel(ext) : role ? roleLabel(role) : ""}</strong>
         <input className="search" placeholder={t("files.roles.filter")} value={typed} onChange={(e) => setTyped(e.target.value)} />
         {summary && <span className="muted">{t("files.roles.summary", summary.total, formatNumber(summary.total), formatBytes(summary.size))}</span>}
       </div>

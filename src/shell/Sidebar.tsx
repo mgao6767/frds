@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import RoleGroups from "../components/RoleGroups";
+import RoleGroups, { TypeGroups } from "../components/RoleGroups";
 import { baseName, Entry, kindOf, Project } from "../api";
 import FileTree from "../components/FileTree";
 import SmartFolders from "../components/SmartFolders";
@@ -41,7 +41,12 @@ export default function Sidebar(p: Props) {
     }
   };
   useEffect(() => setViewState(savedView(project.id)), [project.id]);
-  const byRole = view === "roles" && folders.length > 0;
+  const grouped = folders.length > 0 && view !== "folders";
+  const tabs: [View, string][] = [
+    ["folders", t("files.roles.folders")],
+    ["roles", t("files.roles.roles")],
+    ["types", t("files.roles.types")],
+  ];
 
   return (
     <nav className="sidebar" hidden={p.hidden}>
@@ -94,16 +99,16 @@ export default function Sidebar(p: Props) {
       </div>
       {folders.length > 0 && (
         <div className="sidebar-switch" role="tablist" title={t("files.roles.switchTitle")}>
-          <button role="tab" aria-selected={!byRole} className={byRole ? "" : "on"} onClick={() => setView("folders")}>
-            {t("files.roles.folders")}
-          </button>
-          <button role="tab" aria-selected={byRole} className={byRole ? "on" : ""} onClick={() => setView("roles")}>
-            {t("files.roles.roles")}
-          </button>
+          {tabs.map(([v, label]) => (
+            <button key={v} role="tab" aria-selected={view === v} className={view === v ? "on" : ""} onClick={() => setView(v)}>
+              {label}
+            </button>
+          ))}
         </div>
       )}
       <div className="sidebar-scroll">
-        {byRole && <RoleGroups selected={p.selected} onOpen={(path, o) => p.onOpen(entryOf(path), o)} />}
+        {grouped && view === "roles" && <RoleGroups selected={p.selected} onOpen={(path, o) => p.onOpen(entryOf(path), o)} />}
+        {grouped && view === "types" && <TypeGroups selected={p.selected} onOpen={(path, o) => p.onOpen(entryOf(path), o)} />}
         {folders.length === 0 && (
           <div className="tree-note">
             {t("files.sidebar.noFolders")}
@@ -114,7 +119,7 @@ export default function Sidebar(p: Props) {
           </div>
         )}
         {/* Hidden rather than removed while by role, so open folders stay open. */}
-        <div hidden={byRole}>
+        <div hidden={grouped}>
         {folders.map((f) => {
           const closed = collapsed.has(f);
           const missing = p.unavailable.includes(f);
@@ -189,14 +194,15 @@ export default function Sidebar(p: Props) {
   );
 }
 
-type View = "folders" | "roles";
+type View = "folders" | "roles" | "types";
 
 const viewKey = (project: number) => `frds.sidebar.view.${project}`; // i18n-ignore: a storage key
 
 /** The view last chosen for a project: by folder unless Roles was. */
 function savedView(project: number): View {
   try {
-    return localStorage.getItem(viewKey(project)) === "roles" ? "roles" : "folders";
+    const v = localStorage.getItem(viewKey(project));
+    return v === "roles" || v === "types" ? v : "folders";
   } catch {
     return "folders";
   }

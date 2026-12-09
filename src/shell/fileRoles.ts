@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { FileRole, fileRoleCounts, RoleCounts } from "../api";
+import { FileRole, fileRoleCounts, fileTypeCounts, RoleCounts, TypeCounts } from "../api";
 import { t } from "../i18n";
 import { useProject } from "./project";
 
@@ -20,6 +20,9 @@ const LABEL = {
 } as const satisfies Record<FileRole, string>;
 
 export const roleLabel = (r: FileRole) => t(LABEL[r]);
+
+/** A file type's name: its extension, or "No extension". */
+export const typeLabel = (ext: string) => (ext ? `.${ext}` : t("files.types.none"));
 
 export const isRole = (s: string | undefined | null): s is FileRole => !!s && (ROLES as string[]).includes(s);
 
@@ -63,12 +66,21 @@ export function useRolesVersion(active: boolean): number {
  * `active`), and the version they were counted at, for lists to reload with.
  */
 export function useRoleCounts(active: boolean): { counts: RoleCounts | null; version: number } {
+  return useCounts(active, fileRoleCounts);
+}
+
+/** How many files of each type there are, as `useRoleCounts`. */
+export function useTypeCounts(active: boolean): { counts: TypeCounts | null; version: number } {
+  return useCounts(active, fileTypeCounts);
+}
+
+function useCounts<T>(active: boolean, ask: () => Promise<T>): { counts: T | null; version: number } {
   const version = useRolesVersion(active);
-  const [counts, setCounts] = useState<RoleCounts | null>(null);
+  const [counts, setCounts] = useState<T | null>(null);
   useEffect(() => {
     if (!active) return;
     let live = true;
-    fileRoleCounts()
+    ask()
       .then((c) => live && setCounts(c))
       .catch(() => {});
     return () => {

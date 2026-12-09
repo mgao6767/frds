@@ -1181,3 +1181,15 @@ mark.find-hit.current {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Files by type: extensions as written, not in capitals */
+.type-groups .role-title .role-name {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 13px;
+}
+
+.type-kind {
+  font-weight: 400;
+  margin-left: 4px;
+}

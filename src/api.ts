@@ -384,8 +384,15 @@ export interface RoleCounts {
   bulk: number;
 }
 export type RoleSort = "name" | "folder" | "kind" | "size" | "modified";
+/** How many files there are of each type (extension), most first. */
+export interface TypeCounts {
+  types: { ext: string; kind: Kind; count: number }[];
+  bulk: number;
+}
+/** A role's files, or a type's (`ext`, lower case without the dot, "" for none). */
 export interface RolePageQuery {
-  role: FileRole;
+  role?: FileRole;
+  ext?: string;
   sort: RoleSort;
   desc: boolean;
   filter: string;
@@ -408,6 +415,7 @@ export interface RolePage {
   files: RoleFile[];
 }
 export const fileRoleCounts = () => invoke<RoleCounts>("file_role_counts");
+export const fileTypeCounts = () => invoke<TypeCounts>("file_type_counts");
 export const fileRolePage = (query: RolePageQuery) => invoke<RolePage>("file_role_page", { query });
 /** Give a file a role, or let frds work it out again (null). */
 export const setFileRole = (path: string, role: FileRole | null) => invoke<void>("set_file_role", { path, role });

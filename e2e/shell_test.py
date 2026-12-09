@@ -196,6 +196,18 @@ def roles(app, c):
     biggest = invoke(app, "file_role_page", {"query": {"role": "script", "sort": "size", "desc": True, "filter": "", "offset": 0, "limit": 1}})["files"][0]["path"]
     c("sorted by size, largest first", app.wait(f"document.querySelector('.tab-body:not([hidden]) .role-tr[data-path]')?.dataset.path === {json.dumps(biggest)}", 10))
 
+    # By type: each extension with its count, largest first, opened as a tab.
+    app.js("[...document.querySelectorAll('.sidebar-switch button')][2].click()")
+    types = invoke(app, "file_type_counts")["types"]
+    top = types[0]
+    c("the side bar groups files by type", app.wait(f"document.querySelectorAll('.role-group[data-ext]').length === {len(types)}", 20)
+      and app.js("document.querySelector('.role-group[data-ext]').dataset.ext") == top["ext"])
+    app.js(f"document.querySelector('.role-group[data-ext=\"{top['ext']}\"] .role-title').click()")
+    c("a type opens in place", app.wait(f"document.querySelectorAll('.role-group[data-ext=\"{top['ext']}\"] .tree-row[data-path]').length === {min(top['count'], 15)}", 20))
+    app.js(f"document.querySelector('.role-group[data-ext=\"{top['ext']}\"] .role-name').click()")
+    c("and as a tab", app.wait(f"document.querySelector('.tab.active .tab-title')?.innerText === '.{top['ext']}'")
+      and app.wait(f"document.querySelectorAll('.tab-body:not([hidden]) .role-tr[data-path]').length === {min(top['count'], 15)}", 20))
+
     app.js("document.querySelector('.sidebar-switch button').click()")
     c("and back to folders", app.wait("document.querySelectorAll('.root-folder').length > 0 && !document.querySelector('.role-group')"))
 

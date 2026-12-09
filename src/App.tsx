@@ -715,6 +715,8 @@ export default function App() {
         return <TimelineView indexVersion={indexVersion} />;
       case "roles":
         return isRole(t.query) ? <RoleView role={t.query} /> : null;
+      case "types":
+        return <RoleView ext={t.query ?? ""} />;
       case "search":
         return <SearchView query={t.query ?? ""} onQuery={(q) => nav.setQuery(keyOf(t), q)} />;
       case "settings":

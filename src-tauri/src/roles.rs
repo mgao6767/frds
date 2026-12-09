@@ -1,7 +1,8 @@
 //! What each file of a project is for: raw data, derived data, a script, an
 //! output, a document or something else. Worked out from the lineage graph,
 //! once per project until the index changes, and corrected by the user's own
-//! choices from the library. The side bar's Roles view and Timeline read it.
+//! choices from the library. The side bar's Roles and Types views and
+//! Timeline read it.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -88,6 +89,8 @@ pub struct Entry {
     pub key: String,
     name_lc: String,
     folder_lc: String,
+    /// The extension, lower case, without the dot; empty if none.
+    ext: String,
     pub kind: String,
     pub size: i64,
     pub mtime: i64,
@@ -111,7 +114,8 @@ impl Classified {
             let name_lc = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
             let folder_lc = p.parent().map(|f| f.to_string_lossy().to_lowercase()).unwrap_or_default();
             c.by_key.insert(key.clone(), c.files.len());
-            c.files.push(Entry { path: s.path, key, name_lc, folder_lc, kind: s.kind, size: s.size, mtime: s.mtime, bulk: s.bulk, auto });
+            let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+            c.files.push(Entry { path: s.path, key, name_lc, folder_lc, ext, kind: s.kind, size: s.size, mtime: s.mtime, bulk: s.bulk, auto });
         }
         c
     }
@@ -158,11 +162,46 @@ pub enum SortKey {
     Modified,
 }
 
-/// One page of a role's files, sorted and filtered.
+/// How many files of each type (extension) there are, most first, and how
+/// many were left out for being in bulk folders.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct TypeCounts {
+    pub types: Vec<TypeCount>,
+    pub bulk: u64,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct TypeCount {
+    /// Lower case, without the dot; empty for files without one.
+    pub ext: String,
+    /// The kind the index gives its files (data, code…), the first seen.
+    pub kind: String,
+    pub count: u64,
+}
+
+pub fn types(c: &Classified, fixes: &HashMap<String, String>) -> TypeCounts {
+    let mut by: HashMap<&str, (&str, u64)> = HashMap::new();
+    let mut bulk = 0;
+    for e in &c.files {
+        if e.bulk && fixed(e, fixes).is_none() {
+            bulk += 1;
+            continue;
+        }
+        by.entry(e.ext.as_str()).or_insert((e.kind.as_str(), 0)).1 += 1;
+    }
+    let mut types: Vec<TypeCount> = by.into_iter().map(|(ext, (kind, count))| TypeCount { ext: ext.to_string(), kind: kind.to_string(), count }).collect();
+    types.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.ext.cmp(&b.ext)));
+    TypeCounts { types, bulk }
+}
+
+/// One page of a role's files, or a type's (`ext`, which wins), sorted and filtered.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PageQuery {
-    pub role: FileRole,
+    #[serde(default)]
+    pub role: Option<FileRole>,
+    #[serde(default)]
+    pub ext: Option<String>,
     pub sort: SortKey,
     pub desc: bool,
     #[serde(default)]
@@ -198,7 +237,11 @@ pub fn page(c: &Classified, fixes: &HashMap<String, String>, q: &PageQuery) -> R
         .iter()
         .filter_map(|e| {
             let fix = fixed(e, fixes);
-            if fix.unwrap_or(e.auto) != q.role || (e.bulk && fix.is_none()) {
+            let wanted = match &q.ext {
+                Some(x) => e.ext == x.to_lowercase(),
+                None => Some(fix.unwrap_or(e.auto)) == q.role,
+            };
+            if !wanted || (e.bulk && fix.is_none()) {
                 return None;
             }
             if !filter.is_empty() && !e.name_lc.contains(&filter) && !e.folder_lc.contains(&filter) {
@@ -349,7 +392,7 @@ mod tests {
         let f = fixes(&[("/p/bulk/1.txt", "document")]);
         let n = counts(&c, &f);
         assert_eq!((n.counts[&FileRole::Document], n.bulk), (1, 1));
-        let q = PageQuery { role: FileRole::Document, sort: SortKey::Name, desc: false, filter: String::new(), offset: 0, limit: 10 };
+        let q = PageQuery { ext: None, role: Some(FileRole::Document), sort: SortKey::Name, desc: false, filter: String::new(), offset: 0, limit: 10 };
         assert_eq!(page(&c, &f, &q).files.len(), 1);
     }
 
@@ -365,13 +408,28 @@ mod tests {
             vec![FileRole::Derived; 4],
         );
         let f = fixes(&[("/p/clean/a.dta", "derived")]);
-        let q = PageQuery { role: FileRole::Derived, sort: SortKey::Size, desc: true, filter: "Clean".into(), offset: 1, limit: 2 };
+        let q = PageQuery { ext: None, role: Some(FileRole::Derived), sort: SortKey::Size, desc: true, filter: "Clean".into(), offset: 1, limit: 2 };
         let p = page(&c, &f, &q);
         assert_eq!(p.total, 3);
         assert_eq!(p.size, 21);
         let paths: Vec<&str> = p.files.iter().map(|x| x.path.as_str()).collect();
         assert_eq!(paths, ["/p/CLEANER/c.dta", "/p/clean/a.dta"]);
         assert_eq!(p.files.iter().map(|x| x.set).collect::<Vec<_>>(), [false, true]);
+    }
+
+    #[test]
+    fn types_counted_by_extension() {
+        let c = Classified::new(
+            vec![source("/p/a.DTA", "data", 1, false), source("/p/b.dta", "data", 1, false), source("/p/c.do", "code", 1, false), source("/p/README", "other", 1, false), source("/p/bulk/d.dta", "data", 1, true)],
+            vec![FileRole::Raw, FileRole::Raw, FileRole::Script, FileRole::Other, FileRole::Raw],
+        );
+        let n = types(&c, &HashMap::new());
+        let got: Vec<(&str, u64)> = n.types.iter().map(|t| (t.ext.as_str(), t.count)).collect();
+        assert_eq!(got, [("dta", 2), ("", 1), ("do", 1)]);
+        assert_eq!(n.bulk, 1);
+        let q = PageQuery { role: None, ext: Some("dta".into()), sort: SortKey::Name, desc: false, filter: String::new(), offset: 0, limit: 10 };
+        let p = page(&c, &HashMap::new(), &q);
+        assert_eq!(p.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["/p/a.DTA", "/p/b.dta"]);
     }
 
     #[test]
@@ -397,7 +455,7 @@ mod tests {
         let start = std::time::Instant::now();
         let c = Classified::new(sources, classify(&list, &g));
         let n = counts(&c, &HashMap::new());
-        let q = PageQuery { role: FileRole::Raw, sort: SortKey::Size, desc: true, filter: String::new(), offset: 0, limit: 200 };
+        let q = PageQuery { ext: None, role: Some(FileRole::Raw), sort: SortKey::Size, desc: true, filter: String::new(), offset: 0, limit: 200 };
         let p = page(&c, &HashMap::new(), &q);
         let took = start.elapsed();
         assert_eq!(n.counts[&FileRole::Derived], 4_000);

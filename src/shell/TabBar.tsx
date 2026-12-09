@@ -8,7 +8,7 @@ import { Drop, MAX_GROUPS, Tab } from "./navigation";
 import { datasetPage, filePage, fileRef, pluginPage, filePagesFor, filePageTitle, localCommand, localTitle, onPluginsChanged, openFilePage } from "../plugins/host";
 import { useProject } from "./project";
 import { parseVersion } from "../components/VersionView";
-import { isRole, roleLabel } from "./fileRoles";
+import { isRole, roleLabel, typeLabel } from "./fileRoles";
 
 const TITLES = {
   lineage: "app.lineage",
@@ -52,11 +52,12 @@ export function tabTitle(t: Tab): string {
     return named || (page ? `${localTitle(page)} · ${baseName(t.path ?? "")}` : baseName(t.path ?? ""));
   }
   if (t.kind === "roles") return isRole(t.query) ? roleLabel(t.query) : "";
+  if (t.kind === "types") return typeLabel(t.query ?? "");
   const key = TITLES[t.kind as keyof typeof TITLES];
   return key ? tr(key) : t.kind;
 }
 
-const GLYPH: Record<string, string> = { lineage: "⇄", query: "⌨", timeline: "◷", search: "⌕", settings: "⚙", shortcuts: "⌘", "dataset-page": "◆", "file-page": "◇", "plugin-page": "◇", roles: "▤" };
+const GLYPH: Record<string, string> = { lineage: "⇄", query: "⌨", timeline: "◷", search: "⌕", settings: "⚙", shortcuts: "⌘", "dataset-page": "◆", "file-page": "◇", "plugin-page": "◇", roles: "▤", types: "▤" };
 
 /** What is being dragged: a tab, or a file from the side bar. */
 export const TAB_DRAG = "application/x-frds-tab";
