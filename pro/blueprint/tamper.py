@@ -1,6 +1,6 @@
 """Does the compiled script stop on data other than the data frds checked?
 
-    python -I spike/blueprint/tamper.py <project folder> <compiled study.py> <scratch folder>
+    python -I pro/blueprint/tamper.py <project folder> <compiled study.py> <scratch folder>
 
 Copies the project's data into <scratch>, changes one thing in each copy, and
 runs the compiled script (compiled for the unchanged data) on it. Says, for

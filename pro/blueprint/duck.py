@@ -1,4 +1,4 @@
-"""The spike's DuckDB, in a process of its own: one JSON request a line on
+"""Blueprint's DuckDB under Node, in a process of its own (pro/blueprint/db.mjs starts it): one JSON request a line on
 stdin, one JSON answer a line on stdout. Files are only read. A Stata file is
 read with pandas (DuckDB has no reader for it) and registered as a view; CSV
 and Parquet are read by DuckDB itself.
@@ -57,7 +57,7 @@ def load(name, path):
         # As pandas and Stata read a CSV: "..." quotes a field, "" is a quote inside one; types from every row, not a sample.
         con.execute(f"""create or replace view "{name}" as select * from read_csv('{path.replace("'", "''")}', quote='"', escape='"', sample_size=-1)""")
     else:
-        raise ValueError(f"frds cannot read {ext} files in this spike")
+        raise ValueError(f"frds cannot read {ext} files in a blueprint")
     views.add(name)
 
 

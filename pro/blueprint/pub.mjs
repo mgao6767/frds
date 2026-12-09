@@ -1,14 +1,14 @@
 // A plan as a paper's would be: the standard sample, winsorised variables, a
 // table of summary statistics and a table of three specifications.
 //
-//   node spike/blueprint/pub.mjs <project folder>
+//   node pro/blueprint/pub.mjs <project folder>
 //
 // Checks it, and writes both compiled scripts and the plan into the project
 // (a throwaway one): code/frds/pub.do, code/frds/pub.py, pub.toml.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { Db } from "./db.mjs";
-import { checkPlan, compilePlan, planText } from "./engine.mjs";
+import { checkPlan, compilePlan, planText } from "../plugins/blueprint/engine/engine.mjs";
 
 export const PUB = {
   study: { name: "Leverage and profitability", language: "stata", script: "code/frds/pub", version: 1 },
@@ -39,8 +39,8 @@ export const PUB = {
 
 if (import.meta.main) {
   const project = process.argv[2];
-  const db = new Db();
-  const { results } = await checkPlan(PUB, db, project);
+  const db = new Db(project);
+  const { results } = await checkPlan(PUB, db);
   for (const r of results) {
     console.log(`${r.state.padEnd(7)} ${r.id} (${r.op})`);
     for (const p of r.problems) console.log(`        problem: ${p}`);
@@ -48,7 +48,7 @@ if (import.meta.main) {
   }
   mkdirSync(`${project}/code/frds`, { recursive: true });
   for (const lang of ["stata", "python"]) {
-    const c = await compilePlan(PUB, db, project, lang);
+    const c = await compilePlan(PUB, db, lang);
     if (c.problems) console.log(`not compiled (${lang}): ${c.problems.join("; ")}`);
     else writeFileSync(`${project}/${c.path}`, c.text);
   }

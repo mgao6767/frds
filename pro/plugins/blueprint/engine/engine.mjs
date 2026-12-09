@@ -9,8 +9,6 @@
 // input failed waits. Compiling a plan checks it first, and writes what the
 // checks found into the code as assertions.
 
-import { statSync } from "node:fs";
-import { resolve } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { OPS, TABLES, modelsOf } from "./ops.mjs";
 import { contents, definitions, header, what } from "./explain.mjs";
@@ -116,7 +114,7 @@ const view = (id) => `s_${id}`;
  * what was found (`info`) and the plan as it was checked (`expanded`). A plan
  * in an older version is upgraded first.
  */
-export async function checkPlan(given, db, project) {
+export async function checkPlan(given, db) {
   await db.reset();
   // Steps checked before, by key: what a step is, what its inputs are, and (for a file) when it last changed. A step whose key is
   // the same is not checked again: its data are stored (a table _m_<key>), and its facts kept. Only changed steps, and the steps
@@ -146,7 +144,7 @@ export async function checkPlan(given, db, project) {
       r.problems.push(`waits for ${bad.join(" and ")}, which did not pass`);
       continue;
     }
-    const key = stepKey(step, keys, project);
+    const key = await stepKey(step, keys, db);
     keys.set(step.id, key);
     const hit = db.cache.get(key);
     if (hit) {
@@ -157,7 +155,7 @@ export async function checkPlan(given, db, project) {
       continue;
     }
     try {
-      const found = await OPS[step.op].check(step, { db, project, info, r });
+      const found = await OPS[step.op].check(step, { db, info, r });
       if (r.problems.length) r.state = "failed";
       else {
         // The step's data stored once, so the steps after it read a table, not a chain of views back to the files.
@@ -196,17 +194,10 @@ export async function checkPlan(given, db, project) {
 }
 
 /** A step's key: a mark of what it is, its inputs' keys, and for a file its size and when it changed. */
-function stepKey(step, keys, project) {
+async function stepKey(step, keys, db) {
   let file = null;
-  if (step.op === "load") {
-    try {
-      const st = statSync(resolve(project, step.file));
-      file = [st.size, st.mtimeMs];
-    } catch {
-      file = "missing";
-    }
-  }
-  return mark({ step, inputs: inputsOf(step).map((i) => keys.get(i) ?? i), file, project: step.op === "load" ? resolve(project) : null });
+  if (step.op === "load") file = (await db.stat(step.file).catch(() => null)) ?? "missing";
+  return mark({ step, inputs: inputsOf(step).map((i) => keys.get(i) ?? i), file, project: step.op === "load" ? db.root : null });
 }
 
 /**
@@ -266,8 +257,8 @@ export function mark(step) {
 }
 
 /** The script for a plan in a language: { path, text }, or { problems } when a step did not pass its check. */
-export async function compilePlan(given, db, project, language = given.study.language) {
-  const { results, info, expanded, plan } = await checkPlan(given, db, project);
+export async function compilePlan(given, db, language = given.study.language) {
+  const { results, info, expanded, plan } = await checkPlan(given, db);
   const failing = results.filter((r) => r.state !== "ok");
   if (failing.length) return { problems: failing.map((r) => `${r.id}: ${r.problems.join("; ")}`), results };
   const usedIn = new Map();

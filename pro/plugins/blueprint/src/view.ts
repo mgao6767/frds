@@ -35,7 +35,7 @@ export function readPlan(text: string): Plan | null {
   return { study: study as Plan["study"], steps: steps as Step[] };
 }
 
-/** The mark the compiler puts on a step's section (spike/blueprint/engine.mjs `mark`). */
+/** The mark the compiler puts on a step's section (engine/engine.mjs `mark`). */
 export function mark(step: Step): string {
   const s = JSON.stringify(step);
   let h = 0x811c9dc5;

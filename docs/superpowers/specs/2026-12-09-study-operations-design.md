@@ -1,6 +1,6 @@
 # Blueprint: the operations, the expression language, and versions
 
-Part of [Blueprint](2026-12-08-study-pipelines-design.md). Status: built in the spike (`spike/blueprint`), version 1 of the blueprint language.
+Part of [Blueprint](2026-12-08-study-pipelines-design.md). Status: built (`pro/plugins/blueprint/engine`), version 1 of the blueprint language.
 
 ## Why
 

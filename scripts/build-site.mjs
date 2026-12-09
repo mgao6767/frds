@@ -40,8 +40,8 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { OPS } from "../spike/blueprint/ops.mjs";
-import { FUNCTIONS } from "../spike/blueprint/expr.mjs";
+import { OPS } from "../pro/plugins/blueprint/engine/ops.mjs";
+import { FUNCTIONS } from "../pro/plugins/blueprint/engine/expr.mjs";
 
 // Where the documentation of the frds Python package lives now.
 const PYTHON_DOCS = "https://frds.readthedocs.io/en/latest/";
@@ -218,7 +218,7 @@ function guidePage(body, here) {
 }
 
 // Blueprint's reference, written from the engine's own table of operations and
-// functions (spike/blueprint), so the guide says what frds accepts.
+// functions (pro/plugins/blueprint/engine), so the guide says what frds accepts.
 const codeSpans = (text) => escapeHtml(text).replace(/`([^`]+)`/g, "<code>$1</code>");
 const tomlValue = (v) =>
   Array.isArray(v) ? `[${v.map(tomlValue).join(", ")}]` : v && typeof v === "object" ? `{ ${Object.entries(v).map(([k, x]) => `${k} = ${tomlValue(x)}`).join(", ")} }` : JSON.stringify(v);

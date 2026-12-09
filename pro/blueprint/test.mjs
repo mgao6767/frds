@@ -1,12 +1,12 @@
-// The spike's own checks: a plan that should pass, and four with a mistake planted that must be caught.
+// Blueprint's own checks under Node: a blueprint that should pass, and others with a mistake planted that must be caught.
 //
-//   node spike/blueprint/test.mjs <project folder>
+//   node pro/blueprint/test.mjs <project folder>
 //
 // Prints each step's state and its problems, which name columns and counts
 // of rows, never the data's values.
 
 import { Db } from "./db.mjs";
-import { checkPlan, compilePlan } from "./engine.mjs";
+import { checkPlan, compilePlan } from "../plugins/blueprint/engine/engine.mjs";
 
 const project = process.argv[2];
 
@@ -42,7 +42,7 @@ export const PLANTED = {
 export const WITH_MISSING = variant((p) => p.steps.splice(3, 0, { id: "has_roa", op: "filter", from: "vars", where: "roa != missing and lev != missing", why: "Firm-years with both measures." }) && p.steps.forEach((s) => s.left === "vars" && (s.left = "has_roa")));
 
 if (import.meta.main) {
-  const db = new Db();
+  const db = new Db(project);
   const show = (results) => {
     for (const r of results) {
       console.log(`  ${r.state.padEnd(7)} ${r.id} (${r.op})`);
@@ -51,16 +51,16 @@ if (import.meta.main) {
     }
   };
   console.log("The plan that should pass:");
-  const good = await checkPlan(GOOD, db, project);
+  const good = await checkPlan(GOOD, db);
   show(good.results);
   console.log("\nThe plan with x != missing (should pass):");
-  show((await checkPlan(WITH_MISSING, db, project)).results);
+  show((await checkPlan(WITH_MISSING, db)).results);
   for (const [name, plan] of Object.entries(PLANTED)) {
     console.log(`\nPlanted: ${name}`);
-    show((await checkPlan(plan, db, project)).results);
+    show((await checkPlan(plan, db)).results);
   }
-  const py = await compilePlan(GOOD, db, project, "python");
-  const st = await compilePlan(GOOD, db, project, "stata");
+  const py = await compilePlan(GOOD, db, "python");
+  const st = await compilePlan(GOOD, db, "stata");
   console.log(`\ncompiled: python ${py.text ? "yes" : py.problems}, stata ${st.text ? "yes" : st.problems}`);
   db.close();
 }

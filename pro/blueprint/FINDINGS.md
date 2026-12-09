@@ -1,16 +1,16 @@
 # Blueprint: what the spike found
 
-The spike (this folder, throwaway) tried phase 1 of the design in `docs/superpowers/specs/2026-12-08-study-pipelines-design.md`: an MCP server in Node with the planning tools, four step types (`restrict`, `construct`, `merge`, `regress`, with `load`) checked in DuckDB and compiled to Stata and Python through the Measures engine as it is. It was tried on a slice of Compustat's annual file and its company names file (fiscal years 2005 to 2020), copied out of the WRDS files into a throwaway project. Nothing here records a value of the data.
+The spike (then `spike/`, throwaway; its engine is now in `pro/plugins/blueprint/engine`) tried phase 1 of the design in `docs/superpowers/specs/2026-12-08-study-pipelines-design.md`: an MCP server in Node with the planning tools, four step types (`restrict`, `construct`, `merge`, `regress`, with `load`) checked in DuckDB and compiled to Stata and Python through the Measures engine as it is. It was tried on a slice of Compustat's annual file and its company names file (fiscal years 2005 to 2020), copied out of the WRDS files into a throwaway project. Nothing here records a value of the data.
 
 ## The five criteria
 
 1. **An agent builds the plan through the tools.** Two runs of a coding agent, run headless, each given only the MCP server and a one-paragraph research question, in a fresh copy of the project. Both built the whole plan with `add_step` and `change_step`. In both, the saved `blueprint.toml` is byte for byte the plan text the tools answered, and the saved `study.py` is byte for byte what `compile_blueprint` answered: no plan or script was written by hand. Each run took a minute or two and cost about US$0.55 to 0.61.
-2. **The four planted mistakes are caught** (`node spike/blueprint/test.mjs <project>`), each at the step that makes it, with what to do:
+2. **The four planted mistakes are caught** (`node pro/blueprint/test.mjs <project>`), each at the step that makes it, with what to do:
    - Screens left out: `vars` fails, "a lag needs one row per gvkey × fyear, and N keys repeat in screened. Restrict first (for Compustat, the standard screens and the latest record per firm and year)", and the steps after it wait.
    - A wrong merge relation (`1:1` for firm-years onto firms): "The data are m:1: is expect = "m:1" what you mean?"
    - A constant regressor (`sic` with firm fixed effects): "sic does not vary within gvkey: the gvkey fixed effects absorb it".
    - A missing column: "no column roe in panel (construct it first, or check its name)".
-3. **The compiled Python matches a hand-written pyfixest reference** (`spike/blueprint/reference.py`, written without the engine): the rows used, every coefficient and every standard error are identical to the last digit, on the script as last compiled. Every assertion in it held, the number of rows used among them, which the check works out itself (missing values and singletons left out, as reghdfe and pyfixest do).
+3. **The compiled Python matches a hand-written pyfixest reference** (`pro/blueprint/reference.py`, written without the engine): the rows used, every coefficient and every standard error are identical to the last digit, on the script as last compiled. Every assertion in it held, the number of rows used among them, which the check works out itself (missing values and singletons left out, as reghdfe and pyfixest do).
 4. **The compiled Stata script runs in Stata 19** (StataNow, with reghdfe, ftools and estout as installed), from start to end: every one of its assertions holds and the table is written. reghdfe's estimates agree with pyfixest's on the same rows: coefficients to about 1e-14 relative (floating point), standard errors to about 1e-9 (the tolerance of reghdfe's iterative demeaning).
 5. This file.
 
@@ -22,7 +22,7 @@ The goal asks that each check also be an assertion in the code. A review found t
 - **A regressor the fixed effects absorb.** Nothing was asserted. reghdfe and pyfixest both leave such a regressor out and go on (pyfixest without a word: it is simply not among the coefficients). Now Stata asserts each regressor's standard error is positive and not missing, and Python that each regressor is among the coefficients.
 - **The clusters.** Stata asserted them; Python did not. Now both do.
 
-`spike/blueprint/tamper.py` runs the compiled Python, compiled for the data as it was, on three copies each changed in one thing. All three stop at an assertion:
+`pro/blueprint/tamper.py` runs the compiled Python, compiled for the data as it was, on three copies each changed in one thing. All three stop at an assertion:
 
 - a row of the annual file dropped: at the load's row count;
 - a firm repeated in the company file: at the merge's row count (pandas' `validate` would have stopped it next);

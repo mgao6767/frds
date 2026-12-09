@@ -21,8 +21,6 @@
 // check(step, ctx) -> what was found, stata(step, found, use, info) and
 // python(step, found, info) -> lines of code }.
 
-import { existsSync } from "node:fs";
-import { extname, relative, resolve } from "node:path";
 import { hoist, parseExpr, pythonOf, special, sqlOf, sqlTruth, stataOf, stataTruth, typeOf } from "./expr.mjs";
 
 /** An order as given (a column, -column for descending, or a list of them): [{ col, desc }]. */
@@ -35,6 +33,8 @@ const view = (id) => `s_${id}`;
 const isText = (t) => /VARCHAR/i.test(t ?? "");
 const isDate = (t) => /DATE|TIMESTAMP/i.test(t ?? "");
 const cols = (v) => Array.isArray(v) && v.length > 0 && v.every((c) => COLUMN.test(c));
+/** A file name's extension, with its dot, as Node's path.extname gives it. */
+const extname = (f) => /\.[^.]+$/.exec(f.replace(/^.*[\\/]/, "").replace(/^\.+/, ""))?.[0] ?? "";
 const pyList = (xs) => `[${xs.map((x) => JSON.stringify(x)).join(", ")}]`;
 // A value: text other than "", a number other than NaN (DuckDB's isnan is for floating numbers only), any other value not missing.
 const valid = (c, t) => (isText(t) ? `coalesce(${q(c)}, '') <> ''` : /DOUBLE|FLOAT|REAL/i.test(t ?? "") ? `${q(c)} is not null and not isnan(${q(c)})` : `${q(c)} is not null`);
@@ -128,11 +128,9 @@ export const OPS = {
       if (step.roles !== undefined && (typeof step.roles !== "object" || (step.roles.entity !== undefined && !COLUMN.test(step.roles.entity)) || (step.roles.time !== undefined && !COLUMN.test(step.roles.time)))) p.push("`roles` is { entity = column, time = column }");
       return p;
     },
-    async check(step, { db, project, r }) {
-      const path = resolve(project, step.file);
-      if (relative(project, path).startsWith("..")) throw new Error(`${step.file} is outside the project`);
-      if (!existsSync(path)) throw new Error(`no file ${step.file} in the project`);
-      await db.load(view(step.id), path);
+    async check(step, { db, r }) {
+      // The host reads the file inside the project, or says why it cannot.
+      await db.load(view(step.id), step.file);
       const { types, rows } = await described(db, step.id);
       const roles = step.roles ?? {};
       for (const [role, c] of Object.entries(roles)) if (!types.has(c)) r.problems.push(`the ${role} column ${c} is not in ${step.file} (its columns: ${[...types.keys()].join(", ")})`);

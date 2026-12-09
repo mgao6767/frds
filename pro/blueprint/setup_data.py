@@ -1,6 +1,6 @@
-"""Make the throwaway study project the spike is tried on.
+"""Make the throwaway study project the Node checks (test.mjs, pub.mjs) are tried on.
 
-    python -I spike/blueprint/setup_data.py <WRDS folder> <project folder>
+    python -I pro/blueprint/setup_data.py <WRDS folder> <project folder>
 
 SAS reads a slice of Compustat's annual file and its company names file out
 of the WRDS folder, which it opens read only, into a scratch folder inside the

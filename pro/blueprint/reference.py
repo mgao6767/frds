@@ -1,6 +1,6 @@
 """The same study written by hand, as a researcher would, to hold the compiled script against.
 
-    python -I spike/blueprint/reference.py <project folder> <compiled study.py>
+    python -I pro/blueprint/reference.py <project folder> <compiled study.py>
 
 Runs both on the project's data and says whether every coefficient and
 standard error is identical, printing no value.
