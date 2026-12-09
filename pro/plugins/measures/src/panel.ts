@@ -25,7 +25,7 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
       root.replaceChildren(message(w.notKnown, w.notKnownHow));
       return;
     }
-    const fits = book.entries.map((e) => ({ e, f: fit(e.variants[0], book.tables.get(e.table)!, data) })).filter((x) => x.f.from);
+    const fits = book.entries.map((e) => ({ e, f: fit(e, book.tables.get(e.table)!, data) })).filter((x) => x.f.from);
     const can = fits.filter((x) => ready(x.f)).map((x) => x.e);
     const lacking = fits.filter((x) => !ready(x.f));
     const parts: HTMLElement[] = [
@@ -56,7 +56,7 @@ export function mountPanel(element: HTMLElement, ctx: DatasetContext): ViewerHan
         h("span", { class: "ms-twist" }, open === e.id ? "▾" : "▸"),
         h("span", { class: "ms-sum" }, e.summary),
       ),
-      open === e.id ? h("div", { class: "ms-open" }, entryView({ entry: e, book, w, locale: ctx.locale, datasets: [data], only: data, assetUrl: (r) => ctx.assetUrl(r), openDoi: (doi) => void ctx.pro?.invoke?.("pro_measures_open_doi", { doi })?.catch(() => {}) })) : null,
+      open === e.id ? h("div", { class: "ms-open" }, entryView({ entry: e, book, w, locale: ctx.locale, only: data, assetUrl: (r) => ctx.assetUrl(r), openDoi: (doi) => void ctx.pro?.invoke?.("pro_measures_open_doi", { doi })?.catch(() => {}) })) : null,
     ];
     for (const e of can) parts.push(...(row(e).filter(Boolean) as HTMLElement[]));
     if (lacking.length) {

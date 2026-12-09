@@ -41,7 +41,6 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
             book,
             w,
             locale: ctx.locale,
-            datasets,
             highlight: (t, l) => ctx.highlight(t, l),
             assetUrl: (r) => ctx.assetUrl(r),
             openDoi: (doi) => void ctx.pro?.invoke("pro_measures_open_doi", { doi }).catch(() => {}),

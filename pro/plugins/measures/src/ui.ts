@@ -1,11 +1,11 @@
 // The pieces the page and the dataset tab share: elements, and an entry
-// shown whole (definition, fields, code, what to take care with, sources).
+// shown whole (definition, variants in the literature, notes, fields, code,
+// references).
 
 import type { Token } from "../../../../src/plugins/types.ts";
 import { checked, paper } from "./book.ts";
-import { fit, LANGS, needs, ready, type Catalogue, type Dataset, type Entry, type Lang, type Source } from "./catalogue.ts";
-import { drawStep } from "./draw.ts";
-import { target, write } from "./emit.ts";
+import { fit, LANGS, ready, type Catalogue, type Dataset, type Entry, type Lang, type Reference, type Row } from "./catalogue.ts";
+import { md } from "./md.ts";
 import { langList, langName, type Words } from "./words.ts";
 
 type Child = Node | string | number | null | undefined | false;
@@ -58,17 +58,10 @@ function keepLang(l: Lang) {
   } catch {}
 }
 
-/** The datasets an entry can be written for: those from its database, the ready ones first. */
-export function candidates(entry: Entry, book: Catalogue, datasets: Dataset[]): Dataset[] {
-  const table = book.tables.get(entry.table)!;
-  const fits = datasets.map((d) => ({ d, f: fit(entry.variants[0], table, d) })).filter((x) => x.f.from);
-  return [...fits.filter((x) => ready(x.f)), ...fits.filter((x) => !ready(x.f))].map((x) => x.d);
-}
-
 /** How a project's data serves an entry: some dataset has all it needs, or some has part, or none. */
 export function status(entry: Entry, book: Catalogue, datasets: Dataset[]): "ready" | "partial" | "none" {
   const table = book.tables.get(entry.table)!;
-  const fits = datasets.map((d) => fit(entry.variants[0], table, d)).filter((f) => f.from);
+  const fits = datasets.map((d) => fit(entry, table, d)).filter((f) => f.from);
   return fits.some(ready) ? "ready" : fits.length ? "partial" : "none";
 }
 
@@ -77,13 +70,11 @@ export interface EntryView {
   book: Catalogue;
   w: Words;
   locale: string;
-  /** The project's datasets the code can be written for; the first is taken at first. */
-  datasets: Dataset[];
-  /** The one dataset the code is for, with no choice of another (the dataset tab). */
+  /** The one dataset the page is shown for, with its own names for the fields (the dataset tab). */
   only?: Dataset;
   /** Syntax colouring, where the host gives it. */
   highlight?: (text: string, language: string) => Token[][] | null;
-  /** Where the plugin's own files are, for the fonts formulas are set in. */
+  /** Where the plugin's own files are, for the fonts maths is set in. */
   assetUrl: (relative: string) => string;
   /** Open a paper's page at doi.org in the browser. */
   openDoi: (doi: string) => void;
@@ -99,7 +90,7 @@ function doiLink(doi: string, o: EntryView): HTMLElement {
  * surnames in bold; the journal in italics with the year, volume, issue and
  * pages; and the DOI, which opens the paper.
  */
-function reference(s: Source, o: EntryView): HTMLElement {
+function reference(s: Reference, o: EntryView): HTMLElement {
   const more = s.doi ? paper(s.doi) : null;
   // Full names where Crossref has them; else the surnames the entry gives.
   const people: Child[] = more?.authors?.length
@@ -108,7 +99,7 @@ function reference(s: Source, o: EntryView): HTMLElement {
   const issue = more?.volume ? ` ${more.volume}${more.issue ? `(${more.issue})` : ""}` : "";
   return h(
     "div",
-    { class: "ms-ref" },
+    { class: "ms-ref", id: `ms-ref-${s.key}` },
     h("div", { class: "ms-ref-title" }, s.title),
     h("div", { class: "ms-ref-authors" }, people),
     h("div", { class: "ms-ref-where" }, s.journal ? h("em", null, s.journal) : null, ` ${s.year}${issue}${more?.pages ? `, ${more.pages.replace("-", "–")}` : ""}`, s.doi ? doiLink(s.doi, o) : null),
@@ -116,97 +107,40 @@ function reference(s: Source, o: EntryView): HTMLElement {
   );
 }
 
-/** An entry shown whole. What is picked in it (a variant, a language, a file) redraws it. */
+/** Who a row of the variants table is: a paper, a definition in common use, or published code. */
+function rowSource(row: Row, o: EntryView): Child {
+  if (row.key.startsWith("common")) return h("span", { class: "ms-muted" }, o.w.commonUse);
+  if (row.key.startsWith("code:")) {
+    const p = o.book.published.get(row.key.slice(5));
+    if (!p) return row.key;
+    const label = o.w.publishedCode(`${p.by} (${p.year})`);
+    return p.url.startsWith("https://doi.org/")
+      ? h("button", { type: "button", class: "ms-doi ms-src", title: p.title, onclick: () => o.openDoi(p.url.slice("https://doi.org/".length)) }, label)
+      : h("span", { title: `${p.title} · ${p.url}` }, label);
+  }
+  const r = o.entry.references.find((x) => x.key === row.key);
+  return r ? h("span", { title: r.title }, `${r.authors.split(/, | and /)[0]}${/, | and /.test(r.authors) ? " et al." : ""} (${r.year})`) : row.key;
+}
+
+/** The text of a row's source, for "this code follows …". */
+function rowLabel(row: Row | undefined, o: EntryView): string {
+  if (!row) return "";
+  const el = rowSource(row, o);
+  return typeof el === "string" ? el : (el as HTMLElement)?.textContent ?? "";
+}
+
+/** An entry shown whole. A language picked redraws its code. */
 export function entryView(o: EntryView): HTMLElement {
   const { entry, book, w } = o;
   const table = book.tables.get(entry.table)!;
-  const files = o.only ? [o.only] : candidates(entry, book, o.datasets);
-  let variant = entry.variants[0];
-  let lang = keptLang();
-  // The first file that has all the measure needs; else no file in particular.
-  let data: Dataset | null = o.only ?? files.find((d) => ready(fit(variant, table, d))) ?? null;
+  const f = o.only ? fit(entry, table, o.only) : null;
+  const langs = LANGS.filter((l) => entry.code?.blocks[l] !== undefined);
+  let lang: Lang = langs.includes(keptLang()) ? keptLang() : langs[0];
   const root = h("div", { class: "ms-entry" });
+  const codeBox = h("div", { class: "ms-code" });
 
-  const draw = () => {
-    const f = data ? fit(variant, table, data) : null;
-    const text = write(entry, variant, table, lang, target(table, data ?? undefined, f ?? undefined));
-    const parts: (Child | Child[])[] = [];
-
-    parts.push(
-      h("h1", null, entry.name),
-      h("div", { class: "ms-meta" }, h("span", null, entry.area), h("span", { class: "ms-tag" }, table.name), entry.kind === "recipe" ? h("span", { class: "ms-tag" }, w.recipe) : null),
-      h("p", null, entry.summary),
-    );
-
-    if (entry.variants.length > 1)
-      parts.push(
-        h("h3", null, w.variants),
-        h(
-          "div",
-          { class: "ms-chips" },
-          entry.variants.map((v) =>
-            h(
-              "button",
-              {
-                type: "button",
-                class: `ms-chip${v === variant ? " on" : ""}`,
-                "data-variant": v.id,
-                onclick: () => {
-                  variant = v;
-                  draw();
-                },
-              },
-              v.id === "standard" ? w.standard : v.name,
-            ),
-          ),
-        ),
-        variant.note ? h("p", { class: "ms-muted" }, variant.note) : null,
-      );
-
-    if (entry.kind === "formula") parts.push(h("h3", null, w.definition), h("div", { class: "ms-math" }, variant.steps.map((s) => drawStep(s, table, w.math, o.assetUrl))));
-    else parts.push(h("h3", null, w.how), h("ol", { class: "ms-steps" }, entry.how.map((s) => h("li", null, s))));
-
-    // The fields, with what each is and the file's own name for it.
-    const label = (c: string) => table.fields[c] ?? (c === table.entity ? w.firm : c === table.time ? w.period : "");
-    parts.push(
-      h("h3", null, w.fields),
-      h(
-        "div",
-        { class: `ms-grid${f ? "" : " two"}` },
-        needs(variant, table).flatMap((c) => [
-          h("code", null, c),
-          h("span", null, label(c)),
-          f ? (f.names[c] ? h("code", { class: "ms-have", title: w.yourColumn }, f.names[c]) : h("span", { class: "ms-lack" }, w.notInFile)) : null,
-        ]),
-      ),
-    );
-
-    // The file the code is written for.
-    if (!o.only) {
-      parts.push(h("h3", null, w.written));
-      if (!files.length) parts.push(h("p", { class: "ms-muted" }, w.noData));
-      else
-        parts.push(
-          h(
-            "select",
-            {
-              class: "ms-pick",
-              onchange: (e: Event) => {
-                const path = (e.target as HTMLSelectElement).value;
-                data = files.find((d) => d.path === path) ?? null;
-                draw();
-              },
-            },
-            h("option", { value: "", selected: !data }, w.noFile),
-            files.map((d) => {
-              const df = fit(variant, table, d);
-              return h("option", { value: d.path, selected: d === data, title: d.path }, `${d.name}: ${ready(df) ? w.ready : w.lacks(df.missing.join(", "))}`);
-            }),
-          ),
-        );
-    } else if (f && f.missing.length) parts.push(h("p", { class: "ms-lack" }, w.lacks(f.missing.join(", "))));
-
-    // The code, a language at a time.
+  const drawCode = () => {
+    const text = entry.code!.blocks[lang]!;
     const tokens = o.highlight?.(text, lang) ?? null;
     const pre = h(
       "pre",
@@ -226,80 +160,95 @@ export function entryView(o: EntryView): HTMLElement {
       },
       w.copy,
     );
-    parts.push(
-      h("h3", null, w.code),
-      h(
-        "div",
-        { class: "ms-code" },
+    const tabs = h(
+      "div",
+      { class: "ms-tabs" },
+      langs.map((l) =>
         h(
-          "div",
-          { class: "ms-tabs" },
-          LANGS.map((l) =>
-            h(
-              "button",
-              {
-                type: "button",
-                class: `ms-tab${l === lang ? " on" : ""}`,
-                "data-language": l,
-                onclick: () => {
-                  lang = l;
-                  keepLang(l);
-                  draw();
-                },
-              },
-              langName(l),
-            ),
-          ),
-          copy,
+          "button",
+          {
+            type: "button",
+            class: `ms-tab${l === lang ? " on" : ""}`,
+            "data-language": l,
+            onclick: () => {
+              lang = l;
+              keepLang(l);
+              drawCode();
+            },
+          },
+          langName(l),
         ),
-        pre,
       ),
+      copy,
     );
+    codeBox.replaceChildren(tabs, pre);
+  };
 
+  const parts: (Child | Child[])[] = [];
+  parts.push(
+    h("h1", null, entry.name),
+    h("div", { class: "ms-meta" }, h("span", null, entry.area), h("span", { class: "ms-tag" }, table.name)),
+    h("p", { class: "ms-summary" }, entry.summary),
+    h("h3", null, w.definition),
+    md(entry.definition, o.assetUrl),
+  );
+
+  // Who defines the measure how, and where they say so.
+  parts.push(
+    h("h3", null, w.variantsLit),
+    h(
+      "div",
+      { class: "ms-table" },
+      h(
+        "table",
+        null,
+        h("thead", null, h("tr", null, h("th", null, w.source), entry.choices.map((c) => h("th", null, c)), h("th", null, w.where))),
+        h(
+          "tbody",
+          null,
+          entry.variants.map((row) =>
+            h("tr", { "data-key": row.key }, h("td", { class: "ms-src-cell" }, rowSource(row, o)), row.cells.map((c) => h("td", null, md(c, o.assetUrl, true))), h("td", { class: "ms-where" }, row.where)),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  const range = entry.range ? w.range(entry.range.min, entry.range.max, entry.range.note) : null;
+  if (entry.notes || range) parts.push(h("h3", null, w.notes), entry.notes ? md(entry.notes, o.assetUrl) : null, range ? h("p", { class: "ms-muted" }, range) : null);
+
+  // The fields, with what each is and, for a file, the file's own name for it.
+  const label = (c: string) => table.fields[c] ?? (c === table.entity ? w.firm : c === table.time ? w.period : "");
+  parts.push(
+    h("h3", null, w.fields),
+    h(
+      "div",
+      { class: `ms-grid${f ? "" : " two"}` },
+      entry.fields.flatMap((c) => [
+        h("code", null, c),
+        h("span", null, label(c)),
+        f ? (f.names[c] ? h("code", { class: "ms-have", title: w.yourColumn }, f.names[c]) : h("span", { class: "ms-lack" }, w.notInFile)) : null,
+      ]),
+    ),
+  );
+
+  if (entry.code && langs.length) {
+    drawCode();
     const done = checked(entry);
     parts.push(
+      h("h3", null, w.code),
+      h("p", { class: "ms-muted" }, w.follows(rowLabel(entry.variants.find((v) => v.key === entry.code!.follows), o)), " ", w.asWritten),
+      codeBox,
       h(
         "div",
         { class: `ms-check${done ? " yes" : ""}` },
-        done ? `${w.checked(langList(done.ran, o.locale), done.on, done.date)}${done.ran.includes("stata") ? "" : ` ${w.stataNotRun}`}` : w.notChecked,
+        done ? `${w.checked(langList(done.ran, o.locale), done.on, done.date)}${langs.includes("stata") && !done.ran.includes("stata") ? ` ${w.stataNotRun}` : ""}` : w.notChecked,
       ),
     );
+  }
 
-    const care = [...entry.notes, ...(entry.range ? [w.range(entry.range.min, entry.range.max, entry.range.note)] : []), ...(variant.lags && table.latest ? [table.latest.note] : [])];
-    if (care.length) parts.push(h("h3", null, w.care), h("ul", { class: "ms-notes" }, care.map((n) => h("li", null, n))));
+  if (entry.references.length) parts.push(h("h3", null, w.references), entry.references.map((s) => reference(s, o)));
 
-    if (entry.sources.length || entry.origin)
-      parts.push(
-        h("h3", null, w.sources),
-        entry.sources.map((s) => reference(s, o)),
-        entry.origin ? h("div", { class: "ms-muted" }, w.origin(entry.origin)) : null,
-      );
-
-    // Read against code a scholar has published: another thing than having been run.
-    const held = entry.against.filter((a) => o.book.published.has(a.code));
-    if (!held.length) parts.push(h("h3", null, w.against), h("div", { class: "ms-muted ms-nocode" }, w.noCode));
-    else
-      parts.push(
-        h("h3", null, w.against),
-        h("div", { class: "ms-muted" }, w.againstWhat),
-        held.map((a) => {
-          const p = o.book.published.get(a.code)!;
-          return h(
-            "div",
-            { class: `ms-against ${a.verdict}` },
-            h("span", { class: "ms-verdict" }, a.verdict === "same" ? w.same : a.verdict === "formula" ? w.sameFormula : w.differs),
-            ` ${p.by} (${p.year}). ${p.title}.${p.journal ? ` ${p.journal}.` : ""} `,
-            h("span", { class: "ms-file" }, a.file),
-            // A replication package with a DOI opens as a paper does.
-            p.url.startsWith("https://doi.org/") ? doiLink(p.url.slice("https://doi.org/".length), o) : null,
-            a.note ? h("div", { class: "ms-muted" }, a.note) : null,
-          );
-        }),
-        entry.values ? h("div", { class: "ms-against same ms-values" }, h("span", { class: "ms-verdict" }, w.valuesHeld), ` ${entry.values}`) : null,
-      );
-
-    root.replaceChildren(...(parts.flat().filter((p) => p !== null && p !== undefined && p !== false) as (Node | string)[]));
-  };
-  draw();
+  root.replaceChildren(...(parts.flat().filter((p) => p !== null && p !== undefined && p !== false) as (Node | string)[]));
   return root;
 }

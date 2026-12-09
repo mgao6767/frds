@@ -42,26 +42,34 @@ export const STYLES = `
 .ms-entry p { margin: 0; line-height: 1.5; }
 .ms-meta { color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 12px; }
 .ms-tag { font-size: 11px; border: 1px solid var(--ms-line); border-radius: 4px; padding: 0 6px; line-height: 17px; white-space: nowrap; }
-.ms-chips { display: flex; gap: 4px; flex-wrap: wrap; }
-.ms-chip { border: 1px solid var(--ms-line); background: var(--bg); border-radius: 12px; padding: 2px 10px; cursor: pointer; font-size: 12px; }
-.ms-chip:hover { background: var(--bg-hover); }
-.ms-chip.on { background: var(--bg-selected); border-color: var(--accent); font-weight: 600; }
+.ms-summary { color: var(--muted); }
 
-.ms-math { background: var(--ms-soft); border-radius: 8px; padding: 14px 18px; display: grid; gap: 14px; overflow-x: auto; overflow-y: hidden; }
-/* Each step is an equation set by KaTeX, from the left. */
-.ms-eq { min-width: 0; }
-/* A long equation wraps, its later lines set in under its start. */
-.ms-eq { padding-left: 1.5em; text-indent: -1.5em; line-height: 2.2; }
-.ms-eq .katex { font-size: 1.12em; text-indent: 0; }
-.ms-eq .ms-tf { border-bottom: 1px dotted var(--muted); cursor: help; }
-.ms-steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; line-height: 1.5; }
+/* A page's own text: prose, lists and maths, set from its Markdown. */
+.ms-md { line-height: 1.6; min-width: 0; }
+.ms-md p { margin: 0 0 8px; }
+.ms-md ul, .ms-md ol { margin: 0 0 8px; padding-left: 20px; display: grid; gap: 4px; }
+.ms-md code, .ms-table code { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 12.5px; }
+/* Display maths, in a band of its own that scrolls sideways when it is wider than the page. */
+.ms-display { display: block; background: var(--ms-soft); border-radius: 8px; padding: 6px 16px; margin: 4px 0 10px; overflow-x: auto; overflow-y: hidden; }
+.ms-display .katex-display { margin: 0.4em 0; }
+.ms-md .katex, .ms-table .katex { font-size: 1.08em; }
+
+/* Variants in the literature: one row a source. */
+.ms-table { overflow-x: auto; border: 1px solid var(--ms-line); border-radius: 8px; }
+.ms-table table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+.ms-table th { text-align: left; font-weight: 600; color: var(--muted); background: var(--ms-soft); padding: 6px 10px; border-bottom: 1px solid var(--ms-line); white-space: nowrap; }
+.ms-table td { padding: 7px 10px; border-bottom: 1px solid var(--ms-line); vertical-align: top; line-height: 1.5; }
+.ms-table tr:last-child td { border-bottom: 0; }
+.ms-table .ms-src-cell { white-space: nowrap; font-weight: 600; }
+.ms-table .ms-src-cell .ms-muted { font-weight: 400; }
+.ms-table .ms-where { color: var(--muted); font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 11.5px; overflow-wrap: anywhere; min-width: 120px; }
+.ms-src { font-family: inherit; font-size: inherit; font-weight: 600; }
 
 .ms-grid { display: grid; grid-template-columns: max-content minmax(0, max-content) max-content; gap: 3px 18px; align-items: baseline; justify-content: start; }
 .ms-grid.two { grid-template-columns: max-content minmax(0, max-content); }
 .ms-grid code, .ms-entry code { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 12.5px; }
 .ms-grid .ms-have { color: var(--ms-ready); }
 .ms-grid .ms-lack { color: var(--ms-part); }
-.ms-pick { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--ms-line); border-radius: 6px; padding: 4px 8px; max-width: 100%; }
 
 .ms-code { border: 1px solid var(--ms-line); border-radius: 8px; overflow: hidden; min-width: 0; }
 .ms-tabs { display: flex; align-items: center; gap: 0; border-bottom: 1px solid var(--ms-line); background: var(--ms-soft); }
@@ -79,7 +87,6 @@ export const STYLES = `
 .dark .ms-code .tok-number, .ms.dark .ms-code .tok-number { color: var(--syntax-number, #fdba74); }
 .dark .ms-code .tok-keyword, .ms.dark .ms-code .tok-keyword { color: var(--syntax-keyword, #c4b5fd); }
 
-.ms-notes { margin: 0; padding-left: 18px; display: grid; gap: 4px; line-height: 1.5; }
 /* A paper, as phds.io sets one out: title, authors with surnames in bold, journal in italics, DOI. */
 .ms-ref { line-height: 1.5; padding: 6px 0; display: grid; gap: 1px; }
 .ms-ref + .ms-ref { border-top: 1px solid var(--ms-line); }
@@ -87,12 +94,8 @@ export const STYLES = `
 .ms-ref-authors strong { font-weight: 600; }
 .ms-ref-where { color: var(--muted); display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; }
 .ms-ref-where em { color: var(--fg); }
-.ms-against { line-height: 1.5; margin-top: 6px; }
-.ms-against .ms-verdict { display: inline-block; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; font-size: 12px; color: var(--muted); }
-.ms-against.same .ms-verdict, .ms-against.formula .ms-verdict { color: var(--ms-ready); border-color: var(--ms-ready); }
 .ms-doi { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 12px; border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; user-select: text; }
 .ms-doi:hover { text-decoration-thickness: 2px; }
-.ms-file { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 12px; user-select: text; margin-right: 8px; }
 .ms-check { margin-top: 4px; padding: 8px 12px; border-radius: 6px; background: var(--ms-soft); line-height: 1.5; }
 .ms-check.yes { box-shadow: inset 3px 0 0 var(--ms-ready); }
 

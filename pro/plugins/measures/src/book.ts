@@ -2,13 +2,12 @@
 // pro/measures, put into the module when it is built, and the record of the
 // entries whose code was run on real data.
 
-import { read, type Catalogue, type Entry } from "./catalogue.ts";
-import { stamp } from "./emit.ts";
+import { mark, read, type Catalogue, type Entry, type Lang } from "./catalogue.ts";
 import tables from "../../../measures/tables.toml?raw";
 import papers from "../../../measures/papers.json";
 import verified from "../../../measures/verified.json";
 
-const files = import.meta.glob("../../../measures/entries/*.toml", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+const files = import.meta.glob("../../../measures/entries/*.md", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 
 let book: Catalogue | null = null;
 
@@ -30,14 +29,15 @@ export const paper = (doi: string): Paper | null => (papers as Record<string, Pa
 
 /** A run of an entry's code on real data: the languages that were run and agreed, on what, and when. */
 export interface Checked {
-  ran: string[];
+  ran: Lang[];
   on: string;
   date: string;
 }
 
-/** The record of an entry's run, if the code run is the code written now. */
+/** The record of an entry's run, for the languages whose code is still the code that was run. */
 export function checked(entry: Entry): Checked | null {
-  const r = (verified as Record<string, { code: string; ran: string[]; on: string; date: string }>)[entry.id];
-  const table = catalogue().tables.get(entry.table);
-  return r && table && r.code === stamp(entry, table) ? { ran: r.ran, on: r.on, date: r.date } : null;
+  const r = (verified as Record<string, { ran: Lang[]; on: string; date: string; code: Partial<Record<Lang, string>> }>)[entry.id];
+  if (!r || !entry.code) return null;
+  const ran = r.ran.filter((l) => entry.code!.blocks[l] !== undefined && r.code[l] === mark(entry.code!.blocks[l]!));
+  return ran.length ? { ran, on: r.on, date: r.date } : null;
 }

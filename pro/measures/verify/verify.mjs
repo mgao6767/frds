@@ -11,12 +11,14 @@
 // SAS, R (with dplyr and readr) and Python (with pandas and duckdb, which
 // also runs the SQL) are used when found; Stata is not run. With --write,
 // the entries whose code agreed are recorded in ../verified.json, each with
-// the mark of the code that was run (see `stamp` in emit.ts).
+// the mark of each language's code that was run (see `mark` in catalogue.ts).
+// The code run is each page's code blocks, on the table's columns named in
+// lower case, as WRDS names Compustat's and the blocks name them all.
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { stamp, write } from "../../plugins/measures/src/emit.ts";
+import { mark } from "../../plugins/measures/src/catalogue.ts";
 import { book } from "../../../scripts/measures-check.mjs";
 import { buildAwards } from "./awards.mjs";
 import { sasBatch, tools as findTools } from "./tools.mjs";
@@ -98,12 +100,14 @@ for (const id of new Set(entries.map((e) => e.table))) {
   const header = readFileSync(csv, "utf8").slice(0, 20000).split(/\r?\n/)[0].split(",");
   const names = Object.fromEntries(header.map((h) => [h.toLowerCase(), h]));
   const textCols = [...(t.entityText ? [t.entity] : []), ...(t.filter?.columns ?? []), ...t.texts].map((c) => names[c]);
-  tables.set(id, { t, csv, names, textCols, dateCols: dates(t).map((c) => names[c]), keys: [t.entity, t.time, ...(t.latest ? [t.latest.by] : [])].map((c) => names[c]), to: { names, path: null, filter: !!t.filter, latest: !!t.latest } });
+  tables.set(id, { t, csv, names, textCols, dateCols: dates(t).map((c) => names[c]), keys: [t.entity, t.time, ...(t.latest ? [t.latest.by] : [])] });
 }
 
 // 2. Each entry's code in each language, on a fresh copy of the data, its result saved by firm and period.
 const runs = [];
-for (const e of entries) for (const v of e.variants) runs.push({ e, v, key: `${e.id}.${v.id}`, made: v.steps.at(-1)?.name ?? e.id, ...tables.get(e.table) });
+for (const e of entries) if (e.code) runs.push({ e, key: e.id, made: e.id, ...tables.get(e.table) });
+/** A page's code in a language; empty where the page gives none, which then fails as a run that made nothing. */
+const code = (run, lang) => run.e.code.blocks[lang] ?? "";
 const outFile = (run, lang) => `${work}/out/${run.key}.${lang}.csv`;
 for (const run of runs) for (const l of ["sas", "r", "python", "sql"]) rmSync(outFile(run, l), { force: true });
 const failed = new Map();
@@ -119,7 +123,7 @@ if (tools.sas) {
       program: [
         `libname ext "${work}" access=readonly;`,
         `data ${run.t.frame}; set ext.${run.t.frame}; run;`,
-        write(run.e, run.v, run.t, "sas", run.to),
+        code(run, "sas"),
         `data _out; retain ${run.keys.join(" ")}; set ${run.t.frame}(keep=${run.keys.join(" ")} ${run.made}); format _numeric_ best32.;${run.dateCols.filter((d) => run.keys.includes(d)).map((d) => ` format ${d} yymmdd10.;`).join("")} run;`,
         `proc export data=_out outfile="${outFile(run, "sas")}" dbms=csv replace; run;`,
       ].join("\n"),
@@ -139,7 +143,8 @@ if (tools.r) {
     lines.push(
       `tryCatch({`,
       `df <- bases[[${q(run.t.id)}]]`,
-      write(run.e, run.v, run.t, "r", run.to),
+      `names(df) <- tolower(names(df))`,
+      code(run, "r"),
       `write_csv(df[, c(${run.keys.map(q).join(", ")}, ${q(run.made)})], ${q(outFile(run, "r"))}, na = "")`,
       `}, error = function(e) writeLines(conditionMessage(e), ${q(`${work}/out/${run.key}.r.error`)}))`,
     );
@@ -162,13 +167,14 @@ if (tools.python) {
     lines.push(
       `try:`,
       `    df = bases[${q(run.t.id)}].copy()`,
-      ...write(run.e, run.v, run.t, "python", run.to).split("\n").map((l) => `    ${l}`),
+      `    df.columns = df.columns.str.lower()`,
+      ...code(run, "python").split("\n").map((l) => `    ${l}`),
       `    df[${keys}].to_csv(${q(outFile(run, "python"))}, index=False)`,
       `except Exception as e:`,
       `    errors[${q(`${run.key}.python`)}] = repr(e)`,
       `try:`,
       `    con.execute("""copy (select ${[...run.keys, run.made].map((k) => `"${k}"`).join(", ")} from (`,
-      write(run.e, run.v, run.t, "sql", run.to),
+      code(run, "sql"),
       `)) to ${q(outFile(run, "sql")).replace(/"/g, "'")} (header)""")`,
       `except Exception as e:`,
       `    errors[${q(`${run.key}.sql`)}] = repr(e)`,
@@ -197,7 +203,7 @@ for (const run of runs) {
     console.log(`DIFFER  ${run.key}: ${problems.join("; ") || "fewer than two languages ran"}`);
   } else {
     console.log(`agree   ${run.key}: ${ran.join(", ")}`);
-    good.set(run.e.id, [...(good.get(run.e.id) ?? []), ran]);
+    good.set(run.e.id, ran);
   }
 }
 console.log(`${runs.length - bad} of ${runs.length} agree${tools.r && tools.python ? "" : ` (not installed: ${Object.keys(tools).filter((k) => !tools[k]).join(", ")})`}; Stata is not run`);
@@ -208,8 +214,7 @@ if (process.argv.includes("--write")) {
   const date = new Date().toISOString().slice(0, 10);
   for (const e of entries) {
     const ran = good.get(e.id);
-    // Every variant has to have agreed, in the same languages.
-    if (ran?.length === e.variants.length) record[e.id] = { code: stamp(e, b.tables.get(e.table)), ran: ran[0].filter((l) => ran.every((r) => r.includes(l))), on: b.tables.get(e.table).name, date };
+    if (ran) record[e.id] = { ran, on: b.tables.get(e.table).name, date, code: Object.fromEntries(ran.map((l) => [l, mark(e.code.blocks[l])])) };
     else delete record[e.id];
   }
   writeFileSync(file, JSON.stringify(Object.fromEntries(Object.keys(record).sort().map((k) => [k, record[k]])), null, 2) + "\n");

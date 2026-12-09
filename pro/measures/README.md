@@ -9,125 +9,97 @@ newer plugin brings a newer book without a new frds.
 
 ## An entry
 
-A measure with a formula:
+A reference page: how the literature defines a measure, which papers and
+published code use which version of it, and where each says so. One
+Markdown file a measure, `entries/<id>.md`, with front matter and these
+sections, in this order (Notes, Code and References may be left out):
 
-```toml
-id = "book_leverage"            # also the file's name and the variable made
-name = "Book leverage"
-area = "Capital structure"      # the heading it is listed under
-table = "compustat.funda"       # a table of tables.toml
-summary = "Debt as a share of debt plus the book value of common equity."
-aliases = ["lev", "leverage"]   # names a project's own variable often has
-formula = "debt / (debt + ceq)"
-origin = "frds Python package, measures/book_leverage.py"
-notes = ["Missing when either kind of debt or common equity is missing."]
+````markdown
+---
+id: organisation_capital        # also the file's name
+name: Organisation capital
+area: Investment                # the heading it is listed under
+table: compustat.funda          # a table of tables.toml
+fields: [gvkey, fyear, xsga, at]  # the columns the definition uses
+aliases: [oc, org_cap]          # names a project's own variable often has
+summary: SG&A spending accumulated as a stock, over assets.
+choices: [Start, SG&A used, δ, Scaled by]   # the variants table's middle columns
+range: { min: 0, note: "when assets are positive" }   # optional
+---
 
-[[step]]                        # variables made first, in order
-name = "debt"
-label = "Total debt"
-expr = "dltt + dlc"
+## Definition
 
-[[variant]]                     # other definitions in use, each with its own formula (and steps)
-id = "lagged"
-name = "Over last year's assets"
-formula = "ib / lag(at)"
+What the measure captures, in prose; then the maths in TeX, $…$ in a line
+and $$…$$ on its own.
 
-[[source]]                      # only papers checked to exist; a DOI only when confirmed
-authors = "Gompers, Ishii and Metrick"
-year = 2003
-title = "Corporate Governance and Equity Prices"
-journal = "Quarterly Journal of Economics"
-doi = "10.1162/00335530360535162"
+## Variants in the literature
 
-[range]                         # what the values are expected to be, from the definition
-min = 0
-max = 1
-note = "when common equity is positive"
+| Source | Start | SG&A used | δ | Scaled by | Where |
+|---|---|---|---|---|---|
+| [eisfeldt2013] | $\text{SG\&A}_1/(g+\delta)$ | SG&A | 15% | assets | Sec. II.A |
+| [common] | … | … | … | … | — |
+| [code:jkp] | … | … | … | … | accounting_chars.sas (org_capital) |
 
-[[against]]                     # published code the definition was held against, line by line
-code = "openap"                 # a [[code]] of tables.toml
-file = "Signals/LegacyStataCode/Predictors/BookLeverage.do"
-verdict = "formula"             # same, formula or differs
-note = "Drops financial firms." # how it differs: needed unless the verdict is same
+## Notes
+
+- What to take care with.
+
+## Code
+
+Follows: [common]
+
+### Stata
+
+```stata
+…
 ```
 
-A formula names the table's fields (in lower case) and earlier steps, with
-`+ - * /`, brackets, numbers, comparisons, and these functions:
+## References
 
-| | |
-|---|---|
-| `lag(x)`, `lag(x, 2)` | `x` one period earlier, or two, for the same firm |
-| `coalesce(x, y)` | `x`, or `y` where `x` is missing |
-| `log(x)` | the natural logarithm |
-| `abs(x)` | the absolute value |
-| `x > y` (also `>=` `<` `<=` `==` `!=`) | 1 where it holds, 0 where it does not |
-| `if(c, x, y)` | `x` where `c` is not zero, `y` where it is |
-| `min(x, y)`, `max(x, y)` | the smaller, the larger |
-| `only(x, c)` | `x` where `c` is not zero, missing elsewhere: a screen |
-| `floor(x)` | the whole number below |
+- [eisfeldt2013] Eisfeldt and Papanikolaou (2013). Organization Capital and the Cross-Section of Expected Returns. *Journal of Finance*. doi:10.1111/jofi.12034
+````
 
-A step, or the formula itself, with `within` is a sum: of its expression over
-the records that have the same value of `within` and are of the same period.
-A firm's industry's sales are
+The variants table:
 
-```toml
-[[step]]
-name = "ind_sale"
-expr = "sale"
-within = "floor(sich / 10)"     # the three-digit SIC code
-```
+- Its header is `Source`, the front matter's `choices` in order, and `Where`.
+- A row's source is a paper's key from the References; `[common]` for a
+  definition in common use (`[common-<name>]` for a second one); or
+  `[code:<id>]` for published code, a `[[code]]` of `tables.toml`, which may
+  have a row for each of its files read.
+- `Where` says where the source says so: a page, a section, a table, a
+  footnote, or the file and routine of published code. `—` where it is not
+  known.
+- A cell is short Markdown, with maths in `$…$`. A `|` inside maths is
+  kept; outside it, write `\|`.
 
-The sum is over the records kept (the standard records, one a firm and
-period), missing where `within` is missing or where no record of the group
-has a value. Sums come before the other steps and cannot look at an earlier
-period themselves; a later step can look back at a sum (`lag(ind_sale)`).
+The code, where a page gives it, is one fenced block a language (Stata,
+SAS, R, Python, SQL; any of them), after a line naming the row it follows.
+It names the table's fields as WRDS does, in lower case, and reads the
+frame `tables.toml` names (`funda`, `msf`): it keeps the table's standard
+records itself and makes a column named the entry's id. The harness relies
+on this. A page shows the code as written: frds does not rewrite it for a
+file's own column names.
 
-The code in Stata, SAS, R, Python and SQL is written from the formula
-(`../plugins/measures/src/emit.ts`), so the five say the same thing:
-
-- A missing input gives a missing result.
-- Division by zero gives a missing value, and so does the logarithm of zero or less.
-- An earlier period is found by its period (the fiscal year less one, the
-  month two before), not by counting rows back: missing only when the firm
-  has no record of that period, whatever is missing between.
-- Numbers are kept in double precision, which Stata has to be asked for.
-- Where a table can have two records of a firm in one period (`latest` in
-  `tables.toml`), the later is kept before looking back.
-- A comparison with a missing side is missing, and so are `if()` of a
-  missing condition and `min()` or `max()` of a missing value. The languages
-  disagree here when left to themselves: a missing value is the largest
-  number in Stata and the smallest in SAS, and Stata's and SAS's `min()` pass
-  it by. Where a missing value should count as "no", the formula says so:
-  `coalesce(dvc > 0, 0)`. "And" is a product of two comparisons, "or" their
-  `max()`.
-
-A measure that needs a loop or a regression is a **recipe**: `kind = "recipe"`, the fields it uses in `fields`, how it is
-built in `how`, and its code in each language under `[code]`, with
-`{field}` where a column is named (and `{data}` for the SAS dataset,
-`{source}` for the SQL table). See `entries/momentum.toml`.
+The entries were converted from an earlier format, whose code was written
+from a formula; their code blocks are that code, and their variants tables
+start with one `Definition` column. Columns for the choices papers make
+(the start value of a stock, the deflator, the lag) come entry by entry.
 
 ## Reading against published code
 
-An entry's definition is held against code a scholar has published, where
-there is some: a code base that goes with a paper (Chen and Zimmermann's
-Open Source Asset Pricing, Jensen, Kelly and Pedersen's replication of the
-factor literature, Coles, Daniel and Naveen's delta and vega program) or a
+An entry is held against code a scholar has published, where there is
+some: a code base that goes with a paper (Chen and Zimmermann's Open Source
+Asset Pricing, Jensen, Kelly and Pedersen's replication of the factor
+literature, Coles, Daniel and Naveen's delta and vega program) or a
 journal's replication package. Each is a `[[code]]` in `tables.toml`, with
-the commit or the date of the copy read. An entry's `[[against]]` names the
-file and says one of three things:
-
-| | |
-|---|---|
-| `same` | That code builds the measure as the entry's standard formula does: the same terms, the same lags, the same treatment of missing values. |
-| `formula` | The formula is the same. What differs is what the code does with missing data (many take a missing item as zero) or which records it keeps, and the note says which. |
-| `differs` | The formula differs, and the note says how. Often the other code's way is a variant of the entry. |
+the commit or the date of the copy read, and has a `[code:<id>]` row in the
+variants table of each entry it was read against, saying how it builds the
+measure and naming the file.
 
 Read the code itself, at the version named, and compare the denominator, the
-lag and the handling of missing values before writing a verdict. Write the
-entry's code from its formula; do not copy the published code into an entry
-or a harness (Open Source Asset Pricing is under the GPL, and several of the
-others state no licence). An entry with no `[[against]]` says on its page
-that no published code was found.
+lag and the handling of missing values before writing its row. Do not copy
+the published code into an entry or a harness (Open Source Asset Pricing is
+under the GPL, and several of the others state no licence).
 
 ## The papers
 
@@ -147,9 +119,15 @@ the areas under the headings the page lists down its side.
 ## Checking
 
 ```
-node scripts/measures-check.mjs                       # every entry reads; code can be written from it
-node scripts/measures-check.mjs --show roa python     # an entry's code
+node scripts/measures-check.mjs                       # every page reads and is well formed
+node scripts/measures-check.mjs --show roa python     # a page's code
 ```
+
+The check fails on a page whose sections are missing or out of order, whose
+front matter has an unknown key, whose variants table has the wrong header
+or a key not in its References or `tables.toml`, whose fields its table
+lacks, whose maths KaTeX cannot set, whose code follows no row, or whose
+DOI is not in `papers.json`. It runs in CI.
 
 ## Running on real data
 
@@ -157,37 +135,15 @@ node scripts/measures-check.mjs --show roa python     # an entry's code
 node pro/measures/verify/verify.mjs --data <WRDS folder> --work <scratch folder> [--only id,id] [--write]
 ```
 
-This runs every entry's code, in every variant, in SAS, R, Python and SQL
-(DuckDB) on a few years of the real tables, and compares the results row
-against row. The WRDS folder is opened read-only; the columns needed are
-copied to the scratch folder and everything else happens there. It prints
-whether the languages agree and nothing of the data. With `--write`, the
-entries whose code agreed are recorded in `verified.json`, each with a mark
-of the code that was run: an entry or a generator changed afterwards no
-longer matches its mark, and the page says its code has not been run.
-
-## Running the code that loads a file
-
-```
-node pro/measures/verify/loads.mjs --work <scratch folder>
-```
-
-The harness above loads the data itself, so it does not run the lines that
-load a file of the user's. This one does, on made-up data, and needs no
-licensed file: a panel named as Compustat's annual file is and one named as
-CRSP's monthly file is, each as CSV, Parquet, Stata and SAS files, loaded by
-the code as written for that file in SAS, R, Python and SQL, 13 ways a
-measure. The data has what the code must get right: a year missing, two
-records in one fiscal year, sales of zero, a firm's code with leading zeros,
-a month missing, a return missing. A made-up measure looks two years back,
-another makes every comparison and choice with a side missing and takes a
-field with no value in any row, and another sums within an industry.
-
-A panel of executives named as ExecuComp's annual compensation is, too: a
-firm and year with no pay at all, one with fewer than five executives, one
-with two chief executives and one with none, pay tied at the fifth place.
-
-Run both after changing a generator or a recipe.
+This runs every page's code blocks in SAS, R, Python and SQL (DuckDB) on a
+few years of the real tables, with the columns named in lower case, and
+compares the results row against row. The WRDS folder is opened read-only;
+the columns needed are copied to the scratch folder and everything else
+happens there. It prints whether the languages agree and nothing of the
+data. With `--write`, the entries whose code agreed are recorded in
+`verified.json`, with a mark of each language's block that was run: a block
+changed afterwards no longer matches its mark, and the page stops saying
+that language was run.
 
 ## Option delta and vega
 
@@ -207,20 +163,17 @@ the reasons the script gives, so the test is of closeness, with its bounds
 fixed in the script: a rank correlation of at least 0.95 and a median
 difference of at most 10%. It prints whether each holds.
 
-Stata is not run by either: its code comes from the same formula as the
-others, and a recipe's Stata is written by hand.
+Stata is not run.
 
 What the record means: the languages give the same values on real data. It
 does not mean the values match a published table. Only option delta and
 vega have been held against published values.
 
-Not covered by either harness:
+Not covered by the harness:
 
-- Stata, including its lines that load a CSV or a SAS file.
+- Stata.
 - A record with no period (a missing fiscal year).
 - A sum within a group on a monthly table.
-- SAS reading a Stata file in a recent format: the harness writes an old one
-  (version 114), which SAS reads.
 
 ## What an entry must not have
 
