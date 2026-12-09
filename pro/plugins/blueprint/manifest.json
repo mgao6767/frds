@@ -1,0 +1,16 @@
+{
+  "id": "frds.pro.blueprint",
+  "name": "Blueprint (frds Pro preview)",
+  "version": "0.1.0",
+  "description": "frds turns an empirical study into a blueprint. Each step (load, select, filter, derive, aggregate, join, append, reshape, estimate, table) is a specification that frds checks against the data and compiles into standard code in the researcher's language. Agents and people build a study by declaring steps. frds makes each step do what it says, the same way every time, and keeps the record of how every number was made. A preview: frds shows a study's blueprint (blueprint.toml), its steps in words, its formulas and regressions typeset, and whether the compiled script still matches it. It writes nothing to your project.",
+  "main": "index.js",
+  "minAppVersion": "3.0.0",
+  "contributes": {
+    "viewers": ["toml"]
+  },
+  "assets": [
+    ["node_modules/smol-toml/LICENSE", "LICENSE-smol-toml"],
+    ["node_modules/katex/LICENSE", "LICENSE-katex.txt"],
+    ["node_modules/katex/dist/fonts", "katex-fonts", ".woff2"]
+  ]
+}

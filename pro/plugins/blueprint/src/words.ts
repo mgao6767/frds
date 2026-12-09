@@ -1,4 +1,4 @@
-// The plan view's words, in English and Simplified Chinese.
+// The blueprint view's words, in English and Simplified Chinese.
 
 export interface Words {
   kicker: string;
@@ -56,8 +56,8 @@ export interface Words {
 }
 
 const en: Words = {
-  kicker: "Study plan",
-  plan: "Plan",
+  kicker: "Blueprint",
+  plan: "Steps",
   text: "Text",
   steps: (n) => `${n} step${n === 1 ? "" : "s"}`,
   compiledTo: (lang) => `compiled to ${lang} in`,
@@ -104,10 +104,10 @@ const en: Words = {
   saves: "Saves its data to",
   state: { same: "as compiled", changed: "changed since compiled", missing: "not in the script" },
   status: {
-    same: (s) => `${s} is this plan, compiled: every step's section matches.`,
-    changed: (n, s) => `${n} step${n === 1 ? " has" : "s have"} changed since ${s} was compiled: compile the plan again.`,
-    none: (s) => `${s} is not there yet: the plan has not been compiled.`,
-    extra: (ids) => `The script also has steps the plan no longer has: ${ids}.`,
+    same: (s) => `${s} is this blueprint, compiled: every step's section matches.`,
+    changed: (n, s) => `${n} step${n === 1 ? " has" : "s have"} changed since ${s} was compiled: compile the blueprint again.`,
+    none: (s) => `${s} is not there yet: the blueprint has not been compiled.`,
+    extra: (ids) => `The script also has steps the blueprint no longer has: ${ids}.`,
   },
   verified: "Each step is checked against the data when it is added, and the checks are written into the script as assertions.",
   firstOf: (keys, order) => `Then one row per ${keys}: the one with ${order.startsWith("-") ? `the largest ${order.slice(1)}` : `the smallest ${order}`}.`,
@@ -115,12 +115,12 @@ const en: Words = {
   appends: (tag) => `Stacks their rows${tag ? `; ${tag} says which each came from` : ""}.`,
   reshape: (to, i, j, stubs) => (to === "long" ? `Wide to long: the columns ${stubs} become one row per ${i} and ${j}.` : `Long to wide: the rows of each ${i} become columns ${stubs}, one per ${j}.`),
   unmatched: (l) => `Keeps the rows of ${l} that found no match.`,
-  oldVersion: "Written in version 0 of the plan language: frds upgrades it as it reads it, and the plan tools save it in the current version.",
+  oldVersion: "Written in version 0 of the blueprint language: frds upgrades it as it reads it, and the blueprint tools save it in the current version.",
 };
 
 const zh: Words = {
-  kicker: "研究计划",
-  plan: "计划",
+  kicker: "蓝图",
+  plan: "步骤",
   text: "文本",
   steps: (n) => `${n} 个步骤`,
   compiledTo: (lang) => `编译为 ${lang}，位于`,
@@ -167,10 +167,10 @@ const zh: Words = {
   saves: "将数据保存到",
   state: { same: "与编译一致", changed: "编译后已更改", missing: "不在脚本中" },
   status: {
-    same: (s) => `${s} 即本计划的编译结果：每个步骤都一致。`,
-    changed: (n, s) => `${s} 编译后有 ${n} 个步骤已更改：请重新编译计划。`,
-    none: (s) => `${s} 尚不存在：计划还未编译。`,
-    extra: (ids) => `脚本中还有计划已不包含的步骤：${ids}。`,
+    same: (s) => `${s} 即本蓝图的编译结果：每个步骤都一致。`,
+    changed: (n, s) => `${s} 编译后有 ${n} 个步骤已更改：请重新编译蓝图。`,
+    none: (s) => `${s} 尚不存在：蓝图还未编译。`,
+    extra: (ids) => `脚本中还有蓝图已不包含的步骤：${ids}。`,
   },
   verified: "每个步骤在加入时都会对照数据检查，检查结果会作为断言写入脚本。",
   firstOf: (keys, order) => `然后每个 ${keys} 保留一行：${order.startsWith("-") ? `${order.slice(1)} 最大` : `${order} 最小`}的那一行。`,
@@ -178,7 +178,7 @@ const zh: Words = {
   appends: (tag) => `纵向追加各数据的行${tag ? `；${tag} 标明每行的来源` : ""}。`,
   reshape: (to, i, j, stubs) => (to === "long" ? `宽变长：${stubs} 各列变为每个 ${i} 与 ${j} 一行。` : `长变宽：每个 ${i} 的各行变为 ${stubs} 各列，每个 ${j} 一列。`),
   unmatched: (l) => `只保留 ${l} 中未匹配的行。`,
-  oldVersion: "以计划语言第 0 版写成：frds 读取时会自动升级，计划工具会以当前版本保存。",
+  oldVersion: "以蓝图语言第 0 版写成：frds 读取时会自动升级，蓝图工具会以当前版本保存。",
 };
 
 export const words = (locale?: string): Words => (locale === "zh-CN" ? zh : en);

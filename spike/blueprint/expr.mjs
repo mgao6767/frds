@@ -41,7 +41,7 @@
 // first (`hoist`), so they may sit inside a larger expression: x - mean(x).
 // min and max are row-wise with two arguments, group functions with one.
 //
-// Each function says the version of the plan language it arrived in.
+// Each function says the version of the blueprint language it arrived in.
 
 const FUNCS = {
   log: [1], abs: [1], floor: [1], min: [1, 2], max: [1, 2], if: [3], coalesce: [2],
@@ -49,12 +49,16 @@ const FUNCS = {
   count: [0, 1], sum: [1], mean: [1], median: [1], sd: [1], winsor: [3], lag: [1, 2], lead: [1, 2],
   rank: [1], previous: [1], cumsum: [1], cummax: [1], days: [1], ymd: [3], number: [1], inlist: [2, 99], upper: [1],
 };
-/** The version of the plan language each function arrived in. */
+/** The version of the blueprint language each function arrived in. */
 export const SINCE = Object.fromEntries(Object.keys(FUNCS).map((f) => [f, ["count", "sum", "mean", "median", "sd", "winsor", "lag", "lead", "rank", "previous", "cumsum", "cummax", "days", "ymd", "number", "inlist", "upper"].includes(f) ? 1 : 0]));
 
 const GROUP = new Set(["count", "sum", "mean", "median", "sd", "winsor", "min", "max", "rank"]);
 const PANEL = new Set(["lag", "lead"]);
 export const ORDERED = new Set(["previous", "cumsum", "cummax"]);
+/** Every function, for a reference: its numbers of arguments, the version it arrived in, and what rows it is computed over. */
+export const FUNCTIONS = Object.fromEntries(
+  Object.entries(FUNCS).map(([f, args]) => [f, { args, since: SINCE[f], kind: PANEL.has(f) ? "panel" : ORDERED.has(f) ? "ordered" : GROUP.has(f) ? (f === "min" || f === "max" ? "row or group" : "group") : "row" }]),
+);
 /** "group", "panel", "ordered" or null: whether a call is computed over rows other than its own. */
 export function special(x) {
   if (x?.k !== "call") return null;

@@ -1,12 +1,12 @@
-# Study pipelines
+# Blueprint
 
-Status: design, for review. December 2026.
+Status: design, for review. December 2026. First called study pipelines, then study plans; the feature is Blueprint, and a study's blueprint is the file `blueprint.toml`. In frds Pro as a preview.
 
 ## What it is
 
-> frds turns an empirical study into a declared pipeline. Each step (load, merge, construct, restrict, estimate, tabulate) is a specification that frds checks against the data and compiles into standard code in the researcher's language. Agents and people build a study by declaring steps. frds makes each step do what it says, the same way every time, and keeps the record of how every number was made.
+> frds turns an empirical study into a blueprint. Each step (load, select, filter, derive, aggregate, join, append, reshape, estimate, table) is a specification that frds checks against the data and compiles into standard code in the researcher's language. Agents and people build a study by declaring steps. frds makes each step do what it says, the same way every time, and keeps the record of how every number was made.
 
-This paragraph is how the feature is described, in the app, on the website and here. The rest of this document says what stands behind each of its claims, and where their limits are.
+This paragraph is how the feature is described, in the app (the plugin's description in Settings ▸ Plugins), on the website (frds Pro's page and the guide), in `pro/README.md` and here, in the same words; a change to it is made in all of them. The rest of this document says what stands behind each of its claims, and where their limits are.
 
 ## Why
 
@@ -40,7 +40,7 @@ frds already holds what is needed to do better. It knows the project (which scri
 
 ### The plan file
 
-A plan is a plain-text file in the project, `study.toml` at its root by default (a project may have several, `studies/*.toml`). The agent or the researcher writes it; frds reads it, checks it and compiles it. It is versioned in Git with everything else and belongs in a replication package.
+A plan is a plain-text file in the project, `blueprint.toml` at its root by default (a project may have several, `studies/*.toml`). The agent or the researcher writes it; frds reads it, checks it and compiles it. It is versioned in Git with everything else and belongs in a replication package.
 
 The example below is for Compustat's annual file (`funda`) and a file of the project's own with a credit rating for each firm and year (`ratings.csv`: `gvkey`, `fyear`, `rating`). Every column it names is in those files, and it passes its own checks except where noted.
 
@@ -108,7 +108,7 @@ A study has two phases of different natures.
 3. It adds, changes and removes steps (`add_step`, `change_step`, `remove_step`). frds checks each step as it is added, against its schema and against the data, and answers with the check result and the whole plan as text. A mistake shows at the step that made it, and the plan's text is always well formed, because frds writes it.
 4. It saves the plan in the project (frds writes nothing there), and the researcher reviews it, on the plan's page in frds or as a diff in Git. **Approving the plan is the researcher's checkpoint**: the one place their judgement is asked for, and short to read.
 
-The plan file may also be edited by hand; `check_plan` checks it the same way, whoever wrote it.
+The plan file may also be edited by hand; `check_blueprint` checks it the same way, whoever wrote it.
 
 **Execution is mechanical.** Once the plan is approved, nothing is left to decide: compile it, write the script where the plan says, run it, and confirm with `verify_plan` and lineage that what is on disk is what the plan compiles to. Any agent with a short fixed instruction can do it, and the instruction is part of what `frds-mcp` gives the agent.
 
@@ -163,11 +163,11 @@ Four, enough for a first study:
 
 ## How agents reach it
 
-A command-line program, `frds-mcp`, that an agent such as Claude Code starts over stdio. Tools:
+A command-line program, `frds-mcp`, that a coding agent starts over stdio. Tools:
 
 - **Project**: the project's folders, files, lineage, a dataset's columns, statistics and inferred roles, where a variable is defined, Data check issues, Literature findings.
 - **Planning**: `describe_project`, `describe_dataset`, `suggest_steps`, `step_types` (each type's schema and documentation), and `add_step`, `change_step`, `remove_step` (each checked at once, answered with the whole plan as text).
-- **Plans**: `check_plan` (every step's result, for a plan however written), `compile_plan` (the script, for the path in the plan), `verify_plan` (the script on disk against the plan).
+- **Plans**: `check_blueprint` (every step's result, for a plan however written), `compile_blueprint` (the script, for the path in the plan), `verify_plan` (the script on disk against the plan).
 
 The agent's loop is the two phases above: build the plan through the planning tools, save it, have it approved, then compile, write the script, run it and verify.
 
@@ -191,7 +191,7 @@ The formula language and its printers are TypeScript in the Measures plugin toda
 
 ## Phases
 
-1. **A spike, first, to test the riskiest assumption: that agents write plans well and researchers can review them.** Throwaway: the TypeScript engine already runs under Node in `measures-check.mjs`. A small MCP server in Node offers the planning tools (`describe_dataset`, `suggest_steps` with Compustat's screens, `add_step` with the simplest checks in DuckDB) and `compile_plan` for `restrict`, `construct`, `merge` and `regress` in Stata. Claude Code is given one real study to do through it, and the researcher reviews the plan it saves. What it gets wrong in the format, what a researcher needs to see to trust the plan, and whether a one-script plan reads well decide the format before anything is built to last.
+1. **A spike, first, to test the riskiest assumption: that agents write plans well and researchers can review them.** Throwaway: the TypeScript engine already runs under Node in `measures-check.mjs`. A small MCP server in Node offers the planning tools (`describe_dataset`, `suggest_steps` with Compustat's screens, `add_step` with the simplest checks in DuckDB) and `compile_blueprint` for `restrict`, `construct`, `merge` and `regress` in Stata. A coding agent is given one real study to do through it, and the researcher reviews the plan it saves. What it gets wrong in the format, what a researcher needs to see to trust the plan, and whether a one-script plan reads well decide the format before anything is built to last.
 2. **Project tools in `frds-mcp`**, read only, with the index handled as above. Useful at once and free of risk.
 3. **The engine in Rust**, Measures moved onto it with identical output.
 4. **Plans in earnest**: the four step types in Stata, checks, assertions, compile, verify, and the plan page in the app.

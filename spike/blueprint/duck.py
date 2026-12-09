@@ -21,7 +21,7 @@ import duckdb
 import pandas as pd
 
 # Each step's data is stored once, in memory, spilling to a folder of its own (deleted on exit) when it outgrows DuckDB's memory limit.
-SPILL = tempfile.mkdtemp(prefix="frds-study-")
+SPILL = tempfile.mkdtemp(prefix="frds-blueprint-")
 con = duckdb.connect()
 con.execute(f"set temp_directory = '{SPILL.replace(chr(39), chr(39) * 2)}'")
 

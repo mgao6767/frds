@@ -1,4 +1,4 @@
-// A study's plan (study.toml), shown as what it does: the steps in order, each
+// A study's blueprint (blueprint.toml), shown as what it does: the steps in order, each
 // said in words, its formulas and regression typeset, where data come from and
 // go (each path opens in frds), and whether the compiled script still matches
 // each step. Nothing is checked against the data here: that is the plan
@@ -19,7 +19,7 @@ interface Plan {
   steps: Step[];
 }
 
-/** The plan in a TOML file, or null when the file is not a study's plan. */
+/** The plan in a TOML file, or null when the file is not a study's blueprint. */
 export function readPlan(text: string): Plan | null {
   let t: Record<string, unknown>;
   try {
@@ -30,12 +30,12 @@ export function readPlan(text: string): Plan | null {
   const study = t.study;
   const steps = t.step;
   if (!study || typeof study !== "object" || !Array.isArray(steps)) return null;
-  // A step names its operation (op); a plan in version 0 of the plan language named it kind.
+  // A step names its operation (op); a plan in version 0 of the blueprint language named it kind.
   if (!steps.every((s) => s && typeof s === "object" && typeof (s as Step).id === "string" && (typeof (s as Step).op === "string" || typeof (s as Step).kind === "string"))) return null;
   return { study: study as Plan["study"], steps: steps as Step[] };
 }
 
-/** The mark the compiler puts on a step's section (spike/study/engine.mjs `mark`). */
+/** The mark the compiler puts on a step's section (spike/blueprint/engine.mjs `mark`). */
 export function mark(step: Step): string {
   const s = JSON.stringify(step);
   let h = 0x811c9dc5;
@@ -75,17 +75,17 @@ const list = (items: string[], w: Words) =>
   items.flatMap((x, i) => [i === 0 ? null : i === items.length - 1 ? ` ${w.and} ` : ", ", col(x)]);
 
 function addStyles(ctx: ViewerContext) {
-  if (!document.getElementById("frds-study-styles")) {
+  if (!document.getElementById("frds-blueprint-styles")) {
     const s = document.createElement("style");
-    s.id = "frds-study-styles";
+    s.id = "frds-blueprint-styles";
     s.textContent = STYLES;
     document.head.append(s);
   }
-  if (!document.getElementById("frds-study-katex")) {
+  if (!document.getElementById("frds-blueprint-katex")) {
     const fonts = ctx.assetUrl("katex-fonts/");
     const css = katexCss.replace(/,\s*url\(fonts\/[^)]+\.(?:woff|ttf)\) format\("(?:woff|truetype)"\)/g, "").replace(/url\(fonts\//g, `url(${fonts}`);
     const s = document.createElement("style");
-    s.id = "frds-study-katex";
+    s.id = "frds-blueprint-katex";
     s.textContent = css;
     document.head.append(s);
   }
@@ -168,7 +168,7 @@ export async function mountPlan(element: HTMLElement, file: FileRef, ctx: Viewer
   const text = await ctx.readText();
   const plan = readPlan(text);
   // Any other TOML file: frds shows it as text.
-  if (!plan) throw new Error("not a study plan");
+  if (!plan) throw new Error("not a blueprint");
   addStyles(ctx);
   const w = words(ctx.locale);
   const dir = file.path.slice(0, Math.max(file.path.lastIndexOf("/"), file.path.lastIndexOf("\\")) + 1);

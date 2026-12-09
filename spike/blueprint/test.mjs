@@ -1,6 +1,6 @@
 // The spike's own checks: a plan that should pass, and four with a mistake planted that must be caught.
 //
-//   node spike/study/test.mjs <project folder>
+//   node spike/blueprint/test.mjs <project folder>
 //
 // Prints each step's state and its problems, which name columns and counts
 // of rows, never the data's values.

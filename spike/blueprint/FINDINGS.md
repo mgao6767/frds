@@ -1,16 +1,16 @@
-# Study pipelines: what the spike found
+# Blueprint: what the spike found
 
 The spike (this folder, throwaway) tried phase 1 of the design in `docs/superpowers/specs/2026-12-08-study-pipelines-design.md`: an MCP server in Node with the planning tools, four step types (`restrict`, `construct`, `merge`, `regress`, with `load`) checked in DuckDB and compiled to Stata and Python through the Measures engine as it is. It was tried on a slice of Compustat's annual file and its company names file (fiscal years 2005 to 2020), copied out of the WRDS files into a throwaway project. Nothing here records a value of the data.
 
 ## The five criteria
 
-1. **An agent builds the plan through the tools.** Two runs of Claude Code (`claude -p`), each given only the MCP server and a one-paragraph research question, in a fresh copy of the project. Both built the whole plan with `add_step` and `change_step`. In both, the saved `study.toml` is byte for byte the plan text the tools answered, and the saved `study.py` is byte for byte what `compile_plan` answered: no plan or script was written by hand. Each run took a minute or two and cost about US$0.55 to 0.61.
-2. **The four planted mistakes are caught** (`node spike/study/test.mjs <project>`), each at the step that makes it, with what to do:
+1. **An agent builds the plan through the tools.** Two runs of a coding agent, run headless, each given only the MCP server and a one-paragraph research question, in a fresh copy of the project. Both built the whole plan with `add_step` and `change_step`. In both, the saved `blueprint.toml` is byte for byte the plan text the tools answered, and the saved `study.py` is byte for byte what `compile_blueprint` answered: no plan or script was written by hand. Each run took a minute or two and cost about US$0.55 to 0.61.
+2. **The four planted mistakes are caught** (`node spike/blueprint/test.mjs <project>`), each at the step that makes it, with what to do:
    - Screens left out: `vars` fails, "a lag needs one row per gvkey × fyear, and N keys repeat in screened. Restrict first (for Compustat, the standard screens and the latest record per firm and year)", and the steps after it wait.
    - A wrong merge relation (`1:1` for firm-years onto firms): "The data are m:1: is expect = "m:1" what you mean?"
    - A constant regressor (`sic` with firm fixed effects): "sic does not vary within gvkey: the gvkey fixed effects absorb it".
    - A missing column: "no column roe in panel (construct it first, or check its name)".
-3. **The compiled Python matches a hand-written pyfixest reference** (`spike/study/reference.py`, written without the engine): the rows used, every coefficient and every standard error are identical to the last digit, on the script as last compiled. Every assertion in it held, the number of rows used among them, which the check works out itself (missing values and singletons left out, as reghdfe and pyfixest do).
+3. **The compiled Python matches a hand-written pyfixest reference** (`spike/blueprint/reference.py`, written without the engine): the rows used, every coefficient and every standard error are identical to the last digit, on the script as last compiled. Every assertion in it held, the number of rows used among them, which the check works out itself (missing values and singletons left out, as reghdfe and pyfixest do).
 4. **The compiled Stata script runs in Stata 19** (StataNow, with reghdfe, ftools and estout as installed), from start to end: every one of its assertions holds and the table is written. reghdfe's estimates agree with pyfixest's on the same rows: coefficients to about 1e-14 relative (floating point), standard errors to about 1e-9 (the tolerance of reghdfe's iterative demeaning).
 5. This file.
 
@@ -22,7 +22,7 @@ The goal asks that each check also be an assertion in the code. A review found t
 - **A regressor the fixed effects absorb.** Nothing was asserted. reghdfe and pyfixest both leave such a regressor out and go on (pyfixest without a word: it is simply not among the coefficients). Now Stata asserts each regressor's standard error is positive and not missing, and Python that each regressor is among the coefficients.
 - **The clusters.** Stata asserted them; Python did not. Now both do.
 
-`spike/study/tamper.py` runs the compiled Python, compiled for the data as it was, on three copies each changed in one thing. All three stop at an assertion:
+`spike/blueprint/tamper.py` runs the compiled Python, compiled for the data as it was, on three copies each changed in one thing. All three stop at an assertion:
 
 - a row of the annual file dropped: at the load's row count;
 - a firm repeated in the company file: at the merge's row count (pandas' `validate` would have stopped it next);
@@ -43,7 +43,7 @@ Lesson for the real thing: an assertion has to be tested by running the code on 
 
   These are the next step types, by evidence: `winsorise`; `regress` with several models a table and one sample across them; fixed effects written as interactions (`sic2#fyear`).
 - **Free-form code read the plan's output.** The first run saved the merged panel (`save`) and its robustness script read it. That is a good bridge and should be the documented one; lineage should mark the robustness script's outputs as off-plan, as the design says.
-- **Small things.** The second run compiled without calling `check_plan` first (harmless: compiling checks). One agent was unsure whether the server kept the plan between calls; the instructions should say that the draft lives in frds and that `check_plan` and `compile_plan` read the saved file, and `compile_plan` should say when the saved file differs from the draft.
+- **Small things.** The second run compiled without calling `check_blueprint` first (harmless: compiling checks). One agent was unsure whether the server kept the plan between calls; the instructions should say that the draft lives in frds and that `check_blueprint` and `compile_blueprint` read the saved file, and `compile_blueprint` should say when the saved file differs from the draft.
 
 ## What the plan format should change
 
@@ -130,11 +130,11 @@ A review after every check (review.mjs), the same for every step type. A plausib
 - The definitions block says where each definition is used.
 On the real pipeline the review raised the no-op median, a duplicate drop and a one-per-key choice that changed nothing, and a constant named as a column; once the plan answered them (same(), two guards, a rename, every Purpose rewritten as a reason), the results were as before.
 
-## Version 1 of the plan language: the operations redesigned, and versions
+## Version 1 of the blueprint language: the operations redesigned, and versions
 
 The operations had grown one at a time: rows were removed in three places, columns added by three operations and a separate lag engine, and two names (select, restrict) came from traditions that use them for different things. Compared with relational algebra, SQL, dplyr and tidyr, PRQL and Stata, the set is now eight operations that change data, each with one kind of effect (load, select, filter, derive, aggregate, join, append, reshape), and two that write tables (estimate, table). Grouping and order are arguments; computation is functions: group functions (count, sum, mean, median, min, max, sd, winsor) over derive's `by`, and panel functions (lag, lead) over the data's entity and time. A group or panel function may sit inside a larger expression (`at - mean(at)`): the compiler computes it into a temporary column first, as a person would with egen. One expression language replaces three (the condition parser and the Measures formula engine are gone from plans). See docs/superpowers/specs/2026-12-09-study-operations-design.md.
 
-Versions: a plan says the version of the plan language it is written in; frds reads every version it has written, upgrading old plans as it reads them, by upgrades kept forever. Within a version only additive changes; anything that changes meaning takes a new version and an upgrade. A plan newer than frds is refused.
+Versions: a plan says the version of the blueprint language it is written in; frds reads every version it has written, upgrading old plans as it reads them, by upgrades kept forever. Within a version only additive changes; anything that changes meaning takes a new version and an upgrade. A plan newer than frds is refused.
 
 Tested:
 - Upgrading keeps meaning. Three plans saved before the redesign (the Compustat regression, the publication plan, and the 41-step replication with its constants and template) were read as files, upgraded, compiled and run in Stata and Python: every table and saved dataset is byte for byte the one the old engine's scripts wrote (the old engine run from a worktree of the previous commit, with the same harness), but one line of one Python table, where a coefficient that rounds to zero is now written -0.000, as Stata writes it (below).

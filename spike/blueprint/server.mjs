@@ -1,6 +1,6 @@
 // The spike's MCP server: frds's study tools for an agent, over stdio.
 //
-//   node spike/study/server.mjs --project <folder> [--log <file>]
+//   node spike/blueprint/server.mjs --project <folder> [--log <file>]
 //
 // It reads the project's files and writes nothing there: the plan text and
 // the compiled script are answered to the agent, which saves them. With
@@ -23,16 +23,16 @@ const logFile = arg("log");
 const db = new Db();
 const fmt = (n) => Number(n).toLocaleString("en-US");
 
-const INSTRUCTIONS = `frds's study tools: an empirical study as a declared plan that frds checks against the data and compiles into standard code.
+const INSTRUCTIONS = `frds's blueprint tools: an empirical study as a declared blueprint that frds checks against the data and compiles into standard code.
 
 Work in two phases.
-1. Plan. Learn the data with describe_project and describe_dataset, and ask suggest_steps what is usually done with a dataset frds recognises. Start a plan with start_plan, then build it only with add_step, change_step and remove_step: each checks the step against the data at once and answers with the whole plan as text. Do not write or edit the plan file yourself: save the text the tools answer, as it is, to the plan's path (study.toml unless you chose another). Fix every step that fails before going on. The operations and their parameters: operations.
-2. Run. When check_plan passes, compile_plan gives the script and the path to save it to. Save it there unchanged, and run it from the project's folder. Its assertions stop it if the data differ from what frds checked.
+1. Build. Learn the data with describe_project and describe_dataset, and ask suggest_steps what is usually done with a dataset frds recognises. Start a blueprint with start_blueprint, then build it only with add_step, change_step and remove_step: each checks the step against the data at once and answers with the whole blueprint as text. Do not write or edit the blueprint file yourself: save the text the tools answer, as it is, to the blueprint's path (blueprint.toml unless you chose another). Fix every step that fails before going on. The operations and their parameters: operations.
+2. Run. When check_blueprint passes, compile_blueprint gives the script and the path to save it to. Save it there unchanged, and run it from the project's folder. Its assertions stop it if the data differ from what frds checked.
 Free-form code is for what no operation and function covers; say so when you write any.
 
-The plan language (version ${PLAN_VERSION}). Ten operations, each with one kind of effect: load (read a file), select (keep, drop or rename columns), filter (remove rows: a condition, repeated rows, or all but the first row of each group), derive (add or replace columns), aggregate (one row per group), join (side by side), append (stacked), reshape (long or wide), estimate (regressions, a table), table (descriptive statistics). Computation is in the expression language: row-wise functions, group functions (mean, median, sd, count, sum, min, max, winsor) over derive's by, and panel functions (lag, lead) over the data's entity and time. There is no other operation: what seems to need one is a function in derive, or several steps. Plans name their version ([study] version = ${PLAN_VERSION}); older plans are upgraded when read, keeping their meaning.
+The blueprint language (version ${PLAN_VERSION}). Ten operations, each with one kind of effect: load (read a file), select (keep, drop or rename columns), filter (remove rows: a condition, repeated rows, or all but the first row of each group), derive (add or replace columns), aggregate (one row per group), join (side by side), append (stacked), reshape (long or wide), estimate (regressions, a table), table (descriptive statistics). Computation is in the expression language: row-wise functions, group functions (mean, median, sd, count, sum, min, max, winsor) over derive's by, and panel functions (lag, lead) over the data's entity and time. There is no other operation: what seems to need one is a function in derive, or several steps. Blueprints name their version ([study] version = ${PLAN_VERSION}); older blueprints are upgraded when read, keeping their meaning.
 
-How a step is written (the protocol). A plan is read by a researcher who did not write it, and the compiled script by someone checking it, both with little effort. So every step is one operation, written the same way:
+How a step is written (the protocol). A blueprint is read by a researcher who did not write it, and the compiled script by someone checking it, both with little effort. So every step is one operation, written the same way:
 - op: the operation. One operation a step: do not fold several changes into one filter or derive when they have separate reasons.
 - id: a short noun for the data the step makes (screened, firm_years, industry_sales), not a verb; it is the name later steps read it by.
 - its inputs: from (left and right for a join, a list for an append), naming earlier steps.
@@ -40,7 +40,7 @@ How a step is written (the protocol). A plan is read by a researcher who did not
 - why: why the step is there and why this way, in the study's terms: what in the data or the study needs it (a field repeated on several rows, a screen the literature applies, the sample's definition, a problem it guards against), and why this operation rather than another (why the median and not the mean, why keep unmatched rows). Required: add_step refuses a step without it. Never what the step does: frds writes that itself (Operation), and flags a why that only describes the step. Look at the data before you write it: the check reports what each step changes.
 - Every operation must change something. frds warns where a condition removes no row, a statistic is taken of values that never differ within a group (use same(x), which checks they do not, and say why the rows repeat), a column has one value everywhere, or a name is both a definition and a column. Change the step; or, if it is kept only to guard against a later extract (a duplicate drop that drops nothing today), declare guard = true and say so in why: the script then notes it changes nothing here, and frds warns if it ever does.
 - reference (optional): the paper or convention the step follows, as a citation, e.g. "Fama and French (1993)". Only one you know to be right: leave it out rather than guess.
-The compiled script gives each step a docstring of labelled fields: a title line (Step, op, id, mark), then Purpose (your why), Reference, From (a template), Operation (written by frds), Uses (definitions), Input and Output (with rows), Unit (what one row is, where frds found it so), Found (what a statistic discarded), Warning (what the review flagged and the plan left) and Asserts.`;
+The compiled script gives each step a docstring of labelled fields: a title line (Step, op, id, mark), then Purpose (your why), Reference, From (a template), Operation (written by frds), Uses (definitions), Input and Output (with rows), Unit (what one row is, where frds found it so), Found (what a statistic discarded), Warning (what the review flagged and the blueprint left) and Asserts.`;
 
 // --- What frds knows about datasets ----------------------------------------
 
@@ -102,9 +102,9 @@ async function look(file) {
 
 const drafts = new Map(); // plan path -> plan
 
-function draft(path = "study.toml") {
+function draft(path = "blueprint.toml") {
   const p = drafts.get(path);
-  if (!p) throw new Error(`no plan ${path} is being made: start_plan, or load_plan to go on with a saved one`);
+  if (!p) throw new Error(`no blueprint ${path} is being made: start_blueprint, or load_blueprint to go on with a saved one`);
   return p;
 }
 
@@ -186,7 +186,7 @@ const TOOLS = {
   },
 
   operations: {
-    description: `The operations a plan is made of (plan language version ${PLAN_VERSION}), each with its parameters and an example, and the functions of the expression language.`,
+    description: `The operations a blueprint is made of (blueprint language version ${PLAN_VERSION}), each with its parameters and an example, and the functions of the expression language.`,
     schema: S({}),
     async run() {
       const ops = Object.entries(OPS).map(([k, t]) => `${k}: ${t.doc}\n  parameters: ${Object.entries(t.params).map(([p, d]) => `${p} (${d})`).join("; ")}; every step also takes why (required), reference, guard, and a data step save (a path to write its data to)\n  example: ${JSON.stringify(t.example)}`);
@@ -194,35 +194,35 @@ const TOOLS = {
     },
   },
 
-  start_plan: {
-    description: "Start a plan. `script` is where the compiled script will go, without its extension (code/frds/study gives code/frds/study.do or .py).",
-    schema: S({ name: str("the study's name"), language: { type: "string", enum: ["stata", "python"] }, script: str("path of the script, without extension"), path: str("the plan's path in the project, study.toml by default") }, ["name", "language", "script"]),
-    async run({ name, language, script, path = "study.toml" }) {
+  start_blueprint: {
+    description: "Start a blueprint. `script` is where the compiled script will go, without its extension (code/frds/study gives code/frds/study.do or .py).",
+    schema: S({ name: str("the study's name"), language: { type: "string", enum: ["stata", "python"] }, script: str("path of the script, without extension"), path: str("the blueprint's path in the project, blueprint.toml by default") }, ["name", "language", "script"]),
+    async run({ name, language, script, path = "blueprint.toml" }) {
       const plan = newPlan({ name, language, script });
       drafts.set(path, plan);
-      return `Plan started.${saveNote(path, plan)}`;
+      return `Blueprint started.${saveNote(path, plan)}`;
     },
   },
 
-  load_plan: {
-    description: "Go on with a plan saved in the project: it is read and checked, and the step tools then change it.",
-    schema: S({ path: str("the plan's path, study.toml by default") }),
-    async run({ path = "study.toml" }) {
+  load_blueprint: {
+    description: "Go on with a blueprint saved in the project: it is read and checked, and the step tools then change it.",
+    schema: S({ path: str("the blueprint's path, blueprint.toml by default") }),
+    async run({ path = "blueprint.toml" }) {
       const file = resolve(project, path);
       if (!existsSync(file)) throw new Error(`no ${path} in the project`);
       const { plan, problems, notes } = readPlan(readFileSync(file, "utf8"));
       drafts.set(path, plan);
-      return `${path} read.${notes.length ? `\nUpgraded to version ${PLAN_VERSION} of the plan language (save the plan again to keep it so):\n${notes.join("\n")}` : ""}${problems.length ? `\nProblems:\n${problems.join("\n")}` : ""}`;
+      return `${path} read.${notes.length ? `\nUpgraded to version ${PLAN_VERSION} of the blueprint language (save the blueprint again to keep it so):\n${notes.join("\n")}` : ""}${problems.length ? `\nProblems:\n${problems.join("\n")}` : ""}`;
     },
   },
 
   add_step: {
-    description: "Add a step to the plan (at the end, or after the step `after`), checked against the data at once. Answers with the step's check and the whole plan as text to save.",
-    schema: S({ step: { type: "object", description: "the step: id, op and its parameters (see operations)" }, after: str("add it after this step"), path: str("the plan's path, study.toml by default") }, ["step"]),
-    async run({ step, after, path = "study.toml" }) {
+    description: "Add a step to the blueprint (at the end, or after the step `after`), checked against the data at once. Answers with the step's check and the whole blueprint as text to save.",
+    schema: S({ step: { type: "object", description: "the step: id, op and its parameters (see operations)" }, after: str("add it after this step"), path: str("the blueprint's path, blueprint.toml by default") }, ["step"]),
+    async run({ step, after, path = "blueprint.toml" }) {
       const plan = draft(path);
       const at = after ? plan.steps.findIndex((s) => s.id === after) + 1 : plan.steps.length;
-      if (after && at === 0) throw new Error(`no step ${after} in the plan`);
+      if (after && at === 0) throw new Error(`no step ${after} in the blueprint`);
       const shape = shapeProblems(step, plan.steps.slice(0, at));
       if (typeof step.why !== "string" || !step.why.trim()) shape.push("every step says why it is there: give `why`, one sentence in the study's terms");
       if (shape.length) return { error: true, text: `The step was not added:\n${shape.map((p) => `  ${p}`).join("\n")}` };
@@ -233,11 +233,11 @@ const TOOLS = {
 
   change_step: {
     description: "Change a step's parameters: those in `set` are replaced (null removes one); the step is checked again, and the steps after it.",
-    schema: S({ id: str("the step"), set: { type: "object", description: "parameters to replace" }, path: str("the plan's path, study.toml by default") }, ["id", "set"]),
-    async run({ id, set, path = "study.toml" }) {
+    schema: S({ id: str("the step"), set: { type: "object", description: "parameters to replace" }, path: str("the blueprint's path, blueprint.toml by default") }, ["id", "set"]),
+    async run({ id, set, path = "blueprint.toml" }) {
       const plan = draft(path);
       const i = plan.steps.findIndex((s) => s.id === id);
-      if (i < 0) throw new Error(`no step ${id} in the plan`);
+      if (i < 0) throw new Error(`no step ${id} in the blueprint`);
       const changed = { ...plan.steps[i] };
       for (const [k, v] of Object.entries(set)) v === null ? delete changed[k] : (changed[k] = v);
       const shape = shapeProblems(changed, plan.steps.slice(0, i));
@@ -249,22 +249,22 @@ const TOOLS = {
 
   remove_step: {
     description: "Remove a step. Steps that read it stop passing until they are changed.",
-    schema: S({ id: str("the step"), path: str("the plan's path, study.toml by default") }, ["id"]),
-    async run({ id, path = "study.toml" }) {
+    schema: S({ id: str("the step"), path: str("the blueprint's path, blueprint.toml by default") }, ["id"]),
+    async run({ id, path = "blueprint.toml" }) {
       const plan = draft(path);
       const i = plan.steps.findIndex((s) => s.id === id);
-      if (i < 0) throw new Error(`no step ${id} in the plan`);
+      if (i < 0) throw new Error(`no step ${id} in the blueprint`);
       plan.steps.splice(i, 1);
       return `${id} removed.\n${await stepResult(plan, null)}${saveNote(path, plan)}`;
     },
   },
 
-  check_plan: {
-    description: "Check every step of the plan saved in the project (however it was written) against the data.",
-    schema: S({ path: str("the plan's path, study.toml by default") }),
-    async run({ path = "study.toml" }) {
+  check_blueprint: {
+    description: "Check every step of the blueprint saved in the project (however it was written) against the data.",
+    schema: S({ path: str("the blueprint's path, blueprint.toml by default") }),
+    async run({ path = "blueprint.toml" }) {
       const file = resolve(project, path);
-      if (!existsSync(file)) throw new Error(`no ${path} in the project: save the plan's text there first`);
+      if (!existsSync(file)) throw new Error(`no ${path} in the project: save the blueprint's text there first`);
       const { plan, problems } = readPlan(readFileSync(file, "utf8"));
       if (problems.length && !plan.steps.length) return { error: true, text: problems.join("\n") };
       const { results } = await checkPlan(plan, db, project);
@@ -274,12 +274,12 @@ const TOOLS = {
     },
   },
 
-  compile_plan: {
-    description: "Compile the plan saved in the project into one script, after checking it: answers with the script and the path to save it to. Refuses while a step does not pass.",
-    schema: S({ path: str("the plan's path, study.toml by default"), language: { type: "string", enum: ["stata", "python"], description: "the plan's own language by default" } }),
-    async run({ path = "study.toml", language }) {
+  compile_blueprint: {
+    description: "Compile the blueprint saved in the project into one script, after checking it: answers with the script and the path to save it to. Refuses while a step does not pass.",
+    schema: S({ path: str("the blueprint's path, blueprint.toml by default"), language: { type: "string", enum: ["stata", "python"], description: "the blueprint's own language by default" } }),
+    async run({ path = "blueprint.toml", language }) {
       const file = resolve(project, path);
-      if (!existsSync(file)) throw new Error(`no ${path} in the project: save the plan's text there first`);
+      if (!existsSync(file)) throw new Error(`no ${path} in the project: save the blueprint's text there first`);
       const { plan, problems } = readPlan(readFileSync(file, "utf8"));
       if (problems.length) return { error: true, text: problems.join("\n") };
       const c = await compilePlan(plan, db, project, language);
@@ -317,7 +317,7 @@ async function handle(line) {
   const { id, method, params } = msg;
   if (id === undefined) return; // notifications
   if (method === "initialize") {
-    return send({ jsonrpc: "2.0", id, result: { protocolVersion: params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "frds-study", version: "0.0.1-spike" }, instructions: INSTRUCTIONS } });
+    return send({ jsonrpc: "2.0", id, result: { protocolVersion: params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "frds-blueprint", version: "0.0.1-spike" }, instructions: INSTRUCTIONS } });
   }
   if (method === "ping") return send({ jsonrpc: "2.0", id, result: {} });
   if (method === "tools/list") {

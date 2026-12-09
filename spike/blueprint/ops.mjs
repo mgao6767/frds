@@ -1,4 +1,4 @@
-// The operations of the plan language, version 1: eight that change data,
+// The operations of the blueprint language, version 1: eight that change data,
 // each with one kind of effect, and two that write tables.
 //
 //   load       read a project file
@@ -13,7 +13,7 @@
 //   table      a table of descriptive statistics
 //
 // New computations are functions of the expression language (expr.mjs), not
-// new operations. Each operation records the version of the plan language it
+// new operations. Each operation records the version of the blueprint language it
 // arrived in (`since`); within a version, an operation only gains optional
 // parameters whose absence means what it meant before (see upgrade.mjs).
 //

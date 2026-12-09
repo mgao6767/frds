@@ -1,4 +1,4 @@
-// Study plans: reading them (in any version of the plan language), checking
+// Blueprints: reading them (in any version of the blueprint language), checking
 // their steps against the data, and compiling them into a script.
 //
 // A plan is { study: { name, language, script, version }, steps: [ { id, op,
@@ -30,13 +30,13 @@ export function shapeProblems(step, earlier) {
   const p = [];
   if (!step || typeof step !== "object") return ["a step is a table of parameters"];
   if (!ID.test(step.id ?? "")) p.push("`id` is lower-case letters, digits and _, starting with a letter");
-  if (step.kind !== undefined && step.op === undefined) return [...p, `\`kind\` is how version 0 named a step's operation: this plan is version ${PLAN_VERSION}, so give \`op\``];
+  if (step.kind !== undefined && step.op === undefined) return [...p, `\`kind\` is how version 0 named a step's operation: this blueprint is version ${PLAN_VERSION}, so give \`op\``];
   if (!OPS[step.op]) return [...p, `\`op\` is one of ${Object.keys(OPS).join(", ")}`];
   const op = OPS[step.op];
   const allowed = new Set([...COMMON, ...Object.keys(op.params)]);
   for (const k of Object.keys(step)) if (!allowed.has(k)) p.push(`${step.op} takes no \`${k}\` (it takes ${[...allowed].filter((x) => x !== "id" && x !== "op").join(", ")})`);
   const ids = new Set(earlier.map((s) => s.id));
-  if (ids.has(step.id)) p.push(`a step ${step.id} is already in the plan`);
+  if (ids.has(step.id)) p.push(`a step ${step.id} is already in the blueprint`);
   const ins = op.inputs(step);
   for (const i of ins) if (!ids.has(i)) p.push(i ? `no step ${i} comes before this one` : "an input step is missing");
   for (const i of ins) if (TABLES.has(earlier.find((s) => s.id === i)?.op)) p.push(`${i} makes a table, not data`);
@@ -82,7 +82,7 @@ export function planText(plan) {
 
 /**
  * A plan file read: { plan, problems, notes }. The plan comes back in the
- * current version of the plan language, upgraded if it was written in an
+ * current version of the blueprint language, upgraded if it was written in an
  * older one (`notes` say what changed); saving it writes the current version.
  */
 export function readPlan(text) {
@@ -301,7 +301,7 @@ const sectionHeader = (c, plan, s, info) => {
 function stata(plan, info) {
   const out = [
     `* ${plan.study.name}`,
-    `* Compiled by frds from the study's plan (plan language version ${plan.study.version ?? PLAN_VERSION}); change the plan and compile again rather than this file.`,
+    `* Compiled by frds from the study's blueprint (blueprint language version ${plan.study.version ?? PLAN_VERSION}); change the blueprint and compile again rather than this file.`,
     `* Run from the project's folder. Needs reghdfe, ftools and estout (ssc install ftools, ssc install reghdfe, ssc install estout).`,
     `*`,
     ...contents("*", plan, info),
@@ -333,7 +333,7 @@ function stata(plan, info) {
 function python(plan, info) {
   const out = [
     `# ${plan.study.name}`,
-    `# Compiled by frds from the study's plan (plan language version ${plan.study.version ?? PLAN_VERSION}); change the plan and compile again rather than this file.`,
+    `# Compiled by frds from the study's blueprint (blueprint language version ${plan.study.version ?? PLAN_VERSION}); change the blueprint and compile again rather than this file.`,
     `# Run from the project's folder. Needs pandas and pyfixest.`,
     `#`,
     ...contents("#", plan, info),

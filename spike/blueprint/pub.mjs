@@ -1,7 +1,7 @@
 // A plan as a paper's would be: the standard sample, winsorised variables, a
 // table of summary statistics and a table of three specifications.
 //
-//   node spike/study/pub.mjs <project folder>
+//   node spike/blueprint/pub.mjs <project folder>
 //
 // Checks it, and writes both compiled scripts and the plan into the project
 // (a throwaway one): code/frds/pub.do, code/frds/pub.py, pub.toml.

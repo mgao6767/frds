@@ -1,6 +1,6 @@
-// Versions of the plan language, and the upgrades between them.
+// Versions of the blueprint language, and the upgrades between them.
 //
-// A plan says which version of the plan language it is written in
+// A plan says which version of the blueprint language it is written in
 // (`[study] version = 1`); a plan without one is version 0, the language
 // before the operations were redesigned. frds reads every version it has
 // ever written: reading a plan upgrades it one version at a time, by the
@@ -35,7 +35,7 @@ export function upgradePlan(plan) {
   let p = plan;
   let v = versionOf(plan);
   if (!Number.isInteger(v) || v < 0) return { plan, notes, problems: [`[study] version is a whole number (this frds writes ${PLAN_VERSION})`] };
-  if (v > PLAN_VERSION) return { plan, notes, problems: [`the plan is written in version ${v} of the plan language, and this frds knows versions up to ${PLAN_VERSION}: update frds to read it`] };
+  if (v > PLAN_VERSION) return { plan, notes, problems: [`the blueprint is written in version ${v} of the blueprint language, and this frds knows versions up to ${PLAN_VERSION}: update frds to read it`] };
   while (v < PLAN_VERSION) {
     const u = UPGRADES.find((x) => x.from === v);
     const r = u.up(structuredClone(p));
@@ -155,7 +155,7 @@ function v0to1(plan) {
   const steps = [];
   for (const s of plan.steps ?? []) {
     if (s.op !== undefined) {
-      problems.push(`${s.id}: a version 0 plan has kind, not op: give [study] version = 1 if the plan is written in version 1`);
+      problems.push(`${s.id}: a version 0 blueprint has kind, not op: give [study] version = 1 if the blueprint is written in version 1`);
       continue;
     }
     steps.push(...convert(s));

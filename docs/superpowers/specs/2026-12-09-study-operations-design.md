@@ -1,6 +1,6 @@
-# Study plans: the operations, the expression language, and versions
+# Blueprint: the operations, the expression language, and versions
 
-Part of [study pipelines](2026-12-08-study-pipelines-design.md). Status: built in the spike (`spike/study`), version 1 of the plan language.
+Part of [Blueprint](2026-12-08-study-pipelines-design.md). Status: built in the spike (`spike/blueprint`), version 1 of the blueprint language.
 
 ## Why
 
@@ -10,7 +10,7 @@ The first plans grew an operation whenever a need came up: rows were removed in 
 
 - **A closed set of operations**, each with one kind of effect on the data, its own checks and its own assertions in the compiled script.
 - **New computations are functions**, never new operations: the expression language grows; the operations do not.
-- **Versioned**: a plan states the version of the plan language it is written in; every older plan keeps its meaning under every newer frds.
+- **Versioned**: a plan states the version of the blueprint language it is written in; every older plan keeps its meaning under every newer frds.
 - Non-goal: a general programming language. What the operations and functions cannot say goes to a custom step (not built), marked unchecked.
 
 ## What established tools converged on
@@ -66,7 +66,7 @@ A group or panel function may sit inside a larger expression (`x - mean(x)`): th
 
 ## Versions
 
-- A plan says which version of the plan language it is written in: `[study] version = 1`. A plan without it is version 0 (the operations before this design: `kind` instead of `op`).
+- A plan says which version of the blueprint language it is written in: `[study] version = 1`. A plan without it is version 0 (the operations before this design: `kind` instead of `op`).
 - **frds reads every version it has ever written.** Reading a plan upgrades it, one version at a time, by upgrade functions that are kept forever and tested on saved plans. An upgrade preserves meaning: the upgraded plan compiles to scripts whose results are those of the original.
 - **Within a version, changes are additive only**: new operations, new functions, new optional parameters whose absence means what it meant before. Renaming, removing or changing what something means takes a new version and an upgrade that rewrites old plans to keep their meaning.
 - A plan written for a newer version than frds knows is refused, with a message, rather than read wrongly.

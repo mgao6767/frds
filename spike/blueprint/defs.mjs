@@ -219,7 +219,7 @@ export function expandPlan(plan) {
   }
   for (const [name, n] of templateUses) {
     if (n === 0) problems.push(`template ${name} is not used: remove it`);
-    else if (n === 1) warnings.push(`template ${name} is used once: its steps could be written in the plan`);
+    else if (n === 1) warnings.push(`template ${name} is used once: its steps could be written in the blueprint`);
   }
   return { steps, problems, warnings, provenance, definitions: [...defs.values()], templates: [...templates.values()] };
 }
