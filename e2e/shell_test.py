@@ -184,11 +184,11 @@ def roles(app, c):
     open_type(app, "raw", "csv")
     c("and a type to its files", app.wait(f"!!{role_row(app, 'raw', 'crsp_msf.csv')}", 20))
 
-    # Role ▸ Outputs from the file's menu moves it, and marks it as the user's choice.
+    # Treat as ▸ Outputs from the file's menu moves it, and marks it as the user's choice.
     raw, out = counts["raw"], counts["output"]
     app.js(f"{role_row(app, 'raw', 'crsp_msf.csv')}.dispatchEvent(new MouseEvent('contextmenu', {{bubbles: true, cancelable: true, clientX: 100, clientY: 100}}))")
-    c("a file's menu has Role ▸", app.wait("[...document.querySelectorAll('.context-menu .menu-row')].some(r => r.innerText.startsWith('Role'))"))
-    app.js("[...document.querySelectorAll('.context-menu .menu-row')].find(r => r.innerText.startsWith('Role')).dispatchEvent(new MouseEvent('mouseover', {bubbles: true}))")
+    c("a file's menu has Treat as ▸", app.wait("[...document.querySelectorAll('.context-menu .menu-row')].some(r => r.innerText.startsWith('Treat as'))"))
+    app.js("[...document.querySelectorAll('.context-menu .menu-row')].find(r => r.innerText.startsWith('Treat as')).dispatchEvent(new MouseEvent('mouseover', {bubbles: true}))")
     c("pointing at it opens the roles", app.wait("[...document.querySelectorAll('.context-menu .context-menu .menu-row')].some(r => r.innerText === 'Outputs')"))
     app.js("[...document.querySelectorAll('.context-menu .context-menu .menu-row')].find(r => r.innerText === 'Outputs').click()")
     c("choosing one moves the file", app.wait(f"Number(document.querySelector('.role-group[data-role=raw] .role-count')?.innerText.replace(/\\D/g, '')) === {raw - 1}", 10)
@@ -372,7 +372,7 @@ def run(app, demo, shared):
     c("double click goes into a subfolder", app.wait("document.querySelector('.tab.active .tab-title')?.innerText === 'raw'"))
     c("folder view shows sizes and kinds", app.wait("/Dataset/.test(document.querySelector('.tab-body:not([hidden]) .folder-table')?.innerText)"))
 
-    # The side bar by role: counts, a role opened in place, Role ▸ to correct one, a role's tab.
+    # The side bar by role: counts, a role opened in place, Treat as ▸ to correct one, a role's tab.
     roles(app, c)
 
     # The menu bar's items run through the `menu` event.

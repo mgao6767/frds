@@ -1045,8 +1045,16 @@ mark.find-hit.current {
   border-radius: 6px;
 }
 
+.sidebar-switch {
+  width: max-content;
+}
+
 .sidebar-switch button {
-  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  flex: none;
   border: 0;
   background: transparent;
   color: var(--muted);

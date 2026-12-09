@@ -42,9 +42,9 @@ export default function Sidebar(p: Props) {
   };
   useEffect(() => setViewState(savedView(project.id)), [project.id]);
   const grouped = folders.length > 0 && view !== "folders";
-  const tabs: [View, string][] = [
-    ["folders", t("files.roles.folders")],
-    ["roles", t("files.roles.roles")],
+  const tabs: [View, string, JSX.Element][] = [
+    ["folders", t("files.roles.folders"), FOLDER_ICON],
+    ["roles", t("files.roles.roles"), LAYERS_ICON],
   ];
 
   return (
@@ -97,10 +97,10 @@ export default function Sidebar(p: Props) {
         )}
       </div>
       {folders.length > 0 && (
-        <div className="sidebar-switch" role="tablist" title={t("files.roles.switchTitle")}>
-          {tabs.map(([v, label]) => (
-            <button key={v} role="tab" aria-selected={view === v} className={view === v ? "on" : ""} onClick={() => setView(v)}>
-              {label}
+        <div className="sidebar-switch" role="tablist">
+          {tabs.map(([v, label, icon]) => (
+            <button key={v} role="tab" aria-label={label} title={label} aria-selected={view === v} className={view === v ? "on" : ""} onClick={() => setView(v)}>
+              {icon}
             </button>
           ))}
         </div>
@@ -193,6 +193,20 @@ export default function Sidebar(p: Props) {
 }
 
 type View = "folders" | "roles";
+
+// The switch's two views, drawn rather than named.
+const FOLDER_ICON = (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" aria-hidden="true">
+    <path d="M1.5 4.5v8h13v-6.5h-6.5l-1.5-1.5h-5z" />
+  </svg>
+);
+const LAYERS_ICON = (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" aria-hidden="true">
+    <path d="M8 2l6 3-6 3-6-3z" />
+    <path d="M2 8l6 3 6-3" />
+    <path d="M2 11l6 3 6-3" />
+  </svg>
+);
 
 const viewKey = (project: number) => `frds.sidebar.view.${project}`; // i18n-ignore: a storage key
 
