@@ -247,6 +247,52 @@
     </div>
   </section>
 
+  <section id="blueprint" class="feature">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Blueprint <span class="tag-preview">Preview</span></p>
+        <h2>Agents declare the steps. <em>frds generates the code</em>.</h2>
+        <p>frds turns an empirical study into a blueprint. Each step (load, select, filter, derive, aggregate, join, append, reshape, estimate, table) is a specification that frds checks against the data and compiles into standard code in the researcher&#39;s language. Agents and people build a study by declaring steps. frds makes each step do what it says, the same way every time, and keeps the record of how every number was made.</p>
+        <p>The agent writes no code: it states each step and why, and frds generates the script from them. The script reads the same for the same blueprint every time, and runs without frds or an agent.</p>
+        <ol class="bp-setup">
+          <li>In frds, open your project and turn on <strong>Settings ▸ Plugins ▸ Agents ▸ Let agents connect</strong>.</li>
+          <li>Add frds to your agent as an MCP server. In Claude Code:
+            <div class="cmd"><code>claude mcp add --transport http frds http://127.0.0.1:6767/mcp</code><button type="button" class="cmd-copy">Copy</button></div>
+            In other agents, add the address <code>http://127.0.0.1:6767/mcp</code> as an MCP server over HTTP.</li>
+          <li>Ask: <em>&ldquo;With frds, build a blueprint of this study and compile it to Stata.&rdquo;</em></li>
+        </ol>
+        <p class="preview-note">A preview, in frds Pro. frds answers only programs on this computer, while it is open, and writes nothing to your project.</p>
+      </div>
+      <figure class="bp-figure" aria-label="A step of a blueprint and the Stata frds compiles from it. The row counts are made up.">
+        <figcaption>blueprint.toml</figcaption>
+<pre class="code" tabindex="0"><code><b>[[step]]</b>
+id = <i>"screened"</i>
+op = <i>"filter"</i>
+from = <i>"funda"</i>
+where = <i>"indfmt == 'INDL' and datafmt == 'STD' and at &gt; 0"</i>
+by = [<i>"gvkey"</i>, <i>"fyear"</i>]
+first = <i>"-datadate"</i>
+why = <i>"Compustat's standard screens. A firm that changed its fiscal year end has two records that year; the later is kept, so a lag is defined."</i></code></pre>
+        <figcaption>code/frds/study.do</figcaption>
+<pre class="code" tabindex="0"><code><i>* Step 2  filter  screened                                   [3f1c09a2]
+*----------------------------------------------------------------------
+* Purpose:    Compustat's standard screens. A firm that changed its
+*             fiscal year end has two records that year; the later is
+*             kept, so a lag is defined.
+* Operation:  Keep the rows where indfmt == "INDL" and datafmt == "STD"
+*             and at &gt; 0. Then keep one row per gvkey × fyear: the one
+*             with the largest datadate.
+* Input:      funda     52,410 rows
+* Output:     screened  48,906 rows
+* Unit:       gvkey × fyear
+* Asserts:    rows; one row per key (no tie)</i>
+<b>keep if</b> (indfmt == "INDL") &amp; (datafmt == "STD") &amp; (!missing(at) &amp; at &gt; 0)
+<b>bysort</b> gvkey fyear (datadate): <b>keep if</b> _n == _N
+<b>assert</b> _N == 48906</code></pre>
+      </figure>
+    </div>
+  </section>
+
 </div>
 
 <section class="more">
@@ -258,7 +304,7 @@
     <ul class="more-grid">
       <li><h3>On your computer</h3><p>Datasets, drafts and PDFs are read where they are. Nothing is uploaded, and Literature reads only the PDFs already in your folders.</p></li>
       <li><h3>Files of any size</h3><p>Data check reads a large file the way its disk is fastest, on every processor core, and says how long a check of every row will take before it starts.</p></li>
-      <li><h3>In the tabs you know</h3><p>Data check sits beside a dataset's schema, Compare is in a file's menu, and Literature has its own page and a line under each PDF's title.</p></li>
+      <li><h3>In the tabs you know</h3><p>Data check sits beside a dataset's schema, Compare is in a file's menu, Literature has its own page and a line under each PDF's title, and a blueprint opens like any other file.</p></li>
       <li><h3>Plugins</h3><p>Each tool is a plugin that ships with frds and starts working with a licence key, so it updates without reinstalling the app.</p></li>
       <li><h3>Your choice of model</h3><p>Literature works without a model. With one, pick a recommended model under 5 GB and frds downloads and runs it, or use your own subscription.</p></li>
       <li><h3>English and 简体中文</h3><p>Every word of frds Pro is translated, like the rest of frds.</p></li>
@@ -309,6 +355,17 @@
 </section>
 
 </main>
+<script>
+  for (const b of document.querySelectorAll(".cmd-copy")) {
+    b.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(b.previousElementSibling.textContent);
+        b.textContent = "Copied";
+        setTimeout(() => (b.textContent = "Copy"), 1500);
+      } catch {}
+    });
+  }
+</script>
 
 <footer class="site-footer">
   <div class="wrap footer-grid">

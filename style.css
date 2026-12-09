@@ -372,7 +372,7 @@
       > .eyebrow { grid-column: 1 / -1; grid-row: 1; }
       > h2 { grid-column: 1; grid-row: 2 / -1; margin-block: 0.9rem 0; }
       > p:not(.eyebrow) { grid-column: 2; font-size: 1.15rem; margin-block-start: 0.9rem; }
-      > :is(ul, pre, dl) { grid-column: 2; margin-block-start: 1.25rem; }
+      > :is(ul, ol, pre, dl) { grid-column: 2; margin-block-start: 1.25rem; }
     }
   }
   /* A few measured numbers under a feature's ticks. */
@@ -381,6 +381,27 @@
     margin-block-start: 1.75rem; padding-block-start: 1.25rem; border-block-start: 1px solid var(--rule);
     dt { font-family: var(--serif); font-size: 2.2rem; font-weight: 600; line-height: 1; letter-spacing: -0.02em; color: var(--accent-display); font-variant-numeric: tabular-nums; }
     dd { margin-block-start: 0.4rem; color: var(--muted); font-size: 0.95rem; line-height: 1.4; }
+  }
+  /* A feature that is a preview: a tag beside its name, and what is in the app so far. */
+  .tag-preview { display: inline-block; margin-inline-start: 0.5rem; padding: 0.1rem 0.55rem; border: 1px dashed var(--rule-strong); border-radius: 999px; font-size: 0.75em; letter-spacing: 0.04em; color: var(--muted); vertical-align: 0.1em; }
+  .feature-text > p.preview-note { font-size: 1rem; color: var(--muted); }
+  /* Setting up an agent: numbered steps, a command to copy. */
+  .bp-setup {
+    display: grid; gap: 0.9rem; padding-inline-start: 1.4rem; list-style: decimal outside; color: var(--ink-soft);
+    li::marker { color: var(--accent-ink); font-weight: 700; }
+    .cmd { display: flex; align-items: center; gap: 0.5rem; margin-block: 0.5rem; padding: 0.55rem 0.75rem; border-radius: 8px; background: var(--night); color: var(--night-ink); }
+    .cmd code { flex: 1; min-inline-size: 0; overflow-x: auto; white-space: nowrap; background: none; border: 0; padding: 0; color: inherit; font-size: 0.82rem; }
+    .cmd-copy { flex: none; border: 1px solid #ffffff33; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 0.78rem; padding: 0.2rem 0.6rem; cursor: pointer; }
+  }
+  /* A blueprint's step beside the code compiled from it. */
+  .bp-figure {
+    display: grid; gap: 0.5rem 2rem; min-inline-size: 0;
+    figcaption { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); }
+    pre.code { margin-block-start: 0; font-size: 0.8rem; white-space: pre; }
+    @media (width > 70rem) {
+      grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); grid-auto-flow: column; grid-template-rows: auto 1fr;
+      pre.code:first-of-type { white-space: pre-wrap; }
+    }
   }
   .feature .shot .shot-open { box-shadow: 0 1px 0 #0000000a, 0 30px 70px -30px light-dark(#3b2a1a66, #000000bb); }
   .health { background: var(--card); }
