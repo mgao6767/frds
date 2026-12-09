@@ -257,7 +257,6 @@ def main(exe, scratch):
             print("  SKIPPED: frds Pro's tools (a release build takes no test licence)")
         else:
             c("Compare reads two versions of a paper, and a file's history in Git", ok(call("pro_compare", {"a": p("paper/main_v1.tex"), "b": p("paper/main.tex")})) and ok(call("pro_compare_history", {"path": p("code/02_build.py")})))
-            c("Measures finds the datasets that come from a known database", len(call("pro_measures_datasets") or []) > 0)
             # Data check reads a dataset whole; its result comes as events, so the check is that it starts.
             c("Data check reads a dataset whole", call("pro_check", {"path": p("data/clean/panel.parquet"), "request": {}, "whole": True}) is not None)
             # The folder as given: under a short Windows name (ADRIAN~1) where the scratch folder has one,

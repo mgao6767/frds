@@ -49,8 +49,6 @@ jobs:
       - name: Build plugins
         run: npm run build:plugins
 
-      - name: Measures' entries
-        run: node scripts/measures-check.mjs
 
       # frds changes nothing of a person's: every write goes through own.rs.
       - name: Writes stay in frds's own folders

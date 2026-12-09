@@ -242,30 +242,8 @@ pub fn open_default(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Whether text is a DOI and nothing else: "10.", a registrant's number, a
-/// slash and a suffix of the characters DOIs are made of. It goes into a web
-/// address handed to the system, so nothing that could end the address or
-/// start another argument is let through.
-pub fn is_doi(text: &str) -> bool {
-    let Some((prefix, suffix)) = text.split_once('/') else { return false };
-    let Some(number) = prefix.strip_prefix("10.") else { return false };
-    (4..=9).contains(&number.len())
-        && number.bytes().all(|b| b.is_ascii_digit())
-        && !suffix.is_empty()
-        && text.len() <= 200
-        && suffix.bytes().all(|b| b.is_ascii_alphanumeric() || b"./_()-:;<>".contains(&b))
-}
-
-/// Open a paper's page at doi.org in the system's browser.
-pub fn open_doi(doi: &str) -> Result<()> {
-    if !is_doi(doi) {
-        return Err(crate::error::Error::Other(format!("not a DOI: {doi}")));
-    }
-    open_web(&format!("https://doi.org/{doi}"))
-}
-
 /// Hand a web address to the system's browser. Only for addresses frds makes itself
-/// (a DOI's page, its own download page): never one read from a file or the network.
+/// (its own download page): never one read from a file or the network.
 pub fn open_web(url: &str) -> Result<()> {
     #[cfg(windows)]
     {
@@ -282,16 +260,6 @@ pub fn open_web(url: &str) -> Result<()> {
 #[cfg(test)]
 mod run_tests {
     use super::*;
-
-    #[test]
-    fn only_a_doi_is_opened() {
-        for ok in ["10.1016/j.jfineco.2013.01.003", "10.1111/j.1540-6261.1993.tb04702.x", "10.1016/s0304-405x(01)00038-1", "10.2307/2329556", "10.1002/(SICI)1097-0266(199706)18:6<439::AID-SMJ884>3.0.CO;2-Z"] {
-            assert!(is_doi(ok), "{ok}");
-        }
-        for bad in ["", "10.1/x", "11.1234/x", "10.1234/", "10.1234/a b", "10.1234/a\"b", "10.1234/a&calc", "https://doi.org/10.1234/x", "10.1234/a%20b", "10.12a4/x", "10.1234/a|b", "10.1234/a?b=c", "10.1234/a#b"] {
-            assert!(!is_doi(bad), "{bad}");
-        }
-    }
 
     #[test]
     fn only_documents_are_opened() {

@@ -1,5 +1,5 @@
 // A formula as TeX, written from its tree: Blueprint's derive steps are drawn
-// with it, and the conversion of Measures' old entries used it.
+// with it.
 
 import type { Cmp, Node } from "./formula.ts";
 

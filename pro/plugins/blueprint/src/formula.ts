@@ -1,6 +1,7 @@
-// A measure's formula: a small language of columns, numbers, + - * /,
+// A formula: a small language of columns, numbers, + - * /,
 // brackets, comparisons and a few functions, read into a tree that each
-// language's code was written from, in Measures, and that Blueprint draws (tex.ts).
+// derive step is drawn from (tex.ts). It began as the formula language of
+// frds Pro's Measures, since removed.
 //
 //   lag(x)         x one period earlier for the same firm (lag(x, 2): two)
 //   coalesce(x, y) x, or y where x is missing

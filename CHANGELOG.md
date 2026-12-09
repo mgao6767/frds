@@ -2,6 +2,10 @@
 
 frds follows [semantic versioning](https://semver.org). The version is set in `package.json`, which the app reads, and repeated in `src-tauri/Cargo.toml`; a test checks that the two agree.
 
+## Unreleased
+
+- frds Pro no longer has Measures, the reference book of measures, its page on the toolbar and its tab beside a dataset. It is being reworked as a reference to how the literature defines each measure, and will come back in another form.
+
 ## 3.0.1
 
 - A file opened with frds (Open with in File Explorer, or from the Finder) that no project holds opens on its own: no project is made for its folder and nothing is indexed, and the project last open is still the one frds starts with. Query finds files in its folder by name; Data check and Measures work as in a project; a bar above it offers to open its folder as a project, or to go back to the projects. A file in a project opens that project, as before, and a path frds cannot read opens on its own to say so, never the last project.
