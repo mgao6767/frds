@@ -24,6 +24,7 @@ jobs:
     outputs:
       id: ${{ steps.draft.outputs.id }}
       tag: ${{ steps.draft.outputs.tag }}
+      skip: ${{ steps.draft.outputs.skip }}
     steps:
       - uses: actions/checkout@v7
 
@@ -38,12 +39,21 @@ jobs:
           else
             tag="v$(node -p "require('./package.json').version")"
           fi
+          # Publishing a draft makes its tag, and the tag runs this again: a release already
+          # published for the tag needs nothing more.
+          published=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq ".[] | select((.draft | not) and .tag_name == \"$tag\") | .id" | head -n 1)
+          if [ -n "$published" ]; then
+            echo "$tag is already published; nothing to build."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
             --jq ".[] | select(.draft and .tag_name == \"$tag\") | .id" | head -n 1)
           if [ -z "$id" ]; then
             notes="What changed: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/CHANGELOG.md
 
-          The installers are not signed. Windows SmartScreen and macOS Gatekeeper warn the first time frds is opened; see docs/development.md."
+          The macOS app is signed and notarised by Apple. The Windows installers are not signed yet, so Windows SmartScreen warns the first time frds is opened: choose More info, then Run anyway."
             id=$(gh api "repos/$GITHUB_REPOSITORY/releases" -X POST \
               -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" -f name="frds $tag" \
               -f body="$notes" -F draft=true --jq .id)
@@ -54,6 +64,7 @@ jobs:
   build:
     name: Build (${{ matrix.name }})
     needs: draft
+    if: needs.draft.outputs.skip != 'true'
     permissions:
       contents: write
     strategy:
