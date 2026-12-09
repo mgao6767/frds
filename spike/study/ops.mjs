@@ -25,6 +25,9 @@ import { existsSync } from "node:fs";
 import { extname, relative, resolve } from "node:path";
 import { hoist, parseExpr, pythonOf, special, sqlOf, sqlTruth, stataOf, stataTruth, typeOf } from "./expr.mjs";
 
+/** An order as given (a column, -column for descending, or a list of them): [{ col, desc }]. */
+export const orderOf = (o) => (o === undefined ? [] : (Array.isArray(o) ? o : [o]).map((x) => ({ col: String(x).replace(/^-/, ""), desc: String(x).startsWith("-") })));
+
 const COLUMN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const fmt = (n) => Number(n).toLocaleString("en-US");
 const q = (c) => `"${String(c).replace(/"/g, '""')}"`;
@@ -33,7 +36,8 @@ const isText = (t) => /VARCHAR/i.test(t ?? "");
 const isDate = (t) => /DATE|TIMESTAMP/i.test(t ?? "");
 const cols = (v) => Array.isArray(v) && v.length > 0 && v.every((c) => COLUMN.test(c));
 const pyList = (xs) => `[${xs.map((x) => JSON.stringify(x)).join(", ")}]`;
-const valid = (c, t) => (isText(t) ? `coalesce(${q(c)}, '') <> ''` : `${q(c)} is not null and not isnan(${q(c)})`);
+// A value: text other than "", a number other than NaN (DuckDB's isnan is for floating numbers only), any other value not missing.
+const valid = (c, t) => (isText(t) ? `coalesce(${q(c)}, '') <> ''` : /DOUBLE|FLOAT|REAL/i.test(t ?? "") ? `${q(c)} is not null and not isnan(${q(c)})` : `${q(c)} is not null`);
 /** 1st, 2nd, 3rd, 99th; a fraction as it is (0.5th). */
 export const ordinal = (n) => {
   const r = +n.toFixed(2);
@@ -83,7 +87,7 @@ const parses = (text, what) => {
 };
 
 /** A regression step's models, one or several, each { y, x, fe, cluster, title }. */
-export const modelsOf = (s) => (Array.isArray(s.models) ? s.models : [{ y: s.y, x: s.x, fe: s.fe, cluster: s.cluster, title: s.title }]).map((m) => ({ y: m.y, x: m.x ?? [], fe: m.fe ?? [], cluster: m.cluster ?? [], title: m.title }));
+export const modelsOf = (s) => (Array.isArray(s.models) ? s.models : [{ y: s.y, x: s.x, fe: s.fe, cluster: s.cluster, title: s.title, where: s.where }]).map((m) => ({ y: m.y, x: m.x ?? [], fe: m.fe ?? [], cluster: m.cluster ?? [], title: m.title, where: m.where }));
 /** A fixed effect's columns: `a#b` is a and b together. */
 export const feCols = (f) => f.split("#");
 
@@ -120,7 +124,7 @@ export const OPS = {
     shape(step) {
       const p = [];
       if (typeof step.file !== "string") p.push("`file` is the path of a file in the project");
-      else if (!/\.(dta|csv|parquet)$/i.test(step.file)) p.push("`file` is a .dta, .csv or .parquet file");
+      else if (!/\.(dta|csv|csv\.gz|parquet)$/i.test(step.file)) p.push("`file` is a .dta, .csv (or .csv.gz) or .parquet file");
       if (step.roles !== undefined && (typeof step.roles !== "object" || (step.roles.entity !== undefined && !COLUMN.test(step.roles.entity)) || (step.roles.time !== undefined && !COLUMN.test(step.roles.time)))) p.push("`roles` is { entity = column, time = column }");
       return p;
     },
@@ -141,13 +145,18 @@ export const OPS = {
       return { types, rows, roles };
     },
     stata(s, i) {
-      const e = extname(s.file).toLowerCase();
-      const read = e === ".dta" ? `use "${s.file}", clear` : e === ".parquet" ? `import parquet using "${s.file}", clear` : `import delimited using "${s.file}", clear varnames(1) case(preserve)`;
-      return [read, `assert _N == ${i.rows}`];
+      const e = extname(s.file.replace(/\.gz$/i, "")).toLowerCase();
+      if (/\.gz$/i.test(s.file)) return [`* Stata cannot read a compressed file: give ${s.file} uncompressed (or as .parquet), or compile for Python.`, `error 610`];
+      const read = e === ".dta" ? `use "${s.file}", clear` : e === ".parquet" ? `import parquet using "${s.file}", clear` : `import delimited using "${s.file}", clear varnames(1) case(preserve) bindquote(strict) stringcols(${[...i.types].map(([, t], k) => (isText(t) ? k + 1 : null)).filter(Boolean).join(" ") || "_none"})`;
+      const out = [read.replace(" stringcols(_none)", "")];
+      // A CSV's dates are text to Stata: as dates (days since 1960), as frds checked them.
+      if (e === ".csv") for (const [c, t] of i.types) if (isDate(t)) out.push(`generate double _d = date(substr(${c}, 1, 10), "YMD")`, `drop ${c}`, `rename _d ${c}`, `format ${c} %td`);
+      return [...out, `assert _N == ${i.rows}`];
     },
     python(s, i) {
-      const e = extname(s.file).toLowerCase();
-      const read = e === ".dta" ? `pd.read_stata("${s.file}", convert_categoricals=False)` : e === ".parquet" ? `pd.read_parquet("${s.file}")` : `pd.read_csv("${s.file}")`;
+      const e = extname(s.file.replace(/\.gz$/i, "")).toLowerCase();
+      const textCols = [...i.types].filter(([, t]) => isText(t)).map(([c]) => c);
+      const read = e === ".dta" ? `pd.read_stata("${s.file}", convert_categoricals=False)` : e === ".parquet" ? `pd.read_parquet("${s.file}")` : `pd.read_csv("${s.file}"${textCols.length ? `, dtype={${textCols.map((c) => `"${c}": str`).join(", ")}}` : ""})`;
       const text = [...i.types].filter(([, t]) => isText(t)).map(([c]) => c);
       const dates = [...i.types].filter(([, t]) => isDate(t)).map(([c]) => c);
       return [
@@ -270,8 +279,8 @@ export const OPS = {
   // --- derive ----------------------------------------------------------------------------
   derive: {
     since: 1,
-    doc: "Add or replace columns, in order (a later one may use an earlier one). Each is an expression: row-wise functions; group functions over the rows of each group of `by` (or of all rows): count(), count(x), sum, mean, median, min(x), max(x), sd, winsor(x, low, high); panel functions over the data's entity and time: lag(x, n), lead(x, n), the value n periods away (missing where that period has no row). Rows are unchanged. A column given the name of one that exists replaces it.",
-    params: { from: "step id", define: "{ name = expression, ... } in order", by: "[columns]: the groups of group functions, optional" },
+    doc: "Add or replace columns, in order (a later one may use an earlier one). Each is an expression: row-wise functions; group functions over the rows of each group of `by` (or of all rows): count(), count(x), sum, mean, median, min(x), max(x), sd, winsor(x, low, high); panel functions over the data's entity and time: lag(x, n), lead(x, n), the value n periods away (missing where that period has no row); rank(x), the average rank within the group; ordered functions over the rows of each group in the order `order` gives: previous(x), cumsum(x), cummax(x) (the order must tell every two rows of a group apart, and have no missing value, so every language orders them alike). Rows are unchanged. A column given the name of one that exists replaces it.",
+    params: { from: "step id", define: "{ name = expression, ... } in order", by: "[columns]: the groups of group and ordered functions, optional", order: "column, -column or a list of them: the order of ordered functions, optional" },
     example: { id: "vars", op: "derive", from: "screened", define: { lev: "(dltt + dlc) / at", roa: "ib / lag(at)", roa_w: "winsor(roa, 0.01, 0.99)" }, by: ["fyear"] },
     inputs: (s) => [s.from],
     shape(step) {
@@ -282,13 +291,16 @@ export const OPS = {
         p.push(...parses(f, name));
       }
       if (step.by !== undefined && !cols(step.by)) p.push("`by` is a list of column names");
+      if (step.order !== undefined && !(Array.isArray(step.order) ? step.order : [step.order]).every((o) => /^-?[A-Za-z_][A-Za-z0-9_]*$/.test(String(o)))) p.push("`order` is a column, -column for descending, or a list of them");
       return p;
     },
     async check(step, { db, info, r }) {
       const input = info.get(step.from);
       const by = step.by ?? [];
-      for (const c of by) if (!input.types.has(c)) r.problems.push(`no column ${c} in ${step.from}`);
+      const order = orderOf(step.order);
+      for (const c of [...by, ...order.map((o) => o.col)]) if (!input.types.has(c)) r.problems.push(`no column ${c} in ${step.from}`);
       if (r.problems.length) return null;
+      let ordered = false;
       const types = new Map(input.types);
       let n = 0;
       let stage = 0;
@@ -330,7 +342,26 @@ export const OPS = {
           if (c.kind === "group" && call.text && c.fn !== "count") r.problems.push(`${name}: ${c.fn}() takes numbers`);
           if (r.problems.length) return null;
           const v = stageView();
-          if (c.kind === "panel") {
+          if (c.kind === "ordered") {
+            if (!order.length) {
+              r.problems.push(`${name}: ${c.fn}() needs an order: give the step \`order\``);
+              return null;
+            }
+            groupsUsed = true;
+            if (!ordered) {
+              // Every language must put the rows of a group in the same order: no missing value in the order, and no two rows alike in it.
+              const miss = Number(await db.one(`select count(*) from ${view(step.from)} where ${order.map((o) => `${q(o.col)} is null`).join(" or ")}`));
+              if (miss) r.problems.push(`${fmt(miss)} rows have no ${order.map((o) => o.col).join(" or ")}: the order must have a value in every row`);
+              const ties = await repeats(db, view(step.from), [...by, ...order.map((o) => o.col)]);
+              if (ties) r.problems.push(`the order does not tell rows apart in ${fmt(ties)} ${[...by].join(" × ") || "data"}${by.length ? " groups" : ""}: two rows share ${order.map((o) => o.col).join(" and ")}. Add a column to the order`);
+              if (r.problems.length) return null;
+              ordered = true;
+            }
+            const w = `over (${by.length ? `partition by ${by.map(q).join(", ")} ` : ""}order by ${order.map((o) => `${q(o.col)} ${o.desc ? "desc" : "asc"}`).join(", ")} rows between unbounded preceding and current row)`;
+            const col = q(call.col);
+            const e = { previous: `lag(${col}) over (${by.length ? `partition by ${by.map(q).join(", ")} ` : ""}order by ${order.map((o) => `${q(o.col)} ${o.desc ? "desc" : "asc"}`).join(", ")})`, cumsum: `sum(coalesce(${col}, 0)) ${w}`, cummax: `max(${col}) ${w}` }[c.fn];
+            await db.exec(`create or replace table ${v} as select *, (${e})::DOUBLE as ${q(call.temp)} from ${prev}`);
+          } else if (c.kind === "panel") {
             const { entity, time } = input.roles ?? {};
             if (!entity || !time) {
               r.problems.push(`${name}: ${c.fn}() needs the data's entity and time: name them in the roles of the file it comes from`);
@@ -371,6 +402,8 @@ export const OPS = {
               min: `min(${col}) ${part}`,
               max: `max(${col}) ${part}`,
               sd: `stddev_samp(${col}) ${part}`,
+              // The average rank among the group's rows with a value, as Stata's egen rank() and pandas' rank().
+              rank: `case when ${col} is null then null else rank() over (${by.length ? `partition by ${by.map(q).join(", ")} ` : ""}order by ${col}) + (count(*) over (partition by ${[...by.map(q), col].join(", ")}) - 1) / 2.0 end`,
             }[c.fn];
             await db.exec(`create or replace table ${v} as select *, (${agg})::DOUBLE as ${q(call.temp)} from ${prev}`);
           }
@@ -394,12 +427,17 @@ export const OPS = {
         const missing = Number(await db.one(`select count(*) from ${view(step.id)} where not (${valid(m.name, outTypes.get(m.name))})`));
         r.facts.push(`${m.name}${m.replace ? " (replaced)" : ""}: ${missing ? `missing in ${fmt(missing)} of ${fmt(rows)} rows` : "never missing"}`);
       }
-      return { types: outTypes, rows, roles: input.roles ?? {}, made, temps, panel };
+      return { types: outTypes, rows, roles: input.roles ?? {}, made, temps, panel, order: ordered ? order : null };
     },
     stata(s, i, use) {
       const out = [...use(s.from)];
       const by = s.by ?? [];
       const pre = by.length ? `bysort ${by.join(" ")}: ` : "";
+      // The order of ordered functions: a descending column through a negated copy, as bysort sorts up.
+      const okeys = (i.order ?? []).map((o, k) => (o.desc ? `_o${k}` : o.col));
+      if (i.order) i.order.forEach((o, k) => o.desc && out.push(`generate double _o${k} = -${o.col}`));
+      const opre = `${by.length ? `bysort ${by.join(" ")} (${okeys.join(" ")})` : `sort ${okeys.join(" ")}\n`}`;
+      const oby = (line) => (by.length ? `${opre}: ${line}` : `${line}`);
       if (i.panel) out.push(`isid ${i.panel.entity} ${i.panel.time}`);
       const EGEN = { count: "count", sum: "total", mean: "mean", median: "median", min: "min", max: "max", sd: "sd" };
       for (const m of i.made) {
@@ -435,18 +473,28 @@ export const OPS = {
               `drop _w_n _w_lo _w_hi`,
               `assert \`low' == ${c.low} & \`high' == ${c.high}`,
             );
-          } else if (c.fn === "count" && !c.col) out.push(`${pre}generate double ${c.temp} = _N`);
+          } else if (c.kind === "ordered") {
+            if (!by.length) out.push(`sort ${okeys.join(" ")}`);
+            if (c.fn === "previous") out.push(oby(`generate double ${c.temp} = ${c.col}[_n - 1]`));
+            else if (c.fn === "cumsum") out.push(oby(`generate double ${c.temp} = sum(${c.col})`));
+            else out.push(oby(`generate double ${c.temp} = ${c.col}`), `${by.length ? `by ${by.join(" ")}: ` : ""}replace ${c.temp} = max(${c.temp}[_n - 1], ${c.col}) if _n > 1`);
+          } else if (c.fn === "rank") out.push(`${pre}egen double ${c.temp} = rank(${c.col})`);
+          else if (c.fn === "count" && !c.col) out.push(`${pre}generate double ${c.temp} = _N`);
           else if (c.fn === "count" && c.text) out.push(`${pre}egen double ${c.temp} = total(${c.col} != "")`);
           else out.push(`${pre}egen double ${c.temp} = ${EGEN[c.fn]}(${c.col})`);
         }
         out.push(`${m.replace ? "replace" : `generate${m.type === "text" ? "" : " double"}`} ${m.name} = ${stataOf(m.tree, m.before)}`);
       }
-      if (i.temps.length) out.push(`drop ${i.temps.join(" ")}`);
+      const drops = [...i.temps, ...(i.order ?? []).flatMap((o, k) => (o.desc ? [`_o${k}`] : []))];
+      if (drops.length) out.push(`drop ${drops.join(" ")}`);
       return out;
     },
     python(s, i) {
       const out = [`df = d["${s.from}"].copy()`];
       const by = s.by ?? [];
+      // Ordered functions: the rows sorted (by groups, then the order), each function worked out on them, set back by row.
+      const sorted = i.order ? `df.sort_values(${pyList([...by, ...i.order.map((o) => o.col)])}, ascending=[${[...by.map(() => "True"), ...i.order.map((o) => (o.desc ? "False" : "True"))].join(", ")}], kind="stable")` : null;
+      const okeys = (frame) => (by.length ? `[${frame}[k] for k in ${pyList(by)}]` : `np.zeros(len(${frame}))`);
       const grouped = (col) => `df.groupby(${pyList(by)}, dropna=False)["${col}"]`;
       if (i.panel) out.push(`assert not df.duplicated(${pyList([i.panel.entity, i.panel.time])}).any()`);
       const PD = { count: "count", sum: "sum", mean: "mean", median: "median", min: "min", max: "max", sd: "std" };
@@ -468,7 +516,13 @@ export const OPS = {
                 `assert sum(p[1] for p in parts) == ${c.low} and sum(p[2] for p in parts) == ${c.high}`,
               );
             else out.push(`df["${c.temp}"], low, high = winsorise(df["${c.col}"], ${c.bp[0]}, ${c.bp[1]})`, `assert low == ${c.low} and high == ${c.high}`);
-          } else if (c.fn === "count" && !c.col) out.push(by.length ? `df["${c.temp}"] = ${grouped(by[0])}.transform("size").astype(float)` : `df["${c.temp}"] = float(len(df))`);
+          } else if (c.kind === "ordered") {
+            out.push(`o = ${sorted}`);
+            if (c.fn === "previous") out.push(`df["${c.temp}"] = o["${c.col}"].groupby(${okeys("o")}, dropna=False).shift(1).astype(float)`);
+            else if (c.fn === "cumsum") out.push(`df["${c.temp}"] = o["${c.col}"].fillna(0).groupby(${okeys("o")}, dropna=False).cumsum().astype(float)`);
+            else out.push(`df["${c.temp}"] = o["${c.col}"].groupby(${okeys("o")}, dropna=False).cummax().groupby(${okeys("o")}, dropna=False).ffill().astype(float)`);
+          } else if (c.fn === "rank") out.push(by.length ? `df["${c.temp}"] = ${grouped(c.col)}.rank(method="average")` : `df["${c.temp}"] = df["${c.col}"].rank(method="average")`);
+          else if (c.fn === "count" && !c.col) out.push(by.length ? `df["${c.temp}"] = ${grouped(by[0])}.transform("size").astype(float)` : `df["${c.temp}"] = float(len(df))`);
           else if (c.fn === "count" && c.text) out.push(by.length ? `df["${c.temp}"] = (df["${c.col}"] != "").groupby([df[k] for k in ${pyList(by)}], dropna=False).transform("sum").astype(float)` : `df["${c.temp}"] = float((df["${c.col}"] != "").sum())`);
           else out.push(by.length ? `df["${c.temp}"] = ${grouped(c.col)}.transform("${PD[c.fn]}").astype(float)` : `df["${c.temp}"] = float(df["${c.col}"].${PD[c.fn]}())`);
         }
@@ -625,15 +679,18 @@ export const OPS = {
   // --- join --------------------------------------------------------------------------------
   join: {
     since: 1,
-    doc: "Combine two datasets side by side on key columns. `relation` is what the data must be: 1:1, m:1 (keys unique on the right) or 1:m (unique on the left). `keep`: left (every left row), matched (rows found on both sides), all (every row of both), unmatched (the left rows with no match, with the left's columns only). Columns other than the keys must not be on both sides. A missing key matches a missing key, as in Stata and pandas; the check says how many there are.",
-    params: { left: "step id", right: "step id", on: "[key columns]", relation: "1:1 | m:1 | 1:m", keep: "left | matched | all | unmatched" },
+    doc: "Combine two datasets side by side on key columns. `relation` is what the data must be: 1:1, m:1 (keys unique on the right), 1:m (unique on the left), or m:m (every pair of rows with the same keys, as Stata's joinby; with keep = matched only). `keep`: left (every left row), matched (rows found on both sides), all (every row of both), unmatched (the left rows with no match, with the left's columns only). `where` keeps only the pairs where a condition on both sides' columns holds (with keep = matched), e.g. a date inside a period: w_start >= run_start and w_end <= run_end. Columns other than the keys must not be on both sides. A missing key matches a missing key, as in Stata and pandas; the check says how many there are.",
+    params: { left: "step id", right: "step id", on: "[key columns]", relation: "1:1 | m:1 | 1:m | m:m", keep: "left | matched | all | unmatched", where: "a condition on the pairs, with keep = matched, optional" },
     example: { id: "panel", op: "join", left: "firms", right: "company", on: ["gvkey"], relation: "m:1", keep: "matched" },
     inputs: (s) => [s.left, s.right],
     shape(step) {
       const p = [];
       if (!cols(step.on)) p.push("`on` is a list of column names");
-      if (!["1:1", "m:1", "1:m"].includes(step.relation)) p.push("`relation` is 1:1, m:1 or 1:m");
+      if (!["1:1", "m:1", "1:m", "m:m"].includes(step.relation)) p.push("`relation` is 1:1, m:1, 1:m or m:m");
       if (!["left", "matched", "all", "unmatched"].includes(step.keep)) p.push("`keep` is left, matched, all or unmatched");
+      if (step.relation === "m:m" && step.keep !== "matched") p.push("a m:m join pairs every row with every row of the same keys: keep = matched");
+      if (step.where !== undefined && step.keep !== "matched") p.push("`where` keeps pairs that hold a condition: keep = matched");
+      if (step.where !== undefined) p.push(...parses(step.where, "where"));
       return p;
     },
     async check(step, { db, info, r }) {
@@ -649,30 +706,41 @@ export const OPS = {
       const [lRep, rRep] = [await repeats(db, view(step.left), step.on), await repeats(db, view(step.right), step.on)];
       const holds = lRep && rRep ? "m:m" : lRep ? "m:1" : rRep ? "1:m" : "1:1";
       const k = step.on.join(" × ");
+      if (step.relation === "m:m") r.facts.push(`${fmt(lRep)} keys repeat in ${step.left} and ${fmt(rRep)} in ${step.right}: every pair of their rows is formed`);
       if ((step.relation === "1:1" || step.relation === "1:m") && lRep) r.problems.push(`relation = "${step.relation}" needs ${step.left} to have one row per ${k}, but ${fmt(lRep)} keys repeat there. The data are ${holds}`);
       if ((step.relation === "1:1" || step.relation === "m:1") && rRep) r.problems.push(`relation = "${step.relation}" needs ${step.right} to have one row per ${k}, but ${fmt(rRep)} keys repeat there. The data are ${holds}`);
-      const missingKeys = Number(await db.one(`select count(*) from ${view(step.left)} where ${step.on.map((c) => (isText(L.types.get(c)) ? `coalesce(${q(c)}, '') = ''` : `${q(c)} is null`)).join(" or ")}`));
+      const noKey = (id, T) => db.one(`select count(*) from ${view(id)} where ${step.on.map((c) => (isText(T.get(c)) ? `coalesce(${q(c)}, '') = ''` : `${q(c)} is null`)).join(" or ")}`);
+      // Missing keys match only where both sides have them.
+      const missingKeys = Number(await noKey(step.left, L.types)) && Number(await noKey(step.right, R.types)) ? Number(await noKey(step.left, L.types)) : 0;
       if (missingKeys) r.warnings.push(`${fmt(missingKeys)} rows of ${step.left} have a missing key; they match rows of ${step.right} with a missing key, as Stata and pandas match them`);
       if (r.problems.length) return null;
       const on = step.on.map((c) => `l.${q(c)} is not distinct from r.${q(c)}`).join(" and ");
       const rightCols = [...R.types.keys()].filter((c) => !step.on.includes(c));
+      if (step.where !== undefined) {
+        const both = new Map([...L.types, ...R.types]);
+        r.problems.push(...exprProblems(step.where, both, "where"));
+        if (r.problems.length) return null;
+      }
       if (step.keep === "unmatched") await db.exec(`create or replace view ${view(step.id)} as select l.* from ${view(step.left)} l where not exists (select 1 from ${view(step.right)} r where ${on})`);
       else {
         const keyCols = step.on.map((c) => (step.keep === "all" ? `coalesce(l.${q(c)}, r.${q(c)}) as ${q(c)}` : `l.${q(c)}`));
         const leftCols = [...L.types.keys()].filter((c) => !step.on.includes(c)).map((c) => `l.${q(c)}`);
         const how = { left: "left join", matched: "join", all: "full join" }[step.keep];
-        await db.exec(`create or replace view ${view(step.id)} as select ${[...keyCols, ...leftCols, ...rightCols.map((c) => `r.${q(c)}`)].join(", ")} from ${view(step.left)} l ${how} ${view(step.right)} r on ${on}`);
+        const joined = `select ${[...keyCols, ...leftCols, ...rightCols.map((c) => `r.${q(c)}`)].join(", ")} from ${view(step.left)} l ${how} ${view(step.right)} r on ${on}`;
+        await db.exec(`create or replace view ${view(step.id)} as ${step.where !== undefined ? `select * from (${joined}) where ${sqlTruth(parseExpr(String(step.where)), new Map([...L.types, ...R.types]))}` : joined}`);
       }
       const pairs = Number(await db.one(`select count(*) from ${view(step.left)} l join ${view(step.right)} r on ${on}`));
       const { types, rows } = await described(db, step.id);
       r.facts.push(`${fmt(L.rows)} rows of ${step.left}; ${fmt(pairs)} rows found on both sides; ${fmt(rows)} rows after`);
       if (!pairs && step.keep !== "unmatched") r.problems.push(`no row of ${step.left} matched ${step.right} on ${k}`);
       const text = [...types].filter(([, t]) => isText(t)).map(([c]) => c);
-      return { types, rows, roles: L.roles ?? {}, pairs, text, rightCols };
+      return { types, rows, roles: L.roles ?? {}, pairs, text, rightCols, bothTypes: new Map([...L.types, ...R.types]) };
     },
     stata(s, i, use) {
+      if (s.relation === "m:m") return [...use(s.left), `joinby ${s.on.join(" ")} using \`${s.right}'`, `assert _N == ${i.pairs}`, ...(s.where !== undefined ? [`keep if ${stataTruth(parseExpr(String(s.where)), i.bothTypes)}`] : []), `assert _N == ${i.rows}`];
       if (s.keep === "unmatched") return [...use(s.left), `merge ${s.relation} ${s.on.join(" ")} using \`${s.right}', keep(master)`, `assert _N == ${i.rows}`, `drop _merge${i.rightCols.length ? ` ${i.rightCols.join(" ")}` : ""}`];
       const keepOpt = { left: "master match", matched: "match", all: "master using match" }[s.keep];
+      if (s.where !== undefined) return [...use(s.left), `merge ${s.relation} ${s.on.join(" ")} using \`${s.right}', keep(${keepOpt})`, `assert _N == ${i.pairs}`, `drop _merge`, `keep if ${stataTruth(parseExpr(String(s.where)), i.bothTypes)}`, `assert _N == ${i.rows}`];
       return [...use(s.left), `merge ${s.relation} ${s.on.join(" ")} using \`${s.right}', keep(${keepOpt})`, `assert _N == ${i.rows}`, `quietly count if _merge == 3`, `assert r(N) == ${i.pairs}`, `drop _merge`];
     },
     python(s, i) {
@@ -683,6 +751,13 @@ export const OPS = {
           `assert len(df) == ${i.rows}`,
         ];
       const how = { left: "left", matched: "inner", all: "outer" }[s.keep];
+      if (s.relation === "m:m" || s.where !== undefined)
+        return [
+          `df = d["${s.left}"].merge(d["${s.right}"], on=${pyList(s.on)}, how="inner"${s.relation === "m:m" ? "" : `, validate="${s.relation}"`})`,
+          `assert len(df) == ${i.pairs}`,
+          ...(s.where !== undefined ? [`df = df[${pythonOf(parseExpr(String(s.where)), i.bothTypes).truth}].copy()`] : []),
+          `assert len(df) == ${i.rows}`,
+        ];
       return [
         `df = d["${s.left}"].merge(d["${s.right}"], on=${pyList(s.on)}, how="${how}", validate="${s.relation}", indicator=True)`,
         `assert len(df) == ${i.rows}`,
@@ -833,7 +908,7 @@ export const OPS = {
   estimate: {
     since: 1,
     doc: "Regression models, each a column of one table: linear regressions (method = ols, the default) with fixed effects absorbed and standard errors clustered (reghdfe in Stata, pyfixest in Python). Give one model (y, x, fe, cluster) or several (`models`, a list of { y, x, fe, cluster, title }). A fixed effect may be an interaction, `sic2#fyear` for industry-by-year. With `same_sample` (the default for several models) every model uses the rows that have every variable of every model. Rows with a missing value are left out, and so are singletons, as reghdfe and pyfixest do. `labels` names variables and fixed effects in the table.",
-    params: { from: "step id", method: "ols (the default)", y: "column (one model)", x: "[columns] (one model)", fe: "[columns or a#b], optional", cluster: "[columns], optional", models: "[{ y, x, fe, cluster, title }] (several models)", same_sample: "true or false", ...TABLE_PARAMS },
+    params: { from: "step id", method: "ols (the default)", y: "column (one model)", x: "[columns] (one model)", fe: "[columns or a#b], optional", cluster: "[columns], optional", where: "the model's rows: a condition, optional (one model)", models: "[{ y, x, fe, cluster, title, where }] (several models)", same_sample: "true or false", ...TABLE_PARAMS },
     example: { id: "main", op: "estimate", from: "panel", models: [{ y: "roa", x: ["lev", "size"], fe: ["fyear"], cluster: ["gvkey"] }, { y: "roa", x: ["lev", "size"], fe: ["gvkey", "fyear"], cluster: ["gvkey"] }], labels: { lev: "Book leverage", gvkey: "Firm", fyear: "Year" }, table: "out/table2.tex" },
     table: true,
     inputs: (s) => [s.from],
@@ -849,7 +924,9 @@ export const OPS = {
           if (!Array.isArray(m.x) || !m.x.length || !m.x.every((c) => COLUMN.test(c))) p.push(`${at}\`x\` is a list of column names`);
           if (!Array.isArray(m.fe) || !m.fe.every((f) => feCols(f).every((c) => COLUMN.test(c)))) p.push(`${at}\`fe\` is a list of columns, or of a#b for an interaction`);
           if (!Array.isArray(m.cluster) || !m.cluster.every((c) => COLUMN.test(c))) p.push(`${at}\`cluster\` is a list of column names`);
+          if (m.where !== undefined) p.push(...parses(m.where, `${at}where`));
         });
+      if (step.same_sample === true && modelsOf(step).some((m) => m.where !== undefined)) p.push("same_sample uses the same rows for every model, and a model's where chooses its own: give one or the other");
       if (step.same_sample !== undefined && typeof step.same_sample !== "boolean") p.push("`same_sample` is true or false");
       tableShape(step, p);
       return p;
@@ -862,11 +939,13 @@ export const OPS = {
         const at = models.length > 1 ? `model ${k + 1}: ` : "";
         for (const c of new Set(vars(m))) if (!input.types.has(c)) r.problems.push(`${at}no column ${c} in ${step.from}${m.x.includes(c) || c === m.y ? " (derive it first, or check its name)" : ""}`);
         for (const c of [m.y, ...m.x]) if (input.types.has(c) && isText(input.types.get(c))) r.problems.push(`${at}${c} is text, not a number`);
+        if (m.where !== undefined) r.problems.push(...exprProblems(m.where, input.types, `${at}where`));
       }
       if (r.problems.length) return null;
-      const same = step.same_sample ?? models.length > 1;
+      const same = step.same_sample ?? (models.length > 1 && !models.some((m) => m.where !== undefined));
       const allVars = [...new Set(models.flatMap(vars))];
-      const has = (c) => (isText(input.types.get(c)) ? `${q(c)} is not null` : `${q(c)} is not null and not isnan(${q(c)})`);
+      // A row with a missing value of any of a model's variables is left out; a blank text (a fixed effect, a cluster) is missing, as Stata's egen group has it.
+      const has = (c) => valid(c, input.types.get(c));
       if (same) {
         const n = Number(await db.one(`select count(*) from ${view(step.from)} where ${allVars.map(has).join(" and ")}`));
         r.facts.push(`the same rows for every model: ${fmt(n)} with every variable of every model`);
@@ -877,7 +956,7 @@ export const OPS = {
         const used = same ? allVars : [...new Set(vars(m))];
         const t = `r_${step.id}_${k}`;
         const feExpr = m.fe.map((f, j) => `${feCols(f).length > 1 ? `concat_ws('#', ${feCols(f).map((c) => `${q(c)}::varchar`).join(", ")})` : q(f)} as _fe${j}`);
-        await db.exec(`create or replace table ${t} as select ${[...new Set([m.y, ...m.x, ...m.cluster])].map(q).join(", ")}${feExpr.length ? `, ${feExpr.join(", ")}` : ""} from ${view(step.from)} where ${used.map(has).join(" and ")}`);
+        await db.exec(`create or replace table ${t} as select ${[...new Set([m.y, ...m.x, ...m.cluster])].map(q).join(", ")}${feExpr.length ? `, ${feExpr.join(", ")}` : ""} from ${view(step.from)} where ${used.map(has).join(" and ")}${m.where !== undefined ? ` and ${sqlTruth(parseExpr(String(m.where)), input.types)}` : ""}`);
         const sample = Number(await db.one(`select count(*) from ${t}`));
         let singletons = 0;
         for (let round = 0; round < 100 && m.fe.length; round++) {
@@ -925,7 +1004,8 @@ export const OPS = {
         names.push(name);
         const absorb = m.fe.length ? `absorb(${m.fe.map((f) => feCols(f).map(num).join("#")).join(" ")})` : "noabsorb";
         const vce = m.cluster.length ? ` vce(cluster ${m.cluster.map(num).join(" ")})` : "";
-        out.push(`reghdfe ${m.y} ${m.x.join(" ")}${i.same ? " if _sample" : ""}, ${absorb}${vce}`, `assert e(N) == ${i.models[k].n}`, ...m.x.map((v) => `assert _se[${v}] > 0 & _se[${v}] < .`));
+        const cond = [...(i.same ? ["_sample"] : []), ...(m.where !== undefined ? [stataTruth(parseExpr(String(m.where)), t)] : [])];
+        out.push(`reghdfe ${m.y} ${m.x.join(" ")}${cond.length ? ` if ${cond.join(" & ")}` : ""}, ${absorb}${vce}`, `assert e(N) == ${i.models[k].n}`, ...m.x.map((v) => `assert _se[${v}] > 0 & _se[${v}] < .`));
         if (i.models[k].clusters !== null && m.cluster.length === 1) out.push(`assert e(N_clust) == ${i.models[k].clusters}`);
         allFe.forEach((f, j) => out.push(`estadd local fe${j} "${m.fe.includes(f) ? "Yes" : "No"}"`));
         out.push(`eststo ${name}`);
@@ -955,8 +1035,12 @@ export const OPS = {
         names.push(name);
         const fe = m.fe.length ? ` | ${m.fe.map((f) => feCols(f).join("^")).join(" + ")}` : "";
         const vcov = m.cluster.length ? `{"CRV1": "${m.cluster.join("+")}"}` : `"iid"`;
+        // Rows with a blank text fixed effect or cluster are left out, as Stata's egen group leaves them; pyfixest would keep "" as a group.
+        const blank = [...new Set([...m.fe.flatMap(feCols), ...m.cluster])].filter((c) => isText(i.types.get(c))).map((c) => `(${data}["${c}"] != "")`);
+        const conds = [...(m.where !== undefined ? [pythonOf(parseExpr(String(m.where)), i.types, data).truth] : []), ...blank];
+        const rows = conds.length ? `${data}[${conds.join(" & ")}]` : data;
         out.push(
-          `${name} = pf.feols("${m.y} ~ ${m.x.join(" + ")}${fe}", data=${data}, vcov=${vcov})`,
+          `${name} = pf.feols("${m.y} ~ ${m.x.join(" + ")}${fe}", data=${rows}, vcov=${vcov})`,
           `assert ${name}._N == ${i.models[k].n}`,
           `# pyfixest leaves out a regressor the fixed effects absorb: each must have been estimated.`,
           `assert set([${m.x.map((v) => `"${v}"`).join(", ")}]) <= set(${name}.coef().index)`,

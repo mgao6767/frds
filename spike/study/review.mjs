@@ -22,7 +22,7 @@ const q = (c) => `"${String(c).replace(/"/g, '""')}"`;
 const view = (id) => `s_${id}`;
 const fmt = (n) => Number(n).toLocaleString("en-US");
 const isText = (t) => /CHAR|TEXT|STRING/i.test(String(t ?? ""));
-const nonMissing = (c, t) => (isText(t) ? `coalesce(${q(c)}, '') <> ''` : `${q(c)} is not null and not isnan(${q(c)})`);
+const nonMissing = (c, t) => (isText(t) ? `coalesce(${q(c)}, '') <> ''` : /DOUBLE|FLOAT|REAL/i.test(String(t ?? "")) ? `${q(c)} is not null and not isnan(${q(c)})` : `${q(c)} is not null`);
 
 // Statistics that pick or blend one value from several: over values that never differ, they change nothing.
 const REDUCING = new Set(["mean", "median", "min", "max", "mode"]);
@@ -76,7 +76,7 @@ export async function reviewStep(step, found, info, db) {
     case "aggregate": {
       if (!input) break;
       const by = step.by ?? [];
-      if (by.length && found.rows === input.rows) warnings.push(`every ${by.join(" × ")} is one row of ${step.from} already: the aggregation combines nothing`);
+      if (by.length && found.rows === input.rows) noop.push(`every ${by.join(" × ")} is one row of ${step.from} already: the aggregation combines nothing`);
       if (!by.length) break;
       const g = by.map(q).join(", ");
       for (const s of found.stats ?? []) {

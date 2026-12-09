@@ -163,3 +163,25 @@ What made the difference:
 
 Four plans, each compiled and run in both languages, in 52 seconds, with every comparison above.
 
+## A second real project: data-intensive, not WRDS
+
+A project built from public filings and text documents rather than WRDS: 1.5 million filed records, 1.2 million matched mentions and 15.5 million measurement rows, in compressed CSV. Its analysis dataset and headline table were rebuilt by a 44-step plan, written as a TOML file, from the project's intermediate files (read in place, nothing written there). Two of its steps were left out of the plan and said so: a fuzzy spatial de-duplication of repeated filings (its output, a map of dropped to kept records, is read as an input), and the resolution of ambiguous matches that name several records at once ("a;b").
+
+Results: the same 938,968 records as the project's own dataset; every derived variable identical in every record (its category, size, period, measure, result, and the result's percentile rank within its group), and the outcome identical in all but 154 records, each of them one the left-out ambiguous-match step credits; the published table's coefficients and standard errors equal to three decimals in every cell but one (0.001, a coefficient where those records matter). Checking and compiling took 39 seconds, the compiled Python 40.
+
+What the plan needed that version 1 did not have, added without changing what any existing plan means:
+- Ordered functions in derive, over the rows of each group in an `order` that must tell rows apart and have no missing value: previous(x), cumsum(x), cummax(x). Merging overlapping periods into continuous ones is three of them.
+- rank(x), the average rank within the group, as Stata's egen rank and pandas.
+- days(d), ymd(y, m, d), number(x), inlist(x, ...), upper(x).
+- A join of every pair of rows with the same keys (m:m, as Stata's joinby) and a condition on the pairs (`where`), for a date inside a period.
+- A model's own rows (`where`, as Stata's if), so columns of one table can use different samples.
+
+What the project's data showed about frds:
+- DuckDB's CSV reader guessed from a sample that a file had no quoting, and failed far into it; files are now read as pandas and Stata read them (double quotes, types from every row). Stata cannot read compressed files, and is told so; Python reads text columns as text.
+- min() and max() of a date failed (a test for NaN that exists only for numbers).
+- A missing-key warning fired where the other side had no missing keys to match.
+- A blank text fixed effect was a group to pyfixest and missing to Stata, so the languages used different rows; a blank text in a model is now missing in every language.
+- The review found two of the original's operations change nothing: a group's maximum where every group was one row, and a minimum and maximum of a window every row of the group already shares.
+
+Not built: splitting one row into several by a delimited text (as tidyr's separate_rows, or Stata's split and reshape), which the left-out ambiguous-match step needs; and the counts publication tables put under a regression (fixed-effect groups, clusters, the outcome's mean).
+

@@ -53,8 +53,9 @@ def load(name, path):
         con.execute(f'create or replace view "{name}" as select * from "{name}_df"')
     elif ext == ".parquet":
         con.execute(f"""create or replace view "{name}" as select * from read_parquet('{path.replace("'", "''")}')""")
-    elif ext == ".csv":
-        con.execute(f"""create or replace view "{name}" as select * from read_csv('{path.replace("'", "''")}')""")
+    elif ext == ".csv" or path.lower().endswith(".csv.gz"):
+        # As pandas and Stata read a CSV: "..." quotes a field, "" is a quote inside one; types from every row, not a sample.
+        con.execute(f"""create or replace view "{name}" as select * from read_csv('{path.replace("'", "''")}', quote='"', escape='"', sample_size=-1)""")
     else:
         raise ValueError(f"frds cannot read {ext} files in this spike")
     views.add(name)

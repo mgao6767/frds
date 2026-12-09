@@ -29,8 +29,16 @@
 //   - panel functions, over the data's entity and time (its roles): lag(x, n)
 //     and lead(x, n), the value n periods away, by period and not by row,
 //     missing where that period has no row.
-// Group and panel functions are computed into a temporary column first
-// (`hoist`), so they may sit inside a larger expression: x - mean(x).
+//   - ordered functions, over the rows of each group in derive's `order`:
+//     previous(x) (the row before's value), cumsum(x) (missing counting as
+//     0), cummax(x) (the largest so far);
+//   - and: rank(x), a group function (average ranks among the rows with a
+//     value, 1 the smallest), days(d) (days since 1 January 1960, as Stata
+//     counts them), ymd(y, m, d) (the same for a given day), number(x) (text
+//     as a number, missing where it is not one), inlist(x, a, b, ...) (x is
+//     one of them), upper(x).
+// Group, panel and ordered functions are computed into a temporary column
+// first (`hoist`), so they may sit inside a larger expression: x - mean(x).
 // min and max are row-wise with two arguments, group functions with one.
 //
 // Each function says the version of the plan language it arrived in.
@@ -39,16 +47,19 @@ const FUNCS = {
   log: [1], abs: [1], floor: [1], min: [1, 2], max: [1, 2], if: [3], coalesce: [2],
   year: [1], month: [1], ym: [2], inrange: [3], contains: [2, 99], lower: [1], trim: [1], missing: [1],
   count: [0, 1], sum: [1], mean: [1], median: [1], sd: [1], winsor: [3], lag: [1, 2], lead: [1, 2],
+  rank: [1], previous: [1], cumsum: [1], cummax: [1], days: [1], ymd: [3], number: [1], inlist: [2, 99], upper: [1],
 };
 /** The version of the plan language each function arrived in. */
-export const SINCE = Object.fromEntries(Object.keys(FUNCS).map((f) => [f, ["count", "sum", "mean", "median", "sd", "winsor", "lag", "lead"].includes(f) ? 1 : 0]));
+export const SINCE = Object.fromEntries(Object.keys(FUNCS).map((f) => [f, ["count", "sum", "mean", "median", "sd", "winsor", "lag", "lead", "rank", "previous", "cumsum", "cummax", "days", "ymd", "number", "inlist", "upper"].includes(f) ? 1 : 0]));
 
-const GROUP = new Set(["count", "sum", "mean", "median", "sd", "winsor", "min", "max"]);
+const GROUP = new Set(["count", "sum", "mean", "median", "sd", "winsor", "min", "max", "rank"]);
 const PANEL = new Set(["lag", "lead"]);
-/** "group", "panel" or null: whether a call is computed over rows other than its own. */
+export const ORDERED = new Set(["previous", "cumsum", "cummax"]);
+/** "group", "panel", "ordered" or null: whether a call is computed over rows other than its own. */
 export function special(x) {
   if (x?.k !== "call") return null;
   if (PANEL.has(x.fn)) return "panel";
+  if (ORDERED.has(x.fn)) return "ordered";
   if (GROUP.has(x.fn) && !((x.fn === "min" || x.fn === "max") && x.args.length === 2)) return "group";
   return null;
 }
@@ -165,6 +176,8 @@ export function parseExpr(text) {
         if ((name === "lag" || name === "lead") && args[1] && !(args[1].k === "num" && /^[1-9]\d*$/.test(args[1].v))) throw new Error(`${name}(x, n) takes n as a whole number of periods, 1 or more`);
         if (name === "winsor" && !args.slice(1).every((a) => a.k === "num" && Number(a.v) > 0 && Number(a.v) < 1 && Math.abs(Number(a.v) * 10000 - Math.round(Number(a.v) * 10000)) < 1e-9)) throw new Error("winsor(x, low, high) takes low and high as fractions between 0 and 1, to a hundredth of a percent (0.01 for the 1st percentile)");
         if (name === "winsor" && Number(args[1].v) >= Number(args[2].v)) throw new Error("winsor(x, low, high): low comes first");
+        if (name === "ymd" && !args.every((a) => a.k === "num")) throw new Error("ymd takes a year, a month and a day, as numbers");
+        if (name === "inlist" && !args.slice(1).every((a) => a.k === "str" || a.k === "num")) throw new Error("inlist(x, a, b, ...) takes the values to look for as numbers or texts in quotes");
         return { k: "call", fn: name, args };
       }
       return { k: "col", name: k.v };
@@ -185,9 +198,11 @@ export function exprColumns(n, into = new Set()) {
 
 const kindOf = (t) => (/VARCHAR|STRING/i.test(t ?? "") ? "text" : /DATE|TIMESTAMP/i.test(t ?? "") ? "date" : "number");
 const LOGICAL = new Set(["cmp", "and", "or", "not"]);
-const isLogical = (n) => LOGICAL.has(n.k) || (n.k === "call" && ["inrange", "contains", "missing"].includes(n.fn));
+const isLogical = (n) => LOGICAL.has(n.k) || (n.k === "call" && ["inrange", "contains", "missing", "inlist"].includes(n.fn));
 /** A month as Stata numbers it: months since January 1960. */
 const ymValue = (n) => (Number(n.args[0].v) - 1960) * 12 + Number(n.args[1].v) - 1;
+/** A day as Stata numbers it: days since 1 January 1960. */
+const ymdValue = (n) => (Date.UTC(Number(n.args[0].v), Number(n.args[1].v) - 1, Number(n.args[2].v)) - Date.UTC(1960, 0, 1)) / 86400000;
 
 /** The type of an expression ("number", "text" or "date") and what is wrong with it, given the input's columns and their DuckDB types. */
 export function typeOf(n, types) {
@@ -233,9 +248,21 @@ export function typeOf(n, types) {
             if (kinds[0] !== "date") problems.push(`${x.fn}() takes a date`);
             return "number";
           case "lower":
+          case "upper":
           case "trim":
             if (kinds[0] !== "text") problems.push(`${x.fn}() takes text`);
             return "text";
+          case "days":
+            if (kinds[0] !== "date") problems.push("days() takes a date");
+            return "number";
+          case "number":
+            if (kinds[0] !== "text") problems.push("number() takes text");
+            return "number";
+          case "inlist":
+            if (x.args.slice(1).some((a) => (a.k === "str") !== (kinds[0] === "text"))) problems.push(`inlist() looks for ${kinds[0] === "text" ? "texts" : "numbers"} in ${kinds[0] === "text" ? "a text" : "a number"}`);
+            return "number";
+          case "ymd":
+            return "number";
           case "contains":
             if (kinds[0] !== "text") problems.push("contains() looks in text");
             return "number";
@@ -327,10 +354,20 @@ export function sqlOf(n, types, alias = "") {
             return `(CASE WHEN ${a.slice(1).map((w) => `contains(lower(${s(a[0])}), ${ql(w.v.toLowerCase())})`).join(" OR ")} THEN 1 ELSE 0 END)::DOUBLE`;
           case "lower":
             return `lower(${s(a[0])})`;
+          case "upper":
+            return `upper(${s(a[0])})`;
           case "trim":
             return `trim(${s(a[0])})`;
           case "missing":
             return kind(a[0]) === "text" ? `(CASE WHEN ${s(a[0])} = '' THEN 1 ELSE 0 END)::DOUBLE` : `(CASE WHEN ${s(a[0])} IS NULL THEN 1 ELSE 0 END)::DOUBLE`;
+          case "days":
+            return `date_diff('day', DATE '1960-01-01', (${s(a[0])})::DATE)::DOUBLE`;
+          case "ymd":
+            return `${ymdValue(x)}::DOUBLE`;
+          case "number":
+            return `try_cast(trim(${s(a[0])}) AS DOUBLE)`;
+          case "inlist":
+            return `(CASE WHEN ${s(a[0])} IN (${a.slice(1).map(s).join(", ")}) THEN 1 ELSE 0 END)::DOUBLE`;
         }
       }
     }
@@ -346,7 +383,7 @@ export const sqlTruth = (n, types, alias = "") => (isLogical(n) ? `(${sqlOf(n, t
 
 export function stataOf(n, types) {
   const kind = (x) => typeOf(x, types).type;
-  const constant = (x) => x.k === "num" || x.k === "str" || (x.k === "call" && x.fn === "ym");
+  const constant = (x) => x.k === "num" || x.k === "str" || (x.k === "call" && (x.fn === "ym" || x.fn === "ymd"));
   const truth = (x) => (isLogical(x) ? s(x) : `(!missing(${s(x)}) & ${s(x)} != 0)`);
   const str = (v) => `"${v.replace(/"/g, "'")}"`;
   const s = (x) => {
@@ -409,8 +446,19 @@ export function stataOf(n, types) {
             return `lower(${s(a[0])})`;
           case "trim":
             return `strtrim(${s(a[0])})`;
+          case "upper":
+            return `upper(${s(a[0])})`;
           case "missing":
             return `missing(${s(a[0])})`;
+          case "days":
+            // A Stata date is already the days since 1 January 1960.
+            return s(a[0]);
+          case "ymd":
+            return String(ymdValue(x));
+          case "number":
+            return `real(${s(a[0])})`;
+          case "inlist":
+            return `(${a.slice(1).map((v) => `${s(a[0])} == ${s(v)}`).join(" | ")})`;
         }
       }
     }
@@ -430,7 +478,7 @@ export const stataTruth = (n, types) => (isLogical(n) ? stataOf(n, types) : `(!m
  */
 export function pythonOf(n, types, frame = "df") {
   const kind = (x) => typeOf(x, types).type;
-  const scalar = (x) => x.k === "num" || x.k === "str" || x.k === "missing" || (x.k === "call" && x.fn === "ym");
+  const scalar = (x) => x.k === "num" || x.k === "str" || x.k === "missing" || (x.k === "call" && (x.fn === "ym" || x.fn === "ymd"));
   const asFloat = (code) => `(${code}).astype(float)`;
   const truth = (x) => (isLogical(x) ? `(${p(x)} == 1)` : `(${p(x)}.fillna(0) != 0)`);
   const series = (x) => (scalar(x) ? `pd.Series(${p(x)}, index=${frame}.index, dtype=${kind(x) === "text" ? "object" : "float"})` : p(x));
@@ -495,8 +543,18 @@ export function pythonOf(n, types, frame = "df") {
             return `${series(a[0])}.str.lower()`;
           case "trim":
             return `${series(a[0])}.str.strip()`;
+          case "upper":
+            return `${series(a[0])}.str.upper()`;
           case "missing":
             return asFloat(kind(a[0]) === "text" ? `${series(a[0])} == ""` : `${series(a[0])}.isna()`);
+          case "days":
+            return `(${p(a[0])} - pd.Timestamp("1960-01-01")).dt.days.astype(float)`;
+          case "ymd":
+            return String(ymdValue(x));
+          case "number":
+            return `pd.to_numeric(${series(a[0])}.str.strip(), errors="coerce")`;
+          case "inlist":
+            return asFloat(`${series(a[0])}.isin([${a.slice(1).map(p).join(", ")}])`);
         }
       }
     }

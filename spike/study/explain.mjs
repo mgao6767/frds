@@ -134,7 +134,7 @@ export function what(expanded, models, provenance) {
     }
     case "derive": {
       // The formulas as written: they are the specification, and a paraphrase could mislead.
-      const by = step.by?.length ? `, group functions over the rows of each ${step.by.join(" × ")}` : "";
+      const by = `${step.by?.length ? `, group functions over the rows of each ${step.by.join(" × ")}` : ""}${step.order !== undefined ? `, in the order of ${(Array.isArray(step.order) ? step.order : [step.order]).map((o) => (String(o).startsWith("-") ? `${String(o).slice(1)} (descending)` : o)).join(", ")}` : ""}`;
       return [`Make${by}:`, ...Object.entries(step.define).map(([n, f]) => `  ${n} = ${f}`)];
     }
     case "aggregate": {
@@ -145,9 +145,9 @@ export function what(expanded, models, provenance) {
       return [`${by ? `One row per ${by}` : "One row for all the data"}, with:`, ...stats.map(([n, st]) => `  ${n} = ${stat(st)}`)];
     }
     case "join": {
-      const rel = { "1:1": "one row to one", "m:1": `many rows of ${step.left} to one of ${step.right}`, "1:m": `one row of ${step.left} to many of ${step.right}` }[step.relation];
+      const rel = { "1:1": "one row to one", "m:1": `many rows of ${step.left} to one of ${step.right}`, "1:m": `one row of ${step.left} to many of ${step.right}`, "m:m": `every row of ${step.left} with every row of ${step.right} that has its keys` }[step.relation];
       const keep = { left: `every row of ${step.left}, matched or not`, matched: "the rows found on both sides", all: "every row of both", unmatched: `the rows of ${step.left} that found no match, with its own columns` }[step.keep];
-      return [`Join ${step.left} with ${step.right} on ${list(step.on)}: ${rel}. Keep ${keep}.`];
+      return [`Join ${step.left} with ${step.right} on ${list(step.on)}: ${rel}. Keep ${keep}${step.where !== undefined ? `, where ${say(step.where)}` : ""}.`];
     }
     case "append":
       return [`Stack the rows of ${list(step.from)}.${step.tag ? ` ${step.tag} says which each row came from.` : ""}`];
@@ -156,7 +156,7 @@ export function what(expanded, models, provenance) {
         ? [`Make long: the columns ${list(step.stubs.map((st) => `${st}#`))} become one row per ${step.i.join(" × ")} and ${step.j} (the number #).`]
         : [`Make wide: the rows of each ${step.i.join(" × ")} become columns ${list(step.stubs.map((st) => `${st}#`))}, one per value # of ${step.j}.`];
     case "estimate":
-      return [`Estimate ${models.length} model${models.length > 1 ? "s, the columns of one table" : ""}:`, ...models.map((m, k) => `  (${k + 1}) ${m.y} on ${list(m.x)}${m.fe.length ? `; fixed effects ${list(m.fe)}` : ""}; ${m.cluster.length ? `clustered by ${list(m.cluster)}` : "not clustered"}`), ...(step.table ? [`Write the table to ${step.table}.`] : [])];
+      return [`Estimate ${models.length} model${models.length > 1 ? "s, the columns of one table" : ""}:`, ...models.map((m, k) => `  (${k + 1}) ${m.y} on ${list(m.x)}${m.fe.length ? `; fixed effects ${list(m.fe)}` : ""}; ${m.cluster.length ? `clustered by ${list(m.cluster)}` : "not clustered"}${m.where !== undefined ? `; rows where ${say(m.where)}` : ""}`), ...(step.table ? [`Write the table to ${step.table}.`] : [])];
     case "table": {
       const names = { count: "N", mean: "mean", sd: "SD", p25: "25th percentile", p50: "median", p75: "75th percentile" };
       return [`Write a table of ${step.stats ? list(step.stats.map((x) => names[x])) : "summary statistics (N, mean, SD, quartiles)"} of ${list(step.columns)}, written to ${step.table}.`];

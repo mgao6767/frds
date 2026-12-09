@@ -236,7 +236,8 @@ async function unitOf(step, found, info, db) {
       keys = step.by ?? [];
       break;
     case "join":
-      keys = step.keep === "unmatched" || ((step.relation === "m:1" || step.relation === "1:1") && step.keep !== "all") ? input(step.left) : null;
+      // The left side's rows, where each keeps at most one: verified on the data below, so a m:m join with a condition qualifies when it does.
+      keys = step.keep === "unmatched" || step.relation === "m:m" || ((step.relation === "m:1" || step.relation === "1:1") && step.keep !== "all") ? input(step.left) : null;
       break;
     case "append":
       keys = null;
