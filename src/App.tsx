@@ -119,9 +119,9 @@ export default function App() {
     getVersion().then(setVersion).catch(() => {});
     api.getSettings().then(setSettings).catch((e) => setError(errorMessage(e)));
     const un = api.onSettingsChanged(setSettings);
-    (window as unknown as { __frdsMark?: (n: string) => void }).__frdsMark?.("first render");
+    (window as unknown as { __frdsMark?: (n: string) => void }).__frdsMark?.("first render"); // i18n-ignore: a startup trace mark
     loadPlugins()
-      .then(() => (window as unknown as { __frdsMark?: (n: string) => void }).__frdsMark?.("plugins loaded"))
+      .then(() => (window as unknown as { __frdsMark?: (n: string) => void }).__frdsMark?.("plugins loaded")) // i18n-ignore: a startup trace mark
       .catch(() => {});
     return () => {
       un.then((f) => f());
@@ -282,9 +282,9 @@ export default function App() {
       const mk = (window as unknown as { __frdsMark?: (n: string) => void }).__frdsMark;
       try {
         await refreshProjects();
-        mk?.("projects listed");
+        mk?.("projects listed"); // i18n-ignore: a startup trace mark
         const target = await api.launchTarget().catch(() => null);
-        mk?.("launch target");
+        mk?.("launch target"); // i18n-ignore: a startup trace mark
         if (target?.project) await openProject(target.project.id, target.file);
         // Opened with a file outside every project: that file alone, never the last project.
         else if (target?.file) openLoose(target.file);
@@ -296,9 +296,9 @@ export default function App() {
       } finally {
         setStarting(false);
         const mark = (window as unknown as { __frdsMark?: (n: string) => void }).__frdsMark;
-        mark?.("project open");
+        mark?.("project open"); // i18n-ignore: a startup trace mark
         // After the project's first paint.
-        requestAnimationFrame(() => setTimeout(() => (mark?.("painted"), mark?.("done")), 0));
+        requestAnimationFrame(() => setTimeout(() => (mark?.("painted"), mark?.("done")), 0)); // i18n-ignore: a startup trace mark
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps

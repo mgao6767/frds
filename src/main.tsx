@@ -15,7 +15,7 @@ const mark = (name: string) => {
       .then((on) => (tracing = on))
       .catch(() => (tracing = false));
 };
-mark("script");
+mark("script"); // i18n-ignore: a startup trace mark
 (window as unknown as { __frdsMark: typeof mark }).__frdsMark = mark;
 
 // Know the language before the first paint, so nothing shows in the wrong one.
@@ -26,7 +26,7 @@ Promise.all([invoke<string>("system_language"), invoke<Settings>("get_settings")
   })
   .catch(() => {})
   .finally(() => {
-    mark("language known");
+    mark("language known"); // i18n-ignore: a startup trace mark
     ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
       <React.StrictMode>
         <App />
