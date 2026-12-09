@@ -108,10 +108,10 @@ pro-measures-sources|Its sources|What to take care with, the paper with its auth
     <div class="wrap feature-grid">
       <div class="feature-text">
         <p class="eyebrow">Blueprint <span class="tag-preview">Preview</span></p>
-        <h2>The agent declares the study. <em>frds writes the code</em>.</h2>
+        <h2>Agents declare the steps. <em>frds generates the code</em>.</h2>
         <p>frds turns an empirical study into a blueprint. Each step (load, select, filter, derive, aggregate, join, append, reshape, estimate, table) is a specification that frds checks against the data and compiles into standard code in the researcher&#39;s language. Agents and people build a study by declaring steps. frds makes each step do what it says, the same way every time, and keeps the record of how every number was made.</p>
-        <p>Left to itself, an agent writes a study its own way: every merge, regression and table a little different, and all of it to be read before any of it can be trusted. With a blueprint, the agent never writes the code. It declares the steps, each with why it is there, and frds writes the code from them: readable Stata or Python in the field&#39;s standard style, the same for the same blueprint every time, that anyone can rerun without frds or an agent.</p>
-        <p class="preview-note">Agents build a blueprint through frds&#39;s MCP tools, which check each step against the data as it is added. In this preview, frds shows a blueprint and whether its script still matches it; the tools come to the app later.</p>
+        <p>The agent writes no code: it states each step and why, and frds generates the script from them. The script reads the same for the same blueprint every time, and runs without frds or an agent.</p>
+        <p class="preview-note">Agents work through frds&#39;s MCP tools. This preview shows blueprints; the tools come later.</p>
       </div>
       <figure class="bp-figure" aria-label="A step of a blueprint and the Stata frds compiles from it. The row counts are made up.">
         <figcaption>blueprint.toml</figcaption>

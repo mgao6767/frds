@@ -8,8 +8,7 @@ layout: doc
 <p>Blueprint is part of frds Pro, as a preview. In the app today, a blueprint opens as its steps: each said in words, its formulas and regressions typeset, where its data come from and go, and whether the compiled script beside it still matches it. Agents build a blueprint through frds's MCP tools, which check each step against the data as it is added; those tools, and compiling, are being tested and come to the app later. This page describes the whole feature, so you can read and write blueprints now.</p>
 
 <h2>Why a blueprint</h2>
-<p>Left to itself, an agent writes a study its own way: every merge, regression and table a little different, and all of it to be read before any of it can be trusted. With a blueprint, the agent never writes the code. It declares the steps, each with why it is there, and frds writes the code from them: readable Stata or Python in the field's standard style, the same for the same blueprint every time, that anyone can rerun without frds or an agent.</p>
-<p>So reviewing the study is reading its steps, and the code is known to do what they say: frds checked each against the data, and the script asserts what was checked.</p>
+<p>The agent writes no code: it states each step and why, and frds generates the script from them. The script reads the same for the same blueprint every time, and runs without frds or an agent. Reviewing the study is reading its steps.</p>
 
 <h2>A blueprint</h2>
 <p>A blueprint is a TOML file, <code>blueprint.toml</code> by default. It starts with the study: its name, the language it compiles to, where the script goes, and the version of the blueprint language it is written in. Then come the steps, in order.</p>
