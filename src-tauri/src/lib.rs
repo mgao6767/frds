@@ -188,6 +188,7 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     // Everything frds keeps is in these two folders, and it writes nowhere else.
     own::claim(&data);
     own::claim(&local);
+    trace::file(data.join("startup-trace.txt"));
     let library = Arc::new(Library::open(&data.join("library.sqlite"))?);
     let settings = Arc::new(settings::Store::open(&data.join("settings.json")));
     // The memory the person set aside for data, if not the quarter DuckDB starts with.
@@ -197,12 +198,15 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     i18n::set_current(settings.get().language.resolve());
     let settings_theme = settings.get().theme;
     let settings_agents = (settings.get().agents, settings.get().agents_port);
+    trace::mark("library and settings");
     let index = Arc::new(Index::open(&local.join("index.sqlite"))?);
+    trace::mark("index opened");
     index.prune(&library.all_folders()?)?;
     let notes = library.clone();
     let note_of = Box::new(move |p: &str| {
         notes.note(p).map(|n| format!("{} {}", n.tags.join(" "), n.note)).unwrap_or_default()
     });
+    trace::mark("index pruned");
     let indexer = indexer::Indexer::start(index.clone(), settings.clone(), note_of, Arc::new(WindowReport(app.handle().clone())));
     let ready = app.handle().clone();
     engine.stats_jobs.on_ready(Arc::new(move |path: &Path| {
@@ -222,9 +226,11 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
         None if cfg!(debug_assertions) => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("plugins"),
         None => app.path().resource_dir()?.join("plugins"),
     };
+    trace::mark("indexer started");
     let plugins = PluginState::new(builtin, &data);
     plugins.refresh(&app.package_info().version.to_string());
     app.manage(plugins);
+    trace::mark("plugins listed");
     app.manage(Arc::new(pro::Checks::default()));
     // frds Pro's Blueprint for agents: a thread that waits for connections, and only when turned on.
     let bp = Arc::new(blueprint::Blueprint::new(app.handle().clone(), local.join("blueprint")));
@@ -244,11 +250,15 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     commands::literature::use_choice(&reader);
     app.manage(reader);
 
+    trace::mark("literature");
     app.manage(native_theme::Chosen::default());
     app_menu::install(app.handle(), &library)?;
+    trace::mark("menu");
     native_theme::apply(app.handle(), native_theme::parse(settings_theme));
-    add_tray(app)?;
+    trace::mark("theme");
+    // The tray icon waits until the window's page has loaded (on_page_load): it is not needed to start.
     track_jobs(app.handle().clone());
+    trace::mark("start done");
     Ok(())
 }
 
@@ -266,21 +276,74 @@ fn cannot_start(why: &str) -> ! {
     std::process::exit(1)
 }
 
+/// Startup timings, kept only when FRDS_STARTUP_TRACE is set: what happened, and how long after
+/// `run` began, written to the data folder's `startup-trace.txt` when the window says it is done.
+pub(crate) mod trace {
+    use std::sync::{Mutex, OnceLock};
+    use std::time::Instant;
+    static START: OnceLock<Instant> = OnceLock::new();
+    static MARKS: Mutex<Vec<(String, f64)>> = Mutex::new(Vec::new());
+    static FILE: OnceLock<std::path::PathBuf> = OnceLock::new();
+    pub fn on() -> bool {
+        static ON: OnceLock<bool> = OnceLock::new();
+        *ON.get_or_init(|| std::env::var_os("FRDS_STARTUP_TRACE").is_some())
+    }
+    pub fn begin() {
+        START.get_or_init(Instant::now);
+    }
+    pub fn mark(name: &str) {
+        if on() {
+            let ms = START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0;
+            MARKS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((name.to_string(), ms));
+        }
+    }
+    pub fn file(path: std::path::PathBuf) {
+        let _ = FILE.set(path);
+    }
+    pub fn write() {
+        if let (true, Some(f)) = (on(), FILE.get()) {
+            let text: String = MARKS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().map(|(n, ms)| format!("{ms:9.1} {n}
+")).collect();
+            let _ = crate::own::write(f, text);
+        }
+    }
+}
+
+/// A moment of the window's start, for the startup trace (FRDS_STARTUP_TRACE).
+/// Whether the trace is on, so the window stops marking at once when it is not.
+#[tauri::command]
+fn startup_mark(name: String) -> bool {
+    trace::mark(&format!("window: {name}"));
+    if name == "done" {
+        trace::write();
+    }
+    trace::on()
+}
+
 pub fn run() {
+    trace::begin();
     // frds's temporary files (the data engine's, a local model's log): the first of its own folders (see own.rs).
     let temporary = std::env::temp_dir().join("frds");
     own::claim(&temporary);
     let spill_dir = temporary.join("duckdb");
+    trace::mark("run");
     let engine = match Engine::new(&spill_dir) {
         Ok(e) => Arc::new(e),
         Err(e) => cannot_start(&e.to_string()),
     };
+    trace::mark("data engine made");
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri::plugin::Builder::<tauri::Wry>::new("stay-in-app").on_navigation(|_, url| stays_in_app(url)).build())
+        // Then Tauri makes the window and its WebView2, the longest part of the start (about 250 ms).
+        .plugin(tauri::plugin::Builder::<tauri::Wry>::new("trace").setup(|_, _| {
+            trace::mark("plugins ready, the window next");
+            Ok(())
+        }).build())
         .register_uri_scheme_protocol("frds-plugin", |ctx, request| serve_plugin(ctx.app_handle(), &request))
         .setup(move |app| {
+            trace::mark("setup");
             if let Err(e) = start(app, engine) {
                 // The window is already open, and with nothing behind it would show a developer's
                 // error: only the message is left.
@@ -294,7 +357,17 @@ pub fn run() {
         .manage(JobRoot::default())
         .manage(Launches::default())
         .on_menu_event(|app, event| app_menu::handle(app, event.id.as_ref()))
+        .on_page_load(|webview, p| {
+            trace::mark(&format!("page {:?}", p.event()));
+            static TRAY: std::sync::Once = std::sync::Once::new();
+            if matches!(p.event(), tauri::webview::PageLoadEvent::Finished) {
+                TRAY.call_once(|| {
+                    let _ = add_tray(webview.app_handle());
+                });
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            startup_mark,
             list_projects,
             create_project,
             delete_project,

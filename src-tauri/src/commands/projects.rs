@@ -37,13 +37,18 @@ pub(crate) async fn open_project(app: tauri::AppHandle, state: AppState<'_>, id:
     let s = state.inner().clone();
     blocking(move || {
         // Other folders, other repositories.
+        crate::trace::mark("open_project begins");
         s.git.forget();
         let project = s.library.project(id)?;
         s.library.touch_project(id)?;
         s.activate(&app, &project)?;
-        app_menu::refresh(&app, &s.library);
+        crate::trace::mark("open_project: activated");
+        // The menu's recent projects follow, off the way of the answer (rebuilding the menu takes a while).
+        let (menu_app, library) = (app.clone(), s.library.clone());
+        std::thread::spawn(move || app_menu::refresh(&menu_app, &library));
         let summary = s.index.summary(&s.indexer.scope())?;
         let tabs = s.library.tabs(id)?;
+        crate::trace::mark("open_project ends");
         Ok(OpenedProject { project, summary, tabs })
     })
     .await

@@ -1,3 +1,4 @@
+import "@glideapps/glide-data-grid/dist/index.css";
 import { useTheme } from "../plugins/host";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import DataEditor, {

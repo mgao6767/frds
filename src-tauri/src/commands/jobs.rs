@@ -79,7 +79,7 @@ pub(crate) fn tray_menu<R: tauri::Runtime, M: tauri::Manager<R>>(app: &M) -> tau
     Menu::with_items(app, &[&show, &quit])
 }
 
-pub(crate) fn add_tray(app: &tauri::App) -> tauri::Result<()> {
+pub(crate) fn add_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     use tauri::tray::TrayIconBuilder;
     let menu = tray_menu(app)?;
     let mut tray = TrayIconBuilder::with_id("main").tooltip("frds").menu(&menu).on_menu_event(|app, event| match event.id.as_ref() {

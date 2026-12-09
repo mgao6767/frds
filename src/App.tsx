@@ -1,16 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { useEdition } from "./shell/edition";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import * as api from "./api";
 import { baseName, Entry, errorMessage, IndexProgress, Project, Settings, Summary } from "./api";
-import LineageView from "./components/LineageView";
 import { resolveLocale, setLocale, t } from "./i18n";
 import { FileIcon } from "./icons";
-import QueryView from "./components/QueryView";
-import ManifestView from "./components/ManifestView";
-import TimelineView from "./components/TimelineView";
 import { loadPlugins, localTitle, notifyThemeChanged, onPluginsChanged, openPluginPage, pageList } from "./plugins/host";
 import FileTab from "./shell/FileTab";
 import FolderView from "./shell/FolderView";
@@ -18,17 +14,23 @@ import { ContextMenuProvider } from "./shell/ContextMenu";
 import { keyOf, SavedTabs, savedTabs, Tab, TabKind, useNavigation } from "./shell/navigation";
 import Pane from "./shell/Pane";
 import { ALONE, makeShow, OpenOptions, ProjectContext, ProjectProvider } from "./shell/project";
-import SearchView from "./shell/SearchView";
-import SettingsView from "./shell/SettingsView";
-import DatasetPageView from "./components/DatasetPageView";
-import FilePageView from "./components/FilePageView";
 import VersionView, { parseVersion } from "./components/VersionView";
-import Shortcuts from "./shell/Shortcuts";
 import Sidebar from "./shell/Sidebar";
 import StatusBar from "./shell/StatusBar";
 import { tabTitle } from "./shell/TabBar";
 import Welcome from "./shell/Welcome";
-import AboutDialog from "./shell/AboutDialog";
+
+// Views not needed to start are loaded when first opened, so the window starts on less code.
+const LineageView = lazy(() => import("./components/LineageView"));
+const QueryView = lazy(() => import("./components/QueryView"));
+const ManifestView = lazy(() => import("./components/ManifestView"));
+const TimelineView = lazy(() => import("./components/TimelineView"));
+const SearchView = lazy(() => import("./shell/SearchView"));
+const SettingsView = lazy(() => import("./shell/SettingsView"));
+const DatasetPageView = lazy(() => import("./components/DatasetPageView"));
+const FilePageView = lazy(() => import("./components/FilePageView"));
+const Shortcuts = lazy(() => import("./shell/Shortcuts"));
+const AboutDialog = lazy(() => import("./shell/AboutDialog"));
 
 interface Notice {
   id: number;
@@ -117,7 +119,10 @@ export default function App() {
     getVersion().then(setVersion).catch(() => {});
     api.getSettings().then(setSettings).catch((e) => setError(errorMessage(e)));
     const un = api.onSettingsChanged(setSettings);
-    loadPlugins().catch(() => {});
+    (window as unknown as { __frdsMark?: (n: string) => void }).__frdsMark?.("first render");
+    loadPlugins()
+      .then(() => (window as unknown as { __frdsMark?: (n: string) => void }).__frdsMark?.("plugins loaded"))
+      .catch(() => {});
     return () => {
       un.then((f) => f());
     };
@@ -274,9 +279,12 @@ export default function App() {
   // open when it quit.
   useEffect(() => {
     launches.current = launches.current.then(async () => {
+      const mk = (window as unknown as { __frdsMark?: (n: string) => void }).__frdsMark;
       try {
         await refreshProjects();
+        mk?.("projects listed");
         const target = await api.launchTarget().catch(() => null);
+        mk?.("launch target");
         if (target?.project) await openProject(target.project.id, target.file);
         // Opened with a file outside every project: that file alone, never the last project.
         else if (target?.file) openLoose(target.file);
@@ -287,6 +295,10 @@ export default function App() {
         }
       } finally {
         setStarting(false);
+        const mark = (window as unknown as { __frdsMark?: (n: string) => void }).__frdsMark;
+        mark?.("project open");
+        // After the project's first paint.
+        requestAnimationFrame(() => setTimeout(() => (mark?.("painted"), mark?.("done")), 0));
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -651,7 +663,11 @@ export default function App() {
 
   if (!settings || starting) return <div className="message">{error ?? t("app.starting")}</div>;
 
-  const aboutDialog = about && <AboutDialog version={version} onClose={() => setAbout(false)} />;
+  const aboutDialog = about && (
+    <Suspense fallback={null}>
+      <AboutDialog version={version} onClose={() => setAbout(false)} />
+    </Suspense>
+  );
 
   if (!shown || !ctx) {
     return (
@@ -669,7 +685,8 @@ export default function App() {
     );
   }
 
-  const renderTab = (t: Tab) => {
+  const renderTab = (t: Tab) => <Suspense fallback={null}>{renderTabNow(t)}</Suspense>;
+  const renderTabNow = (t: Tab) => {
     const diskVersion = t.path ? (disk[t.path.toLowerCase()] ?? 0) : 0;
     switch (t.kind) {
       case "file": {

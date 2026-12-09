@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, useEffect, useMemo, useState } from "react";
 import { approveDownload, baseName, entryFor, Entry, findWords, isCloudOnly } from "../api";
 import CodeView from "../components/CodeView";
-import DataView from "../components/DataView";
 import DatasetLinksBar from "../components/DatasetLinksBar";
 import MetaView from "../components/MetaView";
 import NotesBar from "../components/NotesBar";
-import PaperView from "../components/PaperView";
 import PluginView from "../components/PluginView";
 import TextView from "../components/TextView";
 import { t } from "../i18n";
 import { ALONE, useProject } from "./project";
+
+// The data grid and the PDF reader load when a dataset or paper is first opened.
+const DataView = lazy(() => import("../components/DataView"));
+const PaperView = lazy(() => import("../components/PaperView"));
 
 interface Props {
   path: string;
