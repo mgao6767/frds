@@ -8,8 +8,8 @@ import katex from "katex";
 import katexCss from "katex/dist/katex.min.css?raw";
 import { parse as parseToml } from "smol-toml";
 import type { FileRef, ViewerContext, ViewerHandle } from "../../../../src/plugins/types.ts";
-import { tex } from "../../measures/src/draw.ts";
-import { parse as parseFormula } from "../../measures/src/formula.ts";
+import { parse as parseFormula } from "./formula.ts";
+import { tex } from "./tex.ts";
 import { STYLES } from "./styles.ts";
 import { type Words, words } from "./words.ts";
 
@@ -286,9 +286,8 @@ export async function mountPlan(element: HTMLElement, file: FileRef, ctx: Viewer
         const math = h("div", { class: "sp-math" });
         for (const [name, formula] of Object.entries((s.define as Record<string, string>) ?? {})) {
           try {
-            const step = { name, label: null, expr: String(formula), tree: parseFormula(String(formula)), within: null };
-            const table = { fields: {} } as unknown as Parameters<typeof tex>[1];
-            math.append(typeset(tex(step, table, { orMissing: (x, y) => `${x}\\;\\text{or}\\;${y}\\;\\text{if missing}`, where: "where", otherwise: "otherwise", if: "if", same: "same" }, "t"), `${name} = ${formula}`));
+            const step = { name, tree: parseFormula(String(formula)), within: null };
+            math.append(typeset(tex(step, { fields: {} }, { orMissing: (x, y) => `${x}\\;\\text{or}\\;${y}\\;\\text{if missing}`, where: "where", otherwise: "otherwise", if: "if", same: "same" }, "t"), `${name} = ${formula}`));
           } catch {
             math.append(h("div", null, h("code", null, `${name} = ${formula}`)));
           }

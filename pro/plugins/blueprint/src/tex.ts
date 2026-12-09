@@ -1,11 +1,14 @@
-// A formula typeset: written as TeX from its tree and set by KaTeX, with
-// each field named with what it is when pointed at.
+// A formula as TeX, written from its tree: Blueprint's derive steps are drawn
+// with it, and the conversion of Measures' old entries used it.
 
-import katex from "katex";
-import katexCss from "katex/dist/katex.min.css?raw";
-import type { Step, Table } from "./catalogue.ts";
 import type { Cmp, Node } from "./formula.ts";
-import { h } from "./ui.ts";
+
+/** A step to draw: the variable made, its tree, and the group a sum is within. */
+export interface TexStep {
+  name: string;
+  tree: Node;
+  within: Node | null;
+}
 
 /** The words a formula is written with, as TeX takes them. */
 export interface MathWords {
@@ -29,7 +32,7 @@ const OPS: Record<Cmp, string> = { ">": ">", ">=": "\\ge", "<": "<", "<=": "\\le
  * A step as TeX. `period` is the letter for the period ("t"); a field with a
  * description in `table` says it when pointed at.
  */
-export function tex(step: Step, table: Table, w: MathWords, period = "t"): string {
+export function tex(step: TexStep, table: { fields: Record<string, string> }, w: MathWords, period = "t"): string {
   const field = (n: string, lag: number) => {
     // A field of the table is marked with its name: what it is is put on it once set (drawStep).
     const shown = table.fields[n] ? `\\htmlClass{ms-tf}{\\htmlData{field=${n}}{${name(n)}}}` : name(n);
@@ -73,35 +76,4 @@ export function tex(step: Step, table: Table, w: MathWords, period = "t"): strin
   // A sum within a group: what is summed, and over which records.
   if (step.within) return `${made} = \\sum_{${text(`${w.same} `)}${show(step.within)},\\ ${period}} ${show(step.tree, 2)}`;
   return `${made} = ${show(step.tree)}`;
-}
-
-/** KaTeX's stylesheet, once, with its fonts from the plugin's own folder. Its own element: Markdown's has rules of its own. */
-function addStyle(assetUrl: (relative: string) => string) {
-  if (document.getElementById("frds-measures-katex")) return;
-  const fonts = assetUrl("katex-fonts/");
-  // Only the woff2 fonts are shipped; every webview frds runs in reads them.
-  const css = katexCss.replace(/,\s*url\(fonts\/[^)]+\.(?:woff|ttf)\) format\("(?:woff|truetype)"\)/g, "").replace(/url\(fonts\//g, `url(${fonts}`);
-  const s = document.createElement("style");
-  s.id = "frds-measures-katex";
-  s.textContent = css;
-  document.head.appendChild(s);
-}
-
-/** A step as an equation, typeset. The formula as written is kept on the element (`data-formula`). */
-export function drawStep(step: Step, table: Table, w: MathWords, assetUrl: (relative: string) => string): HTMLElement {
-  addStyle(assetUrl);
-  const el = h("div", { class: "ms-eq", "data-formula": `${step.name} = ${step.expr}`, title: step.label ?? "" });
-  // Set as display maths, but in a line of its own text: a long sum (an index of ten terms) then
-  // breaks after a + or a = to fit the page, where display mode would run off its right edge.
-  katex.render(`\\displaystyle ${tex(step, table, w)}`, el, {
-    displayMode: false,
-    throwOnError: false,
-    output: "html",
-    strict: false,
-    // Only the two commands the formulas are written with: a field's name, and the class that marks it.
-    trust: (context) => context.command === "\\htmlData" || context.command === "\\htmlClass",
-  });
-  // What each field is, said when it is pointed at.
-  el.querySelectorAll<HTMLElement>("[data-field]").forEach((f) => (f.title = table.fields[f.dataset.field ?? ""] ?? ""));
-  return el;
 }
