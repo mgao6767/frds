@@ -15,11 +15,11 @@
 //   id = "event_windows"
 //   why = "A treatment in the stress and relief windows."
 //   params = { treatment = "column", name = "text" }
-//   steps = [{ kind = "construct", id = "make", define = { "{name}_stress" = "{treatment} * in_stress" } }]
+//   steps = [{ op = "derive", id = "make", define = { "{name}_stress" = "{treatment} * in_stress" } }]
 //
 //   [[step]]
 //   id = "treated_windows"
-//   kind = "use"
+//   op = "use"
 //   template = "event_windows"
 //   from = "panel_base"
 //   with = { treatment = "treated", name = "treated" }
@@ -39,7 +39,7 @@
 import { exprColumns, parseExpr } from "./expr.mjs";
 
 const NAME = /^[a-z][a-z0-9_]*$/;
-const KINDS_IN_TEMPLATES = new Set(["select", "restrict", "construct", "aggregate", "annotate", "winsorise", "merge"]);
+const OPS_IN_TEMPLATES = new Set(["select", "filter", "derive", "aggregate", "join", "append", "reshape"]);
 
 /** Identifiers in an expression's text that are not functions and not inside quotes, with where they are. */
 function identifiers(text) {
@@ -74,13 +74,8 @@ function fill(value, params) {
 /** The fields of a step that hold expressions, as [path, text] pairs. */
 function expressionsOf(step) {
   const out = [];
-  if (step.kind === "restrict" && step.keep !== undefined) out.push([["keep"], String(step.keep)]);
-  if (step.kind === "construct") for (const [n, f] of Object.entries(step.define ?? {})) out.push([["define", n], String(f)]);
-  if (step.kind === "annotate")
-    for (const [n, st] of Object.entries(step.add ?? {})) {
-      const m = /^\s*(\w+)\s*\((.*)\)\s*$/.exec(String(st));
-      if (m && m[2].trim()) out.push([["add", n], String(st)]);
-    }
+  if (step.op === "filter" && step.where !== undefined) out.push([["where"], String(step.where)]);
+  if (step.op === "derive") for (const [n, f] of Object.entries(step.define ?? {})) out.push([["define", n], String(f)]);
   return out;
 }
 
@@ -148,8 +143,8 @@ export function expandPlan(plan) {
     if (!Array.isArray(t.steps) || !t.steps.length) problems.push(`template ${t.id}: give its steps`);
     else
       for (const s of t.steps) {
-        if (s.kind === "use") problems.push(`template ${t.id}: a template cannot use another template`);
-        else if (!KINDS_IN_TEMPLATES.has(s.kind)) problems.push(`template ${t.id}: ${s.kind} steps cannot be in a template`);
+        if (s.op === "use") problems.push(`template ${t.id}: a template cannot use another template`);
+        else if (!OPS_IN_TEMPLATES.has(s.op)) problems.push(`template ${t.id}: ${s.op} steps cannot be in a template`);
       }
     templates.set(t.id, t);
   }
@@ -181,7 +176,7 @@ export function expandPlan(plan) {
   };
 
   for (const step of plan.steps) {
-    if (step.kind !== "use") {
+    if (step.op !== "use") {
       const used = usesOf(step);
       for (const d of used) uses.set(d.name, uses.get(d.name) + 1);
       steps.push(expandExprs(step));
@@ -207,9 +202,9 @@ export function expandPlan(plan) {
       const s = fill(structuredClone(inner), args);
       s.id = ids.get(inner.id);
       for (const ref of ["from", "left", "right"]) if (typeof s[ref] === "string") s[ref] = ids.get(s[ref]) ?? s[ref];
-      if (k === 0 && s.kind !== "merge" && !s.from) s.from = step.from;
-      if (k === 0 && s.kind === "merge" && !s.left) s.left = step.from;
-      if (!s.why && !s.note) s.why = k === t.steps.length - 1 ? step.why : t.why;
+      if (k === 0 && s.op !== "join" && !s.from) s.from = step.from;
+      if (k === 0 && s.op === "join" && !s.left) s.left = step.from;
+      if (!s.why) s.why = k === t.steps.length - 1 ? step.why : t.why;
       const used = usesOf(s);
       for (const d of used) uses.set(d.name, uses.get(d.name) + 1);
       steps.push(expandExprs(s));

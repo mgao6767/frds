@@ -130,3 +130,36 @@ A review after every check (review.mjs), the same for every step type. A plausib
 - The definitions block says where each definition is used.
 On the real pipeline the review raised the no-op median, a duplicate drop and a one-per-key choice that changed nothing, and a constant named as a column; once the plan answered them (same(), two guards, a rename, every Purpose rewritten as a reason), the results were as before.
 
+## Version 1 of the plan language: the operations redesigned, and versions
+
+The operations had grown one at a time: rows were removed in three places, columns added by three operations and a separate lag engine, and two names (select, restrict) came from traditions that use them for different things. Compared with relational algebra, SQL, dplyr and tidyr, PRQL and Stata, the set is now eight operations that change data, each with one kind of effect (load, select, filter, derive, aggregate, join, append, reshape), and two that write tables (estimate, table). Grouping and order are arguments; computation is functions: group functions (count, sum, mean, median, min, max, sd, winsor) over derive's `by`, and panel functions (lag, lead) over the data's entity and time. A group or panel function may sit inside a larger expression (`at - mean(at)`): the compiler computes it into a temporary column first, as a person would with egen. One expression language replaces three (the condition parser and the Measures formula engine are gone from plans). See docs/superpowers/specs/2026-12-09-study-operations-design.md.
+
+Versions: a plan says the version of the plan language it is written in; frds reads every version it has written, upgrading old plans as it reads them, by upgrades kept forever. Within a version only additive changes; anything that changes meaning takes a new version and an upgrade. A plan newer than frds is refused.
+
+Tested:
+- Upgrading keeps meaning. Three plans saved before the redesign (the Compustat regression, the publication plan, and the 41-step replication with its constants and template) were read as files, upgraded, compiled and run in Stata and Python: every table and saved dataset is byte for byte the one the old engine's scripts wrote (the old engine run from a worktree of the previous commit, with the same harness), but one line of one Python table, where a coefficient that rounds to zero is now written -0.000, as Stata writes it (below).
+- What version 1 adds works the same in both languages: group functions inside expressions, winsorising within years, lag across gaps in a firm's years, lead, append with a source column, reshape to wide and back, a join keeping only unmatched rows, and descriptive tables of chosen statistics. Each dataset the Stata and Python scripts saved is the same set of rows (numbers to 1e-9).
+- Found on the way: derive built each stage as a view on the one before, so DuckDB worked the whole chain out again for every query (over ten minutes for a step of fourteen columns); stages are now tables (seven seconds). The Python table writer dropped the sign of a negative coefficient that rounds to zero, where esttab writes -0.000; it now writes it as esttab does. A test harness that removed `estimates clear` let a descriptive table pick up the previous regression; the harness, not frds, was wrong.
+- The planted mistakes are still caught, and two more: a version-0 step in a version-1 plan, and a plan newer than frds. The plan view shows version-1 plans and still shows version-0 files, saying frds upgrades them.
+
+## Speed
+
+Measured, not guessed, on the 41-step replication (945,000 rows):
+
+| | old engine | version 1 |
+|---|---|---|
+| a first check of the whole plan | 65 to 95 s | 4.4 s |
+| the plan checked again, unchanged | the same again | 0.02 s |
+| one late step changed (step 31 of 42) | the same again | 0.8 s |
+| compiling, each language | a whole check again | 0.04 s |
+| the compiled Python script, run | | about 5 s |
+| the compiled Stata script, run | | 16 s (Stata's own sorts, mode and joins on 945,000 rows; 4 s of it the two guard steps) |
+
+What made the difference:
+- Each step's data is stored once (a DuckDB table, in memory and spilling to disk past DuckDB's memory limit): the steps after it read a table, not a chain of views worked out again from the files by every query. A database file on disk instead was three times slower for a first check.
+- A step is known by a key (its specification, its inputs' keys, and for a file its size and when it changed). A step whose key was seen is not checked again; only a changed step and the steps after it are. Adding a step to a long plan, or compiling it, costs the new work only. The cache keeps the plan as it is and as it was, so going back costs nothing; anything older is let go.
+- derive's stages were views on views (over ten minutes for one step of fourteen columns); they are tables.
+- pandas' mode was a Python function called group by group (2 of the script's 7 seconds); it is one vectorised count.
+
+Four plans, each compiled and run in both languages, in 52 seconds, with every comparison above.
+

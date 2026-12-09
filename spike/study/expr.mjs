@@ -18,11 +18,64 @@
 //   - month(d) is Stata's monthly date (months since January 1960), and
 //     ym(2020, 3) the same for a given year and month, so month windows
 //     compare as numbers.
+//
+// Three kinds of function:
+//   - row-wise: log, abs, floor, min(a, b), max(a, b), if, coalesce, year,
+//     month, ym, inrange, contains, lower, trim, missing;
+//   - group functions, over the rows of a group (derive's `by`, or all rows):
+//     count(), count(x), sum, mean, median, min(x), max(x), sd, and
+//     winsor(x, low, high), x with values beyond its low and high quantiles
+//     set to them (Stata's default quantile, worked out exactly);
+//   - panel functions, over the data's entity and time (its roles): lag(x, n)
+//     and lead(x, n), the value n periods away, by period and not by row,
+//     missing where that period has no row.
+// Group and panel functions are computed into a temporary column first
+// (`hoist`), so they may sit inside a larger expression: x - mean(x).
+// min and max are row-wise with two arguments, group functions with one.
+//
+// Each function says the version of the plan language it arrived in.
 
 const FUNCS = {
-  log: [1], abs: [1], floor: [1], min: [2], max: [2], if: [3], coalesce: [2],
+  log: [1], abs: [1], floor: [1], min: [1, 2], max: [1, 2], if: [3], coalesce: [2],
   year: [1], month: [1], ym: [2], inrange: [3], contains: [2, 99], lower: [1], trim: [1], missing: [1],
+  count: [0, 1], sum: [1], mean: [1], median: [1], sd: [1], winsor: [3], lag: [1, 2], lead: [1, 2],
 };
+/** The version of the plan language each function arrived in. */
+export const SINCE = Object.fromEntries(Object.keys(FUNCS).map((f) => [f, ["count", "sum", "mean", "median", "sd", "winsor", "lag", "lead"].includes(f) ? 1 : 0]));
+
+const GROUP = new Set(["count", "sum", "mean", "median", "sd", "winsor", "min", "max"]);
+const PANEL = new Set(["lag", "lead"]);
+/** "group", "panel" or null: whether a call is computed over rows other than its own. */
+export function special(x) {
+  if (x?.k !== "call") return null;
+  if (PANEL.has(x.fn)) return "panel";
+  if (GROUP.has(x.fn) && !((x.fn === "min" || x.fn === "max") && x.args.length === 2)) return "group";
+  return null;
+}
+
+/**
+ * The expression with each group and panel call replaced by a temporary
+ * column, innermost first: { tree, calls }, each call { temp, fn, kind,
+ * args } (its arguments with their own calls already replaced). `next`
+ * numbers the temporaries across a step.
+ */
+export function hoist(tree, next) {
+  const calls = [];
+  const walk = (x) => {
+    if (!x || typeof x !== "object") return x;
+    const y = { ...x };
+    if (y.a) y.a = walk(y.a);
+    if (y.b) y.b = walk(y.b);
+    if (y.parts) y.parts = y.parts.map(walk);
+    if (y.args) y.args = y.args.map(walk);
+    const kind = special(y);
+    if (!kind) return y;
+    const temp = `_w${next()}`;
+    calls.push({ temp, fn: y.fn, kind, args: y.args });
+    return { k: "col", name: temp };
+  };
+  return { tree: walk(tree), calls };
+}
 
 export function parseExpr(text) {
   const toks = [];
@@ -109,6 +162,9 @@ export function parseExpr(text) {
         if (args.length < lo || args.length > hi) throw new Error(`${name} takes ${lo === hi ? lo : `${lo} or more`} argument${lo === 1 && hi === 1 ? "" : "s"}`);
         if (name === "ym" && !args.every((a) => a.k === "num")) throw new Error("ym takes a year and a month, as numbers");
         if (name === "contains" && !args.slice(1).every((a) => a.k === "str")) throw new Error("contains takes a text and the words to look for, in quotes");
+        if ((name === "lag" || name === "lead") && args[1] && !(args[1].k === "num" && /^[1-9]\d*$/.test(args[1].v))) throw new Error(`${name}(x, n) takes n as a whole number of periods, 1 or more`);
+        if (name === "winsor" && !args.slice(1).every((a) => a.k === "num" && Number(a.v) > 0 && Number(a.v) < 1 && Math.abs(Number(a.v) * 10000 - Math.round(Number(a.v) * 10000)) < 1e-9)) throw new Error("winsor(x, low, high) takes low and high as fractions between 0 and 1, to a hundredth of a percent (0.01 for the 1st percentile)");
+        if (name === "winsor" && Number(args[1].v) >= Number(args[2].v)) throw new Error("winsor(x, low, high): low comes first");
         return { k: "call", fn: name, args };
       }
       return { k: "col", name: k.v };
@@ -190,6 +246,8 @@ export function typeOf(n, types) {
           case "missing":
           case "ym":
           case "inrange":
+            return "number";
+          case "count":
             return "number";
           default:
             if (kinds.some((t) => t === "text")) problems.push(`${x.fn}() takes numbers`);

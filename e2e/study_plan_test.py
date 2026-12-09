@@ -27,6 +27,65 @@ PLAN = """[study]
 name = "Leverage and profitability"
 language = "stata"
 script = "code/frds/study"
+version = 1
+
+[[step]]
+id = "funda"
+op = "load"
+file = "data/raw/funda.csv"
+roles = { entity = "gvkey", time = "fyear" }
+why = "The annual fundamentals."
+
+[[step]]
+id = "screened"
+op = "filter"
+from = "funda"
+where = "indfmt == 'INDL' and at > 0"
+by = ["gvkey", "fyear"]
+first = "-datadate"
+why = "The standard screen, and one record a firm-year."
+
+[[step]]
+id = "vars"
+op = "derive"
+from = "screened"
+define = { lev = "(dltt + dlc) / at", roa = "ib / lag(at)" }
+why = "The variables."
+
+[[step]]
+id = "company"
+op = "load"
+file = "data/raw/company.csv"
+roles = { entity = "gvkey" }
+why = "The firm's industry."
+
+[[step]]
+id = "panel"
+op = "join"
+left = "vars"
+right = "company"
+on = ["gvkey"]
+relation = "m:1"
+keep = "left"
+why = "Each firm-year with its industry."
+
+[[step]]
+id = "main"
+op = "estimate"
+from = "panel"
+y = "roa"
+x = ["lev"]
+fe = ["gvkey", "fyear"]
+cluster = ["gvkey"]
+table = "out/table1.tex"
+why = "Within firm and year."
+"""
+
+# The same plan as version 0 of the plan language wrote it: still shown.
+PLAN_V0 = """[study]
+name = "Leverage and profitability"
+language = "stata"
+script = "code/frds/study"
 
 [[step]]
 id = "funda"
@@ -87,7 +146,7 @@ def script_for(plan_text):
     plan = tomllib.loads(plan_text)
     lines = ["* Leverage and profitability", "* Compiled by frds from the study's plan."]
     for k, s in enumerate(plan["step"], 1):
-        title = f"* Step {k}  {s['kind']}  {s['id']}"
+        title = f"* Step {k}  {s.get('op', s.get('kind'))}  {s['id']}"
         lines += ["", "*" + "=" * 79, f"{title}{' ' * max(2, 68 - len(title))}[{mark(s)}]", "*" + "-" * 79, "* Operation:  (frds's sentence)", "*" + "=" * 79, "* (code)"]
     return "\n".join(lines) + "\n"
 
@@ -116,6 +175,7 @@ def main(exe, scratch):
     open(os.path.join(root, "data", "raw", "funda.csv"), "w").write("gvkey,fyear,datadate,indfmt,at,dltt,dlc,ib\n001000,2010,2010-12-31,INDL,10,1,1,1\n")
     open(os.path.join(root, "data", "raw", "company.csv"), "w").write("gvkey,sic\n001000,2834\n")
     open(os.path.join(root, "study.toml"), "w", newline="\n").write(PLAN)
+    open(os.path.join(root, "old.toml"), "w", newline="\n").write(PLAN_V0)
     open(os.path.join(root, "code", "frds", "study.do"), "w").write(script_for(PLAN))
     open(os.path.join(root, "pyproject.toml"), "w").write('[project]\nname = "not-a-plan"\n')
     json.dump({"language": "en"}, open(os.path.join(data, "settings.json"), "w"))
@@ -135,8 +195,10 @@ def main(exe, scratch):
         c("a study's plan opens as its steps", app.wait(f"{view}?.querySelectorAll('.sp-card').length === 6", 20))
         c("named, with where it compiles to", app.wait(f"/Leverage and profitability/.test({view}.innerText) && /code\\/frds\\/study\\.do/.test({view}.innerText)", 5))
         c("its formulas and its regression typeset", app.js(f"{view}.querySelectorAll('.sp-math .katex').length") == 3)
-        c("a restriction said as a list of conditions", app.js(f"{view}.querySelectorAll('.sp-conds li').length") == 2 and "latest datadate" in app.js(f"{view}.innerText"))
-        c("a merge said with its relation", "many rows of vars to one of company (m:1)" in app.js(f"{view}.innerText"))
+        c("a filter said as a list of conditions, and its first row of each group", app.js(f"{view}.querySelectorAll('.sp-conds li').length") == 2 and "the one with the largest datadate" in app.js(f"{view}.innerText"))
+        c("a join said with its relation", "many rows of vars to one of company (m:1)" in app.js(f"{view}.innerText"))
+        c("each step's why is shown", "The standard screen, and one record a firm-year." in app.js(f"{view}.innerText"))
+        c("a plan in the current version says nothing of versions", "version 0" not in app.js(f"{view}.innerText"))
         c("every step is as compiled, and the plan says so", app.js(states) == ["same"] * 6 and app.js(f"{view}.querySelector('.sp-status').classList.contains('ok')"))
         app.js(f"[...{view}.querySelectorAll('.sp-tabs button')].find(b => b.innerText === 'Text').click()")
         c("Text shows the plan as written", app.wait(f"!{view}.querySelector('pre.sp-text').hidden && /\\[\\[step\\]\\]/.test({view}.querySelector('pre.sp-text').innerText)", 5))
@@ -154,6 +216,13 @@ def main(exe, scratch):
         app.wait(f"{view}?.querySelectorAll('.sp-card').length === 6", 20)
         c("a step changed since compiling is marked, and only it", app.wait(f"JSON.stringify({states}) === JSON.stringify(['same', 'changed', 'same', 'same', 'same', 'same'])", 10))
         c("and the plan says to compile it again", "1 step has changed" in app.js(f"{view}.querySelector('.sp-status').innerText") and app.js(f"{view}.querySelector('.sp-status').classList.contains('warn')"))
+
+        # A plan in version 0 of the plan language is still shown, and says it will be upgraded.
+        app.js("document.querySelectorAll('.tab .tab-close').forEach(b => b.click())")
+        time.sleep(1)
+        tree_click(app, "old.toml", double=True)
+        c("a version-0 plan still opens as its steps", app.wait(f"{view}?.querySelectorAll('.sp-card').length === 6", 20) and "latest datadate" in app.js(f"{view}.innerText"))
+        c("and says frds upgrades it", "version 0 of the plan language" in app.js(f"{view}.innerText"))
 
         # Another TOML file is shown as text.
         app.js("document.querySelectorAll('.tab .tab-close').forEach(b => b.click())")

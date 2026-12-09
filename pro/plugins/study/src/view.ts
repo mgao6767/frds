@@ -13,9 +13,9 @@ import { parse as parseFormula } from "../../measures/src/formula.ts";
 import { STYLES } from "./styles.ts";
 import { type Words, words } from "./words.ts";
 
-type Step = Record<string, unknown> & { id: string; kind: string };
+type Step = Record<string, unknown> & { id: string; op?: string; kind?: string };
 interface Plan {
-  study: { name?: string; language?: string; script?: string };
+  study: { name?: string; language?: string; script?: string; version?: number };
   steps: Step[];
 }
 
@@ -30,7 +30,8 @@ export function readPlan(text: string): Plan | null {
   const study = t.study;
   const steps = t.step;
   if (!study || typeof study !== "object" || !Array.isArray(steps)) return null;
-  if (!steps.every((s) => s && typeof s === "object" && typeof (s as Step).id === "string" && typeof (s as Step).kind === "string")) return null;
+  // A step names its operation (op); a plan in version 0 of the plan language named it kind.
+  if (!steps.every((s) => s && typeof s === "object" && typeof (s as Step).id === "string" && (typeof (s as Step).op === "string" || typeof (s as Step).kind === "string"))) return null;
   return { study: study as Plan["study"], steps: steps as Step[] };
 }
 
@@ -210,6 +211,7 @@ export async function mountPlan(element: HTMLElement, file: FileRef, ctx: Viewer
       h("div", { class: "sp-meta" }, w.steps(plan.steps.length), scriptPath ? ` · ${w.compiledTo(w.lang[lang])} ` : "", scriptPath ? fileLink(scriptPath) : ""),
       status,
       h("div", { class: "sp-note" }, w.verified),
+      plan.study.version ? null : h("div", { class: "sp-note" }, w.oldVersion),
       h("div", { class: "sp-tabs" }, planTab, textTab),
     ),
   );
@@ -227,25 +229,31 @@ export async function mountPlan(element: HTMLElement, file: FileRef, ctx: Viewer
   const roles = new Map<string, { entity?: string; time?: string }>();
   const steps = h("ol", { class: "sp-steps" });
   plan.steps.forEach((s, n) => {
-    const kind = ["load", "select", "restrict", "construct", "aggregate", "annotate", "winsorise", "merge", "regress", "summarize"].includes(s.kind) ? s.kind : "load";
-    const inputs = s.kind === "merge" ? [s.left, s.right] : s.kind === "load" ? [] : [s.from];
-    const r = s.kind === "load" ? ((s.roles as { entity?: string; time?: string }) ?? {}) : roles.get(String(s.kind === "merge" ? s.left : s.from)) ?? {};
+    const op = String(s.op ?? s.kind);
+    const kind = op in w.kinds ? op : "load";
+    const sideBySide = op === "join" || op === "merge";
+    const inputs = sideBySide ? [s.left, s.right] : op === "load" ? [] : Array.isArray(s.from) ? (s.from as unknown[]) : [s.from];
+    const r = op === "load" ? ((s.roles as { entity?: string; time?: string }) ?? {}) : roles.get(String(sideBySide ? s.left : inputs[0])) ?? {};
     roles.set(s.id, r);
     const state = stateOf(s);
     const body = h("div", { class: "sp-body" });
     const p = (...c: Child[]) => body.append(h("p", null, ...c));
-    switch (s.kind) {
+    switch (op) {
       case "load":
         p(`${w.reads} `, fileLink(String(s.file)), ".");
         if (r.entity) body.append(h("div", { class: "sp-chips" }, h("span", { class: "sp-chip" }, h("b", null, "entity"), r.entity), r.time ? h("span", { class: "sp-chip" }, h("b", null, "time"), r.time) : null));
         if (r.entity) p(h("span", { class: "sp-from" }, w.rowIs(r.entity, r.time)));
         break;
+      case "filter":
       case "restrict": {
-        if (s.keep !== undefined) {
-          const c = readCond(String(s.keep));
+        const where = s.where ?? s.keep;
+        if (where !== undefined) {
+          const c = readCond(String(where));
           p(`${w.keeps}:`);
-          body.append(c ? (c.kind === "and" ? showCond(c, w) : h("ul", { class: "sp-conds" }, h("li", null, showCond(c, w)))) : h("p", null, h("code", null, String(s.keep))));
+          body.append(c ? (c.kind === "and" ? showCond(c, w) : h("ul", { class: "sp-conds" }, h("li", null, showCond(c, w)))) : h("p", null, h("code", null, String(where))));
         }
+        if (s.distinct) p(w.distinct);
+        if (Array.isArray(s.by) && typeof s.first === "string") p(w.firstOf((s.by as string[]).join(" × "), s.first));
         const latest = s.latest as { by?: string } | undefined;
         if (latest?.by && r.entity && r.time) p(w.latest(r.entity, r.time, latest.by));
         const one = s.one_per as { keys?: string[]; largest?: string } | undefined;
@@ -254,6 +262,7 @@ export async function mountPlan(element: HTMLElement, file: FileRef, ctx: Viewer
       }
       case "select": {
         if (Array.isArray(s.columns)) p(`${w.keepsColumns}: `, ...list(s.columns as string[], w), ".");
+        if (Array.isArray(s.drop)) p(h("span", { class: "sp-from" }, "−"), " ", ...list(s.drop as string[], w), ".");
         const ren = Object.entries((s.rename as Record<string, string>) ?? {});
         if (ren.length) body.append(h("div", { class: "sp-chips" }, ren.map(([a, b]) => h("span", { class: "sp-chip" }, h("b", null, a), `→ ${b}`))));
         if (s.distinct) p(w.distinct);
@@ -270,7 +279,9 @@ export async function mountPlan(element: HTMLElement, file: FileRef, ctx: Viewer
         body.append(h("div", { class: "sp-chips" }, Object.entries((s.add as Record<string, string>) ?? {}).map(([n, st]) => h("span", { class: "sp-chip" }, h("b", null, n), st))));
         break;
       }
+      case "derive":
       case "construct": {
+        if (Array.isArray(s.by) && (s.by as string[]).length) p(h("span", { class: "sp-from" }, w.deriveBy((s.by as string[]).join(" × "))));
         p(`${w.makes}:`);
         const math = h("div", { class: "sp-math" });
         for (const [name, formula] of Object.entries((s.define as Record<string, string>) ?? {})) {
@@ -285,14 +296,22 @@ export async function mountPlan(element: HTMLElement, file: FileRef, ctx: Viewer
         body.append(math);
         break;
       }
+      case "join":
       case "merge": {
         const keys = (s.on as string[]) ?? [];
-        const rel = w.relation[String(s.expect)]?.(String(s.left), String(s.right));
-        p(stepLink(s.left), " ⋈ ", stepLink(s.right), ` ${w.on} `, ...list(keys, w), rel ? `: ${rel} (${s.expect}).` : ".");
-        const keep = w.keep[String(s.keep)];
+        const relation = String(s.relation ?? s.expect);
+        const rel = w.relation[relation]?.(String(s.left), String(s.right));
+        p(stepLink(s.left), " ⋈ ", stepLink(s.right), ` ${w.on} `, ...list(keys, w), rel ? `: ${rel} (${relation}).` : ".");
+        const keep = s.keep === "unmatched" ? w.unmatched : w.keep[String(s.keep)];
         if (keep) p(keep(String(s.left)));
         break;
       }
+      case "append":
+        p(w.appends(typeof s.tag === "string" ? s.tag : null));
+        break;
+      case "reshape":
+        p(w.reshape(String(s.to), ((s.i as string[]) ?? []).join(" × "), String(s.j), ((s.stubs as string[]) ?? []).map((x) => `${x}#`).join(", ")));
+        break;
       case "winsorise": {
         const cols = (s.columns as string[]) ?? [];
         const [lo, hi] = (s.at as number[]) ?? [0.01, 0.99];
@@ -300,6 +319,7 @@ export async function mountPlan(element: HTMLElement, file: FileRef, ctx: Viewer
         p(h("span", { class: "sp-from" }, w.winsoriseKeeps));
         break;
       }
+      case "table":
       case "summarize": {
         const cols = (s.columns as string[]) ?? [];
         const labels = (s.labels as Record<string, string>) ?? {};
@@ -309,6 +329,7 @@ export async function mountPlan(element: HTMLElement, file: FileRef, ctx: Viewer
         if (typeof s.notes === "string") p(h("span", { class: "sp-from" }, s.notes));
         break;
       }
+      case "estimate":
       case "regress": {
         type Model = { y?: string; x?: string[]; fe?: string[]; cluster?: string[]; title?: string };
         const models: Model[] = Array.isArray(s.models) ? (s.models as Model[]) : [{ y: s.y as string, x: s.x as string[], fe: s.fe as string[], cluster: s.cluster as string[] }];
@@ -351,7 +372,7 @@ export async function mountPlan(element: HTMLElement, file: FileRef, ctx: Viewer
         body.append(h("pre", { class: "sp-text" }, JSON.stringify(s, null, 2)));
     }
     if (s.save) p(`${w.saves} `, fileLink(String(s.save)), ".");
-    const why = typeof s.why === "string" ? s.why : s.note;
+    const why = typeof s.why === "string" ? s.why : s.note; // note: version 0
     if (typeof s.reference === "string") body.prepend(h("p", { class: "sp-from" }, s.reference));
     if (typeof why === "string") body.prepend(h("p", { class: "sp-why" }, why));
     const card = h(
@@ -360,9 +381,9 @@ export async function mountPlan(element: HTMLElement, file: FileRef, ctx: Viewer
       h(
         "div",
         { class: "sp-card-head" },
-        h("span", { class: "sp-kind" }, w.kinds[kind] ?? s.kind),
+        h("span", { class: "sp-kind" }, w.kinds[op] ?? op),
         h("code", { class: "sp-id" }, s.id),
-        inputs.length && s.kind !== "merge" ? h("span", { class: "sp-from" }, `${w.from} `, ...inputs.map(stepLink)) : null,
+        inputs.length && !sideBySide ? h("span", { class: "sp-from" }, `${w.from} `, ...inputs.map(stepLink)) : null,
         state ? h("span", { class: `sp-state ${state}` }, w.state[state]) : null,
       ),
       body,

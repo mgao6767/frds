@@ -47,6 +47,12 @@ export interface Words {
     extra: (ids: string) => string;
   };
   verified: string;
+  firstOf: (keys: string, order: string) => string;
+  deriveBy: (by: string) => string;
+  appends: (tag: string | null) => string;
+  reshape: (to: string, i: string, j: string, stubs: string) => string;
+  unmatched: (l: string) => string;
+  oldVersion: string;
 }
 
 const en: Words = {
@@ -56,7 +62,7 @@ const en: Words = {
   steps: (n) => `${n} step${n === 1 ? "" : "s"}`,
   compiledTo: (lang) => `compiled to ${lang} in`,
   lang: { stata: "Stata", python: "Python" },
-  kinds: { load: "Load", restrict: "Restrict", construct: "Construct", select: "Select", aggregate: "Aggregate", annotate: "Annotate", winsorise: "Winsorise", merge: "Merge", regress: "Regress", summarize: "Summarize" },
+  kinds: { load: "Load", select: "Select", filter: "Filter", derive: "Derive", aggregate: "Aggregate", join: "Join", append: "Append", reshape: "Reshape", estimate: "Estimate", table: "Table", restrict: "Restrict", construct: "Construct", annotate: "Annotate", winsorise: "Winsorise", merge: "Merge", regress: "Regress", summarize: "Summarize" },
   from: "from",
   and: "and",
   reads: "Reads",
@@ -104,6 +110,12 @@ const en: Words = {
     extra: (ids) => `The script also has steps the plan no longer has: ${ids}.`,
   },
   verified: "Each step is checked against the data when it is added, and the checks are written into the script as assertions.",
+  firstOf: (keys, order) => `Then one row per ${keys}: the one with ${order.startsWith("-") ? `the largest ${order.slice(1)}` : `the smallest ${order}`}.`,
+  deriveBy: (by) => `Group functions over the rows of each ${by}.`,
+  appends: (tag) => `Stacks their rows${tag ? `; ${tag} says which each came from` : ""}.`,
+  reshape: (to, i, j, stubs) => (to === "long" ? `Wide to long: the columns ${stubs} become one row per ${i} and ${j}.` : `Long to wide: the rows of each ${i} become columns ${stubs}, one per ${j}.`),
+  unmatched: (l) => `Keeps the rows of ${l} that found no match.`,
+  oldVersion: "Written in version 0 of the plan language: frds upgrades it as it reads it, and the plan tools save it in the current version.",
 };
 
 const zh: Words = {
@@ -113,7 +125,7 @@ const zh: Words = {
   steps: (n) => `${n} 个步骤`,
   compiledTo: (lang) => `编译为 ${lang}，位于`,
   lang: { stata: "Stata", python: "Python" },
-  kinds: { load: "读取", restrict: "筛选", construct: "构造", select: "选列", aggregate: "汇总", annotate: "组内统计", winsorise: "缩尾", merge: "合并", regress: "回归", summarize: "描述统计" },
+  kinds: { load: "读取", select: "选列", filter: "筛选", derive: "构造", aggregate: "汇总", join: "合并", append: "追加", reshape: "变形", estimate: "估计", table: "描述统计", restrict: "筛选", construct: "构造", annotate: "组内统计", winsorise: "缩尾", merge: "合并", regress: "回归", summarize: "描述统计" },
   from: "来自",
   and: "和",
   reads: "读取",
@@ -161,6 +173,12 @@ const zh: Words = {
     extra: (ids) => `脚本中还有计划已不包含的步骤：${ids}。`,
   },
   verified: "每个步骤在加入时都会对照数据检查，检查结果会作为断言写入脚本。",
+  firstOf: (keys, order) => `然后每个 ${keys} 保留一行：${order.startsWith("-") ? `${order.slice(1)} 最大` : `${order} 最小`}的那一行。`,
+  deriveBy: (by) => `组内函数在每个 ${by} 内计算。`,
+  appends: (tag) => `纵向追加各数据的行${tag ? `；${tag} 标明每行的来源` : ""}。`,
+  reshape: (to, i, j, stubs) => (to === "long" ? `宽变长：${stubs} 各列变为每个 ${i} 与 ${j} 一行。` : `长变宽：每个 ${i} 的各行变为 ${stubs} 各列，每个 ${j} 一列。`),
+  unmatched: (l) => `只保留 ${l} 中未匹配的行。`,
+  oldVersion: "以计划语言第 0 版写成：frds 读取时会自动升级，计划工具会以当前版本保存。",
 };
 
 export const words = (locale?: string): Words => (locale === "zh-CN" ? zh : en);

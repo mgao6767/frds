@@ -11,7 +11,8 @@ import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from 
 import { join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { Db } from "./db.mjs";
-import { checkPlan, compilePlan, planText, readPlan, shapeProblems, STEP_TYPES } from "./engine.mjs";
+import { checkPlan, compilePlan, newPlan, OPS, PLAN_VERSION, planText, readPlan, shapeProblems } from "./engine.mjs";
+import { SINCE } from "./expr.mjs";
 
 const arg = (n) => {
   const i = process.argv.indexOf(`--${n}`);
@@ -25,19 +26,21 @@ const fmt = (n) => Number(n).toLocaleString("en-US");
 const INSTRUCTIONS = `frds's study tools: an empirical study as a declared plan that frds checks against the data and compiles into standard code.
 
 Work in two phases.
-1. Plan. Learn the data with describe_project and describe_dataset, and ask suggest_steps what is usually done with a dataset frds recognises. Start a plan with start_plan, then build it only with add_step, change_step and remove_step: each checks the step against the data at once and answers with the whole plan as text. Do not write or edit the plan file yourself: save the text the tools answer, as it is, to the plan's path (study.toml unless you chose another). Fix every step that fails before going on. Step kinds and their parameters: step_types.
+1. Plan. Learn the data with describe_project and describe_dataset, and ask suggest_steps what is usually done with a dataset frds recognises. Start a plan with start_plan, then build it only with add_step, change_step and remove_step: each checks the step against the data at once and answers with the whole plan as text. Do not write or edit the plan file yourself: save the text the tools answer, as it is, to the plan's path (study.toml unless you chose another). Fix every step that fails before going on. The operations and their parameters: operations.
 2. Run. When check_plan passes, compile_plan gives the script and the path to save it to. Save it there unchanged, and run it from the project's folder. Its assertions stop it if the data differ from what frds checked.
-Free-form code is for what no step type covers; say so when you write any.
+Free-form code is for what no operation and function covers; say so when you write any.
+
+The plan language (version ${PLAN_VERSION}). Ten operations, each with one kind of effect: load (read a file), select (keep, drop or rename columns), filter (remove rows: a condition, repeated rows, or all but the first row of each group), derive (add or replace columns), aggregate (one row per group), join (side by side), append (stacked), reshape (long or wide), estimate (regressions, a table), table (descriptive statistics). Computation is in the expression language: row-wise functions, group functions (mean, median, sd, count, sum, min, max, winsor) over derive's by, and panel functions (lag, lead) over the data's entity and time. There is no other operation: what seems to need one is a function in derive, or several steps. Plans name their version ([study] version = ${PLAN_VERSION}); older plans are upgraded when read, keeping their meaning.
 
 How a step is written (the protocol). A plan is read by a researcher who did not write it, and the compiled script by someone checking it, both with little effort. So every step is one operation, written the same way:
-- kind: the operation (load, select, restrict, construct, aggregate, annotate, merge, winsorise, regress, summarize). One operation a step: do not fold several changes into one restrict or construct when they have separate reasons.
+- op: the operation. One operation a step: do not fold several changes into one filter or derive when they have separate reasons.
 - id: a short noun for the data the step makes (screened, firm_years, industry_sales), not a verb; it is the name later steps read it by.
-- its inputs: from (or left and right for a merge), naming earlier steps.
-- its parameters, as step_types gives them.
+- its inputs: from (left and right for a join, a list for an append), naming earlier steps.
+- its parameters, as operations gives them.
 - why: why the step is there and why this way, in the study's terms: what in the data or the study needs it (a field repeated on several rows, a screen the literature applies, the sample's definition, a problem it guards against), and why this operation rather than another (why the median and not the mean, why keep unmatched rows). Required: add_step refuses a step without it. Never what the step does: frds writes that itself (Operation), and flags a why that only describes the step. Look at the data before you write it: the check reports what each step changes.
 - Every operation must change something. frds warns where a condition removes no row, a statistic is taken of values that never differ within a group (use same(x), which checks they do not, and say why the rows repeat), a column has one value everywhere, or a name is both a definition and a column. Change the step; or, if it is kept only to guard against a later extract (a duplicate drop that drops nothing today), declare guard = true and say so in why: the script then notes it changes nothing here, and frds warns if it ever does.
 - reference (optional): the paper or convention the step follows, as a citation, e.g. "Fama and French (1993)". Only one you know to be right: leave it out rather than guess.
-The compiled script gives each step a docstring of labelled fields: a title line (Step, kind, id, mark), then Purpose (your why), Reference, From (a template), Operation (written by frds), Uses (definitions), Input and Output (with rows), Unit (what one row is, where frds found it so), Found (what a statistic discarded), Warning (what the review flagged and the plan left) and Asserts.`;
+The compiled script gives each step a docstring of labelled fields: a title line (Step, op, id, mark), then Purpose (your why), Reference, From (a template), Operation (written by frds), Uses (definitions), Input and Output (with rows), Unit (what one row is, where frds found it so), Found (what a statistic discarded), Warning (what the review flagged and the plan left) and Asserts.`;
 
 // --- What frds knows about datasets ----------------------------------------
 
@@ -49,9 +52,9 @@ const KNOWN = [
     roles: { entity: "gvkey", time: "fyear" },
     note: "One row per firm, fiscal year and reporting format. It is one row per firm and fiscal year only after the standard screens and, where a firm changed its fiscal year end, keeping the later record (by datadate).",
     suggest: (step) => [
-      { step: { id: step, kind: "load", file: null, roles: { entity: "gvkey", time: "fyear" } }, why: "The firm is gvkey and the period the fiscal year." },
+      { step: { id: step, op: "load", file: null, roles: { entity: "gvkey", time: "fyear" } }, why: "The firm is gvkey and the period the fiscal year." },
       {
-        step: { id: "screened", kind: "restrict", from: step, keep: "indfmt == 'INDL' and datafmt == 'STD' and popsrc == 'D' and consol == 'C'", latest: { by: "datadate" } },
+        step: { id: "screened", op: "filter", from: step, where: "indfmt == 'INDL' and datafmt == 'STD' and popsrc == 'D' and consol == 'C'", by: ["gvkey", "fyear"], first: "-datadate" },
         why: "The standard screens (industrial format, standardised, domestic, consolidated) and, for a firm that changed its fiscal year end, the later of its two records in one fiscal year. Without them a firm has several rows a year and a lag is not defined.",
       },
     ],
@@ -62,11 +65,11 @@ const KNOWN = [
     has: ["gvkey"],
     hasNot: ["fyear", "datadate"],
     roles: { entity: "gvkey" },
-    note: "One row per firm: what is fixed for a firm, such as its industry code. Merged onto a firm-year panel with expect = \"m:1\" on gvkey. Its columns are constant within a firm, so firm fixed effects absorb them.",
+    note: "One row per firm: what is fixed for a firm, such as its industry code. Joined onto a firm-year panel with relation = \"m:1\" on gvkey. Its columns are constant within a firm, so firm fixed effects absorb them.",
     suggest: (step) => [
-      { step: { id: step, kind: "load", file: null, roles: { entity: "gvkey" } }, why: "One row per firm, named by gvkey." },
+      { step: { id: step, op: "load", file: null, roles: { entity: "gvkey" } }, why: "One row per firm, named by gvkey." },
       {
-        step: { id: "nonfinancial", kind: "restrict", from: "<the merge of the firm-years with this file>", keep: "(sic < 4900 or sic > 4999) and (sic < 6000 or sic > 6999)", note: "Utilities and financial firms are left out, as is usual." },
+        step: { id: "nonfinancial", op: "filter", from: "<the join of the firm-years with this file>", where: "(sic < 4900 or sic > 4999) and (sic < 6000 or sic > 6999)" },
         why: "Papers on corporate finance usually leave out financial firms (SIC 6000-6999) and utilities (4900-4999), whose balance sheets and regulation differ. A restriction after the merge, on the industry code (sic) this file brings.",
       },
     ],
@@ -111,7 +114,7 @@ function saveNote(path, plan) {
 
 async function stepResult(plan, id) {
   const { results } = await checkPlan(plan, db, project);
-  const show = (r) => [`${r.id} (${r.kind}): ${r.state}`, ...r.facts.map((f) => `  ${f}`), ...r.problems.map((p) => `  problem: ${p}`), ...r.warnings.map((w) => `  warning: ${w}`)].join("\n");
+  const show = (r) => [`${r.id} (${r.op}): ${r.state}`, ...r.facts.map((f) => `  ${f}`), ...r.problems.map((p) => `  problem: ${p}`), ...r.warnings.map((w) => `  warning: ${w}`)].join("\n");
   const mine = results.find((r) => r.id === id);
   const others = results.filter((r) => r.id !== id && r.state !== "ok");
   return [mine ? show(mine) : null, ...(others.length ? ["", "Other steps not passing:", ...others.map(show)] : [])].filter((x) => x !== null).join("\n");
@@ -177,18 +180,17 @@ const TOOLS = {
       const k = recognise(new Set(types.keys()));
       if (!k) return `frds does not recognise ${file}, so has no standard steps for it. describe_dataset shows its columns.`;
       const name = id ?? file.split("/").pop().replace(DATA, "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
-      const steps = k.suggest(name).map((s) => (s.step.kind === "load" ? { ...s, step: { ...s.step, file } } : s));
+      const steps = k.suggest(name).map((s) => (s.step.op === "load" ? { ...s, step: { ...s.step, file } } : s));
       return [`${file} is ${k.name}. ${k.note}`, "", ...steps.map((s) => `${s.why}\n${JSON.stringify(s.step)}`)].join("\n");
     },
   },
 
-  step_types: {
-    description: "The kinds of step a plan is made of, each with its parameters and an example.",
+  operations: {
+    description: `The operations a plan is made of (plan language version ${PLAN_VERSION}), each with its parameters and an example, and the functions of the expression language.`,
     schema: S({}),
     async run() {
-      return Object.entries(STEP_TYPES)
-        .map(([k, t]) => `${k}: ${t.doc}\n  parameters: ${Object.entries(t.params).map(([p, d]) => `${p} (${d})`).join("; ")}; any data step may also take save (a path to write its data to)\n  example: ${JSON.stringify(t.example)}`)
-        .join("\n\n");
+      const ops = Object.entries(OPS).map(([k, t]) => `${k}: ${t.doc}\n  parameters: ${Object.entries(t.params).map(([p, d]) => `${p} (${d})`).join("; ")}; every step also takes why (required), reference, guard, and a data step save (a path to write its data to)\n  example: ${JSON.stringify(t.example)}`);
+      return [...ops, `Functions: ${Object.keys(SINCE).join(", ")}.`].join("\n\n");
     },
   },
 
@@ -196,7 +198,7 @@ const TOOLS = {
     description: "Start a plan. `script` is where the compiled script will go, without its extension (code/frds/study gives code/frds/study.do or .py).",
     schema: S({ name: str("the study's name"), language: { type: "string", enum: ["stata", "python"] }, script: str("path of the script, without extension"), path: str("the plan's path in the project, study.toml by default") }, ["name", "language", "script"]),
     async run({ name, language, script, path = "study.toml" }) {
-      const plan = { study: { name, language, script }, steps: [] };
+      const plan = newPlan({ name, language, script });
       drafts.set(path, plan);
       return `Plan started.${saveNote(path, plan)}`;
     },
@@ -208,21 +210,21 @@ const TOOLS = {
     async run({ path = "study.toml" }) {
       const file = resolve(project, path);
       if (!existsSync(file)) throw new Error(`no ${path} in the project`);
-      const { plan, problems } = readPlan(readFileSync(file, "utf8"));
+      const { plan, problems, notes } = readPlan(readFileSync(file, "utf8"));
       drafts.set(path, plan);
-      return `${path} read.${problems.length ? `\nProblems:\n${problems.join("\n")}` : ""}`;
+      return `${path} read.${notes.length ? `\nUpgraded to version ${PLAN_VERSION} of the plan language (save the plan again to keep it so):\n${notes.join("\n")}` : ""}${problems.length ? `\nProblems:\n${problems.join("\n")}` : ""}`;
     },
   },
 
   add_step: {
     description: "Add a step to the plan (at the end, or after the step `after`), checked against the data at once. Answers with the step's check and the whole plan as text to save.",
-    schema: S({ step: { type: "object", description: "the step: id, kind and its parameters (see step_types)" }, after: str("add it after this step"), path: str("the plan's path, study.toml by default") }, ["step"]),
+    schema: S({ step: { type: "object", description: "the step: id, op and its parameters (see operations)" }, after: str("add it after this step"), path: str("the plan's path, study.toml by default") }, ["step"]),
     async run({ step, after, path = "study.toml" }) {
       const plan = draft(path);
       const at = after ? plan.steps.findIndex((s) => s.id === after) + 1 : plan.steps.length;
       if (after && at === 0) throw new Error(`no step ${after} in the plan`);
       const shape = shapeProblems(step, plan.steps.slice(0, at));
-      if (typeof (step.why ?? step.note) !== "string" || !String(step.why ?? step.note).trim()) shape.push("every step says why it is there: give `why`, one sentence in the study's terms");
+      if (typeof step.why !== "string" || !step.why.trim()) shape.push("every step says why it is there: give `why`, one sentence in the study's terms");
       if (shape.length) return { error: true, text: `The step was not added:\n${shape.map((p) => `  ${p}`).join("\n")}` };
       plan.steps.splice(at, 0, step);
       return `${await stepResult(plan, step.id)}${saveNote(path, plan)}`;
@@ -266,7 +268,7 @@ const TOOLS = {
       const { plan, problems } = readPlan(readFileSync(file, "utf8"));
       if (problems.length && !plan.steps.length) return { error: true, text: problems.join("\n") };
       const { results } = await checkPlan(plan, db, project);
-      const lines = results.map((r) => [`${r.id} (${r.kind}): ${r.state}`, ...r.facts.map((f) => `  ${f}`), ...r.problems.map((p) => `  problem: ${p}`), ...r.warnings.map((w) => `  warning: ${w}`)].join("\n"));
+      const lines = results.map((r) => [`${r.id} (${r.op}): ${r.state}`, ...r.facts.map((f) => `  ${f}`), ...r.problems.map((p) => `  problem: ${p}`), ...r.warnings.map((w) => `  warning: ${w}`)].join("\n"));
       const ok = results.every((r) => r.state === "ok") && !problems.length;
       return `${[...problems, ...lines].join("\n")}\n\n${ok ? "Every step passes." : "Not every step passes."}`;
     },

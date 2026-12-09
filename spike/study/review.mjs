@@ -38,7 +38,7 @@ const words = (text) => String(text).toLowerCase().match(/[a-z_][a-z0-9_]*/g)?.f
 /**
  * Whether a Purpose only says what the step does: it opens as a description
  * of the result, or nearly all its words are the operation's own (its
- * columns, its statistic, its kind). Returns the warning, or null.
+ * columns, its statistic, its operation). Returns the warning, or null.
  */
 export function purposeWarning(step, operationText) {
   const why = String(step.why ?? step.note ?? "").trim();
@@ -61,17 +61,15 @@ export async function reviewStep(step, found, info, db) {
   // What changes nothing in this data: a warning, unless the step is declared a guard (kept for a later extract).
   const noop = [];
   const input = info.get(step.from);
-  switch (step.kind) {
-    case "select":
-      if (step.distinct && input && found.rows === input.rows) noop.push("distinct drops no row: no row repeats another");
-      break;
-
-    case "restrict": {
+  switch (step.op) {
+    case "filter": {
       if (!input) break;
       const types = input.types;
-      const kept = step.keep !== undefined ? Number(await db.one(`select count(*) from ${view(step.from)} where ${sqlTruth(parseExpr(String(step.keep)), types)}`)) : input.rows;
-      if (step.keep !== undefined && kept === input.rows) noop.push(`the condition keeps every row of ${step.from}: it removes nothing`);
-      if (found.one && found.rows === kept) noop.push(`${step.from} is already one row per ${found.one.keys.join(" × ")}${step.keep !== undefined ? " after the condition" : ""}: choosing the one with the largest ${found.one.largest} removes nothing`);
+      const kept = step.where !== undefined ? Number(await db.one(`select count(*) from ${view(step.from)} where ${sqlTruth(parseExpr(String(step.where)), types)}`)) : input.rows;
+      if (step.where !== undefined && kept === input.rows) noop.push(`the condition keeps every row of ${step.from}: it removes nothing`);
+      const distinct = step.distinct ? Number(await db.one(`select count(*) from (select distinct * from ${view(step.from)}${step.where !== undefined ? ` where ${sqlTruth(parseExpr(String(step.where)), types)}` : ""})`)) : kept;
+      if (step.distinct && distinct === kept) noop.push("distinct drops no row: no row repeats another");
+      if (found.first && found.rows === distinct) noop.push(`${step.from} is already one row per ${found.first.keys.join(" × ")}${step.where !== undefined || step.distinct ? " at that point" : ""}: choosing the one with the ${found.first.desc ? "largest" : "smallest"} ${found.first.col} removes nothing`);
       break;
     }
 
@@ -87,19 +85,23 @@ export async function reviewStep(step, found, info, db) {
         // Groups with two or more values of the column, and those whose values differ.
         const [several, differ] = (await db.rows(`select count(*) filter (where n > 1), count(*) filter (where d > 1) from (select count(*) filter (where ${nonMissing(s.arg, t)}) as n, count(distinct ${q(s.arg)}) as d from ${view(step.from)} group by ${g})`))[0].map(Number);
         if (!several) continue;
-        if (!differ)
-          warnings.push(`${s.arg} is the same in every row of a ${by.join(" × ")}: ${s.fn}() changes nothing. Use same(${s.arg}), which checks it, and say in Purpose why the rows repeat it`);
+        if (!differ) warnings.push(`${s.arg} is the same in every row of a ${by.join(" × ")}: ${s.fn}() changes nothing. Use same(${s.arg}), which checks it, and say in Purpose why the rows repeat it`);
         else notes.push(`${s.arg} differs within ${fmt(differ)} of ${fmt(found.rows)} ${by.join(" × ")} groups; ${SAY[s.fn]} is taken`);
       }
       break;
     }
 
-    case "construct": {
-      for (const [name, formula] of Object.entries(step.define ?? {})) {
-        const t = found.types?.get(name);
-        const [values, missing] = (await db.rows(`select count(distinct ${q(name)}), count(*) filter (where not (${nonMissing(name, t)})) from ${view(step.id)}`))[0].map(Number);
-        if (values === 0) warnings.push(`${name} is missing in every row`);
-        else if (values === 1 && !missing && exprColumns(parseExpr(String(formula))).size) warnings.push(`${name} has one value in every row: it carries no information here`);
+    case "derive": {
+      for (const m of found.made ?? []) {
+        const t = found.types?.get(m.name);
+        const [values, missing] = (await db.rows(`select count(distinct ${q(m.name)}), count(*) filter (where not (${nonMissing(m.name, t)})) from ${view(step.id)}`))[0].map(Number);
+        const formula = String(step.define[m.name]);
+        if (values === 0) warnings.push(`${m.name} is missing in every row`);
+        else if (values === 1 && !missing && exprColumns(parseExpr(formula)).size && !m.calls.some((c) => c.kind === "group" && !(step.by ?? []).length)) warnings.push(`${m.name} has one value in every row: it carries no information here`);
+        if (m.replace) {
+          const changed = m.calls.filter((c) => c.fn === "winsor").reduce((n, c) => n + c.low + c.high, 0);
+          if (m.calls.length && m.calls.every((c) => c.fn === "winsor") && changed === 0) noop.push(`${m.name}: winsor() changes no value`);
+        }
       }
       break;
     }

@@ -8,17 +8,31 @@ Requests:
   {"op": "exec", "sql": "..."}                    run a statement
   {"op": "query", "sql": "..."}                   rows of a query
   {"op": "describe", "name": "s_x"}               columns and types of a view
-  {"op": "reset"}                                 drop every view
+  {"op": "reset"}                                 drop every view (tables, each step's stored data, stay)
 """
 
+import atexit
 import json
 import os
 import sys
+import tempfile
 
 import duckdb
 import pandas as pd
 
+# Each step's data is stored once, in memory, spilling to a folder of its own (deleted on exit) when it outgrows DuckDB's memory limit.
+SPILL = tempfile.mkdtemp(prefix="frds-study-")
 con = duckdb.connect()
+con.execute(f"set temp_directory = '{SPILL.replace(chr(39), chr(39) * 2)}'")
+
+
+@atexit.register
+def _remove():
+    con.close()
+    import shutil
+
+    shutil.rmtree(SPILL, ignore_errors=True)
+
 frames = {}  # path -> (mtime, DataFrame), so a large Stata file is read once
 views = set()
 
