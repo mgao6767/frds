@@ -8,7 +8,7 @@
 
 import { useCallback, useMemo, useReducer } from "react";
 
-export type TabKind = "file" | "folder" | "lineage" | "query" | "manifest" | "timeline" | "search" | "settings" | "about" | "shortcuts" | "dataset-page" | "file-page" | "plugin-page";
+export type TabKind = "file" | "folder" | "lineage" | "query" | "manifest" | "timeline" | "search" | "settings" | "about" | "shortcuts" | "dataset-page" | "file-page" | "plugin-page" | "roles";
 
 export interface Location {
   kind: TabKind;
@@ -55,6 +55,8 @@ export function keyOf(l: Location): string {
   // A plugin's page about a file: `query` is "plugin/page", then "|" and the page's own state.
   if (l.kind === "plugin-page") return `plugin-page:${(l.query ?? "").split("|")[0]}`; // i18n-ignore: a key
   if (l.kind === "file-page") return `file-page:${(l.query ?? "").split("|")[0]}:${(l.path ?? "").toLowerCase()}`; // i18n-ignore: a key
+  // A role's files: `query` is the role.
+  if (l.kind === "roles") return `roles:${l.query ?? ""}`; // i18n-ignore: a key
   return l.kind;
 }
 
@@ -287,7 +289,7 @@ function reducer(s: NavState, a: Action): NavState {
   }
 }
 
-const KINDS: TabKind[] = ["file", "folder", "lineage", "query", "manifest", "timeline", "search", "settings", "about", "shortcuts", "dataset-page", "file-page", "plugin-page"];
+const KINDS: TabKind[] = ["file", "folder", "lineage", "query", "manifest", "timeline", "search", "settings", "about", "shortcuts", "dataset-page", "file-page", "plugin-page", "roles"];
 
 /** The tabs kept between sessions: each group's tabs, its active one, and
  * the group with the focus. Lines and searches are kept; highlighted words

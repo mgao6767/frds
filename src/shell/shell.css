@@ -1034,3 +1034,150 @@ mark.find-hit.current {
 .welcome-opened {
   font-size: 12px;
 }
+
+/* The side bar's Folders | Roles switch */
+.sidebar-switch {
+  display: flex;
+  gap: 2px;
+  margin: 2px 8px 6px;
+  padding: 2px;
+  background: var(--bg-hover);
+  border-radius: 6px;
+}
+
+.sidebar-switch button {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 0;
+  border-radius: 4px;
+  cursor: default;
+}
+
+.sidebar-switch button.on {
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+/* Files by role, in the side bar */
+.role-title .role-name {
+  flex: none;
+}
+
+.role-title .role-name:hover {
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.role-count {
+  margin-left: auto;
+  padding-right: 6px;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.role-groups .tree-row .tree-name {
+  flex: none;
+  max-width: 65%;
+}
+
+.role-folder {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.9em;
+}
+
+.role-set {
+  color: var(--accent);
+}
+
+/* A list drawn a screenful at a time */
+.windowed {
+  position: relative;
+  overflow: auto;
+}
+
+.windowed-space {
+  position: relative;
+}
+
+.windowed-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+
+.windowed-row > .tree-row {
+  height: 100%;
+  box-sizing: border-box;
+}
+
+/* A role's files, as a tab */
+.role-view {
+  height: 100%;
+}
+
+.role-table {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.role-table .windowed {
+  flex: 1;
+  min-height: 0;
+}
+
+.role-tr {
+  display: grid;
+  grid-template-columns: minmax(200px, 2fr) minmax(120px, 2fr) 190px 150px 90px;
+  align-items: center;
+  height: 100%;
+}
+
+.role-tr:focus {
+  outline: none;
+}
+
+.role-tr:not(.role-head):hover {
+  background: var(--bg-hover);
+}
+
+.role-tr.selected,
+.role-tr.selected:hover {
+  background: var(--bg-selected);
+}
+
+.role-head {
+  height: 28px;
+  flex: none;
+  border-bottom: 1px solid var(--border);
+}
+
+.role-th {
+  padding: 4px 10px;
+  color: var(--muted);
+  font-weight: 500;
+  white-space: nowrap;
+  user-select: none;
+  cursor: default;
+}
+
+.role-th.sorted {
+  color: var(--fg);
+}
+
+.role-td {
+  padding: 0 10px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -3,7 +3,7 @@
 // linked on a click; and the changes grouped into sessions, newest first.
 
 import { PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
-import { errorMessage, formatDate, ProjectGraph, projectGraph, Stale, timeline, Timeline } from "../api";
+import { errorMessage, FileRole, formatDate, ProjectGraph, projectGraph, Stale, timeline, Timeline } from "../api";
 import { FileIcon } from "../icons";
 import { formatNumber, locale, t } from "../i18n";
 import { useContextMenu } from "../shell/ContextMenu";
@@ -57,8 +57,6 @@ interface Column {
 }
 const SESSIONS_SHOWN = 60;
 
-/** Code frds reads that is a document, not a script that is run: LaTeX and BibTeX. */
-const DOCUMENT_CODE = /\.(tex|bib|sty|cls)$/i;
 const key = (p: string) => p.replace(/\//g, "\\").toLowerCase();
 const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 const folderOf = (p: string) => p.split(/[\\/]/).slice(0, -1).join("\\");
@@ -84,20 +82,16 @@ function linksOf(g: ProjectGraph): Links {
   return l;
 }
 
-/** The files of the Timeline, in their lanes. */
-function itemsOf(data: Timeline, links: Links, stale: Map<string, Stale>): Item[] {
+/** The lane of each role; other files are left out. */
+const LANE: Partial<Record<FileRole, Lane>> = { raw: "data", derived: "data", script: "scripts", output: "outputs", document: "documents" };
+
+/** The files of the Timeline, in their lanes, by the role the index gives each. */
+function itemsOf(data: Timeline, stale: Map<string, Stale>): Item[] {
   const out: Item[] = [];
   for (const f of data.files) {
-    const k = key(f.path);
-    const written = links.writers.has(k);
-    let lane: Lane | null = null;
-    if (f.kind === "data") lane = "data";
-    // What a script writes is its output, a LaTeX table or a log as much as a figure.
-    else if (written) lane = "outputs";
-    else if (f.kind === "code") lane = DOCUMENT_CODE.test(f.path) ? "documents" : "scripts";
-    else if (f.kind === "paper" || f.kind === "text" || links.readers.has(k)) lane = "documents";
+    const lane = f.role ? LANE[f.role] : undefined;
     if (!lane) continue;
-    out.push({ path: f.path, name: fileName(f.path), folder: folderOf(f.path), lane, time: f.mtime, raw: lane === "data" && !written, stale: stale.get(k) ?? null });
+    out.push({ path: f.path, name: fileName(f.path), folder: folderOf(f.path), lane, time: f.mtime, raw: f.role === "raw", stale: stale.get(key(f.path)) ?? null });
   }
   return out;
 }
@@ -209,7 +203,7 @@ export default function TimelineView({ indexVersion }: { indexVersion: number })
 
   const links = useMemo(() => (graph ? linksOf(graph) : null), [graph]);
   const staleBy = useMemo(() => new Map((graph?.stale ?? []).map((s) => [key(s.path), s])), [graph]);
-  const items = useMemo(() => (data && links ? itemsOf(data, links, staleBy) : []), [data, links, staleBy]);
+  const items = useMemo(() => (data && links ? itemsOf(data, staleBy) : []), [data, links, staleBy]);
   const byKey = useMemo(() => new Map(items.map((i) => [key(i.path), i])), [items]);
 
   // All of it, a little padded; at first, the newest 95% of the files, so a few old raw files

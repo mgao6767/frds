@@ -10,6 +10,8 @@ import { FileIcon } from "./icons";
 import { loadPlugins, localTitle, notifyThemeChanged, onPluginsChanged, openPluginPage, pageList } from "./plugins/host";
 import FileTab from "./shell/FileTab";
 import FolderView from "./shell/FolderView";
+import RoleView from "./shell/RoleView";
+import { isRole } from "./shell/fileRoles";
 import { ContextMenuProvider } from "./shell/ContextMenu";
 import { keyOf, SavedTabs, savedTabs, Tab, TabKind, useNavigation } from "./shell/navigation";
 import Pane from "./shell/Pane";
@@ -711,6 +713,8 @@ export default function App() {
         return <ManifestView indexVersion={indexVersion} />;
       case "timeline":
         return <TimelineView indexVersion={indexVersion} />;
+      case "roles":
+        return isRole(t.query) ? <RoleView role={t.query} /> : null;
       case "search":
         return <SearchView query={t.query ?? ""} onQuery={(q) => nav.setQuery(keyOf(t), q)} />;
       case "settings":

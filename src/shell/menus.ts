@@ -1,12 +1,13 @@
 // What right-clicking a file, folder or tab offers.
 
 import { invoke } from "@tauri-apps/api/core";
-import { baseName, errorMessage, extOf, Kind, kindOf } from "../api";
+import { baseName, errorMessage, extOf, FileRole, Kind, kindOf, setFileRole } from "../api";
 import { t } from "../i18n";
 import { filePagesFor, localCommand, localTitle, openFilePage } from "../plugins/host";
 import { offeredRoles, roleOf, setFolderRole } from "./roles";
 import type { MenuItem } from "./ContextMenu";
-import type { ProjectContext } from "./project";
+import { ALONE, type ProjectContext } from "./project";
+import { roleLabel, ROLES } from "./fileRoles";
 
 // Types frds hands to the system's program for them (mirrors files::OPENS
 // in Rust). Anything else might run code when opened.
@@ -100,9 +101,19 @@ export function fileMenu(ctx: ProjectContext, path: string, kind: Kind = kindOf(
     ...(kind === "code" ? [{ label: t("files.menu.findWrites"), onClick: () => ctx.openSearch(`writes:"${name}"`) } as MenuItem] : []),
     // Pages plugins add for a file, such as Compare with….
     ...filePagesFor(path).map((f) => ({ label: localCommand(f.page), onClick: () => openFilePage(path, f.plugin, f.page.id) }) as MenuItem),
+    ...(ctx.project.id === ALONE ? [] : [roleMenu(ctx, path)]),
     "separator",
     ...system(ctx, path, false),
     "separator",
     ...copies(ctx, path),
   ];
+}
+
+/** Role ▸: what the file is for, in place of what frds works out, or back to that. */
+function roleMenu(ctx: ProjectContext, path: string): MenuItem {
+  const set = (role: FileRole | null) => () => void setFileRole(path, role).catch((e) => ctx.notify(errorMessage(e)));
+  return {
+    label: t("files.menu.role"),
+    items: [...ROLES.map((r): MenuItem => ({ label: roleLabel(r), onClick: set(r) })), "separator", { label: t("files.menu.roleAutomatic"), onClick: set(null) }],
+  };
 }

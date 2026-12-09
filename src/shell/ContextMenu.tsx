@@ -4,7 +4,11 @@ import { createContext, KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode,
 
 export type MenuItem =
   | { label: string; onClick: () => void; disabled?: boolean; hint?: string; shortcut?: string }
+  /** A submenu, opened by pointing at it or with the right arrow. */
+  | { label: string; items: MenuItem[]; disabled?: boolean; hint?: string }
   | "separator";
+
+const isSub = (it: MenuItem): it is { label: string; items: MenuItem[]; disabled?: boolean; hint?: string } => it !== "separator" && "items" in it;
 
 interface Open {
   x: number;
@@ -37,20 +41,30 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function Menu({ x, y, items, onClose }: Open & { onClose: () => void }) {
+/** A menu, or (with `onBack`) a submenu drawn inside its parent's box. */
+function Menu({ x, y, items, onClose, onBack, left }: Open & { onClose: () => void; onBack?: () => void; left?: number }) {
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
-  const [cursor, setCursor] = useState(-1);
+  const [cursor, setCursor] = useState(onBack ? 0 : -1);
+  // The submenu open, and whether it has the keyboard.
+  const [sub, setSub] = useState<{ i: number; x: number; y: number; left: number; keys: boolean } | null>(null);
   const usable = items.map((it, i) => (it !== "separator" && !it.disabled ? i : -1)).filter((i) => i >= 0);
 
-  // Keep the menu on screen.
+  // Keep the menu on screen; a submenu that would run off the right opens to the left of its row.
   useLayoutEffect(() => {
     const r = box.current!.getBoundingClientRect();
-    setPos({ x: Math.min(x, window.innerWidth - r.width - 4), y: Math.min(y, window.innerHeight - r.height - 4) });
+    const nx = onBack && x + r.width > window.innerWidth - 4 && left !== undefined ? left - r.width : x;
+    setPos({ x: Math.max(4, Math.min(nx, window.innerWidth - r.width - 4)), y: Math.max(4, Math.min(y, window.innerHeight - r.height - 4)) });
     box.current!.focus();
-  }, [x, y]);
+  }, [x, y, left, onBack]);
+
+  const openSub = (i: number, row: HTMLElement, keys: boolean) => {
+    const r = row.getBoundingClientRect();
+    setSub({ i, x: r.right - 2, y: r.top - 4, left: r.left + 2, keys });
+  };
 
   useEffect(() => {
+    if (onBack) return;
     const away = (e: Event) => {
       if (!box.current?.contains(e.target as Node)) onClose();
     };
@@ -64,18 +78,28 @@ function Menu({ x, y, items, onClose }: Open & { onClose: () => void }) {
       window.removeEventListener("resize", onClose);
       window.removeEventListener("wheel", away, true);
     };
-  }, [onClose]);
+  }, [onClose, onBack]);
+
+  const row = (i: number) => box.current?.querySelector<HTMLElement>(`:scope > [data-i="${i}"]`) ?? null;
 
   const run = (i: number) => {
     const it = items[i];
     if (it === "separator" || it.disabled) return;
+    if (isSub(it)) {
+      const r = row(i);
+      if (r) openSub(i, r, true);
+      return;
+    }
     onClose();
     it.onClick();
   };
 
   const onKey = (e: KeyboardEvent) => {
     const at = usable.indexOf(cursor);
+    const it = items[cursor];
     if (e.key === "Escape") onClose();
+    else if (e.key === "ArrowLeft" && onBack) onBack();
+    else if (e.key === "ArrowRight" && it && isSub(it) && !it.disabled) run(cursor);
     else if (e.key === "ArrowDown") setCursor(usable[(at + 1) % usable.length]);
     else if (e.key === "ArrowUp") setCursor(usable[(at - 1 + usable.length) % usable.length]);
     else if (e.key === "Enter" && cursor >= 0) run(cursor);
@@ -102,15 +126,34 @@ function Menu({ x, y, items, onClose }: Open & { onClose: () => void }) {
             key={i}
             role="menuitem"
             aria-disabled={it.disabled}
+            data-i={i}
             className={`menu-row${it.disabled ? " disabled" : ""}${cursor === i ? " cursor" : ""}`}
             title={it.hint}
-            onMouseEnter={() => setCursor(it.disabled ? -1 : i)}
+            onMouseEnter={(e) => {
+              setCursor(it.disabled ? -1 : i);
+              if (isSub(it) && !it.disabled) openSub(i, e.currentTarget, false);
+              else setSub(null);
+            }}
             onClick={() => run(i)}
           >
             <span>{it.label}</span>
-            {it.shortcut && <span className="muted menu-shortcut">{it.shortcut}</span>}
+            {isSub(it) ? <span className="muted menu-shortcut">▸</span> : it.shortcut && <span className="muted menu-shortcut">{it.shortcut}</span>}
           </div>
         ),
+      )}
+      {sub && isSub(items[sub.i]) && (
+        <Menu
+          key={`${sub.i}-${sub.keys}`}
+          x={sub.x}
+          y={sub.y}
+          left={sub.left}
+          items={(items[sub.i] as { items: MenuItem[] }).items}
+          onClose={onClose}
+          onBack={() => {
+            setSub(null);
+            box.current?.focus();
+          }}
+        />
       )}
     </div>
   );

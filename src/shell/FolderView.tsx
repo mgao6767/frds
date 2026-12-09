@@ -10,7 +10,7 @@ import { GitBadge, RoleBadge } from "../components/FileTree";
 import { useFolderRoles } from "./roles";
 import { gitKey, useGitStatus } from "./git";
 
-const KIND = {
+export const KIND = {
   dir: "files.kind.dir",
   data: "files.kind.data",
   code: "files.kind.code",

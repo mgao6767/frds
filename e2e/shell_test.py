@@ -154,6 +154,52 @@ def launch_on_file(app, what):
     c(f"and the tab stays open ({what})", active_tab(app) == "funda.dta")
 
 
+def role_count(app, role):
+    """The count the side bar shows beside a role, or None."""
+    return app.js(f"(() => {{ const n = document.querySelector('.role-group[data-role={role}] .role-count'); return n ? Number(n.innerText.replace(/\\D/g, '')) : null; }})()")
+
+
+def role_row(app, role, name):
+    """The JS for a file's row under a role in the side bar."""
+    return f"[...document.querySelectorAll('.role-group[data-role={role}] .tree-row')].find(r => r.querySelector('.tree-name')?.innerText === {json.dumps(name)})"
+
+
+def roles(app, c):
+    app.js("[...document.querySelectorAll('.sidebar-switch button')][1].click()")
+    c("the side bar switches to roles", app.wait("document.querySelectorAll('.role-group').length === 6", 20))
+    counts = invoke(app, "file_role_counts")["counts"]
+    c("each role shows its count", app.wait(f"Number(document.querySelector('.role-group[data-role=script] .role-count')?.innerText.replace(/\\D/g, '')) === {counts['script']}") and counts["script"] > 0 and counts["raw"] > 0)
+
+    app.js("document.querySelector('.role-group[data-role=raw] .role-title').click()")
+    c("a role opens in place with its files", app.wait(f"!!{role_row(app, 'raw', 'crsp_msf.csv')}", 20))
+
+    # Role ▸ Outputs from the file's menu moves it, and marks it as the user's choice.
+    raw, out = counts["raw"], counts["output"]
+    app.js(f"{role_row(app, 'raw', 'crsp_msf.csv')}.dispatchEvent(new MouseEvent('contextmenu', {{bubbles: true, cancelable: true, clientX: 100, clientY: 100}}))")
+    c("a file's menu has Role ▸", app.wait("[...document.querySelectorAll('.context-menu .menu-row')].some(r => r.innerText.startsWith('Role'))"))
+    app.js("[...document.querySelectorAll('.context-menu .menu-row')].find(r => r.innerText.startsWith('Role')).dispatchEvent(new MouseEvent('mouseover', {bubbles: true}))")
+    c("pointing at it opens the roles", app.wait("[...document.querySelectorAll('.context-menu .context-menu .menu-row')].some(r => r.innerText === 'Outputs')"))
+    app.js("[...document.querySelectorAll('.context-menu .context-menu .menu-row')].find(r => r.innerText === 'Outputs').click()")
+    c("choosing one moves the file", app.wait(f"Number(document.querySelector('.role-group[data-role=raw] .role-count')?.innerText.replace(/\\D/g, '')) === {raw - 1}", 10)
+      and role_count(app, "output") == out + 1)
+    app.js("document.querySelector('.role-group[data-role=output] .role-title').click()")
+    c("and marks it as set by hand", app.wait(f"!!{role_row(app, 'output', 'crsp_msf.csv')}?.querySelector('.role-set')", 20))
+    invoke(app, "set_file_role", {"path": app.js(f"{role_row(app, 'output', 'crsp_msf.csv')}.dataset.path"), "role": None})
+    c("Automatic gives it back its own role", app.wait(f"Number(document.querySelector('.role-group[data-role=raw] .role-count')?.innerText.replace(/\\D/g, '')) === {raw}", 10))
+
+    # A role's name opens its files as a tab, sorted by the index.
+    app.js("document.querySelector('.role-group[data-role=script] .role-name').click()")
+    c("a role opens as a tab", app.wait("document.querySelector('.tab.active .tab-title')?.innerText === 'Scripts'"))
+    # Only the rows on screen are drawn: all of them here, a demo has few scripts.
+    c("listing its files", app.wait(f"document.querySelectorAll('.tab-body:not([hidden]) .role-tr[data-path]').length === {min(counts['script'], 15)}", 20))
+    app.js("[...document.querySelectorAll('.tab-body:not([hidden]) .role-th')].find(h => h.innerText.startsWith('Size')).click()")
+    biggest = invoke(app, "file_role_page", {"query": {"role": "script", "sort": "size", "desc": True, "filter": "", "offset": 0, "limit": 1}})["files"][0]["path"]
+    c("sorted by size, largest first", app.wait(f"document.querySelector('.tab-body:not([hidden]) .role-tr[data-path]')?.dataset.path === {json.dumps(biggest)}", 10))
+
+    app.js("document.querySelector('.sidebar-switch button').click()")
+    c("and back to folders", app.wait("document.querySelectorAll('.root-folder').length > 0 && !document.querySelector('.role-group')"))
+
+
 def run(app, demo, shared):
     c = app.check
     c("starts on the project passed on the command line", app.wait("document.querySelector('.project-name')?.innerText.includes('shell-demo')", 30))
@@ -307,6 +353,9 @@ def run(app, demo, shared):
     app.js("[...document.querySelectorAll('.tab-body:not([hidden]) .folder-table tbody tr')].find(r => r.innerText.includes('raw')).dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))")
     c("double click goes into a subfolder", app.wait("document.querySelector('.tab.active .tab-title')?.innerText === 'raw'"))
     c("folder view shows sizes and kinds", app.wait("/Dataset/.test(document.querySelector('.tab-body:not([hidden]) .folder-table')?.innerText)"))
+
+    # The side bar by role: counts, a role opened in place, Role ▸ to correct one, a role's tab.
+    roles(app, c)
 
     # The menu bar's items run through the `menu` event.
     menu(app, "open-lineage")

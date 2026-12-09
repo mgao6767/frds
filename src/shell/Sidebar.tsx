@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { baseName, Entry, Project } from "../api";
+import { useEffect, useState } from "react";
+import RoleGroups from "../components/RoleGroups";
+import { baseName, Entry, kindOf, Project } from "../api";
 import FileTree from "../components/FileTree";
 import SmartFolders from "../components/SmartFolders";
 import { formatNumber, t } from "../i18n";
@@ -30,6 +31,17 @@ export default function Sidebar(p: Props) {
   const contextMenu = useContextMenu();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [menu, setMenu] = useState(false);
+  const [view, setViewState] = useState<View>(() => savedView(project.id));
+  const setView = (v: View) => {
+    setViewState(v);
+    try {
+      localStorage.setItem(viewKey(project.id), v);
+    } catch {
+      // Remembered only where storage works.
+    }
+  };
+  useEffect(() => setViewState(savedView(project.id)), [project.id]);
+  const byRole = view === "roles" && folders.length > 0;
 
   return (
     <nav className="sidebar" hidden={p.hidden}>
@@ -80,7 +92,18 @@ export default function Sidebar(p: Props) {
           </div>
         )}
       </div>
+      {folders.length > 0 && (
+        <div className="sidebar-switch" role="tablist" title={t("files.roles.switchTitle")}>
+          <button role="tab" aria-selected={!byRole} className={byRole ? "" : "on"} onClick={() => setView("folders")}>
+            {t("files.roles.folders")}
+          </button>
+          <button role="tab" aria-selected={byRole} className={byRole ? "on" : ""} onClick={() => setView("roles")}>
+            {t("files.roles.roles")}
+          </button>
+        </div>
+      )}
       <div className="sidebar-scroll">
+        {byRole && <RoleGroups selected={p.selected} onOpen={(path, o) => p.onOpen(entryOf(path), o)} />}
         {folders.length === 0 && (
           <div className="tree-note">
             {t("files.sidebar.noFolders")}
@@ -90,6 +113,8 @@ export default function Sidebar(p: Props) {
             </button>
           </div>
         )}
+        {/* Hidden rather than removed while by role, so open folders stay open. */}
+        <div hidden={byRole}>
         {folders.map((f) => {
           const closed = collapsed.has(f);
           const missing = p.unavailable.includes(f);
@@ -157,8 +182,29 @@ export default function Sidebar(p: Props) {
             </div>
           );
         })}
+        </div>
         <SmartFolders query={p.searchQuery} onQuery={openSearch} version={notesVersion} />
       </div>
     </nav>
   );
+}
+
+type View = "folders" | "roles";
+
+const viewKey = (project: number) => `frds.sidebar.view.${project}`; // i18n-ignore: a storage key
+
+/** The view last chosen for a project: by folder unless Roles was. */
+function savedView(project: number): View {
+  try {
+    return localStorage.getItem(viewKey(project)) === "roles" ? "roles" : "folders";
+  } catch {
+    return "folders";
+  }
+}
+
+/** A file as the tree would hand it to be opened. */
+function entryOf(path: string): Entry {
+  const name = baseName(path);
+  const dot = name.lastIndexOf(".");
+  return { name, path, kind: kindOf(path), previewable: false, size: 0, modified: null, ext: dot > 0 ? name.slice(dot + 1).toLowerCase() : "", cloud: false };
 }

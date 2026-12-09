@@ -356,6 +356,8 @@ export interface TimedFile {
   kind: Kind;
   size: number;
   mtime: number;
+  /** What it is for, the user's choice if they made one. */
+  role: FileRole | null;
 }
 /** A commit on the Timeline, with its repository's folder. */
 export interface RepoCommit {
@@ -374,6 +376,42 @@ export interface Timeline {
   commits: RepoCommit[];
 }
 export const timeline = () => invoke<Timeline>("timeline");
+// --- Files by role: raw data, derived data, scripts… ------------------------------
+export type FileRole = "raw" | "derived" | "script" | "output" | "document" | "other";
+export interface RoleCounts {
+  counts: Record<FileRole, number>;
+  /** Files in bulk folders, left out unless given a role by hand. */
+  bulk: number;
+}
+export type RoleSort = "name" | "folder" | "kind" | "size" | "modified";
+export interface RolePageQuery {
+  role: FileRole;
+  sort: RoleSort;
+  desc: boolean;
+  filter: string;
+  offset: number;
+  limit: number;
+}
+export interface RoleFile {
+  path: string;
+  kind: Kind;
+  size: number;
+  /** ms */
+  mtime: number;
+  /** The user gave it this role. */
+  set: boolean;
+}
+export interface RolePage {
+  /** Files matching, before paging, and their total size. */
+  total: number;
+  size: number;
+  files: RoleFile[];
+}
+export const fileRoleCounts = () => invoke<RoleCounts>("file_role_counts");
+export const fileRolePage = (query: RolePageQuery) => invoke<RolePage>("file_role_page", { query });
+/** Give a file a role, or let frds work it out again (null). */
+export const setFileRole = (path: string, role: FileRole | null) => invoke<void>("set_file_role", { path, role });
+
 /** The project as a replication manifest, in Markdown. */
 export const replicationManifest = () => invoke<string>("replication_manifest");
 
