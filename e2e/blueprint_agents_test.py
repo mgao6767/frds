@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -119,6 +120,19 @@ def main(exe, scratch):
         c("and to Python", not err and "pyfixest" in text)
         os.remove(os.path.join(root, "blueprint.toml"))
         c("frds wrote nothing to the project", fingerprint(root) == before)
+
+        # Blueprint turned off and the window reloaded: a clear error within seconds, not a wait.
+        invoke(app, "set_plugin_enabled", {"id": "frds.pro.blueprint", "enabled": False})
+        app.js("location.reload()")
+        app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
+        t0 = time.time()
+        s, a = post(init)
+        c("Blueprint turned off: a clear error within seconds", "not running" in json.dumps(a) and time.time() - t0 < 30)
+        invoke(app, "set_plugin_enabled", {"id": "frds.pro.blueprint", "enabled": True})
+        app.js("location.reload()")
+        app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
+        s, a = post({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
+        c("and on again, it answers", s == 200 and "tools" in json.dumps(a))
 
         settings = invoke(app, "get_settings")
         invoke(app, "set_settings", {"settings": {**settings, "agents": False}})

@@ -396,6 +396,7 @@ pub fn run() {
             remove_licence,
             blueprint::pro_blueprint_ready,
             blueprint::pro_blueprint_reply,
+            blueprint::pro_blueprint_ack,
             blueprint::pro_blueprint_db,
             blueprint::blueprint_status,
         ])

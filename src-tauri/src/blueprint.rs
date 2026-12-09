@@ -30,7 +30,9 @@ use crate::*;
 /// How long an MCP call may take: a whole blueprint's first check on large data takes a while.
 const CALL_LIMIT: Duration = Duration::from_secs(30 * 60);
 /// How long a request waits for the plugin to be ready (frds just started, say).
-const READY_WAIT: Duration = Duration::from_secs(20);
+const READY_WAIT: Duration = Duration::from_secs(10);
+/// How long the plugin has to say it has a request.
+const ACK_WAIT: Duration = Duration::from_secs(5);
 const BODY_LIMIT: usize = 16 << 20;
 
 pub(crate) struct Blueprint {
@@ -181,10 +183,19 @@ impl Blueprint {
         }
         let _one = self.one.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let n = self.next.fetch_add(1, Ordering::SeqCst);
-        let (tx, rx) = sync_channel(1);
+        let (tx, rx) = sync_channel(2);
         self.waiting.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(n, tx);
         let sent = self.app.emit("pro-blueprint-mcp", json!({ "n": n, "message": msg }));
-        let answer = sent.map_err(|e| e.to_string()).and_then(|()| rx.recv_timeout(CALL_LIMIT).map_err(|_| "frds did not answer in time".to_string()));
+        // The plugin says at once that it has the request; without that, it is not there (the window
+        // reloaded with Blueprint turned off, say), and the next request waits for it to be ready again.
+        let answer = sent.map_err(|e| e.to_string()).and_then(|()| match rx.recv_timeout(ACK_WAIT) {
+            Ok(v) if v == json!({ "ack": true }) => rx.recv_timeout(CALL_LIMIT).map_err(|_| "frds did not answer in time".to_string()),
+            Ok(v) => Ok(v),
+            Err(_) => {
+                self.ready.store(false, Ordering::SeqCst);
+                Err("Blueprint is not running in frds: turn it on in Settings ▸ Plugins".into())
+            }
+        });
         self.waiting.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&n);
         answer
     }
@@ -199,7 +210,9 @@ impl Blueprint {
     fn with_db<T>(&self, f: impl FnOnce(&mut Db) -> Result<T>) -> Result<T> {
         let mut db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if db.is_none() {
-            *db = Some(Db::open(&self.spill)?);
+            // The memory set aside for data (Settings ▸ Datasets), as the data engine has it.
+            let memory = self.app.state::<Arc<App>>().settings.get().memory_bytes();
+            *db = Some(Db::open(&self.spill, memory)?);
         }
         f(db.as_mut().expect("made above"))
     }
@@ -260,8 +273,9 @@ struct Db {
 }
 
 impl Db {
-    fn open(spill: &Path) -> Result<Db> {
+    fn open(spill: &Path, memory: u64) -> Result<Db> {
         let conn = engine::offline_connection()?;
+        conn.execute_batch(&format!("SET memory_limit = '{}MB';", memory >> 20))?;
         crate::own::check(spill)?;
         // A spill folder left by a run that did not end well goes first.
         let _ = crate::own::remove_dir_all(spill);
@@ -401,8 +415,11 @@ fn reading_statement(conn: &Connection, sql: &str) -> Result<()> {
         let query = query.get(..3).filter(|w| w.eq_ignore_ascii_case("as ")).map(|_| &query[3..]).ok_or_else(refuse)?;
         return only_reads(conn, query);
     }
-    if words.len() == 5 && words[0] == "drop" && (words[1] == "table" || words[1] == "view") && words[2] == "if" && words[3] == "exists" {
-        return Ok(());
+    if words.len() >= 5 && words[0] == "drop" && (words[1] == "table" || words[1] == "view") && words[2] == "if" && words[3] == "exists" {
+        // One name, and nothing after it.
+        let at = lower.find(" exists").map(|i| i + " exists".len()).ok_or_else(refuse)?;
+        let (_, rest) = split_name(&s[at..]).ok_or_else(refuse)?;
+        return if rest.trim().is_empty() { Ok(()) } else { Err(refuse()) };
     }
     if words.first() == Some(&"delete") && words.get(1) == Some(&"from") {
         let after = &s[s.len() - lower.trim_start_matches("delete").trim_start().trim_start_matches("from").len()..];
@@ -471,8 +488,20 @@ fn has_table_function(v: &Value) -> bool {
 #[tauri::command]
 pub(crate) fn pro_blueprint_ready(plugins: tauri::State<'_, PluginState>, bp: tauri::State<'_, Arc<Blueprint>>) -> Result<()> {
     crate::commands::data::licensed(&plugins)?;
+    // A plugin starting afresh (the window reloaded) has none of the requests sent before: they end now.
+    for (_, tx) in bp.waiting.lock().unwrap_or_else(std::sync::PoisonError::into_inner).drain() {
+        let _ = tx.try_send(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32002, "message": "frds reloaded while answering: ask again" } }));
+    }
     bp.ready.store(true, Ordering::SeqCst);
     Ok(())
+}
+
+/// The plugin has request `n` and is working on it.
+#[tauri::command]
+pub(crate) fn pro_blueprint_ack(bp: tauri::State<'_, Arc<Blueprint>>, n: u64) {
+    if let Some(tx) = bp.waiting.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&n) {
+        let _ = tx.try_send(json!({ "ack": true }));
+    }
 }
 
 /// The plugin's answer to request `n`.
@@ -603,6 +632,9 @@ mod tests {
             "export database 'x'",
             "create table x (a int)",
             "delete from t; copy t to 'y.csv'",
+            "drop table if exists t;copy(select(1))to'x.csv'",
+            "drop table if exists t;attach'x.db'",
+            "drop table if exists \"t\"; copy t to 'z.csv'",
         ] {
             assert!(reading_statement(&c, sql).is_err(), "{sql}");
         }

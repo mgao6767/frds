@@ -38,6 +38,8 @@ export function answerAgents(pro: ProCommands, assetUrl: (relative: string) => s
   pro.on("pro-blueprint-mcp", (payload) => {
     const { n, message } = payload as { n: number; message: { id?: unknown } };
     open.add(n);
+    // At once: frds then knows the plugin is here, however long the answer takes.
+    void pro.invoke("pro_blueprint_ack", { n }).catch(() => {});
     worker ??= start();
     worker.then(
       (w) => w.postMessage({ kind: "mcp", n, message, version: appVersion }),
