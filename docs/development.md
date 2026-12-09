@@ -86,9 +86,17 @@ Two workflows in `.github/workflows/`:
 
 To make a release: push `main` and wait for `ci.yml`; run `release.yml` (by hand first, which makes the same draft without a public tag); check the draft's files against the links in `website/download.html` and try an installer; publish the draft; then set `RELEASED_VERSION` and publish the site.
 
-The installers are not signed, so the first time frds is opened:
+The macOS app is signed with a Developer ID certificate and notarised by Apple when the repository has the six Apple secrets, which `release.yml` passes to Tauri:
 
-- Windows SmartScreen says it protected the PC: click More info ▸ Run anyway.
-- macOS Gatekeeper says it cannot check frds for malicious software: right-click frds in Applications ▸ Open, then Open. On macOS 15 and later, open it once, then go to System Settings ▸ Privacy & Security and click Open Anyway.
+| Secret | What it is |
+|---|---|
+| `APPLE_CERTIFICATE` | the Developer ID Application certificate with its private key, exported as `.p12` and base64-encoded |
+| `APPLE_CERTIFICATE_PASSWORD` | the password set when exporting the `.p12` |
+| `APPLE_SIGNING_IDENTITY` | the certificate's name, `Developer ID Application: <name> (<team ID>)` (`security find-identity -v -p codesigning` prints it) |
+| `APPLE_ID` | the Apple account's email |
+| `APPLE_PASSWORD` | an app-specific password for that account (account.apple.com ▸ Sign-In and Security) |
+| `APPLE_TEAM_ID` | the team's ten-character ID (developer.apple.com ▸ Membership details) |
 
-The macOS app carries an ad-hoc signature (`signingIdentity: "-"` in `tauri.conf.json`), which Apple silicon needs to run a downloaded app at all. It is not a Developer ID signature and does not stop the warning.
+The certificate is made at developer.apple.com ▸ Certificates (Developer ID Application, G2 Sub-CA) from a request made in Keychain Access; it must be in the same keychain as the request's private key to export as `.p12`. The macOS jobs' logs say "Notarizing Finished with status Accepted"; `spctl -a -vvv -t install` on a downloaded disk image says `source=Notarized Developer ID`. Without the secrets the workflow warns and the app keeps an ad-hoc signature (`signingIdentity: "-"` in `tauri.conf.json`), which Apple silicon needs to run a downloaded app at all, but which does not stop Gatekeeper's warning.
+
+The Windows installers are not signed (an Apple certificate cannot sign them: Windows trusts only certificates from its own root programme), so the first time frds is opened Windows SmartScreen says it protected the PC: click More info ▸ Run anyway.
