@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<script>
+  // The theme the visitor picked, or the system's.
+  (() => {
+    let saved = null;
+    try { saved = localStorage.getItem("frds-theme"); } catch {}
+    const system = matchMedia("(prefers-color-scheme: dark)");
+    const set = () => { document.documentElement.dataset.theme = saved === "light" || saved === "dark" ? saved : system.matches ? "dark" : "light"; };
+    set();
+    system.addEventListener("change", () => { try { saved = localStorage.getItem("frds-theme"); } catch {} set(); });
+  })();
+</script>
+<script>
+  // A page reached by its file's name is shown by its address: /pro.html as /pro, /docs/index.html as /docs/.
+  (() => {
+    const path = location.pathname.replace(/(^|\/)index\.html$/, "$1").replace(/\.html$/, "");
+    if (path !== location.pathname) history.replaceState(null, "", path + location.search + location.hash);
+  })();
+</script>
+<title>Terms</title>
+<meta name="description" content="The terms for using frds Lite, frds Pro and frds.io.">
+<meta property="og:title" content="Terms">
+<meta property="og:description" content="The terms for using frds Lite, frds Pro and frds.io.">
+<meta property="og:image" content="https://frds.io/img/banner-light.png">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="preload" href="/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<link rel="canonical" href="https://frds.io/terms">
+</head>
+<body class="subpage">
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="/" aria-label="frds, Financial Research Data Services, home">
+      <img src="/img/mark.png" alt="" width="30" height="30">
+      <span class="brand-name">frds</span>
+      <span class="brand-full">Financial Research<br>Data Services</span>
+    </a>
+    <button class="theme-toggle" type="button" aria-label="Use the light theme" title="Light or dark"><svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8.2 8.2 0 0 1 9.4 4a8.2 8.2 0 1 0 10.6 10.6z"/></svg></button>
+    <button class="menu-button" type="button" popovertarget="site-menu" aria-controls="site-menu">
+      <span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span>
+    </button>
+    <nav aria-label="Site">
+      <ul id="site-menu" class="site-menu" popover="auto">
+        <li><a href="/#features">Features</a></li>
+        <li><a href="/pro">Pro</a></li>
+        <li><a href="/docs/">Guide</a></li>
+        <li><a href="https://github.com/mgao6767/frds">GitHub</a></li>
+        <li class="menu-cta"><a class="button ink small" href="/download">Download</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+<main id="main">
+<section class="page-hero">
+  <div class="wrap narrow center">
+    <p class="eyebrow">Terms</p>
+    <h1>Terms of use</h1>
+    <p class="lede">These terms apply to frds, the desktop app, and to frds.io. frds is made by Mingze Gao ("the author").</p>
+    <p class="fineprint">Last updated 9 December 2026.</p>
+  </div>
+</section>
+
+<section class="wrap narrow prose">
+  <h2>frds Lite</h2>
+  <p>frds Lite is free and open-source software under the <a href="https://github.com/mgao6767/frds/blob/main/LICENSE">MIT licence</a>. You may use, copy, change and share it as that licence allows.</p>
+
+  <h2>frds Pro</h2>
+  <p>frds Pro's plugins ship with frds and work only with a valid licence key issued by the author. A key is personal to the holder named in it and is issued on the terms stated when it is issued, such as its length. The source of frds Pro is published to be read and checked, under the <a href="https://github.com/mgao6767/frds/blob/main/pro/LICENSE">frds Pro licence</a>: it may not be redistributed, and the licence check may not be removed or worked around. frds Pro features marked as a preview may change or be withdrawn.</p>
+
+  <h2>Your data and your responsibilities</h2>
+  <p>frds reads your files on your computer and writes nothing to your projects. You remain responsible for your data and its use, including complying with the licences of the databases you use (WRDS, Compustat, CRSP and others), and with the terms of any language model or AI agent you connect to frds. Results, code and summaries frds produces, including code compiled from a blueprint, are aids to your research: check them before you rely on them.</p>
+
+  <h2>No warranty</h2>
+  <p>frds and frds.io are provided "as is", without warranty of any kind, to the extent the law allows. The author does not guarantee that frds is free of errors, that it will meet your needs, or that it will remain available.</p>
+
+  <h2>Limitation of liability</h2>
+  <p>To the extent the law allows, the author is not liable for any loss or damage arising from the use of frds or frds.io, including lost data, lost profits or the consequences of research results. Nothing in these terms excludes rights you have that cannot be excluded by law, such as guarantees under the Australian Consumer Law.</p>
+
+  <h2>Changes</h2>
+  <p>These terms may change; the date above shows when they last did. Continuing to use frds after a change means accepting the new terms.</p>
+
+  <h2>Governing law</h2>
+  <p>These terms are governed by the law of New South Wales, Australia, and its courts have jurisdiction.</p>
+
+  <h2>Contact</h2>
+  <p><a href="mailto:mingze.gao@mq.edu.au">mingze.gao@mq.edu.au</a></p>
+</section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-grid">
+    <div class="footer-brand">
+      <a class="brand" href="/"><img src="/img/mark.png" alt="" width="30" height="30"><span class="brand-name">frds</span></a>
+      <p>Financial Research Data Services. A desktop workspace for empirical research projects.</p>
+    </div>
+    <nav aria-label="Product">
+      <h2>Product</h2>
+      <ul>
+        <li><a href="/#features">Features</a></li>
+        <li><a href="/pro">frds Pro</a></li>
+        <li><a href="/download">Download</a></li>
+        <li><a href="/#editions">Lite and Pro</a></li>
+      </ul>
+    </nav>
+    <nav aria-label="Guide">
+      <h2>Guide</h2>
+      <ul>
+        <li><a href="/docs/getting-started">Getting started</a></li>
+        <li><a href="/docs/search">Search</a></li>
+        <li><a href="/docs/lineage">Lineage</a></li>
+        <li><a href="/docs/plugins">Plugins</a></li>
+      </ul>
+    </nav>
+    <nav aria-label="Project">
+      <h2>Project</h2>
+      <ul>
+        <li><a href="https://github.com/mgao6767/frds">Source on GitHub</a></li>
+        <li><a href="https://github.com/mgao6767/frds/issues">Report a problem</a></li>
+        <li><a href="/python">frds Python package</a></li>
+        <li><a href="/about">About</a></li>
+      </ul>
+    </nav>
+  </div>
+  <div class="wrap footer-base">
+    <p>© 2020–2026 <a href="https://mingze-gao.com">Mingze Gao</a> · <a href="/about">About</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>
+  </div>
+</footer>
+<script>
+  // Light or dark, remembered on this device.
+  const toggle = document.querySelector(".theme-toggle");
+  const label = () => toggle.setAttribute("aria-label", document.documentElement.dataset.theme === "light" ? "Use the dark theme" : "Use the light theme");
+  label();
+  toggle.addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    const apply = () => { document.documentElement.dataset.theme = next; label(); };
+    if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(apply);
+    else apply();
+    try { localStorage.setItem("frds-theme", next); } catch {}
+  });
+
+  // Screenshots of one feature: a tab shows its slide, and the slide in view marks its tab.
+  for (const box of document.querySelectorAll("[data-shots]")) {
+    const track = box.querySelector(".shots-track");
+    const tabs = [...box.querySelectorAll(".shots-tab")];
+    const mark = (i) => tabs.forEach((t, k) => t.setAttribute("aria-current", String(k === i)));
+    tabs.forEach((tab, i) => tab.addEventListener("click", () => {
+      track.scrollTo({ left: i * track.clientWidth });
+      mark(i);
+    }));
+    let pending = 0;
+    track.addEventListener("scroll", () => {
+      cancelAnimationFrame(pending);
+      pending = requestAnimationFrame(() => mark(Math.round(track.scrollLeft / track.clientWidth)));
+    }, { passive: true });
+  }
+</script>
+</body>
+</html>
