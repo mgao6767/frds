@@ -3,6 +3,7 @@
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 mod app_menu;
+mod blueprint;
 mod cloud;
 mod columns;
 mod commands;
@@ -195,6 +196,7 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     }
     i18n::set_current(settings.get().language.resolve());
     let settings_theme = settings.get().theme;
+    let settings_agents = (settings.get().agents, settings.get().agents_port);
     let index = Arc::new(Index::open(&local.join("index.sqlite"))?);
     index.prune(&library.all_folders()?)?;
     let notes = library.clone();
@@ -224,6 +226,12 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     plugins.refresh(&app.package_info().version.to_string());
     app.manage(plugins);
     app.manage(Arc::new(pro::Checks::default()));
+    // frds Pro's Blueprint for agents: a thread that waits for connections, and only when turned on.
+    let bp = Arc::new(blueprint::Blueprint::new(app.handle().clone(), local.join("blueprint")));
+    if settings_agents.0 {
+        bp.serve(true, settings_agents.1);
+    }
+    app.manage(bp);
     app.manage(Arc::new(compare::Cache::default()));
     let reader = Arc::new(literature::Reader::default());
     let told = app.handle().clone();
@@ -386,6 +394,10 @@ pub fn run() {
             licence_status,
             set_licence,
             remove_licence,
+            blueprint::pro_blueprint_ready,
+            blueprint::pro_blueprint_reply,
+            blueprint::pro_blueprint_db,
+            blueprint::blueprint_status,
         ])
         .build(tauri::generate_context!())
         .expect("error while running frds")

@@ -423,6 +423,13 @@ export interface PluginApi {
   registerFolderRole?(role: FolderRole): void;
   /** Added in frds 3.0.0; treat a missing method as no support. */
   registerPaperInfo?(info: PaperInfo): void;
+  /**
+   * frds Pro's commands and events, for Pro plugins when a licence key is in place, from the start rather
+   * than only in a view (a plugin that answers agents, say). Added in frds 3.0.1; treat a missing value as no support.
+   */
+  pro?: ProCommands;
+  /** A URL for a file shipped inside the plugin's own folder, as views have it. Added in frds 3.0.1. */
+  assetUrl?(relative: string): string;
 }
 
 /** What a plugin's main module exports. */

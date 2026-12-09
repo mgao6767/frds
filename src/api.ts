@@ -528,6 +528,9 @@ export interface Settings {
   statusDiskFree: boolean;
   /** Ask frds's website, at most once a day, whether a newer frds is out. */
   checkUpdates: boolean;
+  /** Let agents on this computer use frds Pro's Blueprint over MCP while frds is open. */
+  agents: boolean;
+  agentsPort: number;
 }
 
 /** The newer frds that is out, if there is one and frds is set to look. */

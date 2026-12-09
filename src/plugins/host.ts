@@ -87,6 +87,8 @@ async function load(): Promise<void> {
       registerPage: (item) => pages.push({ plugin: p.id, item }),
       registerFolderRole: (item) => folderRoles.push({ plugin: p.id, item }),
       registerPaperInfo: (item) => paperInfos.push({ plugin: p.id, item }),
+      pro: proCommands(p.id),
+      assetUrl: (relative) => pluginUrl(p.id, relative),
     };
     try {
       // The version in the URL makes the webview fetch a replaced plugin anew.

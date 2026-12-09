@@ -119,6 +119,10 @@ pub struct Settings {
     pub status_disk_free: bool,
     /// Ask frds's website, at most once a day, whether a newer frds is out.
     pub check_updates: bool,
+    /// Let agents on this computer use frds Pro's Blueprint over MCP, at
+    /// `http://127.0.0.1:<agents_port>/mcp`, while frds is open.
+    pub agents: bool,
+    pub agents_port: u16,
 }
 
 impl Default for Settings {
@@ -152,6 +156,8 @@ impl Default for Settings {
             status_disk_io: false,
             status_disk_free: false,
             check_updates: true,
+            agents: false,
+            agents_port: 4747,
         }
     }
 }
@@ -174,6 +180,7 @@ impl Settings {
         self.max_tabs = self.max_tabs.clamp(1, 50);
         self.max_index_mb = self.max_index_mb.clamp(1, 500);
         self.large_file_mb = self.large_file_mb.max(1);
+        self.agents_port = self.agents_port.max(1024);
         self.rescan_minutes = self.rescan_minutes.min(24 * 60);
         self.skip_folders.retain(|s| !s.trim().is_empty());
         self

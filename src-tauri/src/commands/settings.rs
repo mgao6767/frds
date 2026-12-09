@@ -54,6 +54,9 @@ pub(crate) fn set_settings(app: tauri::AppHandle, state: AppState<'_>, settings:
     if before.watch_folders != saved.watch_folders {
         state.indexer.rewatch();
     }
+    if (before.agents, before.agents_port) != (saved.agents, saved.agents_port) {
+        app.state::<Arc<crate::blueprint::Blueprint>>().serve(saved.agents, saved.agents_port);
+    }
     if before.memory_mb != saved.memory_mb {
         state.engine.set_memory(saved.memory_bytes())?;
     }

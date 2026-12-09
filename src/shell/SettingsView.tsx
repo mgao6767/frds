@@ -141,6 +141,54 @@ function Pro({ onChange }: { onChange: () => void }) {
   );
 }
 
+/** Agents: frds Pro's Blueprint over MCP, at an address on this computer, while frds is open. */
+function Agents({ settings, set }: { settings: Settings; set: <K extends keyof Settings>(key: K, value: Settings[K]) => void }) {
+  const [status, setStatus] = useState<{ address: string | null; problem: string | null }>({ address: null, problem: null });
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    // frds starts or stops listening on a thread of its own: ask again a moment after a change.
+    const ask = () => invoke<{ address: string | null; problem: string | null }>("blueprint_status").then(setStatus).catch(() => {});
+    ask();
+    const again = setTimeout(ask, 600);
+    return () => clearTimeout(again);
+  }, [settings.agents, settings.agentsPort]);
+  return (
+    <section className="settings-section" id="agents">
+      <h2>{t("settings.agents")}</h2>
+      <p className="muted">{t("settings.agentsIntro")}</p>
+      <Row label={t("settings.agentsOn")} hint={t("settings.agentsOnHint")}>
+        <input type="checkbox" checked={settings.agents} onChange={(e) => set("agents", e.target.checked)} />
+      </Row>
+      <Row label={t("settings.agentsPort")} hint={t("settings.agentsPortHint")}>
+        <input type="number" min={1024} max={65535} value={settings.agentsPort} onChange={(e) => set("agentsPort", Math.min(65535, Math.max(1024, Number(e.target.value) || 4747)))} />
+      </Row>
+      {settings.agents && status.address && (
+        <div className="setting">
+          <div className="setting-text">
+            <div>{t("settings.agentsAddress")}</div>
+            <div className="muted setting-hint">{t("settings.agentsAddressHint")}</div>
+          </div>
+          <div className="setting-control">
+            <span className="mono selectable">{status.address}</span>{" "}
+            <button
+              className="link"
+              onClick={() =>
+                void navigator.clipboard.writeText(status.address ?? "").then(() => {
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1500);
+                })
+              }
+            >
+              {copied ? t("settings.agentsCopied") : t("settings.agentsCopy")}
+            </button>
+          </div>
+        </div>
+      )}
+      {settings.agents && status.problem && <div className="banner error">{t("settings.agentsProblem", settings.agentsPort, status.problem)}</div>}
+    </section>
+  );
+}
+
 function Plugins() {
   const [list, setList] = useState<PluginInfo[]>([]);
   const [folder, setFolder] = useState("");
@@ -474,6 +522,7 @@ export default function SettingsView({ settings, onChange, version, update, sect
       <>
       <Pro onChange={() => setPluginsShown((n) => n + 1)} />
       <Plugins key={pluginsShown} />
+      <Agents settings={settings} set={set} />
       </>
       )}
 
