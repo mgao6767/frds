@@ -127,6 +127,11 @@ jobs:
         working-directory: pro/literature
         run: cargo test
 
+      # frds Match: linking the firms in two tables.
+      - name: frds Match's tests
+        working-directory: crates/match
+        run: cargo test --release && cargo clippy --all-targets --release -- -D warnings
+
       # The same profile as the tests, so the bundled DuckDB (C++, the slowest
       # part of the build) is compiled once, not twice.
       - name: Clippy

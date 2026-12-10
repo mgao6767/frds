@@ -1,0 +1,503 @@
+//! frds Match: links the firms in two tables, by name and any other columns
+//! that help.
+//!
+//! A name is read into parts (`name`), compared word by word with rare words
+//! counting most (`words`), and every other mapped column compares by its kind
+//! (`fields`). How much each level of each comparison says is learned from the
+//! two tables (Fellegi and Sunter's model, fitted by EM in `model`), so no
+//! weight is set by hand and a column that does not help earns little. Every
+//! score is the sum of its parts, and so explains itself.
+
+pub mod fields;
+pub mod model;
+pub mod name;
+pub mod words;
+
+pub use fields::{Compare, Values};
+
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+/// One of the two tables: its names and its other columns, row by row.
+#[derive(Debug, Clone, Default)]
+pub struct Side {
+    pub names: Vec<String>,
+    pub columns: Vec<(String, Values)>,
+}
+
+impl Side {
+    fn column(&self, name: &str) -> Option<&Values> {
+        self.columns.iter().find(|(n, _)| n == name).map(|(_, v)| v)
+    }
+}
+
+/// A pair of columns to compare, and how.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Field {
+    pub a: String,
+    pub b: String,
+    #[serde(flatten)]
+    pub compare: Compare,
+}
+
+/// How many links a record may have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum Cardinality {
+    /// Each record of A links to at most one of B (many messy names, one
+    /// reference firm each).
+    #[default]
+    ManyToOne,
+    /// Each record on either side links at most once.
+    OneToOne,
+    /// Every pair that scores.
+    ManyToMany,
+}
+
+/// What to match on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Recipe {
+    #[serde(default)]
+    pub fields: Vec<Field>,
+    #[serde(default)]
+    pub cardinality: Cardinality,
+    /// At most this many candidates of B are scored for each record of A.
+    #[serde(default = "default_per")]
+    pub per_record: usize,
+}
+
+fn default_per() -> usize {
+    50
+}
+
+impl Default for Recipe {
+    fn default() -> Self {
+        Recipe { fields: Vec::new(), cardinality: Cardinality::default(), per_record: default_per() }
+    }
+}
+
+/// A link, with its score and the level of each comparison.
+#[derive(Debug, Clone, Serialize)]
+pub struct Link {
+    pub a: usize,
+    pub b: usize,
+    /// The score in bits: the prior plus each comparison's weight.
+    pub bits: f64,
+    pub probability: f64,
+    /// How far ahead of the runner-up for the same record, in bits; `None`
+    /// when there was no runner-up.
+    pub margin: Option<f64>,
+    /// How alike the names' words are, from 0 to 1; breaks ties between
+    /// links of the same score.
+    pub similarity: f64,
+    /// Each comparison's level, `None` where a value was missing.
+    pub levels: Vec<Option<u8>>,
+}
+
+/// A comparison as fitted: its levels, and what each says.
+#[derive(Debug, Clone, Serialize)]
+pub struct Comparison {
+    pub label: String,
+    pub levels: Vec<Level>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Level {
+    pub label: String,
+    /// How often true links show this level.
+    pub m: f64,
+    /// How often unrelated pairs show it.
+    pub u: f64,
+    /// What it adds to a score: log2(m / u).
+    pub bits: f64,
+}
+
+/// What a run found.
+#[derive(Debug, Clone, Serialize)]
+pub struct Outcome {
+    pub links: Vec<Link>,
+    pub comparisons: Vec<Comparison>,
+    /// The share of all pairs that are links, as bits of prior odds.
+    pub prior_bits: f64,
+    /// How many pairs were scored.
+    pub candidates: usize,
+    /// For each size column, the powers of ten between A and B found from the
+    /// names that match exactly, and how many such names there were.
+    pub offsets: Vec<(String, f64, usize)>,
+}
+
+/// One part of a score, in words.
+#[derive(Debug, Clone, Serialize)]
+pub struct Part {
+    pub comparison: String,
+    pub level: String,
+    pub bits: f64,
+}
+
+impl Outcome {
+    /// Why a link scored as it did, part by part.
+    pub fn explain(&self, link: &Link) -> Vec<Part> {
+        self.comparisons
+            .iter()
+            .zip(&link.levels)
+            .map(|(c, l)| match l {
+                Some(l) => {
+                    let lv = &c.levels[*l as usize];
+                    Part { comparison: c.label.clone(), level: lv.label.clone(), bits: lv.bits }
+                }
+                None => Part { comparison: c.label.clone(), level: "missing".into(), bits: 0.0 },
+            })
+            .collect()
+    }
+}
+
+const NAME_LEVELS: &[&str] = &[
+    "the same, and no other firm in B has it",
+    "the same, but other firms in B have it too",
+    "nearly all words alike",
+    "most words alike",
+    "many words alike",
+    "one is the other's initials",
+    "a few words alike",
+    "not alike",
+];
+
+/// How the name's levels fall among true links, as measured on firms linked
+/// across two sources: the starting shape for EM.
+const NAME_PRIOR: [f64; 8] = [0.62, 0.05, 0.05, 0.09, 0.08, 0.01, 0.06, 0.04];
+
+fn name_level(s: f64, acronym: bool, exact_shared: bool) -> u8 {
+    if s >= 1.0 {
+        return if exact_shared { 1 } else { 0 };
+    }
+    if s >= 0.9 {
+        2
+    } else if s >= 0.75 {
+        3
+    } else if s >= 0.55 {
+        4
+    } else if acronym {
+        5
+    } else if s >= 0.35 {
+        6
+    } else {
+        7
+    }
+}
+
+/// Links the firms of `a` to those of `b`.
+pub fn run(a: &Side, b: &Side, recipe: &Recipe) -> Result<Outcome, String> {
+    if a.names.is_empty() || b.names.is_empty() {
+        return Err("Both tables need at least one name.".into());
+    }
+    let (lex, ra, rb) = words::prepare(&a.names, &b.names);
+
+    // How many firms in B share each exact name.
+    let mut b_joined: HashMap<&str, u32> = HashMap::new();
+    for r in &rb {
+        *b_joined.entry(r.name.joined.as_str()).or_default() += 1;
+    }
+    let mut a_joined: HashMap<&str, u32> = HashMap::new();
+    for r in &ra {
+        *a_joined.entry(r.name.joined.as_str()).or_default() += 1;
+    }
+
+    // The other columns, made ready.
+    let mut prepared = Vec::new();
+    for f in &recipe.fields {
+        let va = a.column(&f.a).ok_or_else(|| format!("A has no column {}.", f.a))?;
+        let vb = b.column(&f.b).ok_or_else(|| format!("B has no column {}.", f.b))?;
+        prepared.push((fields::prepare(&f.compare, va), fields::prepare(&f.compare, vb)));
+    }
+
+    // Anchors: names the same on both sides and held by one firm on each.
+    // Among them, sizes give the units between the two tables.
+    let mut by_joined: HashMap<&str, usize> = HashMap::new();
+    for (j, r) in rb.iter().enumerate() {
+        if b_joined[r.name.joined.as_str()] == 1 && !r.name.joined.is_empty() {
+            by_joined.insert(r.name.joined.as_str(), j);
+        }
+    }
+    let anchors: Vec<(usize, usize)> = ra
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| a_joined[r.name.joined.as_str()] == 1)
+        .filter_map(|(i, r)| by_joined.get(r.name.joined.as_str()).map(|&j| (i, j)))
+        .collect();
+    let mut offsets_found = Vec::new();
+    let mut offsets = Vec::new();
+    for (f, (pa, pb)) in recipe.fields.iter().zip(&prepared) {
+        let mut off = 0.0;
+        if let (Compare::Ratio { offset, .. }, fields::Prepared::Number(x), fields::Prepared::Number(y)) = (&f.compare, pa, pb) {
+            if let Some(o) = offset {
+                off = *o;
+            } else {
+                let mut d: Vec<f64> = anchors.iter().filter_map(|&(i, j)| Some(x[i]? - y[j]?)).collect();
+                if d.len() >= 10 {
+                    d.sort_by(f64::total_cmp);
+                    let median = d[d.len() / 2];
+                    // A power of a thousand, nearly: thousands against millions.
+                    let k = (median / 3.0).round() * 3.0;
+                    off = if (median - k).abs() < 0.3 { k } else { median };
+                }
+                offsets_found.push((format!("{} / {}", f.a, f.b), off, d.len()));
+            }
+        }
+        offsets.push(off);
+    }
+
+    // The comparisons, in order: name, legal form, descriptors, then fields.
+    let levels_of = |i: usize, j: usize| -> Vec<Option<u8>> {
+        let (x, y) = (&ra[i], &rb[j]);
+        let s = words::similarity(&lex, x, y);
+        let shared = b_joined.get(x.name.joined.as_str()).copied().unwrap_or(0) > 1;
+        let mut v = Vec::with_capacity(3 + prepared.len());
+        v.push(Some(name_level(s, words::acronym(x, y), shared)));
+        v.push(match name::legal(&x.name, &y.name) {
+            name::Legal::Same => Some(0),
+            name::Legal::Compatible => Some(1),
+            name::Legal::Conflict => Some(2),
+            name::Legal::Absent => None,
+        });
+        v.push(Some(match name::descriptors(&x.name, &y.name) {
+            name::Descriptors::Same => 0,
+            name::Descriptors::Extra => 1,
+            name::Descriptors::Conflict => 2,
+        }));
+        for ((f, (pa, pb)), off) in recipe.fields.iter().zip(&prepared).zip(&offsets) {
+            v.push(fields::level(&f.compare, pa, i, pb, j, *off));
+        }
+        v
+    };
+    let mut labels: Vec<(String, Vec<String>)> = vec![
+        ("name".into(), NAME_LEVELS.iter().map(|s| s.to_string()).collect()),
+        ("legal form".into(), vec!["the same".into(), "compatible".into(), "in conflict".into()]),
+        ("descriptors".into(), vec!["the same".into(), "one has more".into(), "different".into()]),
+    ];
+    for f in &recipe.fields {
+        let label = if f.a == f.b { f.a.clone() } else { format!("{} / {}", f.a, f.b) };
+        labels.push((label, f.compare.labels()));
+    }
+    let sizes: Vec<usize> = labels.iter().map(|(_, l)| l.len()).collect();
+
+    // Candidates: by name, and by any identifier both sides carry.
+    let mut ident: HashMap<String, Vec<u32>> = HashMap::new();
+    for (f, (_, pb)) in recipe.fields.iter().zip(&prepared) {
+        if let (Compare::Identifier, fields::Prepared::Text(y)) = (&f.compare, pb) {
+            for (j, v) in y.iter().enumerate() {
+                if let Some(v) = v {
+                    if v.len() >= 6 {
+                        ident.entry(format!("{}:{}", f.b, &v[..6])).or_default().push(j as u32);
+                    }
+                }
+            }
+        }
+    }
+    ident.retain(|_, v| v.len() <= 20);
+    let extra = |i: usize| -> Vec<u32> {
+        let mut out = Vec::new();
+        for (f, (pa, _)) in recipe.fields.iter().zip(&prepared) {
+            if let (Compare::Identifier, fields::Prepared::Text(x)) = (&f.compare, pa) {
+                if let Some(v) = &x[i] {
+                    if v.len() >= 6 {
+                        if let Some(js) = ident.get(&format!("{}:{}", f.b, &v[..6])) {
+                            out.extend_from_slice(js);
+                        }
+                    }
+                }
+            }
+        }
+        out
+    };
+    let cands = words::candidates(&lex, &ra, &rb, recipe.per_record.max(1), &extra);
+    let pairs: Vec<(usize, usize)> = cands.iter().enumerate().flat_map(|(i, v)| v.iter().map(move |&j| (i, j as usize))).collect();
+    let scored: Vec<Vec<Option<u8>>> = pairs.par_iter().map(|&(i, j)| levels_of(i, j)).collect();
+
+    // Unrelated pairs, drawn at random, say how often each level turns up by chance.
+    let random = model::random_pairs(ra.len(), rb.len(), 200_000);
+    let chance: Vec<Vec<Option<u8>>> = random.par_iter().map(|&(i, j)| levels_of(i, j)).collect();
+
+    // What the anchors say about every comparison but the name.
+    let anchored: Vec<Vec<Option<u8>>> = anchors.par_iter().map(|&(i, j)| levels_of(i, j)).collect();
+    let mut fixed: Vec<Option<Vec<f64>>> = sizes.iter().enumerate().map(|(k, &n)| if k == 0 { None } else { model::counted(&anchored, k, n, 30) }).collect();
+    // The name's m: from candidates whose identifier agrees, which are links
+    // almost always and whose names are no more alike than any link's; else
+    // EM, held near the shape names of one firm take in two sources.
+    let ident_k: Vec<usize> = recipe.fields.iter().enumerate().filter(|(_, f)| f.compare == Compare::Identifier).map(|(k, _)| k + 3).collect();
+    let labelled: Vec<Vec<Option<u8>>> = scored.iter().filter(|v| ident_k.iter().any(|&k| v[k] == Some(0))).cloned().collect();
+    fixed[0] = model::counted(&labelled, 0, sizes[0], 50);
+    let mut prior: Vec<Option<(Vec<f64>, f64)>> = vec![None; sizes.len()];
+    prior[0] = Some((NAME_PRIOR.to_vec(), ra.len() as f64));
+    let fit = model::fit(&scored, &chance, &sizes, &fixed, &prior, ra.len() as f64 * rb.len() as f64, &[(0, vec![0, 1, 2, 3, 4, 5])]);
+    let mut comparisons: Vec<Comparison> = labels
+        .into_iter()
+        .enumerate()
+        .map(|(k, (label, ls))| Comparison {
+            label,
+            levels: ls
+                .into_iter()
+                .enumerate()
+                .map(|(l, label)| {
+                    let (m, u) = (fit.m[k][l], fit.u[k][l]);
+                    Level { label, m, u, bits: (m / u).log2() }
+                })
+                .collect(),
+        })
+        .collect();
+    // A name more alike never counts for less: EM on one comparison can bend
+    // the order, so the name's levels are pooled where they would.
+    monotone(&mut comparisons[0].levels, &[0, 2, 3, 4, 6, 7]);
+    if comparisons[0].levels[1].bits > comparisons[0].levels[0].bits {
+        comparisons[0].levels[1].bits = comparisons[0].levels[0].bits;
+    }
+    // Initials are ambiguous ("ABC"); they never count for more than many
+    // words alike.
+    if comparisons[0].levels[5].bits > comparisons[0].levels[4].bits {
+        comparisons[0].levels[5].bits = comparisons[0].levels[4].bits;
+    }
+    let comparisons = comparisons;
+    let bits_of = |levels: &[Option<u8>]| -> f64 {
+        fit.prior_bits + levels.iter().enumerate().map(|(k, l)| l.map_or(0.0, |l| comparisons[k].levels[l as usize].bits)).sum::<f64>()
+    };
+
+    let alike: Vec<f64> = pairs.par_iter().map(|&(i, j)| words::similarity(&lex, &ra[i], &rb[j])).collect();
+    let mut all: Vec<Link> = pairs
+        .iter()
+        .zip(scored)
+        .zip(alike)
+        .map(|((&(a, b), levels), similarity)| {
+            let bits = bits_of(&levels);
+            Link { a, b, bits, probability: 1.0 / (1.0 + (-bits).exp2()), margin: None, similarity, levels }
+        })
+        .collect();
+    let candidates = all.len();
+    let links = choose(&mut all, recipe.cardinality);
+    Ok(Outcome { links, comparisons, prior_bits: fit.prior_bits, candidates, offsets: offsets_found })
+}
+
+/// Pools neighbouring levels (in `order`, most alike first) until their bits
+/// never rise going down.
+fn monotone(levels: &mut [Level], order: &[usize]) {
+    let mut blocks: Vec<(f64, usize)> = Vec::new();
+    for &l in order {
+        blocks.push((levels[l].bits, 1));
+        while blocks.len() >= 2 {
+            let (b2, n2) = blocks[blocks.len() - 1];
+            let (b1, n1) = blocks[blocks.len() - 2];
+            if b2 <= b1 {
+                break;
+            }
+            blocks.pop();
+            let last = blocks.len() - 1;
+            blocks[last] = ((b1 * n1 as f64 + b2 * n2 as f64) / (n1 + n2) as f64, n1 + n2);
+        }
+    }
+    let mut k = 0;
+    for (b, n) in blocks {
+        for _ in 0..n {
+            levels[order[k]].bits = b;
+            k += 1;
+        }
+    }
+}
+
+/// Keeps the links the cardinality allows, each with its margin over the
+/// runner-up for the same record.
+fn choose(all: &mut [Link], cardinality: Cardinality) -> Vec<Link> {
+    all.sort_by(|x, y| y.bits.total_cmp(&x.bits).then(y.similarity.total_cmp(&x.similarity)).then(x.a.cmp(&y.a)).then(x.b.cmp(&y.b)));
+    // Runner-up for each record of A, and of B.
+    let mut best_a: HashMap<usize, Vec<f64>> = HashMap::new();
+    let mut best_b: HashMap<usize, Vec<f64>> = HashMap::new();
+    for l in all.iter() {
+        let e = best_a.entry(l.a).or_default();
+        if e.len() < 2 {
+            e.push(l.bits);
+        }
+        let e = best_b.entry(l.b).or_default();
+        if e.len() < 2 {
+            e.push(l.bits);
+        }
+    }
+    let margin = |own: &Vec<f64>, bits: f64| -> Option<f64> { if own.len() < 2 { None } else if own[0] == bits { Some(bits - own[1]) } else { Some(bits - own[0]) } };
+    let mut out = Vec::new();
+    match cardinality {
+        Cardinality::ManyToOne => {
+            let mut used = std::collections::HashSet::new();
+            for l in all.iter() {
+                if used.insert(l.a) {
+                    let mut l = l.clone();
+                    l.margin = margin(&best_a[&l.a], l.bits);
+                    out.push(l);
+                }
+            }
+        }
+        Cardinality::OneToOne => {
+            let (mut ua, mut ub) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+            for l in all.iter() {
+                if !ua.contains(&l.a) && !ub.contains(&l.b) {
+                    ua.insert(l.a);
+                    ub.insert(l.b);
+                    let mut l = l.clone();
+                    let (ma, mb) = (margin(&best_a[&l.a], l.bits), margin(&best_b[&l.b], l.bits));
+                    l.margin = match (ma, mb) {
+                        (Some(x), Some(y)) => Some(x.min(y)),
+                        (x, y) => x.or(y),
+                    };
+                    out.push(l);
+                }
+            }
+        }
+        Cardinality::ManyToMany => {
+            for l in all.iter() {
+                let mut l = l.clone();
+                l.margin = margin(&best_a[&l.a], l.bits);
+                out.push(l);
+            }
+        }
+    }
+    out.sort_by(|x, y| x.a.cmp(&y.a).then(y.bits.total_cmp(&x.bits)).then(x.b.cmp(&y.b)));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn side(names: &[&str], state: &[&str]) -> Side {
+        Side { names: names.iter().map(|s| s.to_string()).collect(), columns: vec![("state".into(), Values::Text(state.iter().map(|s| Some(s.to_string())).collect()))] }
+    }
+
+    #[test]
+    fn a_second_column_tells_two_like_names_apart() {
+        let mut an = vec![];
+        let mut bn = vec![];
+        let mut sa = vec![];
+        let mut sb = vec![];
+        // Firms with names of their own, to learn from.
+        let states = ["CA", "NY", "TX", "IL", "OH", "WA", "MA", "GA"];
+        for i in 0..400 {
+            let w = format!("Zq{}x{}", (b'a' + (i % 26) as u8) as char, i);
+            an.push(format!("{w} Holdings Inc"));
+            bn.push(format!("{w} Holdings Corp"));
+            sa.push(states[i % 8]);
+            sb.push(states[i % 8]);
+        }
+        an.push("First National Bank".into());
+        sa.push("TX");
+        bn.push("First National Bank".into());
+        sb.push("CA");
+        bn.push("First National Bank".into());
+        sb.push("TX");
+        let a = side(&an.iter().map(|s| s.as_str()).collect::<Vec<_>>(), &sa);
+        let b = side(&bn.iter().map(|s| s.as_str()).collect::<Vec<_>>(), &sb);
+        let recipe = Recipe { fields: vec![Field { a: "state".into(), b: "state".into(), compare: Compare::Place }], ..Recipe::default() };
+        let out = run(&a, &b, &recipe).unwrap();
+        let bank = out.links.iter().find(|l| l.a == 400).unwrap();
+        assert_eq!(bank.b, 401, "the bank in Texas");
+        assert!(out.links.iter().filter(|l| l.a < 400).all(|l| l.a == l.b && l.probability > 0.9));
+        let parts = out.explain(bank);
+        assert_eq!(parts[0].comparison, "name");
+        assert!(parts.iter().any(|p| p.comparison == "state" && p.bits > 0.0));
+    }
+}

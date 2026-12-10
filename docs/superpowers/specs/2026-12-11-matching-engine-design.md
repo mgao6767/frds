@@ -1,6 +1,6 @@
 # Match: a matching engine for firms
 
-Status: design, for review. December 2026. Nothing is built. Third draft, after the owner's decisions.
+Status: decided, being built. December 2026. The engine's first version is in `crates/match`, with its bench in `crates/match/bench`.
 
 ## Decided with the owner
 
@@ -12,7 +12,7 @@ Status: design, for review. December 2026. Nothing is built. Third draft, after 
 - **Column-role detection moves out of Pro into core**, free, so Match can use it.
 - **A link table given as a helper is strong evidence, not truth.** It can be outvoted, and conflicts are flagged.
 - **Agents reach Match over MCP in free frds.**
-- **Phase 0 passes** if recall beats both Jaro-Winkler on cleaned names and a default Splink run by at least 5 points at 95% precision.
+- **Match goes ahead.** The owner decided it is built whatever Phase 0 shows; the bench measures it and shows where to improve. The mark to beat stays: recall at 95% precision at least 5 points above both Jaro-Winkler on cleaned names and Splink.
 
 ## Why
 
@@ -378,7 +378,14 @@ No test may need data a user would have to license.
 
 ## Phases
 
-**Phase 0: the probe.** The made-up generator, the two baselines, a rough word-rarity name comparison with two extra columns, and one link-table helper. Go on only if recall at 95% precision beats both baselines by 5 points or more.
+**Phase 0: the probe.** Done, without the helper. The made-up generator (`bench/make_firms.py`), the two baselines (`bench/score.py`), and the engine: names by word rarity, three extra columns, EM. Recall at 95% precision:
+
+| | Jaro-Winkler | Splink | frds Match |
+|---|---|---|---|
+| Made-up firms, 7,846 × 10,500, name, state, industry, assets | 0.000 | 0.857 | 0.970 |
+| CRSP against Compustat (owner's machine), 38,872 × 58,832, name, SIC, CUSIP | 0.779 | 0.835 (CUSIP cut to 6) | 0.923 |
+
+Lessons kept in the engine: `u` for the name's rarer levels is counted on the candidates over all pairs (a sample of random pairs never sees them); the share of links is a share of all pairs; `m` for other columns comes from the anchors, and the name's from pairs whose identifier agrees, else EM held near a measured shape. Still open: an industry code that adds nothing on CRSP (historical codes, and industry words in names counted twice).
 
 **Phase 1: two files.**
 - Column-role detection moved from Pro to core, first.
