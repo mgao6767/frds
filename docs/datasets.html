@@ -156,6 +156,7 @@ GROUP BY ALL HAVING count(*) &gt; 1</code></pre>
 <ul>
   <li>A CSV's rows are counted in the background, and the count shows as an estimate until then.</li>
   <li>Filters and sorts read the whole file when you ask for them, and write their results to a temporary file.</li>
+  <li>A sort shows its first 10,000 rows as soon as one pass over the file finds them, and sorts the rest in the background. Only scrolling past them waits for it.</li>
   <li>R and Excel files are always loaded.</li>
 </ul>
 <h3>Statistics</h3>
@@ -174,6 +175,7 @@ GROUP BY ALL HAVING count(*) &gt; 1</code></pre>
   <li>A 16 GB CSV of 200 million rows opens in 0.15 s, using 70 MB of memory. Any row is a millisecond away; all 200 million are counted in 5 s.</li>
   <li>A 2.7 GB SAS dataset of 2 million rows and 160 columns shows the statistics of every column in 3 s.</li>
   <li>Filtering a 1.5 GB Stata dataset takes a fraction of a second, and sorting its 40 million rows 3 s, once it has been read for the first such request.</li>
+  <li>Sorting a 1.5 GB SAS dataset of 5 million rows for the first time shows its first rows in about 5 s, read straight from a hard disk while the file is loaded behind them. A sort after that takes under half a second.</li>
 </ul>
 <div class="note"><p>Queries, and filters of files small enough to load, hold their results in memory, so very large results need enough RAM.</p></div>
 
