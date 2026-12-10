@@ -64,9 +64,14 @@ export default function App() {
   useEffect(() => {
     if (!checkUpdates) return setUpdate(null);
     let live = true;
-    api.checkUpdate().then((v) => live && setUpdate(v)).catch(() => {});
+    const look = () => void api.checkUpdate().then((v) => live && setUpdate(v)).catch(() => {});
+    look();
+    // Again every hour, for a window left open for days: frds keeps the site's answer for
+    // a day, so most of these ask nothing of it.
+    const every = window.setInterval(look, 3600_000);
     return () => {
       live = false;
+      window.clearInterval(every);
     };
   }, [checkUpdates]);
   // The language, from the settings, set before anything below works out
