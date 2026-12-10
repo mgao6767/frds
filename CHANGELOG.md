@@ -2,8 +2,11 @@
 
 frds follows [semantic versioning](https://semver.org). The version is set in `package.json`, which the app reads, and repeated in `src-tauri/Cargo.toml`; a test checks that the two agree.
 
-## Unreleased
+## 3.0.2
 
+- The side bar can show a project by what each file is for, beside its folders: raw data, derived data (data a script writes), scripts, outputs, documents and other, worked out from which scripts read and write which files. Each group is split by type, most common first, and a group or a type opens its files as a tab to sort by name, folder, date, kind or size. Lists are drawn as they are scrolled, so a project of tens of thousands of files stays quick. Treat as ▸ in a file's menu puts a file in another group, kept until set back to Automatic. Two icons at the top of the side bar switch between the views. Timeline's lanes follow the same groups.
+- On Windows, the installers add Open with frds to a folder's menu in File Explorer, and to the menu of the empty space inside a folder (on Windows 11, under Show more options): the folder opens as a project. The installers carry frds's icon and artwork.
+- On macOS 26, the Dock shows frds's icon as it is, on a white rounded square, rather than shrunk onto a grey tile.
 - frds Pro no longer has Measures, the reference book of measures, its page on the toolbar and its tab beside a dataset. It is being reworked as a reference to how the literature defines each measure, and will come back in another form.
 
 ## 3.0.1
