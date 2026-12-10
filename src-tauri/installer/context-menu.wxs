@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Open with frds" on a folder, and on the empty space inside one, in
+     Explorer's context menu. The MSI installs for all users, so the keys
+     go under HKLM. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="ContextMenu" Guid="{6B0C3D3E-5F7A-4C2E-9A57-2E1F0C8D4A11}">
+        <RegistryKey Root="HKLM" Key="Software\Classes\Directory\shell\frds" ForceDeleteOnUninstall="yes">
+          <RegistryValue Type="string" Value="Open with frds" KeyPath="yes" />
+          <RegistryValue Name="Icon" Type="string" Value="&quot;[INSTALLDIR]frds.exe&quot;" />
+          <RegistryValue Key="command" Type="string" Value="&quot;[INSTALLDIR]frds.exe&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\Directory\Background\shell\frds" ForceDeleteOnUninstall="yes">
+          <RegistryValue Type="string" Value="Open with frds" />
+          <RegistryValue Name="Icon" Type="string" Value="&quot;[INSTALLDIR]frds.exe&quot;" />
+          <RegistryValue Key="command" Type="string" Value="&quot;[INSTALLDIR]frds.exe&quot; &quot;%V&quot;" />
+        </RegistryKey>
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

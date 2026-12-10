@@ -46,7 +46,7 @@ Paths are worked out across the project, as the scripts would build them, withou
 
 - Semantic search. Search matches words, not meaning
 - Reading which files a script reads and writes with tree-sitter. It is done today by hand-written rules per language, which lineage depends on and which are well tested; moving them to syntax trees is under consideration, one language at a time
-- Quick Look and Explorer preview panes, automatic updates and signed Windows installers (the macOS app is signed and notarised). The installers do register frds for opening data files, so they get "Open with frds" in Explorer
+- Quick Look and Explorer preview panes, automatic updates and signed Windows installers (the macOS app is signed and notarised). The installers do register frds for opening data files, so they get "Open with frds" in Explorer, and add "Open with frds" to a folder's context menu (and to the empty space inside one), which opens the folder as a project
 
 Queries, and filters of files small enough to load, copy their results into memory, so very large results need enough RAM.
 

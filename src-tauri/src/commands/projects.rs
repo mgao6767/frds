@@ -154,7 +154,10 @@ pub(crate) fn launch_target(state: AppState<'_>, launches: tauri::State<'_, Laun
         Some(p) => p,
         None => {
             let Some(arg) = std::env::args_os().skip(1).find(|a| !a.to_string_lossy().starts_with('-')) else { return Ok(None) };
-            PathBuf::from(arg)
+            // Explorer's "Open with frds" in a drive's root passes "C:\", whose \" Windows
+            // reads as a quote: C:".
+            let root = arg.to_string_lossy().strip_suffix('"').map(|a| format!("{a}\\"));
+            root.map_or_else(|| PathBuf::from(arg), PathBuf::from)
         }
     };
     let Ok(path) = std::fs::canonicalize(&arg) else {
