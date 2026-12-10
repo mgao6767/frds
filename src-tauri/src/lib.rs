@@ -230,6 +230,10 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     engine.on_counted(Arc::new(move |path: &Path, rows: u64| {
         let _ = counted.emit("dataset-counted", serde_json::json!({ "path": path, "rows": rows }));
     }));
+    let sorted = app.handle().clone();
+    engine.on_sorted(Arc::new(move |path: &Path| {
+        let _ = sorted.emit("dataset-sorted", serde_json::json!({ "path": path }));
+    }));
     let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default(), agreed: Default::default(), usage: Default::default(), scans: Default::default(), git: Default::default(), alone: Default::default(), roles: Default::default() });
     app.manage(state);
 

@@ -334,6 +334,18 @@ pub struct Loaded {
 /// Load every row of `path` into a new table. The file is read on a thread
 /// of its own while this one writes the table, a batch of rows at a time.
 pub fn load(conn: &Connection, table: &str, path: &Path) -> Result<Loaded> {
+    load_with(conn, table, path, None)
+}
+
+/// `load` a block at a time: whenever `table` holds about `cells` values, and once at the end,
+/// `each` is called to take its rows, leaving it empty (dropped and made again, which frees
+/// them where deleting would not). A large file is gathered in memory and moved to disk this
+/// way, and a sort's first rows are kept as the file is read.
+pub fn load_in_blocks(conn: &Connection, table: &str, path: &Path, cells: u64, each: &mut dyn FnMut() -> Result<()>) -> Result<Loaded> {
+    load_with(conn, table, path, Some((cells, each)))
+}
+
+fn load_with(conn: &Connection, table: &str, path: &Path, mut blocks: Option<(u64, &mut dyn FnMut() -> Result<()>)>) -> Result<Loaded> {
     if loadable(path).is_none() {
         return Err(Error::Unsupported(path.display().to_string()));
     }
@@ -352,14 +364,27 @@ pub fn load(conn: &Connection, table: &str, path: &Path) -> Result<Loaded> {
         let mut loaded = Loaded::default();
         let written = (|| -> Result<()> {
             let mut appender: Option<Appender> = None;
+            let (mut width, mut held) = (1u64, 0u64);
             for message in &from {
                 match message {
                     Message::Columns(columns) => {
                         create_table(conn, table, &columns)?;
+                        width = columns.len().max(1) as u64;
                         appender = Some(conn.appender(table)?);
                     }
                     Message::Batch(batch) => {
+                        held += batch.num_rows() as u64;
                         appender.as_mut().ok_or_else(|| Error::Other("columns not set".into()))?.append_record_batch(batch)?;
+                        if let Some((cells, each)) = blocks.as_mut() {
+                            if held * width >= *cells {
+                                if let Some(mut a) = appender.take() {
+                                    a.flush()?;
+                                }
+                                each()?;
+                                held = 0;
+                                appender = Some(conn.appender(table)?);
+                            }
+                        }
                     }
                     Message::Note(n) => loaded.note = Some(n),
                     Message::Labels(l) => loaded.labels = Some(l),
@@ -367,6 +392,9 @@ pub fn load(conn: &Connection, table: &str, path: &Path) -> Result<Loaded> {
             }
             if let Some(mut a) = appender {
                 a.flush()?;
+            }
+            if let Some((_, each)) = blocks.as_mut() {
+                each()?;
             }
             Ok(())
         })();
@@ -376,6 +404,90 @@ pub fn load(conn: &Connection, table: &str, path: &Path) -> Result<Loaded> {
         // A write error explains a reader that stopped because of it.
         written.and(read).map(|()| loaded)
     })
+}
+
+/// A file's columns, its first rows by some order, and how many rows it has.
+pub type TopRows = (Vec<(String, ColType)>, RecordBatch, u64);
+
+/// The first `n` rows of `path` sorted by `column` (largest first when `descending`; missing
+/// values last), kept as the file is read through once, and the number of rows read. Nothing
+/// is loaded: each batch gives up its first `n`, and those kept are cut back to `n` now and
+/// then. `stopped` is asked after every batch.
+pub fn top_rows(path: &Path, column: &str, descending: bool, n: usize, stopped: &dyn Fn() -> bool) -> Result<TopRows> {
+    if loadable(path).is_none() {
+        return Err(Error::Unsupported(path.display().to_string()));
+    }
+    let options = arrow_schema::SortOptions { descending, nulls_first: false };
+    let first = |batch: &RecordBatch, i: usize| -> Result<RecordBatch> {
+        let order = arrow_ord::sort::sort_to_indices(batch.column(i), Some(options), Some(n)).map_err(|e| Error::Other(e.to_string()))?;
+        arrow_select::take::take_record_batch(batch, &order).map_err(|e| Error::Other(e.to_string()))
+    };
+    let (to, from) = sync_channel::<Message>(4);
+    let background = crate::stats::in_background();
+    std::thread::scope(|s| {
+        let reader = s.spawn(move || {
+            if background {
+                crate::stats::background_priority();
+            }
+            let mut sink = BatchSink { to, schema: None, builders: Vec::new(), pending: 0 };
+            read_rows(path, &mut sink).and_then(|()| sink.send_pending())
+        });
+        let kept = (|| -> Result<_> {
+            let (mut columns, mut at, mut schema) = (Vec::new(), 0, None);
+            let (mut kept, mut held, mut total) = (Vec::<RecordBatch>::new(), 0usize, 0u64);
+            let cut = |kept: &mut Vec<RecordBatch>, schema: &Arc<Schema>, at: usize| -> Result<usize> {
+                let all = arrow_select::concat::concat_batches(schema, kept.iter()).map_err(|e| Error::Other(e.to_string()))?;
+                let top = first(&all, at)?;
+                let rows = top.num_rows();
+                *kept = vec![top];
+                Ok(rows)
+            };
+            for message in &from {
+                match message {
+                    Message::Columns(c) => {
+                        at = c.iter().position(|(name, _)| name == column).ok_or_else(|| Error::Other(format!("no column {column}")))?;
+                        columns = c;
+                    }
+                    Message::Batch(batch) => {
+                        if stopped() {
+                            return Err(Error::Other("Interrupted".into()));
+                        }
+                        total += batch.num_rows() as u64;
+                        schema.get_or_insert_with(|| batch.schema());
+                        let top = first(&batch, at)?;
+                        held += top.num_rows();
+                        kept.push(top);
+                        if held > 4 * n {
+                            held = cut(&mut kept, schema.as_ref().unwrap_or(&batch.schema()), at)?;
+                        }
+                    }
+                    Message::Note(_) | Message::Labels(_) => {}
+                }
+            }
+            let schema = schema.unwrap_or_else(|| Arc::new(Schema::new(columns.iter().map(|(name, ty)| Field::new(name, data_type(*ty), true)).collect::<Vec<_>>())));
+            if kept.is_empty() {
+                return Ok((columns, RecordBatch::new_empty(schema), total));
+            }
+            cut(&mut kept, &schema, at)?;
+            Ok((columns, kept.pop().unwrap_or_else(|| RecordBatch::new_empty(schema)), total))
+        })();
+        drop(from);
+        let read = reader.join().unwrap_or_else(|_| Err(Error::Other("the reader stopped".into())));
+        // An error here (stopped, say) explains the reader stopping for it.
+        let kept = kept?;
+        read.map(|()| kept)
+    })
+}
+
+/// A new table `table` of `columns`, holding `batch`.
+pub fn table_of(conn: &Connection, table: &str, columns: &[(String, ColType)], batch: RecordBatch) -> Result<()> {
+    create_table(conn, table, columns)?;
+    let mut a = conn.appender(table)?;
+    if batch.num_rows() > 0 {
+        a.append_record_batch(batch)?;
+    }
+    a.flush()?;
+    Ok(())
 }
 
 /// Collects rows in memory, for tests.

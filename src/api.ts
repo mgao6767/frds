@@ -99,6 +99,9 @@ export const onLaunch = (f: () => void) => listen("launch", () => f());
 export const onDatasetCounted = (f: (path: string, rows: number) => void) =>
   listen<{ path: string; rows: number }>("dataset-counted", (e) => f(e.payload.path, e.payload.rows));
 
+/** A sorted view whose every row is now sorted: its first rows were shown before. */
+export const onDatasetSorted = (f: (path: string) => void) => listen<{ path: string }>("dataset-sorted", (e) => f(e.payload.path));
+
 // --- Data ----------------------------------------------------------------------
 
 export interface Column {

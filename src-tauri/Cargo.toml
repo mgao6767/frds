@@ -36,6 +36,8 @@ tauri-plugin-notification = "~2.3"
 arrow-ipc = { version = "=58.4.2", features = ["lz4", "zstd"] }
 arrow-array = "=58.4.2"
 arrow-cast = "=58.4.2"
+arrow-ord = "=58.4.2"
+arrow-select = "=58.4.2"
 arrow-schema = "=58.4.2"
 lopdf = { version = "0.47", default-features = false }
 flate2 = "1"

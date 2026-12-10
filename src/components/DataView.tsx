@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { closeDataset, DatasetInfo, Entry, errorMessage, formatBytes, onDatasetCounted, openDataset, stopWork, viewDataset } from "../api";
+import { closeDataset, DatasetInfo, Entry, errorMessage, formatBytes, onDatasetCounted, onDatasetSorted, openDataset, stopWork, viewDataset } from "../api";
 import { formatNumber, locale, t } from "../i18n";
 import Grid, { Sort } from "./Grid";
 import SchemaPanel from "./SchemaPanel";
@@ -61,6 +61,18 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
       stop.then((f) => f());
     };
   }, [path]);
+
+  // A sort shows its first rows at once and sorts the rest in the background. Once it has,
+  // the rows on screen are read again: rows that tie may come in another order.
+  const [sorted, setSorted] = useState(0);
+  useEffect(() => {
+    const stop = onDatasetSorted((p) => {
+      if (p === viewKey.current) setSorted((n) => n + 1);
+    });
+    return () => {
+      stop.then((f) => f());
+    };
+  }, []);
 
   useEffect(() => {
     loadPlugins().then(() => setPanels(datasetPanelList()));
@@ -260,6 +272,7 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
         <Grid
           key={shown.path}
           info={shown}
+          version={sorted}
           sort={busy ? (wanted.current?.sort ?? null) : sort}
           onHeaderClick={onHeaderClick}
           find={find}

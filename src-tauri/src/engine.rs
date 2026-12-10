@@ -116,6 +116,47 @@ struct Opened {
     file: Option<PathBuf>,
     /// How background statistics read the file; none for query results.
     stats: Option<crate::stats::Source>,
+    /// A sorted view whose first rows are ready while the rest are sorted.
+    head: Option<Arc<Head>>,
+}
+
+/// Sorts every row of a view, on a thread of its own: the relation to read them by, and the
+/// file holding them.
+type SortJob = Box<dyn FnOnce(&Connection) -> Result<(String, Option<PathBuf>)> + Send>;
+
+/// Called with a sorted view once every row of it is sorted, its pages from then on read
+/// from them: pages read before, from its first rows, may have put rows that tie in another order.
+pub type OnSorted = Arc<dyn Fn(&Path) + Send + Sync>;
+
+/// Values read at a time when a sort's first rows are kept as a file is read through.
+const HEAD_CELLS: u64 = 8 << 20;
+
+/// Rows a sort shows first, found in one pass without sorting the rest.
+const HEAD_ROWS: u64 = 10_000;
+
+/// The first rows of a sorted view, which pages past them wait for every row to be sorted.
+struct Head {
+    rows: u64,
+    /// The table holding them, freed with the view: a page being read may still use it.
+    table: String,
+    /// Set once every row is sorted: done, or why not.
+    done: Mutex<Option<std::result::Result<(), String>>>,
+    ready: std::sync::Condvar,
+}
+
+impl Head {
+    fn finish(&self, r: std::result::Result<(), String>) {
+        *self.done.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(r);
+        self.ready.notify_all();
+    }
+
+    fn wait(&self) -> Result<()> {
+        let mut done = self.done.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        while done.is_none() {
+            done = self.ready.wait(done).unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+        done.clone().unwrap_or(Ok(())).map_err(Error::Other)
+    }
 }
 
 impl Opened {
@@ -318,9 +359,66 @@ fn work_dir(spill: &Path) -> PathBuf {
     spill.join(format!("work-{me}-{}", ENGINES.fetch_add(1, Ordering::Relaxed)))
 }
 
+/// Load a large file of a format DuckDB cannot read into a database file named `name` among
+/// `spill`'s temporary files, kept open by `attach`, once: the relation to read it by.
+fn load_large_into(conn: &Connection, attach: Connection, spill: &Path, name: &str, path: &Path, l: &Large) -> Result<String> {
+    let _one = l.loading.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let current = l.relation.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    if !current.is_empty() {
+        return Ok(current);
+    }
+    crate::own::create_dir_all(spill)?;
+    let file = spill.join(format!("{name}.duckdb"));
+    remove_db_file(&file);
+    // The one database file DuckDB is given to write: among frds's temporary files, or not at all.
+    crate::own::check(&file)?;
+    conn.execute_batch(&format!("ATTACH {} AS {name}", literal(&file.to_string_lossy())))?;
+    let loaded = conn
+        .execute_batch(&format!("USE {name}"))
+        .map_err(Error::from)
+        .and_then(|()| crate::rows::load(conn, "t", path).map(|_| ()));
+    let _ = conn.execute_batch("USE memory");
+    if let Err(e) = loaded {
+        let _ = conn.execute_batch(&format!("DETACH {name}"));
+        remove_db_file(&file);
+        return Err(e);
+    }
+    *l.attached.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((attach, name.to_string(), file));
+    let relation = format!("{name}.t");
+    l.relation.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone_from(&relation);
+    Ok(relation)
+}
+
+/// A query's rows as table `table`, or in a Parquet file of that name among `spill`'s
+/// temporary files when `on_disk` is set: the relation to read them by, and the file.
+fn materialise(conn: &Connection, sql: &str, table: &str, on_disk: bool, spill: &Path) -> Result<(String, Option<PathBuf>)> {
+    // Wrapping the query in CREATE TABLE AS or COPY means only a query is
+    // accepted, never a statement that writes files or changes settings.
+    if on_disk {
+        crate::own::create_dir_all(spill)?;
+        let file = spill.join(format!("{table}.parquet"));
+        let _ = crate::own::remove_file(&file);
+        // The one file a query's rows are written to: among frds's temporary files, or not at all.
+        crate::own::check(&file)?;
+        let name = literal(&file.to_string_lossy());
+        let written = conn.execute(&format!("COPY ({sql}) TO {name} (FORMAT parquet)"), []);
+        if let Err(e) = written {
+            let _ = crate::own::remove_file(&file);
+            return Err(e.into());
+        }
+        Ok((format!("read_parquet({name})"), Some(file)))
+    } else {
+        conn.execute(&format!("CREATE TABLE {table} AS {sql}"), [])?;
+        Ok((table.to_string(), None))
+    }
+}
+
 /// Free what an opened file holds.
 fn forget(conn: &Connection, o: Opened) {
     drop_relation(conn, &o.relation);
+    if let Some(h) = &o.head {
+        drop_relation(conn, &h.table);
+    }
     if let Some(f) = o.file {
         let _ = crate::own::remove_file(f);
     }
@@ -343,17 +441,21 @@ pub const NOT_DIRECT: &str = "frds: not directly";
 
 pub struct Engine {
     conn: Mutex<Connection>,
-    opened: Mutex<HashMap<PathBuf, Opened>>,
+    /// Shared with a sort still running for a view (`Engine::view_of`).
+    opened: Arc<Mutex<HashMap<PathBuf, Opened>>>,
     /// How many times each path has been closed, so that an open that finishes
     /// after its file was closed can tell, and free what it loaded.
     closes: Mutex<HashMap<PathBuf, u64>>,
     next_id: Mutex<u64>,
     spill: PathBuf,
     /// Queries running on each open file, to stop when it is closed.
-    busy: Mutex<HashMap<PathBuf, Vec<Running>>>,
+    busy: Arc<Mutex<HashMap<PathBuf, Vec<Running>>>>,
     /// Files of at least this many bytes are read a page at a time.
     large_bytes: AtomicU64,
     on_counted: Mutex<Option<OnCounted>>,
+    on_sorted: Mutex<Option<OnSorted>>,
+    /// Rows a sort shows first (`HEAD_ROWS`; fewer in tests).
+    head_rows: AtomicU64,
     /// Column statistics, worked out in the background and kept.
     pub stats_jobs: Arc<crate::stats::Stats>,
 }
@@ -437,14 +539,16 @@ impl Engine {
         let spill = work_dir(spill_dir);
         Ok(Engine {
             conn: Mutex::new(conn),
-            opened: Mutex::new(HashMap::new()),
+            opened: Default::default(),
             closes: Mutex::new(HashMap::new()),
             next_id: Mutex::new(0),
             stats_jobs: crate::stats::Stats::start(spill.join("stats")),
             spill,
-            busy: Mutex::new(HashMap::new()),
+            busy: Default::default(),
             large_bytes: AtomicU64::new(DEFAULT_LARGE_BYTES),
             on_counted: Mutex::new(None),
+            on_sorted: Mutex::new(None),
+            head_rows: AtomicU64::new(HEAD_ROWS),
         })
     }
 
@@ -456,6 +560,16 @@ impl Engine {
     /// Call `f` when the rows of a large file have been counted.
     pub fn on_counted(&self, f: OnCounted) {
         *self.on_counted.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(f);
+    }
+
+    #[cfg(test)]
+    fn set_head_rows(&self, n: u64) {
+        self.head_rows.store(n, Ordering::Relaxed);
+    }
+
+    /// Call `f` when every row of a sorted view is sorted (see `OnSorted`).
+    pub fn on_sorted(&self, f: OnSorted) {
+        *self.on_sorted.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(f);
     }
 
     /// Whether a file is read a page at a time. Excel and R files are
@@ -550,7 +664,7 @@ impl Engine {
                 } else {
                     crate::stats::Source::Sql { relation, exact: large.exact.clone() }
                 });
-                let opened = Opened { relation: String::new(), info, modified, large: Some(Arc::new(large)), file: None, stats };
+                let opened = Opened { relation: String::new(), info, modified, large: Some(Arc::new(large)), file: None, stats, head: None };
                 return Ok(self.keep(&conn, path, closes_before, opened));
             }
         }
@@ -668,7 +782,7 @@ impl Engine {
         if matches!(format, Format::Json | Format::Parquet) {
             stats = crate::stats::Source::Sql { relation: source_sql(path, format), exact: None };
         }
-        Ok(self.keep(&conn, path, closes_before, Opened { relation, info, modified, large: None, file: None, stats: Some(stats) }))
+        Ok(self.keep(&conn, path, closes_before, Opened { relation, info, modified, large: None, file: None, stats: Some(stats), head: None }))
     }
 
     /// Remember an opened file, unless it was closed while it was opening,
@@ -796,33 +910,7 @@ impl Engine {
     /// temporary files, for work that needs every row of a format DuckDB
     /// cannot read itself. Only the first caller loads; others wait.
     fn load_large(&self, path: &Path, l: &Large) -> Result<String> {
-        let _one = l.loading.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let current = l.relation.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-        if !current.is_empty() {
-            return Ok(current);
-        }
-        crate::own::create_dir_all(&self.spill)?;
-        let name = self.fresh_table_name();
-        let file = self.spill.join(format!("{name}.duckdb"));
-        remove_db_file(&file);
-        let conn = self.connection()?;
-        // The one database file DuckDB is given to write: among frds's temporary files, or not at all.
-        crate::own::check(&file)?;
-        conn.execute_batch(&format!("ATTACH {} AS {name}", literal(&file.to_string_lossy())))?;
-        let loaded = conn
-            .execute_batch(&format!("USE {name}"))
-            .map_err(Error::from)
-            .and_then(|()| crate::rows::load(&conn, "t", path).map(|_| ()));
-        let _ = conn.execute_batch("USE memory");
-        if let Err(e) = loaded {
-            let _ = conn.execute_batch(&format!("DETACH {name}"));
-            remove_db_file(&file);
-            return Err(e);
-        }
-        *l.attached.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((self.connection()?, name.clone(), file));
-        let relation = format!("{name}.t");
-        *l.relation.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = relation.clone();
-        Ok(relation)
+        load_large_into(&self.connection()?, self.connection()?, &self.spill, &self.fresh_table_name(), path, l)
     }
 
     /// Run a SQL query over files. File names in it resolve against `root`,
@@ -923,6 +1011,12 @@ impl Engine {
     ) -> Result<DatasetInfo> {
         // A new filter or sort replaces one still running.
         self.stop(path, Task::View);
+        if let Some((col, desc)) = sort {
+            let (relation, info, large) = self.relation_of(path)?;
+            if let (true, Some(l)) = (relation.is_empty(), large) {
+                return self.sorted_from_file(path, l, &info, filter, col, desc);
+            }
+        }
         self.whole(path, |relation, info| self.view_of(path, relation, info, filter, sort, allow))
     }
 
@@ -958,8 +1052,11 @@ impl Engine {
         for name in own.iter().filter(|n| Path::new(n).is_absolute()) {
             allow(Path::new(name))?;
         }
-        // The rows of a large file may not fit in memory: they go to a file.
         work.check()?;
+        if sort.is_some() {
+            return self.sorted_view(&work, relation, info, filter, &sql);
+        }
+        // The rows of a large file may not fit in memory: they go to a file.
         let mut out = self.store_result_in(conn, &sql, info.format, info.large)?;
         // Stopped just as its query began, which DuckDB lets finish: the
         // result was not wanted.
@@ -969,6 +1066,209 @@ impl Engine {
         }
         out.file_size = info.file_size;
         Ok(out)
+    }
+
+    /// A sorted view (`sql`, of `relation` as filtered by `filter`): its first rows, found in
+    /// one pass, which take a moment where sorting every row of a large file takes many
+    /// seconds; the rest are sorted in the background, and a page past the first rows
+    /// waits for them. A new filter or sort, or closing the view, stops that sort.
+    fn sorted_view(&self, work: &Work<'_>, relation: &str, info: &DatasetInfo, filter: Option<&str>, sql: &str) -> Result<DatasetInfo> {
+        let conn = &work.conn;
+        let head_rows = self.head_rows.load(Ordering::Relaxed);
+        let mut out = self.store_result(conn, &format!("{sql} LIMIT {head_rows}"), info.format)?;
+        let stopped = |out: &DatasetInfo| {
+            let _ = self.close(Path::new(&out.path));
+            Err(Error::Other("Interrupted".into()))
+        };
+        if work.check().is_err() {
+            return stopped(&out);
+        }
+        out.file_size = info.file_size;
+        if out.row_count < head_rows {
+            return Ok(out);
+        }
+        // How many rows the view has: those of the file, unless a filter leaves fewer or
+        // the file is still being counted.
+        let filter = filter.map(str::trim).filter(|f| !f.is_empty());
+        if filter.is_some() || info.counting {
+            let where_ = filter.map(|f| format!(" WHERE ({f})")).unwrap_or_default();
+            let n = conn.query_row(&format!("SELECT count(*) FROM {relation}{where_}"), [], |r| r.get::<_, i64>(0));
+            match n {
+                Ok(n) => out.row_count = n as u64,
+                Err(_) if work.check().is_err() => return stopped(&out),
+                Err(e) => {
+                    let _ = self.close(Path::new(&out.path));
+                    return Err(e.into());
+                }
+            }
+        } else {
+            out.row_count = info.row_count;
+        }
+        let (sql, table, on_disk, spill) = (sql.to_string(), self.fresh_table_name(), info.large, self.spill.clone());
+        self.sort_rest(&work.path, &out, Box::new(move |all: &Connection| materialise(all, &sql, &table, on_disk, &spill)))?;
+        Ok(out)
+    }
+
+    /// Sort every row of a sorted view whose first rows are `out`, with `job`, on a thread
+    /// of its own; from then on its pages are read from every row sorted. A new filter or
+    /// sort on `source`, or closing the view, stops it.
+    fn sort_rest(&self, source: &Path, out: &DatasetInfo, job: SortJob) -> Result<()> {
+        let key = PathBuf::from(&out.path);
+        let gone = || {
+            let _ = self.close(&key);
+            Err(Error::Other("Interrupted".into()))
+        };
+        let all = self.connection()?;
+        let handle = all.interrupt_handle();
+        let halt = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let head = {
+            let mut opened = self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(o) = opened.get_mut(&key) else { return gone() };
+            let head = Arc::new(Head { rows: self.head_rows.load(Ordering::Relaxed), table: o.relation.clone(), done: Mutex::new(None), ready: std::sync::Condvar::new() });
+            o.head = Some(head.clone());
+            o.info.row_count = out.row_count;
+            head
+        };
+        {
+            let mut busy = self.busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            for p in [source, &key] {
+                busy.entry(p.to_path_buf()).or_default().push((Task::View, handle.clone(), halt.clone()));
+            }
+        }
+        let (opened, busy, source) = (self.opened.clone(), self.busy.clone(), source.to_path_buf());
+        let sorted = self.on_sorted.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        std::thread::spawn(move || {
+            let r = if halt.load(Ordering::Relaxed) { Err(Error::Other("Interrupted".into())) } else { job(&all) };
+            {
+                let mut busy = busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                for p in [&source, &key] {
+                    if let Some(v) = busy.get_mut(p) {
+                        v.retain(|(_, h, _)| !Arc::ptr_eq(h, &handle));
+                        if v.is_empty() {
+                            busy.remove(p);
+                        }
+                    }
+                }
+            }
+            let free = |relation: &str, file: Option<PathBuf>| {
+                drop_relation(&all, relation);
+                if let Some(f) = file {
+                    let _ = crate::own::remove_file(f);
+                }
+            };
+            match r {
+                Ok((relation, file)) if !halt.load(Ordering::Relaxed) => {
+                    let mut opened = opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    match opened.get_mut(&key) {
+                        // The first rows' table is freed with the view: a page may be reading it.
+                        Some(o) => {
+                            o.relation = relation;
+                            o.file = file;
+                            drop(opened);
+                            head.finish(Ok(()));
+                            if let Some(f) = sorted {
+                                f(&key);
+                            }
+                        }
+                        None => {
+                            drop(opened);
+                            free(&relation, file);
+                            head.finish(Err("Interrupted".into()));
+                        }
+                    }
+                }
+                Ok((relation, file)) => {
+                    free(&relation, file);
+                    head.finish(Err("Interrupted".into()));
+                }
+                Err(e) => head.finish(Err(e.to_string())),
+            }
+        });
+        Ok(())
+    }
+
+    /// A sort of a large file of a format DuckDB cannot read (Stata, SAS, SPSS, Feather) that
+    /// has not been loaded yet: its first rows are kept as the file is read through once,
+    /// which takes a fraction of loading it; the file is then loaded and sorted in the background.
+    fn sorted_from_file(&self, path: &Path, large: Arc<Large>, info: &DatasetInfo, filter: Option<&str>, column: &str, desc: bool) -> Result<DatasetInfo> {
+        let work = self.work(path, Task::View)?;
+        let head_rows = self.head_rows.load(Ordering::Relaxed);
+        let filter = filter.map(str::trim).filter(|f| !f.is_empty());
+        let where_ = filter.map(|f| format!(" WHERE ({f})")).unwrap_or_default();
+        let order = &format!(" ORDER BY {} {} NULLS LAST", ident(column), if desc { "DESC" } else { "ASC" });
+        let (first, matched) = match filter {
+            // Each batch's first rows are picked as it is read, without passing through DuckDB.
+            None => self.first_rows(&work, path, info, column, desc, head_rows)?,
+            // A filter is SQL, which DuckDB works out a block at a time.
+            Some(_) => self.first_rows_filtered(&work, path, info, &where_, order, head_rows)?,
+        };
+        let mut out = first;
+        out.file_size = info.file_size;
+        out.row_count = matched;
+        if matched <= head_rows {
+            return Ok(out);
+        }
+        let (spill, name, table, file) = (self.spill.clone(), self.fresh_table_name(), self.fresh_table_name(), path.to_path_buf());
+        let (attach, sql_tail) = (self.connection()?, format!("{where_}{order}"));
+        self.sort_rest(
+            path,
+            &out,
+            Box::new(move |all: &Connection| {
+                let relation = load_large_into(all, attach, &spill, &name, &file, &large)?;
+                materialise(all, &format!("SELECT * FROM {relation}{sql_tail}"), &table, true, &spill)
+            }),
+        )?;
+        Ok(out)
+    }
+
+    /// The first rows of a large file sorted by `column`, read straight from it, and how many rows it has.
+    fn first_rows(&self, work: &Work<'_>, path: &Path, info: &DatasetInfo, column: &str, desc: bool, n: u64) -> Result<(DatasetInfo, u64)> {
+        let conn = &work.conn;
+        let (columns, batch, total) = crate::rows::top_rows(path, column, desc, n as usize, &|| work.check().is_err())?;
+        let table = self.fresh_table_name();
+        let out = crate::rows::table_of(conn, &table, &columns, batch).and_then(|()| self.store_result(conn, &format!("SELECT * FROM {table}"), info.format));
+        drop_relation(conn, &table);
+        Ok((out?, total))
+    }
+
+    /// `first_rows` of the rows `where_` keeps, and how many it keeps.
+    fn first_rows_filtered(&self, work: &Work<'_>, path: &Path, info: &DatasetInfo, where_: &str, order: &str, head_rows: u64) -> Result<(DatasetInfo, u64)> {
+        let conn = &work.conn;
+        let (stage, top) = (self.fresh_table_name(), self.fresh_table_name());
+        let (mut kept, mut matched, mut made) = (0u64, 0u64, false);
+        let read = crate::rows::load_in_blocks(conn, &stage, path, HEAD_CELLS, &mut || {
+            work.check()?;
+            if !made {
+                // A filter is about this file's rows: it may not read other files.
+                let own = query_sources(conn, &format!("SELECT * FROM {stage}"))?;
+                let all = query_sources(conn, &format!("SELECT * FROM {stage}{where_}")).map_err(|e| match e {
+                    Error::ManyStatements => Error::Other(t!("error.filter.single")),
+                    e => e,
+                })?;
+                if all.iter().any(|n| !own.contains(n)) {
+                    return Err(Error::Other(t!("error.filter.otherFiles")));
+                }
+                conn.execute_batch(&format!("CREATE TABLE {top} AS SELECT * FROM {stage} LIMIT 0"))?;
+                made = true;
+            }
+            matched += conn.query_row(&format!("SELECT count(*) FROM {stage}{where_}"), [], |r| r.get::<_, i64>(0))? as u64;
+            kept += conn.execute(&format!("INSERT INTO {top} SELECT * FROM {stage}{where_}{order} LIMIT {head_rows}"), [])? as u64;
+            if kept > 4 * head_rows {
+                conn.execute_batch(&format!("CREATE OR REPLACE TABLE {top} AS SELECT * FROM {top}{order} LIMIT {head_rows}"))?;
+                kept = head_rows;
+            }
+            // Made again rather than emptied, which would keep the rows in memory.
+            conn.execute_batch(&format!("CREATE OR REPLACE TABLE {stage} AS SELECT * FROM {top} LIMIT 0"))?;
+            Ok(())
+        });
+        let _ = conn.execute_batch(&format!("DROP TABLE IF EXISTS {stage}"));
+        let first = read.and_then(|_| {
+            work.check()?;
+            self.store_result(conn, &format!("SELECT * FROM {top}{order} LIMIT {head_rows}"), info.format)
+        });
+        let _ = conn.execute_batch(&format!("DROP TABLE IF EXISTS {top}"));
+        let out = first.map_err(|e| if work.check().is_err() { Error::Other("Interrupted".into()) } else { e })?;
+        Ok((out, matched))
     }
 
     /// Materialise a query as a table and register it like an opened file.
@@ -983,31 +1283,13 @@ impl Engine {
         // there is only one, a query, whoever called this.
         query_sources(conn, sql)?;
         let table = self.fresh_table_name();
-        // Wrapping the query in CREATE TABLE AS or COPY means only a query is
-        // accepted, never a statement that writes files or changes settings.
-        let (relation, file) = if on_disk {
-            crate::own::create_dir_all(&self.spill)?;
-            let file = self.spill.join(format!("{table}.parquet"));
-            let _ = crate::own::remove_file(&file);
-            // The one file a query's rows are written to: among frds's temporary files, or not at all.
-            crate::own::check(&file)?;
-            let name = literal(&file.to_string_lossy());
-            let written = conn.execute(&format!("COPY ({sql}) TO {name} (FORMAT parquet)"), []);
-            if let Err(e) = written {
-                let _ = crate::own::remove_file(&file);
-                return Err(e.into());
-            }
-            (format!("read_parquet({name})"), Some(file))
-        } else {
-            conn.execute(&format!("CREATE TABLE {table} AS {sql}"), [])?;
-            (table.clone(), None)
-        };
+        let (relation, file) = materialise(conn, sql, &table, on_disk, &self.spill)?;
         let summary = describe(conn, &relation).and_then(|columns| {
             let n: i64 = conn.query_row(&format!("SELECT count(*) FROM {relation}"), [], |r| r.get(0))?;
             Ok((columns, n))
         });
         let key = format!("result:{table}");
-        let o = Opened { relation, info: DatasetInfo::default(), modified: None, large: None, file, stats: None };
+        let o = Opened { relation, info: DatasetInfo::default(), modified: None, large: None, file, stats: None, head: None };
         let (columns, row_count) = match summary {
             Ok(x) => x,
             Err(e) => {
@@ -1020,7 +1302,11 @@ impl Engine {
         Ok(info)
     }
 
+    /// What reads an open file's rows, a sorted view's once all of them are sorted.
     fn relation_of(&self, path: &Path) -> Result<(String, DatasetInfo, Option<Arc<Large>>)> {
+        if let Some(h) = self.head_of(path) {
+            h.wait()?;
+        }
         let opened = self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let o = opened.get(path).ok_or_else(|| Error::NotOpen(path.display().to_string()))?;
         let relation = match &o.large {
@@ -1028,6 +1314,12 @@ impl Engine {
             None => o.relation.clone(),
         };
         Ok((relation, o.info(), o.large.clone()))
+    }
+
+    /// A sorted view's first rows, while the rest are being sorted or could not be.
+    fn head_of(&self, path: &Path) -> Option<Arc<Head>> {
+        let opened = self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        opened.get(path).and_then(|o| o.head.clone()).filter(|h| !matches!(*h.done.lock().unwrap_or_else(std::sync::PoisonError::into_inner), Some(Ok(()))))
     }
 
     /// Run `f` on every row of an open file. A large CSV file is read again
@@ -1058,7 +1350,14 @@ impl Engine {
 
     /// Rows `offset..offset+limit`, with every value rendered as text.
     pub fn rows(&self, path: &Path, offset: u64, limit: u64) -> Result<Vec<Vec<Option<String>>>> {
-        let (relation, info, large) = self.relation_of(path)?;
+        // A page among a sorted view's first rows need not wait for the rest.
+        let (relation, info, large) = match self.head_of(path) {
+            Some(h) if offset.saturating_add(limit) <= h.rows => {
+                let info = self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(path).map(Opened::info).ok_or_else(|| Error::NotOpen(path.display().to_string()))?;
+                (h.table.clone(), info, None)
+            }
+            _ => self.relation_of(path)?,
+        };
         if let Some(l) = large {
             return l.window.rows(offset, limit);
         }
@@ -1569,6 +1868,10 @@ mod tests {
             let v = e.view(&path, Some("permno >= 49990"), Some(("permno", true))).unwrap();
             assert_eq!(v.row_count, 10, "{name}");
             assert_eq!(e.rows(Path::new(&v.path), 0, 1).unwrap()[0][0].as_deref(), Some("49999"), "{name}");
+            e.close(Path::new(&v.path)).unwrap();
+            let v = e.view(&path, Some("permno >= 20000"), Some(("permno", true))).unwrap();
+            assert_eq!(v.row_count, 30_000, "{name}");
+            assert_eq!(e.rows(Path::new(&v.path), 29_999, 1).unwrap()[0][0].as_deref(), Some("20000"), "{name}");
             let file = e.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[Path::new(&v.path)].file.clone().unwrap();
             assert!(file.exists());
             e.close(Path::new(&v.path)).unwrap();
@@ -1605,6 +1908,41 @@ mod tests {
             e.close(Path::new(&v.path)).unwrap();
             e.close(&path).unwrap();
             assert!(!file.exists(), "{name}: the loaded rows are removed on close");
+        }
+    }
+
+    /// A first sort of a large file DuckDB cannot read keeps its first rows as the file is
+    /// read through, then loads and sorts the rest: the same rows, in the same order, as
+    /// sorting the file loaded, filtered or not.
+    #[test]
+    fn sorts_large_binary_files_before_loading_them() {
+        let small = engine();
+        for name in ["funda_v118.dta", "funda.sav", "funda.sas7bdat", "prices.feather"] {
+            let path = crate::meta::tests::fixture(name);
+            let loaded = small.open(&path).unwrap();
+            let col = loaded.columns.iter().find(|c| c.dtype == "BIGINT" || c.dtype == "DOUBLE").unwrap_or(&loaded.columns[0]).name.clone();
+            let all = |e: &Engine, v: &DatasetInfo| e.rows(Path::new(&v.path), 0, v.row_count).unwrap();
+            let filter = format!("{} IS NOT NULL", ident(&col));
+            for (f, desc) in [(None, true), (Some(filter.as_str()), false)] {
+                let want = small.view(&path, f, Some((&col, desc))).unwrap();
+                let e = engine();
+                e.set_large_bytes(1);
+                e.set_head_rows(3);
+                e.open(&path).unwrap();
+                let (sorted_tx, sorted_rx) = std::sync::mpsc::channel();
+                e.on_sorted(Arc::new(move |p: &Path| sorted_tx.send(p.to_path_buf()).unwrap()));
+                let v = e.view(&path, f, Some((&col, desc))).unwrap();
+                assert_eq!(v.row_count, want.row_count, "{name} {f:?}");
+                // The first rows come before anything is loaded; the rest, once it is.
+                let got = all(&e, &v);
+                let key = |row: &Vec<Option<String>>| row[loaded.columns.iter().position(|c| c.name == col).unwrap()].clone();
+                assert_eq!(got.iter().map(key).collect::<Vec<_>>(), all(&small, &want).iter().map(key).collect::<Vec<_>>(), "{name} {f:?}");
+                if want.row_count > 3 {
+                    assert_eq!(sorted_rx.recv_timeout(std::time::Duration::from_secs(20)).unwrap(), PathBuf::from(&v.path), "{name}");
+                    assert_ne!(e.relation_of(&path).unwrap().0, "", "{name}: loaded for the rest");
+                }
+                e.close(&path).unwrap();
+            }
         }
     }
 
@@ -1822,10 +2160,15 @@ mod tests {
         let size = |d: &Path| -> u64 { std::fs::read_dir(d).map(|r| r.flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum()).unwrap_or(0) };
         let t = Instant::now();
         let info = e.open(&path).unwrap();
-        println!("open {:>8} ms  large {}", t.elapsed().as_millis(), info.large);
-        let t = Instant::now();
-        let stats = e.stats(&path).unwrap();
-        println!("stats {:>7} ms  ({} columns)  temp files {} MB", t.elapsed().as_millis(), stats.len(), size(&e.spill) >> 20);
+        println!("open {:>8} ms  large {}  {} columns", t.elapsed().as_millis(), info.large, info.columns.len());
+        if std::env::var_os("FRDS_COLUMNS").is_some() {
+            println!("{:?}", info.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>());
+        }
+        if std::env::var_os("FRDS_NO_STATS").is_none() {
+            let t = Instant::now();
+            let stats = e.stats(&path).unwrap();
+            println!("stats {:>7} ms  ({} columns)  temp files {} MB", t.elapsed().as_millis(), stats.len(), size(&e.spill) >> 20);
+        }
         if let Ok(f) = std::env::var("FRDS_FILTER") {
             let t = Instant::now();
             let v = e.view(&path, Some(&f), None).unwrap();
@@ -1837,8 +2180,15 @@ mod tests {
             let v = e.view(&path, None, Some((&c, true))).unwrap();
             println!("sort {:>8} ms  {} rows  temp files {} MB", t.elapsed().as_millis(), v.row_count, size(&e.spill) >> 20);
             let t = Instant::now();
+            e.rows(Path::new(&v.path), 0, 200).unwrap();
+            println!("first page {:>5} ms", t.elapsed().as_millis());
+            let t = Instant::now();
             e.rows(Path::new(&v.path), v.row_count / 2, 200).unwrap();
-            println!("sorted page {:>4} ms", t.elapsed().as_millis());
+            println!("middle page {:>4} ms (waits for every row to be sorted)", t.elapsed().as_millis());
+            e.close(Path::new(&v.path)).unwrap();
+            let t = Instant::now();
+            let v = e.view(&path, None, Some((&c, false))).unwrap();
+            println!("sort again {:>4} ms", t.elapsed().as_millis());
             e.close(Path::new(&v.path)).unwrap();
         }
         e.close(&path).unwrap();
@@ -2281,6 +2631,36 @@ mod tests {
         let v = e.view(&path, Some("permno < 10"), Some(("permno", true))).unwrap();
         assert_eq!(e.rows(Path::new(&v.path), 0, 1).unwrap()[0][0].as_deref(), Some("9"));
         assert!(e.view(&path, Some("1=1; DROP TABLE x"), None).is_err());
+    }
+
+    /// A sort shows its first rows at once and the rest as they are sorted: pages past
+    /// them, and anything else that reads the view, see every row in order.
+    #[test]
+    fn a_sort_shows_its_first_rows_then_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        let n = HEAD_ROWS * 3;
+        let path = write_fixture(dir.path(), "f.parquet", n);
+        e.open(&path).unwrap();
+        let v = e.view(&path, None, Some(("permno", true))).unwrap();
+        assert_eq!(v.row_count, n);
+        let key = Path::new(&v.path);
+        let first = |offset| e.rows(key, offset, 1).unwrap()[0][0].clone().unwrap();
+        assert_eq!(first(0), (n - 1).to_string());
+        assert_eq!(first(HEAD_ROWS - 1), (n - HEAD_ROWS).to_string());
+        assert_eq!(first(HEAD_ROWS), (n - HEAD_ROWS - 1).to_string());
+        assert_eq!(first(n - 1), "0");
+        assert_eq!(e.rows(key, HEAD_ROWS - 100, 200).unwrap().len(), 200);
+        assert_eq!(e.value_counts(key, "gvkey", 1).unwrap()[0].1, n / 100);
+        // A filter counts the rows it leaves.
+        let v = e.view(&path, Some("gvkey < 50"), Some(("permno", false))).unwrap();
+        assert_eq!(v.row_count, n / 2);
+        assert_eq!(e.rows(Path::new(&v.path), n / 2 - 1, 1).unwrap()[0][0].as_deref(), Some((n - 51).to_string().as_str()));
+        // Closed while the rest are sorted: nothing is left, and its pages say it is gone.
+        let v = e.view(&path, None, Some(("ret", false))).unwrap();
+        e.close(Path::new(&v.path)).unwrap();
+        assert!(e.rows(Path::new(&v.path), n - 1, 1).is_err());
+        e.close(&path).unwrap();
     }
 
     #[test]

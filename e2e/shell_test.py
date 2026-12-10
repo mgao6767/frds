@@ -78,6 +78,40 @@ def root_title(app, name, kind="click"):
     )
 
 
+def large_sort(app, c, scratch):
+    """A sort of a large Feather file shows its first rows before the file is loaded, and the
+    rest once every row is sorted."""
+    try:
+        import pyarrow as pa
+        import pyarrow.feather as feather
+    except ImportError:
+        print("  SKIPPED: Python has no pyarrow module to write a Feather file, so sorting a large file is not checked")
+        return
+    n = 120_000
+    path = os.path.join(scratch, "large_sort.feather")
+    # v is every number below n once, in an order unlike the rows'.
+    feather.write_feather(pa.table({"id": list(range(n)), "v": [(i * 7919) % n for i in range(n)], "name": [f"row {i}" for i in range(n)]}), path, compression="uncompressed")
+    s0 = invoke(app, "get_settings")
+    invoke(app, "set_settings", {"settings": {**s0, "largeFileMb": 1}})
+    try:
+        info = invoke(app, "open_dataset", {"path": path})
+        c("a Feather file over the size set is read a page at a time", info["large"] and info["rowCount"] == n)
+        v = invoke(app, "view_dataset", {"path": path, "filter": None, "sort": "v", "descending": True})
+        c("sorting it gives every row", v["rowCount"] == n)
+        first = invoke(app, "read_rows", {"path": v["path"], "offset": 0, "limit": 2})
+        c("its first rows, largest first", [r[1] for r in first] == [str(n - 1), str(n - 2)])
+        deep = invoke(app, "read_rows", {"path": v["path"], "offset": 100_000, "limit": 1})
+        c("and rows past them once every row is sorted", deep[0][1] == str(n - 1 - 100_000))
+        invoke(app, "close_dataset", {"path": v["path"]})
+        v = invoke(app, "view_dataset", {"path": path, "filter": "v % 2 = 0", "sort": "v", "descending": False})
+        c("a filter and a sort: the rows it keeps, smallest first", v["rowCount"] == n // 2 and invoke(app, "read_rows", {"path": v["path"], "offset": 50_000, "limit": 1})[0][1] == "100000")
+        invoke(app, "close_dataset", {"path": v["path"]})
+        invoke(app, "close_dataset", {"path": path})
+    finally:
+        invoke(app, "set_settings", {"settings": s0})
+        os.remove(path)
+
+
 def main(exe, scratch):
     demo = os.path.join(scratch, "shell-demo")
     shared = os.path.join(scratch, "shell-shared")
@@ -347,6 +381,8 @@ def run(app, demo, shared):
             invoke(app, "close_dataset", {"path": pq})
         finally:
             subprocess.run(["attrib", "-O", pq], check=False, capture_output=True)
+
+    large_sort(app, c, os.path.dirname(shared))
 
     # Links in documents do not navigate the window, and nothing remote loads.
     href = app.js("location.href")
