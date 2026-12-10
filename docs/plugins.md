@@ -56,7 +56,9 @@ export function activate(api) {
 
 ### Viewers
 
-`registerViewer({ id, title, extensions, priority, mount })`. When a file is opened, the viewer with the highest `priority` for its extension is used. `mount(element, file, ctx)` draws into `element` and returns `{ dispose, setFocusLine?, setFind? }`. If it throws, frds shows its plain view instead.
+`registerViewer({ id, title, extensions, priority, mount })`. When a file is opened, the viewer with the highest `priority` for its extension is used. `mount(element, file, ctx)` draws into `element` and returns `{ dispose, setFocusLine?, setFind?, zoom? }`. If it throws, frds shows its plain view instead.
+
+`zoom(step)` (added in 3.0.4) is called with 1, -1 or 0 when the user zooms the viewer in, out, or back to how the file opened: View ▸ Zoom In, Zoom Out and Actual Size (Ctrl+=, Ctrl+- and Ctrl+0, ⌘ on a Mac) while its tab is in front, or Ctrl (⌘) with the wheel or a pinch over it. A viewer without it is scaled by frds instead: what is inside the box it draws into, with the scrolling box itself left as it is.
 
 `ctx` gives the viewer:
 

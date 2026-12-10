@@ -26,6 +26,7 @@ import { FileRow, PanelSection } from "./PanelSection";
 import { FileIcon } from "../icons";
 import { useContextMenu, type MenuItem } from "../shell/ContextMenu";
 import { fileMenu } from "../shell/menus";
+import { useZoomInput } from "./zoom";
 
 interface Props {
   /** What to focus on: a file's path, or `column:<name>`. */
@@ -128,6 +129,16 @@ function centreOn(flow: ReturnType<typeof useReactFlow>, id: string) {
   const w = n.measured?.width ?? 200;
   const h = n.measured?.height ?? 40;
   void flow.setCenter(n.position.x + w / 2, n.position.y + h / 2, { zoom: Math.max(flow.getZoom(), READABLE), duration: 200 });
+}
+
+/** Zoom In, Zoom Out and Actual Size for the drawing; the wheel zooms it already. Back is the whole drawing. */
+function ZoomKeys() {
+  const flow = useReactFlow();
+  const ref = useZoomInput<HTMLSpanElement>(
+    (d) => void (d > 0 ? flow.zoomIn({ duration: 150 }) : d < 0 ? flow.zoomOut({ duration: 150 }) : flow.fitView({ duration: 200 })),
+    { wheel: false },
+  );
+  return <span ref={ref} hidden />;
 }
 
 /** The control that centres the view on the file in focus. */
@@ -562,6 +573,7 @@ ${staleWhy(staleOf.get(n.path)!)}` : show(n.path)}>
               proOptions={{ hideAttribution: true }}
             >
               <Background gap={24} size={1} />
+              <ZoomKeys />
               <Controls showInteractive={false} fitViewOptions={{ maxZoom: 1 }}>
                 <CentreButton ids={centre} />
               </Controls>

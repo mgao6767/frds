@@ -179,6 +179,12 @@ export async function activate(api: PluginApi) {
 
       return {
         setFocusLine: toPage,
+        // Back is the page's width, as it opened.
+        zoom(step) {
+          if (step > 0) viewer.increaseScale();
+          else if (step < 0) viewer.decreaseScale();
+          else viewer.currentScaleValue = "page-width";
+        },
         dispose() {
           stopTheme();
           doc.destroy();

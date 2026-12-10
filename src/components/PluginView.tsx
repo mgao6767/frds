@@ -2,6 +2,7 @@ import { ReactNode, useEffect, useRef, useState } from "react";
 import { fileRef, loadPlugins, makeContext, viewerFor } from "../plugins/host";
 import type { ViewerHandle } from "../plugins/types";
 import { t } from "../i18n";
+import { stepZoom, useZoomInput, ZoomBadge } from "./zoom";
 
 interface Props {
   path: string;
@@ -18,15 +19,23 @@ const NONE: string[] = [];
 
 /** The plugin viewer for a file, or the fallback. */
 export default function PluginView({ path, focusLine = null, marks, find = NONE, onOpenFile, fallback }: Props) {
-  const host = useRef<HTMLDivElement>(null);
+  const host = useRef<HTMLDivElement | null>(null);
   const handle = useRef<ViewerHandle | null>(null);
   const [state, setState] = useState<"loading" | "plugin" | "fallback">("loading");
   const [error, setError] = useState<string | null>(null);
+  // A viewer with its own zoom is asked to zoom; any other is scaled here.
+  const [zoom, setZoom] = useState(1);
+  const zoomRef = useZoomInput<HTMLDivElement>((d) => {
+    const h = handle.current;
+    if (h?.zoom) h.zoom(d as 1 | -1 | 0);
+    else if (h) setZoom((z) => stepZoom(z, d));
+  });
 
   useEffect(() => {
     let live = true;
     setState("loading");
     setError(null);
+    setZoom(1);
     (async () => {
       await loadPlugins();
       const found = viewerFor(path);
@@ -71,7 +80,17 @@ export default function PluginView({ path, focusLine = null, marks, find = NONE,
   return (
     <>
       {error && <div className="banner error">{error}</div>}
-      <div className="plugin-host" ref={host} style={{ display: state === "plugin" ? undefined : "none" }} />
+      <div className="plugin-frame" style={{ display: state === "plugin" ? undefined : "none" }}>
+        <div
+          className={zoom === 1 ? "plugin-host" : "plugin-host zoomed"}
+          ref={(e) => {
+            host.current = e;
+            zoomRef(e);
+          }}
+          style={{ ["--viewer-zoom" as string]: zoom }}
+        />
+        <ZoomBadge zoom={zoom} onReset={() => setZoom(1)} />
+      </div>
       {state === "fallback" && fallback}
       {state === "loading" && <div className="message">{t("files.loading")}</div>}
     </>

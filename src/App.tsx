@@ -21,6 +21,7 @@ import Sidebar from "./shell/Sidebar";
 import StatusBar from "./shell/StatusBar";
 import { tabTitle } from "./shell/TabBar";
 import Welcome from "./shell/Welcome";
+import { zoomViewer } from "./components/zoom";
 
 // Views not needed to start are loaded when first opened, so the window starts on less code.
 const LineageView = lazy(() => import("./components/LineageView"));
@@ -484,8 +485,10 @@ export default function App() {
   const openSearch = useCallback((query: string) => navOpen({ kind: "search", query }), [navOpen]);
   const openSettings = useCallback((section?: string) => navOpen({ kind: "settings", query: section }), [navOpen]);
 
+  // The viewer in front zooms its file; where there is none, the app's text changes size.
   const zoom = useCallback(
-    (d: number) => settings && saveSettings({ ...settings, fontSize: d === 0 ? 13 : Math.min(20, Math.max(10, settings.fontSize + d)) }),
+    (d: number) =>
+      zoomViewer(d) || (settings && saveSettings({ ...settings, fontSize: d === 0 ? 13 : Math.min(20, Math.max(10, settings.fontSize + d)) })),
     [settings, saveSettings],
   );
 

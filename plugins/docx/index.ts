@@ -172,6 +172,17 @@ export function activate(api: PluginApi) {
       };
       await draw(false);
       return {
+        // Back is how it opened: 100%, or the pane's width if the page is wider.
+        zoom: (step) => {
+          if (step > 0) into.click();
+          else if (step < 0) out.click();
+          else {
+            setZoom(1);
+            const width = pageWidth();
+            const room = page.clientWidth - 32;
+            if (width && room > 100 && width > room) setZoom(room / width);
+          }
+        },
         dispose: () => {
           drawn++;
           stopTheme();

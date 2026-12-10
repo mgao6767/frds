@@ -9,6 +9,7 @@ import { formatNumber, locale, t } from "../i18n";
 import { useContextMenu } from "../shell/ContextMenu";
 import { fileMenu } from "../shell/menus";
 import { useProject } from "../shell/project";
+import { useZoomInput } from "./zoom";
 
 type Lane = "scripts" | "data" | "outputs" | "documents";
 const LANES: Lane[] = ["scripts", "data", "outputs", "documents"];
@@ -175,7 +176,7 @@ export default function TimelineView({ indexVersion }: { indexVersion: number })
   const [hoverSession, setHoverSession] = useState<Session | null>(null);
   const [shown, setShown] = useState(SESSIONS_SHOWN);
   const [width, setWidth] = useState(800);
-  const chart = useRef<HTMLDivElement>(null);
+  const chart = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -303,6 +304,23 @@ export default function TimelineView({ indexVersion }: { indexVersion: number })
     setRange(null);
     setView([mid - span / 2, mid + span / 2]);
   };
+
+  // Zoom In and Out about the middle; Actual Size is the whole span again. The wheel zooms already.
+  const zoomKeys = useZoomInput<HTMLDivElement>(
+    (d) => {
+      if (d === 0) {
+        setRange(null);
+        setView(null);
+        return;
+      }
+      const [a, b] = view ?? first;
+      const mid = (a + b) / 2;
+      const next = Math.min(Math.max((b - a) * (d > 0 ? 2 / 3 : 3 / 2), 10 * MINUTE), 50 * 365 * DAY);
+      setRange(null);
+      setView([mid - next / 2, mid + next / 2]);
+    },
+    { wheel: false },
+  );
 
   // The wheel pans; with Ctrl (Cmd) it zooms about the pointer.
   useEffect(() => {
@@ -434,7 +452,10 @@ export default function TimelineView({ indexVersion }: { indexVersion: number })
 
       <div
         className="timeline-chart"
-        ref={chart}
+        ref={(e) => {
+          chart.current = e;
+          zoomKeys(e);
+        }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onClick={(e) => {

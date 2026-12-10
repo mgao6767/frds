@@ -913,6 +913,28 @@ kbd {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  position: relative;
+}
+
+/* A viewer's zoom while it is not 100%; a click puts it back. */
+.zoom-badge {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  z-index: 5;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 1px 4px #0002;
+  cursor: pointer;
+}
+
+.zoom-badge:hover {
+  color: var(--fg);
 }
 
 .find-bar {

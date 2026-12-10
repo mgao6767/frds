@@ -64,6 +64,12 @@ export interface ViewerHandle {
   setFocusLine?(line: number | null): void;
   /** Called when the words to highlight change. */
   setFind?(words: string[]): void;
+  /**
+   * Zoom in (1), out (-1), or back to how the file opened (0): what Ctrl+=, Ctrl+- and
+   * Ctrl+0, and Ctrl with the wheel or a pinch over the viewer, ask for. Without it,
+   * frds scales what the viewer shows. Added in frds 3.0.4.
+   */
+  zoom?(step: 1 | -1 | 0): void;
 }
 
 export interface Viewer {

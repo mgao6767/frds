@@ -14,20 +14,21 @@ import DataEditor, {
 } from "@glideapps/glide-data-grid";
 import { DatasetInfo, errorMessage, isNumeric, matchesFind, readRows, Row } from "../api";
 import { t } from "../i18n";
+import { useZoom, ZoomBadge } from "./zoom";
 
 const PAGE = 500;
 
 const textWidth = (chars: number) => Math.min(Math.max(56, chars * 7 + 20), 320);
 
-// Denser than the grid's defaults, closer to a spreadsheet.
-const compact: Partial<Theme> = {
-  baseFontStyle: "12px",
-  headerFontStyle: "600 12px",
-  markerFontStyle: "10px",
-  cellHorizontalPadding: 6,
-  cellVerticalPadding: 2,
-  headerIconSize: 16,
-};
+// Denser than the grid's defaults, closer to a spreadsheet; zoomed, everything in proportion.
+const compact = (z: number): Partial<Theme> => ({
+  baseFontStyle: `${Math.round(12 * z)}px`,
+  headerFontStyle: `600 ${Math.round(12 * z)}px`,
+  markerFontStyle: `${Math.round(10 * z)}px`,
+  cellHorizontalPadding: Math.round(6 * z),
+  cellVerticalPadding: Math.round(2 * z),
+  headerIconSize: Math.round(16 * z),
+});
 
 const darkTheme: Partial<Theme> = {
   accentColor: "#5b8def",
@@ -92,7 +93,10 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
   const pages = useRef(new Map<number, Row[]>());
   const pending = useRef(new Set<number>());
   const grid = useRef<DataEditorRef>(null);
-  const wrap = useRef<HTMLDivElement>(null);
+  const wrap = useRef<HTMLDivElement | null>(null);
+  const { zoom, setZoom, ref: zoomRef } = useZoom<HTMLDivElement>();
+  const rowHeight = Math.round(ROW_HEIGHT * zoom);
+  const headerHeight = Math.round(HEADER_HEIGHT * zoom);
   // A cell a panel asked to see, as [column, row].
   const [marked, setMarked] = useState<[number, number] | null>(null);
   const region = useRef<Rectangle>({ x: 0, y: 0, width: 1, height: 50 });
@@ -133,10 +137,10 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
         // rows) are scrolled through in proportion: the grid maps the
         // scroller's position onto the rows' full height.
         const room = scroller.scrollHeight - scroller.clientHeight;
-        const full = info.rowCount * ROW_HEIGHT + HEADER_HEIGHT;
-        const wanted = Math.max(0, row * ROW_HEIGHT - (scroller.clientHeight - HEADER_HEIGHT) / 2 + ROW_HEIGHT / 2);
+        const full = info.rowCount * rowHeight + headerHeight;
+        const wanted = Math.max(0, row * rowHeight - (scroller.clientHeight - headerHeight) / 2 + rowHeight / 2);
         const top = Math.min(room, full > scroller.scrollHeight + 5 ? (wanted * room) / (full - scroller.clientHeight) : wanted);
-        if (Math.abs(scroller.scrollTop - top) <= ROW_HEIGHT) held++;
+        if (Math.abs(scroller.scrollTop - top) <= rowHeight) held++;
         else {
           held = 0;
           scroller.scrollTop = top;
@@ -156,9 +160,9 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
       info.columns.map((c, i) => ({
         id: c.name,
         title: sort?.column === c.name ? `${c.name} ${sort.descending ? "▼" : "▲"}` : c.name,
-        width: widths[c.name] ?? autoWidths[i] ?? textWidth(c.name.length),
+        width: Math.round((widths[c.name] ?? autoWidths[i] ?? textWidth(c.name.length)) * zoom),
       })),
-    [info, widths, autoWidths, sort],
+    [info, widths, autoWidths, sort, zoom],
   );
 
   const fetchPage = useCallback(
@@ -257,14 +261,21 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
 
   return (
     // The cell shown for a panel, as "column,row", for tests and for anything that reads the page.
-    <div className="grid-wrap" ref={wrap} data-cell={marked ? marked.join(",") : undefined}>
+    <div
+      className="grid-wrap"
+      ref={(e) => {
+        wrap.current = e;
+        zoomRef(e);
+      }}
+      data-cell={marked ? marked.join(",") : undefined}
+    >
       <DataEditor
         ref={grid}
         columns={columns}
         rows={info.rowCount}
         getCellContent={getCellContent}
         onVisibleRegionChanged={onVisibleRegionChanged}
-        onColumnResize={(c, w) => setWidths((x) => ({ ...x, [c.id as string]: w }))}
+        onColumnResize={(c, w) => setWidths((x) => ({ ...x, [c.id as string]: w / zoom }))}
         onHeaderClicked={onHeaderClick ? (col) => onHeaderClick(info.columns[col].name) : undefined}
         onCellEdited={
           onCellEdit
@@ -285,8 +296,8 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
         getCellsForSelection
         width="100%"
         height="100%"
-        theme={dark ? { ...compact, ...darkTheme } : compact}
-        rowHeight={ROW_HEIGHT}
+        theme={dark ? { ...compact(zoom), ...darkTheme } : compact(zoom)}
+        rowHeight={rowHeight}
         highlightRegions={[
           ...found.map((x) => ({
             color: dark ? "rgba(91, 141, 239, 0.18)" : "rgba(47, 111, 223, 0.12)",
@@ -296,8 +307,9 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
             ? [{ color: dark ? "rgba(255, 170, 60, 0.35)" : "rgba(255, 150, 30, 0.3)", range: { x: marked[0], y: marked[1], width: 1, height: 1 } }]
             : []),
         ]}
-        headerHeight={HEADER_HEIGHT}
+        headerHeight={headerHeight}
       />
+      <ZoomBadge zoom={zoom} onReset={() => setZoom(1)} />
     </div>
   );
 }

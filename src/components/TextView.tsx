@@ -7,6 +7,7 @@ import { useContextMenu } from "../shell/ContextMenu";
 import { useProject } from "../shell/project";
 import { highlight, languageOf, loadPlugins } from "../plugins/host";
 import type { Token } from "../plugins/types";
+import { useZoom, ZoomBadge } from "./zoom";
 
 interface Props {
   entry: Entry;
@@ -135,7 +136,8 @@ export default function TextView({ entry, marks, focusLine, find = NONE, version
   const [error, setError] = useState<string | null>(null);
   const [words, setWords] = useState(find);
   const [current, setCurrent] = useState(0);
-  const container = useRef<HTMLDivElement>(null);
+  const container = useRef<HTMLDivElement | null>(null);
+  const { zoom, setZoom, ref: zoomRef } = useZoom<HTMLDivElement>();
   const { openFile, openPage, openSearch, notify, show } = useProject();
   const menu = useContextMenu();
   const isCode = entry.kind === "code";
@@ -307,14 +309,17 @@ export default function TextView({ entry, marks, focusLine, find = NONE, version
       )}
       <div
         className={`text-view${isCode ? " code-names" : ""}${margin?.size ? " has-margin" : ""}`}
-        ref={container}
+        ref={(e) => {
+          container.current = e;
+          zoomRef(e);
+        }}
         tabIndex={-1}
         onClick={onClick}
         onContextMenu={onContextMenu}
         onKeyDown={onKeyDown}
         title={isCode ? t("files.text.ctrlClickHint") : undefined}
       >
-        <div className="text-view-body">
+        <div className="text-view-body" style={zoom === 1 ? undefined : { zoom }}>
         <div className="text-view-code">
         <pre ref={pre}>
           {lines.map((line, i) => {
@@ -347,8 +352,9 @@ export default function TextView({ entry, marks, focusLine, find = NONE, version
           </div>
         )}
         </div>
-        {preview.truncated && <div className="message">{t("files.text.truncated")}</div>}
+      {preview.truncated && <div className="message">{t("files.text.truncated")}</div>}
       </div>
+      <ZoomBadge zoom={zoom} onReset={() => setZoom(1)} />
     </div>
   );
 }

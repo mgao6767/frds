@@ -1484,10 +1484,23 @@ button.primary.small {
   flex-direction: column;
 }
 
+.plugin-frame {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .plugin-host {
   position: relative;
   flex: 1;
   min-height: 0;
+}
+
+/* A viewer without its own zoom: what is inside its scrolling box is scaled. */
+.plugin-host.zoomed > * > * {
+  zoom: var(--viewer-zoom);
 }
 
 .refine {
