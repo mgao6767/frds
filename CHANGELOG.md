@@ -4,6 +4,7 @@ frds follows [semantic versioning](https://semver.org). The version is set in `p
 
 ## Unreleased
 
+- frds asks frds.io for the latest version each time it starts, so a release is seen the next time it opens; while it stays open, it still asks at most once a day.
 - Every viewer zooms on its own: Ctrl (⌘ on a Mac) with the wheel or a trackpad pinch over it, or Ctrl+=, Ctrl+- and Ctrl+0 (View ▸ Zoom In, Zoom Out and Actual Size) for the tab in front. The data grid, code and text, Markdown, notebooks, HTML, images, PDFs, Word documents, Lineage and Timeline all do, and a badge shows the zoom until a click puts it back. Where there is no viewer, such as Settings or Search, the keys still make the app's text larger and smaller. Plugin viewers can take the zoom themselves with `zoom` on their handle; otherwise frds scales them.
 - On macOS, closing the window no longer quits frds: it keeps running, so agents connected to it, background jobs and indexing go on. Clicking frds in the Dock opens the window again; frds ▸ Quit ends it.
 

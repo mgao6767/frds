@@ -9,10 +9,10 @@ pub(crate) fn system_language() -> &'static str {
 }
 
 /// The newer frds that is out, if there is one and the person has frds look
-/// (Settings). The website is asked at most once a day; nothing is said when
-/// it cannot be reached.
+/// (Settings). The website is asked each time frds starts (`fresh`), and otherwise
+/// at most once a day; nothing is said when it cannot be reached.
 #[tauri::command]
-pub(crate) async fn check_update(app: tauri::AppHandle, state: AppState<'_>) -> Result<Option<String>> {
+pub(crate) async fn check_update(app: tauri::AppHandle, state: AppState<'_>, fresh: Option<bool>) -> Result<Option<String>> {
     if !state.settings.get().check_updates {
         return Ok(None);
     }
@@ -20,7 +20,7 @@ pub(crate) async fn check_update(app: tauri::AppHandle, state: AppState<'_>) -> 
         Some(d) => std::path::PathBuf::from(d),
         None => app.path().app_data_dir().map_err(|e| Error::Other(e.to_string()))?,
     };
-    blocking(move || Ok(update::check(&data, env!("CARGO_PKG_VERSION")))).await
+    blocking(move || Ok(update::check(&data, env!("CARGO_PKG_VERSION"), fresh.unwrap_or(false)))).await
 }
 
 /// Open frds's download page in the system's browser.

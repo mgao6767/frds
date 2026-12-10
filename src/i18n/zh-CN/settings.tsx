@@ -35,7 +35,7 @@ export const settings: Translation<typeof en> = {
   "settings.startupRestore": "从上次离开的地方继续",
   "settings.startupFresh": "重新开始",
   "settings.checkUpdates": "检查是否有新版 frds",
-  "settings.checkUpdatesHint": "frds 每天至多一次向 frds.io 询问最新版本号，如有更新则在状态栏提示。不会发送任何有关您或项目的信息，也不会下载或安装任何内容",
+  "settings.checkUpdatesHint": "frds 每次启动时，以及保持打开期间每天至多一次，向 frds.io 询问最新版本号，如有更新则在状态栏提示。不会发送任何有关您或项目的信息，也不会下载或安装任何内容",
   "settings.updateOpen": "打开下载页面",
   "settings.tabs": "启动与标签页",
   "settings.datasets": "数据集",

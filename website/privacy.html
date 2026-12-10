@@ -20,7 +20,7 @@ bodyClass: subpage
 
   <h2>When frds connects to the internet</h2>
   <ul>
-    <li><strong>Checking for a newer version.</strong> At most once a day, frds asks frds.io for the number of the latest release. Only that one file is requested; nothing about you or your project is sent. Like any web request, it reaches the website's host (see below) with your IP address. Turn it off in Settings ▸ Startup and tabs.</li>
+    <li><strong>Checking for a newer version.</strong> Each time it starts, and at most once a day while it stays open, frds asks frds.io for the number of the latest release. Only that one file is requested; nothing about you or your project is sent. Like any web request, it reaches the website's host (see below) with your IP address. Turn it off in Settings ▸ Startup and tabs.</li>
     <li><strong>A language model for Literature (frds Pro, optional).</strong> If you choose a model that runs on your computer, frds downloads it from Hugging Face, and the program that runs it from GitHub, when you ask; the papers are then read on your computer. If you choose a hosted model with your own subscription (OpenAI or Anthropic), passages of the papers in your literature folders are sent to that provider with your key, and the provider's own terms and privacy policy apply. Your key is kept in your system's keychain. Without a model, Literature reads papers entirely on your computer.</li>
     <li><strong>Links you click.</strong> A paper's DOI or a link in a document opens in your web browser.</li>
   </ul>

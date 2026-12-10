@@ -34,7 +34,7 @@ export const settings = {
   "settings.startupRestore": "Pick up where I left off",
   "settings.startupFresh": "Start fresh",
   "settings.checkUpdates": "Look for a newer frds",
-  "settings.checkUpdatesHint": "At most once a day, frds asks frds.io for the number of the latest release, and says in the status bar when one is newer. Nothing about you or your project is sent, and nothing is downloaded or installed",
+  "settings.checkUpdatesHint": "Each time it starts, and at most once a day while it stays open, frds asks frds.io for the number of the latest release, and says in the status bar when one is newer. Nothing about you or your project is sent, and nothing is downloaded or installed",
   "settings.updateOpen": "Open the download page",
   "settings.tabs": "Startup and tabs",
   "settings.datasets": "Datasets",

@@ -581,7 +581,8 @@ export interface Settings {
 }
 
 /** The newer frds that is out, if there is one and frds is set to look. */
-export const checkUpdate = () => invoke<string | null>("check_update");
+/** A newer frds, if one is out: `fresh` asks frds.io now, as frds starts; otherwise its answer is kept for a day. */
+export const checkUpdate = (fresh = false) => invoke<string | null>("check_update", { fresh });
 export const openDownloadPage = () => invoke<void>("open_download_page");
 
 export const getSettings = () => invoke<Settings>("get_settings");

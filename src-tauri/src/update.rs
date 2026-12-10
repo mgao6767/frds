@@ -1,5 +1,5 @@
-//! Whether a newer frds is out. At most once a day frds asks its own website
-//! for the number of the latest release, and says so when that is newer than
+//! Whether a newer frds is out. Each time it starts, and at most once a day
+//! while it stays open, frds asks its own website for the number of the latest release, and says so when that is newer than
 //! this one. Nothing is sent but the request for the file: no account, no
 //! project, no identifier. The person can turn it off (Settings), and frds
 //! downloads and installs nothing: the notice opens the download page.
@@ -60,16 +60,19 @@ fn ask(url: &str) -> Option<String> {
     named(&body)
 }
 
-/// The newer release to tell of, if there is one: from what was heard within
-/// the day, or by asking. Every failure is silent.
-pub fn check(data: &Path, current: &str) -> Option<String> {
-    let url = address()?;
+/// The newer release to tell of, if there is one: by asking when `fresh` (as frds
+/// starts), otherwise from what was heard within the day. Every failure is silent.
+pub fn check(data: &Path, current: &str, fresh: bool) -> Option<String> {
+    check_at(&address()?, data, current, fresh)
+}
+
+fn check_at(url: &str, data: &Path, current: &str, fresh: bool) -> Option<String> {
     let file = data.join("update.json");
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let mut heard: Heard = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    if heard.asked == 0 || now.saturating_sub(heard.asked) >= EVERY.as_secs() {
+    if fresh || heard.asked == 0 || now.saturating_sub(heard.asked) >= EVERY.as_secs() {
         // A failed try counts as asked, so a computer that is offline is not asked for again all day; what was heard before is kept.
-        if let Some(v) = ask(&url) {
+        if let Some(v) = ask(url) {
             heard.version = Some(v);
         }
         heard.asked = now;
@@ -111,11 +114,42 @@ mod tests {
         std::fs::write(dir.path().join("update.json"), format!(r#"{{"asked": {now}, "version": "9.0.0"}}"#)).unwrap();
         // A debug build with no address asks nowhere and tells of nothing.
         if std::env::var("FRDS_UPDATE_URL").is_err() {
-            assert_eq!(check(dir.path(), "3.0.0"), None);
+            assert_eq!(check(dir.path(), "3.0.0", false), None);
         }
         // What was heard is compared with this version, whichever it now is.
         let heard: Heard = serde_json::from_str(&std::fs::read_to_string(dir.path().join("update.json")).unwrap()).unwrap();
         assert_eq!(newer("3.0.0", heard.version.as_deref().unwrap()).as_deref(), Some("9.0.0"));
         assert_eq!(newer("9.0.0", heard.version.as_deref().unwrap()), None);
+    }
+
+    #[test]
+    fn a_start_asks_again_within_the_day() {
+        use std::io::{Read, Write};
+        // A site that names 9.1.0 and counts how often it is asked.
+        let site = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/latest.json", site.local_addr().unwrap());
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = asked.clone();
+        std::thread::spawn(move || {
+            for stream in site.incoming() {
+                let Ok(mut s) = stream else { continue };
+                let mut buf = [0u8; 2048];
+                let _ = s.read(&mut buf);
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let body = r#"{"version": "9.1.0"}"#;
+                let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        std::fs::write(dir.path().join("update.json"), format!(r#"{{"asked": {now}, "version": "9.0.0"}}"#)).unwrap();
+        // Within the day, what was heard is told of, and the site is not asked.
+        assert_eq!(check_at(&url, dir.path(), "3.0.0", false).as_deref(), Some("9.0.0"));
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 0);
+        // As frds starts, it is asked all the same, and its answer kept.
+        assert_eq!(check_at(&url, dir.path(), "3.0.0", true).as_deref(), Some("9.1.0"));
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(check_at(&url, dir.path(), "3.0.0", false).as_deref(), Some("9.1.0"));
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 }

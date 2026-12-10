@@ -65,11 +65,12 @@ export default function App() {
   useEffect(() => {
     if (!checkUpdates) return setUpdate(null);
     let live = true;
-    const look = () => void api.checkUpdate().then((v) => live && setUpdate(v)).catch(() => {});
-    look();
+    const look = (fresh: boolean) => void api.checkUpdate(fresh).then((v) => live && setUpdate(v)).catch(() => {});
+    // The site is asked each time frds starts.
+    look(true);
     // Again every hour, for a window left open for days: frds keeps the site's answer for
     // a day, so most of these ask nothing of it.
-    const every = window.setInterval(look, 3600_000);
+    const every = window.setInterval(() => look(false), 3600_000);
     return () => {
       live = false;
       window.clearInterval(every);
