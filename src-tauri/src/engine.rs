@@ -89,6 +89,10 @@ pub struct DatasetInfo {
     /// While counting, `row_count` is the rows read so far rather than an
     /// estimate: there are at least that many.
     pub at_least: bool,
+    /// For a sorted view whose rest are still being sorted, the rows sorted so far: the
+    /// first ones. Pages past them wait, and an event says when every row is sorted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_sorted: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -778,6 +782,7 @@ impl Engine {
             large: false,
             counting: false,
             at_least: false,
+            first_sorted: None,
         };
         if matches!(format, Format::Json | Format::Parquet) {
             stats = crate::stats::Source::Sql { relation: source_sql(path, format), exact: None };
@@ -845,6 +850,7 @@ impl Engine {
                 large: true,
                 counting: rows.is_none(),
                 at_least: false,
+                first_sorted: None,
             };
             return Ok(Some((info, Large::new(window, String::new(), None))));
         }
@@ -902,6 +908,7 @@ impl Engine {
             large: true,
             counting: true,
             at_least,
+            first_sorted: None,
         };
         Ok(Some((info, Large::new(window, source, exact))))
     }
@@ -1106,6 +1113,7 @@ impl Engine {
         }
         let (sql, table, on_disk, spill) = (sql.to_string(), self.fresh_table_name(), info.large, self.spill.clone());
         self.sort_rest(&work.path, &out, Box::new(move |all: &Connection| materialise(all, &sql, &table, on_disk, &spill)))?;
+        out.first_sorted = Some(head_rows);
         Ok(out)
     }
 
@@ -1218,6 +1226,7 @@ impl Engine {
                 materialise(all, &format!("SELECT * FROM {relation}{sql_tail}"), &table, true, &spill)
             }),
         )?;
+        out.first_sorted = Some(head_rows);
         Ok(out)
     }
 
@@ -2643,7 +2652,7 @@ mod tests {
         let path = write_fixture(dir.path(), "f.parquet", n);
         e.open(&path).unwrap();
         let v = e.view(&path, None, Some(("permno", true))).unwrap();
-        assert_eq!(v.row_count, n);
+        assert_eq!((v.row_count, v.first_sorted), (n, Some(HEAD_ROWS)));
         let key = Path::new(&v.path);
         let first = |offset| e.rows(key, offset, 1).unwrap()[0][0].clone().unwrap();
         assert_eq!(first(0), (n - 1).to_string());

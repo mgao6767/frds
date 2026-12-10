@@ -32,6 +32,11 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
   const [sort, setSort] = useState<Sort | null>(null);
   const [viewError, setViewError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The rest of a sorted view being sorted in the background, its first rows shown.
+  const [rest, setRest] = useState(false);
+  // Said for a moment when a sort is asked for while one runs.
+  const [refused, setRefused] = useState(false);
+  const refusedTimer = useRef<number | undefined>(undefined);
   // The latest filter and sort asked for, which may still be running: a
   // second click on a header goes on from it, and replaces it.
   const asked = useRef(0);
@@ -65,9 +70,15 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
   // A sort shows its first rows at once and sorts the rest in the background. Once it has,
   // the rows on screen are read again: rows that tie may come in another order.
   const [sorted, setSorted] = useState(0);
+  // Views sorted through, kept in case one is before its view is shown.
+  const sortedKeys = useRef(new Set<string>());
   useEffect(() => {
     const stop = onDatasetSorted((p) => {
-      if (p === viewKey.current) setSorted((n) => n + 1);
+      sortedKeys.current.add(p);
+      if (p === viewKey.current) {
+        setRest(false);
+        setSorted((n) => n + 1);
+      }
     });
     return () => {
       stop.then((f) => f());
@@ -152,6 +163,7 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
     // A cell shown for a panel is a row of the file, not of the new view.
     setGoTo(null);
     setViewError(null);
+    setRest(false);
     const old = viewKey.current;
     if (!nextFilter.trim() && !nextSort) {
       if (busy) stopWork(path, "view").catch(() => {});
@@ -173,6 +185,7 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
         return;
       }
       viewKey.current = v.path;
+      setRest(v.firstSorted !== undefined && !sortedKeys.current.has(v.path));
       setView(v);
       setApplied(nextFilter.trim());
       setSort(nextSort);
@@ -194,7 +207,19 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
     stopWork(path, "view").catch(() => {});
   };
 
+  // A sort runs to its end or is stopped before another can begin.
+  const refuse = () => {
+    setRefused(true);
+    window.clearTimeout(refusedTimer.current);
+    refusedTimer.current = window.setTimeout(() => setRefused(false), 4000);
+  };
+  useEffect(() => () => window.clearTimeout(refusedTimer.current), []);
+
+  // Stopping the rest of a sort gives up the sort: the rows go back to the file's order.
+  const stopRest = () => apply(applied, null);
+
   const onHeaderClick = (column: string) => {
+    if (busy || rest) return refuse();
     // Ascending, then descending, then unsorted, going on from a sort still
     // running if there is one.
     const current = wanted.current ? wanted.current.sort : sort;
@@ -236,6 +261,7 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
         className="filter-bar"
         onSubmit={(e) => {
           e.preventDefault();
+          if (busy || rest) return refuse();
           apply(filter, sort);
         }}
       >
@@ -246,14 +272,9 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
           onChange={(e) => setFilter(e.target.value)}
           spellCheck={false}
         />
-        <button type="submit" disabled={busy}>
-          {busy ? (wanted.current?.filter ? t("data.filtering") : t("data.sorting")) : t("data.filter")}
+        <button type="submit" disabled={busy || rest}>
+          {t("data.filter")}
         </button>
-        {busy && (
-          <button type="button" className="link" onClick={stop}>
-            {t("data.stop")}
-          </button>
-        )}
         {(applied || sort) && (
           <button
             type="button"
@@ -267,8 +288,27 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
           </button>
         )}
       </form>
+      {(busy || rest) && (
+        <div className={refused ? "sort-status refused" : "sort-status"} role="status">
+          <span className="sort-progress" aria-hidden="true" />
+          <span className="sort-text">
+            {refused
+              ? t("data.sortRefused")
+              : busy
+                ? wanted.current?.sort
+                  ? t(wanted.current.sort.descending ? "data.sortingDesc" : "data.sortingAsc", wanted.current.sort.column)
+                  : t("data.filtering")
+                : sort && view
+                  ? t("data.sortingRest", formatNumber(view.firstSorted ?? 0), sort.column, formatNumber(Math.max(0, view.rowCount - (view.firstSorted ?? 0))))
+                  : t("data.sorting")}
+          </span>
+          <button type="button" onClick={busy ? stop : stopRest}>
+            {t("data.stop")}
+          </button>
+        </div>
+      )}
       {viewError && <div className="banner error">{viewError}</div>}
-      <div className="data-body">
+      <div className={busy ? "data-body working" : "data-body"}>
         <Grid
           key={shown.path}
           info={shown}

@@ -124,6 +124,8 @@ export interface DatasetInfo {
   counting: boolean;
   /** While counting, `rowCount` is the rows read so far, not an estimate. */
   atLeast: boolean;
+  /** A sorted view whose rest are still being sorted: the rows sorted so far, its first. */
+  firstSorted?: number;
 }
 
 export interface ColumnStats {

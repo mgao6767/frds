@@ -1032,6 +1032,67 @@ code.var-name {
   flex: 1;
 }
 
+/* A filter or sort at work: what it is doing, a moving stripe, and Stop. */
+.sort-status {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  background: var(--bg-selected);
+  color: var(--fg);
+  border-bottom: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.sort-status .sort-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sort-status.refused {
+  background: color-mix(in srgb, var(--error) 14%, var(--bg));
+  color: var(--error);
+}
+
+.sort-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent 0%, var(--accent) 50%, transparent 100%) no-repeat;
+  background-size: 40% 100%;
+  animation: sort-progress 1.2s ease-in-out infinite;
+}
+
+@keyframes sort-progress {
+  from {
+    background-position: -60% 0;
+  }
+  to {
+    background-position: 160% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sort-progress {
+    animation: none;
+    background: var(--accent);
+    opacity: 0.6;
+  }
+}
+
+/* The rows shown are the old ones while a filter or sort finds the new. */
+.data-body.working .grid-wrap {
+  opacity: 0.45;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+
 .banner.error {
   color: var(--error);
   white-space: pre-wrap;
