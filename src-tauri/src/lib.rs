@@ -375,6 +375,7 @@ pub fn run() {
         .manage(JobRoot::default())
         .manage(Launches::default())
         .on_menu_event(|app, event| app_menu::handle(app, event.id.as_ref()))
+        .on_window_event(on_window_event)
         .on_page_load(|webview, p| {
             trace::mark(&format!("page {:?}", p.event()));
             static TRAY: std::sync::Once = std::sync::Once::new();
@@ -499,15 +500,48 @@ pub fn run() {
 /// macOS sends files opened with frds (double-clicked in the Finder, or
 /// dropped on its icon) as an event. The window asks for them with
 /// `launch_target`, at start and on each `launch` event.
+///
+/// Clicking the Dock icon with the window closed opens it again.
 #[cfg(target_os = "macos")]
 fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
-    if let tauri::RunEvent::Opened { urls } = event {
-        let paths: Vec<PathBuf> = urls.iter().filter_map(|u| u.to_file_path().ok()).collect();
-        let n = paths.len();
-        app.state::<Launches>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend(paths);
-        for _ in 0..n {
-            let _ = app.emit("launch", ());
+    match event {
+        tauri::RunEvent::Opened { urls } => {
+            let paths: Vec<PathBuf> = urls.iter().filter_map(|u| u.to_file_path().ok()).collect();
+            let n = paths.len();
+            app.state::<Launches>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend(paths);
+            for _ in 0..n {
+                let _ = app.emit("launch", ());
+            }
+            if n > 0 {
+                show_main(app);
+            }
         }
+        tauri::RunEvent::Reopen { .. } => show_main(app),
+        _ => {}
+    }
+}
+
+/// On macOS, closing the window hides it and frds keeps running, as Mac apps do: the
+/// agents' server, background jobs and indexing go on. frds ▸ Quit (Cmd+Q) ends it.
+#[cfg(target_os = "macos")]
+fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+        if window.label() == "main" {
+            api.prevent_close();
+            let _ = window.hide();
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn on_window_event(_: &tauri::Window, _: &tauri::WindowEvent) {}
+
+#[cfg(target_os = "macos")]
+fn show_main(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
     }
 }
 

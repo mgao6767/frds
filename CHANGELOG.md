@@ -2,6 +2,10 @@
 
 frds follows [semantic versioning](https://semver.org). The version is set in `package.json`, which the app reads, and repeated in `src-tauri/Cargo.toml`; a test checks that the two agree.
 
+## Unreleased
+
+- On macOS, closing the window no longer quits frds: it keeps running, so agents connected to it, background jobs and indexing go on. Clicking frds in the Dock opens the window again; frds ▸ Quit ends it.
+
 ## 3.0.3
 
 - Sorting a large dataset no longer holds the grid for the whole sort. A sort shows its first 10,000 rows as soon as one pass over the file finds them, and sorts the rest in the background; only scrolling past them waits for it, and the rows on screen are read again once it is done. For Stata, SAS, SPSS and Feather files, the first sort no longer waits for the file to be loaded: its first rows are read straight from the file while it is loaded behind them. Sorting a 1.5 GB SAS file of 5 million rows the first time shows its first rows in about 5 s from a hard disk, where it took about 20 s, and a sort after that in under half a second, where it took several.
