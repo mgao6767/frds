@@ -51,6 +51,8 @@ pub struct Knowledge {
     pub meanings: Vec<columns::Meaning>,
     /// Industries known by the words of their names.
     pub domains: Vec<Domain>,
+    /// Headers that say a column holds firms' names.
+    pub name_headers: Vec<&'static str>,
 }
 
 /// Names of one industry, known by their words.
@@ -157,10 +159,13 @@ struct MeaningEntry {
     strict: bool,
     #[serde(default)]
     changes_hands: bool,
+    #[serde(default)]
+    memory_rank: Option<u32>,
 }
 
 #[derive(Deserialize)]
 struct ColumnsFile {
+    name_headers: WordClass,
     meaning: Vec<MeaningEntry>,
 }
 
@@ -195,8 +200,10 @@ fn read_base() -> Result<Knowledge, String> {
     let columns: ColumnsFile = parse("columns.toml", include_str!("../../knowledge/base/columns.toml"))?.try_into().map_err(|e| format!("columns.toml: {e}"))?;
     let shapes: ShapesFile = parse("shapes.toml", include_str!("../../knowledge/base/shapes.toml"))?.try_into().map_err(|e| format!("shapes.toml: {e}"))?;
     let domains = lexicon.domain.into_iter().map(|d| Domain { id: leak(d.id), words: d.words.into_iter().map(leak).collect(), min_share: d.min_share }).collect();
+    let name_headers = words(columns.name_headers);
     Ok(Knowledge {
         domains,
+        name_headers,
         id: manifest.id,
         version: manifest.version,
         vocab: Vocab {
@@ -211,7 +218,7 @@ fn read_base() -> Result<Knowledge, String> {
         meanings: columns
             .meaning
             .into_iter()
-            .map(|m| columns::Meaning { id: leak(m.id), headers: m.headers.into_iter().map(leak).collect(), check: leak(m.check), compare: leak(m.compare), strict: m.strict, changes_hands: m.changes_hands })
+            .map(|m| columns::Meaning { id: leak(m.id), headers: m.headers.into_iter().map(leak).collect(), check: leak(m.check), compare: leak(m.compare), strict: m.strict, changes_hands: m.changes_hands, memory_rank: m.memory_rank })
             .collect(),
     })
 }

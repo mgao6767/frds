@@ -7,19 +7,19 @@
 use crate::auto::{self, Table};
 use crate::Values;
 
-/// The identifiers a memory may be keyed by, the steadiest first. Tickers
-/// change hands and are not used.
-const KEYS: &[&str] = &["permno", "gvkey", "permco", "cik", "rssd", "lei", "isin", "cusip"];
-
 /// A memory of `links` (rows of A, rows of B): A's names, B's key under the
 /// name of its meaning, and A's years if A has them. `Err` says why nothing
 /// portable can be kept (B has no key of known meaning).
 pub fn remember(a: &Table, b: &Table, links: &[(usize, usize)], label: &str) -> Result<(Table, &'static str), String> {
     let names = auto::name_column(a).ok_or("A has no column of names")?;
     let bm = auto::column_meanings(b);
-    let (key_col, key) = KEYS
+    // The steadiest identifier B has; one that changes hands (a ticker) is
+    // never used.
+    let mut keys: Vec<&crate::knowledge::columns::Meaning> = crate::knowledge::base().meanings.iter().filter(|m| m.memory_rank.is_some()).collect();
+    keys.sort_by_key(|m| m.memory_rank);
+    let (key_col, key) = keys
         .iter()
-        .find_map(|k| bm.iter().position(|m| m.as_deref() == Some(*k)).map(|c| (c, *k)))
+        .find_map(|k| bm.iter().position(|m| m.as_deref() == Some(k.id)).map(|c| (c, k.id)))
         .ok_or("B has no identifier of known meaning (PERMNO, GVKEY, CIK, ...): nothing portable can be remembered")?;
     let years = auto::years_column(a);
     let (av, bv) = (&a.columns[names].1, &b.columns[key_col].1);

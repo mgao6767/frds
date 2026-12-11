@@ -9,9 +9,18 @@
 # digits alone on some Asian exchanges).
 # compare: exact or identifier (leading zeros and a CUSIP's check digit aside).
 # changes_hands: the same value names other firms over time.
+# memory_rank: how steady a key it is for remembered matches, 1 the steadiest.
+
+# Headers that say a column holds firms' names, for tables too small to tell
+# by their values (a few confirmed links).
+[name_headers]
+source = "vendors' headers: CRSP comnam, Compustat conm"
+since = "0.1.0"
+entries = ["name", "names", "company", "firm", "conm", "comnam"]
 
 [[meaning]]
 id = "cusip"
+memory_rank = 8
 source = "CUSIP Global Services format"
 headers = ["cusip", "ncusip", "cusip6", "cusip8", "cusip9"]
 check = "cusip"
@@ -20,6 +29,7 @@ strict = true
 
 [[meaning]]
 id = "isin"
+memory_rank = 7
 source = "ISO 6166"
 headers = ["isin"]
 check = "isin"
@@ -28,6 +38,7 @@ strict = true
 
 [[meaning]]
 id = "lei"
+memory_rank = 6
 source = "ISO 17442"
 headers = ["lei"]
 check = "lei"
@@ -36,6 +47,7 @@ strict = true
 
 [[meaning]]
 id = "cik"
+memory_rank = 4
 source = "SEC EDGAR"
 headers = ["cik"]
 check = "digits:1-10"
@@ -43,6 +55,7 @@ compare = "identifier"
 
 [[meaning]]
 id = "gvkey"
+memory_rank = 2
 source = "Compustat"
 headers = ["gvkey"]
 check = "digits:1-6"
@@ -50,6 +63,7 @@ compare = "identifier"
 
 [[meaning]]
 id = "permno"
+memory_rank = 1
 source = "CRSP"
 headers = ["permno", "lpermno"]
 check = "int:10000-99999"
@@ -57,6 +71,7 @@ compare = "identifier"
 
 [[meaning]]
 id = "permco"
+memory_rank = 3
 source = "CRSP"
 headers = ["permco", "lpermco"]
 check = "int:1-99999"
@@ -72,6 +87,7 @@ changes_hands = true
 
 [[meaning]]
 id = "rssd"
+memory_rank = 5
 source = "Federal Reserve NIC"
 headers = ["rssd", "rssd_id", "id_rssd", "rssdid"]
 check = "digits:1-10"

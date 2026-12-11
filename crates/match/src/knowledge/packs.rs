@@ -101,9 +101,6 @@ fn alike(theirs: &[String], ours: &[String]) -> f64 {
     if either == 0 { 0.0 } else { both as f64 / either as f64 }
 }
 
-/// A memory applies from this share of A's headers in common.
-const MEMORY_ALIKE: f64 = 0.8;
-
 fn same_columns(x: &crate::Table, y: &crate::Table) -> bool {
     x.columns.len() == y.columns.len() && x.columns.iter().zip(&y.columns).all(|(p, q)| p.0.eq_ignore_ascii_case(&q.0))
 }
@@ -143,12 +140,12 @@ pub fn attach(dir: &Path, a: &crate::Table, b: &crate::Table, helpers: &mut Vec<
     for p in packs.iter().filter(|p| applies(p, &meanings)) {
         if let Some(cols) = &p.a_columns {
             let s = alike(cols, &headers);
-            if s < MEMORY_ALIKE {
+            if s < super::tuning::TUNING.memory_alike {
                 report.push(format!("memory {} not used: A's columns are {:.0}% those of the task it was confirmed on", p.id, s * 100.0));
             }
         }
     }
-    let usable = |p: &Pack| p.a_columns.as_ref().is_none_or(|c| alike(c, &headers) >= MEMORY_ALIKE);
+    let usable = |p: &Pack| p.a_columns.as_ref().is_none_or(|c| alike(c, &headers) >= super::tuning::TUNING.memory_alike);
     while let Some(k) = (0..packs.len()).find(|&k| !done[k] && usable(&packs[k]) && (applies(&packs[k], &meanings) || (in_domain(&packs[k]).is_some() && applies(&packs[k], &through)))) {
         done[k] = true;
         let p = &packs[k];

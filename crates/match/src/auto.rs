@@ -127,9 +127,6 @@ fn datey(s: &str) -> bool {
     s.len() >= 4 && s.chars().all(|c| c.is_ascii_digit() || "-/ :T.".contains(c)) && s.split(|c: char| !c.is_ascii_digit()).filter(|t| t.len() == 4).all(year) && s.split(|c: char| !c.is_ascii_digit()).any(|t| t.len() == 4 && year(t))
 }
 
-/// Headers that say a column holds firms' names.
-const NAME_HEADERS: &[&str] = &["name", "names", "company", "firm", "conm", "comnam"];
-
 fn profile(name: &str, v: &Values) -> Col {
     let mut col = profile_values(name, v);
     // A small table (a few confirmed links) says too little by its values:
@@ -137,7 +134,7 @@ fn profile(name: &str, v: &Values) -> Col {
     // whose values have letters is names.
     if col.meaning.is_some() && matches!(col.kind, Kind::Category | Kind::Code | Kind::Share | Kind::Number) {
         col.kind = Kind::Id;
-    } else if col.kind == Kind::Category && NAME_HEADERS.contains(&name.trim().to_lowercase().as_str()) {
+    } else if col.kind == Kind::Category && crate::knowledge::base().name_headers.contains(&name.trim().to_lowercase().as_str()) {
         let filled: Vec<String> = (0..v.len()).filter_map(|i| v.text(i)).collect();
         if !filled.is_empty() && filled.iter().filter(|s| s.chars().any(char::is_alphabetic)).count() * 10 >= filled.len() * 9 {
             col.kind = Kind::Name;
@@ -324,7 +321,7 @@ fn joins(x: &Col, y: &Col) -> bool {
     // Two identifiers of one strict meaning (PERMNOs on both sides) join on
     // a few values: a small table of confirmed links has only a few.
     let one_key = matches!((x.meaning, y.meaning), (Some(p), Some(q)) if p.id == q.id && p.id != "ticker");
-    if one_key && inter >= 1 && inter as f64 >= 0.8 * x.distinct.len().min(y.distinct.len()) as f64 {
+    if one_key && inter >= 1 && inter as f64 >= T.key_join_share * x.distinct.len().min(y.distinct.len()) as f64 {
         return true;
     }
     if inter < 20 {
@@ -776,8 +773,13 @@ pub fn auto(a: &Table, b: &Table, helpers: &[Table], recipe: &Recipe) -> Result<
             let step = (rows / 2000).max(1);
             let sample: Vec<usize> = (0..rows).step_by(step).collect();
             let mut best: Option<(f64, usize, usize, Vec<At2>, usize)> = None;
-            for &target in [0usize, 1].iter().chain(route_tables.iter()) {
-                let mut chains = g.chains(t, target, 1, &route_tables);
+            // The user's confirmations name B's records by B's own key: only a
+            // direct join to B counts (through a ticker table they reached A,
+            // whose names they already are).
+            let trusted = recipe.trusted.iter().any(|x| *x == g.tables[t].t.label);
+            let targets: Vec<usize> = if trusted { vec![1] } else { [0usize, 1].into_iter().chain(route_tables.iter().copied()).collect() };
+            for &target in &targets {
+                let mut chains = if trusted { Vec::new() } else { g.chains(t, target, 1, &route_tables) };
                 // A direct join counts too.
                 for c in 0..g.tables[t].cols.len() {
                     for &(u, d) in g.edges.get(&(t, c)).into_iter().flatten() {
@@ -799,7 +801,6 @@ pub fn auto(a: &Table, b: &Table, helpers: &[Table], recipe: &Recipe) -> Result<
                         yes += alike(&h, &tn_of(j)) as usize;
                         chance += alike(&h, &tn_of((j * 7919 + 13) % g.tables[target].t.rows())) as usize;
                     }
-                    let trusted = recipe.trusted.iter().any(|x| *x == g.tables[t].t.label);
                     if n < 20 && !(trusted && n > 0) {
                         continue;
                     }
@@ -1013,6 +1014,16 @@ pub fn auto(a: &Table, b: &Table, helpers: &[Table], recipe: &Recipe) -> Result<
         let (links, reached) = route(&sa, &r)?;
         report.push(format!("route through {}: {} records of A matched to it, {} reached B, {} surely", label(*t), reached.matched, reached.reached, reached.sure));
         given.push(links);
+    }
+    let firm = name::firm_score(&sa.names, &sb.names);
+    let t = &T;
+    if firm < t.firm_full {
+        let w = ((firm - t.firm_none) / (t.firm_full - t.firm_none)).clamp(0.0, 1.0);
+        report.push(if w > 0.0 {
+            format!("names: {:.0}% have a legal form or firm word; firms' usual name agreement weighs {:.0}%", firm * 100.0, w * 100.0)
+        } else {
+            format!("names: {:.0}% have a legal form or firm word, so not firms': legal forms and firm words are not compared, and firms' usual name agreement is not assumed", firm * 100.0)
+        });
     }
     let out = run_with(&sa, &sb, &recipe_ab, &given)?;
     Ok((out, sa, sb, report))

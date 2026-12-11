@@ -14,6 +14,9 @@ pub struct Meaning {
     pub strict: bool,
     /// The same value names other firms over time.
     pub changes_hands: bool,
+    /// How steady a key it is for remembered matches (1 the steadiest);
+    /// none if it is not one.
+    pub memory_rank: Option<u32>,
 }
 
 /// Whether one value passes a check.
