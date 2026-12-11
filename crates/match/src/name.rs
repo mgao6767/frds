@@ -82,6 +82,19 @@ const ABBREVIATIONS: &[(&str, &str)] = &[
     ("sci", "scientific"), ("ctl", "control"), ("dist", "distribution"),
 ];
 
+/// What follows a legal form in a vendor's record and is no part of the
+/// name: the state a US firm is incorporated in ("E M C CORP MA", "RENT A
+/// CENTER INC DE"), a share class ("CL A"), and markers such as "REDH" or
+/// "ADR".
+const TAGS: &[&str] = &[
+    "al", "ak", "az", "ar", "ca", "co", "ct", "de", "dc", "fl", "ga", "hi", "id", "il", "in", "ia", "ks", "ky", "la", "me", "md", "ma", "mi", "mn",
+    "ms", "mo", "mt", "ne", "nv", "nh", "nj", "nm", "ny", "nc", "nd", "oh", "ok", "or", "pa", "pr", "ri", "sc", "sd", "tn", "tx", "ut", "vt", "va",
+    "wa", "wv", "wi", "wy", "ala", "ariz", "ark", "calif", "cal", "colo", "conn", "del", "delaware", "fla", "ill", "ind", "kan", "kans", "mass",
+    "mich", "minn", "miss", "mont", "neb", "nebr", "nev", "okla", "ore", "oreg", "penn", "tenn", "tex", "wash", "wis", "wisc", "wyo", "ohio",
+    "iowa", "utah", "maine", "idaho", "cl", "class", "redh", "adr", "ads", "spon", "sponsored", "pre", "amend", "amended", "unit", "units",
+    "old", "new",
+];
+
 /// Words that say nothing about which firm it is.
 const NOISE: &[&str] = &["the", "of", "and", "a", "an", "et", "und", "y", "formerly", "fka", "dba", "aka"];
 
@@ -93,7 +106,7 @@ fn lookup(list: &[(&'static str, &'static str)], w: &str) -> Option<&'static str
 /// apostrophes gone, initials with dots joined ("J.P." as "jp"), and every
 /// other mark a space.
 pub fn clean(raw: &str) -> String {
-    let s = deunicode(raw).to_lowercase().replace('&', " and ");
+    let s = deunicode(raw).to_lowercase().replace('&', " and ").replace('@', "at");
     let chars: Vec<char> = s.chars().collect();
     let mut out = String::with_capacity(chars.len());
     let mut i = 0;
@@ -149,8 +162,33 @@ pub fn read(raw: &str) -> Name {
                 continue;
             }
         }
+        // Single letters in a run are initials: "E M C", "R S A", "J P".
+        if tokens[i].len() == 1 && i + 1 < tokens.len() && tokens[i + 1].len() == 1 && tokens[i].chars().all(|c| c.is_ascii_alphabetic()) {
+            let mut j = i;
+            let mut run = String::new();
+            while j < tokens.len() && tokens[j].len() == 1 && tokens[j].chars().all(|c| c.is_ascii_alphabetic()) {
+                run.push_str(tokens[j]);
+                j += 1;
+            }
+            // Not the letters of a legal form at the end ("... S A").
+            if !(j == tokens.len() && lookup(LEGAL, &run[run.len().saturating_sub(2)..]).is_some() && i > 0) || run.len() > 3 {
+                joined_tokens.push(run);
+                i = j;
+                continue;
+            }
+        }
         joined_tokens.push(tokens[i].to_string());
         i += 1;
+    }
+    // What follows the last legal form is a vendor's tag when every token
+    // there is one ("INC DE", "CORP CL A"): it is dropped.
+    let last_legal = joined_tokens.iter().enumerate().skip(1).filter(|(_, t)| lookup(LEGAL, t).is_some()).map(|(k, _)| k).last();
+    if let Some(k) = last_legal {
+        if k + 1 < joined_tokens.len() && joined_tokens[k + 1..].iter().all(|t| TAGS.contains(&t.as_str()) || t.len() == 1) {
+            let tail: Vec<String> = joined_tokens[k + 1..].iter().filter(|t| *t == "new" || *t == "old").cloned().collect();
+            joined_tokens.truncate(k + 1);
+            joined_tokens.extend(tail);
+        }
     }
     let n = joined_tokens.len();
     for (i, t) in joined_tokens.iter().enumerate() {

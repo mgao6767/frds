@@ -188,7 +188,11 @@ fn read(t: &Table) -> Read<'_> {
     let cols: Vec<Col> = t.columns.iter().map(|(n, v)| profile(n, v)).collect();
     let name = cols.iter().enumerate().filter(|(_, c)| c.kind == Kind::Name).max_by_key(|(_, c)| c.distinct.len()).map(|(k, _)| k);
     let rows = t.rows();
-    let years: Vec<usize> = cols.iter().enumerate().filter(|(_, c)| c.kind == Kind::Years).map(|(k, _)| k).collect();
+    let mut years: Vec<usize> = cols.iter().enumerate().filter(|(_, c)| c.kind == Kind::Years).map(|(k, _)| k).collect();
+    // The present dates only records with no years of their own.
+    if years.iter().any(|&k| cols[k].name != NOW) {
+        years.retain(|&k| cols[k].name != NOW);
+    }
     let parse = |k: usize| -> Vec<Span> { (0..rows).map(|i| t.columns[k].1.text(i).as_deref().and_then(fields::span)).collect() };
     let mut span = vec![None; rows];
     let mut span_cols = Vec::new();
