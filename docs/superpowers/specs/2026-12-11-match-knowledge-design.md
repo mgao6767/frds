@@ -140,7 +140,12 @@ tool refuses to package a per-firm entry whose source is licensed.
    text beside the name, kept for same-headed columns when anchors are too
    few, with m held to a mild shape, gives F1 0.69 at probability 0.5 (was
    0); best F1 over cut-offs fell from 0.74 to 0.71, which the gate flags
-   and was accepted: the cut-off a user meets is 0.5.)
+   and was accepted: the cut-off a user meets is 0.5. Then a Numbers
+   comparison (the numbers and codes in two names, when both have one: the
+   same, some shared, different), used only where names are not firms'
+   (firm score under 0.1) and 30% of both sides' names hold one, took
+   Abt–Buy to best F1 0.77 and F1 0.74 at 0.5. On firms' names it hurt:
+   renames keep or drop numbers freely.)
 4. **P3, public firm facts as helper packs**: EDGAR former names (the SEC
    asks callers for a contact address, so the app fetches only with the
    user's own), GLEIF parents, the Fed's NIC; builders for the user's own CRSP

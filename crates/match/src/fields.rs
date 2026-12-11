@@ -64,6 +64,9 @@ pub enum Compare {
     /// Free text beside the name (a description, an address, authors): how
     /// many of its words the two share.
     Text,
+    /// The numbers and codes in a name ("Fund II", "Trust 2014", a model
+    /// number): the same, some shared, or different, when both have one.
+    Numbers,
     /// A place (a state, country or city): the same or not, state and country
     /// names read as their codes.
     Place,
@@ -89,6 +92,7 @@ impl Compare {
         match self {
             Compare::Exact | Compare::Identifier | Compare::Place => vec!["the same".into(), "different".into()],
             Compare::Code => vec!["the same".into(), "the same first three".into(), "the same first two".into(), "different".into()],
+            Compare::Numbers => vec!["the same".into(), "some shared".into(), "different".into()],
             Compare::Text => vec!["most of the shorter's words shared".into(), "many shared".into(), "a few shared".into(), "hardly any shared".into()],
             Compare::Period { gap } => vec!["overlapping".into(), format!("within {gap} years"), "A's years before B's".into(), "A's years after B's".into()],
             Compare::Ratio { levels, .. } => {
@@ -157,6 +161,7 @@ pub fn prepare(compare: &Compare, v: &Values) -> Prepared {
                 .collect(),
         ),
         Compare::Place => Prepared::Text((0..n).map(|i| v.text(i).map(|s| place(&s))).collect()),
+        Compare::Numbers => Prepared::Words((0..n).map(|i| v.text(i).map(|s| numbers(&s))).collect()),
         Compare::Text => Prepared::Words(
             (0..n)
                 .map(|i| {
@@ -195,6 +200,17 @@ pub fn level(compare: &Compare, a: &Prepared, i: usize, b: &Prepared, j: usize, 
             Some(if common >= finest { 0 } else if common >= 3 { 1 } else if common >= 2 { 2 } else { 3 })
         }
         (Compare::Period { gap }, Prepared::Span(x), Prepared::Span(y)) => period_level(*gap, x[i], y[j]),
+        (Compare::Numbers, Prepared::Words(x), Prepared::Words(y)) => {
+            let (p, q) = (x[i].as_ref()?, y[j].as_ref()?);
+            match (p.is_empty(), q.is_empty()) {
+                // A number on one side only says little: renamed firms gain
+                // and lose them.
+                (true, _) | (_, true) => None,
+                _ if p == q => Some(0),
+                _ if p.iter().any(|w| q.binary_search(w).is_ok()) => Some(1),
+                _ => Some(2),
+            }
+        }
         (Compare::Text, Prepared::Words(x), Prepared::Words(y)) => {
             let (p, q) = (x[i].as_ref()?, y[j].as_ref()?);
             let both = p.iter().filter(|w| q.binary_search(w).is_ok()).count();
@@ -206,6 +222,24 @@ pub fn level(compare: &Compare, a: &Prepared, i: usize, b: &Prepared, j: usize, 
         (_, Prepared::Text(x), Prepared::Text(y)) => Some(if x[i].as_deref()? == y[j].as_deref()? { 0 } else { 1 }),
         _ => None,
     }
+}
+
+/// The words of a name that hold a digit, or are Roman numerals from II up,
+/// upper case, leading zeros dropped, sorted.
+pub fn numbers(s: &str) -> Vec<String> {
+    const ROMAN: [&str; 11] = ["ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"];
+    let mut w: Vec<String> = s
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| t.chars().any(|c| c.is_ascii_digit()) || ROMAN.contains(&t.to_lowercase().as_str()))
+        .map(|t| {
+            let t = t.to_uppercase();
+            let k = t.trim_start_matches('0');
+            if k.is_empty() { "0".to_string() } else { k.to_string() }
+        })
+        .collect();
+    w.sort();
+    w.dedup();
+    w
 }
 
 /// Two periods: overlapping, within `gap` years, or apart, A's before B's or
@@ -267,6 +301,10 @@ mod tests {
         assert_eq!(one(&Compare::Code, t("2834.0"), t("2836"), 0.0), Some(1));
         assert_eq!(one(&Compare::Code, t("3990.0"), t("3990"), 0.0), Some(0));
         assert_eq!(one(&Compare::Code, t("2834"), t("2911"), 0.0), Some(3));
+        assert_eq!(one(&Compare::Numbers, t("Alpha Fund II"), t("ALPHA FUND II LP"), 0.0), Some(0));
+        assert_eq!(one(&Compare::Numbers, t("Alpha Fund II"), t("Alpha Fund III"), 0.0), Some(2));
+        assert_eq!(one(&Compare::Numbers, t("Alpha Fund"), t("Alpha Fund 2014"), 0.0), None);
+        assert_eq!(one(&Compare::Numbers, t("Alpha Fund"), t("Alpha Holdings"), 0.0), None);
         assert_eq!(one(&Compare::Text, t("Sony Turntable Belt Drive"), t("sony belt drive turntable black"), 0.0), Some(0));
         assert_eq!(one(&Compare::Text, t("Sony Turntable"), t("Bose speaker"), 0.0), Some(3));
         assert_eq!(one(&Compare::Place, t("California"), t("CA"), 0.0), Some(0));

@@ -981,6 +981,23 @@ pub fn auto(a: &Table, b: &Table, helpers: &[Table], recipe: &Recipe) -> Result<
     let mut recipe_ab = recipe.clone();
     if recipe.fields.is_empty() && rules.find_columns {
         recipe_ab.fields = find_fields(&g.tables[0], &g.tables[1], &mut report, "A ~ B");
+        // Numbers in names that are not firms' (model numbers), where both
+        // sides' names hold enough of them.
+        if let (Some(x), Some(y)) = (g.tables[0].name, g.tables[1].name) {
+            let sa_names = |r: &Read, k: usize| -> Vec<String> { (0..r.t.rows()).filter_map(|i| r.t.columns[k].1.text(i)).collect() };
+            let share = |r: &Read, k: usize| {
+                let n = r.t.rows().max(1);
+                (0..r.t.rows()).filter(|&i| r.t.columns[k].1.text(i).is_some_and(|s| !fields::numbers(&s).is_empty())).count() as f64 / n as f64
+            };
+            let (sa, sb) = (share(&g.tables[0], x), share(&g.tables[1], y));
+            // Not on firms' names: firms rename around their numbers.
+            let firm = name::firm_score(&sa_names(&g.tables[0], x), &sa_names(&g.tables[1], y));
+            if sa >= T.numbers_min_share && sb >= T.numbers_min_share && firm < T.firm_none {
+                let (ca, cb) = (g.tables[0].cols[x].name.clone(), g.tables[1].cols[y].name.clone());
+                report.push(format!("A ~ B: numbers in {ca} ~ {cb}: in {:.0}% and {:.0}% of names", 100.0 * sa, 100.0 * sb));
+                recipe_ab.fields.push(Field { a: ca, b: cb, compare: Compare::Numbers, prior: Some(vec![0.7, 0.2, 0.1]) });
+            }
+        }
     }
 
     // Chains of joins from A to B give pairs.
