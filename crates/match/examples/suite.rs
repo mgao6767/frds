@@ -6,7 +6,8 @@
 //! `$MATCH_BENCH_DIR/suite.local.toml` (tasks on data that cannot be shared).
 //! Each task is a folder under `$MATCH_BENCH_DIR` holding a.csv, b.csv,
 //! truth.csv (a_row, b_row) and, if any, helpers/*.csv. Saved runs go to
-//! `$MATCH_BENCH_DIR/results/NAME.json`.
+//! `$MATCH_BENCH_DIR/results/NAME.json`. Packs in `$MATCH_PACKS`, if set, are
+//! attached where they apply.
 //!
 //! Scores: for `rank` tasks (each record of A has its firm in B), the share
 //! whose best link is right, average precision, and the share linked at 90%
@@ -133,6 +134,12 @@ fn run(root: &Path, task: &Task) -> Score {
         let mut paths: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "csv")).collect();
         paths.sort();
         helpers.extend(paths.iter().map(|p| read(p)));
+    }
+    // Packs installed in $MATCH_PACKS that apply (a CRSP pack when a table has PERMNOs).
+    if let Ok(dir) = std::env::var("MATCH_PACKS") {
+        for line in frds_match::knowledge::packs::attach(Path::new(&dir), &a, &b, &mut helpers, &|p| Ok(read(p))) {
+            eprintln!("{line}");
+        }
     }
     let recipe: Recipe = task.recipe.as_deref().map(|r| serde_json::from_str(r).expect("the task's recipe reads")).unwrap_or_default();
     let (out, _, _, _) = auto(&a, &b, &helpers, &recipe).unwrap_or_else(|e| panic!("{}: {e}", task.name));

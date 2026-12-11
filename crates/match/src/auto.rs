@@ -44,6 +44,12 @@ impl Table {
     }
 }
 
+/// What each column of a table means, where the base pack knows (a CUSIP, a
+/// ticker): used to decide which helper packs apply.
+pub fn meanings(t: &Table) -> Vec<&'static str> {
+    t.columns.iter().filter_map(|(n, v)| profile(n, v).meaning.map(|m| m.id)).collect()
+}
+
 /// What a column holds, read from its values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {

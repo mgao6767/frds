@@ -43,6 +43,12 @@ fn main() {
         paths.sort();
         helpers.extend(paths.iter().map(|p| read(p)));
     }
+    // Packs installed in $MATCH_PACKS that apply (a CRSP pack when a table has PERMNOs).
+    if let Ok(dir) = std::env::var("MATCH_PACKS") {
+        for line in frds_match::knowledge::packs::attach(Path::new(&dir), &a, &b, &mut helpers, &|p| Ok(read(p))) {
+            eprintln!("{line}");
+        }
+    }
     eprintln!("read in {:.1}s", t.elapsed().as_secs_f64());
     let (out, _, _, report) = auto(&a, &b, &helpers, &recipe).unwrap();
     for line in &report {
