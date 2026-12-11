@@ -15,6 +15,12 @@ entries = [
   ["sarl", "sa"], ["sas", "sa"], ["spa", "sa"], ["srl", "sa"],
   ["nv", "sa"], ["bv", "sa"], ["ab", "ab"], ["asa", "ab"],
   ["oyj", "ab"], ["oy", "ab"], ["kk", "kk"],
+  # ISO 20275 forms as GLEIF's German and Canadian names write them; admitted
+  # by the gate (German renames R@90 +18 points; as, ev, eg, ek were refused:
+  # lenders fell).
+  ["mbh", "ag"], ["ggmbh", "ag"], ["aktiengesellschaft", "ag"], ["kgaa", "ag"],
+  ["cokg", "ag"], ["kommanditgesellschaft", "ag"], ["ohg", "ag"], ["gbr", "ag"],
+  ["egbr", "ag"], ["ulc", "inc"], ["ltee", "ltd"],
 ]
 
 [descriptors]

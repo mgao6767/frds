@@ -2,6 +2,8 @@
 # Build them with:
 #   python bench/make_firms.py $MATCH_BENCH_DIR/syn10k
 #   python bench/er_make.py LEIPZIG_DIR $MATCH_BENCH_DIR/er
+#   python bench/gleif_tasks.py LEI2_ZIP $MATCH_BENCH_DIR
+# (LEI2_ZIP is GLEIF's golden-copy level 1 CSV, https://www.gleif.org/en/lei-data/gleif-golden-copy)
 # (LEIPZIG_DIR holds the unzipped DBLP-ACM, DBLP-Scholar, Abt-Buy and
 # Amazon-GoogleProducts sets from https://dbs.uni-leipzig.de/research/projects/benchmark-datasets-for-entity-resolution)
 # Tasks on data that cannot be shared go in $MATCH_BENCH_DIR/suite.local.toml.
@@ -30,3 +32,33 @@ metric = "pairs"
 name = "amazon_google"
 dir = "er/amazon_google"
 metric = "pairs"
+
+[[task]]
+name = "gleif_us_prev"
+dir = "gleif_us_prev"
+metric = "rank"
+
+[[task]]
+name = "gleif_gb_prev"
+dir = "gleif_gb_prev"
+metric = "rank"
+
+[[task]]
+name = "gleif_de_prev"
+dir = "gleif_de_prev"
+metric = "rank"
+
+[[task]]
+name = "gleif_ca_prev"
+dir = "gleif_ca_prev"
+metric = "rank"
+
+[[task]]
+name = "gleif_gb_trade"
+dir = "gleif_gb_trade"
+metric = "rank"
+
+[[task]]
+name = "gleif_us_trade"
+dir = "gleif_us_trade"
+metric = "rank"
