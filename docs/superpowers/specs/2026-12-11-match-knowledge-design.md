@@ -168,7 +168,12 @@ tool refuses to package a per-firm entry whose source is licensed.
    wrong firm's EDGAR name was nearer A's name than that firm's own. With
    periodic filers only (78k CIKs) it joined 76% of B's CIKs, under the 80%
    a join needs, and with that lowered it hurt alike. So the pack is built
-   for users who want it and attached only when installed.)
+   for users who want it and attached only when installed. From 10-K
+   headers (`--headers`, one file, 16 s): 69k names of 46k CIKs; the
+   headers carry later names on older filings and EDGAR's dates of change
+   are not when firms renamed (Apple's says 1997), so its years are loose.
+   It holds 62% of B's CIKs, too few to join; let join, it cost lenders 4
+   points. EDGAR's names do not help Compustat-side firm tasks.)
 5. **P4, remembered matches**, offered when a task's columns look alike. (Done:
    `knowledge/memory.rs` and `examples/remember.rs`. A memory is keyed by
    B's identifier and attaches when A's headers are 80% the same; its names

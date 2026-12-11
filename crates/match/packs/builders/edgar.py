@@ -4,11 +4,18 @@ dates, and its tickers, keyed by CIK.
 python edgar.py SUBMISSIONS_ZIP OUT_DIR
 python edgar.py --contact "Your Name you@example.org" OUT_DIR
 python edgar.py --index INDEX_DIR OUT_DIR
+python edgar.py --headers HEADERS_CSV OUT_DIR
 
 The third form reads EDGAR's quarterly full indexes (one file per quarter,
 rows cik|name|form|date|..., as edgar/full-index/YYYY/QTRn/master.idx gives
 them) and keeps the filers that ever filed a company report; each name a
 CIK filed under gets its first and last year. It has no tickers.
+
+The fourth reads 10-K filing headers in one CSV, as Loughran and McDonald's
+10-K header data gives them (filing_date, cd_central_index_key,
+cd_company_conformed_name, fc_former_conformed_name_N,
+fc_date_of_name_change_N): each name a 10-K filer used, by the years it
+filed under it, and its former names up to the year they changed.
 
 SUBMISSIONS_ZIP is EDGAR's bulk submissions.zip
 (https://www.sec.gov/Archives/edgar/daily-index/bulkdata/submissions.zip).
@@ -85,8 +92,67 @@ def from_index(src, out):
     return d, len(firms), n_rows
 
 
+def from_headers(src, out):
+    """Names by CIK from 10-K headers: one pass over one file."""
+    spans = {}  # (cik, key) -> [first, last, name]
+    first = {}  # cik -> first filing year
+    changes = {}  # cik -> {(former key, year it changed)}
+
+    def key(name):
+        return "".join(c for c in clean(name).upper() if c.isalnum() or c == " ")
+
+    def note(cik, name, y0, y1):
+        name = clean(name)
+        if not name:
+            return
+        k = (cik, "".join(c for c in name.upper() if c.isalnum() or c == " "))
+        s = spans.get(k)
+        if s is None:
+            spans[k] = [y0, y1, name]
+        else:
+            s[0], s[1] = min(s[0], y0), max(s[1], y1)
+
+    csv.field_size_limit(1 << 24)
+    with open(src, encoding="utf-8", errors="replace", newline="") as f:
+        for r in csv.DictReader(f):
+            cik = (r.get("cd_central_index_key") or r.get("filer_cik") or "").strip().lstrip("0")
+            d = (r.get("filing_date") or "").strip()
+            if not cik.isdigit() or len(d) < 4 or not d[:4].isdigit():
+                continue
+            y = int(d[:4])
+            first[cik] = min(first.get(cik, y), y)
+            note(cik, r.get("cd_company_conformed_name") or "", y, y)
+            for i in range(1, 6):
+                fn, fd = r.get(f"fc_former_conformed_name_{i}") or "", (r.get(f"fc_date_of_name_change_{i}") or "").strip()
+                if fn.strip() and len(fd) >= 4 and fd[:4].isdigit():
+                    # Used until it changed; since when, the headers do not say.
+                    yc = int(fd[:4])
+                    note(cik, fn, min(yc, first[cik]), yc)
+                    changes.setdefault(cik, set()).add((key(fn), yc))
+    # Headers carry a firm's later name on its older filings, so a name runs
+    # from the firm's last change of name before it, not from where it is
+    # first seen.
+    for (cik, k), s in spans.items():
+        before = [yc for fk, yc in changes.get(cik, ()) if fk != k and yc <= s[1]]
+        if before:
+            s[0] = max(s[0], max(before))
+    d = os.path.join(out, "edgar")
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, "edgar_names.csv"), "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["cik", "name", "years"])
+        rows = sorted(spans.items(), key=lambda x: (int(x[0][0]), x[1][0]))
+        for (cik, _), (y0, y1, name) in rows:
+            w.writerow([cik, name, f"{y0}/{y1}"])
+    return d, len({c for c, _ in spans}), len(spans)
+
+
 def main():
     args = sys.argv[1:]
+    if args[0] == "--headers":
+        d, n_cik, n_rows = from_headers(args[1], args[2])
+        manifest(d, n_cik, n_rows, "from 10-K headers, with years")
+        return
     if args[0] == "--index":
         d, n_cik, n_rows = from_index(args[1], args[2])
         manifest(d, n_cik, n_rows, "with years")
