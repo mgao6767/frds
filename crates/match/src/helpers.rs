@@ -220,7 +220,7 @@ mod tests {
             label: "registry".into(),
             keys: (0..hn.len()).map(|i| Some(format!("k{i}"))).collect(),
             entities: h,
-            recipe: Recipe { fields: vec![Field { a: "years".into(), b: "years".into(), compare: Compare::Period { gap: 3.0 } }], ..Recipe::default() },
+            recipe: Recipe { fields: vec![Field { a: "years".into(), b: "years".into(), compare: Compare::Period { gap: 3.0 }, prior: None }], ..Recipe::default() },
             parents: vec![("k300".into(), "old".into(), 100.0, sp("1985/1998")), ("k300".into(), "new".into(), 100.0, sp("1999/2020"))],
             to_b: HashMap::from([("old".to_string(), vec![(7, None)]), ("new".to_string(), vec![(9, sp("2000/2020"))])]),
             years: ay.iter().map(|s| sp(s)).collect(),

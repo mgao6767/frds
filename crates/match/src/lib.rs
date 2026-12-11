@@ -122,6 +122,10 @@ pub struct Field {
     pub b: String,
     #[serde(flatten)]
     pub compare: Compare,
+    /// For a pair of known meaning: how its levels usually fall among true
+    /// links, which seeds m (a Dirichlet prior of weight `Tuning::alpha0`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prior: Option<Vec<f64>>,
 }
 
 /// How many links a record may have.
@@ -523,6 +527,20 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
     // What the anchors say about every comparison but the name.
     let anchored: Vec<Vec<Option<u8>>> = anchors.par_iter().map(|&(i, j)| levels_of(i, j)).collect();
     let mut fixed: Vec<Option<Vec<f64>>> = sizes.iter().enumerate().map(|(k, &n)| if k == 0 { None } else { model::counted(&anchored, k, n, 30) }).collect();
+    // A pair of known meaning: m from the anchors with its usual shape as a
+    // prior, however few the anchors (with many, the anchors dominate).
+    let alpha0 = knowledge::tuning::TUNING.alpha0;
+    for (k, f) in recipe.fields.iter().enumerate() {
+        let Some(shape) = f.prior.as_ref().filter(|s| s.len() == sizes[k + 3]) else { continue };
+        let mut c: Vec<f64> = shape.iter().map(|x| x * alpha0).collect();
+        for p in &anchored {
+            if let Some(l) = p[k + 3] {
+                c[l as usize] += 1.0;
+            }
+        }
+        let t: f64 = c.iter().sum();
+        fixed[k + 3] = Some(c.iter().map(|x| x / t).collect());
+    }
     // Anchors are own names by how they are found, so they cannot say how
     // often a group's name meets among links: EM does.
     if groups {
@@ -706,7 +724,7 @@ mod tests {
         sb.push("TX");
         let a = side(&an.iter().map(|s| s.as_str()).collect::<Vec<_>>(), &sa);
         let b = side(&bn.iter().map(|s| s.as_str()).collect::<Vec<_>>(), &sb);
-        let recipe = Recipe { fields: vec![Field { a: "state".into(), b: "state".into(), compare: Compare::Place }], ..Recipe::default() };
+        let recipe = Recipe { fields: vec![Field { a: "state".into(), b: "state".into(), compare: Compare::Place, prior: None }], ..Recipe::default() };
         let out = run(&a, &b, &recipe).unwrap();
         let bank = out.links.iter().find(|l| l.a == 400).unwrap();
         assert_eq!(bank.b, 401, "the bank in Texas");
@@ -740,7 +758,7 @@ mod tests {
         let a = years(&an, &ay);
         let mut b = years(&bn, &by);
         b.aliases[400].push(Alias { name: "Chase Mercantile Corp".into(), period: Some("1990/2000".into()), group: false });
-        let recipe = Recipe { fields: vec![Field { a: "years".into(), b: "years".into(), compare: Compare::Period { gap: 3.0 } }], ..Recipe::default() };
+        let recipe = Recipe { fields: vec![Field { a: "years".into(), b: "years".into(), compare: Compare::Period { gap: 3.0 }, prior: None }], ..Recipe::default() };
         let mut pairs: Vec<Given> = (0..400).step_by(2).map(|i| Given { a: i, b: i, sure: true }).collect();
         pairs.push(Given { a: 401, b: 7, sure: true });
         let out = run_with(&a, &b, &recipe, &[Links { label: "helper".into(), pairs }]).unwrap();

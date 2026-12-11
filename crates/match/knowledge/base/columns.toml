@@ -9,6 +9,8 @@
 # digits alone on some Asian exchanges).
 # compare: exact or identifier (leading zeros and a CUSIP's check digit aside).
 # changes_hands: the same value names other firms over time.
+# agree: the share of true links on which two such columns agree, which
+# seeds m (tickers agreed on 78-86% of IBES anchors; others assumed steady).
 # memory_rank: how steady a key it is for remembered matches, 1 the steadiest.
 
 # Headers that say a column holds firms' names, for tables too small to tell
@@ -20,6 +22,7 @@ entries = ["name", "names", "company", "firm", "conm", "comnam"]
 
 [[meaning]]
 id = "cusip"
+agree = 0.95
 memory_rank = 8
 source = "CUSIP Global Services format"
 headers = ["cusip", "ncusip", "cusip6", "cusip8", "cusip9"]
@@ -29,6 +32,7 @@ strict = true
 
 [[meaning]]
 id = "isin"
+agree = 0.95
 memory_rank = 7
 source = "ISO 6166"
 headers = ["isin"]
@@ -38,6 +42,7 @@ strict = true
 
 [[meaning]]
 id = "lei"
+agree = 0.95
 memory_rank = 6
 source = "ISO 17442"
 headers = ["lei"]
@@ -47,6 +52,7 @@ strict = true
 
 [[meaning]]
 id = "cik"
+agree = 0.95
 memory_rank = 4
 source = "SEC EDGAR"
 headers = ["cik"]
@@ -55,6 +61,7 @@ compare = "identifier"
 
 [[meaning]]
 id = "gvkey"
+agree = 0.95
 memory_rank = 2
 source = "Compustat"
 headers = ["gvkey"]
@@ -63,6 +70,7 @@ compare = "identifier"
 
 [[meaning]]
 id = "permno"
+agree = 0.95
 memory_rank = 1
 source = "CRSP"
 headers = ["permno", "lpermno"]
@@ -71,6 +79,7 @@ compare = "identifier"
 
 [[meaning]]
 id = "permco"
+agree = 0.95
 memory_rank = 3
 source = "CRSP"
 headers = ["permco", "lpermco"]
@@ -79,6 +88,7 @@ compare = "identifier"
 
 [[meaning]]
 id = "ticker"
+agree = 0.8
 source = "exchanges' symbols, as vendors write them"
 headers = ["ticker", "tic", "tick", "symbol", "oftic", "tsymbol", "ticker_symbol"]
 check = "ticker"
@@ -87,6 +97,7 @@ changes_hands = true
 
 [[meaning]]
 id = "rssd"
+agree = 0.95
 memory_rank = 5
 source = "Federal Reserve NIC"
 headers = ["rssd", "rssd_id", "id_rssd", "rssdid"]

@@ -574,7 +574,9 @@ fn find_fields(a: &Read, b: &Read, report: &mut Vec<String>, label: &str) -> Vec
     for (_, x, y, compare, p1, p0) in found {
         if ua.insert(x) && ub.insert(y) {
             report.push(format!("{label}: {} ~ {} as {:?}: agree on {:.0}% of {} anchors, {:.0}% of random pairs", a.cols[x].name, b.cols[y].name, compare, p1 * 100.0, anchors.len(), p0 * 100.0));
-            out.push(Field { a: a.cols[x].name.clone(), b: b.cols[y].name.clone(), compare });
+            // A known pair's usual agreement seeds m.
+            let prior = (known(x, y) && matches!(compare, Compare::Exact | Compare::Identifier)).then(|| a.cols[x].meaning.and_then(|m| m.agree)).flatten().map(|p| vec![p, 1.0 - p]);
+            out.push(Field { a: a.cols[x].name.clone(), b: b.cols[y].name.clone(), compare, prior });
         } else {
             ub.remove(&y);
             if !out.iter().any(|f: &Field| f.a == a.cols[x].name) {

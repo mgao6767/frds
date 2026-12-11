@@ -201,6 +201,7 @@ impl Knowledge {
                         strict: m.strict.unwrap_or(false),
                         changes_hands: m.changes_hands.unwrap_or(false),
                         memory_rank: m.memory_rank,
+                        agree: m.agree,
                     });
                 }
             }
@@ -264,6 +265,7 @@ struct MeaningLayer {
     strict: Option<bool>,
     changes_hands: Option<bool>,
     memory_rank: Option<u32>,
+    agree: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -332,6 +334,8 @@ struct MeaningEntry {
     changes_hands: bool,
     #[serde(default)]
     memory_rank: Option<u32>,
+    #[serde(default)]
+    agree: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -389,7 +393,7 @@ fn read_base() -> Result<Knowledge, String> {
         meanings: columns
             .meaning
             .into_iter()
-            .map(|m| columns::Meaning { id: leak(m.id), headers: m.headers.into_iter().map(leak).collect(), check: leak(m.check), compare: leak(m.compare), strict: m.strict, changes_hands: m.changes_hands, memory_rank: m.memory_rank })
+            .map(|m| columns::Meaning { id: leak(m.id), headers: m.headers.into_iter().map(leak).collect(), check: leak(m.check), compare: leak(m.compare), strict: m.strict, changes_hands: m.changes_hands, memory_rank: m.memory_rank, agree: m.agree })
             .collect(),
     })
 }

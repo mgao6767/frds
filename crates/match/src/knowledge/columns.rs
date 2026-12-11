@@ -17,6 +17,8 @@ pub struct Meaning {
     /// How steady a key it is for remembered matches (1 the steadiest);
     /// none if it is not one.
     pub memory_rank: Option<u32>,
+    /// The share of true links on which two such columns agree.
+    pub agree: Option<f64>,
 }
 
 /// Whether one value passes a check.
