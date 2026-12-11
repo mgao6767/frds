@@ -401,7 +401,8 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
     // papers have neither: those comparisons say nothing there, and the firm
     // shape of the name's agreement does not hold.
     let firm = name::firm_score(&a.names, &b.names);
-    let firm_weight = ((firm - 0.1) / 0.4).clamp(0.0, 1.0);
+    let t = knowledge::tuning::TUNING;
+    let firm_weight = ((firm - t.firm_none) / (t.firm_full - t.firm_none)).clamp(0.0, 1.0);
     let firm_words = firm_weight > 0.0;
     let levels_of = |i: usize, j: usize| -> Vec<Option<u8>> {
         let (x, y) = (&ra[i], &rb[j]);

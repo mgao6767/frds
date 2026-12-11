@@ -5,8 +5,8 @@
 #
 # check: cusip (9 with check digit, or 8 / 6 without), isin (Luhn), lei
 # (mod 97), digits:LO-HI (a whole number of LO to HI digits), int:LO-HI (a
-# whole number in that range), ticker (1 to 6 letters, digits, dots or dashes,
-# a letter first).
+# whole number in that range), ticker (1 to 8 letters, digits, dots or dashes;
+# digits alone on some Asian exchanges).
 # compare: exact or identifier (leading zeros and a CUSIP's check digit aside).
 # changes_hands: the same value names other firms over time.
 

@@ -578,7 +578,7 @@ pub fn auto(a: &Table, b: &Table, helpers: &[Table], recipe: &Recipe) -> Result<
     let owned: Vec<Table> = [&a_now, b].into_iter().chain(helpers.iter()).map(with_years).collect();
     let tables: Vec<Read> = owned.iter().map(read).collect();
     for (k, r) in tables.iter().enumerate() {
-        let kinds: Vec<String> = r.cols.iter().map(|c| format!("{} {:?}", c.name, c.kind)).collect();
+        let kinds: Vec<String> = r.cols.iter().map(|c| format!("{} {:?}{}", c.name, c.kind, c.meaning.map_or(String::new(), |m| format!(" ({})", m.id)))).collect();
         report.push(format!("{} ({} rows): {}{}", r.t.label, r.t.rows(), kinds.join(", "), if r.span_cols.is_empty() { String::new() } else { format!("; dated by {}", r.span_cols.iter().map(|&c| r.cols[c].name.as_str()).collect::<Vec<_>>().join(" to ")) }));
         if k < 2 && r.name.is_none() {
             return Err(format!("{} has no column of names.", r.t.label));

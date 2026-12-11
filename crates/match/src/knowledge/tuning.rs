@@ -31,6 +31,11 @@ pub struct Tuning {
     pub chain_same: f64,
     /// A route's first step is sure from this probability.
     pub route_sure: f64,
+    /// The firm shape of name agreement weighs nothing at this firm score
+    /// (the share of names with a legal form or descriptor)...
+    pub firm_none: f64,
+    /// ...and fully from this one.
+    pub firm_full: f64,
     /// A route tries every entity within this many bits of the best.
     pub route_near_bits: f64,
 }
@@ -49,4 +54,6 @@ pub const TUNING: Tuning = Tuning {
     chain_same: 0.8,
     route_sure: 0.8,
     route_near_bits: 2.0,
+    firm_none: 0.1,
+    firm_full: 0.5,
 };

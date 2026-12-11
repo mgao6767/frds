@@ -25,7 +25,8 @@ pub fn passes(check: &str, v: &str) -> bool {
         "lei" => lei(v),
         "ticker" => {
             let b = v.as_bytes();
-            (1..=6).contains(&b.len()) && b[0].is_ascii_alphabetic() && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'.' || *c == b'-')
+            // Letters on American exchanges, digits on some Asian ones.
+            (1..=8).contains(&b.len()) && b[0].is_ascii_alphanumeric() && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'.' || *c == b'-')
         }
         _ => {
             let Some((kind, range)) = check.split_once(':') else { return false };
@@ -125,8 +126,11 @@ pub fn meaning(header: &str, sample: &[&str]) -> Option<&'static Meaning> {
     let words: Vec<&str> = h.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect();
     let named = |m: &Meaning| m.headers.iter().any(|x| *x == h || words.contains(x));
     base().meanings.iter().find(|m| {
-        let share = sample.iter().filter(|v| passes(m.check, v)).count() as f64 / sample.len() as f64;
-        (named(m) && share >= 0.8) || (m.strict && share >= 0.95)
+        let share = |f: &dyn Fn(&str) -> bool| sample.iter().filter(|v| f(v)).count() as f64 / sample.len() as f64;
+        // Strictly: a check digit that holds (a CUSIP's first six or eight
+        // characters carry none).
+        let strictly = |v: &str| passes(m.check, v) && !(m.check == "cusip" && v.trim().len() != 9);
+        (named(m) && share(&|v| passes(m.check, v)) >= 0.8) || (m.strict && share(&strictly) >= 0.95)
     })
 }
 
@@ -145,5 +149,6 @@ mod tests {
         assert_eq!(meaning("code", &["AAPL", "MSFT"]).map(|m| m.id), None);
         assert_eq!(meaning("permno", &["10107", "14593.0"]).map(|m| m.id), Some("permno"));
         assert_eq!(meaning("gvkey", &["001690", "12141"]).map(|m| m.id), Some("gvkey"));
+        assert_eq!(meaning("gvkey", &["001690", "012141"]).map(|m| m.id), Some("gvkey"));
     }
 }
