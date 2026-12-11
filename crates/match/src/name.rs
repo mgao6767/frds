@@ -275,8 +275,32 @@ pub fn stem(w: &str) -> &str {
     }
 }
 
+/// How firm-like a list of names is: the share, of both sides together, that
+/// carry a legal form or a firm descriptor. Products and papers score near 0.
+pub fn firm_score(a: &[String], b: &[String]) -> f64 {
+    let n = a.len() + b.len();
+    if n == 0 {
+        return 0.0;
+    }
+    let step = (n / 20_000).max(1);
+    let all: Vec<&String> = a.iter().chain(b).step_by(step).collect();
+    let firm = all.iter().filter(|s| {
+        let r = read(s);
+        r.legal.is_some() || !r.descriptors.is_empty()
+    });
+    firm.count() as f64 / all.len() as f64
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn firms_names_score_high_and_products_low() {
+        let firms: Vec<String> = ["Apple Inc", "Bank of America Corp", "Acme Holdings"].map(String::from).to_vec();
+        let goods: Vec<String> = ["Sony Turntable - PSLX350H", "Bose Acoustimass 5 Speaker"].map(String::from).to_vec();
+        assert!(firm_score(&firms, &firms) > 0.9);
+        assert!(firm_score(&goods, &goods) < 0.1);
+    }
+
 
     use super::*;
 

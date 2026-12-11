@@ -397,6 +397,12 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
     }
 
     // The comparisons, in order: name, legal form, descriptors, then fields.
+    // How firm-like the names are (legal forms, descriptors). Products and
+    // papers have neither: those comparisons say nothing there, and the firm
+    // shape of the name's agreement does not hold.
+    let firm = name::firm_score(&a.names, &b.names);
+    let firm_weight = ((firm - 0.1) / 0.4).clamp(0.0, 1.0);
+    let firm_words = firm_weight > 0.0;
     let levels_of = |i: usize, j: usize| -> Vec<Option<u8>> {
         let (x, y) = (&ra[i], &rb[j]);
         let s = words::similarity(&lex, x, y);
@@ -404,14 +410,14 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
         let mut v = Vec::with_capacity(3 + prepared.len());
         v.push(Some(name_level(s, rules.initials && words::acronym(x, y), shared)));
         v.push(match name::legal(&x.name, &y.name) {
-            _ if !rules.legal_form => None,
+            _ if !rules.legal_form || !firm_words => None,
             name::Legal::Same => Some(0),
             name::Legal::Compatible => Some(1),
             name::Legal::Conflict => Some(2),
             name::Legal::Absent => None,
         });
         v.push(match name::descriptors(&x.name, &y.name) {
-            _ if !rules.descriptors => None,
+            _ if !rules.descriptors || !firm_words => None,
             name::Descriptors::Same => Some(0),
             name::Descriptors::Extra => Some(1),
             name::Descriptors::Conflict => Some(2),
@@ -528,7 +534,10 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
     let mut prior: Vec<Option<(Vec<f64>, f64)>> = vec![None; sizes.len()];
     // How the name's levels fall among true links, as measured on firms
     // linked across two sources: the starting shape for EM.
-    prior[0] = Some((knowledge::base().shapes.name.clone(), a.names.len() as f64));
+    // It weighs as much as the names are firms'.
+    if firm_words {
+        prior[0] = Some((knowledge::base().shapes.name.clone(), a.names.len() as f64 * firm_weight));
+    }
     let fit = model::fit(&scored, &chance, &sizes, &fixed, &prior, a.names.len() as f64 * b.names.len() as f64, &[(0, vec![0, 1, 2, 3, 4, 5])]);
     let mut comparisons: Vec<Comparison> = labels
         .into_iter()
