@@ -50,6 +50,21 @@ pub fn meanings(t: &Table) -> Vec<&'static str> {
     t.columns.iter().filter_map(|(n, v)| profile(n, v).meaning.map(|m| m.id)).collect()
 }
 
+/// A table's first column of names, if it has one.
+pub fn name_column(t: &Table) -> Option<usize> {
+    t.columns.iter().position(|(n, v)| profile(n, v).kind == Kind::Name)
+}
+
+/// A table's first column of years or dates, if it has one.
+pub fn years_column(t: &Table) -> Option<usize> {
+    t.columns.iter().position(|(n, v)| profile(n, v).kind == Kind::Years)
+}
+
+/// What each column means, where the base pack knows.
+pub fn column_meanings(t: &Table) -> Vec<Option<String>> {
+    t.columns.iter().map(|(n, v)| profile(n, v).meaning.map(|m| m.id.to_string())).collect()
+}
+
 /// The names in a table's first column of names (none if it has none).
 pub fn names(t: &Table) -> Vec<String> {
     t.columns.iter().find(|(n, v)| profile(n, v).kind == Kind::Name).map(|(_, v)| (0..v.len()).filter_map(|i| v.text(i)).collect()).unwrap_or_default()
@@ -112,7 +127,26 @@ fn datey(s: &str) -> bool {
     s.len() >= 4 && s.chars().all(|c| c.is_ascii_digit() || "-/ :T.".contains(c)) && s.split(|c: char| !c.is_ascii_digit()).filter(|t| t.len() == 4).all(year) && s.split(|c: char| !c.is_ascii_digit()).any(|t| t.len() == 4 && year(t))
 }
 
+/// Headers that say a column holds firms' names.
+const NAME_HEADERS: &[&str] = &["name", "names", "company", "firm", "conm", "comnam"];
+
 fn profile(name: &str, v: &Values) -> Col {
+    let mut col = profile_values(name, v);
+    // A small table (a few confirmed links) says too little by its values:
+    // a column of known meaning is an identifier, and one headed as names
+    // whose values have letters is names.
+    if col.meaning.is_some() && matches!(col.kind, Kind::Category | Kind::Code | Kind::Share | Kind::Number) {
+        col.kind = Kind::Id;
+    } else if col.kind == Kind::Category && NAME_HEADERS.contains(&name.trim().to_lowercase().as_str()) {
+        let filled: Vec<String> = (0..v.len()).filter_map(|i| v.text(i)).collect();
+        if !filled.is_empty() && filled.iter().filter(|s| s.chars().any(char::is_alphabetic)).count() * 10 >= filled.len() * 9 {
+            col.kind = Kind::Name;
+        }
+    }
+    col
+}
+
+fn profile_values(name: &str, v: &Values) -> Col {
     let n = v.len();
     let text: Vec<Option<String>> = (0..n).map(|i| v.text(i)).collect();
     let filled: Vec<&str> = text.iter().flatten().map(String::as_str).collect();
@@ -287,6 +321,12 @@ fn names_share(a: &str, b: &str) -> bool {
 /// Whether the values of column `x` are found among those of `y` beyond chance.
 fn joins(x: &Col, y: &Col) -> bool {
     let inter = x.distinct.iter().filter(|v| y.distinct.contains(*v)).count();
+    // Two identifiers of one strict meaning (PERMNOs on both sides) join on
+    // a few values: a small table of confirmed links has only a few.
+    let one_key = matches!((x.meaning, y.meaning), (Some(p), Some(q)) if p.id == q.id && p.id != "ticker");
+    if one_key && inter >= 1 && inter as f64 >= 0.8 * x.distinct.len().min(y.distinct.len()) as f64 {
+        return true;
+    }
     if inter < 20 {
         return false;
     }
@@ -759,11 +799,12 @@ pub fn auto(a: &Table, b: &Table, helpers: &[Table], recipe: &Recipe) -> Result<
                         yes += alike(&h, &tn_of(j)) as usize;
                         chance += alike(&h, &tn_of((j * 7919 + 13) % g.tables[target].t.rows())) as usize;
                     }
-                    if n < 20 {
+                    let trusted = recipe.trusted.iter().any(|x| *x == g.tables[t].t.label);
+                    if n < 20 && !(trusted && n > 0) {
                         continue;
                     }
                     let (p, q) = (yes as f64 / n as f64, chance as f64 / n as f64);
-                    if p >= T.names_min_agree && p >= T.names_over_chance * q + 0.02 && best.as_ref().is_none_or(|b| p > b.0) {
+                    if (trusted || (p >= T.names_min_agree && p >= T.names_over_chance * q + 0.02)) && best.as_ref().is_none_or(|b| p > b.0) {
                         best = Some((p, target, c, chain, end));
                     }
                 }

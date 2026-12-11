@@ -24,6 +24,9 @@ pub struct Pack {
     pub domain: Option<String>,
     /// Its tables (CSV files), as paths.
     pub tables: Vec<PathBuf>,
+    /// A memory's: the headers of A in the task it was confirmed on. It
+    /// applies only to tasks whose A looks alike (most headers the same).
+    pub a_columns: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -40,6 +43,8 @@ struct Manifest {
     domain: Option<String>,
     #[serde(default)]
     tables: Vec<String>,
+    #[serde(default)]
+    a_columns: Option<Vec<String>>,
 }
 
 /// The helper packs in `dir` (each a folder with `manifest.toml`), sorted by
@@ -66,8 +71,11 @@ fn read(dir: &Path) -> Result<Option<Pack>, String> {
     if m.schema != 1 {
         return Err(format!("schema {} where this engine reads 1", m.schema));
     }
-    if m.kind != "helpers" {
+    if m.kind != "helpers" && m.kind != "memory" {
         return Ok(None);
+    }
+    if m.kind == "memory" && m.a_columns.is_none() {
+        return Err("a memory without a_columns".into());
     }
     let known: Vec<&str> = super::base().meanings.iter().map(|x| x.id).collect();
     if let Some(a) = m.attach.iter().find(|a| !known.contains(&a.as_str())) {
@@ -80,8 +88,21 @@ fn read(dir: &Path) -> Result<Option<Pack>, String> {
     if let Some(d) = m.domain.as_deref().filter(|d| !super::base().domains.iter().any(|x| x.id == *d)) {
         return Err(format!("is about {d}, which is no domain the engine knows"));
     }
-    Ok(Some(Pack { id: m.id, version: m.version, description: m.description, licence: m.licence, attach: m.attach, domain: m.domain, tables }))
+    Ok(Some(Pack { id: m.id, version: m.version, description: m.description, licence: m.licence, attach: m.attach, domain: m.domain, tables, a_columns: m.a_columns }))
 }
+
+/// How much of a memory's task's A a task's A shares: headers in both over
+/// headers in either.
+fn alike(theirs: &[String], ours: &[String]) -> f64 {
+    let t: std::collections::HashSet<String> = theirs.iter().map(|h| h.to_lowercase()).collect();
+    let o: std::collections::HashSet<&String> = ours.iter().collect();
+    let both = t.iter().filter(|h| o.contains(h)).count();
+    let either = t.len() + o.len() - both;
+    if either == 0 { 0.0 } else { both as f64 / either as f64 }
+}
+
+/// A memory applies from this share of A's headers in common.
+const MEMORY_ALIKE: f64 = 0.8;
 
 fn same_columns(x: &crate::Table, y: &crate::Table) -> bool {
     x.columns.len() == y.columns.len() && x.columns.iter().zip(&y.columns).all(|(p, q)| p.0.eq_ignore_ascii_case(&q.0))
@@ -97,8 +118,10 @@ pub fn applies(pack: &Pack, meanings: &[&str]) -> bool {
 /// a pack about an industry also when a helper or another pack does and A's
 /// names are in that industry. (Reached that way from every Compustat task,
 /// a bank pack sank the tasks not about banks.) A task's own table of the
-/// same name wins over a pack's. Returns what was done.
-pub fn attach(dir: &Path, a: &crate::Table, b: &crate::Table, helpers: &mut Vec<crate::Table>, load: &dyn Fn(&Path) -> Result<crate::Table, String>) -> Vec<String> {
+/// same name wins over a pack's. Returns what was done, for the report, and
+/// the labels of the memories' tables, for `Recipe::trusted`.
+pub fn attach(dir: &Path, a: &crate::Table, b: &crate::Table, helpers: &mut Vec<crate::Table>, load: &dyn Fn(&Path) -> Result<crate::Table, String>) -> (Vec<String>, Vec<String>) {
+    let mut trusted = Vec::new();
     let (packs, mut report) = find(dir);
     let mut meanings = crate::auto::meanings(a);
     meanings.extend(crate::auto::meanings(b));
@@ -113,7 +136,20 @@ pub fn attach(dir: &Path, a: &crate::Table, b: &crate::Table, helpers: &mut Vec<
     };
     let mut done = vec![false; packs.len()];
     let mut added = false;
-    while let Some(k) = (0..packs.len()).find(|&k| !done[k] && (applies(&packs[k], &meanings) || (in_domain(&packs[k]).is_some() && applies(&packs[k], &through)))) {
+    // A memory is for a task like the one it was confirmed on: other tasks
+    // link firms at other levels (a borrower to its parent's GVKEY), and
+    // their confirmations misled a lender task.
+    let headers: Vec<String> = a.columns.iter().map(|c| c.0.to_lowercase()).collect();
+    for p in packs.iter().filter(|p| applies(p, &meanings)) {
+        if let Some(cols) = &p.a_columns {
+            let s = alike(cols, &headers);
+            if s < MEMORY_ALIKE {
+                report.push(format!("memory {} not used: A's columns are {:.0}% those of the task it was confirmed on", p.id, s * 100.0));
+            }
+        }
+    }
+    let usable = |p: &Pack| p.a_columns.as_ref().is_none_or(|c| alike(c, &headers) >= MEMORY_ALIKE);
+    while let Some(k) = (0..packs.len()).find(|&k| !done[k] && usable(&packs[k]) && (applies(&packs[k], &meanings) || (in_domain(&packs[k]).is_some() && applies(&packs[k], &through)))) {
         done[k] = true;
         let p = &packs[k];
         let direct: Vec<&str> = p.attach.iter().map(String::as_str).filter(|m| meanings.contains(m)).collect();
@@ -137,6 +173,9 @@ pub fn attach(dir: &Path, a: &crate::Table, b: &crate::Table, helpers: &mut Vec<
                 Ok(t) if helpers.iter().any(|h| h.label == t.label) => report.push(format!("pack {}: {} left out, the task has its own", p.id, t.label)),
                 Ok(t) => {
                     used.push(t.label.clone());
+                    if p.a_columns.is_some() {
+                        trusted.push(t.label.clone());
+                    }
                     through.extend(crate::auto::meanings(&t));
                     helpers.push(t);
                     added = true;
@@ -151,7 +190,7 @@ pub fn attach(dir: &Path, a: &crate::Table, b: &crate::Table, helpers: &mut Vec<
     if added {
         helpers.sort_by(|x, y| x.label.cmp(&y.label));
     }
-    report
+    (report, trusted)
 }
 
 #[cfg(test)]
@@ -209,7 +248,7 @@ mod tests {
         // Not when its table is the task's B.
         let b_is = table("B", &[("rssd", &["1"]), ("name", &["First Bank"])]);
         let mut helpers = vec![table("links", &[("permco", &["7952"])])];
-        let report = attach(&dir, &a, &b_is, &mut helpers, &load);
+        let (report, _) = attach(&dir, &a, &b_is, &mut helpers, &load);
         assert!(!helpers.iter().any(|h| h.label == "entities"), "{report:?}");
         std::fs::remove_dir_all(&dir).unwrap();
     }

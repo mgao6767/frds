@@ -136,12 +136,16 @@ fn run(root: &Path, task: &Task) -> Score {
         helpers.extend(paths.iter().map(|p| read(p)));
     }
     // Packs installed in $MATCH_PACKS that apply (a CRSP pack when a table has PERMNOs).
+    let mut trusted = Vec::new();
     if let Ok(dir) = std::env::var("MATCH_PACKS") {
-        for line in frds_match::knowledge::packs::attach(Path::new(&dir), &a, &b, &mut helpers, &|p| Ok(read(p))) {
+        let (lines, memories) = frds_match::knowledge::packs::attach(Path::new(&dir), &a, &b, &mut helpers, &|p| Ok(read(p)));
+        for line in lines {
             eprintln!("{line}");
         }
+        trusted = memories;
     }
-    let recipe: Recipe = task.recipe.as_deref().map(|r| serde_json::from_str(r).expect("the task's recipe reads")).unwrap_or_default();
+    let mut recipe: Recipe = task.recipe.as_deref().map(|r| serde_json::from_str(r).expect("the task's recipe reads")).unwrap_or_default();
+    recipe.trusted.extend(trusted);
     let (out, _, _, _) = auto(&a, &b, &helpers, &recipe).unwrap_or_else(|e| panic!("{}: {e}", task.name));
     let t = truth(&dir.join("truth.csv"));
     let mut s = if task.metric == "pairs" { pairs(&out.links, &t) } else { rank(&out.links, &t) };

@@ -151,6 +151,11 @@ pub struct Recipe {
     /// Which rules are on.
     #[serde(default)]
     pub rules: Rules,
+    /// Helper tables (by label) whose names are the user's own confirmations:
+    /// they give other names wherever they join, without the test that they
+    /// resemble the names they join (a few hard cases never would).
+    #[serde(default)]
+    pub trusted: Vec<String>,
 }
 
 /// The engine's rules, each of which can be turned off. All are on unless
@@ -197,7 +202,7 @@ fn default_per() -> usize {
 
 impl Default for Recipe {
     fn default() -> Self {
-        Recipe { fields: Vec::new(), cardinality: Cardinality::default(), per_record: default_per(), rules: Rules::default() }
+        Recipe { fields: Vec::new(), cardinality: Cardinality::default(), per_record: default_per(), rules: Rules::default(), trusted: Vec::new() }
     }
 }
 

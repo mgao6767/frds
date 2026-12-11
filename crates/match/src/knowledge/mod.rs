@@ -6,6 +6,7 @@
 //! pack ships inside the engine and is read once.
 
 pub mod columns;
+pub mod memory;
 pub mod packs;
 pub mod tuning;
 

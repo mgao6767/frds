@@ -29,7 +29,7 @@ fn read(path: &Path) -> Table {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let dir = Path::new(&args[1]);
-    let recipe: Recipe = match args.get(3) {
+    let mut recipe: Recipe = match args.get(3) {
         Some(p) => serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap(),
         None => Recipe::default(),
     };
@@ -44,12 +44,16 @@ fn main() {
         helpers.extend(paths.iter().map(|p| read(p)));
     }
     // Packs installed in $MATCH_PACKS that apply (a CRSP pack when a table has PERMNOs).
+    let mut trusted = Vec::new();
     if let Ok(dir) = std::env::var("MATCH_PACKS") {
-        for line in frds_match::knowledge::packs::attach(Path::new(&dir), &a, &b, &mut helpers, &|p| Ok(read(p))) {
+        let (lines, memories) = frds_match::knowledge::packs::attach(Path::new(&dir), &a, &b, &mut helpers, &|p| Ok(read(p)));
+        for line in lines {
             eprintln!("{line}");
         }
+        trusted = memories;
     }
     eprintln!("read in {:.1}s", t.elapsed().as_secs_f64());
+    recipe.trusted.extend(trusted);
     let (out, _, _, report) = auto(&a, &b, &helpers, &recipe).unwrap();
     for line in &report {
         eprintln!("{line}");
