@@ -113,7 +113,7 @@ tool refuses to package a per-firm entry whose source is licensed.
     own evidence dominates (α₀ about 10–20).
 - An identifier that changes hands (a ticker) is compared with its years
   where the task has them, and whether the column is as of each record's
-  date or as of today is tested on the task, not assumed (the buyers'
+  date or as of today is tested on the task, not assumed (the buyers bench's
   tickers were today's).
 - `explain` and the report list every piece of knowledge that counted.
 
