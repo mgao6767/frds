@@ -101,7 +101,12 @@ tool refuses to package a per-firm entry whose source is licensed.
   first, then headers).
 - Each entry's weight is multiplied by how well it applies:
   - the firm shape of m weighs α₀ × firm score, so products get almost none
-    (this is the Abt–Buy collapse, fixed without a switch);
+    (built in P2: legal-form and descriptor comparisons drop out too, which
+    ended the odd cluster EM found on Abt–Buy; but Abt–Buy's links still get
+    low probabilities, F1 at 0.5 is 0: its true pairs' names sit in the
+    middle levels, where the name alone cannot say how many links there are.
+    A second comparison, such as the description columns, is what would fix
+    it, not a prior);
   - vendor rules give extra names unless the vendor is recognised surely;
   - a known column pair still faces the anchor test; the prior only lowers
     the anchors needed and seeds m, and with 30 or more anchors the task's
@@ -119,10 +124,13 @@ tool refuses to package a per-firm entry whose source is licensed.
    lexicon; thresholds move into `Tuning`; `examples/suite.rs` and
    `bench/suite.toml`. Done when every bench gives identical output.
 2. **P1, column meanings and identifier validators** (`knowledge/columns.rs`,
-   `detect.rs`): known pairs need about five anchors, not 30. The buyers
-   (12 anchors, ticker unused) are the test.
+   `detect.rs`): known pairs need about five anchors, not 30. (Done. The
+   buyers could not test it: none of their 14 anchors has a ticker. On IBES
+   samples with 16 to 21 anchors the ticker pair counts and the best link is
+   right 7 points more often. Seeded m is not built.)
 3. **P2, shapes as Dirichlet priors** with the firm score, and product tasks
-   in the gate.
+   in the gate. (Done: firm tasks unchanged, papers and products a little
+   better; Abt–Buy calibration not fixed, see above.)
 4. **P3, public firm facts as helper packs**: EDGAR former names (the SEC
    asks callers for a contact address, so the app fetches only with the
    user's own), GLEIF parents, the Fed's NIC; builders for the user's own CRSP
