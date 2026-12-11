@@ -93,12 +93,8 @@ pub fn attach(dir: &Path, a: &crate::Table, b: &crate::Table, helpers: &mut Vec<
     let (packs, mut report) = find(dir);
     let mut meanings = crate::auto::meanings(a);
     meanings.extend(crate::auto::meanings(b));
-    let mut done = vec![false; packs.len()];
     let mut added = false;
-    loop {
-        let Some(k) = (0..packs.len()).find(|&k| !done[k] && applies(&packs[k], &meanings)) else { break };
-        done[k] = true;
-        let p = &packs[k];
+    for p in packs.iter().filter(|p| applies(p, &meanings)) {
         let by: Vec<&str> = p.attach.iter().map(String::as_str).filter(|m| meanings.contains(m)).collect();
         let by = by.join(", ");
         let loaded: Vec<(&PathBuf, Result<crate::Table, String>)> = p.tables.iter().map(|path| (path, load(path))).collect();
