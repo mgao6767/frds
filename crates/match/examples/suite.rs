@@ -47,6 +47,62 @@ struct Score {
     r95: f64,
     f1: f64,
     seconds: f64,
+    /// rank: each record of A, by row, as (its best link's bits, right or
+    /// not), so two runs can be compared record by record.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    per: Vec<(usize, f64, bool)>,
+}
+
+/// main, AP, R@90 and R@95 of records given as (bits, right).
+fn scores(per: &[(f64, bool)]) -> [f64; 4] {
+    let mut v: Vec<&(f64, bool)> = per.iter().collect();
+    v.sort_by(|x, y| y.0.total_cmp(&x.0));
+    let (mut right, mut ap, mut r90, mut r95) = (0usize, 0.0, 0usize, 0usize);
+    for (k, l) in v.iter().enumerate() {
+        if l.1 {
+            right += 1;
+            ap += right as f64 / (k + 1) as f64;
+        }
+        let p = right as f64 / (k + 1) as f64;
+        if p >= 0.9 {
+            r90 = r90.max(right);
+        }
+        if p >= 0.95 {
+            r95 = r95.max(right);
+        }
+    }
+    let n = per.len().max(1) as f64;
+    [right as f64 / n, ap / n, r90 as f64 / n, r95 as f64 / n]
+}
+
+/// The standard error of each score's change between two runs, by a paired
+/// bootstrap over records: a run's R@90 and R@95 move with a handful of
+/// records near the cut, more than a share's binomial error says.
+fn paired_se(new: &[(usize, f64, bool)], old: &[(usize, f64, bool)]) -> Option<[f64; 4]> {
+    let old: HashMap<usize, (f64, bool)> = old.iter().map(|&(a, b, r)| (a, (b, r))).collect();
+    let both: Vec<((f64, bool), (f64, bool))> = new.iter().filter_map(|&(a, b, r)| old.get(&a).map(|&o| ((b, r), o))).collect();
+    if both.len() < 20 || both.len() * 10 < new.len() * 9 {
+        return None;
+    }
+    let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut d: Vec<[f64; 4]> = Vec::new();
+    for _ in 0..200 {
+        let (mut x, mut y) = (Vec::with_capacity(both.len()), Vec::with_capacity(both.len()));
+        for _ in 0..both.len() {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            let k = ((seed >> 33) as usize) % both.len();
+            x.push(both[k].0);
+            y.push(both[k].1);
+        }
+        let (sx, sy) = (scores(&x), scores(&y));
+        d.push([sx[0] - sy[0], sx[1] - sy[1], sx[2] - sy[2], sx[3] - sy[3]]);
+    }
+    let mut se = [0.0; 4];
+    for (i, e) in se.iter_mut().enumerate() {
+        let m = d.iter().map(|v| v[i]).sum::<f64>() / d.len() as f64;
+        *e = (d.iter().map(|v| (v[i] - m).powi(2)).sum::<f64>() / (d.len() - 1) as f64).sqrt();
+    }
+    Some(se)
 }
 
 fn read(path: &Path) -> Table {
@@ -84,26 +140,12 @@ fn rank(links: &[Link], t: &HashMap<usize, HashSet<usize>>) -> Score {
             *e = l;
         }
     }
-    let mut v: Vec<&&Link> = best.values().collect();
-    v.sort_by(|x, y| y.bits.total_cmp(&x.bits).then(x.a.cmp(&y.a)));
-    let n = t.len();
-    let (mut right, mut ap) = (0usize, 0.0);
-    let (mut r90, mut r95) = (0usize, 0usize);
-    for (k, l) in v.iter().enumerate() {
-        if t[&l.a].contains(&l.b) {
-            right += 1;
-            ap += right as f64 / (k + 1) as f64;
-        }
-        let p = right as f64 / (k + 1) as f64;
-        if p >= 0.9 {
-            r90 = r90.max(right);
-        }
-        if p >= 0.95 {
-            r95 = r95.max(right);
-        }
-    }
-    let nf = n.max(1) as f64;
-    Score { n, main: right as f64 / nf, ap: ap / nf, r90: r90 as f64 / nf, r95: r95 as f64 / nf, ..Default::default() }
+    let mut rows: Vec<usize> = t.keys().copied().collect();
+    rows.sort_unstable();
+    // A record with no link counts, never right.
+    let per: Vec<(usize, f64, bool)> = rows.iter().map(|a| best.get(a).map_or((*a, -1e9, false), |l| (*a, l.bits, t[a].contains(&l.b)))).collect();
+    let [main, ap, r90, r95] = scores(&per.iter().map(|&(_, b, r)| (b, r)).collect::<Vec<_>>());
+    Score { n: t.len(), main, ap, r90, r95, per, ..Default::default() }
 }
 
 /// Every link as a pair, scored against the truth.
@@ -190,16 +232,21 @@ fn main() {
         let s = run(&root, task);
         let mut change = String::new();
         if let Some(old) = against.as_ref().and_then(|m| m.get(&task.name)) {
-            // A fall counts when it is beyond two standard errors of a share.
-            let se = |p: f64| (p * (1.0 - p) / s.n.max(1) as f64).sqrt();
+            // A fall counts when it is beyond two standard errors of the
+            // change, by a paired bootstrap where both runs kept their
+            // records, else of a share.
+            let boot = paired_se(&s.per, &old.per);
+            let se = |k: usize, p: f64| boot.map_or((p * (1.0 - p) / s.n.max(1) as f64).sqrt(), |b| b[k]);
             let mut parts = Vec::new();
-            for (what, x, y) in [("main", s.main, old.main), ("AP/F1", s.ap, old.ap), ("R@90", s.r90, old.r90), ("R@95", s.r95, old.r95)] {
+            for (k, (what, x, y)) in [("main", s.main, old.main), ("AP/F1", s.ap, old.ap), ("R@90", s.r90, old.r90), ("R@95", s.r95, old.r95)].into_iter().enumerate() {
                 if (x - y).abs() >= 0.0005 {
-                    let mark = if y - x > 2.0 * se(y).max(0.002) { "  FELL" } else { "" };
+                    let mark = if y - x > 2.0 * se(k, y).max(0.002) { "  FELL" } else { "" };
                     if !mark.is_empty() {
                         fell.push(format!("{} {what}", task.name));
                     }
-                    parts.push(format!("{what} {:+.3}{mark}", x - y));
+                    // A drop shows the fall the gate allows.
+                    let allow = if x < y { format!(" (of {:.3})", 2.0 * se(k, y).max(0.002)) } else { String::new() };
+                    parts.push(format!("{what} {:+.3}{allow}{mark}", x - y));
                 }
             }
             change = if parts.is_empty() { "same".into() } else { parts.join(", ") };
