@@ -402,7 +402,7 @@ Lessons kept in the engine: `u` for the name's rarer levels is counted on the ca
 - The review queue with updating weights, random-band labels, error estimates.
 - The methods paragraph and who-matched table.
 
-Started in the engine (`auto`): given A, B and helper tables with nothing said about them, it finds each column's kind, the columns that correspond (on anchors), the identifiers that join (beyond chance, or by agreeing column names), and each helper's role: chains of joins from A to B as evidence, tables of names as dated other names for the table they resemble, family trees as group names (their weight learned apart from own names), and a table of firms with a tree and a chain to B as a route, climbed in each year. Every rule is a switch in `Rules`. The one hard-coded fact used about the data is none: no column name, vendor or table is known to the engine.
+Started in the engine (`auto`): given A, B and helper tables with nothing said about them, it finds each column's kind, the columns that correspond (on anchors), the identifiers that join (beyond chance, or by agreeing column names), and each helper's role: chains of joins from A to B as evidence, tables of names as dated other names for the table they resemble, family trees as group names (their weight learned apart from own names), and a table of firms with a tree and a chain to B as a route, climbed in each year. Every rule is a switch in `Rules`. No column name, vendor or table is known to the engine.
 
 Benches, raw vendor tables as helpers, no recipe:
 
