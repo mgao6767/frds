@@ -159,7 +159,16 @@ tool refuses to package a per-firm entry whose source is licensed.
    benches. GLEIF: builder from the public golden copy; FactSet with its
    LEIs on A goes from 0.946 to 0.948 with it. EDGAR: builder from the bulk
    submissions file, which it downloads only with the user's own contact
-   line; tested on SEC's format, not run on the real file.)
+   line; tested on SEC's format. It also reads EDGAR's quarterly indexes
+   (`--index`), giving each CIK every name it filed under with first and
+   last years, EDGAR's tags ("/DE/", "/NEW/") cut: from 1993 to 2025, 607k
+   names of 557k CIKs that filed firm forms. On borrowers and lenders with
+   Compustat's CIK on B it hurt: lenders -2.2 points, borrowers' R@95
+   -4.0 (beyond the bootstrap's allowance); in 42 of 62 lost lenders a
+   wrong firm's EDGAR name was nearer A's name than that firm's own. With
+   periodic filers only (78k CIKs) it joined 76% of B's CIKs, under the 80%
+   a join needs, and with that lowered it hurt alike. So the pack is built
+   for users who want it and attached only when installed.)
 5. **P4, remembered matches**, offered when a task's columns look alike. (Done:
    `knowledge/memory.rs` and `examples/remember.rs`. A memory is keyed by
    B's identifier and attaches when A's headers are 80% the same; its names
