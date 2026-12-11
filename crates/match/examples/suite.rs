@@ -232,26 +232,11 @@ fn run(root: &Path, task: &Task, rounds: usize, ask: usize, mixed: bool, choose:
         s.seconds = if round == 0 { t0.elapsed() } else { t1.elapsed() }.as_secs_f64();
         out.push(s);
         if round < rounds {
-            // Half drawn at random (to learn from) and half in doubt, or all
-            // in doubt.
-            let k_random = if mixed || choose { ask / 2 } else { 0 };
-            let drawn = frds_match::feedback::random(&o.links, &recipe.confirmed, &recipe.rejected, k_random, round as u64 + 1);
-            recipe.sampled.extend(&drawn);
-            let mut picked = drawn;
-            for p in frds_match::feedback::doubtful(&o.links, &recipe.confirmed, &recipe.rejected, ask) {
-                if picked.len() >= ask {
-                    break;
-                }
-                if !picked.iter().any(|q| q.0 == p.0) {
-                    picked.push(p);
-                }
-            }
             if choose {
                 // Each record asked about is shown its shortlist; the truth
                 // picks, and says which comparison most set the pick apart
                 // from the best wrong candidate.
-                let random: HashSet<usize> = recipe.sampled.iter().map(|p| p.0).collect();
-                for (x, _) in picked {
+                for (x, drawn) in frds_match::feedback::batch(&o.links, &recipe, ask, round as u64 + 1) {
                     let shown: Vec<&Link> = o.shortlist.iter().filter(|l| l.a == x).collect();
                     let pick = shown.iter().find(|l| t.get(&x).is_some_and(|v| v.contains(&l.b))).map(|l| l.b);
                     let part = |l: &Link, k: usize| l.levels[k].map_or(0.0, |v| o.comparisons[k].levels[v as usize].bits);
@@ -260,22 +245,24 @@ fn run(root: &Path, task: &Task, rounds: usize, ask: usize, mixed: bool, choose:
                         let wrong = shown.iter().find(|l| l.b != p)?;
                         (0..o.comparisons.len()).max_by(|&i, &j| (part(right, i) - part(wrong, i)).total_cmp(&(part(right, j) - part(wrong, j)))).map(|k| o.comparisons[k].label.clone())
                     });
-                    for l in &shown {
-                        if Some(l.b) == pick {
-                            recipe.confirmed.push((x, l.b));
-                        } else {
-                            recipe.rejected.push((x, l.b));
-                        }
-                    }
-                    // A record drawn at random keeps its place in the sample
-                    // only through its pick.
-                    recipe.sampled.retain(|q| q.0 != x);
-                    if let (Some(p), true) = (pick, random.contains(&x)) {
-                        recipe.sampled.push((x, p));
-                    }
-                    recipe.choices.push(frds_match::feedback::Choice { a: x, shown: shown.iter().map(|l| l.b).collect(), picked: pick, reason });
+                    let shown: Vec<usize> = shown.iter().map(|l| l.b).collect();
+                    frds_match::feedback::answer(&mut recipe, x, &shown, pick, reason, drawn);
                 }
             } else {
+                // Half drawn at random (to learn from) and half in doubt, or
+                // all in doubt.
+                let k_random = if mixed { ask / 2 } else { 0 };
+                let drawn = frds_match::feedback::random(&o.links, &recipe.confirmed, &recipe.rejected, k_random, round as u64 + 1);
+                recipe.sampled.extend(&drawn);
+                let mut picked = drawn;
+                for p in frds_match::feedback::doubtful(&o.links, &recipe.confirmed, &recipe.rejected, ask) {
+                    if picked.len() >= ask {
+                        break;
+                    }
+                    if !picked.iter().any(|q| q.0 == p.0) {
+                        picked.push(p);
+                    }
+                }
                 for (x, y) in picked {
                     if t.get(&x).is_some_and(|v| v.contains(&y)) {
                         recipe.confirmed.push((x, y));

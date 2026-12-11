@@ -47,6 +47,40 @@ pub struct Choice {
     pub reason: Option<String>,
 }
 
+/// The records to ask about next, `k` of them: half drawn at random (true:
+/// a fair sample, to learn from) and the rest the links most in doubt.
+/// `round` counts the batches asked so far, from 1, and fixes the draw.
+pub fn batch(links: &[Link], recipe: &crate::Recipe, k: usize, round: u64) -> Vec<(usize, bool)> {
+    let mut out: Vec<(usize, bool)> = random(links, &recipe.confirmed, &recipe.rejected, k / 2, round).into_iter().map(|p| (p.0, true)).collect();
+    for p in doubtful(links, &recipe.confirmed, &recipe.rejected, k) {
+        if out.len() >= k {
+            break;
+        }
+        if !out.iter().any(|q| q.0 == p.0) {
+            out.push((p.0, false));
+        }
+    }
+    out
+}
+
+/// Keeps an answer about record `a` of A, shown the candidates `shown` (rows
+/// of B): `picked` is the right one, or none of them; `reason`, if given, is
+/// the label of the comparison that decided; `drawn` says the record was
+/// drawn at random. The pick is a confirmed pair, the others rejected ones.
+pub fn answer(recipe: &mut crate::Recipe, a: usize, shown: &[usize], picked: Option<usize>, reason: Option<String>, drawn: bool) {
+    for &b in shown {
+        if Some(b) == picked {
+            recipe.confirmed.push((a, b));
+        } else {
+            recipe.rejected.push((a, b));
+        }
+    }
+    if let (Some(p), true) = (picked, drawn) {
+        recipe.sampled.push((a, p));
+    }
+    recipe.choices.push(Choice { a, shown: shown.to_vec(), picked, reason });
+}
+
 /// Each record's best `k` candidates, best first.
 pub fn shortlist(all: &[Link], k: usize) -> Vec<Link> {
     let mut v: Vec<&Link> = all.iter().collect();
