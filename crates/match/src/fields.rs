@@ -136,7 +136,20 @@ pub fn prepare(compare: &Compare, v: &Values) -> Prepared {
                 .map(|i| v.text(i).map(|s| s.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_uppercase()).filter(|s| !s.is_empty() && s.chars().any(|c| c != '0')))
                 .collect(),
         ),
-        Compare::Code => Prepared::Text((0..n).map(|i| v.text(i).map(|s| s.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>()).filter(|s| !s.is_empty() && s.chars().any(|c| c != '0'))).collect()),
+        // "2834.0", as a number written out, is 2834.
+        Compare::Code => Prepared::Text(
+            (0..n)
+                .map(|i| {
+                    v.text(i)
+                        .map(|s| {
+                            let s = s.trim();
+                            let s = s.split_once('.').map_or(s, |(i, f)| if !f.is_empty() && f.bytes().all(|b| b == b'0') { i } else { s });
+                            s.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>()
+                        })
+                        .filter(|s| !s.is_empty() && s.chars().any(|c| c != '0'))
+                })
+                .collect(),
+        ),
         Compare::Place => Prepared::Text((0..n).map(|i| v.text(i).map(|s| place(&s))).collect()),
         Compare::Period { .. } => Prepared::Span((0..n).map(|i| v.text(i).and_then(|s| span(&s))).collect()),
     }
@@ -250,6 +263,8 @@ mod tests {
         assert_eq!(one(&Compare::Identifier, t("03783310"), t("594918104"), 0.0), Some(1));
         assert_eq!(one(&Compare::Code, t("2834"), t("283"), 0.0), Some(0));
         assert_eq!(one(&Compare::Code, t("2834"), t("2836"), 0.0), Some(1));
+        assert_eq!(one(&Compare::Code, t("2834.0"), t("2836"), 0.0), Some(1));
+        assert_eq!(one(&Compare::Code, t("3990.0"), t("3990"), 0.0), Some(0));
         assert_eq!(one(&Compare::Code, t("2834"), t("2911"), 0.0), Some(3));
         assert_eq!(one(&Compare::Place, t("California"), t("CA"), 0.0), Some(0));
         assert_eq!(one(&Compare::Code, Values::Number(vec![Some(2834.0)]), t("2834"), 0.0), Some(0));

@@ -116,7 +116,14 @@ fn profile(name: &str, v: &Values) -> Col {
     let nd = col.distinct.len();
     // Many distinct values, or a smaller table where they are nearly all different.
     let idlike = (nd >= 500 && uniq >= 0.05) || (nd >= 50 && uniq >= 0.5);
-    if share(&|s| datey(s)) >= 0.9 {
+    // Dates by shape whose years are years a record could be about (codes
+    // such as an industry's "3990" have the shape too). 9999 and the like
+    // stand for "still open" and say nothing either way.
+    let plausible = |s: &str| {
+        let ys: Vec<u32> = s.split(|c: char| !c.is_ascii_digit()).filter(|t| t.len() >= 4).filter_map(|t| t[..4].parse().ok()).filter(|&y| y < 9000).collect();
+        ys.is_empty() || ys.iter().all(|y| (1800..=2100).contains(y))
+    };
+    if share(&|s| datey(s)) >= 0.9 && share(&|s| datey(s) && plausible(s)) >= 0.9 {
         col.kind = Kind::Years;
         return col;
     }
@@ -125,10 +132,22 @@ fn profile(name: &str, v: &Values) -> Col {
         let (lo, hi) = nums.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &x| (a.min(x), b.max(x)));
         if nums.iter().all(|x| x.fract() == 0.0) {
             col.ints = Some((lo as i64, hi as i64));
-            let lens: HashSet<usize> = sample.iter().map(|s| s.trim().len()).collect();
+            // A code's values come in one or two lengths ("2834", "0100"),
+            // as written ("2834.0" is 2834), but for a few ("0" for unknown).
+            let mut lens: HashMap<usize, usize> = HashMap::new();
+            for s in &sample {
+                let t = s.trim();
+                let t = t.split_once('.').map_or(t, |(i, f)| if f.bytes().all(|b| b == b'0') { i } else { t });
+                *lens.entry(t.len()).or_default() += 1;
+            }
+            let mut by: Vec<(usize, usize)> = lens.into_iter().collect();
+            by.sort_by_key(|&(_, c)| std::cmp::Reverse(c));
+            let main: Vec<(usize, usize)> = by.into_iter().filter(|&(_, c)| c as f64 >= 0.05 * m).collect();
+            let covered = main.len() <= 2 && main.iter().map(|&(_, c)| c).sum::<usize>() as f64 >= 0.95 * m;
+            let main: Vec<usize> = main.into_iter().map(|(l, _)| l).collect();
             col.kind = if lo >= 0.0 && hi <= 100.0 {
                 Kind::Share
-            } else if hi < 10_000.0 && lo >= 0.0 && lens.len() <= 2 && lens.iter().all(|l| (2..=6).contains(l)) {
+            } else if hi < 10_000.0 && lo >= 0.0 && covered && main.iter().all(|l| (2..=6).contains(l)) {
                 Kind::Code
             } else if idlike {
                 Kind::Id
@@ -487,6 +506,15 @@ fn find_fields(a: &Read, b: &Read, report: &mut Vec<String>, label: &str) -> Vec
             }
         }
     }
+    // The present stands in only for records with no years of their own.
+    let own_years = out.iter().any(|f| matches!(f.compare, Compare::Period { .. }) && !f.a.contains(NOW));
+    if own_years {
+        let before = out.len();
+        out.retain(|f| !(matches!(f.compare, Compare::Period { .. }) && f.a.contains(NOW)));
+        if out.len() < before {
+            report.push(format!("{label}: {NOW} left out: the records have years of their own"));
+        }
+    }
     out
 }
 
@@ -503,10 +531,23 @@ struct Tree {
 /// two tables; their main name columns are found unless `names` gives them.
 /// Returns the outcome, the two sides as built (with the names found), and a
 /// report of what each helper was taken to be.
+/// The column that holds, for records with no years of their own, the
+/// present.
+const NOW: &str = "as of now";
+
 pub fn auto(a: &Table, b: &Table, helpers: &[Table], recipe: &Recipe) -> Result<(Outcome, Side, Side, Vec<String>), String> {
     let rules = recipe.rules.clone();
     let mut report = Vec::new();
-    let owned: Vec<Table> = [a, b].into_iter().chain(helpers.iter()).map(with_years).collect();
+    // A record with no years of its own is taken as about the present: the
+    // latest year B knows. Whether that tells firms apart (today's firm from
+    // an old one of the same name) is for the anchors to say, as for any
+    // column; real years, where A has them, compare better and come first.
+    let mut a_now = a.clone();
+    let latest = read(b).span.iter().flatten().map(|s| s.1).filter(|&y| y.is_finite() && y < 9000.0).fold(f64::NEG_INFINITY, f64::max);
+    if latest.is_finite() {
+        a_now.columns.push((NOW.to_string(), Values::Text(vec![Some(format!("{}", latest.floor() as i64)); a.rows()])));
+    }
+    let owned: Vec<Table> = [&a_now, b].into_iter().chain(helpers.iter()).map(with_years).collect();
     let tables: Vec<Read> = owned.iter().map(read).collect();
     for (k, r) in tables.iter().enumerate() {
         let kinds: Vec<String> = r.cols.iter().map(|c| format!("{} {:?}", c.name, c.kind)).collect();
