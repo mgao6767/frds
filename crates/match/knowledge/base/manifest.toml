@@ -1,0 +1,7 @@
+# The base pack: ships inside the engine and works offline.
+id = "base"
+version = "0.1.0"
+schema = 1
+licence = "MIT"
+description = "How firms' names are written, places as codes, and the shape of name agreement among true links"
+files = ["lexicon.toml", "places.toml", "shapes.toml"]

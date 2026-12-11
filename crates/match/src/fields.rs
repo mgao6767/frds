@@ -200,7 +200,13 @@ pub fn period_level(gap: f64, a: Option<(f64, f64)>, b: Option<(f64, f64)>) -> O
 /// A place as a code where one is known: US states and countries.
 fn place(s: &str) -> String {
     let t = s.trim().to_lowercase().replace('.', "");
-    const STATES: &[(&str, &str)] = &[
+
+    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    crate::knowledge::lookup(&crate::knowledge::base().vocab.places, &t).map(str::to_string).unwrap_or(t)
+}
+
+#[cfg(test)]
+const OLD_STATES: &[(&str, &str)] = &[
         ("alabama", "al"), ("alaska", "ak"), ("arizona", "az"), ("arkansas", "ar"), ("california", "ca"), ("colorado", "co"),
         ("connecticut", "ct"), ("delaware", "de"), ("district of columbia", "dc"), ("florida", "fl"), ("georgia", "ga"),
         ("hawaii", "hi"), ("idaho", "id"), ("illinois", "il"), ("indiana", "in"), ("iowa", "ia"), ("kansas", "ks"),
@@ -229,12 +235,14 @@ fn place(s: &str) -> String {
         ("marshall islands", "mhl"), ("jersey", "jey"), ("guernsey", "ggy"), ("isle of man", "imn"), ("monaco", "mco"),
         ("cyprus", "cyp"), ("malta", "mlt"),
     ];
-    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-    STATES.iter().find(|(k, _)| *k == t).map(|(_, v)| v.to_string()).unwrap_or(t)
-}
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_base_pack_holds_the_places_it_replaced() {
+        assert_eq!(crate::knowledge::base().vocab.places, OLD_STATES.to_vec());
+    }
+
     use super::*;
 
     fn one(c: &Compare, a: Values, b: Values, offset: f64) -> Option<u8> {

@@ -9,7 +9,7 @@ use deunicode::deunicode;
 pub struct Name {
     /// The distinctive words, in order, abbreviations spelled out.
     pub words: Vec<String>,
-    /// The legal form, as one of the families in `LEGAL`, if the name has one.
+    /// The legal form, as one of the families in the lexicon, if the name has one.
     pub legal: Option<&'static str>,
     /// Descriptors and places, sorted and deduplicated.
     pub descriptors: Vec<&'static str>,
@@ -22,7 +22,8 @@ pub struct Name {
 
 /// Legal forms, each with the family it belongs to. Forms in one family say
 /// the same thing; forms in different families of one group are compatible.
-const LEGAL: &[(&str, &str)] = &[
+#[cfg(test)]
+const OLD_LEGAL: &[(&str, &str)] = &[
     ("inc", "inc"), ("incorporated", "inc"), ("corp", "inc"), ("corporation", "inc"),
     ("co", "inc"), ("company", "inc"), ("cos", "inc"), ("companies", "inc"), ("cie", "inc"),
     ("ltd", "ltd"), ("limited", "ltd"), ("plc", "ltd"), ("pty", "ltd"), ("pte", "ltd"),
@@ -48,7 +49,8 @@ fn compatible(a: &str, b: &str) -> bool {
 
 /// Descriptors and places: words that say what kind of firm, or where, and
 /// which differ between two records of one firm more often than its name.
-const DESCRIPTORS: &[(&str, &str)] = &[
+#[cfg(test)]
+const OLD_DESCRIPTORS: &[(&str, &str)] = &[
     ("holdings", "holdings"), ("holding", "holdings"), ("hldgs", "holdings"), ("hldg", "holdings"),
     ("group", "group"), ("grp", "group"),
     ("international", "international"), ("intl", "international"), ("internat", "international"),
@@ -60,7 +62,8 @@ const DESCRIPTORS: &[(&str, &str)] = &[
 ];
 
 /// Abbreviations spelled out, so "Natl" meets "National".
-const ABBREVIATIONS: &[(&str, &str)] = &[
+#[cfg(test)]
+const OLD_ABBREVIATIONS: &[(&str, &str)] = &[
     ("mfg", "manufacturing"), ("manuf", "manufacturing"), ("natl", "national"), ("nat", "national"),
     ("assn", "association"), ("assoc", "associates"), ("bk", "bank"), ("bancorporation", "bancorp"),
     ("svcs", "services"), ("svc", "services"), ("serv", "services"), ("sys", "systems"),
@@ -86,7 +89,8 @@ const ABBREVIATIONS: &[(&str, &str)] = &[
 /// name: the state a US firm is incorporated in ("E M C CORP MA", "RENT A
 /// CENTER INC DE"), a share class ("CL A"), and markers such as "REDH" or
 /// "ADR".
-const TAGS: &[&str] = &[
+#[cfg(test)]
+const OLD_TAGS: &[&str] = &[
     "al", "ak", "az", "ar", "ca", "co", "ct", "de", "dc", "fl", "ga", "hi", "id", "il", "in", "ia", "ks", "ky", "la", "me", "md", "ma", "mi", "mn",
     "ms", "mo", "mt", "ne", "nv", "nh", "nj", "nm", "ny", "nc", "nd", "oh", "ok", "or", "pa", "pr", "ri", "sc", "sd", "tn", "tx", "ut", "vt", "va",
     "wa", "wv", "wi", "wy", "ala", "ariz", "ark", "calif", "cal", "colo", "conn", "del", "delaware", "fla", "ill", "ind", "kan", "kans", "mass",
@@ -96,10 +100,14 @@ const TAGS: &[&str] = &[
 ];
 
 /// Words that say nothing about which firm it is.
-const NOISE: &[&str] = &["the", "of", "and", "a", "an", "et", "und", "y", "formerly", "fka", "dba", "aka"];
+#[cfg(test)]
+const OLD_NOISE: &[&str] = &["the", "of", "and", "a", "an", "et", "und", "y", "formerly", "fka", "dba", "aka"];
 
-fn lookup(list: &[(&'static str, &'static str)], w: &str) -> Option<&'static str> {
-    list.iter().find(|(k, _)| *k == w).map(|(_, v)| *v)
+use crate::knowledge::lookup;
+
+/// The base pack's words.
+fn v() -> &'static crate::knowledge::Vocab {
+    &crate::knowledge::base().vocab
 }
 
 /// The text of a name, cleaned: Latin letters, lower case, "&" as "and",
@@ -148,7 +156,7 @@ pub fn read(raw: &str) -> Name {
     while i < tokens.len() {
         if i + 2 < tokens.len() && tokens[i].len() == 1 && tokens[i + 1].len() == 1 && tokens[i + 2].len() == 1 {
             let three = format!("{}{}{}", tokens[i], tokens[i + 1], tokens[i + 2]);
-            if lookup(LEGAL, &three).is_some() {
+            if lookup(&v().legal, &three).is_some() {
                 joined_tokens.push(three);
                 i += 3;
                 continue;
@@ -156,7 +164,7 @@ pub fn read(raw: &str) -> Name {
         }
         if i + 1 < tokens.len() && tokens[i].len() == 1 && tokens[i + 1].len() == 1 {
             let two = format!("{}{}", tokens[i], tokens[i + 1]);
-            if lookup(LEGAL, &two).is_some() && i > 0 {
+            if lookup(&v().legal, &two).is_some() && i > 0 {
                 joined_tokens.push(two);
                 i += 2;
                 continue;
@@ -171,7 +179,7 @@ pub fn read(raw: &str) -> Name {
                 j += 1;
             }
             // Not the letters of a legal form at the end ("... S A").
-            if !(j == tokens.len() && lookup(LEGAL, &run[run.len().saturating_sub(2)..]).is_some() && i > 0) || run.len() > 3 {
+            if !(j == tokens.len() && lookup(&v().legal, &run[run.len().saturating_sub(2)..]).is_some() && i > 0) || run.len() > 3 {
                 joined_tokens.push(run);
                 i = j;
                 continue;
@@ -182,9 +190,9 @@ pub fn read(raw: &str) -> Name {
     }
     // What follows the last legal form is a vendor's tag when every token
     // there is one ("INC DE", "CORP CL A"): it is dropped.
-    let last_legal = joined_tokens.iter().enumerate().skip(1).rfind(|(_, t)| lookup(LEGAL, t).is_some()).map(|(k, _)| k);
+    let last_legal = joined_tokens.iter().enumerate().skip(1).rfind(|(_, t)| lookup(&v().legal, t).is_some()).map(|(k, _)| k);
     if let Some(k) = last_legal {
-        if k + 1 < joined_tokens.len() && joined_tokens[k + 1..].iter().all(|t| TAGS.contains(&t.as_str()) || t.len() == 1) {
+        if k + 1 < joined_tokens.len() && joined_tokens[k + 1..].iter().all(|t| v().tags.contains(&t.as_str()) || t.len() == 1) {
             let tail: Vec<String> = joined_tokens[k + 1..].iter().filter(|t| *t == "new" || *t == "old").cloned().collect();
             joined_tokens.truncate(k + 1);
             joined_tokens.extend(tail);
@@ -193,12 +201,12 @@ pub fn read(raw: &str) -> Name {
     let n = joined_tokens.len();
     for (i, t) in joined_tokens.iter().enumerate() {
         let t = t.as_str();
-        if NOISE.contains(&t) {
+        if v().noise.contains(&t) {
             continue;
         }
         // A legal form is never the first word: "Co-Op Bank" keeps its "co".
         if i > 0 {
-            if let Some(f) = lookup(LEGAL, t) {
+            if let Some(f) = lookup(&v().legal, t) {
                 // "Company" in the middle of a name ("The Gap Company Stores")
                 // still reads as a legal form; the last one wins.
                 legal = Some(f);
@@ -208,7 +216,7 @@ pub fn read(raw: &str) -> Name {
         // A descriptor is never the only word, and never the first of several
         // unless it is a place ("American" stays a word; "USA Truck" keeps "usa").
         if i > 0 || n == 1 {
-            if let Some(d) = lookup(DESCRIPTORS, t) {
+            if let Some(d) = lookup(&v().descriptors, t) {
                 if i > 0 {
                     descriptors.push(d);
                     initials.push(d.chars().next().unwrap_or(' '));
@@ -216,13 +224,13 @@ pub fn read(raw: &str) -> Name {
                 }
             }
         }
-        let w = lookup(ABBREVIATIONS, t).unwrap_or(t);
+        let w = lookup(&v().abbreviations, t).unwrap_or(t);
         initials.push(w.chars().next().unwrap_or(' '));
         words.push(w.to_string());
     }
     // A name that was all legal form and descriptors keeps them as words.
     if words.is_empty() {
-        words = joined_tokens.iter().filter(|t| !NOISE.contains(&t.as_str())).cloned().collect();
+        words = joined_tokens.iter().filter(|t| !v().noise.contains(&t.as_str())).cloned().collect();
         descriptors.clear();
         legal = None;
     }
@@ -340,6 +348,16 @@ pub fn stem(w: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_base_pack_holds_the_lists_it_replaced() {
+        let v = v();
+        assert_eq!(v.legal, OLD_LEGAL.to_vec());
+        assert_eq!(v.descriptors, OLD_DESCRIPTORS.to_vec());
+        assert_eq!(v.abbreviations, OLD_ABBREVIATIONS.to_vec());
+        assert_eq!(v.tags, OLD_TAGS.to_vec());
+        assert_eq!(v.noise, OLD_NOISE.to_vec());
+    }
+
     use super::*;
 
     #[test]

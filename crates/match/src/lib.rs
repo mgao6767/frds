@@ -11,6 +11,7 @@
 pub mod auto;
 pub mod fields;
 pub mod helpers;
+pub mod knowledge;
 pub mod model;
 pub mod name;
 pub mod words;
@@ -286,9 +287,6 @@ const NAME_LEVELS: &[&str] = &[
     "not alike",
 ];
 
-/// How the name's levels fall among true links, as measured on firms linked
-/// across two sources: the starting shape for EM.
-const NAME_PRIOR: [f64; 8] = [0.62, 0.05, 0.05, 0.09, 0.08, 0.01, 0.06, 0.04];
 
 fn name_level(s: f64, acronym: bool, exact_shared: bool) -> u8 {
     if s >= 1.0 {
@@ -528,7 +526,9 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
     let labelled: Vec<Vec<Option<u8>>> = scored.iter().filter(|v| ident_k.iter().any(|&k| v[k] == Some(0))).cloned().collect();
     fixed[0] = model::counted(&labelled, 0, sizes[0], 50);
     let mut prior: Vec<Option<(Vec<f64>, f64)>> = vec![None; sizes.len()];
-    prior[0] = Some((NAME_PRIOR.to_vec(), a.names.len() as f64));
+    // How the name's levels fall among true links, as measured on firms
+    // linked across two sources: the starting shape for EM.
+    prior[0] = Some((knowledge::base().shapes.name.clone(), a.names.len() as f64));
     let fit = model::fit(&scored, &chance, &sizes, &fixed, &prior, a.names.len() as f64 * b.names.len() as f64, &[(0, vec![0, 1, 2, 3, 4, 5])]);
     let mut comparisons: Vec<Comparison> = labels
         .into_iter()

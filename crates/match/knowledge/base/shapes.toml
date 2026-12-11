@@ -1,0 +1,8 @@
+# How comparisons' levels fall among true links, as starting shapes for EM.
+
+[name]
+source = "measured on firms linked across two sources"
+since = "0.1.0"
+# Levels: the same, the same but shared, nearly, much alike, alike,
+# initials, somewhat, not alike.
+mean = [0.62, 0.05, 0.05, 0.09, 0.08, 0.01, 0.06, 0.04]

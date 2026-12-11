@@ -1,0 +1,176 @@
+//! What Match knows before it sees a task: how firms' names are written,
+//! places as codes, and the shape of name agreement among true links.
+//!
+//! Knowledge is data, kept in packs (see
+//! `docs/superpowers/specs/2026-12-11-match-knowledge-design.md`). The base
+//! pack ships inside the engine and is read once.
+
+use serde::Deserialize;
+use std::sync::OnceLock;
+
+/// Ordered pairs (a word, what it stands for): the first entry for a word wins.
+pub type Pairs = Vec<(&'static str, &'static str)>;
+
+/// The words of names and places.
+#[derive(Debug)]
+pub struct Vocab {
+    /// Legal forms, each with its family.
+    pub legal: Pairs,
+    /// Descriptors and places in names, each with its canonical form.
+    pub descriptors: Pairs,
+    /// Abbreviations, each with the word spelled out.
+    pub abbreviations: Pairs,
+    /// A vendor's tags after the legal form: no part of the name.
+    pub tags: Vec<&'static str>,
+    /// Words that say nothing about which firm it is.
+    pub noise: Vec<&'static str>,
+    /// Place names, each with its code.
+    pub places: Pairs,
+}
+
+/// Starting shapes for EM: how a comparison's levels fall among true links.
+#[derive(Debug)]
+pub struct Shapes {
+    /// The name's levels.
+    pub name: Vec<f64>,
+}
+
+/// A pack, read.
+#[derive(Debug)]
+pub struct Knowledge {
+    pub id: String,
+    pub version: String,
+    pub vocab: Vocab,
+    pub shapes: Shapes,
+}
+
+/// The first entry for `w` in an ordered list of pairs.
+pub fn lookup(list: &[(&'static str, &'static str)], w: &str) -> Option<&'static str> {
+    list.iter().find(|(k, _)| *k == w).map(|(_, v)| *v)
+}
+
+/// The base pack, read once.
+pub fn base() -> &'static Knowledge {
+    static BASE: OnceLock<Knowledge> = OnceLock::new();
+    BASE.get_or_init(|| read_base().unwrap_or_else(|e| panic!("the base pack does not read: {e}")))
+}
+
+#[derive(Deserialize)]
+#[allow(dead_code)]
+struct Manifest {
+    id: String,
+    version: String,
+    schema: u32,
+    licence: String,
+    description: String,
+    files: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[allow(dead_code)]
+struct PairClass {
+    source: String,
+    since: String,
+    entries: Vec<(String, String)>,
+}
+
+#[derive(Deserialize)]
+#[allow(dead_code)]
+struct WordClass {
+    source: String,
+    since: String,
+    entries: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct LexiconFile {
+    legal: PairClass,
+    descriptors: PairClass,
+    abbreviations: PairClass,
+    tags: WordClass,
+    noise: WordClass,
+}
+
+#[derive(Deserialize)]
+struct PlacesFile {
+    places: PairClass,
+}
+
+#[derive(Deserialize)]
+#[allow(dead_code)]
+struct Shape {
+    source: String,
+    since: String,
+    mean: Vec<f64>,
+}
+
+#[derive(Deserialize)]
+struct ShapesFile {
+    name: Shape,
+}
+
+/// The schema this engine reads.
+const SCHEMA: u32 = 1;
+
+fn leak(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
+}
+
+fn pairs(c: PairClass) -> Pairs {
+    c.entries.into_iter().map(|(a, b)| (leak(a), leak(b))).collect()
+}
+
+fn words(c: WordClass) -> Vec<&'static str> {
+    c.entries.into_iter().map(leak).collect()
+}
+
+fn read_base() -> Result<Knowledge, String> {
+    let parse = |what: &str, text: &str| -> Result<toml::Table, String> { text.parse::<toml::Table>().map_err(|e| format!("{what}: {e}")) };
+    let manifest: Manifest = parse("manifest.toml", include_str!("../../knowledge/base/manifest.toml"))?.try_into().map_err(|e| format!("manifest.toml: {e}"))?;
+    if manifest.schema != SCHEMA {
+        return Err(format!("schema {} where this engine reads {SCHEMA}", manifest.schema));
+    }
+    let lexicon: LexiconFile = parse("lexicon.toml", include_str!("../../knowledge/base/lexicon.toml"))?.try_into().map_err(|e| format!("lexicon.toml: {e}"))?;
+    let places: PlacesFile = parse("places.toml", include_str!("../../knowledge/base/places.toml"))?.try_into().map_err(|e| format!("places.toml: {e}"))?;
+    let shapes: ShapesFile = parse("shapes.toml", include_str!("../../knowledge/base/shapes.toml"))?.try_into().map_err(|e| format!("shapes.toml: {e}"))?;
+    Ok(Knowledge {
+        id: manifest.id,
+        version: manifest.version,
+        vocab: Vocab {
+            legal: pairs(lexicon.legal),
+            descriptors: pairs(lexicon.descriptors),
+            abbreviations: pairs(lexicon.abbreviations),
+            tags: words(lexicon.tags),
+            noise: words(lexicon.noise),
+            places: pairs(places.places),
+        },
+        shapes: Shapes { name: shapes.name.mean },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn the_base_pack_reads_and_no_word_repeats_within_a_list() {
+        let k = base();
+        assert_eq!(k.id, "base");
+        let v = &k.vocab;
+        for (what, list) in [("legal", &v.legal), ("descriptors", &v.descriptors), ("abbreviations", &v.abbreviations), ("places", &v.places)] {
+            let mut seen = HashSet::new();
+            for (w, _) in list.iter() {
+                assert!(seen.insert(*w), "{what}: {w} twice");
+            }
+        }
+        for (what, list) in [("tags", &v.tags), ("noise", &v.noise)] {
+            let mut seen = HashSet::new();
+            for w in list.iter() {
+                assert!(seen.insert(*w), "{what}: {w} twice");
+            }
+        }
+        assert_eq!(k.shapes.name.len(), 8);
+        assert!((k.shapes.name.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+    }
+}
