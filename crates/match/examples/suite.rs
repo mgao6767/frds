@@ -1,6 +1,7 @@
 //! Runs the bench suite and, given a saved run, says whether anything fell.
 //!
 //! cargo run --release --example suite -- [--save NAME] [--against NAME] [--only a,b]
+//!     [--rounds R --ask K]   (a user who knows the truth answers K doubtful links a round)
 //!
 //! Tasks are listed in `bench/suite.toml` (public) and, if present, in
 //! `$MATCH_BENCH_DIR/suite.local.toml` (tasks on data that cannot be shared).
@@ -165,7 +166,10 @@ fn pairs(links: &[Link], t: &HashMap<usize, HashSet<usize>>) -> Score {
     Score { n, main: best, ap: at_half, f1: at_half, ..Default::default() }
 }
 
-fn run(root: &Path, task: &Task) -> Score {
+/// Runs a task; with `rounds`, a user who knows the truth then answers the
+/// `ask` links most in doubt each round, and the task runs again. One score
+/// per round, the first before any answer.
+fn run(root: &Path, task: &Task, rounds: usize, ask: usize) -> Vec<Score> {
     let dir = root.join(&task.dir);
     let t0 = Instant::now();
     let (mut a, mut b) = (read(&dir.join("a.csv")), read(&dir.join("b.csv")));
@@ -188,11 +192,25 @@ fn run(root: &Path, task: &Task) -> Score {
     }
     let mut recipe: Recipe = task.recipe.as_deref().map(|r| serde_json::from_str(r).expect("the task's recipe reads")).unwrap_or_default();
     recipe.trusted.extend(trusted);
-    let (out, _, _, _) = auto(&a, &b, &helpers, &recipe).unwrap_or_else(|e| panic!("{}: {e}", task.name));
     let t = truth(&dir.join("truth.csv"));
-    let mut s = if task.metric == "pairs" { pairs(&out.links, &t) } else { rank(&out.links, &t) };
-    s.seconds = t0.elapsed().as_secs_f64();
-    s
+    let mut out = Vec::new();
+    for round in 0..=rounds {
+        let t1 = Instant::now();
+        let (o, _, _, _) = auto(&a, &b, &helpers, &recipe).unwrap_or_else(|e| panic!("{}: {e}", task.name));
+        let mut s = if task.metric == "pairs" { pairs(&o.links, &t) } else { rank(&o.links, &t) };
+        s.seconds = if round == 0 { t0.elapsed() } else { t1.elapsed() }.as_secs_f64();
+        out.push(s);
+        if round < rounds {
+            for (x, y) in frds_match::feedback::doubtful(&o.links, &recipe.confirmed, &recipe.rejected, ask) {
+                if t.get(&x).is_some_and(|v| v.contains(&y)) {
+                    recipe.confirmed.push((x, y));
+                } else {
+                    recipe.rejected.push((x, y));
+                }
+            }
+        }
+    }
+    out
 }
 
 fn main() {
@@ -219,6 +237,8 @@ fn main() {
         tasks.retain(|t| keep.contains(t.name.as_str()));
     }
     let against: Option<BTreeMap<String, Score>> = flag("--against").map(|n| serde_json::from_str(&std::fs::read_to_string(root.join("results").join(format!("{n}.json"))).expect("the saved run reads")).unwrap());
+    let rounds: usize = flag("--rounds").map_or(0, |v| v.parse().expect("--rounds N"));
+    let ask: usize = flag("--ask").map_or(20, |v| v.parse().expect("--ask K"));
     let mut now: BTreeMap<String, Score> = BTreeMap::new();
     let mut fell = Vec::new();
     // main: share right (rank) or best F1 (pairs); AP/F1: average precision
@@ -229,7 +249,13 @@ fn main() {
             println!("{:<16} (not on this machine)", task.name);
             continue;
         }
-        let s = run(&root, task);
+        let all = run(&root, task, rounds, ask);
+        if rounds > 0 {
+            let r: Vec<String> = all.iter().map(|s| format!("{:.3}/{:.3}/{:.3}", s.main, s.ap, s.r90)).collect();
+            println!("{:<16} {:>7}   rounds of {ask} answers, main/AP/R@90: {}", task.name, all[0].n, r.join("  "));
+            continue;
+        }
+        let s = all.into_iter().next().unwrap();
         let mut change = String::new();
         if let Some(old) = against.as_ref().and_then(|m| m.get(&task.name)) {
             // A fall counts when it is beyond two standard errors of the

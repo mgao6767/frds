@@ -10,6 +10,7 @@
 
 pub mod auto;
 pub mod fields;
+pub mod feedback;
 pub mod helpers;
 pub mod knowledge;
 pub mod model;
@@ -160,6 +161,12 @@ pub struct Recipe {
     /// resemble the names they join (a few hard cases never would).
     #[serde(default)]
     pub trusted: Vec<String>,
+    /// Pairs (record of A, record of B) the user said are the same.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub confirmed: Vec<(usize, usize)>,
+    /// Pairs the user said are not.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rejected: Vec<(usize, usize)>,
 }
 
 /// The engine's rules, each of which can be turned off. All are on unless
@@ -206,7 +213,7 @@ fn default_per() -> usize {
 
 impl Default for Recipe {
     fn default() -> Self {
-        Recipe { fields: Vec::new(), cardinality: Cardinality::default(), per_record: default_per(), rules: Rules::default(), trusted: Vec::new() }
+        Recipe { fields: Vec::new(), cardinality: Cardinality::default(), per_record: default_per(), rules: Rules::default(), trusted: Vec::new(), confirmed: Vec::new(), rejected: Vec::new() }
     }
 }
 
@@ -515,6 +522,30 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
             *e = (s, i, j);
         }
     }
+    // Pairs the user confirmed are scored, candidates or not.
+    if !recipe.confirmed.is_empty() {
+        let mut rows_of_a: Vec<Vec<usize>> = vec![Vec::new(); a.names.len()];
+        for (i, &o) in oa.iter().enumerate() {
+            rows_of_a[o].push(i);
+        }
+        for &(x, y) in &recipe.confirmed {
+            if best.contains_key(&(x, y)) || x >= rows_of_a.len() || y >= rows_of_b.len() {
+                continue;
+            }
+            let mut top: Option<(f64, usize, usize)> = None;
+            for &i in &rows_of_a[x] {
+                for &j in &rows_of_b[y] {
+                    let s = words::similarity(&lex, &ra[i], &rb[j as usize]);
+                    if top.is_none_or(|t| s > t.0) {
+                        top = Some((s, i, j as usize));
+                    }
+                }
+            }
+            if let Some(t) = top {
+                best.insert((x, y), t);
+            }
+        }
+    }
     let mut pairs: Vec<(usize, usize)> = best.into_values().map(|(_, i, j)| (i, j)).collect();
     pairs.sort_unstable();
     let scored: Vec<Vec<Option<u8>>> = pairs.par_iter().map(|&(i, j)| levels_of(i, j)).collect();
@@ -607,6 +638,7 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
             Link { a: oa[a], b: ob[b], bits, probability: 1.0 / (1.0 + (-bits).exp2()), margin: None, similarity, levels }
         })
         .collect();
+    feedback::apply(&mut all, &recipe.confirmed, &recipe.rejected);
     let candidates = all.len();
     let links = choose(&mut all, recipe.cardinality);
     Ok(Outcome { links, comparisons, prior_bits: fit.prior_bits, candidates, offsets: offsets_found })

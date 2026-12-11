@@ -218,3 +218,24 @@ tool refuses to package a per-firm entry whose source is licensed.
   pack tool, not by habit.
 - Results that change without a reason the user can see: the recipe pins
   pack hashes and the report names what fired.
+
+## Review loop (built)
+
+`feedback::doubtful` picks the links most in doubt (a probability near even,
+or a runner-up close behind); the user's answers go in the recipe
+(`confirmed`, `rejected`): a pair confirmed is a link, a pair rejected is
+none and the record's next candidate comes up. `examples/review.rs` runs one
+round; the suite's `--rounds R --ask K` plays a user who knows the truth.
+
+Measured with 3 rounds of 20 answers: every bench gains a little and none
+falls (Abt-Buy best F1 0.770 -> 0.783, lender_fed 0.558 -> 0.561, small
+IBES samples up to +8 points); each answer settles about one record. Fable
+as the judge, on public tasks only (licensed values are not sent): it
+agreed with the truth on 53 of 60 Abt-Buy answers and 54 of 60 German
+renames; Abt-Buy rose to 0.777, the renames stayed level, as its wrong
+"no"s removed true links. Answers that reweighed the comparisons (a
+logistic fit held near EM's weights) were tried and dropped: the doubtful
+pairs are names alike that are not the same firm, so the fit learned to
+trust names less and the probabilities lost their meaning. What carries
+answers beyond the records answered is memory: confirmed pairs saved as a
+memory pack serve the next task like it.
