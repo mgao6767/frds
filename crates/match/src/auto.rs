@@ -763,6 +763,37 @@ pub fn auto(a: &Table, b: &Table, helpers: &[Table], recipe: &Recipe) -> Result<
     for t in [0, 1].into_iter().chain(route_tables.iter().copied()) {
         sides.insert(t, side_of(t));
     }
+    // A vendor's abbreviations in alias mode: the spelled-out name is another
+    // name, the record's own is kept.
+    let alias = &crate::knowledge::get().vocab.alias_abbreviations;
+    if !alias.is_empty() {
+        let mut added = 0;
+        for t in [0usize, 1] {
+            let side = sides.get_mut(&t).unwrap();
+            for i in 0..side.names.len() {
+                let mut changed = false;
+                let spelled: Vec<String> = side.names[i]
+                    .split_whitespace()
+                    .map(|w| {
+                        let k: String = w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+                        match crate::knowledge::lookup(alias, &k) {
+                            Some(l) => {
+                                changed = true;
+                                l.to_string()
+                            }
+                            None => w.to_string(),
+                        }
+                    })
+                    .collect();
+                let v = spelled.join(" ");
+                if changed && !side.aliases[i].iter().any(|x| x.name == v) {
+                    side.aliases[i].push(Alias { name: v, period: None, group: false });
+                    added += 1;
+                }
+            }
+        }
+        report.push(format!("names spelled out by the vendors' abbreviations: {added}"));
+    }
 
     // Tables of names give other names to the one table they join best.
     if rules.helper_names {

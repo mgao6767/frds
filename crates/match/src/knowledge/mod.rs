@@ -25,6 +25,9 @@ pub struct Vocab {
     pub descriptors: Pairs,
     /// Abbreviations, each with the word spelled out.
     pub abbreviations: Pairs,
+    /// Abbreviations in alias mode (a vendor's): a name with one gets the
+    /// spelled-out name as another name, and keeps its own.
+    pub alias_abbreviations: Pairs,
     /// A vendor's tags after the legal form: no part of the name.
     pub tags: Vec<&'static str>,
     /// Words that say nothing about which firm it is.
@@ -152,7 +155,7 @@ fn append(list: &mut Vec<&'static str>, c: Option<WordClass>) -> usize {
 impl Knowledge {
     fn add_lexicon(&mut self, l: LexiconLayer) -> Result<usize, String> {
         let v = &mut self.vocab;
-        let mut n = prepend(&mut v.legal, l.legal) + prepend(&mut v.descriptors, l.descriptors) + prepend(&mut v.abbreviations, l.abbreviations);
+        let mut n = prepend(&mut v.legal, l.legal) + prepend(&mut v.descriptors, l.descriptors) + prepend(&mut v.abbreviations, l.abbreviations) + prepend(&mut v.alias_abbreviations, l.alias_abbreviations);
         n += append(&mut v.tags, l.tags) + append(&mut v.noise, l.noise);
         for d in l.domain {
             match self.domains.iter_mut().find(|x| x.id == d.id) {
@@ -230,6 +233,7 @@ struct LexiconLayer {
     legal: Option<PairClass>,
     descriptors: Option<PairClass>,
     abbreviations: Option<PairClass>,
+    alias_abbreviations: Option<PairClass>,
     tags: Option<WordClass>,
     noise: Option<WordClass>,
     #[serde(default)]
@@ -396,6 +400,7 @@ fn read_base() -> Result<Knowledge, String> {
                 }
                 v
             },
+            alias_abbreviations: Vec::new(),
             tags: words(lexicon.tags),
             noise: words(lexicon.noise),
             places: pairs(places.places),
