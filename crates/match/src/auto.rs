@@ -27,6 +27,7 @@
 
 use crate::helpers::{each_year, held, pairs_of, Span};
 use crate::{fields, name, route, run_with, Alias, Compare, Field, Links, Outcome, Recipe, Route, Side, Values};
+use crate::knowledge::tuning::TUNING as T;
 use std::collections::{HashMap, HashSet};
 
 /// A table as given: columns of values, nothing said about them.
@@ -433,7 +434,7 @@ fn find_fields(a: &Read, b: &Read, report: &mut Vec<String>, label: &str) -> Vec
     };
     let (ca, cb) = (count(&ja), count(&jb));
     let anchors: Vec<(usize, usize)> = ca.iter().filter(|(_, v)| v.0 == 1).filter_map(|(k, v)| cb.get(k).filter(|w| w.0 == 1).map(|w| (v.1, w.1))).collect();
-    if anchors.len() < 30 {
+    if anchors.len() < T.min_anchors {
         report.push(format!("{label}: {} names the same on both sides, too few to find which columns correspond", anchors.len()));
         return Vec::new();
     }
@@ -488,7 +489,7 @@ fn find_fields(a: &Read, b: &Read, report: &mut Vec<String>, label: &str) -> Vec
             // Kept when agreement is likelier among anchors (odds twice those
             // among random pairs): the model then learns what it is worth.
             let odds = |p: f64| p.clamp(0.001, 0.999) / (1.0 - p.clamp(0.001, 0.999));
-            if n1 >= 10.max(anchors.len() / 20) && p1 >= 0.25 && odds(p1) >= 2.0 * odds(p0) {
+            if n1 >= 10.max(anchors.len() / 20) && p1 >= T.field_min_agree && odds(p1) >= T.field_odds * odds(p0) {
                 found.push((p1 - p0, x, y, compare, p1, p0));
             } else if n1 >= 10 && matches!(compare, Compare::Period { .. } | Compare::Ratio { .. }) {
                 report.push(format!("{label}: {} ~ {} as {:?} not used: agree on {:.0}% of {n1} anchors with both, {:.0}% of random pairs", a.cols[x].name, b.cols[y].name, compare, p1 * 100.0, p0 * 100.0));
@@ -728,7 +729,7 @@ pub fn auto(a: &Table, b: &Table, helpers: &[Table], recipe: &Recipe) -> Result<
                         continue;
                     }
                     let (p, q) = (yes as f64 / n as f64, chance as f64 / n as f64);
-                    if p >= 0.2 && p >= 3.0 * q + 0.02 && best.as_ref().is_none_or(|b| p > b.0) {
+                    if p >= T.names_min_agree && p >= T.names_over_chance * q + 0.02 && best.as_ref().is_none_or(|b| p > b.0) {
                         best = Some((p, target, c, chain, end));
                     }
                 }
@@ -744,7 +745,7 @@ pub fn auto(a: &Table, b: &Table, helpers: &[Table], recipe: &Recipe) -> Result<
                 let own = g.tables[t].span[r];
                 for (j, s) in g.follow(v, &chain, (target, end)) {
                     let al = &mut side.aliases[j];
-                    if al.len() < 100 && side.names[j] != hn && !al.iter().any(|x| x.name == hn) {
+                    if al.len() < T.max_aliases && side.names[j] != hn && !al.iter().any(|x| x.name == hn) {
                         al.push(Alias { name: hn.clone(), period: period_text(meet(own, s).map(|x| (x.0, x.1))), group: false });
                         added += 1;
                     }
@@ -807,7 +808,7 @@ pub fn auto(a: &Table, b: &Table, helpers: &[Table], recipe: &Recipe) -> Result<
                     let mut stack = vec![k];
                     while let Some(x) = stack.pop() {
                         for &c in down.get(x).into_iter().flatten() {
-                            if c != k && !group.contains(&c) && group.len() < 200 {
+                            if c != k && !group.contains(&c) && group.len() < T.max_group {
                                 group.push(c);
                                 stack.push(c);
                             }
@@ -882,7 +883,7 @@ pub fn auto(a: &Table, b: &Table, helpers: &[Table], recipe: &Recipe) -> Result<
                 .filter_map(|f| Some((fields::prepare(&f.compare, &sa.columns.iter().find(|x| x.0 == f.a)?.1), fields::prepare(&f.compare, &sb.columns.iter().find(|x| x.0 == f.b)?.1), &f.compare)))
                 .collect();
             let echo = pairs.iter().filter(|p| same.iter().any(|(x, y, c)| fields::level(c, x, p.a, y, p.b, 0.0) == Some(0))).count();
-            if echo as f64 >= 0.9 * pairs.len() as f64 {
+            if echo as f64 >= T.chain_echo * pairs.len() as f64 {
                 report.push(format!("link: {name}: {covered} records of A reach B, but {:.0}% of its pairs only repeat a compared column; left out", echo as f64 / pairs.len() as f64 * 100.0));
                 continue;
             }
@@ -890,7 +891,7 @@ pub fn auto(a: &Table, b: &Table, helpers: &[Table], recipe: &Recipe) -> Result<
             // fewer records of B for each record of A is kept.
             let set: HashSet<(usize, usize)> = pairs.iter().map(|p| (p.a, p.b)).collect();
             let fan = set.len() as f64 / covered as f64;
-            if let Some(k) = found.iter().position(|(_, l, other)| l.label == name || set.intersection(other).count() as f64 >= 0.8 * set.len().max(other.len()) as f64) {
+            if let Some(k) = found.iter().position(|(_, l, other)| l.label == name || set.intersection(other).count() as f64 >= T.chain_same * set.len().max(other.len()) as f64) {
                 if fan < found[k].2.len() as f64 / found[k].0 as f64 {
                     found[k] = (covered, Links { label: name, pairs }, set);
                 }

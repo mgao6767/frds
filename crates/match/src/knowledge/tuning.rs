@@ -1,0 +1,49 @@
+//! The engine's thresholds, in one place. They are set by the engine's
+//! authors against the bench suite; they are not knowledge about firms, and
+//! users do not learn them.
+
+/// Thresholds the self-configuration and helpers use.
+#[derive(Debug, Clone, Copy)]
+pub struct Tuning {
+    /// Anchors (exact names unique on both sides) needed to judge which
+    /// columns correspond.
+    pub min_anchors: usize,
+    /// A column pair is kept when it agrees on at least this share of anchors...
+    pub field_min_agree: f64,
+    /// ...and the odds of agreeing among anchors are this many times the odds
+    /// among random pairs.
+    pub field_odds: f64,
+    /// A helper's names flow to a table when they resemble its names this
+    /// often...
+    pub names_min_agree: f64,
+    /// ...and this many times as often as by chance.
+    pub names_over_chance: f64,
+    /// Other names kept for one record, at most.
+    pub max_aliases: usize,
+    /// Group names (parents and subsidiaries) kept for one record, at most.
+    pub max_group: usize,
+    /// A chain of links is left out when this share of its pairs only repeat
+    /// a compared column.
+    pub chain_echo: f64,
+    /// Two chains are one when their pairs overlap this much.
+    pub chain_same: f64,
+    /// A route's first step is sure from this probability.
+    pub route_sure: f64,
+    /// A route tries every entity within this many bits of the best.
+    pub route_near_bits: f64,
+}
+
+/// The engine's thresholds.
+pub const TUNING: Tuning = Tuning {
+    min_anchors: 30,
+    field_min_agree: 0.25,
+    field_odds: 2.0,
+    names_min_agree: 0.2,
+    names_over_chance: 3.0,
+    max_aliases: 100,
+    max_group: 200,
+    chain_echo: 0.9,
+    chain_same: 0.8,
+    route_sure: 0.8,
+    route_near_bits: 2.0,
+};

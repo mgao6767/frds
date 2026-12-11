@@ -206,42 +206,7 @@ fn place(s: &str) -> String {
 }
 
 #[cfg(test)]
-const OLD_STATES: &[(&str, &str)] = &[
-        ("alabama", "al"), ("alaska", "ak"), ("arizona", "az"), ("arkansas", "ar"), ("california", "ca"), ("colorado", "co"),
-        ("connecticut", "ct"), ("delaware", "de"), ("district of columbia", "dc"), ("florida", "fl"), ("georgia", "ga"),
-        ("hawaii", "hi"), ("idaho", "id"), ("illinois", "il"), ("indiana", "in"), ("iowa", "ia"), ("kansas", "ks"),
-        ("kentucky", "ky"), ("louisiana", "la"), ("maine", "me"), ("maryland", "md"), ("massachusetts", "ma"),
-        ("michigan", "mi"), ("minnesota", "mn"), ("mississippi", "ms"), ("missouri", "mo"), ("montana", "mt"),
-        ("nebraska", "ne"), ("nevada", "nv"), ("new hampshire", "nh"), ("new jersey", "nj"), ("new mexico", "nm"),
-        ("new york", "ny"), ("north carolina", "nc"), ("north dakota", "nd"), ("ohio", "oh"), ("oklahoma", "ok"),
-        ("oregon", "or"), ("pennsylvania", "pa"), ("rhode island", "ri"), ("south carolina", "sc"), ("south dakota", "sd"),
-        ("tennessee", "tn"), ("texas", "tx"), ("utah", "ut"), ("vermont", "vt"), ("virginia", "va"), ("washington", "wa"),
-        ("west virginia", "wv"), ("wisconsin", "wi"), ("wyoming", "wy"), ("puerto rico", "pr"),
-        ("united states", "usa"), ("united states of america", "usa"), ("us", "usa"), ("united kingdom", "gbr"),
-        ("uk", "gbr"), ("great britain", "gbr"), ("canada", "can"), ("germany", "deu"), ("france", "fra"), ("japan", "jpn"),
-        ("china", "chn"), ("switzerland", "che"), ("netherlands", "nld"), ("the netherlands", "nld"), ("holland", "nld"),
-        ("australia", "aus"), ("usa", "usa"), ("england", "gbr"), ("scotland", "gbr"),
-        ("italy", "ita"), ("spain", "esp"), ("portugal", "prt"), ("ireland", "irl"), ("belgium", "bel"), ("luxembourg", "lux"),
-        ("austria", "aut"), ("sweden", "swe"), ("norway", "nor"), ("denmark", "dnk"), ("finland", "fin"), ("iceland", "isl"),
-        ("greece", "grc"), ("poland", "pol"), ("czech republic", "cze"), ("hungary", "hun"), ("russia", "rus"),
-        ("russian federation", "rus"), ("turkey", "tur"), ("israel", "isr"), ("south africa", "zaf"), ("egypt", "egy"),
-        ("india", "ind"), ("pakistan", "pak"), ("singapore", "sgp"), ("hong kong", "hkg"), ("taiwan", "twn"),
-        ("south korea", "kor"), ("korea", "kor"), ("korea (south)", "kor"), ("republic of korea", "kor"),
-        ("indonesia", "idn"), ("malaysia", "mys"), ("thailand", "tha"), ("philippines", "phl"), ("vietnam", "vnm"),
-        ("new zealand", "nzl"), ("mexico", "mex"), ("brazil", "bra"), ("argentina", "arg"), ("chile", "chl"),
-        ("colombia", "col"), ("peru", "per"), ("venezuela", "ven"), ("bermuda", "bmu"), ("cayman islands", "cym"),
-        ("bahamas", "bhs"), ("british virgin islands", "vgb"), ("panama", "pan"), ("united arab emirates", "are"),
-        ("saudi arabia", "sau"), ("qatar", "qat"), ("kuwait", "kwt"), ("bahrain", "bhr"), ("liberia", "lbr"),
-        ("marshall islands", "mhl"), ("jersey", "jey"), ("guernsey", "ggy"), ("isle of man", "imn"), ("monaco", "mco"),
-        ("cyprus", "cyp"), ("malta", "mlt"),
-    ];
-
-#[cfg(test)]
 mod tests {
-    #[test]
-    fn the_base_pack_holds_the_places_it_replaced() {
-        assert_eq!(crate::knowledge::base().vocab.places, OLD_STATES.to_vec());
-    }
 
     use super::*;
 

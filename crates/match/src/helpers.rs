@@ -7,6 +7,7 @@
 //! Its pairs are also candidates, so a firm whose names share no word is
 //! still found.
 
+use crate::knowledge::tuning::TUNING as T;
 use crate::{run, Recipe, Side};
 use std::collections::HashMap;
 
@@ -130,7 +131,7 @@ pub fn route(a: &Side, r: &Route) -> Result<(Links, Reached), String> {
         let e = best.entry(l.a).or_insert(f64::NEG_INFINITY);
         *e = e.max(l.bits);
     }
-    out.links.retain(|l| l.bits >= best[&l.a] - 2.0);
+    out.links.retain(|l| l.bits >= best[&l.a] - T.route_near_bits);
     let mut parents: HashMap<&str, Vec<(&str, f64, Span)>> = HashMap::new();
     for (c, p, q, s) in &r.parents {
         parents.entry(c.as_str()).or_default().push((p.as_str(), *q, *s));
@@ -173,7 +174,7 @@ pub fn route(a: &Side, r: &Route) -> Result<(Links, Reached), String> {
         reached.reached += reached_a.insert(l.a) as usize;
         // Sure: the first step is the best and likely right, and the record
         // of B held for at least half the years.
-        let got = pairs_of(l.a, count, years.len(), top && l.probability >= 0.8);
+        let got = pairs_of(l.a, count, years.len(), top && l.probability >= T.route_sure);
         if got.iter().any(|g| g.sure) {
             reached.sure += sure_a.insert(l.a) as usize;
         }

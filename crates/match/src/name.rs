@@ -20,21 +20,6 @@ pub struct Name {
     pub initials: String,
 }
 
-/// Legal forms, each with the family it belongs to. Forms in one family say
-/// the same thing; forms in different families of one group are compatible.
-#[cfg(test)]
-const OLD_LEGAL: &[(&str, &str)] = &[
-    ("inc", "inc"), ("incorporated", "inc"), ("corp", "inc"), ("corporation", "inc"),
-    ("co", "inc"), ("company", "inc"), ("cos", "inc"), ("companies", "inc"), ("cie", "inc"),
-    ("ltd", "ltd"), ("limited", "ltd"), ("plc", "ltd"), ("pty", "ltd"), ("pte", "ltd"),
-    ("llc", "llc"), ("lc", "llc"),
-    ("lp", "lp"), ("llp", "lp"), ("partnership", "lp"),
-    ("ag", "ag"), ("gmbh", "ag"), ("kg", "ag"), ("se", "ag"),
-    ("sa", "sa"), ("sarl", "sa"), ("sas", "sa"), ("spa", "sa"), ("srl", "sa"), ("nv", "sa"), ("bv", "sa"),
-    ("ab", "ab"), ("asa", "ab"), ("oyj", "ab"), ("oy", "ab"),
-    ("kk", "kk"),
-];
-
 /// Families that may describe the same firm written differently: a US company
 /// is "Inc", "Corp" or "Co" and sometimes "Ltd" abroad.
 fn compatible(a: &str, b: &str) -> bool {
@@ -46,62 +31,6 @@ fn compatible(a: &str, b: &str) -> bool {
     };
     group(a) == group(b)
 }
-
-/// Descriptors and places: words that say what kind of firm, or where, and
-/// which differ between two records of one firm more often than its name.
-#[cfg(test)]
-const OLD_DESCRIPTORS: &[(&str, &str)] = &[
-    ("holdings", "holdings"), ("holding", "holdings"), ("hldgs", "holdings"), ("hldg", "holdings"),
-    ("group", "group"), ("grp", "group"),
-    ("international", "international"), ("intl", "international"), ("internat", "international"),
-    ("industries", "industries"), ("inds", "industries"), ("industry", "industries"),
-    ("enterprises", "enterprises"), ("enterprise", "enterprises"), ("ent", "enterprises"),
-    ("worldwide", "worldwide"), ("global", "global"),
-    ("usa", "usa"), ("us", "usa"), ("america", "usa"), ("uk", "uk"), ("canada", "canada"),
-    ("new", "new"), ("old", "old"), ("del", "delaware"), ("delaware", "delaware"),
-];
-
-/// Abbreviations spelled out, so "Natl" meets "National".
-#[cfg(test)]
-const OLD_ABBREVIATIONS: &[(&str, &str)] = &[
-    ("mfg", "manufacturing"), ("manuf", "manufacturing"), ("natl", "national"), ("nat", "national"),
-    ("assn", "association"), ("assoc", "associates"), ("bk", "bank"), ("bancorporation", "bancorp"),
-    ("svcs", "services"), ("svc", "services"), ("serv", "services"), ("sys", "systems"),
-    ("tech", "technology"), ("techs", "technologies"), ("mgmt", "management"), ("mgt", "management"),
-    ("comm", "communications"), ("comms", "communications"), ("commun", "communications"),
-    ("ctr", "center"), ("centre", "center"), ("dev", "development"), ("elec", "electric"),
-    ("pharm", "pharmaceuticals"), ("pharma", "pharmaceuticals"), ("pharmaceutical", "pharmaceuticals"),
-    ("fin", "financial"), ("finl", "financial"), ("finance", "financial"), ("svgs", "savings"), ("sav", "savings"),
-    ("amer", "american"), ("bros", "brothers"), ("labs", "laboratories"), ("lab", "laboratories"),
-    ("prods", "products"), ("prod", "products"), ("chem", "chemical"), ("chems", "chemicals"),
-    ("eng", "engineering"), ("engr", "engineering"), ("equip", "equipment"), ("invt", "investment"),
-    ("invts", "investments"), ("inv", "investment"), ("res", "resources"), ("resrcs", "resources"),
-    ("tel", "telephone"), ("teleg", "telegraph"), ("trans", "transportation"), ("transn", "transportation"),
-    ("util", "utilities"), ("utils", "utilities"), ("ins", "insurance"), ("insur", "insurance"),
-    ("mtg", "mortgage"), ("pete", "petroleum"), ("petrol", "petroleum"), ("ry", "railway"), ("rr", "railroad"),
-    ("st", "saint"), ("ste", "saint"), ("mt", "mount"), ("ft", "fort"), ("no", "north"), ("so", "south"),
-    ("hosp", "hospital"), ("med", "medical"), ("electrs", "electronics"), ("electr", "electronics"),
-    ("entmt", "entertainment"), ("info", "information"), ("instr", "instruments"),
-    ("sci", "scientific"), ("ctl", "control"), ("dist", "distribution"),
-];
-
-/// What follows a legal form in a vendor's record and is no part of the
-/// name: the state a US firm is incorporated in ("E M C CORP MA", "RENT A
-/// CENTER INC DE"), a share class ("CL A"), and markers such as "REDH" or
-/// "ADR".
-#[cfg(test)]
-const OLD_TAGS: &[&str] = &[
-    "al", "ak", "az", "ar", "ca", "co", "ct", "de", "dc", "fl", "ga", "hi", "id", "il", "in", "ia", "ks", "ky", "la", "me", "md", "ma", "mi", "mn",
-    "ms", "mo", "mt", "ne", "nv", "nh", "nj", "nm", "ny", "nc", "nd", "oh", "ok", "or", "pa", "pr", "ri", "sc", "sd", "tn", "tx", "ut", "vt", "va",
-    "wa", "wv", "wi", "wy", "ala", "ariz", "ark", "calif", "cal", "colo", "conn", "del", "delaware", "fla", "ill", "ind", "kan", "kans", "mass",
-    "mich", "minn", "miss", "mont", "neb", "nebr", "nev", "okla", "ore", "oreg", "penn", "tenn", "tex", "wash", "wis", "wisc", "wyo", "ohio",
-    "iowa", "utah", "maine", "idaho", "cl", "class", "redh", "adr", "ads", "spon", "sponsored", "pre", "amend", "amended", "unit", "units",
-    "old", "new",
-];
-
-/// Words that say nothing about which firm it is.
-#[cfg(test)]
-const OLD_NOISE: &[&str] = &["the", "of", "and", "a", "an", "et", "und", "y", "formerly", "fka", "dba", "aka"];
 
 use crate::knowledge::lookup;
 
@@ -348,15 +277,6 @@ pub fn stem(w: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn the_base_pack_holds_the_lists_it_replaced() {
-        let v = v();
-        assert_eq!(v.legal, OLD_LEGAL.to_vec());
-        assert_eq!(v.descriptors, OLD_DESCRIPTORS.to_vec());
-        assert_eq!(v.abbreviations, OLD_ABBREVIATIONS.to_vec());
-        assert_eq!(v.tags, OLD_TAGS.to_vec());
-        assert_eq!(v.noise, OLD_NOISE.to_vec());
-    }
 
     use super::*;
 

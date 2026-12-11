@@ -1,0 +1,32 @@
+# The bench suite's public tasks. Folders are under $MATCH_BENCH_DIR.
+# Build them with:
+#   python bench/make_firms.py $MATCH_BENCH_DIR/syn10k
+#   python bench/er_make.py LEIPZIG_DIR $MATCH_BENCH_DIR/er
+# (LEIPZIG_DIR holds the unzipped DBLP-ACM, DBLP-Scholar, Abt-Buy and
+# Amazon-GoogleProducts sets from https://dbs.uni-leipzig.de/research/projects/benchmark-datasets-for-entity-resolution)
+# Tasks on data that cannot be shared go in $MATCH_BENCH_DIR/suite.local.toml.
+
+[[task]]
+name = "syn10k"
+dir = "syn10k"
+metric = "rank"
+
+[[task]]
+name = "dblp_acm"
+dir = "er/dblp_acm"
+metric = "pairs"
+
+[[task]]
+name = "dblp_scholar"
+dir = "er/dblp_scholar"
+metric = "pairs"
+
+[[task]]
+name = "abt_buy"
+dir = "er/abt_buy"
+metric = "pairs"
+
+[[task]]
+name = "amazon_google"
+dir = "er/amazon_google"
+metric = "pairs"

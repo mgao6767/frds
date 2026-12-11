@@ -5,6 +5,8 @@
 //! `docs/superpowers/specs/2026-12-11-match-knowledge-design.md`). The base
 //! pack ships inside the engine and is read once.
 
+pub mod tuning;
+
 use serde::Deserialize;
 use std::sync::OnceLock;
 
