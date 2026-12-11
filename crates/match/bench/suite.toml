@@ -84,6 +84,18 @@ name = "gleif_es_prev"
 dir = "gleif_es_prev"
 metric = "rank"
 
+# bench/wd_tasks.py: Wikidata's common names against GLEIF legal names
+# (by LEI) and EDGAR names (by CIK).
+[[task]]
+name = "wd_gleif"
+dir = "wd_gleif"
+metric = "rank"
+
+[[task]]
+name = "wd_sec"
+dir = "wd_sec"
+metric = "rank"
+
 [[task]]
 name = "dm_walmart_amazon"
 dir = "dm_walmart_amazon"

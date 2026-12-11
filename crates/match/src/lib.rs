@@ -632,7 +632,13 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
         .collect();
     // A name more alike never counts for less: EM on one comparison can bend
     // the order, so the name's levels are pooled where they would.
+    // A name the same as several firms' in B still beats one only nearly
+    // alike: the nearly alike is right only if every firm of that very name
+    // is wrong.
     monotone(&mut comparisons[0].levels, &[0, 2, 3, 4, 6, 7]);
+    if comparisons[0].levels[1].bits < comparisons[0].levels[2].bits {
+        comparisons[0].levels[1].bits = comparisons[0].levels[2].bits;
+    }
     if comparisons[0].levels[1].bits > comparisons[0].levels[0].bits {
         comparisons[0].levels[1].bits = comparisons[0].levels[0].bits;
     }
