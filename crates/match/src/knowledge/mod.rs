@@ -80,10 +80,133 @@ pub fn lookup(list: &[(&'static str, &'static str)], w: &str) -> Option<&'static
     list.iter().find(|(k, _)| *k == w).map(|(_, v)| *v)
 }
 
-/// The base pack, read once.
-pub fn base() -> &'static Knowledge {
-    static BASE: OnceLock<Knowledge> = OnceLock::new();
-    BASE.get_or_init(|| read_base().unwrap_or_else(|e| panic!("the base pack does not read: {e}")))
+static ACTIVE: OnceLock<Knowledge> = OnceLock::new();
+
+/// The knowledge in use: the base pack and any knowledge packs installed
+/// before the first match.
+pub fn get() -> &'static Knowledge {
+    ACTIVE.get_or_init(|| read_base().unwrap_or_else(|e| panic!("the base pack does not read: {e}")))
+}
+
+/// Installs the knowledge packs in `dir` (folders whose manifest says
+/// `kind = "knowledge"`) over the base pack. Must come before the first
+/// match; says what each pack added.
+pub fn install(dir: &std::path::Path) -> Result<Vec<String>, String> {
+    let (k, report) = layered(read_base()?, dir)?;
+    ACTIVE.set(k).map_err(|_| "knowledge is already in use: install packs before the first match".to_string())?;
+    Ok(report)
+}
+
+/// The base pack with the knowledge packs in `dir` over it.
+pub fn layered(mut k: Knowledge, dir: &std::path::Path) -> Result<(Knowledge, Vec<String>), String> {
+    let mut report = Vec::new();
+    let Ok(rd) = std::fs::read_dir(dir) else { return Ok((k, report)) };
+    let mut dirs: Vec<std::path::PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.join("manifest.toml").is_file()).collect();
+    dirs.sort();
+    for d in dirs {
+        let text = std::fs::read_to_string(d.join("manifest.toml")).map_err(|e| e.to_string())?;
+        let m: Manifest = toml::from_str(&text).map_err(|e| format!("{}: {e}", d.display()))?;
+        if m.kind.as_deref() != Some("knowledge") {
+            continue;
+        }
+        if m.schema != SCHEMA {
+            return Err(format!("pack {}: schema {} where this engine reads {SCHEMA}", m.id, m.schema));
+        }
+        let mut added = Vec::new();
+        for f in &m.files {
+            let text = std::fs::read_to_string(d.join(f)).map_err(|e| format!("pack {}: {f}: {e}", m.id))?;
+            let n = match f.as_str() {
+                "lexicon.toml" => k.add_lexicon(toml::from_str(&text).map_err(|e| format!("pack {}: {f}: {e}", m.id))?)?,
+                "columns.toml" => k.add_columns(toml::from_str(&text).map_err(|e| format!("pack {}: {f}: {e}", m.id))?)?,
+                _ => return Err(format!("pack {}: {f}: a knowledge pack holds lexicon.toml or columns.toml", m.id)),
+            };
+            added.push(format!("{n} from {f}"));
+        }
+        report.push(format!("knowledge pack {} {}: {}", m.id, m.version, added.join(", ")));
+    }
+    Ok((k, report))
+}
+
+/// A layer's ordered pairs go before the base's (the first entry for a word
+/// wins); returns how many were new.
+fn prepend(list: &mut Pairs, c: Option<PairClass>) -> usize {
+    let Some(c) = c else { return 0 };
+    let new: Pairs = pairs(c).into_iter().filter(|p| !list.contains(p)).collect();
+    let n = new.len();
+    list.splice(0..0, new);
+    n
+}
+
+fn append(list: &mut Vec<&'static str>, c: Option<WordClass>) -> usize {
+    let Some(c) = c else { return 0 };
+    let mut n = 0;
+    for w in words(c) {
+        if !list.contains(&w) {
+            list.push(w);
+            n += 1;
+        }
+    }
+    n
+}
+
+impl Knowledge {
+    fn add_lexicon(&mut self, l: LexiconLayer) -> Result<usize, String> {
+        let v = &mut self.vocab;
+        let mut n = prepend(&mut v.legal, l.legal) + prepend(&mut v.descriptors, l.descriptors) + prepend(&mut v.abbreviations, l.abbreviations);
+        n += append(&mut v.tags, l.tags) + append(&mut v.noise, l.noise);
+        for d in l.domain {
+            match self.domains.iter_mut().find(|x| x.id == d.id) {
+                Some(x) => {
+                    for w in d.words {
+                        if !x.words.contains(&w.as_str()) {
+                            x.words.push(leak(w));
+                            n += 1;
+                        }
+                    }
+                }
+                None => {
+                    let min_share = d.min_share.ok_or_else(|| format!("domain {}: a new domain needs min_share", d.id))?;
+                    n += d.words.len();
+                    self.domains.push(Domain { id: leak(d.id), words: d.words.into_iter().map(leak).collect(), min_share });
+                }
+            }
+        }
+        Ok(n)
+    }
+
+    fn add_columns(&mut self, c: ColumnsLayer) -> Result<usize, String> {
+        let mut n = append(&mut self.name_headers, c.name_headers);
+        for m in c.meaning {
+            match self.meanings.iter_mut().find(|x| x.id == m.id) {
+                Some(x) => {
+                    for h in m.headers {
+                        let h = h.to_lowercase();
+                        if !x.headers.contains(&h.as_str()) {
+                            x.headers.push(leak(h));
+                            n += 1;
+                        }
+                    }
+                }
+                None => {
+                    let (Some(check), Some(compare)) = (m.check, m.compare) else { return Err(format!("meaning {}: a new meaning needs check and compare", m.id)) };
+                    if !["exact", "identifier"].contains(&compare.as_str()) {
+                        return Err(format!("meaning {}: compare is exact or identifier", m.id));
+                    }
+                    n += 1;
+                    self.meanings.push(columns::Meaning {
+                        id: leak(m.id),
+                        headers: m.headers.into_iter().map(|h| leak(h.to_lowercase())).collect(),
+                        check: leak(check),
+                        compare: leak(compare),
+                        strict: m.strict.unwrap_or(false),
+                        changes_hands: m.changes_hands.unwrap_or(false),
+                        memory_rank: m.memory_rank,
+                    });
+                }
+            }
+        }
+        Ok(n)
+    }
 }
 
 #[derive(Deserialize)]
@@ -92,15 +215,62 @@ struct Manifest {
     id: String,
     version: String,
     schema: u32,
+    #[serde(default)]
+    kind: Option<String>,
     licence: String,
     description: String,
+    #[serde(default)]
     files: Vec<String>,
+}
+
+/// A knowledge pack's lexicon: any class, each with its source.
+#[derive(Deserialize)]
+struct LexiconLayer {
+    legal: Option<PairClass>,
+    descriptors: Option<PairClass>,
+    abbreviations: Option<PairClass>,
+    tags: Option<WordClass>,
+    noise: Option<WordClass>,
+    #[serde(default)]
+    domain: Vec<DomainLayer>,
+}
+
+#[derive(Deserialize)]
+#[allow(dead_code)]
+struct DomainLayer {
+    id: String,
+    source: String,
+    min_share: Option<f64>,
+    words: Vec<String>,
+}
+
+/// A knowledge pack's column meanings: headers for a known one, or a new one.
+#[derive(Deserialize)]
+struct ColumnsLayer {
+    name_headers: Option<WordClass>,
+    #[serde(default)]
+    meaning: Vec<MeaningLayer>,
+}
+
+#[derive(Deserialize)]
+#[allow(dead_code)]
+struct MeaningLayer {
+    id: String,
+    source: String,
+    #[serde(default)]
+    headers: Vec<String>,
+    check: Option<String>,
+    compare: Option<String>,
+    strict: Option<bool>,
+    changes_hands: Option<bool>,
+    memory_rank: Option<u32>,
 }
 
 #[derive(Deserialize)]
 #[allow(dead_code)]
 struct PairClass {
     source: String,
+    #[serde(default)]
     since: String,
     entries: Vec<(String, String)>,
 }
@@ -109,6 +279,7 @@ struct PairClass {
 #[allow(dead_code)]
 struct WordClass {
     source: String,
+    #[serde(default)]
     since: String,
     entries: Vec<String>,
 }
@@ -230,7 +401,7 @@ mod tests {
 
     #[test]
     fn the_base_pack_reads_and_no_word_repeats_within_a_list() {
-        let k = base();
+        let k = get();
         assert_eq!(k.id, "base");
         let v = &k.vocab;
         for (what, list) in [("legal", &v.legal), ("descriptors", &v.descriptors), ("abbreviations", &v.abbreviations), ("places", &v.places)] {
@@ -247,5 +418,27 @@ mod tests {
         }
         assert_eq!(k.shapes.name.len(), 8);
         assert!((k.shapes.name.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_users_knowledge_pack_adds_a_header_a_legal_form_and_a_domain() {
+        let dir = std::env::temp_dir().join(format!("frds_match_know_{}", std::process::id()));
+        let p = dir.join("mine");
+        std::fs::create_dir_all(&p).unwrap();
+        std::fs::write(p.join("manifest.toml"), "id = \"mine\"\nversion = \"1\"\nschema = 1\nkind = \"knowledge\"\nlicence = \"mine\"\ndescription = \"d\"\nfiles = [\"columns.toml\", \"lexicon.toml\"]\n").unwrap();
+        std::fs::write(p.join("columns.toml"), "[[meaning]]\nid = \"permno\"\nsource = \"our team's files\"\nheaders = [\"crsp_id\"]\n").unwrap();
+        std::fs::write(p.join("lexicon.toml"), "[legal]\nsource = \"Dutch registry\"\nentries = [[\"bv\", \"ltd\"]]\n\n[[domain]]\nid = \"insurers\"\nsource = \"us\"\nmin_share = 0.3\nwords = [\"insurance\", \"assurance\"]\n").unwrap();
+        let (k, report) = layered(read_base().unwrap(), &dir).unwrap();
+        assert_eq!(report.len(), 1, "{report:?}");
+        let permno = k.meanings.iter().find(|m| m.id == "permno").unwrap();
+        assert!(permno.headers.contains(&"crsp_id"));
+        // An unseen header now has its meaning.
+        assert_eq!(columns::meaning_in(&k, "CRSP_ID", &["10107", "14593"]).map(|m| m.id), Some("permno"));
+        assert_eq!(columns::meaning_in(&read_base().unwrap(), "CRSP_ID", &["10107", "14593"]).map(|m| m.id), None);
+        assert_eq!(lookup(&k.vocab.legal, "bv"), Some("ltd"));
+        assert!(k.domains.iter().any(|d| d.id == "insurers"));
+        // The base is untouched where the pack says nothing.
+        assert_eq!(k.vocab.noise, read_base().unwrap().vocab.noise);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

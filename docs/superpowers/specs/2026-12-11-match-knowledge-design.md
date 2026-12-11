@@ -147,7 +147,17 @@ tool refuses to package a per-firm entry whose source is licensed.
    `knowledge/memory.rs` and `examples/remember.rs`. A memory is keyed by
    B's identifier and attaches when A's headers are 80% the same; its names
    flow without the resemblance test. A borrower memory sank a lender task,
-   which linked at another level, hence the header rule.)
+   which linked at another level, hence the header rule. The header rule
+   only decides what to offer; it is no safeguard: a task with the same
+   headers that links at another level would still take the memory, so the
+   app should ask before using one.)
+
+   Knowledge packs (`kind = "knowledge"`, `knowledge::install`) layer a
+   user's or a team's lexicon and column meanings over the base pack without
+   recompiling: legal forms, descriptors and abbreviations go ahead of the
+   base's, header synonyms extend a known meaning, industries can be added.
+   Every class in a pack names its source. With none installed every bench
+   gives identical output.
 6. **P5, vendor packs as extra names**, with the miners and the gate in full.
    Only once the suite has enough public tasks for leave-one-out to mean
    something.

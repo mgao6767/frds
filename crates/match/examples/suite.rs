@@ -155,6 +155,14 @@ fn run(root: &Path, task: &Task) -> Score {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    // Knowledge packs in $MATCH_PACKS (a user's legal forms, headers,
+    // industries) go over the base pack before the first match.
+    if let Ok(dir) = std::env::var("MATCH_PACKS") {
+        match frds_match::knowledge::install(Path::new(&dir)) {
+            Ok(lines) => lines.iter().for_each(|l| eprintln!("{l}")),
+            Err(e) => eprintln!("knowledge packs not used: {e}"),
+        }
+    }
     let flag = |f: &str| args.iter().position(|a| a == f).and_then(|i| args.get(i + 1)).cloned();
     let root = PathBuf::from(std::env::var("MATCH_BENCH_DIR").expect("set MATCH_BENCH_DIR to the folder of bench tasks"));
     let mut tasks: Vec<Task> = Vec::new();

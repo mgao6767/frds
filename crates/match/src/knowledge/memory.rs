@@ -15,7 +15,7 @@ pub fn remember(a: &Table, b: &Table, links: &[(usize, usize)], label: &str) -> 
     let bm = auto::column_meanings(b);
     // The steadiest identifier B has; one that changes hands (a ticker) is
     // never used.
-    let mut keys: Vec<&crate::knowledge::columns::Meaning> = crate::knowledge::base().meanings.iter().filter(|m| m.memory_rank.is_some()).collect();
+    let mut keys: Vec<&crate::knowledge::columns::Meaning> = crate::knowledge::get().meanings.iter().filter(|m| m.memory_rank.is_some()).collect();
     keys.sort_by_key(|m| m.memory_rank);
     let (key_col, key) = keys
         .iter()

@@ -542,7 +542,7 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
     // linked across two sources: the starting shape for EM.
     // It weighs as much as the names are firms'.
     if firm_words {
-        prior[0] = Some((knowledge::base().shapes.name.clone(), a.names.len() as f64 * firm_weight));
+        prior[0] = Some((knowledge::get().shapes.name.clone(), a.names.len() as f64 * firm_weight));
     }
     let fit = model::fit(&scored, &chance, &sizes, &fixed, &prior, a.names.len() as f64 * b.names.len() as f64, &[(0, vec![0, 1, 2, 3, 4, 5])]);
     let mut comparisons: Vec<Comparison> = labels

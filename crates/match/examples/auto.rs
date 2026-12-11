@@ -28,6 +28,14 @@ fn read(path: &Path) -> Table {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    // Knowledge packs in $MATCH_PACKS (a user's legal forms, headers,
+    // industries) go over the base pack before the first match.
+    if let Ok(dir) = std::env::var("MATCH_PACKS") {
+        match frds_match::knowledge::install(Path::new(&dir)) {
+            Ok(lines) => lines.iter().for_each(|l| eprintln!("{l}")),
+            Err(e) => eprintln!("knowledge packs not used: {e}"),
+        }
+    }
     let dir = Path::new(&args[1]);
     let mut recipe: Recipe = match args.get(3) {
         Some(p) => serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap(),

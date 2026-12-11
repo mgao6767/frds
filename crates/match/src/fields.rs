@@ -202,7 +202,7 @@ fn place(s: &str) -> String {
     let t = s.trim().to_lowercase().replace('.', "");
 
     let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-    crate::knowledge::lookup(&crate::knowledge::base().vocab.places, &t).map(str::to_string).unwrap_or(t)
+    crate::knowledge::lookup(&crate::knowledge::get().vocab.places, &t).map(str::to_string).unwrap_or(t)
 }
 
 #[cfg(test)]

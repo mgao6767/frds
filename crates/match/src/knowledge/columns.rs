@@ -1,6 +1,6 @@
 //! What a column means: identifiers known by their header and their values.
 
-use super::base;
+use super::get;
 
 /// A column meaning, as the base pack lists it.
 #[derive(Debug)]
@@ -119,16 +119,21 @@ fn lei(v: &str) -> bool {
     d.bytes().fold(0u32, |r, c| (r * 10 + (c - b'0') as u32) % 97) == 1
 }
 
-/// What a column means, if one of the base pack's meanings fits: most values
+/// What a column means, if one of the meanings in use fits: most values
 /// pass its check, and its header says so or the check is strict.
 pub fn meaning(header: &str, sample: &[&str]) -> Option<&'static Meaning> {
+    meaning_in(get(), header, sample)
+}
+
+/// What a column means under the knowledge `k`.
+pub fn meaning_in<'k>(k: &'k super::Knowledge, header: &str, sample: &[&str]) -> Option<&'k Meaning> {
     if sample.is_empty() {
         return None;
     }
     let h = header.trim().to_lowercase().replace([' ', '-'], "_");
     let words: Vec<&str> = h.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect();
     let named = |m: &Meaning| m.headers.iter().any(|x| *x == h || words.contains(x));
-    base().meanings.iter().find(|m| {
+    k.meanings.iter().find(|m| {
         let share = |f: &dyn Fn(&str) -> bool| sample.iter().filter(|v| f(v)).count() as f64 / sample.len() as f64;
         // Strictly: a check digit that holds (a CUSIP's first six or eight
         // characters carry none).

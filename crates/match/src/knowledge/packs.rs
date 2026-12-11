@@ -77,7 +77,7 @@ fn read(dir: &Path) -> Result<Option<Pack>, String> {
     if m.kind == "memory" && m.a_columns.is_none() {
         return Err("a memory without a_columns".into());
     }
-    let known: Vec<&str> = super::base().meanings.iter().map(|x| x.id).collect();
+    let known: Vec<&str> = super::get().meanings.iter().map(|x| x.id).collect();
     if let Some(a) = m.attach.iter().find(|a| !known.contains(&a.as_str())) {
         return Err(format!("attaches by {a}, which is no column meaning the engine knows"));
     }
@@ -85,7 +85,7 @@ fn read(dir: &Path) -> Result<Option<Pack>, String> {
     if let Some(t) = tables.iter().find(|t| !t.is_file()) {
         return Err(format!("{} is missing", t.display()));
     }
-    if let Some(d) = m.domain.as_deref().filter(|d| !super::base().domains.iter().any(|x| x.id == *d)) {
+    if let Some(d) = m.domain.as_deref().filter(|d| !super::get().domains.iter().any(|x| x.id == *d)) {
         return Err(format!("is about {d}, which is no domain the engine knows"));
     }
     Ok(Some(Pack { id: m.id, version: m.version, description: m.description, licence: m.licence, attach: m.attach, domain: m.domain, tables, a_columns: m.a_columns }))
@@ -127,7 +127,7 @@ pub fn attach(dir: &Path, a: &crate::Table, b: &crate::Table, helpers: &mut Vec<
     let mut through: Vec<&str> = helpers.iter().flat_map(crate::auto::meanings).collect();
     let names = crate::auto::names(a);
     let in_domain = |p: &Pack| -> Option<f64> {
-        let d = super::base().domains.iter().find(|x| Some(x.id) == p.domain.as_deref())?;
+        let d = super::get().domains.iter().find(|x| Some(x.id) == p.domain.as_deref())?;
         let s = d.share(&names);
         (s >= d.min_share).then_some(s)
     };

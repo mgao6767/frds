@@ -36,7 +36,7 @@ use crate::knowledge::lookup;
 
 /// The base pack's words.
 fn v() -> &'static crate::knowledge::Vocab {
-    &crate::knowledge::base().vocab
+    &crate::knowledge::get().vocab
 }
 
 /// The text of a name, cleaned: Latin letters, lower case, "&" as "and",

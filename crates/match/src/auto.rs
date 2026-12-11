@@ -134,7 +134,7 @@ fn profile(name: &str, v: &Values) -> Col {
     // whose values have letters is names.
     if col.meaning.is_some() && matches!(col.kind, Kind::Category | Kind::Code | Kind::Share | Kind::Number) {
         col.kind = Kind::Id;
-    } else if col.kind == Kind::Category && crate::knowledge::base().name_headers.contains(&name.trim().to_lowercase().as_str()) {
+    } else if col.kind == Kind::Category && crate::knowledge::get().name_headers.contains(&name.trim().to_lowercase().as_str()) {
         let filled: Vec<String> = (0..v.len()).filter_map(|i| v.text(i)).collect();
         if !filled.is_empty() && filled.iter().filter(|s| s.chars().any(char::is_alphabetic)).count() * 10 >= filled.len() * 9 {
             col.kind = Kind::Name;
