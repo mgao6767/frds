@@ -182,7 +182,7 @@ pub fn read(raw: &str) -> Name {
     }
     // What follows the last legal form is a vendor's tag when every token
     // there is one ("INC DE", "CORP CL A"): it is dropped.
-    let last_legal = joined_tokens.iter().enumerate().skip(1).filter(|(_, t)| lookup(LEGAL, t).is_some()).map(|(k, _)| k).last();
+    let last_legal = joined_tokens.iter().enumerate().skip(1).rfind(|(_, t)| lookup(LEGAL, t).is_some()).map(|(k, _)| k);
     if let Some(k) = last_legal {
         if k + 1 < joined_tokens.len() && joined_tokens[k + 1..].iter().all(|t| TAGS.contains(&t.as_str()) || t.len() == 1) {
             let tail: Vec<String> = joined_tokens[k + 1..].iter().filter(|t| *t == "new" || *t == "old").cloned().collect();
