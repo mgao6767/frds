@@ -160,6 +160,9 @@ struct Read<'t> {
     name: Option<usize>,
     span: Vec<Span>,
     span_cols: Vec<usize>,
+    /// Every pair of dates that reads as a start and an end, tightest first,
+    /// as periods: which of them matters is for the anchors to say.
+    periods: Vec<(String, Vec<Span>)>,
 }
 
 fn read(t: &Table) -> Read<'_> {
@@ -170,6 +173,7 @@ fn read(t: &Table) -> Read<'_> {
     let parse = |k: usize| -> Vec<Span> { (0..rows).map(|i| t.columns[k].1.text(i).as_deref().and_then(fields::span)).collect() };
     let mut span = vec![None; rows];
     let mut span_cols = Vec::new();
+    let mut periods = Vec::new();
     // A column of periods ("1995/2003"), else the tightest pair of dates
     // that run in order, else one date.
     let period = years.iter().copied().find(|&k| (0..rows).filter_map(|i| t.columns[k].1.text(i)).take(200).any(|s| s.contains('/') && fields::span(&s).is_some_and(|(a, b)| b > a)));
@@ -178,7 +182,7 @@ fn read(t: &Table) -> Read<'_> {
         span_cols.push(k);
     } else if years.len() >= 2 {
         let parsed: Vec<Vec<Span>> = years.iter().map(|&k| parse(k)).collect();
-        let mut best: Option<(f64, usize, usize)> = None;
+        let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
         for x in 0..years.len() {
             for y in 0..years.len() {
                 if x == y {
@@ -194,38 +198,39 @@ fn read(t: &Table) -> Read<'_> {
                 let mut gaps: Vec<f64> = both.iter().map(|(a, b)| b - a).collect();
                 gaps.sort_by(f64::total_cmp);
                 let g = gaps[gaps.len() / 2];
-                if best.is_none_or(|(bg, _, _)| g < bg) {
-                    best = Some((g, x, y));
-                }
+                pairs.push((g, x, y));
             }
         }
-        if let Some((_, x, y)) = best {
-            span = (0..rows)
+        pairs.sort_by(|p, q| p.0.total_cmp(&q.0));
+        for (k, &(_, x, y)) in pairs.iter().take(6).enumerate() {
+            let sp: Vec<Span> = (0..rows)
                 .map(|i| match (parsed[x][i], parsed[y][i]) {
                     (None, None) => None,
                     (s, e) => Some((s.map_or(f64::NEG_INFINITY, |s| s.0), e.map_or(f64::INFINITY, |e| e.1))),
                 })
                 .collect();
-            span_cols = vec![years[x], years[y]];
+            if k == 0 {
+                span = sp.clone();
+                span_cols = vec![years[x], years[y]];
+            }
+            periods.push((format!("{} to {}", cols[years[x]].name, cols[years[y]].name), sp));
         }
     } else if let Some(&k) = years.first() {
         span = parse(k);
         span_cols.push(k);
     }
-    Read { t, cols, name, span, span_cols }
+    Read { t, cols, name, span, span_cols, periods }
 }
 
 /// A table with its rows' years as a column of its own ("1995/2003") when
 /// they come from two dates, so they can be compared like any period.
 fn with_years(t: &Table) -> Table {
     let r = read(t);
-    if r.span_cols.len() != 2 {
-        return t.clone();
+    let mut out = t.clone();
+    for (label, sp) in r.periods {
+        out.columns.push((label, Values::Text(sp.iter().map(|s| period_text(*s)).collect())));
     }
-    let mut t = t.clone();
-    let label = format!("{} to {}", r.cols[r.span_cols[0]].name, r.cols[r.span_cols[1]].name);
-    t.columns.push((label, Values::Text(r.span.iter().map(|s| period_text(*s)).collect())));
-    t
+    out
 }
 
 fn tokens(name: &str) -> Vec<String> {
@@ -457,11 +462,13 @@ fn find_fields(a: &Read, b: &Read, report: &mut Vec<String>, label: &str) -> Vec
             };
             let (p1, n1) = agree(&mut anchors.iter().copied());
             let (p0, _) = agree(&mut random.iter().copied());
-            // Kept when agreement is far likelier among anchors: odds four
-            // times those among random pairs.
+            // Kept when agreement is likelier among anchors (odds twice those
+            // among random pairs): the model then learns what it is worth.
             let odds = |p: f64| p.clamp(0.001, 0.999) / (1.0 - p.clamp(0.001, 0.999));
-            if n1 >= 10.max(anchors.len() / 20) && p1 >= 0.25 && odds(p1) >= 4.0 * odds(p0) {
+            if n1 >= 10.max(anchors.len() / 20) && p1 >= 0.25 && odds(p1) >= 2.0 * odds(p0) {
                 found.push((p1 - p0, x, y, compare, p1, p0));
+            } else if n1 >= 10 && matches!(compare, Compare::Period { .. } | Compare::Ratio { .. }) {
+                report.push(format!("{label}: {} ~ {} as {:?} not used: agree on {:.0}% of {n1} anchors with both, {:.0}% of random pairs", a.cols[x].name, b.cols[y].name, compare, p1 * 100.0, p0 * 100.0));
             }
             }
         }

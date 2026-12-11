@@ -86,7 +86,7 @@ impl Compare {
         match self {
             Compare::Exact | Compare::Identifier | Compare::Place => vec!["the same".into(), "different".into()],
             Compare::Code => vec!["the same".into(), "the same first three".into(), "the same first two".into(), "different".into()],
-            Compare::Period { gap } => vec!["overlapping".into(), format!("within {gap} years"), "apart".into()],
+            Compare::Period { gap } => vec!["overlapping".into(), format!("within {gap} years"), "A's years before B's".into(), "A's years after B's".into()],
             Compare::Ratio { levels, .. } => {
                 let mut l: Vec<String> = levels.iter().map(|x| format!("within {}", times(*x))).collect();
                 l.push(format!("more than {} apart", times(*levels.last().unwrap_or(&10.0))));
@@ -167,11 +167,21 @@ pub fn level(compare: &Compare, a: &Prepared, i: usize, b: &Prepared, j: usize, 
     }
 }
 
-/// Two periods: overlapping, within `gap` years, or apart.
+/// Two periods: overlapping, within `gap` years, or apart, A's before B's or
+/// after (which say different things: a firm's record may start late, while
+/// a deal after a firm ended is hard to explain).
 pub fn period_level(gap: f64, a: Option<(f64, f64)>, b: Option<(f64, f64)>) -> Option<u8> {
     let ((a0, a1), (b0, b1)) = (a?, b?);
     let apart = (b0 - a1).max(a0 - b1);
-    Some(if apart <= 0.0 { 0 } else if apart <= gap { 1 } else { 2 })
+    Some(if apart <= 0.0 {
+        0
+    } else if apart <= gap {
+        1
+    } else if a1 < b0 {
+        2
+    } else {
+        3
+    })
 }
 
 /// A place as a code where one is known: US states and countries.
@@ -234,6 +244,7 @@ mod tests {
         assert_eq!(one(&p, t("1995/2003"), t("2001-2010"), 0.0), Some(0));
         assert_eq!(one(&p, t("1995/2003"), t("2005"), 0.0), Some(1));
         assert_eq!(one(&p, t("1995-03-01/1999-12-31"), t("2010/2020"), 0.0), Some(2));
+        assert_eq!(one(&p, t("2010/2020"), t("1990/1995"), 0.0), Some(3));
         assert_eq!(one(&p, t("n/a"), t("2010"), 0.0), None);
         assert_eq!(one(&Compare::Identifier, t("03783310"), t("037833109"), 0.0), Some(0));
         assert_eq!(one(&Compare::Identifier, t("03783310"), t("594918104"), 0.0), Some(1));
