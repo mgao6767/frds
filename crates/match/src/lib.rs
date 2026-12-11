@@ -172,6 +172,10 @@ pub struct Recipe {
     /// often each level turns up among links.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sampled: Vec<(usize, usize)>,
+    /// Records shown with their shortlist, and which candidate the user
+    /// picked (or none), with the comparison that decided it, if they said.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<feedback::Choice>,
 }
 
 /// The engine's rules, each of which can be turned off. All are on unless
@@ -218,7 +222,7 @@ fn default_per() -> usize {
 
 impl Default for Recipe {
     fn default() -> Self {
-        Recipe { fields: Vec::new(), cardinality: Cardinality::default(), per_record: default_per(), rules: Rules::default(), trusted: Vec::new(), confirmed: Vec::new(), rejected: Vec::new(), sampled: Vec::new() }
+        Recipe { fields: Vec::new(), cardinality: Cardinality::default(), per_record: default_per(), rules: Rules::default(), trusted: Vec::new(), confirmed: Vec::new(), rejected: Vec::new(), sampled: Vec::new(), choices: Vec::new() }
     }
 }
 
@@ -267,6 +271,9 @@ pub struct Outcome {
     pub prior_bits: f64,
     /// How many pairs were scored.
     pub candidates: usize,
+    /// Each record of A's best few candidates, best first: what a user is
+    /// shown to choose from.
+    pub shortlist: Vec<Link>,
     /// For each size column, the powers of ten between A and B found from the
     /// names that match exactly, and how many such names there were.
     pub offsets: Vec<(String, f64, usize)>,
@@ -634,9 +641,46 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
     if comparisons[0].levels[5].bits > comparisons[0].levels[4].bits {
         comparisons[0].levels[5].bits = comparisons[0].levels[4].bits;
     }
+    // The user's choices among a record's candidates say how much each
+    // comparison should count.
+    let mut before: Option<Vec<f64>> = None;
+    {
+        let at: HashMap<(usize, usize), usize> = pairs.iter().enumerate().map(|(k, &(i, j))| ((oa[i], ob[j]), k)).collect();
+        let labels: Vec<&str> = comparisons.iter().map(|c| c.label.as_str()).collect();
+        let parts = |a: usize, b: usize| -> Option<Vec<f64>> { at.get(&(a, b)).map(|&k| scored[k].iter().enumerate().map(|(c, l)| l.map_or(0.0, |l| comparisons[c].levels[l as usize].bits)).collect()) };
+        let w = feedback::weigh(&recipe.choices, &labels, &parts);
+        if w.iter().any(|x| (x - 1.0).abs() > 1e-9) {
+            before = Some(scored.iter().map(|v| v.iter().enumerate().map(|(c, l)| l.map_or(0.0, |l| comparisons[c].levels[l as usize].bits)).sum::<f64>()).collect::<Vec<f64>>());
+        }
+        for (c, x) in comparisons.iter_mut().zip(&w) {
+            for l in c.levels.iter_mut() {
+                l.bits *= x;
+            }
+        }
+    }
     let comparisons = comparisons;
+    // Reweighed, the scores keep their meaning: one shift for all, so the
+    // links expected among the candidates are as many as before.
+    let shift = match &before {
+        Some(old) => {
+            let now: Vec<f64> = scored.iter().map(|v| v.iter().enumerate().map(|(c, l)| l.map_or(0.0, |l| comparisons[c].levels[l as usize].bits)).sum::<f64>()).collect();
+            let expected = |xs: &[f64], d: f64| xs.iter().map(|x| 1.0 / (1.0 + (-(fit.prior_bits + x + d)).exp2())).sum::<f64>();
+            let target = expected(old, 0.0);
+            let (mut lo, mut hi) = (-64.0, 64.0);
+            for _ in 0..60 {
+                let mid = (lo + hi) / 2.0;
+                if expected(&now, mid) < target {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            (lo + hi) / 2.0
+        }
+        None => 0.0,
+    };
     let bits_of = |levels: &[Option<u8>]| -> f64 {
-        fit.prior_bits + levels.iter().enumerate().map(|(k, l)| l.map_or(0.0, |l| comparisons[k].levels[l as usize].bits)).sum::<f64>()
+        fit.prior_bits + shift + levels.iter().enumerate().map(|(k, l)| l.map_or(0.0, |l| comparisons[k].levels[l as usize].bits)).sum::<f64>()
     };
 
     let alike: Vec<f64> = pairs.par_iter().map(|&(i, j)| words::similarity(&lex, &ra[i], &rb[j])).collect();
@@ -653,8 +697,9 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
         .collect();
     feedback::apply(&mut all, &recipe.confirmed, &recipe.rejected);
     let candidates = all.len();
+    let shortlist = feedback::shortlist(&all, 3);
     let links = choose(&mut all, recipe.cardinality);
-    Ok(Outcome { links, comparisons, prior_bits: fit.prior_bits, candidates, offsets: offsets_found })
+    Ok(Outcome { links, comparisons, prior_bits: fit.prior_bits, candidates, shortlist, offsets: offsets_found })
 }
 
 /// Pools neighbouring levels (in `order`, most alike first) until their bits

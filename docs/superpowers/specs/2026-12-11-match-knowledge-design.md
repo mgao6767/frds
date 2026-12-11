@@ -250,3 +250,17 @@ about: borrowers R@90 0.644 -> 0.661, IBES 0.952 -> 0.957, Walmart-Amazon
 0.518, Dutch renames R@90 0.109 -> 0.189. Losses: Abt-Buy 0.783 -> 0.778,
 lender_fed 0.561 -> 0.559, Italian renames 0.674 -> 0.672, US trading
 names R@90 0.271 -> 0.229.
+
+Choosing from a shortlist. Each record asked about is shown its best three
+candidates (`Outcome.shortlist`); the user picks one or none and may name
+the comparison that decided (one of the task's own labels, never a fixed
+list). A pick is a confirmed pair and the others rejected ones. Picks
+reweigh the comparisons by a conditional logit over each record's own
+candidates (`feedback::weigh`, held near 1, within half and twice; one
+shift keeps the expected link count), fair however the records were
+picked. Word swaps are learned from confirmed names (`feedback::swaps`:
+one word the other shortened, shown by two pairs; from one pair alone they
+cost Italian renames 1.6 points and lender_fed 2.9) and join the alias
+abbreviations. Against the mixed yes/no loop (3 rounds of 20, 15 tasks):
+Abt-Buy 0.778 -> 0.791, Amazon-Google 0.637 -> 0.646, Dutch renames R@90
+0.189 -> 0.198, lender_fed 0.559 -> 0.556, the rest level.

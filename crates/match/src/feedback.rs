@@ -11,6 +11,7 @@
 //! answers alone, every bench gains and none falls.
 
 use crate::Link;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 /// Applies the answers to every scored pair.
@@ -32,6 +33,160 @@ pub fn apply(all: &mut Vec<Link>, confirmed: &[(usize, usize)], rejected: &[(usi
             l.probability = 1.0;
         }
     }
+}
+
+/// A record shown with its shortlist: which candidate the user picked, or
+/// none, and the comparison that decided it (one of the task's own, by its
+/// label), if they said.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Choice {
+    pub a: usize,
+    pub shown: Vec<usize>,
+    pub picked: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// Each record's best `k` candidates, best first.
+pub fn shortlist(all: &[Link], k: usize) -> Vec<Link> {
+    let mut v: Vec<&Link> = all.iter().collect();
+    v.sort_by(|x, y| x.a.cmp(&y.a).then(y.bits.total_cmp(&x.bits)).then(x.b.cmp(&y.b)));
+    let mut out = Vec::new();
+    let mut last = usize::MAX;
+    let mut n = 0;
+    for l in v {
+        if l.a != last {
+            last = l.a;
+            n = 0;
+        }
+        if n < k {
+            out.push(l.clone());
+            n += 1;
+        }
+    }
+    out
+}
+
+/// Choices weigh like this many answers against keeping EM's weights.
+const HOLD_CHOICES: f64 = 10.0;
+
+/// One weight per comparison (1 where the choices say nothing): a
+/// conditional logit of each pick among the record's own shortlist, held
+/// near 1, each weight kept within half and twice. Comparing a record's
+/// candidates with each other, it is fair however the records were picked
+/// for asking. A reason names the comparison that decided: the pick counts
+/// once more on that comparison alone.
+pub fn weigh(choices: &[Choice], labels: &[&str], parts: &dyn Fn(usize, usize) -> Option<Vec<f64>>) -> Vec<f64> {
+    let k = labels.len();
+    let mut sets: Vec<(Vec<Vec<f64>>, usize)> = Vec::new();
+    for c in choices {
+        let Some(p) = c.picked else { continue };
+        let xs: Vec<(usize, Vec<f64>)> = c.shown.iter().filter_map(|&b| parts(c.a, b).map(|x| (b, x))).collect();
+        let Some(at) = xs.iter().position(|x| x.0 == p) else { continue };
+        if xs.len() < 2 {
+            continue;
+        }
+        let xs: Vec<Vec<f64>> = xs.into_iter().map(|x| x.1).collect();
+        if let Some(r) = c.reason.as_deref().and_then(|r| labels.iter().position(|l| *l == r)) {
+            let only: Vec<Vec<f64>> = xs.iter().map(|x| x.iter().enumerate().map(|(j, v)| if j == r { *v } else { 0.0 }).collect()).collect();
+            sets.push((only, at));
+        }
+        sets.push((xs, at));
+    }
+    let mut w = vec![1.0; k];
+    if sets.len() < 5 {
+        return w;
+    }
+    let ln2 = std::f64::consts::LN_2;
+    let spread: Vec<f64> = (0..k).map(|j| sets.iter().flat_map(|s| s.0.iter().map(move |x| x[j] * x[j])).sum::<f64>() / sets.iter().map(|s| s.0.len()).sum::<usize>() as f64).collect();
+    for _ in 0..50 {
+        let mut g = vec![0.0; k];
+        let mut h = vec![vec![0.0; k]; k];
+        for (xs, at) in &sets {
+            let z: Vec<f64> = xs.iter().map(|x| x.iter().zip(&w).map(|(a, b)| a * b).sum::<f64>() * ln2).collect();
+            let top = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let e: Vec<f64> = z.iter().map(|v| (v - top).exp()).collect();
+            let t: f64 = e.iter().sum();
+            let p: Vec<f64> = e.iter().map(|v| v / t).collect();
+            let mean: Vec<f64> = (0..k).map(|j| xs.iter().zip(&p).map(|(x, q)| x[j] * q).sum::<f64>()).collect();
+            for i in 0..k {
+                g[i] += (xs[*at][i] - mean[i]) * ln2;
+                for j in 0..k {
+                    let cov = xs.iter().zip(&p).map(|(x, q)| q * (x[i] - mean[i]) * (x[j] - mean[j])).sum::<f64>();
+                    h[i][j] += cov * ln2 * ln2;
+                }
+            }
+        }
+        for i in 0..k {
+            let lam = HOLD_CHOICES * spread[i].max(1e-6) * ln2 * ln2 * 0.25;
+            g[i] -= lam * (w[i] - 1.0);
+            h[i][i] += lam;
+        }
+        let step = solve(h, g);
+        let mut moved = 0.0;
+        for i in 0..k {
+            let before = w[i];
+            w[i] = (w[i] + step[i]).clamp(0.5, 2.0);
+            moved += (w[i] - before).abs();
+        }
+        if moved < 1e-6 {
+            break;
+        }
+    }
+    w
+}
+
+/// Solves `h x = g` by Gaussian elimination (h is small and positive definite).
+fn solve(mut h: Vec<Vec<f64>>, mut g: Vec<f64>) -> Vec<f64> {
+    let n = g.len();
+    for c in 0..n {
+        let p = (c..n).max_by(|&x, &y| h[x][c].abs().total_cmp(&h[y][c].abs())).unwrap_or(c);
+        h.swap(c, p);
+        g.swap(c, p);
+        if h[c][c].abs() < 1e-12 {
+            continue;
+        }
+        for r in c + 1..n {
+            let f = h[r][c] / h[c][c];
+            for j in c..n {
+                h[r][j] -= f * h[c][j];
+            }
+            g[r] -= f * g[c];
+        }
+    }
+    let mut x = vec![0.0; n];
+    for c in (0..n).rev() {
+        let s: f64 = (c + 1..n).map(|j| h[c][j] * x[j]).sum();
+        x[c] = if h[c][c].abs() < 1e-12 { 0.0 } else { (g[c] - s) / h[c][c] };
+    }
+    x
+}
+
+/// Word swaps the confirmed pairs teach: two names that differ by one word
+/// each, both of letters, one the other shortened (its letters in order, its
+/// first letter first, at least two letters fewer). A swap counts only when
+/// two pairs show it: one pair alone, applied to every record, cost points.
+pub fn swaps(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+    let words = |s: &str| -> Vec<String> { s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect() };
+    let mut count: HashMap<(String, String), usize> = HashMap::new();
+    for (x, y) in pairs {
+        let (wx, wy) = (words(x), words(y));
+        let only_x: Vec<&String> = wx.iter().filter(|w| !wy.contains(w)).collect();
+        let only_y: Vec<&String> = wy.iter().filter(|w| !wx.contains(w)).collect();
+        if only_x.len() == 1 && only_y.len() == 1 && only_x[0].chars().all(char::is_alphabetic) && only_y[0].chars().all(char::is_alphabetic) {
+            let (s, l) = if only_x[0].len() <= only_y[0].len() { (only_x[0], only_y[0]) } else { (only_y[0], only_x[0]) };
+            if s != l {
+                *count.entry((s.clone(), l.clone())).or_default() += 1;
+            }
+        }
+    }
+    let shortened = |s: &str, l: &str| -> bool {
+        let mut it = l.chars();
+        s.chars().next() == l.chars().next() && s.len() + 2 <= l.len() && s.chars().all(|c| it.any(|d| d == c))
+    };
+    let mut out: Vec<(String, String)> = count.into_iter().filter(|((s, l), n)| *n >= 2 && shortened(s, l)).map(|(k, _)| k).collect();
+    out.sort();
+    out
 }
 
 /// Answers on pairs drawn at random weigh like this many pairs of EM's.
@@ -110,6 +265,23 @@ mod tests {
         assert!(all.iter().all(|l| (l.a, l.b) != (0, 0)));
         assert_eq!(all.iter().find(|l| l.a == 1).unwrap().probability, 1.0);
         assert_eq!(all.iter().find(|l| l.a == 0).unwrap().b, 1);
+    }
+
+    #[test]
+    fn choices_weigh_the_comparison_that_decides() {
+        // Comparison 0 favours the wrong candidate a little, comparison 1
+        // the right one more: the picks say comparison 1 matters more.
+        let parts = |_a: usize, b: usize| -> Option<Vec<f64>> { Some(if b == 0 { vec![1.0, 2.0] } else { vec![2.0, -2.0] }) };
+        let choices: Vec<Choice> = (0..20).map(|a| Choice { a, shown: vec![0, 1], picked: Some(0), reason: Some("x1".into()) }).collect();
+        let w = weigh(&choices, &["x0", "x1"], &parts);
+        assert!(w[1] > 1.0 && w[0] <= 1.0, "{w:?}");
+        assert_eq!(weigh(&choices[..2], &["x0", "x1"], &parts), vec![1.0, 1.0]);
+    }
+
+    #[test]
+    fn swaps_are_learned_from_confirmed_names() {
+        let s = swaps(&[("Acme Intl Corp", "ACME International Corp"), ("Zeta Intl", "Zeta International"), ("Beta Mfg", "Beta Manufacturing"), ("Gamma Fund II", "Gamma Fund III"), ("Omega Fund II", "Omega Fund III"), ("Delta Steel", "Delta Iron"), ("Eta Steel", "Eta Iron")]);
+        assert_eq!(s, vec![("intl".to_string(), "international".to_string())]);
     }
 
     #[test]

@@ -790,7 +790,19 @@ pub fn auto(a: &Table, b: &Table, helpers: &[Table], recipe: &Recipe) -> Result<
     }
     // A vendor's abbreviations in alias mode: the spelled-out name is another
     // name, the record's own is kept.
-    let alias = &crate::knowledge::get().vocab.alias_abbreviations;
+    // So are the word swaps the user's confirmed pairs teach.
+    let mut alias: Vec<(String, String)> = crate::knowledge::get().vocab.alias_abbreviations.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+    {
+        let picked = recipe.choices.iter().filter_map(|c| c.picked.map(|p| (c.a, p)));
+        let confirmed: Vec<(usize, usize)> = recipe.confirmed.iter().copied().chain(picked).collect();
+        let (na, nb) = (&sides[&0].names, &sides[&1].names);
+        let pairs: Vec<(&str, &str)> = confirmed.iter().filter(|p| p.0 < na.len() && p.1 < nb.len()).map(|&(x, y)| (na[x].as_str(), nb[y].as_str())).collect();
+        let learned = crate::feedback::swaps(&pairs);
+        if !learned.is_empty() {
+            report.push(format!("word swaps learned from your answers: {}", learned.iter().map(|(a, b)| format!("{a} = {b}")).collect::<Vec<_>>().join(", ")));
+        }
+        alias.extend(learned);
+    }
     if !alias.is_empty() {
         let mut added = 0;
         for t in [0usize, 1] {
@@ -801,8 +813,8 @@ pub fn auto(a: &Table, b: &Table, helpers: &[Table], recipe: &Recipe) -> Result<
                     .split_whitespace()
                     .map(|w| {
                         let k: String = w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
-                        match crate::knowledge::lookup(alias, &k) {
-                            Some(l) => {
+                        match alias.iter().find(|(s, _)| *s == k) {
+                            Some((_, l)) => {
                                 changed = true;
                                 l.to_string()
                             }

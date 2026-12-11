@@ -2,7 +2,8 @@
 //!
 //! cargo run --release --example suite -- [--save NAME] [--against NAME] [--only a,b]
 //!     [--rounds R --ask K [--mixed]]   (a user who knows the truth answers K doubtful
-//!     links a round; with --mixed, half of them drawn at random to learn from)
+//!     links a round; with --mixed, half of them drawn at random to learn from;
+//!     with --choose, records are shown their shortlist to pick from, with a reason)
 //!
 //! Tasks are listed in `bench/suite.toml` (public) and, if present, in
 //! `$MATCH_BENCH_DIR/suite.local.toml` (tasks on data that cannot be shared).
@@ -195,7 +196,7 @@ fn labelled(links: &[Link], path: &Path) -> Score {
     Score { n, main: best, ap: at_half, f1: at_half, ..Default::default() }
 }
 
-fn run(root: &Path, task: &Task, rounds: usize, ask: usize, mixed: bool) -> Vec<Score> {
+fn run(root: &Path, task: &Task, rounds: usize, ask: usize, mixed: bool, choose: bool) -> Vec<Score> {
     let dir = root.join(&task.dir);
     let t0 = Instant::now();
     let (mut a, mut b) = (read(&dir.join("a.csv")), read(&dir.join("b.csv")));
@@ -233,7 +234,7 @@ fn run(root: &Path, task: &Task, rounds: usize, ask: usize, mixed: bool) -> Vec<
         if round < rounds {
             // Half drawn at random (to learn from) and half in doubt, or all
             // in doubt.
-            let k_random = if mixed { ask / 2 } else { 0 };
+            let k_random = if mixed || choose { ask / 2 } else { 0 };
             let drawn = frds_match::feedback::random(&o.links, &recipe.confirmed, &recipe.rejected, k_random, round as u64 + 1);
             recipe.sampled.extend(&drawn);
             let mut picked = drawn;
@@ -245,11 +246,42 @@ fn run(root: &Path, task: &Task, rounds: usize, ask: usize, mixed: bool) -> Vec<
                     picked.push(p);
                 }
             }
-            for (x, y) in picked {
-                if t.get(&x).is_some_and(|v| v.contains(&y)) {
-                    recipe.confirmed.push((x, y));
-                } else {
-                    recipe.rejected.push((x, y));
+            if choose {
+                // Each record asked about is shown its shortlist; the truth
+                // picks, and says which comparison most set the pick apart
+                // from the best wrong candidate.
+                let random: HashSet<usize> = recipe.sampled.iter().map(|p| p.0).collect();
+                for (x, _) in picked {
+                    let shown: Vec<&Link> = o.shortlist.iter().filter(|l| l.a == x).collect();
+                    let pick = shown.iter().find(|l| t.get(&x).is_some_and(|v| v.contains(&l.b))).map(|l| l.b);
+                    let part = |l: &Link, k: usize| l.levels[k].map_or(0.0, |v| o.comparisons[k].levels[v as usize].bits);
+                    let reason = pick.and_then(|p| {
+                        let right = shown.iter().find(|l| l.b == p)?;
+                        let wrong = shown.iter().find(|l| l.b != p)?;
+                        (0..o.comparisons.len()).max_by(|&i, &j| (part(right, i) - part(wrong, i)).total_cmp(&(part(right, j) - part(wrong, j)))).map(|k| o.comparisons[k].label.clone())
+                    });
+                    for l in &shown {
+                        if Some(l.b) == pick {
+                            recipe.confirmed.push((x, l.b));
+                        } else {
+                            recipe.rejected.push((x, l.b));
+                        }
+                    }
+                    // A record drawn at random keeps its place in the sample
+                    // only through its pick.
+                    recipe.sampled.retain(|q| q.0 != x);
+                    if let (Some(p), true) = (pick, random.contains(&x)) {
+                        recipe.sampled.push((x, p));
+                    }
+                    recipe.choices.push(frds_match::feedback::Choice { a: x, shown: shown.iter().map(|l| l.b).collect(), picked: pick, reason });
+                }
+            } else {
+                for (x, y) in picked {
+                    if t.get(&x).is_some_and(|v| v.contains(&y)) {
+                        recipe.confirmed.push((x, y));
+                    } else {
+                        recipe.rejected.push((x, y));
+                    }
                 }
             }
         }
@@ -285,6 +317,9 @@ fn main() {
     let ask: usize = flag("--ask").map_or(20, |v| v.parse().expect("--ask K"));
     // --mixed: half the answers on links drawn at random, to learn from.
     let mixed = args.iter().any(|a| a == "--mixed");
+    // --choose: each record asked about is shown its shortlist to pick from,
+    // with a reason (half drawn at random, half in doubt).
+    let choose = args.iter().any(|a| a == "--choose");
     let mut now: BTreeMap<String, Score> = BTreeMap::new();
     let mut fell = Vec::new();
     // main: share right (rank) or best F1 (pairs); AP/F1: average precision
@@ -295,7 +330,7 @@ fn main() {
             println!("{:<16} (not on this machine)", task.name);
             continue;
         }
-        let all = run(&root, task, rounds, ask, mixed);
+        let all = run(&root, task, rounds, ask, mixed, choose);
         if rounds > 0 {
             let r: Vec<String> = all.iter().map(|s| format!("{:.3}/{:.3}/{:.3}", s.main, s.ap, s.r90)).collect();
             println!("{:<16} {:>7}   rounds of {ask} answers, main/AP/R@90: {}", task.name, all[0].n, r.join("  "));
