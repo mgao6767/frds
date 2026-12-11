@@ -23,7 +23,7 @@ pub use helpers::{route, Given, Links, Reached, Route};
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// One of the two tables: its names and its other columns, row by row.
 #[derive(Debug, Clone, Default)]
@@ -167,6 +167,11 @@ pub struct Recipe {
     /// Pairs the user said are not.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rejected: Vec<(usize, usize)>,
+    /// Of the answered pairs, those drawn at random from the links (not
+    /// picked for doubt): a fair sample, so the confirmed among them say how
+    /// often each level turns up among links.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sampled: Vec<(usize, usize)>,
 }
 
 /// The engine's rules, each of which can be turned off. All are on unless
@@ -213,7 +218,7 @@ fn default_per() -> usize {
 
 impl Default for Recipe {
     fn default() -> Self {
-        Recipe { fields: Vec::new(), cardinality: Cardinality::default(), per_record: default_per(), rules: Rules::default(), trusted: Vec::new(), confirmed: Vec::new(), rejected: Vec::new() }
+        Recipe { fields: Vec::new(), cardinality: Cardinality::default(), per_record: default_per(), rules: Rules::default(), trusted: Vec::new(), confirmed: Vec::new(), rejected: Vec::new(), sampled: Vec::new() }
     }
 }
 
@@ -594,7 +599,15 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
         // A Dirichlet prior of weight α₀ × firm score, α₀ a multiple of |A|.
         prior[0] = Some((knowledge::get().shapes.name.clone(), t.name_alpha0 * a.names.len() as f64 * firm));
     }
-    let fit = model::fit(&scored, &chance, &sizes, &fixed, &prior, a.names.len() as f64 * b.names.len() as f64, &[(0, vec![0, 1, 2, 3, 4, 5])]);
+    let mut fit = model::fit(&scored, &chance, &sizes, &fixed, &prior, a.names.len() as f64 * b.names.len() as f64, &[(0, vec![0, 1, 2, 3, 4, 5])]);
+    // Links confirmed among pairs drawn at random say how often each level
+    // turns up among links: m leans their way, by as many answers as there are.
+    {
+        let at: HashMap<(usize, usize), usize> = pairs.iter().enumerate().map(|(k, &(i, j))| ((oa[i], ob[j]), k)).collect();
+        let yes: HashSet<(usize, usize)> = recipe.confirmed.iter().copied().collect();
+        let seen: Vec<&Vec<Option<u8>>> = recipe.sampled.iter().filter(|p| yes.contains(p)).filter_map(|p| at.get(p)).map(|&k| &scored[k]).collect();
+        feedback::lean(&mut fit.m, &seen);
+    }
     let mut comparisons: Vec<Comparison> = labels
         .into_iter()
         .enumerate()

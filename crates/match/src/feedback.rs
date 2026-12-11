@@ -34,6 +34,51 @@ pub fn apply(all: &mut Vec<Link>, confirmed: &[(usize, usize)], rejected: &[(usi
     }
 }
 
+/// Answers on pairs drawn at random weigh like this many pairs of EM's.
+const LEAN: f64 = 20.0;
+
+/// Leans each comparison's `m` toward the levels of links confirmed among
+/// pairs drawn at random: (counts + LEAN × m) / (n + LEAN).
+pub fn lean(m: &mut [Vec<f64>], confirmed: &[&Vec<Option<u8>>]) {
+    if confirmed.len() < 5 {
+        return;
+    }
+    for (k, mk) in m.iter_mut().enumerate() {
+        let mut c = vec![0.0; mk.len()];
+        for p in confirmed {
+            if let Some(l) = p[k] {
+                c[l as usize] += 1.0;
+            }
+        }
+        let n: f64 = c.iter().sum();
+        if n == 0.0 {
+            continue;
+        }
+        for (x, ci) in mk.iter_mut().zip(&c) {
+            // A level no answer showed keeps a little of EM's mass.
+            *x = (ci + LEAN * *x) / (n + LEAN);
+        }
+    }
+}
+
+/// `k` links drawn at random (fixed by `seed`) from records not yet asked
+/// about: a fair sample of the links, to learn from.
+pub fn random(links: &[Link], confirmed: &[(usize, usize)], rejected: &[(usize, usize)], k: usize, seed: u64) -> Vec<(usize, usize)> {
+    let asked: HashSet<usize> = confirmed.iter().chain(rejected).map(|p| p.0).collect();
+    let mut v: Vec<(u64, usize, usize)> = links
+        .iter()
+        .filter(|l| !asked.contains(&l.a))
+        .map(|l| {
+            let mut h = (l.a as u64 ^ seed).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            h ^= h >> 31;
+            (h.wrapping_mul(0xBF58_476D_1CE4_E5B9), l.a, l.b)
+        })
+        .collect();
+    v.sort_unstable();
+    let mut seen = HashSet::new();
+    v.into_iter().filter(|x| seen.insert(x.1)).take(k).map(|x| (x.1, x.2)).collect()
+}
+
 /// The `k` links most in doubt, not yet answered: a probability near even,
 /// or a runner-up close behind, whichever is closer. Records already
 /// confirmed are settled.

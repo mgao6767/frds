@@ -239,3 +239,14 @@ pairs are names alike that are not the same firm, so the fit learned to
 trust names less and the probabilities lost their meaning. What carries
 answers beyond the records answered is memory: confirmed pairs saved as a
 memory pack serve the next task like it.
+
+Asked half at random. Half of each round's answers go on links drawn at
+random (`feedback::random`, kept in `sampled`); the links confirmed among
+them are a fair sample, and each comparison's m leans their way,
+(counts + 20 m) / (n + 20). Against asking only about doubt (3 rounds of 20,
+32 tasks): better on 9, worse on 4. The gains reach records not asked
+about: borrowers R@90 0.644 -> 0.661, IBES 0.952 -> 0.957, Walmart-Amazon
+0.636 -> 0.645, Amazon-Google 0.628 -> 0.637, German renames 0.507 ->
+0.518, Dutch renames R@90 0.109 -> 0.189. Losses: Abt-Buy 0.783 -> 0.778,
+lender_fed 0.561 -> 0.559, Italian renames 0.674 -> 0.672, US trading
+names R@90 0.271 -> 0.229.

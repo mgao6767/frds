@@ -4,9 +4,11 @@
 //! cargo run --release --example review -- DIR ANSWERS.csv K OUT_DIR
 //!
 //! DIR holds a.csv, b.csv and, if any, helpers/*.csv. ANSWERS.csv (a_row,
-//! b_row, answer as yes or no) may be missing. Writes OUT_DIR/review.csv
-//! (a_row, b_row, then A's columns as a.*, B's as b.*) with the K links most
-//! in doubt, and OUT_DIR/links.csv (a_row, b_row, bits, probability).
+//! b_row, answer as yes or no, drawn as 1 or 0) may be missing. Writes
+//! OUT_DIR/review.csv (a_row, b_row, drawn, then A's columns as a.*, B's as
+//! b.*) with K links: half drawn at random (drawn = 1: the engine learns
+//! from these) and half most in doubt; and OUT_DIR/links.csv (a_row, b_row,
+//! bits, probability).
 
 use frds_match::{auto, feedback, Recipe, Table, Values};
 use std::path::{Path, PathBuf};
@@ -46,6 +48,9 @@ fn main() {
             } else {
                 recipe.rejected.push((x, y));
             }
+            if rec.get(3).is_some_and(|d| d.trim() == "1") {
+                recipe.sampled.push((x, y));
+            }
         }
     }
     let (o, _, _, _) = auto(&a, &b, &helpers, &recipe).unwrap_or_else(|e| panic!("{e}"));
@@ -57,13 +62,22 @@ fn main() {
     }
     w.flush().unwrap();
     let mut w = csv::Writer::from_path(out.join("review.csv")).unwrap();
-    let mut head = vec!["a_row".to_string(), "b_row".to_string()];
+    let mut head = vec!["a_row".to_string(), "b_row".to_string(), "drawn".to_string()];
     head.extend(a.columns.iter().map(|c| format!("a.{}", c.0)));
     head.extend(b.columns.iter().map(|c| format!("b.{}", c.0)));
     w.write_record(&head).unwrap();
-    let doubt = feedback::doubtful(&o.links, &recipe.confirmed, &recipe.rejected, k);
-    for &(x, y) in &doubt {
-        let mut row = vec![x.to_string(), y.to_string()];
+    let round = (recipe.confirmed.len() + recipe.rejected.len()) as u64 / k.max(1) as u64 + 1;
+    let mut doubt: Vec<((usize, usize), bool)> = feedback::random(&o.links, &recipe.confirmed, &recipe.rejected, k / 2, round).into_iter().map(|p| (p, true)).collect();
+    for p in feedback::doubtful(&o.links, &recipe.confirmed, &recipe.rejected, k) {
+        if doubt.len() >= k {
+            break;
+        }
+        if !doubt.iter().any(|q| q.0 .0 == p.0) {
+            doubt.push((p, false));
+        }
+    }
+    for &((x, y), drawn) in &doubt {
+        let mut row = vec![x.to_string(), y.to_string(), (drawn as u8).to_string()];
         row.extend(a.columns.iter().map(|c| c.1.text(x).unwrap_or_default()));
         row.extend(b.columns.iter().map(|c| c.1.text(y).unwrap_or_default()));
         w.write_record(&row).unwrap();

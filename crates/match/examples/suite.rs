@@ -1,7 +1,8 @@
 //! Runs the bench suite and, given a saved run, says whether anything fell.
 //!
 //! cargo run --release --example suite -- [--save NAME] [--against NAME] [--only a,b]
-//!     [--rounds R --ask K]   (a user who knows the truth answers K doubtful links a round)
+//!     [--rounds R --ask K [--mixed]]   (a user who knows the truth answers K doubtful
+//!     links a round; with --mixed, half of them drawn at random to learn from)
 //!
 //! Tasks are listed in `bench/suite.toml` (public) and, if present, in
 //! `$MATCH_BENCH_DIR/suite.local.toml` (tasks on data that cannot be shared).
@@ -194,7 +195,7 @@ fn labelled(links: &[Link], path: &Path) -> Score {
     Score { n, main: best, ap: at_half, f1: at_half, ..Default::default() }
 }
 
-fn run(root: &Path, task: &Task, rounds: usize, ask: usize) -> Vec<Score> {
+fn run(root: &Path, task: &Task, rounds: usize, ask: usize, mixed: bool) -> Vec<Score> {
     let dir = root.join(&task.dir);
     let t0 = Instant::now();
     let (mut a, mut b) = (read(&dir.join("a.csv")), read(&dir.join("b.csv")));
@@ -230,7 +231,21 @@ fn run(root: &Path, task: &Task, rounds: usize, ask: usize) -> Vec<Score> {
         s.seconds = if round == 0 { t0.elapsed() } else { t1.elapsed() }.as_secs_f64();
         out.push(s);
         if round < rounds {
-            for (x, y) in frds_match::feedback::doubtful(&o.links, &recipe.confirmed, &recipe.rejected, ask) {
+            // Half drawn at random (to learn from) and half in doubt, or all
+            // in doubt.
+            let k_random = if mixed { ask / 2 } else { 0 };
+            let drawn = frds_match::feedback::random(&o.links, &recipe.confirmed, &recipe.rejected, k_random, round as u64 + 1);
+            recipe.sampled.extend(&drawn);
+            let mut picked = drawn;
+            for p in frds_match::feedback::doubtful(&o.links, &recipe.confirmed, &recipe.rejected, ask) {
+                if picked.len() >= ask {
+                    break;
+                }
+                if !picked.iter().any(|q| q.0 == p.0) {
+                    picked.push(p);
+                }
+            }
+            for (x, y) in picked {
                 if t.get(&x).is_some_and(|v| v.contains(&y)) {
                     recipe.confirmed.push((x, y));
                 } else {
@@ -268,6 +283,8 @@ fn main() {
     let against: Option<BTreeMap<String, Score>> = flag("--against").map(|n| serde_json::from_str(&std::fs::read_to_string(root.join("results").join(format!("{n}.json"))).expect("the saved run reads")).unwrap());
     let rounds: usize = flag("--rounds").map_or(0, |v| v.parse().expect("--rounds N"));
     let ask: usize = flag("--ask").map_or(20, |v| v.parse().expect("--ask K"));
+    // --mixed: half the answers on links drawn at random, to learn from.
+    let mixed = args.iter().any(|a| a == "--mixed");
     let mut now: BTreeMap<String, Score> = BTreeMap::new();
     let mut fell = Vec::new();
     // main: share right (rank) or best F1 (pairs); AP/F1: average precision
@@ -278,7 +295,7 @@ fn main() {
             println!("{:<16} (not on this machine)", task.name);
             continue;
         }
-        let all = run(&root, task, rounds, ask);
+        let all = run(&root, task, rounds, ask, mixed);
         if rounds > 0 {
             let r: Vec<String> = all.iter().map(|s| format!("{:.3}/{:.3}/{:.3}", s.main, s.ap, s.r90)).collect();
             println!("{:<16} {:>7}   rounds of {ask} answers, main/AP/R@90: {}", task.name, all[0].n, r.join("  "));
