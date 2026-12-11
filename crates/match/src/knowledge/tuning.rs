@@ -41,6 +41,9 @@ pub struct Tuning {
     pub key_join_share: f64,
     /// A memory applies to a task whose A shares this share of its headers.
     pub memory_alike: f64,
+    /// The firm shape of name agreement weighs this many times |A| times the
+    /// firm score (1 lost on firm tasks; 2 did not).
+    pub name_alpha0: f64,
     /// The weight, in links, of a known pair's usual shape as a prior on m.
     pub alpha0: f64,
     /// A route tries every entity within this many bits of the best.
@@ -63,6 +66,7 @@ pub const TUNING: Tuning = Tuning {
     route_near_bits: 2.0,
     key_join_share: 0.8,
     memory_alike: 0.8,
+    name_alpha0: 2.0,
     alpha0: 15.0,
     firm_none: 0.1,
     firm_full: 0.5,
