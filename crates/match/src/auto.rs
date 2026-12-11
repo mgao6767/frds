@@ -804,7 +804,9 @@ pub fn auto(a: &Table, b: &Table, helpers: &[Table], recipe: &Recipe) -> Result<
             }
             let rows = g.tables[t].t.rows();
             let step = (rows / 2000).max(1);
-            let sample: Vec<usize> = (0..rows).step_by(step).collect();
+            // Strided passes over the rows; later passes only while too few
+            // rows have joined (a register of millions, of which A holds 1%).
+            let passes: Vec<Vec<usize>> = (0..step).map(|o| (o..rows).step_by(step).collect()).collect();
             let mut best: Option<(f64, usize, usize, Vec<At2>, usize)> = None;
             // The user's confirmations name B's records by B's own key: only a
             // direct join to B counts (through a ticker table they reached A,
@@ -824,15 +826,20 @@ pub fn auto(a: &Table, b: &Table, helpers: &[Table], recipe: &Recipe) -> Result<
                 let tn = g.tables[target].name.unwrap();
                 for (c, chain, end) in chains {
                     let (mut n, mut yes, mut chance) = (0, 0, 0);
-                    for &r in &sample {
-                        let (Some(v), Some(hn)) = (&g.tables[t].cols[c].key[r], g.tables[t].t.columns[nc].1.text(r)) else { continue };
-                        let hits = g.follow(v, &chain, (target, end));
-                        let Some(&(j, _)) = hits.first() else { continue };
-                        n += 1;
-                        let h = word_set(&hn);
-                        let tn_of = |j: usize| word_set(&g.tables[target].t.columns[tn].1.text(j).unwrap_or_default());
-                        yes += alike(&h, &tn_of(j)) as usize;
-                        chance += alike(&h, &tn_of((j * 7919 + 13) % g.tables[target].t.rows())) as usize;
+                    for (k, pass) in passes.iter().enumerate() {
+                        if k > 0 && n >= 20 {
+                            break;
+                        }
+                        for &r in pass {
+                            let (Some(v), Some(hn)) = (&g.tables[t].cols[c].key[r], g.tables[t].t.columns[nc].1.text(r)) else { continue };
+                            let hits = g.follow(v, &chain, (target, end));
+                            let Some(&(j, _)) = hits.first() else { continue };
+                            n += 1;
+                            let h = word_set(&hn);
+                            let tn_of = |j: usize| word_set(&g.tables[target].t.columns[tn].1.text(j).unwrap_or_default());
+                            yes += alike(&h, &tn_of(j)) as usize;
+                            chance += alike(&h, &tn_of((j * 7919 + 13) % g.tables[target].t.rows())) as usize;
+                        }
                     }
                     if n < 20 && !(trusted && n > 0) {
                         continue;
