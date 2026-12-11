@@ -118,8 +118,17 @@ pub fn applies(pack: &Pack, meanings: &[&str]) -> bool {
 /// same name wins over a pack's. Returns what was done, for the report, and
 /// the labels of the memories' tables, for `Recipe::trusted`.
 pub fn attach(dir: &Path, a: &crate::Table, b: &crate::Table, helpers: &mut Vec<crate::Table>, load: &dyn Fn(&Path) -> Result<crate::Table, String>) -> (Vec<String>, Vec<String>) {
+    let (report, trusted, _) = attach_except(dir, &[], a, b, helpers, load);
+    (report, trusted)
+}
+
+/// `attach`, leaving out the packs whose ids are in `off`; also says which
+/// packs were added.
+pub fn attach_except(dir: &Path, off: &[String], a: &crate::Table, b: &crate::Table, helpers: &mut Vec<crate::Table>, load: &dyn Fn(&Path) -> Result<crate::Table, String>) -> (Vec<String>, Vec<String>, Vec<String>) {
     let mut trusted = Vec::new();
-    let (packs, mut report) = find(dir);
+    let mut attached = Vec::new();
+    let (mut packs, mut report) = find(dir);
+    packs.retain(|p| !off.contains(&p.id));
     let mut meanings = crate::auto::meanings(a);
     meanings.extend(crate::auto::meanings(b));
     // What the helpers and the packs added mean, for packs about an industry
@@ -181,13 +190,68 @@ pub fn attach(dir: &Path, a: &crate::Table, b: &crate::Table, helpers: &mut Vec<
             }
         }
         if !used.is_empty() {
+            attached.push(p.id.clone());
             report.push(format!("pack {} {} ({}): {} added, as the task has {by}", p.id, p.version, p.licence, used.join(", ")));
         }
     }
     if added {
         helpers.sort_by(|x, y| x.label.cmp(&y.label));
     }
-    (report, trusted)
+    (report, trusted, attached)
+}
+
+/// The column meanings a table can be kept as a pack by: identifiers the
+/// engine knows (PERMNO, GVKEY, CIK, LEI, ...), beside a column of names.
+/// `Err` says, in plain words, why it cannot.
+pub fn keys_of(t: &crate::Table) -> Result<Vec<String>, String> {
+    if crate::auto::name_column(t).is_none() {
+        return Err("it has no column of firm names".into());
+    }
+    let ids: Vec<&str> = super::get().meanings.iter().filter(|m| m.memory_rank.is_some()).map(|m| m.id).collect();
+    let mut keys: Vec<String> = crate::auto::column_meanings(t).into_iter().flatten().filter(|m| ids.contains(&m.as_str())).collect();
+    keys.dedup();
+    if keys.is_empty() {
+        return Err(format!("it has no identifier the engine knows ({}): names alone cannot be joined to a later task", ids.join(", ")));
+    }
+    Ok(keys)
+}
+
+/// Writes `table` as a pack in `dir/<id>/`: its rows as CSV and a manifest.
+/// `kind` is "helpers" or "memory" (a memory also says A's columns, so it
+/// joins only tasks like the one it was confirmed on). Replaces a pack of
+/// the same id.
+#[allow(clippy::too_many_arguments)]
+pub fn save(dir: &Path, id: &str, kind: &str, description: &str, licence: &str, attach: &[String], a_columns: Option<&[String]>, table: &crate::Table) -> Result<PathBuf, String> {
+    let out = dir.join(id);
+    if out.exists() {
+        std::fs::remove_dir_all(&out).map_err(|e| e.to_string())?;
+    }
+    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    let file = format!("{}.csv", table.label);
+    let cell = |v: &str| -> String { if v.contains([',', '"', '\n', '\r']) { format!("\"{}\"", v.replace('"', "\"\"")) } else { v.to_string() } };
+    let mut csv = table.columns.iter().map(|c| cell(&c.0)).collect::<Vec<_>>().join(",");
+    csv.push('\n');
+    for i in 0..table.rows() {
+        csv.push_str(&table.columns.iter().map(|c| cell(&c.1.text(i).unwrap_or_default())).collect::<Vec<_>>().join(","));
+        csv.push('\n');
+    }
+    std::fs::write(out.join(&file), csv).map_err(|e| e.to_string())?;
+    let q = |v: &str| format!("{v:?}");
+    let list = |v: &[String]| v.iter().map(|x| q(x)).collect::<Vec<_>>().join(", ");
+    let mut m = format!("id = {}\nversion = \"1\"\nschema = 1\nkind = {}\nlicence = {}\ndescription = {}\nattach = [{}]\ntables = [{}]\n", q(id), q(kind), q(licence), q(description), list(attach), q(&file));
+    if let Some(cols) = a_columns {
+        m.push_str(&format!("a_columns = [{}]\n", list(cols)));
+    }
+    std::fs::write(out.join("manifest.toml"), m).map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+/// Removes the pack `id` from `dir`.
+pub fn remove(dir: &Path, id: &str) -> Result<(), String> {
+    let (packs, _) = find(dir);
+    let p = packs.iter().find(|p| p.id == id).ok_or_else(|| format!("no pack {id}"))?;
+    let folder = p.tables.first().and_then(|t| t.parent()).ok_or("the pack has no folder")?;
+    std::fs::remove_dir_all(folder).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -209,6 +273,27 @@ mod tests {
         std::fs::write(p.join("manifest.toml"), "id = \"names\"\nversion = \"1\"\nschema = 1\nkind = \"helpers\"\nlicence = \"public\"\ndescription = \"d\"\nattach = [\"nonsense\"]\ntables = [\"t.csv\"]\n").unwrap();
         assert_eq!(find(&dir).1.len(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_saved_pack_reads_back_and_is_removed() {
+        let dir = std::env::temp_dir().join(format!("frds_match_pack3_{}", std::process::id()));
+        let names: Vec<String> = (0..60).map(|i| format!("Widget, \"Maker\" {i} Inc")).collect();
+        let ids: Vec<String> = (0..60).map(|i| format!("{}", 10000 + i)).collect();
+        let t = crate::Table { label: "former".into(), columns: vec![("permno".into(), crate::Values::Text(ids.iter().map(|x| Some(x.clone())).collect())), ("comnam".into(), crate::Values::Text(names.iter().map(|x| Some(x.clone())).collect()))] };
+        let keys = keys_of(&t).unwrap();
+        assert_eq!(keys, vec!["permno".to_string()]);
+        save(&dir, "my-names", "helpers", "60 names", "yours", &keys, None, &t).unwrap();
+        let (packs, problems) = find(&dir);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(packs[0].id, "my-names");
+        let back = std::fs::read_to_string(&packs[0].tables[0]).unwrap();
+        assert!(back.starts_with("permno,comnam\n10000,\"Widget, \"\"Maker\"\" 0 Inc\"\n"), "{back}");
+        remove(&dir, "my-names").unwrap();
+        assert!(find(&dir).0.is_empty());
+        let unkeyed = crate::Table { label: "x".into(), columns: vec![("comnam".into(), crate::Values::Text(names.iter().map(|x| Some(x.clone())).collect()))] };
+        assert!(keys_of(&unkeyed).unwrap_err().contains("identifier"));
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     fn table(label: &str, cols: &[(&str, &[&str])]) -> crate::Table {
