@@ -50,6 +50,11 @@ pub fn meanings(t: &Table) -> Vec<&'static str> {
     t.columns.iter().filter_map(|(n, v)| profile(n, v).meaning.map(|m| m.id)).collect()
 }
 
+/// The names in a table's first column of names (none if it has none).
+pub fn names(t: &Table) -> Vec<String> {
+    t.columns.iter().find(|(n, v)| profile(n, v).kind == Kind::Name).map(|(_, v)| (0..v.len()).filter_map(|i| v.text(i)).collect()).unwrap_or_default()
+}
+
 /// What a column holds, read from its values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {

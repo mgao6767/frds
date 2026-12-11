@@ -48,6 +48,28 @@ pub struct Knowledge {
     pub shapes: Shapes,
     /// What columns mean.
     pub meanings: Vec<columns::Meaning>,
+    /// Industries known by the words of their names.
+    pub domains: Vec<Domain>,
+}
+
+/// Names of one industry, known by their words.
+#[derive(Debug)]
+pub struct Domain {
+    pub id: &'static str,
+    pub words: Vec<&'static str>,
+    /// The share of names with one of the words from which a task is in it.
+    pub min_share: f64,
+}
+
+impl Domain {
+    /// The share of `names` with one of the domain's words.
+    pub fn share(&self, names: &[String]) -> f64 {
+        if names.is_empty() {
+            return 0.0;
+        }
+        let hit = names.iter().filter(|n| n.replace('.', "").to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| self.words.contains(&w))).count();
+        hit as f64 / names.len() as f64
+    }
 }
 
 /// The first entry for `w` in an ordered list of pairs.
@@ -89,12 +111,24 @@ struct WordClass {
 }
 
 #[derive(Deserialize)]
+#[allow(dead_code)]
+struct DomainEntry {
+    id: String,
+    source: String,
+    since: String,
+    min_share: f64,
+    words: Vec<String>,
+}
+
+#[derive(Deserialize)]
 struct LexiconFile {
     legal: PairClass,
     descriptors: PairClass,
     abbreviations: PairClass,
     tags: WordClass,
     noise: WordClass,
+    #[serde(default)]
+    domain: Vec<DomainEntry>,
 }
 
 #[derive(Deserialize)]
@@ -159,7 +193,9 @@ fn read_base() -> Result<Knowledge, String> {
     let places: PlacesFile = parse("places.toml", include_str!("../../knowledge/base/places.toml"))?.try_into().map_err(|e| format!("places.toml: {e}"))?;
     let columns: ColumnsFile = parse("columns.toml", include_str!("../../knowledge/base/columns.toml"))?.try_into().map_err(|e| format!("columns.toml: {e}"))?;
     let shapes: ShapesFile = parse("shapes.toml", include_str!("../../knowledge/base/shapes.toml"))?.try_into().map_err(|e| format!("shapes.toml: {e}"))?;
+    let domains = lexicon.domain.into_iter().map(|d| Domain { id: leak(d.id), words: d.words.into_iter().map(leak).collect(), min_share: d.min_share }).collect();
     Ok(Knowledge {
+        domains,
         id: manifest.id,
         version: manifest.version,
         vocab: Vocab {

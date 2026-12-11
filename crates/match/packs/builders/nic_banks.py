@@ -11,7 +11,8 @@ are public; WRDS's copies are used here because they are already on disk.
 Writes OUT_DIR/nic-banks/ with manifest.toml, nic_attributes.csv (names,
 places and dates of each entity), nic_relationships.csv (who controlled whom,
 when) and nic_crsp_link.csv. Match attaches it when a table has RSSDs or
-PERMCOs, or through another pack that has them.
+PERMCOs, or, when enough of A's names are banks', through another table that has
+them (a CRSP/Compustat pack for a task of GVKEYs).
 """
 import datetime
 import os
@@ -45,7 +46,8 @@ def main():
 version = "{datetime.date.today().isoformat()}"
 schema = 1
 kind = "helpers"
-licence = "public (Federal Reserve NIC; New York Fed CRSP-FRB link)"
+licence = "built from WRDS copies of public data (Federal Reserve NIC, New York Fed CRSP-FRB link): do not share a build"
+domain = "banks"
 description = "US bank holding companies and their subsidiaries: names, places and dates ({len(at)} rows), who controlled whom ({len(rel)} rows), and RSSD to PERMCO"
 attach = ["rssd", "permco"]
 tables = ["nic_attributes.csv", "nic_relationships.csv", "nic_crsp_link.csv"]

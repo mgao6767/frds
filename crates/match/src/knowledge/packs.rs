@@ -19,6 +19,9 @@ pub struct Pack {
     pub licence: String,
     /// The column meanings that make it apply.
     pub attach: Vec<String>,
+    /// The industry it is about, if one: it may then attach through other
+    /// tables to tasks whose names are in that industry.
+    pub domain: Option<String>,
     /// Its tables (CSV files), as paths.
     pub tables: Vec<PathBuf>,
 }
@@ -33,6 +36,8 @@ struct Manifest {
     description: String,
     #[serde(default)]
     attach: Vec<String>,
+    #[serde(default)]
+    domain: Option<String>,
     #[serde(default)]
     tables: Vec<String>,
 }
@@ -72,7 +77,10 @@ fn read(dir: &Path) -> Result<Option<Pack>, String> {
     if let Some(t) = tables.iter().find(|t| !t.is_file()) {
         return Err(format!("{} is missing", t.display()));
     }
-    Ok(Some(Pack { id: m.id, version: m.version, description: m.description, licence: m.licence, attach: m.attach, tables }))
+    if let Some(d) = m.domain.as_deref().filter(|d| !super::base().domains.iter().any(|x| x.id == *d)) {
+        return Err(format!("is about {d}, which is no domain the engine knows"));
+    }
+    Ok(Some(Pack { id: m.id, version: m.version, description: m.description, licence: m.licence, attach: m.attach, domain: m.domain, tables }))
 }
 
 fn same_columns(x: &crate::Table, y: &crate::Table) -> bool {
@@ -85,18 +93,36 @@ pub fn applies(pack: &Pack, meanings: &[&str]) -> bool {
 }
 
 /// Adds to `helpers` the tables of every pack in `dir` that applies, read by
-/// `load`. A pack applies when a column of A or B means what it is keyed by.
-/// (Not through helpers or other packs: a bank pack reached that way from
-/// every Compustat task sank the tasks that are not about banks.) A task's
-/// own table of the same name wins over a pack's. Returns what was done.
+/// `load`. A pack applies when a column of A or B means what it is keyed by;
+/// a pack about an industry also when a helper or another pack does and A's
+/// names are in that industry. (Reached that way from every Compustat task,
+/// a bank pack sank the tasks not about banks.) A task's own table of the
+/// same name wins over a pack's. Returns what was done.
 pub fn attach(dir: &Path, a: &crate::Table, b: &crate::Table, helpers: &mut Vec<crate::Table>, load: &dyn Fn(&Path) -> Result<crate::Table, String>) -> Vec<String> {
     let (packs, mut report) = find(dir);
     let mut meanings = crate::auto::meanings(a);
     meanings.extend(crate::auto::meanings(b));
+    // What the helpers and the packs added mean, for packs about an industry
+    // the task is in.
+    let mut through: Vec<&str> = helpers.iter().flat_map(crate::auto::meanings).collect();
+    let names = crate::auto::names(a);
+    let in_domain = |p: &Pack| -> Option<f64> {
+        let d = super::base().domains.iter().find(|x| Some(x.id) == p.domain.as_deref())?;
+        let s = d.share(&names);
+        (s >= d.min_share).then_some(s)
+    };
+    let mut done = vec![false; packs.len()];
     let mut added = false;
-    for p in packs.iter().filter(|p| applies(p, &meanings)) {
-        let by: Vec<&str> = p.attach.iter().map(String::as_str).filter(|m| meanings.contains(m)).collect();
-        let by = by.join(", ");
+    while let Some(k) = (0..packs.len()).find(|&k| !done[k] && (applies(&packs[k], &meanings) || (in_domain(&packs[k]).is_some() && applies(&packs[k], &through)))) {
+        done[k] = true;
+        let p = &packs[k];
+        let direct: Vec<&str> = p.attach.iter().map(String::as_str).filter(|m| meanings.contains(m)).collect();
+        let by = if direct.is_empty() {
+            let via: Vec<&str> = p.attach.iter().map(String::as_str).filter(|m| through.contains(m)).collect();
+            format!("{} in other tables, and {:.0}% of A's names are {}'", via.join(", "), in_domain(p).unwrap_or(0.0) * 100.0, p.domain.as_deref().unwrap_or(""))
+        } else {
+            direct.join(", ")
+        };
         let loaded: Vec<(&PathBuf, Result<crate::Table, String>)> = p.tables.iter().map(|path| (path, load(path))).collect();
         // A pack one of whose tables is A or B is the register the task
         // matches to, at the level it chose: its tree would give B's records
@@ -111,6 +137,7 @@ pub fn attach(dir: &Path, a: &crate::Table, b: &crate::Table, helpers: &mut Vec<
                 Ok(t) if helpers.iter().any(|h| h.label == t.label) => report.push(format!("pack {}: {} left out, the task has its own", p.id, t.label)),
                 Ok(t) => {
                     used.push(t.label.clone());
+                    through.extend(crate::auto::meanings(&t));
                     helpers.push(t);
                     added = true;
                 }
@@ -145,6 +172,45 @@ mod tests {
         assert!(!applies(&packs[0], &["ticker"]));
         std::fs::write(p.join("manifest.toml"), "id = \"names\"\nversion = \"1\"\nschema = 1\nkind = \"helpers\"\nlicence = \"public\"\ndescription = \"d\"\nattach = [\"nonsense\"]\ntables = [\"t.csv\"]\n").unwrap();
         assert_eq!(find(&dir).1.len(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn table(label: &str, cols: &[(&str, &[&str])]) -> crate::Table {
+        crate::Table { label: label.into(), columns: cols.iter().map(|(h, v)| (h.to_string(), crate::Values::Text(v.iter().map(|x| Some(x.to_string())).collect()))).collect() }
+    }
+
+    #[test]
+    fn a_pack_whose_table_is_b_stays_out_and_a_bank_pack_needs_bank_names() {
+        let dir = std::env::temp_dir().join(format!("frds_match_pack2_{}", std::process::id()));
+        let p = dir.join("banks");
+        std::fs::create_dir_all(&p).unwrap();
+        std::fs::write(p.join("manifest.toml"), "id = \"banks\"\nversion = \"1\"\nschema = 1\nkind = \"helpers\"\nlicence = \"public\"\ndescription = \"d\"\nattach = [\"permco\"]\ndomain = \"banks\"\ntables = [\"entities.csv\"]\n").unwrap();
+        std::fs::write(p.join("entities.csv"), "rssd,name\n1,X\n").unwrap();
+        let load = |path: &Path| -> Result<crate::Table, String> {
+            let stem = path.file_stem().unwrap().to_string_lossy().to_string();
+            Ok(table(&stem, &[("rssd", &["1"]), ("name", &["First Bank"])]))
+        };
+        // Enough names for a column of names: half of them banks'.
+        let many = |f: &dyn Fn(usize) -> String| -> Vec<String> { (0..60).map(f).collect() };
+        let banks = many(&|i| if i % 2 == 0 { format!("Bank Number {i} Corp") } else { format!("Widget Maker {i} Inc") });
+        let others = many(&|i| format!("Widget Maker {i} Inc"));
+        let (banks, others): (Vec<&str>, Vec<&str>) = (banks.iter().map(String::as_str).collect(), others.iter().map(String::as_str).collect());
+        let a = table("A", &[("lender", &banks)]);
+        let b = table("B", &[("gvkey", &["001690"]), ("conm", &["X"])]);
+        // Reached through a helper of PERMCOs, by bank names.
+        let mut helpers = vec![table("links", &[("permco", &["7952", "20436"])])];
+        attach(&dir, &a, &b, &mut helpers, &load);
+        assert!(helpers.iter().any(|h| h.label == "entities"));
+        // Not when the names are not banks'.
+        let firms = table("A", &[("borrower", &others)]);
+        let mut helpers = vec![table("links", &[("permco", &["7952", "20436"])])];
+        attach(&dir, &firms, &b, &mut helpers, &load);
+        assert!(!helpers.iter().any(|h| h.label == "entities"));
+        // Not when its table is the task's B.
+        let b_is = table("B", &[("rssd", &["1"]), ("name", &["First Bank"])]);
+        let mut helpers = vec![table("links", &[("permco", &["7952"])])];
+        let report = attach(&dir, &a, &b_is, &mut helpers, &load);
+        assert!(!helpers.iter().any(|h| h.label == "entities"), "{report:?}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

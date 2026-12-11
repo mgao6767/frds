@@ -78,3 +78,13 @@ since = "0.1.0"
 entries = [
   "the", "of", "and", "a", "an", "et", "und", "y", "formerly", "fka", "dba", "aka",
 ]
+
+# A domain: names of one industry, known by their words. A pack that
+# declares a domain may also attach through other tables when this share of
+# A's names have one of its words.
+[[domain]]
+id = "banks"
+source = "benches: 40% of DealScan lenders' names, 3 to 4% of borrowers', analysts' firms' and buyers'"
+since = "0.1.0"
+min_share = 0.2
+words = ["bank", "banks", "bancorp", "bancorporation", "bancshares", "banc", "bankshares", "trust", "savings", "na", "fsb", "financial"]
