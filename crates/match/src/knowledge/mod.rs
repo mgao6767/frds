@@ -301,6 +301,8 @@ struct LexiconFile {
     legal: PairClass,
     descriptors: PairClass,
     abbreviations: PairClass,
+    /// Proposals the miner found and the bench gate admitted.
+    mined_abbreviations: Option<PairClass>,
     tags: WordClass,
     noise: WordClass,
     #[serde(default)]
@@ -384,7 +386,16 @@ fn read_base() -> Result<Knowledge, String> {
         vocab: Vocab {
             legal: pairs(lexicon.legal),
             descriptors: pairs(lexicon.descriptors),
-            abbreviations: pairs(lexicon.abbreviations),
+            abbreviations: {
+                let mut v = pairs(lexicon.abbreviations);
+                let mined = lexicon.mined_abbreviations.map(pairs).unwrap_or_default();
+                for p in mined {
+                    if !v.iter().any(|q| q.0 == p.0) {
+                        v.push(p);
+                    }
+                }
+                v
+            },
             tags: words(lexicon.tags),
             noise: words(lexicon.noise),
             places: pairs(places.places),

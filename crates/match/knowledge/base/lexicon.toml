@@ -57,6 +57,20 @@ entries = [
   ["instr", "instruments"], ["sci", "scientific"], ["ctl", "control"], ["dist", "distribution"],
 ]
 
+[mined_abbreviations]
+source = "mined from confirmed links of seven bench tasks (5+ links in 3+ tasks); admitted by the leave-one-task-out gate and one by one on the tasks it had not been held out from (amern -> american was refused: analysts' firms fell)"
+since = "0.1.0"
+entries = [
+  ["intl", "international"],
+  ["pwr", "power"],
+  ["resh", "research"],
+  ["ptnrs", "partners"],
+  ["sec", "security"],
+  ["technol", "technologies"],
+  ["cmnty", "community"],
+  ["instrs", "instruments"],
+]
+
 [tags]
 source = "benches: vendors' tags after the legal form (a US state of incorporation, a share class)"
 since = "0.1.0"
