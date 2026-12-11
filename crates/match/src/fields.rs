@@ -64,6 +64,16 @@ pub enum Compare {
     /// A place (a state, country or city): the same or not, state and country
     /// names read as their codes.
     Place,
+    /// When a firm was about: years written "1995/2003" (or one year, or
+    /// dates whose year leads). Overlapping, within `gap` years, or apart.
+    Period {
+        #[serde(default = "default_gap")]
+        gap: f64,
+    },
+}
+
+fn default_gap() -> f64 {
+    3.0
 }
 
 fn default_ratio() -> Vec<f64> {
@@ -76,6 +86,7 @@ impl Compare {
         match self {
             Compare::Exact | Compare::Identifier | Compare::Place => vec!["the same".into(), "different".into()],
             Compare::Code => vec!["the same".into(), "the same first three".into(), "the same first two".into(), "different".into()],
+            Compare::Period { gap } => vec!["overlapping".into(), format!("within {gap} years"), "apart".into()],
             Compare::Ratio { levels, .. } => {
                 let mut l: Vec<String> = levels.iter().map(|x| format!("within {}", times(*x))).collect();
                 l.push(format!("more than {} apart", times(*levels.last().unwrap_or(&10.0))));
@@ -97,6 +108,21 @@ fn times(x: f64) -> String {
 pub enum Prepared {
     Text(Vec<Option<String>>),
     Number(Vec<Option<f64>>),
+    Span(Vec<Option<(f64, f64)>>),
+}
+
+/// A period's first and last year from text such as "1995/2003", "1995-2003",
+/// "1995" or "1995-03-01/2003-12-31".
+fn span(s: &str) -> Option<(f64, f64)> {
+    let years: Vec<f64> = s
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|t| t.len() == 4)
+        .filter_map(|t| t.parse::<f64>().ok())
+        .filter(|y| (1800.0..=2200.0).contains(y))
+        .collect();
+    let lo = years.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = years.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    (lo.is_finite()).then_some((lo, hi))
 }
 
 pub fn prepare(compare: &Compare, v: &Values) -> Prepared {
@@ -111,6 +137,7 @@ pub fn prepare(compare: &Compare, v: &Values) -> Prepared {
         ),
         Compare::Code => Prepared::Text((0..n).map(|i| v.text(i).map(|s| s.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>()).filter(|s| !s.is_empty() && s.chars().any(|c| c != '0'))).collect()),
         Compare::Place => Prepared::Text((0..n).map(|i| v.text(i).map(|s| place(&s))).collect()),
+        Compare::Period { .. } => Prepared::Span((0..n).map(|i| v.text(i).and_then(|s| span(&s))).collect()),
     }
 }
 
@@ -133,12 +160,17 @@ pub fn level(compare: &Compare, a: &Prepared, i: usize, b: &Prepared, j: usize, 
             let finest = p.len().min(q.len());
             Some(if common >= finest { 0 } else if common >= 3 { 1 } else if common >= 2 { 2 } else { 3 })
         }
+        (Compare::Period { gap }, Prepared::Span(x), Prepared::Span(y)) => {
+            let ((a0, a1), (b0, b1)) = (x[i]?, y[j]?);
+            let apart = (b0 - a1).max(a0 - b1);
+            Some(if apart <= 0.0 { 0 } else if apart <= *gap { 1 } else { 2 })
+        }
         (_, Prepared::Text(x), Prepared::Text(y)) => Some(if x[i].as_deref()? == y[j].as_deref()? { 0 } else { 1 }),
         _ => None,
     }
 }
 
-/// A place as a code where one is known: US states and a few countries.
+/// A place as a code where one is known: US states and countries.
 fn place(s: &str) -> String {
     let t = s.trim().to_lowercase().replace('.', "");
     const STATES: &[(&str, &str)] = &[
@@ -154,7 +186,21 @@ fn place(s: &str) -> String {
         ("west virginia", "wv"), ("wisconsin", "wi"), ("wyoming", "wy"), ("puerto rico", "pr"),
         ("united states", "usa"), ("united states of america", "usa"), ("us", "usa"), ("united kingdom", "gbr"),
         ("uk", "gbr"), ("great britain", "gbr"), ("canada", "can"), ("germany", "deu"), ("france", "fra"), ("japan", "jpn"),
-        ("china", "chn"), ("switzerland", "che"), ("netherlands", "nld"), ("australia", "aus"),
+        ("china", "chn"), ("switzerland", "che"), ("netherlands", "nld"), ("the netherlands", "nld"), ("holland", "nld"),
+        ("australia", "aus"), ("usa", "usa"), ("england", "gbr"), ("scotland", "gbr"),
+        ("italy", "ita"), ("spain", "esp"), ("portugal", "prt"), ("ireland", "irl"), ("belgium", "bel"), ("luxembourg", "lux"),
+        ("austria", "aut"), ("sweden", "swe"), ("norway", "nor"), ("denmark", "dnk"), ("finland", "fin"), ("iceland", "isl"),
+        ("greece", "grc"), ("poland", "pol"), ("czech republic", "cze"), ("hungary", "hun"), ("russia", "rus"),
+        ("russian federation", "rus"), ("turkey", "tur"), ("israel", "isr"), ("south africa", "zaf"), ("egypt", "egy"),
+        ("india", "ind"), ("pakistan", "pak"), ("singapore", "sgp"), ("hong kong", "hkg"), ("taiwan", "twn"),
+        ("south korea", "kor"), ("korea", "kor"), ("korea (south)", "kor"), ("republic of korea", "kor"),
+        ("indonesia", "idn"), ("malaysia", "mys"), ("thailand", "tha"), ("philippines", "phl"), ("vietnam", "vnm"),
+        ("new zealand", "nzl"), ("mexico", "mex"), ("brazil", "bra"), ("argentina", "arg"), ("chile", "chl"),
+        ("colombia", "col"), ("peru", "per"), ("venezuela", "ven"), ("bermuda", "bmu"), ("cayman islands", "cym"),
+        ("bahamas", "bhs"), ("british virgin islands", "vgb"), ("panama", "pan"), ("united arab emirates", "are"),
+        ("saudi arabia", "sau"), ("qatar", "qat"), ("kuwait", "kwt"), ("bahrain", "bhr"), ("liberia", "lbr"),
+        ("marshall islands", "mhl"), ("jersey", "jey"), ("guernsey", "ggy"), ("isle of man", "imn"), ("monaco", "mco"),
+        ("cyprus", "cyp"), ("malta", "mlt"),
     ];
     let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
     STATES.iter().find(|(k, _)| *k == t).map(|(_, v)| v.to_string()).unwrap_or(t)
@@ -180,6 +226,11 @@ mod tests {
         assert_eq!(one(&r, Values::Number(vec![Some(150_000.0)]), Values::Number(vec![Some(100.0)]), 3.0), Some(1));
         assert_eq!(one(&r, Values::Number(vec![None]), Values::Number(vec![Some(100.0)]), 0.0), None);
         assert_eq!(one(&Compare::Identifier, t("03783310"), t("037833100"), 0.0), Some(0));
+        let p = Compare::Period { gap: 3.0 };
+        assert_eq!(one(&p, t("1995/2003"), t("2001-2010"), 0.0), Some(0));
+        assert_eq!(one(&p, t("1995/2003"), t("2005"), 0.0), Some(1));
+        assert_eq!(one(&p, t("1995-03-01/1999-12-31"), t("2010/2020"), 0.0), Some(2));
+        assert_eq!(one(&p, t("n/a"), t("2010"), 0.0), None);
         assert_eq!(one(&Compare::Identifier, t("03783310"), t("037833109"), 0.0), Some(0));
         assert_eq!(one(&Compare::Identifier, t("03783310"), t("594918104"), 0.0), Some(1));
         assert_eq!(one(&Compare::Code, t("2834"), t("283"), 0.0), Some(0));

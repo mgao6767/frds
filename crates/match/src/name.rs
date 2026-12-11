@@ -194,6 +194,65 @@ pub fn read(raw: &str) -> Name {
     Name { words, legal, descriptors, joined, initials }
 }
 
+/// The names one raw name holds: the name itself, and any other it gives in
+/// square brackets ("Royal Bank of Scotland Plc [RBS]") or after "formerly",
+/// "fka", "dba" or "aka". Round brackets stay: "Morgan (J P) & Co" is one name.
+pub fn aliases(raw: &str) -> Vec<String> {
+    let mut main = String::new();
+    let mut others = Vec::new();
+    let mut rest = raw;
+    while let Some(open) = rest.find('[') {
+        main.push_str(&rest[..open]);
+        match rest[open..].find(']') {
+            Some(close) => {
+                others.push(rest[open + 1..open + close].to_string());
+                rest = &rest[open + close + 1..];
+            }
+            None => {
+                others.push(rest[open + 1..].to_string());
+                rest = "";
+            }
+        }
+    }
+    main.push_str(rest);
+    // "Acme Inc (formerly Widget Corp)", "Acme Inc fka Widget Corp".
+    let lower = main.to_lowercase();
+    let markers = ["formerly known as", "formerly", "f/k/a", "fka", "d/b/a", "dba", "a/k/a", "aka"];
+    let mut cut: Option<(usize, usize)> = None;
+    for m in markers {
+        let mut from = 0;
+        while let Some(p) = lower[from..].find(m) {
+            let p = from + p;
+            let before = lower[..p].chars().next_back().is_none_or(|c| !c.is_alphanumeric());
+            let after = lower[p + m.len()..].chars().next().is_none_or(|c| !c.is_alphanumeric());
+            if before && after && p > 0 {
+                if cut.is_none_or(|(q, _)| p < q) {
+                    cut = Some((p, m.len()));
+                }
+                break;
+            }
+            from = p + m.len();
+        }
+    }
+    if let Some((p, len)) = cut {
+        let tail = main[p + len..].trim_matches(|c: char| c == ')' || c == ':' || c == ',' || c.is_whitespace()).to_string();
+        let mut head = main[..p].trim_end().to_string();
+        if head.ends_with('(') {
+            head.pop();
+        }
+        others.push(tail);
+        main = head;
+    }
+    let mut out = vec![main.trim().to_string()];
+    for o in others {
+        let o = o.trim().to_string();
+        if !read(&o).words.is_empty() && !out.contains(&o) {
+            out.push(o);
+        }
+    }
+    out
+}
+
 /// How two legal forms compare.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Legal {
@@ -260,6 +319,15 @@ mod tests {
         assert_eq!(read("Wal-Mart Stores Inc").joined, read("Walmart Stores").joined);
         assert_eq!(read("Natl Mfg Co").words, vec!["national", "manufacturing"]);
         assert_eq!(read("Macy's").words, vec!["macys"]);
+    }
+
+    #[test]
+    fn other_names_are_read_out_of_a_name() {
+        assert_eq!(aliases("Royal Bank of Scotland Plc [RBS]"), vec!["Royal Bank of Scotland Plc", "RBS"]);
+        assert_eq!(aliases("Acme Inc (formerly Widget Corp)"), vec!["Acme Inc", "Widget Corp"]);
+        assert_eq!(aliases("Acme Inc fka Widget Corp"), vec!["Acme Inc", "Widget Corp"]);
+        assert_eq!(aliases("Morgan (J P) & Co"), vec!["Morgan (J P) & Co"]);
+        assert_eq!(aliases("Akamai Technologies"), vec!["Akamai Technologies"]);
     }
 
     #[test]

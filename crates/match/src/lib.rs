@@ -23,10 +23,35 @@ use std::collections::HashMap;
 #[derive(Debug, Clone, Default)]
 pub struct Side {
     pub names: Vec<String>,
+    /// Other names each record goes by (former names, a parent's name), row by
+    /// row; empty when there are none. A record matches by whichever of its
+    /// names fits best.
+    pub aliases: Vec<Vec<String>>,
     pub columns: Vec<(String, Values)>,
 }
 
 impl Side {
+    /// Every name each record goes by, as rows, with the record each belongs to.
+    fn expanded(&self) -> (Vec<String>, Vec<usize>) {
+        let mut names = Vec::new();
+        let mut owner = Vec::new();
+        for (r, raw) in self.names.iter().enumerate() {
+            let mut all = name::aliases(raw);
+            for extra in self.aliases.get(r).into_iter().flatten() {
+                for n in name::aliases(extra) {
+                    if !all.contains(&n) {
+                        all.push(n);
+                    }
+                }
+            }
+            for n in all {
+                names.push(n);
+                owner.push(r);
+            }
+        }
+        (names, owner)
+    }
+
     fn column(&self, name: &str) -> Option<&Values> {
         self.columns.iter().find(|(n, _)| n == name).map(|(_, v)| v)
     }
@@ -191,17 +216,25 @@ pub fn run(a: &Side, b: &Side, recipe: &Recipe) -> Result<Outcome, String> {
     if a.names.is_empty() || b.names.is_empty() {
         return Err("Both tables need at least one name.".into());
     }
-    let (lex, ra, rb) = words::prepare(&a.names, &b.names);
+    // Each record may go by several names; the work is on names, and each
+    // name row knows its record (`oa`, `ob`).
+    let (na, oa) = a.expanded();
+    let (nb, ob) = b.expanded();
+    let (lex, ra, rb) = words::prepare(&na, &nb);
 
     // How many firms in B share each exact name.
-    let mut b_joined: HashMap<&str, u32> = HashMap::new();
-    for r in &rb {
-        *b_joined.entry(r.name.joined.as_str()).or_default() += 1;
-    }
-    let mut a_joined: HashMap<&str, u32> = HashMap::new();
-    for r in &ra {
-        *a_joined.entry(r.name.joined.as_str()).or_default() += 1;
-    }
+    let firms = |recs: &[words::Rec], owner: &[usize]| -> HashMap<String, u32> {
+        let mut seen: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (r, &o) in recs.iter().zip(owner) {
+            let v = seen.entry(r.name.joined.as_str()).or_default();
+            if !v.contains(&o) {
+                v.push(o);
+            }
+        }
+        seen.into_iter().map(|(k, v)| (k.to_string(), v.len() as u32)).collect()
+    };
+    let b_joined = firms(&rb, &ob);
+    let a_joined = firms(&ra, &oa);
 
     // The other columns, made ready.
     let mut prepared = Vec::new();
@@ -219,12 +252,15 @@ pub fn run(a: &Side, b: &Side, recipe: &Recipe) -> Result<Outcome, String> {
             by_joined.insert(r.name.joined.as_str(), j);
         }
     }
-    let anchors: Vec<(usize, usize)> = ra
+    let mut anchors: Vec<(usize, usize)> = ra
         .iter()
         .enumerate()
         .filter(|(_, r)| a_joined[r.name.joined.as_str()] == 1)
         .filter_map(|(i, r)| by_joined.get(r.name.joined.as_str()).map(|&j| (i, j)))
         .collect();
+    // One anchor for each pair of records, however many names they share.
+    let mut seen_pairs = std::collections::HashSet::new();
+    anchors.retain(|&(i, j)| seen_pairs.insert((oa[i], ob[j])));
     let mut offsets_found = Vec::new();
     let mut offsets = Vec::new();
     for (f, (pa, pb)) in recipe.fields.iter().zip(&prepared) {
@@ -233,7 +269,7 @@ pub fn run(a: &Side, b: &Side, recipe: &Recipe) -> Result<Outcome, String> {
             if let Some(o) = offset {
                 off = *o;
             } else {
-                let mut d: Vec<f64> = anchors.iter().filter_map(|&(i, j)| Some(x[i]? - y[j]?)).collect();
+                let mut d: Vec<f64> = anchors.iter().filter_map(|&(i, j)| Some(x[oa[i]]? - y[ob[j]]?)).collect();
                 if d.len() >= 10 {
                     d.sort_by(f64::total_cmp);
                     let median = d[d.len() / 2];
@@ -266,7 +302,7 @@ pub fn run(a: &Side, b: &Side, recipe: &Recipe) -> Result<Outcome, String> {
             name::Descriptors::Conflict => 2,
         }));
         for ((f, (pa, pb)), off) in recipe.fields.iter().zip(&prepared).zip(&offsets) {
-            v.push(fields::level(&f.compare, pa, i, pb, j, *off));
+            v.push(fields::level(&f.compare, pa, oa[i], pb, ob[j], *off));
         }
         v
     };
@@ -285,8 +321,8 @@ pub fn run(a: &Side, b: &Side, recipe: &Recipe) -> Result<Outcome, String> {
     let mut ident: HashMap<String, Vec<u32>> = HashMap::new();
     for (f, (_, pb)) in recipe.fields.iter().zip(&prepared) {
         if let (Compare::Identifier, fields::Prepared::Text(y)) = (&f.compare, pb) {
-            for (j, v) in y.iter().enumerate() {
-                if let Some(v) = v {
+            for (j, &o) in ob.iter().enumerate() {
+                if let Some(v) = &y[o] {
                     if v.len() >= 6 {
                         ident.entry(format!("{}:{}", f.b, &v[..6])).or_default().push(j as u32);
                     }
@@ -299,7 +335,7 @@ pub fn run(a: &Side, b: &Side, recipe: &Recipe) -> Result<Outcome, String> {
         let mut out = Vec::new();
         for (f, (pa, _)) in recipe.fields.iter().zip(&prepared) {
             if let (Compare::Identifier, fields::Prepared::Text(x)) = (&f.compare, pa) {
-                if let Some(v) = &x[i] {
+                if let Some(v) = &x[oa[i]] {
                     if v.len() >= 6 {
                         if let Some(js) = ident.get(&format!("{}:{}", f.b, &v[..6])) {
                             out.extend_from_slice(js);
@@ -311,11 +347,27 @@ pub fn run(a: &Side, b: &Side, recipe: &Recipe) -> Result<Outcome, String> {
         out
     };
     let cands = words::candidates(&lex, &ra, &rb, recipe.per_record.max(1), &extra);
-    let pairs: Vec<(usize, usize)> = cands.iter().enumerate().flat_map(|(i, v)| v.iter().map(move |&j| (i, j as usize))).collect();
+    // For each pair of records, the pair of their names most alike.
+    let mut best: HashMap<(usize, usize), (f64, usize, usize)> = HashMap::new();
+    let found: Vec<(usize, usize, f64)> = cands
+        .par_iter()
+        .enumerate()
+        .flat_map_iter(|(i, v)| v.iter().map(move |&j| (i, j as usize)).collect::<Vec<_>>())
+        .map(|(i, j)| (i, j, words::similarity(&lex, &ra[i], &rb[j])))
+        .collect();
+    for (i, j, s) in found {
+        let e = best.entry((oa[i], ob[j])).or_insert((-1.0, i, j));
+        if s > e.0 {
+            *e = (s, i, j);
+        }
+    }
+    let mut pairs: Vec<(usize, usize)> = best.into_values().map(|(_, i, j)| (i, j)).collect();
+    pairs.sort_unstable();
     let scored: Vec<Vec<Option<u8>>> = pairs.par_iter().map(|&(i, j)| levels_of(i, j)).collect();
 
     // Unrelated pairs, drawn at random, say how often each level turns up by chance.
     let random = model::random_pairs(ra.len(), rb.len(), 200_000);
+    // (Name rows drawn at random stand for record pairs drawn at random.)
     let chance: Vec<Vec<Option<u8>>> = random.par_iter().map(|&(i, j)| levels_of(i, j)).collect();
 
     // What the anchors say about every comparison but the name.
@@ -328,8 +380,8 @@ pub fn run(a: &Side, b: &Side, recipe: &Recipe) -> Result<Outcome, String> {
     let labelled: Vec<Vec<Option<u8>>> = scored.iter().filter(|v| ident_k.iter().any(|&k| v[k] == Some(0))).cloned().collect();
     fixed[0] = model::counted(&labelled, 0, sizes[0], 50);
     let mut prior: Vec<Option<(Vec<f64>, f64)>> = vec![None; sizes.len()];
-    prior[0] = Some((NAME_PRIOR.to_vec(), ra.len() as f64));
-    let fit = model::fit(&scored, &chance, &sizes, &fixed, &prior, ra.len() as f64 * rb.len() as f64, &[(0, vec![0, 1, 2, 3, 4, 5])]);
+    prior[0] = Some((NAME_PRIOR.to_vec(), a.names.len() as f64));
+    let fit = model::fit(&scored, &chance, &sizes, &fixed, &prior, a.names.len() as f64 * b.names.len() as f64, &[(0, vec![0, 1, 2, 3, 4, 5])]);
     let mut comparisons: Vec<Comparison> = labels
         .into_iter()
         .enumerate()
@@ -368,7 +420,7 @@ pub fn run(a: &Side, b: &Side, recipe: &Recipe) -> Result<Outcome, String> {
         .zip(alike)
         .map(|((&(a, b), levels), similarity)| {
             let bits = bits_of(&levels);
-            Link { a, b, bits, probability: 1.0 / (1.0 + (-bits).exp2()), margin: None, similarity, levels }
+            Link { a: oa[a], b: ob[b], bits, probability: 1.0 / (1.0 + (-bits).exp2()), margin: None, similarity, levels }
         })
         .collect();
     let candidates = all.len();
@@ -465,7 +517,7 @@ mod tests {
     use super::*;
 
     fn side(names: &[&str], state: &[&str]) -> Side {
-        Side { names: names.iter().map(|s| s.to_string()).collect(), columns: vec![("state".into(), Values::Text(state.iter().map(|s| Some(s.to_string())).collect()))] }
+        Side { names: names.iter().map(|s| s.to_string()).collect(), aliases: Vec::new(), columns: vec![("state".into(), Values::Text(state.iter().map(|s| Some(s.to_string())).collect()))] }
     }
 
     #[test]

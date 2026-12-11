@@ -157,7 +157,30 @@ pub fn similarity(lex: &Lexicon, a: &Rec, b: &Rec) -> f64 {
         }
         sum
     };
-    ((side(a, b) + side(b, a)) / (a.total + b.total)).clamp(0.0, 1.0)
+    let s = ((side(a, b) + side(b, a)) / (a.total + b.total)).clamp(0.0, 1.0);
+    s * order(a, b)
+}
+
+/// Whether the words both names share come in the same order: 1 when they
+/// do, less when they are shuffled, so "National City" is not "City National".
+fn order(a: &Rec, b: &Rec) -> f64 {
+    let shared: Vec<u32> = a.ids.iter().copied().filter(|w| b.ids.contains(w)).collect();
+    if shared.len() < 2 {
+        return 1.0;
+    }
+    // The longest run of shared words in the same order on both sides.
+    let other: Vec<u32> = b.ids.iter().copied().filter(|w| a.ids.contains(w)).collect();
+    let mut prev = vec![0usize; other.len() + 1];
+    for &x in &shared {
+        let mut cur = vec![0usize; other.len() + 1];
+        for (j, &y) in other.iter().enumerate() {
+            cur[j + 1] = if x == y { prev[j] + 1 } else { prev[j + 1].max(cur[j]) };
+        }
+        prev = cur;
+    }
+    let lcs = prev[other.len()] as f64;
+    let n = shared.len().min(other.len()) as f64;
+    0.7 + 0.3 * (lcs / n).min(1.0)
 }
 
 /// Whether one name is the other's initials: "IBM" and "International
@@ -279,6 +302,15 @@ mod tests {
         assert_eq!(right, 1.0);
         assert!(wrong < 0.75, "{wrong}");
         assert!(similarity(&lex, &ra[1], &rb[5]) >= 0.9);
+    }
+
+    #[test]
+    fn words_in_another_order_are_another_name() {
+        let a = names(&["National City Corp", "Acme Widgets"]);
+        let b = names(&["City National Corp", "National City Bancorp", "Acme Widgets Inc", "Gadgets"]);
+        let (lex, ra, rb) = prepare(&a, &b);
+        assert!(similarity(&lex, &ra[0], &rb[0]) < 0.9);
+        assert_eq!(similarity(&lex, &ra[1], &rb[2]), 1.0);
     }
 
     #[test]

@@ -2,7 +2,8 @@
 //!
 //! cargo run --release --example bench -- a.csv b.csv recipe.json out.csv
 //!
-//! Each CSV has a `name` column; the recipe's fields name the others. Writes
+//! Each CSV has a `name` column and may have `aliases` (other names, split
+//! by "|"); the recipe's fields name the others. Writes
 //! one row per link: a's row, b's row, bits, probability, margin.
 
 use frds_match::{run, Recipe, Side, Values};
@@ -21,8 +22,13 @@ fn read(path: &str) -> Side {
     }
     let name = headers.iter().position(|h| h == "name").expect("a name column");
     let names = cols[name].iter().map(|v| v.clone().unwrap_or_default()).collect();
+    // Other names, if any, in an `aliases` column split by "|".
+    let aliases = match headers.iter().position(|h| h == "aliases") {
+        Some(k) => cols[k].iter().map(|v| v.as_deref().unwrap_or("").split('|').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect()).collect(),
+        None => Vec::new(),
+    };
     let columns = headers.into_iter().zip(cols).map(|(h, c)| (h, Values::Text(c))).collect();
-    Side { names, columns }
+    Side { names, aliases, columns }
 }
 
 fn main() {
