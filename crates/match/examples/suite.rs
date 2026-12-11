@@ -31,7 +31,7 @@ struct Suite {
 struct Task {
     name: String,
     dir: String,
-    /// "rank" or "pairs".
+    /// "rank", "pairs" or "labelled" (only labelled pairs count).
     metric: String,
     /// A recipe as JSON, if the task needs one.
     #[serde(default)]
@@ -169,6 +169,31 @@ fn pairs(links: &[Link], t: &HashMap<usize, HashSet<usize>>) -> Score {
 /// Runs a task; with `rounds`, a user who knows the truth then answers the
 /// `ask` links most in doubt each round, and the task runs again. One score
 /// per round, the first before any answer.
+/// Only the labelled pairs (a_row, b_row, label 1 or 0), scored by the
+/// links: best F1 over cut-offs, and F1 at probability 0.5. A labelled pair
+/// not among the links counts as no.
+fn labelled(links: &[Link], path: &Path) -> Score {
+    let mut r = csv::Reader::from_path(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let lab: Vec<(usize, usize, bool)> = r.records().map(|x| x.unwrap()).map(|x| (x[0].parse().unwrap(), x[1].parse().unwrap(), x[2].trim() == "1")).collect();
+    let bits: HashMap<(usize, usize), (f64, f64)> = links.iter().map(|l| ((l.a, l.b), (l.bits, l.probability))).collect();
+    let n = lab.iter().filter(|x| x.2).count();
+    let mut v: Vec<(f64, f64, bool)> = lab.iter().map(|&(a, b, y)| bits.get(&(a, b)).map_or((f64::NEG_INFINITY, 0.0, y), |&(s, p)| (s, p, y))).collect();
+    v.sort_by(|x, y| y.0.total_cmp(&x.0));
+    let (mut tp, mut best, mut at_half) = (0usize, 0.0f64, 0.0);
+    for (k, &(s, p, y)) in v.iter().enumerate() {
+        if s == f64::NEG_INFINITY {
+            break;
+        }
+        tp += y as usize;
+        let f = 2.0 * tp as f64 / (k + 1 + n) as f64;
+        best = best.max(f);
+        if p >= 0.5 {
+            at_half = f;
+        }
+    }
+    Score { n, main: best, ap: at_half, f1: at_half, ..Default::default() }
+}
+
 fn run(root: &Path, task: &Task, rounds: usize, ask: usize) -> Vec<Score> {
     let dir = root.join(&task.dir);
     let t0 = Instant::now();
@@ -197,7 +222,11 @@ fn run(root: &Path, task: &Task, rounds: usize, ask: usize) -> Vec<Score> {
     for round in 0..=rounds {
         let t1 = Instant::now();
         let (o, _, _, _) = auto(&a, &b, &helpers, &recipe).unwrap_or_else(|e| panic!("{}: {e}", task.name));
-        let mut s = if task.metric == "pairs" { pairs(&o.links, &t) } else { rank(&o.links, &t) };
+        let mut s = match task.metric.as_str() {
+            "pairs" => pairs(&o.links, &t),
+            "labelled" => labelled(&o.links, &dir.join("labels.csv")),
+            _ => rank(&o.links, &t),
+        };
         s.seconds = if round == 0 { t0.elapsed() } else { t1.elapsed() }.as_secs_f64();
         out.push(s);
         if round < rounds {

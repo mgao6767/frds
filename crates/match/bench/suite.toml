@@ -3,6 +3,7 @@
 #   python bench/make_firms.py $MATCH_BENCH_DIR/syn10k
 #   python bench/er_make.py LEIPZIG_DIR $MATCH_BENCH_DIR/er
 #   python bench/gleif_tasks.py LEI2_ZIP $MATCH_BENCH_DIR
+#   python bench/dm_make.py DEEPMATCHER_DIR $MATCH_BENCH_DIR
 # (LEI2_ZIP is GLEIF's golden-copy level 1 CSV, https://www.gleif.org/en/lei-data/gleif-golden-copy)
 # (LEIPZIG_DIR holds the unzipped DBLP-ACM, DBLP-Scholar, Abt-Buy and
 # Amazon-GoogleProducts sets from https://dbs.uni-leipzig.de/research/projects/benchmark-datasets-for-entity-resolution)
@@ -62,3 +63,43 @@ metric = "rank"
 name = "gleif_us_trade"
 dir = "gleif_us_trade"
 metric = "rank"
+
+[[task]]
+name = "gleif_fr_prev"
+dir = "gleif_fr_prev"
+metric = "rank"
+
+[[task]]
+name = "gleif_nl_prev"
+dir = "gleif_nl_prev"
+metric = "rank"
+
+[[task]]
+name = "gleif_it_prev"
+dir = "gleif_it_prev"
+metric = "rank"
+
+[[task]]
+name = "gleif_es_prev"
+dir = "gleif_es_prev"
+metric = "rank"
+
+[[task]]
+name = "dm_walmart_amazon"
+dir = "dm_walmart_amazon"
+metric = "labelled"
+
+[[task]]
+name = "dm_itunes_amazon"
+dir = "dm_itunes_amazon"
+metric = "labelled"
+
+[[task]]
+name = "dm_beer"
+dir = "dm_beer"
+metric = "labelled"
+
+[[task]]
+name = "dm_fodors_zagats"
+dir = "dm_fodors_zagats"
+metric = "labelled"
