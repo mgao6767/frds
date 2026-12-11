@@ -135,7 +135,19 @@ tool refuses to package a per-firm entry whose source is licensed.
    asks callers for a contact address, so the app fetches only with the
    user's own), GLEIF parents, the Fed's NIC; builders for the user's own CRSP
    name history and Compustat. This is where renames and parents improve.
-5. **P4, remembered matches**, offered when a task's columns look alike.
+   (Done in part: `knowledge/packs.rs` loads packs from a folder; a pack
+   attaches when a column of A or B means what it is keyed by, or, for a
+   pack about an industry (banks), through other tables when enough of A's
+   names are in it; not when one of its tables is A or B. Builders for CRSP
+   names, the CCM link table and NIC each rebuild the benches' tables byte
+   for byte. Attaching through other tables for every task sank four
+   benches. GLEIF is not built (no bench has LEIs); EDGAR needs the user's
+   contact address.)
+5. **P4, remembered matches**, offered when a task's columns look alike. (Done:
+   `knowledge/memory.rs` and `examples/remember.rs`. A memory is keyed by
+   B's identifier and attaches when A's headers are 80% the same; its names
+   flow without the resemblance test. A borrower memory sank a lender task,
+   which linked at another level, hence the header rule.)
 6. **P5, vendor packs as extra names**, with the miners and the gate in full.
    Only once the suite has enough public tasks for leave-one-out to mean
    something.
