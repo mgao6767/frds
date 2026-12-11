@@ -162,7 +162,7 @@ fn main() {
     let mut fell = Vec::new();
     // main: share right (rank) or best F1 (pairs); AP/F1: average precision
     // (rank) or F1 at probability 0.5 (pairs).
-    println!("{:<16} {:>7} {:>7} {:>7} {:>7} {:>7} {:>7}   {}", "task", "n", "main", "AP/F1", "R@90", "R@95", "secs", "change");
+    println!("{:<16} {:>7} {:>7} {:>7} {:>7} {:>7} {:>7}   change", "task", "n", "main", "AP/F1", "R@90", "R@95", "secs");
     for task in &tasks {
         if !root.join(&task.dir).join("truth.csv").exists() {
             println!("{:<16} (not on this machine)", task.name);
