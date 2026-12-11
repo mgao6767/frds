@@ -75,24 +75,43 @@ fn read(dir: &Path) -> Result<Option<Pack>, String> {
     Ok(Some(Pack { id: m.id, version: m.version, description: m.description, licence: m.licence, attach: m.attach, tables }))
 }
 
+fn same_columns(x: &crate::Table, y: &crate::Table) -> bool {
+    x.columns.len() == y.columns.len() && x.columns.iter().zip(&y.columns).all(|(p, q)| p.0.eq_ignore_ascii_case(&q.0))
+}
+
 /// Whether a pack applies to a task whose columns mean `meanings`.
 pub fn applies(pack: &Pack, meanings: &[&str]) -> bool {
     pack.attach.iter().any(|a| meanings.contains(&a.as_str()))
 }
 
-/// Adds to `helpers` the tables of every pack in `dir` that applies to A or
-/// B, read by `load`. A task's own table of the same name wins over a pack's.
-/// Returns what was done, for the report.
+/// Adds to `helpers` the tables of every pack in `dir` that applies, read by
+/// `load`. A pack applies when a column of A or B means what it is keyed by.
+/// (Not through helpers or other packs: a bank pack reached that way from
+/// every Compustat task sank the tasks that are not about banks.) A task's
+/// own table of the same name wins over a pack's. Returns what was done.
 pub fn attach(dir: &Path, a: &crate::Table, b: &crate::Table, helpers: &mut Vec<crate::Table>, load: &dyn Fn(&Path) -> Result<crate::Table, String>) -> Vec<String> {
     let (packs, mut report) = find(dir);
     let mut meanings = crate::auto::meanings(a);
     meanings.extend(crate::auto::meanings(b));
+    let mut done = vec![false; packs.len()];
     let mut added = false;
-    for p in packs.iter().filter(|p| applies(p, &meanings)) {
+    loop {
+        let Some(k) = (0..packs.len()).find(|&k| !done[k] && applies(&packs[k], &meanings)) else { break };
+        done[k] = true;
+        let p = &packs[k];
         let by: Vec<&str> = p.attach.iter().map(String::as_str).filter(|m| meanings.contains(m)).collect();
+        let by = by.join(", ");
+        let loaded: Vec<(&PathBuf, Result<crate::Table, String>)> = p.tables.iter().map(|path| (path, load(path))).collect();
+        // A pack one of whose tables is A or B is the register the task
+        // matches to, at the level it chose: its tree would give B's records
+        // their parents' names and blur which entity is meant.
+        if let Some(t) = loaded.iter().filter_map(|(_, t)| t.as_ref().ok()).find(|t| [a, b].iter().any(|x| same_columns(x, t))) {
+            report.push(format!("pack {} left out: its {} is the task's own A or B", p.id, t.label));
+            continue;
+        }
         let mut used = Vec::new();
-        for path in &p.tables {
-            match load(path) {
+        for (path, t) in loaded {
+            match t {
                 Ok(t) if helpers.iter().any(|h| h.label == t.label) => report.push(format!("pack {}: {} left out, the task has its own", p.id, t.label)),
                 Ok(t) => {
                     used.push(t.label.clone());
@@ -103,7 +122,7 @@ pub fn attach(dir: &Path, a: &crate::Table, b: &crate::Table, helpers: &mut Vec<
             }
         }
         if !used.is_empty() {
-            report.push(format!("pack {} {} ({}): {} added, as the task has {}", p.id, p.version, p.licence, used.join(", "), by.join(", ")));
+            report.push(format!("pack {} {} ({}): {} added, as the task has {by}", p.id, p.version, p.licence, used.join(", ")));
         }
     }
     if added {
