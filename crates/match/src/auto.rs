@@ -233,7 +233,17 @@ struct Read<'t> {
 
 fn read(t: &Table) -> Read<'_> {
     let cols: Vec<Col> = t.columns.iter().map(|(n, v)| profile(n, v)).collect();
-    let name = cols.iter().enumerate().filter(|(_, c)| c.kind == Kind::Name).max_by_key(|(_, c)| c.distinct.len()).map(|(k, _)| k);
+    // The column of names: the one with the most distinct values; among
+    // near ties (a name and a description), one headed as names, then the
+    // shorter.
+    let most = cols.iter().filter(|c| c.kind == Kind::Name).map(|c| c.distinct.len()).max().unwrap_or(0);
+    let headed = |c: &Col| crate::knowledge::get().name_headers.contains(&c.name.trim().to_lowercase().as_str());
+    let name = cols
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.kind == Kind::Name && c.distinct.len() as f64 >= 0.98 * most as f64)
+        .min_by(|(_, x), (_, y)| headed(y).cmp(&headed(x)).then(x.mean_len.total_cmp(&y.mean_len)))
+        .map(|(k, _)| k);
     let rows = t.rows();
     let mut years: Vec<usize> = cols.iter().enumerate().filter(|(_, c)| c.kind == Kind::Years).map(|(k, _)| k).collect();
     // The present dates only records with no years of their own.
@@ -493,7 +503,21 @@ fn find_fields(a: &Read, b: &Read, report: &mut Vec<String>, label: &str) -> Vec
     let any_known = (0..a.cols.len()).any(|x| (0..b.cols.len()).any(|y| known(x, y)));
     if few && !(any_known && anchors.len() >= T.min_anchors_known) {
         report.push(format!("{label}: {} names the same on both sides, too few to find which columns correspond", anchors.len()));
-        return Vec::new();
+        // Text beside the name under one header on both sides (a
+        // description) is compared on the header alone: a second comparison
+        // is what lets EM tell links from the rest.
+        let mut out = Vec::new();
+        for (x, cx) in a.cols.iter().enumerate() {
+            for (y, cy) in b.cols.iter().enumerate() {
+                if cx.kind == Kind::Name && cy.kind == Kind::Name && Some(x) != a.name && Some(y) != b.name && cx.name.eq_ignore_ascii_case(&cy.name) {
+                    report.push(format!("{label}: {} ~ {} as Text, by their header", cx.name, cy.name));
+                    // Kept on its header alone, its m is held to a mild shape:
+                    // EM let it outweigh the name.
+                    out.push(Field { a: cx.name.clone(), b: cy.name.clone(), compare: Compare::Text, prior: Some(vec![0.4, 0.3, 0.2, 0.1]) });
+                }
+            }
+        }
+        return out;
     }
     if few {
         report.push(format!("{label}: {} names the same on both sides: only columns of one known meaning are tried", anchors.len()));
@@ -547,6 +571,7 @@ fn find_fields(a: &Read, b: &Read, report: &mut Vec<String>, label: &str) -> Vec
                             Compare::Ratio { .. } => l <= 1,
                             Compare::Period { .. } => l <= 1,
                             Compare::Code => l <= 1,
+                            Compare::Text => l <= 1,
                             _ => l == 0,
                         };
                         yes += ok as usize;

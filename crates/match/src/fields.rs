@@ -61,6 +61,9 @@ pub enum Compare {
         #[serde(default)]
         offset: Option<f64>,
     },
+    /// Free text beside the name (a description, an address, authors): how
+    /// many of its words the two share.
+    Text,
     /// A place (a state, country or city): the same or not, state and country
     /// names read as their codes.
     Place,
@@ -86,6 +89,7 @@ impl Compare {
         match self {
             Compare::Exact | Compare::Identifier | Compare::Place => vec!["the same".into(), "different".into()],
             Compare::Code => vec!["the same".into(), "the same first three".into(), "the same first two".into(), "different".into()],
+            Compare::Text => vec!["most of the shorter's words shared".into(), "many shared".into(), "a few shared".into(), "hardly any shared".into()],
             Compare::Period { gap } => vec!["overlapping".into(), format!("within {gap} years"), "A's years before B's".into(), "A's years after B's".into()],
             Compare::Ratio { levels, .. } => {
                 let mut l: Vec<String> = levels.iter().map(|x| format!("within {}", times(*x))).collect();
@@ -109,6 +113,8 @@ pub enum Prepared {
     Text(Vec<Option<String>>),
     Number(Vec<Option<f64>>),
     Span(Vec<Option<(f64, f64)>>),
+    /// Each value's words, sorted, without repeats.
+    Words(Vec<Option<Vec<String>>>),
 }
 
 /// A period's first and last year from text such as "1995/2003", "1995-2003",
@@ -151,6 +157,20 @@ pub fn prepare(compare: &Compare, v: &Values) -> Prepared {
                 .collect(),
         ),
         Compare::Place => Prepared::Text((0..n).map(|i| v.text(i).map(|s| place(&s))).collect()),
+        Compare::Text => Prepared::Words(
+            (0..n)
+                .map(|i| {
+                    v.text(i)
+                        .map(|s| {
+                            let mut w: Vec<String> = s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|t| t.len() >= 2).map(String::from).collect();
+                            w.sort();
+                            w.dedup();
+                            w
+                        })
+                        .filter(|w| !w.is_empty())
+                })
+                .collect(),
+        ),
         Compare::Period { .. } => Prepared::Span((0..n).map(|i| v.text(i).and_then(|s| span(&s))).collect()),
     }
 }
@@ -175,6 +195,14 @@ pub fn level(compare: &Compare, a: &Prepared, i: usize, b: &Prepared, j: usize, 
             Some(if common >= finest { 0 } else if common >= 3 { 1 } else if common >= 2 { 2 } else { 3 })
         }
         (Compare::Period { gap }, Prepared::Span(x), Prepared::Span(y)) => period_level(*gap, x[i], y[j]),
+        (Compare::Text, Prepared::Words(x), Prepared::Words(y)) => {
+            let (p, q) = (x[i].as_ref()?, y[j].as_ref()?);
+            let both = p.iter().filter(|w| q.binary_search(w).is_ok()).count();
+            // Of the shorter text's words: a description runs long on one
+            // side and short on the other.
+            let share = both as f64 / p.len().min(q.len()) as f64;
+            Some(if share >= 0.6 { 0 } else if share >= 0.4 { 1 } else if share >= 0.2 { 2 } else { 3 })
+        }
         (_, Prepared::Text(x), Prepared::Text(y)) => Some(if x[i].as_deref()? == y[j].as_deref()? { 0 } else { 1 }),
         _ => None,
     }
@@ -239,6 +267,8 @@ mod tests {
         assert_eq!(one(&Compare::Code, t("2834.0"), t("2836"), 0.0), Some(1));
         assert_eq!(one(&Compare::Code, t("3990.0"), t("3990"), 0.0), Some(0));
         assert_eq!(one(&Compare::Code, t("2834"), t("2911"), 0.0), Some(3));
+        assert_eq!(one(&Compare::Text, t("Sony Turntable Belt Drive"), t("sony belt drive turntable black"), 0.0), Some(0));
+        assert_eq!(one(&Compare::Text, t("Sony Turntable"), t("Bose speaker"), 0.0), Some(3));
         assert_eq!(one(&Compare::Place, t("California"), t("CA"), 0.0), Some(0));
         assert_eq!(one(&Compare::Code, Values::Number(vec![Some(2834.0)]), t("2834"), 0.0), Some(0));
     }

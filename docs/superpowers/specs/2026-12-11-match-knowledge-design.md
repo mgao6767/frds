@@ -127,10 +127,18 @@ tool refuses to package a per-firm entry whose source is licensed.
    `detect.rs`): known pairs need about five anchors, not 30. (Done. The
    buyers could not test it: none of their 14 anchors has a ticker. On IBES
    samples with 16 to 21 anchors the ticker pair counts and the best link is
-   right 7 points more often. Seeded m is not built.)
+   right 7 points more often. Seeded m: a known pair's m is the Dirichlet
+   mean of its anchors and its usual agreement (columns.toml `agree`,
+   α₀ = 15).)
 3. **P2, shapes as Dirichlet priors** with the firm score, and product tasks
    in the gate. (Done: firm tasks unchanged, papers and products a little
-   better; Abt–Buy calibration not fixed, see above.)
+   better. Tried as α₀ × firm score exactly: lenders, borrowers and
+   lender_fed each lost 0.2 to 1 point, so the weight is full from a firm
+   score of 0.5 and falls to nothing at 0.1. Abt–Buy: a Text comparison of
+   text beside the name, kept for same-headed columns when anchors are too
+   few, with m held to a mild shape, gives F1 0.69 at probability 0.5 (was
+   0); best F1 over cut-offs fell from 0.74 to 0.71, which the gate flags
+   and was accepted: the cut-off a user meets is 0.5.)
 4. **P3, public firm facts as helper packs**: EDGAR former names (the SEC
    asks callers for a contact address, so the app fetches only with the
    user's own), GLEIF parents, the Fed's NIC; builders for the user's own CRSP
@@ -141,8 +149,10 @@ tool refuses to package a per-firm entry whose source is licensed.
    names are in it; not when one of its tables is A or B. Builders for CRSP
    names, the CCM link table and NIC each rebuild the benches' tables byte
    for byte. Attaching through other tables for every task sank four
-   benches. GLEIF is not built (no bench has LEIs); EDGAR needs the user's
-   contact address.)
+   benches. GLEIF: builder from the public golden copy; FactSet with its
+   LEIs on A goes from 0.946 to 0.948 with it. EDGAR: builder from the bulk
+   submissions file, which it downloads only with the user's own contact
+   line; tested on SEC's format, not run on the real file.)
 5. **P4, remembered matches**, offered when a task's columns look alike. (Done:
    `knowledge/memory.rs` and `examples/remember.rs`. A memory is keyed by
    B's identifier and attaches when A's headers are 80% the same; its names
@@ -160,7 +170,12 @@ tool refuses to package a per-firm entry whose source is licensed.
    gives identical output.
 6. **P5, vendor packs as extra names**, with the miners and the gate in full.
    Only once the suite has enough public tasks for leave-one-out to mean
-   something.
+   something. (Built on the licensed firm tasks: `examples/mine.rs` proposes
+   abbreviations from confirmed links; leave-one-task-out, then each entry
+   on the tasks it was mined from, admits eight into the base pack as
+   `mined_abbreviations`; amern -> american was refused. Alias mode
+   (`alias_abbreviations`) adds the spelled-out name as another name; no
+   entry has passed in it yet.)
 
 ## Risks
 
