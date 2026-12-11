@@ -134,7 +134,9 @@ tool refuses to package a per-firm entry whose source is licensed.
    in the gate. (Done: firm tasks unchanged, papers and products a little
    better. Tried as α₀ × firm score exactly: lenders, borrowers and
    lender_fed each lost 0.2 to 1 point, so the weight is full from a firm
-   score of 0.5 and falls to nothing at 0.1. Abt–Buy: a Text comparison of
+   score of 0.5 and falls to nothing at 0.1. Later, with α₀ = 2|A| and no
+   cap, the exact form passed (borrowers +0.3, lender_fed +0.4) and is what
+   is built; the firm comparisons still drop out below a score of 0.1. Abt–Buy: a Text comparison of
    text beside the name, kept for same-headed columns when anchors are too
    few, with m held to a mild shape, gives F1 0.69 at probability 0.5 (was
    0); best F1 over cut-offs fell from 0.74 to 0.71, which the gate flags
@@ -175,7 +177,14 @@ tool refuses to package a per-firm entry whose source is licensed.
    on the tasks it was mined from, admits eight into the base pack as
    `mined_abbreviations`; amern -> american was refused. Alias mode
    (`alias_abbreviations`) adds the spelled-out name as another name; no
-   entry has passed in it yet.)
+   entry has passed in it: 26 mined at looser thresholds lifted IBES and
+   GLEIF tasks but sank borrowers' R@95, and four that each passed alone
+   sank lenders together. Lenders' and borrowers' R@90 and R@95 swing by
+   about 0.02 with any added names, more than the gate's two standard
+   errors assume; a gate on those should use measured jitter.
+   With six public firm tasks from GLEIF (`bench/gleif_tasks.py`) the suite
+   has eleven public tasks; on them the gate admitted eleven German and
+   Canadian legal forms and refused four short ones.)
 
 ## Risks
 
