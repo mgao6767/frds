@@ -8,14 +8,16 @@
 //! weight is set by hand and a column that does not help earns little. Every
 //! score is the sum of its parts, and so explains itself.
 
+pub mod auto;
 pub mod fields;
 pub mod helpers;
 pub mod model;
 pub mod name;
 pub mod words;
 
+pub use auto::{auto, Table};
 pub use fields::{Compare, Values};
-pub use helpers::{route, Edge, Given, Links, Reached, Route};
+pub use helpers::{route, Given, Links, Reached, Route};
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -34,6 +36,15 @@ pub struct Side {
 
 /// First and last year, where known.
 type Span = Option<(f64, f64)>;
+
+/// Every name of every record, one row each: the record it belongs to, its
+/// own years, and whether it is a group's name.
+struct Rows {
+    names: Vec<String>,
+    owner: Vec<usize>,
+    spans: Vec<Span>,
+    group: Vec<bool>,
+}
 
 /// Another name a record goes by, and when it went by it, if known ("1995/2003").
 /// A dated name compares its own years with the other side's, in place of
@@ -64,34 +75,38 @@ impl Side {
 impl Side {
     /// Every name each record goes by, as rows, with the record each belongs to.
     /// Each name row's years, where the name carries its own.
-    fn expanded(&self) -> (Vec<String>, Vec<usize>, Vec<Span>) {
+    fn expanded(&self, rules: &Rules) -> Rows {
+        let split = |raw: &str| if rules.names_in_names { name::aliases(raw) } else { vec![raw.trim().to_string()] };
         let mut names = Vec::new();
         let mut owner = Vec::new();
         let mut spans = Vec::new();
+        let mut group = Vec::new();
         for (r, raw) in self.names.iter().enumerate() {
-            let mut all: Vec<(String, Span)> = name::aliases(raw).into_iter().map(|n| (n, None)).collect();
+            let mut all: Vec<(String, Span, bool)> = split(raw).into_iter().map(|n| (n, None, false)).collect();
             for extra in self.aliases.get(r).into_iter().flatten() {
-                let span = extra.period.as_deref().and_then(fields::span);
-                for n in name::aliases(&extra.name) {
-                    match all.iter_mut().find(|(m, _)| *m == n) {
-                        // A name held twice is held over both periods.
-                        Some((_, Some(s))) => {
-                            if let Some(t) = span {
+                let span = if rules.dated_names { extra.period.as_deref().and_then(fields::span) } else { None };
+                for n in split(&extra.name) {
+                    match all.iter_mut().find(|(m, _, _)| *m == n) {
+                        // A name held twice is held over both periods, and is
+                        // the record's own if either says so.
+                        Some((_, s, g)) => {
+                            *g &= extra.group;
+                            if let (Some(s), Some(t)) = (s.as_mut(), span) {
                                 *s = (s.0.min(t.0), s.1.max(t.1));
                             }
                         }
-                        Some(_) => {}
-                        None => all.push((n, span)),
+                        None => all.push((n, span, extra.group)),
                     }
                 }
             }
-            for (n, s) in all {
+            for (n, s, g) in all {
                 names.push(n);
                 owner.push(r);
                 spans.push(s);
+                group.push(g);
             }
         }
-        (names, owner, spans)
+        Rows { names, owner, spans, group }
     }
 
     fn column(&self, name: &str) -> Option<&Values> {
@@ -132,6 +147,47 @@ pub struct Recipe {
     /// At most this many candidates of B are scored for each record of A.
     #[serde(default = "default_per")]
     pub per_record: usize,
+    /// Which rules are on.
+    #[serde(default)]
+    pub rules: Rules,
+}
+
+/// The engine's rules, each of which can be turned off. All are on unless
+/// the recipe says otherwise.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Rules {
+    /// Names in brackets or after "formerly", "fka", "dba" are other names.
+    pub names_in_names: bool,
+    /// Shuffled words make another name ("City National" is not "National City").
+    pub word_order: bool,
+    /// Legal forms compare ("Inc" against "Ltd").
+    pub legal_form: bool,
+    /// Descriptors compare ("Holdings", "International").
+    pub descriptors: bool,
+    /// One name may be the other's initials ("IBM").
+    pub initials: bool,
+    /// A dated name compares its own years, not the record's.
+    pub dated_names: bool,
+    /// Columns that correspond are found from the two tables (else only the
+    /// recipe's fields).
+    pub find_columns: bool,
+    /// Helper tables that join both sides give pairs, as evidence.
+    pub helper_links: bool,
+    /// Helper tables of names give other names to the side they join.
+    pub helper_names: bool,
+    /// A family tree gives each firm its parents' and subsidiaries' names,
+    /// as group names.
+    pub group_names: bool,
+    /// A table of firms with a family tree and a way to B is a route: A is
+    /// matched to it, climbs the tree as it stood each year, and arrives at B.
+    pub routes: bool,
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Rules { names_in_names: true, word_order: true, legal_form: true, descriptors: true, initials: true, dated_names: true, find_columns: true, helper_links: true, helper_names: true, group_names: true, routes: true }
+    }
 }
 
 fn default_per() -> usize {
@@ -140,7 +196,7 @@ fn default_per() -> usize {
 
 impl Default for Recipe {
     fn default() -> Self {
-        Recipe { fields: Vec::new(), cardinality: Cardinality::default(), per_record: default_per() }
+        Recipe { fields: Vec::new(), cardinality: Cardinality::default(), per_record: default_per(), rules: Rules::default() }
     }
 }
 
@@ -266,14 +322,20 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
     }
     // Each record may go by several names; the work is on names, and each
     // name row knows its record (`oa`, `ob`) and its own years, if any.
-    let (na, oa, sa) = a.expanded();
-    let (nb, ob, sb) = b.expanded();
+    let rules = &recipe.rules;
+    let Rows { names: na, owner: oa, spans: sa, group: ga } = a.expanded(rules);
+    let Rows { names: nb, owner: ob, spans: sb, group: gb } = b.expanded(rules);
+    // Whether a group's name met: a comparison of its own, so what it is
+    // worth is learned, when there are any.
+    let groups = ga.iter().chain(&gb).any(|&g| g);
     let given: Vec<(String, helpers::ByA)> = given.iter().map(|g| (g.label.clone(), g.by_a())).collect();
     let mut rows_of_b: Vec<Vec<u32>> = vec![Vec::new(); b.names.len()];
     for (j, &o) in ob.iter().enumerate() {
         rows_of_b[o].push(j as u32);
     }
-    let (lex, ra, rb) = words::prepare(&na, &nb);
+    let (mut lex, ra, rb) = words::prepare(&na, &nb);
+    lex.word_order = rules.word_order;
+    let lex = lex;
 
     // How many firms in B share each exact name.
     let firms = |recs: &[words::Rec], owner: &[usize]| -> HashMap<String, u32> {
@@ -342,18 +404,20 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
         let s = words::similarity(&lex, x, y);
         let shared = b_joined.get(x.name.joined.as_str()).copied().unwrap_or(0) > 1;
         let mut v = Vec::with_capacity(3 + prepared.len());
-        v.push(Some(name_level(s, words::acronym(x, y), shared)));
+        v.push(Some(name_level(s, rules.initials && words::acronym(x, y), shared)));
         v.push(match name::legal(&x.name, &y.name) {
+            _ if !rules.legal_form => None,
             name::Legal::Same => Some(0),
             name::Legal::Compatible => Some(1),
             name::Legal::Conflict => Some(2),
             name::Legal::Absent => None,
         });
-        v.push(Some(match name::descriptors(&x.name, &y.name) {
-            name::Descriptors::Same => 0,
-            name::Descriptors::Extra => 1,
-            name::Descriptors::Conflict => 2,
-        }));
+        v.push(match name::descriptors(&x.name, &y.name) {
+            _ if !rules.descriptors => None,
+            name::Descriptors::Same => Some(0),
+            name::Descriptors::Extra => Some(1),
+            name::Descriptors::Conflict => Some(2),
+        });
         for ((f, (pa, pb)), off) in recipe.fields.iter().zip(&prepared).zip(&offsets) {
             v.push(match (&f.compare, pa, pb) {
                 // A name with years of its own compares those.
@@ -363,6 +427,9 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
         }
         for (_, by_a) in &given {
             v.push(helpers::level(by_a, oa[i], ob[j]));
+        }
+        if groups {
+            v.push(Some((ga[i] || gb[j]) as u8));
         }
         v
     };
@@ -377,6 +444,9 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
     }
     for (label, _) in &given {
         labels.push((label.clone(), helpers::LEVELS.iter().map(|s| s.to_string()).collect()));
+    }
+    if groups {
+        labels.push(("names met".into(), vec!["own names".into(), "a group's name".into()]));
     }
     let sizes: Vec<usize> = labels.iter().map(|(_, l)| l.len()).collect();
 
@@ -443,6 +513,12 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
     // What the anchors say about every comparison but the name.
     let anchored: Vec<Vec<Option<u8>>> = anchors.par_iter().map(|&(i, j)| levels_of(i, j)).collect();
     let mut fixed: Vec<Option<Vec<f64>>> = sizes.iter().enumerate().map(|(k, &n)| if k == 0 { None } else { model::counted(&anchored, k, n, 30) }).collect();
+    // Anchors are own names by how they are found, so they cannot say how
+    // often a group's name meets among links: EM does.
+    if groups {
+        let k = sizes.len() - 1;
+        fixed[k] = None;
+    }
     // The name's m: from candidates whose identifier agrees, which are links
     // almost always and whose names are no more alike than any link's; else
     // EM, held near the shape names of one firm take in two sources.

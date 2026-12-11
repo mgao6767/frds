@@ -402,7 +402,16 @@ Lessons kept in the engine: `u` for the name's rarer levels is counted on the ca
 - The review queue with updating weights, random-band labels, error estimates.
 - The methods paragraph and who-matched table.
 
-Started in the engine: a helper's pairs as evidence and candidates (`run_with`); a route through another table (matched by Match, then dated parents, then a dated link to B), climbed in each year the record was about; dated names, each compared by its own years; group names (a parent's) kept apart from a record's own. On DealScan lenders against Compustat, with Schwert's link as truth (1,438 lenders): best guess right for 1,048 with the route, 959 without.
+Started in the engine (`auto`): given A, B and helper tables with nothing said about them, it finds each column's kind, the columns that correspond (on anchors), the identifiers that join (beyond chance, or by agreeing column names), and each helper's role: chains of joins from A to B as evidence, tables of names as dated other names for the table they resemble, family trees as group names (their weight learned apart from own names), and a table of firms with a tree and a chain to B as a route, climbed in each year. Every rule is a switch in `Rules`. The one hard-coded fact used about the data is none: no column name, vendor or table is known to the engine.
+
+Benches, raw vendor tables as helpers, no recipe:
+
+| | Best guess right | Recall at 95% precision | Hand-built setup |
+|---|---|---|---|
+| DealScan lenders → Compustat (Schwert's link, 1,438) | 1,072 | 0.176 | 1,057, 0.209 |
+| DealScan borrowers → Compustat (Chava–Roberts, 25,460 in North America) | 19,058 | 0.475 | 17,499, 0.422 |
+| CRSP → Compustat (names, CUSIP, SIC) | | 0.844 | 0.844 |
+| Made-up firms | | 0.970 | 0.970 |
 
 **Phase 3: reach.** Time windows, MCP tools, `.dta` out, wider legal forms and transliteration, deduplicating one file.
 

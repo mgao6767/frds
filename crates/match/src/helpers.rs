@@ -7,7 +7,7 @@
 //! Its pairs are also candidates, so a firm whose names share no word is
 //! still found.
 
-use crate::{fields, run, Recipe, Side};
+use crate::{run, Recipe, Side};
 use std::collections::HashMap;
 
 /// A pair a helper gives: record `a` of A is record `b` of B. `sure` marks the
@@ -57,33 +57,28 @@ pub(crate) fn level(by_a: &ByA, a: usize, b: usize) -> Option<u8> {
     })
 }
 
-/// A dated edge between rows: a child and its parent (with the share held),
-/// or a row of a helper and the record of B it is.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Edge {
-    pub from: usize,
-    pub to: usize,
-    /// The share of the child the parent holds, when known; the largest
-    /// holder is followed.
-    pub share: f64,
-    /// When the edge held, as years ("1995/2003"); always when `None`.
-    pub period: Option<String>,
-}
+/// First and last year, where known; open ends are infinite.
+pub type Span = Option<(f64, f64)>;
 
 /// A way from A to B through another table: A's records are matched to the
-/// helper's (by Match itself, with `recipe`), each helper row climbs its
-/// parents as they stood in each year A's record was about (`when`, a column
-/// of A read as years), and the highest row with a link to B gives the record
-/// of B. A registry of banks with its dated holding companies and a link from
-/// holding companies to listed firms is one such route.
+/// helper's rows (by Match itself, with `recipe`), each row's key climbs its
+/// parents as they stood in each year A's record was about, and the highest
+/// key with a way to B gives the record of B. A registry of banks, its dated
+/// holding companies and a link from holders to listed firms is one such route.
 #[derive(Debug, Clone)]
 pub struct Route {
     pub label: String,
     pub entities: Side,
+    /// Each entity row's key.
+    pub keys: Vec<Option<String>>,
     pub recipe: Recipe,
-    pub parents: Vec<Edge>,
-    pub to_b: Vec<Edge>,
-    pub when: String,
+    /// Child, parent, the share the parent holds (the largest is followed),
+    /// and when.
+    pub parents: Vec<(String, String, f64, Span)>,
+    /// The records of B each key leads to, and when.
+    pub to_b: HashMap<String, Vec<(usize, Span)>>,
+    /// The years each record of A was about.
+    pub years: Vec<Span>,
 }
 
 /// What a route found, for the report.
@@ -97,55 +92,73 @@ pub struct Reached {
     pub sure: usize,
 }
 
-type Dated = (usize, f64, Option<(f64, f64)>);
-
-fn dated(edges: &[Edge]) -> HashMap<usize, Vec<Dated>> {
-    let mut m: HashMap<usize, Vec<Dated>> = HashMap::new();
-    for e in edges {
-        m.entry(e.from).or_default().push((e.to, e.share, e.period.as_deref().and_then(fields::span)));
-    }
-    m
-}
-
-fn held(span: &Option<(f64, f64)>, year: Option<f64>) -> bool {
+pub(crate) fn held(span: &Span, year: Option<f64>) -> bool {
     match (span, year) {
         (Some((lo, hi)), Some(t)) => *lo <= t && t <= *hi,
         _ => true,
     }
 }
 
+/// The years of a span, one by one; one unknown year when there is none.
+pub(crate) fn each_year(span: &Span) -> Vec<Option<f64>> {
+    match span {
+        Some((lo, hi)) if lo.is_finite() && hi.is_finite() => {
+            let (lo, hi) = (*lo as i64, (*hi as i64).min(*lo as i64 + 80));
+            (lo..=hi).map(|y| Some(y as f64)).collect()
+        }
+        _ => vec![None],
+    }
+}
+
+/// From what each year led to, the pairs to give: a record of B held for at
+/// least half the years is sure, if `trusted`.
+pub(crate) fn pairs_of(a: usize, count: HashMap<usize, usize>, years: usize, trusted: bool) -> Vec<Given> {
+    let mut found: Vec<(usize, usize)> = count.into_iter().collect();
+    found.sort_unstable();
+    found.into_iter().map(|(b, n)| Given { a, b, sure: trusted && 2 * n >= years }).collect()
+}
+
 /// Follows a route; its answers are a helper's pairs for `run_with`. A's
 /// records are looked for by their own names, not their groups'.
 pub fn route(a: &Side, r: &Route) -> Result<(Links, Reached), String> {
-    let out = run(&a.own_names(), &r.entities, &r.recipe)?;
-    let when = a.columns.iter().find(|(n, _)| *n == r.when).map(|(_, v)| v).ok_or_else(|| format!("A has no column {}.", r.when))?;
-    let parents = dated(&r.parents);
-    let to_b = dated(&r.to_b);
+    // Every row nearly as likely as the best is tried (banks of one name in
+    // several places); only the best can give a sure pair.
+    let recipe = Recipe { cardinality: crate::Cardinality::ManyToMany, ..r.recipe.clone() };
+    let mut out = run(&a.own_names(), &r.entities, &recipe)?;
+    let mut best: HashMap<usize, f64> = HashMap::new();
+    for l in &out.links {
+        let e = best.entry(l.a).or_insert(f64::NEG_INFINITY);
+        *e = e.max(l.bits);
+    }
+    out.links.retain(|l| l.bits >= best[&l.a] - 2.0);
+    let mut parents: HashMap<&str, Vec<(&str, f64, Span)>> = HashMap::new();
+    for (c, p, q, s) in &r.parents {
+        parents.entry(c.as_str()).or_default().push((p.as_str(), *q, *s));
+    }
     let mut reached = Reached::default();
     let mut pairs = Vec::new();
+    let mut seen_a: std::collections::HashSet<usize> = Default::default();
+    let mut reached_a: std::collections::HashSet<usize> = Default::default();
+    let mut sure_a: std::collections::HashSet<usize> = Default::default();
     for l in &out.links {
-        reached.matched += 1;
-        let years: Vec<Option<f64>> = match when.text(l.a).as_deref().and_then(fields::span) {
-            Some((lo, hi)) => {
-                let (lo, hi) = (lo as i64, (hi as i64).min(lo as i64 + 80));
-                (lo..=hi).map(|y| Some(y as f64)).collect()
-            }
-            None => vec![None],
-        };
+        let Some(start) = r.keys.get(l.b).and_then(|k| k.as_deref()) else { continue };
+        let top = l.bits >= best[&l.a];
+        reached.matched += seen_a.insert(l.a) as usize;
+        let years = each_year(r.years.get(l.a).unwrap_or(&None));
         let mut count: HashMap<usize, usize> = HashMap::new();
         for &t in &years {
             // Up the parents as they stood that year, the largest holder first.
-            let mut path = vec![l.b];
+            let mut path = vec![start];
             loop {
                 let up = parents.get(path.last().unwrap()).into_iter().flatten().filter(|(_, _, s)| held(s, t)).max_by(|x, y| x.1.total_cmp(&y.1));
                 match up {
-                    Some(&(p, _, _)) if !path.contains(&p) => path.push(p),
+                    Some(&(p, _, _)) if !path.contains(&p) && path.len() < 30 => path.push(p),
                     _ => break,
                 }
             }
-            // The highest row with a link to B that year.
+            // The highest key with a way to B that year.
             for node in path.iter().rev() {
-                let hits: Vec<usize> = to_b.get(node).into_iter().flatten().filter(|(_, _, s)| held(s, t)).map(|e| e.0).collect();
+                let hits: Vec<usize> = r.to_b.get(*node).into_iter().flatten().filter(|(_, s)| held(s, t)).map(|e| e.0).collect();
                 if !hits.is_empty() {
                     for b in hits {
                         *count.entry(b).or_default() += 1;
@@ -157,18 +170,19 @@ pub fn route(a: &Side, r: &Route) -> Result<(Links, Reached), String> {
         if count.is_empty() {
             continue;
         }
-        reached.reached += 1;
-        let mut any_sure = false;
-        let mut found: Vec<(usize, usize)> = count.into_iter().collect();
-        found.sort_unstable();
-        for (b, n) in found {
-            // Sure: the first step is likely right and the record of B held
-            // for at least half the years.
-            let sure = l.probability >= 0.8 && 2 * n >= years.len();
-            any_sure |= sure;
-            pairs.push(Given { a: l.a, b, sure });
+        reached.reached += reached_a.insert(l.a) as usize;
+        // Sure: the first step is the best and likely right, and the record
+        // of B held for at least half the years.
+        let got = pairs_of(l.a, count, years.len(), top && l.probability >= 0.8);
+        if got.iter().any(|g| g.sure) {
+            reached.sure += sure_a.insert(l.a) as usize;
         }
-        reached.sure += any_sure as usize;
+        for g in got {
+            match pairs.iter_mut().find(|p: &&mut Given| p.a == g.a && p.b == g.b) {
+                Some(p) => p.sure |= g.sure,
+                None => pairs.push(g),
+            }
+        }
     }
     Ok((Links { label: r.label.clone(), pairs }, reached))
 }
@@ -196,20 +210,19 @@ mod tests {
         an.push("Hibernal Savings Bank".into());
         ay.push("2003/2005".into());
         let mut hn = an[..300].to_vec();
-        hn.extend(["Hibernal Savings Bank".to_string(), "Old Holding Corp".into(), "New Holding Corp".into()]);
+        hn.push("Hibernal Savings Bank".to_string());
         let hy = vec!["1980/2020".to_string(); hn.len()];
         let a = side(&an.iter().map(String::as_str).collect::<Vec<_>>(), &ay.iter().map(String::as_str).collect::<Vec<_>>());
         let h = side(&hn.iter().map(String::as_str).collect::<Vec<_>>(), &hy.iter().map(String::as_str).collect::<Vec<_>>());
+        let sp = |s: &str| crate::fields::span(s);
         let r = Route {
             label: "registry".into(),
+            keys: (0..hn.len()).map(|i| Some(format!("k{i}"))).collect(),
             entities: h,
             recipe: Recipe { fields: vec![Field { a: "years".into(), b: "years".into(), compare: Compare::Period { gap: 3.0 } }], ..Recipe::default() },
-            parents: vec![
-                Edge { from: 300, to: 301, share: 100.0, period: Some("1985/1998".into()) },
-                Edge { from: 300, to: 302, share: 100.0, period: Some("1999/2020".into()) },
-            ],
-            to_b: vec![Edge { from: 301, to: 7, share: 0.0, period: None }, Edge { from: 302, to: 9, share: 0.0, period: Some("2000/2020".into()) }],
-            when: "years".into(),
+            parents: vec![("k300".into(), "old".into(), 100.0, sp("1985/1998")), ("k300".into(), "new".into(), 100.0, sp("1999/2020"))],
+            to_b: HashMap::from([("old".to_string(), vec![(7, None)]), ("new".to_string(), vec![(9, sp("2000/2020"))])]),
+            years: ay.iter().map(|s| sp(s)).collect(),
         };
         let (links, reached) = route(&a, &r).unwrap();
         let of = |x: usize| links.pairs.iter().filter(|g| g.a == x).map(|g| g.b).collect::<Vec<_>>();

@@ -20,6 +20,8 @@ pub struct Lexicon {
     pub df_a: Vec<u32>,
     pub df_b: Vec<u32>,
     n: f64,
+    /// Whether shuffled words count against a name (on unless turned off).
+    pub word_order: bool,
 }
 
 impl Lexicon {
@@ -49,7 +51,7 @@ impl Lexicon {
 pub fn prepare(a: &[String], b: &[String]) -> (Lexicon, Vec<Rec>, Vec<Rec>) {
     let na: Vec<Name> = a.par_iter().map(|s| name::read(s)).collect();
     let nb: Vec<Name> = b.par_iter().map(|s| name::read(s)).collect();
-    let mut lex = Lexicon { words: Vec::new(), index: HashMap::new(), df_a: Vec::new(), df_b: Vec::new(), n: (a.len() + b.len()) as f64 };
+    let mut lex = Lexicon { words: Vec::new(), index: HashMap::new(), df_a: Vec::new(), df_b: Vec::new(), n: (a.len() + b.len()) as f64, word_order: true };
     let ids = |names: &[Name], side_a: bool, lex: &mut Lexicon| -> Vec<Vec<u32>> {
         names
             .iter()
@@ -158,7 +160,11 @@ pub fn similarity(lex: &Lexicon, a: &Rec, b: &Rec) -> f64 {
         sum
     };
     let s = ((side(a, b) + side(b, a)) / (a.total + b.total)).clamp(0.0, 1.0);
-    s * order(a, b)
+    if lex.word_order {
+        s * order(a, b)
+    } else {
+        s
+    }
 }
 
 /// Whether the words both names share come in the same order: 1 when they

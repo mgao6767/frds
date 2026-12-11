@@ -114,10 +114,11 @@ pub enum Prepared {
 /// A period's first and last year from text such as "1995/2003", "1995-2003",
 /// "1995" or "1995-03-01/2003-12-31".
 pub fn span(s: &str) -> Option<(f64, f64)> {
+    // Four digits, or eight read as a date (19950331).
     let years: Vec<f64> = s
         .split(|c: char| !c.is_ascii_digit())
-        .filter(|t| t.len() == 4)
-        .filter_map(|t| t.parse::<f64>().ok())
+        .filter(|t| t.len() == 4 || t.len() == 8)
+        .filter_map(|t| t[..4].parse::<f64>().ok())
         .filter(|y| (1800.0..=2200.0).contains(y))
         .collect();
     let lo = years.iter().copied().fold(f64::INFINITY, f64::min);
