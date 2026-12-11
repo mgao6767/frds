@@ -601,7 +601,9 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
         .zip(scored)
         .zip(alike)
         .map(|((&(a, b), levels), similarity)| {
-            let bits = bits_of(&levels);
+            // Levels pooled to one weight tie many pairs: the names' own
+            // likeness orders them, by at most a hundredth of a bit.
+            let bits = bits_of(&levels) + 0.01 * similarity;
             Link { a: oa[a], b: ob[b], bits, probability: 1.0 / (1.0 + (-bits).exp2()), margin: None, similarity, levels }
         })
         .collect();
