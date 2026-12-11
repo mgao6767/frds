@@ -181,7 +181,12 @@ tool refuses to package a per-firm entry whose source is licensed.
    GLEIF tasks but sank borrowers' R@95, and four that each passed alone
    sank lenders together. Lenders' and borrowers' R@90 and R@95 swing by
    about 0.02 with any added names, more than the gate's two standard
-   errors assume; a gate on those should use measured jitter.
+   errors assume. The gate now measures it: each run keeps every record's
+   best link, and a fall must pass two standard errors of the change by a
+   paired bootstrap over records. Under that gate the 26 passed in sample,
+   but held out (mined without the task) borrowers' R@95 fell 0.017 of an
+   allowed 0.017; dropping the six entries that hurt it alone made it fall
+   0.032. Alias entries interact at borrowers' 95% cut, so none is admitted.
    With six public firm tasks from GLEIF (`bench/gleif_tasks.py`) the suite
    has eleven public tasks; on them the gate admitted eleven German and
    Canadian legal forms and refused four short ones.)
