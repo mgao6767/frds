@@ -9,11 +9,13 @@
 //! score is the sum of its parts, and so explains itself.
 
 pub mod fields;
+pub mod helpers;
 pub mod model;
 pub mod name;
 pub mod words;
 
 pub use fields::{Compare, Values};
+pub use helpers::{route, Edge, Given, Links, Reached, Route};
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -26,30 +28,70 @@ pub struct Side {
     /// Other names each record goes by (former names, a parent's name), row by
     /// row; empty when there are none. A record matches by whichever of its
     /// names fits best.
-    pub aliases: Vec<Vec<String>>,
+    pub aliases: Vec<Vec<Alias>>,
     pub columns: Vec<(String, Values)>,
+}
+
+/// First and last year, where known.
+type Span = Option<(f64, f64)>;
+
+/// Another name a record goes by, and when it went by it, if known ("1995/2003").
+/// A dated name compares its own years with the other side's, in place of
+/// the record's: an old name is a match for deals of its time.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Alias {
+    pub name: String,
+    pub period: Option<String>,
+    /// The name of the group the record belongs to (a parent's), not of the
+    /// record itself: it finds the group, so a route looking for the record
+    /// in another table leaves it out.
+    pub group: bool,
+}
+
+impl From<&str> for Alias {
+    fn from(name: &str) -> Self {
+        Alias { name: name.to_string(), period: None, group: false }
+    }
+}
+
+impl Side {
+    /// The same table with only each record's own names.
+    pub fn own_names(&self) -> Side {
+        Side { names: self.names.clone(), aliases: self.aliases.iter().map(|v| v.iter().filter(|a| !a.group).cloned().collect()).collect(), columns: self.columns.clone() }
+    }
 }
 
 impl Side {
     /// Every name each record goes by, as rows, with the record each belongs to.
-    fn expanded(&self) -> (Vec<String>, Vec<usize>) {
+    /// Each name row's years, where the name carries its own.
+    fn expanded(&self) -> (Vec<String>, Vec<usize>, Vec<Span>) {
         let mut names = Vec::new();
         let mut owner = Vec::new();
+        let mut spans = Vec::new();
         for (r, raw) in self.names.iter().enumerate() {
-            let mut all = name::aliases(raw);
+            let mut all: Vec<(String, Span)> = name::aliases(raw).into_iter().map(|n| (n, None)).collect();
             for extra in self.aliases.get(r).into_iter().flatten() {
-                for n in name::aliases(extra) {
-                    if !all.contains(&n) {
-                        all.push(n);
+                let span = extra.period.as_deref().and_then(fields::span);
+                for n in name::aliases(&extra.name) {
+                    match all.iter_mut().find(|(m, _)| *m == n) {
+                        // A name held twice is held over both periods.
+                        Some((_, Some(s))) => {
+                            if let Some(t) = span {
+                                *s = (s.0.min(t.0), s.1.max(t.1));
+                            }
+                        }
+                        Some(_) => {}
+                        None => all.push((n, span)),
                     }
                 }
             }
-            for n in all {
+            for (n, s) in all {
                 names.push(n);
                 owner.push(r);
+                spans.push(s);
             }
         }
-        (names, owner)
+        (names, owner, spans)
     }
 
     fn column(&self, name: &str) -> Option<&Values> {
@@ -213,13 +255,24 @@ fn name_level(s: f64, acronym: bool, exact_shared: bool) -> u8 {
 
 /// Links the firms of `a` to those of `b`.
 pub fn run(a: &Side, b: &Side, recipe: &Recipe) -> Result<Outcome, String> {
+    run_with(a, b, recipe, &[])
+}
+
+/// Links the firms of `a` to those of `b`, with the pairs helper tables give
+/// as evidence (see `helpers`).
+pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<Outcome, String> {
     if a.names.is_empty() || b.names.is_empty() {
         return Err("Both tables need at least one name.".into());
     }
     // Each record may go by several names; the work is on names, and each
-    // name row knows its record (`oa`, `ob`).
-    let (na, oa) = a.expanded();
-    let (nb, ob) = b.expanded();
+    // name row knows its record (`oa`, `ob`) and its own years, if any.
+    let (na, oa, sa) = a.expanded();
+    let (nb, ob, sb) = b.expanded();
+    let given: Vec<(String, helpers::ByA)> = given.iter().map(|g| (g.label.clone(), g.by_a())).collect();
+    let mut rows_of_b: Vec<Vec<u32>> = vec![Vec::new(); b.names.len()];
+    for (j, &o) in ob.iter().enumerate() {
+        rows_of_b[o].push(j as u32);
+    }
     let (lex, ra, rb) = words::prepare(&na, &nb);
 
     // How many firms in B share each exact name.
@@ -302,7 +355,14 @@ pub fn run(a: &Side, b: &Side, recipe: &Recipe) -> Result<Outcome, String> {
             name::Descriptors::Conflict => 2,
         }));
         for ((f, (pa, pb)), off) in recipe.fields.iter().zip(&prepared).zip(&offsets) {
-            v.push(fields::level(&f.compare, pa, oa[i], pb, ob[j], *off));
+            v.push(match (&f.compare, pa, pb) {
+                // A name with years of its own compares those.
+                (Compare::Period { gap }, fields::Prepared::Span(x), fields::Prepared::Span(y)) => fields::period_level(*gap, sa[i].or(x[oa[i]]), sb[j].or(y[ob[j]])),
+                _ => fields::level(&f.compare, pa, oa[i], pb, ob[j], *off),
+            });
+        }
+        for (_, by_a) in &given {
+            v.push(helpers::level(by_a, oa[i], ob[j]));
         }
         v
     };
@@ -314,6 +374,9 @@ pub fn run(a: &Side, b: &Side, recipe: &Recipe) -> Result<Outcome, String> {
     for f in &recipe.fields {
         let label = if f.a == f.b { f.a.clone() } else { format!("{} / {}", f.a, f.b) };
         labels.push((label, f.compare.labels()));
+    }
+    for (label, _) in &given {
+        labels.push((label.clone(), helpers::LEVELS.iter().map(|s| s.to_string()).collect()));
     }
     let sizes: Vec<usize> = labels.iter().map(|(_, l)| l.len()).collect();
 
@@ -342,6 +405,13 @@ pub fn run(a: &Side, b: &Side, recipe: &Recipe) -> Result<Outcome, String> {
                         }
                     }
                 }
+            }
+        }
+        // Each record a helper gives, by its name most like this one.
+        for (_, by_a) in &given {
+            for &(rec, _) in by_a.get(&oa[i]).into_iter().flatten() {
+                let near = rows_of_b[rec].iter().copied().max_by(|&x, &y| words::similarity(&lex, &ra[i], &rb[x as usize]).total_cmp(&words::similarity(&lex, &ra[i], &rb[y as usize])).then(y.cmp(&x)));
+                out.extend(near);
             }
         }
         out
@@ -376,6 +446,8 @@ pub fn run(a: &Side, b: &Side, recipe: &Recipe) -> Result<Outcome, String> {
     // The name's m: from candidates whose identifier agrees, which are links
     // almost always and whose names are no more alike than any link's; else
     // EM, held near the shape names of one firm take in two sources.
+    // (Not a helper's pairs: a helper may give pairs whose names are
+    // unrelated, which no identifier would, and the name's m would sink.)
     let ident_k: Vec<usize> = recipe.fields.iter().enumerate().filter(|(_, f)| f.compare == Compare::Identifier).map(|(k, _)| k + 3).collect();
     let labelled: Vec<Vec<Option<u8>>> = scored.iter().filter(|v| ident_k.iter().any(|&k| v[k] == Some(0))).cloned().collect();
     fixed[0] = model::counted(&labelled, 0, sizes[0], 50);
@@ -551,5 +623,41 @@ mod tests {
         let parts = out.explain(bank);
         assert_eq!(parts[0].comparison, "name");
         assert!(parts.iter().any(|p| p.comparison == "state" && p.bits > 0.0));
+    }
+
+    fn years(names: &[String], years: &[String]) -> Side {
+        Side { names: names.to_vec(), aliases: vec![Vec::new(); names.len()], columns: vec![("years".into(), Values::Text(years.iter().map(|s| Some(s.clone())).collect()))] }
+    }
+
+    #[test]
+    fn an_old_name_matches_deals_of_its_time_and_a_helper_finds_what_names_cannot() {
+        let mut an: Vec<String> = (0..400).map(|i| format!("Zq{i}w Holdings Inc")).collect();
+        let mut bn = an.clone();
+        let mut ay = vec!["1990/2000".to_string(); 400];
+        let mut by = ay.clone();
+        // A bank's old name, used by the firm it became in the 1990s, and
+        // later by an unrelated firm.
+        an.push("Chase Mercantile Corp".into());
+        ay.push("1995/1998".into());
+        bn.push("Morgan Mercantile Group".into());
+        by.push("1960/2020".into());
+        bn.push("Chase Mercantile Corp".into());
+        by.push("2012/2020".into());
+        // A lender whose name shares nothing with the firm a helper says it is.
+        an.push("Qx Leasing".into());
+        ay.push("1995/1998".into());
+        let a = years(&an, &ay);
+        let mut b = years(&bn, &by);
+        b.aliases[400].push(Alias { name: "Chase Mercantile Corp".into(), period: Some("1990/2000".into()), group: false });
+        let recipe = Recipe { fields: vec![Field { a: "years".into(), b: "years".into(), compare: Compare::Period { gap: 3.0 } }], ..Recipe::default() };
+        let mut pairs: Vec<Given> = (0..400).step_by(2).map(|i| Given { a: i, b: i, sure: true }).collect();
+        pairs.push(Given { a: 401, b: 7, sure: true });
+        let out = run_with(&a, &b, &recipe, &[Links { label: "helper".into(), pairs }]).unwrap();
+        assert_eq!(out.links.iter().find(|l| l.a == 400).unwrap().b, 400, "the firm that went by the name then");
+        assert_eq!(out.links.iter().find(|l| l.a == 401).map(|l| l.b), Some(7), "found through the helper");
+        // A group's name is not the record's own.
+        let mut g = a.clone();
+        g.aliases[0].push(Alias { name: "Parent Co".into(), period: None, group: true });
+        assert!(g.own_names().aliases[0].is_empty());
     }
 }

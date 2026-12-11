@@ -402,6 +402,8 @@ Lessons kept in the engine: `u` for the name's rarer levels is counted on the ca
 - The review queue with updating weights, random-band labels, error estimates.
 - The methods paragraph and who-matched table.
 
+Started in the engine: a helper's pairs as evidence and candidates (`run_with`); a route through another table (matched by Match, then dated parents, then a dated link to B), climbed in each year the record was about; dated names, each compared by its own years; group names (a parent's) kept apart from a record's own. On DealScan lenders against Compustat, with Schwert's link as truth (1,438 lenders): best guess right for 1,048 with the route, 959 without.
+
 **Phase 3: reach.** Time windows, MCP tools, `.dta` out, wider legal forms and transliteration, deduplicating one file.
 
 **Phase 4: optional model.** Suggested labels for the uncertain band.

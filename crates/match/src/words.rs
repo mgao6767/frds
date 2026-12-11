@@ -271,15 +271,16 @@ pub fn candidates(lex: &Lexicon, a: &[Rec], b: &[Rec], per: usize, extra: &(dyn 
                     if acronym(r, &b[j as usize]) {
                         s = s.max(0.5);
                     }
-                    if forced.contains(&j) {
-                        s += 2.0;
-                    }
                     (s, j)
                 })
+                .filter(|(_, j)| !forced.contains(j))
                 .collect();
             scored.sort_by(|x, y| y.0.total_cmp(&x.0).then(x.1.cmp(&y.1)));
             scored.truncate(per);
-            scored.into_iter().map(|(_, j)| j).collect()
+            // Pairs given from elsewhere are kept on top of the closest by name.
+            let mut out: Vec<u32> = scored.into_iter().map(|(_, j)| j).collect();
+            out.extend(forced);
+            out
         })
         .collect()
 }

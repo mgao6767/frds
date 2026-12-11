@@ -113,7 +113,7 @@ pub enum Prepared {
 
 /// A period's first and last year from text such as "1995/2003", "1995-2003",
 /// "1995" or "1995-03-01/2003-12-31".
-fn span(s: &str) -> Option<(f64, f64)> {
+pub fn span(s: &str) -> Option<(f64, f64)> {
     let years: Vec<f64> = s
         .split(|c: char| !c.is_ascii_digit())
         .filter(|t| t.len() == 4)
@@ -160,14 +160,17 @@ pub fn level(compare: &Compare, a: &Prepared, i: usize, b: &Prepared, j: usize, 
             let finest = p.len().min(q.len());
             Some(if common >= finest { 0 } else if common >= 3 { 1 } else if common >= 2 { 2 } else { 3 })
         }
-        (Compare::Period { gap }, Prepared::Span(x), Prepared::Span(y)) => {
-            let ((a0, a1), (b0, b1)) = (x[i]?, y[j]?);
-            let apart = (b0 - a1).max(a0 - b1);
-            Some(if apart <= 0.0 { 0 } else if apart <= *gap { 1 } else { 2 })
-        }
+        (Compare::Period { gap }, Prepared::Span(x), Prepared::Span(y)) => period_level(*gap, x[i], y[j]),
         (_, Prepared::Text(x), Prepared::Text(y)) => Some(if x[i].as_deref()? == y[j].as_deref()? { 0 } else { 1 }),
         _ => None,
     }
+}
+
+/// Two periods: overlapping, within `gap` years, or apart.
+pub fn period_level(gap: f64, a: Option<(f64, f64)>, b: Option<(f64, f64)>) -> Option<u8> {
+    let ((a0, a1), (b0, b1)) = (a?, b?);
+    let apart = (b0 - a1).max(a0 - b1);
+    Some(if apart <= 0.0 { 0 } else if apart <= gap { 1 } else { 2 })
 }
 
 /// A place as a code where one is known: US states and countries.
