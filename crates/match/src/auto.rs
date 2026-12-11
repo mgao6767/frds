@@ -27,6 +27,7 @@
 
 use crate::helpers::{each_year, held, pairs_of, Span};
 use crate::{fields, name, route, run_with, Alias, Compare, Field, Links, Outcome, Recipe, Route, Side, Values};
+use crate::knowledge::columns::Meaning;
 use crate::knowledge::tuning::TUNING as T;
 use std::collections::{HashMap, HashSet};
 
@@ -65,6 +66,8 @@ struct Col {
     ints: Option<(i64, i64)>,
     filled: usize,
     mean_len: f64,
+    /// What the column means, if the base pack knows (a CUSIP, a ticker).
+    meaning: Option<&'static Meaning>,
 }
 
 /// An identifier as compared across tables.
@@ -104,7 +107,7 @@ fn profile(name: &str, v: &Values) -> Col {
     let filled: Vec<&str> = text.iter().flatten().map(String::as_str).collect();
     let key_v: Vec<Option<String>> = text.iter().map(|t| t.as_deref().and_then(key)).collect();
     let distinct: HashSet<String> = key_v.iter().flatten().cloned().collect();
-    let mut col = Col { name: name.to_string(), kind: Kind::Empty, key: key_v, distinct, ints: None, filled: filled.len(), mean_len: 0.0 };
+    let mut col = Col { name: name.to_string(), kind: Kind::Empty, key: key_v, distinct, ints: None, filled: filled.len(), mean_len: 0.0, meaning: None };
     if filled.is_empty() {
         return col;
     }
@@ -113,6 +116,7 @@ fn profile(name: &str, v: &Values) -> Col {
     let m = sample.len() as f64;
     let share = |f: &dyn Fn(&str) -> bool| sample.iter().filter(|s| f(s)).count() as f64 / m;
     col.mean_len = sample.iter().map(|s| s.chars().count()).sum::<usize>() as f64 / m;
+    col.meaning = crate::knowledge::columns::meaning(name, &sample);
     let uniq = col.distinct.len() as f64 / col.filled as f64;
     let nd = col.distinct.len();
     // Many distinct values, or a smaller table where they are nearly all different.
@@ -434,9 +438,17 @@ fn find_fields(a: &Read, b: &Read, report: &mut Vec<String>, label: &str) -> Vec
     };
     let (ca, cb) = (count(&ja), count(&jb));
     let anchors: Vec<(usize, usize)> = ca.iter().filter(|(_, v)| v.0 == 1).filter_map(|(k, v)| cb.get(k).filter(|w| w.0 == 1).map(|w| (v.1, w.1))).collect();
-    if anchors.len() < T.min_anchors {
+    // Columns of one known meaning (a ticker on both sides) are tested on
+    // fewer anchors than other pairs.
+    let known = |x: usize, y: usize| matches!((a.cols[x].meaning, b.cols[y].meaning), (Some(p), Some(q)) if p.id == q.id);
+    let few = anchors.len() < T.min_anchors;
+    let any_known = (0..a.cols.len()).any(|x| (0..b.cols.len()).any(|y| known(x, y)));
+    if few && !(any_known && anchors.len() >= T.min_anchors_known) {
         report.push(format!("{label}: {} names the same on both sides, too few to find which columns correspond", anchors.len()));
         return Vec::new();
+    }
+    if few {
+        report.push(format!("{label}: {} names the same on both sides: only columns of one known meaning are tried", anchors.len()));
     }
     let random = crate::model::random_pairs(a.t.rows(), b.t.rows(), 20_000);
     let mut found: Vec<(f64, usize, usize, Compare, f64, f64)> = Vec::new();
@@ -457,6 +469,16 @@ fn find_fields(a: &Read, b: &Read, report: &mut Vec<String>, label: &str) -> Vec
             // anchors decide.
             if numeric(cx) && numeric(cy) && !ways.contains(&ratio) {
                 ways.push(ratio.clone());
+            }
+            if known(x, y) {
+                let c = if cx.meaning.unwrap().compare == "identifier" { Compare::Identifier } else { Compare::Exact };
+                if few {
+                    ways = vec![c];
+                } else if !ways.contains(&c) {
+                    ways.insert(0, c);
+                }
+            } else if few {
+                ways.clear();
             }
             for compare in ways {
             let (pa, pb) = (fields::prepare(&compare, &a.t.columns[x].1), fields::prepare(&compare, &b.t.columns[y].1));
@@ -489,9 +511,10 @@ fn find_fields(a: &Read, b: &Read, report: &mut Vec<String>, label: &str) -> Vec
             // Kept when agreement is likelier among anchors (odds twice those
             // among random pairs): the model then learns what it is worth.
             let odds = |p: f64| p.clamp(0.001, 0.999) / (1.0 - p.clamp(0.001, 0.999));
-            if n1 >= 10.max(anchors.len() / 20) && p1 >= T.field_min_agree && odds(p1) >= T.field_odds * odds(p0) {
+            let need = if few { T.min_anchors_known } else { 10.max(anchors.len() / 20) };
+            if n1 >= need && p1 >= T.field_min_agree && odds(p1) >= T.field_odds * odds(p0) {
                 found.push((p1 - p0, x, y, compare, p1, p0));
-            } else if n1 >= 10 && matches!(compare, Compare::Period { .. } | Compare::Ratio { .. }) {
+            } else if (n1 >= 10 && matches!(compare, Compare::Period { .. } | Compare::Ratio { .. })) || (few && known(x, y)) {
                 report.push(format!("{label}: {} ~ {} as {:?} not used: agree on {:.0}% of {n1} anchors with both, {:.0}% of random pairs", a.cols[x].name, b.cols[y].name, compare, p1 * 100.0, p0 * 100.0));
             }
             }

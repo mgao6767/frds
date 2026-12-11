@@ -8,6 +8,8 @@ pub struct Tuning {
     /// Anchors (exact names unique on both sides) needed to judge which
     /// columns correspond.
     pub min_anchors: usize,
+    /// Anchors enough to test columns of one known meaning.
+    pub min_anchors_known: usize,
     /// A column pair is kept when it agrees on at least this share of anchors...
     pub field_min_agree: f64,
     /// ...and the odds of agreeing among anchors are this many times the odds
@@ -36,6 +38,7 @@ pub struct Tuning {
 /// The engine's thresholds.
 pub const TUNING: Tuning = Tuning {
     min_anchors: 30,
+    min_anchors_known: 5,
     field_min_agree: 0.25,
     field_odds: 2.0,
     names_min_agree: 0.2,

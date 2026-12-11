@@ -1,0 +1,78 @@
+# What a column means, read from its header and its values. A meaning is
+# taken when the values pass its check (most of them) and either the header
+# says so or the check is strict (a check digit). Two columns of one meaning
+# are a known pair: they are tested on fewer anchors than other pairs.
+#
+# check: cusip (9 with check digit, or 8 / 6 without), isin (Luhn), lei
+# (mod 97), digits:LO-HI (a whole number of LO to HI digits), int:LO-HI (a
+# whole number in that range), ticker (1 to 6 letters, digits, dots or dashes,
+# a letter first).
+# compare: exact or identifier (leading zeros and a CUSIP's check digit aside).
+# changes_hands: the same value names other firms over time.
+
+[[meaning]]
+id = "cusip"
+source = "CUSIP Global Services format"
+headers = ["cusip", "ncusip", "cusip6", "cusip8", "cusip9"]
+check = "cusip"
+compare = "identifier"
+strict = true
+
+[[meaning]]
+id = "isin"
+source = "ISO 6166"
+headers = ["isin"]
+check = "isin"
+compare = "exact"
+strict = true
+
+[[meaning]]
+id = "lei"
+source = "ISO 17442"
+headers = ["lei"]
+check = "lei"
+compare = "exact"
+strict = true
+
+[[meaning]]
+id = "cik"
+source = "SEC EDGAR"
+headers = ["cik"]
+check = "digits:1-10"
+compare = "identifier"
+
+[[meaning]]
+id = "gvkey"
+source = "Compustat"
+headers = ["gvkey"]
+check = "digits:1-6"
+compare = "identifier"
+
+[[meaning]]
+id = "permno"
+source = "CRSP"
+headers = ["permno", "lpermno"]
+check = "int:10000-99999"
+compare = "identifier"
+
+[[meaning]]
+id = "permco"
+source = "CRSP"
+headers = ["permco", "lpermco"]
+check = "int:1-99999"
+compare = "identifier"
+
+[[meaning]]
+id = "ticker"
+source = "exchanges' symbols, as vendors write them"
+headers = ["ticker", "tic", "tick", "symbol", "oftic", "tsymbol", "ticker_symbol"]
+check = "ticker"
+compare = "exact"
+changes_hands = true
+
+[[meaning]]
+id = "rssd"
+source = "Federal Reserve NIC"
+headers = ["rssd", "rssd_id", "id_rssd", "rssdid"]
+check = "digits:1-10"
+compare = "identifier"

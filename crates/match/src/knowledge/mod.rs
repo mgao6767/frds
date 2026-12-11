@@ -5,6 +5,7 @@
 //! `docs/superpowers/specs/2026-12-11-match-knowledge-design.md`). The base
 //! pack ships inside the engine and is read once.
 
+pub mod columns;
 pub mod tuning;
 
 use serde::Deserialize;
@@ -44,6 +45,8 @@ pub struct Knowledge {
     pub version: String,
     pub vocab: Vocab,
     pub shapes: Shapes,
+    /// What columns mean.
+    pub meanings: Vec<columns::Meaning>,
 }
 
 /// The first entry for `w` in an ordered list of pairs.
@@ -107,6 +110,25 @@ struct Shape {
 }
 
 #[derive(Deserialize)]
+#[allow(dead_code)]
+struct MeaningEntry {
+    id: String,
+    source: String,
+    headers: Vec<String>,
+    check: String,
+    compare: String,
+    #[serde(default)]
+    strict: bool,
+    #[serde(default)]
+    changes_hands: bool,
+}
+
+#[derive(Deserialize)]
+struct ColumnsFile {
+    meaning: Vec<MeaningEntry>,
+}
+
+#[derive(Deserialize)]
 struct ShapesFile {
     name: Shape,
 }
@@ -134,6 +156,7 @@ fn read_base() -> Result<Knowledge, String> {
     }
     let lexicon: LexiconFile = parse("lexicon.toml", include_str!("../../knowledge/base/lexicon.toml"))?.try_into().map_err(|e| format!("lexicon.toml: {e}"))?;
     let places: PlacesFile = parse("places.toml", include_str!("../../knowledge/base/places.toml"))?.try_into().map_err(|e| format!("places.toml: {e}"))?;
+    let columns: ColumnsFile = parse("columns.toml", include_str!("../../knowledge/base/columns.toml"))?.try_into().map_err(|e| format!("columns.toml: {e}"))?;
     let shapes: ShapesFile = parse("shapes.toml", include_str!("../../knowledge/base/shapes.toml"))?.try_into().map_err(|e| format!("shapes.toml: {e}"))?;
     Ok(Knowledge {
         id: manifest.id,
@@ -147,6 +170,11 @@ fn read_base() -> Result<Knowledge, String> {
             places: pairs(places.places),
         },
         shapes: Shapes { name: shapes.name.mean },
+        meanings: columns
+            .meaning
+            .into_iter()
+            .map(|m| columns::Meaning { id: leak(m.id), headers: m.headers.into_iter().map(leak).collect(), check: leak(m.check), compare: leak(m.compare), strict: m.strict, changes_hands: m.changes_hands })
+            .collect(),
     })
 }
 
