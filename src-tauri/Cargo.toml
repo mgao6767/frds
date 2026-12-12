@@ -1,6 +1,6 @@
 [package]
 name = "frds"
-version = "3.0.4"
+version = "3.0.5"
 description = "A desktop app for finding your way around research projects"
 authors = ["Mingze Gao"]
 license = "MIT"

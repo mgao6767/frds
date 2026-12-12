@@ -2,6 +2,11 @@
 
 frds follows [semantic versioning](https://semver.org). The version is set in `package.json`, which the app reads, and repeated in `src-tauri/Cargo.toml`; a test checks that the two agree.
 
+## 3.0.5
+
+- **Security fix for Windows.** In 3.0.0 to 3.0.4, clicking the update notice (or anything else in frds that opens a web page) could make Windows Security report `Trojan:Win32/Commando.C!ml`. frds did nothing harmful: it opened the page by starting File Explorer with the web address (`explorer.exe https://frds.io/download`), a pattern Windows Security's machine-learning check takes for malware. frds now asks Windows to open web pages and documents the standard way (ShellExecute), as browsers and other apps do, and the alert no longer appears. Because the notice in older versions is what raised it, install 3.0.5 from [frds.io/download](https://frds.io/download) rather than through the notice.
+- Match, a preview, free in frds Lite: link the firms in one dataset to those in another by name, and by any other columns that help (a state, a ticker, years). Open it from the toolbar, or with Match with… in a dataset's menu. Results are sorted by how sure Match is (sure, likely, unsure, no match), with what was compared. Check a few firms by picking each one's match from its best three (keys 1 to 3, 0 for none); every answer teaches the engine and the match runs again. Save writes the links (each of your firms with the matched record's columns beside it), your answers and the recipe as new files in a folder you pick; frds never replaces a file there. What Match knows keeps tables of names keyed by an ID (GVKEY, PERMNO, CIK, LEI and others) that you add, and the matches you confirmed; later matches with that ID use them, each can be switched off, and all of it stays on this computer. Match is a preview: check its results before relying on them.
+
 ## 3.0.4
 
 - frds asks frds.io for the latest version each time it starts, so a release is seen the next time it opens; while it stays open, it still asks at most once a day.
