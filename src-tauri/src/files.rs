@@ -231,10 +231,7 @@ pub fn reveal(path: &Path) -> Result<()> {
 /// Open a document in the program the system uses for its type.
 pub fn open_default(path: &Path) -> Result<()> {
     #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new("explorer.exe").raw_arg(format!("\"{}\"", path.display())).spawn()?;
-    }
+    shell_open(path.as_os_str())?;
     #[cfg(target_os = "macos")]
     std::process::Command::new("open").arg(path).spawn()?;
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -242,14 +239,32 @@ pub fn open_default(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Opens a document or a web address the way Windows does for any program:
+/// ShellExecute's "open", not a second process started by hand. (Starting
+/// explorer.exe with a web address looks like malware to Windows Security.)
+#[cfg(windows)]
+fn shell_open(target: &std::ffi::OsStr) -> Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let wide = |s: &std::ffi::OsStr| s.encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (verb, file) = (wide(std::ffi::OsStr::new("open")), wide(target));
+    // SAFETY: both strings are NUL-terminated and outlive the call; the
+    // other arguments may be null.
+    let r = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) };
+    // Values above 32 mean success.
+    if r as usize > 32 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error().into())
+    }
+}
+
 /// Hand a web address to the system's browser. Only for addresses frds makes itself
 /// (its own download page): never one read from a file or the network.
 pub fn open_web(url: &str) -> Result<()> {
     #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new("explorer.exe").raw_arg(format!("\"{url}\"")).spawn()?;
-    }
+    shell_open(std::ffi::OsStr::new(url))?;
     #[cfg(target_os = "macos")]
     std::process::Command::new("open").arg(url).spawn()?;
     #[cfg(all(unix, not(target_os = "macos")))]
