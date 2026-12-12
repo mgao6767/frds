@@ -373,9 +373,19 @@ pub fn plan(m: &Matches, a: &Path, b: &Path, names: Option<[String; 2]>) -> Resu
     let packs = all
         .iter()
         .map(|p| {
-            let unused = packs::fit(p, &ta, &tb).err();
+            let fit = packs::fit(p, &ta, &tb);
             let memory = p.a_columns.is_some();
-            let connects = if memory || unused.is_some() { None } else { p.tables.first().and_then(|t| m.table(t).ok()).map(|t| auto::connects(&ta, &tb, &t)) };
+            let connects = match &fit {
+                Ok(keys) if !memory => p.tables.first().and_then(|t| m.table(t).ok()).map(|t| {
+                    // A big pack: how its rows about these two tables join.
+                    let cut = packs::cut_to(&ta, &tb, keys, &[&t]);
+                    let mut c = auto::connects(&ta, &tb, cut.as_ref().map_or(&*t, |c| &c[0]));
+                    c.rows = t.rows();
+                    c
+                }),
+                _ => None,
+            };
+            let unused = fit.err();
             PackFit { id: p.id.clone(), name: pack_name(p), connects, description: p.description.clone(), kind: if memory { "memory" } else { "names" }, unused }
         })
         .collect();

@@ -7,6 +7,7 @@
 //! only its builder ships.
 
 use serde::Deserialize;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// An installed pack.
@@ -184,7 +185,20 @@ pub fn attach_except(dir: &Path, off: &[String], a: &crate::Table, b: &crate::Ta
         } else {
             direct.join(", ")
         };
-        let loaded: Vec<(&PathBuf, Result<crate::Table, String>)> = p.tables.iter().map(|path| (path, load(path))).collect();
+        let mut loaded: Vec<(&PathBuf, Result<crate::Table, String>)> = p.tables.iter().map(|path| (path, load(path))).collect();
+        // A big pack joined by A's or B's own IDs: only the rows about them.
+        if !direct.is_empty() {
+            let keys: Vec<String> = direct.iter().map(|m| m.to_string()).collect();
+            let whole: Vec<&crate::Table> = loaded.iter().filter_map(|(_, t)| t.as_ref().ok()).collect();
+            if let Some(cut) = cut_to(a, b, &keys, &whole) {
+                let mut cut = cut.into_iter();
+                for (_, t) in loaded.iter_mut() {
+                    if let Ok(t) = t {
+                        *t = cut.next().unwrap_or_default();
+                    }
+                }
+            }
+        }
         // A pack one of whose tables is A or B is the register the task
         // matches to, at the level it chose: its tree would give B's records
         // their parents' names and blur which entity is meant.
@@ -217,6 +231,84 @@ pub fn attach_except(dir: &Path, off: &[String], a: &crate::Table, b: &crate::Ta
         helpers.sort_by(|x, y| x.label.cmp(&y.label));
     }
     (report, trusted, attached)
+}
+
+/// A pack's tables with more rows than this are cut to the rows about A and B.
+const CUT_ROWS: usize = 100_000;
+
+/// The first `n` values of a column.
+fn first(v: &crate::Values, n: usize) -> crate::Values {
+    match v {
+        crate::Values::Text(x) => crate::Values::Text(x[..n].to_vec()),
+        crate::Values::Number(x) => crate::Values::Number(x[..n].to_vec()),
+    }
+}
+
+/// A pack's tables cut to the rows about A's and B's records, when the pack
+/// is big: rows holding an ID that A or B holds (of a meaning in `keys`),
+/// and the rows those rows lead to (a parent's names). None when the pack is
+/// small or A and B hold no such ID: it is used whole. A pack of millions of
+/// names is so read for the few hundred firms at hand.
+pub fn cut_to(a: &crate::Table, b: &crate::Table, keys: &[String], tables: &[&crate::Table]) -> Option<Vec<crate::Table>> {
+    if tables.iter().map(|t| t.rows()).sum::<usize>() <= CUT_ROWS {
+        return None;
+    }
+    // What a column means, read from its first rows: a pack's columns are uniform.
+    let id_cols = |t: &crate::Table| -> Vec<usize> {
+        let n = t.rows().min(20_000);
+        let head = crate::Table { label: t.label.clone(), columns: t.columns.iter().map(|(h, v)| (h.clone(), first(v, n))).collect() };
+        crate::auto::column_meanings(&head).into_iter().enumerate().filter(|(_, m)| m.as_ref().is_some_and(|m| keys.contains(m))).map(|(i, _)| i).collect()
+    };
+    let mut ids: HashSet<String> = HashSet::new();
+    for t in [a, b] {
+        for k in crate::auto::column_meanings(t).into_iter().enumerate().filter(|(_, m)| m.as_ref().is_some_and(|m| keys.contains(m))).map(|(i, _)| i) {
+            ids.extend((0..t.rows()).filter_map(|i| t.columns[k].1.text(i)));
+        }
+    }
+    if ids.is_empty() {
+        return None;
+    }
+    let cols: Vec<Vec<usize>> = tables.iter().map(|t| id_cols(t)).collect();
+    // Whether row i holds one of the IDs, without copying its text.
+    let holds = |t: &crate::Table, cs: &[usize], i: usize, ids: &HashSet<String>| -> bool {
+        cs.iter().any(|&k| match &t.columns[k].1 {
+            crate::Values::Text(v) => v[i].as_deref().is_some_and(|x| ids.contains(x.trim())),
+            v => v.text(i).is_some_and(|x| ids.contains(&x)),
+        })
+    };
+    // Twice: the rows about A's and B's IDs, then those about the IDs they name.
+    for _ in 0..2 {
+        let mut more = Vec::new();
+        for (t, cs) in tables.iter().zip(&cols) {
+            for i in (0..t.rows()).filter(|&i| holds(t, cs, i, &ids)) {
+                more.extend(cs.iter().filter_map(|&k| t.columns[k].1.text(i)).filter(|v| !ids.contains(v)));
+            }
+        }
+        ids.extend(more);
+    }
+    let cut = tables
+        .iter()
+        .zip(cols)
+        .map(|(t, cs)| {
+            if cs.is_empty() {
+                return (*t).clone();
+            }
+            let keep: Vec<usize> = (0..t.rows()).filter(|&i| holds(t, &cs, i, &ids)).collect();
+            let columns = t
+                .columns
+                .iter()
+                .map(|(n, v)| {
+                    let v = match v {
+                        crate::Values::Text(x) => crate::Values::Text(keep.iter().map(|&i| x[i].clone()).collect()),
+                        crate::Values::Number(x) => crate::Values::Number(keep.iter().map(|&i| x[i]).collect()),
+                    };
+                    (n.clone(), v)
+                })
+                .collect();
+            crate::Table { label: t.label.clone(), columns }
+        })
+        .collect();
+    Some(cut)
 }
 
 /// The column meanings a table can be kept as a pack by: identifiers the
@@ -313,6 +405,35 @@ mod tests {
         let unkeyed = crate::Table { label: "x".into(), columns: vec![("comnam".into(), crate::Values::Text(names.iter().map(|x| Some(x.clone())).collect()))] };
         assert!(keys_of(&unkeyed).unwrap_err().contains("identifier"));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A made-up LEI with right check digits (ISO 17442).
+    fn lei(n: usize) -> String {
+        let base = format!("5493{n:014}");
+        let digits: String = format!("{base}00").chars().map(|c| c.to_digit(36).unwrap().to_string()).collect();
+        let r = digits.bytes().fold(0u32, |r, c| (r * 10 + (c - b'0') as u32) % 97);
+        format!("{base}{:02}", 98 - r)
+    }
+
+    #[test]
+    fn a_big_pack_is_cut_to_the_firms_at_hand_and_their_parents() {
+        let ids: Vec<String> = (0..100_010).map(lei).collect();
+        let (x, y, parent, other) = (&ids[1], &ids[2], &ids[3], &ids[4]);
+        let names: Vec<String> = (0..ids.len()).map(|i| format!("Firm {i}")).collect();
+        fn s(v: &[String]) -> Vec<&str> {
+            v.iter().map(String::as_str).collect()
+        }
+        let pack_names = table("gleif_names", &[("lei", &s(&ids)), ("name", &s(&names))]);
+        let pack_parents = table("gleif_parents", &[("lei", &[x.as_str(), other.as_str()]), ("parent_lei", &[parent.as_str(), ids[5].as_str()])]);
+        let a = table("A", &[("company", &["Firm 1", "Firm 2", "Firm 9"]), ("lei", &[x.as_str(), y.as_str(), ""])]);
+        let b = table("B", &[("conm", &["FIRM ONE"])]);
+        let cut = cut_to(&a, &b, &["lei".to_string()], &[&pack_names, &pack_parents]).unwrap();
+        let col = |t: &crate::Table, k: usize| (0..t.rows()).map(|i| t.columns[k].1.text(i).unwrap_or_default()).collect::<Vec<_>>();
+        assert_eq!(col(&cut[0], 1), ["Firm 1", "Firm 2", "Firm 3"]);
+        assert_eq!(col(&cut[1], 0), [x.clone()]);
+        // A small pack is left whole.
+        let small = table("gleif_names", &[("lei", &s(&ids[..10])), ("name", &s(&names[..10]))]);
+        assert!(cut_to(&a, &b, &["lei".to_string()], &[&small]).is_none());
     }
 
     fn table(label: &str, cols: &[(&str, &[&str])]) -> crate::Table {
