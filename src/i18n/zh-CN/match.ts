@@ -6,8 +6,12 @@ import type { Translation } from "../types";
 
 export const match: Translation<typeof en> = {
   "match.title": "匹配",
-  "match.hint": "将一个数据集中的公司与另一个数据集中的公司对应起来",
-  "match.startText": "按名称及其他有用的列，将两个数据集中的公司对应起来。",
+  "match.hint": "将一个数据集中的公司与另一个数据集中的公司对应起来（预览）",
+  "match.startText": "按名称及其他有用的列，将两个数据集中的公司对应起来。预览功能。",
+  "match.preview": "预览",
+  "match.bits": (b) => `证据 ${b} 比特`,
+  "match.enterKey": "回车",
+  "match.previewHint": "匹配是预览功能：免费，仍在改进。使用结果前请先核对。",
   "match.menu": "与…匹配",
   "match.intro": "选择你的公司，以及要匹配到的数据集。匹配会自行判断比较哪些列；之后你可以核对结果。",
   "match.slotA": "你的公司",

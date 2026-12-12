@@ -81,7 +81,8 @@ def main(exe, scratch):
     shots = os.environ.get("FRDS_E2E_SHOTS")
     shot = lambda name: shots and app.screenshot(os.path.join(shots, name))
 
-    app = App(exe, args=[root], data_dir=data)
+    os.makedirs(out, exist_ok=True)
+    app = App(exe, args=[root], data_dir=data, env={"FRDS_E2E_PICK_FOLDER": out})
     c = app.check
     try:
         app.cdp("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 860, "deviceScaleFactor": 1, "mobile": False})
@@ -142,11 +143,16 @@ def main(exe, scratch):
         shot("match-after.png")
 
         # Saving: the links with both sides' columns, the answers, the recipe.
-        # (The folder dialog cannot be driven: the same command it calls.
-        # The page's match is the first of this run.)
+        # (The folder dialog cannot be driven: a debug build takes the folder
+        # from FRDS_E2E_PICK_FOLDER. The page's match is the first of this run.)
         sid = 1
-        files = invoke(app, "match_save", {"id": sid, "folder": out, "stem": "loans"})
+        with open(os.path.join(out, "loans_links.csv"), "w", encoding="utf-8") as f:
+            f.write("mine\n")
+        files = invoke(app, "match_save", {"id": sid, "stem": "loans"})
         c("three files are saved", len(files or []) == 3)
+        with open(os.path.join(out, "loans_links.csv"), encoding="utf-8") as f:
+            c("a file already there is left as it was", f.read() == "mine\n")
+        os.replace(os.path.join(out, "loans_links (2).csv"), os.path.join(out, "loans_links.csv"))
         with open(os.path.join(out, "loans_links.csv"), encoding="utf-8") as f:
             links = list(csv.DictReader(f))
         c("every firm of yours has a row", len(links) == 100)

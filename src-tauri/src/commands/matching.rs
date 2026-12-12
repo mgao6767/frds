@@ -56,10 +56,17 @@ pub(crate) async fn match_answer(m: MatchState<'_>, id: u64, a_row: usize, shown
     blocking(move || matching::answer(&m, id, a_row, shown, picked, reason, drawn)).await
 }
 
+/// Asks for a folder and saves the match there as new files; nothing if the
+/// person cancels. The folder is picked here, in frds's own dialog: the only
+/// place frds writes outside its own folders (see `own::Picked`).
 #[tauri::command]
-pub(crate) async fn match_save(m: MatchState<'_>, id: u64, folder: PathBuf, stem: String) -> Result<Vec<PathBuf>> {
+pub(crate) async fn match_save(app: tauri::AppHandle, m: MatchState<'_>, id: u64, stem: String) -> Result<Option<Vec<PathBuf>>> {
     let m = m.inner().clone();
-    blocking(move || matching::save(&m, id, &folder, &stem)).await
+    blocking(move || {
+        let Some(folder) = crate::own::pick_folder(&app, &crate::t!("match.save.where")) else { return Ok(None) };
+        matching::save(&m, id, &folder, &stem).map(Some)
+    })
+    .await
 }
 
 #[tauri::command]

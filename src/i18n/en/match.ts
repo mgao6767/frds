@@ -4,8 +4,12 @@ import { formatNumber } from "../locale";
 
 export const match = {
   "match.title": "Match",
-  "match.hint": "Link the firms of one dataset to those of another",
-  "match.startText": "Link the firms in two datasets by name, and any other columns that help.",
+  "match.hint": "Link the firms of one dataset to those of another (a preview)",
+  "match.startText": "Link the firms in two datasets by name, and any other columns that help. A preview.",
+  "match.preview": "Preview",
+  "match.bits": (b: string) => `${b} bits of evidence`,
+  "match.enterKey": "Enter",
+  "match.previewHint": "Match is a preview: free, and still changing. Check its results before you rely on them.",
   "match.menu": "Match with…",
   "match.intro": "Pick your firms and what to match them to. Match finds which columns to compare by itself; you can check its work afterwards.",
   "match.slotA": "Your firms",

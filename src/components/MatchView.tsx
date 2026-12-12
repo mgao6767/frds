@@ -87,8 +87,11 @@ export default function MatchView({ start }: { start: string | null }) {
   if (stage.kind === "pick" || !summary) {
     return (
       <div className="match-view">
-        <h2>{t("match.title")}</h2>
+        <h2>
+          {t("match.title")} <span className="match-preview" title={t("match.previewHint")}>{t("match.preview")}</span>
+        </h2>
         <p className="muted">{t("match.intro")}</p>
+        <p className="muted match-preview-note">{t("match.previewHint")}</p>
         <div className="match-pick">
           <FileSlot label={t("match.slotA")} hint={t("match.slotAHint")} path={files[0]} onPick={(p) => setFiles([p, files[1]])} />
           <div className="match-arrow">→</div>
@@ -126,7 +129,8 @@ export default function MatchView({ start }: { start: string | null }) {
     <div className="match-view">
       <div className="match-head">
         <h2>
-          {summary.files[0]} <span className="muted">→</span> {summary.files[1]}
+          {summary.files[0]} <span className="muted">→</span> {summary.files[1]}{" "}
+          <span className="match-preview" title={t("match.previewHint")}>{t("match.preview")}</span>
         </h2>
         <div className="match-actions">
           <button onClick={() => setStage({ kind: "pick" })}>{t("match.newMatch")}</button>
@@ -409,7 +413,7 @@ function Checking({ id, questions, reasons, onDone }: { id: number; questions: M
             <Fields record={c.record} />
             <div className="match-why">
               {c.why.map(([label, level, bits]) => (
-                <span key={label} className={`match-chip ${bits > 0 ? "for" : "against"}`} title={`${bits > 0 ? "+" : ""}${bits.toFixed(1)} bits`}>
+                <span key={label} className={`match-chip ${bits > 0 ? "for" : "against"}`} title={t("match.bits", `${bits > 0 ? "+" : ""}${bits.toFixed(1)}`)}>
                   {label}: {level}
                 </span>
               ))}
@@ -438,7 +442,7 @@ function Checking({ id, questions, reasons, onDone }: { id: number; questions: M
               </button>
             ))}
           <button className="primary" onClick={() => next(null)}>
-            {t("match.checking.next")} <kbd>Enter</kbd>
+            {t("match.checking.next")} <kbd>{t("match.enterKey")}</kbd>
           </button>
           <button className="link-button" onClick={() => setPicked(undefined)}>
             {t("match.checking.undo")}
@@ -466,12 +470,15 @@ function SaveButton({ summary }: { summary: MatchSummary }) {
   const [said, setSaid] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const save = async () => {
-    const folder = await openDialog({ directory: true, title: t("match.save.where") });
-    if (typeof folder !== "string") return;
     setBusy(true);
     try {
       const stem = summary.files[0].replace(/\.[^.]+$/, "");
-      const out = await api.matchSave(summary.id, folder, stem);
+      const out = await api.matchSave(summary.id, stem);
+      if (!out) {
+        setBusy(false);
+        return;
+      }
+      const folder = out[0].replace(/[\\/][^\\/]*$/, "");
       let kept = "";
       if (summary.confirmed > 0) {
         kept = await api.matchRemember(summary.id).then(

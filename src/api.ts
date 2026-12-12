@@ -781,7 +781,8 @@ export const matchAsk = (id: number, k: number) => invoke<MatchQuestion[]>("matc
 export const matchAskAbout = (id: number, aRow: number) => invoke<MatchQuestion>("match_ask_about", { id, aRow });
 export const matchAnswer = (id: number, aRow: number, shown: number[], picked: number | null, reason: string | null, drawn: boolean) =>
   invoke<void>("match_answer", { id, aRow, shown, picked, reason, drawn });
-export const matchSave = (id: number, folder: string, stem: string) => invoke<string[]>("match_save", { id, folder, stem });
+/** Asks for a folder and saves the match there as new files; null if the person cancels. */
+export const matchSave = (id: number, stem: string) => invoke<string[] | null>("match_save", { id, stem });
 export const matchRemember = (id: number) => invoke<string>("match_remember", { id });
 export const matchClose = (id: number) => invoke<void>("match_close", { id });
 export const matchPacks = () => invoke<{ packs: MatchPack[]; problems: string[] }>("match_packs");

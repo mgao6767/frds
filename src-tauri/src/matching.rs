@@ -451,13 +451,15 @@ fn stamp(p: &Path) -> serde_json::Value {
     serde_json::json!({ "path": p, "bytes": m.map(|m| m.len()), "modified": modified })
 }
 
-/// Saves the match in `folder`: `links.csv` (every record of A with its
-/// best link's columns of B beside it), `decisions.csv` (the answers, by
-/// the names shown) and `match.json` (the inputs and the recipe).
-pub fn save(m: &Matches, id: u64, folder: &Path, stem: &str) -> Result<Vec<PathBuf>> {
+/// Saves the match as new files in a folder the person picked:
+/// `<stem>_links.csv` (every record of A with its best link's columns of B
+/// beside it), `<stem>_decisions.csv` (the answers, by the names shown) and
+/// `<stem>_match.json` (the inputs and the recipe). A file already there is
+/// never replaced: the new one takes another name.
+pub fn save(m: &Matches, id: u64, folder: &crate::own::Picked, stem: &str) -> Result<Vec<PathBuf>> {
     let s = m.session(id)?;
     let s = s.lock().map_err(|_| Error::Other("match state poisoned".into()))?;
-    std::fs::create_dir_all(folder)?;
+    let stem: String = stem.chars().map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '_' } else { c }).collect();
     let best = best_links(&s.outcome.links);
     let checked: HashMap<usize, Option<usize>> = s.recipe.choices.iter().map(|c| (c.a, c.picked)).collect();
     let a_cols: Vec<&String> = s.a.columns.iter().map(|c| &c.0).collect();
@@ -478,8 +480,7 @@ pub fn save(m: &Matches, id: u64, folder: &Path, stem: &str) -> Result<Vec<PathB
         let tail = [p.map(|p| format!("{p:.4}")).unwrap_or_default(), status.to_string()];
         out.push_str(&line(a_vals.chain(b_vals).chain(tail)));
     }
-    let links = folder.join(format!("{stem}_links.csv"));
-    std::fs::write(&links, out)?;
+    let links = crate::own::write_new(folder, &format!("{stem}_links.csv"), out)?;
     let mut d = line(["a_row", "a_name", "answer", "b_row", "b_name", "reason"].map(String::from));
     for c in &s.recipe.choices {
         let b = c.picked;
@@ -492,8 +493,7 @@ pub fn save(m: &Matches, id: u64, folder: &Path, stem: &str) -> Result<Vec<PathB
             c.reason.clone().unwrap_or_default(),
         ]));
     }
-    let decisions = folder.join(format!("{stem}_decisions.csv"));
-    std::fs::write(&decisions, d)?;
+    let decisions = crate::own::write_new(folder, &format!("{stem}_decisions.csv"), d)?;
     let recipe = serde_json::json!({
         "frds": env!("CARGO_PKG_VERSION"),
         "a": stamp(&s.paths[0]),
@@ -502,8 +502,7 @@ pub fn save(m: &Matches, id: u64, folder: &Path, stem: &str) -> Result<Vec<PathB
         "compared": s.outcome.comparisons.iter().filter(|c| counts(c)).map(|c| &c.label).collect::<Vec<_>>(),
         "recipe": &s.recipe,
     });
-    let json = folder.join(format!("{stem}_match.json"));
-    std::fs::write(&json, serde_json::to_string_pretty(&recipe).map_err(|e| Error::Other(e.to_string()))?)?;
+    let json = crate::own::write_new(folder, &format!("{stem}_match.json"), serde_json::to_string_pretty(&recipe).map_err(|e| Error::Other(e.to_string()))?)?;
     Ok(vec![links, decisions, json])
 }
 
@@ -600,7 +599,11 @@ mod tests {
         let again = rerun(&m, s.id, None).unwrap();
         assert_eq!((again.answered, again.confirmed), (1, 1));
         assert_eq!(links(&m, s.id, "checked", "", 0, 10).unwrap().total, 1);
-        let files = save(&m, s.id, &dir.join("out"), "a").unwrap();
+        std::fs::create_dir_all(dir.join("out")).unwrap();
+        let files = save(&m, s.id, &crate::own::tests::picked_for_test(&dir.join("out")), "a").unwrap();
+        // Saved again, nothing is replaced.
+        let again = save(&m, s.id, &crate::own::tests::picked_for_test(&dir.join("out")), "a").unwrap();
+        assert!(again[0].ends_with("a_links (2).csv"), "{again:?}");
         let text = std::fs::read_to_string(&files[0]).unwrap();
         assert!(text.starts_with("company,state,conm,gvkey,state_b,match_probability,match_status\n"), "{text}");
         assert!(text.contains("Acme Widgets,NY,ACME WIDGETS Inc,001000,NY,1.0000,confirmed"), "{text}");

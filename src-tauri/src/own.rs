@@ -99,6 +99,49 @@ pub fn copy_in(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> 
     std::fs::copy(from, check(to.as_ref())?)
 }
 
+/// A folder the person picked, just now, in frds's own folder dialog, to
+/// save something new in. The one way frds writes outside its own folders:
+/// only there, only new files, never one that exists.
+pub struct Picked(PathBuf);
+
+/// Asks the person for a folder to save new files in; None if they cancel.
+pub fn pick_folder(app: &tauri::AppHandle, title: &str) -> Option<Picked> {
+    use tauri_plugin_dialog::DialogExt;
+    // End-to-end tests cannot click a dialog; a debug build takes the folder from them.
+    #[cfg(debug_assertions)]
+    if let Ok(f) = std::env::var("FRDS_E2E_PICK_FOLDER") {
+        return Some(Picked(PathBuf::from(f)));
+    }
+    let picked = app.dialog().file().set_title(title).blocking_pick_folder()?;
+    picked.into_path().ok().map(Picked)
+}
+
+/// Writes a new file named `name` in a folder the person picked. A file of
+/// that name already there is left alone: the new one is named `stem (2).ext`,
+/// `stem (3).ext` and so on. Returns where it went.
+pub fn write_new(folder: &Picked, name: &str, contents: impl AsRef<[u8]>) -> io::Result<PathBuf> {
+    use std::io::Write;
+    if name.is_empty() || name.contains(['/', '\\']) || name == "." || name == ".." || name.contains(':') {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("not a file name: {name}")));
+    }
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 => (&name[..i], &name[i..]),
+        _ => (name, ""),
+    };
+    for n in 1..1000 {
+        let path = folder.0.join(if n == 1 { name.to_string() } else { format!("{stem} ({n}){ext}") });
+        match std::fs::File::create_new(&path) {
+            Ok(mut f) => {
+                f.write_all(contents.as_ref())?;
+                return Ok(path);
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("too many files named like {name}")))
+}
+
 /// Let a file be run (a downloaded program of frds's own). Unix only; elsewhere there is nothing to set.
 #[cfg(unix)]
 pub fn make_runnable(path: impl AsRef<Path>) -> io::Result<()> {
@@ -107,8 +150,27 @@ pub fn make_runnable(path: impl AsRef<Path>) -> io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// A folder taken as picked, for tests.
+    pub(crate) fn picked_for_test(folder: &Path) -> Picked {
+        Picked(folder.to_path_buf())
+    }
+
+    #[test]
+    fn a_picked_folder_gets_new_files_and_keeps_old_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("links.csv");
+        std::fs::write(&old, "mine").unwrap();
+        let f = picked_for_test(dir.path());
+        let p = write_new(&f, "links.csv", "new").unwrap();
+        assert_eq!(p, dir.path().join("links (2).csv"));
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "mine");
+        assert_eq!(write_new(&f, "links.csv", "x").unwrap(), dir.path().join("links (3).csv"));
+        assert!(write_new(&f, "../up.csv", "x").is_err());
+        assert!(write_new(&f, "a\\b.csv", "x").is_err());
+    }
 
     #[test]
     fn only_frds_own_folders_are_written_to() {
@@ -122,7 +184,7 @@ mod tests {
             assert!(check(no).is_err(), "{}", no.display());
         }
         #[cfg(windows)]
-        let elsewhere = [PathBuf::from(r"C:\Users\someone\Dropbox\paper\data\crsp.dta"), PathBuf::from(r"D:\research-data\raw\funda.sas7bdat"), PathBuf::from(r"\\server\share\project\x.csv")];
+        let elsewhere = [PathBuf::from(r"C:\Users\someone\Dropbox\paper\data\crsp.dta"), PathBuf::from(r"D:\data\raw\funda.sas7bdat"), PathBuf::from(r"\\server\share\project\x.csv")];
         #[cfg(not(windows))]
         let elsewhere = [PathBuf::from("/home/someone/Dropbox/paper/data/crsp.dta"), PathBuf::from("/data/raw/funda.sas7bdat"), PathBuf::from("/")];
         // (In tests the system's temporary folder is allowed, so these are checked with the rule itself.)

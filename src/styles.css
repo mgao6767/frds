@@ -2118,3 +2118,5 @@ button.match-chip:hover { border-color: var(--accent); }
 .match-kind.memory { border-color: var(--accent); color: var(--accent); }
 .match-know-add { display: flex; flex-direction: column; gap: 8px; border: 1px dashed var(--border); border-radius: 10px; padding: 12px; }
 .match-know-add .muted { font-size: 12px; }
+.match-preview { font-size: 11px; font-weight: 600; vertical-align: middle; border: 1px solid var(--accent); color: var(--accent); border-radius: 10px; padding: 1px 8px; margin-left: 6px; }
+.match-preview-note { font-size: 12px; }
