@@ -328,10 +328,10 @@ function SetupPage({
 /** The key Match proposes: a column of a kind of ID it knows (GVKEY, CUSIP, LEI...). */
 const keyOf = (cols: MatchColumn[]) => cols.find((c) => c.kind === "id" && c.meaning)?.name ?? null;
 
-/** A column as a choice: its name and what it holds, e.g. "conm: ACME INDUSTRIES INC". */
+/** A column as a choice: its name and one value as an example, e.g. "conm (e.g. ACME INDUSTRIES INC)". */
 const columnLabel = (c: MatchColumn) => {
   const e = c.examples[0];
-  return e ? `${c.name}: ${e.length > 28 ? e.slice(0, 27) + "…" : e}` : c.name;
+  return e ? t("match.example", c.name, e.length > 28 ? e.slice(0, 27) + "…" : e) : c.name;
 };
 
 function ColumnSelect({ columns, value, onChange, none, name }: { columns: MatchColumn[]; value: string | null; onChange: (v: string | null) => void; none?: string; name: string }) {
@@ -941,7 +941,7 @@ function SaveButton({ summary }: { summary: MatchSummary }) {
   };
   return (
     <>
-      <button className="primary" disabled={busy} onClick={save}>
+      <button className="primary" disabled={busy} onClick={save} title={t("match.save.what")}>
         {t("match.save.go")}
       </button>
       {said && <div className="match-notice match-saved">{said}</div>}

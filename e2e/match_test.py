@@ -105,7 +105,7 @@ def main(exe, scratch):
         # The setup: Match's proposal, each part changeable in place.
         sel = lambda n: app.js(f"{PAGE}.querySelector('select[aria-label={n}]')?.value")
         c("Match proposes the columns of names", app.wait(f"{PAGE}.querySelector('select[aria-label=names-a]')?.value === 'borrower'", 5) and sel("names-b") == "conm")
-        c("each with an example of its values", app.js(f"[...{PAGE}.querySelectorAll('select[aria-label=names-a] option')].some(o => o.textContent === 'borrower: Granite Energy')"))
+        c("each with an example of its values", app.js(f"[...{PAGE}.querySelectorAll('select[aria-label=names-a] option')].some(o => o.textContent === 'borrower (e.g. Granite Energy)')"))
         c("and finds the other columns that correspond", app.js(f"[...{PAGE}.querySelectorAll('.match-grid-cell')].some(x => /state/.test(x.innerText))"))
         c("and proposes B's ID as its key", sel("key-b") == "gvkey" and sel("key-a") == "")
         c("how Match works is a click away", "How it works" in page(app))
@@ -157,6 +157,9 @@ def main(exe, scratch):
         sure_after = int(app.js(f"{PAGE}.querySelector('.match-legend strong').innerText").replace(",", ""))
         c(f"sure matches do not fall ({sure_before} -> {sure_after})", sure_after >= sure_before)
         shot("match-after.png")
+        heights = app.js(f"[...{PAGE}.querySelectorAll('.match-actions > button')].map(b => b.offsetHeight)")
+        c(f"the result's buttons are one size ({heights})", bool(heights) and len(set(heights)) == 1)
+        c("Save says what it saves", "Save as CSV" in page(app) and "each record with its match" in (app.js(f"{PAGE}.querySelector('.match-actions button.primary').title") or ""))
 
         # Saving: the links with both sides' columns, the answers, the recipe.
         # (The folder dialog cannot be driven: a debug build takes the folder

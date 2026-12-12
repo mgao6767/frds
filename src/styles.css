@@ -2190,3 +2190,4 @@ button.match-chip:hover { border-color: var(--accent); }
 .match-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .match-allsure { font-size: 13px; color: var(--muted); }
 .match-answer-row button.picked { border-color: var(--m-sure); }
+.match-actions button { padding: 6px 14px; line-height: 1.3; }
