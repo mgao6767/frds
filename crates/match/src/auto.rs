@@ -638,6 +638,109 @@ struct Tree {
 /// present.
 const NOW: &str = "as of now";
 
+/// Sets A's and B's columns of names to those the user chose, whatever
+/// their kind.
+fn choose_names(tables: &mut [Read], names: &[String; 2]) -> Result<(), String> {
+    for k in 0..2 {
+        let c = tables[k].cols.iter().position(|c| c.name == names[k]).ok_or_else(|| format!("{} has no column {}", tables[k].t.label, names[k]))?;
+        tables[k].name = Some(c);
+    }
+    Ok(())
+}
+
+/// A column as the engine reads it, for a person to see.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ColumnInfo {
+    pub name: String,
+    /// "name", "years", "number", "share", "code", "id", "category" or "empty".
+    pub kind: &'static str,
+    /// What it means, where the base pack knows ("gvkey", "cusip").
+    pub meaning: Option<String>,
+    /// A few of its values.
+    pub examples: Vec<String>,
+}
+
+/// What a match would compare, worked out before it runs.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Plan {
+    pub a: Vec<ColumnInfo>,
+    pub b: Vec<ColumnInfo>,
+    /// The columns of names, by position in `a` and `b`.
+    pub names: [Option<usize>; 2],
+    /// The other pairs of columns it would compare.
+    pub fields: Vec<Field>,
+    /// How it found them, in words.
+    pub report: Vec<String>,
+}
+
+fn kind_word(k: Kind) -> &'static str {
+    match k {
+        Kind::Name => "name",
+        Kind::Years => "years",
+        Kind::Number => "number",
+        Kind::Share => "share",
+        Kind::Code => "code",
+        Kind::Id => "id",
+        Kind::Category => "category",
+        Kind::Empty => "empty",
+    }
+}
+
+/// What a match of `a` to `b` would compare: each column's kind, the columns
+/// of names (the user's, if `names` gives them), and the pairs of columns
+/// found to correspond.
+pub fn plan(a: &Table, b: &Table, names: Option<&[String; 2]>) -> Result<Plan, String> {
+    let mut tables = vec![read(a), read(b)];
+    if let Some(n) = names {
+        choose_names(&mut tables, n)?;
+    }
+    let info = |r: &Read| -> Vec<ColumnInfo> {
+        r.cols
+            .iter()
+            .enumerate()
+            .map(|(k, c)| {
+                let v = &r.t.columns[k].1;
+                let mut examples: Vec<String> = Vec::new();
+                for i in 0..r.t.rows() {
+                    if let Some(s) = v.text(i) {
+                        if !examples.contains(&s) {
+                            examples.push(s);
+                        }
+                    }
+                    if examples.len() == 3 {
+                        break;
+                    }
+                }
+                ColumnInfo { name: c.name.clone(), kind: kind_word(c.kind), meaning: c.meaning.map(|m| m.id.to_string()), examples }
+            })
+            .collect()
+    };
+    let mut report = Vec::new();
+    let fields = find_fields(&tables[0], &tables[1], &mut report, "A ~ B");
+    Ok(Plan { a: info(&tables[0]), b: info(&tables[1]), names: [tables[0].name, tables[1].name], fields, report })
+}
+
+/// How a pair of columns a person chose is compared, from what they hold.
+pub fn way(a: &Table, col_a: &str, b: &Table, col_b: &str) -> Result<Compare, String> {
+    let col = |t: &Table, n: &str| t.columns.iter().find(|c| c.0 == n).map(|(n, v)| profile(n, v)).ok_or_else(|| format!("{} has no column {n}", t.label));
+    let (x, y) = (col(a, col_a)?, col(b, col_b)?);
+    if let (Some(p), Some(q)) = (x.meaning, y.meaning) {
+        if p.id == q.id {
+            return Ok(if p.compare == "identifier" { Compare::Identifier } else { Compare::Exact });
+        }
+    }
+    Ok(match (x.kind, y.kind) {
+        (Kind::Years, Kind::Years) => Compare::Period { gap: 3.0 },
+        (Kind::Number | Kind::Share, Kind::Number | Kind::Share) => Compare::Ratio { levels: vec![1.1, 2.0, 10.0], offset: None },
+        (Kind::Code, Kind::Code) => Compare::Code,
+        (Kind::Id, Kind::Id) if x.mean_len >= 6.0 && y.mean_len >= 6.0 => Compare::Identifier,
+        (Kind::Id, Kind::Id) => Compare::Exact,
+        (Kind::Category | Kind::Code, Kind::Category | Kind::Code) => Compare::Place,
+        (Kind::Name, _) | (_, Kind::Name) => Compare::Text,
+        _ => Compare::Exact,
+    })
+}
+
 pub fn auto(a: &Table, b: &Table, helpers: &[Table], recipe: &Recipe) -> Result<(Outcome, Side, Side, Vec<String>), String> {
     let rules = recipe.rules.clone();
     let mut report = Vec::new();
@@ -651,7 +754,10 @@ pub fn auto(a: &Table, b: &Table, helpers: &[Table], recipe: &Recipe) -> Result<
         a_now.columns.push((NOW.to_string(), Values::Text(vec![Some(format!("{}", latest.floor() as i64)); a.rows()])));
     }
     let owned: Vec<Table> = [&a_now, b].into_iter().chain(helpers.iter()).map(with_years).collect();
-    let tables: Vec<Read> = owned.iter().map(read).collect();
+    let mut tables: Vec<Read> = owned.iter().map(read).collect();
+    if let Some(names) = &recipe.names {
+        choose_names(&mut tables, names)?;
+    }
     for (k, r) in tables.iter().enumerate() {
         let kinds: Vec<String> = r.cols.iter().map(|c| format!("{} {:?}{}", c.name, c.kind, c.meaning.map_or(String::new(), |m| format!(" ({})", m.id)))).collect();
         report.push(format!("{} ({} rows): {}{}", r.t.label, r.t.rows(), kinds.join(", "), if r.span_cols.is_empty() { String::new() } else { format!("; dated by {}", r.span_cols.iter().map(|&c| r.cols[c].name.as_str()).collect::<Vec<_>>().join(" to ")) }));
@@ -1161,5 +1267,25 @@ mod tests {
         assert!(sb.aliases[3].iter().any(|x| x.name.starts_with("Xr")));
         let right = out.links.iter().filter(|l| l.a == l.b && l.a % 4 == 3).count();
         assert!(right >= n / 4 - 5, "found by former names alone: {right}");
+    }
+
+    #[test]
+    fn a_plan_says_what_would_be_compared_and_the_user_may_choose_the_names() {
+        let n = 400;
+        let states = ["CA", "NY", "TX", "IL", "OH", "WA", "MA", "GA"];
+        let word = |i: usize| format!("Zq{}v{} Holdings Inc", (b'a' + (i % 26) as u8) as char, i);
+        let a = table("A", vec![("note", (0..n).map(|i| format!("loan {i} to them")).collect()), ("borrower", (0..n).map(word).collect()), ("st", (0..n).map(|i| states[i % 8].to_string()).collect())]);
+        let b = table("B", vec![("conm", (0..n).map(word).collect()), ("state", (0..n).map(|i| states[i % 8].to_string()).collect())]);
+        let p = plan(&a, &b, Some(&["borrower".to_string(), "conm".to_string()])).unwrap();
+        assert_eq!(p.names, [Some(1), Some(0)]);
+        assert_eq!(p.a[2].kind, "category");
+        assert!(p.fields.iter().any(|f| f.a == "st" && f.b == "state"), "{:?}", p.report);
+        assert!(matches!(way(&a, "st", &b, "state").unwrap(), Compare::Place));
+        // The names the user chose are those matched on.
+        let recipe = Recipe { names: Some(["borrower".into(), "conm".into()]), ..Recipe::default() };
+        let (out, sa, _, _) = auto(&a, &b, &[], &recipe).unwrap();
+        assert!(sa.names[0].starts_with("Zq"));
+        assert!(out.links.iter().filter(|l| l.a == l.b).count() >= n - 5);
+        assert!(plan(&a, &b, Some(&["nothing".to_string(), "conm".to_string()])).is_err());
     }
 }

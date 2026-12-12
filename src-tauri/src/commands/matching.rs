@@ -6,20 +6,35 @@ use std::sync::Arc;
 use serde::Serialize;
 
 use crate::error::Result;
-use crate::matching::{self, Matches, Page, PackInfo, Question, Summary};
+use crate::matching::{self, Matches, Page, PackInfo, PlanOut, Question, Setup, Summary};
 use crate::{blocking, AppState};
 
 type MatchState<'a> = tauri::State<'a, Arc<Matches>>;
 
-/// Matches the firms of dataset `a` to those of `b`.
+/// What a match of `a` to `b` would compare, and which packs would join it.
 #[tauri::command]
-pub(crate) async fn match_start(state: AppState<'_>, m: MatchState<'_>, a: PathBuf, b: PathBuf, off: Option<Vec<String>>) -> Result<Summary> {
+pub(crate) async fn match_plan(state: AppState<'_>, m: MatchState<'_>, a: PathBuf, b: PathBuf, names: Option<[String; 2]>) -> Result<PlanOut> {
     let s = state.inner().clone();
     let m = m.inner().clone();
     blocking(move || {
         s.gate(&a, false)?;
         s.gate(&b, false)?;
-        matching::start(&m, &a, &b, off.unwrap_or_default())
+        matching::plan(&m, &a, &b, names)
+    })
+    .await
+}
+
+/// Matches the records of dataset `a` to those of `b`, set up as `setup` says.
+#[tauri::command]
+pub(crate) async fn match_start(state: AppState<'_>, m: MatchState<'_>, a: PathBuf, b: PathBuf, setup: Option<Setup>) -> Result<Summary> {
+    let s = state.inner().clone();
+    let m = m.inner().clone();
+    blocking(move || {
+        let setup = setup.unwrap_or_default();
+        for p in [&a, &b].into_iter().chain(&setup.helpers) {
+            s.gate(p, false)?;
+        }
+        matching::start(&m, &a, &b, setup)
     })
     .await
 }

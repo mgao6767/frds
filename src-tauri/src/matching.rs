@@ -1,5 +1,6 @@
-//! Match: links the firms in two datasets, by name and any other columns
-//! that help (the engine is `crates/match`). A match is a session kept in
+//! Match: links the records of one dataset to those of another (firms,
+//! people, products...), by name and any other columns that help (the
+//! engine is `crates/match`). A match is a session kept in
 //! memory while its tab is open: the two tables, the answers given so far
 //! and the last result. Answers name rows of the tables as loaded, so they
 //! hold only for this session; what is saved names firms by their values.
@@ -12,8 +13,8 @@
 use crate::engine::{self, Format};
 use crate::error::{Error, Result};
 use frds_match::knowledge::packs;
-use frds_match::{auto, feedback, Link, Outcome, Recipe, Table, Values};
-use serde::Serialize;
+use frds_match::{auto, feedback, Cardinality, Field, Link, Outcome, Recipe, Rules, Table, Values};
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -29,6 +30,49 @@ pub struct Matches {
     pub packs: PathBuf,
     sessions: Mutex<HashMap<u64, Arc<Mutex<Session>>>>,
     next: AtomicU64,
+    /// Tables read lately, by path, with the file's stamp: setting a match up
+    /// reads them once.
+    read: Mutex<Vec<(PathBuf, String, Arc<Table>)>>,
+}
+
+/// How a person set a match up. Everything is optional: left alone, the
+/// engine decides.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Setup {
+    /// The columns of names, A's and B's.
+    pub names: Option<[String; 2]>,
+    /// The columns that identify each record, A's and B's (for the pairs saved).
+    pub keys: [Option<String>; 2],
+    /// The pairs of columns to compare besides the names; None lets the
+    /// engine find them.
+    pub fields: Option<Vec<[String; 2]>>,
+    /// Other tables of the project to use in this match only.
+    pub helpers: Vec<PathBuf>,
+    /// Packs left out.
+    pub off: Vec<String>,
+    pub cardinality: Cardinality,
+    pub rules: Rules,
+    /// A match of the same two files whose answers carry over.
+    pub answers_from: Option<u64>,
+}
+
+/// What a match of two files would do, for the page that sets it up.
+#[derive(Serialize)]
+pub struct PlanOut {
+    pub plan: auto::Plan,
+    pub rows: [usize; 2],
+    /// Each pack installed, and whether it would join this match.
+    pub packs: Vec<PackFit>,
+}
+
+#[derive(Serialize)]
+pub struct PackFit {
+    pub id: String,
+    pub description: String,
+    pub kind: &'static str,
+    /// Why it would not join, if it would not.
+    pub unused: Option<String>,
 }
 
 struct Session {
@@ -39,6 +83,9 @@ struct Session {
     trusted: Vec<String>,
     attached: Vec<String>,
     off: Vec<String>,
+    /// The tables of the project the person added to this match.
+    extra: Vec<Table>,
+    keys: [Option<usize>; 2],
     recipe: Recipe,
     outcome: Outcome,
     report: Vec<String>,
@@ -48,7 +95,24 @@ struct Session {
 
 impl Matches {
     pub fn new(packs: PathBuf) -> Matches {
-        Matches { packs, sessions: Mutex::default(), next: AtomicU64::new(1) }
+        Matches { packs, sessions: Mutex::default(), next: AtomicU64::new(1), read: Mutex::default() }
+    }
+
+    /// A table, read again only if its file changed since.
+    fn table(&self, path: &Path) -> Result<Arc<Table>> {
+        let stamp = stamp(path).to_string();
+        if let Ok(read) = self.read.lock() {
+            if let Some((_, _, t)) = read.iter().find(|(p, s, _)| p == path && *s == stamp) {
+                return Ok(t.clone());
+            }
+        }
+        let t = Arc::new(load(path)?);
+        if let Ok(mut read) = self.read.lock() {
+            read.retain(|(p, _, _)| p != path);
+            read.insert(0, (path.to_path_buf(), stamp, t.clone()));
+            read.truncate(4);
+        }
+        Ok(t)
     }
 
     fn session(&self, id: u64) -> Result<Arc<Mutex<Session>>> {
@@ -78,6 +142,13 @@ pub struct Summary {
     pub learned: Vec<String>,
     /// Packs that apply to this match: id, what it is, and whether it is on.
     pub packs: Vec<PackUse>,
+    /// The tables of the project used in this match only.
+    pub helpers: Vec<String>,
+    /// The columns of names and of keys, A's and B's.
+    pub names: [String; 2],
+    pub keys: [Option<String>; 2],
+    /// How the engine read the tables and what it did, line by line.
+    pub report: Vec<String>,
     pub seconds: f64,
 }
 
@@ -99,8 +170,10 @@ pub struct Page {
 pub struct Row {
     pub a_row: usize,
     pub a_name: String,
+    pub a_key: Option<String>,
     pub b_row: Option<usize>,
     pub b_name: Option<String>,
+    pub b_key: Option<String>,
     pub probability: Option<f64>,
     /// "sure", "likely", "unsure", "unmatched", or "checked" for one a person answered.
     pub band: &'static str,
@@ -210,7 +283,8 @@ fn run(s: &mut Session) -> Result<()> {
 }
 
 fn attach(dir: &Path, s: &mut Session) {
-    s.helpers.clear();
+    // The person's own tables come first: a pack's table of the same name gives way.
+    s.helpers = s.extra.clone();
     let (_, trusted, attached) = packs::attach_except(dir, &s.off, &s.a, &s.b, &mut s.helpers, &|p| load(p).map_err(|e| e.to_string()));
     s.trusted = trusted;
     s.attached = attached;
@@ -259,6 +333,10 @@ fn summary(id: u64, s: &Session, dir: &Path, seconds: f64) -> Summary {
         confirmed,
         learned,
         packs,
+        helpers: s.extra.iter().map(|t| t.label.clone()).collect(),
+        names: [col(&s.a, s.names[0]), col(&s.b, s.names[1])],
+        keys: [s.keys[0].map(|k| s.a.columns[k].0.clone()), s.keys[1].map(|k| s.b.columns[k].0.clone())],
+        report: s.report.clone(),
         seconds,
     }
 }
@@ -275,39 +353,86 @@ fn best_links(links: &[Link]) -> HashMap<usize, &Link> {
     best
 }
 
-/// Starts a match of `a` against `b`, leaving out the packs in `off`.
-pub fn start(m: &Matches, a: &Path, b: &Path, off: Vec<String>) -> Result<Summary> {
-    let t0 = std::time::Instant::now();
-    let (mut ta, mut tb) = std::thread::scope(|sc| {
-        let x = sc.spawn(|| load(a));
-        let y = load(b);
+/// What a match of `a` to `b` would compare (with the columns of names the
+/// person chose, if any), and which packs would join it.
+pub fn plan(m: &Matches, a: &Path, b: &Path, names: Option<[String; 2]>) -> Result<PlanOut> {
+    let (ta, tb) = std::thread::scope(|sc| {
+        let x = sc.spawn(|| m.table(a));
+        let y = m.table(b);
         (x.join().unwrap_or_else(|_| Err(Error::Other("the reader stopped".into()))), y)
     });
-    let (ta, tb) = (ta.as_mut().map_err(|e| Error::Other(e.to_string()))?, tb.as_mut().map_err(|e| Error::Other(e.to_string()))?);
+    let (ta, tb) = (ta?, tb?);
+    let plan = auto::plan(&ta, &tb, names.as_ref()).map_err(Error::Other)?;
+    let (all, _) = packs::find(&m.packs);
+    let packs = all
+        .iter()
+        .map(|p| PackFit { id: p.id.clone(), description: p.description.clone(), kind: if p.a_columns.is_some() { "memory" } else { "names" }, unused: packs::fit(p, &ta, &tb).err() })
+        .collect();
+    Ok(PlanOut { plan, rows: [ta.rows(), tb.rows()], packs })
+}
+
+/// Starts a match of `a` against `b`, set up as `setup` says.
+pub fn start(m: &Matches, a: &Path, b: &Path, setup: Setup) -> Result<Summary> {
+    let t0 = std::time::Instant::now();
+    let (ta, tb) = std::thread::scope(|sc| {
+        let x = sc.spawn(|| m.table(a));
+        let y = m.table(b);
+        (x.join().unwrap_or_else(|_| Err(Error::Other("the reader stopped".into()))), y)
+    });
+    let (mut ta, mut tb) = ((*ta?).clone(), (*tb?).clone());
     ta.label = "A".into();
     tb.label = "B".into();
     if ta.rows() == 0 || tb.rows() == 0 {
         return Err(Error::Other(crate::t!("match.error.empty")));
     }
-    let names = [auto::name_column(ta), auto::name_column(tb)];
+    let position = |t: &Table, c: &str| t.columns.iter().position(|x| x.0 == c);
+    let names = match &setup.names {
+        Some([x, y]) => [position(&ta, x), position(&tb, y)],
+        None => [auto::name_column(&ta), auto::name_column(&tb)],
+    };
     if names[0].is_none() || names[1].is_none() {
         let which = if names[0].is_none() { file_name(a) } else { file_name(b) };
         return Err(Error::Other(crate::t!("match.error.noNames", file = which)));
     }
+    let keys = [setup.keys[0].as_deref().and_then(|k| position(&ta, k)), setup.keys[1].as_deref().and_then(|k| position(&tb, k))];
+    let mut recipe = Recipe { cardinality: setup.cardinality, rules: setup.rules.clone(), names: setup.names.clone(), ..Recipe::default() };
+    if let Some(pairs) = &setup.fields {
+        recipe.rules.find_columns = false;
+        for [x, y] in pairs {
+            let compare = auto::way(&ta, x, &tb, y).map_err(Error::Other)?;
+            recipe.fields.push(Field { a: x.clone(), b: y.clone(), compare, prior: None });
+        }
+    }
+    let mut extra = Vec::new();
+    for p in &setup.helpers {
+        extra.push((*m.table(p)?).clone());
+    }
     let mut s = Session {
         paths: [a.to_path_buf(), b.to_path_buf()],
-        a: std::mem::take(ta),
-        b: std::mem::take(tb),
+        a: ta,
+        b: tb,
         helpers: Vec::new(),
         trusted: Vec::new(),
         attached: Vec::new(),
-        off,
-        recipe: Recipe::default(),
+        off: setup.off,
+        extra,
+        keys,
+        recipe,
         outcome: Outcome::default(),
         report: Vec::new(),
         names,
         rounds: 0,
     };
+    if let Some(prev) = setup.answers_from.and_then(|p| m.session(p).ok()) {
+        if let Ok(p) = prev.lock() {
+            if p.paths == s.paths && p.a.rows() == s.a.rows() && p.b.rows() == s.b.rows() {
+                s.recipe.choices = p.recipe.choices.clone();
+                s.recipe.confirmed = p.recipe.confirmed.clone();
+                s.recipe.rejected = p.recipe.rejected.clone();
+                s.recipe.sampled = p.recipe.sampled.clone();
+            }
+        }
+    }
     attach(&m.packs, &mut s);
     run(&mut s)?;
     let id = m.next.fetch_add(1, Ordering::Relaxed);
@@ -329,6 +454,10 @@ pub fn rerun(m: &Matches, id: u64, off: Option<Vec<String>>) -> Result<Summary> 
     }
     run(&mut s)?;
     Ok(summary(id, &s, &m.packs, t0.elapsed().as_secs_f64()))
+}
+
+fn name_col(t: &Table, col: Option<usize>) -> Option<&str> {
+    col.map(|c| t.columns[c].0.as_str())
 }
 
 fn name_of(t: &Table, col: Option<usize>, row: usize) -> String {
@@ -356,10 +485,12 @@ pub fn links(m: &Matches, id: u64, band_of: &str, find: &str, offset: usize, lim
         }
         let a_name = name_of(&s.a, s.names[0], i);
         let b_name = l.map(|l| name_of(&s.b, s.names[1], l.b));
-        if !find.is_empty() && !a_name.to_lowercase().contains(&find) && !b_name.as_deref().is_some_and(|n| n.to_lowercase().contains(&find)) {
+        let a_key = s.keys[0].and_then(|k| s.a.columns[k].1.text(i));
+        let b_key = s.keys[1].and_then(|k| l.and_then(|l| s.b.columns[k].1.text(l.b)));
+        if !find.is_empty() && !a_name.to_lowercase().contains(&find) && !b_name.as_deref().is_some_and(|n| n.to_lowercase().contains(&find)) && !a_key.as_deref().is_some_and(|k| k.to_lowercase().contains(&find)) && !b_key.as_deref().is_some_and(|k| k.to_lowercase().contains(&find)) {
             continue;
         }
-        rows.push(Row { a_row: i, a_name, b_row: l.map(|l| l.b), b_name, probability: l.map(|l| l.probability), band: b });
+        rows.push(Row { a_row: i, a_name, a_key, b_row: l.map(|l| l.b), b_name, b_key, probability: l.map(|l| l.probability), band: b });
     }
     let total = rows.len();
     let rows = rows.into_iter().skip(offset).take(limit).collect();
@@ -494,16 +625,39 @@ pub fn save(m: &Matches, id: u64, folder: &crate::own::Picked, stem: &str) -> Re
         ]));
     }
     let decisions = crate::own::write_new(folder, &format!("{stem}_decisions.csv"), d)?;
+    // With keys on both sides, the links as pairs of keys: a crosswalk.
+    let mut files = vec![links, decisions];
+    if let [Some(ka), Some(kb)] = s.keys {
+        let (ha, hb) = (&s.a.columns[ka].0, &s.b.columns[kb].0);
+        let hb = if ha == hb { format!("{hb}_b") } else { hb.clone() };
+        let mut out = line([ha.clone(), hb, "match_probability".into(), "match_status".into()]);
+        for i in 0..s.a.rows() {
+            let (b, p, status) = match checked.get(&i) {
+                Some(Some(b)) => (Some(*b), Some(1.0), "confirmed"),
+                Some(None) => continue,
+                None => match best.get(&i) {
+                    Some(l) => (Some(l.b), Some(l.probability), band(l.probability)),
+                    None => continue,
+                },
+            };
+            out.push_str(&line([s.a.columns[ka].1.text(i).unwrap_or_default(), b.and_then(|b| s.b.columns[kb].1.text(b)).unwrap_or_default(), p.map(|p| format!("{p:.4}")).unwrap_or_default(), status.to_string()]));
+        }
+        files.push(crate::own::write_new(folder, &format!("{stem}_pairs.csv"), out)?);
+    }
     let recipe = serde_json::json!({
         "frds": env!("CARGO_PKG_VERSION"),
         "a": stamp(&s.paths[0]),
         "b": stamp(&s.paths[1]),
         "packs": s.attached.iter().filter(|p| !s.off.contains(p)).collect::<Vec<_>>(),
         "compared": s.outcome.comparisons.iter().filter(|c| counts(c)).map(|c| &c.label).collect::<Vec<_>>(),
+        "names": [name_col(&s.a, s.names[0]), name_col(&s.b, s.names[1])],
+        "keys": [s.keys[0].map(|k| &s.a.columns[k].0), s.keys[1].map(|k| &s.b.columns[k].0)],
+        "helpers": s.extra.iter().map(|t| &t.label).collect::<Vec<_>>(),
         "recipe": &s.recipe,
     });
     let json = crate::own::write_new(folder, &format!("{stem}_match.json"), serde_json::to_string_pretty(&recipe).map_err(|e| Error::Other(e.to_string()))?)?;
-    Ok(vec![links, decisions, json])
+    files.push(json);
+    Ok(files)
 }
 
 /// Keeps the matches a person confirmed as a memory pack, for later
@@ -586,7 +740,12 @@ mod tests {
         }
         let (pa, pb) = (write(&dir, "a.csv", &a), write(&dir, "b.csv", &b));
         let m = Matches::new(dir.join("packs"));
-        let s = start(&m, &pa, &pb, Vec::new()).unwrap();
+        let p = plan(&m, &pa, &pb, None).unwrap();
+        assert_eq!(p.rows, [10, 20]);
+        assert_eq!(p.plan.names, [Some(0), Some(0)]);
+        let setup = Setup { keys: [None, Some("gvkey".into())], ..Setup::default() };
+        let s = start(&m, &pa, &pb, setup).unwrap();
+        assert_eq!(s.keys, [None, Some("gvkey".to_string())]);
         assert_eq!(s.rows, [10, 20]);
         assert_eq!(s.sure + s.likely + s.unsure + s.unmatched, 10);
         let page = links(&m, s.id, "all", "", 0, 100).unwrap();
@@ -598,6 +757,11 @@ mod tests {
         answer(&m, s.id, 0, q.candidates.iter().map(|c| c.b_row).collect(), Some(right), Some("name".into()), false).unwrap();
         let again = rerun(&m, s.id, None).unwrap();
         assert_eq!((again.answered, again.confirmed), (1, 1));
+        // Set up again, the answers carry over.
+        let other = start(&m, &pa, &pb, Setup { fields: Some(vec![["state".into(), "state".into()]]), answers_from: Some(s.id), ..Setup::default() }).unwrap();
+        assert_eq!(other.answered, 1);
+        assert!(other.compared.iter().any(|c| c == "state"), "{:?}", other.compared);
+        close(&m, other.id);
         assert_eq!(links(&m, s.id, "checked", "", 0, 10).unwrap().total, 1);
         std::fs::create_dir_all(dir.join("out")).unwrap();
         let files = save(&m, s.id, &crate::own::tests::picked_for_test(&dir.join("out")), "a").unwrap();

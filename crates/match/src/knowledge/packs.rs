@@ -110,6 +110,25 @@ pub fn applies(pack: &Pack, meanings: &[&str]) -> bool {
     pack.attach.iter().any(|a| meanings.contains(&a.as_str()))
 }
 
+/// Whether a pack would join a match of `a` to `b` by itself: Ok with the
+/// meanings it joins by, or why not. (A pack about an industry may still
+/// join through another table's identifiers; `attach` decides that.)
+pub fn fit(pack: &Pack, a: &crate::Table, b: &crate::Table) -> Result<Vec<String>, String> {
+    let mut meanings = crate::auto::meanings(a);
+    meanings.extend(crate::auto::meanings(b));
+    let direct: Vec<String> = pack.attach.iter().filter(|m| meanings.contains(&m.as_str())).cloned().collect();
+    if direct.is_empty() {
+        return Err(format!("needs a column of {}", pack.attach.join(" or ")));
+    }
+    if let Some(cols) = &pack.a_columns {
+        let headers: Vec<String> = a.columns.iter().map(|c| c.0.to_lowercase()).collect();
+        if alike(cols, &headers) < super::tuning::TUNING.memory_alike {
+            return Err("kept from a match of other tables".to_string());
+        }
+    }
+    Ok(direct)
+}
+
 /// Adds to `helpers` the tables of every pack in `dir` that applies, read by
 /// `load`. A pack applies when a column of A or B means what it is keyed by;
 /// a pack about an industry also when a helper or another pack does and A's

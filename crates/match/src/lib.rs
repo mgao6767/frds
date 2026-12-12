@@ -161,6 +161,10 @@ pub struct Recipe {
     /// resemble the names they join (a few hard cases never would).
     #[serde(default)]
     pub trusted: Vec<String>,
+    /// The columns of names to match on, A's and B's, when the user chose
+    /// them; else the engine finds them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub names: Option<[String; 2]>,
     /// Pairs (record of A, record of B) the user said are the same.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub confirmed: Vec<(usize, usize)>,
@@ -222,7 +226,7 @@ fn default_per() -> usize {
 
 impl Default for Recipe {
     fn default() -> Self {
-        Recipe { fields: Vec::new(), cardinality: Cardinality::default(), per_record: default_per(), rules: Rules::default(), trusted: Vec::new(), confirmed: Vec::new(), rejected: Vec::new(), sampled: Vec::new(), choices: Vec::new() }
+        Recipe { fields: Vec::new(), cardinality: Cardinality::default(), per_record: default_per(), rules: Rules::default(), trusted: Vec::new(), names: None, confirmed: Vec::new(), rejected: Vec::new(), sampled: Vec::new(), choices: Vec::new() }
     }
 }
 
@@ -473,6 +477,8 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
     ];
     for f in &recipe.fields {
         let label = if f.a == f.b { f.a.clone() } else { format!("{} / {}", f.a, f.b) };
+        // The numbers in the names are told apart from the names themselves.
+        let label = if matches!(f.compare, Compare::Numbers) { format!("numbers in {label}") } else { label };
         labels.push((label, f.compare.labels()));
     }
     for (label, _) in &given {

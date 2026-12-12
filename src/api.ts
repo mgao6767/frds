@@ -738,14 +738,64 @@ export interface MatchSummary {
   confirmed: number;
   learned: string[];
   packs: { id: string; description: string; on: boolean }[];
+  /** The project's tables used in this match only. */
+  helpers: string[];
+  /** The columns of names and of keys, A's and B's. */
+  names: [string, string];
+  keys: [string | null, string | null];
+  /** How the engine read the tables and what it did, line by line. */
+  report: string[];
   seconds: number;
+}
+
+export type MatchKind = "name" | "years" | "number" | "share" | "code" | "id" | "category" | "empty";
+
+export interface MatchColumn {
+  name: string;
+  kind: MatchKind;
+  /** What it means, where Match knows ("gvkey", "cusip"). */
+  meaning: string | null;
+  examples: string[];
+}
+
+export interface MatchPlan {
+  plan: {
+    a: MatchColumn[];
+    b: MatchColumn[];
+    names: [number | null, number | null];
+    fields: { a: string; b: string; kind: string }[];
+    report: string[];
+  };
+  rows: [number, number];
+  packs: { id: string; description: string; kind: "names" | "memory"; unused: string | null }[];
+}
+
+export type MatchCardinality = "many-to-one" | "one-to-one" | "many-to-many";
+
+/** Rules the engine follows; all on unless turned off. */
+export const MATCH_RULES = ["names_in_names", "word_order", "legal_form", "descriptors", "initials", "dated_names", "helper_names", "helper_links", "group_names", "routes"] as const;
+export type MatchRule = (typeof MATCH_RULES)[number];
+
+export interface MatchSetup {
+  names?: [string, string] | null;
+  keys?: [string | null, string | null];
+  /** Pairs of columns to compare besides the names; null lets Match find them. */
+  fields?: [string, string][] | null;
+  helpers?: string[];
+  off?: string[];
+  cardinality?: MatchCardinality;
+  rules?: Partial<Record<MatchRule | "find_columns", boolean>>;
+  /** A match of the same files whose answers carry over. */
+  answers_from?: number | null;
 }
 
 export interface MatchRow {
   a_row: number;
   a_name: string;
+  a_key: string | null;
   b_row: number | null;
   b_name: string | null;
+  b_key: string | null;
   probability: number | null;
   band: MatchBand;
 }
@@ -773,7 +823,8 @@ export interface MatchPack {
   kind: "names" | "memory";
 }
 
-export const matchStart = (a: string, b: string, off: string[] = []) => invoke<MatchSummary>("match_start", { a, b, off });
+export const matchPlan = (a: string, b: string, names: [string, string] | null) => invoke<MatchPlan>("match_plan", { a, b, names });
+export const matchStart = (a: string, b: string, setup: MatchSetup = {}) => invoke<MatchSummary>("match_start", { a, b, setup });
 export const matchRerun = (id: number, off?: string[]) => invoke<MatchSummary>("match_rerun", { id, off });
 export const matchLinks = (id: number, band: MatchBand | "all", find: string, offset: number, limit: number) =>
   invoke<{ total: number; rows: MatchRow[] }>("match_links", { id, band, find, offset, limit });

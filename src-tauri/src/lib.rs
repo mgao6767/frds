@@ -430,6 +430,7 @@ pub fn run() {
             set_file_role,
             file_role_counts,
             file_role_page,
+            commands::matching::match_plan,
             commands::matching::match_start,
             commands::matching::match_rerun,
             commands::matching::match_links,
