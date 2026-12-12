@@ -159,7 +159,16 @@ def main(exe, scratch):
         shot("match-after.png")
         heights = app.js(f"[...{PAGE}.querySelectorAll('.match-actions > button')].map(b => b.offsetHeight)")
         c(f"the result's buttons are one size ({heights})", bool(heights) and len(set(heights)) == 1)
-        c("Save says what it saves", "Save as CSV" in page(app) and "each record with its match" in (app.js(f"{PAGE}.querySelector('.match-actions button.primary').title") or ""))
+        app.click(".tab-body:not([hidden]) .match-head .match-actions > button", "Save…")
+        app.wait(f"!!{PAGE}.querySelector('.match-save-panel')", 5)
+        said = app.js(f"{PAGE}.querySelector('.match-save-panel')?.innerText || ''")
+        c("Save first says which files it writes", "loans_links.csv" in said and "each record with its match" in said and "loans_match.json" in said)
+        c("and that the matched answers are kept", "also kept" in said)
+        shot("match-save.png")
+        app.click(".tab-body:not([hidden]) .match-save-panel button", "Cancel")
+        c("Cancel closes it", app.wait(f"!{PAGE}.querySelector('.match-save-panel')", 5))
+        if sure_before == sure_after:
+            c("a notice with nothing changed says so", "as before" in page(app))
 
         # Saving: the links with both sides' columns, the answers, the recipe.
         # (The folder dialog cannot be driven: a debug build takes the folder

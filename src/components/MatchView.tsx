@@ -191,6 +191,7 @@ export default function MatchView({ start }: { start: string | null }) {
                 {p.name || t("match.helpers.yourAnswers")}
               </label>
             ))}
+            {summary.packs.length > 0 && <span className="muted match-small">{t("match.packsHint")}</span>}
           </div>
         )}
       </div>
@@ -208,7 +209,7 @@ export default function MatchView({ start }: { start: string | null }) {
         </div>
       ) : (
         <div className="match-allsure">
-          {summary.answered === 0 ? t("match.teach.allSure") : t("match.teach.more", summary.answered, summary.confirmed)}{" "}
+          {summary.answered === 0 ? t("match.teach.allSure") : t("match.teach.checked", summary.answered, summary.confirmed)}{" "}
           <button className="link-button" onClick={() => startChecking()}>
             {t("match.teach.spot", ROUND)}
           </button>
@@ -916,10 +917,10 @@ function Fields({ record }: { record: [string, string][] }) {
 function SaveButton({ summary }: { summary: MatchSummary }) {
   const [said, setSaid] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
   const save = async () => {
     setBusy(true);
     try {
-      const stem = summary.files[0].replace(/\.[^.]+$/, "");
       const out = await api.matchSave(summary.id, stem);
       if (!out) {
         setBusy(false);
@@ -934,16 +935,43 @@ function SaveButton({ summary }: { summary: MatchSummary }) {
         );
       }
       setSaid(t("match.save.done", out.map(api.baseName).join(", "), folder) + kept);
+      setOpen(false);
     } catch (e) {
       setSaid(String(e));
     }
     setBusy(false);
   };
+  const stem = summary.files[0].replace(/\.[^.]+$/, "");
+  const files: [string, string][] = [
+    [`${stem}_links.csv`, t("match.save.links")],
+    [`${stem}_decisions.csv`, t("match.save.decisions")],
+    ...(summary.keys[0] && summary.keys[1] ? [[`${stem}_pairs.csv`, t("match.save.pairs")] as [string, string]] : []),
+    [`${stem}_match.json`, t("match.save.setup")],
+  ];
   return (
     <>
-      <button className="primary" disabled={busy} onClick={save} title={t("match.save.what")}>
+      <button className="primary" disabled={busy} onClick={() => setOpen(!open)}>
         {t("match.save.go")}
       </button>
+      {open && (
+        <div className="match-save-panel">
+          <div>{t("match.save.intro")}</div>
+          <ul>
+            {files.map(([f, what]) => (
+              <li key={f}>
+                <strong>{f}</strong> <span className="muted">{what}</span>
+              </li>
+            ))}
+          </ul>
+          {summary.confirmed > 0 && <div className="muted">{t("match.save.remember", summary.confirmed)}</div>}
+          <div className="match-actions">
+            <button className="primary" disabled={busy} onClick={save}>
+              {t("match.save.choose")}
+            </button>
+            <button onClick={() => setOpen(false)}>{t("match.save.cancel")}</button>
+          </div>
+        </div>
+      )}
       {said && <div className="match-notice match-saved">{said}</div>}
     </>
   );
