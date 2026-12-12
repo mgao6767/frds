@@ -737,7 +737,8 @@ export interface MatchSummary {
   answered: number;
   confirmed: number;
   learned: string[];
-  packs: { id: string; description: string; on: boolean }[];
+  /** name: the file it was kept from, or "" for answers kept. */
+  packs: { id: string; name: string; description: string; on: boolean }[];
   /** The project's tables used in this match only. */
   helpers: string[];
   /** The columns of names and of keys, A's and B's. */
@@ -767,7 +768,7 @@ export interface MatchPlan {
     report: string[];
   };
   rows: [number, number];
-  packs: { id: string; description: string; kind: "names" | "memory"; unused: string | null }[];
+  packs: { id: string; name: string; connects: Omit<MatchHelper, "keepable"> | null; description: string; kind: "names" | "memory"; unused: string | null }[];
 }
 
 /** How a table that may help joins a match: by which of its IDs, to which side. */

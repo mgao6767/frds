@@ -308,9 +308,13 @@ impl Outcome {
     }
 }
 
+/// The comparisons that are parts of the names, not columns of their own.
+pub const LEGAL_FORM: &str = "legal form";
+pub const DESCRIPTORS: &str = "words like Holdings, Group";
+
 const NAME_LEVELS: &[&str] = &[
-    "the same, and no other firm has it",
-    "the same, but other firms have it too",
+    "same core name, only these two",
+    "same core name, others share it",
     "nearly all words alike",
     "most words alike",
     "many words alike",
@@ -472,8 +476,8 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
     };
     let mut labels: Vec<(String, Vec<String>)> = vec![
         ("name".into(), NAME_LEVELS.iter().map(|s| s.to_string()).collect()),
-        ("legal form".into(), vec!["the same".into(), "compatible".into(), "in conflict".into()]),
-        ("descriptors".into(), vec!["the same".into(), "one has more".into(), "different".into()]),
+        (LEGAL_FORM.into(), vec!["the same".into(), "compatible".into(), "in conflict".into()]),
+        (DESCRIPTORS.into(), vec!["the same".into(), "one has more".into(), "different".into()]),
     ];
     for f in &recipe.fields {
         let label = if f.a == f.b { f.a.clone() } else { format!("{} / {}", f.a, f.b) };

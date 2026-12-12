@@ -10,6 +10,7 @@ Screenshots go to $FRDS_E2E_SHOTS when it is set.
 
 import csv
 import json
+import re
 import os
 import random
 import shutil
@@ -101,26 +102,24 @@ def main(exe, scratch):
         c("the second file is picked from the tree", pick(app, 1, "compustat_names.csv"))
         c("then Match can start", app.wait(f"!{PAGE}.querySelector('.match-big').disabled", 15))
 
-        # The setup: Match's proposal in a line, changed in place.
-        pills = f"[...{PAGE}.querySelectorAll('.match-compare-line .match-pill')].map(p => p.innerText)"
-        c("Match proposes the columns of names", app.wait(f"{pills}[0] === 'borrower ↔ conm'", 5))
-        c("and finds the other columns that correspond", "state" in app.js(pills))
-        c("and B's ID, shown beside each match", "with IDs: gvkey" in page(app))
+        # The setup: Match's proposal, each part changeable in place.
+        sel = lambda n: app.js(f"{PAGE}.querySelector('select[aria-label={n}]')?.value")
+        c("Match proposes the columns of names", app.wait(f"{PAGE}.querySelector('select[aria-label=names-a]')?.value === 'borrower'", 5) and sel("names-b") == "conm")
+        c("each with an example of its values", app.js(f"[...{PAGE}.querySelectorAll('select[aria-label=names-a] option')].some(o => o.textContent === 'borrower: Granite Energy')"))
+        c("and finds the other columns that correspond", app.js(f"[...{PAGE}.querySelectorAll('.match-grid-cell')].some(x => /state/.test(x.innerText))"))
+        c("and proposes B's ID as its key", sel("key-b") == "gvkey" and sel("key-a") == "")
         c("how Match works is a click away", "How it works" in page(app))
         c("the setup fits on one screen", app.js(f"{PAGE}.scrollHeight <= {PAGE}.clientHeight + 1"))
+        c("one button stands out: Match", app.js(f"{PAGE}.querySelectorAll('button.primary').length") == 1)
         shot("match-setup.png")
-        app.click(".tab-body:not([hidden]) .match-compare-line button", "Change")
-        sel = lambda n: app.js(f"{PAGE}.querySelector('select[aria-label={n}]')?.value")
-        c("Change shows the columns, to choose", sel("names-a") == "borrower" and sel("names-b") == "conm" and sel("key-b") == "gvkey")
-        c("each with an example of its values", app.js(f"[...{PAGE}.querySelectorAll('select[aria-label=names-a] option')].some(o => o.textContent === 'borrower: Granite Energy')"))
-        app.click(".tab-body:not([hidden]) .match-compare-edit button", "Done")
         app.click(".tab-body:not([hidden]) .match-big")
 
         # The result: how many matched, by how sure, and what was compared.
         c("the result comes", app.wait(f"!!{PAGE}?.querySelector('.match-big-number')", 60))
         text = page(app)
         c("it says how many of the 100 records matched", "of 100 records matched" in text)
-        c("it says what was compared", "borrower ↔ conm" in text and "state" in text)
+        compared = text.split("Compared:")[1].split("\n")[0]
+        c("it says what was compared, as columns", "borrower ↔ conm" in compared and "state" in compared and "descriptors" not in compared and "legal form" not in compared)
         rows = app.js(f"[...{PAGE}.querySelectorAll('.match-tr:not(.match-th)')].map(r => [...r.children].map(c => c.innerText))")
         c("the links are listed", len(rows) == 100)
         c("each with B's key beside it", sum(1 for r in rows if r[1].rstrip()[-6:].isdigit()) >= 90)
@@ -133,31 +132,28 @@ def main(exe, scratch):
         app.js(f"{PAGE}.scrollTop = 0")
         sure_before = int(app.js(f"{PAGE}.querySelector('.match-legend strong').innerText").replace(",", ""))
 
-        # Checking: one firm at a time, a number key picks.
-        app.click(".tab-body:not([hidden]) .match-teach button")
-        c("a firm to check comes with its candidates", app.wait(f"{PAGE}?.querySelectorAll('.match-candidate').length > 0", 10))
+        # Checking: one record at a time, one key press each.
+        app.click(".tab-body:not([hidden]) .match-teach button, .tab-body:not([hidden]) .match-allsure button")
+        c("a record to check comes with its candidates", app.wait(f"{PAGE}?.querySelectorAll('.match-candidate').length > 0", 10))
         c("each candidate says what counted", app.js(f"{PAGE}.querySelectorAll('.match-chip').length > 0"))
         shot("match-check.png")
-        answered = 0
-        for _ in range(10):
+        answered, one_key = 0, True
+        for n in range(10):
             if not app.js(f"!!{PAGE}?.querySelector('.match-candidate')"):
                 break
-            # The truth: the candidate whose name starts like the firm's.
+            # The truth: the candidate whose name starts like the record's.
             mine = app.js(f"{PAGE}.querySelector('.match-record.yours .match-record-name').innerText").split()[0].upper()
             names = app.js(f"[...{PAGE}.querySelectorAll('.match-candidate .match-record-name')].map(n => n.innerText)")
-            k = next((i for i, n in enumerate(names) if n.startswith(mine) and "CAPITAL" not in n), None)
+            k = next((i for i, nm in enumerate(names) if nm.startswith(mine) and "CAPITAL" not in nm), None)
             app.js(f"window.dispatchEvent(new KeyboardEvent('keydown', {{key: {json.dumps(str(k + 1) if k is not None else '0')}}}))")
-            app.wait(f"!!{PAGE}?.querySelector('.match-reason')", 5)
-            if answered == 0:
-                c("a reason may be given, from what was compared", app.js(f"[...{PAGE}.querySelectorAll('.match-reason .match-chip')].some(b => b.innerText === 'state')") or k is None)
-                shot("match-reason.png")
-            app.js("window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter'}))")
             answered += 1
-            app.wait(f"!{PAGE}?.querySelector('.match-reason')", 5)
+            moved = app.wait(f"!/Checking record {n + 1} of/.test({PAGE}?.innerText || '')", 5)
+            one_key = one_key and moved
+        c("each record takes one key press", one_key)
         c("after the round the result is run again", app.wait(f"/Updated with your/.test({PAGE}?.innerText || '')", 60))
         c("the answers are counted", f"You checked {answered} record" in page(app))
-        app.click(".tab-body:not([hidden]) .match-links .segmented button", "Checked")
-        c("the checked firms are listed", app.wait(f"{PAGE}.querySelectorAll('.match-tr:not(.match-th)').length == {answered}", 10))
+        app.click(".tab-body:not([hidden]) .match-filter", "Checked")
+        c("the legend filters the list: the checked records", app.wait(f"{PAGE}.querySelectorAll('.match-tr:not(.match-th)').length == {answered}", 10))
         sure_after = int(app.js(f"{PAGE}.querySelector('.match-legend strong').innerText").replace(",", ""))
         c(f"sure matches do not fall ({sure_before} -> {sure_after})", sure_after >= sure_before)
         shot("match-after.png")
@@ -184,20 +180,20 @@ def main(exe, scratch):
         # Changing the setup: what was set is still there; the matches kept
         # are used, and another table can be added and kept for every match.
         app.click(".tab-body:not([hidden]) .match-actions button", "Change setup")
-        c("the setup is as it was", app.wait(f"/with IDs: gvkey/.test({PAGE}?.innerText || '')", 10))
+        c("the setup is as it was", app.wait(f"{PAGE}.querySelector('select[aria-label=key-b]')?.value === 'gvkey'", 10))
         helpers = f"[...{PAGE}.querySelectorAll('.match-helper')].map(h => h.innerText)"
-        c("the kept matches are listed, to use", app.wait(f"{helpers}.some(h => /your answers/.test(h))", 10))
+        c("the kept answers are listed, to use", app.wait(f"{helpers}.some(h => /Your answers/.test(h))", 10))
         app.click(".tab-body:not([hidden]) .match-add")
         app.wait(f"{PAGE}.querySelectorAll('.match-helpers .tree-row').length > 0", 10)
         app.js(f"""[...{PAGE}.querySelectorAll('.match-helpers .tree-row')].find(r => r.querySelector('.tree-name')?.textContent === 'former_names.csv').click()""")
         c("an added table says how it joins", app.wait(f"{helpers}.some(h => /former_names\\.csv\\s+other names for compustat_names\\.csv, by gvkey/.test(h))", 20))
         shot("match-helper.png")
-        app.click(".tab-body:not([hidden]) .match-helper button", "Use in every match")
-        c("it can be kept for every match", app.wait(f"[...{PAGE}.querySelectorAll('.match-helper')].some(h => /80 rows of names from former_names\\.csv, by gvkey/.test(h.innerText) && /every match/.test(h.innerText) && h.querySelector('input:checked'))", 20))
+        app.js(f"[...{PAGE}.querySelectorAll('.match-helper')].find(h => /former_names/.test(h.innerText)).querySelector('.match-helper-end input').click()")
+        c("it can be kept for every match, and reads the same", app.wait(f"[...{PAGE}.querySelectorAll('.match-helper')].some(h => /former_names\\.csv\\s+other names for compustat_names\\.csv, by gvkey/.test(h.innerText) && h.querySelector('.match-helper-end input:checked'))", 20))
+        c("no internal names on the page", not re.search(r"former-names|memory-", page(app)))
         err = invoke_error(app, "match_pack_add", {"path": os.path.join(root, "loans.csv")})
         c("a table with no identifier is refused, saying why", "no identifier" in (err or ""))
         # Not comparing the state any more.
-        app.click(".tab-body:not([hidden]) .match-compare-line button", "Change")
         app.js(f"""[...{PAGE}.querySelectorAll('.match-grid-cell .match-x')].find(x => /state/.test(x.parentElement.innerText)).click()""")
         c("a pair can be left out", app.wait(f"![...{PAGE}.querySelectorAll('.match-grid-cell')].some(p => /state/.test(p.innerText))", 5))
         shot("match-setup-again.png")
@@ -206,7 +202,8 @@ def main(exe, scratch):
         text = page(app)
         c("the answers carry over", f"You checked {answered} record" in text)
         c("the state is no longer compared", "state" not in text.split("Compared:")[1].split("\n")[0])
-        c("the kept table is used, with a switch", app.js(f"[...{PAGE}.querySelectorAll('.match-pack-toggle')].some(t => /former-names/.test(t.innerText))"))
+        c("the kept table is used, with a switch", app.js(f"[...{PAGE}.querySelectorAll('.match-pack-toggle')].some(t => /former_names\\.csv/.test(t.innerText))"))
+        c("no internal names on the result", not re.search(r"former-names|memory-", page(app)))
         shot("match-packs.png")
     finally:
         app.close()

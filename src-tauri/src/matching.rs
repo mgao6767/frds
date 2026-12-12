@@ -69,6 +69,10 @@ pub struct PlanOut {
 #[derive(Serialize)]
 pub struct PackFit {
     pub id: String,
+    /// The file it was kept from, or "" for answers kept.
+    pub name: String,
+    /// How its table joins these two, for a table of names.
+    pub connects: Option<auto::Connects>,
     pub description: String,
     pub kind: &'static str,
     /// Why it would not join, if it would not.
@@ -155,6 +159,8 @@ pub struct Summary {
 #[derive(Serialize)]
 pub struct PackUse {
     pub id: String,
+    /// The file it was kept from, or "" for answers kept.
+    pub name: String,
     pub description: String,
     pub on: bool,
 }
@@ -307,7 +313,7 @@ fn summary(id: u64, s: &Session, dir: &Path, seconds: f64) -> Summary {
         .outcome
         .comparisons
         .iter()
-        .filter(|c| counts(c))
+        .filter(|c| counts(c) && c.label != frds_match::LEGAL_FORM && c.label != frds_match::DESCRIPTORS)
         .map(|c| if c.label == "name" { format!("{} ↔ {}", col(&s.a, s.names[0]), col(&s.b, s.names[1])) } else { c.label.clone() })
         .collect();
     let reasons = s.outcome.comparisons.iter().filter(|c| counts(c)).map(|c| c.label.clone()).collect();
@@ -316,7 +322,7 @@ fn summary(id: u64, s: &Session, dir: &Path, seconds: f64) -> Summary {
     let packs = all
         .iter()
         .filter(|p| s.attached.contains(&p.id) || s.off.contains(&p.id))
-        .map(|p| PackUse { id: p.id.clone(), description: p.description.clone(), on: !s.off.contains(&p.id) })
+        .map(|p| PackUse { id: p.id.clone(), name: pack_name(p), description: p.description.clone(), on: !s.off.contains(&p.id) })
         .collect();
     let confirmed = s.recipe.choices.iter().filter(|c| c.picked.is_some()).count();
     Summary {
@@ -366,9 +372,22 @@ pub fn plan(m: &Matches, a: &Path, b: &Path, names: Option<[String; 2]>) -> Resu
     let (all, _) = packs::find(&m.packs);
     let packs = all
         .iter()
-        .map(|p| PackFit { id: p.id.clone(), description: p.description.clone(), kind: if p.a_columns.is_some() { "memory" } else { "names" }, unused: packs::fit(p, &ta, &tb).err() })
+        .map(|p| {
+            let unused = packs::fit(p, &ta, &tb).err();
+            let memory = p.a_columns.is_some();
+            let connects = if memory || unused.is_some() { None } else { p.tables.first().and_then(|t| m.table(t).ok()).map(|t| auto::connects(&ta, &tb, &t)) };
+            PackFit { id: p.id.clone(), name: pack_name(p), connects, description: p.description.clone(), kind: if memory { "memory" } else { "names" }, unused }
+        })
         .collect();
     Ok(PlanOut { plan, rows: [ta.rows(), tb.rows()], packs })
+}
+
+/// The file a pack was kept from ("" for answers kept), as its table is named.
+fn pack_name(p: &packs::Pack) -> String {
+    if p.a_columns.is_some() {
+        return String::new();
+    }
+    p.tables.first().and_then(|t| t.file_name()).map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| p.id.clone())
 }
 
 /// How a table that may help joins a match of `a` to `b`, and whether it
