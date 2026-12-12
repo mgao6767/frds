@@ -37,7 +37,7 @@ export const match = {
   "match.noKey": "None",
 
   "match.helpers.title": "Also use",
-  "match.helpers.hint": "Optional: a table of former names, or one linking two IDs (e.g. CUSIP to GVKEY).",
+  "match.helpers.hint": "Optional. Other tables that help Match find records the names alone miss: former names (a firm renamed), or a table linking two IDs (e.g. CUSIP to GVKEY).",
   "match.helpers.add": "Add a table",
   "match.helpers.otherNames": (file: string, col: string) => `other names for ${file}, by ${col}`,
   "match.helpers.joins": (file: string, col: string) => `joins ${file} by ${col}`,

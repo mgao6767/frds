@@ -39,7 +39,7 @@ export const match: Translation<typeof en> = {
   "match.noKey": "无",
 
   "match.helpers.title": "另外使用",
-  "match.helpers.hint": "可选：曾用名表，或连接两种 ID 的表（如 CUSIP 到 GVKEY）。",
+  "match.helpers.hint": "可选。帮助匹配找到仅凭名称找不到的记录的其他表：曾用名表（公司改过名），或连接两种 ID 的表（如 CUSIP 到 GVKEY）。",
   "match.helpers.add": "添加表",
   "match.helpers.otherNames": (file: string, col: string) => `${file} 的其他名称，按 ${col}`,
   "match.helpers.joins": (file: string, col: string) => `按 ${col} 连接 ${file}`,
