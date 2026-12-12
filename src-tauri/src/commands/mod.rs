@@ -6,6 +6,7 @@ pub(crate) mod files;
 pub(crate) mod git;
 pub(crate) mod index;
 pub(crate) mod jobs;
+pub(crate) mod library;
 pub(crate) mod literature;
 pub(crate) mod matching;
 pub(crate) mod notes;

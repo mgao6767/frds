@@ -15,6 +15,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 toml = "0.8"
 # Reading PDFs, in pure Rust.
 pdf-inspector = "1.27"
+biblatex = "0.10"
 
 [dev-dependencies]
 lopdf = { version = "0.47", default-features = false }

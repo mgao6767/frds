@@ -1,0 +1,1021 @@
+//! frds Pro's literature library: the user's papers as records, kept in
+//! `papers.sqlite` in the app's data folder. A paper is a record; the PDFs in
+//! the literature folders of every project are copies of it, found by the
+//! DOI the PDF gives, by the file's SHA-256 (a moved or copied file) or by
+//! title and year. Lists, tags and notes are on papers, so moving or renaming
+//! a PDF keeps them. A paper the user made (from BibTeX, by hand or found by
+//! a lookup) needs no PDF.
+//!
+//! This is the user's own work and cannot be rebuilt: the schema only grows.
+//! The search index is made from it (`lit_index`) and can always be rebuilt.
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::Mutex;
+
+use frds_pro_literature::library::{self, BibEntry, Ref};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+use crate::error::{Error, Result};
+use crate::store::Pdf;
+
+const VERSION: i64 = 1;
+
+const SCHEMA: &str = "
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS papers (
+    id INTEGER PRIMARY KEY,
+    title TEXT, title_key TEXT NOT NULL DEFAULT '',
+    authors TEXT NOT NULL DEFAULT '[]',
+    year INTEGER, venue TEXT, doi TEXT, abstract TEXT, kind TEXT,
+    volume TEXT, issue TEXT, pages TEXT, url TEXT,
+    -- A lookup confirmed the DOI (one read from a PDF may be another paper's).
+    doi_checked INTEGER NOT NULL DEFAULT 0,
+    -- The fields the user typed, which nothing else changes.
+    edited TEXT NOT NULL DEFAULT '[]',
+    source TEXT NOT NULL,
+    cite_key TEXT,
+    added INTEGER NOT NULL, updated INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS papers_doi ON papers(doi);
+CREATE INDEX IF NOT EXISTS papers_title ON papers(title_key);
+CREATE TABLE IF NOT EXISTS copies (
+    path TEXT PRIMARY KEY,
+    paper INTEGER NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+    size INTEGER NOT NULL, mtime INTEGER NOT NULL,
+    sha TEXT,
+    cloud INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS copies_paper ON copies(paper);
+CREATE INDEX IF NOT EXISTS copies_sha ON copies(sha);
+CREATE TABLE IF NOT EXISTS tags (
+    paper INTEGER NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+    tag TEXT NOT NULL,
+    PRIMARY KEY (paper, tag)
+);
+CREATE TABLE IF NOT EXISTS notes (
+    paper INTEGER PRIMARY KEY REFERENCES papers(id) ON DELETE CASCADE,
+    body TEXT NOT NULL, updated INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lists (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+    created INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS list_items (
+    list INTEGER NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
+    paper INTEGER NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+    position REAL NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (list, paper)
+);
+CREATE TABLE IF NOT EXISTS lookups (
+    paper INTEGER PRIMARY KEY REFERENCES papers(id) ON DELETE CASCADE,
+    at INTEGER NOT NULL,
+    -- found (taken), offered (to confirm), none, failed
+    outcome TEXT NOT NULL,
+    source TEXT,
+    candidate TEXT
+);
+-- Papers whose search entry is out of date.
+CREATE TABLE IF NOT EXISTS dirty (paper INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+";
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+fn db_err(e: rusqlite::Error) -> Error {
+    Error::Other(format!("library: {e}"))
+}
+
+/// A PDF of a paper.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Copy {
+    pub path: String,
+    pub size: i64,
+    pub cloud: bool,
+}
+
+/// What a lookup came to for a paper.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Lookup {
+    pub at: i64,
+    /// "found", "offered", "none" or "failed".
+    pub outcome: String,
+    pub source: Option<String>,
+    /// The record offered to confirm, when the lookup was not sure.
+    pub candidate: Option<Ref>,
+}
+
+/// A paper as the page shows it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Paper {
+    pub id: i64,
+    #[serde(flatten)]
+    pub reference: Ref,
+    pub doi_checked: bool,
+    pub edited: Vec<String>,
+    pub source: String,
+    pub added: i64,
+    pub copies: Vec<Copy>,
+    pub tags: Vec<String>,
+    pub lists: Vec<i64>,
+    pub has_note: bool,
+    pub lookup: Option<Lookup>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct List {
+    pub id: i64,
+    pub name: String,
+    pub note: String,
+    pub papers: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ListItem {
+    pub paper: i64,
+    pub note: String,
+}
+
+/// What a sync of the PDFs did.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Synced {
+    pub added: usize,
+    pub copies: usize,
+    pub gone: usize,
+}
+
+/// What an import did.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Imported {
+    pub added: usize,
+    /// Entries that were papers already, filled in where they lacked a value.
+    pub matched: usize,
+    /// Entries that could not be read.
+    pub skipped: usize,
+}
+
+pub struct Records {
+    db: Mutex<Connection>,
+}
+
+const FIELDS: &str = "id, title, authors, year, venue, doi, abstract, kind, volume, issue, pages, url, doi_checked, edited, source, added";
+
+/// A paper's row: id, record, DOI checked, fields the user typed, source, time added.
+type Row = (i64, Ref, bool, Vec<String>, String, i64);
+
+fn ref_of(r: &rusqlite::Row) -> rusqlite::Result<Row> {
+    let authors: String = r.get(2)?;
+    let edited: String = r.get(13)?;
+    Ok((
+        r.get(0)?,
+        Ref {
+            title: r.get(1)?,
+            authors: serde_json::from_str(&authors).unwrap_or_default(),
+            year: r.get(3)?,
+            venue: r.get(4)?,
+            doi: r.get(5)?,
+            abstract_: r.get(6)?,
+            kind: r.get(7)?,
+            volume: r.get(8)?,
+            issue: r.get(9)?,
+            pages: r.get(10)?,
+            url: r.get(11)?,
+        },
+        r.get::<_, i64>(12)? != 0,
+        serde_json::from_str(&edited).unwrap_or_default(),
+        r.get(14)?,
+        r.get(15)?,
+    ))
+}
+
+/// A PDF's details as the index read them, as a record.
+fn ref_of_pdf(p: &Pdf) -> Ref {
+    let name = Path::new(&p.path).file_stem().map(|s| s.to_string_lossy().into_owned());
+    Ref {
+        title: p.title.clone().filter(|t| !t.trim().is_empty()).or(name),
+        authors: p.authors.as_deref().map(|a| a.split("; ").filter(|s| !s.trim().is_empty()).map(library::person).collect()).unwrap_or_default(),
+        year: p.year,
+        venue: p.journal.clone(),
+        doi: p.doi.as_deref().and_then(library::doi),
+        ..Ref::default()
+    }
+}
+
+impl Records {
+    pub fn open(file: &Path) -> Result<Records> {
+        if let Some(dir) = file.parent() {
+            crate::own::create_dir_all(dir)?;
+        }
+        Self::init(Connection::open(crate::own::check(file)?).map_err(db_err)?)
+    }
+
+    #[cfg(test)]
+    pub fn in_memory() -> Records {
+        Self::init(Connection::open_in_memory().unwrap()).unwrap()
+    }
+
+    fn init(db: Connection) -> Result<Records> {
+        db.execute_batch(SCHEMA).map_err(db_err)?;
+        let v: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(db_err)?;
+        if v > VERSION {
+            return Err(Error::Other(crate::t!("library.newer")));
+        }
+        db.execute_batch(&format!("PRAGMA user_version = {VERSION}")).map_err(db_err)?;
+        Ok(Records { db: Mutex::new(db) })
+    }
+
+    fn db(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn insert(db: &Connection, r: &Ref, source: &str) -> Result<i64> {
+        let t = now();
+        db.execute(
+            "INSERT INTO papers (title, title_key, authors, year, venue, doi, abstract, kind, volume, issue, pages, url, source, added, updated)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14)",
+            params![
+                r.title,
+                library::title_key(r.title.as_deref().unwrap_or("")),
+                serde_json::to_string(&r.authors).unwrap_or_else(|_| "[]".into()),
+                r.year,
+                r.venue,
+                r.doi.as_deref().and_then(library::doi),
+                r.abstract_,
+                r.kind,
+                r.volume,
+                r.issue,
+                r.pages,
+                r.url,
+                source,
+                t
+            ],
+        )
+        .map_err(db_err)?;
+        let id = db.last_insert_rowid();
+        Self::touch(db, id)?;
+        Ok(id)
+    }
+
+    fn write(db: &Connection, id: i64, r: &Ref) -> Result<()> {
+        db.execute(
+            "UPDATE papers SET title = ?2, title_key = ?3, authors = ?4, year = ?5, venue = ?6, doi = ?7, abstract = ?8, kind = ?9, volume = ?10, issue = ?11, pages = ?12, url = ?13, updated = ?14 WHERE id = ?1",
+            params![
+                id,
+                r.title,
+                library::title_key(r.title.as_deref().unwrap_or("")),
+                serde_json::to_string(&r.authors).unwrap_or_else(|_| "[]".into()),
+                r.year,
+                r.venue,
+                r.doi.as_deref().and_then(library::doi),
+                r.abstract_,
+                r.kind,
+                r.volume,
+                r.issue,
+                r.pages,
+                r.url,
+                now()
+            ],
+        )
+        .map_err(db_err)?;
+        Self::touch(db, id)
+    }
+
+    /// The search entry of a paper is out of date.
+    fn touch(db: &Connection, id: i64) -> Result<()> {
+        db.execute("INSERT OR IGNORE INTO dirty (paper) VALUES (?1)", [id]).map_err(db_err)?;
+        Ok(())
+    }
+
+    fn get_ref(db: &Connection, id: i64) -> Result<Option<Row>> {
+        db.query_row(&format!("SELECT {FIELDS} FROM papers WHERE id = ?1"), [id], ref_of).optional().map_err(db_err)
+    }
+
+    /// The paper a record is, by DOI or by title (with the year, when both have one).
+    fn find(db: &Connection, r: &Ref) -> Result<Option<i64>> {
+        if let Some(d) = r.doi.as_deref().and_then(library::doi) {
+            let mut st = db.prepare("SELECT id, title FROM papers WHERE doi = ?1").map_err(db_err)?;
+            let hits: Vec<(i64, Option<String>)> = st.query_map([&d], |x| Ok((x.get(0)?, x.get(1)?))).map_err(db_err)?.flatten().collect();
+            // A DOI read from a PDF may be one it cites: taken only when the titles do not say otherwise.
+            if let Some((id, _)) = hits.iter().find(|(_, t)| match (t, &r.title) {
+                (Some(a), Some(b)) => library::same_title(a, b) || library::title_key(a).split(' ').count() < 4 || library::title_key(b).split(' ').count() < 4,
+                _ => true,
+            }) {
+                return Ok(Some(*id));
+            }
+        }
+        let key = library::title_key(r.title.as_deref().unwrap_or(""));
+        if key.split(' ').count() < 4 {
+            return Ok(None);
+        }
+        let mut st = db.prepare("SELECT id, year FROM papers WHERE title_key = ?1").map_err(db_err)?;
+        let hits: Vec<(i64, Option<i64>)> = st.query_map([&key], |x| Ok((x.get(0)?, x.get(1)?))).map_err(db_err)?.flatten().collect();
+        Ok(hits.into_iter().find(|(_, y)| match (y, r.year) {
+            (Some(a), Some(b)) => (a - b).abs() <= 3,
+            _ => true,
+        }).map(|(id, _)| id))
+    }
+
+    /// Bring the copies up to date with the PDFs in the literature folders (`roots`). A new PDF is
+    /// a copy of the paper with its DOI, its file's hash or its title, else a new paper; a PDF
+    /// gone from the disk or from those folders is no longer a copy, and its paper stays.
+    pub fn sync(&self, pdfs: &[Pdf], roots: &[String], hash: impl Fn(&Path) -> Option<String>) -> Result<Synced> {
+        let mut db = self.db();
+        let tx = db.transaction().map_err(db_err)?;
+        let mut out = Synced::default();
+        let held: HashMap<String, (i64, i64, i64)> = {
+            let mut st = tx.prepare("SELECT path, paper, size, mtime FROM copies").map_err(db_err)?;
+            let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))).map_err(db_err)?;
+            rows.flatten().collect()
+        };
+        let seen: HashSet<&str> = pdfs.iter().map(|p| p.path.as_str()).collect();
+        for p in pdfs {
+            match held.get(&p.path) {
+                Some((_, size, mtime)) if *size == p.size && *mtime == p.mtime => continue,
+                Some(_) => {
+                    tx.execute("UPDATE copies SET size = ?2, mtime = ?3, sha = NULL, cloud = ?4 WHERE path = ?1", params![p.path, p.size, p.mtime, p.cloud]).map_err(db_err)?;
+                    continue;
+                }
+                None => {}
+            }
+            let r = ref_of_pdf(p);
+            let sha = if p.cloud { None } else { hash(Path::new(&p.path)) };
+            let by_sha = match &sha {
+                Some(s) => tx.query_row("SELECT paper FROM copies WHERE sha = ?1 LIMIT 1", [s], |x| x.get::<_, i64>(0)).optional().map_err(db_err)?,
+                None => None,
+            };
+            let paper = match by_sha {
+                Some(id) => Some(id),
+                None => Self::find(&tx, &r)?,
+            };
+            let paper = match paper {
+                Some(id) => {
+                    // What the paper lacks, the PDF may give.
+                    if let Some((_, mut have, ..)) = Self::get_ref(&tx, id)? {
+                        let before = have.clone();
+                        library::fill(&mut have, &Ref { doi: None, ..r.clone() });
+                        if have != before {
+                            Self::write(&tx, id, &have)?;
+                        }
+                    }
+                    id
+                }
+                None => {
+                    out.added += 1;
+                    // A DOI another paper has is not this one's.
+                    let doi_taken = match r.doi.as_deref() {
+                        Some(d) => tx.query_row("SELECT 1 FROM papers WHERE doi = ?1", [d], |_| Ok(())).optional().map_err(db_err)?.is_some(),
+                        None => false,
+                    };
+                    let r = if doi_taken { Ref { doi: None, ..r } } else { r };
+                    Self::insert(&tx, &r, "pdf")?
+                }
+            };
+            tx.execute(
+                "INSERT INTO copies (path, paper, size, mtime, sha, cloud) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(path) DO UPDATE SET paper = ?2, size = ?3, mtime = ?4, sha = ?5, cloud = ?6",
+                params![p.path, paper, p.size, p.mtime, sha, p.cloud],
+            )
+            .map_err(db_err)?;
+            Self::touch(&tx, paper)?;
+            out.copies += 1;
+        }
+        let under = |path: &str| roots.iter().any(|r| crate::literature::under(path, r));
+        for (path, (paper, ..)) in &held {
+            if !seen.contains(path.as_str()) && (!under(path) || !Path::new(path).exists()) {
+                tx.execute("DELETE FROM copies WHERE path = ?1", [path]).map_err(db_err)?;
+                Self::touch(&tx, *paper)?;
+                out.gone += 1;
+            }
+        }
+        tx.commit().map_err(db_err)?;
+        Ok(out)
+    }
+
+    /// Records from a BibTeX file: each a paper already (filled in where it lacks a value) or a new one.
+    pub fn import(&self, entries: &[BibEntry], skipped: usize) -> Result<Imported> {
+        let mut db = self.db();
+        let tx = db.transaction().map_err(db_err)?;
+        let mut out = Imported { skipped, ..Imported::default() };
+        for e in entries {
+            match Self::find(&tx, &e.reference)? {
+                Some(id) => {
+                    if let Some((_, mut have, _, edited, ..)) = Self::get_ref(&tx, id)? {
+                        let before = have.clone();
+                        fill_unedited(&mut have, &e.reference, &edited, false);
+                        if have != before {
+                            Self::write(&tx, id, &have)?;
+                        }
+                    }
+                    tx.execute("UPDATE papers SET cite_key = COALESCE(cite_key, ?2) WHERE id = ?1", params![id, e.key]).map_err(db_err)?;
+                    out.matched += 1;
+                }
+                None => {
+                    let id = Self::insert(&tx, &e.reference, "bibtex")?;
+                    tx.execute("UPDATE papers SET cite_key = ?2 WHERE id = ?1", params![id, e.key]).map_err(db_err)?;
+                    out.added += 1;
+                }
+            }
+        }
+        tx.commit().map_err(db_err)?;
+        Ok(out)
+    }
+
+    /// A paper typed by the user, or found by a lookup and added.
+    pub fn add(&self, r: &Ref, source: &str) -> Result<i64> {
+        let db = self.db();
+        if let Some(id) = Self::find(&db, r)? {
+            return Ok(id);
+        }
+        Self::insert(&db, r, source)
+    }
+
+    /// The user's own values for a paper: kept as typed, and never changed by a lookup or a PDF.
+    pub fn edit(&self, id: i64, r: &Ref) -> Result<()> {
+        let db = self.db();
+        let (_, have, _, mut edited, ..) = Self::get_ref(&db, id)?.ok_or_else(|| Error::Other(crate::t!("library.noPaper")))?;
+        let changed = changed_fields(&have, r);
+        for f in changed {
+            if !edited.contains(&f) {
+                edited.push(f);
+            }
+        }
+        Self::write(&db, id, r)?;
+        let doi_changed = have.doi.as_deref().and_then(library::doi) != r.doi.as_deref().and_then(library::doi);
+        db.execute("UPDATE papers SET edited = ?2, doi_checked = CASE WHEN ?3 THEN 0 ELSE doi_checked END WHERE id = ?1", params![id, serde_json::to_string(&edited).unwrap_or_default(), doi_changed]).map_err(db_err)?;
+        Ok(())
+    }
+
+    /// What a lookup found, taken: its values replace what came from a PDF or a file, not what the
+    /// user typed; the DOI is then known to be the paper's.
+    pub fn take_lookup(&self, id: i64, found: &Ref, source: &str) -> Result<()> {
+        let db = self.db();
+        let (_, mut have, _, edited, ..) = Self::get_ref(&db, id)?.ok_or_else(|| Error::Other(crate::t!("library.noPaper")))?;
+        // A DOI another paper has: the two are one paper, which the user merges.
+        let found_doi = found.doi.as_deref().and_then(library::doi);
+        let other = match &found_doi {
+            Some(d) => db.query_row("SELECT id FROM papers WHERE doi = ?1 AND id != ?2", params![d, id], |r| r.get::<_, i64>(0)).optional().map_err(db_err)?,
+            None => None,
+        };
+        let found = if other.is_some() { Ref { doi: None, ..found.clone() } } else { found.clone() };
+        fill_unedited(&mut have, &found, &edited, true);
+        Self::write(&db, id, &have)?;
+        if found_doi.is_some() && other.is_none() {
+            db.execute("UPDATE papers SET doi_checked = 1 WHERE id = ?1", [id]).map_err(db_err)?;
+        }
+        db.execute("INSERT INTO lookups (paper, at, outcome, source, candidate) VALUES (?1, ?2, 'found', ?3, NULL) ON CONFLICT(paper) DO UPDATE SET at = ?2, outcome = 'found', source = ?3, candidate = NULL", params![id, now(), source]).map_err(db_err)?;
+        Ok(())
+    }
+
+    /// A lookup that found nothing sure: what it offers to confirm, or nothing.
+    pub fn note_lookup(&self, id: i64, outcome: &str, source: Option<&str>, candidate: Option<&Ref>) -> Result<()> {
+        let db = self.db();
+        db.execute(
+            "INSERT INTO lookups (paper, at, outcome, source, candidate) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(paper) DO UPDATE SET at = ?2, outcome = ?3, source = ?4, candidate = ?5",
+            params![id, now(), outcome, source, candidate.map(|c| serde_json::to_string(c).unwrap_or_default())],
+        )
+        .map_err(db_err)?;
+        Ok(())
+    }
+
+    /// Two papers are one: the second's copies, tags, lists and note go to the first, and it goes.
+    pub fn merge(&self, keep: i64, gone: i64) -> Result<()> {
+        if keep == gone {
+            return Ok(());
+        }
+        let mut db = self.db();
+        let tx = db.transaction().map_err(db_err)?;
+        let (_, mut a, _, edited, ..) = Self::get_ref(&tx, keep)?.ok_or_else(|| Error::Other(crate::t!("library.noPaper")))?;
+        let (_, b, b_checked, ..) = Self::get_ref(&tx, gone)?.ok_or_else(|| Error::Other(crate::t!("library.noPaper")))?;
+        let doi_from_b = a.doi.is_none() && b.doi.is_some();
+        tx.execute("UPDATE papers SET doi = NULL WHERE id = ?1", [gone]).map_err(db_err)?;
+        fill_unedited(&mut a, &b, &edited, false);
+        Self::write(&tx, keep, &a)?;
+        if doi_from_b && b_checked {
+            tx.execute("UPDATE papers SET doi_checked = 1 WHERE id = ?1", [keep]).map_err(db_err)?;
+        }
+        tx.execute("UPDATE copies SET paper = ?1 WHERE paper = ?2", [keep, gone]).map_err(db_err)?;
+        tx.execute("INSERT OR IGNORE INTO tags (paper, tag) SELECT ?1, tag FROM tags WHERE paper = ?2", [keep, gone]).map_err(db_err)?;
+        tx.execute("INSERT OR IGNORE INTO list_items (list, paper, position, note) SELECT list, ?1, position, note FROM list_items WHERE paper = ?2", [keep, gone]).map_err(db_err)?;
+        let note_b: Option<String> = tx.query_row("SELECT body FROM notes WHERE paper = ?1", [gone], |r| r.get(0)).optional().map_err(db_err)?;
+        if let Some(nb) = note_b.filter(|n| !n.trim().is_empty()) {
+            let na: Option<String> = tx.query_row("SELECT body FROM notes WHERE paper = ?1", [keep], |r| r.get(0)).optional().map_err(db_err)?;
+            let body = match na.filter(|n| !n.trim().is_empty()) {
+                Some(na) => format!("{na}\n\n{nb}"),
+                None => nb,
+            };
+            tx.execute("INSERT INTO notes (paper, body, updated) VALUES (?1, ?2, ?3) ON CONFLICT(paper) DO UPDATE SET body = ?2, updated = ?3", params![keep, body, now()]).map_err(db_err)?;
+        }
+        tx.execute("DELETE FROM papers WHERE id = ?1", [gone]).map_err(db_err)?;
+        tx.execute("INSERT OR IGNORE INTO dirty (paper) VALUES (?1)", [gone]).map_err(db_err)?;
+        Self::touch(&tx, keep)?;
+        tx.commit().map_err(db_err)?;
+        Ok(())
+    }
+
+    /// A PDF is another paper than the one it was taken for: a new paper of its own.
+    pub fn split(&self, path: &str) -> Result<i64> {
+        let db = self.db();
+        let (old, size): (i64, i64) = db.query_row("SELECT paper, size FROM copies WHERE path = ?1", [path], |r| Ok((r.get(0)?, r.get(1)?))).optional().map_err(db_err)?.ok_or_else(|| Error::Other(crate::t!("library.noPaper")))?;
+        let _ = size;
+        let title = Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned());
+        let id = Self::insert(&db, &Ref { title, ..Ref::default() }, "pdf")?;
+        db.execute("UPDATE copies SET paper = ?2 WHERE path = ?1", params![path, id]).map_err(db_err)?;
+        Self::touch(&db, old)?;
+        Ok(id)
+    }
+
+    /// A paper removed from the library. One with PDFs in the literature folders would come back
+    /// with them, so it is refused.
+    pub fn remove(&self, id: i64) -> Result<()> {
+        let db = self.db();
+        let copies: i64 = db.query_row("SELECT count(*) FROM copies WHERE paper = ?1", [id], |r| r.get(0)).map_err(db_err)?;
+        if copies > 0 {
+            return Err(Error::Other(crate::t!("library.hasPdf")));
+        }
+        db.execute("DELETE FROM papers WHERE id = ?1", [id]).map_err(db_err)?;
+        Self::touch(&db, id)
+    }
+
+    pub fn paper(&self, id: i64) -> Result<Option<Paper>> {
+        Ok(self.papers_where("WHERE p.id = ?1", &[&id])?.pop())
+    }
+
+    /// Every paper, newest first.
+    pub fn papers(&self) -> Result<Vec<Paper>> {
+        self.papers_where("", &[])
+    }
+
+    pub fn papers_by_id(&self, ids: &[i64]) -> Result<Vec<Paper>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let list = ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+        let mut all = self.papers_where(&format!("WHERE p.id IN ({list})"), &[])?;
+        let order: HashMap<i64, usize> = ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+        all.sort_by_key(|p| order.get(&p.id).copied().unwrap_or(usize::MAX));
+        Ok(all)
+    }
+
+    fn papers_where(&self, filter: &str, args: &[&dyn rusqlite::ToSql]) -> Result<Vec<Paper>> {
+        let db = self.db();
+        let mut copies: HashMap<i64, Vec<Copy>> = HashMap::new();
+        {
+            let mut st = db.prepare("SELECT paper, path, size, cloud FROM copies ORDER BY path").map_err(db_err)?;
+            for r in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, Copy { path: r.get(1)?, size: r.get(2)?, cloud: r.get::<_, i64>(3)? != 0 }))).map_err(db_err)?.flatten() {
+                copies.entry(r.0).or_default().push(r.1);
+            }
+        }
+        let mut tags: HashMap<i64, Vec<String>> = HashMap::new();
+        {
+            let mut st = db.prepare("SELECT paper, tag FROM tags ORDER BY tag").map_err(db_err)?;
+            for (p, t) in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).map_err(db_err)?.flatten() {
+                tags.entry(p).or_default().push(t);
+            }
+        }
+        let mut lists: HashMap<i64, Vec<i64>> = HashMap::new();
+        {
+            let mut st = db.prepare("SELECT paper, list FROM list_items").map_err(db_err)?;
+            for (p, l) in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))).map_err(db_err)?.flatten() {
+                lists.entry(p).or_default().push(l);
+            }
+        }
+        let notes: HashSet<i64> = {
+            let mut st = db.prepare("SELECT paper FROM notes WHERE trim(body) != ''").map_err(db_err)?;
+            let rows: HashSet<i64> = st.query_map([], |r| r.get(0)).map_err(db_err)?.flatten().collect();
+            rows
+        };
+        let mut lookups: HashMap<i64, Lookup> = HashMap::new();
+        {
+            let mut st = db.prepare("SELECT paper, at, outcome, source, candidate FROM lookups").map_err(db_err)?;
+            for (p, l) in st
+                .query_map([], |r| {
+                    let c: Option<String> = r.get(4)?;
+                    Ok((r.get::<_, i64>(0)?, Lookup { at: r.get(1)?, outcome: r.get(2)?, source: r.get(3)?, candidate: c.and_then(|c| serde_json::from_str(&c).ok()) }))
+                })
+                .map_err(db_err)?
+                .flatten()
+            {
+                lookups.insert(p, l);
+            }
+        }
+        let fields = FIELDS.split(", ").map(|f| format!("p.{f}")).collect::<Vec<_>>().join(", ");
+        let mut st = db.prepare(&format!("SELECT {fields} FROM papers p {filter} ORDER BY p.added DESC, p.id DESC")).map_err(db_err)?;
+        let rows = st.query_map(args, ref_of).map_err(db_err)?;
+        Ok(rows
+            .flatten()
+            .map(|(id, reference, doi_checked, edited, source, added)| Paper {
+                id,
+                reference,
+                doi_checked,
+                edited,
+                source,
+                added,
+                copies: copies.remove(&id).unwrap_or_default(),
+                tags: tags.remove(&id).unwrap_or_default(),
+                lists: lists.remove(&id).unwrap_or_default(),
+                has_note: notes.contains(&id),
+                lookup: lookups.remove(&id),
+            })
+            .collect())
+    }
+
+    /// The paper a PDF is a copy of.
+    pub fn paper_of(&self, path: &str) -> Result<Option<i64>> {
+        self.db().query_row("SELECT paper FROM copies WHERE path = ?1", [path], |r| r.get(0)).optional().map_err(db_err)
+    }
+
+    pub fn set_tags(&self, id: i64, tags: &[String]) -> Result<()> {
+        let mut db = self.db();
+        let tx = db.transaction().map_err(db_err)?;
+        tx.execute("DELETE FROM tags WHERE paper = ?1", [id]).map_err(db_err)?;
+        for t in tags.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
+            tx.execute("INSERT OR IGNORE INTO tags (paper, tag) VALUES (?1, ?2)", params![id, t]).map_err(db_err)?;
+        }
+        Self::touch(&tx, id)?;
+        tx.commit().map_err(db_err)?;
+        Ok(())
+    }
+
+    /// Every tag with how many papers have it.
+    pub fn all_tags(&self) -> Result<Vec<(String, usize)>> {
+        let db = self.db();
+        let mut st = db.prepare("SELECT tag, count(*) FROM tags GROUP BY tag ORDER BY count(*) DESC, tag").map_err(db_err)?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as usize))).map_err(db_err)?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn note(&self, id: i64) -> Result<String> {
+        Ok(self.db().query_row("SELECT body FROM notes WHERE paper = ?1", [id], |r| r.get(0)).optional().map_err(db_err)?.unwrap_or_default())
+    }
+
+    pub fn set_note(&self, id: i64, body: &str) -> Result<()> {
+        let db = self.db();
+        if body.trim().is_empty() {
+            db.execute("DELETE FROM notes WHERE paper = ?1", [id]).map_err(db_err)?;
+        } else {
+            db.execute("INSERT INTO notes (paper, body, updated) VALUES (?1, ?2, ?3) ON CONFLICT(paper) DO UPDATE SET body = ?2, updated = ?3", params![id, body, now()]).map_err(db_err)?;
+        }
+        Self::touch(&db, id)
+    }
+
+    pub fn lists(&self) -> Result<Vec<List>> {
+        let db = self.db();
+        let mut st = db.prepare("SELECT l.id, l.name, l.note, (SELECT count(*) FROM list_items i WHERE i.list = l.id) FROM lists l ORDER BY l.name COLLATE NOCASE").map_err(db_err)?;
+        let rows = st.query_map([], |r| Ok(List { id: r.get(0)?, name: r.get(1)?, note: r.get(2)?, papers: r.get::<_, i64>(3)? as usize })).map_err(db_err)?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn create_list(&self, name: &str) -> Result<i64> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(Error::Other(crate::t!("library.listName")));
+        }
+        let db = self.db();
+        db.execute("INSERT INTO lists (name, created) VALUES (?1, ?2)", params![name, now()]).map_err(db_err)?;
+        Ok(db.last_insert_rowid())
+    }
+
+    pub fn update_list(&self, id: i64, name: &str, note: &str) -> Result<()> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(Error::Other(crate::t!("library.listName")));
+        }
+        let db = self.db();
+        db.execute("UPDATE lists SET name = ?2, note = ?3 WHERE id = ?1", params![id, name, note]).map_err(db_err)?;
+        let mut st = db.prepare("SELECT paper FROM list_items WHERE list = ?1").map_err(db_err)?;
+        let papers: Vec<i64> = st.query_map([id], |r| r.get(0)).map_err(db_err)?.flatten().collect();
+        for p in papers {
+            Self::touch(&db, p)?;
+        }
+        Ok(())
+    }
+
+    /// A list removed; its papers stay in the library.
+    pub fn remove_list(&self, id: i64) -> Result<()> {
+        let db = self.db();
+        let mut st = db.prepare("SELECT paper FROM list_items WHERE list = ?1").map_err(db_err)?;
+        let papers: Vec<i64> = st.query_map([id], |r| r.get(0)).map_err(db_err)?.flatten().collect();
+        drop(st);
+        db.execute("DELETE FROM lists WHERE id = ?1", [id]).map_err(db_err)?;
+        for p in papers {
+            Self::touch(&db, p)?;
+        }
+        Ok(())
+    }
+
+    /// Papers put at the end of a list (those in it already stay where they are).
+    pub fn add_to_list(&self, list: i64, papers: &[i64]) -> Result<()> {
+        let mut db = self.db();
+        let tx = db.transaction().map_err(db_err)?;
+        let mut last: f64 = tx.query_row("SELECT COALESCE(max(position), 0) FROM list_items WHERE list = ?1", [list], |r| r.get(0)).map_err(db_err)?;
+        for p in papers {
+            last += 1000.0;
+            tx.execute("INSERT OR IGNORE INTO list_items (list, paper, position) VALUES (?1, ?2, ?3)", params![list, p, last]).map_err(db_err)?;
+            Self::touch(&tx, *p)?;
+        }
+        tx.commit().map_err(db_err)?;
+        Ok(())
+    }
+
+    pub fn remove_from_list(&self, list: i64, papers: &[i64]) -> Result<()> {
+        let db = self.db();
+        for p in papers {
+            db.execute("DELETE FROM list_items WHERE list = ?1 AND paper = ?2", params![list, p]).map_err(db_err)?;
+            Self::touch(&db, *p)?;
+        }
+        Ok(())
+    }
+
+    /// A list's papers in order, each with its note in the list.
+    pub fn list_items(&self, list: i64) -> Result<Vec<ListItem>> {
+        let db = self.db();
+        let mut st = db.prepare("SELECT paper, note FROM list_items WHERE list = ?1 ORDER BY position").map_err(db_err)?;
+        let rows = st.query_map([list], |r| Ok(ListItem { paper: r.get(0)?, note: r.get(1)? })).map_err(db_err)?;
+        Ok(rows.flatten().collect())
+    }
+
+    /// A list's papers put in this order.
+    pub fn order_list(&self, list: i64, papers: &[i64]) -> Result<()> {
+        let mut db = self.db();
+        let tx = db.transaction().map_err(db_err)?;
+        for (i, p) in papers.iter().enumerate() {
+            tx.execute("UPDATE list_items SET position = ?3 WHERE list = ?1 AND paper = ?2", params![list, p, (i as f64 + 1.0) * 1000.0]).map_err(db_err)?;
+        }
+        tx.commit().map_err(db_err)?;
+        Ok(())
+    }
+
+    pub fn set_item_note(&self, list: i64, paper: i64, note: &str) -> Result<()> {
+        self.db().execute("UPDATE list_items SET note = ?3 WHERE list = ?1 AND paper = ?2", params![list, paper, note]).map_err(db_err)?;
+        Ok(())
+    }
+
+    /// The citation keys of papers, made once and kept, unique in the library.
+    pub fn cite_keys(&self, ids: &[i64]) -> Result<Vec<(String, Ref)>> {
+        let papers = self.papers_by_id(ids)?;
+        let db = self.db();
+        let mut taken: HashSet<String> = {
+            let mut st = db.prepare("SELECT cite_key FROM papers WHERE cite_key IS NOT NULL").map_err(db_err)?;
+            let keys: HashSet<String> = st.query_map([], |r| r.get(0)).map_err(db_err)?.flatten().collect();
+            keys
+        };
+        let mut out = Vec::new();
+        for p in papers {
+            let have: Option<String> = db.query_row("SELECT cite_key FROM papers WHERE id = ?1", [p.id], |r| r.get(0)).map_err(db_err)?;
+            let key = match have {
+                Some(k) => k,
+                None => {
+                    let base = library::cite_key(&p.reference);
+                    let mut k = base.clone();
+                    let mut n = 0u8;
+                    while taken.contains(&k) {
+                        k = format!("{base}{}", (b'a' + n) as char);
+                        n = n.saturating_add(1);
+                    }
+                    taken.insert(k.clone());
+                    db.execute("UPDATE papers SET cite_key = ?2 WHERE id = ?1", params![p.id, k]).map_err(db_err)?;
+                    k
+                }
+            };
+            out.push((key, p.reference));
+        }
+        Ok(out)
+    }
+
+    /// The papers whose search entries are out of date, taken off the list.
+    pub fn take_dirty(&self) -> Result<Vec<i64>> {
+        let db = self.db();
+        let mut st = db.prepare("SELECT paper FROM dirty").map_err(db_err)?;
+        let ids: Vec<i64> = st.query_map([], |r| r.get(0)).map_err(db_err)?.flatten().collect();
+        drop(st);
+        db.execute("DELETE FROM dirty", []).map_err(db_err)?;
+        Ok(ids)
+    }
+
+    /// Every paper's search entry is out of date (the index is new).
+    pub fn all_dirty(&self) -> Result<()> {
+        self.db().execute("INSERT OR IGNORE INTO dirty (paper) SELECT id FROM papers", []).map_err(db_err)?;
+        Ok(())
+    }
+
+    pub fn setting(&self, k: &str) -> Option<String> {
+        self.db().query_row("SELECT v FROM settings WHERE k = ?1", [k], |r| r.get(0)).optional().ok().flatten()
+    }
+
+    pub fn set_setting(&self, k: &str, v: Option<&str>) -> Result<()> {
+        let db = self.db();
+        match v {
+            Some(v) => db.execute("INSERT INTO settings (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2", params![k, v]),
+            None => db.execute("DELETE FROM settings WHERE k = ?1", [k]),
+        }
+        .map_err(db_err)?;
+        Ok(())
+    }
+}
+
+/// The fields of `b` that differ from `a`.
+fn changed_fields(a: &Ref, b: &Ref) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut f = |name: &str, x: bool| {
+        if x {
+            out.push(name.to_string());
+        }
+    };
+    f("title", a.title != b.title);
+    f("authors", a.authors != b.authors);
+    f("year", a.year != b.year);
+    f("venue", a.venue != b.venue);
+    f("doi", a.doi != b.doi);
+    f("abstract", a.abstract_ != b.abstract_);
+    f("kind", a.kind != b.kind);
+    f("volume", a.volume != b.volume);
+    f("issue", a.issue != b.issue);
+    f("pages", a.pages != b.pages);
+    f("url", a.url != b.url);
+    out
+}
+
+/// `found`'s values into `have`: those the user did not type, and with `replace` false only where
+/// `have` has none.
+fn fill_unedited(have: &mut Ref, found: &Ref, edited: &[String], replace: bool) {
+    let keep = |f: &str| edited.iter().any(|e| e == f);
+    macro_rules! opt {
+        ($field:ident, $name:expr) => {
+            if !keep($name) && found.$field.is_some() && (replace || have.$field.as_ref().is_none_or(|v| v.to_string().trim().is_empty())) {
+                have.$field.clone_from(&found.$field);
+            }
+        };
+    }
+    opt!(title, "title");
+    opt!(year, "year");
+    opt!(venue, "venue");
+    opt!(doi, "doi");
+    opt!(abstract_, "abstract");
+    opt!(kind, "kind");
+    opt!(volume, "volume");
+    opt!(issue, "issue");
+    opt!(pages, "pages");
+    opt!(url, "url");
+    if !keep("authors") && !found.authors.is_empty() && (replace || have.authors.is_empty()) {
+        have.authors.clone_from(&found.authors);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pdf(path: &str, title: &str, doi: Option<&str>) -> Pdf {
+        Pdf { path: path.into(), size: 10, mtime: 1, title: Some(title.into()), authors: Some("Ann Smith; Bob Jones".into()), year: Some(2019), doi: doi.map(str::to_string), ..Default::default() }
+    }
+
+    const ROOT: &str = "/made-up/lit";
+
+    #[test]
+    fn a_pdf_is_a_copy_of_its_paper_and_two_copies_are_one_paper() {
+        let r = Records::in_memory();
+        let a = pdf("/made-up/lit/a.pdf", "Stress tests and bank lending decisions", Some("10.1000/made.1"));
+        let b = pdf("/made-up/lit/old/a-wp.pdf", "Stress Tests and Bank Lending Decisions", None);
+        let s = r.sync(&[a.clone(), b.clone()], &[ROOT.into()], |_| None).unwrap();
+        assert_eq!((s.added, s.copies), (1, 2));
+        let papers = r.papers().unwrap();
+        assert_eq!(papers.len(), 1);
+        assert_eq!(papers[0].copies.len(), 2);
+        assert_eq!(papers[0].reference.authors, vec!["Smith, Ann".to_string(), "Jones, Bob".to_string()]);
+        assert_eq!(papers[0].reference.doi.as_deref(), Some("10.1000/made.1"));
+        assert!(!papers[0].doi_checked, "a DOI read from a PDF is not yet known to be the paper's");
+        // Unchanged, nothing happens.
+        let s = r.sync(&[a, b], &[ROOT.into()], |_| None).unwrap();
+        assert_eq!((s.added, s.copies, s.gone), (0, 0, 0));
+    }
+
+    #[test]
+    fn a_moved_pdf_keeps_its_paper_tags_and_note() {
+        let r = Records::in_memory();
+        let hash = |_: &Path| Some("abc".to_string());
+        r.sync(&[pdf("/made-up/lit/a.pdf", "Short", None)], &[ROOT.into()], hash).unwrap();
+        let id = r.papers().unwrap()[0].id;
+        r.set_tags(id, &["liquidity".into()]).unwrap();
+        r.set_note(id, "Read again for the instrument.").unwrap();
+        // The file is moved: its old path no longer exists on disk, the new one has the same hash.
+        let s = r.sync(&[pdf("/made-up/lit/moved/b.pdf", "Short", None)], &[ROOT.into()], hash).unwrap();
+        assert_eq!((s.added, s.gone), (0, 1));
+        let papers = r.papers().unwrap();
+        assert_eq!(papers.len(), 1);
+        assert_eq!(papers[0].id, id);
+        assert_eq!(papers[0].tags, vec!["liquidity".to_string()]);
+        assert_eq!(r.note(id).unwrap(), "Read again for the instrument.");
+        assert_eq!(papers[0].copies[0].path, "/made-up/lit/moved/b.pdf");
+    }
+
+    #[test]
+    fn a_doi_a_pdf_cites_does_not_join_two_papers() {
+        let r = Records::in_memory();
+        r.sync(&[pdf("/made-up/lit/a.pdf", "Stress tests and bank lending decisions", Some("10.1000/made.1"))], &[ROOT.into()], |_| None).unwrap();
+        r.sync(&[pdf("/made-up/lit/b.pdf", "Mutual fund flows and the cross section of returns", Some("10.1000/made.1"))], &[ROOT.into()], |_| None).unwrap();
+        let papers = r.papers().unwrap();
+        assert_eq!(papers.len(), 2);
+        assert_eq!(papers.iter().filter(|p| p.reference.doi.is_some()).count(), 1, "the DOI stays with one paper");
+    }
+
+    #[test]
+    fn a_pdf_gone_leaves_its_paper_without_a_copy() {
+        let r = Records::in_memory();
+        r.sync(&[pdf("/made-up/lit/a.pdf", "Stress tests and bank lending decisions", None)], &[ROOT.into()], |_| None).unwrap();
+        let s = r.sync(&[], &[ROOT.into()], |_| None).unwrap();
+        assert_eq!(s.gone, 1);
+        let p = &r.papers().unwrap()[0];
+        assert!(p.copies.is_empty());
+        r.remove(p.id).unwrap();
+        assert!(r.papers().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_paper_with_a_pdf_cannot_be_removed() {
+        let r = Records::in_memory();
+        r.sync(&[pdf("/made-up/lit/a.pdf", "Stress tests and bank lending decisions", None)], &[ROOT.into()], |_| None).unwrap();
+        assert!(r.remove(r.papers().unwrap()[0].id).is_err());
+    }
+
+    #[test]
+    fn bibtex_entries_join_the_papers_they_are_and_add_the_rest() {
+        let r = Records::in_memory();
+        r.sync(&[pdf("/made-up/lit/a.pdf", "Stress tests and bank lending decisions", None)], &[ROOT.into()], |_| None).unwrap();
+        let (entries, skipped) = library::read_bibtex(
+            "@article{smith2019, title={Stress Tests and Bank Lending Decisions}, author={Smith, Ann}, journal={Journal of Made-up Finance}, year={2019}, doi={10.1000/made.9}}\n@article{lee2020, title={Another made up paper about banks}, author={Lee, C.}, year={2020}}\n",
+        );
+        let out = r.import(&entries, skipped).unwrap();
+        assert_eq!((out.added, out.matched), (1, 1));
+        let papers = r.papers().unwrap();
+        assert_eq!(papers.len(), 2);
+        let a = papers.iter().find(|p| !p.copies.is_empty()).unwrap();
+        assert_eq!(a.reference.venue.as_deref(), Some("Journal of Made-up Finance"), "filled where it had none");
+        assert_eq!(a.reference.doi.as_deref(), Some("10.1000/made.9"));
+        let b = papers.iter().find(|p| p.copies.is_empty()).unwrap();
+        assert_eq!(b.source, "bibtex");
+        // Its key is kept for export.
+        let keys = r.cite_keys(&[b.id, a.id]).unwrap();
+        assert_eq!(keys[0].0, "lee2020");
+        assert_eq!(keys[1].0, "smith2019");
+    }
+
+    #[test]
+    fn what_the_user_typed_is_never_replaced_by_a_lookup() {
+        let r = Records::in_memory();
+        r.sync(&[pdf("/made-up/lit/a.pdf", "stress tests bank lending dec", None)], &[ROOT.into()], |_| None).unwrap();
+        let id = r.papers().unwrap()[0].id;
+        let mut mine = r.paper(id).unwrap().unwrap().reference;
+        mine.venue = Some("My own venue".into());
+        r.edit(id, &mine).unwrap();
+        let found = Ref { title: Some("Stress Tests and Bank Lending Decisions".into()), venue: Some("Journal of Made-up Finance".into()), doi: Some("10.1000/made.2".into()), year: Some(2020), ..Ref::default() };
+        r.take_lookup(id, &found, "crossref").unwrap();
+        let p = r.paper(id).unwrap().unwrap();
+        assert_eq!(p.reference.title.as_deref(), Some("Stress Tests and Bank Lending Decisions"), "a PDF's title is replaced");
+        assert_eq!(p.reference.venue.as_deref(), Some("My own venue"), "the user's is kept");
+        assert_eq!(p.reference.year, Some(2020));
+        assert!(p.doi_checked);
+        assert_eq!(p.lookup.unwrap().outcome, "found");
+    }
+
+    #[test]
+    fn lists_keep_their_order_and_merging_keeps_everything() {
+        let r = Records::in_memory();
+        let a = r.add(&Ref { title: Some("Paper one about made up banks".into()), ..Ref::default() }, "manual").unwrap();
+        let b = r.add(&Ref { title: Some("Paper two about made up funds".into()), ..Ref::default() }, "manual").unwrap();
+        let c = r.add(&Ref { title: Some("Paper two about made up funds again".into()), doi: Some("10.1000/made.3".into()), ..Ref::default() }, "manual").unwrap();
+        let l = r.create_list("Reading for the seminar").unwrap();
+        r.add_to_list(l, &[a, b]).unwrap();
+        r.order_list(l, &[b, a]).unwrap();
+        assert_eq!(r.list_items(l).unwrap().iter().map(|i| i.paper).collect::<Vec<_>>(), vec![b, a]);
+        r.set_item_note(l, a, "start here").unwrap();
+        r.set_tags(c, &["funds".into()]).unwrap();
+        r.set_note(b, "mine").unwrap();
+        r.set_note(c, "theirs").unwrap();
+        r.merge(b, c).unwrap();
+        let p = r.paper(b).unwrap().unwrap();
+        assert_eq!(p.tags, vec!["funds".to_string()]);
+        assert_eq!(p.reference.doi.as_deref(), Some("10.1000/made.3"));
+        assert_eq!(r.note(b).unwrap(), "mine\n\ntheirs");
+        assert!(r.paper(c).unwrap().is_none());
+        assert_eq!(r.lists().unwrap()[0].papers, 2);
+        r.remove_list(l).unwrap();
+        assert_eq!(r.papers().unwrap().len(), 2, "a list's papers stay");
+    }
+
+    #[test]
+    fn changes_mark_papers_for_the_index() {
+        let r = Records::in_memory();
+        let a = r.add(&Ref { title: Some("Paper one about made up banks".into()), ..Ref::default() }, "manual").unwrap();
+        assert_eq!(r.take_dirty().unwrap(), vec![a]);
+        assert!(r.take_dirty().unwrap().is_empty());
+        r.set_tags(a, &["x".into()]).unwrap();
+        assert_eq!(r.take_dirty().unwrap(), vec![a]);
+    }
+}

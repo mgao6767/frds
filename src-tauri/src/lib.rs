@@ -21,6 +21,10 @@ mod compare_audit;
 mod indexer;
 mod jobs;
 mod library;
+mod records;
+mod lit_index;
+mod lookup;
+mod shelf;
 mod licence;
 mod links;
 mod literature;
@@ -186,6 +190,7 @@ impl indexer::Report for WindowReport {
         let _ = self.0.emit("index-done", d);
         // New or changed papers in literature folders are read next (frds Pro).
         commands::literature::kick(&self.0);
+        commands::library::refresh(&self.0);
     }
 }
 
@@ -263,8 +268,15 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     let told = app.handle().clone();
     let _ = reader.on_change.set(Box::new(move || {
         let _ = told.emit("literature-changed", ());
+        // Papers read: their text goes to the library's search.
+        commands::library::refresh(&told);
     }));
     let _ = reader.kept.set(literature::Kept::open(&local.join("literature.sqlite"))?);
+    // The literature library: the user's papers (theirs, in the data folder) and its search (made from them).
+    let shelf = Arc::new(shelf::Shelf::new(records::Records::open(&data.join("papers.sqlite"))?, lit_index::LitIndex::new(local.join("literature-index"))));
+    let heard = shelf.clone();
+    let _ = reader.on_read.set(Box::new(move |pdf, read, text| heard.read(pdf, read, text)));
+    app.manage(shelf);
     let _ = reader.local.set(local.clone());
     // A model chosen before (stage 2) is used again; a local one starts only when asked.
     commands::literature::use_choice(&reader);
@@ -444,6 +456,32 @@ pub fn run() {
             commands::matching::match_packs,
             commands::matching::match_pack_add,
             commands::matching::match_pack_remove,
+            commands::library::pro_library,
+            commands::library::pro_library_search,
+            commands::library::pro_library_paper,
+            commands::library::pro_library_edit,
+            commands::library::pro_library_add,
+            commands::library::pro_library_remove,
+            commands::library::pro_library_merge,
+            commands::library::pro_library_split,
+            commands::library::pro_library_tags,
+            commands::library::pro_library_note,
+            commands::library::pro_library_list_create,
+            commands::library::pro_library_list_update,
+            commands::library::pro_library_list_remove,
+            commands::library::pro_library_list_add,
+            commands::library::pro_library_list_drop,
+            commands::library::pro_library_list_order,
+            commands::library::pro_library_list_items,
+            commands::library::pro_library_item_note,
+            commands::library::pro_library_import,
+            commands::library::pro_library_export,
+            commands::library::pro_library_export_notes,
+            commands::library::pro_library_lookup,
+            commands::library::pro_library_lookup_stop,
+            commands::library::pro_library_lookup_settings,
+            commands::library::pro_library_lookup_settings_set,
+            commands::library::pro_library_candidate,
             commands::literature::pro_literature_papers,
             commands::literature::pro_literature_paper,
             commands::literature::pro_literature_read_cloud,

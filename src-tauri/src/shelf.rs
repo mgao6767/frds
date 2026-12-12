@@ -1,0 +1,202 @@
+//! frds Pro's literature library at work: the records (`records`) kept in
+//! step with the PDFs in every project's literature folders, and the search
+//! (`lit_index`) with the records, each paper's card and data, and its PDF's
+//! text as Literature reads it. Done in the background, one pass at a time;
+//! asked again while passing, it passes once more.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use frds_pro_literature::card::Card;
+use frds_pro_literature::Use;
+use serde::Serialize;
+
+use crate::error::Result;
+use crate::lit_index::{Extra, LitIndex};
+use crate::literature::{Kept, Read};
+use crate::records::{Paper, Records};
+use crate::store::Pdf;
+
+pub struct Shelf {
+    pub records: Records,
+    pub index: LitIndex,
+    running: AtomicBool,
+    again: AtomicBool,
+    /// PDFs read since the last pass, with their text, by path.
+    texts: Mutex<HashMap<String, String>>,
+    /// What the last pass did, and whether one is running, for the page.
+    pub status: Mutex<Status>,
+    /// Lookups at work (`lookup`).
+    pub lookups: crate::lookup::Lookups,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub syncing: bool,
+    pub error: Option<String>,
+}
+
+/// What a paper's PDF gave, as the library shows and searches it.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct FromPdf {
+    pub card: Option<Card>,
+    /// Databases the paper uses (ids and names).
+    pub databases: Vec<(String, String)>,
+    pub path: Option<String>,
+}
+
+/// The card's sentences as one text, for searching.
+pub fn card_text(c: &Card) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for e in c.summary.iter().chain(&c.question).chain(&c.instrument).chain(&c.findings).chain(&c.conclusion) {
+        out.push(&e.sentence);
+    }
+    for d in &c.designs {
+        out.push(&d.name);
+        out.extend(d.evidence.iter().map(|e| e.sentence.as_str()));
+    }
+    out.join("\n")
+}
+
+/// What a paper's PDFs gave: the first copy that was read.
+pub fn from_pdf(p: &Paper, kept: Option<&Kept>) -> FromPdf {
+    let Some(kept) = kept else { return FromPdf::default() };
+    for c in &p.copies {
+        let Some(read) = kept.get(&c.path) else { continue };
+        let Some(a) = read.analysis else { continue };
+        let databases = a.findings.map(|f| f.databases.into_iter().filter(|d| d.use_ == Use::Used).map(|d| (d.id, d.name)).collect()).unwrap_or_default();
+        return FromPdf { card: a.card, databases, path: Some(c.path.clone()) };
+    }
+    FromPdf::default()
+}
+
+impl Shelf {
+    pub fn new(records: Records, index: LitIndex) -> Shelf {
+        Shelf { records, index, running: AtomicBool::new(false), again: AtomicBool::new(false), texts: Mutex::default(), status: Mutex::default(), lookups: crate::lookup::Lookups::default() }
+    }
+
+    /// A PDF was read: its text goes to the search at the next pass.
+    pub fn read(&self, pdf: &Pdf, _read: &Read, text: String) {
+        self.texts.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(pdf.path.clone(), text);
+    }
+
+    /// Start a pass unless one is running; if one is, it passes once more when through.
+    /// `pdfs` gives the PDFs of every literature folder and those folders; `done` hears each pass end.
+    pub fn refresh(
+        self: &Arc<Self>,
+        pdfs: impl Fn() -> (Vec<Pdf>, Vec<String>) + Send + 'static,
+        reader: Option<Arc<crate::literature::Reader>>,
+        done: impl Fn(bool) + Send + 'static,
+    ) {
+        if self.running.swap(true, Ordering::SeqCst) {
+            self.again.store(true, Ordering::SeqCst);
+            return;
+        }
+        let me = self.clone();
+        std::thread::spawn(move || {
+            me.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).syncing = true;
+            let mut fresh = false;
+            loop {
+                me.again.store(false, Ordering::SeqCst);
+                let (list, roots) = pdfs();
+                let r = me.pass(&list, &roots, reader.as_ref().and_then(|r| r.kept().ok()));
+                let mut st = me.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                match r {
+                    Ok(f) => {
+                        fresh |= f;
+                        st.error = None;
+                    }
+                    Err(e) => st.error = Some(e.to_string()),
+                }
+                drop(st);
+                if !me.again.load(Ordering::SeqCst) {
+                    break;
+                }
+            }
+            me.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).syncing = false;
+            me.running.store(false, Ordering::SeqCst);
+            done(fresh);
+        });
+    }
+
+    /// One pass: copies brought up to date, then the search. True when the search was made anew,
+    /// so the PDFs are to be read again for their text.
+    pub fn pass(&self, pdfs: &[Pdf], roots: &[String], kept: Option<&Kept>) -> Result<bool> {
+        self.records.sync(pdfs, roots, |p| crate::commands::literature::file_sha256(p).ok())?;
+        self.index.ready()?;
+        let fresh = self.index.take_fresh();
+        if fresh {
+            self.records.all_dirty()?;
+            if let Some(k) = kept {
+                k.forget_reads();
+            }
+        }
+        let texts: HashMap<String, String> = std::mem::take(&mut *self.texts.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        let mut ids = self.records.take_dirty()?;
+        let mut text_of: HashMap<i64, String> = HashMap::new();
+        for (path, text) in texts {
+            if let Some(id) = self.records.paper_of(&path)? {
+                text_of.insert(id, text);
+                ids.push(id);
+            }
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        let lists: HashMap<i64, String> = self.records.lists()?.into_iter().map(|l| (l.id, l.name)).collect();
+        let mut docs = Vec::new();
+        let mut gone = Vec::new();
+        for chunk in ids.chunks(500) {
+            for p in self.records.papers_by_id(chunk)? {
+                let got = from_pdf(&p, kept);
+                let extra = Extra {
+                    card: got.card.as_ref().map(card_text),
+                    designs: got.card.as_ref().map(|c| c.designs.iter().map(|d| d.id.clone()).collect()),
+                    databases: Some(got.databases.iter().map(|d| d.0.clone()).collect()),
+                    text: text_of.remove(&p.id),
+                    lists: p.lists.iter().filter_map(|l| lists.get(l).cloned()).collect(),
+                    note: self.records.note(p.id)?,
+                };
+                docs.push((p, extra));
+            }
+            let found: std::collections::HashSet<i64> = docs.iter().map(|(p, _)| p.id).collect();
+            gone.extend(chunk.iter().filter(|id| !found.contains(id)));
+            self.index.update(&docs, &gone)?;
+            docs.clear();
+            gone.clear();
+        }
+        Ok(fresh)
+    }
+
+    /// The paper's PDF a page shows: the first copy on this computer.
+    pub fn viewable(p: &Paper) -> Option<String> {
+        p.copies.iter().find(|c| !c.cloud && Path::new(&c.path).exists()).or(p.copies.first()).map(|c| c.path.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pass_brings_records_and_search_up_to_date_and_takes_pdf_text() {
+        let dir = std::env::temp_dir().join(format!("frds-shelf-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        crate::own::claim(&dir);
+        let shelf = Shelf::new(Records::in_memory(), LitIndex::new(dir.join("index")));
+        let pdf = Pdf { path: "/made-up/lit/a.pdf".into(), size: 1, mtime: 1, cloud: true, title: Some("Branch closures and small business credit".into()), ..Default::default() };
+        assert!(shelf.pass(std::slice::from_ref(&pdf), &["/made-up/lit".into()], None).unwrap(), "the search is new");
+        assert_eq!(shelf.index.search("closures", 5).unwrap().len(), 1);
+        shelf.read(&pdf, &Read { analysis: None, error: None }, "Rural counties lose lenders.".into());
+        assert!(!shelf.pass(std::slice::from_ref(&pdf), &["/made-up/lit".into()], None).unwrap());
+        assert_eq!(shelf.index.search("rural", 5).unwrap().len(), 1);
+        // A tag: found by it, the text kept.
+        let id = shelf.records.papers().unwrap()[0].id;
+        shelf.records.set_tags(id, &["banks".into()]).unwrap();
+        shelf.pass(std::slice::from_ref(&pdf), &["/made-up/lit".into()], None).unwrap();
+        assert_eq!(shelf.index.search("tag:banks rural", 5).unwrap().len(), 1);
+        drop(shelf);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

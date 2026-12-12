@@ -119,6 +119,14 @@ impl Kept {
     }
 
     /// Let go of the rows kept (a project closed).
+    /// Every paper is to be read again (the library's search was made anew and needs their text).
+    pub fn forget_reads(&self) {
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _ = db.execute("DELETE FROM read", []);
+        drop(db);
+        self.forget_rows();
+    }
+
     pub fn forget_rows(&self) {
         *self.rows.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Default::default();
     }
@@ -221,6 +229,11 @@ fn key(p: &str) -> String {
     p.replace('\\', "/").trim_end_matches('/').to_lowercase()
 }
 
+/// A path is in a folder (or a folder inside it).
+pub fn under(path: &str, folder: &str) -> bool {
+    key(path).starts_with(&format!("{}/", key(folder)))
+}
+
 /// The PDFs in the literature folders (and the folders inside them).
 pub fn in_folders(pdfs: Vec<Pdf>, folders: &[String]) -> Vec<Pdf> {
     let roots: Vec<String> = folders.iter().map(|f| format!("{}/", key(f))).collect();
@@ -236,14 +249,22 @@ pub fn to_read(pdfs: &[Pdf], kept: &Kept) -> Vec<Pdf> {
 
 /// Read one PDF; a failure is kept as the paper's error, not lost.
 pub fn read_one(path: &Path) -> Read {
+    read_with_text(path).0
+}
+
+/// Read one PDF, and its text (for the library's search).
+pub fn read_with_text(path: &Path) -> (Read, String) {
     match std::fs::read(path) {
-        Err(e) => Read { analysis: None, error: Some(e.to_string()) },
-        Ok(bytes) => match frds_pro_literature::analyse(&bytes) {
-            Ok(a) => Read { analysis: Some(a), error: None },
-            Err(e) => Read { analysis: None, error: Some(e) },
+        Err(e) => (Read { analysis: None, error: Some(e.to_string()) }, String::new()),
+        Ok(bytes) => match frds_pro_literature::text::read_pdf(&bytes, frds_pro_literature::MOST_PAGES).and_then(frds_pro_literature::analyse_with_text) {
+            Ok((a, text)) => (Read { analysis: Some(a), error: None }, text),
+            Err(e) => (Read { analysis: None, error: Some(e) }, String::new()),
         },
     }
 }
+
+/// Told of a PDF read, with its text.
+pub type OnRead = Box<dyn Fn(&Pdf, &Read, String) + Send + Sync>;
 
 /// Reading in the background, one pass at a time; asked again while reading, it passes again.
 #[derive(Default)]
@@ -266,6 +287,8 @@ pub struct Reader {
     /// Told whenever what the page shows changes (a paper read or checked, a pass begun or ended, the model
     /// set or failing), so the window asks again then and only then.
     pub on_change: OnceLock<Box<dyn Fn() + Send + Sync>>,
+    /// Told of each PDF read, with its text: the library's search takes it.
+    pub on_read: OnceLock<OnRead>,
 }
 
 /// Papers a model fails on in a row before its pass stops (a server that died, a key that ran out).
@@ -325,8 +348,11 @@ impl Reader {
                 if self.again.load(Ordering::SeqCst) {
                     return Ok(());
                 }
-                let read = read_one(Path::new(&pdf.path));
+                let (read, text) = read_with_text(Path::new(&pdf.path));
                 kept.put(pdf, &read)?;
+                if let Some(f) = self.on_read.get() {
+                    f(pdf, &read, text);
+                }
                 tell(i + 1, total, &pdf.path);
                 self.changed();
             }
@@ -619,7 +645,7 @@ mod tests {
             "variables": [{ "mnemonic": "RET", "database": "crsp", "evidence": ev() }],
             "confidence": "section", "dataTitle": "Data"
         }));
-        let r = row(&pdf("a.pdf", 1, 1), Some(&Read { analysis: Some(Analysis { scanned: false, pages: 30, findings: Some(f.clone()) }), error: None }), false);
+        let r = row(&pdf("a.pdf", 1, 1), Some(&Read { analysis: Some(Analysis { scanned: false, pages: 30, findings: Some(f.clone()), card: None }), error: None }), false);
         assert_eq!(r.databases.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["crsp"]);
 
         let papers = vec![(pdf("a.pdf", 1, 1), Some(f)), (pdf("b.pdf", 1, 1), None)];
@@ -756,7 +782,7 @@ mod tests {
         // Papers read by the rules (files that are not there: the model's pass fails on each).
         let papers: Vec<Pdf> = (0..5).map(|i| pdf(&format!("C:/no-such-folder/{i}.pdf"), 1, 1)).collect();
         for p in &papers {
-            kept.put(p, &Read { analysis: Some(Analysis { scanned: false, pages: 1, findings: Some(some_findings()) }), error: None }).unwrap();
+            kept.put(p, &Read { analysis: Some(Analysis { scanned: false, pages: 1, findings: Some(some_findings()), card: None }), error: None }).unwrap();
         }
         r.set_model(Some(std::sync::Arc::new(Fake("m", false))));
         r.again.store(false, Ordering::SeqCst);

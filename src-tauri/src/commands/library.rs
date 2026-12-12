@@ -1,0 +1,567 @@
+//! frds Pro's literature library: every project's literature as one library
+//! of papers, searched on this computer, with lists, tags, notes and cards
+//! (`crate::shelf`, `crate::records`, `crate::lit_index`, `crate::lookup`).
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use frds_pro_literature::card::Card;
+use frds_pro_literature::library::{self, Ref};
+use serde::Serialize;
+use tauri::{Emitter, Manager};
+
+use crate::commands::data::licensed;
+use crate::commands::plugins::PluginState;
+use crate::error::{Error, Result};
+use crate::lit_index::Hit;
+use crate::literature::{self, Reader};
+use crate::lookup::Settings;
+use crate::records::{Imported, List, ListItem, Paper};
+use crate::shelf::{self, Shelf};
+use crate::store::Pdf;
+use crate::{blocking, App, AppState};
+
+type ShelfState<'a> = tauri::State<'a, Arc<Shelf>>;
+
+/// Every project's literature folders.
+fn roots(s: &App) -> Vec<String> {
+    s.library.folders_with_role(literature::ROLE).unwrap_or_default()
+}
+
+/// The PDFs in every project's literature folders, as indexed, and those folders.
+pub(crate) fn all_pdfs(s: &App) -> (Vec<Pdf>, Vec<String>) {
+    let roots = roots(s);
+    if roots.is_empty() {
+        return (Vec::new(), roots);
+    }
+    let Ok(scope) = s.index.scope(&s.library.all_folders().unwrap_or_default()) else { return (Vec::new(), roots) };
+    (literature::in_folders(s.index.pdfs(&scope).unwrap_or_default(), &roots), roots)
+}
+
+fn changed(app: &tauri::AppHandle) {
+    let _ = app.emit("literature-changed", ());
+}
+
+/// Bring the library up to date with the literature folders, in the background, when frds Pro is in place.
+pub(crate) fn refresh(app: &tauri::AppHandle) {
+    let (Some(state), Some(plugins), Some(shelf)) = (app.try_state::<Arc<App>>(), app.try_state::<PluginState>(), app.try_state::<Arc<Shelf>>()) else { return };
+    if licensed(&plugins).is_err() {
+        return;
+    }
+    let s = state.inner().clone();
+    let reader = app.try_state::<Arc<Reader>>().map(|r| r.inner().clone());
+    let told = app.clone();
+    shelf.refresh(
+        move || all_pdfs(&s),
+        reader,
+        move |fresh| {
+            changed(&told);
+            // The search is new: the PDFs are read again for their text.
+            if fresh {
+                crate::commands::literature::kick(&told);
+            }
+        },
+    );
+}
+
+/// A paper as the library's list shows it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Row {
+    id: i64,
+    title: Option<String>,
+    authors: Vec<String>,
+    year: Option<i64>,
+    venue: Option<String>,
+    doi: Option<String>,
+    doi_checked: bool,
+    kind: Option<String>,
+    /// The PDF to show, if it has one.
+    path: Option<String>,
+    copies: usize,
+    /// Has a PDF in the open project's literature folders.
+    in_project: bool,
+    tags: Vec<String>,
+    lists: Vec<i64>,
+    designs: Vec<String>,
+    databases: Vec<(String, String)>,
+    has_note: bool,
+    has_abstract: bool,
+    lookup: Option<String>,
+    source: String,
+    added: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LibraryView {
+    papers: Vec<Row>,
+    lists: Vec<List>,
+    tags: Vec<(String, usize)>,
+    /// Literature folders in all projects, and in the open one.
+    folders: usize,
+    project_folders: usize,
+    syncing: bool,
+    error: Option<String>,
+    lookup: LookupStatus,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LookupStatus {
+    running: bool,
+    /// (done, of) in this run.
+    progress: Option<(usize, usize)>,
+    error: Option<String>,
+    /// Where a lookup asks, by name.
+    services: Vec<&'static str>,
+}
+
+fn lookup_status(shelf: &Shelf) -> LookupStatus {
+    let l = &shelf.lookups;
+    LookupStatus {
+        running: l.running(),
+        progress: *l.progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+        error: l.error.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone(),
+        services: Settings::load(&shelf.records).services(),
+    }
+}
+
+fn project_roots(s: &App) -> Vec<String> {
+    let Ok(project) = s.current() else { return Vec::new() };
+    s.library.folder_roles(project).unwrap_or_default().into_iter().filter(|(_, r)| r == literature::ROLE).map(|(p, _)| p).collect()
+}
+
+/// The library: every paper, with lists, tags and how syncing and lookups are going.
+#[tauri::command]
+pub(crate) async fn pro_library(app: tauri::AppHandle, state: AppState<'_>, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, reader: tauri::State<'_, Arc<Reader>>) -> Result<LibraryView> {
+    licensed(&plugins)?;
+    let (s, sh, r) = (state.inner().clone(), shelf.inner().clone(), reader.inner().clone());
+    let view = blocking(move || {
+        let kept = r.kept().ok();
+        let here = project_roots(&s);
+        let papers = sh
+            .records
+            .papers()?
+            .into_iter()
+            .map(|p| {
+                let got = shelf::from_pdf(&p, kept);
+                Row {
+                    id: p.id,
+                    path: Shelf::viewable(&p),
+                    copies: p.copies.len(),
+                    in_project: p.copies.iter().any(|c| here.iter().any(|h| literature::under(&c.path, h))),
+                    designs: got.card.map(|c| c.designs.into_iter().map(|d| d.id).collect()).unwrap_or_default(),
+                    databases: got.databases,
+                    has_abstract: p.reference.abstract_.as_deref().is_some_and(|a| !a.trim().is_empty()),
+                    title: p.reference.title,
+                    authors: p.reference.authors,
+                    year: p.reference.year,
+                    venue: p.reference.venue,
+                    doi: p.reference.doi,
+                    doi_checked: p.doi_checked,
+                    kind: p.reference.kind,
+                    tags: p.tags,
+                    lists: p.lists,
+                    has_note: p.has_note,
+                    lookup: p.lookup.map(|l| l.outcome),
+                    source: p.source,
+                    added: p.added,
+                }
+            })
+            .collect();
+        let status = sh.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        Ok(LibraryView {
+            papers,
+            lists: sh.records.lists()?,
+            tags: sh.records.all_tags()?,
+            folders: roots(&s).len(),
+            project_folders: here.len(),
+            syncing: status.syncing,
+            error: status.error,
+            lookup: lookup_status(&sh),
+        })
+    })
+    .await?;
+    // The first look, or one after a pass: the library is brought up to date in the background.
+    if !view.syncing && shelf.records.papers().map(|p| p.is_empty()).unwrap_or(true) && view.folders > 0 {
+        refresh(&app);
+    }
+    Ok(view)
+}
+
+/// Search the library: the papers matching, best first, each with a passage that matched.
+#[tauri::command]
+pub(crate) async fn pro_library_search(plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, query: String) -> Result<Vec<Hit>> {
+    licensed(&plugins)?;
+    let sh = shelf.inner().clone();
+    blocking(move || sh.index.search(&query, 2000)).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Detail {
+    paper: Paper,
+    note: String,
+    card: Option<Card>,
+    databases: Vec<(String, String)>,
+    /// The PDF to show.
+    path: Option<String>,
+}
+
+#[tauri::command]
+pub(crate) async fn pro_library_paper(plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, reader: tauri::State<'_, Arc<Reader>>, id: i64) -> Result<Detail> {
+    licensed(&plugins)?;
+    let (sh, r) = (shelf.inner().clone(), reader.inner().clone());
+    blocking(move || {
+        let paper = sh.records.paper(id)?.ok_or_else(|| Error::Other(crate::t!("library.noPaper")))?;
+        let got = shelf::from_pdf(&paper, r.kept().ok());
+        Ok(Detail { note: sh.records.note(id)?, card: got.card, databases: got.databases, path: Shelf::viewable(&paper), paper })
+    })
+    .await
+}
+
+/// After a change: the library's search brought up to date, and the page told.
+fn after(app: &tauri::AppHandle) {
+    refresh(app);
+}
+
+macro_rules! change {
+    ($app:expr, $plugins:expr, $shelf:expr, |$sh:ident| $body:expr) => {{
+        licensed(&$plugins)?;
+        let $sh = $shelf.inner().clone();
+        let out = blocking(move || $body).await?;
+        after(&$app);
+        Ok(out)
+    }};
+}
+
+#[tauri::command]
+pub(crate) async fn pro_library_edit(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, id: i64, reference: Ref) -> Result<()> {
+    change!(app, plugins, shelf, |sh| sh.records.edit(id, &reference))
+}
+
+#[tauri::command]
+pub(crate) async fn pro_library_add(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, reference: Ref) -> Result<i64> {
+    change!(app, plugins, shelf, |sh| sh.records.add(&reference, "manual"))
+}
+
+#[tauri::command]
+pub(crate) async fn pro_library_remove(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, id: i64) -> Result<()> {
+    change!(app, plugins, shelf, |sh| sh.records.remove(id))
+}
+
+#[tauri::command]
+pub(crate) async fn pro_library_merge(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, keep: i64, gone: i64) -> Result<()> {
+    change!(app, plugins, shelf, |sh| sh.records.merge(keep, gone))
+}
+
+#[tauri::command]
+pub(crate) async fn pro_library_split(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, path: String) -> Result<i64> {
+    change!(app, plugins, shelf, |sh| sh.records.split(&path))
+}
+
+#[tauri::command]
+pub(crate) async fn pro_library_tags(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, id: i64, tags: Vec<String>) -> Result<()> {
+    change!(app, plugins, shelf, |sh| sh.records.set_tags(id, &tags))
+}
+
+#[tauri::command]
+pub(crate) async fn pro_library_note(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, id: i64, body: String) -> Result<()> {
+    change!(app, plugins, shelf, |sh| sh.records.set_note(id, &body))
+}
+
+#[tauri::command]
+pub(crate) async fn pro_library_list_create(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, name: String, papers: Vec<i64>) -> Result<i64> {
+    change!(app, plugins, shelf, |sh| {
+        let id = sh.records.create_list(&name)?;
+        sh.records.add_to_list(id, &papers)?;
+        Ok(id)
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn pro_library_list_update(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, id: i64, name: String, note: String) -> Result<()> {
+    change!(app, plugins, shelf, |sh| sh.records.update_list(id, &name, &note))
+}
+
+#[tauri::command]
+pub(crate) async fn pro_library_list_remove(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, id: i64) -> Result<()> {
+    change!(app, plugins, shelf, |sh| sh.records.remove_list(id))
+}
+
+#[tauri::command]
+pub(crate) async fn pro_library_list_add(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, list: i64, papers: Vec<i64>) -> Result<()> {
+    change!(app, plugins, shelf, |sh| sh.records.add_to_list(list, &papers))
+}
+
+#[tauri::command]
+pub(crate) async fn pro_library_list_drop(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, list: i64, papers: Vec<i64>) -> Result<()> {
+    change!(app, plugins, shelf, |sh| sh.records.remove_from_list(list, &papers))
+}
+
+#[tauri::command]
+pub(crate) async fn pro_library_list_order(plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, list: i64, papers: Vec<i64>) -> Result<()> {
+    licensed(&plugins)?;
+    let sh = shelf.inner().clone();
+    blocking(move || sh.records.order_list(list, &papers)).await
+}
+
+#[tauri::command]
+pub(crate) async fn pro_library_list_items(plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, list: i64) -> Result<Vec<ListItem>> {
+    licensed(&plugins)?;
+    let sh = shelf.inner().clone();
+    blocking(move || sh.records.list_items(list)).await
+}
+
+#[tauri::command]
+pub(crate) async fn pro_library_item_note(plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, list: i64, paper: i64, note: String) -> Result<()> {
+    licensed(&plugins)?;
+    let sh = shelf.inner().clone();
+    blocking(move || sh.records.set_item_note(list, paper, &note)).await
+}
+
+/// A BibTeX or BibLaTeX file the person picks, read into the library; nothing if they cancel.
+#[tauri::command]
+pub(crate) async fn pro_library_import(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>) -> Result<Option<Imported>> {
+    licensed(&plugins)?;
+    let sh = shelf.inner().clone();
+    let a = app.clone();
+    let out = blocking(move || {
+        let Some(path) = pick_file(&a) else { return Ok(None) };
+        let text = std::fs::read_to_string(&path).map_err(|e| Error::Other(e.to_string()))?;
+        let (entries, skipped) = library::read_bibtex(&text);
+        sh.records.import(&entries, skipped).map(Some)
+    })
+    .await?;
+    after(&app);
+    Ok(out)
+}
+
+/// Asks for a BibTeX file to read; None if the person cancels.
+fn pick_file(app: &tauri::AppHandle) -> Option<PathBuf> {
+    use tauri_plugin_dialog::DialogExt;
+    // End-to-end tests cannot click a dialog; a debug build takes the file from them.
+    #[cfg(debug_assertions)]
+    if let Ok(f) = std::env::var("FRDS_E2E_PICK_FILE") {
+        return Some(PathBuf::from(f));
+    }
+    app.dialog().file().set_title(crate::t!("library.importWhat")).add_filter("BibTeX", &["bib", "bibtex"]).blocking_pick_file()?.into_path().ok()
+}
+
+/// Papers saved as BibTeX in a new file, in a folder the person picks; nothing if they cancel.
+#[tauri::command]
+pub(crate) async fn pro_library_export(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, papers: Vec<i64>, name: String) -> Result<Option<PathBuf>> {
+    licensed(&plugins)?;
+    let sh = shelf.inner().clone();
+    blocking(move || {
+        let text = library::write_bibtex(&sh.records.cite_keys(&papers)?);
+        let Some(folder) = crate::own::pick_folder(&app, &crate::t!("library.exportWhere")) else { return Ok(None) };
+        let file = format!("{}.bib", file_name(&name, "library"));
+        crate::own::write_new(&folder, &file, text).map(Some).map_err(|e| Error::Other(e.to_string()))
+    })
+    .await
+}
+
+/// A name made safe for a file: no characters a file name cannot have.
+fn file_name(name: &str, or: &str) -> String {
+    let n: String = name.chars().map(|c| if "\\/:*?\"<>|".contains(c) || c.is_control() { ' ' } else { c }).collect();
+    let n = n.split_whitespace().collect::<Vec<_>>().join(" ");
+    let n: String = n.chars().take(80).collect();
+    if n.trim_matches('.').is_empty() { or.to_string() } else { n }
+}
+
+/// The library as Markdown notes, as new files in a folder the person picks: one per paper (its
+/// details, card with pages, tags and note), one per list, and one each by design and database,
+/// linked to each other as `[[name]]`, as Obsidian and other note apps read them.
+#[tauri::command]
+pub(crate) async fn pro_library_export_notes(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, reader: tauri::State<'_, Arc<Reader>>) -> Result<Option<usize>> {
+    licensed(&plugins)?;
+    let (sh, r) = (shelf.inner().clone(), reader.inner().clone());
+    blocking(move || {
+        let notes = notes_of(&sh, r.kept().ok())?;
+        let Some(folder) = crate::own::pick_folder(&app, &crate::t!("library.exportWhere")) else { return Ok(None) };
+        for (name, body) in &notes {
+            crate::own::write_new(&folder, &format!("{name}.md"), body).map_err(|e| Error::Other(e.to_string()))?;
+        }
+        Ok(Some(notes.len()))
+    })
+    .await
+}
+
+/// The Markdown notes of the library, by file name (without `.md`).
+pub(crate) fn notes_of(sh: &Shelf, kept: Option<&literature::Kept>) -> Result<Vec<(String, String)>> {
+    let papers = sh.records.papers()?;
+    let keys: HashMap<i64, String> = sh.records.cite_keys(&papers.iter().map(|p| p.id).collect::<Vec<_>>())?.into_iter().zip(&papers).map(|((k, _), p)| (p.id, file_name(&k, "paper"))).collect();
+    let lists = sh.records.lists()?;
+    let list_names: HashMap<i64, String> = lists.iter().map(|l| (l.id, file_name(&format!("List - {}", l.name), "List"))).collect();
+    let mut by_design: BTreeMap<String, Vec<i64>> = BTreeMap::new();
+    let mut by_db: BTreeMap<String, Vec<i64>> = BTreeMap::new();
+    let mut out = Vec::new();
+    for p in &papers {
+        let got = shelf::from_pdf(p, kept);
+        let r = &p.reference;
+        let mut md = format!("# {}\n\n", r.title.as_deref().unwrap_or("Untitled"));
+        let mut line = |k: &str, v: Option<String>| {
+            if let Some(v) = v.filter(|v| !v.is_empty()) {
+                md.push_str(&format!("- **{k}:** {v}\n"));
+            }
+        };
+        line("Authors", Some(r.authors.join("; ")));
+        line("Year", r.year.map(|y| y.to_string()));
+        line("Venue", r.venue.clone());
+        line("DOI", r.doi.as_ref().map(|d| format!("[{d}](https://doi.org/{d})")));
+        line("Tags", Some(p.tags.iter().map(|t| format!("#{}", t.replace(' ', "-"))).collect::<Vec<_>>().join(" ")));
+        line("Lists", Some(p.lists.iter().filter_map(|l| list_names.get(l)).map(|n| format!("[[{n}]]")).collect::<Vec<_>>().join(", ")));
+        line("PDF", Shelf::viewable(p));
+        if let Some(a) = r.abstract_.as_deref().filter(|a| !a.trim().is_empty()) {
+            md.push_str(&format!("\n## Abstract\n\n{a}\n"));
+        }
+        if let Some(c) = &got.card {
+            let part = |md: &mut String, title: &str, ev: &[frds_pro_literature::Evidence]| {
+                if !ev.is_empty() {
+                    md.push_str(&format!("\n## {title}\n\n"));
+                    for e in ev {
+                        md.push_str(&format!("> {} (p. {})\n\n", e.sentence, e.page));
+                    }
+                }
+            };
+            if r.abstract_.is_none() {
+                part(&mut md, "Summary (from the PDF)", &c.summary);
+            }
+            part(&mut md, "Question", &c.question);
+            if !c.designs.is_empty() {
+                md.push_str("\n## Design\n\n");
+                for d in &c.designs {
+                    let n = file_name(&format!("Design - {}", d.name), "Design");
+                    by_design.entry(n.clone()).or_default().push(p.id);
+                    md.push_str(&format!("- [[{n}]]{}\n", d.evidence.first().map(|e| format!(": \"{}\" (p. {})", e.sentence, e.page)).unwrap_or_default()));
+                }
+            }
+            part(&mut md, "Instrument", &c.instrument);
+            part(&mut md, "Findings", &c.findings);
+            part(&mut md, "Conclusion", &c.conclusion);
+        }
+        if !got.databases.is_empty() {
+            md.push_str("\n## Data\n\n");
+            for (_, name) in &got.databases {
+                let n = file_name(&format!("Data - {name}"), "Data");
+                by_db.entry(n.clone()).or_default().push(p.id);
+                md.push_str(&format!("- [[{n}]]\n"));
+            }
+        }
+        let note = sh.records.note(p.id)?;
+        if !note.trim().is_empty() {
+            md.push_str(&format!("\n## Note\n\n{note}\n"));
+        }
+        out.push((keys[&p.id].clone(), md));
+    }
+    let title_of = |id: &i64| papers.iter().find(|p| p.id == *id).and_then(|p| p.reference.title.clone()).unwrap_or_default();
+    let index_note = |title: &str, ids: &[i64], items: Option<&[ListItem]>| {
+        let mut md = format!("# {title}\n\n");
+        for id in ids {
+            let note = items.and_then(|it| it.iter().find(|i| i.paper == *id)).map(|i| i.note.clone()).filter(|n| !n.is_empty()).map(|n| format!(" — {n}")).unwrap_or_default();
+            md.push_str(&format!("- [[{}]] {}{note}\n", keys[id], title_of(id)));
+        }
+        md
+    };
+    for l in &lists {
+        let items = sh.records.list_items(l.id)?;
+        let ids: Vec<i64> = items.iter().map(|i| i.paper).collect();
+        let mut md = index_note(&l.name, &ids, Some(&items));
+        if !l.note.trim().is_empty() {
+            md = md.replacen('\n', &format!("\n{}\n", l.note), 1);
+        }
+        out.push((list_names[&l.id].clone(), md));
+    }
+    for (name, ids) in by_design.iter().chain(&by_db) {
+        out.push((name.clone(), index_note(name, ids, None)));
+    }
+    Ok(out)
+}
+
+/// Look papers up, after those waiting, in the background.
+#[tauri::command]
+pub(crate) async fn pro_library_lookup(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, ids: Vec<i64>) -> Result<()> {
+    licensed(&plugins)?;
+    let sh = shelf.inner().clone();
+    if Settings::load(&sh.records).services().is_empty() {
+        return Err(Error::Other(crate::t!("library.noServices")));
+    }
+    sh.lookups.add(&ids);
+    let told = app.clone();
+    crate::lookup::run(sh, move || {
+        refresh(&told);
+        changed(&told);
+    });
+    changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) fn pro_library_lookup_stop(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>) -> Result<()> {
+    licensed(&plugins)?;
+    shelf.lookups.stop();
+    changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) fn pro_library_lookup_settings(plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>) -> Result<Settings> {
+    licensed(&plugins)?;
+    Ok(Settings::load(&shelf.records))
+}
+
+#[tauri::command]
+pub(crate) fn pro_library_lookup_settings_set(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, settings: Settings) -> Result<Settings> {
+    licensed(&plugins)?;
+    settings.save(&shelf.records)?;
+    changed(&app);
+    Ok(Settings::load(&shelf.records))
+}
+
+/// What a lookup offered to confirm: taken, or set aside.
+#[tauri::command]
+pub(crate) async fn pro_library_candidate(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, id: i64, take: bool) -> Result<()> {
+    change!(app, plugins, shelf, |sh| {
+        let p = sh.records.paper(id)?.ok_or_else(|| Error::Other(crate::t!("library.noPaper")))?;
+        let l = p.lookup.ok_or_else(|| Error::Other(crate::t!("library.noPaper")))?;
+        match (take, l.candidate) {
+            (true, Some(c)) => sh.records.take_lookup(id, &c, l.source.as_deref().unwrap_or("lookup")),
+            _ => sh.records.note_lookup(id, "none", None, None),
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lit_index::LitIndex;
+    use crate::records::Records;
+
+    #[test]
+    fn the_library_as_notes_links_papers_lists_and_designs() {
+        let dir = std::env::temp_dir().join(format!("frds-notes-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        crate::own::claim(&dir);
+        let sh = Shelf::new(Records::in_memory(), LitIndex::new(dir.join("index")));
+        let a = sh.records.add(&Ref { title: Some("Branch closures and small business credit".into()), authors: vec!["Smith, Ann".into()], year: Some(2019), ..Ref::default() }, "manual").unwrap();
+        sh.records.set_tags(a, &["small business".into()]).unwrap();
+        sh.records.set_note(a, "Good instrument.").unwrap();
+        let l = sh.records.create_list("Seminar: week 3").unwrap();
+        sh.records.add_to_list(l, &[a]).unwrap();
+        sh.records.set_item_note(l, a, "read first").unwrap();
+        let notes = notes_of(&sh, None).unwrap();
+        let paper = notes.iter().find(|(n, _)| n == "smith2019").unwrap();
+        assert!(paper.1.starts_with("# Branch closures and small business credit"));
+        assert!(paper.1.contains("#small-business"));
+        assert!(paper.1.contains("[[List - Seminar week 3]]"), "{}", paper.1);
+        assert!(paper.1.contains("## Note\n\nGood instrument."));
+        let list = notes.iter().find(|(n, _)| n == "List - Seminar week 3").unwrap();
+        assert!(list.1.contains("[[smith2019]] Branch closures and small business credit — read first"));
+        assert_eq!(file_name("a/b:c?", "x"), "a b c");
+        assert_eq!(file_name("..", "x"), "x");
+        drop(sh);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

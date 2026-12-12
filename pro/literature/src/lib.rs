@@ -5,7 +5,10 @@
 //! (`catalogue`); a dataset is matched to the database it comes from
 //! (`datasets`).
 
+pub mod card;
 pub mod catalogue;
+pub mod library;
+pub mod lookup;
 pub mod findings;
 pub mod structure;
 pub mod text;
@@ -17,7 +20,7 @@ pub use findings::{Confidence, DatabaseFinding, Evidence, Findings, Use, Valued,
 /// Pages read at most: a paper's data section is never later.
 pub const MOST_PAGES: u32 = 80;
 /// Bumped when what is found changes, so papers already read are read again.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 /// What a paper says about its data, from its PDF's bytes.
 pub fn analyse(bytes: &[u8]) -> Result<Analysis, String> {
@@ -26,11 +29,18 @@ pub fn analyse(bytes: &[u8]) -> Result<Analysis, String> {
 
 /// What a paper says about its data, from its text already read.
 pub fn analyse_pages(pages: text::Pages) -> Result<Analysis, String> {
+    analyse_with_text(pages).map(|(a, _)| a)
+}
+
+/// What a paper says, and its text (its sentences, references left out) for searching it.
+pub fn analyse_with_text(pages: text::Pages) -> Result<(Analysis, String), String> {
     if pages.scanned {
-        return Ok(Analysis { scanned: true, pages: pages.pages, findings: None });
+        return Ok((Analysis { scanned: true, pages: pages.pages, findings: None, card: None }, String::new()));
     }
     let paper = structure::structure(&pages);
-    Ok(Analysis { scanned: false, pages: pages.pages, findings: Some(findings::findings(&paper)) })
+    let text = paper.sentences.iter().filter(|s| s.region != structure::Region::References).map(|s| s.text.as_str()).collect::<Vec<_>>().join("\n");
+    let card = card::card(&pages, &paper);
+    Ok((Analysis { scanned: false, pages: pages.pages, findings: Some(findings::findings(&paper)), card: Some(card) }, text))
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -39,6 +49,9 @@ pub struct Analysis {
     pub scanned: bool,
     pub pages: u32,
     pub findings: Option<Findings>,
+    /// The paper's card: its abstract, question, design, instrument, findings and conclusion.
+    #[serde(default)]
+    pub card: Option<card::Card>,
 }
 
 #[cfg(test)]

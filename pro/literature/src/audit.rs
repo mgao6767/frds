@@ -65,7 +65,7 @@ fn audit() {
         let Some(want) = truth.get(&name) else { continue };
         papers_n += 1;
         let t = std::time::Instant::now();
-        let a = crate::analyse(&std::fs::read(&p).unwrap()).unwrap_or(crate::Analysis { scanned: false, pages: 0, findings: None });
+        let a = crate::analyse(&std::fs::read(&p).unwrap()).unwrap_or(crate::Analysis { scanned: false, pages: 0, findings: None, card: None });
         times.push(t.elapsed().as_secs_f64());
         let got: std::collections::BTreeSet<String> = a.findings.as_ref().map(|f| f.databases.iter().filter(|d| d.use_ == crate::Use::Used).map(|d| d.id.clone()).collect()).unwrap_or_default();
         // What the rules found, a line a paper, for comparing them with a model (FRDS_LIT_RULES_OUT).

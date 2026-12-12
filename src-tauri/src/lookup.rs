@@ -1,0 +1,362 @@
+//! Looking papers up, when the user asks: phds.io, Crossref and (with the
+//! user's own key) OpenAlex, for a paper's DOI, its published details and its
+//! abstract. Only a DOI, or a title with the first author's family name, is
+//! sent; never a PDF or its text. One request a second, papers one after
+//! another; a paper found surely is filled in (never over what the user
+//! typed), one found likely is offered to confirm, and one not found is kept
+//! as not found so it is not asked again unless the user asks.
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use frds_pro_literature::library::{Agreement, Ref};
+use frds_pro_literature::lookup;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::error::{Error, Result};
+use crate::records::Records;
+
+/// The time between two requests.
+const PACE: Duration = Duration::from_millis(1000);
+
+/// Where lookups go and with what, as the user set them.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub phds: bool,
+    pub crossref: bool,
+    /// OpenAlex, used only with the user's own key.
+    pub openalex_key: Option<String>,
+    /// The user's email, sent to Crossref only when given (its "polite" pool).
+    pub email: Option<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { phds: true, crossref: true, openalex_key: None, email: None }
+    }
+}
+
+impl Settings {
+    pub fn load(r: &Records) -> Settings {
+        r.setting("lookup").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    }
+
+    pub fn save(&self, r: &Records) -> Result<()> {
+        let clean = Settings {
+            email: self.email.as_deref().map(str::trim).filter(|e| e.contains('@')).map(str::to_string),
+            openalex_key: self.openalex_key.as_deref().map(str::trim).filter(|k| !k.is_empty()).map(str::to_string),
+            ..self.clone()
+        };
+        r.set_setting("lookup", Some(&serde_json::to_string(&clean).unwrap_or_default()))
+    }
+
+    /// The services a lookup may ask, by name, for the page to say before asking.
+    pub fn services(&self) -> Vec<&'static str> {
+        let mut v = Vec::new();
+        if self.phds {
+            v.push("phds.io");
+        }
+        if self.crossref {
+            v.push("Crossref");
+        }
+        if self.openalex_key.is_some() {
+            v.push("OpenAlex");
+        }
+        v
+    }
+}
+
+/// Asks a service for JSON. The app's asks over the network; tests answer from what they hold.
+pub trait Ask {
+    fn get(&self, url: &str, query: &[(&str, &str)]) -> Result<Value>;
+}
+
+pub struct Http {
+    agent: ureq::Agent,
+    user_agent: String,
+}
+
+impl Http {
+    pub fn new(email: Option<&str>) -> Http {
+        let agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).http_status_as_error(false).build().into();
+        let contact = email.map(|e| format!("; mailto:{e}")).unwrap_or_default();
+        Http { agent, user_agent: format!("frds/{} (https://frds.io{contact})", env!("CARGO_PKG_VERSION")) }
+    }
+}
+
+impl Ask for Http {
+    fn get(&self, url: &str, query: &[(&str, &str)]) -> Result<Value> {
+        let mut req = self.agent.get(url).header("User-Agent", &self.user_agent).header("Accept", "application/json");
+        for (k, v) in query {
+            req = req.query(*k, *v);
+        }
+        let mut res = req.call().map_err(|e| Error::Other(crate::t!("library.lookupUnreached", error = e.to_string())))?;
+        let status = res.status().as_u16();
+        let text = res.body_mut().read_to_string().unwrap_or_default();
+        if status == 404 {
+            return Ok(Value::Null);
+        }
+        if status >= 400 {
+            return Err(Error::Other(crate::t!("library.lookupRefused", status = status.to_string())));
+        }
+        serde_json::from_str(&text).map_err(|_| Error::Other(crate::t!("library.lookupNotJson")))
+    }
+}
+
+/// What a lookup came to.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Outcome {
+    Found(Ref, &'static str),
+    Offered(Ref, &'static str),
+    None,
+}
+
+/// Look one paper up: by its DOI first, then by its title at each service in turn, stopping at
+/// the first sure answer. `wait` is called between requests (the pace).
+pub fn look_up(held: &Ref, s: &Settings, ask: &dyn Ask, wait: &dyn Fn()) -> Result<Outcome> {
+    let mut offered: Option<(Ref, &'static str)> = None;
+    let mut asked = 0;
+    let mut errors = Vec::new();
+    let mut step = |source: &'static str, r: Result<Vec<Ref>>| -> Option<Outcome> {
+        match r {
+            Ok(found) => match lookup::best(held, &found) {
+                Some((Agreement::Same, f)) => return Some(Outcome::Found(f, source)),
+                Some((_, f)) if offered.is_none() => offered = Some((f, source)),
+                _ => {}
+            },
+            Err(e) => errors.push(e.to_string()),
+        }
+        None
+    };
+    let mut pace = || {
+        if asked > 0 {
+            wait();
+        }
+        asked += 1;
+    };
+    let words = lookup::search_words(held);
+    if let Some(doi) = held.doi.as_deref() {
+        if s.crossref {
+            pace();
+            if let Some(o) = step("Crossref", ask.get(&format!("https://api.crossref.org/works/{doi}"), &mailto(s)).map(|v| lookup::from_crossref(&v))) {
+                return Ok(o);
+            }
+        }
+        if let Some(key) = &s.openalex_key {
+            pace();
+            if let Some(o) = step("OpenAlex", ask.get(&format!("https://api.openalex.org/works/doi:{doi}"), &[("api_key", key.as_str())]).map(|v| lookup::from_openalex(&v))) {
+                return Ok(o);
+            }
+        }
+    }
+    if let Some(w) = &words {
+        let title = held.title.as_deref().unwrap_or(w);
+        if s.phds {
+            pace();
+            if let Some(o) = step("phds.io", ask.get("https://phds.io/api/search", &[("q", title), ("scope", "title"), ("per_page", "5")]).map(|v| lookup::from_phds(&v))) {
+                return Ok(o);
+            }
+        }
+        if s.crossref {
+            pace();
+            let mut q = vec![("query.bibliographic", w.as_str()), ("rows", "5")];
+            q.extend(mailto(s));
+            if let Some(o) = step("Crossref", ask.get("https://api.crossref.org/works", &q).map(|v| lookup::from_crossref(&v))) {
+                return Ok(o);
+            }
+        }
+        if let Some(key) = &s.openalex_key {
+            pace();
+            if let Some(o) = step("OpenAlex", ask.get("https://api.openalex.org/works", &[("search", title), ("per_page", "5"), ("api_key", key.as_str())]).map(|v| lookup::from_openalex(&v))) {
+                return Ok(o);
+            }
+        }
+    }
+    match offered {
+        Some((f, src)) => Ok(Outcome::Offered(f, src)),
+        // Every service failed: the network, not the paper.
+        None if asked > 0 && errors.len() == asked => Err(Error::Other(errors.remove(0))),
+        None => Ok(Outcome::None),
+    }
+}
+
+fn mailto(s: &Settings) -> Vec<(&'static str, &str)> {
+    s.email.as_deref().map(|e| vec![("mailto", e)]).unwrap_or_default()
+}
+
+/// Lookups at work: papers waiting, one looked up at a time.
+#[derive(Default)]
+pub struct Lookups {
+    running: AtomicBool,
+    stop: AtomicBool,
+    queue: Mutex<VecDeque<i64>>,
+    /// (done, of) in this run.
+    pub progress: Mutex<Option<(usize, usize)>>,
+    pub error: Mutex<Option<String>>,
+}
+
+impl Lookups {
+    /// Papers to look up, after those waiting.
+    pub fn add(&self, ids: &[i64]) {
+        let mut q = self.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for id in ids {
+            if !q.contains(id) {
+                q.push_back(*id);
+            }
+        }
+        let mut p = self.progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (done, _) = p.unwrap_or((0, 0));
+        *p = Some((done, done + q.len()));
+    }
+
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+        self.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    }
+
+    pub fn running(&self) -> bool {
+        self.running.load(Ordering::SeqCst)
+    }
+
+}
+
+/// Look the papers waiting up, in the background; `changed` hears each paper done.
+pub fn run(shelf: Arc<crate::shelf::Shelf>, changed: impl Fn() + Send + 'static) {
+    let me = &shelf.lookups;
+    if me.running.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    me.stop.store(false, Ordering::SeqCst);
+    std::thread::spawn(move || {
+        let me = &shelf.lookups;
+        *me.error.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        let mut failures = 0;
+        loop {
+            let next = me.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pop_front();
+            let Some(id) = next else { break };
+            if me.stop.load(Ordering::SeqCst) {
+                break;
+            }
+            let settings = Settings::load(&shelf.records);
+            let http = Http::new(settings.email.as_deref());
+            let Ok(Some(paper)) = shelf.records.paper(id) else { continue };
+            let wait = || {
+                if !me.stop.load(Ordering::SeqCst) {
+                    std::thread::sleep(PACE);
+                }
+            };
+            let _ = match look_up(&paper.reference, &settings, &http, &wait) {
+                Ok(o) => {
+                    failures = 0;
+                    match o {
+                        Outcome::Found(f, src) => shelf.records.take_lookup(id, &f, src),
+                        Outcome::Offered(f, src) => shelf.records.note_lookup(id, "offered", Some(src), Some(&f)),
+                        Outcome::None => shelf.records.note_lookup(id, "none", None, None),
+                    }
+                }
+                Err(e) => {
+                    failures += 1;
+                    *me.error.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(e.to_string());
+                    shelf.records.note_lookup(id, "failed", None, None)
+                }
+            };
+            if let Some(p) = me.progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
+                p.0 += 1;
+            }
+            changed();
+            // The network is down or a service refuses: stop, and say why.
+            if failures >= 3 {
+                me.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+                break;
+            }
+            wait();
+        }
+        *me.progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        me.running.store(false, Ordering::SeqCst);
+        changed();
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::cell::RefCell;
+
+    /// Answers by URL, and keeps what was asked.
+    struct Fixed {
+        answers: Vec<(&'static str, Value)>,
+        asked: RefCell<Vec<String>>,
+    }
+
+    impl Ask for Fixed {
+        fn get(&self, url: &str, query: &[(&str, &str)]) -> Result<Value> {
+            self.asked.borrow_mut().push(format!("{url}?{}", query.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("&")));
+            Ok(self.answers.iter().find(|(u, _)| url.starts_with(u)).map(|(_, v)| v.clone()).unwrap_or(Value::Null))
+        }
+    }
+
+    fn held() -> Ref {
+        Ref { title: Some("Stress tests and bank lending decisions".into()), authors: vec!["Smith, Ann".into()], year: Some(2019), ..Ref::default() }
+    }
+
+    fn work() -> Value {
+        json!({"title": ["Stress Tests and Bank Lending Decisions"], "author": [{"given": "Ann", "family": "Smith"}], "issued": {"date-parts": [[2019]]}, "container-title": ["Journal of Made-up Finance"], "DOI": "10.1000/made.1", "type": "journal-article"})
+    }
+
+    #[test]
+    fn a_title_is_looked_up_at_phds_then_crossref_and_only_the_title_and_author_are_sent() {
+        let ask = Fixed { answers: vec![("https://phds.io/", json!({"papers": []})), ("https://api.crossref.org/works", json!({"message": {"items": [work()]}}))], asked: RefCell::new(vec![]) };
+        let waits = RefCell::new(0);
+        let s = Settings { email: Some("someone@example.org".into()), ..Settings::default() };
+        let o = look_up(&held(), &s, &ask, &|| *waits.borrow_mut() += 1).unwrap();
+        let Outcome::Found(f, src) = o else { panic!("{o:?}") };
+        assert_eq!(src, "Crossref");
+        assert_eq!(f.doi.as_deref(), Some("10.1000/made.1"));
+        let asked = ask.asked.borrow();
+        assert_eq!(asked.len(), 2);
+        assert!(asked[0].starts_with("https://phds.io/api/search?q=Stress tests and bank lending decisions&scope=title"));
+        assert!(asked[1].contains("query.bibliographic=Stress tests and bank lending decisions smith"));
+        assert!(asked[1].contains("mailto=someone@example.org"), "the email goes to Crossref when given");
+        assert!(!asked[0].contains("mailto"), "and only to Crossref");
+        assert_eq!(*waits.borrow(), 1, "paced between requests");
+    }
+
+    #[test]
+    fn a_doi_is_asked_first_and_openalex_only_with_a_key() {
+        let ask = Fixed { answers: vec![("https://api.crossref.org/works/", json!({"message": work()}))], asked: RefCell::new(vec![]) };
+        let held = Ref { doi: Some("10.1000/made.1".into()), ..held() };
+        let o = look_up(&held, &Settings::default(), &ask, &|| {}).unwrap();
+        assert!(matches!(o, Outcome::Found(_, "Crossref")));
+        assert_eq!(ask.asked.borrow().len(), 1);
+        assert!(ask.asked.borrow().iter().all(|u| !u.contains("openalex")));
+    }
+
+    #[test]
+    fn a_likely_record_is_offered_and_none_is_none() {
+        let mut w = work();
+        w["issued"] = json!({"date-parts": [[2021]]});
+        let ask = Fixed { answers: vec![("https://api.crossref.org/works", json!({"message": {"items": [w]}}))], asked: RefCell::new(vec![]) };
+        let s = Settings { phds: false, ..Settings::default() };
+        assert!(matches!(look_up(&held(), &s, &ask, &|| {}).unwrap(), Outcome::Offered(_, "Crossref")));
+        let ask = Fixed { answers: vec![], asked: RefCell::new(vec![]) };
+        assert_eq!(look_up(&held(), &s, &ask, &|| {}).unwrap(), Outcome::None);
+        let short = Ref { title: Some("Notes".into()), ..Ref::default() };
+        assert_eq!(look_up(&short, &s, &ask, &|| {}).unwrap(), Outcome::None, "too little to search by");
+    }
+
+    #[test]
+    fn settings_keep_only_a_real_email_and_key() {
+        let r = Records::in_memory();
+        Settings { email: Some("  not-an-email ".into()), openalex_key: Some("  ".into()), ..Settings::default() }.save(&r).unwrap();
+        let s = Settings::load(&r);
+        assert_eq!((s.email, s.openalex_key), (None, None));
+        Settings { email: Some(" me@example.org ".into()), ..Settings::default() }.save(&r).unwrap();
+        assert_eq!(Settings::load(&r).email.as_deref(), Some("me@example.org"));
+        assert_eq!(Settings::load(&r).services(), vec!["phds.io", "Crossref"]);
+    }
+}

@@ -33,14 +33,15 @@ fn pdfs(s: &App) -> Vec<Pdf> {
 /// Read the literature folders' new and changed PDFs in the background, when frds Pro is in place.
 pub(crate) fn kick(app: &tauri::AppHandle) {
     let (Some(state), Some(plugins), Some(reader)) = (app.try_state::<Arc<App>>(), app.try_state::<PluginState>(), app.try_state::<Arc<Reader>>()) else { return };
-    if licensed(&plugins).is_err() || folders(&state).is_empty() {
+    if licensed(&plugins).is_err() || state.library.folders_with_role(literature::ROLE).map(|f| f.is_empty()).unwrap_or(true) {
         return;
     }
     let s = state.inner().clone();
     let told = app.clone();
+    // Every project's literature is read: it is one library.
     reader.kick(
         app.path().resource_dir().ok(),
-        move || pdfs(&s),
+        move || crate::commands::library::all_pdfs(&s).0,
         move |done, total, path| {
             let _ = told.emit("literature", serde_json::json!({ "done": done, "total": total, "path": path }));
         },
@@ -247,7 +248,7 @@ pub(crate) fn pro_literature_runtime_remove(plugins: tauri::State<'_, PluginStat
 }
 
 /// The SHA-256 of a file, read through once.
-fn file_sha256(path: &Path) -> Result<String> {
+pub(crate) fn file_sha256(path: &Path) -> Result<String> {
     use std::io::Read;
     let mut f = std::fs::File::open(path)?;
     let mut ctx = ring::digest::Context::new(&ring::digest::SHA256);

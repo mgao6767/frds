@@ -157,7 +157,7 @@ fn is_heading(l: &Line, body: f32) -> bool {
 
 /// Lines joined into sentences: words broken at a line's end mended, and
 /// sentences split where one ends (not after "et al.", "U.S.", "No." or an initial).
-fn sentences(lines: &[(u32, Region, &str)]) -> Vec<Sentence> {
+pub(crate) fn sentences(lines: &[(u32, Region, &str)]) -> Vec<Sentence> {
     const ABBREVIATIONS: &[&str] = &[
         "e.g.", "i.e.", "al.", "U.S.", "U.K.", "No.", "Inc.", "Corp.", "Co.", "Ltd.", "Fig.", "Figs.", "Eq.", "Eqs.", "vs.", "cf.", "approx.", "Jan.", "Feb.", "Mar.", "Apr.",
         "Jun.", "Jul.", "Aug.", "Sep.", "Sept.", "Oct.", "Nov.", "Dec.", "Dr.", "Mr.", "Mrs.", "Ms.", "Prof.", "St.", "Vol.", "pp.", "p.", "Sec.", "Table.", "etc.", "resp.",

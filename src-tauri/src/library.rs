@@ -386,6 +386,14 @@ impl Library {
     }
 
     /// The folders of a project given a role, with it.
+    /// Every project's folders with a role, such as all the literature folders.
+    pub fn folders_with_role(&self, role: &str) -> Result<Vec<String>> {
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut stmt = db.prepare("SELECT DISTINCT path FROM folder_roles WHERE role = ?1 ORDER BY path")?;
+        let rows = stmt.query_map([role], |r| r.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     pub fn folder_roles(&self, project: i64) -> Result<Vec<(String, String)>> {
         let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut stmt = db.prepare("SELECT path, role FROM folder_roles WHERE project_id = ?1 ORDER BY path")?;

@@ -26,7 +26,7 @@ const WRITES = [
   [/\bNamedTempFile\b|\btempfile::/, "a temporary file made outside the gate"],
 ];
 // A database file frds opens is created if it is not there: the path is checked first, on the same line.
-const OPENS = /\bConnection::open\s*\((?!\s*crate::own::check\()/;
+const OPENS = /\bConnection::open\s*\((?!\s*crate::own::check\()|\bMmapDirectory::open\s*\((?!\s*crate::own::check\()|\bIndex::(?:create_in_dir|open_in_dir)\s*\(/;
 // The statements that make DuckDB write a file: a check of the path comes just before.
 const DUCKDB = /"(ATTACH|COPY \(|EXPORT )/;
 // The programs frds starts, and why. Anything else is a failure.
