@@ -1,12 +1,10 @@
 // Match: links the records of one dataset (firms, people, products...) to
-// those of another. One page sets it up: the two tables, what to compare
-// (the names, keys and other columns, as Match proposes them, each of which
-// can be changed), the tables that help, and options; it also says how
-// Match works. Then the result: how sure each link is, records to check
+// those of another. One page sets it up: the two tables, then what Match
+// proposes to compare and the other tables that help, each a line that
+// opens in place to change, and options, closed. Then the result: how sure each link is, records to check
 // (each answer teaches the engine), and saving. The setup stays as it was
 // set, to change and run again; answers carry over.
 
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../api";
 import type { MatchBand, MatchCardinality, MatchColumn, MatchPlan, MatchQuestion, MatchRow, MatchRule, MatchSetup, MatchSummary } from "../api";
@@ -187,7 +185,7 @@ export default function MatchView({ start }: { start: string | null }) {
             {summary.packs.map((p) => (
               <label key={p.id} className="match-pack-toggle" title={p.description}>
                 <input type="checkbox" checked={p.on} onChange={() => rerun(p.on ? [...off, p.id] : off.filter((x) => x !== p.id))} />
-                {p.id}
+                {p.id.startsWith("memory-") ? t("match.helpers.yourAnswers") : p.id}
               </label>
             ))}
           </div>
@@ -218,6 +216,8 @@ export default function MatchView({ start }: { start: string | null }) {
 }
 
 // --- Setting a match up ----------------------------------------------------
+// One screen: the two tables, then what Match proposes in a line or two,
+// each part changed in place. Nothing more is shown until asked for.
 
 function SetupPage({
   files,
@@ -274,30 +274,33 @@ function SetupPage({
         </h2>
         {onBack && <button onClick={onBack}>{t("match.backToResults")}</button>}
       </div>
-      <p className="match-lede">{t("match.intro")}</p>
-      <HowItWorks open={!onBack} />
+      <div className="match-lede">
+        {t("match.intro")}{" "}
+        <details className="match-how">
+          <summary>{t("match.how.title")}</summary>
+          <ol>
+            {([1, 2, 3] as const).map((k) => (
+              <li key={k}>{t(`match.how.${k}`)}</li>
+            ))}
+          </ol>
+        </details>
+      </div>
 
-      <Step n={1} title={t("match.step.tables")}>
-        <div className="match-pick">
-          <FileSlot label={t("match.slotA")} hint={t("match.slotAHint")} path={files[0]} rows={plan?.rows[0]} onPick={(p) => setFiles([p, files[1]])} />
-          <div className="match-arrow">→</div>
-          <FileSlot label={t("match.slotB")} hint={t("match.slotBHint")} path={files[1]} rows={plan?.rows[1]} onPick={(p) => setFiles([files[0], p])} />
-        </div>
-        {files[0] && files[0] === files[1] && <div className="match-error">{t("match.sameFile")}</div>}
-      </Step>
+      <div className="match-pick">
+        <FileSlot label={t("match.slotA")} path={files[0]} rows={plan?.rows[0]} onPick={(p) => setFiles([p, files[1]])} />
+        <div className="match-arrow">→</div>
+        <FileSlot label={t("match.slotB")} path={files[1]} rows={plan?.rows[1]} onPick={(p) => setFiles([files[0], p])} />
+      </div>
+      {files[0] && files[0] === files[1] && <div className="match-error">{t("match.sameFile")}</div>}
 
-      {both && (
-        <>
-          <Step n={2} title={t("match.step.compare")} hint={t("match.step.compareHint")}>
-            {loading && !plan && <div className="muted">{t("match.reading")}</div>}
-            {planError && <div className="match-error">{planError}</div>}
-            {plan && <Compare plan={plan} settings={settings} set={set} />}
-          </Step>
-          <Step n={3} title={t("match.step.help")} hint={t("match.step.helpHint")}>
-            <Helpers plan={plan} settings={settings} set={set} onPacksChanged={() => setPacksChanged((n) => n + 1)} />
-          </Step>
+      {both && loading && !plan && <div className="muted">{t("match.reading")}</div>}
+      {both && planError && <div className="match-error">{planError}</div>}
+      {both && plan && (
+        <div className="match-card">
+          <Compare plan={plan} settings={settings} set={set} files={[files[0]!, files[1]!]} />
+          <Helpers plan={plan} files={[files[0]!, files[1]!]} settings={settings} set={set} onPacksChanged={() => setPacksChanged((n) => n + 1)} />
           <Options settings={settings} set={set} />
-        </>
+        </div>
       )}
 
       {error && <div className="match-error">{error}</div>}
@@ -311,75 +314,40 @@ function SetupPage({
   );
 }
 
-function Step({ n, title, hint, children }: { n: number; title: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <section className="match-step">
-      <div className="match-step-head">
-        <span className="match-step-n">{n}</span>
-        <div>
-          <h3>{title}</h3>
-          {hint && <div className="muted">{hint}</div>}
-        </div>
-      </div>
-      <div className="match-step-body">{children}</div>
-    </section>
-  );
-}
-
-function HowItWorks({ open }: { open: boolean }) {
-  return (
-    <details className="match-how" open={open}>
-      <summary>{t("match.how.title")}</summary>
-      <ol>
-        {([1, 2, 3, 4] as const).map((k) => (
-          <li key={k}>
-            <strong>{t(`match.how.${k}.title`)}</strong> {t(`match.how.${k}.text`)}
-          </li>
-        ))}
-      </ol>
-    </details>
-  );
-}
-
-type Way = "exact" | "identifier" | "code" | "ratio" | "text" | "numbers" | "place" | "period";
 /** The key Match proposes: a column of a kind of ID it knows (GVKEY, CUSIP, LEI...). */
 const keyOf = (cols: MatchColumn[]) => cols.find((c) => c.kind === "id" && c.meaning)?.name ?? null;
 
-const kindOf = (c: MatchColumn) => (c.meaning ? c.meaning.toUpperCase() : t(`match.kind.${c.kind}`));
+/** A column as a choice: its name and what it holds, e.g. "conm: ACME INDUSTRIES INC". */
+const columnLabel = (c: MatchColumn) => {
+  const e = c.examples[0];
+  return e ? `${c.name}: ${e.length > 28 ? e.slice(0, 27) + "…" : e}` : c.name;
+};
 
-function ColumnSelect({ columns, value, onChange, none }: { columns: MatchColumn[]; value: string | null; onChange: (v: string | null) => void; none?: string }) {
+function ColumnSelect({ columns, value, onChange, none, name }: { columns: MatchColumn[]; value: string | null; onChange: (v: string | null) => void; none?: string; name: string }) {
+  const c = columns.find((x) => x.name === value);
   return (
-    <select value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+    <select aria-label={name} value={value ?? ""} title={c ? c.examples.join("\n") : ""} onChange={(e) => onChange(e.target.value || null)}>
       {none !== undefined && <option value="">{none}</option>}
       {columns.map((c) => (
         <option key={c.name} value={c.name}>
-          {c.name} ({kindOf(c)})
+          {columnLabel(c)}
         </option>
       ))}
     </select>
   );
 }
 
-function Examples({ columns, name }: { columns: MatchColumn[]; name: string | null }) {
-  const c = columns.find((x) => x.name === name);
-  if (!c) return <div className="match-examples" />;
-  return (
-    <div className="match-examples muted" title={c.examples.join("\n")}>
-      {c.examples.length ? c.examples.join(" · ") : t("match.noValues")}
-    </div>
-  );
-}
-
-/** What to compare: the names, the keys, and the other pairs of columns. */
-function Compare({ plan, settings, set }: { plan: MatchPlan; settings: Settings; set: (p: Partial<Settings>) => void }) {
+/** What to compare: a line saying what Match proposes; Change opens it in place. */
+function Compare({ plan, settings, set, files }: { plan: MatchPlan; settings: Settings; set: (p: Partial<Settings>) => void; files: [string, string] }) {
   const { a, b } = plan.plan;
   const found: [string, string][] = plan.plan.fields.map((f) => [f.a, f.b]);
-  const ways = new Map(plan.plan.fields.map((f) => [`${f.a}\u0000${f.b}`, f.kind]));
   const names: [string | null, string | null] = settings.names ?? [plan.plan.names[0] != null ? a[plan.plan.names[0]].name : null, plan.plan.names[1] != null ? b[plan.plan.names[1]].name : null];
   const pairs = settings.fields ?? found;
   const keys: [string | null, string | null] = settings.keys ?? [keyOf(a), keyOf(b)];
+  const [editing, setEditing] = useState(false);
   const [addA, setAddA] = useState<string | null>(null);
   const [addB, setAddB] = useState<string | null>(null);
+  const changed = settings.names != null || settings.fields != null || settings.keys != null;
   const setName = (k: 0 | 1, v: string | null) => {
     if (!v) return;
     const n: [string, string] = [names[0] ?? "", names[1] ?? ""];
@@ -391,205 +359,218 @@ function Compare({ plan, settings, set }: { plan: MatchPlan; settings: Settings;
     next[k] = v;
     set({ keys: next });
   };
-  return (
-    <div className="match-compare">
-      <div className="match-grid">
-        <div />
-        <div className="match-grid-head">{t("match.slotA")}</div>
-        <div />
-        <div className="match-grid-head">{t("match.slotB")}</div>
+  const pair = (x: string | null, y: string | null) => (x === y ? x : `${x ?? "?"} ↔ ${y ?? "?"}`);
 
-        <div className="match-grid-label">
-          <strong>{t("match.names")}</strong>
-          <div className="muted">{t("match.namesHint")}</div>
+  if (!editing) {
+    return (
+      <div className="match-row match-compare-line">
+        <div className="match-row-label">{t("match.compare")}</div>
+        <div className="match-row-body">
+          <span className="match-pill strong">{pair(names[0], names[1])}</span>
+          {pairs.map(([x, y]) => (
+            <span key={`${x}|${y}`} className="match-pill">
+              {pair(x, y)}
+            </span>
+          ))}
+          {(keys[0] || keys[1]) && <span className="muted match-ids">{t("match.idsShown", keys.filter(Boolean).join(" ↔ "))}</span>}
         </div>
-        <div>
-          <ColumnSelect columns={a} value={names[0]} onChange={(v) => setName(0, v)} />
-          <Examples columns={a} name={names[0]} />
-        </div>
-        <div className="match-grid-arrow">↔</div>
-        <div>
-          <ColumnSelect columns={b} value={names[1]} onChange={(v) => setName(1, v)} />
-          <Examples columns={b} name={names[1]} />
-        </div>
-
-        <div className="match-grid-label">
-          <strong>{t("match.keys")}</strong>
-          <div className="muted">{t("match.keysHint")}</div>
-        </div>
-        <div>
-          <ColumnSelect columns={a} value={keys[0]} onChange={(v) => setKey(0, v)} none={t("match.noKey")} />
-          <Examples columns={a} name={keys[0]} />
-        </div>
-        <div />
-        <div>
-          <ColumnSelect columns={b} value={keys[1]} onChange={(v) => setKey(1, v)} none={t("match.noKey")} />
-          <Examples columns={b} name={keys[1]} />
-        </div>
+        <button className="link-button" onClick={() => setEditing(true)}>
+          {t("match.change")}
+        </button>
       </div>
+    );
+  }
+  return (
+    <div className="match-row match-compare-edit">
+      <div className="match-row-label">{t("match.compare")}</div>
+      <div className="match-row-body">
+        <div className="match-grid">
+          <div />
+          <div className="match-grid-head">{api.baseName(files[0])}</div>
+          <div />
+          <div className="match-grid-head">{api.baseName(files[1])}</div>
 
-      <div className="match-pairs">
-        <div className="match-pairs-head">
-          <strong>{t("match.alsoCompared")}</strong>
-          <span className="muted">{settings.fields ? t("match.pairsYours") : found.length ? t("match.pairsFound") : t("match.pairsNone")}</span>
-          {settings.fields && (
-            <button className="link-button" onClick={() => set({ fields: null })}>
+          <div className="match-grid-label">{t("match.names")}</div>
+          <ColumnSelect name="names-a" columns={a} value={names[0]} onChange={(v) => setName(0, v)} />
+          <div className="match-grid-arrow">↔</div>
+          <ColumnSelect name="names-b" columns={b} value={names[1]} onChange={(v) => setName(1, v)} />
+
+          {pairs.map(([x, y]) => (
+            <Pair key={`${x}|${y}`} x={x} y={y} onRemove={() => set({ fields: pairs.filter(([p, q]) => p !== x || q !== y) })} />
+          ))}
+
+          <div />
+          <ColumnSelect name="add-a" columns={a} value={addA} onChange={setAddA} none={t("match.addPair")} />
+          <div className="match-grid-arrow">↔</div>
+          <div className="match-grid-add">
+            <ColumnSelect name="add-b" columns={b} value={addB} onChange={setAddB} none={t("match.pickColumn")} />
+            <button
+              disabled={!addA || !addB || pairs.some(([p, q]) => p === addA && q === addB)}
+              onClick={() => {
+                set({ fields: [...pairs, [addA!, addB!]] });
+                setAddA(null);
+                setAddB(null);
+              }}
+            >
+              {t("match.pairAdd")}
+            </button>
+          </div>
+
+          <div className="match-grid-label" title={t("match.idsHint")}>
+            {t("match.ids")}
+          </div>
+          <ColumnSelect name="key-a" columns={a} value={keys[0]} onChange={(v) => setKey(0, v)} none={t("match.noKey")} />
+          <div />
+          <ColumnSelect name="key-b" columns={b} value={keys[1]} onChange={(v) => setKey(1, v)} none={t("match.noKey")} />
+        </div>
+        <div className="muted match-small">{t("match.idsHint")}</div>
+        <div className="match-row-buttons">
+          <button className="primary" onClick={() => setEditing(false)}>
+            {t("match.done")}
+          </button>
+          {changed && (
+            <button className="link-button" onClick={() => set({ names: null, fields: null, keys: null })}>
               {t("match.pairsReset")}
             </button>
           )}
-        </div>
-        {pairs.map(([x, y]) => {
-          const way = ways.get(`${x}\u0000${y}`);
-          return (
-            <div key={`${x}|${y}`} className="match-pair">
-              <span>{x}</span>
-              <span className="muted">↔</span>
-              <span>{y}</span>
-              <span className="muted match-pair-way">{way ? t(`match.way.${way as Way}`) : t("match.way.auto")}</span>
-              <button className="link-button" title={t("match.pairRemove")} onClick={() => set({ fields: pairs.filter(([p, q]) => p !== x || q !== y) })}>
-                ×
-              </button>
-            </div>
-          );
-        })}
-        <div className="match-pair match-pair-add">
-          <ColumnSelect columns={a} value={addA} onChange={setAddA} none={t("match.pickColumn")} />
-          <span className="muted">↔</span>
-          <ColumnSelect columns={b} value={addB} onChange={setAddB} none={t("match.pickColumn")} />
-          <button
-            disabled={!addA || !addB || pairs.some(([p, q]) => p === addA && q === addB)}
-            onClick={() => {
-              set({ fields: [...pairs, [addA!, addB!]] });
-              setAddA(null);
-              setAddB(null);
-            }}
-          >
-            {t("match.pairAdd")}
-          </button>
         </div>
       </div>
     </div>
   );
 }
 
-/** Tables that help: the project's, for this match, and knowledge kept for every match. */
-function Helpers({ plan, settings, set, onPacksChanged }: { plan: MatchPlan | null; settings: Settings; set: (p: Partial<Settings>) => void; onPacksChanged: () => void }) {
-  const [picking, setPicking] = useState<"helper" | "keep" | null>(null);
+function Pair({ x, y, onRemove }: { x: string; y: string; onRemove: () => void }) {
+  return (
+    <>
+      <div className="match-grid-label muted">{t("match.also")}</div>
+      <div className="match-grid-cell">{x}</div>
+      <div className="match-grid-arrow">↔</div>
+      <div className="match-grid-cell">
+        {y}
+        <button className="link-button match-x" title={t("match.pairRemove")} onClick={onRemove}>
+          ×
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** What a table that may help is, in a few words: how it joins the two tables. */
+function helperSays(h: api.MatchHelper, files: [string, string]): { text: string; ok: boolean } {
+  const side = (k: 0 | 1) => h.joins.find((j) => j.side === k);
+  const [ja, jb] = [side(0), side(1)];
+  const name = (k: 0 | 1) => api.baseName(files[k]);
+  if (ja && jb) return { text: t("match.helpers.links", name(0), ja.with, name(1), jb.with), ok: true };
+  const j = ja ?? jb;
+  if (!j) return { text: t("match.helpers.noJoin"), ok: false };
+  return { text: h.names ? t("match.helpers.otherNames", name(j.side), j.with) : t("match.helpers.joins", name(j.side), j.with), ok: true };
+}
+
+/** Other tables: those added for this match, and those kept for every match. */
+function Helpers({ plan, files, settings, set, onPacksChanged }: { plan: MatchPlan; files: [string, string]; settings: Settings; set: (p: Partial<Settings>) => void; onPacksChanged: () => void }) {
+  const [picking, setPicking] = useState(false);
   const [confirm, setConfirm] = useState<string | null>(null);
+  const [info, setInfo] = useState<Record<string, api.MatchHelper | string>>({});
   const [said, setSaid] = useState<string | null>(null);
+  useEffect(() => {
+    for (const h of settings.helpers) {
+      if (info[h] !== undefined) continue;
+      api
+        .matchHelper(files[0], files[1], h)
+        .then((x) => setInfo((i) => ({ ...i, [h]: x })))
+        .catch((e) => setInfo((i) => ({ ...i, [h]: String(e) })));
+    }
+  }, [settings.helpers, files]);
   const keep = async (path: string) => {
-    setPicking(null);
     setSaid(null);
     try {
-      const p = await api.matchPackAdd(path);
-      setSaid(t("match.knowledge.added", p.description));
+      await api.matchPackAdd(path);
+      set({ helpers: settings.helpers.filter((x) => x !== path) });
       onPacksChanged();
     } catch (e) {
       setSaid(String(e));
     }
   };
-  const packs = plan?.packs ?? [];
+  const fits = plan.packs.filter((p) => !p.unused);
+  const unused = plan.packs.filter((p) => p.unused);
+  const none = settings.helpers.length === 0 && fits.length === 0;
   return (
-    <div className="match-helpers">
-      <div className="match-helpers-col">
-        <div className="match-sub">
-          <strong>{t("match.helpers.thisMatch")}</strong>
-          <div className="muted">{t("match.helpers.thisMatchHint")}</div>
-        </div>
-        {settings.helpers.map((h) => (
-          <div key={h} className="match-know">
-            <span className="match-kind names">{t("match.helpers.table")}</span>
-            <div className="match-know-text">
-              <strong title={h}>{api.baseName(h)}</strong>
-            </div>
-            <button className="link-button" onClick={() => set({ helpers: settings.helpers.filter((x) => x !== h) })}>
-              {t("match.helpers.leaveOut")}
-            </button>
-          </div>
-        ))}
-        {picking === "helper" ? (
-          <div className="match-slot-tree">
-            <PickerTree
-              selected={null}
-              dim={(p) => !isData(p)}
-              onPick={(p) => {
-                if (!isData(p)) return;
-                setPicking(null);
-                if (!settings.helpers.includes(p)) set({ helpers: [...settings.helpers, p] });
-              }}
-            />
-          </div>
-        ) : (
-          <button onClick={() => setPicking("helper")}>{t("match.helpers.add")}</button>
-        )}
-      </div>
-
-      <div className="match-helpers-col">
-        <div className="match-sub">
-          <strong>{t("match.knowledge.title")}</strong>
-          <div className="muted">{t("match.knowledge.intro")}</div>
-        </div>
-        {packs.length === 0 && <div className="muted">{t("match.knowledge.none")}</div>}
-        {packs.map((p) => {
-          const on = !p.unused && !settings.off.includes(p.id);
+    <div className="match-row match-helpers">
+      <div className="match-row-label">{t("match.helpers.title")}</div>
+      <div className="match-row-body">
+        {none && !picking && <div className="muted">{t("match.helpers.hint")}</div>}
+        {settings.helpers.map((h) => {
+          const x = info[h];
+          const says = typeof x === "object" ? helperSays(x, files) : { text: x ?? t("match.reading"), ok: x === undefined };
           return (
-            <div key={p.id} className={`match-know${p.unused ? " unused" : ""}`}>
-              <input
-                type="checkbox"
-                checked={on}
-                disabled={!!p.unused}
-                title={p.unused ? t("match.knowledge.unused", p.unused) : ""}
-                onChange={() => set({ off: on ? [...settings.off, p.id] : settings.off.filter((x) => x !== p.id) })}
-              />
-              <span className={`match-kind ${p.kind}`}>{t(`match.knowledge.kind.${p.kind}`)}</span>
-              <div className="match-know-text">
-                <strong>{p.id}</strong>
-                <div className="muted">{p.unused ? t("match.knowledge.unused", p.unused) : p.description}</div>
-              </div>
-              {confirm === p.id ? (
-                <>
-                  <span>{t("match.knowledge.removeSure")}</span>
-                  <button
-                    onClick={() =>
-                      api
-                        .matchPackRemove(p.id)
-                        .then(onPacksChanged)
-                        .finally(() => setConfirm(null))
-                    }
-                  >
-                    {t("match.knowledge.remove")}
+            <div key={h} className="match-helper">
+              <strong title={h}>{api.baseName(h)}</strong>
+              <span className={says.ok ? "muted" : "match-warn"}>{says.text}</span>
+              <span className="match-helper-end">
+                {typeof x === "object" && x.keepable && (
+                  <button className="link-button" title={t("match.helpers.keepHint")} onClick={() => keep(h)}>
+                    {t("match.helpers.keep")}
                   </button>
-                  <button className="link-button" onClick={() => setConfirm(null)}>
-                    {t("match.knowledge.keep")}
-                  </button>
-                </>
-              ) : (
-                <button className="link-button" onClick={() => setConfirm(p.id)}>
-                  {t("match.knowledge.remove")}
+                )}
+                <button className="link-button match-x" title={t("match.helpers.leaveOut")} onClick={() => set({ helpers: settings.helpers.filter((y) => y !== h) })}>
+                  ×
                 </button>
-              )}
+              </span>
             </div>
           );
         })}
-        {picking === "keep" ? (
+        {fits.map((p) => {
+          const on = !settings.off.includes(p.id);
+          return (
+            <div key={p.id} className="match-helper">
+              <label title={p.id}>
+                <input type="checkbox" checked={on} onChange={() => set({ off: on ? [...settings.off, p.id] : settings.off.filter((x) => x !== p.id) })} />
+                {p.description}
+              </label>
+              <span className="match-tag">{t(p.kind === "memory" ? "match.helpers.yourAnswers" : "match.helpers.everyMatch")}</span>
+              <span className="match-helper-end">
+                {confirm === p.id ? (
+                  <>
+                    <button onClick={() => api.matchPackRemove(p.id).then(onPacksChanged).finally(() => setConfirm(null))}>{t("match.helpers.forgetSure")}</button>
+                    <button className="link-button" onClick={() => setConfirm(null)}>
+                      {t("match.helpers.cancel")}
+                    </button>
+                  </>
+                ) : (
+                  <button className="link-button" onClick={() => setConfirm(p.id)}>
+                    {t("match.helpers.forget")}
+                  </button>
+                )}
+              </span>
+            </div>
+          );
+        })}
+        {picking ? (
           <div className="match-slot-tree">
-            <PickerTree selected={null} dim={(p) => !isData(p)} onPick={(p) => isData(p) && keep(p)} />
-          </div>
-        ) : (
-          <div className="match-row-buttons">
-            <button onClick={() => setPicking("keep")}>{t("match.knowledge.fromProject")}</button>
-            <button
-              onClick={async () => {
-                const f = await openDialog({ multiple: false, title: t("match.knowledge.addTitle") });
-                if (typeof f === "string") void keep(f);
+            <PickerTree
+              selected={null}
+              dim={(p) => !isData(p) || files.includes(p)}
+              onPick={(p) => {
+                if (!isData(p) || files.includes(p)) return;
+                setPicking(false);
+                if (!settings.helpers.includes(p)) set({ helpers: [...settings.helpers, p] });
               }}
-            >
-              {t("match.knowledge.fromDisk")}
+            />
+            <button className="link-button" onClick={() => setPicking(false)}>
+              {t("match.helpers.cancel")}
             </button>
           </div>
+        ) : (
+          <button className="link-button match-add" onClick={() => setPicking(true)}>
+            + {t("match.helpers.add")}
+          </button>
         )}
-        {said && <div className="match-notice">{said}</div>}
-        <div className="muted match-small">{t("match.knowledge.memoryHint")}</div>
+        {unused.length > 0 && (
+          <div className="muted match-small" title={unused.map((p) => `${p.description}: ${p.unused}`).join("\n")}>
+            {t("match.helpers.unused", unused.length)}
+          </div>
+        )}
+        {said && <div className="match-error">{said}</div>}
       </div>
     </div>
   );
@@ -602,19 +583,14 @@ function Options({ settings, set }: { settings: Settings; set: (p: Partial<Setti
   return (
     <details className="match-options" open={changed}>
       <summary>{t("match.options.title")}</summary>
-      <div className="match-sub">
-        <strong>{t("match.options.links")}</strong>
-      </div>
+      <div className="match-sub">{t("match.options.links")}</div>
       {CARDINALITIES.map((c) => (
         <label key={c} className="match-option">
           <input type="radio" name="match-cardinality" checked={settings.cardinality === c} onChange={() => set({ cardinality: c })} />
           {t(`match.options.${c}`)}
         </label>
       ))}
-      <div className="match-sub">
-        <strong>{t("match.options.rules")}</strong>
-        <div className="muted">{t("match.options.rulesHint")}</div>
-      </div>
+      <div className="match-sub">{t("match.options.rules")}</div>
       {api.MATCH_RULES.map((r) => (
         <label key={r} className="match-option">
           <input type="checkbox" checked={settings.rules[r] !== false} onChange={(e) => set({ rules: { ...settings.rules, [r]: e.target.checked } })} />
@@ -625,7 +601,7 @@ function Options({ settings, set }: { settings: Settings; set: (p: Partial<Setti
   );
 }
 
-function FileSlot({ label, hint, path, rows, onPick }: { label: string; hint: string; path: string | null; rows?: number; onPick: (p: string) => void }) {
+function FileSlot({ label, path, rows, onPick }: { label: string; path: string | null; rows?: number; onPick: (p: string) => void }) {
   const [picking, setPicking] = useState(!path);
   const [over, setOver] = useState(false);
   useEffect(() => setPicking(!path), [path]);
@@ -659,7 +635,7 @@ function FileSlot({ label, hint, path, rows, onPick }: { label: string; hint: st
         </div>
       ) : (
         <>
-          <div className="muted match-slot-hint">{hint}</div>
+          <div className="muted match-slot-hint">{t("match.slotHint")}</div>
           <div className="match-slot-tree">
             <PickerTree
               selected={path}

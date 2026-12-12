@@ -72,13 +72,6 @@ def pick(app, slot, name):
         if (!r) return false; r.click(); return true; }})()""")
 
 
-def choose_option(app, sel, value):
-    """Choose an option of the k-th select matching `sel` on the page, as a person would."""
-    return app.js(f"""(() => {{ const e = {PAGE}.querySelector({json.dumps(sel)}); if (!e) return false;
-        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(e, {json.dumps(value)});
-        e.dispatchEvent(new Event('change', {{bubbles: true}})); return e.value === {json.dumps(value)}; }})()""")
-
-
 def main(exe, scratch):
     root = os.path.join(scratch, "match-project")
     data = os.path.join(scratch, "match-data")
@@ -108,21 +101,26 @@ def main(exe, scratch):
         c("the second file is picked from the tree", pick(app, 1, "compustat_names.csv"))
         c("then Match can start", app.wait(f"!{PAGE}.querySelector('.match-big').disabled", 15))
 
-        # The setup: Match's proposal of what to compare, each part changeable.
-        grid = f"[...{PAGE}.querySelectorAll('.match-grid select')].map(s => s.value)"
-        c("Match proposes the columns of names", app.js(grid)[:2] == ["borrower", "conm"])
-        c("with examples of their values", "GRANITE" in page(app).upper() or "INC" in page(app))
-        c("and finds the other columns that correspond", app.wait(f"[...{PAGE}.querySelectorAll('.match-pair:not(.match-pair-add)')].some(p => /state.*state/s.test(p.innerText))", 5))
-        c("how Match works is told on the page", "How Match works" in page(app))
-        c("B's key is set to its ID", choose_option(app, ".match-grid > div:nth-child(12) select", "gvkey"))
+        # The setup: Match's proposal in a line, changed in place.
+        pills = f"[...{PAGE}.querySelectorAll('.match-compare-line .match-pill')].map(p => p.innerText)"
+        c("Match proposes the columns of names", app.wait(f"{pills}[0] === 'borrower ↔ conm'", 5))
+        c("and finds the other columns that correspond", "state" in app.js(pills))
+        c("and B's ID, shown beside each match", "with IDs: gvkey" in page(app))
+        c("how Match works is a click away", "How it works" in page(app))
+        c("the setup fits on one screen", app.js(f"{PAGE}.scrollHeight <= {PAGE}.clientHeight + 1"))
         shot("match-setup.png")
+        app.click(".tab-body:not([hidden]) .match-compare-line button", "Change")
+        sel = lambda n: app.js(f"{PAGE}.querySelector('select[aria-label={n}]')?.value")
+        c("Change shows the columns, to choose", sel("names-a") == "borrower" and sel("names-b") == "conm" and sel("key-b") == "gvkey")
+        c("each with an example of its values", app.js(f"[...{PAGE}.querySelectorAll('select[aria-label=names-a] option')].some(o => o.textContent === 'borrower: Granite Energy')"))
+        app.click(".tab-body:not([hidden]) .match-compare-edit button", "Done")
         app.click(".tab-body:not([hidden]) .match-big")
 
         # The result: how many matched, by how sure, and what was compared.
         c("the result comes", app.wait(f"!!{PAGE}?.querySelector('.match-big-number')", 60))
         text = page(app)
         c("it says how many of the 100 records matched", "of 100 records matched" in text)
-        c("it says what was compared", "name: borrower ↔ conm" in text and "state" in text)
+        c("it says what was compared", "borrower ↔ conm" in text and "state" in text)
         rows = app.js(f"[...{PAGE}.querySelectorAll('.match-tr:not(.match-th)')].map(r => [...r.children].map(c => c.innerText))")
         c("the links are listed", len(rows) == 100)
         c("each with B's key beside it", sum(1 for r in rows if r[1].rstrip()[-6:].isdigit()) >= 90)
@@ -183,28 +181,32 @@ def main(exe, scratch):
         kept = invoke(app, "match_remember", {"id": sid})
         c("confirmed matches are kept as knowledge", "by gvkey" in (kept or ""))
 
-        # Changing the setup: what was set is still there; knowledge kept for
-        # every match is listed in it, and more can be kept from the project.
+        # Changing the setup: what was set is still there; the matches kept
+        # are used, and another table can be added and kept for every match.
         app.click(".tab-body:not([hidden]) .match-actions button", "Change setup")
-        c("the setup is as it was", app.wait(f"[...{PAGE}.querySelectorAll('.match-grid select')].map(s => s.value).includes('gvkey')", 10))
-        c("the kept matches are listed in it", app.wait(f"/Your matches/.test({PAGE}?.innerText || '')", 10))
-        app.click(".tab-body:not([hidden]) .match-helpers-col button", "Keep a table from the project")
+        c("the setup is as it was", app.wait(f"/with IDs: gvkey/.test({PAGE}?.innerText || '')", 10))
+        helpers = f"[...{PAGE}.querySelectorAll('.match-helper')].map(h => h.innerText)"
+        c("the kept matches are listed, to use", app.wait(f"{helpers}.some(h => /your answers/.test(h))", 10))
+        app.click(".tab-body:not([hidden]) .match-add")
         app.wait(f"{PAGE}.querySelectorAll('.match-helpers .tree-row').length > 0", 10)
         app.js(f"""[...{PAGE}.querySelectorAll('.match-helpers .tree-row')].find(r => r.querySelector('.tree-name')?.textContent === 'former_names.csv').click()""")
-        c("a table of former names by GVKEY is kept", app.wait(f"/Kept: 80 rows of names from former_names\\.csv, by gvkey/.test({PAGE}?.innerText || '')", 20))
-        c("and listed with a switch", app.wait(f"[...{PAGE}.querySelectorAll('.match-know')].some(k => /former-names/.test(k.innerText) && k.querySelector('input:checked'))", 10))
+        c("an added table says how it joins", app.wait(f"{helpers}.some(h => /former_names\\.csv\\s+other names for compustat_names\\.csv, by gvkey/.test(h))", 20))
+        shot("match-helper.png")
+        app.click(".tab-body:not([hidden]) .match-helper button", "Use in every match")
+        c("it can be kept for every match", app.wait(f"[...{PAGE}.querySelectorAll('.match-helper')].some(h => /80 rows of names from former_names\\.csv, by gvkey/.test(h.innerText) && /every match/.test(h.innerText) && h.querySelector('input:checked'))", 20))
         err = invoke_error(app, "match_pack_add", {"path": os.path.join(root, "loans.csv")})
         c("a table with no identifier is refused, saying why", "no identifier" in (err or ""))
         # Not comparing the state any more.
-        app.js(f"""[...{PAGE}.querySelectorAll('.match-pair:not(.match-pair-add)')].find(p => /state/.test(p.innerText)).querySelector('button').click()""")
-        c("a pair can be left out", app.wait(f"![...{PAGE}.querySelectorAll('.match-pair:not(.match-pair-add)')].some(p => /state/.test(p.innerText))", 5))
+        app.click(".tab-body:not([hidden]) .match-compare-line button", "Change")
+        app.js(f"""[...{PAGE}.querySelectorAll('.match-grid-cell .match-x')].find(x => /state/.test(x.parentElement.innerText)).click()""")
+        c("a pair can be left out", app.wait(f"![...{PAGE}.querySelectorAll('.match-grid-cell')].some(p => /state/.test(p.innerText))", 5))
         shot("match-setup-again.png")
         app.click(".tab-body:not([hidden]) .match-big")
         c("the match runs again", app.wait(f"!!{PAGE}?.querySelector('.match-big-number')", 60))
         text = page(app)
         c("the answers carry over", f"You checked {answered} record" in text)
         c("the state is no longer compared", "state" not in text.split("Compared:")[1].split("\n")[0])
-        c("the kept knowledge is used, with a switch", app.js(f"[...{PAGE}.querySelectorAll('.match-pack-toggle')].some(t => /former-names/.test(t.innerText))"))
+        c("the kept table is used, with a switch", app.js(f"[...{PAGE}.querySelectorAll('.match-pack-toggle')].some(t => /former-names/.test(t.innerText))"))
         shot("match-packs.png")
     finally:
         app.close()

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde::Serialize;
 
 use crate::error::Result;
-use crate::matching::{self, Matches, Page, PackInfo, PlanOut, Question, Setup, Summary};
+use crate::matching::{self, HelperOut, Matches, Page, PackInfo, PlanOut, Question, Setup, Summary};
 use crate::{blocking, AppState};
 
 type MatchState<'a> = tauri::State<'a, Arc<Matches>>;
@@ -20,6 +20,20 @@ pub(crate) async fn match_plan(state: AppState<'_>, m: MatchState<'_>, a: PathBu
         s.gate(&a, false)?;
         s.gate(&b, false)?;
         matching::plan(&m, &a, &b, names)
+    })
+    .await
+}
+
+/// How table `h` joins a match of `a` to `b`.
+#[tauri::command]
+pub(crate) async fn match_helper(state: AppState<'_>, m: MatchState<'_>, a: PathBuf, b: PathBuf, h: PathBuf) -> Result<HelperOut> {
+    let s = state.inner().clone();
+    let m = m.inner().clone();
+    blocking(move || {
+        for p in [&a, &b, &h] {
+            s.gate(p, false)?;
+        }
+        matching::helper(&m, &a, &b, &h)
     })
     .await
 }

@@ -431,6 +431,7 @@ pub fn run() {
             file_role_counts,
             file_role_page,
             commands::matching::match_plan,
+            commands::matching::match_helper,
             commands::matching::match_start,
             commands::matching::match_rerun,
             commands::matching::match_links,

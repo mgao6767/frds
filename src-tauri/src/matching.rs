@@ -308,7 +308,7 @@ fn summary(id: u64, s: &Session, dir: &Path, seconds: f64) -> Summary {
         .comparisons
         .iter()
         .filter(|c| counts(c))
-        .map(|c| if c.label == "name" { format!("name: {} ↔ {}", col(&s.a, s.names[0]), col(&s.b, s.names[1])) } else { c.label.clone() })
+        .map(|c| if c.label == "name" { format!("{} ↔ {}", col(&s.a, s.names[0]), col(&s.b, s.names[1])) } else { c.label.clone() })
         .collect();
     let reasons = s.outcome.comparisons.iter().filter(|c| counts(c)).map(|c| c.label.clone()).collect();
     let learned = s.report.iter().find_map(|l| l.strip_prefix("word swaps learned from your answers: ")).map(|l| l.split(", ").map(String::from).collect()).unwrap_or_default();
@@ -369,6 +369,20 @@ pub fn plan(m: &Matches, a: &Path, b: &Path, names: Option<[String; 2]>) -> Resu
         .map(|p| PackFit { id: p.id.clone(), description: p.description.clone(), kind: if p.a_columns.is_some() { "memory" } else { "names" }, unused: packs::fit(p, &ta, &tb).err() })
         .collect();
     Ok(PlanOut { plan, rows: [ta.rows(), tb.rows()], packs })
+}
+
+/// How a table that may help joins a match of `a` to `b`, and whether it
+/// could be kept for every match (it has an ID the engine knows).
+#[derive(Serialize)]
+pub struct HelperOut {
+    #[serde(flatten)]
+    pub connects: auto::Connects,
+    pub keepable: bool,
+}
+
+pub fn helper(m: &Matches, a: &Path, b: &Path, h: &Path) -> Result<HelperOut> {
+    let (ta, tb, th) = (m.table(a)?, m.table(b)?, m.table(h)?);
+    Ok(HelperOut { connects: auto::connects(&ta, &tb, &th), keepable: packs::keys_of(&th).is_ok() })
 }
 
 /// Starts a match of `a` against `b`, set up as `setup` says.

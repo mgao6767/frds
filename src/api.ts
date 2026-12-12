@@ -770,6 +770,15 @@ export interface MatchPlan {
   packs: { id: string; description: string; kind: "names" | "memory"; unused: string | null }[];
 }
 
+/** How a table that may help joins a match: by which of its IDs, to which side. */
+export interface MatchHelper {
+  rows: number;
+  names: string | null;
+  joins: { column: string; side: 0 | 1; with: string }[];
+  /** It has an ID Match knows, so it can be kept for every match. */
+  keepable: boolean;
+}
+
 export type MatchCardinality = "many-to-one" | "one-to-one" | "many-to-many";
 
 /** Rules the engine follows; all on unless turned off. */
@@ -824,6 +833,7 @@ export interface MatchPack {
 }
 
 export const matchPlan = (a: string, b: string, names: [string, string] | null) => invoke<MatchPlan>("match_plan", { a, b, names });
+export const matchHelper = (a: string, b: string, h: string) => invoke<MatchHelper>("match_helper", { a, b, h });
 export const matchStart = (a: string, b: string, setup: MatchSetup = {}) => invoke<MatchSummary>("match_start", { a, b, setup });
 export const matchRerun = (id: number, off?: string[]) => invoke<MatchSummary>("match_rerun", { id, off });
 export const matchLinks = (id: number, band: MatchBand | "all", find: string, offset: number, limit: number) =>

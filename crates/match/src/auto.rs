@@ -720,6 +720,39 @@ pub fn plan(a: &Table, b: &Table, names: Option<&[String; 2]>) -> Result<Plan, S
     Ok(Plan { a: info(&tables[0]), b: info(&tables[1]), names: [tables[0].name, tables[1].name], fields, report })
 }
 
+/// How a table that may help joins a match: its column of names, if any,
+/// and which of its IDs share values with a column of A (side 0) or B (1).
+/// Only joins are told here; what the table is taken to be (other names, a
+/// link, a family tree) is for the match to find.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Connects {
+    pub rows: usize,
+    pub names: Option<String>,
+    pub joins: Vec<Join>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Join {
+    /// The helper's column.
+    pub column: String,
+    pub side: usize,
+    /// The column of A or B it joins.
+    pub with: String,
+}
+
+pub fn connects(a: &Table, b: &Table, h: &Table) -> Connects {
+    let (ra, rb, rh) = (read(a), read(b), read(h));
+    let mut out = Vec::new();
+    for c in rh.cols.iter().filter(|c| c.kind == Kind::Id) {
+        for (side, r) in [&ra, &rb].into_iter().enumerate() {
+            if let Some(w) = r.cols.iter().find(|w| w.kind == Kind::Id && (joins(c, w) || joins(w, c))) {
+                out.push(Join { column: c.name.clone(), side, with: w.name.clone() });
+            }
+        }
+    }
+    Connects { rows: h.rows(), names: rh.name.map(|k| rh.cols[k].name.clone()), joins: out }
+}
+
 /// How a pair of columns a person chose is compared, from what they hold.
 pub fn way(a: &Table, col_a: &str, b: &Table, col_b: &str) -> Result<Compare, String> {
     let col = |t: &Table, n: &str| t.columns.iter().find(|c| c.0 == n).map(|(n, v)| profile(n, v)).ok_or_else(|| format!("{} has no column {n}", t.label));
@@ -1261,6 +1294,11 @@ mod tests {
                 ("until", (0..n).filter(|i| i % 2 == 1).map(|_| "2001-06-30".to_string()).collect()),
             ],
         );
+        // Before the match, the page is told how it joins: B's code, by its own.
+        let c = connects(&a, &b, &old);
+        assert_eq!((c.rows, c.names.as_deref()), (n / 2, Some("former")));
+        assert!(c.joins.iter().any(|j| j.column == "code_b" && j.side == 1 && j.with == "code"), "{:?}", c.joins);
+        assert!(!c.joins.iter().any(|j| j.side == 0));
         let (out, _, sb, report) = auto(&a, &b, &[old], &Recipe::default()).unwrap();
         assert!(report.iter().any(|l| l.starts_with("A ~ B: st ~ state")), "{report:?}");
         assert!(report.iter().any(|l| l.starts_with("former_names: other names for B")), "{report:?}");
