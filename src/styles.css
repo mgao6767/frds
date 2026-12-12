@@ -2141,9 +2141,9 @@ button.match-chip:hover { border-color: var(--accent); }
 .match-pill { border: 1px solid var(--border); border-radius: 12px; padding: 1px 10px; }
 .match-pill.strong { font-weight: 600; }
 .match-ids { font-size: 12px; margin-left: 6px; }
-.match-grid { display: grid; grid-template-columns: 60px minmax(0, 1fr) 24px minmax(0, 1fr); gap: 8px 10px; align-items: center; }
+.match-grid { display: grid; grid-template-columns: 60px minmax(0, 1fr) 24px minmax(0, 1fr) 20px; gap: 8px 10px; align-items: center; }
 .match-grid-head { font-size: 12px; color: var(--muted); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.match-grid-label { font-size: 13px; }
+.match-grid-label { font-size: 13px; white-space: nowrap; }
 .match-grid-arrow { text-align: center; color: var(--muted); }
 .match-grid select { width: 100%; max-width: 100%; }
 .match-grid-cell { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; min-width: 0; overflow: hidden; white-space: nowrap; }

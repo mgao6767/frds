@@ -105,8 +105,10 @@ def main(exe, scratch):
         # The setup: Match's proposal, each part changeable in place.
         sel = lambda n: app.js(f"{PAGE}.querySelector('select[aria-label={n}]')?.value")
         c("Match proposes the columns of names", app.wait(f"{PAGE}.querySelector('select[aria-label=names-a]')?.value === 'borrower'", 5) and sel("names-b") == "conm")
+        boxes = app.js(f"[...{PAGE}.querySelectorAll('.match-card select')].map(e => e.offsetHeight + 'x' + e.offsetWidth)")
+        c(f"every select in the setup is one size ({boxes})", bool(boxes) and len(set(boxes)) == 1)
         c("each with an example of its values", app.js(f"[...{PAGE}.querySelectorAll('select[aria-label=names-a] option')].some(o => o.textContent === 'borrower (e.g. Granite Energy)')"))
-        c("and finds the other columns that correspond", app.js(f"[...{PAGE}.querySelectorAll('.match-grid-cell')].some(x => /state/.test(x.innerText))"))
+        c("and finds the other columns that correspond", app.js(f"!!{PAGE}.querySelector('select[aria-label=pair-a-state]')"))
         c("and proposes B's ID as its key", sel("key-b") == "gvkey" and sel("key-a") == "")
         c("how Match works is a click away", "How it works" in page(app))
         c("the setup fits on one screen", app.js(f"{PAGE}.scrollHeight <= {PAGE}.clientHeight + 1"))
@@ -206,8 +208,8 @@ def main(exe, scratch):
         err = invoke_error(app, "match_pack_add", {"path": os.path.join(root, "loans.csv")})
         c("a table with no identifier is refused, saying why", "no identifier" in (err or ""))
         # Not comparing the state any more.
-        app.js(f"""[...{PAGE}.querySelectorAll('.match-grid-cell .match-x')].find(x => /state/.test(x.parentElement.innerText)).click()""")
-        c("a pair can be left out", app.wait(f"![...{PAGE}.querySelectorAll('.match-grid-cell')].some(p => /state/.test(p.innerText))", 5))
+        app.click(".tab-body:not([hidden]) button[aria-label='pair-x-state']")
+        c("a pair can be left out", app.wait(f"!{PAGE}.querySelector('select[aria-label=pair-a-state]')", 5))
         shot("match-setup-again.png")
         app.click(".tab-body:not([hidden]) .match-big")
         c("the match runs again", app.wait(f"!!{PAGE}?.querySelector('.match-big-number')", 60))

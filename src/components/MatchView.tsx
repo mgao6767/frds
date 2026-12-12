@@ -383,21 +383,34 @@ function Compare({ plan, settings, set, files }: { plan: MatchPlan; settings: Se
           <div className="match-grid-head">{api.baseName(files[0])}</div>
           <div />
           <div className="match-grid-head">{api.baseName(files[1])}</div>
+          <div />
 
           <div className="match-grid-label">{t("match.names")}</div>
           <ColumnSelect name="names-a" columns={a} value={names[0]} onChange={(v) => setName(0, v)} />
           <div className="match-grid-arrow">↔</div>
           <ColumnSelect name="names-b" columns={b} value={names[1]} onChange={(v) => setName(1, v)} />
+          <div />
 
-          {pairs.map(([x, y]) => (
-            <Pair key={`${x}|${y}`} x={x} y={y} onRemove={() => set({ fields: pairs.filter(([p, q]) => p !== x || q !== y) })} />
+          {pairs.map(([x, y], i) => (
+            <Pair
+              key={`${x}|${y}`}
+              first={i === 0}
+              x={x}
+              y={y}
+              a={a}
+              b={b}
+              onChange={(p) => set({ fields: pairs.map((q, j) => (j === i ? p : q)) })}
+              onRemove={() => set({ fields: pairs.filter((_, j) => j !== i) })}
+            />
           ))}
 
           <div />
           <ColumnSelect name="add-a" columns={a} value={addA} onChange={(v) => add(v, addB)} none={t("match.addPair")} />
           <div className="match-grid-arrow">↔</div>
           <ColumnSelect name="add-b" columns={b} value={addB} onChange={(v) => add(addA, v)} none={t("match.pickColumn")} />
+          <div />
         </div>
+        <div className="muted match-small match-indent">{t("match.compareHint")}</div>
         {(settings.names != null || settings.fields != null) && (
           <button className="link-button match-reset" onClick={() => set({ names: null, fields: null })}>
             {t("match.pairsReset")}
@@ -408,18 +421,17 @@ function Compare({ plan, settings, set, files }: { plan: MatchPlan; settings: Se
   );
 }
 
-function Pair({ x, y, onRemove }: { x: string; y: string; onRemove: () => void }) {
+/** A pair of columns compared besides the names: two selects like the names', and × to leave it out. */
+function Pair({ first, x, y, a, b, onChange, onRemove }: { first: boolean; x: string; y: string; a: MatchColumn[]; b: MatchColumn[]; onChange: (p: [string, string]) => void; onRemove: () => void }) {
   return (
     <>
-      <div className="match-grid-label muted">{t("match.also")}</div>
-      <div className="match-grid-cell">{x}</div>
+      <div className="match-grid-label">{first ? t("match.also") : ""}</div>
+      <ColumnSelect name={`pair-a-${x}`} columns={a} value={x} onChange={(v) => v && onChange([v, y])} />
       <div className="match-grid-arrow">↔</div>
-      <div className="match-grid-cell">
-        {y}
-        <button className="link-button match-x" title={t("match.pairRemove")} onClick={onRemove}>
-          ×
-        </button>
-      </div>
+      <ColumnSelect name={`pair-b-${y}`} columns={b} value={y} onChange={(v) => v && onChange([x, v])} />
+      <button className="link-button match-x" aria-label={`pair-x-${x}`} title={t("match.pairRemove")} onClick={onRemove}>
+        ×
+      </button>
     </>
   );
 }
@@ -442,6 +454,7 @@ function Key({ plan, settings, set }: { plan: MatchPlan; settings: Settings; set
           <ColumnSelect name="key-a" columns={a} value={keys[0]} onChange={(v) => setKey(0, v)} none={t("match.noKey")} />
           <div />
           <ColumnSelect name="key-b" columns={b} value={keys[1]} onChange={(v) => setKey(1, v)} none={t("match.noKey")} />
+          <div />
         </div>
         <div className="muted match-small match-indent">{t("match.idsHint")}</div>
       </div>
