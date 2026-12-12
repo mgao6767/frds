@@ -263,7 +263,7 @@ pub struct Level {
 }
 
 /// What a run found.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct Outcome {
     pub links: Vec<Link>,
     pub comparisons: Vec<Comparison>,
@@ -305,8 +305,8 @@ impl Outcome {
 }
 
 const NAME_LEVELS: &[&str] = &[
-    "the same, and no other firm in B has it",
-    "the same, but other firms in B have it too",
+    "the same, and no other firm has it",
+    "the same, but other firms have it too",
     "nearly all words alike",
     "most words alike",
     "many words alike",

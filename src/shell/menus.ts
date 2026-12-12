@@ -98,6 +98,7 @@ export function fileMenu(ctx: ProjectContext, path: string, kind: Kind = kindOf(
     ...(kind === "data"
       ? [{ label: t("files.menu.findReaders"), onClick: () => ctx.openSearch(`reads:"${name}"`) } as MenuItem]
       : []),
+    ...(kind === "data" && ctx.project.id !== ALONE ? [{ label: t("match.menu"), onClick: () => ctx.openPage("match", path) } as MenuItem] : []),
     ...(kind === "code" ? [{ label: t("files.menu.findWrites"), onClick: () => ctx.openSearch(`writes:"${name}"`) } as MenuItem] : []),
     // Pages plugins add for a file, such as Compare with….
     ...filePagesFor(path).map((f) => ({ label: localCommand(f.page), onClick: () => openFilePage(path, f.plugin, f.page.id) }) as MenuItem),

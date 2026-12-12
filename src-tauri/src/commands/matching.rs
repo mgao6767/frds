@@ -1,0 +1,108 @@
+//! Match: the commands of its page (`crate::matching`). Free, in frds Lite.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use serde::Serialize;
+
+use crate::error::Result;
+use crate::matching::{self, Matches, Page, PackInfo, Question, Summary};
+use crate::{blocking, AppState};
+
+type MatchState<'a> = tauri::State<'a, Arc<Matches>>;
+
+/// Matches the firms of dataset `a` to those of `b`.
+#[tauri::command]
+pub(crate) async fn match_start(state: AppState<'_>, m: MatchState<'_>, a: PathBuf, b: PathBuf, off: Option<Vec<String>>) -> Result<Summary> {
+    let s = state.inner().clone();
+    let m = m.inner().clone();
+    blocking(move || {
+        s.gate(&a, false)?;
+        s.gate(&b, false)?;
+        matching::start(&m, &a, &b, off.unwrap_or_default())
+    })
+    .await
+}
+
+/// Runs a match again with the answers given, and packs on or off.
+#[tauri::command]
+pub(crate) async fn match_rerun(m: MatchState<'_>, id: u64, off: Option<Vec<String>>) -> Result<Summary> {
+    let m = m.inner().clone();
+    blocking(move || matching::rerun(&m, id, off)).await
+}
+
+#[tauri::command]
+pub(crate) async fn match_links(m: MatchState<'_>, id: u64, band: String, find: Option<String>, offset: usize, limit: usize) -> Result<Page> {
+    let m = m.inner().clone();
+    blocking(move || matching::links(&m, id, &band, find.as_deref().unwrap_or(""), offset, limit)).await
+}
+
+#[tauri::command]
+pub(crate) async fn match_ask(m: MatchState<'_>, id: u64, k: usize) -> Result<Vec<Question>> {
+    let m = m.inner().clone();
+    blocking(move || matching::ask(&m, id, k)).await
+}
+
+#[tauri::command]
+pub(crate) async fn match_ask_about(m: MatchState<'_>, id: u64, a_row: usize) -> Result<Question> {
+    let m = m.inner().clone();
+    blocking(move || matching::ask_about(&m, id, a_row)).await
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn match_answer(m: MatchState<'_>, id: u64, a_row: usize, shown: Vec<usize>, picked: Option<usize>, reason: Option<String>, drawn: bool) -> Result<()> {
+    let m = m.inner().clone();
+    blocking(move || matching::answer(&m, id, a_row, shown, picked, reason, drawn)).await
+}
+
+#[tauri::command]
+pub(crate) async fn match_save(m: MatchState<'_>, id: u64, folder: PathBuf, stem: String) -> Result<Vec<PathBuf>> {
+    let m = m.inner().clone();
+    blocking(move || matching::save(&m, id, &folder, &stem)).await
+}
+
+#[tauri::command]
+pub(crate) async fn match_remember(m: MatchState<'_>, id: u64) -> Result<String> {
+    let m = m.inner().clone();
+    blocking(move || matching::remember(&m, id)).await
+}
+
+#[tauri::command]
+pub(crate) fn match_close(m: MatchState<'_>, id: u64) {
+    matching::close(&m, id);
+}
+
+/// The knowledge Match keeps: packs, and any that do not read.
+#[derive(Serialize)]
+pub(crate) struct Knowledge {
+    packs: Vec<PackInfo>,
+    problems: Vec<String>,
+}
+
+#[tauri::command]
+pub(crate) async fn match_packs(m: MatchState<'_>) -> Result<Knowledge> {
+    let m = m.inner().clone();
+    blocking(move || {
+        let (packs, problems) = matching::installed(&m);
+        Ok(Knowledge { packs, problems })
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn match_pack_add(state: AppState<'_>, m: MatchState<'_>, path: PathBuf) -> Result<PackInfo> {
+    let s = state.inner().clone();
+    let m = m.inner().clone();
+    blocking(move || {
+        s.gate(&path, false)?;
+        matching::add(&m, &path)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn match_pack_remove(m: MatchState<'_>, id: String) -> Result<()> {
+    let m = m.inner().clone();
+    blocking(move || matching::remove(&m, &id)).await
+}

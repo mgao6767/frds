@@ -15,6 +15,7 @@ mod files;
 mod git;
 mod i18n;
 mod compare;
+mod matching;
 #[cfg(test)]
 mod compare_audit;
 mod indexer;
@@ -257,6 +258,7 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     }
     app.manage(bp);
     app.manage(Arc::new(compare::Cache::default()));
+    app.manage(Arc::new(matching::Matches::new(data.join("match").join("packs"))));
     let reader = Arc::new(literature::Reader::default());
     let told = app.handle().clone();
     let _ = reader.on_change.set(Box::new(move || {
@@ -428,6 +430,18 @@ pub fn run() {
             set_file_role,
             file_role_counts,
             file_role_page,
+            commands::matching::match_start,
+            commands::matching::match_rerun,
+            commands::matching::match_links,
+            commands::matching::match_ask,
+            commands::matching::match_ask_about,
+            commands::matching::match_answer,
+            commands::matching::match_save,
+            commands::matching::match_remember,
+            commands::matching::match_close,
+            commands::matching::match_packs,
+            commands::matching::match_pack_add,
+            commands::matching::match_pack_remove,
             commands::literature::pro_literature_papers,
             commands::literature::pro_literature_paper,
             commands::literature::pro_literature_read_cloud,

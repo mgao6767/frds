@@ -28,6 +28,7 @@ const LineageView = lazy(() => import("./components/LineageView"));
 const QueryView = lazy(() => import("./components/QueryView"));
 const ManifestView = lazy(() => import("./components/ManifestView"));
 const TimelineView = lazy(() => import("./components/TimelineView"));
+const MatchView = lazy(() => import("./components/MatchView"));
 const SearchView = lazy(() => import("./shell/SearchView"));
 const SettingsView = lazy(() => import("./shell/SettingsView"));
 const DatasetPageView = lazy(() => import("./components/DatasetPageView"));
@@ -722,6 +723,8 @@ export default function App() {
         return <ManifestView indexVersion={indexVersion} />;
       case "timeline":
         return <TimelineView indexVersion={indexVersion} />;
+      case "match":
+        return <MatchView key={t.id} start={t.query ?? null} />;
       case "roles": {
         const tab = parseRoleTab(t.query);
         return tab ? <RoleView role={tab.role} ext={tab.ext} /> : null;
@@ -773,6 +776,11 @@ export default function App() {
           {!loose && (
             <button className="toolbar-button" onClick={() => openPage("timeline")} title={t("app.timelineHint")}>
               ◷ {t("timeline.title")}
+            </button>
+          )}
+          {!loose && (
+            <button className="toolbar-button" onClick={() => openPage("match")} title={t("match.hint")}>
+              ⇋ {t("match.title")}
             </button>
           )}
           {/* Plugins' pages of their own, such as Compare. */}
@@ -910,6 +918,7 @@ const STARTS = [
   { kind: "lineage", glyph: "⇄", titleKey: "app.lineage", textKey: "app.start.lineage" },
   { kind: "query", glyph: "⌨", titleKey: "app.query", textKey: "app.start.query" },
   { kind: "timeline", glyph: "◷", titleKey: "timeline.title", textKey: "app.start.timeline" },
+  { kind: "match", glyph: "⇋", titleKey: "match.title", textKey: "match.startText" },
 ] as const;
 
 function EmptyProject({ summary, onOpen }: { summary: Summary | null; onOpen: (kind: TabKind) => void }) {

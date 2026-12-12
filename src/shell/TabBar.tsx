@@ -15,6 +15,7 @@ const TITLES = {
   query: "app.query",
   manifest: "manifest.title",
   timeline: "timeline.title",
+  match: "match.title",
   search: "app.search",
   settings: "app.settings",
   shortcuts: "app.shortcuts.title",
@@ -56,7 +57,7 @@ export function tabTitle(t: Tab): string {
   return key ? tr(key) : t.kind;
 }
 
-const GLYPH: Record<string, string> = { lineage: "⇄", query: "⌨", timeline: "◷", search: "⌕", settings: "⚙", shortcuts: "⌘", "dataset-page": "◆", "file-page": "◇", "plugin-page": "◇", roles: "▤" };
+const GLYPH: Record<string, string> = { lineage: "⇄", query: "⌨", timeline: "◷", match: "⇋", search: "⌕", settings: "⚙", shortcuts: "⌘", "dataset-page": "◆", "file-page": "◇", "plugin-page": "◇", roles: "▤" };
 
 /** What is being dragged: a tab, or a file from the side bar. */
 export const TAB_DRAG = "application/x-frds-tab";

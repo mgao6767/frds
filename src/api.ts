@@ -717,3 +717,73 @@ export function kindOf(path: string): Kind {
 export function entryFor(path: string, kind: Kind = kindOf(path)): Entry {
   return { name: baseName(path), path, kind, previewable: PREVIEWABLE.test(path), size: 0, modified: null, ext: extOf(path), cloud: false };
 }
+
+// --- Match -----------------------------------------------------------------
+
+export type MatchBand = "sure" | "likely" | "unsure" | "unmatched" | "checked";
+
+export interface MatchSummary {
+  id: number;
+  files: [string, string];
+  rows: [number, number];
+  /** What was compared, in words. */
+  compared: string[];
+  /** The comparisons a person may name as what decided a pick. */
+  reasons: string[];
+  sure: number;
+  likely: number;
+  unsure: number;
+  unmatched: number;
+  answered: number;
+  confirmed: number;
+  learned: string[];
+  packs: { id: string; description: string; on: boolean }[];
+  seconds: number;
+}
+
+export interface MatchRow {
+  a_row: number;
+  a_name: string;
+  b_row: number | null;
+  b_name: string | null;
+  probability: number | null;
+  band: MatchBand;
+}
+
+export interface MatchCandidate {
+  b_row: number;
+  record: [string, string][];
+  probability: number;
+  /** What counted for and against: comparison, how it came out, bits. */
+  why: [string, string, number][];
+}
+
+export interface MatchQuestion {
+  a_row: number;
+  drawn: boolean;
+  record: [string, string][];
+  candidates: MatchCandidate[];
+}
+
+export interface MatchPack {
+  id: string;
+  description: string;
+  licence: string;
+  attach: string[];
+  kind: "names" | "memory";
+}
+
+export const matchStart = (a: string, b: string, off: string[] = []) => invoke<MatchSummary>("match_start", { a, b, off });
+export const matchRerun = (id: number, off?: string[]) => invoke<MatchSummary>("match_rerun", { id, off });
+export const matchLinks = (id: number, band: MatchBand | "all", find: string, offset: number, limit: number) =>
+  invoke<{ total: number; rows: MatchRow[] }>("match_links", { id, band, find, offset, limit });
+export const matchAsk = (id: number, k: number) => invoke<MatchQuestion[]>("match_ask", { id, k });
+export const matchAskAbout = (id: number, aRow: number) => invoke<MatchQuestion>("match_ask_about", { id, aRow });
+export const matchAnswer = (id: number, aRow: number, shown: number[], picked: number | null, reason: string | null, drawn: boolean) =>
+  invoke<void>("match_answer", { id, aRow, shown, picked, reason, drawn });
+export const matchSave = (id: number, folder: string, stem: string) => invoke<string[]>("match_save", { id, folder, stem });
+export const matchRemember = (id: number) => invoke<string>("match_remember", { id });
+export const matchClose = (id: number) => invoke<void>("match_close", { id });
+export const matchPacks = () => invoke<{ packs: MatchPack[]; problems: string[] }>("match_packs");
+export const matchPackAdd = (path: string) => invoke<MatchPack>("match_pack_add", { path });
+export const matchPackRemove = (id: string) => invoke<void>("match_pack_remove", { id });

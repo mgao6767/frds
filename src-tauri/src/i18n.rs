@@ -257,6 +257,12 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("error.csv.noColumns", "could not find the columns of this file", "无法找到此文件的列"),
     ("error.filter.single", "A filter is a single condition, without semicolons.", "筛选条件只能是一个条件，不能包含分号。"),
     ("error.filter.otherFiles", "A filter can use this file's columns, but not read other files.", "筛选条件可以使用此文件的列，但不能读取其他文件。"),
+    // Match.
+    ("match.error.gone", "this match is no longer open; start it again", "此匹配已关闭，请重新开始"),
+    ("match.error.empty", "one of the two datasets has no rows", "两个数据集中有一个没有行"),
+    ("match.error.noNames", "no column of names was found in {file}", "在 {file} 中未找到名称列"),
+    ("match.error.nothingConfirmed", "no matches confirmed yet: check a few first", "尚未确认任何匹配：请先核对几条"),
+    ("match.error.cannotKeep", "cannot keep this as knowledge: {why}", "无法保存为知识：{why}"),
     // Files and projects.
     ("error.unsupported", "unsupported file type: {path}", "不支持的文件类型：{path}"),
     ("error.notOpen", "file is not open: {path}", "文件未打开：{path}"),
