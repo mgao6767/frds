@@ -415,6 +415,55 @@ pub(crate) fn pro_library_briefs(app: tauri::AppHandle, plugins: tauri::State<'_
     Ok(())
 }
 
+/// The instructions the literature model is given to write a brief: the user's own, if they
+/// wrote them, and frds's.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Instructions {
+    own: Option<String>,
+    frds: String,
+}
+
+#[tauri::command]
+pub(crate) fn pro_library_brief_instructions(plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>) -> Result<Instructions> {
+    licensed(&plugins)?;
+    shelf.usable()?;
+    Ok(Instructions { own: shelf.records.setting(crate::brief::INSTRUCTIONS), frds: frds_pro_literature::brief::INSTRUCTIONS.to_string() })
+}
+
+/// Write the instructions to the literature model (None: frds's again). Briefs written already
+/// stay until they are written again.
+#[tauri::command]
+pub(crate) fn pro_library_brief_instructions_set(plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, text: Option<String>) -> Result<()> {
+    licensed(&plugins)?;
+    shelf.usable()?;
+    let own = text.filter(|t| !t.trim().is_empty() && t.trim() != frds_pro_literature::brief::INSTRUCTIONS.trim());
+    shelf.records.set_setting(crate::brief::INSTRUCTIONS, own.as_deref())
+}
+
+/// Write every paper's brief again (with the instructions as they are now), each shown until its
+/// new one is written; started now if briefs are on.
+#[tauri::command]
+pub(crate) fn pro_library_briefs_again(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, briefs: BriefState<'_>) -> Result<()> {
+    licensed(&plugins)?;
+    shelf.usable()?;
+    shelf.records.brief_again()?;
+    // A run going on finishes the paper it is on with the instructions it began with; the next
+    // run takes the new ones.
+    briefs.stop();
+    let told = app.clone();
+    std::thread::spawn(move || {
+        let br = told.try_state::<Arc<crate::brief::Briefer>>().map(|b| b.inner().clone());
+        while br.as_ref().is_some_and(|b| b.running()) {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        resume_briefs(&told);
+        changed(&told);
+    });
+    changed(&app);
+    Ok(())
+}
+
 /// The library: every paper, with lists, tags and how syncing and lookups are going.
 #[tauri::command]
 pub(crate) async fn pro_library(app: tauri::AppHandle, state: AppState<'_>, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, reader: tauri::State<'_, Arc<Reader>>, meaning: MeaningState<'_>, briefs: BriefState<'_>) -> Result<LibraryView> {

@@ -14,7 +14,7 @@ sha256 = "acae4d8c665486f639bea9dcc43f57a889d8a9c4f1a8b8f0b82cdfb7be005739"
 licence = "Apache 2.0"
 page = "https://huggingface.co/bartowski/Qwen4-35B-A3B-GGUF"
 link = "https://huggingface.co/bartowski/Qwen4-35B-A3B-GGUF/resolve/main/Qwen4-35B-A3B-IQ3_XXS.gguf"
-scores = "reads the whole paper in about 1.5 minutes with a 10 GB NVIDIA GPU (llama.cpp's CUDA build) and 32 GB of memory, 3 minutes with its Vulkan build; on 4 papers its findings, numbers and the paper's title, year and journal matched Claude Opus 5.5's, its methods, given their definitions, as the papers describe them; needs 32 GB of memory"
+scores = "reads the whole paper in about a minute with a 10 GB NVIDIA GPU (llama.cpp's CUDA build) and 32 GB of memory, 3 minutes with its Vulkan build; on 4 papers its findings, numbers and the paper's title, year and journal matched Claude Opus 5.5's, its methods, given their definitions, as the papers describe them; needs 32 GB of memory"
 recommended = false
 
 [[model]]

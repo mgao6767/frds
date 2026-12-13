@@ -54,21 +54,25 @@ fn tokens(provider: &dyn Provider) -> u32 {
     }
 }
 
+/// The library's setting: the user's own instructions to the model, in place of [`b::INSTRUCTIONS`].
+pub const INSTRUCTIONS: &str = "brief.instructions";
+
 /// One paper briefed: its PDF read, the model asked. A PDF that cannot be read is briefed as
 /// nothing (an empty brief, so it is not asked again); a model that cannot answer is an error.
-pub fn brief_one(provider: &dyn Provider, path: &Path) -> Result<Brief> {
+pub fn brief_one(provider: &dyn Provider, path: &Path, instructions: &str) -> Result<Brief> {
     let whole = provider.whole();
     let empty = || Brief { model: provider.id(), whole, ..Brief::default() };
     let Ok(bytes) = std::fs::read(path) else { return Ok(empty()) };
     let Ok(pages) = frds_pro_literature::text::read_pdf(&bytes, frds_pro_literature::MOST_PAGES) else { return Ok(empty()) };
     let paper = frds_pro_literature::structure::structure(&pages);
     let text = if whole { b::paper_text(&pages, &paper) } else { b::excerpt(&paper) };
+    let text = if whole && provider.id().starts_with("local:") { b::shorten(&text, b::MOST_LOCAL_PAPER_CHARS).to_string() } else { text };
     if text.split_whitespace().count() < FEWEST_WORDS {
         return Ok(empty());
     }
     // The rules' reading of the data it uses, for the model to check.
     let named: Vec<String> = frds_pro_literature::findings::findings(&paper).databases.into_iter().filter(|d| d.use_ == frds_pro_literature::findings::Use::Used).map(|d| d.name).collect();
-    let answer = provider.ask(&b::question(&text, whole, &named), tokens(provider))?;
+    let answer = provider.ask(&b::question(&text, whole, &named, instructions), tokens(provider))?;
     b::parse(&answer, &provider.id(), whole).map_err(Error::Other)
 }
 
@@ -114,8 +118,10 @@ impl Briefer {
         *self.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(provider.id());
         updated();
         let me = self.clone();
+        // The user's own instructions, if they wrote them, for the whole run.
+        let instructions = sh.records.setting(INSTRUCTIONS).unwrap_or_else(|| b::INSTRUCTIONS.to_string());
         std::thread::spawn(move || {
-            me.drain(&sh, &|path| brief_one(provider.as_ref(), path), &updated);
+            me.drain(&sh, &|path| brief_one(provider.as_ref(), path, &instructions), &updated);
             *me.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             me.running.store(false, Ordering::SeqCst);
             updated();
@@ -192,7 +198,7 @@ mod tests {
     #[test]
     fn a_pdf_that_cannot_be_read_is_briefed_as_nothing_and_a_model_is_needed() {
         let told = Told(vec![], Mutex::new(0));
-        let d = brief_one(&told, Path::new("/made-up/none.pdf")).unwrap();
+        let d = brief_one(&told, Path::new("/made-up/none.pdf"), b::INSTRUCTIONS).unwrap();
         assert_eq!(d, Brief { model: "told".into(), whole: true, ..Brief::default() });
         assert_eq!(*told.1.lock().unwrap(), 0, "nothing asked");
         assert!(need_model(&None).is_err());
@@ -269,7 +275,7 @@ mod tests {
             let x: serde_json::Value = serde_json::from_str(l).unwrap();
             let text = if whole { x["text"].as_str().unwrap_or_default().to_string() } else { b::fit(x["excerpt"].as_str().unwrap_or_default()) };
             let t = std::time::Instant::now();
-            let got = provider.ask(&b::question(&text, whole, &[]), tokens(provider.as_ref())).map_err(|e| e.to_string()).and_then(|a| b::parse(&a, &provider.id(), whole));
+            let got = provider.ask(&b::question(&text, whole, &[], b::INSTRUCTIONS), tokens(provider.as_ref())).map_err(|e| e.to_string()).and_then(|a| b::parse(&a, &provider.id(), whole));
             let line = match got {
                 Ok(brief) => serde_json::json!({ "file": x["file"], "secs": t.elapsed().as_secs_f64(), "brief": brief }),
                 Err(e) => serde_json::json!({ "file": x["file"], "secs": t.elapsed().as_secs_f64(), "error": e.chars().take(300).collect::<String>() }),

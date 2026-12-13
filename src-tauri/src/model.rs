@@ -50,8 +50,10 @@ fn unwrap_json(text: &str) -> String {
 
 /// The context the local server is started with: the long excerpt fits (about 16,000 tokens at most) with room to answer.
 const CONTEXT: u32 = 20_480;
-/// A mixture of experts' context: a whole paper (up to about 110,000 tokens) and its brief.
-const WHOLE_CONTEXT: u32 = 131_072;
+/// A mixture of experts' context: a whole paper (capped to fit, `brief::MOST_LOCAL_PAPER_CHARS`)
+/// and its brief. Twice as much leaves less GPU memory for the experts: on an RTX 3080 it wrote at
+/// 33 tokens a second, against 37, and read at 1,640 against 2,030.
+const WHOLE_CONTEXT: u32 = 65_536;
 
 /// A mixture of experts, fast enough with its experts in memory: not held to the GPU, and it reads
 /// whole papers.

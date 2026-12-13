@@ -577,6 +577,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
           h("label", { class: "lib-field" }, h("span", null, w.lookupEmail), email, h("small", { class: "lit-muted" }, w.lookupEmailHow)),
           h("label", { class: "lib-field" }, h("span", null, w.openalexKey), key, h("small", { class: "lit-muted" }, w.openalexKeyHow)),
           briefSection(),
+          instructionsSection(),
           meaningSection(),
           h(
             "div",
@@ -652,6 +653,50 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
       x.error ? h("div", { class: "lit-error" }, x.error) : null,
       h("div", { class: "lib-row" }, x.on ? h("button", { class: "lit-button", type: "button", onclick: () => set(false) }, bw.briefsOff) : h("button", { class: "lit-button on", type: "button", onclick: () => set(true) }, bw.briefsOn)),
     );
+  };
+
+  /** The instructions the model is given for a brief, to read and change; and every brief written again. */
+  const instructionsSection = () => {
+    const box = h("div", { class: "lib-instructions" });
+    let open = false;
+    const draw = (own: string | null, frds: string, said: string | null = null) => {
+      const text = h("textarea", { class: "lib-input lib-prompt", rows: 18, spellcheck: false }) as HTMLTextAreaElement;
+      text.value = own ?? frds;
+      const save = (value: string | null) =>
+        void invoke("pro_library_brief_instructions_set", { text: value })
+          .then(() => invoke<{ own: string | null; frds: string }>("pro_library_brief_instructions"))
+          .then((x) => ((open = true), draw(x.own, x.frds, bw.instructionsSaved)))
+          .catch(fail);
+      const again = h("button", { class: "lit-button", type: "button" }, bw.briefsAgain);
+      again.onclick = () => {
+        if (!confirmInline("again")) return void (again.textContent = bw.briefsAgainSure);
+        void invoke("pro_library_briefs_again").then(load).catch(fail);
+        again.textContent = bw.briefsAgainStarted;
+        again.setAttribute("disabled", "");
+      };
+      box.replaceChildren(
+        h("h3", null, bw.instructions),
+        h("p", { class: "lit-muted" }, own ? bw.instructionsOwn : bw.instructionsFrds),
+        open
+          ? h(
+              "div",
+              null,
+              text,
+              said ? h("div", { class: "lit-muted" }, said) : null,
+              h(
+                "div",
+                { class: "lib-row" },
+                h("button", { class: "lit-button on", type: "button", onclick: () => save(text.value) }, w.save),
+                own ? h("button", { class: "lit-button", type: "button", onclick: () => save(null) }, bw.instructionsReset) : null,
+                h("button", { class: "lit-link", type: "button", onclick: () => ((open = false), draw(own, frds)) }, w.cancel),
+              ),
+            )
+          : h("div", { class: "lib-row" }, h("button", { class: "lit-button", type: "button", onclick: () => ((open = true), draw(own, frds)) }, bw.instructionsEdit)),
+        h("div", { class: "lib-row" }, again, h("span", { class: "lit-muted lib-small" }, bw.briefsAgainHow)),
+      );
+    };
+    void invoke<{ own: string | null; frds: string }>("pro_library_brief_instructions").then((x) => draw(x.own, x.frds)).catch(fail);
+    return box;
   };
 
   /** Search by meaning: what it is, what it downloads, and on or off. */
@@ -938,7 +983,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
   let listScroll = 0;
   // A paper's details and a panel are drawn again only when what they show changes, so what is
   // typed into them stays while the library changes around them (PDFs read, a lookup running).
-  let detailDrawn: { key: string; el: HTMLElement } | null = null;
+  let detailDrawn: { key: string; id: number | null; editing: boolean; el: HTMLElement } | null = null;
   let panelDrawn: { key: string; el: HTMLElement | null } | null = null;
   let detailScroll = { id: null as number | null, top: 0 };
   const drawBody = () => {
@@ -948,8 +993,10 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     const path = st.detail?.path ?? null;
     view(st.showPdf ? path : null);
     const key = JSON.stringify([st.selected, st.detail, st.editing, st.view.briefs.on, st.view.briefs.running, citing]);
-    const detailEl = detailDrawn?.key === key ? detailDrawn.el : detail();
-    detailDrawn = { key, el: detailEl };
+    // A paper's form being filled in is kept, whatever else about the paper changes meanwhile.
+    const keep = detailDrawn && (detailDrawn.key === key || (st.editing && detailDrawn.editing && detailDrawn.id === st.selected));
+    const detailEl = keep ? detailDrawn!.el : detail();
+    detailDrawn = { key, id: st.selected, editing: st.editing, el: detailEl };
     const panelKey = JSON.stringify([st.panel, st.view.lookup.services]);
     const p = panelDrawn?.key === panelKey ? panelDrawn.el : panel();
     panelDrawn = { key: panelKey, el: p };
@@ -1075,6 +1122,7 @@ button.lib-chip { cursor: pointer; }
 .lib-sec ul, .lib-sec ol { margin: 0; padding-left: 18px; line-height: 1.45; }
 .lib-sec li { margin-bottom: 4px; }
 .lib-sub { font-size: 12px; color: var(--muted); margin: 4px 0 2px; }
+.lib-prompt { width: 100%; font: 12px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; resize: vertical; }
 .lib-kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 0; }
 .lib-kv dt { color: var(--muted); }
 .lib-kv dd { margin: 0; min-width: 0; }

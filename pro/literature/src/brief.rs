@@ -31,6 +31,10 @@ const MOST_EXCERPT_CHARS: usize = 32_000;
 /// A whole paper: about 100,000 tokens, more than nearly any paper with its appendix, and within a
 /// local model's context (131,072 tokens) with room for the brief.
 const MOST_PAPER_CHARS: usize = 400_000;
+/// A paper's text for a model on this computer, to fit its context (65,536 tokens) with the
+/// instructions and the brief: about 50,000 tokens. Of 30 papers from 16 journals, the longest
+/// was 167,000 characters with its references; a longer one loses its end (an appendix).
+pub const MOST_LOCAL_PAPER_CHARS: usize = 190_000;
 /// The most designs a brief keeps (the main results rest on two or three).
 const MOST_DESIGNS: usize = 6;
 
@@ -159,7 +163,13 @@ pub struct Brief {
     pub whole: bool,
 }
 
-const SYSTEM: &str = "You are a senior scholar in finance, accounting and economics writing a one-page brief of a paper for \
+/// At most `chars` characters of `text`.
+pub fn shorten(text: &str, chars: usize) -> &str {
+    crate::model::cap(text, chars)
+}
+
+/// The instructions the model is given, unless the user wrote their own (Settings, Briefs).
+pub const INSTRUCTIONS: &str = "You are a senior scholar in finance, accounting and economics writing a one-page brief of a paper for \
 colleagues who have not read it. The brief should let them grasp the paper in two minutes: what it asks, why, how, what it \
 finds, and what it adds.
 
@@ -249,7 +259,7 @@ pub fn schema() -> Value {
 /// The question that asks for a paper's brief: from its whole text, or (`whole` false) its excerpt.
 /// `named`: the databases a text match found the paper naming as its data (the rules' reading),
 /// for the model to check against the paper; it may keep or leave out each.
-pub fn question(text: &str, whole: bool, named: &[String]) -> Question {
+pub fn question(text: &str, whole: bool, named: &[String], instructions: &str) -> Question {
     let mut user = if whole {
         format!("<paper>\n{text}\n</paper>\n\nWrite the brief of this paper.")
     } else {
@@ -261,7 +271,7 @@ pub fn question(text: &str, whole: bool, named: &[String]) -> Question {
             named.join("; ")
         ));
     }
-    Question { system: SYSTEM.into(), user, schema: schema(), long: true }
+    Question { system: instructions.into(), user, schema: schema(), long: true }
 }
 
 /// A paper's whole text, page by page, without its reference list (a brief needs none of it, and
@@ -571,8 +581,8 @@ mod tests {
 
     #[test]
     fn the_rules_reading_of_the_data_is_given_to_the_model_to_check() {
-        assert!(!question("text", true, &[]).user.contains("text match"));
-        let q = question("text", true, &["CRSP".into(), "Compustat".into()]);
+        assert!(!question("text", true, &[], INSTRUCTIONS).user.contains("text match"));
+        let q = question("text", true, &["CRSP".into(), "Compustat".into()], INSTRUCTIONS);
         assert!(q.user.contains("CRSP; Compustat") && q.user.contains("Check each against the paper"));
     }
 
@@ -598,8 +608,8 @@ mod tests {
         assert_eq!(names.len(), DESIGNS.len());
         assert_eq!(s["additionalProperties"], json!(false));
         assert_eq!(s["required"].as_array().unwrap().len(), s["properties"].as_object().unwrap().len());
-        assert!(question("text", true, &[]).user.contains("<paper>"));
-        assert!(question("text", false, &[]).user.contains("excerpts"));
+        assert!(question("text", true, &[], INSTRUCTIONS).user.contains("<paper>"));
+        assert!(question("text", false, &[], INSTRUCTIONS).user.contains("excerpts"));
     }
 
     #[test]

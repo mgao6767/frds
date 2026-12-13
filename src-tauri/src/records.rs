@@ -113,6 +113,9 @@ fn backup(db: &Connection, file: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
+/// The setting: when every brief was asked to be written again.
+const AGAIN: &str = "brief.again";
+
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
@@ -796,26 +799,39 @@ impl Records {
         Ok(rows.flatten().filter_map(|(id, b)| serde_json::from_str(&b).ok().map(|d| (id, d))).collect())
     }
 
+    /// Every brief to be written again (the instructions changed): each kept until its new one is
+    /// written, and counted as not done.
+    pub fn brief_again(&self) -> Result<()> {
+        self.set_setting(AGAIN, Some(&now().to_string()))
+    }
+
+    /// Briefs written before this are to be written again.
+    fn again(&self) -> i64 {
+        self.setting(AGAIN).and_then(|x| x.parse().ok()).unwrap_or(0)
+    }
+
     /// Papers with a PDF on this computer without a brief at `version`, with the PDF: at most `most`.
     pub fn to_brief(&self, version: u32, most: usize) -> Result<Vec<(i64, String)>> {
+        let again = self.again();
         let db = self.db();
         let mut st = db
             .prepare(
                 "SELECT c.paper, min(c.path) FROM copies c LEFT JOIN distilled d ON d.paper = c.paper \
-                 WHERE c.cloud = 0 AND (d.paper IS NULL OR d.version < ?1) GROUP BY c.paper ORDER BY c.paper LIMIT ?2",
+                 WHERE c.cloud = 0 AND (d.paper IS NULL OR d.version < ?1 OR d.at < ?3) GROUP BY c.paper ORDER BY c.paper LIMIT ?2",
             )
             .map_err(db_err)?;
-        let rows = st.query_map(params![version, most as i64], |r| Ok((r.get(0)?, r.get(1)?))).map_err(db_err)?;
+        let rows = st.query_map(params![version, most as i64, again], |r| Ok((r.get(0)?, r.get(1)?))).map_err(db_err)?;
         Ok(rows.flatten().collect())
     }
 
     /// How many papers with a PDF here have a brief at `version`, of how many.
     pub fn brief_count(&self, version: u32) -> Result<(usize, usize)> {
+        let again = self.again();
         self.db()
             .query_row(
-                "SELECT (SELECT count(DISTINCT c.paper) FROM copies c JOIN distilled d ON d.paper = c.paper WHERE c.cloud = 0 AND d.version >= ?1), \
+                "SELECT (SELECT count(DISTINCT c.paper) FROM copies c JOIN distilled d ON d.paper = c.paper WHERE c.cloud = 0 AND d.version >= ?1 AND d.at >= ?2), \
                         (SELECT count(DISTINCT paper) FROM copies WHERE cloud = 0)",
-                [version],
+                params![version, again],
                 |r| Ok((r.get::<_, i64>(0)? as usize, r.get::<_, i64>(1)? as usize)),
             )
             .map_err(db_err)
@@ -1298,6 +1314,15 @@ mod tests {
         assert!(r.to_brief(V, 10).unwrap().is_empty());
         assert_eq!(r.brief_count(V).unwrap(), (1, 1));
         assert_eq!(r.to_brief(V + 1, 10).unwrap().len(), 1, "a new version asks again");
+        // Every brief written again (the instructions changed): kept until its new one is written.
+        r.db().execute("UPDATE distilled SET at = 0", []).unwrap();
+        r.brief_again().unwrap();
+        assert_eq!(r.to_brief(V, 10).unwrap().len(), 1);
+        assert_eq!(r.brief_count(V).unwrap(), (0, 1));
+        assert_eq!(r.brief(id).unwrap(), Some((V, d.clone())), "still shown");
+        r.set_brief(id, V, &d).unwrap();
+        assert!(r.to_brief(V, 10).unwrap().is_empty());
+        assert_eq!(r.brief_count(V).unwrap(), (1, 1));
     }
 
     #[test]

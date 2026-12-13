@@ -558,6 +558,21 @@ def main(exe, scratch):
         invoke(app, "pro_library_briefs", {"on": True})
         app.wait("false", 2)
         c("a paper briefed is not asked again", FakeModel.briefed == before)
+        # The instructions to the model, read and changed in the settings; every brief written again.
+        ins = invoke(app, "pro_library_brief_instructions")
+        c("the settings give frds's instructions to the model", "senior scholar" in ins.get("frds", "") and ins.get("own") is None)
+        invoke(app, "pro_library_brief_instructions_set", {"text": "You are a senior scholar. Keep every part short."})
+        c("the user's own instructions are kept", invoke(app, "pro_library_brief_instructions").get("own") == "You are a senior scholar. Keep every part short.")
+        app.wait("false", 1.1)
+        invoke(app, "pro_library_briefs_again")
+        again = False
+        for _ in range(60):
+            if FakeModel.briefed - before >= 4:
+                again = True
+                break
+            app.wait("false", 0.5)
+        c("and every brief written again with them", again)
+        invoke(app, "pro_library_brief_instructions_set", {"text": None})
         invoke(app, "pro_library_briefs", {"on": False})
         invoke(app, "pro_literature_model_off")
         model.shutdown()

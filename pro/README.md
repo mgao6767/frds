@@ -459,18 +459,24 @@ took a median 28 seconds and about $0.27 a paper; of 1,521 numbers in the
 briefs, 7 were not found word for word in the paper, and none of 48
 sample periods. On this computer, Qwen4 35B-A3B (a mixture of experts, 3-bit,
 27.9 GB; `model::mixture`) runs part on the GPU and part in memory, placed
-by llama.cpp, with a 131,072-token context and flash attention. On a 10 GB
-RTX 3080 with 32 GB of memory, llama.cpp's CUDA build (fetched where
-NVIDIA's driver is installed, `runtime::nvidia`; batches of 2,048) read a
-paper at 820 to 1,480 tokens a second and wrote at 28: 78 to 112 seconds
-a paper; its Vulkan build (any GPU; batches of 1,024, as larger ones take
+by llama.cpp, with a 65,536-token context (a paper's text capped at
+190,000 characters to fit; twice the context left less GPU memory for the
+experts and wrote at 28 tokens a second rather than 47) and flash attention.
+On a 10 GB RTX 3080 with 32 GB of memory, llama.cpp's CUDA build (fetched
+where NVIDIA's driver is installed, `runtime::nvidia`; batches of 2,048)
+read a paper at 1,420 to 1,690 tokens a second and wrote at 47: 56 to 68
+seconds a paper; its Vulkan build (any GPU; batches of 1,024, as larger ones take
 GPU memory from the model and slow the writing) read at about 380 and wrote
 at 23, about 3 minutes a paper. On 4 papers its results, magnitudes and the
 paper's title, year and journal were as Opus 5.5 gave them. llama.cpp keeps
 a schema only as the answer's shape, so a local model is also given the
 schema itself in its instructions, with what each kind and design means:
 without them it called 5 of 25 papers structural that are not. The
-reference list is not sent. It is asked without thinking (which
+reference list is not sent. Tried and not taken: the model's own
+multi-token prediction as a draft (`--spec-type draft-mtp`), which wrote at
+16 tokens a second rather than 29; an 8-bit context cache (no faster once
+the context was smaller); fewer threads (slower); two papers at once (15%
+more in all, not worth a second context). It is asked without thinking (which
 doubled the time), sampled as Qwen advises rather than greedily (greedy
 decoding once repeated itself to the token limit), held to the schema's
 list lengths, and stopped at 6,000 tokens. Qwen3 8B, reading the excerpt
