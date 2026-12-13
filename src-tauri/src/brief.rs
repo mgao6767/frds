@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use frds_pro_literature::brief::{self as b, Brief, BRIEF_TOKENS, BRIEF_VERSION};
+use frds_pro_literature::brief::{self as b, Brief, BRIEF_TOKENS, BRIEF_VERSION, LOCAL_BRIEF_TOKENS};
 use frds_pro_literature::model::Style;
 use serde::Serialize;
 
@@ -44,6 +44,16 @@ pub struct Status {
     pub error: Option<String>,
 }
 
+/// The most a brief may run to: a local model is stopped sooner, as one repeating itself would
+/// otherwise write for many minutes.
+fn tokens(provider: &dyn Provider) -> u32 {
+    if provider.id().starts_with("local:") {
+        LOCAL_BRIEF_TOKENS
+    } else {
+        BRIEF_TOKENS
+    }
+}
+
 /// One paper briefed: its PDF read, the model asked. A PDF that cannot be read is briefed as
 /// nothing (an empty brief, so it is not asked again); a model that cannot answer is an error.
 pub fn brief_one(provider: &dyn Provider, path: &Path) -> Result<Brief> {
@@ -55,7 +65,7 @@ pub fn brief_one(provider: &dyn Provider, path: &Path) -> Result<Brief> {
     if text.split_whitespace().count() < FEWEST_WORDS {
         return Ok(empty());
     }
-    let answer = provider.ask(&b::question(&text, whole), BRIEF_TOKENS)?;
+    let answer = provider.ask(&b::question(&text, whole), tokens(provider))?;
     b::parse(&answer, &provider.id(), whole).map_err(Error::Other)
 }
 
@@ -243,7 +253,11 @@ mod tests {
                 model,
                 key: std::fs::read_to_string(key).unwrap().trim().to_string(),
             }),
-            (None, Some(runtime)) => Box::new(crate::model::Local::new(Path::new(&runtime), Path::new(&model))),
+            // `FRDS_BRIEF_ARGS`: the server's settings to measure, in place of frds's.
+            (None, Some(runtime)) => match std::env::var("FRDS_BRIEF_ARGS") {
+                Ok(args) => Box::new(crate::model::Local::tuned(Path::new(&runtime), Path::new(&model), &args.split_whitespace().collect::<Vec<_>>(), crate::model::mixture(Path::new(&model)))),
+                Err(_) => Box::new(crate::model::Local::new(Path::new(&runtime), Path::new(&model))),
+            },
             _ => return,
         };
         let whole = provider.whole() && std::env::var_os("FRDS_BRIEF_EXCERPT").is_none();
@@ -252,7 +266,7 @@ mod tests {
             let x: serde_json::Value = serde_json::from_str(l).unwrap();
             let text = if whole { x["text"].as_str().unwrap_or_default().to_string() } else { b::fit(x["excerpt"].as_str().unwrap_or_default()) };
             let t = std::time::Instant::now();
-            let got = provider.ask(&b::question(&text, whole), BRIEF_TOKENS).map_err(|e| e.to_string()).and_then(|a| b::parse(&a, &provider.id(), whole));
+            let got = provider.ask(&b::question(&text, whole), tokens(provider.as_ref())).map_err(|e| e.to_string()).and_then(|a| b::parse(&a, &provider.id(), whole));
             let line = match got {
                 Ok(brief) => serde_json::json!({ "file": x["file"], "secs": t.elapsed().as_secs_f64(), "brief": brief }),
                 Err(e) => serde_json::json!({ "file": x["file"], "secs": t.elapsed().as_secs_f64(), "error": e.chars().take(300).collect::<String>() }),

@@ -78,6 +78,9 @@ pub struct Question {
     pub system: String,
     pub user: String,
     pub schema: Value,
+    /// A long written answer (a brief), which a local model is sampled for so that it does not
+    /// repeat itself; a short one (a check) is answered greedily.
+    pub long: bool,
 }
 
 const CHECK: &str = "You check what a reading program found in an academic paper in finance, accounting or economics. \
@@ -101,6 +104,7 @@ pub fn check_question(ex: &Excerpts, named: &[(String, String, bool)]) -> Questi
             },
             "required": ["databases"]
         }),
+        long: false,
     }
 }
 

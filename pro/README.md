@@ -437,15 +437,18 @@ a country, a field) picks its facet.
 **Briefs** (`pro/literature/src/brief.rs`, `src-tauri/src/brief.rs`) are
 optional, turned on in the library's settings, with the model chosen for
 literature. A subscription model (Claude or GPT, the user's own key) reads
-the whole paper, which is sent to that service; a model on this computer
-reads the abstract, introduction, data and method sections and conclusion.
+the whole paper, which is sent to that service; so does a mixture of
+experts on this computer; a smaller local model reads the abstract,
+introduction, data and method sections and conclusion.
 The model answers one structured question (a JSON schema): a one-line
 takeaway, the paper's type, JEL codes, topics, question, motivation,
 theory (framework, mechanism, hypotheses), data (sources, sample, unit,
 size, years, countries), strategy (designs from a fixed list of 25,
 identification, specification, key measures), results with their
 magnitudes, mechanisms, robustness, contribution, limitations and
-conclusions. It is told to use only the paper, to leave a part empty
+conclusions, and the paper's title, authors, year and journal as printed,
+which replace those guessed from the PDF's first page when no lookup,
+BibTeX entry or edit gave them. It is told to use only the paper, to leave a part empty
 rather than guess, and to give numbers as printed. Designs outside the
 list, countries not named as countries and years outside 1500 to 2100 are
 dropped. A brief is kept with the records (backed up), asked again only
@@ -454,9 +457,20 @@ later, and three failures in a row stop the run. Measured on 30 papers
 from 16 journals (December 2026), Claude Opus 5.5 reading the whole paper
 took a median 28 seconds and about $0.27 a paper; of 1,521 numbers in the
 briefs, 7 were not found word for word in the paper, and none of 48
-sample periods. Qwen3 8B on a 10 GB GPU, reading the excerpt, took 25 to
-52 seconds a paper and its briefs were thinner, with methods the paper
-does not use.
+sample periods. On this computer, Qwen4 35B-A3B (a mixture of experts, 3-bit,
+27.9 GB; `model::mixture`) runs part on the GPU and part in memory, placed
+by llama.cpp, with a 131,072-token context, flash attention and batches of
+2,048: on a 10 GB GPU with 32 GB of memory it read a paper at about 380
+tokens a second and wrote at 23, about 3 minutes a paper, on 4 papers its
+results, magnitudes and the paper's title, year and journal as Opus 5.5
+gave them, its designs less reliable. It is asked without thinking (which
+doubled the time), sampled as Qwen advises rather than greedily (greedy
+decoding once repeated itself to the token limit), held to the schema's
+list lengths, and stopped at 6,000 tokens. Qwen3 8B, reading the excerpt
+on the GPU, took 25 to 52 seconds a paper and its briefs were thinner,
+with methods the paper does not use. Sending Claude the PDF itself, its
+pages as images too, gave the same briefs as its text for about 1.7 times
+the tokens, so the text is sent.
 
 **Search by meaning** (`src-tauri/src/meaning.rs`) is optional, turned on
 in the library's settings: a search then also finds papers that say what was

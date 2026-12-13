@@ -88,6 +88,14 @@ fn chat_body(q: &Question, max_tokens: u32, model: Option<&str>) -> Value {
         // Qwen3 thinks aloud first unless told not to; other templates ignore this.
         "chat_template_kwargs": { "enable_thinking": false },
     });
+    if q.long && model.is_none() {
+        // Greedy decoding makes a quantized local model repeat itself in a long answer; Qwen's
+        // own settings for answering without thinking.
+        body["temperature"] = json!(0.7);
+        body["top_p"] = json!(0.8);
+        body["top_k"] = json!(20);
+        body["presence_penalty"] = json!(1.0);
+    }
     if let Some(m) = model {
         body["model"] = json!(m);
         // A hosted reasoning model takes no temperature.
@@ -166,6 +174,8 @@ struct Inner {
     args: Vec<String>,
     running: Mutex<Option<Running>>,
     last: Mutex<Instant>,
+    /// Questions being answered: a server answering is not idle, however long the answer takes.
+    busy: std::sync::atomic::AtomicUsize,
     /// Where the server's own messages go (why it would not start).
     log: PathBuf,
 }
@@ -179,12 +189,34 @@ impl Inner {
     }
 
     /// Stop the server when it has not been asked anything for `idle`.
+    /// Whether nothing has been asked for `idle` and nothing is being answered.
+    fn idle(&self, idle: Duration) -> bool {
+        self.busy.load(std::sync::atomic::Ordering::SeqCst) == 0 && self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner).elapsed() >= idle
+    }
+
+    /// Marks a question being answered until the mark is dropped.
+    fn asking(&self) -> Asking<'_> {
+        self.busy.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        *self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Instant::now();
+        Asking(self)
+    }
+
     fn stop_if_idle(&self, idle: Duration) -> bool {
-        if self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner).elapsed() >= idle && self.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some() {
+        if self.idle(idle) && self.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some() {
             self.stop();
             return true;
         }
         false
+    }
+}
+
+/// A question being answered by a local server; when it ends, the server's idle time starts.
+struct Asking<'a>(&'a Inner);
+
+impl Drop for Asking<'_> {
+    fn drop(&mut self) {
+        *self.0.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Instant::now();
+        self.0.busy.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
@@ -201,11 +233,22 @@ impl Local {
     /// whole paper's context.
     pub fn new(runtime: &Path, model: &Path) -> Local {
         if mixture(model) {
-            let mut l = Self::with(runtime, model, &["-c", &WHOLE_CONTEXT.to_string(), "--jinja"], "llama");
+            // Flash attention and larger batches read a paper about a third faster (Qwen4 35B-A3B
+            // on a 10 GB GPU: 360 tokens a second, from 265); batches larger still take GPU memory
+            // from the model and halve the writing.
+            let mut l = Self::with(runtime, model, &["-c", &WHOLE_CONTEXT.to_string(), "--jinja", "-fa", "on", "-b", "2048", "-ub", "1024"], "llama");
             l.whole = true;
             return l;
         }
         Self::with(runtime, model, &["-c", &CONTEXT.to_string(), "-ngl", "99", "--jinja"], "llama")
+    }
+
+    /// A server with settings of its own, for measuring (`brief::tests::bench_brief`).
+    #[cfg(test)]
+    pub(crate) fn tuned(runtime: &Path, model: &Path, args: &[&str], whole: bool) -> Local {
+        let mut l = Self::with(runtime, model, args, "llama-bench");
+        l.whole = whole;
+        l
     }
 
     /// The server for an embedding model: what search by meaning asks for a text's vector.
@@ -217,7 +260,7 @@ impl Local {
         // Among frds's temporary files, which is one of the folders it may write in (own.rs).
         let log = std::env::temp_dir().join("frds").join(format!("{name}-{}.log", std::process::id()));
         let args = args.iter().map(|a| a.to_string()).collect();
-        let inner = Arc::new(Inner { runtime: runtime.into(), model: model.into(), args, running: Mutex::new(None), last: Mutex::new(Instant::now()), log });
+        let inner = Arc::new(Inner { runtime: runtime.into(), model: model.into(), args, running: Mutex::new(None), last: Mutex::new(Instant::now()), busy: Default::default(), log });
         SERVERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(Arc::downgrade(&inner));
         // Stops the server when idle; ends when the provider is dropped.
         let weak = Arc::downgrade(&inner);
@@ -300,7 +343,7 @@ impl Local {
 impl Local {
     /// The vectors of `texts`, from an embedding model's server.
     pub fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>> {
-        *self.inner.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Instant::now();
+        let _asking = self.inner.asking();
         let port = self.port()?;
         embeddings(&format!("http://127.0.0.1:{port}"), texts)
     }
@@ -333,10 +376,9 @@ impl Provider for Local {
     }
 
     fn ask(&self, q: &Question, max_tokens: u32) -> Result<String> {
+        let _asking = self.inner.asking();
         let port = self.port()?;
-        *self.inner.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Instant::now();
         let v = post(&agent(ANSWER_WAIT), &format!("http://127.0.0.1:{port}/v1/chat/completions"), &[], &chat_body(q, max_tokens, None))?;
-        *self.inner.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Instant::now();
         chat_content(&v)
     }
 
@@ -349,8 +391,8 @@ impl Provider for Local {
     }
 
     fn ask_template(&self, q: &TemplateQuestion, max_tokens: u32) -> Result<String> {
+        let _asking = self.inner.asking();
         let port = self.port()?;
-        *self.inner.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Instant::now();
         let body = json!({
             "messages": [{ "role": "user", "content": q.document }],
             "temperature": 0,
@@ -358,7 +400,6 @@ impl Provider for Local {
             "chat_template_kwargs": { "template": q.template.to_string(), "instructions": q.instructions, "enable_thinking": false },
         });
         let v = post(&agent(ANSWER_WAIT), &format!("http://127.0.0.1:{port}/v1/chat/completions"), &[], &body)?;
-        *self.inner.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Instant::now();
         Ok(unwrap_json(&chat_content(&v)?))
     }
 }
@@ -514,7 +555,20 @@ pub(crate) mod tests {
     }
 
     fn q() -> Question {
-        Question { system: "sys".into(), user: "paper".into(), schema: json!({ "type": "object" }) }
+        Question { system: "sys".into(), user: "paper".into(), schema: json!({ "type": "object" }), long: false }
+    }
+
+    #[test]
+    fn a_server_answering_a_long_question_is_not_idle() {
+        let dir = std::env::temp_dir();
+        let l = Local::new(&dir.join("x"), &dir.join("m.gguf"));
+        *l.inner.last.lock().unwrap() = Instant::now() - Duration::from_secs(3600);
+        assert!(l.inner.idle(IDLE));
+        let asking = l.inner.asking();
+        *l.inner.last.lock().unwrap() = Instant::now() - Duration::from_secs(3600);
+        assert!(!l.inner.idle(IDLE), "an answer taking an hour does not make the server idle");
+        drop(asking);
+        assert!(!l.inner.idle(IDLE), "its idle time starts when the answer ends");
     }
 
     #[test]

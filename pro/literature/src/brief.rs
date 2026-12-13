@@ -17,6 +17,8 @@ pub const BRIEF_VERSION: u32 = 2;
 
 /// The longest brief, in tokens.
 pub const BRIEF_TOKENS: u32 = 16_000;
+/// A local model's brief: about 2,600 tokens are written; a model repeating itself is stopped here.
+pub const LOCAL_BRIEF_TOKENS: u32 = 6_000;
 
 const FRONT_WORDS: usize = 400;
 const INTRO_WORDS: usize = 1_800;
@@ -179,8 +181,10 @@ in the sample.";
 fn s(d: &str) -> Value {
     json!({ "type": "string", "description": d })
 }
-fn list(item: Value, d: &str) -> Value {
-    json!({ "type": "array", "items": item, "description": d })
+/// A list of at most `most` (a local model held to it cannot repeat itself without end; a hosted
+/// one is not, `model::strict`).
+fn list(item: Value, most: usize, d: &str) -> Value {
+    json!({ "type": "array", "items": item, "maxItems": most, "description": d })
 }
 fn object(props: Value, d: &str) -> Value {
     let required: Vec<String> = props.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
@@ -194,48 +198,48 @@ pub fn schema() -> Value {
         json!({
             "paper": object(json!({
                 "title": s("The paper's title as printed on it, in its own capitalization, without footnote marks."),
-                "authors": list(s(""), "The authors' full names as printed, in order."),
+                "authors": list(s(""), 30, "The authors' full names as printed, in order."),
                 "year": { "type": "integer", "description": "The year the paper was published, as printed on it (the journal's issue, or the working paper's date); 0 if none is printed." },
                 "journal": s("The journal it is published in, as printed on it, in full (e.g. 'Journal of Financial Economics'); empty for a working paper or when not printed."),
             }), "The paper's own details, as printed on it."),
             "tldr": s("One sentence: the question and the answer, with the headline number if there is one."),
-            "kind": { "type": "string", "enum": KINDS },
-            "jel": list(s(""), "JEL codes, e.g. G32. The paper's own if printed; otherwise the 1-3 that fit best."),
+            "kind": { "type": "string", "enum": KINDS, "description": "What the main results are. empirical: estimates from data. theory: a model's propositions, even when the model is then tested on data. structural: a model's parameters estimated from data, often with counterfactuals. experiment: the authors ran a field, lab or online experiment. methods: a new measure, estimator or test. review: a survey of a literature." },
+            "jel": list(s(""), 8, "JEL codes, e.g. G32. The paper's own if printed; otherwise the 1-3 that fit best."),
             "jelPrinted": { "type": "boolean", "description": "Whether the paper prints its JEL codes." },
-            "topics": list(s(""), "3-6 short lowercase topic phrases a scholar would search for, e.g. 'short selling', 'audit fees'. Subjects only, not methods or data."),
+            "topics": list(s(""), 8, "3-6 short lowercase topic phrases a scholar would search for, e.g. 'short selling', 'audit fees'. Subjects only, not methods or data."),
             "question": s("The research question, 1-2 sentences."),
             "motivation": s("Why it matters and what gap it fills, 2-3 sentences."),
             "theory": object(json!({
                 "framework": s("The theory, model or framework the paper builds on or builds; empty if none."),
                 "mechanism": s("The economic mechanism or channel proposed; empty if none."),
-                "hypotheses": list(s(""), "Hypotheses or predictions tested, or the model's main propositions; empty if none."),
+                "hypotheses": list(s(""), 8, "Hypotheses or predictions tested, or the model's main propositions; empty if none."),
             }), ""),
             "data": object(json!({
-                "sources": list(s(""), "Named data sources, by their usual names (CRSP, Compustat, I/B/E/S, TAQ, Audit Analytics, ExecuComp, BoardEx, SDC, DealScan, Thomson Reuters 13F, Census, a survey, hand-collected...). At most 6."),
+                "sources": list(s(""), 8, "Named data sources, by their usual names (CRSP, Compustat, I/B/E/S, TAQ, Audit Analytics, ExecuComp, BoardEx, SDC, DealScan, Thomson Reuters 13F, Census, a survey, hand-collected...). At most 6."),
                 "sample": s("What the sample is, in one sentence."),
                 "unit": s("Unit of observation, e.g. firm-year, loan, fund-month, county."),
                 "observations": s("Sample size as stated, with what is counted, e.g. '45,112 firm-years'; empty if not stated."),
                 "periodFrom": { "type": "integer", "description": "First year of the sample; 0 if none." },
                 "periodTo": { "type": "integer", "description": "Last year of the sample; 0 if none." },
-                "countries": list(s(""), "Countries the sample is from; empty for theory."),
+                "countries": list(s(""), 40, "Countries the sample is from; empty for theory."),
             }), ""),
             "strategy": object(json!({
-                "designs": list(json!({ "type": "string", "enum": designs }), "Designs and methods the main results rest on."),
+                "designs": list(json!({ "type": "string", "enum": designs }), 6, "Designs and methods the main results rest on."),
                 "identification": s("The variation exploited and the key identifying assumption, in plain words; for theory, the model's key assumptions."),
                 "specification": s("The main specification in words: outcome, key regressor, fixed effects, clustering; empty if not empirical."),
-                "measures": list(object(json!({ "name": s(""), "definition": s("") }), ""), "The 2-4 key variables or constructs and how they are measured."),
+                "measures": list(object(json!({ "name": s(""), "definition": s("") }), ""), 6, "The 2-4 key variables or constructs and how they are measured."),
             }), ""),
             "results": list(object(json!({
                 "finding": s("One result, stated precisely."),
                 "magnitude": s("The size with units exactly as reported, e.g. '12 bp per month', 'a one-SD rise lowers Q by 4%'; empty if none."),
-            }), ""), "The 3-5 main results, most important first."),
-            "mechanisms": list(s(""), "Evidence on channels and heterogeneity, at most 4; empty if none."),
-            "robustness": list(s(""), "Alternative explanations ruled out and key robustness checks, most important first, at most 4."),
+            }), ""), 8, "The 3-5 main results, most important first."),
+            "mechanisms": list(s(""), 6, "Evidence on channels and heterogeneity, at most 4; empty if none."),
+            "robustness": list(s(""), 6, "Alternative explanations ruled out and key robustness checks, most important first, at most 4."),
             "contribution": list(object(json!({
                 "literature": s("The literature, named as scholars name it."),
                 "advance": s("What this paper adds to it."),
-            }), ""), "1-3 contributions."),
-            "limitations": list(s(""), "Limitations and threats to the conclusions: those the authors state and those a careful referee would raise; at most 3."),
+            }), ""), 4, "1-3 contributions."),
+            "limitations": list(s(""), 5, "Limitations and threats to the conclusions: those the authors state and those a careful referee would raise; at most 3."),
             "implications": s("Conclusions and implications for research, policy or practice, 1-2 sentences."),
         }),
         "",
@@ -249,7 +253,7 @@ pub fn question(text: &str, whole: bool) -> Question {
     } else {
         format!("<paper-excerpts>\n{text}\n</paper-excerpts>\n\nThese are the paper's abstract, introduction, data section, sentences naming a method and conclusion. Write the brief of this paper from them; leave empty what they do not say.")
     };
-    Question { system: SYSTEM.into(), user, schema: schema() }
+    Question { system: SYSTEM.into(), user, schema: schema(), long: true }
 }
 
 /// A paper's whole text for a hosted model, page by page.
@@ -403,6 +407,11 @@ pub fn parse(answer: &str, model: &str, whole: bool) -> Result<Brief, String> {
     b.paper.year = year(b.paper.year);
     clean(&mut b.paper.title);
     clean(&mut b.paper.journal);
+    // The journal's name, not its volume and issue ("Econometrica, Vol. 93, No. 3").
+    let cut = [", Vol", " Vol.", " Volume", ", No", ", Issue"].iter().filter_map(|m| b.paper.journal.find(m)).chain(b.paper.journal.find(|c: char| c.is_ascii_digit())).min();
+    if let Some(i) = cut {
+        b.paper.journal = b.paper.journal[..i].trim_end_matches([' ', '.', ',', '(']).to_string();
+    }
     clean_all(&mut b.paper.authors, 30);
     b.data.period_from = year(b.data.period_from);
     b.data.period_to = year(b.data.period_to);
@@ -539,9 +548,12 @@ mod tests {
     #[test]
     fn the_paper_as_printed_is_kept_cleaned() {
         let mut a = answer();
-        a["paper"] = json!({"title": "  Branch Closures and Lending ", "authors": ["Ann Smith", " "], "year": 20171, "journal": "Journal of Made-Up Finance"});
+        a["paper"] = json!({"title": "  Branch Closures and Lending ", "authors": ["Ann Smith", " "], "year": 20171, "journal": "Journal of Made-Up Finance, Vol. 93, No. 3"});
         let b = parse(&a.to_string(), "m", true).unwrap();
         assert_eq!((b.paper.title.as_str(), b.paper.authors.clone(), b.paper.year), ("Branch Closures and Lending", vec!["Ann Smith".to_string()], 0));
+        assert_eq!(b.paper.journal, "Journal of Made-Up Finance", "its name without volume and issue");
+        a["paper"]["journal"] = json!("Journal of Money, Credit and Banking");
+        assert_eq!(parse(&a.to_string(), "m", true).unwrap().paper.journal, "Journal of Money, Credit and Banking", "a comma in a name kept");
     }
 
     #[test]
