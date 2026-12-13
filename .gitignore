@@ -26,3 +26,6 @@ dist-site/
 pro/compare/target/
 crates/match/target/
 crates/match/Cargo.lock
+
+# Local secrets
+.env

@@ -177,10 +177,10 @@ pub struct Local {
 }
 
 impl Local {
-    /// llama.cpp puts as much of the model on the GPU as fits, the rest on the CPU: forcing all of
-    /// it there stops a model larger than the GPU's memory from loading at all.
+    /// The whole model on the GPU (when there is one): a model that does not fit there does not
+    /// load, and says so, rather than run part on the CPU many times slower.
     pub fn new(runtime: &Path, model: &Path) -> Local {
-        Self::with(runtime, model, &["-c", &CONTEXT.to_string(), "--jinja"], "llama")
+        Self::with(runtime, model, &["-c", &CONTEXT.to_string(), "-ngl", "99", "--jinja"], "llama")
     }
 
     /// The server for an embedding model: what search by meaning asks for a text's vector.
@@ -241,6 +241,9 @@ impl Local {
         let start = Instant::now();
         loop {
             if let Ok(Some(status)) = child.try_wait() {
+                if self.log_says("failed to fit params") {
+                    return Err(Error::Other(crate::t!("literature.noFit")));
+                }
                 return Err(Error::Other(format!("the model's runtime stopped ({status}): {}", self.last_log_line())));
             }
             if health.get(&format!("http://127.0.0.1:{port}/health")).call().is_ok_and(|r| r.status() == 200) {
@@ -255,6 +258,11 @@ impl Local {
         }
         *running = Some(Running { child, port });
         Ok(port)
+    }
+
+    /// Whether the runtime's log holds these words.
+    fn log_says(&self, words: &str) -> bool {
+        std::fs::read_to_string(&self.inner.log).is_ok_and(|s| s.contains(words))
     }
 
     fn last_log_line(&self) -> String {

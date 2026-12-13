@@ -279,7 +279,7 @@ const en: LibWords = {
   },
   distil: "Distil papers",
   distilHow:
-    "The literature model reads each PDF's abstract, introduction, data and methods, and conclusion, and records its kind, methods, identification, sample, question and findings, each with the paper's own words. Search them with method:did, country:china, unit:firm, type:theory or period:2000-2010. On this computer with a local model; a paper takes about half a minute.",
+    "The literature model reads each PDF's abstract, introduction, data and methods, and conclusion, and records its kind, methods, identification, sample, question and findings, each with the paper's own words. Search them with method:did, country:china, unit:firm, type:theory or period:2000-2010. With a local model it stays on this computer, about 20 seconds a paper on a GPU; with a subscription, each paper's excerpt is sent to that service.",
   distilDone: (n, of) => `${n.toLocaleString()} of ${of.toLocaleString()} papers with a PDF distilled.`,
   distilRunning: (m) => `Distilling with ${m}…`,
   distilOn: "Distil papers",
@@ -472,7 +472,7 @@ const zh: LibWords = {
   },
   distil: "提炼论文",
   distilHow:
-    "文献模型阅读每篇 PDF 的摘要、引言、数据与方法和结论，记录其类型、方法、识别策略、样本、研究问题和发现，每项都附论文原句。可用 method:did、country:china、unit:firm、type:theory 或 period:2000-2010 搜索。使用本机模型在本机运行；每篇约半分钟。",
+    "文献模型阅读每篇 PDF 的摘要、引言、数据与方法和结论，记录其类型、方法、识别策略、样本、研究问题和发现，每项都附论文原句。可用 method:did、country:china、unit:firm、type:theory 或 period:2000-2010 搜索。使用本机模型时不离开本机，有显卡时每篇约 20 秒；使用订阅服务时，每篇的摘录会发送到该服务。",
   distilDone: (n, of) => `有 PDF 的 ${of.toLocaleString()} 篇论文中已提炼 ${n.toLocaleString()} 篇。`,
   distilRunning: (m) => `正在用 ${m} 提炼…`,
   distilOn: "提炼论文",

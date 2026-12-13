@@ -19,6 +19,8 @@ const INTRO_WORDS: usize = 1_800;
 const DATA_WORDS: usize = 1_800;
 const NAMING_CHARS: usize = 3_000;
 const END_WORDS: usize = 700;
+const MOST_LINE_CHARS: usize = 600;
+const MOST_CHARS: usize = 32_000;
 
 /// What the model reads of a paper, each sentence with its page.
 pub fn excerpt(p: &Paper) -> String {
@@ -53,7 +55,14 @@ pub fn excerpt(p: &Paper) -> String {
         out.push_str(&format!("## Other sentences naming a method\n{}\n", cap(&naming, NAMING_CHARS)));
     }
     out.push_str(&format!("## End of the paper\n{end}"));
-    out
+    fit(&out)
+}
+
+/// An excerpt kept within what a model is given. A PDF whose text runs together reads as one
+/// endless sentence, many times longer in tokens than in words: each line is cut short too.
+pub fn fit(excerpt: &str) -> String {
+    let out: String = excerpt.lines().map(|l| format!("{}\n", cap(l, MOST_LINE_CHARS))).collect();
+    cap(&out, MOST_CHARS).to_string()
 }
 
 /// The methods a paper is searched by (`method:did`), each with what it covers, as the model is told.
@@ -385,6 +394,15 @@ mod tests {
     }
 
     #[test]
+    fn a_text_run_together_is_cut_to_fit_a_model() {
+        use crate::structure::Sentence;
+        let long = "word".repeat(10_000);
+        let p = Paper { sentences: vec![Sentence { page: 1, text: long, region: Region::Front }], ..Paper::default() };
+        let e = excerpt(&p);
+        assert!(e.lines().all(|l| l.chars().count() <= MOST_LINE_CHARS) && e.len() < 2_000, "{}", e.len());
+    }
+
+    #[test]
     fn countries_read_as_one_name_and_questions_name_every_method() {
         assert_eq!(country("the U.S."), Some("United States".into()));
         assert_eq!(country("PRC"), Some("China".into()));
@@ -422,7 +440,17 @@ mod tests {
             let paper = crate::structure::structure(&pages);
             let card = crate::card::card(&pages, &paper);
             let designs: Vec<&str> = card.designs.iter().map(|d| d.id.as_str()).collect();
-            let line = serde_json::json!({ "file": p.file_name().unwrap_or_default().to_string_lossy(), "excerpt": excerpt(&paper), "designs": designs });
+            let mut text = String::new();
+            let mut page = 0;
+            for l in &pages.lines {
+                if l.page != page {
+                    page = l.page;
+                    text.push_str(&format!("\n[page {page}]\n"));
+                }
+                text.push_str(&l.text);
+                text.push('\n');
+            }
+            let line = serde_json::json!({ "file": p.file_name().unwrap_or_default().to_string_lossy(), "excerpt": excerpt(&paper), "designs": designs, "text": text, "pages": pages.pages });
             writeln!(w, "{line}").unwrap();
         }
     }
