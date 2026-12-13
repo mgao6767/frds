@@ -51,6 +51,10 @@ export interface BriefWords {
   briefsAgainStarted: string;
   briefsAgainHow: string;
   briefsOff: string;
+  briefNow: string;
+  briefAgainOne: string;
+  briefSelected(n: number): string;
+  briefAsked(n: number): string;
   searchThis: string;
 }
 
@@ -161,6 +165,10 @@ const en: BriefWords = {
   briefsAgainStarted: "Writing them again…",
   briefsAgainHow: "Each brief is shown until its new one is written.",
   briefsOff: "Stop writing briefs",
+  briefNow: "Write its brief",
+  briefAgainOne: "Write its brief again",
+  briefSelected: (n) => `Write briefs for the ${n} selected`,
+  briefAsked: (n) => (n === 1 ? "Its brief is being written." : `${n} briefs are being written.`),
   searchThis: "Show papers with this",
 };
 
@@ -271,6 +279,10 @@ const zh: BriefWords = {
   briefsAgainStarted: "正在重新撰写…",
   briefsAgainHow: "每份简报在新简报写好之前照常显示。",
   briefsOff: "停止撰写简报",
+  briefNow: "撰写简报",
+  briefAgainOne: "重新撰写简报",
+  briefSelected: (n) => `为所选的 ${n} 篇撰写简报`,
+  briefAsked: (n) => (n === 1 ? "正在撰写简报。" : `正在撰写 ${n} 篇简报。`),
   searchThis: "显示含此项的论文",
 };
 

@@ -30,6 +30,8 @@ pub struct Briefer {
     error: Mutex<Option<String>>,
     /// The model of the run going on.
     model: Mutex<Option<String>>,
+    /// Papers the user asked to have briefed now, briefed or not: before any other.
+    wanted: Mutex<std::collections::VecDeque<i64>>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -89,9 +91,24 @@ impl Briefer {
         }
     }
 
-    /// Stop after the paper being briefed.
+    /// Stop after the paper being briefed; the papers asked for are let go too.
     pub fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
+        self.wanted.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    }
+
+    /// Brief these papers next, whether they have a brief or not.
+    pub fn want(&self, ids: &[i64]) {
+        let mut w = self.wanted.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for id in ids {
+            if !w.contains(id) {
+                w.push_back(*id);
+            }
+        }
+    }
+
+    fn next_wanted(&self) -> Option<i64> {
+        self.wanted.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pop_front()
     }
 
     pub fn running(&self) -> bool {
@@ -104,7 +121,9 @@ impl Briefer {
 
     /// Brief the papers without a brief, in the background, unless a run is going on.
     /// `updated` is told after each few papers (the search is then brought up to date).
-    pub fn start(self: &Arc<Self>, sh: Arc<Shelf>, provider: Option<Arc<dyn Provider>>, updated: impl Fn() + Send + 'static) {
+    /// `all`: whether the papers not asked for are briefed too (briefs are on), asked as the
+    /// run goes, so a run started for a paper asked for briefs only it while briefs are off.
+    pub fn start(self: &Arc<Self>, sh: Arc<Shelf>, provider: Option<Arc<dyn Provider>>, all: impl Fn() -> bool + Send + 'static, updated: impl Fn() + Send + 'static) {
         if let Err(e) = need_model(&provider) {
             self.fail(e);
             return;
@@ -121,7 +140,13 @@ impl Briefer {
         // The user's own instructions, if they wrote them, for the whole run.
         let instructions = sh.records.setting(INSTRUCTIONS).unwrap_or_else(|| b::INSTRUCTIONS.to_string());
         std::thread::spawn(move || {
-            me.drain(&sh, &|path| brief_one(provider.as_ref(), path, &instructions), &updated);
+            loop {
+                me.drain(&sh, &|path| brief_one(provider.as_ref(), path, &instructions), &updated, &all);
+                // A paper asked for as the run was ending is not left waiting for the next.
+                if me.stop.load(Ordering::SeqCst) || me.wanted.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty() {
+                    break;
+                }
+            }
             *me.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             me.running.store(false, Ordering::SeqCst);
             updated();
@@ -131,14 +156,23 @@ impl Briefer {
     /// The papers without a brief, each given to `one`: what it gives kept, a paper it fails on
     /// left for the next run (and said), the run stopped when it fails on several in a row (a
     /// server that died, a key that ran out) or when asked to.
-    fn drain(&self, sh: &Shelf, one: &dyn Fn(&Path) -> Result<Brief>, updated: &dyn Fn()) {
+    fn drain(&self, sh: &Shelf, one: &dyn Fn(&Path) -> Result<Brief>, updated: &dyn Fn(), all: &dyn Fn() -> bool) {
         let mut failures = 0;
         let mut skipped: std::collections::HashSet<i64> = std::collections::HashSet::new();
         loop {
-            let batch: Vec<(i64, String)> = match sh.records.to_brief(BRIEF_VERSION, BATCH + skipped.len()) {
-                Ok(b) => b.into_iter().filter(|(id, _)| !skipped.contains(id)).take(BATCH).collect(),
-                Err(e) => return self.fail(e),
-            };
+            // The papers asked for first, then (briefs on) those without a brief.
+            let mut batch: Vec<(i64, String)> = Vec::new();
+            while let Some(id) = self.next_wanted() {
+                if let Ok(Some(path)) = sh.records.copy_of(id) {
+                    batch.push((id, path));
+                }
+            }
+            if batch.is_empty() && all() {
+                batch = match sh.records.to_brief(BRIEF_VERSION, BATCH + skipped.len()) {
+                    Ok(b) => b.into_iter().filter(|(id, _)| !skipped.contains(id)).take(BATCH).collect(),
+                    Err(e) => return self.fail(e),
+                };
+            }
             if batch.is_empty() {
                 return;
             }
@@ -222,7 +256,7 @@ mod tests {
         let sh = shelf_with(&["a", "b", "c", "d"]);
         let br = Briefer::default();
         let one = |p: &Path| if p.to_string_lossy().contains("/b.pdf") { Err(Error::Other("too long".into())) } else { Ok(Brief { tldr: "t".into(), model: "m".into(), ..Brief::default() }) };
-        br.drain(&sh, &one, &|| {});
+        br.drain(&sh, &one, &|| {}, &|| true);
         assert_eq!(sh.records.brief_count(BRIEF_VERSION).unwrap(), (3, 4), "the run went past it and ended");
         assert!(br.error.lock().unwrap().as_deref().is_some_and(|e| e.contains("too long")), "and says why");
         // A model that fails on every paper: the run stops after a few, not one by one through all.
@@ -232,8 +266,30 @@ mod tests {
             asked.fetch_add(1, Ordering::SeqCst);
             Err(Error::Other("no server".into()))
         };
-        Briefer::default().drain(&sh, &dead, &|| {});
+        Briefer::default().drain(&sh, &dead, &|| {}, &|| true);
         assert_eq!(asked.load(Ordering::SeqCst), MOST_FAILURES);
+    }
+
+    #[test]
+    fn a_paper_asked_for_is_briefed_now_with_briefs_off_or_a_brief_already_and_no_other() {
+        let sh = shelf_with(&["a", "b", "c"]);
+        let br = Briefer::default();
+        let asked = Mutex::new(Vec::new());
+        let one = |p: &Path| -> Result<Brief> {
+            asked.lock().unwrap().push(p.to_string_lossy().into_owned());
+            Ok(Brief { tldr: "t".into(), model: "m".into(), ..Brief::default() })
+        };
+        let ids: Vec<i64> = sh.records.to_brief(BRIEF_VERSION, 10).unwrap().into_iter().map(|x| x.0).collect();
+        // Briefs off: only the paper asked for.
+        br.want(&[ids[1]]);
+        br.drain(&sh, &one, &|| {}, &|| false);
+        assert_eq!(asked.lock().unwrap().len(), 1);
+        assert!(asked.lock().unwrap()[0].contains("/b.pdf"));
+        // Asked again with a brief already: written again.
+        br.want(&[ids[1]]);
+        br.drain(&sh, &one, &|| {}, &|| false);
+        assert_eq!(asked.lock().unwrap().len(), 2, "briefed again");
+        assert_eq!(sh.records.brief_count(BRIEF_VERSION).unwrap(), (1, 3));
     }
 
     #[test]
@@ -247,7 +303,7 @@ mod tests {
             br.stop();
             Err(Error::Other("the model could not be reached".into()))
         };
-        br.drain(&sh, &cut, &|| {});
+        br.drain(&sh, &cut, &|| {}, &|| true);
         assert_eq!(asked.load(Ordering::SeqCst), 1, "no paper asked after");
         assert!(br.error.lock().unwrap().is_none(), "and nothing said to have gone wrong");
         assert_eq!(sh.records.brief_count(BRIEF_VERSION).unwrap(), (0, 3), "the paper left for the next run");

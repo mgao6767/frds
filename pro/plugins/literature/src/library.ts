@@ -218,6 +218,11 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
   // Escape closes what is open, one at a time (a panel, a form, a paper), before it leaves focus.
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || !live || !root.isConnected || !root.getClientRects().length) return;
+    if (menuEl) {
+      closeMenu();
+      e.preventDefault();
+      return;
+    }
     const menu = root.querySelector("details.lib-more[open]");
     if (menu) {
       menu.removeAttribute("open");
@@ -235,7 +240,12 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
   // A click anywhere but on an open menu closes it.
   const onDown = (e: PointerEvent) => {
     for (const m of root.querySelectorAll("details.lib-more[open]")) if (!m.contains(e.target as Node)) m.removeAttribute("open");
+    if (menuEl && !menuEl.contains(e.target as Node)) closeMenu();
   };
+  const onAway = () => closeMenu();
+  window.addEventListener("blur", onAway);
+  window.addEventListener("resize", onAway);
+  root.addEventListener("scroll", onAway, true);
   window.addEventListener("pointerdown", onDown, true);
   const st = {
     view: null as View | null,
@@ -555,7 +565,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
             const meta = [authorsShort(p.authors), p.year, p.venue].filter(Boolean).join(" · ");
             return h(
               "div",
-              { class: `lib-item${p.id === st.selected ? " selected" : ""}`, onclick: () => select(p.id), ondblclick: () => (p.copies ? (st.mode = "pdf") : null, select(p.id)) },
+              { class: `lib-item${p.id === st.selected ? " selected" : ""}`, "data-id": p.id, onclick: () => select(p.id), ondblclick: () => (p.copies ? (st.mode = "pdf") : null, select(p.id)) },
               box,
               h(
                 "div",
@@ -576,7 +586,65 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
         : message(st.view!.papers.length ? w.noMatch : w.empty),
       rows.length > st.drawn ? h("button", { class: "lit-link lit-more", type: "button", onclick: () => ((st.drawn += CHUNK), drawBody()) }, w.more(rows.length - st.drawn)) : null,
     );
+    // A paper's menu on a right click, for the paper (or the papers ticked, if it is one of them).
+    el.oncontextmenu = (e) => {
+      const row = (e.target as HTMLElement).closest<HTMLElement>(".lib-item");
+      const p = row && st.view!.papers.find((x) => x.id === Number(row.dataset.id));
+      if (p) openMenu(e, p);
+    };
     return el;
+  };
+
+  // ---- a paper's menu -------------------------------------------------------------------------
+  let menuEl: HTMLElement | null = null;
+  const closeMenu = () => {
+    menuEl?.remove();
+    menuEl = null;
+  };
+  /** A literature model chosen, to write briefs with. */
+  const modelSet = () => !!st.view?.model.using;
+  /** Brief these papers now, whatever briefs are set to and whether they have one already. */
+  const briefNow = (ids: number[]) =>
+    void invoke("pro_library_brief_now", { ids })
+      .then(() => (notice(bw.briefAsked(ids.length)), load()))
+      .catch(fail);
+  const copyBibtex = async (id: number) => {
+    try {
+      const c = await invoke<{ bibtex: string }>("pro_library_cite", { id });
+      await copyText(c.bibtex);
+      notice(w.copied("BibTeX"));
+    } catch (e) {
+      st.flash = String(e);
+    }
+    draw();
+  };
+  const openMenu = (e: MouseEvent, p: Row) => {
+    e.preventDefault();
+    closeMenu();
+    const many = st.checked.has(p.id) && st.checked.size > 1 ? [...st.checked] : null;
+    const item = (label: string, run: () => void) => h("button", { class: "lib-menu-item", type: "button", role: "menuitem", onclick: () => (closeMenu(), run()) }, label);
+    const line = () => h("div", { class: "lib-menu-line", role: "separator" });
+    const hasModel = modelSet();
+    menuEl = h(
+      "div",
+      { class: "lib-menu", role: "menu" },
+      item(w.open, () => select(p.id)),
+      p.copies ? item(w.readPdf, () => ((st.mode = "pdf"), select(p.id))) : null,
+      p.path ? item(w.pdfInTab, () => ctx.openFile(p.path!)) : null,
+      line(),
+      p.copies && hasModel ? item(p.tldr ? bw.briefAgainOne : bw.briefNow, () => briefNow([p.id])) : null,
+      many && hasModel ? item(bw.briefSelected(many.length), () => briefNow(many)) : null,
+      item(w.lookUp, () => ((st.panel = { lookup: many ?? [p.id] }), drawBody())),
+      item(w.copyBibtex, () => void copyBibtex(p.id)),
+      item(w.edit, () => (select(p.id), (st.editing = true), drawBody())),
+      p.copies ? null : item(w.remove, () => remove(p.id)),
+    );
+    root.append(menuEl);
+    // At the pointer, kept inside the window.
+    const r = menuEl.getBoundingClientRect();
+    menuEl.style.left = `${Math.max(4, Math.min(e.clientX, window.innerWidth - r.width - 4))}px`;
+    menuEl.style.top = `${Math.max(4, Math.min(e.clientY, window.innerHeight - r.height - 4))}px`;
+    (menuEl.querySelector("button") as HTMLElement | null)?.focus();
   };
 
   /** Above the papers: how many, ticking all those shown. */
@@ -936,6 +1004,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
             // Picking an item closes the menu.
             { class: "lib-more-menu", onclick: (e: Event) => (e.currentTarget as HTMLElement).closest("details")?.removeAttribute("open") },
             d.path ? h("button", { class: "lit-link", type: "button", onclick: () => ctx.openFile(d.path!) }, w.pdfInTab) : null,
+            p.copies.length && modelSet() ? h("button", { class: "lit-link", type: "button", onclick: () => briefNow([p.id]) }, d.brief ? bw.briefAgainOne : bw.briefNow) : null,
             h("button", { class: "lit-link", type: "button", onclick: () => ((st.editing = true), drawBody()) }, w.edit),
             h("button", { class: "lit-link", type: "button", onclick: () => ((st.panel = { lookup: [p.id] }), drawBody()) }, w.lookUp),
             p.copies.length === 0 ? h("button", { class: "lit-link", type: "button", onclick: () => remove(p.id) }, w.remove) : null,
@@ -990,7 +1059,20 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     if (b) parts.push(briefView(b));
     else {
       if (p.abstract) parts.push(h("h3", null, w.abstract), h("p", { class: "lib-abstract" }, p.abstract));
-      if (p.copies.length) parts.push(h("div", { class: "lib-no-brief" }, h("strong", null, bw.noBrief), " ", st.view!.briefs.on ? (st.view!.briefs.running ? bw.briefsRunning(modelName(st.view!.briefs.model ?? "")) : "") : bw.noBriefHow));
+      if (p.copies.length) {
+        const b = st.view!.briefs;
+        const canNow = modelSet() && !b.running;
+        parts.push(
+          h(
+            "div",
+            { class: "lib-no-brief" },
+            h("strong", null, bw.noBrief),
+            " ",
+            b.running ? bw.briefsRunning(modelName(b.model ?? "")) : b.on ? "" : bw.noBriefHow,
+            canNow ? h("div", { class: "lib-row" }, h("button", { class: "lit-button on", type: "button", onclick: () => briefNow([p.id]) }, bw.briefNow)) : null,
+          ),
+        );
+      }
     }
 
     // Its PDFs, when there is more than one (or none) to say about.
@@ -1014,7 +1096,21 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     );
     const main = h("div", { class: "lib-doc-main" }, h("h1", null, rich(p.title || "—")), parts);
     typesetIn(ctx, main);
+    linkCites(main);
     return h("div", { class: "lib-detail" }, h("div", { class: "lib-doc" }, main, toc(main)));
+  };
+  /** The papers a brief cites, linked to them where the library has them (first author's family
+   * name and year); the others said not to be in it. */
+  const linkCites = (main: HTMLElement) => {
+    const family = (a: string) => (a.includes(",") ? a.split(",")[0] : a.split(/\s+/).pop() ?? a).trim().toLowerCase();
+    for (const a of main.querySelectorAll<HTMLAnchorElement>("a.lib-ref")) {
+      const who = (a.dataset.author ?? "").toLowerCase();
+      const year = Number(a.dataset.year);
+      const p = st.view?.papers.find((x) => x.year === year && x.authors.length > 0 && family(x.authors[0]) === who && x.id !== st.selected);
+      a.classList.toggle("in", !!p);
+      a.title = p ? `${w.inLibrary}: ${p.title ?? ""}` : w.notInLibrary;
+      a.onclick = (e) => (e.preventDefault(), p ? select(p.id) : undefined);
+    }
   };
   /** The brief's contents beside it, as a note app keeps them: each heading, to go to; the one
    * being read marked as the brief scrolls (`markToc`). */
@@ -1101,7 +1197,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
       sec(bw.results, b.results.length ? h("ol", { class: "lib-results" }, b.results.map((r) => h("li", null, rich(r.finding), r.magnitude ? [" ", h("mark", { class: "lib-mag" }, rich(r.magnitude))] : null))) : null),
       sec(bw.mechanisms, list(b.mechanisms)),
       sec(bw.robustness, list(b.robustness)),
-      sec(bw.contribution, ...b.contribution.map((c) => h("div", { class: "lib-contrib" }, h("div", { class: "lib-contrib-lit" }, rich(c.literature)), t(c.advance)))),
+      sec(bw.contribution, ...b.contribution.map((c) => h("p", { class: "lib-contrib" }, c.literature ? h("span", { class: "lib-contrib-lit" }, rich(c.literature), ". ") : null, rich(c.advance)))),
       sec(bw.limitations, list(b.limitations)),
       sec(bw.implications, t(b.implications)),
       h("footer", { class: "lib-brief-by" }, bw.briefBy(modelName(b.model), b.whole)),
@@ -1315,7 +1411,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     // The library's body is kept, not put back, so nothing in it loses its place or flickers:
     // only what is above it is drawn again.
     if (body && body.parentNode === root) {
-      place(root, [...top.map((el) => (el.classList.contains("lib-flash") ? kept("flash", el) : el)), body]);
+      place(root, [...top.map((el) => (el.classList.contains("lib-flash") ? kept("flash", el) : el)), body, menuEl]);
     } else {
       body = h("div", { class: "lib-body" });
       root.replaceChildren(...top, body);
@@ -1338,6 +1434,9 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
       window.removeEventListener("frds:focused", onFocused);
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("blur", onAway);
+      window.removeEventListener("resize", onAway);
+      closeMenu();
       // Literature closed in focus: frds given back its toolbar, files and tabs.
       if (focused) window.dispatchEvent(new CustomEvent("frds:focus", { detail: { on: false } }));
       viewer?.dispose();
@@ -1505,8 +1604,20 @@ label.lib-row > input[type=checkbox] { flex: none; margin-top: 0.2em; }
 .lib-results li { margin-bottom: 10px; }
 mark.lib-mag { background: rgba(250, 204, 21, 0.32); color: inherit; border-radius: 3px; padding: 0 4px; font-weight: 600; }
 .dark mark.lib-mag { background: rgba(250, 204, 21, 0.2); }
-.lib-contrib { margin-bottom: 12px; }
-.lib-contrib-lit { font-size: 13.5px; font-variant-caps: all-small-caps; letter-spacing: 0.06em; color: var(--accent); font-weight: 650; margin-bottom: 2px; }
+.lib-contrib { margin-bottom: 10px; }
+.lib-contrib-lit { font-style: italic; color: var(--muted); }
+/* A paper the brief cites: a link where the library has it, quietly underlined where not. */
+a.lib-ref { color: inherit; text-decoration: underline dotted color-mix(in srgb, var(--muted) 60%, transparent); text-underline-offset: 3px; cursor: default; }
+a.lib-ref.in { color: var(--accent); text-decoration: underline solid color-mix(in srgb, var(--accent) 40%, transparent); cursor: pointer; }
+a.lib-ref.in:hover { text-decoration-color: var(--accent); }
+/* The note's text can be selected and copied, unlike the app around it. */
+.lib-detail, .lib-panel { user-select: text; -webkit-user-select: text; }
+.lib-detail button, .lib-detail .lib-chip, .lib-detail summary, .lib-toc { user-select: none; -webkit-user-select: none; }
+/* A paper's menu, at the pointer. */
+.lib-menu { position: fixed; z-index: 50; min-width: 190px; padding: 4px; background: var(--bg); border: 1px solid var(--lit-line); border-radius: 8px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16); display: flex; flex-direction: column; }
+.lib-menu-item { text-align: left; border: 0; background: none; color: var(--fg); font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 5px; cursor: pointer; }
+.lib-menu-item:hover, .lib-menu-item:focus-visible { background: var(--lit-soft); outline: none; }
+.lib-menu-line { height: 1px; background: var(--lit-line); margin: 4px 2px; }
 .lib-topic { background: var(--lit-soft); }
 .lib-brief-by { margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--lit-line); font-size: 12.5px; color: var(--muted); }
 .lib-prompt { width: 100%; font: 12px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; resize: vertical; }

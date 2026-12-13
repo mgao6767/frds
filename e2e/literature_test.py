@@ -194,7 +194,7 @@ class FakeModel(http.server.BaseHTTPRequestHandler):
                                            "specification": "", "measures": [{"name": "Cash", "definition": "Cash over assets"}]},
                               "results": [{"finding": "Firms hold more **cash** after their banks cut credit: $\\beta = 0.04$ on $D_{it}$.", "magnitude": "4% of assets"}],
                               "contribution": [{"literature": "Corporate cash holdings", "advance": "Credit supply as a cause."}],
-                              "limitations": ["Bank failures may not be random."], "implications": "Credit supply shapes liquidity."})
+                              "limitations": ["Bank failures may not be random."], "implications": "Credit supply shapes liquidity, as in Chen (2019)."})
             else:
                 brief.update({"tldr": "A model of why firms hold cash.", "question": "Why do firms hold cash?"})
             answer = brief
@@ -622,6 +622,26 @@ def main(exe, scratch):
         invoke(app, "pro_library_briefs", {"on": True})
         app.wait("false", 2)
         c("a paper briefed is not asked again", FakeModel.briefed == before)
+        # A paper's menu on a right click: its brief written again, now, though it has one.
+        invoke(app, "pro_library_briefs", {"on": False})
+        app.js(f"{PAGE}.querySelector('.lib-back')?.click(); (() => {{ const r = [...{PAGE}.querySelectorAll('.lib-item')].find(b => /Cash Holdings/.test(b.innerText)); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', {{bubbles: true, cancelable: true, clientX: b.left + 40, clientY: b.top + 10}})); }})()")
+        c("a paper has a menu on a right click", app.wait(f"/Write its brief again/.test(document.querySelector('.lib-menu')?.innerText || '') && /Copy BibTeX/.test(document.querySelector('.lib-menu').innerText)", 5))
+        before = FakeModel.briefed
+        app.js("[...document.querySelectorAll('.lib-menu .lib-menu-item')].find(b => b.innerText === 'Write its brief again').click()")
+        again = False
+        for _ in range(40):
+            if FakeModel.briefed > before:
+                again = True
+                break
+            app.wait("false", 0.5)
+        c("and its brief written again from it, with briefs off", again)
+        c("the menu gone once used", app.js("!document.querySelector('.lib-menu')"))
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Cash Holdings/.test(b.innerText)).click()")
+        c("a brief's text can be selected", app.wait(f"getComputedStyle({PAGE}.querySelector('.lib-detail .lib-sec p')).userSelect === 'text'", 10))
+        c("a paper it cites that is in the library is linked to it", app.wait(f"{PAGE}.querySelector('.lib-detail a.lib-ref')?.classList.contains('in')", 10))
+        app.js(f"{PAGE}.querySelector('.lib-detail a.lib-ref').click()")
+        c("and opens it", app.wait(f"/Analyst Forecasts/.test({PAGE}.querySelector('.lib-detail h1')?.innerText || '')", 10))
+        invoke(app, "pro_library_briefs", {"on": True})
         # The instructions to the model, read and changed in the settings; every brief written again.
         ins = invoke(app, "pro_library_brief_instructions")
         c("the settings give frds's instructions to the model", "senior scholar" in ins.get("frds", "") and ins.get("own") is None)

@@ -403,7 +403,27 @@ pub(crate) fn resume_briefs(app: &tauri::AppHandle) {
     }
     let provider = reader.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|m| m.1.clone());
     let told = app.clone();
-    br.start(sh.inner().clone(), provider, move || after_briefs(&told));
+    br.start(sh.inner().clone(), provider, briefs_on(sh.inner().clone()), move || after_briefs(&told));
+}
+
+/// Whether briefs are on, asked as a run goes.
+fn briefs_on(sh: Arc<Shelf>) -> impl Fn() -> bool + Send + 'static {
+    move || sh.records.setting(BRIEFS_ON).as_deref() == Some("on")
+}
+
+/// Brief these papers now, whether briefs are on or they have a brief already: the user asked.
+#[tauri::command]
+pub(crate) fn pro_library_brief_now(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, reader: tauri::State<'_, Arc<Reader>>, briefs: BriefState<'_>, ids: Vec<i64>) -> Result<()> {
+    licensed(&plugins)?;
+    shelf.usable()?;
+    let provider = reader.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|m| m.1.clone());
+    crate::brief::need_model(&provider)?;
+    briefs.want(&ids);
+    let told = app.clone();
+    // A run going on takes them next; otherwise one starts for them.
+    briefs.start(shelf.inner().clone(), provider, briefs_on(shelf.inner().clone()), move || after_briefs(&told));
+    changed(&app);
+    Ok(())
 }
 
 /// A few papers briefed: their search entries written, the page told.

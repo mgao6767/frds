@@ -508,6 +508,7 @@ pub fn run() {
             commands::library::pro_library_brief_instructions,
             commands::library::pro_library_brief_instructions_set,
             commands::library::pro_library_briefs_again,
+            commands::library::pro_library_brief_now,
             commands::library::pro_library_briefs,
             commands::library::pro_library_mend,
             commands::library::library_count,

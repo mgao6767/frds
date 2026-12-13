@@ -837,6 +837,11 @@ impl Records {
         Ok(rows.flatten().collect())
     }
 
+    /// A paper's PDF on this computer (not only in the cloud), if it has one.
+    pub fn copy_of(&self, id: i64) -> Result<Option<String>> {
+        self.db().query_row("SELECT min(path) FROM copies WHERE paper = ?1 AND cloud = 0", [id], |r| r.get(0)).map_err(db_err)
+    }
+
     /// How many papers with a PDF here have a brief at `version`, of how many.
     pub fn brief_count(&self, version: u32) -> Result<(usize, usize)> {
         let again = self.again();

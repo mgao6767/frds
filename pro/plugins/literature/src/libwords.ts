@@ -41,6 +41,11 @@ export interface LibWords {
   focusLeave: string;
   focusHow: string;
   pdfInTab: string;
+  open: string;
+  readPdf: string;
+  copyBibtex: string;
+  inLibrary: string;
+  notInLibrary: string;
   lookUp: string;
   lookUpN(n: number): string;
   lookingUp(done: number, total: number): string;
@@ -162,6 +167,11 @@ const en: LibWords = {
   focusLeave: "Leave focus",
   focusHow: "Literature alone in the window, without frds's toolbar, files and tabs (Esc to leave)",
   pdfInTab: "Open in a tab",
+  open: "Open",
+  readPdf: "Read its PDF",
+  copyBibtex: "Copy BibTeX",
+  inLibrary: "In your library: open it",
+  notInLibrary: "Not in your library",
   lookUp: "Look up",
   lookUpN: (n) => (n === 1 ? "Look up 1 paper" : `Look up ${n} papers`),
   lookingUp: (d, t) => `Looking up… ${d} of ${t}`,
@@ -285,6 +295,11 @@ const zh: LibWords = {
   focusLeave: "退出专注",
   focusHow: "让文献独占窗口，隐藏 frds 的工具栏、文件和标签页（按 Esc 退出）",
   pdfInTab: "在标签页中打开",
+  open: "打开",
+  readPdf: "阅读 PDF",
+  copyBibtex: "复制 BibTeX",
+  inLibrary: "在你的文献库中：打开",
+  notInLibrary: "不在你的文献库中",
   lookUp: "查询",
   lookUpN: (n) => `查询 ${n} 篇论文`,
   lookingUp: (d, t) => `正在查询… 第 ${d} 篇，共 ${t} 篇`,
