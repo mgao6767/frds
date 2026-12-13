@@ -637,6 +637,17 @@ def main(exe, scratch):
         app.wait(f"{items} === 6", 10)
         embeds.shutdown()
 
+        # A paper cited: its key, BibTeX and reference copied.
+        lib_click = f"[...{PAGE}.querySelectorAll('.lib-item')].find(i => /Cash Holdings/.test(i.innerText)).click()"
+        app.js(lib_click)
+        app.wait(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-button')].some(b => b.innerText === 'Cite')", 10)
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-button')].find(b => b.innerText === 'Cite').click()")
+        c("a paper offers its citation to copy", app.wait(f"!!{PAGE}.querySelector('.lib-cite')", 10))
+        cite = invoke(app, "pro_library_cite", {"id": cash["id"]})
+        c("as a key kept from then on, BibTeX and an author-date reference", cite["key"] == invoke(app, "pro_library_cite", {"id": cash["id"]})["key"] and cite["bibtex"].startswith("@") and cite["key"] in cite["bibtex"] and "Cash Holdings and Credit Supply" in cite["reference"])
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-cite .lit-button')].find(b => b.innerText === 'BibTeX').click()")
+        c("copying says so", app.wait(f"/BibTeX copied/.test({PAGE}.innerText)", 10))
+
         # BibTeX and notes out, as new files in a folder picked.
         invoke(app, "pro_library_export", {"papers": [p["id"] for p in library(app)["papers"]], "name": "library"})
         bibs = [f for f in os.listdir(out) if f.endswith(".bib")]

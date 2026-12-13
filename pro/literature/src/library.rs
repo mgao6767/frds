@@ -289,6 +289,61 @@ pub fn cite_key(r: &Ref) -> String {
     format!("{}{}", if base.is_empty() { "paper".into() } else { base }, r.year.map(|y| y.to_string()).unwrap_or_default())
 }
 
+/// A reference to a record in author-date form (as Chicago's): "Smith, Jane, and Wei Zhang. 2015.
+/// "Title." Journal 70 (3): 1–40. https://doi.org/…".
+pub fn reference(r: &Ref) -> String {
+    let name = |a: &str, first: bool| match a.split_once(',') {
+        Some((f, g)) if !first => format!("{} {}", g.trim(), f.trim()),
+        Some((f, g)) => format!("{}, {}", f.trim(), g.trim()).trim_end_matches(", ").to_string(),
+        None => a.trim().to_string(),
+    };
+    let names: Vec<String> = r.authors.iter().enumerate().map(|(i, a)| name(a, i == 0)).collect();
+    let authors = match names.len() {
+        0 => String::new(),
+        1 => names[0].clone(),
+        2 => format!("{}, and {}", names[0], names[1]),
+        _ => format!("{}, and {}", names[..names.len() - 1].join(", "), names[names.len() - 1]),
+    };
+    let mut out = String::new();
+    let end = |s: &mut String, part: &str| {
+        let part = part.trim();
+        if part.is_empty() {
+            return;
+        }
+        if !s.is_empty() {
+            s.push(' ');
+        }
+        s.push_str(part);
+        if !part.ends_with(['.', '?', '!', '"']) {
+            s.push('.');
+        }
+    };
+    end(&mut out, &authors);
+    end(&mut out, &r.year.map(|y| y.to_string()).unwrap_or_else(|| "n.d".into()));
+    if let Some(t) = r.title.as_deref().filter(|t| !t.trim().is_empty()) {
+        let t = t.trim();
+        let t = if t.ends_with(['.', '?', '!']) { t.to_string() } else { format!("{t}.") };
+        end(&mut out, &format!("\"{t}\""));
+    }
+    let mut venue = r.venue.clone().unwrap_or_default();
+    if let Some(v) = r.volume.as_deref().filter(|v| !v.is_empty()) {
+        venue.push_str(&format!(" {v}"));
+    }
+    if let Some(i) = r.issue.as_deref().filter(|v| !v.is_empty()) {
+        venue.push_str(&format!(" ({i})"));
+    }
+    if let Some(p) = r.pages.as_deref().filter(|v| !v.is_empty()) {
+        venue.push_str(&format!(": {}", p.replace("--", "–").replace('-', "–")));
+    }
+    end(&mut out, &venue);
+    if let Some(d) = r.doi.as_deref() {
+        end(&mut out, &format!("https://doi.org/{d}"));
+    } else if let Some(u) = r.url.as_deref().filter(|u| !u.is_empty()) {
+        end(&mut out, u);
+    }
+    out
+}
+
 /// Records as BibTeX, each under its key.
 pub fn write_bibtex(entries: &[(String, Ref)]) -> String {
     let mut out = String::new();
@@ -453,5 +508,23 @@ mod tests {
         assert_eq!(query("year:>2015 bank"), "year:{2015 TO *} bank");
         assert_eq!(query("year:<=2000"), "year:[* TO 2000]");
         assert_eq!(query("plain words"), "plain words");
+    }
+
+    #[test]
+    fn a_reference_reads_as_author_date() {
+        let r = Ref {
+            title: Some("Cash Holdings and Credit Supply".into()),
+            authors: vec!["Smith, Jane".into(), "Zhang, Wei".into(), "Chen, Li".into()],
+            year: Some(2015),
+            venue: Some("Journal of Finance".into()),
+            volume: Some("70".into()),
+            issue: Some("3".into()),
+            pages: Some("1--40".into()),
+            doi: Some("10.1000/x.1".into()),
+            ..Default::default()
+        };
+        assert_eq!(reference(&r), "Smith, Jane, Wei Zhang, and Li Chen. 2015. \"Cash Holdings and Credit Supply.\" Journal of Finance 70 (3): 1–40. https://doi.org/10.1000/x.1.");
+        let two = Ref { authors: vec!["Smith, Jane".into(), "Zhang, Wei".into()], title: Some("Why Banks?".into()), ..Default::default() };
+        assert_eq!(reference(&two), "Smith, Jane, and Wei Zhang. n.d. \"Why Banks?\"");
     }
 }

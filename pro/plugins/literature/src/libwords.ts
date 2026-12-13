@@ -106,6 +106,10 @@ export interface LibWords {
   byNewest: string;
   byYear: string;
   byTitle: string;
+  cite: string;
+  copy: string;
+  reference: string;
+  copied(what: string): string;
   brokenTitle: string;
   brokenHow(file: string): string;
   brokenNewer(file: string): string;
@@ -242,6 +246,10 @@ const en: LibWords = {
   byNewest: "Newest added",
   byYear: "Year",
   byTitle: "Title",
+  cite: "Cite",
+  copy: "Copy:",
+  reference: "Reference",
+  copied: (what) => `${what} copied.`,
   brokenTitle: "The library could not be opened",
   brokenHow: (f) =>
     `Your papers, notes, tags and lists are in ${f}. frds has not changed it. You can restore the newest backup (made each day, seven kept), or begin a new library; either way the file is kept beside it, renamed papers-damaged-….sqlite.`,
@@ -378,6 +386,10 @@ const zh: LibWords = {
   byNewest: "最近添加",
   byYear: "年份",
   byTitle: "标题",
+  cite: "引用",
+  copy: "复制：",
+  reference: "参考文献",
+  copied: (what) => `已复制${what}。`,
   brokenTitle: "无法打开文献库",
   brokenHow: (f) =>
     `你的论文、笔记、标签和列表保存在 ${f}。frds 没有改动它。你可以恢复最新的备份（每天一份，保留七份），或新建一个文献库；无论哪种，原文件都会保留在旁边，改名为 papers-damaged-….sqlite。`,

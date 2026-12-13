@@ -151,6 +151,8 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
   };
 
   const invoke = <T,>(cmd: string, args: Record<string, unknown> = {}) => pro.invoke<T>(cmd, args);
+  /** The paper's citations shown, to copy. */
+  let citing = false;
   const fail = (e: unknown) => {
     st.flash = String(e);
     draw();
@@ -219,6 +221,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
   const select = (id: number | null) => {
     st.selected = id;
     st.editing = false;
+    citing = false;
     st.detail = st.detail?.paper.id === id ? st.detail : null;
     onSelect(id);
     drawBody();
@@ -710,9 +713,32 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
         h("button", { class: "lit-button", type: "button", onclick: () => ((st.editing = true), drawBody()) }, w.edit),
         h("button", { class: "lit-button", type: "button", onclick: () => ((st.panel = { lookup: [p.id] }), drawBody()) }, w.lookUp),
         d.path ? h("button", { class: "lit-button", type: "button", onclick: () => ((st.showPdf = !st.showPdf), drawBody()) }, "PDF") : null,
+        h("button", { class: "lit-button", type: "button", onclick: () => ((citing = !citing), drawBody()) }, w.cite),
         p.copies.length === 0 ? h("button", { class: "lit-link", type: "button", onclick: () => remove(p.id) }, w.remove) : null,
       ),
     );
+    if (citing) {
+      const copy = (what: "key" | "bibtex" | "reference", label: string) => async () => {
+        try {
+          const c = await invoke<{ key: string; bibtex: string; reference: string }>("pro_library_cite", { id: p.id });
+          await copyText(what === "key" ? `\\cite{${c.key}}` : c[what]);
+          st.flash = w.copied(label);
+        } catch (e) {
+          st.flash = String(e);
+        }
+        draw();
+      };
+      parts.push(
+        h(
+          "div",
+          { class: "lib-row lib-cite" },
+          h("span", { class: "lit-muted" }, w.copy),
+          h("button", { class: "lit-button", type: "button", onclick: copy("key", "\\cite{…}") }, "\\cite{…}"),
+          h("button", { class: "lit-button", type: "button", onclick: copy("bibtex", "BibTeX") }, "BibTeX"),
+          h("button", { class: "lit-button", type: "button", onclick: copy("reference", w.reference) }, w.reference),
+        ),
+      );
+    }
     const l = p.lookup;
     if (l?.outcome === "offered" && l.candidate) {
       const c = l.candidate;
@@ -883,7 +909,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
     const path = st.detail?.path ?? null;
     view(st.showPdf ? path : null);
     const item = st.items?.find((x) => x.paper === st.selected) ?? null;
-    const key = JSON.stringify([st.selected, st.detail, st.editing, st.view.lists, st.scope, item]);
+    const key = JSON.stringify([st.selected, st.detail, st.editing, st.view.lists, st.scope, item, citing]);
     const detailEl = detailDrawn?.key === key ? detailDrawn.el : detail();
     detailDrawn = { key, el: detailEl };
     const panelKey = JSON.stringify([st.panel, st.view.lookup.services]);
@@ -1003,3 +1029,19 @@ button.lib-chip { cursor: pointer; }
 .lib-meaning { border-top: 1px solid var(--lit-line); padding-top: 8px; margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
 .lib-sends { margin: 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
 `;
+
+/** Put text on the clipboard, in a webview that may not allow the async way. */
+async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const t = document.createElement("textarea");
+    t.style.position = "fixed";
+    t.style.opacity = "0";
+    t.value = text;
+    document.body.append(t);
+    t.select();
+    document.execCommand("copy");
+    t.remove();
+  }
+}

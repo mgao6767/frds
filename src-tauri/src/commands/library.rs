@@ -586,6 +586,27 @@ pub(crate) async fn pro_library_export(app: tauri::AppHandle, plugins: tauri::St
     .await
 }
 
+/// A paper's citation: its key (kept from then on), its BibTeX and an author-date reference.
+#[derive(Serialize)]
+pub(crate) struct Cite {
+    key: String,
+    bibtex: String,
+    reference: String,
+}
+
+#[tauri::command]
+pub(crate) async fn pro_library_cite(plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, id: i64) -> Result<Cite> {
+    licensed(&plugins)?;
+    shelf.usable()?;
+    let sh = shelf.inner().clone();
+    blocking(move || {
+        let entries = sh.records.cite_keys(&[id])?;
+        let (key, r) = entries.first().cloned().ok_or_else(|| Error::Other(crate::t!("library.noPaper")))?;
+        Ok(Cite { bibtex: library::write_bibtex(&entries), reference: library::reference(&r), key })
+    })
+    .await
+}
+
 /// A name made safe for a file: no characters a file name cannot have.
 fn file_name(name: &str, or: &str) -> String {
     let n: String = name.chars().map(|c| if "\\/:*?\"<>|".contains(c) || c.is_control() { ' ' } else { c }).collect();
