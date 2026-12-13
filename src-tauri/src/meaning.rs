@@ -24,10 +24,12 @@ pub const MODEL_SHA256: &str = "3e24342164b3d94991ba9692fdc0dd08e3fd7362e0aacc39
 pub const MODEL_LINK: &str = "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF/resolve/main/nomic-embed-text-v1.5.Q8_0.gguf";
 pub const MODEL_PAGE: &str = "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF";
 
-/// Papers nearest in meaning that a search takes, and how near one must be (provisional, until
-/// measured with the model on public papers: `tests::bench`).
-const NEAREST: usize = 50;
-const NEAR_ENOUGH: f32 = 0.45;
+/// Papers nearest in meaning that a search takes, and how near one must be. Measured with
+/// nomic-embed-text v1.5 on 600 public papers (`tests::bench`), each asked by its title of the
+/// abstracts: at 0.65 the paper asked for passes in 185 of 200, with about 12 others; at 0.45
+/// nearly every paper passes.
+const NEAREST: usize = 20;
+const NEAR_ENOUGH: f32 = 0.65;
 /// Texts embedded at once.
 const BATCH: usize = 16;
 /// A paper's text is cut here: the title and abstract say what it is about.
@@ -384,6 +386,7 @@ mod tests {
         for (name, ask) in [("whole title", &(|t: &str| t.to_string()) as &dyn Fn(&str) -> String), ("first five words", &short)] {
             let (mut words, mut both, mut added) = (0, 0, 0);
             let (mut target, mut tenth) = (Vec::new(), Vec::new());
+            let mut above = [(0usize, 0usize); 5];
             let e = m.embedder().unwrap();
             for (i, en) in entries.iter().enumerate().take(200) {
                 let q = ask(en.reference.title.as_deref().unwrap()).replace([':', '"', '-'], " ");
@@ -394,7 +397,12 @@ mod tests {
                 both += fused.iter().take(10).any(|x| x.0 == i as i64) as usize;
                 added += fused.iter().filter(|x| x.1).count();
                 let sims = m.similarities(e.as_ref(), &q).unwrap();
-                target.push(sims.iter().find(|x| x.0 == i as i64).map(|x| x.1).unwrap_or(0.0));
+                let t = sims.iter().find(|x| x.0 == i as i64).map(|x| x.1).unwrap_or(0.0);
+                for (k, c) in [0.55f32, 0.6, 0.65, 0.7, 0.75].iter().enumerate() {
+                    above[k].0 += (t >= *c) as usize;
+                    above[k].1 += sims.iter().filter(|x| x.0 != i as i64 && x.1 >= *c).count();
+                }
+                target.push(t);
                 tenth.push(sims.iter().filter(|x| x.0 != i as i64).nth(9).map(|x| x.1).unwrap_or(0.0));
             }
             let mid = |v: &mut Vec<f32>| {
@@ -408,6 +416,9 @@ mod tests {
                 mid(&mut target),
                 mid(&mut tenth)
             );
+            for (k, c) in [0.55f32, 0.6, 0.65, 0.7, 0.75].iter().enumerate() {
+                println!("  at {c}: the paper asked for passes in {} of 200; others passing a search {:.1}", above[k].0, above[k].1 as f32 / 200.0);
+            }
         }
         println!("vectors for {} abstracts in {:.1} s", entries.len(), took.as_secs_f32());
         let _ = crate::own::remove_dir_all(&dir);

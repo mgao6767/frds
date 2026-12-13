@@ -428,12 +428,16 @@ card read from the PDF) is turned into a vector by
 published SHA-256), run on this computer by llama.cpp's server as
 Literature's model is; nothing is sent anywhere. The vectors are derived, in
 the app's local data (`literature-vectors.sqlite`), and made again when a
-paper's text changes. A search of plain words takes the 50 papers nearest in
-meaning (cosine at least 0.45, provisional until measured with the model on
-public papers by `meaning::tests::bench`) and mixes them with the word search's by rank
+paper's text changes. A search of plain words takes the 20 papers nearest in
+meaning (cosine at least 0.65) and mixes them with the word search's by rank
 (reciprocal rank fusion); a paper found only by meaning is marked so. A
 search with fields, quotes or operators matches words only. Off, the
-search is as before.
+search is as before. Measured on 600 public papers from phds.io's export,
+each searched by its title against the abstracts alone: words put the paper
+in the first ten 27 times in 200, words and meaning 194 times (by the first
+five words of the title, 37 and 168). Word search needs every word, so this
+favours meaning; it shows what meaning adds, not how often words fail in use.
+Vectors for 600 abstracts took 15 seconds.
 
 **Lists, tags and notes** are the library's, not a project's: a list is
 ordered, with a note for each paper in it; a tag and a note are searched.
