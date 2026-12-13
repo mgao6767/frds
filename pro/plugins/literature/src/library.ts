@@ -27,7 +27,6 @@ interface Brief {
   contribution: { literature: string; advance: string }[];
   limitations: string[];
   implications: string;
-  citeFor?: string;
   model: string;
   whole: boolean;
 }
@@ -944,7 +943,6 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
         sec(bw.contribution, false, ...b.contribution.map((c) => h("p", null, h("strong", null, c.literature), h("br"), c.advance))),
         sec(bw.limitations, false, list(b.limitations)),
         sec(bw.implications, true, t(b.implications)),
-        sec(bw.citeFor, true, t(b.citeFor ?? "")),
       ),
       b.topics.length ? h("div", { class: "lib-chips lib-topics" }, h("span", { class: "lit-muted" }, `${bw.topics}:`), b.topics.map((x) => plainChip(x))) : null,
       h("div", { class: "lit-muted lib-small" }, bw.briefBy(b.model.replace(/^(anthropic|openai):[^:]*:/, ""), b.whole)),

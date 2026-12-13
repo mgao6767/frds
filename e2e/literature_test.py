@@ -194,8 +194,7 @@ class FakeModel(http.server.BaseHTTPRequestHandler):
                                            "specification": "", "measures": [{"name": "Cash", "definition": "Cash over assets"}]},
                               "results": [{"finding": "Firms hold more cash after their banks cut credit.", "magnitude": "4% of assets"}],
                               "contribution": [{"literature": "Corporate cash holdings", "advance": "Credit supply as a cause."}],
-                              "limitations": ["Bank failures may not be random."], "implications": "Credit supply shapes liquidity.",
-                              "citeFor": "Evidence that bank credit cuts raise corporate cash."})
+                              "limitations": ["Bank failures may not be random."], "implications": "Credit supply shapes liquidity."})
             else:
                 brief.update({"tldr": "A model of why firms hold cash.", "question": "Why do firms hold cash?"})
             answer = brief
@@ -553,7 +552,7 @@ def main(exe, scratch):
         app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Cash Holdings/.test(b.innerText)).click()")
         detail = f"({PAGE}?.querySelector('.lib-detail')?.innerText || '')"
         c("a paper reads as its brief: question, data, strategy, results with their size, contribution, limitations", app.wait(
-            f"['How much cash do firms hold', 'Fund-year', '1990–2015', 'United States', 'Difference in differences', '4% of assets', 'Corporate cash holdings', 'Bank failures may not be random', 'Evidence that bank credit cuts raise corporate cash'].every(x => {detail}.includes(x))", 15))
+            f"['How much cash do firms hold', 'Fund-year', '1990–2015', 'United States', 'Difference in differences', '4% of assets', 'Corporate cash holdings', 'Bank failures may not be random'].every(x => {detail}.includes(x))", 15))
         c("with no quotes from the paper", app.js(f"!{PAGE}.querySelector('.lib-detail .lit-quote')"))
         app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lib-chip')].find(b => /Difference in differences/.test(b.innerText) && b.tagName === 'BUTTON').click()")
         c("its method a facet picked", app.wait(f"{items} === 1", 10))

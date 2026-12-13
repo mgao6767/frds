@@ -158,8 +158,6 @@ pub struct Brief {
     pub contribution: Vec<Contribution>,
     pub limitations: Vec<String>,
     pub implications: String,
-    /// What a scholar would cite the paper for, in a literature review: one sentence.
-    pub cite_for: String,
     /// The model that wrote it, and whether it read the whole paper or an excerpt.
     pub model: String,
     pub whole: bool,
@@ -253,7 +251,6 @@ pub fn schema() -> Value {
             }), ""), 4, "1-3 contributions."),
             "limitations": list(s(""), 5, "Limitations and threats to the conclusions: those the authors state and those a careful referee would raise; at most 3."),
             "implications": s("Conclusions and implications for research, policy or practice, 1-2 sentences."),
-            "citeFor": s("What a scholar would cite this paper for in a literature review, one sentence in the form a review would put it, e.g. 'Evidence that bank distress cuts small-firm lending'."),
         }),
         "",
     )
@@ -463,7 +460,7 @@ pub fn parse(answer: &str, model: &str, whole: bool) -> Result<Brief, String> {
         b.strategy.specification.clear();
         b.strategy.measures.clear();
     }
-    for s in [&mut b.tldr, &mut b.question, &mut b.motivation, &mut b.implications, &mut b.cite_for, &mut b.theory.framework, &mut b.theory.mechanism, &mut b.data.sample, &mut b.data.unit, &mut b.data.observations, &mut b.strategy.identification, &mut b.strategy.specification] {
+    for s in [&mut b.tldr, &mut b.question, &mut b.motivation, &mut b.implications, &mut b.theory.framework, &mut b.theory.mechanism, &mut b.data.sample, &mut b.data.unit, &mut b.data.observations, &mut b.strategy.identification, &mut b.strategy.specification] {
         clean(s);
     }
     clean_all(&mut b.theory.hypotheses, 8);
@@ -509,7 +506,7 @@ impl Brief {
     pub fn words(&self) -> String {
         let mut w = vec![self.tldr.clone(), self.question.clone(), self.motivation.clone(), self.theory.framework.clone(), self.theory.mechanism.clone()];
         w.extend(self.theory.hypotheses.iter().cloned());
-        w.extend([self.data.sample.clone(), self.data.unit.clone(), self.strategy.identification.clone(), self.implications.clone(), self.cite_for.clone()]);
+        w.extend([self.data.sample.clone(), self.data.unit.clone(), self.strategy.identification.clone(), self.implications.clone()]);
         w.extend(self.data.sources.iter().cloned());
         w.extend(self.topics.iter().cloned());
         w.extend(self.results.iter().map(|r| format!("{} {}", r.finding, r.magnitude)));
