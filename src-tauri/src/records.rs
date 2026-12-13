@@ -78,6 +78,14 @@ CREATE TABLE IF NOT EXISTS lookups (
     source TEXT,
     candidate TEXT
 );
+-- What a model distilled from a paper's PDF (frds_pro_literature::distil), as JSON: hours of work, kept with the records.
+CREATE TABLE IF NOT EXISTS distilled (
+    paper INTEGER PRIMARY KEY REFERENCES papers(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    model TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    body TEXT NOT NULL
+);
 -- Papers whose search entry is out of date.
 CREATE TABLE IF NOT EXISTS dirty (paper INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -734,6 +742,56 @@ impl Records {
         Ok(rows.flatten().collect())
     }
 
+    /// What a model distilled from the paper, at the version it was asked at.
+    pub fn distilled(&self, id: i64) -> Result<Option<(u32, frds_pro_literature::distil::Distilled)>> {
+        let row: Option<(u32, String)> = self.db().query_row("SELECT version, body FROM distilled WHERE paper = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional().map_err(db_err)?;
+        Ok(row.and_then(|(v, body)| serde_json::from_str(&body).ok().map(|d| (v, d))))
+    }
+
+    pub fn set_distilled(&self, id: i64, version: u32, d: &frds_pro_literature::distil::Distilled) -> Result<()> {
+        let db = self.db();
+        let body = serde_json::to_string(d).map_err(|e| Error::Other(e.to_string()))?;
+        db.execute(
+            "INSERT INTO distilled (paper, version, model, at, body) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(paper) DO UPDATE SET version = ?2, model = ?3, at = ?4, body = ?5",
+            params![id, version, d.model, now(), body],
+        )
+        .map_err(db_err)?;
+        Self::touch(&db, id)
+    }
+
+    /// Every paper's distillation, by paper.
+    pub fn all_distilled(&self) -> Result<HashMap<i64, frds_pro_literature::distil::Distilled>> {
+        let db = self.db();
+        let mut st = db.prepare("SELECT paper, body FROM distilled").map_err(db_err)?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).map_err(db_err)?;
+        Ok(rows.flatten().filter_map(|(id, b)| serde_json::from_str(&b).ok().map(|d| (id, d))).collect())
+    }
+
+    /// Papers with a PDF on this computer not yet distilled at `version`, with the PDF: at most `most`.
+    pub fn to_distil(&self, version: u32, most: usize) -> Result<Vec<(i64, String)>> {
+        let db = self.db();
+        let mut st = db
+            .prepare(
+                "SELECT c.paper, min(c.path) FROM copies c LEFT JOIN distilled d ON d.paper = c.paper \
+                 WHERE c.cloud = 0 AND (d.paper IS NULL OR d.version < ?1) GROUP BY c.paper ORDER BY c.paper LIMIT ?2",
+            )
+            .map_err(db_err)?;
+        let rows = st.query_map(params![version, most as i64], |r| Ok((r.get(0)?, r.get(1)?))).map_err(db_err)?;
+        Ok(rows.flatten().collect())
+    }
+
+    /// How many papers with a PDF here are distilled at `version`, of how many.
+    pub fn distil_count(&self, version: u32) -> Result<(usize, usize)> {
+        self.db()
+            .query_row(
+                "SELECT (SELECT count(DISTINCT c.paper) FROM copies c JOIN distilled d ON d.paper = c.paper WHERE c.cloud = 0 AND d.version >= ?1), \
+                        (SELECT count(DISTINCT paper) FROM copies WHERE cloud = 0)",
+                [version],
+                |r| Ok((r.get::<_, i64>(0)? as usize, r.get::<_, i64>(1)? as usize)),
+            )
+            .map_err(db_err)
+    }
+
     pub fn note(&self, id: i64) -> Result<String> {
         Ok(self.db().query_row("SELECT body FROM notes WHERE paper = ?1", [id], |r| r.get(0)).optional().map_err(db_err)?.unwrap_or_default())
     }
@@ -1190,5 +1248,21 @@ mod tests {
         assert_eq!(std::fs::read(&kept).unwrap(), before);
         assert_eq!(Records::backups(&file).len(), 1, "nothing half-made is listed");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_a_model_distilled_is_kept_with_the_paper_and_asked_again_at_a_new_version() {
+        use frds_pro_literature::distil::Distilled;
+        let r = Records::in_memory();
+        r.sync(&[pdf("/made-up/lit/a.pdf", "Branch closures and lending", None)], &[ROOT.into()], |_| None).unwrap();
+        let id = r.papers().unwrap()[0].id;
+        assert_eq!(r.to_distil(1, 10).unwrap(), vec![(id, "/made-up/lit/a.pdf".to_string())]);
+        assert_eq!(r.distil_count(1).unwrap(), (0, 1));
+        let d = Distilled { unit: Some("county-year".into()), model: "m".into(), ..Distilled::default() };
+        r.set_distilled(id, 1, &d).unwrap();
+        assert_eq!(r.distilled(id).unwrap(), Some((1, d)));
+        assert!(r.to_distil(1, 10).unwrap().is_empty());
+        assert_eq!(r.distil_count(1).unwrap(), (1, 1));
+        assert_eq!(r.to_distil(2, 10).unwrap().len(), 1, "a new version asks again");
     }
 }

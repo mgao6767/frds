@@ -14,6 +14,7 @@ pub mod structure;
 pub mod text;
 pub mod datasets;
 pub mod model;
+pub mod distil;
 
 pub use findings::{Confidence, DatabaseFinding, Evidence, Findings, Use, Valued, Variable};
 

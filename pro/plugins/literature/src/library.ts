@@ -25,6 +25,25 @@ interface Card {
   findings: Evidence[];
   conclusion: Evidence[];
 }
+interface Distilled {
+  kind: string | null;
+  methods: { id: string; main: boolean; evidence: Evidence }[];
+  identification: [string, Evidence] | null;
+  unit: string | null;
+  fromYear: number | null;
+  toYear: number | null;
+  countries: string[];
+  observations: string | null;
+  sources: string[];
+  treatment: string | null;
+  outcomes: string[];
+  sample: Evidence | null;
+  question: [string, Evidence] | null;
+  findings: { claim: string; direction: string; size: string; evidence: Evidence }[];
+  mechanism: string | null;
+  contribution: string | null;
+  model: string;
+}
 interface Ref {
   title: string | null;
   authors: string[];
@@ -76,6 +95,7 @@ interface View {
   error: string | null;
   lookup: { running: boolean; progress: [number, number] | null; error: string | null; services: string[] };
   broken: { why: string; newer: boolean; file: string; backup: string | null } | null;
+  distil: { on: boolean; running: boolean; done: number; total: number; model: string | null; error: string | null };
   meaning: { on: boolean; here: boolean; starting: boolean; ready: boolean; download: [string, number, number] | null; embedding: [number, number] | null; error: string | null; model: string; size: number; page: string };
 }
 interface Hit {
@@ -100,6 +120,7 @@ interface Detail {
   paper: Paper;
   note: string;
   card: Card | null;
+  distilled: Distilled | null;
   databases: [string, string][];
   path: string | null;
 }
@@ -571,6 +592,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
           h("label", { class: "lib-row" }, crossref, " Crossref"),
           h("label", { class: "lib-field" }, h("span", null, w.lookupEmail), email, h("small", { class: "lit-muted" }, w.lookupEmailHow)),
           h("label", { class: "lib-field" }, h("span", null, w.openalexKey), key, h("small", { class: "lit-muted" }, w.openalexKeyHow)),
+          distilSection(),
           meaningSection(),
           h(
             "div",
@@ -624,6 +646,21 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
         h("button", { class: "lit-button", type: "button", onclick: () => ((st.panel = "settings"), drawBody()) }, w.lookupSettings),
         h("button", { class: "lit-button", type: "button", onclick: close }, w.cancel),
       ),
+    );
+  };
+
+  /** Distilling papers with the literature model: what it does, how far it is, and on or off. */
+  const distilSection = () => {
+    const x = st.view!.distil;
+    const set = (on: boolean) => void invoke("pro_library_distil", { on }).then(load).catch(fail);
+    return h(
+      "div",
+      { class: "lib-distil" },
+      h("h3", null, w.distil),
+      h("p", { class: "lit-muted" }, w.distilHow),
+      h("div", null, w.distilDone(x.done, x.total), x.running && x.model ? h("span", { class: "lib-looking" }, " ", w.distilRunning(x.model)) : null),
+      x.error ? h("div", { class: "lit-error" }, x.error) : null,
+      h("div", { class: "lib-row" }, x.on ? h("button", { class: "lit-button", type: "button", onclick: () => set(false) }, w.distilOff) : h("button", { class: "lit-button on", type: "button", onclick: () => set(true) }, w.distilOn)),
     );
   };
 
@@ -802,6 +839,60 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
         );
       parts.push(...section(w.instrument, c.instrument), ...section(w.findings, c.findings), ...section(w.conclusion, c.conclusion));
     }
+    // What the literature model distilled: each part with the paper's words, a method a search.
+    const x = d.distilled;
+    if (x && (x.kind || x.methods.length || x.question || x.unit || x.findings.length)) {
+      const searchFor = (q: string) => {
+        st.query = q;
+        if (searchBox) searchBox.value = q;
+        void search();
+      };
+      const line = (label: string, value: string | null | undefined) => (value ? h("div", { class: "lib-distilled-line" }, h("span", { class: "lit-muted" }, `${label}: `), value) : null);
+      const years = x.fromYear ? (x.toYear && x.toYear !== x.fromYear ? `${x.fromYear}–${x.toYear}` : String(x.fromYear)) : null;
+      parts.push(
+        h("h2", { class: "lib-card-head" }, w.distilled),
+        line(w.paperKind, x.kind ? w.kindName[x.kind] ?? x.kind : null),
+        x.question ? h("div", null, h("h3", null, w.question), h("p", null, x.question[0]), quotes([x.question[1]])) : null,
+        x.methods.length
+          ? h(
+              "div",
+              null,
+              h("h3", null, w.methods),
+              ...x.methods.flatMap((m) => [
+                h("div", { class: "lib-design-line" }, plainChip(w.methodName[m.id] ?? m.id, { cls: m.main ? "lib-design" : "lib-design lib-minor", title: w.searchMethod, onClick: () => searchFor(`method:${m.id}`) })),
+                ...quotes([m.evidence]),
+              ]),
+            )
+          : null,
+        x.identification ? h("div", null, h("h3", null, w.identification), h("p", null, x.identification[0]), quotes([x.identification[1]])) : null,
+        x.unit || years || x.countries.length || x.observations
+          ? h(
+              "div",
+              null,
+              h("h3", null, w.sample),
+              line(w.unit, x.unit),
+              line(w.period, years),
+              line(w.countries, x.countries.join(", ")),
+              line(w.observations, x.observations),
+              line(w.sources, x.sources.join(", ")),
+              line(w.treatment, x.treatment),
+              line(w.outcomes, x.outcomes.join("; ")),
+              x.sample ? quotes([x.sample]) : null,
+            )
+          : null,
+        x.findings.length
+          ? h(
+              "div",
+              null,
+              h("h3", null, w.findings),
+              ...x.findings.flatMap((f) => [h("p", null, `${{ positive: "↑ ", negative: "↓ ", none: "○ ", mixed: "± " }[f.direction] ?? ""}${f.claim}${f.size ? ` (${f.size})` : ""}`), ...quotes([f.evidence])]),
+            )
+          : null,
+        line(w.mechanism, x.mechanism),
+        line(w.contribution, x.contribution),
+        h("div", { class: "lit-muted lib-small" }, w.distilledWhy(x.model)),
+      );
+    }
     if (d.databases.length) parts.push(h("h3", null, w.dataUsed), h("div", { class: "lib-chips" }, d.databases.map((x) => plainChip(x[1], { cls: "lib-db" }))));
     if (!c && p.copies.length) parts.push(h("div", { class: "lit-muted lib-small" }, w.notRead));
     else if (c && !p.abstract && !c.summary.length && !c.question.length && !c.designs.length && !c.findings.length) parts.push(h("div", { class: "lit-muted lib-small" }, w.cardNone));
@@ -935,6 +1026,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
     panelDrawn = { key: panelKey, el: p };
     // Only search by meaning's part of the settings follows its progress; what is typed above it stays.
     p?.querySelector(".lib-meaning")?.replaceWith(meaningSection());
+    p?.querySelector(".lib-distil")?.replaceWith(distilSection());
     body.replaceChildren(...[side(), h("div", { class: "lib-middle" }, batch(), p ? null : listHead(rows), p ?? listEl), detailEl, viewing ? pane : null].filter((x): x is HTMLElement => x !== null));
     body.classList.toggle("with-pdf", !!viewing);
     listEl.scrollTop = listScroll;
@@ -1044,6 +1136,9 @@ button.lib-chip { cursor: pointer; }
 .lib-field { display: flex; flex-direction: column; gap: 3px; }
 .lib-form { display: flex; flex-direction: column; gap: 8px; }
 .lib-by-meaning { font-style: italic; }
+.lib-distil { border-top: 1px solid var(--lit-line); padding-top: 8px; margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
+.lib-distilled-line { margin: 2px 0; }
+.lib-minor { opacity: 0.75; }
 .lib-meaning { border-top: 1px solid var(--lit-line); padding-top: 8px; margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
 .lib-sends { margin: 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
 `;

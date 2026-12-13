@@ -166,6 +166,7 @@ class FakeModel(http.server.BaseHTTPRequestHandler):
     It counts the questions it is asked."""
 
     asked = 0
+    distilled = 0
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -174,6 +175,27 @@ class FakeModel(http.server.BaseHTTPRequestHandler):
         mine = "fund holdings from Morningstar" in user
         if system.startswith("You check"):
             answer = {"databases": [{"id": "crsp", "use": "mentioned", "quote": "We obtain stock returns from CRSP and fund holdings from Morningstar."}] if mine else []}
+        elif system.startswith("You read an academic paper"):
+            # Distilling: the three questions told apart by what they ask; a method with a quote not
+            # in the paper (IV) must be left out.
+            FakeModel.distilled += 1
+            if not mine:
+                answer = {"kind": "other", "methods": [], "identification": "", "identification_quote": ""} if "Method ids" in user else {}
+            elif "Method ids" in user:
+                answer = {"kind": "empirical", "identification": "Banks lending less to the firms that borrow from them.",
+                          "identification_quote": "when the banks they borrow from lend less to them",
+                          "methods": [{"id": "did", "role": "main", "quote": "Our sample includes 30,100 fund-year observations."},
+                                      {"id": "iv", "role": "robustness", "quote": "We instrument credit supply with bank failures."}]}
+            elif "own sample" in user:
+                answer = {"unit": "Fund-year", "from_year": 1990, "to_year": 2015, "countries": ["U.S."], "observations": "30,100",
+                          "sources": ["CRSP", "Morningstar"], "treatment": "credit supply", "outcomes": ["cash holdings"],
+                          "quote": "Our sample includes 30,100 fund-year observations."}
+            else:
+                answer = {"question": "How much cash do firms hold when their banks lend less?",
+                          "question_quote": "We study how much cash firms hold when the banks they borrow from lend less to them.",
+                          "findings": [{"claim": "Firms hold more cash after their banks cut credit", "direction": "positive", "size": "",
+                                        "quote": "firms hold more cash after their banks cut the credit they supply to them"}],
+                          "mechanism": "Precautionary saving", "contribution": "Credit supply and cash."}
         else:
             answer = {"databases": []}
         out = json.dumps({"choices": [{"message": {"content": json.dumps(answer)}}]}).encode()
@@ -265,6 +287,10 @@ def library(app):
 
 def lib_paper(app, title):
     return next((p for p in library(app).get("papers", []) if (p.get("title") or "").startswith(title)), None)
+
+
+def lib_paper_by_id(app, id_):
+    return next((p for p in library(app).get("papers", []) if p.get("id") == id_), {})
 
 
 def to_data(app):
@@ -516,6 +542,49 @@ def main(exe, scratch):
         app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Cash Holdings/.test(b.innerText)).click()")
         c("a paper shows its card, from its own sentences with their pages", app.wait(f"/Card/.test({PAGE}?.querySelector('.lib-detail')?.innerText || '') && !!{PAGE}.querySelector('.lib-detail .lit-quote')", 15))
         c("with its PDF", app.wait(f"/cash_holdings.pdf/.test({PAGE}.querySelector('.lib-detail').innerText) && !!{PAGE}.querySelector('.lib .lit-pdf .frds-pdf')", 20))
+
+        # Papers distilled by the literature model (a fake, as above): searched by method, country,
+        # unit, type and years; shown with the paper's own words; a method not in the paper left out.
+        try:
+            invoke(app, "pro_library_distil", {"on": True})
+            c("distilling needs a model chosen first", False)
+        except Exception:
+            c("distilling needs a model chosen first", True)
+        model = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeModel)
+        threading.Thread(target=model.serve_forever, daemon=True).start()
+        invoke(app, "pro_literature_model_hosted", {"kind": "openai", "endpoint": f"http://127.0.0.1:{model.server_address[1]}/v1", "model": "fake-model", "key": "test-key-not-real"})
+        invoke(app, "pro_library_distil", {"on": True})
+        dist = {}
+        for _ in range(120):
+            dist = invoke(app, "pro_library").get("distil", {})
+            if dist.get("total") and dist.get("done") == dist.get("total") and not dist.get("running"):
+                break
+            app.wait("false", 0.5)
+        c(f"every paper with a PDF is distilled ({dist.get('done')} of {dist.get('total')}), three questions for a paper with text to read", dist.get("total", 0) >= 4 and dist.get("done") == dist.get("total") and FakeModel.distilled >= 3)
+        def found(q):
+            for _ in range(20):
+                got = [lib_paper_by_id(app, h["id"]) for h in invoke(app, "pro_library_search", {"query": q})]
+                if got:
+                    return [g.get("title") for g in got]
+                app.wait("false", 0.5)
+            return []
+        c("method:did finds the paper the model says uses it", found("method:did") == ["Cash Holdings and Credit Supply"])
+        c("a method quoted from words not in the paper is left out", found("method:iv") == [])
+        c("country:us, unit:fund, type:empirical and period:2000-2010 find it", all(found(q) == ["Cash Holdings and Credit Supply"] for q in ("country:us", "unit:fund", "type:empirical", "period:2000-2010")))
+        c("and a period outside its sample does not", found("period:2016-2020") == [])
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Analyst/.test(b.innerText)).click()")
+        app.wait(f"/Analyst/.test({PAGE}?.querySelector('.lib-detail')?.innerText || '')", 10)
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Cash Holdings/.test(b.innerText)).click()")
+        c("a paper shows what was distilled, each part with the paper's words and page", app.wait(f"/Distilled/.test({PAGE}?.querySelector('.lib-detail')?.innerText || '') && /Diff-in-diff/.test({PAGE}.querySelector('.lib-detail').innerText) && /United States/.test({PAGE}.querySelector('.lib-detail').innerText) && /1990–2015/.test({PAGE}.querySelector('.lib-detail').innerText)", 15))
+        c("its method a search", app.wait(f"[...{PAGE}.querySelectorAll('.lib-detail .lib-chip')].some(b => /Diff-in-diff/.test(b.innerText) && b.tagName === 'BUTTON')", 5))
+        before = FakeModel.distilled
+        invoke(app, "pro_library_distil", {"on": False})
+        invoke(app, "pro_library_distil", {"on": True})
+        app.wait("false", 2)
+        c("a paper distilled is not asked again", FakeModel.distilled == before)
+        invoke(app, "pro_library_distil", {"on": False})
+        invoke(app, "pro_literature_model_off")
+        model.shutdown()
         if shots:
             app.screenshot(os.path.join(shots, "literature-library.png"))
 

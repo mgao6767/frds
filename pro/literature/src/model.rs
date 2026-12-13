@@ -30,11 +30,11 @@ pub struct Excerpts {
     pub short: String,
 }
 
-fn line(s: &Sentence) -> String {
+pub(crate) fn line(s: &Sentence) -> String {
     format!("[p{}] {}\n", s.page, s.text)
 }
 
-fn cap(s: &str, chars: usize) -> &str {
+pub(crate) fn cap(s: &str, chars: usize) -> &str {
     match s.char_indices().nth(chars) {
         Some((i, _)) => &s[..i],
         None => s,
@@ -42,7 +42,7 @@ fn cap(s: &str, chars: usize) -> &str {
 }
 
 /// Sentences in order until `words` words have been taken.
-fn upto<'a>(it: impl Iterator<Item = &'a Sentence>, words: usize) -> String {
+pub(crate) fn upto<'a>(it: impl Iterator<Item = &'a Sentence>, words: usize) -> String {
     let mut out = String::new();
     let mut n = 0;
     for s in it {
@@ -132,7 +132,7 @@ pub fn grounded(quote: &str, excerpt_norm: &str) -> bool {
 }
 
 /// The sentence of an excerpt a quote comes from, with its page: the excerpt's line holding most of its words.
-fn locate(quote: &str, excerpt: &str) -> Option<Evidence> {
+pub(crate) fn locate(quote: &str, excerpt: &str) -> Option<Evidence> {
     let q = norm(quote);
     let words: Vec<&str> = q.split(' ').filter(|w| w.len() > 2).collect();
     let (line, hits) = excerpt

@@ -1,6 +1,7 @@
 //! The literature library's search, on this computer (Tantivy): each paper's
 //! details, card, note, tags and lists, and its PDF's text, searched by word
-//! and phrase, by field (`author:`, `year:2010-2020`, `db:`, `design:`) and
+//! and phrase, by field (`author:`, `year:2010-2020`, `db:`, `method:`,
+//! `country:`, `unit:`, `type:`, `period:2000-2010`) and
 //! ranked. Made from the records and the PDFs, so it can always be made
 //! again: it is in the local data folder, opened on first use, and made anew
 //! when its layout changes.
@@ -19,7 +20,7 @@ use crate::error::{Error, Result};
 use crate::records::Paper;
 
 /// Bumped when the index's layout changes: it is made again.
-const LAYOUT: u32 = 1;
+const LAYOUT: u32 = 2;
 
 fn err(e: impl std::fmt::Display) -> Error {
     Error::Other(format!("library search: {e}"))
@@ -42,6 +43,14 @@ struct Fields {
     lists: Field,
     note: Field,
     kind: Field,
+    /// The card's designs and the methods a model distilled, as method ids (`method:did`).
+    methods: Field,
+    country: Field,
+    unit: Field,
+    paper_type: Field,
+    sample_from: Field,
+    sample_to: Field,
+    distilled: Field,
 }
 
 fn schema() -> (Schema, Fields) {
@@ -64,6 +73,13 @@ fn schema() -> (Schema, Fields) {
         lists: s.add_text_field("lists", TEXT),
         note: s.add_text_field("note", TEXT),
         kind: s.add_text_field("kind", TEXT),
+        methods: s.add_text_field("methods", TEXT),
+        country: s.add_text_field("country", TEXT),
+        unit: s.add_text_field("unit", TEXT),
+        paper_type: s.add_text_field("type", TEXT),
+        sample_from: s.add_i64_field("sample_from", INDEXED | FAST),
+        sample_to: s.add_i64_field("sample_to", INDEXED | FAST),
+        distilled: s.add_text_field("distilled", TEXT | STORED),
     };
     (s.build(), f)
 }
@@ -79,6 +95,8 @@ pub struct Extra {
     pub text: Option<String>,
     pub lists: Vec<String>,
     pub note: String,
+    /// What a model distilled from the paper (kept with the records, so always given).
+    pub distilled: Option<frds_pro_literature::distil::Distilled>,
 }
 
 /// A paper found, with where the search matched.
@@ -189,6 +207,11 @@ impl LitIndex {
                 let designs = x.designs.as_ref().map(|d| d.join(" ")).or_else(|| old_str(f.designs)).unwrap_or_default();
                 let databases = x.databases.as_ref().map(|d| d.join(" ")).or_else(|| old_str(f.databases)).unwrap_or_default();
                 let text = x.text.clone().or_else(|| old_str(f.text)).unwrap_or_default();
+                // The card's designs by both their ids ("event") and as methods ("event-study"), then the model's.
+                let mut methods: Vec<String> = designs.split_whitespace().flat_map(|d| [d.to_string(), frds_pro_literature::distil::method_of_design(d).to_string()]).collect();
+                let dist = x.distilled.as_ref();
+                methods.extend(dist.into_iter().flat_map(|d| d.methods.iter().map(|m| m.id.clone())));
+                methods.dedup();
                 o.writer.delete_term(Term::from_field_u64(f.id, p.id as u64));
                 let r = &p.reference;
                 let mut d = doc!(
@@ -205,7 +228,19 @@ impl LitIndex {
                     f.lists => x.lists.join(" ; "),
                     f.note => x.note.clone(),
                     f.kind => r.kind.clone().unwrap_or_default(),
+                    f.methods => methods.join(" "),
                 );
+                if let Some(dd) = dist {
+                    use frds_pro_literature::distil::country_words;
+                    d.add_text(f.country, dd.countries.iter().map(|c| country_words(c)).collect::<Vec<_>>().join(" ; "));
+                    d.add_text(f.unit, dd.unit.clone().unwrap_or_default());
+                    d.add_text(f.paper_type, dd.kind.clone().unwrap_or_default());
+                    d.add_text(f.distilled, dd.words());
+                    if let Some(y) = dd.from_year {
+                        d.add_i64(f.sample_from, y as i64);
+                        d.add_i64(f.sample_to, dd.to_year.unwrap_or(y) as i64);
+                    }
+                }
                 if let Some(y) = r.year {
                     d.add_i64(f.year, y);
                 }
@@ -227,12 +262,13 @@ impl LitIndex {
         self.with(|o| {
             let f = o.f;
             let searcher = o.reader.searcher();
-            let mut parser = QueryParser::for_index(&o.index, vec![f.title, f.authors, f.abstract_, f.card, f.text, f.venue, f.note, f.tags, f.lists, f.designs, f.databases]);
+            let mut parser = QueryParser::for_index(&o.index, vec![f.title, f.authors, f.abstract_, f.card, f.distilled, f.text, f.venue, f.note, f.tags, f.lists, f.methods, f.databases]);
             parser.set_conjunction_by_default();
             parser.set_field_boost(f.title, 4.0);
             parser.set_field_boost(f.authors, 3.0);
             parser.set_field_boost(f.abstract_, 2.0);
             parser.set_field_boost(f.card, 1.5);
+            parser.set_field_boost(f.distilled, 1.5);
             parser.set_field_boost(f.tags, 2.0);
             parser.set_field_boost(f.note, 1.5);
             parser.set_field_boost(f.text, 0.6);
@@ -332,6 +368,32 @@ mod tests {
         assert_eq!(ids("rural"), vec![1]);
         assert_eq!(ids("design:iv"), vec![1]);
         assert_eq!(ix.text(1).unwrap().as_deref(), Some("The county panel covers rural lenders."));
+
+        // Distilled by a model: searched by method, country, unit, type, the sample's years and its words.
+        use frds_pro_literature::distil::{Distilled, Method};
+        use frds_pro_literature::findings::Evidence;
+        let ev = Evidence { page: 2, sentence: "We use a synthetic control.".into() };
+        let dd = Distilled {
+            kind: Some("empirical".into()),
+            methods: vec![Method { id: "synthetic-control".into(), main: true, evidence: ev }],
+            unit: Some("county-year".into()),
+            from_year: Some(1999),
+            to_year: Some(2012),
+            countries: vec!["United States".into()],
+            treatment: Some("mergers of rival banks".into()),
+            ..Distilled::default()
+        };
+        ix.update(&[(b.clone(), Extra { distilled: Some(dd), ..Extra::default() })], &[]).unwrap();
+        assert_eq!(ids("method:synthetic-control"), vec![2]);
+        assert_eq!(ids("design:iv"), vec![1], "the card's designs are methods too");
+        assert_eq!(ids("method:iv"), vec![1]);
+        assert_eq!(ids("country:us"), vec![2]);
+        assert_eq!(ids("unit:county"), vec![2]);
+        assert_eq!(ids("type:empirical"), vec![2]);
+        assert_eq!(ids("period:2010-2020"), vec![2], "the sample's years overlap");
+        assert!(ids("period:2013-2020").is_empty());
+        assert_eq!(ids("period:2005"), vec![2]);
+        assert_eq!(ids("rival banks"), vec![2], "the distilled words are searched");
 
         ix.update(&[], &[1]).unwrap();
         assert!(ids("closures").is_empty());

@@ -25,6 +25,7 @@ mod records;
 mod lit_index;
 mod lookup;
 mod meaning;
+mod distil;
 mod shelf;
 mod licence;
 mod links;
@@ -297,7 +298,9 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     app.manage(reader);
     // Search by meaning: its papers' vectors, made from the library, in the local folder.
     app.manage(Arc::new(own::anew(&local.join("literature-vectors.sqlite"), meaning::Meaning::open)?));
+    app.manage(Arc::new(distil::Distiller::default()));
     commands::library::resume_meaning(app.handle());
+    commands::library::resume_distil(app.handle());
 
     trace::mark("literature");
     app.manage(native_theme::Chosen::default());
@@ -500,6 +503,7 @@ pub fn run() {
             commands::library::pro_library_lookup_settings_set,
             commands::library::pro_library_candidate,
             commands::library::pro_library_meaning,
+            commands::library::pro_library_distil,
             commands::library::pro_library_mend,
             commands::library::library_count,
             commands::library::pro_library_remove_many,

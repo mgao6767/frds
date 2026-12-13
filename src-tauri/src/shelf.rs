@@ -159,6 +159,12 @@ impl Shelf {
                 k.forget_reads();
             }
         }
+        self.update_entries(kept)?;
+        Ok(fresh)
+    }
+
+    /// The search entries of papers changed since (and of PDFs read since) written again.
+    pub fn update_entries(&self, kept: Option<&Kept>) -> Result<()> {
         let texts: HashMap<String, String> = std::mem::take(&mut *self.texts.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         let mut ids = self.records.take_dirty()?;
         let mut text_of: HashMap<i64, String> = HashMap::new();
@@ -183,6 +189,7 @@ impl Shelf {
                     text: text_of.remove(&p.id),
                     lists: p.lists.iter().filter_map(|l| lists.get(l).cloned()).collect(),
                     note: self.records.note(p.id)?,
+                    distilled: self.records.distilled(p.id)?.map(|d| d.1),
                 };
                 docs.push((p, extra));
             }
@@ -192,7 +199,7 @@ impl Shelf {
             docs.clear();
             gone.clear();
         }
-        Ok(fresh)
+        Ok(())
     }
 
     /// The paper's PDF a page shows: the first copy on this computer.

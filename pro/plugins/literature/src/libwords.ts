@@ -102,6 +102,30 @@ export interface LibWords {
   deleteList: string;
   deleteListSure(name: string): string;
   designName: Record<string, string>;
+  distil: string;
+  distilHow: string;
+  distilDone(n: number, of: number): string;
+  distilRunning(model: string): string;
+  distilOn: string;
+  distilOff: string;
+  distilled: string;
+  distilledWhy(model: string): string;
+  paperKind: string;
+  kindName: Record<string, string>;
+  methods: string;
+  methodName: Record<string, string>;
+  searchMethod: string;
+  identification: string;
+  sample: string;
+  unit: string;
+  period: string;
+  countries: string;
+  observations: string;
+  sources: string;
+  treatment: string;
+  outcomes: string;
+  mechanism: string;
+  contribution: string;
   kinds: Record<string, string>;
   more(n: number): string;
   sort: string;
@@ -137,7 +161,7 @@ const en: LibWords = {
   papers: (n) => (n === 1 ? "1 paper" : `${n.toLocaleString()} papers`),
   search: "Search the library (author:, year:2010-2020, design:iv…)",
   searchHelp:
-    "Words must all match, in a paper's details, card, note or its PDF's text. \"A phrase\" in quotes; author:, title:, journal:, year:2015 or year:2010-2020 or year:>2015, tag:, list:, design: (did, iv, rdd, event, synth, matching, natural, structural, fe), db: (a database's id such as crsp or compustat); OR between words; -word leaves out.",
+    "Words must all match, in a paper's details, card, note or its PDF's text. \"A phrase\" in quotes; author:, title:, journal:, year:2015 or year:2010-2020 or year:>2015, tag:, list:, method: or design: (did, iv, rdd, event, synth, matching, natural, structural, fe; and once distilled experiment, theory, textual…), country:, unit:, type: (empirical, theory), period:2000-2010 (the sample's years), db: (a database's id such as crsp or compustat); OR between words; -word leaves out.",
   syncing: "Bringing the library up to date…",
   all: "All papers",
   thisProject: "This project",
@@ -245,7 +269,54 @@ const en: LibWords = {
     natural: "Natural experiment",
     structural: "Structural",
     fe: "Fixed effects",
+    experiment: "Experiment",
+    "cross-section": "Regressions",
+    textual: "Text analysis",
+    ml: "Machine learning",
+    theory: "Theory",
+    "survey-data": "Survey data",
   },
+  distil: "Distil papers",
+  distilHow:
+    "The literature model reads each PDF's abstract, introduction, data and methods, and conclusion, and records its kind, methods, identification, sample, question and findings, each with the paper's own words. Search them with method:did, country:china, unit:firm, type:theory or period:2000-2010. On this computer with a local model; a paper takes about half a minute.",
+  distilDone: (n, of) => `${n.toLocaleString()} of ${of.toLocaleString()} papers with a PDF distilled.`,
+  distilRunning: (m) => `Distilling with ${m}…`,
+  distilOn: "Distil papers",
+  distilOff: "Stop distilling",
+  distilled: "Distilled",
+  distilledWhy: (m) => `Written by ${m}; each part kept only when the paper's own words, quoted with their page, bear it out.`,
+  paperKind: "Kind",
+  kindName: { empirical: "Empirical", theory: "Theory", "survey-of-literature": "Survey of the literature", methods: "Methods", other: "Other" },
+  methods: "Methods",
+  methodName: {
+    did: "Diff-in-diff",
+    "event-study": "Event study",
+    iv: "IV",
+    rdd: "RDD",
+    "synthetic-control": "Synthetic control",
+    matching: "Matching",
+    "natural-experiment": "Natural experiment",
+    experiment: "Experiment",
+    structural: "Structural",
+    "panel-fe": "Fixed effects",
+    "cross-section": "Regressions",
+    textual: "Text analysis",
+    "machine-learning": "Machine learning",
+    theory: "Theory",
+    "survey-data": "Survey data",
+  },
+  searchMethod: "Find papers using this method",
+  identification: "Identification",
+  sample: "Sample",
+  unit: "Unit",
+  period: "Years",
+  countries: "Countries",
+  observations: "Observations",
+  sources: "Data",
+  treatment: "Treatment",
+  outcomes: "Outcomes",
+  mechanism: "Mechanism",
+  contribution: "Contribution",
   kinds: { article: "Article", "working paper": "Working paper", book: "Book", chapter: "Chapter", thesis: "Thesis", other: "Other" },
   more: (n) => `${n.toLocaleString()} more…`,
   sort: "Sort",
@@ -283,7 +354,7 @@ const zh: LibWords = {
   papers: (n) => `${n.toLocaleString()} 篇论文`,
   search: "搜索文献库（author:、year:2010-2020、design:iv…）",
   searchHelp:
-    "所有词语都须在论文的信息、卡片、笔记或 PDF 正文中出现。引号内为短语；可用 author:、title:、journal:、year:2015、year:2010-2020 或 year:>2015、tag:、list:、design:（did、iv、rdd、event、synth、matching、natural、structural、fe）、db:（数据库 id，如 crsp、compustat）；词语之间可用 OR；-词语 表示排除。",
+    "所有词语都须在论文的信息、卡片、笔记或 PDF 正文中出现。引号内为短语；可用 author:、title:、journal:、year:2015、year:2010-2020 或 year:>2015、tag:、list:、method: 或 design:（did、iv、rdd、event、synth、matching、natural、structural、fe；提炼后另有 experiment、theory、textual 等）、country:、unit:、type:（empirical、theory）、period:2000-2010（样本年份）、db:（数据库 id，如 crsp、compustat）；词语之间可用 OR；-词语 表示排除。",
   syncing: "正在更新文献库…",
   all: "全部论文",
   thisProject: "本项目",
@@ -389,7 +460,54 @@ const zh: LibWords = {
     natural: "自然实验",
     structural: "结构模型",
     fe: "固定效应",
+    experiment: "实验",
+    "cross-section": "回归",
+    textual: "文本分析",
+    ml: "机器学习",
+    theory: "理论",
+    "survey-data": "调查数据",
   },
+  distil: "提炼论文",
+  distilHow:
+    "文献模型阅读每篇 PDF 的摘要、引言、数据与方法和结论，记录其类型、方法、识别策略、样本、研究问题和发现，每项都附论文原句。可用 method:did、country:china、unit:firm、type:theory 或 period:2000-2010 搜索。使用本机模型在本机运行；每篇约半分钟。",
+  distilDone: (n, of) => `有 PDF 的 ${of.toLocaleString()} 篇论文中已提炼 ${n.toLocaleString()} 篇。`,
+  distilRunning: (m) => `正在用 ${m} 提炼…`,
+  distilOn: "提炼论文",
+  distilOff: "停止提炼",
+  distilled: "提炼",
+  distilledWhy: (m) => `由 ${m} 写出；每项只有在论文原句（附页码）能印证时才保留。`,
+  paperKind: "类型",
+  kindName: { empirical: "实证", theory: "理论", "survey-of-literature": "文献综述", methods: "方法", other: "其他" },
+  methods: "方法",
+  methodName: {
+    did: "双重差分",
+    "event-study": "事件研究",
+    iv: "工具变量",
+    rdd: "断点回归",
+    "synthetic-control": "合成控制",
+    matching: "匹配",
+    "natural-experiment": "自然实验",
+    experiment: "实验",
+    structural: "结构模型",
+    "panel-fe": "固定效应",
+    "cross-section": "回归",
+    textual: "文本分析",
+    "machine-learning": "机器学习",
+    theory: "理论",
+    "survey-data": "调查数据",
+  },
+  searchMethod: "查找使用此方法的论文",
+  identification: "识别策略",
+  sample: "样本",
+  unit: "观测单位",
+  period: "年份",
+  countries: "国家",
+  observations: "观测数",
+  sources: "数据",
+  treatment: "处理变量",
+  outcomes: "结果变量",
+  mechanism: "机制",
+  contribution: "贡献",
   kinds: { article: "期刊论文", "working paper": "工作论文", book: "书籍", chapter: "章节", thesis: "学位论文", other: "其他" },
   more: (n) => `还有 ${n.toLocaleString()} 篇…`,
   sort: "排序",

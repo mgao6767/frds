@@ -385,21 +385,28 @@ pub fn query(q: &str) -> String {
     static YEARS: OnceLock<Regex> = OnceLock::new();
     static FIELD: OnceLock<Regex> = OnceLock::new();
     static AFTER: OnceLock<Regex> = OnceLock::new();
-    let q = re(&YEARS, r"(?i)\byear:(\d{4})\s*[-–]\s*(\d{4})\b").replace_all(q, "year:[$1 TO $2]");
+    static PERIOD: OnceLock<Regex> = OnceLock::new();
+    // A sample's years overlap the period asked.
+    let q = re(&PERIOD, r"(?i)\b(?:period|sample):(\d{4})(?:\s*[-–]\s*(\d{4}))?\b").replace_all(q, |c: &regex::Captures| {
+        let (a, b) = (&c[1], c.get(2).map_or(&c[1], |m| m.as_str()));
+        format!("(sample_from:[* TO {b}] AND sample_to:[{a} TO *])")
+    });
+    let q = re(&YEARS, r"(?i)\byear:(\d{4})\s*[-–]\s*(\d{4})\b").replace_all(&q, "year:[$1 TO $2]");
     let q = re(&AFTER, r"(?i)\byear:([<>]=?)(\d{4})\b").replace_all(&q, |c: &regex::Captures| match &c[1] {
         ">" => format!("year:{{{} TO *}}", &c[2]),
         ">=" => format!("year:[{} TO *]", &c[2]),
         "<" => format!("year:{{* TO {}}}", &c[2]),
         _ => format!("year:[* TO {}]", &c[2]),
     });
-    re(&FIELD, r"(?i)\b(author|authors|journal|venue|title|abstract|doi|tag|tags|list|lists|db|database|databases|design|designs|kind|text|note|notes):").replace_all(&q, |c: &regex::Captures| {
+    re(&FIELD, r"(?i)\b(author|authors|journal|venue|title|abstract|doi|tag|tags|list|lists|db|database|databases|design|designs|method|methods|kind|text|note|notes|country|countries|unit|type):").replace_all(&q, |c: &regex::Captures| {
         let f = match c[1].to_lowercase().as_str() {
             "author" | "authors" => "authors",
             "journal" | "venue" => "venue",
             "tag" | "tags" => "tags",
             "list" | "lists" => "lists",
             "db" | "database" | "databases" => "databases",
-            "design" | "designs" => "designs",
+            "design" | "designs" | "method" | "methods" => "methods",
+            "countries" => "country",
             "note" | "notes" => "note",
             other => return format!("{other}:"),
         };
@@ -504,7 +511,8 @@ mod tests {
     #[test]
     fn a_search_typed_as_on_phds_is_the_index_s() {
         assert_eq!(query("author:\"Fama\" year:2010-2020"), "authors:\"Fama\" year:[2010 TO 2020]");
-        assert_eq!(query("journal:finance db:crsp design:iv"), "venue:finance databases:crsp designs:iv");
+        assert_eq!(query("journal:finance db:crsp design:iv"), "venue:finance databases:crsp methods:iv");
+        assert_eq!(query("method:did period:2000-2010 country:china"), "methods:did (sample_from:[* TO 2010] AND sample_to:[2000 TO *]) country:china");
         assert_eq!(query("year:>2015 bank"), "year:{2015 TO *} bank");
         assert_eq!(query("year:<=2000"), "year:[* TO 2000]");
         assert_eq!(query("plain words"), "plain words");

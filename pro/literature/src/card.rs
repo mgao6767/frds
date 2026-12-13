@@ -44,7 +44,7 @@ fn re(cell: &'static OnceLock<Regex>, p: &str) -> &'static Regex {
 
 /// The designs frds knows, each by the words that name it. A design named only once in passing,
 /// or only as others' ("prior studies use instruments"), is weaker than one the authors say they use.
-fn designs() -> &'static [(&'static str, &'static str, Regex)] {
+pub(crate) fn designs() -> &'static [(&'static str, &'static str, Regex)] {
     static D: OnceLock<Vec<(&'static str, &'static str, Regex)>> = OnceLock::new();
     D.get_or_init(|| {
         [
