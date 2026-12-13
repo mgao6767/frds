@@ -2,7 +2,9 @@
 from its menu, its PDFs (and those in a folder inside it) read in the
 background, the page's list, a paper's findings with the page they come
 from, the grid, the line under a paper's title and
-the tab beside a dataset; on made-up papers in a folder of their own.
+the tab beside a dataset, and the library (search, a card, tags, a list, BibTeX
+in and out, notes out, lookups at a server of the test's own); on made-up papers
+in a folder of their own, sending nothing out.
 
     python -X utf8 e2e/literature_test.py <frds.exe> <scratch-folder>
 
@@ -185,6 +187,69 @@ class FakeModel(http.server.BaseHTTPRequestHandler):
         pass
 
 
+class FakeLookup(http.server.BaseHTTPRequestHandler):
+    """phds.io and Crossref for the test (a debug build sends lookups here, FRDS_E2E_LOOKUP): the theory
+    paper is found as it is; the mergers paper only likely (another year), so it is offered to confirm.
+    It keeps what it was asked."""
+    asked = []
+
+    def do_GET(self):
+        FakeLookup.asked.append(self.path)
+        from urllib.parse import parse_qs, urlparse
+        u = urlparse(self.path)
+        q = (parse_qs(u.query).get("q") or parse_qs(u.query).get("query.bibliographic") or [""])[0]
+        if u.path.startswith("/phds/api/search"):
+            found = []
+            if "Precautionary" in q:
+                found = [{"title": "A Model of Precautionary Saving by Firms", "authors": [{"given": "Ana", "family": "Lopez"}], "year": 2005, "journal": "Journal of Made-Up Finance", "doi": "10.1000/made.9"}]
+            elif "Merger Waves" in q:
+                found = [{"title": "Merger Waves and Credit", "authors": [{"given": "Sam", "family": "Park"}], "year": 2012, "journal": "Review of Made-Up Studies", "doi": "10.1000/made.8"}]
+            body = {"papers": found}
+        else:
+            body = {"message": {"items": []}}
+        out = json.dumps(body).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    def log_message(self, *a):
+        pass
+
+
+BIB = """@article{chen2019,
+  title = {Analyst Forecasts and Disclosure},
+  author = {Chen, Li},
+  year = {2019},
+  journal = {Journal of Made-Up Accounting},
+  doi = {10.1000/made.7}
+}
+@article{wu2001,
+  title = {Bank Lending over the Cycle},
+  author = {Wu, Mei and Brown, Tom},
+  year = {2001},
+  journal = {Journal of Made-Up Banking},
+  abstract = {Banks lend less in downturns, and least to small firms.}
+}
+"""
+
+
+def library(app):
+    return invoke(app, "pro_library") or {}
+
+
+def lib_paper(app, title):
+    return next((p for p in library(app).get("papers", []) if (p.get("title") or "").startswith(title)), None)
+
+
+def to_data(app):
+    """Literature from the toolbar, in its Data view (it opens on its library)."""
+    app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
+    app.wait(f"!!{PAGE}?.querySelector('.lit-seg')", 15)
+    app.js(f"[...{PAGE}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Data').click()")
+
+
 def papers(app):
     return invoke(app, "pro_literature_papers") or {}
 
@@ -204,9 +269,24 @@ def main(exe, scratch):
     public = "".join(b[2:] for b in re.findall(r"0x[0-9a-f]{2}", node("public", pem)))
     key = node("issue", pem, "--name", "E2E Test", "--id", "T-1")
     shots = os.environ.get("FRDS_E2E_SHOTS")
+    lookups = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeLookup)
+    threading.Thread(target=lookups.serve_forever, daemon=True).start()
+    bib = os.path.join(scratch, "literature-import.bib")
+    with open(bib, "w", encoding="utf-8") as f:
+        f.write(BIB)
+    out = os.path.join(scratch, "literature-export")
+    shutil.rmtree(out, ignore_errors=True)
+    os.makedirs(out)
 
     # The keychain is the computer's: keys a test makes go under a name of their own.
-    app = App(exe, args=[root], data_dir=data, env={"FRDS_LICENCE_TEST_KEY": public, "FRDS_KEYRING_SERVICE": "frds-e2e-test"})
+    app = App(exe, args=[root], data_dir=data, env={
+            "FRDS_LICENCE_TEST_KEY": public,
+            "FRDS_KEYRING_SERVICE": "frds-e2e-test",
+            "FRDS_E2E_LOOKUP": f"http://127.0.0.1:{lookups.server_address[1]}",
+            "FRDS_E2E_PICK_FILE": bib,
+            "FRDS_E2E_PICK_FOLDER": out,
+        },
+    )
     c = app.check
     ready = "/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')"
     try:
@@ -252,7 +332,9 @@ def main(exe, scratch):
 
         # The page, from the toolbar.
         app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
-        c("Literature has a page of its own, listing the papers", app.wait(f"{PAGE}?.querySelectorAll('.lit-card').length === 5", 20))
+        c("Literature opens on its library", app.wait(f"!!{PAGE}?.querySelector('.lib-bar')", 20))
+        app.js(f"[...{PAGE}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Data').click()")
+        c("and its Data view lists the papers", app.wait(f"{PAGE}?.querySelectorAll('.lit-card').length === 5", 20))
         app.js(f"[...{PAGE}.querySelectorAll('.lit-card')].find(b => /Cash Holdings/.test(b.innerText)).click()")
         c("a paper's findings are shown with the sentences they come from", app.wait(f"/Data used/i.test({PAGE}?.querySelector('.lit-detail')?.innerText || '') && !!{PAGE}.querySelector('.lit-quote')", 20))
         txt = app.js(f"{PAGE}.querySelector('.lit-detail').innerText")
@@ -287,7 +369,7 @@ def main(exe, scratch):
         c("the grid shows papers by databases", app.wait(f"{PAGE}?.querySelectorAll('.lit-grid tbody tr').length === 6 && {PAGE}.querySelectorAll('.lit-grid th.db').length >= 2", 10))
         if shots:
             app.screenshot(os.path.join(shots, "literature-grid.png"))
-        app.js(f"[...{PAGE}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Papers').click()")
+        app.js(f"[...{PAGE}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Data').click()")
 
         # A sentence's page link shows it in the paper beside the findings.
         app.wait(f"!!{PAGE}?.querySelector('.lit-quote .lit-link')", 10)
@@ -316,16 +398,20 @@ def main(exe, scratch):
             app.screenshot(os.path.join(shots, "literature-dataset.png"))
 
         # A paper changed is read again, and the page open shows it by itself: it is told, it does not poll.
-        app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
+        to_data(app)
         app.wait(f"{PAGE}?.querySelectorAll('.lit-card').length === 5", 15)
         pdf(
             os.path.join(root, "papers", "cash_holdings.pdf"),
             "Cash Holdings and Credit Supply",
             "Jane Smith; Wei Zhang",
-            [(16, True, "Cash Holdings and Credit Supply"), (12, True, "1. Introduction")]
+            [(16, True, "Cash Holdings and Credit Supply")]
+            + body(["Abstract. We study how much cash firms hold when the banks they borrow from lend less to them."])
+            + [(12, True, "1. Introduction")]
             + body(["Firms hold cash to insure against shocks to the supply of credit from their banks."])
             + [(12, True, "2. Data")]
-            + body(["We obtain stock returns from CRSP and fund holdings from Morningstar.", "Our sample includes 30,100 fund-year observations."]),
+            + body(["We obtain stock returns from CRSP and fund holdings from Morningstar.", "Our sample includes 30,100 fund-year observations."])
+            + [(12, True, "5. Conclusion")]
+            + body(["We conclude that firms hold more cash after their banks cut the credit they supply to them."]),
         )
         again = False
         for _ in range(60):
@@ -352,7 +438,7 @@ def main(exe, scratch):
         c("and overturns a finding only with a quote from the paper", bool(checked) and "db:crsp" in checked.get("modelChanged", []) and "crsp" not in {d["id"] for d in checked.get("databases", [])})
         others = [x for x in papers(app).get("papers", []) if not x["path"].endswith("cash_holdings.pdf") and not x["scanned"]]
         c("a paper whose answers change nothing keeps the rules' findings", all(not x.get("modelChanged") for x in others))
-        app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
+        to_data(app)
         app.wait(f"[...({PAGE}?.querySelectorAll('.lit-card') || [])].some(b => /Cash Holdings/.test(b.innerText))", 15)
         app.js(f"[...{PAGE}.querySelectorAll('.lit-card')].find(b => /Cash Holdings/.test(b.innerText)).click()")
         c("the page says what the model took out", app.wait(f"/took out CRSP/.test({PAGE}?.querySelector('.lit-detail')?.innerText || '')", 15))
@@ -361,13 +447,110 @@ def main(exe, scratch):
         c("its set-up lists the recommended models and the subscription in use", app.wait(f"/Llama 3.2 3B/.test({PAGE}?.querySelector('.lit-setup')?.innerText || '') && /In use: fake-model/.test({PAGE}.querySelector('.lit-setup').innerText)", 15))
         if shots:
             app.screenshot(os.path.join(shots, "literature-model.png"))
-        stored = "".join(open(os.path.join(dp, f), "rb").read().decode("latin-1") for dp, _, fs in os.walk(data) for f in fs if not os.path.join(dp, f).startswith(os.path.join(data, "webview")))
+        def readable(path):
+            # The search index's files are held open while the app runs.
+            try:
+                with open(path, "rb") as f:
+                    return f.read().decode("latin-1")
+            except PermissionError:
+                return ""
+
+        stored = "".join(readable(os.path.join(dp, f)) for dp, _, fs in os.walk(data) for f in fs if not os.path.join(dp, f).startswith(os.path.join(data, "webview")))
         c("the key is in no file of frds's", "test-key-not-real" not in stored)
         invoke(app, "pro_literature_model_off")
         back = next((x for x in papers(app).get("papers", []) if x["path"].endswith("cash_holdings.pdf")), {})
         c("without the model the rules' findings are back", not back.get("checked") and "crsp" in {d["id"] for d in back.get("databases", [])})
         app.js(f"[...{PAGE}.querySelectorAll('.lit-setup .lit-link')].find(b => b.innerText === 'Close')?.click()")
         model.shutdown()
+
+        # The library: every project's literature as one library of papers.
+        app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
+        app.wait(f"!!{PAGE}?.querySelector('.lit-seg')", 15)
+        app.js(f"[...{PAGE}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Library').click()")
+        items = f"{PAGE}?.querySelectorAll('.lib-item').length"
+        c("the library lists the five papers", app.wait(f"{items} === 5", 30))
+        theory = lib_paper(app, "A Model of Precautionary")
+        c("a paper's record comes from its PDF: title and author", bool(theory) and any("Lopez" in a for a in theory.get("authors", [])))
+
+        def search(q):
+            app.js(f"(() => {{ const s = {PAGE}.querySelector('.lib-search'); s.value = {json.dumps(q)}; s.dispatchEvent(new Event('input')); }})()")
+
+        search("Morningstar")
+        c("a search finds a paper by its PDF's text", app.wait(f"{items} === 1 && /Cash Holdings/.test({PAGE}.querySelector('.lib-item').innerText)", 15))
+        c("with the words matched marked in a passage", app.wait(f"/morningstar/i.test({PAGE}.querySelector('.lib-snippet b')?.innerText || '')", 5))
+        search("author:Chen")
+        c("author: finds a paper by its author", app.wait(f"{items} === 1 && /Analyst Forecasts/.test({PAGE}.querySelector('.lib-item').innerText)", 15))
+        search("")
+        app.wait(f"{items} === 5", 10)
+
+        # A paper's card and its PDF beside it.
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Cash Holdings/.test(b.innerText)).click()")
+        c("a paper shows its card, from its own sentences with their pages", app.wait(f"/Card/.test({PAGE}?.querySelector('.lib-detail')?.innerText || '') && !!{PAGE}.querySelector('.lib-detail .lit-quote')", 15))
+        c("with its PDF", app.wait(f"/cash_holdings.pdf/.test({PAGE}.querySelector('.lib-detail').innerText) && !!{PAGE}.querySelector('.lib .lit-pdf .frds-pdf')", 20))
+        if shots:
+            app.screenshot(os.path.join(shots, "literature-library.png"))
+
+        # Tags, a note and a list.
+        cash = lib_paper(app, "Cash Holdings")
+        invoke(app, "pro_library_tags", {"id": cash["id"], "tags": ["liquidity"]})
+        invoke(app, "pro_library_note", {"id": cash["id"], "body": "Compare with the theory paper."})
+        c("a tag shows in the side, with its count", app.wait(f"[...{PAGE}.querySelectorAll('.lib-side .lib-tag')].some(t => /liquidity/.test(t.innerText))", 10))
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Cash Holdings/.test(b.innerText)).querySelector('.lib-check').click()")
+        app.js(f"(() => {{ const i = {PAGE}.querySelector('.lib-new-list'); i.value = 'Reading'; i.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Enter'}})); }})()")
+        c("a list made with a paper picked holds it, and is shown", app.wait(f"{items} === 1 && [...{PAGE}.querySelectorAll('.lib-side-item.on')].some(b => /Reading/.test(b.innerText))", 10))
+        search("liquidity")
+        c("a tag is searched", app.wait(f"{items} === 1", 10))
+        search("theory paper")
+        c("and a note", app.wait(f"{items} === 1", 10))
+        search("")
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-side-item')].find(b => /All papers/.test(b.innerText)).click()")
+        app.wait(f"{items} === 5", 10)
+
+        # BibTeX in: a paper in the library filled in, a paper without a PDF added.
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-bar .lit-button')].find(b => /Import BibTeX/.test(b.innerText)).click()")
+        c("a BibTeX file imported says what it did", app.wait(f"/1 new, 1 already/.test({PAGE}?.querySelector('.lib-flash')?.innerText || '')", 15))
+        c("a paper without a PDF joins the library", app.wait(f"{items} === 6", 15))
+        chen = lib_paper(app, "Analyst Forecasts")
+        c("an entry for a paper there fills in what it lacked", bool(chen) and chen.get("doi") == "10.1000/made.7" and chen.get("venue") == "Journal of Made-Up Accounting")
+        search("downturns")
+        c("a paper without a PDF is searched by its abstract", app.wait(f"{items} === 1 && /Bank Lending/.test({PAGE}.querySelector('.lib-item').innerText)", 15))
+        search("")
+
+        # Lookups: sent to the test's server, never out.
+        theory, mergers = lib_paper(app, "A Model of Precautionary"), lib_paper(app, "Merger Waves")
+        invoke(app, "pro_library_lookup", {"ids": [theory["id"], mergers["id"]]})
+        done = False
+        for _ in range(40):
+            v = library(app)
+            if not v.get("lookup", {}).get("running") and all(lib_paper(app, t).get("lookup") for t in ("A Model of Precautionary", "Merger Waves")):
+                done = True
+                break
+            app.wait("false", 0.5)
+        theory, mergers = lib_paper(app, "A Model of Precautionary"), lib_paper(app, "Merger Waves")
+        c("a lookup is asked of phds.io by title", done and any(a.startswith("/phds/api/search") and "Precautionary" in a for a in FakeLookup.asked))
+        c("a record that agrees fills in the paper: its journal and DOI, confirmed", theory.get("lookup") == "found" and theory.get("venue") == "Journal of Made-Up Finance" and theory.get("doiChecked"))
+        c("one only likely is offered, not taken", mergers.get("lookup") == "offered" and not mergers.get("venue"))
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-side-item')].find(b => /Lookups to confirm/.test(b.innerText))?.click()")
+        app.wait(f"{items} === 1", 10)
+        app.js(f"{PAGE}.querySelector('.lib-item').click()")
+        c("the paper shows the record offered", app.wait(f"/Review of Made-Up Studies/.test({PAGE}.querySelector('.lib-offer')?.innerText || '')", 15))
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-offer .lit-button')].find(b => b.innerText === 'It is').click()")
+        c("and taken when confirmed", app.wait("false", 1.5) or (lib_paper(app, "Merger Waves") or {}).get("venue") == "Review of Made-Up Studies")
+        c("no lookup sent an email or a PDF's text", all("mailto" not in a and "Morningstar" not in a for a in FakeLookup.asked))
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-side-item')].find(b => /All papers/.test(b.innerText)).click()")
+
+        # BibTeX and notes out, as new files in a folder picked.
+        invoke(app, "pro_library_export", {"papers": [p["id"] for p in library(app)["papers"]], "name": "library"})
+        bibs = [f for f in os.listdir(out) if f.endswith(".bib")]
+        text = open(os.path.join(out, bibs[0]), encoding="utf-8").read() if bibs else ""
+        c("the library exports as BibTeX", len(bibs) == 1 and text.count("@") == 6 and "10.1000/made.9" in text)
+        n = invoke(app, "pro_library_export_notes")
+        notes = [os.path.join(dp, f) for dp, _, fs in os.walk(out) for f in fs if f.endswith(".md")]
+        c("and as notes, one a paper, linked", bool(n) and len(notes) >= 6 and any("[[" in open(x, encoding="utf-8").read() for x in notes))
+        before = set(os.listdir(out))
+        invoke(app, "pro_library_export", {"papers": [cash["id"]], "name": "library"})
+        c("an export never writes over a file", len(set(os.listdir(out))) == len(before) + 1)
+        lookups.shutdown()
 
         # Taken off: the papers go.
         # As the window names it (the scratch folder may be given by its short name).

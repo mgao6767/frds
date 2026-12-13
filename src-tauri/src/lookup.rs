@@ -88,9 +88,24 @@ impl Http {
     }
 }
 
+/// Where a request goes: as given, except that end-to-end tests of a debug build send every
+/// service's requests to a server of their own (`FRDS_E2E_LOOKUP`), never to the services.
+fn routed(url: &str) -> String {
+    #[cfg(debug_assertions)]
+    if let Ok(base) = std::env::var("FRDS_E2E_LOOKUP") {
+        for (host, name) in [("https://phds.io", "phds"), ("https://api.crossref.org", "crossref"), ("https://api.openalex.org", "openalex")] {
+            if let Some(rest) = url.strip_prefix(host) {
+                return format!("{base}/{name}{rest}");
+            }
+        }
+    }
+    url.to_string()
+}
+
 impl Ask for Http {
     fn get(&self, url: &str, query: &[(&str, &str)]) -> Result<Value> {
-        let mut req = self.agent.get(url).header("User-Agent", &self.user_agent).header("Accept", "application/json");
+        let url = routed(url);
+        let mut req = self.agent.get(&url).header("User-Agent", &self.user_agent).header("Accept", "application/json");
         for (k, v) in query {
             req = req.query(*k, *v);
         }

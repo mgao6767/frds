@@ -366,9 +366,8 @@ common shares only, winsorised and 15 more); and the database fields it
 names in defining variables. Each finding comes with the sentence it was
 read from and its page, which opens the PDF there with the sentence found.
 Findings are read by rules and, optionally, a model, so some will be wrong;
-they are not edited by hand. Literature is about the data papers use, not
-a reference manager: it gives a paper's title and year, not its authors,
-journal or citation.
+they are not edited by hand. A paper's record (authors, journal, DOI) is
+the library's, below.
 
 **Where it shows.** **Literature** on the toolbar opens a page of the
 papers, each with the databases it uses (coloured by kind: market,
@@ -383,6 +382,61 @@ shows the data it uses under its title. Beside a dataset's schema, a
 file name and its columns: `crsp_msf.csv` with `permno` and `ret` is CRSP's
 monthly stock file), the papers that use that database, the filters they
 apply and the dataset's columns they name.
+
+### The library
+
+The page opens on **Library**: the papers of every project's literature
+folders, as one library, kept across projects in the app's data
+(`papers.sqlite`, `src-tauri/src/records.rs`). A paper is a record and its
+PDFs are copies of it: a PDF joins a paper by its DOI, then by its file's
+SHA-256, then by its title and year, so a paper in three projects is one
+paper with three PDFs, and moving a PDF keeps its tags and note. A DOI read
+from a PDF is not trusted until a lookup confirms it (a cited paper's DOI
+can be on the first page), and one whose title differs never joins two
+papers. **This project** narrows the library to the open project's
+folders; **Without a PDF** lists papers imported from BibTeX or added by
+hand.
+
+Each paper has a **card**, read by rules from its own sentences
+(`literature/src/card.rs`), each with its page, which shows it in the PDF
+beside: its abstract, the question it asks, its research design
+(difference in differences, IV, RDD, event study, synthetic control,
+matching, natural experiment, structural, fixed effects), its instrument,
+its findings and conclusion, and the data it uses. A part not found is
+left out, not guessed, and a sentence that describes others' work is not
+the paper's. On 400 papers of accounting and finance, an abstract was found
+in 388, a question in 206, a conclusion in 221 and a design in 96.
+
+**Search** (`src-tauri/src/lit_index.rs`) is [Tantivy](https://github.com/quickwit-oss/tantivy)
+(MIT), on this computer, over each paper's details, card, tags, lists,
+note and its PDF's text, with the words matched shown in a passage:
+`author:`, `title:`, `journal:`, `year:2015`, `year:2010-2020`, `year:>2015`,
+`tag:`, `list:`, `design:iv`, `db:crsp`, "a phrase", `OR` and `-word`. The
+index is derived from the records and the PDFs, in the app's local data,
+and made again when its layout changes. The side bar narrows by list,
+tag, design and database.
+
+**Lists, tags and notes** are the library's, not a project's: a list is
+ordered, with a note for each paper in it; a tag and a note are searched.
+Papers picked together can be added to a list, looked up, exported or
+merged (two records of one paper); a PDF that is another paper is split
+off. **BibTeX** is read (each entry on its own, so one bad entry does not
+stop the rest; an entry for a paper in the library fills in only what it
+lacks) and written, with cite keys kept. **Export notes** writes Markdown
+notes into a folder picked: one a paper (its details, card and note), one
+a list, a design and a database, linked with `[[…]]`, for Obsidian and the
+like. Both write new files only.
+
+**Lookups** (`src-tauri/src/lookup.rs`) are made only when asked, for the
+papers picked, and say first what is sent and where: a paper's DOI, or its
+title and first author's family name, never a PDF or its text, one request
+a second. They ask [phds.io](https://phds.io)'s search, then
+[Crossref](https://www.crossref.org) (with the user's email only if they
+give one), then [OpenAlex](https://openalex.org) only with the user's own
+key. A record that agrees (the same DOI, or title, year and author) fills
+in what the paper lacks and confirms its DOI; a value the user typed is
+never replaced. One that only may be the paper (another year) is offered,
+to confirm or turn down. Abstracts fetched are kept on this computer only.
 
 ### How a paper is read
 

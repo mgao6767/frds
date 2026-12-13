@@ -8,6 +8,8 @@ import { STYLES } from "./styles.ts";
 import { dbChip, fileName, h, message, quote, shortName, titleOf, type Findings, type NamedDb, type PaperDetail, type PaperRow, type Papers } from "./ui.ts";
 import { words } from "./words.ts";
 import { modelLabel, modelPanel } from "./model.ts";
+import { LIB_STYLES, mountLibrary, type LibraryHandle } from "./library.ts";
+import { libWords } from "./libwords.ts";
 
 /** Changes come in bursts (papers are read many a second): asked again at most this often. */
 const SETTLE_MS = 300;
@@ -21,7 +23,9 @@ interface State {
   detail: PaperDetail | null;
   query: string;
   only: Set<string>;
-  view: "list" | "grid";
+  view: "library" | "list" | "grid";
+  /** The library's paper picked. */
+  libSelected: number | null;
   /** The model's set-up is open. */
   setup?: boolean;
   sortBy: string | null;
@@ -30,10 +34,12 @@ interface State {
 }
 
 function parseArg(arg: string | null): Partial<State> {
-  if (!arg) return {};
+  if (!arg) return { view: "library" };
   if (arg.startsWith("paper:")) return { selected: arg.slice(6), view: "list" };
+  if (arg.startsWith("lib:")) return { view: "library", libSelected: Number(arg.slice(4)) || null };
   if (arg === "grid") return { view: "grid" };
-  return {};
+  if (arg === "list") return { view: "list" };
+  return { view: "library" };
 }
 
 export function tabTitle(arg: string | null, locale: string): string | null {
@@ -44,12 +50,12 @@ export function tabTitle(arg: string | null, locale: string): string | null {
 export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle {
   const w = words(ctx.locale);
   const pro = ctx.pro;
-  const st: State = { data: null, error: null, selected: null, detail: null, query: "", only: new Set(), view: "list", sortBy: null, drawn: CHUNK, ...parseArg(ctx.arg) };
+  const st: State = { data: null, error: null, selected: null, detail: null, query: "", only: new Set(), view: "library", libSelected: null, sortBy: null, drawn: CHUNK, ...parseArg(ctx.arg) };
   const root = h("div", { class: "lit" });
   const setTheme = (t: "light" | "dark") => root.classList.toggle("dark", t === "dark");
   setTheme(ctx.theme());
   const stopTheme = ctx.onThemeChange(setTheme);
-  element.replaceChildren(h("style", null, STYLES), root);
+  element.replaceChildren(h("style", null, STYLES + LIB_STYLES), root);
 
   let live = true;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -71,8 +77,26 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
   let barModel: HTMLElement | null = null;
 
   const keep = () => {
-    ctx.setArg(st.view === "grid" ? "grid" : st.selected ? `paper:${st.selected}` : null);
-    ctx.setTitle(tabTitle(st.view === "grid" ? null : st.selected ? `paper:${st.selected}` : null, ctx.locale) ?? w.title);
+    const arg = st.view === "library" ? (st.libSelected !== null ? `lib:${st.libSelected}` : null) : st.view === "grid" ? "grid" : st.selected ? `paper:${st.selected}` : "list";
+    ctx.setArg(arg);
+    ctx.setTitle(tabTitle(arg, ctx.locale) ?? w.title);
+  };
+
+  // The library: kept while the page lives, so switching views keeps its search and place.
+  const lw = libWords(ctx.locale);
+  let lib: LibraryHandle | null = null;
+  const seg = () =>
+    h(
+      "div",
+      { class: "lit-seg" },
+      h("button", { class: `lit-button${st.view === "library" ? " on" : ""}`, type: "button", onclick: () => switchTo("library") }, lw.library),
+      h("button", { class: `lit-button${st.view === "list" ? " on" : ""}`, type: "button", onclick: () => switchTo("list") }, lw.data),
+      h("button", { class: `lit-button${st.view === "grid" ? " on" : ""}`, type: "button", onclick: () => switchTo("grid") }, w.grid),
+    );
+  const switchTo = (v: State["view"]) => {
+    st.view = v;
+    keep();
+    render();
   };
 
   const load = async () => {
@@ -196,12 +220,7 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
           { class: `lit-button lit-model-button${st.setup ? " on" : ""}`, type: "button", title: data.model?.error ?? undefined, onclick: () => ((st.setup = !st.setup), render()) },
           `${data.model?.error ? "⚠ " : ""}${modelLabel(w, data.model)}`,
         )),
-        h(
-          "div",
-          { class: "lit-seg" },
-          h("button", { class: `lit-button${st.view === "list" ? " on" : ""}`, type: "button", onclick: () => ((st.view = "list"), keep(), render()) }, w.list),
-          h("button", { class: `lit-button${st.view === "grid" ? " on" : ""}`, type: "button", onclick: () => ((st.view = "grid"), keep(), render()) }, w.grid),
-        ),
+        seg(),
       ),
       data.reading || read < data.papers.length
         ? h("div", { class: "lit-progress" }, (barProgress = h("div", { style: `width: ${Math.round((100 * read) / Math.max(1, data.papers.length))}%` })))
@@ -455,10 +474,20 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
   const render = () => {
     if (!live) return;
     if (!pro) return root.replaceChildren(message(w.title, "frds Pro"));
+    if (st.view === "library") {
+      if (!lib)
+        lib = mountLibrary(ctx, seg, st.libSelected, (id) => {
+          st.libSelected = id;
+          keep();
+        });
+      else lib.show();
+      root.replaceChildren(lib.element);
+      return;
+    }
     if (st.error && !st.data) return root.replaceChildren(message(st.error));
     if (!st.data) return root.replaceChildren(h("div", { class: "lit-empty lit-muted" }, "…"));
-    if (!st.data.folders.length) return root.replaceChildren(message(w.noFolder, w.noFolderHow));
-    if (!st.data.papers.length) return root.replaceChildren(message(w.noPdfs));
+    if (!st.data.folders.length) return root.replaceChildren(h("div", { class: "lit-bar" }, h("h2", null, w.title), seg()), message(w.noFolder, w.noFolderHow));
+    if (!st.data.papers.length) return root.replaceChildren(h("div", { class: "lit-bar" }, h("h2", null, w.title), seg()), message(w.noPdfs));
     body = h("div", { style: "flex: 1; min-height: 0; display: flex; flex-direction: column;" });
     root.replaceChildren(...([...bar(), filters(), body].filter((x) => x !== null) as HTMLElement[]));
     renderBody();
@@ -471,6 +500,7 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
   return {
     dispose() {
       live = false;
+      lib?.dispose();
       watcher?.disconnect();
       viewer?.dispose();
       if (timer) clearTimeout(timer);
