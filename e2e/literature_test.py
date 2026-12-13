@@ -608,6 +608,8 @@ def main(exe, scratch):
         if shots and os.environ.get("FRDS_E2E_TOUR"):
             app.js(f"{PAGE}.querySelector('.lib-open [aria-label=\\'Open on a page of its own\\']').click()")
             tour("brief-page")
+            app.js(f"{PAGE}.querySelector('.lib-detail').scrollTop = 700")
+            tour("brief-page-lower")
             app.js(f"{PAGE}.querySelector('.lib-open [aria-label=\\'Show beside the list\\']').click()")
         c("with no quotes from the paper", app.js(f"!{PAGE}.querySelector('.lib-detail .lit-quote')"))
         app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lib-chip')].find(b => /Difference in differences/.test(b.innerText) && b.tagName === 'BUTTON').click()")
