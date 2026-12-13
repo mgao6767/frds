@@ -290,8 +290,16 @@ fn models_dir(r: &Reader) -> PathBuf {
     r.local.get().cloned().unwrap_or_default().join("models")
 }
 
-/// Download a recommended model to `dir`, checked against its published SHA-256 as it comes; `progress(read,
-/// total)` hears how far it is. A file already there and whole is kept.
+/// A model is fetched a piece at a time, each piece in a request of its own that must end in
+/// `PIECE_WAIT` (at least about 50 KB a second), so a connection that stalls is noticed and the piece
+/// asked again, rather than the download waiting for hours.
+const PIECE: u64 = 32 << 20;
+const PIECE_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
+const PIECE_TRIES: usize = 4;
+
+/// Download a recommended model to `dir`, checked against its published SHA-256; `progress(read,
+/// total)` hears how far it is. A file already there and whole is kept; a download cut short
+/// goes on from where it stopped, the next time.
 pub(crate) fn download_model(m: &frds_pro_literature::model::ListedModel, dir: &Path, progress: impl Fn(u64, u64)) -> Result<PathBuf> {
     use std::io::{Read, Write};
     let to = dir.join(&m.file);
@@ -300,27 +308,71 @@ pub(crate) fn download_model(m: &frds_pro_literature::model::ListedModel, dir: &
     }
     crate::own::create_dir_all(dir)?;
     let part = dir.join(format!("{}.part", m.file));
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(6 * 3600))).build().into();
-    let mut res = agent.get(&m.link).call().map_err(|e| Error::Other(format!("the model could not be downloaded: {e}")))?;
-    let mut reader = res.body_mut().with_config().limit(m.size + 1).reader();
-    let mut out = crate::own::create(&part)?;
     let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
     let mut buf = vec![0; 1 << 20];
-    let mut done = 0u64;
-    loop {
-        let n = reader.read(&mut buf).map_err(|e| Error::Other(format!("the model could not be downloaded: {e}")))?;
-        if n == 0 {
-            break;
+    // What an earlier download got: kept, and counted in the checksum.
+    let mut done = std::fs::metadata(&part).map(|x| x.len()).unwrap_or(0);
+    if done > m.size {
+        crate::own::remove_file(&part)?;
+        done = 0;
+    }
+    if done > 0 {
+        let mut f = std::fs::File::open(&part)?;
+        loop {
+            let n = f.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            hash.update(&buf[..n]);
         }
-        out.write_all(&buf[..n])?;
-        hash.update(&buf[..n]);
-        done += n as u64;
-        progress(done, m.size);
+    }
+    let mut out = crate::own::append(&part)?;
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(PIECE_WAIT)).build().into();
+    let mut tries = 0;
+    while done < m.size {
+        let end = (done + PIECE).min(m.size);
+        let got = (|| -> std::result::Result<u64, String> {
+            let mut res = agent.get(&m.link).header("Range", &format!("bytes={done}-{}", end - 1)).call().map_err(|e| e.to_string())?;
+            // A server that sends the whole file for a range: what is already here is skipped.
+            let mut skip = if res.status() == 200 { done } else { 0 };
+            let mut reader = res.body_mut().with_config().limit(m.size + 1).reader();
+            let mut got = 0u64;
+            while done + got < end {
+                let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
+                if n == 0 {
+                    break;
+                }
+                let mut b = &buf[..n];
+                let s = (skip.min(n as u64)) as usize;
+                skip -= s as u64;
+                b = &b[s..];
+                let b = &b[..b.len().min((end - done - got) as usize)];
+                out.write_all(b).map_err(|e| e.to_string())?;
+                hash.update(b);
+                got += b.len() as u64;
+                progress(done + got, m.size);
+            }
+            Ok(got)
+        })();
+        match got {
+            Ok(n) if n > 0 => {
+                done += n;
+                tries = 0;
+            }
+            other => {
+                tries += 1;
+                if tries >= PIECE_TRIES {
+                    out.flush()?;
+                    let why = other.err().unwrap_or_else(|| "the server sent nothing".into());
+                    return Err(Error::Other(format!("the model could not be downloaded ({why}); downloading it again goes on from where it stopped")));
+                }
+            }
+        }
     }
     out.flush()?;
     drop(out);
-    let got: String = hash.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect();
-    if done != m.size || got != m.sha256 {
+    let sum: String = hash.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    if done != m.size || sum != m.sha256 {
         let _ = crate::own::remove_file(&part);
         return Err(Error::Other("the downloaded model did not match its published checksum, so it was not used".into()));
     }
@@ -462,6 +514,20 @@ mod tests {
         assert_eq!(*heard.lock().unwrap_or_else(std::sync::PoisonError::into_inner), 16);
         // Already there and whole: not fetched again (the fake server answers only once).
         assert_eq!(download_model(&m, &dir, |_, _| {}).unwrap(), path);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_download_cut_short_goes_on_from_where_it_stopped() {
+        let dir = std::env::temp_dir().join(format!("frds-dl-{}-{}", std::process::id(), line!()));
+        std::fs::create_dir_all(&dir).unwrap();
+        crate::own::claim(&dir);
+        std::fs::write(dir.join("m.gguf.part"), "GGUF mod").unwrap();
+        // A server that ignores the range sends it all; what is already here is skipped.
+        let (port, _) = crate::model::tests::fake(vec![(200, "GGUF model bytes".into())]);
+        let m = listed(format!("http://127.0.0.1:{port}/m.gguf"), "GGUF model bytes", None);
+        let path = download_model(&m, &dir, |_, _| {}).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "GGUF model bytes");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

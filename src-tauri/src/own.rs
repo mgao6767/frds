@@ -77,6 +77,11 @@ pub fn create(path: impl AsRef<Path>) -> io::Result<std::fs::File> {
     std::fs::File::create(check(path.as_ref())?)
 }
 
+/// A file to add to at its end, made if missing.
+pub fn append(path: impl AsRef<Path>) -> io::Result<std::fs::File> {
+    std::fs::OpenOptions::new().create(true).append(true).open(check(path.as_ref())?)
+}
+
 pub fn create_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
     std::fs::create_dir_all(check(path.as_ref())?)
 }
