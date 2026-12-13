@@ -136,21 +136,31 @@ impl Indexer {
         self.wake.notify_all();
     }
 
-    /// Watch folders of other projects too (literature folders), and scan them now for what
-    /// changed while they were not watched.
+    /// Watch folders of other projects too (literature folders). They are not scanned now: a
+    /// project of its own may be large, and frds starts first (`scan_folder`, once it has settled,
+    /// for one with a new PDF).
     pub fn set_extra(self: &Arc<Self>, extra: Vec<(i64, PathBuf, PathBuf)>) {
         let same = *self.extra.lock().unwrap_or_else(std::sync::PoisonError::into_inner) == extra;
         if same {
             return;
         }
-        *self.extra.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = extra.clone();
+        *self.extra.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = extra;
         self.rewatch();
-        let scope = self.scope();
-        for (id, root, _) in extra {
-            if !scope.folders.iter().any(|f| f.0 == id) {
-                self.enqueue(id, root, Vec::new());
-            }
-        }
+    }
+
+    /// The other projects' folders watched: (folder, its root, the folder watched within it).
+    pub fn extra(&self) -> Vec<(i64, PathBuf, PathBuf)> {
+        self.extra.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+    }
+
+    /// Scan a folder, after what is queued.
+    pub fn scan_folder(&self, id: i64, root: PathBuf) {
+        self.enqueue(id, root, Vec::new());
+    }
+
+    /// Nothing being scanned and nothing waiting.
+    pub fn idle(&self) -> bool {
+        !self.busy.load(Ordering::SeqCst) && self.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner).jobs.is_empty()
     }
 
     /// Watch the current folders, or stop watching if that is turned off.
@@ -385,11 +395,13 @@ mod tests {
         let ix = Indexer::start(index.clone(), settings, Box::new(|_| String::new()), Arc::new(ToChannel(Mutex::new(tx))));
         ix.set_scope(index.scope(&[open.to_string_lossy().into_owned()]).unwrap());
         rx.recv_timeout(Duration::from_secs(10)).unwrap();
-        // The other project's folder, watched for its literature folder within it, is scanned now.
+        // The other project's folder, watched for its literature folder within it, is not scanned
+        // as it is watched: frds starts first.
         let theirs = index.scope(&[other.to_string_lossy().into_owned()]).unwrap();
         let (id, root) = theirs.folders[0].clone();
         ix.set_extra(vec![(id, root, papers.clone())]);
-        rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(rx.recv_timeout(Duration::from_millis(1500)).is_err(), "nothing scanned as it starts");
+        assert!(ix.idle());
         // A file put in it is noticed, though its project is not the one open.
         std::fs::write(papers.join("b.csv"), "y\n2\n").unwrap();
         let d = rx.recv_timeout(Duration::from_secs(10)).unwrap();

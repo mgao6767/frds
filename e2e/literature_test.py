@@ -367,6 +367,9 @@ def main(exe, scratch):
         c("without a licence, a folder is not offered as literature", not any("literature" in i for i in items))
         app.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))")
         invoke(app, "set_licence", {"key": key})
+        # Publication details found by themselves are checked at the end: off until then.
+        auto = {"phds": True, "crossref": True, "auto": False, "email": None, "openalexKey": None}
+        invoke(app, "pro_library_lookup_settings_set", {"settings": auto})
         app.js("location.reload()")
         app.wait(ready, 60)
 
@@ -692,10 +695,10 @@ def main(exe, scratch):
         # Lookups: sent to the test's server, never out.
         for t in ("A Model of Precautionary", "Merger Waves"):
             app.js(f"{PAGE}.querySelector('.lib-back')?.click(); [...{PAGE}.querySelectorAll('.lib-item')].find(b => b.innerText.includes({json.dumps(t)})).querySelector('.lib-check').click()")
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-batch .lit-button')].find(b => b.innerText === 'Look up').click()")
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-batch .lit-button')].find(b => b.innerText === 'Find publication details').click()")
         c("a lookup first says what is sent and where", app.wait(f"/phds.io, Crossref/.test({PAGE}.querySelector('.lib-panel')?.innerText || '') && /Precautionary/.test({PAGE}.querySelector('.lib-sends')?.innerText || '')", 10))
         tour('lookup')
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-panel .lit-button')].find(b => b.innerText === 'Look up 2 papers').click()")
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-panel .lit-button')].find(b => b.innerText === 'Find publication details for 2 papers').click()")
         done = False
         for _ in range(40):
             v = library(app)
@@ -707,7 +710,7 @@ def main(exe, scratch):
         c("a lookup is asked of phds.io by title", done and any(a.startswith("/phds/api/search") and "Precautionary" in a for a in FakeLookup.asked))
         c("a record that agrees fills in the paper: its journal and DOI, confirmed", theory.get("lookup") == "found" and theory.get("venue") == "Journal of Made-Up Finance" and theory.get("doiChecked"))
         c("one only likely is offered, not taken", mergers.get("lookup") == "offered" and not mergers.get("venue"))
-        app.js(f"{PAGE}.querySelector('.lib-back')?.click(); [...{PAGE}.querySelectorAll('.lib-side-item')].find(b => /Lookups to confirm/.test(b.innerText))?.click()")
+        app.js(f"{PAGE}.querySelector('.lib-back')?.click(); [...{PAGE}.querySelectorAll('.lib-side-item')].find(b => /Details to confirm/.test(b.innerText))?.click()")
         app.wait(f"{items} === 1", 10)
         app.js(f"{PAGE}.querySelector('.lib-back')?.click(); {PAGE}.querySelector('.lib-item').click()")
         c("the paper shows the record offered", app.wait(f"/Review of Made-Up Studies/.test({PAGE}.querySelector('.lib-offer')?.innerText || '')", 15))
@@ -715,6 +718,20 @@ def main(exe, scratch):
         app.js(f"[...{PAGE}.querySelectorAll('.lib-offer .lit-button')].find(b => b.innerText === 'It is').click()")
         c("and taken when confirmed", app.wait("false", 1.5) or (lib_paper(app, "Merger Waves") or {}).get("venue") == "Review of Made-Up Studies")
         c("no lookup sent an email or a PDF's text", all("mailto" not in a and "Morningstar" not in a for a in FakeLookup.asked))
+        # Turned on, the papers lacking their details have them found without being asked.
+        asked = len(FakeLookup.asked)
+        invoke(app, "pro_library_lookup_settings_set", {"settings": {**auto, "auto": True}})
+        found = False
+        for _ in range(40):
+            if any("Precautionary" not in a and "Merger" not in a for a in FakeLookup.asked[asked:]):
+                found = True
+                break
+            app.wait("false", 0.5)
+        c("publication details are found in the background once on", found)
+        for _ in range(40):
+            if not library(app).get("lookup", {}).get("running"):
+                break
+            app.wait("false", 0.5)
         app.js(f"{PAGE}.querySelector('.lib-back')?.click(); [...{PAGE}.querySelectorAll('.lib-side-item')].find(b => /All papers/.test(b.innerText)).click()")
 
         # A paper's details edited on the page, and kept from lookups.

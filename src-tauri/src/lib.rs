@@ -301,8 +301,8 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     // Search by meaning: its papers' vectors, made from the library, in the local folder.
     app.manage(Arc::new(own::anew(&local.join("literature-vectors.sqlite"), meaning::Meaning::open)?));
     app.manage(Arc::new(brief::Briefer::default()));
-    commands::library::resume_meaning(app.handle());
-    commands::library::resume_briefs(app.handle());
+    // Briefs, search by meaning and lookups resume once frds has started and settled.
+    commands::library::settle(app.handle().clone());
 
     trace::mark("literature");
     app.manage(native_theme::Chosen::default());

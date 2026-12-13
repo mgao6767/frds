@@ -802,11 +802,14 @@ impl Records {
         Ok(rows.flatten().filter_map(|(id, b)| serde_json::from_str(&b).ok().map(|d| (id, d))).collect())
     }
 
-    /// Papers with a DOI never looked up, at most `most`.
-    pub fn doi_not_looked_up(&self, most: usize) -> Result<Vec<i64>> {
+    /// Papers lacking publication details (a DOI, journal or year) never looked up, to find them.
+    pub fn details_not_looked_up(&self, most: usize) -> Result<Vec<i64>> {
         let db = self.db();
         let mut st = db
-            .prepare("SELECT id FROM papers WHERE doi IS NOT NULL AND doi <> '' AND id NOT IN (SELECT paper FROM lookups) ORDER BY id LIMIT ?1")
+            .prepare(
+                "SELECT id FROM papers WHERE (doi IS NULL OR doi = '' OR venue IS NULL OR venue = '' OR year IS NULL) \
+                 AND title IS NOT NULL AND title <> '' AND id NOT IN (SELECT paper FROM lookups) ORDER BY id LIMIT ?1",
+            )
             .map_err(db_err)?;
         let rows = st.query_map([most as i64], |r| r.get::<_, i64>(0)).map_err(db_err)?;
         rows.collect::<std::result::Result<Vec<_>, _>>().map_err(db_err)
@@ -1314,13 +1317,16 @@ mod tests {
     }
 
     #[test]
-    fn a_paper_with_a_doi_never_looked_up_is_found_to_look_up() {
+    fn a_paper_lacking_its_details_never_looked_up_is_found_to_look_up_once() {
         let r = Records::in_memory();
         r.sync(&[pdf("/made-up/lit/a.pdf", "Branch closures and lending", Some("10.1111/made.up.1")), pdf("/made-up/lit/b.pdf", "No DOI here", None)], &[ROOT.into()], |_| None).unwrap();
-        let ids = r.doi_not_looked_up(10).unwrap();
-        assert_eq!(ids.len(), 1, "only the paper with a DOI");
-        r.db().execute("INSERT INTO lookups (paper, at, outcome, source, candidate) VALUES (?1, 0, 'notFound', NULL, NULL)", [ids[0]]).unwrap();
-        assert!(r.doi_not_looked_up(10).unwrap().is_empty(), "a paper looked up once is not looked up again");
+        let ids = r.details_not_looked_up(10).unwrap();
+        assert_eq!(ids.len(), 2, "both lack a journal");
+        r.db().execute("UPDATE papers SET venue = 'Journal of Made-Up Finance', year = 2001 WHERE doi IS NOT NULL", []).unwrap();
+        assert_eq!(r.details_not_looked_up(10).unwrap().len(), 1, "a paper with its DOI, journal and year is not");
+        let left = r.details_not_looked_up(10).unwrap()[0];
+        r.db().execute("INSERT INTO lookups (paper, at, outcome, source, candidate) VALUES (?1, 0, 'notFound', NULL, NULL)", [left]).unwrap();
+        assert!(r.details_not_looked_up(10).unwrap().is_empty(), "a paper looked up once is not looked up again");
     }
 
     #[test]

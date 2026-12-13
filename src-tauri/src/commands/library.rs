@@ -32,6 +32,103 @@ fn roots(s: &App) -> Vec<String> {
     s.library.folders_with_role(literature::ROLE).unwrap_or_default()
 }
 
+static SETTLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether frds has started and settled, for the work that would slow its start.
+pub(crate) fn settled() -> bool {
+    SETTLED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Frds starts first. The work in the background that would slow it (a model on this computer
+/// started for briefs or search by meaning, other projects' literature folders checked, papers'
+/// publication details found) waits until the open project's files have been read and frds has
+/// been quiet a few seconds: at least 8 seconds after it starts, at most 90.
+pub(crate) fn settle(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let start = std::time::Instant::now();
+        let mut quiet = 0;
+        while start.elapsed() < std::time::Duration::from_secs(90) {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            let idle = app.try_state::<Arc<App>>().is_some_and(|s| s.indexer.idle());
+            quiet = if idle { quiet + 1 } else { 0 };
+            if quiet >= 4 && start.elapsed() >= std::time::Duration::from_secs(8) {
+                break;
+            }
+        }
+        SETTLED.store(true, std::sync::atomic::Ordering::SeqCst);
+        resume_meaning(&app);
+        resume_briefs(&app);
+        if let Some(s) = app.try_state::<Arc<App>>() {
+            catch_up_literature(&s);
+        }
+        auto_lookup(&app);
+    });
+}
+
+/// Other projects' literature folders, unwatched while frds was closed: a project with a PDF the
+/// index does not have is scanned. Only the literature folders are listed, not the projects.
+fn catch_up_literature(s: &App) {
+    let open: std::collections::HashSet<i64> = s.indexer.scope().folders.iter().map(|f| f.0).collect();
+    for (id, root, within) in s.indexer.extra() {
+        if open.contains(&id) {
+            continue;
+        }
+        let known: std::collections::HashSet<String> = s
+            .index
+            .scope(&[root.to_string_lossy().into_owned()])
+            .and_then(|sc| s.index.pdfs(&sc))
+            .map(|p| p.into_iter().map(|x| crate::store::path_key_of(&x.path)).collect())
+            .unwrap_or_default();
+        let mut stack = vec![within.clone()];
+        let mut new = false;
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            for e in entries.flatten() {
+                let p = e.path();
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.starts_with('.') {
+                    continue;
+                }
+                if e.file_type().is_ok_and(|t| t.is_dir()) {
+                    stack.push(p);
+                } else if name.to_lowercase().ends_with(".pdf") && !known.contains(&crate::store::path_key_of(&p.to_string_lossy())) {
+                    new = true;
+                    break;
+                }
+            }
+            if new {
+                break;
+            }
+        }
+        if new {
+            s.indexer.scan_folder(id, root);
+        }
+    }
+}
+
+/// Papers lacking publication details found them, in the background, if the user has not turned
+/// that off and a service is on: never while frds starts.
+pub(crate) fn auto_lookup(app: &tauri::AppHandle) {
+    let (Some(sh), Some(plugins)) = (app.try_state::<Arc<Shelf>>(), app.try_state::<PluginState>()) else { return };
+    if !settled() || licensed(&plugins).is_err() || sh.usable().is_err() || sh.lookups.running() {
+        return;
+    }
+    let s = Settings::load(&sh.records);
+    if !s.auto || s.services().is_empty() {
+        return;
+    }
+    let Ok(ids) = sh.records.details_not_looked_up(100) else { return };
+    if ids.is_empty() {
+        return;
+    }
+    sh.lookups.add(&ids);
+    let (sh, again) = (sh.inner().clone(), app.clone());
+    crate::lookup::run(sh, move || {
+        refresh(&again);
+        changed(&again);
+    });
+}
+
 /// Every project's literature folders watched, not only the open project's: a PDF put in one is
 /// read and briefed wherever it is.
 pub(crate) fn watch_literature(s: &App) {
@@ -81,6 +178,7 @@ pub(crate) fn refresh(app: &tauri::AppHandle) {
             changed(&told);
             refresh_meaning(&told);
             resume_briefs(&told);
+            auto_lookup(&told);
             // The search is new: the PDFs are read again for their text.
             if fresh {
                 crate::commands::literature::kick(&told);
@@ -365,7 +463,7 @@ fn start_meaning_now(m: &Arc<Meaning>, local: &std::path::Path, app: &tauri::App
 /// already; it never downloads unasked (a model removed leaves it off until turned on again).
 pub(crate) fn resume_meaning(app: &tauri::AppHandle) {
     let (Some(sh), Some(plugins), Some(reader)) = (app.try_state::<Arc<Shelf>>(), app.try_state::<PluginState>(), app.try_state::<Arc<Reader>>()) else { return };
-    if licensed(&plugins).is_err() || sh.records.setting(MEANING_ON).as_deref() != Some("on") {
+    if !settled() || licensed(&plugins).is_err() || sh.records.setting(MEANING_ON).as_deref() != Some("on") {
         return;
     }
     let local = reader.local.get().cloned().unwrap_or_default();
@@ -398,7 +496,8 @@ const BRIEFS_ON: &str = "distil";
 /// download is ever started for it). Each few papers the search is brought up to date.
 pub(crate) fn resume_briefs(app: &tauri::AppHandle) {
     let (Some(sh), Some(plugins), Some(reader), Some(br)) = (app.try_state::<Arc<Shelf>>(), app.try_state::<PluginState>(), app.try_state::<Arc<Reader>>(), app.try_state::<Arc<crate::brief::Briefer>>()) else { return };
-    if licensed(&plugins).is_err() || sh.usable().is_err() || br.running() || sh.records.setting(BRIEFS_ON).as_deref() != Some("on") {
+    // Not while frds starts: a model on this computer takes its memory and GPU (`settle`).
+    if !settled() || licensed(&plugins).is_err() || sh.usable().is_err() || br.running() || sh.records.setting(BRIEFS_ON).as_deref() != Some("on") {
         return;
     }
     let provider = reader.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|m| m.1.clone());
@@ -432,20 +531,8 @@ fn after_briefs(app: &tauri::AppHandle) {
     let (sh, reader, told) = (sh.inner().clone(), app.try_state::<Arc<Reader>>().map(|r| r.inner().clone()), app.clone());
     std::thread::spawn(move || {
         let _ = sh.update_entries(reader.as_ref().and_then(|r| r.kept().ok()));
-        // Papers briefed with a DOI looked up by it, if the user asked for that.
-        let s = Settings::load(&sh.records);
-        if s.after_brief && !s.services().is_empty() {
-            if let Ok(ids) = sh.records.doi_not_looked_up(200) {
-                if !ids.is_empty() {
-                    sh.lookups.add(&ids);
-                    let again = told.clone();
-                    crate::lookup::run(sh.clone(), move || {
-                        refresh(&again);
-                        changed(&again);
-                    });
-                }
-            }
-        }
+        // A brief may have given a paper its DOI: its details found by it.
+        auto_lookup(&told);
         changed(&told);
     });
 }
@@ -1053,6 +1140,8 @@ pub(crate) fn pro_library_lookup_settings_set(app: tauri::AppHandle, plugins: ta
     licensed(&plugins)?;
     shelf.usable()?;
     settings.save(&shelf.records)?;
+    // Turned on: the papers lacking their details found now.
+    auto_lookup(&app);
     changed(&app);
     Ok(Settings::load(&shelf.records))
 }

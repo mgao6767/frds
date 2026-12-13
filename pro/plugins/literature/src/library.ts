@@ -124,7 +124,7 @@ interface Detail {
 interface Settings {
   phds: boolean;
   crossref: boolean;
-  afterBrief: boolean;
+  auto: boolean;
   openalexKey: string | null;
   email: string | null;
 }
@@ -729,7 +729,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
       void invoke<Settings>("pro_library_lookup_settings").then((s) => {
         const phds = h("input", { type: "checkbox", checked: s.phds }) as HTMLInputElement;
         const crossref = h("input", { type: "checkbox", checked: s.crossref }) as HTMLInputElement;
-        const afterBrief = h("input", { type: "checkbox", checked: s.afterBrief }) as HTMLInputElement;
+        const auto = h("input", { type: "checkbox", checked: s.auto }) as HTMLInputElement;
         const email = h("input", { type: "email", class: "lib-input", value: s.email ?? "", placeholder: "name@example.org" }) as HTMLInputElement;
         const key = h("input", { type: "password", class: "lib-input", value: s.openalexKey ?? "" }) as HTMLInputElement;
         const doi = h("input", { type: "text", class: "lib-input lib-doi", placeholder: w.doiPlaceholder, spellcheck: false }) as HTMLInputElement;
@@ -751,7 +751,6 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
             { class: "lib-set" },
             h("h3", null, w.papersFrom),
             h("p", { class: "lit-muted" }, w.papersFromHow),
-            h("label", { class: "lib-row" }, afterBrief, " ", w.afterBrief),
           ),
           h(
             "section",
@@ -772,6 +771,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
             "section",
             { class: "lib-set" },
             h("h3", null, w.lookups),
+            h("label", { class: "lib-row" }, auto, " ", w.afterBrief),
             h("p", { class: "lit-muted" }, w.lookupWhat(["phds.io", "Crossref", "OpenAlex"].join(", "))),
             h("label", { class: "lib-row" }, phds, " phds.io"),
             h("label", { class: "lib-row" }, crossref, " Crossref"),
@@ -788,7 +788,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
                 class: "lit-button on",
                 type: "button",
                 onclick: () =>
-                  void invoke("pro_library_lookup_settings_set", { settings: { phds: phds.checked, crossref: crossref.checked, afterBrief: afterBrief.checked, email: email.value || null, openalexKey: key.value || null } })
+                  void invoke("pro_library_lookup_settings_set", { settings: { phds: phds.checked, crossref: crossref.checked, auto: auto.checked, email: email.value || null, openalexKey: key.value || null } })
                     .then(() => (close(), load()))
                     .catch(fail),
               },
