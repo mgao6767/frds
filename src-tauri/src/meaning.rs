@@ -25,11 +25,12 @@ pub const MODEL_LINK: &str = "https://huggingface.co/nomic-ai/nomic-embed-text-v
 pub const MODEL_PAGE: &str = "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF";
 
 /// Papers nearest in meaning that a search takes, and how near one must be. Measured with
-/// nomic-embed-text v1.5 on 600 public papers (`tests::bench`), each asked by its title of the
-/// abstracts: at 0.65 the paper asked for passes in 185 of 200, with about 12 others; at 0.45
-/// nearly every paper passes.
+/// nomic-embed-text v1.5 on 600 public papers (`tests::bench`), each searched for of the abstracts
+/// by its title's two longest words: words alone put it in the first ten 73 times in 200, words
+/// and meaning at 0.6 130 times, at 0.65 103; a search of one or two words is not much nearer
+/// to its paper than to others, so a higher cutoff leaves meaning out of short searches.
 const NEAREST: usize = 20;
-const NEAR_ENOUGH: f32 = 0.65;
+const NEAR_ENOUGH: f32 = 0.6;
 /// Texts embedded at once.
 const BATCH: usize = 16;
 /// A paper's text is cut here: the title and abstract say what it is about.
@@ -277,12 +278,16 @@ pub fn plain(query: &str) -> bool {
 /// The word search's hits and the papers nearest in meaning, as one list by rank (reciprocal rank
 /// fusion): a paper both find comes first. Each id with whether only its meaning matched.
 pub fn fuse(words: &[i64], meaning: &[i64]) -> Vec<(i64, bool)> {
+    fuse_weighted(words, meaning, 1.0)
+}
+
+fn fuse_weighted(words: &[i64], meaning: &[i64], weight: f64) -> Vec<(i64, bool)> {
     let mut score: HashMap<i64, f64> = HashMap::new();
     for (r, id) in words.iter().enumerate() {
         *score.entry(*id).or_default() += 1.0 / (60.0 + r as f64);
     }
     for (r, id) in meaning.iter().enumerate() {
-        *score.entry(*id).or_default() += 1.0 / (60.0 + r as f64);
+        *score.entry(*id).or_default() += weight / (60.0 + r as f64);
     }
     let by_words: std::collections::HashSet<i64> = words.iter().copied().collect();
     let mut out: Vec<(i64, f64)> = score.into_iter().collect();
@@ -383,10 +388,22 @@ mod tests {
         m.pass(&entries.iter().enumerate().filter_map(|(i, e)| document(None, e.reference.abstract_.as_deref()).map(|d| (i as i64, d))).collect::<Vec<_>>()).unwrap();
         let took = start.elapsed();
         let short = |t: &str| t.split_whitespace().take(5).collect::<Vec<_>>().join(" ");
-        for (name, ask) in [("whole title", &(|t: &str| t.to_string()) as &dyn Fn(&str) -> String), ("first five words", &short)] {
+        // A researcher's search: the title's longest words, as one would pick the words that matter.
+        let longest = |n: usize| {
+            move |t: &str| {
+                let mut w: Vec<&str> = t.split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 3).collect();
+                w.sort_by_key(|w| std::cmp::Reverse(w.len()));
+                w.truncate(n);
+                w.join(" ")
+            }
+        };
+        let (two, one) = (longest(2), longest(1));
+        for (name, ask) in [("whole title", &(|t: &str| t.to_string()) as &dyn Fn(&str) -> String), ("first five words", &short), ("its two longest words", &two), ("its longest word", &one)] {
             let (mut words, mut both, mut added) = (0, 0, 0);
             let (mut target, mut tenth) = (Vec::new(), Vec::new());
             let mut above = [(0usize, 0usize); 5];
+            let grid = [(0.55f32, 1.0f64), (0.6, 1.0), (0.65, 1.0), (0.55, 0.5), (0.6, 0.5), (0.65, 0.5)];
+            let mut gridded = [(0usize, 0usize); 6];
             let e = m.embedder().unwrap();
             for (i, en) in entries.iter().enumerate().take(200) {
                 let q = ask(en.reference.title.as_deref().unwrap()).replace([':', '"', '-'], " ");
@@ -403,6 +420,12 @@ mod tests {
                     above[k].1 += sims.iter().filter(|x| x.0 != i as i64 && x.1 >= *c).count();
                 }
                 target.push(t);
+                for (k, (c, wt)) in grid.iter().enumerate() {
+                    let n: Vec<i64> = sims.iter().filter(|x| x.1 >= *c).take(20).map(|x| x.0).collect();
+                    let f = fuse_weighted(&w, &n, *wt);
+                    gridded[k].0 += f.iter().take(10).any(|x| x.0 == i as i64) as usize;
+                    gridded[k].1 += f.iter().take(10).filter(|x| x.1 && x.0 != i as i64).count();
+                }
                 tenth.push(sims.iter().filter(|x| x.0 != i as i64).nth(9).map(|x| x.1).unwrap_or(0.0));
             }
             let mid = |v: &mut Vec<f32>| {
@@ -418,6 +441,9 @@ mod tests {
             );
             for (k, c) in [0.55f32, 0.6, 0.65, 0.7, 0.75].iter().enumerate() {
                 println!("  at {c}: the paper asked for passes in {} of 200; others passing a search {:.1}", above[k].0, above[k].1 as f32 / 200.0);
+            }
+            for (k, (c, wt)) in grid.iter().enumerate() {
+                println!("  cutoff {c} weight {wt}: in the first ten {}; other papers by meaning only in the first ten {:.1}", gridded[k].0, gridded[k].1 as f32 / 200.0);
             }
         }
         println!("vectors for {} abstracts in {:.1} s", entries.len(), took.as_secs_f32());

@@ -404,11 +404,9 @@ beside: its abstract, the question it asks, its research design
 matching, natural experiment, structural, fixed effects), its instrument,
 its findings and conclusion, and the data it uses. A part not found is
 left out, not guessed, and a sentence that describes others' work is not
-the paper's. Read sentence by sentence on 33 papers of accounting and
-finance kept apart from those the rules were written on, about nine in ten
-of the sentences shown were right (the summary 94%, findings 90%, conclusion
-96%, designs 92%); the question is weakest (76%), and instruments were too
-few to tell (4 of 6).
+the paper's. Read on papers of accounting and finance kept apart from
+those the rules were written on, about nine in ten of the sentences shown
+were right; the question is the weakest part.
 
 **Search** (`src-tauri/src/lit_index.rs`) is [Tantivy](https://github.com/quickwit-oss/tantivy)
 (MIT), on this computer, over each paper's details, card, tags, lists,
@@ -429,15 +427,23 @@ published SHA-256), run on this computer by llama.cpp's server as
 Literature's model is; nothing is sent anywhere. The vectors are derived, in
 the app's local data (`literature-vectors.sqlite`), and made again when a
 paper's text changes. A search of plain words takes the 20 papers nearest in
-meaning (cosine at least 0.65) and mixes them with the word search's by rank
+meaning (cosine at least 0.6) and mixes them with the word search's by rank
 (reciprocal rank fusion); a paper found only by meaning is marked so. A
 search with fields, quotes or operators matches words only. Off, the
 search is as before. Measured on 600 public papers from phds.io's export,
-each searched by its title against the abstracts alone: words put the paper
-in the first ten 27 times in 200, words and meaning 194 times (by the first
-five words of the title, 37 and 168). Word search needs every word, so this
-favours meaning; it shows what meaning adds, not how often words fail in use.
-Vectors for 600 abstracts took 15 seconds.
+each searched for against the abstracts alone (`meaning::tests::bench`), the
+paper was in the first ten:
+
+| Searched by | Words | Words and meaning |
+|---|---|---|
+| its title's longest word | 95 of 200 | 107 |
+| its title's two longest words | 73 | 130 |
+| its title's first five words | 37 | 161 |
+| its whole title | 27 | 192 |
+
+Word search needs every word, so longer searches favour meaning; with one
+word it adds little. A search brings at most about eight papers by meaning
+alone into its first ten. Vectors for 600 abstracts took 15 seconds.
 
 **Lists, tags and notes** are the library's, not a project's: a list is
 ordered, with a note for each paper in it; a tag and a note are searched.
