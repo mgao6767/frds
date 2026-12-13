@@ -21,6 +21,20 @@ that applies to the rest of frds.
 5. Contributions to this folder are accepted only under a separate agreement
    with the copyright holder.
 
+6. Literature, lookups and models (draft, to be reviewed by a lawyer).
+   a. Literature reads documents you supply, on your computer. You are
+      responsible for having the right to use them. frds does not supply,
+      host or share literature.
+   b. Lookups are made only when you ask, to the services you choose
+      (phds.io, Crossref, OpenAlex), and send a document's DOI, or its title
+      and first author's family name. They are subject to those services'
+      terms. What they return, abstracts included, is kept on your computer
+      for your own research and is not redistributed by frds.
+   c. Models downloaded through frds (such as nomic-embed-text) are provided
+      by their publishers under their own licences.
+   d. Your library (its papers, notes, tags and lists) is yours: frds exports
+      it, with or without a licence key.
+
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE

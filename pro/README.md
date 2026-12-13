@@ -385,6 +385,18 @@ apply and the dataset's columns they name.
 
 ### The library
 
+**How a researcher uses it.** Papers come from what they already have: a
+folder of PDFs (their own, Dropbox, or Zotero's `storage`) made a literature
+folder in any project, and a `.bib` imported. A paper is found by its words
+(title, authors, abstract, card, its PDF's text, tags, notes, `author:`,
+`year:`, `design:`, `db:`) and, turned on, by meaning; read by its card,
+each sentence with its page, beside the PDF; written with through ordered
+lists with notes, a citation copied, and a list exported as `.bib` with its
+keys kept. Its data is theirs: backed up, never lost to a PDF moving or a
+folder dropped, and exportable without Pro. Nothing is uploaded; lookups are
+asked for. Not done: syncing with Zotero's database, fetching PDFs, sharing
+a library between people, model-written card parts.
+
 The page opens on **Library**: the papers of every project's literature
 folders, as one library, kept across projects in the app's data
 (`papers.sqlite`, `src-tauri/src/records.rs`). A paper is a record and its
