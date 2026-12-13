@@ -18,5 +18,16 @@
     "paperInfo": [
       "data"
     ]
-  }
+  },
+  "assets": [
+    [
+      "node_modules/katex/LICENSE",
+      "LICENSE-katex.txt"
+    ],
+    [
+      "node_modules/katex/dist/fonts",
+      "katex-fonts",
+      ".woff2"
+    ]
+  ]
 }

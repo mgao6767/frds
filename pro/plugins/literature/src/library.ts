@@ -9,6 +9,7 @@ import { libWords } from "./libwords.ts";
 import { h, message, type ModelStatus } from "./ui.ts";
 import { modelLabel, modelPanel } from "./model.ts";
 import { words } from "./words.ts";
+import { rich, typesetIn } from "./rich.ts";
 
 interface Brief {
   tldr: string;
@@ -1011,13 +1012,55 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
           )
         : h("div", { class: "lit-muted lib-small" }, w.noPdfHere),
     );
-    return h("div", { class: "lib-detail" }, h("h1", null, p.title || "—"), parts);
+    const main = h("div", { class: "lib-doc-main" }, h("h1", null, rich(p.title || "—")), parts);
+    typesetIn(ctx, main);
+    return h("div", { class: "lib-detail" }, h("div", { class: "lib-doc" }, main, toc(main)));
+  };
+  /** The brief's contents beside it, as a note app keeps them: each heading, to go to; the one
+   * being read marked as the brief scrolls (`markToc`). */
+  const toc = (main: HTMLElement): HTMLElement | null => {
+    const heads = [...main.querySelectorAll<HTMLElement>(".lib-sec > h3")];
+    if (heads.length < 3) return null;
+    return h(
+      "aside",
+      { class: "lib-toc-side" },
+      h(
+        "nav",
+        { class: "lib-toc", "aria-label": bw.brief },
+        heads.map((x, i) =>
+          h(
+            "a",
+            {
+              href: "#",
+              "data-i": i,
+              onclick: (e: Event) => {
+                e.preventDefault();
+                const d = x.closest<HTMLElement>(".lib-detail");
+                if (d) d.scrollTo({ top: x.getBoundingClientRect().top - d.getBoundingClientRect().top + d.scrollTop - 16, behavior: "smooth" });
+              },
+            },
+            x.textContent,
+          ),
+        ),
+      ),
+    );
+  };
+  const markToc = (detail: HTMLElement) => {
+    const links = detail.querySelectorAll<HTMLElement>(".lib-toc a");
+    if (!links.length) return;
+    const heads = [...detail.querySelectorAll<HTMLElement>(".lib-sec > h3")];
+    const top = detail.getBoundingClientRect().top + 80;
+    let at = 0;
+    heads.forEach((x, i) => x.getBoundingClientRect().top <= top && (at = i));
+    // At the end of the brief, the last heading is the one being read.
+    if (detail.scrollTop + detail.clientHeight >= detail.scrollHeight - 4) at = heads.length - 1;
+    links.forEach((a, i) => a.classList.toggle("on", i === at));
   };
   /** A paper's brief, as a note: its properties under the title (each a facet to group by), its
    * answer in a callout, then the paper's argument in one reading column. */
   const briefView = (b: Brief): HTMLElement => {
-    const t = (s: string, cls?: string) => (s ? h("p", cls ? { class: cls } : null, s) : null);
-    const list = (xs: string[], cls?: string) => (xs.length ? h("ul", cls ? { class: cls } : null, xs.map((x) => h("li", null, x))) : null);
+    const t = (s: string, cls?: string) => (s ? h("p", cls ? { class: cls } : null, rich(s)) : null);
+    const list = (xs: string[], cls?: string) => (xs.length ? h("ul", cls ? { class: cls } : null, xs.map((x) => h("li", null, rich(x)))) : null);
     const sec = (title: string, ...body: (HTMLElement | null)[]) => {
       const kept = body.filter((x): x is HTMLElement => x !== null);
       return kept.length ? h("section", { class: "lib-sec" }, h("h3", null, title), kept) : null;
@@ -1049,16 +1092,16 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     return h(
       "article",
       { class: "lib-brief" },
-      b.tldr ? h("div", { class: "lib-callout" }, b.tldr) : null,
+      b.tldr ? h("div", { class: "lib-callout" }, rich(b.tldr)) : null,
       props.length ? h("dl", { class: "lib-props" }, props) : null,
-      sec(bw.question, t(b.question, "lib-q"), b.motivation ? h("p", null, h("em", { class: "lib-why" }, `${bw.motivation}. `), b.motivation) : null),
+      sec(bw.question, t(b.question, "lib-q"), b.motivation ? h("p", null, h("em", { class: "lib-why" }, `${bw.motivation}. `), rich(b.motivation)) : null),
       sec(bw.theory, t(th.framework), t(th.mechanism), th.hypotheses.length ? h("div", null, h("div", { class: "lib-sub" }, bw.hypotheses), list(th.hypotheses)) : null),
       theory ? null : sec(bw.strategy, t(s.identification), t(s.specification, "lib-quiet")),
-      theory || !s.measures.length ? null : sec(bw.measures, h("dl", { class: "lib-props lib-measures" }, s.measures.flatMap((m) => [h("dt", null, m.name), h("dd", null, m.definition)]))),
-      sec(bw.results, b.results.length ? h("ol", { class: "lib-results" }, b.results.map((r) => h("li", null, r.finding, r.magnitude ? [" ", h("mark", { class: "lib-mag" }, r.magnitude)] : null))) : null),
+      theory || !s.measures.length ? null : sec(bw.measures, h("dl", { class: "lib-props lib-measures" }, s.measures.flatMap((m) => [h("dt", null, rich(m.name)), h("dd", null, rich(m.definition))]))),
+      sec(bw.results, b.results.length ? h("ol", { class: "lib-results" }, b.results.map((r) => h("li", null, rich(r.finding), r.magnitude ? [" ", h("mark", { class: "lib-mag" }, rich(r.magnitude))] : null))) : null),
       sec(bw.mechanisms, list(b.mechanisms)),
       sec(bw.robustness, list(b.robustness)),
-      sec(bw.contribution, ...b.contribution.map((c) => h("p", null, h("strong", null, c.literature), h("br"), c.advance))),
+      sec(bw.contribution, ...b.contribution.map((c) => h("div", { class: "lib-contrib" }, h("div", { class: "lib-contrib-lit" }, rich(c.literature)), t(c.advance)))),
       sec(bw.limitations, list(b.limitations)),
       sec(bw.implications, t(b.implications)),
       h("footer", { class: "lib-brief-by" }, bw.briefBy(modelName(b.model), b.whole)),
@@ -1256,7 +1299,8 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     listEl.onscroll = () => listEl.isConnected && (listScroll = listEl.scrollTop);
     if (detailScroll.id === st.selected) detailEl.scrollTop = detailScroll.top;
     else detailScroll = { id: st.selected, top: 0 };
-    detailEl.onscroll = () => detailEl.isConnected && (detailScroll = { id: st.selected, top: detailEl.scrollTop });
+    detailEl.onscroll = () => detailEl.isConnected && ((detailScroll = { id: st.selected, top: detailEl.scrollTop }), markToc(detailEl));
+    requestAnimationFrame(() => markToc(detailEl));
   };
   const draw = () => {
     if (!live) return;
@@ -1389,7 +1433,7 @@ button.lib-chip { cursor: pointer; }
 .lib-list-head { padding: 6px 14px; border-bottom: 1px solid var(--lit-line); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .lib-list-head .lib-row { margin: 0; }
 .lib-batch { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--lit-line); background: var(--lit-soft); }
-.lib-detail { overflow: auto; overflow-x: hidden; padding: 26px max(24px, calc((100% - 720px) / 2)) 40px; min-width: 0; overflow-wrap: anywhere; }
+.lib-detail { overflow: auto; overflow-x: hidden; padding: 26px 28px 48px; min-width: 0; overflow-wrap: anywhere; }
 .lib-detail h1 { font-size: 26px; font-weight: 700; margin: 0 0 8px; line-height: 1.25; letter-spacing: -0.015em; }
 .lib-detail h2.lib-card-head { font-size: 14px; margin: 18px 0 4px; border-top: 1px solid var(--lit-line); padding-top: 10px; }
 .lib-detail h3 { font-size: 12px; margin: 14px 0 4px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
@@ -1417,33 +1461,54 @@ label.lib-row > input[type=checkbox] { flex: none; margin-top: 0.2em; }
 .lib-more-values { align-self: flex-start; font-size: 12px; padding: 1px 6px; }
 .lib-pill { font-size: 11px; padding: 0 6px; border-radius: 9px; background: var(--lit-soft); color: var(--accent); white-space: nowrap; }
 .lib-tldr { font-size: 13px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-/* A brief as a note: properties, a callout, then one reading column. */
-.lib-brief { margin-top: 14px; font-size: 15px; }
-.lib-props { display: grid; grid-template-columns: minmax(80px, 120px) minmax(0, 1fr); gap: 0 12px; margin: 14px 0 6px; font-size: 13.5px; }
+/* A paper as a note: a serif title and answer, its properties, one reading column, and its
+   contents beside it when the pane is wide enough. */
+.lib-detail { container: detail / inline-size; position: relative; }
+.lib-doc { display: grid; grid-template-columns: minmax(0, 700px); justify-content: center; gap: 0 56px; }
+.lib-doc-main { min-width: 0; }
+.lib-toc-side { display: none; }
+@container detail (min-width: 880px) {
+  .lib-doc { grid-template-columns: minmax(0, 700px) 170px; gap: 0 44px; }
+  .lib-toc-side { display: block; }
+}
+.lib-toc { position: sticky; top: 4px; display: flex; flex-direction: column; margin-top: 150px; border-left: 1px solid var(--lit-line); font-size: 12.5px; }
+.lib-toc a { color: var(--muted); text-decoration: none; padding: 4px 12px; margin-left: -1px; border-left: 2px solid transparent; line-height: 1.35; transition: color 0.15s, border-color 0.15s; }
+.lib-toc a:hover { color: var(--fg); }
+.lib-toc a.on { color: var(--accent); border-left-color: var(--accent); font-weight: 600; }
+.lib-doc-main > h1 { font-family: Charter, "Iowan Old Style", "Source Serif 4", "Source Serif Pro", Georgia, "Noto Serif SC", "Songti SC", serif; font-size: 30px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; margin: 6px 0 10px; }
+.lib-doc-main > .lib-meta { font-size: 13.5px; }
+.lib-brief { margin-top: 18px; font-size: 15px; color: color-mix(in srgb, var(--fg) 90%, var(--bg)); }
+.lib-callout { font-family: Charter, "Iowan Old Style", "Source Serif 4", "Source Serif Pro", Georgia, "Noto Serif SC", "Songti SC", serif; font-size: 18px; line-height: 1.55; color: var(--fg); background: color-mix(in srgb, var(--accent) 6%, var(--bg)); border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent); border-radius: 10px; padding: 16px 20px; margin: 0 0 16px; }
+.lib-props { display: grid; grid-template-columns: minmax(80px, 116px) minmax(0, 1fr); gap: 0 14px; margin: 0 0 8px; padding-bottom: 14px; border-bottom: 1px solid var(--lit-line); font-size: 13.5px; }
 .lib-props dt { color: var(--muted); padding: 4px 0; line-height: 1.4; }
-.lib-props dd { margin: 0; padding: 3px 0; line-height: 1.45; min-width: 0; }
+.lib-props dd { margin: 0; padding: 3px 0; line-height: 1.45; min-width: 0; color: var(--fg); }
 .lib-props dd .lib-chips { gap: 5px; }
 /* Tags as a note app draws them: soft, square-ish, wrapping. */
 .lib-props .lib-chip { border: 0; border-radius: 4px; height: auto; min-height: 21px; padding: 1px 7px; font-size: 12.5px; white-space: normal; line-height: 1.4; }
-.lib-props .lib-kind { background: var(--lit-soft); color: var(--accent); font-weight: 600; }
-.lib-callout { background: var(--lit-soft); border-radius: 8px; padding: 14px 18px; margin: 4px 0 10px; font-size: 16px; line-height: 1.6; }
+.lib-props .lib-kind { background: color-mix(in srgb, var(--accent) 12%, var(--bg)); color: var(--accent); font-weight: 600; }
 .lib-sec { margin: 0; min-width: 0; }
-.lib-detail .lib-sec h3 { font-size: 17px; font-weight: 650; color: var(--fg); text-transform: none; letter-spacing: -0.005em; margin: 28px 0 8px; }
-.lib-sec p { margin: 0 0 10px; line-height: 1.7; }
-.lib-sec ul, .lib-sec ol { margin: 0 0 10px; padding-left: 22px; line-height: 1.7; }
-.lib-sec li { margin-bottom: 4px; padding-left: 2px; }
+.lib-detail .lib-sec h3 { font-size: 18px; font-weight: 650; color: var(--fg); text-transform: none; letter-spacing: -0.01em; margin: 34px 0 10px; scroll-margin-top: 16px; }
+.lib-sec p { margin: 0 0 12px; line-height: 1.72; }
+.lib-sec ul, .lib-sec ol { margin: 0 0 12px; padding-left: 22px; line-height: 1.72; }
+.lib-sec li { margin-bottom: 6px; padding-left: 3px; }
 .lib-sec li::marker { color: var(--muted); }
-.lib-q { font-size: 16.5px; font-weight: 600; line-height: 1.5 !important; }
+.lib-sec strong, .lib-callout strong { font-weight: 650; color: var(--fg); }
+.lib-sec code, .lib-callout code { font: 0.88em ui-monospace, SFMono-Regular, Consolas, monospace; background: var(--lit-soft); border-radius: 4px; padding: 1px 5px; }
+.lib-brief .fx-math-display { margin: 10px 0 14px; text-align: center; overflow-x: auto; overflow-y: hidden; }
+.lib-brief .katex { font-size: 1.06em; }
+.lib-q { font-size: 16.5px; font-weight: 600; color: var(--fg); line-height: 1.5 !important; }
 .lib-why { color: var(--muted); font-style: normal; font-weight: 600; }
 .lib-quiet { color: var(--muted); }
-.lib-sub { font-size: 13px; color: var(--muted); font-weight: 600; margin: 6px 0 2px; }
-.lib-measures { font-size: 14px; margin-bottom: 4px; }
+.lib-sub { font-size: 13px; color: var(--muted); font-weight: 600; margin: 8px 0 2px; }
+.lib-measures { font-size: 14px; margin-bottom: 4px; border-bottom: 0; padding-bottom: 0; }
 .lib-measures dt { color: var(--fg); font-weight: 600; }
-.lib-results li { margin-bottom: 8px; }
-mark.lib-mag { background: rgba(250, 204, 21, 0.32); color: inherit; border-radius: 3px; padding: 0 3px; font-weight: 600; }
-.dark mark.lib-mag { background: rgba(250, 204, 21, 0.22); }
+.lib-results li { margin-bottom: 10px; }
+mark.lib-mag { background: rgba(250, 204, 21, 0.32); color: inherit; border-radius: 3px; padding: 0 4px; font-weight: 600; }
+.dark mark.lib-mag { background: rgba(250, 204, 21, 0.2); }
+.lib-contrib { margin-bottom: 12px; }
+.lib-contrib-lit { font-size: 13.5px; font-variant-caps: all-small-caps; letter-spacing: 0.06em; color: var(--accent); font-weight: 650; margin-bottom: 2px; }
 .lib-topic { background: var(--lit-soft); }
-.lib-brief-by { margin-top: 32px; font-size: 12.5px; color: var(--muted); }
+.lib-brief-by { margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--lit-line); font-size: 12.5px; color: var(--muted); }
 .lib-prompt { width: 100%; font: 12px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; resize: vertical; }
 .lib-set { border-top: 1px solid var(--lit-line); padding-top: 10px; margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
 .lib-set h3 { margin: 0 0 2px; }

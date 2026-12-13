@@ -186,7 +186,10 @@ under results; leave data, identification, specification and measures empty, as 
 - Designs: list only those the main results rest on, not ones mentioned in passing or only in robustness checks.
 - Countries: only those the paper names as where its sample is from, in common English names (United States, South \
 Korea, United Kingdom). For a sample of many countries the paper does not list, leave the list empty and say how many \
-in the sample.";
+in the sample.
+- Write symbols and equations in LaTeX between dollar signs, as the paper writes them: $\\beta$, \
+$y_{it} = \\alpha_i + \\beta D_{it} + \\varepsilon_{it}$. Mark a key term with **bold** at most once or twice in the brief; \
+use no other formatting.";
 
 fn s(d: &str) -> Value {
     json!({ "type": "string", "description": d })

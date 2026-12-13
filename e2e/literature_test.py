@@ -192,7 +192,7 @@ class FakeModel(http.server.BaseHTTPRequestHandler):
                                        "periodFrom": 1990, "periodTo": 2015, "countries": ["U.S."]},
                               "strategy": {"designs": ["difference-in-differences"], "identification": "Firms whose banks failed against those whose banks did not.",
                                            "specification": "", "measures": [{"name": "Cash", "definition": "Cash over assets"}]},
-                              "results": [{"finding": "Firms hold more cash after their banks cut credit.", "magnitude": "4% of assets"}],
+                              "results": [{"finding": "Firms hold more **cash** after their banks cut credit: $\\beta = 0.04$ on $D_{it}$.", "magnitude": "4% of assets"}],
                               "contribution": [{"literature": "Corporate cash holdings", "advance": "Credit supply as a cause."}],
                               "limitations": ["Bank failures may not be random."], "implications": "Credit supply shapes liquidity."})
             else:
@@ -604,6 +604,7 @@ def main(exe, scratch):
         detail = f"({PAGE}?.querySelector('.lib-detail')?.innerText || '')"
         c("a paper reads as its brief: question, data, strategy, results with their size, contribution, limitations", app.wait(
             f"['How much cash do firms hold', 'Fund-year', '1990–2015', 'United States', 'Difference in differences', '4% of assets', 'Corporate cash holdings', 'Bank failures may not be random'].every(x => {detail}.includes(x))", 15))
+        c("its maths typeset and its bold shown, the paper's text never read as HTML", app.wait(f"!!{PAGE}.querySelector('.lib-results .katex') && {PAGE}.querySelector('.lib-results strong')?.textContent === 'cash' && !/\\$/.test({PAGE}.querySelector('.lib-results').textContent.replace(/\\$\\d/g, ''))", 10))
         tour('brief')
         if shots and os.environ.get("FRDS_E2E_TOUR"):
             app.js(f"{PAGE}.querySelector('.lib-open [aria-label=\\'Open on a page of its own\\']').click()")
