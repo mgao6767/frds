@@ -163,6 +163,7 @@ impl App {
         }
         *app.state::<JobRoot>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = scope.folders.iter().map(|f| f.1.clone()).collect();
         self.indexer.set_scope(scope);
+        commands::library::watch_literature(self);
         Ok(())
     }
 }

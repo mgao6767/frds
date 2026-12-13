@@ -32,6 +32,25 @@ fn roots(s: &App) -> Vec<String> {
     s.library.folders_with_role(literature::ROLE).unwrap_or_default()
 }
 
+/// Every project's literature folders watched, not only the open project's: a PDF put in one is
+/// read and briefed wherever it is.
+pub(crate) fn watch_literature(s: &App) {
+    let spelt = |p: &str| crate::library::canonical_folder(std::path::Path::new(p)).unwrap_or_else(|_| std::path::PathBuf::from(p));
+    let all = s.index.scope(&s.library.all_folders().unwrap_or_default()).map(|x| x.folders).unwrap_or_default();
+    let all: Vec<(i64, std::path::PathBuf, std::path::PathBuf)> = all.into_iter().map(|(id, root)| (id, spelt(&root.to_string_lossy()), root)).collect();
+    let mut extra: Vec<(i64, std::path::PathBuf, std::path::PathBuf)> = roots(s)
+        .iter()
+        .filter_map(|r| {
+            let within = spelt(r);
+            // The project folder it is in: the deepest one, if folders are nested.
+            all.iter().filter(|(_, root, _)| within.starts_with(root)).max_by_key(|(_, root, _)| root.as_os_str().len()).map(|(id, _, root)| (*id, root.clone(), within.clone()))
+        })
+        .collect();
+    extra.sort();
+    extra.dedup();
+    s.indexer.set_extra(extra);
+}
+
 /// The PDFs in every project's literature folders, as indexed, and those folders.
 pub(crate) fn all_pdfs(s: &App) -> (Vec<Pdf>, Vec<String>) {
     let roots = roots(s);

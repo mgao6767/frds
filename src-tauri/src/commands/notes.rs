@@ -39,6 +39,7 @@ pub(crate) fn set_folder_role(app: tauri::AppHandle, state: AppState<'_>, path: 
     state.library.set_folder_role(project, &folder, role.as_deref())?;
     let _ = app.emit("folder-roles", ());
     crate::commands::literature::kick(&app);
+    crate::commands::library::watch_literature(&state);
     Ok(())
 }
 

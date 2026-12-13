@@ -58,6 +58,9 @@ pub struct Indexer {
     paused: AtomicBool,
     busy: AtomicBool,
     watchers: Mutex<Vec<Debouncer<ChangesOnly>>>,
+    /// Folders of other projects watched as well, as (folder, its project folder's root, the
+    /// folder watched within it): literature folders, whose new PDFs are read wherever they are.
+    extra: Mutex<Vec<(i64, PathBuf, PathBuf)>>,
     note_of: Box<dyn Fn(&str) -> String + Send + Sync>,
 }
 
@@ -77,6 +80,7 @@ impl Indexer {
             paused: AtomicBool::new(false),
             busy: AtomicBool::new(false),
             watchers: Mutex::new(Vec::new()),
+            extra: Mutex::new(Vec::new()),
             note_of,
         });
         let worker = me.clone();
@@ -96,7 +100,8 @@ impl Indexer {
         *self.scope.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = scope.clone();
         {
             let mut q = self.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            q.jobs.retain(|j| scope.folders.iter().any(|f| f.0 == j.0));
+            let extra = self.extra.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            q.jobs.retain(|j| scope.folders.iter().any(|f| f.0 == j.0) || extra.iter().any(|f| f.0 == j.0));
             q.waiting = q.jobs.iter().map(|j| j.0).collect();
         }
         self.rewatch();
@@ -131,6 +136,23 @@ impl Indexer {
         self.wake.notify_all();
     }
 
+    /// Watch folders of other projects too (literature folders), and scan them now for what
+    /// changed while they were not watched.
+    pub fn set_extra(self: &Arc<Self>, extra: Vec<(i64, PathBuf, PathBuf)>) {
+        let same = *self.extra.lock().unwrap_or_else(std::sync::PoisonError::into_inner) == extra;
+        if same {
+            return;
+        }
+        *self.extra.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = extra.clone();
+        self.rewatch();
+        let scope = self.scope();
+        for (id, root, _) in extra {
+            if !scope.folders.iter().any(|f| f.0 == id) {
+                self.enqueue(id, root, Vec::new());
+            }
+        }
+    }
+
     /// Watch the current folders, or stop watching if that is turned off.
     pub fn rewatch(self: &Arc<Self>) {
         let mut watchers = self.watchers.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -156,6 +178,29 @@ impl Indexer {
             });
             if let Ok(mut d) = debouncer {
                 if d.watcher().watch(&root, RecursiveMode::Recursive).is_ok() {
+                    watchers.push(d);
+                }
+            }
+        }
+        // Other projects' literature folders: a change scans the project folder it is in.
+        let scope = self.scope();
+        for (id, root, within) in self.extra.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
+            if scope.folders.iter().any(|f| f.0 == id) {
+                continue;
+            }
+            let me = Arc::downgrade(self);
+            let watched = root.clone();
+            let config = DebounceConfig::default().with_timeout(Duration::from_millis(800));
+            let debouncer = new_debouncer_opt::<_, ChangesOnly>(config, move |res: DebounceEventResult| {
+                let (Ok(events), Some(me)) = (res, me.upgrade()) else { return };
+                let settings = me.settings.get();
+                let changed: Vec<String> = events.iter().filter(|e| !ignored(&watched, &e.path, &settings)).map(|e| e.path.to_string_lossy().into_owned()).collect();
+                if !changed.is_empty() {
+                    me.enqueue(id, watched.clone(), changed);
+                }
+            });
+            if let Ok(mut d) = debouncer {
+                if d.watcher().watch(&within, RecursiveMode::Recursive).is_ok() {
                     watchers.push(d);
                 }
             }
@@ -323,5 +368,32 @@ mod tests {
         assert!(rx.recv_timeout(Duration::from_millis(800)).is_err());
         ix.set_paused(false);
         assert!(rx.recv_timeout(Duration::from_secs(10)).is_ok());
+    }
+
+    #[test]
+    fn a_folder_of_another_project_watched_as_well_notices_a_new_file() {
+        let (open, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let open = crate::files::strip_verbatim(open.path().canonicalize().unwrap());
+        let other = crate::files::strip_verbatim(other.path().canonicalize().unwrap());
+        let papers = other.join("papers");
+        std::fs::create_dir_all(&papers).unwrap();
+        std::fs::write(open.join("a.csv"), "x\n1\n").unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let index = Arc::new(Index::in_memory());
+        let settings = Arc::new(SettingsStore::open(&data.path().join("settings.json")));
+        let (tx, rx) = mpsc::channel();
+        let ix = Indexer::start(index.clone(), settings, Box::new(|_| String::new()), Arc::new(ToChannel(Mutex::new(tx))));
+        ix.set_scope(index.scope(&[open.to_string_lossy().into_owned()]).unwrap());
+        rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        // The other project's folder, watched for its literature folder within it, is scanned now.
+        let theirs = index.scope(&[other.to_string_lossy().into_owned()]).unwrap();
+        let (id, root) = theirs.folders[0].clone();
+        ix.set_extra(vec![(id, root, papers.clone())]);
+        rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        // A file put in it is noticed, though its project is not the one open.
+        std::fs::write(papers.join("b.csv"), "y\n2\n").unwrap();
+        let d = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(d.changed.iter().any(|p| p.ends_with("b.csv")), "{:?}", d.changed);
+        assert_eq!(index.summary(&theirs).unwrap().datasets, 1, "and indexed");
     }
 }
