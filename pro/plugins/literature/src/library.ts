@@ -190,6 +190,17 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     if (live) draw();
   };
   window.addEventListener("frds:focused", onFocused);
+  // Escape closes what is open, one at a time (a panel, a form, a paper), before it leaves focus.
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || !live || !root.isConnected || !root.getClientRects().length) return;
+    if (st.panel) st.panel = null;
+    else if (st.editing) st.editing = false;
+    else if (st.selected !== null) toList();
+    else return;
+    e.preventDefault();
+    drawBody();
+  };
+  window.addEventListener("keydown", onKey, true);
   const st = {
     view: null as View | null,
     error: null as string | null,
@@ -206,7 +217,8 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     editing: false,
     panel: null as Panel,
     drawn: CHUNK,
-    showPdf: false,
+    /** What a paper open shows: its brief, its PDF, or both side by side. */
+    mode: (document.querySelector(".app.focus") ? "both" : "brief") as "brief" | "pdf" | "both",
   };
 
   const invoke = <T,>(cmd: string, args: Record<string, unknown> = {}) => pro.invoke<T>(cmd, args);
@@ -280,6 +292,15 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     void loadDetail();
   };
 
+  /** Back to the papers from one paper's page. */
+  const toList = () => {
+    if (st.selected === null) return;
+    st.selected = null;
+    st.editing = false;
+    citing = false;
+    onSelect(null);
+  };
+
   // ---- what is shown --------------------------------------------------------------------------
   const inScope = (p: Row): boolean => {
     const s = st.scope;
@@ -324,35 +345,28 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     searchBox.oninput = () => {
       st.query = searchBox!.value;
       st.drawn = CHUNK;
+      toList();
       if (searchTimer) clearTimeout(searchTimer);
       searchTimer = setTimeout(() => void search(), 200);
     };
-    const sort = h(
-      "select",
-      { class: "lib-select", title: w.sort, onchange: (e: Event) => ((st.sort = (e.target as HTMLSelectElement).value as Sort), drawBody()) },
-      (["relevance", "newest", "year", "title"] as Sort[]).map((s) => h("option", { value: s, ...(st.sort === s ? { selected: true } : {}) }, { relevance: w.byRelevance, newest: w.byNewest, year: w.byYear, title: w.byTitle }[s])),
-    );
     const l = v.lookup;
+    const b = v.briefs;
+    // What is going on, in a few words; the settings behind it.
+    const status = [
+      v.syncing ? w.syncing : w.papers(v.papers.length),
+      b.running ? bw.briefsDone(b.done, b.total) : null,
+      l.running && l.progress ? w.lookingUp(l.progress[0], l.progress[1]) : null,
+      v.model.error ? `⚠ ${modelLabel(mw, v.model)}` : null,
+    ].filter(Boolean).join(" · ");
     return h(
       "div",
       { class: "lib-bar" },
-      h("h2", null, w.library),
-      h("span", { class: "lit-muted" }, v.syncing ? w.syncing : w.papers(v.papers.length)),
       searchBox,
-      sort,
-      h(
-        "button",
-        { class: `lit-button lit-model-button${st.panel === "model" ? " on" : ""}`, type: "button", title: v.model.error ?? undefined, onclick: () => ((st.panel = st.panel === "model" ? null : "model"), drawBody()) },
-        `${v.model.error ? "⚠ " : ""}${modelLabel(mw, v.model)}`,
-      ),
-      h("button", { class: `lit-button${focused ? " on" : ""}`, type: "button", title: w.focusHow, onclick: () => window.dispatchEvent(new CustomEvent("frds:focus", { detail: { on: !focused } })) }, focused ? w.focusLeave : w.focus),
-      h("button", { class: "lit-button", type: "button", onclick: () => void importBib() }, w.importBib),
-      h("button", { class: "lit-button", type: "button", onclick: () => ((st.panel = "add"), drawBody()) }, w.addPaper),
-      l.running
-        ? h("span", { class: "lib-looking" }, l.progress ? w.lookingUp(l.progress[0], l.progress[1]) : "…", h("button", { class: "lit-link", type: "button", onclick: () => void invoke("pro_library_lookup_stop").then(load) }, w.stop))
-        : null,
       meaningNote(v.meaning),
-      h("button", { class: "lit-button", type: "button", title: w.lookupSettings, onclick: () => ((st.panel = "settings"), drawBody()) }, "⚙"),
+      h("button", { class: "lit-link lib-status", type: "button", title: w.settings, onclick: () => ((st.panel = st.panel === "settings" ? null : "settings"), drawBody()) }, status),
+      l.running ? h("button", { class: "lit-link", type: "button", onclick: () => void invoke("pro_library_lookup_stop").then(load) }, w.stop) : null,
+      h("button", { class: `lit-button lib-icon${focused ? " on" : ""}`, type: "button", title: focused ? w.focusLeave : w.focusHow, "aria-label": focused ? w.focusLeave : w.focus, onclick: () => window.dispatchEvent(new CustomEvent("frds:focus", { detail: { on: !focused } })) }, "⛶"),
+      h("button", { class: `lit-button lib-icon${st.panel === "settings" ? " on" : ""}`, type: "button", title: w.settings, "aria-label": w.settings, onclick: () => ((st.panel = st.panel === "settings" ? null : "settings"), drawBody()) }, "⚙"),
     );
   };
 
@@ -437,12 +451,14 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
   };
   /** Show the papers with this value of a facet (from a paper's brief). */
   const pick = (k: FacetKey, x: string) => {
+    toList();
     st.facets[k].clear();
     st.facets[k].add(x);
     st.drawn = CHUNK;
     drawBody();
   };
   const setScope = (s: Scope) => {
+    toList();
     st.scope = s;
     st.drawn = CHUNK;
     drawBody();
@@ -469,7 +485,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
             const meta = [authorsShort(p.authors), p.year, p.venue].filter(Boolean).join(" · ");
             return h(
               "div",
-              { class: `lib-item${p.id === st.selected ? " selected" : ""}`, onclick: () => select(p.id) },
+              { class: `lib-item${p.id === st.selected ? " selected" : ""}`, onclick: () => select(p.id), ondblclick: () => (p.copies ? (st.mode = "pdf") : null, select(p.id)) },
               box,
               h(
                 "div",
@@ -511,6 +527,11 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
         all,
         h("span", { class: "lit-muted" }, w.papers(rows.length)),
         any ? h("button", { class: "lit-link", type: "button", title: bw.matchHow, onclick: () => (FACETS.forEach((k) => st.facets[k].clear()), drawBody()) }, bw.clearFacets) : null,
+      ),
+      h(
+        "select",
+        { class: "lib-select", title: w.sort, onchange: (e: Event) => ((st.sort = (e.target as HTMLSelectElement).value as Sort), drawBody()) },
+        (["relevance", "newest", "year", "title"] as Sort[]).map((s) => h("option", { value: s, ...(st.sort === s ? { selected: true } : {}) }, { relevance: w.byRelevance, newest: w.byNewest, year: w.byYear, title: w.byTitle }[s])),
       ),
     );
   };
@@ -566,24 +587,60 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     if (!p) return null;
     const close = () => ((st.panel = null), drawBody());
     if (p === "settings") {
-      const box = h("div", { class: "lib-panel" }, h("h3", null, w.lookupSettings), h("div", { class: "lit-muted" }, "…"));
+      const box = h("div", { class: "lib-panel" }, h("h2", null, w.settings), h("div", { class: "lit-muted" }, "…"));
       void invoke<Settings>("pro_library_lookup_settings").then((s) => {
         const phds = h("input", { type: "checkbox", checked: s.phds }) as HTMLInputElement;
         const crossref = h("input", { type: "checkbox", checked: s.crossref }) as HTMLInputElement;
         const afterBrief = h("input", { type: "checkbox", checked: s.afterBrief }) as HTMLInputElement;
         const email = h("input", { type: "email", class: "lib-input", value: s.email ?? "", placeholder: "name@example.org" }) as HTMLInputElement;
         const key = h("input", { type: "password", class: "lib-input", value: s.openalexKey ?? "" }) as HTMLInputElement;
+        const doi = h("input", { type: "text", class: "lib-input lib-doi", placeholder: w.doiPlaceholder, spellcheck: false }) as HTMLInputElement;
+        const addDoi = () => {
+          const d = doi.value.trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, "").replace(/^doi:\s*/i, "");
+          if (!d) return;
+          const reference = { title: null, authors: [], year: null, venue: null, doi: d, abstract: null, kind: "article", volume: null, issue: null, pages: null, url: null };
+          // The user typed the DOI to have it looked up: it is sent to the lookup services.
+          void invoke<number>("pro_library_add", { reference })
+            .then((id) => invoke("pro_library_lookup", { ids: [id] }).catch(() => undefined).then(() => id))
+            .then((id) => (close(), (st.selected = id), load(), loadDetail()))
+            .catch(fail);
+        };
+        doi.onkeydown = (e) => e.key === "Enter" && addDoi();
         box.replaceChildren(
-          h("h3", null, w.lookupSettings),
-          h("p", { class: "lit-muted" }, w.lookupWhat(["phds.io", "Crossref", "OpenAlex"].join(", "))),
-          h("label", { class: "lib-row" }, phds, " phds.io"),
-          h("label", { class: "lib-row" }, crossref, " Crossref"),
-          h("label", { class: "lib-row" }, afterBrief, " ", w.afterBrief),
-          h("label", { class: "lib-field" }, h("span", null, w.lookupEmail), email, h("small", { class: "lit-muted" }, w.lookupEmailHow)),
-          h("label", { class: "lib-field" }, h("span", null, w.openalexKey), key, h("small", { class: "lit-muted" }, w.openalexKeyHow)),
-          briefSection(),
-          instructionsSection(),
-          meaningSection(),
+          h("h2", null, w.settings),
+          h(
+            "section",
+            { class: "lib-set" },
+            h("h3", null, w.papersFrom),
+            h("p", { class: "lit-muted" }, w.papersFromHow),
+            h("label", { class: "lib-row" }, afterBrief, " ", w.afterBrief),
+          ),
+          h(
+            "section",
+            { class: "lib-set" },
+            h("h3", null, w.importTitle),
+            h("div", { class: "lib-row" }, doi, h("button", { class: "lit-button", type: "button", onclick: addDoi }, w.addDoi)),
+            h("div", { class: "lib-row" }, h("button", { class: "lit-button", type: "button", onclick: () => void importBib() }, w.importBib), h("button", { class: "lit-link", type: "button", onclick: () => ((st.panel = "add"), drawBody()) }, w.addByHand)),
+          ),
+          h(
+            "section",
+            { class: "lib-set" },
+            h("h3", null, mw.setupTitle),
+            h("div", { class: "lib-row" }, h("button", { class: "lit-button", type: "button", onclick: () => ((st.panel = "model"), drawBody()) }, `${modelLabel(mw, st.view!.model)} …`)),
+            briefSection(),
+            instructionsSection(),
+          ),
+          h(
+            "section",
+            { class: "lib-set" },
+            h("h3", null, w.lookups),
+            h("p", { class: "lit-muted" }, w.lookupWhat(["phds.io", "Crossref", "OpenAlex"].join(", "))),
+            h("label", { class: "lib-row" }, phds, " phds.io"),
+            h("label", { class: "lib-row" }, crossref, " Crossref"),
+            h("label", { class: "lib-field" }, h("span", null, w.lookupEmail), email, h("small", { class: "lit-muted" }, w.lookupEmailHow)),
+            h("label", { class: "lib-field" }, h("span", null, w.openalexKey), key, h("small", { class: "lit-muted" }, w.openalexKeyHow)),
+          ),
+          h("section", { class: "lib-set" }, meaningSection()),
           h(
             "div",
             { class: "lib-row" },
@@ -798,14 +855,21 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
       h(
         "div",
         { class: "lib-row" },
-        // Reading the paper first; what is done to its record after.
-        d.path ? h("button", { class: `lit-button lib-read${st.showPdf ? " on" : ""}`, type: "button", onclick: () => ((st.showPdf = !st.showPdf), drawBody()) }, `📄 ${w.readPdf}`) : null,
-        d.path ? h("button", { class: "lit-link", type: "button", onclick: () => ctx.openFile(d.path!) }, w.pdfInTab) : null,
         h("button", { class: `lit-button${citing ? " on" : ""}`, type: "button", onclick: () => ((citing = !citing), drawBody()) }, w.cite),
-        h("span", { class: "lib-grow" }),
-        h("button", { class: "lit-link", type: "button", onclick: () => ((st.editing = true), drawBody()) }, w.edit),
-        h("button", { class: "lit-link", type: "button", onclick: () => ((st.panel = { lookup: [p.id] }), drawBody()) }, w.lookUp),
-        p.copies.length === 0 ? h("button", { class: "lit-link", type: "button", onclick: () => remove(p.id) }, w.remove) : null,
+        // What is done to the paper's record, out of the way.
+        h(
+          "details",
+          { class: "lib-more" },
+          h("summary", { class: "lit-button", title: w.moreActions }, "⋯"),
+          h(
+            "div",
+            { class: "lib-more-menu" },
+            d.path ? h("button", { class: "lit-link", type: "button", onclick: () => ctx.openFile(d.path!) }, w.pdfInTab) : null,
+            h("button", { class: "lit-link", type: "button", onclick: () => ((st.editing = true), drawBody()) }, w.edit),
+            h("button", { class: "lit-link", type: "button", onclick: () => ((st.panel = { lookup: [p.id] }), drawBody()) }, w.lookUp),
+            p.copies.length === 0 ? h("button", { class: "lit-link", type: "button", onclick: () => remove(p.id) }, w.remove) : null,
+          ),
+        ),
       ),
     );
     if (citing) {
@@ -858,8 +922,8 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
       if (p.copies.length) parts.push(h("div", { class: "lib-no-brief" }, h("strong", null, bw.noBrief), " ", st.view!.briefs.on ? (st.view!.briefs.running ? bw.briefsRunning(st.view!.briefs.model ?? "") : "") : bw.noBriefHow));
     }
 
-    // Its PDFs.
-    parts.push(
+    // Its PDFs, when there is more than one (or none) to say about.
+    if (p.copies.length !== 1) parts.push(
       h("h3", null, w.pdfs),
       p.copies.length
         ? h(
@@ -970,7 +1034,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
   const importBib = async () => {
     try {
       const r = await invoke<{ added: number; matched: number; skipped: number } | null>("pro_library_import");
-      if (r) st.flash = w.imported(r.added, r.matched, r.skipped);
+      if (r) (st.flash = w.imported(r.added, r.matched, r.skipped)), (st.panel = null), toList();
       await load();
       draw();
     } catch (e) {
@@ -999,7 +1063,9 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     const rows = shown();
     const listEl = listOf(rows);
     const path = st.detail?.path ?? null;
-    view(st.showPdf ? path : null);
+    const reading = st.selected !== null && !st.panel;
+    const hasPdf = !!path && !!st.detail?.paper.copies.length;
+    view(reading && hasPdf && st.mode !== "brief" ? path : null);
     const key = JSON.stringify([st.selected, st.detail, st.editing, st.view.briefs.on, st.view.briefs.running, citing]);
     // A paper's form being filled in is kept, whatever else about the paper changes meanwhile.
     const keep = detailDrawn && (detailDrawn.key === key || (st.editing && detailDrawn.editing && detailDrawn.id === st.selected));
@@ -1011,8 +1077,22 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     // Only search by meaning's part of the settings follows its progress; what is typed above it stays.
     p?.querySelector(".lib-meaning")?.replaceWith(meaningSection());
     p?.querySelector(".lib-briefs")?.replaceWith(briefSection());
-    body.replaceChildren(...[side(), h("div", { class: "lib-middle" }, batch(), p ? null : listHead(rows), p ?? listEl), detailEl, viewing ? pane : null].filter((x): x is HTMLElement => x !== null));
-    body.classList.toggle("with-pdf", !!viewing);
+    if (reading) {
+      // One paper's page: back to the papers; its brief, its PDF, or both.
+      const mode = (m: typeof st.mode, label: string) =>
+        h("button", { class: `lit-button${st.mode === m ? " on" : ""}`, type: "button", onclick: () => ((st.mode = m), drawBody()) }, label);
+      const show = hasPdf ? st.mode : "brief";
+      body.replaceChildren(
+        h(
+          "div",
+          { class: "lib-paper-bar" },
+          h("button", { class: "lit-link lib-back", type: "button", onclick: () => (toList(), drawBody()) }, w.back),
+          hasPdf ? h("div", { class: "lib-seg" }, mode("brief", w.modeBrief), mode("pdf", w.modePdf), mode("both", w.modeBoth)) : null,
+        ),
+        h("div", { class: `lib-paper show-${show}` }, show !== "pdf" ? detailEl : null, viewing ? pane : null),
+      );
+    } else body.replaceChildren(side(), h("div", { class: "lib-middle" }, batch(), p ? null : listHead(rows), p ?? listEl));
+    body.classList.toggle("reading", reading);
     listEl.scrollTop = listScroll;
     listEl.onscroll = () => listEl.isConnected && (listScroll = listEl.scrollTop);
     if (detailScroll.id === st.selected) detailEl.scrollTop = detailScroll.top;
@@ -1046,6 +1126,9 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     dispose() {
       live = false;
       window.removeEventListener("frds:focused", onFocused);
+      window.removeEventListener("keydown", onKey, true);
+      // Literature closed in focus: frds given back its toolbar, files and tabs.
+      if (focused) window.dispatchEvent(new CustomEvent("frds:focus", { detail: { on: false } }));
       viewer?.dispose();
       if (timer) clearTimeout(timer);
       if (searchTimer) clearTimeout(searchTimer);
@@ -1064,8 +1147,26 @@ export const LIB_STYLES = `
 .lib-input { width: 100%; box-sizing: border-box; }
 .lib-flash { padding: 6px 12px; background: var(--lit-soft); border-bottom: 1px solid var(--lit-line); display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .lib-looking { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
-.lib-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 210px minmax(0, 0.8fr) minmax(0, 1.4fr); overflow: hidden; }
-.lib-body.with-pdf { grid-template-columns: 190px minmax(0, 0.6fr) minmax(0, 1fr) minmax(0, 1.4fr); }
+.lib-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 230px minmax(0, 1fr); overflow: hidden; }
+.lib-body.reading { display: flex; flex-direction: column; }
+.lib-paper-bar { display: flex; align-items: center; gap: 12px; padding: 6px 12px; border-bottom: 1px solid var(--lit-line); }
+.lib-seg { display: inline-flex; }
+.lib-seg .lit-button { border-radius: 0; margin-left: -1px; }
+.lib-seg .lit-button:first-child { border-radius: 5px 0 0 5px; }
+.lib-seg .lit-button:last-child { border-radius: 0 5px 5px 0; }
+.lib-paper { flex: 1; min-height: 0; display: grid; overflow: hidden; }
+.lib-paper > * { min-width: 0; min-height: 0; }
+.lib-paper.show-brief { grid-template-columns: minmax(0, 1fr); }
+.lib-paper.show-brief .lib-detail { max-width: 980px; width: 100%; margin: 0 auto; box-sizing: border-box; }
+.lib-paper.show-pdf { grid-template-columns: minmax(0, 1fr); }
+.lib-paper.show-both { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
+.lib-paper.show-pdf .lit-pdf { border-left: 0; }
+.lib-status { color: var(--muted); white-space: nowrap; }
+.lib-icon { min-width: 30px; }
+.lib-more { position: relative; display: inline-block; }
+.lib-more > summary { list-style: none; cursor: pointer; }
+.lib-more > summary::-webkit-details-marker { display: none; }
+.lib-more-menu { position: absolute; right: 0; top: 110%; z-index: 5; background: var(--bg); border: 1px solid var(--lit-line); border-radius: 6px; padding: 6px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 160px; box-shadow: 0 4px 14px rgba(0,0,0,0.12); }
 .lib-body > * { min-width: 0; min-height: 0; }
 .lib .lit-pdf { min-width: 0; overflow: hidden; border-left: 1px solid var(--lit-line); }
 .lib-side { overflow: auto; border-right: 1px solid var(--lit-line); padding: 8px; display: flex; flex-direction: column; gap: 2px; }
@@ -1077,11 +1178,11 @@ export const LIB_STYLES = `
 .lib-side-item.on .lib-n { color: inherit; }
 .lib-middle { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--lit-line); }
 .lib-list { overflow: auto; flex: 1; }
-.lib-item { display: flex; gap: 8px; padding: 5px 10px; border-bottom: 1px solid var(--lit-line); cursor: pointer; }
+.lib-item { display: flex; gap: 10px; padding: 9px 14px; border-bottom: 1px solid var(--lit-line); cursor: pointer; }
 .lib-item:hover { background: var(--lit-soft); }
 .lib-item.selected { background: var(--lit-soft); box-shadow: inset 3px 0 0 var(--accent); }
 .lib-item-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.lib-item .lib-t { font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lib-item .lib-t { font-size: 14.5px; color: var(--accent); }
 .lib-item .lib-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lib-read { font-weight: 600; }
 .lib-grow { flex: 1; }
@@ -1099,7 +1200,7 @@ button.lib-chip { cursor: pointer; }
 .lib-db { background: #dbeafe; color: #1d4ed8; border-color: transparent; }
 .dark .lib-design { background: rgba(234,179,8,0.2); color: #fde047; }
 .dark .lib-db { background: rgba(59,130,246,0.22); color: #93c5fd; }
-.lib-list-head { padding: 6px 10px; border-bottom: 1px solid var(--lit-line); display: flex; flex-direction: column; gap: 4px; }
+.lib-list-head { padding: 6px 14px; border-bottom: 1px solid var(--lit-line); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .lib-list-head .lib-row { margin: 0; }
 .lib-batch { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--lit-line); background: var(--lit-soft); }
 .lib-detail { overflow: auto; padding: 12px 16px; min-width: 0; }
@@ -1123,7 +1224,7 @@ button.lib-chip { cursor: pointer; }
 .lib-fv span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-fv.zero { opacity: 0.45; }
 .lib-more-values { align-self: flex-start; font-size: 12px; padding: 1px 6px; }
-.lib-tldr { font-size: 12px; line-height: 1.35; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lib-tldr { font-size: 13px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .lib-brief { margin-top: 10px; }
 .lib-brief-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .lib-tldr-big { font-size: 14.5px; line-height: 1.5; border-left: 3px solid var(--accent); background: var(--lit-soft); padding: 8px 12px; border-radius: 4px; margin: 10px 0; }
@@ -1136,6 +1237,9 @@ button.lib-chip { cursor: pointer; }
 .lib-sec li { margin-bottom: 4px; }
 .lib-sub { font-size: 12px; color: var(--muted); margin: 4px 0 2px; }
 .lib-prompt { width: 100%; font: 12px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; resize: vertical; }
+.lib-set { border-top: 1px solid var(--lit-line); padding-top: 10px; margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.lib-set h3 { margin: 0 0 2px; }
+.lib-doi { max-width: 360px; }
 .lib-kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 0; }
 .lib-kv dt { color: var(--muted); }
 .lib-kv dd { margin: 0; min-width: 0; }

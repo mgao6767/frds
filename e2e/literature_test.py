@@ -351,7 +351,7 @@ def main(exe, scratch):
         app.wait("[...document.querySelectorAll('.tree-row .tree-name')].some(n => n.textContent === 'papers')", 30)
         items = right_click(app, "papers")
         c("without a licence, a folder is not offered as literature", not any("literature" in i for i in items))
-        app.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
+        app.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))")
         invoke(app, "set_licence", {"key": key})
         app.js("location.reload()")
         app.wait(ready, 60)
@@ -453,8 +453,9 @@ def main(exe, scratch):
         others = [x for x in papers(app).get("papers", []) if not x["path"].endswith("cash_holdings.pdf") and not x["scanned"]]
         c("a paper whose answers change nothing keeps the rules' findings", all(not x.get("modelChanged") for x in others))
         to_library(app)
-        c("and which model is in use", app.wait(f"/Model: fake-model/.test({PAGE}?.querySelector('.lit-model-button')?.innerText || '')", 15))
-        app.js(f"{PAGE}.querySelector('.lit-model-button').click()")
+        app.js(f"{PAGE}.querySelector('.lib-bar [aria-label=Settings]').click()")
+        c("and which model is in use", app.wait(f"/Model: fake-model/.test({PAGE}?.querySelector('.lib-panel')?.innerText || '')", 15))
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-panel .lit-button')].find(b => /Model: fake-model/.test(b.innerText)).click()")
         c("its set-up lists the recommended models and the subscription in use", app.wait(f"/Llama 3.2 3B/.test({PAGE}?.querySelector('.lit-setup')?.innerText || '') && /In use: fake-model/.test({PAGE}.querySelector('.lit-setup').innerText)", 15))
         if shots:
             app.screenshot(os.path.join(shots, "literature-model.png"))
@@ -493,18 +494,20 @@ def main(exe, scratch):
         app.wait(f"{items} === 5", 10)
 
         # A paper without a brief yet, and its PDF beside it.
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Cash Holdings/.test(b.innerText)).click()")
+        app.js(f"{PAGE}.querySelector('.lib-back')?.click(); [...{PAGE}.querySelectorAll('.lib-item')].find(b => /Cash Holdings/.test(b.innerText)).click()")
         c("a paper without a brief says so", app.wait(f"/No brief yet/.test({PAGE}?.querySelector('.lib-detail')?.innerText || '')", 15))
         c("its PDF not open beside it until asked", app.js(f"!{PAGE}.querySelector('.lib .lit-pdf .frds-pdf')"))
-        app.js(f"{PAGE}.querySelector('.lib-detail .lib-read').click()")
-        c("with its PDF", app.wait(f"/cash_holdings.pdf/.test({PAGE}.querySelector('.lib-detail').innerText) && !!{PAGE}.querySelector('.lib .lit-pdf .frds-pdf')", 20))
-        app.js(f"{PAGE}.querySelector('.lib-detail .lib-read').click()")
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-seg .lit-button')].find(b => b.innerText === 'Both').click()")
+        c("with its PDF", app.wait(f"!!{PAGE}.querySelector('.lib-detail') && !!{PAGE}.querySelector('.lib .lit-pdf .frds-pdf')", 20))
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-seg .lit-button')].find(b => b.innerText === 'Brief').click()")
         c("and no lists, tags or notes", app.js(f"!{PAGE}.querySelector('.lib-new-list, .lib-note, .lib-tag')"))
         # Focus: Literature alone in the window; Escape gives frds back.
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-bar .lit-button')].find(b => b.innerText === 'Focus').click()")
-        c("in focus, Literature has the window to itself", app.wait("!!document.querySelector('.app.focus') && getComputedStyle(document.querySelector('.toolbar')).display === 'none' && [...document.querySelectorAll('.lib-bar .lit-button')].some(b => b.innerText === 'Leave focus')", 5))
-        app.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
-        c("and Escape gives frds back", app.wait(f"!document.querySelector('.app.focus') && [...{PAGE}.querySelectorAll('.lib-bar .lit-button')].some(b => b.innerText === 'Focus')", 5))
+        app.js(f"{PAGE}.querySelector('.lib-bar [aria-label=Focus]').click()")
+        c("in focus, Literature has the window to itself", app.wait("!!document.querySelector('.app.focus') && getComputedStyle(document.querySelector('.toolbar')).display === 'none' && !!document.querySelector('.lib-bar [aria-label=\\'Leave focus\\']')", 5))
+        app.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))")
+        c("Escape first closes the paper open", app.wait(f"!!document.querySelector('.app.focus') && !{PAGE}.querySelector('.lib-detail')", 5))
+        app.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))")
+        c("and then gives frds back", app.wait(f"!document.querySelector('.app.focus') && !!{PAGE}.querySelector('.lib-bar [aria-label=Focus]')", 5))
 
         # Papers briefed by the literature model (a fake, as above): grouped by facets, searched by
         # method, country, unit, type, years and JEL code, and read as a one-page brief.
@@ -545,11 +548,11 @@ def main(exe, scratch):
         app.js(f"({facet('Type', 'Theory')}).click()")
         app.wait(f"{items} === 5", 10)
         c("a briefed paper shows its one line in the list", app.wait(f"[...{PAGE}.querySelectorAll('.lib-item')].some(b => /cash rises 4% of assets/.test(b.querySelector('.lib-tldr')?.innerText || ''))", 10))
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Analyst/.test(b.innerText)).click()")
+        app.js(f"{PAGE}.querySelector('.lib-back')?.click(); [...{PAGE}.querySelectorAll('.lib-item')].find(b => /Analyst/.test(b.innerText)).click()")
         app.wait(f"/Analyst/.test({PAGE}?.querySelector('.lib-detail')?.innerText || '')", 10)
         heads = f"[...{PAGE}.querySelectorAll('.lib-detail .lib-sec h3')].map(x => x.textContent).join('|')"
         c("a theory paper's brief has no empirical strategy or measures", app.wait(f"/Theory/.test({PAGE}.querySelector('.lib-detail .lib-kind')?.innerText || '') && !/strategy|Measures/i.test({heads})", 10))
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Cash Holdings/.test(b.innerText)).click()")
+        app.js(f"{PAGE}.querySelector('.lib-back')?.click(); [...{PAGE}.querySelectorAll('.lib-item')].find(b => /Cash Holdings/.test(b.innerText)).click()")
         detail = f"({PAGE}?.querySelector('.lib-detail')?.innerText || '')"
         c("a paper reads as its brief: question, data, strategy, results with their size, contribution, limitations", app.wait(
             f"['How much cash do firms hold', 'Fund-year', '1990–2015', 'United States', 'Difference in differences', '4% of assets', 'Corporate cash holdings', 'Bank failures may not be random'].every(x => {detail}.includes(x))", 15))
@@ -586,9 +589,9 @@ def main(exe, scratch):
 
         # What is typed stays while the library changes around it.
         cash = lib_paper(app, "Cash Holdings")
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Analyst Forecasts/.test(b.innerText)).click()")
+        app.js(f"{PAGE}.querySelector('.lib-back')?.click(); [...{PAGE}.querySelectorAll('.lib-item')].find(b => /Analyst Forecasts/.test(b.innerText)).click()")
         app.wait(f"/Analyst Forecasts/.test({PAGE}.querySelector('.lib-detail h1')?.innerText || '')", 10)
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-link')].find(b => b.innerText === 'Edit').click()")
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-link')].find(b => b.textContent === 'Edit').click()")
         app.wait(f"!!{PAGE}.querySelector('.lib-detail .lib-form input')", 10)
         app.js(f"{PAGE}.querySelector('.lib-detail .lib-form input').value = 'half a title'")
         invoke(app, "pro_library_tags", {"id": cash["id"], "tags": ["liquidity"]})
@@ -597,7 +600,9 @@ def main(exe, scratch):
         app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-button')].find(b => b.innerText === 'Cancel').click()")
 
         # BibTeX in: a paper in the library filled in, a paper without a PDF added.
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-bar .lit-button')].find(b => /Import BibTeX/.test(b.innerText)).click()")
+        app.js(f"{PAGE}.querySelector('.lib-bar [aria-label=Settings]').click()")
+        app.wait(f"[...{PAGE}.querySelectorAll('.lib-panel .lit-button')].some(b => /Import BibTeX/.test(b.innerText))", 10)
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-panel .lit-button')].find(b => /Import BibTeX/.test(b.innerText)).click()")
         c("a BibTeX file imported says what it did", app.wait(f"/1 new, 1 already/.test({PAGE}?.querySelector('.lib-flash')?.innerText || '')", 15))
         c("a paper without a PDF joins the library", app.wait(f"{items} === 6", 15))
         chen = lib_paper(app, "Analyst Forecasts")
@@ -609,7 +614,7 @@ def main(exe, scratch):
 
         # Lookups: sent to the test's server, never out.
         for t in ("A Model of Precautionary", "Merger Waves"):
-            app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => b.innerText.includes({json.dumps(t)})).querySelector('.lib-check').click()")
+            app.js(f"{PAGE}.querySelector('.lib-back')?.click(); [...{PAGE}.querySelectorAll('.lib-item')].find(b => b.innerText.includes({json.dumps(t)})).querySelector('.lib-check').click()")
         app.js(f"[...{PAGE}.querySelectorAll('.lib-batch .lit-button')].find(b => b.innerText === 'Look up').click()")
         c("a lookup first says what is sent and where", app.wait(f"/phds.io, Crossref/.test({PAGE}.querySelector('.lib-panel')?.innerText || '') && /Precautionary/.test({PAGE}.querySelector('.lib-sends')?.innerText || '')", 10))
         app.js(f"[...{PAGE}.querySelectorAll('.lib-panel .lit-button')].find(b => b.innerText === 'Look up 2 papers').click()")
@@ -624,19 +629,19 @@ def main(exe, scratch):
         c("a lookup is asked of phds.io by title", done and any(a.startswith("/phds/api/search") and "Precautionary" in a for a in FakeLookup.asked))
         c("a record that agrees fills in the paper: its journal and DOI, confirmed", theory.get("lookup") == "found" and theory.get("venue") == "Journal of Made-Up Finance" and theory.get("doiChecked"))
         c("one only likely is offered, not taken", mergers.get("lookup") == "offered" and not mergers.get("venue"))
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-side-item')].find(b => /Lookups to confirm/.test(b.innerText))?.click()")
+        app.js(f"{PAGE}.querySelector('.lib-back')?.click(); [...{PAGE}.querySelectorAll('.lib-side-item')].find(b => /Lookups to confirm/.test(b.innerText))?.click()")
         app.wait(f"{items} === 1", 10)
-        app.js(f"{PAGE}.querySelector('.lib-item').click()")
+        app.js(f"{PAGE}.querySelector('.lib-back')?.click(); {PAGE}.querySelector('.lib-item').click()")
         c("the paper shows the record offered", app.wait(f"/Review of Made-Up Studies/.test({PAGE}.querySelector('.lib-offer')?.innerText || '')", 15))
         app.js(f"[...{PAGE}.querySelectorAll('.lib-offer .lit-button')].find(b => b.innerText === 'It is').click()")
         c("and taken when confirmed", app.wait("false", 1.5) or (lib_paper(app, "Merger Waves") or {}).get("venue") == "Review of Made-Up Studies")
         c("no lookup sent an email or a PDF's text", all("mailto" not in a and "Morningstar" not in a for a in FakeLookup.asked))
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-side-item')].find(b => /All papers/.test(b.innerText)).click()")
+        app.js(f"{PAGE}.querySelector('.lib-back')?.click(); [...{PAGE}.querySelectorAll('.lib-side-item')].find(b => /All papers/.test(b.innerText)).click()")
 
         # A paper's details edited on the page, and kept from lookups.
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Bank Lending/.test(b.innerText)).click()")
+        app.js(f"{PAGE}.querySelector('.lib-back')?.click(); [...{PAGE}.querySelectorAll('.lib-item')].find(b => /Bank Lending/.test(b.innerText)).click()")
         app.wait(f"/Bank Lending/.test({PAGE}.querySelector('.lib-detail h1')?.innerText || '')", 10)
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-link')].find(b => b.innerText === 'Edit').click()")
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-link')].find(b => b.textContent === 'Edit').click()")
         app.wait(f"!!{PAGE}.querySelector('.lib-detail .lib-form')", 10)
         app.js(f"(() => {{ const f = [...{PAGE}.querySelectorAll('.lib-detail .lib-field')].find(l => l.innerText.startsWith('Year')).querySelector('input'); f.value = '2002'; }})()")
         app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-button')].find(b => b.innerText === 'Save').click()")
@@ -647,7 +652,7 @@ def main(exe, scratch):
                 break
             app.wait("false", 0.5)
         c("a paper's details are edited on the page", bool(wu) and wu.get("year") == 2002 and wu.get("authors") == ["Wu, Mei", "Brown, Tom"] and wu.get("venue") == "Journal of Made-Up Banking")
-        app.js(f"(() => {{ const a = {PAGE}.querySelector('.lib-list-head input[type=checkbox]'); a.click(); }})()")
+        app.js(f"{PAGE}.querySelector('.lib-back')?.click(); (() => {{ const a = {PAGE}.querySelector('.lib-list-head input[type=checkbox]'); a.click(); }})()")
         c("all the papers shown are picked at once", app.wait(f"/6 selected/.test({PAGE}.querySelector('.lib-batch')?.innerText || '')", 5))
         app.js(f"[...{PAGE}.querySelectorAll('.lib-batch .lit-link')].find(b => b.innerText === 'Clear').click()")
 
@@ -656,7 +661,7 @@ def main(exe, scratch):
         c("without search by meaning, a word no paper has finds none", app.wait(f"{items} === 0", 10))
         search("")
         app.wait(f"{items} === 6", 10)
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-bar .lit-button')].find(b => b.innerText === '⚙').click()")
+        app.js(f"{PAGE}.querySelector('.lib-bar [aria-label=Settings]').click()")
         c("the settings say what search by meaning downloads and that it runs here", app.wait(f"/146 MB/.test({PAGE}.querySelector('.lib-meaning')?.innerText || '') && /nothing is sent/.test({PAGE}.querySelector('.lib-meaning').innerText)", 10))
         app.js(f"{PAGE}.querySelector('.lib-panel input[type=email]').value = 'typed@example.org'")
         app.js(f"[...{PAGE}.querySelectorAll('.lib-meaning .lit-button')].find(b => /Turn on/.test(b.innerText)).click()")
@@ -712,6 +717,27 @@ def main(exe, scratch):
         c("an export never writes over a file", len(set(os.listdir(out))) == len(before) + 1)
         lookups.shutdown()
 
+        # The folder is the way in: a PDF put in it appears and is briefed, with nothing clicked.
+        model = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeModel)
+        threading.Thread(target=model.serve_forever, daemon=True).start()
+        invoke(app, "pro_literature_model_hosted", {"kind": "openai", "endpoint": f"http://127.0.0.1:{model.server_address[1]}/v1", "model": "fake-model", "key": "test-key-not-real"})
+        invoke(app, "pro_library_briefs", {"on": True})
+        pdf(os.path.join(root, "papers", "dropped.pdf"), "Dividends and Credit Lines", "Kim Lee",
+            [(16, True, "Dividends and Credit Lines"), (10, False, "Kim Lee"), (12, True, "1. Introduction")]
+            + body(["Firms with credit lines pay more of their earnings as dividends.", "We use data on credit lines from loan filings for every listed firm."]),
+            year=2021)
+        dropped = None
+        for _ in range(90):
+            dropped = lib_paper(app, "Dividends and Credit Lines")
+            if dropped and dropped.get("tldr"):
+                break
+            app.wait("false", 0.5)
+        c("a PDF put in the literature folder appears in the library", bool(dropped))
+        c("and is briefed, with nothing clicked", bool(dropped) and bool(dropped.get("tldr")))
+        invoke(app, "pro_library_briefs", {"on": False})
+        invoke(app, "pro_literature_model_off")
+        model.shutdown()
+
         # Taken off: the papers go.
         # As the window names it (the scratch folder may be given by its short name).
         invoke(app, "set_folder_role", {"path": papers(app)["folders"][0], "role": None})
@@ -742,6 +768,7 @@ def main(exe, scratch):
         c("restored from the backup, the papers are back", app.wait("document.querySelectorAll('.lib-item').length >= 6", 30))
         kept = [f for f in os.listdir(os.path.dirname(file)) if f.startswith("papers-damaged-")]
         c("and the damaged file is kept beside it", bool(kept) and open(os.path.join(os.path.dirname(file), kept[0]), "rb").read() == b"damaged " * 512)
+
 
         # Without Pro, the papers are still the person's to take.
         invoke(app, "remove_licence")

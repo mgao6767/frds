@@ -21,10 +21,22 @@ export interface LibWords {
   exportBib: string;
   exported(where: string): string;
   addPaper: string;
+  settings: string;
+  papersFrom: string;
+  papersFromHow: string;
+  importTitle: string;
+  doiPlaceholder: string;
+  addDoi: string;
+  addByHand: string;
+  lookups: string;
+  back: string;
+  modeBrief: string;
+  modePdf: string;
+  modeBoth: string;
+  moreActions: string;
   focus: string;
   focusLeave: string;
   focusHow: string;
-  readPdf: string;
   pdfInTab: string;
   lookUp: string;
   lookUpN(n: number): string;
@@ -127,10 +139,22 @@ const en: LibWords = {
   exportBib: "Export BibTeX…",
   exported: (w) => `Saved as ${w}.`,
   addPaper: "Add a paper…",
+  settings: "Settings",
+  papersFrom: "Papers come from your literature folders",
+  papersFromHow: "Put a PDF in a literature folder and it appears here, read and briefed, with nothing to click. To make a folder one, right-click it in the files and choose \"Use as literature folder\".",
+  importTitle: "Import",
+  doiPlaceholder: "A DOI, e.g. 10.1111/jofi.12345",
+  addDoi: "Add by DOI",
+  addByHand: "or type a paper in by hand",
+  lookups: "Lookups",
+  back: "← Papers",
+  modeBrief: "Brief",
+  modePdf: "PDF",
+  modeBoth: "Both",
+  moreActions: "More",
   focus: "Focus",
   focusLeave: "Leave focus",
   focusHow: "Literature alone in the window, without frds's toolbar, files and tabs (Esc to leave)",
-  readPdf: "Read the PDF",
   pdfInTab: "Open in a tab",
   lookUp: "Look up",
   lookUpN: (n) => (n === 1 ? "Look up 1 paper" : `Look up ${n} papers`),
@@ -235,10 +259,22 @@ const zh: LibWords = {
   exportBib: "导出 BibTeX…",
   exported: (w) => `已保存为 ${w}。`,
   addPaper: "添加论文…",
+  settings: "设置",
+  papersFrom: "论文来自您的文献文件夹",
+  papersFromHow: "把 PDF 放进文献文件夹，它就会出现在这里，自动读取并撰写简报，无需任何点击。要设置文献文件夹，请在文件列表中右键点击文件夹，选择“用作文献文件夹”。",
+  importTitle: "导入",
+  doiPlaceholder: "DOI，例如 10.1111/jofi.12345",
+  addDoi: "按 DOI 添加",
+  addByHand: "或手动输入一篇论文",
+  lookups: "查询",
+  back: "← 论文",
+  modeBrief: "简报",
+  modePdf: "PDF",
+  modeBoth: "并排",
+  moreActions: "更多",
   focus: "专注",
   focusLeave: "退出专注",
   focusHow: "让文献独占窗口，隐藏 frds 的工具栏、文件和标签页（按 Esc 退出）",
-  readPdf: "阅读 PDF",
   pdfInTab: "在标签页中打开",
   lookUp: "查询",
   lookUpN: (n) => `查询 ${n} 篇论文`,
