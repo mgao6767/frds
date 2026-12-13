@@ -130,7 +130,7 @@ impl Briefer {
                 match one(Path::new(&path)) {
                     Ok(got) => {
                         failures = 0;
-                        if let Err(e) = sh.records.set_brief(id, BRIEF_VERSION, &got) {
+                        if let Err(e) = sh.records.set_brief(id, BRIEF_VERSION, &got).and_then(|()| sh.records.take_printed(id, &got.paper).map(drop)) {
                             return self.fail(e);
                         }
                     }

@@ -26,8 +26,11 @@ const END_WORDS: usize = 700;
 const MOST_LINE_CHARS: usize = 600;
 /// An excerpt for a model on this computer, whose context is small.
 const MOST_EXCERPT_CHARS: usize = 32_000;
-/// A whole paper for a hosted model: about 150,000 tokens, more than any paper with its appendix.
-const MOST_PAPER_CHARS: usize = 600_000;
+/// A whole paper: about 100,000 tokens, more than nearly any paper with its appendix, and within a
+/// local model's context (131,072 tokens) with room for the brief.
+const MOST_PAPER_CHARS: usize = 400_000;
+/// The most designs a brief keeps (the main results rest on two or three).
+const MOST_DESIGNS: usize = 6;
 
 /// The kinds of paper.
 pub const KINDS: &[&str] = &["empirical", "theory", "structural", "experiment", "methods", "review"];
@@ -107,6 +110,19 @@ pub struct Finding {
     pub magnitude: String,
 }
 
+/// The paper's own details as printed on it: what the library's record falls back on when its
+/// title, authors or year were only guessed from the PDF's first page.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Printed {
+    pub title: String,
+    pub authors: Vec<String>,
+    /// 0 when not printed.
+    pub year: i32,
+    /// Empty for a working paper.
+    pub journal: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Contribution {
@@ -117,6 +133,7 @@ pub struct Contribution {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Brief {
+    pub paper: Printed,
     pub tldr: String,
     /// One of [`KINDS`]; empty when the paper could not be read.
     pub kind: String,
@@ -175,6 +192,12 @@ pub fn schema() -> Value {
     let designs: Vec<&str> = DESIGNS.iter().map(|d| d.1).collect();
     object(
         json!({
+            "paper": object(json!({
+                "title": s("The paper's title as printed on it, in its own capitalization, without footnote marks."),
+                "authors": list(s(""), "The authors' full names as printed, in order."),
+                "year": { "type": "integer", "description": "The year the paper was published, as printed on it (the journal's issue, or the working paper's date); 0 if none is printed." },
+                "journal": s("The journal it is published in, as printed on it, in full (e.g. 'Journal of Financial Economics'); empty for a working paper or when not printed."),
+            }), "The paper's own details, as printed on it."),
             "tldr": s("One sentence: the question and the answer, with the headline number if there is one."),
             "kind": { "type": "string", "enum": KINDS },
             "jel": list(s(""), "JEL codes, e.g. G32. The paper's own if printed; otherwise the 1-3 that fit best."),
@@ -364,6 +387,10 @@ pub fn parse(answer: &str, model: &str, whole: bool) -> Result<Brief, String> {
     }
     let mut seen = std::collections::HashSet::new();
     b.strategy.designs = designs.into_iter().filter(|d| seen.insert(d.clone())).collect();
+    // More designs than any paper rests on is the list read back, not the paper's: none kept.
+    if b.strategy.designs.len() > MOST_DESIGNS {
+        b.strategy.designs.clear();
+    }
     let mut jels: Vec<String> = b.jel.iter().filter_map(|c| jel(c)).collect();
     jels.dedup();
     jels.truncate(8);
@@ -373,6 +400,10 @@ pub fn parse(answer: &str, model: &str, whole: bool) -> Result<Brief, String> {
     let mut seen = std::collections::HashSet::new();
     b.data.countries = b.data.countries.iter().filter_map(|c| country(c)).filter(|c| seen.insert(c.clone())).take(40).collect();
     let year = |y: i32| if (1500..=2100).contains(&y) { y } else { 0 };
+    b.paper.year = year(b.paper.year);
+    clean(&mut b.paper.title);
+    clean(&mut b.paper.journal);
+    clean_all(&mut b.paper.authors, 30);
     b.data.period_from = year(b.data.period_from);
     b.data.period_to = year(b.data.period_to);
     if b.data.period_from == 0 {
@@ -383,6 +414,10 @@ pub fn parse(answer: &str, model: &str, whole: bool) -> Result<Brief, String> {
     }
     if b.data.period_from > b.data.period_to {
         std::mem::swap(&mut b.data.period_from, &mut b.data.period_to);
+    }
+    // A theory paper with no data rests on no empirical design.
+    if b.kind == "theory" && b.data.period_from == 0 && b.data.sources.iter().all(|x| x.trim().is_empty()) {
+        b.strategy.designs.retain(|d| matches!(d.as_str(), "theory" | "simulation" | "calibration"));
     }
     for s in [&mut b.tldr, &mut b.question, &mut b.motivation, &mut b.implications, &mut b.theory.framework, &mut b.theory.mechanism, &mut b.data.sample, &mut b.data.unit, &mut b.data.observations, &mut b.strategy.identification, &mut b.strategy.specification] {
         clean(s);
@@ -487,6 +522,26 @@ mod tests {
         assert_eq!((b.data.period_from, b.data.period_to), (0, 0));
         assert!(parse("not json", "m", true).is_err());
         assert!(parse("{}", "m", true).is_err(), "an empty brief is not a brief");
+    }
+
+    #[test]
+    fn designs_read_back_from_the_list_or_given_to_a_theory_without_data_are_dropped() {
+        let mut a = answer();
+        a["strategy"]["designs"] = json!(["did", "iv", "rdd", "event", "synth", "matching", "natural"]);
+        assert!(parse(&a.to_string(), "m", true).unwrap().strategy.designs.is_empty());
+        let mut a = answer();
+        a["kind"] = json!("theory");
+        a["data"] = json!({"sources": [], "sample": "", "unit": "", "observations": "", "periodFrom": 0, "periodTo": 0, "countries": []});
+        a["strategy"]["designs"] = json!(["theory", "rdd", "simulation"]);
+        assert_eq!(parse(&a.to_string(), "m", true).unwrap().strategy.designs, vec!["theory", "simulation"]);
+    }
+
+    #[test]
+    fn the_paper_as_printed_is_kept_cleaned() {
+        let mut a = answer();
+        a["paper"] = json!({"title": "  Branch Closures and Lending ", "authors": ["Ann Smith", " "], "year": 20171, "journal": "Journal of Made-Up Finance"});
+        let b = parse(&a.to_string(), "m", true).unwrap();
+        assert_eq!((b.paper.title.as_str(), b.paper.authors.clone(), b.paper.year), ("Branch Closures and Lending", vec!["Ann Smith".to_string()], 0));
     }
 
     #[test]

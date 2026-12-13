@@ -543,6 +543,34 @@ impl Records {
         Ok(())
     }
 
+    /// A paper's details as printed on it, read by the literature model with its brief: they replace a
+    /// title, authors, year and journal guessed from the PDF's first page (a running head, a
+    /// publisher's notice, the file's name), but not what a lookup, a BibTeX entry or the user gave.
+    /// Whether anything changed.
+    pub fn take_printed(&self, id: i64, printed: &frds_pro_literature::brief::Printed) -> Result<bool> {
+        let db = self.db();
+        let Some((_, mut have, _, edited, source, _)) = Self::get_ref(&db, id)? else { return Ok(false) };
+        let looked_up = db.query_row("SELECT 1 FROM lookups WHERE paper = ?1 AND outcome = 'found'", [id], |_| Ok(())).optional().map_err(db_err)?.is_some();
+        if source != "pdf" || looked_up {
+            return Ok(false);
+        }
+        let title = printed.title.trim();
+        let found = Ref {
+            title: (title.chars().count() >= 8 && title.chars().count() <= 300).then(|| title.to_string()),
+            authors: printed.authors.iter().map(|a| library::person(a)).filter(|a| !a.is_empty()).collect(),
+            year: (printed.year > 0).then_some(i64::from(printed.year)),
+            venue: (!printed.journal.trim().is_empty()).then(|| printed.journal.trim().to_string()),
+            ..Ref::default()
+        };
+        let before = have.clone();
+        fill_unedited(&mut have, &found, &edited, true);
+        if have == before {
+            return Ok(false);
+        }
+        Self::write(&db, id, &have)?;
+        Ok(true)
+    }
+
     /// What a lookup found, taken: its values replace what came from a PDF or a file, not what the
     /// user typed; the DOI is then known to be the paper's.
     pub fn take_lookup(&self, id: i64, found: &Ref, source: &str) -> Result<()> {
@@ -1270,5 +1298,29 @@ mod tests {
         assert!(r.to_brief(V, 10).unwrap().is_empty());
         assert_eq!(r.brief_count(V).unwrap(), (1, 1));
         assert_eq!(r.to_brief(V + 1, 10).unwrap().len(), 1, "a new version asks again");
+    }
+
+    #[test]
+    fn a_title_guessed_from_a_pdf_gives_way_to_the_one_printed_but_not_to_a_lookup_or_the_user() {
+        use frds_pro_literature::brief::Printed;
+        let r = Records::in_memory();
+        r.sync(&[pdf("/made-up/lit/a.pdf", "NBER WORKING PAPER SERIES", None), pdf("/made-up/lit/b.pdf", "Journal of Made-Up Studies", None)], &[ROOT.into()], |_| None).unwrap();
+        let ids: Vec<i64> = r.papers().unwrap().iter().map(|p| p.id).collect();
+        let printed = Printed { title: "Branch Closures and Small Business Lending".into(), authors: vec!["Ann Smith".into(), "Bob Jones".into()], year: 2017, journal: "Journal of Made-Up Finance".into() };
+        assert!(r.take_printed(ids[0], &printed).unwrap());
+        let p = r.papers().unwrap().into_iter().find(|p| p.id == ids[0]).unwrap();
+        assert_eq!(p.reference.title.as_deref(), Some("Branch Closures and Small Business Lending"));
+        assert_eq!(p.reference.authors, vec!["Smith, Ann", "Jones, Bob"]);
+        assert_eq!((p.reference.year, p.reference.venue.as_deref()), (Some(2017), Some("Journal of Made-Up Finance")));
+        assert!(!r.take_printed(ids[0], &printed).unwrap(), "nothing changes the second time");
+        // The user's own title stays.
+        let mut mine = p.reference.clone();
+        mine.title = Some("My title".into());
+        r.edit(ids[0], &mine).unwrap();
+        r.take_printed(ids[0], &Printed { title: "Another Printed Title".into(), ..printed.clone() }).unwrap();
+        assert_eq!(r.papers().unwrap().into_iter().find(|p| p.id == ids[0]).unwrap().reference.title.as_deref(), Some("My title"));
+        // A paper a lookup found is left as found.
+        r.take_lookup(ids[1], &Ref { title: Some("Found Title".into()), ..Ref::default() }, "phds.io").unwrap();
+        assert!(!r.take_printed(ids[1], &printed).unwrap());
     }
 }

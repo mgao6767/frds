@@ -302,7 +302,7 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("plugin.badMinVersion", "has an unreadable minAppVersion", "minAppVersion 无法识别"),
     ("plugin.needsPro", "needs frds Pro", "需要 frds Pro"),
     ("literature.noRuntime", "get the model's runtime first", "请先获取模型运行程序"),
-    ("literature.modelTooLarge", "the model file is larger than 5 GB", "模型文件大于 5 GB"),
+    ("literature.modelTooLarge", "the model file is larger than 5 GB (40 GB for a mixture of experts, such as Qwen4 35B-A3B)", "模型文件大于 5 GB（混合专家模型如 Qwen4 35B-A3B 为 40 GB）"),
     ("literature.notGguf", "the file is not a GGUF model", "该文件不是 GGUF 模型"),
     ("literature.modelChanged", "the file does not match the published model of that name", "该文件与同名的已发布模型不一致"),
     ("literature.hostedIncomplete", "give the model's name and your key", "请填写模型名称和密钥"),

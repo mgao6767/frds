@@ -50,9 +50,18 @@ fn unwrap_json(text: &str) -> String {
 
 /// The context the local server is started with: the long excerpt fits (about 16,000 tokens at most) with room to answer.
 const CONTEXT: u32 = 20_480;
-const START_WAIT: Duration = Duration::from_secs(120);
+/// A mixture of experts' context: a whole paper (up to about 110,000 tokens) and its brief.
+const WHOLE_CONTEXT: u32 = 131_072;
+
+/// A mixture of experts, fast enough with its experts in memory: not held to the GPU, and it reads
+/// whole papers.
+pub fn mixture(model: &Path) -> bool {
+    frds_pro_literature::model::mixture(&model.file_name().unwrap_or_default().to_string_lossy())
+}
+const START_WAIT: Duration = Duration::from_secs(240);
 const IDLE: Duration = Duration::from_secs(300);
-const ANSWER_WAIT: Duration = Duration::from_secs(600);
+/// A whole paper read by a mixture of experts partly in memory takes up to ten minutes.
+const ANSWER_WAIT: Duration = Duration::from_secs(1200);
 
 fn agent(timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder().timeout_global(Some(timeout)).http_status_as_error(false).build().into()
@@ -182,12 +191,20 @@ impl Inner {
 /// llama.cpp's server, on this computer, on a model file the user chose.
 pub struct Local {
     inner: Arc<Inner>,
+    whole: bool,
 }
 
 impl Local {
     /// The whole model on the GPU (when there is one): a model that does not fit there does not
-    /// load, and says so, rather than run part on the CPU many times slower.
+    /// load, and says so, rather than run part on the CPU many times slower. A mixture of experts
+    /// is placed by llama.cpp, as much on the GPU as fits and its experts in memory, and given a
+    /// whole paper's context.
     pub fn new(runtime: &Path, model: &Path) -> Local {
+        if mixture(model) {
+            let mut l = Self::with(runtime, model, &["-c", &WHOLE_CONTEXT.to_string(), "--jinja"], "llama");
+            l.whole = true;
+            return l;
+        }
         Self::with(runtime, model, &["-c", &CONTEXT.to_string(), "-ngl", "99", "--jinja"], "llama")
     }
 
@@ -213,7 +230,7 @@ impl Local {
                 None => break,
             }
         });
-        Local { inner }
+        Local { inner, whole: false }
     }
 
     fn port(&self) -> Result<u16> {
@@ -324,7 +341,7 @@ impl Provider for Local {
     }
 
     fn whole(&self) -> bool {
-        false
+        self.whole
     }
 
     fn style(&self) -> Style {

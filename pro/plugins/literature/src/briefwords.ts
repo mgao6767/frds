@@ -136,7 +136,7 @@ const en: BriefWords = {
   noBriefHow: "Turn on briefs in the settings (⚙) to have the literature model write one for each paper with a PDF.",
   briefs: "Briefs",
   briefsHow:
-    "The literature model reads each paper with a PDF and writes a one-page brief: the question and why it matters, the theory, the data, the empirical strategy, the key results with their sizes, the contribution and the limitations. The library is then grouped by type, field, method, data, country and sample period. A subscription model (Claude or GPT) reads the whole paper, which is sent to that service: with Claude Opus 5.5, about 30 seconds and $0.30 a paper. A model on this computer reads only the paper's main sections, and its briefs are thinner.",
+    "The literature model reads each paper with a PDF and writes a one-page brief: the question and why it matters, the theory, the data, the empirical strategy, the key results with their sizes, the contribution and the limitations. The library is then grouped by type, field, method, data, country and sample period. A subscription model (Claude or GPT) reads the whole paper, which is sent to that service: with Claude Opus 5.5, about 30 seconds and $0.30 a paper. On this computer, Qwen4 35B-A3B reads the whole paper in 5 to 8 minutes (a GPU and 32 GB of memory) with briefs close to Claude's, though its methods are less reliable; a smaller model reads only the main sections, and its briefs are thinner.",
   briefsDone: (n, of) => `${n.toLocaleString()} of ${of.toLocaleString()} papers with a PDF briefed.`,
   briefsRunning: (m) => `Writing briefs with ${m}…`,
   briefsOn: "Write briefs",
@@ -236,7 +236,7 @@ const zh: BriefWords = {
   noBriefHow: "在设置（⚙）中开启简报，文献模型会为每篇有 PDF 的论文撰写一份。",
   briefs: "简报",
   briefsHow:
-    "文献模型阅读每篇有 PDF 的论文，撰写一页简报：研究问题与意义、理论、数据、实证策略、带效应大小的主要结果、贡献与局限。文献库随后可按类型、领域、方法、数据、国家与样本期间分组。订阅模型（Claude 或 GPT）阅读全文，全文会发送给该服务：使用 Claude Opus 5.5 时每篇约 30 秒、约 0.30 美元。本机模型只阅读论文的主要部分，简报较简略。",
+    "文献模型阅读每篇有 PDF 的论文，撰写一页简报：研究问题与意义、理论、数据、实证策略、带效应大小的主要结果、贡献与局限。文献库随后可按类型、领域、方法、数据、国家与样本期间分组。订阅模型（Claude 或 GPT）阅读全文，全文会发送给该服务：使用 Claude Opus 5.5 时每篇约 30 秒、约 0.30 美元。在本机上，Qwen4 35B-A3B 阅读全文，每篇 5 至 8 分钟（需 GPU 与 32 GB 内存），简报接近 Claude，但方法标注不够可靠；较小的模型只阅读主要部分，简报较简略。",
   briefsDone: (n, of) => `有 PDF 的 ${of.toLocaleString()} 篇论文中已撰写 ${n.toLocaleString()} 篇简报。`,
   briefsRunning: (m) => `正在用 ${m} 撰写简报…`,
   briefsOn: "撰写简报",

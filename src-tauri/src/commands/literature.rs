@@ -263,11 +263,12 @@ pub(crate) fn file_sha256(path: &Path) -> Result<String> {
     Ok(ctx.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Whether a file can be the model: a GGUF file of 5 GB at most, and a listed one as published.
+/// Whether a file can be the model: a GGUF file of 5 GB at most (40 GB for a mixture of experts), and a
+/// listed one as published.
 pub(crate) fn check_model_file(path: &Path) -> Result<()> {
     use std::io::Read;
     let meta = std::fs::metadata(path)?;
-    if meta.len() > frds_pro_literature::model::MOST_MODEL_BYTES {
+    if meta.len() > frds_pro_literature::model::most_bytes(&path.file_name().unwrap_or_default().to_string_lossy()) {
         return Err(Error::Other(crate::t!("literature.modelTooLarge")));
     }
     let mut magic = [0u8; 4];

@@ -543,7 +543,10 @@ def main(exe, scratch):
         # A paper without a brief yet, and its PDF beside it.
         app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Cash Holdings/.test(b.innerText)).click()")
         c("a paper without a brief says so", app.wait(f"/No brief yet/.test({PAGE}?.querySelector('.lib-detail')?.innerText || '')", 15))
+        c("its PDF not open beside it until asked", app.js(f"!{PAGE}.querySelector('.lib .lit-pdf .frds-pdf')"))
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-button')].find(b => b.innerText === 'PDF').click()")
         c("with its PDF", app.wait(f"/cash_holdings.pdf/.test({PAGE}.querySelector('.lib-detail').innerText) && !!{PAGE}.querySelector('.lib .lit-pdf .frds-pdf')", 20))
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-button')].find(b => b.innerText === 'PDF').click()")
         c("and no lists, tags or notes", app.js(f"!{PAGE}.querySelector('.lib-new-list, .lib-note, .lib-tag')"))
 
         # Papers briefed by the literature model (a fake, as above): grouped by facets, searched by

@@ -1,9 +1,21 @@
 # Models recommended for checking what the rules found (stage 2), as listed in the Literature page.
-# None over 5 GB.
+# None over 5 GB but Qwen4 35B-A3B, a mixture of experts that runs part on the GPU and part in memory.
 # frds downloads the one the user picks, checked against its SHA-256. Scores: precision and recall of
 # the databases used on 20 papers the rules were never tuned on, the model checking the rules on
-# pdf-inspector's text as src/model.rs asks (December 2026). Distilling papers (src/distil.rs) needs a
-# chat model; Qwen3 8B was measured on 40 papers labelled by hand (December 2026).
+# pdf-inspector's text as src/model.rs asks (December 2026). Briefs (src/brief.rs) need a chat model;
+# Qwen4 35B-A3B reads the whole paper, Qwen3 8B its main sections (December 2026).
+
+[[model]]
+id = "qwen4-35b-a3b"
+name = "Qwen4 35B-A3B (3-bit)"
+file = "Qwen4-35B-A3B-IQ3_XXS.gguf"
+size = 27919995168
+sha256 = "acae4d8c665486f639bea9dcc43f57a889d8a9c4f1a8b8f0b82cdfb7be005739"
+licence = "Apache 2.0"
+page = "https://huggingface.co/bartowski/Qwen4-35B-A3B-GGUF"
+link = "https://huggingface.co/bartowski/Qwen4-35B-A3B-GGUF/resolve/main/Qwen4-35B-A3B-IQ3_XXS.gguf"
+scores = "reads the whole paper; 5 to 8 minutes a paper with a 10 GB GPU and 32 GB of memory; on 4 papers its findings and numbers matched Claude Opus 5.5's, its methods less reliable; needs 32 GB of memory"
+recommended = false
 
 [[model]]
 id = "qwen3-8b"
@@ -14,7 +26,7 @@ sha256 = "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785"
 licence = "Apache 2.0"
 page = "https://huggingface.co/Qwen/Qwen3-8B-GGUF"
 link = "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf"
-scores = "distils a paper in about 20 s on a GPU with 8 GB or more; kind right in 37 of 40 papers, sample years and countries in 35 of 40, methods as the rules find them (precision 0.89, recall 0.77)"
+scores = "briefs a paper from its main sections in 25 to 50 s on a GPU with 8 GB or more; thinner briefs, methods often wrong; checks databases well"
 recommended = true
 
 [[model]]

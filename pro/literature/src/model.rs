@@ -277,8 +277,26 @@ pub struct ListedModel {
     pub style: Style,
 }
 
-/// The largest model file frds takes (the user's limit): 5 GB.
+/// The largest model file frds takes (the user's limit): 5 GB, as the whole model goes on the GPU.
 pub const MOST_MODEL_BYTES: u64 = 5 * 1024 * 1024 * 1024;
+/// A mixture of experts runs its experts from memory, so its file may be larger: 40 GB.
+pub const MOST_MIXTURE_BYTES: u64 = 40 * 1024 * 1024 * 1024;
+
+/// A mixture of experts (`Qwen4-35B-A3B`: 3 billion of its 35 billion weights used for each word), by
+/// its file's name.
+pub fn mixture(file_name: &str) -> bool {
+    let name = file_name.to_ascii_uppercase();
+    name.split(['-', '_', '.']).any(|p| p.len() >= 3 && p.starts_with('A') && p.ends_with('B') && p[1..p.len() - 1].chars().all(|c| c.is_ascii_digit() || c == '.'))
+}
+
+/// The largest file frds takes for a model of this name.
+pub fn most_bytes(file_name: &str) -> u64 {
+    if mixture(file_name) {
+        MOST_MIXTURE_BYTES
+    } else {
+        MOST_MODEL_BYTES
+    }
+}
 
 pub fn listed_models() -> Vec<ListedModel> {
     #[derive(serde::Deserialize)]
@@ -303,11 +321,18 @@ mod tests {
     use crate::findings::{Confidence, DatabaseFinding};
 
     #[test]
+    fn a_mixture_of_experts_is_told_by_its_name() {
+        assert!(mixture("Qwen4-35B-A3B-IQ3_XXS.gguf") && mixture("qwen3-30b-a3b-q4_k_m.gguf"));
+        assert!(!mixture("Qwen3-8B-Q4_K_M.gguf") && !mixture("Llama-3.2-3B-Instruct-Q4_K_M.gguf"));
+        assert_eq!(most_bytes("Qwen3-8B-Q4_K_M.gguf"), MOST_MODEL_BYTES);
+    }
+
+    #[test]
     fn listed_models_are_small_and_checkable() {
         let m = listed_models();
         assert!(m.iter().filter(|x| x.recommended).count() == 1);
         for x in &m {
-            assert!(x.size <= MOST_MODEL_BYTES && x.sha256.len() == 64 && x.file.ends_with(".gguf") && x.link.ends_with(&x.file), "{x:?}");
+            assert!(x.size <= most_bytes(&x.file) && x.sha256.len() == 64 && x.file.ends_with(".gguf") && x.link.ends_with(&x.file), "{x:?}");
         }
     }
 

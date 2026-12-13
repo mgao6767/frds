@@ -192,7 +192,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
     editing: false,
     panel: null as Panel,
     drawn: CHUNK,
-    showPdf: true,
+    showPdf: false,
   };
 
   const invoke = <T,>(cmd: string, args: Record<string, unknown> = {}) => pro.invoke<T>(cmd, args);
@@ -734,7 +734,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
         { class: "lib-row" },
         h("button", { class: "lit-button", type: "button", onclick: () => ((st.editing = true), drawBody()) }, w.edit),
         h("button", { class: "lit-button", type: "button", onclick: () => ((st.panel = { lookup: [p.id] }), drawBody()) }, w.lookUp),
-        d.path ? h("button", { class: "lit-button", type: "button", onclick: () => ((st.showPdf = !st.showPdf), drawBody()) }, "PDF") : null,
+        d.path ? h("button", { class: `lit-button${st.showPdf ? " on" : ""}`, type: "button", onclick: () => ((st.showPdf = !st.showPdf), drawBody()) }, "PDF") : null,
         h("button", { class: "lit-button", type: "button", onclick: () => ((citing = !citing), drawBody()) }, w.cite),
         p.copies.length === 0 ? h("button", { class: "lit-link", type: "button", onclick: () => remove(p.id) }, w.remove) : null,
       ),
@@ -984,7 +984,7 @@ export const LIB_STYLES = `
 .lib-input { width: 100%; box-sizing: border-box; }
 .lib-flash { padding: 6px 12px; background: var(--lit-soft); border-bottom: 1px solid var(--lit-line); display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .lib-looking { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
-.lib-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 210px minmax(0, 0.9fr) minmax(0, 1.3fr); overflow: hidden; }
+.lib-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 210px minmax(0, 0.8fr) minmax(0, 1.4fr); overflow: hidden; }
 .lib-body.with-pdf { grid-template-columns: 200px minmax(0, 0.8fr) minmax(0, 1.1fr) minmax(0, 1.1fr); }
 .lib-body > * { min-width: 0; min-height: 0; }
 .lib .lit-pdf { min-width: 0; overflow: hidden; border-left: 1px solid var(--lit-line); }
@@ -1039,7 +1039,7 @@ button.lib-chip { cursor: pointer; }
 .lib-fv span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-fv.zero { opacity: 0.45; }
 .lib-more-values { align-self: flex-start; font-size: 12px; padding: 1px 6px; }
-.lib-tldr { font-size: 12.5px; line-height: 1.4; }
+.lib-tldr { font-size: 12.5px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .lib-brief { margin-top: 10px; }
 .lib-brief-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .lib-tldr-big { font-size: 14.5px; line-height: 1.5; border-left: 3px solid var(--accent); background: var(--lit-soft); padding: 8px 12px; border-radius: 4px; margin: 10px 0; }
