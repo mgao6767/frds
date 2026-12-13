@@ -501,6 +501,13 @@ def main(exe, scratch):
         c("or on a page of its own", app.wait(f"!!{PAGE}.querySelector('.lib-body.reading .lib-detail') && !{PAGE}.querySelector('.lib-list')", 5))
         app.js(f"{PAGE}.querySelector('.lib-open [aria-label=\\'Show beside the list\\']').click()")
         c("and back beside the list", app.wait(f"!!{PAGE}.querySelector('.lib-body.beside .lib-list')", 5))
+        drag = (f"(() => {{ const g = {PAGE}.querySelectorAll('.lib-body > .lib-gutter')[1], r = g.getBoundingClientRect(), x = r.left + 2, y = r.top + 50;"
+                f" const ev = (t, x) => g.dispatchEvent(new PointerEvent(t, {{clientX: x, clientY: y, pointerId: 1, bubbles: true}}));"
+                f" const w0 = {PAGE}.querySelector('.lib-middle').getBoundingClientRect().width;"
+                f" ev('pointerdown', x); ev('pointermove', x + 80); ev('pointerup', x + 80);"
+                f" return {PAGE}.querySelector('.lib-middle').getBoundingClientRect().width - w0; }})()")
+        c("the list resized by dragging its edge", abs(app.js(drag) - 80) < 3)
+        c("and kept at that width", "list" in (app.js("localStorage.getItem('frds.literature.sizes')") or ""))
         c("its PDF not open beside it until asked", app.js(f"!{PAGE}.querySelector('.lib .lit-pdf .frds-pdf')"))
         app.js(f"[...{PAGE}.querySelectorAll('.lib-seg .lit-button')].find(b => b.innerText === 'Both').click()")
         c("with its PDF", app.wait(f"!!{PAGE}.querySelector('.lib-detail') && !!{PAGE}.querySelector('.lib .lit-pdf .frds-pdf')", 20))

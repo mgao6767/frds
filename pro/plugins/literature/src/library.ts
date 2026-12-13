@@ -178,6 +178,23 @@ export interface LibraryHandle {
 /** The library, drawn into its own element. */
 /** Where the user last chose a paper to open: beside the list or on a page of its own. */
 const LAYOUT_KEY = "frds.literature.layout";
+/** The widths the user dragged the library's columns to. */
+const SIZES_KEY = "frds.literature.sizes";
+type Sizes = { side: number; list: number; brief: number };
+const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
+const readSizes = (): Sizes => {
+  const d: Sizes = { side: 220, list: 420, brief: 0.45 };
+  try {
+    const s = JSON.parse(localStorage.getItem(SIZES_KEY) ?? "{}") as Partial<Sizes>;
+    return {
+      side: clamp(Number(s.side) || d.side, 140, 480),
+      list: clamp(Number(s.list) || d.list, 240, 900),
+      brief: clamp(Number(s.brief) || d.brief, 0.2, 0.8),
+    };
+  } catch {
+    return d;
+  }
+};
 
 export function mountLibrary(ctx: PageContext, selected: number | null, onSelect: (id: number | null) => void): LibraryHandle {
   const w = libWords(ctx.locale);
@@ -1063,8 +1080,52 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
   let detailDrawn: { key: string; id: number | null; editing: boolean; el: HTMLElement } | null = null;
   let panelDrawn: { key: string; el: HTMLElement | null } | null = null;
   let detailScroll = { id: null as number | null, top: 0 };
+  const sizes = readSizes();
+  const applySizes = () => {
+    body?.style.setProperty("--lib-side", `${sizes.side}px`);
+    body?.style.setProperty("--lib-list", `${sizes.list}px`);
+    body?.style.setProperty("--lib-brief", `${sizes.brief * 100}%`);
+  };
+  /** A bar between two columns, dragged to resize the one before it; double-click puts it back. */
+  const gutter = (move: (dx: number, start: Sizes, el: HTMLElement) => void, reset: () => void) => {
+    const g = h("div", { class: "lib-gutter", role: "separator", "aria-orientation": "vertical" });
+    g.onpointerdown = (e: PointerEvent) => {
+      e.preventDefault();
+      try {
+        g.setPointerCapture(e.pointerId);
+      } catch {
+        /* a pointer the window no longer has */
+      }
+      g.classList.add("on");
+      const x0 = e.clientX;
+      const start = { ...sizes };
+      g.onpointermove = (m: PointerEvent) => (move(m.clientX - x0, start, g), applySizes());
+      g.onpointerup = g.onpointercancel = () => {
+        g.onpointermove = g.onpointerup = g.onpointercancel = null;
+        g.classList.remove("on");
+        localStorage.setItem(SIZES_KEY, JSON.stringify(sizes));
+      };
+    };
+    g.ondblclick = () => {
+      reset();
+      applySizes();
+      localStorage.setItem(SIZES_KEY, JSON.stringify(sizes));
+    };
+    return g;
+  };
+  const sideGutter = () => gutter((dx, s) => (sizes.side = clamp(s.side + dx, 140, 480)), () => (sizes.side = 220));
+  const listGutter = () => gutter((dx, s) => (sizes.list = clamp(s.list + dx, 240, 900)), () => (sizes.list = 420));
+  const briefGutter = () =>
+    gutter(
+      (dx, s, g) => {
+        const w = g.parentElement?.getBoundingClientRect().width || 1;
+        sizes.brief = clamp(s.brief + dx / w, 0.2, 0.8);
+      },
+      () => (sizes.brief = 0.45),
+    );
   const drawBody = () => {
     if (!body || !st.view) return;
+    applySizes();
     const rows = shown();
     const listEl = listOf(rows);
     const path = st.detail?.path ?? null;
@@ -1107,11 +1168,11 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
             : h("button", { class: "lit-button lib-icon", type: "button", title: w.besideList, "aria-label": w.besideList, onclick: layout("beside") }, "◫"),
           beside ? h("button", { class: "lit-button lib-icon lib-back", type: "button", title: w.close, "aria-label": w.close, onclick: () => (toList(), drawBody()) }, "×") : null,
         ),
-        h("div", { class: `lib-paper show-${show}` }, show !== "pdf" ? detailEl : null, viewing ? pane : null),
+        h("div", { class: `lib-paper show-${show}` }, show !== "pdf" ? detailEl : null, show === "both" && viewing ? briefGutter() : null, viewing ? pane : null),
       );
-      if (beside) body.replaceChildren(side(), h("div", { class: "lib-middle" }, batch(), listHead(rows), listEl), paper);
+      if (beside) body.replaceChildren(side(), sideGutter(), h("div", { class: "lib-middle" }, batch(), listHead(rows), listEl), listGutter(), paper);
       else body.replaceChildren(paper);
-    } else body.replaceChildren(side(), h("div", { class: "lib-middle" }, batch(), p ? null : listHead(rows), p ?? listEl));
+    } else body.replaceChildren(side(), sideGutter(), h("div", { class: "lib-middle" }, batch(), p ? null : listHead(rows), p ?? listEl));
     body.classList.toggle("reading", reading && !beside);
     body.classList.toggle("beside", reading && beside);
     listEl.scrollTop = listScroll;
@@ -1168,13 +1229,14 @@ export const LIB_STYLES = `
 .lib-input { width: 100%; box-sizing: border-box; }
 .lib-flash { padding: 6px 12px; background: var(--lit-soft); border-bottom: 1px solid var(--lit-line); display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .lib-looking { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
-.lib-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 230px minmax(0, 1fr); overflow: hidden; }
+.lib-body { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--lib-side, 220px) 5px minmax(0, 1fr); overflow: hidden; }
+.lib-gutter { cursor: col-resize; background: transparent; touch-action: none; margin: 0 -2px; z-index: 2; position: relative; }
+.lib-gutter:hover, .lib-gutter.on { background: var(--accent); opacity: 0.5; }
 .lib-body.reading { display: flex; flex-direction: column; }
 .lib-body.reading > .lib-open { flex: 1; }
-.lib-body.beside { grid-template-columns: 200px minmax(300px, 0.8fr) minmax(0, 1.4fr); }
+.lib-body.beside { grid-template-columns: var(--lib-side, 220px) 5px var(--lib-list, 420px) 5px minmax(0, 1fr); }
 .lib-open { min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .lib-body.beside > .lib-open { border-left: 1px solid var(--lit-line); }
-.lib-body.beside .lib-paper.show-both { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .lib-grow { flex: 1; }
 .lib-paper-bar { display: flex; align-items: center; gap: 12px; padding: 6px 12px; border-bottom: 1px solid var(--lit-line); }
 .lib-seg { display: inline-flex; }
@@ -1186,7 +1248,7 @@ export const LIB_STYLES = `
 .lib-paper.show-brief { grid-template-columns: minmax(0, 1fr); }
 .lib-paper.show-brief .lib-detail { max-width: 980px; width: 100%; margin: 0 auto; box-sizing: border-box; }
 .lib-paper.show-pdf { grid-template-columns: minmax(0, 1fr); }
-.lib-paper.show-both { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
+.lib-paper.show-both { grid-template-columns: minmax(0, var(--lib-brief, 45%)) 5px minmax(0, 1fr); }
 .lib-paper.show-pdf .lit-pdf { border-left: 0; }
 .lib-status { color: var(--muted); white-space: nowrap; }
 .lib-icon { min-width: 30px; }
