@@ -167,12 +167,25 @@ const MEANING_ON: &str = "meaning";
 pub(crate) fn start_meaning(app: &tauri::AppHandle) {
     let (Some(m), Some(reader)) = (app.try_state::<Arc<Meaning>>(), app.try_state::<Arc<Reader>>()) else { return };
     let (m, local, app) = (m.inner().clone(), reader.local.get().cloned().unwrap_or_default(), app.clone());
+    if m.starting.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    m.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).starting = true;
+    changed(&app);
     std::thread::spawn(move || {
+        start_meaning_now(&m, &local, &app);
+        m.starting.store(false, std::sync::atomic::Ordering::SeqCst);
+        m.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).starting = false;
+        changed(&app);
+    });
+}
+
+fn start_meaning_now(m: &Arc<Meaning>, local: &std::path::Path, app: &tauri::AppHandle) {
+    {
         #[cfg(debug_assertions)]
         if let Ok(at) = std::env::var("FRDS_E2E_EMBED") {
             m.use_embedder(Some(Arc::new(meaning::At(at))));
-            changed(&app);
-            refresh_meaning(&app);
+            refresh_meaning(app);
             return;
         }
         let told = app.clone();
@@ -184,9 +197,9 @@ pub(crate) fn start_meaning(app: &tauri::AppHandle) {
             }
         };
         let got = (|| -> Result<(PathBuf, PathBuf)> {
-            let runtime = match crate::runtime::installed(&local) {
+            let runtime = match crate::runtime::installed(local) {
                 Some(r) => r,
-                None => crate::runtime::fetch(&local, |d, t| tell("runtime", d, t))?,
+                None => crate::runtime::fetch(local, |d, t| tell("runtime", d, t))?,
             };
             let listed = frds_pro_literature::model::ListedModel {
                 id: meaning::MODEL_ID.into(),
@@ -208,18 +221,23 @@ pub(crate) fn start_meaning(app: &tauri::AppHandle) {
         match got {
             Ok((runtime, model)) => {
                 m.use_embedder(Some(Arc::new(crate::model::Local::embedder(&runtime, &model))));
-                refresh_meaning(&app);
+                refresh_meaning(app);
             }
             Err(e) => m.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).error = Some(e.to_string()),
         }
-        changed(&app);
-    });
+    }
 }
 
-/// At start: search by meaning as the user left it.
+/// At start: search by meaning as the user left it, with frds Pro in place and what it needs here
+/// already; it never downloads unasked (a model removed leaves it off until turned on again).
 pub(crate) fn resume_meaning(app: &tauri::AppHandle) {
-    let Some(sh) = app.try_state::<Arc<Shelf>>() else { return };
-    if sh.records.setting(MEANING_ON).as_deref() == Some("on") {
+    let (Some(sh), Some(plugins), Some(reader)) = (app.try_state::<Arc<Shelf>>(), app.try_state::<PluginState>(), app.try_state::<Arc<Reader>>()) else { return };
+    if licensed(&plugins).is_err() || sh.records.setting(MEANING_ON).as_deref() != Some("on") {
+        return;
+    }
+    let local = reader.local.get().cloned().unwrap_or_default();
+    let here = crate::runtime::installed(&local).is_some() && std::fs::metadata(local.join("models").join(meaning::MODEL_FILE)).is_ok_and(|f| f.len() == meaning::MODEL_SIZE);
+    if here || (cfg!(debug_assertions) && std::env::var("FRDS_E2E_EMBED").is_ok()) {
         start_meaning(app);
     }
 }

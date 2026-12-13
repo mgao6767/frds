@@ -24,7 +24,8 @@ pub const MODEL_SHA256: &str = "3e24342164b3d94991ba9692fdc0dd08e3fd7362e0aacc39
 pub const MODEL_LINK: &str = "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF/resolve/main/nomic-embed-text-v1.5.Q8_0.gguf";
 pub const MODEL_PAGE: &str = "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF";
 
-/// Papers nearest in meaning that a search takes, and how near one must be.
+/// Papers nearest in meaning that a search takes, and how near one must be (provisional, until
+/// measured with the model on public papers: `tests::bench`).
 const NEAREST: usize = 50;
 const NEAR_ENOUGH: f32 = 0.45;
 /// Texts embedded at once.
@@ -56,6 +57,8 @@ impl Embed for At {
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub on: bool,
+    /// Turned on, and getting what it needs (llama.cpp, the model) or starting.
+    pub starting: bool,
     /// Every paper has its vector.
     pub ready: bool,
     /// What is being downloaded ("runtime" or "model"), how much, of how much.
@@ -76,6 +79,8 @@ pub struct Meaning {
     pub status: Mutex<Status>,
     running: AtomicBool,
     again: AtomicBool,
+    /// One start at a time: a second click while the model downloads does nothing.
+    pub starting: AtomicBool,
 }
 
 fn db_err(e: rusqlite::Error) -> Error {
@@ -133,6 +138,7 @@ impl Meaning {
             status: Mutex::new(Status { model: MODEL_NAME, size: MODEL_SIZE, page: MODEL_PAGE, ..Status::default() }),
             running: AtomicBool::new(false),
             again: AtomicBool::new(false),
+            starting: AtomicBool::new(false),
         };
         m.load()?;
         Ok(m)
@@ -245,12 +251,18 @@ impl Meaning {
         if self.vectors.read().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty() {
             return Ok(Vec::new());
         }
-        let q = unit(e.embed(&[format!("search_query: {query}")])?.pop().unwrap_or_default());
-        let vs = self.vectors.read().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut near: Vec<(i64, f32)> = vs.iter().filter(|(_, v)| v.len() == q.len()).map(|(id, v)| (*id, v.iter().zip(&q).map(|(a, b)| a * b).sum())).filter(|(_, s)| *s >= NEAR_ENOUGH).collect();
-        near.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let mut near: Vec<(i64, f32)> = self.similarities(e.as_ref(), query)?.into_iter().filter(|(_, s)| *s >= NEAR_ENOUGH).collect();
         near.truncate(NEAREST);
         Ok(near)
+    }
+
+    /// Every paper with its cosine to `query`, nearest first.
+    fn similarities(&self, e: &dyn Embed, query: &str) -> Result<Vec<(i64, f32)>> {
+        let q = unit(e.embed(&[format!("search_query: {query}")])?.pop().unwrap_or_default());
+        let vs = self.vectors.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut all: Vec<(i64, f32)> = vs.iter().filter(|(_, v)| v.len() == q.len()).map(|(id, v)| (*id, v.iter().zip(&q).map(|(a, b)| a * b).sum())).collect();
+        all.sort_by(|a, b| b.1.total_cmp(&a.1));
+        Ok(all)
     }
 }
 
@@ -370,17 +382,50 @@ mod tests {
         let took = start.elapsed();
         let short = |t: &str| t.split_whitespace().take(5).collect::<Vec<_>>().join(" ");
         for (name, ask) in [("whole title", &(|t: &str| t.to_string()) as &dyn Fn(&str) -> String), ("first five words", &short)] {
-            let (mut words, mut both) = (0, 0);
-            for (i, e) in entries.iter().enumerate().take(200) {
-                let q = ask(e.reference.title.as_deref().unwrap()).replace([':', '"', '-'], " ");
+            let (mut words, mut both, mut added) = (0, 0, 0);
+            let (mut target, mut tenth) = (Vec::new(), Vec::new());
+            let e = m.embedder().unwrap();
+            for (i, en) in entries.iter().enumerate().take(200) {
+                let q = ask(en.reference.title.as_deref().unwrap()).replace([':', '"', '-'], " ");
                 let w: Vec<i64> = index.search(&q, 2000).unwrap().into_iter().map(|h| h.id).collect();
                 let n: Vec<i64> = m.nearest(&q).unwrap().into_iter().map(|x| x.0).collect();
                 words += w.iter().take(10).any(|x| *x == i as i64) as usize;
-                both += fuse(&w, &n).into_iter().take(10).any(|x| x.0 == i as i64) as usize;
+                let fused = fuse(&w, &n);
+                both += fused.iter().take(10).any(|x| x.0 == i as i64) as usize;
+                added += fused.iter().filter(|x| x.1).count();
+                let sims = m.similarities(e.as_ref(), &q).unwrap();
+                target.push(sims.iter().find(|x| x.0 == i as i64).map(|x| x.1).unwrap_or(0.0));
+                tenth.push(sims.iter().filter(|x| x.0 != i as i64).nth(9).map(|x| x.1).unwrap_or(0.0));
             }
-            println!("{} papers, 200 asked by {name}: in the first ten by words {words}, by words and meaning {both}", entries.len());
+            let mid = |v: &mut Vec<f32>| {
+                v.sort_by(f32::total_cmp);
+                v[v.len() / 2]
+            };
+            println!(
+                "{} papers, 200 asked by {name}: in the first ten by words {words}, by words and meaning {both}; papers added by meaning a search {:.1}; cosine of the paper asked for (median) {:.2}, of the tenth nearest other {:.2}",
+                entries.len(),
+                added as f32 / 200.0,
+                mid(&mut target),
+                mid(&mut tenth)
+            );
         }
         println!("vectors for {} abstracts in {:.1} s", entries.len(), took.as_secs_f32());
         let _ = crate::own::remove_dir_all(&dir);
+    }
+
+    /// llama.cpp's server as search by meaning starts it, on any GGUF model at hand: a full batch of
+    /// long texts gets a vector each. `FRDS_EMBED_SMOKE=<model.gguf> FRDS_LOCAL=<folder>`.
+    #[test]
+    #[ignore]
+    fn smoke() {
+        let (Ok(model), Ok(local)) = (std::env::var("FRDS_EMBED_SMOKE"), std::env::var("FRDS_LOCAL")) else { return };
+        let runtime = crate::runtime::installed(std::path::Path::new(&local)).expect("llama.cpp in the local folder");
+        let e = crate::model::Local::embedder(&runtime, std::path::Path::new(&model));
+        let long = "search_document: Banks lend less to small firms in downturns, and the firms hold more cash. ".repeat(20);
+        let texts: Vec<String> = (0..BATCH).map(|i| format!("{i} {}", &long[..MOST_CHARS.min(long.len())])).collect();
+        let vs = e.embed(&texts).unwrap();
+        assert_eq!(vs.len(), BATCH);
+        assert!(vs.iter().all(|v| v.len() > 100 && v.len() == vs[0].len()), "{}", vs[0].len());
+        println!("{} vectors of {} numbers", vs.len(), vs[0].len());
     }
 }

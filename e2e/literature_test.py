@@ -610,6 +610,7 @@ def main(exe, scratch):
         app.wait(f"{items} === 6", 10)
         app.js(f"[...{PAGE}.querySelectorAll('.lib-bar .lit-button')].find(b => b.innerText === '⚙').click()")
         c("the settings say what search by meaning downloads and that it runs here", app.wait(f"/146 MB/.test({PAGE}.querySelector('.lib-meaning')?.innerText || '') && /nothing is sent/.test({PAGE}.querySelector('.lib-meaning').innerText)", 10))
+        app.js(f"{PAGE}.querySelector('.lib-panel input[type=email]').value = 'typed@example.org'")
         app.js(f"[...{PAGE}.querySelectorAll('.lib-meaning .lit-button')].find(b => /Turn on/.test(b.innerText)).click()")
         ready = False
         for _ in range(40):
@@ -620,6 +621,7 @@ def main(exe, scratch):
             app.wait("false", 0.5)
         c("turned on, the papers are given their vectors", ready and FakeEmbed.asked >= 1)
         c("and the settings say it is on", app.wait(f"/On: searches find papers by meaning/.test({PAGE}.querySelector('.lib-meaning')?.innerText || '')", 10))
+        c("what was typed in the settings stays while it starts", app.js(f"{PAGE}.querySelector('.lib-panel input[type=email]').value") == "typed@example.org")
         app.js(f"[...{PAGE}.querySelectorAll('.lib-panel .lit-button')].find(b => b.innerText === 'Cancel').click()")
         search("takeovers")
         c("a search finds a paper that means it in other words", app.wait(f"{items} >= 1 && /Merger Waves/.test({PAGE}.querySelector('.lib-item').innerText) && /Matched by meaning/.test({PAGE}.querySelector('.lib-item').innerText)", 15))

@@ -506,7 +506,9 @@ mod real {
         let mut text = String::new();
         let stride = (papers.len() / 25).max(1);
         println!("{} papers, every {stride}th", papers.len());
-        for (k, p) in papers.iter().enumerate().filter(|(k, _)| k % stride == 0) {
+        // FRDS_CARD_OFFSET=1: the papers between, kept apart from those the rules were tuned on.
+        let offset: usize = std::env::var("FRDS_CARD_OFFSET").ok().and_then(|o| o.parse().ok()).unwrap_or(0);
+        for (k, p) in papers.iter().enumerate().filter(|(k, _)| k % stride == offset % stride) {
             let Ok(pages) = crate::text::read_pdf(&std::fs::read(p).unwrap(), crate::MOST_PAGES) else { continue };
             if pages.scanned {
                 continue;

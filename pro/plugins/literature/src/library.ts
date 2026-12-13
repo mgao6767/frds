@@ -75,7 +75,7 @@ interface View {
   syncing: boolean;
   error: string | null;
   lookup: { running: boolean; progress: [number, number] | null; error: string | null; services: string[] };
-  meaning: { on: boolean; ready: boolean; download: [string, number, number] | null; embedding: [number, number] | null; error: string | null; model: string; size: number; page: string };
+  meaning: { on: boolean; starting: boolean; ready: boolean; download: [string, number, number] | null; embedding: [number, number] | null; error: string | null; model: string; size: number; page: string };
 }
 interface Hit {
   id: number;
@@ -588,7 +588,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
   const meaningSection = () => {
     const m = st.view!.meaning;
     const set = (on: boolean) => void invoke("pro_library_meaning", { on }).then(load).catch(fail);
-    const state = m.error ? w.meaningFailed(m.error) : m.download || m.embedding ? null : m.on ? (m.ready ? w.meaningReady : w.meaningStarting) : null;
+    const state = m.error ? w.meaningFailed(m.error) : m.download || m.embedding ? null : m.starting ? w.meaningStarting : m.on ? (m.ready ? w.meaningReady : w.meaningStarting) : null;
     return h(
       "div",
       { class: "lib-meaning" },
@@ -596,7 +596,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
       h("p", { class: "lit-muted" }, w.meaningHow(m.model, mb(m.size))),
       state ? h("div", null, state) : null,
       meaningNote(m),
-      h("div", { class: "lib-row" }, m.on ? h("button", { class: "lit-button", type: "button", onclick: () => set(false) }, w.meaningOff) : h("button", { class: "lit-button on", type: "button", onclick: () => set(true) }, w.meaningOn(mb(m.size)))),
+      m.starting ? null : h("div", { class: "lib-row" }, m.on ? h("button", { class: "lit-button", type: "button", onclick: () => set(false) }, w.meaningOff) : h("button", { class: "lit-button on", type: "button", onclick: () => set(true) }, w.meaningOn(mb(m.size)))),
     );
   };
 
@@ -864,9 +864,11 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
     const key = JSON.stringify([st.selected, st.detail, st.editing, st.view.lists, st.scope, item]);
     const detailEl = detailDrawn?.key === key ? detailDrawn.el : detail();
     detailDrawn = { key, el: detailEl };
-    const panelKey = JSON.stringify([st.panel, st.view.lookup.services, st.panel === "settings" ? st.view.meaning : null]);
+    const panelKey = JSON.stringify([st.panel, st.view.lookup.services]);
     const p = panelDrawn?.key === panelKey ? panelDrawn.el : panel();
     panelDrawn = { key: panelKey, el: p };
+    // Only search by meaning's part of the settings follows its progress; what is typed above it stays.
+    p?.querySelector(".lib-meaning")?.replaceWith(meaningSection());
     body.replaceChildren(...[side(), h("div", { class: "lib-middle" }, batch(), p ? null : listHead(rows), p ?? listEl), detailEl, viewing ? pane : null].filter((x): x is HTMLElement => x !== null));
     body.classList.toggle("with-pdf", !!viewing);
     listEl.scrollTop = listScroll;
