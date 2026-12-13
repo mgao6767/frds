@@ -496,6 +496,11 @@ def main(exe, scratch):
         # A paper without a brief yet, and its PDF beside it.
         app.js(f"{PAGE}.querySelector('.lib-back')?.click(); [...{PAGE}.querySelectorAll('.lib-item')].find(b => /Cash Holdings/.test(b.innerText)).click()")
         c("a paper without a brief says so", app.wait(f"/No brief yet/.test({PAGE}?.querySelector('.lib-detail')?.innerText || '')", 15))
+        c("it opens beside the list, the list kept", app.js(f"!!{PAGE}.querySelector('.lib-body.beside .lib-list') && !!{PAGE}.querySelector('.lib-body.beside .lib-open .lib-detail')"))
+        app.js(f"{PAGE}.querySelector('.lib-open [aria-label=\\'Open on a page of its own\\']').click()")
+        c("or on a page of its own", app.wait(f"!!{PAGE}.querySelector('.lib-body.reading .lib-detail') && !{PAGE}.querySelector('.lib-list')", 5))
+        app.js(f"{PAGE}.querySelector('.lib-open [aria-label=\\'Show beside the list\\']').click()")
+        c("and back beside the list", app.wait(f"!!{PAGE}.querySelector('.lib-body.beside .lib-list')", 5))
         c("its PDF not open beside it until asked", app.js(f"!{PAGE}.querySelector('.lib .lit-pdf .frds-pdf')"))
         app.js(f"[...{PAGE}.querySelectorAll('.lib-seg .lit-button')].find(b => b.innerText === 'Both').click()")
         c("with its PDF", app.wait(f"!!{PAGE}.querySelector('.lib-detail') && !!{PAGE}.querySelector('.lib .lit-pdf .frds-pdf')", 20))

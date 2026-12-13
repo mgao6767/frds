@@ -33,6 +33,8 @@ export interface LibWords {
   modeBrief: string;
   modePdf: string;
   modeBoth: string;
+  asPage: string;
+  besideList: string;
   moreActions: string;
   focus: string;
   focusLeave: string;
@@ -151,6 +153,8 @@ const en: LibWords = {
   modeBrief: "Brief",
   modePdf: "PDF",
   modeBoth: "Both",
+  asPage: "Open on a page of its own",
+  besideList: "Show beside the list",
   moreActions: "More",
   focus: "Focus",
   focusLeave: "Leave focus",
@@ -271,6 +275,8 @@ const zh: LibWords = {
   modeBrief: "简报",
   modePdf: "PDF",
   modeBoth: "并排",
+  asPage: "单独一页打开",
+  besideList: "在列表旁显示",
   moreActions: "更多",
   focus: "专注",
   focusLeave: "退出专注",
