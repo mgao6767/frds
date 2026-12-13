@@ -49,7 +49,7 @@ fn designs() -> &'static [(&'static str, &'static str, Regex)] {
     D.get_or_init(|| {
         [
             ("did", "Difference in differences", r"(?i)\bdiff(?:erence)?s?[- ]in[- ]diff(?:erence)?s?\b|\b(?-i:DiD|DID|DD)\b(?:\s+(?:estimat|design|regression|specification|framework|approach|model))|\btriple[- ]diff|\bstaggered (?:adoption|treatment|rollout|introduction)|\bparallel[- ]trends?\b"),
-            ("iv", "Instrumental variables", r"(?i)\binstrumental[- ]variables?\b|\btwo[- ]stage least squares\b|\b(?-i:2SLS|IV)\b (?:estimat|regression|specification|approach|strategy)|\bexclusion restriction\b|\bas an instrument\b|\binstrument (?:for|it with)\b|\bfirst[- ]stage (?:F|regression|estimate)"),
+            ("iv", "Instrumental variables", r"(?i)\binstrumental[- ]variables?\b|\btwo[- ]stage least squares\b|\b(?-i:2SLS|IV)\b (?:estimat|regression|specification|approach|strategy)|\bexclusion restriction\b|\bas an instrument\b|\binstrument (?:for|it with)\b"),
             ("rdd", "Regression discontinuity", r"(?i)\bregression[- ]discontinuit(?:y|ies)\b|\b(?-i:RDD|RD) (?:design|estimate|approach)|\bdiscontinuity design\b|\bbandwidth around the (?:threshold|cutoff)"),
             ("event", "Event study", r"(?i)\bevent[- ]stud(?:y|ies)\b|\bcumulative abnormal returns?\b|\babnormal returns? around\b|\bevent window\b"),
             ("synth", "Synthetic control", r"(?i)\bsynthetic control\b"),
@@ -67,7 +67,7 @@ fn designs() -> &'static [(&'static str, &'static str, Regex)] {
 /// Others' work, not the paper's: "Smith (2010) uses an instrument", "prior studies employ".
 fn others() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    re(&R, r"(?i)\b(?:prior|previous|earlier|existing|related) (?:work|studies|literature|research|papers?)\b|\bet al\.|\(\d{4}[a-z]?\)|\b(?:19|20)\d{2}[a-z]?\)")
+    re(&R, r"(?i)\b(?:prior|previous|earlier|existing|related) (?:work|studies|literature|research|papers?)\b|\bet al\.|\(\d{4}[a-z]?[),;]|\b(?:19|20)\d{2}[a-z]?\)|\bthey\b|\bcites?\b")
 }
 
 /// The authors saying what they do: "we", "our", "this paper".
@@ -78,7 +78,63 @@ fn ours() -> &'static Regex {
 
 fn question_re() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    re(&R, r"(?i)\b(?:this (?:paper|study|article)|we)\b[^.;]{0,40}?\b(?:stud(?:y|ies)|examines?|investigates?|asks?|explores?|analy[sz]es?|tests? (?:whether|if|how)|quantif(?:y|ies)|estimates? (?:the|how|whether))\b|\b(?:the )?(?:research )?question (?:we|of this paper)\b")
+    re(&R, r"(?i)\b(?:(?:this|the present) (?:paper|study|article)|we)\s+(?:(?:also|further|then|first|next|now|additionally|empirically|directly|specifically|formally|finally|primarily|attempts? to|aims? to|seeks? to|set out to)\s+){0,2}(?:stud(?:y|ies)|examines?|investigates?|asks?|explores?|analy[sz]es?|tests? (?:whether|if|how)|quantif(?:y|ies)|estimates? (?:the|how|whether))\b|\b(?:the )?(?:research )?question (?:we|of this paper)\b")
+}
+
+/// A sentence about the paper's own layout or limits, not its question: "we conclude the paper in section 9".
+fn not_question() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    re(&R, r"(?i)\bsections? \d|\b(?:rest|remainder) of (?:the|this) paper\b|\bconclude the paper\b|\blimitations?\b|\bwe (?:note|emphasi[sz]e|caution)\b|\bcontributions?\b|\bin addition to\b")
+}
+
+/// Method talk that is not the paper's own: a hypothetical ("would require an instrument"), advice,
+/// an example from the literature.
+fn hypothetical() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    re(&R, r"(?i)\bfuture research\b|\brequires?\b|\bmust\b|\bcan be found\b|\bmay not\b|\bfor (?:example|instance)\b|\(see\b|\bsee,? e\.g\.")
+}
+
+/// A survey or review of a literature: the methods it names are others'.
+fn survey() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    re(&R, r"(?i)\b(?:in )?this (?:survey|review)\b|\bwe (?:survey|review) (?:the|this|recent)\b|\bliterature review\b")
+}
+
+/// What a journal's first page sets into a sentence that is not the paper's: dates received and
+/// accepted, codes, a column of the article's history. Taken out of the sentence, which is the
+/// paper's own words without them.
+fn scrub(text: &str) -> String {
+    static R: OnceLock<Regex> = OnceLock::new();
+    static S: OnceLock<Regex> = OnceLock::new();
+    let r = re(
+        &R,
+        r"(?i)\barticle history:?|\breceived in revised form\b|\breceived:? \d{1,2} [a-z]+ \d{4};?|\b(?:revised|accepted|received)(?: in revised form)?:? (?:[a-z]+ \d{1,2}, \d{4}[;,]? ?)+|\baccepted:? \d{1,2} [a-z]+ \d{4};?|\bavailable online(?: \d{1,2} [a-z]+ \d{4})?|\bpublished online(?: in articles in advance)?:?(?: \d{1,2} [a-z]+ \d{4})?|\bJEL classifications?:?|(?-i:\b[A-Z]\d{2}\b)",
+    );
+    let spaces = re(&S, r"\s{2,}");
+    spaces.replace_all(r.replace_all(text, " ").trim(), " ").into_owned()
+}
+
+/// A repository's stamp printed twice over ("EElleeccttrroonniicc"): three letters each doubled.
+fn doubled(text: &str) -> bool {
+    let c: Vec<char> = text.chars().collect();
+    c.windows(6).any(|w| w[0].is_alphabetic() && w[0] == w[1] && w[2] == w[3] && w[4] == w[5] && w[0] != w[2] && w[2] != w[4] && w[2].is_alphabetic() && w[4].is_alphabetic())
+}
+
+/// A run of a header set in capitals (authors' names, a running head): not a sentence of the paper.
+fn header_caps(text: &str) -> bool {
+    let mut run = 0;
+    for w in text.split_whitespace() {
+        let letters: Vec<char> = w.chars().filter(|c| c.is_alphabetic()).collect();
+        if letters.len() >= 3 && letters.iter().all(|c| c.is_uppercase()) {
+            run += 1;
+            if run >= 2 {
+                return true;
+            }
+        } else {
+            run = 0;
+        }
+    }
+    false
 }
 
 fn finding_re() -> &'static Regex {
@@ -94,7 +150,7 @@ fn instrument_re() -> &'static Regex {
 /// "Instrument" that is not the econometric one: a financial instrument, a policy instrument.
 fn not_instrument() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    re(&R, r"(?i)\b(?:financial|debt|equity|hybrid|derivative|monetary|policy|money[- ]market|hedging|capital|credit|survey|measurement|musical) instruments?\b")
+    re(&R, r"(?i)\b(?:financial|debt|equity|hybrid|derivative|monetary|policy|money[- ]market|hedging|capital|credit|survey|measurement|musical|cds|swaps?|default|risk|new|these) instruments?\b|\binstruments? of\b|\binstruments? used to\b")
 }
 
 fn abstract_re() -> &'static Regex {
@@ -108,14 +164,25 @@ fn conclusion_title() -> &'static Regex {
 }
 
 fn ev(s: &Sentence) -> Evidence {
-    Evidence { page: s.page, sentence: s.text.clone() }
+    // A journal's stamps are set into the first pages only.
+    Evidence { page: s.page, sentence: if s.page <= 2 { scrub(&s.text) } else { s.text.clone() } }
+}
+
+/// What is not a sentence of prose: a header stamp, a repository's doubled letters, a link.
+fn not_prose() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    re(&R, r"(?i)\bdoi\b|•|https?:|\bspringer\b|\badvance access\b|\bearlier version\b|\bcirculated under\b")
 }
 
 /// A sentence a reader can take as one: long enough, not a table's row of numbers.
 fn readable(s: &Sentence) -> bool {
     let words = s.text.split_whitespace().count();
     let digits = s.text.chars().filter(|c| c.is_ascii_digit()).count();
-    (6..=90).contains(&words) && digits * 4 < s.text.len()
+    // A table's row: many tokens that are numbers, brackets or stars.
+    let cells = s.text.split_whitespace().filter(|w| !w.chars().any(char::is_alphabetic)).count();
+    // An equation whose symbols the PDF's font mapped to letters ("¼" for "=", "þ" for "+").
+    let garbled = s.text.contains('¼') || s.text.contains('þ');
+    (6..=90).contains(&words) && digits * 4 < s.text.len() && cells * 4 < words && !garbled && !doubled(&s.text)
 }
 
 /// Others' work cited, not the authors' own words.
@@ -130,13 +197,16 @@ fn own(p: &Paper) -> impl Iterator<Item = &Sentence> {
 
 /// The card of a paper read into `pages` and `paper`.
 pub fn card(pages: &Pages, paper: &Paper) -> Card {
-    Card { summary: summary(pages, paper), question: question(paper), designs: designs_of(paper), instrument: instrument(paper), findings: findings(paper), conclusion: conclusion(pages, paper) }
+    let designs = designs_of(paper);
+    // An instrument is told only of a paper that uses instrumental variables.
+    let instrument = if designs.iter().any(|d| d.id == "iv") { instrument(paper) } else { Vec::new() };
+    Card { summary: summary(pages, paper), question: question(paper), designs, instrument, findings: findings(paper), conclusion: conclusion(pages, paper) }
 }
 
 /// Front matter that is not the abstract: affiliations, thanks, codes, a repository's stamp.
 fn not_abstract() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    re(&R, r"(?i)@|\bwe (?:thank|are grateful|acknowledge)|\backnowledg|\bcorresponding author|\bJEL\b|\bkey ?words\b|©|\bcopyright\b|\belectronic copy\b|\bavailable at\b|\bdownloaded\b|\bterms (?:of|and) (?:use|conditions)|\bthis (?:version|draft)\b|\bworking paper\b|\buniversity\b|\bschool of\b|\bdepartment of\b|\bphone\b|\bemail\b|https?://|\bjstor\b|\bwiley\b|\belsevier\b")
+    re(&R, r"(?i)@|\bthanks?\b|\bgrateful\b|\bindebted\b|\bhelpful (?:comments|input|suggestions)|\bfor (?:their|his|her) (?:comments|suggestions|help)|\bresearch assistan|\bwhile [^.]{0,40}\bvisiting\b|\baffiliates?\b|\bthis table\b|\br-?squared?\b|\*\*\*|\backnowledg|\bcorresponding author|\bJEL\b|\bkey ?words\b|©|\bcopyright\b|\belectronic copy\b|\bavailable at\b|\bdownloaded\b|\bterms (?:of|and) (?:use|conditions)|\bthis (?:version|draft)\b|\bworking paper\b|\buniversity\b|\bschool of\b|\bdepartment of\b|\bphone\b|\bemail\b|https?://|\bjstor\b|\bwiley\b|\belsevier\b")
 }
 
 /// The abstract: from "Abstract" on the first pages to the next heading; else, the paper's opening
@@ -146,9 +216,9 @@ fn summary(pages: &Pages, p: &Paper) -> Vec<Evidence> {
         let lines: Vec<(u32, Region, &str)> = pages.lines[from..to.min(pages.lines.len())].iter().map(|l| (l.page, Region::Front, l.text.as_str())).collect();
         crate::structure::sentences(&lines)
             .iter()
-            .filter(|s| readable(s) && s.text.split_whitespace().count() >= 10 && !not_abstract().is_match(&s.text))
+            .filter(|s| readable(s) && s.text.split_whitespace().count() >= 10 && !not_abstract().is_match(&s.text) && !not_prose().is_match(&s.text) && !header_caps(&s.text))
             .take(6)
-            .map(|s| Evidence { page: s.page, sentence: if strip { abstract_re().replace(&s.text, "").into_owned() } else { s.text.clone() } })
+            .map(|s| Evidence { page: s.page, sentence: scrub(&if strip { abstract_re().replace(&s.text, "").into_owned() } else { s.text.clone() }) })
             .collect()
     };
     if let Some(start) = pages.lines.iter().position(|l| l.page <= 3 && abstract_re().is_match(&l.text)) {
@@ -167,17 +237,34 @@ fn summary(pages: &Pages, p: &Paper) -> Vec<Evidence> {
 
 /// The question: the first sentences that say what the paper studies, from its front and introduction.
 fn question(p: &Paper) -> Vec<Evidence> {
-    own(p).filter(|s| s.page <= 6 && question_re().is_match(&s.text)).take(2).map(ev).collect()
+    own(p)
+        .filter(|s| s.page <= 6 && question_re().is_match(&s.text) && !not_question().is_match(&s.text) && !not_abstract().is_match(&s.text) && !not_prose().is_match(&s.text) && !header_caps(&s.text))
+        .take(2)
+        .map(|s| Evidence { page: s.page, sentence: scrub(&s.text) })
+        .collect()
+}
+
+/// A table's caption or notes, set in with its numbers.
+fn table_note(text: &str) -> bool {
+    static R: OnceLock<Regex> = OnceLock::new();
+    re(&R, r"(?i)\bthis table\b|\br-?squared?\b|\*\*\*").is_match(text)
+}
+
+fn is_survey(p: &Paper) -> bool {
+    own(p).filter(|s| s.page <= 3).any(|s| survey().is_match(&s.text))
 }
 
 fn designs_of(p: &Paper) -> Vec<Design> {
     let mut out: Vec<Design> = Vec::new();
+    if is_survey(p) {
+        return out;
+    }
     for (id, name, r) in designs() {
         let hits: Vec<&Sentence> = own(p).filter(|s| r.is_match(&s.text)).collect();
         if hits.is_empty() {
             continue;
         }
-        let mine: Vec<&Sentence> = hits.iter().copied().filter(|s| !theirs(s)).collect();
+        let mine: Vec<&Sentence> = hits.iter().copied().filter(|s| !theirs(s) && !hypothetical().is_match(&s.text) && !table_note(&s.text)).collect();
         if mine.is_empty() {
             continue;
         }
@@ -194,14 +281,14 @@ fn designs_of(p: &Paper) -> Vec<Design> {
 
 /// What the paper instruments with: the sentences that say so, its own first.
 fn instrument(p: &Paper) -> Vec<Evidence> {
-    let mut hits: Vec<&Sentence> = own(p).filter(|s| instrument_re().is_match(&s.text) && !not_instrument().is_match(&s.text) && !theirs(s)).collect();
+    let mut hits: Vec<&Sentence> = own(p).filter(|s| instrument_re().is_match(&s.text) && !not_instrument().is_match(&s.text) && !theirs(s) && !hypothetical().is_match(&s.text)).collect();
     hits.sort_by_key(|s| !ours().is_match(&s.text));
     hits.into_iter().take(MOST).map(ev).collect()
 }
 
 /// What it finds: the authors' "we find" sentences, the abstract's and introduction's first.
 fn findings(p: &Paper) -> Vec<Evidence> {
-    let mut hits: Vec<&Sentence> = own(p).filter(|s| finding_re().is_match(&s.text) && !others().is_match(&s.text)).collect();
+    let mut hits: Vec<&Sentence> = own(p).filter(|s| finding_re().is_match(&s.text) && !others().is_match(&s.text) && !not_abstract().is_match(&s.text) && !not_prose().is_match(&s.text)).collect();
     hits.sort_by_key(|s| s.region != Region::Front);
     let mut seen = std::collections::HashSet::new();
     hits.into_iter().filter(|s| seen.insert(crate::text::normalise(&s.text))).take(MOST).map(ev).collect()
@@ -221,7 +308,12 @@ fn conclusion(pages: &Pages, p: &Paper) -> Vec<Evidence> {
     let Some(at) = at else { return Vec::new() };
     let end = p.headings.iter().map(|h| h.line).find(|&h| h > at).unwrap_or(refs).min(at + 80).min(refs);
     let lines: Vec<(u32, Region, &str)> = pages.lines[at + 1..end.max(at + 1)].iter().map(|l| (l.page, Region::Body, l.text.as_str())).collect();
-    crate::structure::sentences(&lines).iter().filter(|s| readable(s)).take(MOST).map(ev).collect()
+    let all: Vec<Sentence> = crate::structure::sentences(&lines).into_iter().filter(|s| readable(s) && !not_prose().is_match(&s.text)).take(12).collect();
+    // The authors' own conclusions ("we find", "this paper shows"), not the background a
+    // conclusion often opens with; that only when there is nothing else.
+    let mine: Vec<&Sentence> = all.iter().filter(|s| ours().is_match(&s.text) && !theirs(s)).collect();
+    let chosen: Vec<&Sentence> = if mine.is_empty() { all.iter().collect() } else { mine };
+    chosen.into_iter().take(MOST).map(ev).collect()
 }
 
 #[cfg(test)]
@@ -299,6 +391,78 @@ mod tests {
     }
 
     #[test]
+    fn what_a_journal_sets_around_the_abstract_is_left_out() {
+        let b = |page, t: &str| line(page, t, 10.0, false);
+        let p = Pages {
+            lines: vec![
+                line(1, "Covenants and Investment", 16.0, true),
+                b(1, "Abstract. We find that firms invest less after a covenant violation Received 3 March 2006 when lenders take control."),
+                b(1, "We thank Ann Lee and seminar participants for helpful comments on earlier drafts of this paper."),
+                b(1, "Coefficient 0.12 (2.31) 0.08 (1.10) 0.05 (0.90) Controls Included Included N 18,826 R-square 5.0%."),
+                line(1, "1. Introduction", 10.0, true),
+                b(1, "ANNE SMITH AND BOB JONES We examine how lenders use their control rights after a violation."),
+                b(1, "We conclude the paper in section 6, where we discuss what the results imply for regulation."),
+                b(2, "We examine whether investment falls more for firms whose lenders are banks than for others."),
+            ],
+            pages: 2,
+            scanned: false,
+        };
+        let c = card_of(&p);
+        assert_eq!(c.summary.len(), 1, "{:?}", c.summary);
+        assert!(c.summary[0].sentence.contains("covenant violation when lenders"), "the stamp is taken out: {:?}", c.summary);
+        assert_eq!(c.question.len(), 1, "{:?}", c.question);
+        assert!(c.question[0].sentence.starts_with("We examine whether investment falls"));
+    }
+
+    #[test]
+    fn methods_named_as_others_or_as_advice_are_not_the_paper_s() {
+        let b = |page, t: &str| line(page, t, 10.0, false);
+        let mut lines = vec![line(1, "Accruals and Returns", 16.0, true), line(1, "1. Introduction", 10.0, true)];
+        lines.extend([
+            b(1, "We test whether accruals quality is a priced risk factor in the cross-section of returns."),
+            b(2, "This first-stage regression is the same specification that we use in Table 2 for returns."),
+            b(2, "The instrumental variable approach requires instruments that are correlated with distress."),
+            b(2, "Future research using instrumental variables must justify why the chosen instrument is valid."),
+            b(2, "We price credit default swaps and other CDS instruments as the market quotes them each day."),
+        ]);
+        let c = card_of(&Pages { lines, pages: 2, scanned: false });
+        assert!(c.designs.iter().all(|d| d.id != "iv"), "{:?}", c.designs);
+        assert!(c.instrument.is_empty(), "no instrument without instrumental variables: {:?}", c.instrument);
+
+        let survey = Pages {
+            lines: vec![
+                line(1, "Governance and Debt Contracting", 16.0, true),
+                b(1, "In this survey, we review the accounting literature on governance and debt contracting."),
+                b(2, "Studies use instrumental variables, regression discontinuity and difference-in-differences designs."),
+                b(2, "We use a difference-in-differences design to organise the evidence that others report."),
+            ],
+            pages: 2,
+            scanned: false,
+        };
+        assert!(card_of(&survey).designs.is_empty(), "a survey's methods are others'");
+    }
+
+    #[test]
+    fn a_conclusion_is_the_authors_own_before_the_background() {
+        let b = |page, t: &str| line(page, t, 10.0, false);
+        let p = Pages {
+            lines: vec![
+                line(1, "Relationships", 16.0, true),
+                line(9, "6. Conclusion", 10.0, true),
+                b(9, "The role of relationships between lenders and borrowers has been an active area of research."),
+                b(9, "Theories make many predictions about how past lending affects the terms of later loans."),
+                b(9, "We find that borrowing again from the same lender lowers loan spreads by ten basis points."),
+                line(10, "References", 10.0, true),
+            ],
+            pages: 10,
+            scanned: false,
+        };
+        let c = card_of(&p);
+        assert_eq!(c.conclusion.len(), 1, "{:?}", c.conclusion);
+        assert!(c.conclusion[0].sentence.starts_with("We find that borrowing again"));
+    }
+
+    #[test]
     fn a_paper_without_these_has_an_empty_card() {
         let p = Pages { lines: vec![line(1, "A note", 16.0, true), line(1, "Some text without any of it here at all.", 10.0, false)], pages: 1, scanned: false };
         let c = card_of(&p);
@@ -331,5 +495,38 @@ mod real {
         }
         println!("{n} papers: summary {} question {} design {} instrument {} findings {} conclusion {}; designs {designs:?}", parts[0], parts[1], parts[2], parts[3], parts[4], parts[5]);
     }
-}
 
+    /// Cards of 25 papers spread through them, written to `FRDS_CARD_DUMP` (outside the papers' folders) to be
+    /// scored part by part by reading them.
+    #[test]
+    #[ignore]
+    fn cards_to_score() {
+        let Ok(out) = std::env::var("FRDS_CARD_DUMP") else { return };
+        let papers = crate::structure::real::papers(400);
+        let mut text = String::new();
+        let stride = (papers.len() / 25).max(1);
+        println!("{} papers, every {stride}th", papers.len());
+        for (k, p) in papers.iter().enumerate().filter(|(k, _)| k % stride == 0) {
+            let Ok(pages) = crate::text::read_pdf(&std::fs::read(p).unwrap(), crate::MOST_PAGES) else { continue };
+            if pages.scanned {
+                continue;
+            }
+            let c = super::card(&pages, &crate::structure::structure(&pages));
+            text.push_str(&format!("\n===== PAPER {k}\n"));
+            let mut part = |name: &str, ev: &[crate::Evidence]| {
+                for e in ev {
+                    text.push_str(&format!("[{name}] p{} {}\n", e.page, e.sentence));
+                }
+            };
+            part("summary", &c.summary);
+            part("question", &c.question);
+            for d in &c.designs {
+                part(&format!("design:{}", d.id), &d.evidence[..d.evidence.len().min(2)]);
+            }
+            part("instrument", &c.instrument);
+            part("findings", &c.findings);
+            part("conclusion", &c.conclusion);
+        }
+        std::fs::write(out, text).unwrap();
+    }
+}
