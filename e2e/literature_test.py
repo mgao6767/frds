@@ -194,7 +194,7 @@ class FakeModel(http.server.BaseHTTPRequestHandler):
                                            "specification": "", "measures": [{"name": "Cash", "definition": "Cash over assets"}]},
                               "results": [{"finding": "Firms hold more **cash** after their banks cut credit: $\\beta = 0.04$ on $D_{it}$.", "magnitude": "4% of assets"}],
                               "contribution": [{"literature": "Corporate cash holdings", "advance": "Credit supply as a cause."}],
-                              "limitations": ["Bank failures may not be random."], "implications": "Credit supply shapes liquidity, as in Chen (2019)."})
+                              "limitations": ["Bank failures may not be random."], "implications": "Credit supply shapes liquidity, as in Chen (2019); its index D_s^s(x) rises."})
             else:
                 brief.update({"tldr": "A model of why firms hold cash.", "question": "Why do firms hold cash?"})
             answer = brief
@@ -607,6 +607,7 @@ def main(exe, scratch):
         detail = f"({PAGE}?.querySelector('.lib-detail')?.innerText || '')"
         c("a paper reads as its brief: question, data, strategy, results with their size, contribution, limitations", app.wait(
             f"['How much cash do firms hold', 'Fund-year', '1990–2015', 'United States', 'Difference in differences', '4% of assets', 'Corporate cash holdings', 'Bank failures may not be random'].every(x => {detail}.includes(x))", 15))
+        c("maths a model wrote without dollar signs typeset too", app.wait(f"[...{PAGE}.querySelectorAll('.lib-detail .fx-math')].some(m => m.dataset.tex === 'D_s^s(x)' && m.querySelector('.katex'))", 10))
         c("its maths typeset and its bold shown, the paper's text never read as HTML", app.wait(f"!!{PAGE}.querySelector('.lib-results .katex') && {PAGE}.querySelector('.lib-results strong')?.textContent === 'cash' && !/\\$/.test({PAGE}.querySelector('.lib-results').textContent.replace(/\\$\\d/g, ''))", 10))
         tour('brief')
         if shots and os.environ.get("FRDS_E2E_TOUR"):

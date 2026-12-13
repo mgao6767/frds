@@ -12,8 +12,9 @@ use crate::structure::{Paper, Region};
 use crate::text::Pages;
 
 /// Bumped when the template or how answers are read change, so papers are briefed again.
-/// (Version 1 was the earlier three-question distillation.)
-pub const BRIEF_VERSION: u32 = 2;
+/// (Version 1 was the earlier three-question distillation; 2 wrote maths without its dollar signs
+/// and cited papers by their authors' initials.)
+pub const BRIEF_VERSION: u32 = 3;
 
 /// The longest brief, in tokens.
 pub const BRIEF_TOKENS: u32 = 16_000;
@@ -187,8 +188,13 @@ under results; leave data, identification, specification and measures empty, as 
 - Countries: only those the paper names as where its sample is from, in common English names (United States, South \
 Korea, United Kingdom). For a sample of many countries the paper does not list, leave the list empty and say how many \
 in the sample.
-- Write symbols and equations in LaTeX between dollar signs, as the paper writes them: $\\beta$, \
-$y_{it} = \\alpha_i + \\beta D_{it} + \\varepsilon_{it}$. Mark a key term with **bold** at most once or twice in the brief; \
+- Write every symbol, variable and equation in LaTeX between dollar signs, as the paper writes them, even a single \
+letter with a subscript: $\\beta$, $z_s$, $D_s^s(x)$, $\\theta_{t,n}$, \
+$y_{it} = \\alpha_i + \\beta D_{it} + \\varepsilon_{it}$. Never write maths outside dollar signs, and never write a \
+dollar sign for money: write USD 27,840.
+- Cite other papers by their authors' family names in full and the year, as Banerjee (1992) or (Bikhchandani, \
+Hirshleifer, and Welch 1992); for four or more authors, the first author's name and et al. Never cite by initials or \
+an abbreviation, such as BBK (2012), even where the paper does. Mark a key term with **bold** at most once or twice in the brief; \
 use no other formatting.";
 
 fn s(d: &str) -> Value {

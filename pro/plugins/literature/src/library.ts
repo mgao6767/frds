@@ -1106,7 +1106,20 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     for (const a of main.querySelectorAll<HTMLAnchorElement>("a.lib-ref")) {
       const who = (a.dataset.author ?? "").toLowerCase();
       const year = Number(a.dataset.year);
-      const p = st.view?.papers.find((x) => x.year === year && x.authors.length > 0 && family(x.authors[0]) === who && x.id !== st.selected);
+      // Cited by its authors' initials ("BBK 2012"): matched by them, and their names spelt out.
+      const initials = /^[A-Z]{2,6}$/.test(a.dataset.author ?? "");
+      const p = st.view?.papers.find(
+        (x) =>
+          x.year === year &&
+          x.authors.length > 0 &&
+          x.id !== st.selected &&
+          (family(x.authors[0]) === who || (initials && x.authors.length === who.length && x.authors.every((n, i) => family(n).startsWith(who[i])))),
+      );
+      if (p && initials) {
+        const names = p.authors.map((n) => (n.includes(",") ? n.split(",")[0] : n.split(/\s+/).pop() ?? n).trim());
+        const full = names.length > 3 ? `${names[0]} et al.` : names.length > 1 ? `${names.slice(0, -1).join(", ")}${names.length > 2 ? "," : ""} and ${names[names.length - 1]}` : names[0];
+        a.textContent = (a.textContent ?? "").replace(a.dataset.author!, full);
+      }
       a.classList.toggle("in", !!p);
       a.title = p ? `${w.inLibrary}: ${p.title ?? ""}` : w.notInLibrary;
       a.onclick = (e) => (e.preventDefault(), p ? select(p.id) : undefined);
