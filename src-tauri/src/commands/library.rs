@@ -158,8 +158,8 @@ pub(crate) struct Row {
     added: i64,
 }
 
-/// What a paper is grouped by: from its brief, and from what the rules read in its PDF when it
-/// has no brief (methods and databases).
+/// What a paper is grouped by: from its brief; until it has one, from what the rules read in its
+/// PDF (methods and databases).
 #[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Facets {
@@ -181,11 +181,11 @@ fn facets(brief: Option<&frds_pro_literature::brief::Brief>, designs: &[String],
     if let Some(b) = brief.filter(|b| !b.kind.is_empty()) {
         f.kind = Some(b.kind.clone());
         f.fields = b.fields();
-        // The brief's designs are what the results rest on: they lead, the rules' follow.
-        let mut m = b.strategy.designs.clone();
-        m.extend(designs.iter().filter(|d| !b.strategy.designs.contains(d) && d.as_str() != "fe").cloned());
-        f.methods = m;
+        // A paper with a brief is grouped by it alone: the rules' reading only helped the model write it.
+        f.methods = b.strategy.designs.clone();
         f.countries = b.data.countries.clone();
+        f.data.clear();
+        databases.clear();
         for id in b.databases() {
             if !f.data.contains(&id) {
                 if let Some(d) = frds_pro_literature::catalogue::database(&id) {
@@ -214,6 +214,8 @@ pub(crate) struct LibraryView {
     meaning: meaning::Status,
     /// Papers briefed by the literature model.
     briefs: crate::brief::Status,
+    /// The literature model chosen, as the model button shows it.
+    model: crate::commands::literature::ModelStatus,
     /// The user's records could not be opened.
     broken: Option<shelf::Broken>,
 }
@@ -472,6 +474,7 @@ pub(crate) async fn pro_library(app: tauri::AppHandle, state: AppState<'_>, plug
             lookup: lookup_status(&sh),
             broken: sh.broken.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone(),
             briefs: br.status(&sh, sh.records.setting(BRIEFS_ON).as_deref() == Some("on")),
+            model: crate::commands::literature::model_status(&r),
             meaning: meaning::Status {
                 here: std::fs::metadata(r.local.get().cloned().unwrap_or_default().join("models").join(meaning::MODEL_FILE)).is_ok_and(|f| f.len() == meaning::MODEL_SIZE),
                 ..mn.status()

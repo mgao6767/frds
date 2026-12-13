@@ -171,8 +171,8 @@ string, empty list, or 0) rather than guess.
 \"the authors use rigorous methods\" or \"this has important implications\".
 - Write tersely, as a scholar writes notes: plain words, no hype, no \"the authors find that\" in every line. The whole \
 brief is about 600-800 words; each list item is one or two sentences.
-- Fit the fields to the kind of paper. For a theory paper, describe the model under theory and strategy and its \
-propositions under results, and leave data empty. For a review, summarise its organising view and conclusions.
+- Fit the fields to the kind of paper. For a theory paper, describe the model under theory and its propositions \
+under results; leave data, identification, specification and measures empty, as it has no empirical strategy. For a review, summarise its organising view and conclusions.
 - Designs: list only those the main results rest on, not ones mentioned in passing or only in robustness checks.
 - Countries: only those the paper names as where its sample is from, in common English names (United States, South \
 Korea, United Kingdom). For a sample of many countries the paper does not list, leave the list empty and say how many \
@@ -224,7 +224,7 @@ pub fn schema() -> Value {
                 "countries": list(s(""), 40, "Countries the sample is from; empty for theory."),
             }), ""),
             "strategy": object(json!({
-                "designs": list(json!({ "type": "string", "enum": designs }), 6, "Designs and methods the main results rest on."),
+                "designs": list(json!({ "type": "string", "enum": designs }), 6, "The designs and methods the main results rest on, usually one to three; not those only mentioned, cited or used in robustness checks. structural-estimation: the parameters of an economic model (preferences, technology, costs) estimated by fitting the model to data, by maximum likelihood, GMM or simulated moments; a regression is not structural, whatever its controls. difference-in-differences: treated and untreated units compared before and after a change. panel-regression: regressions on a panel of units over time, usually with fixed effects. bunching: excess mass of observations at a threshold such as a tax kink. calibration: a model's parameters set to match moments, then simulated. theory-model: propositions proved from a model."),
                 "identification": s("The variation exploited and the key identifying assumption, in plain words; for theory, the model's key assumptions."),
                 "specification": s("The main specification in words: outcome, key regressor, fixed effects, clustering; empty if not empirical."),
                 "measures": list(object(json!({ "name": s(""), "definition": s("") }), ""), 6, "The 2-4 key variables or constructs and how they are measured."),
@@ -247,20 +247,33 @@ pub fn schema() -> Value {
 }
 
 /// The question that asks for a paper's brief: from its whole text, or (`whole` false) its excerpt.
-pub fn question(text: &str, whole: bool) -> Question {
-    let user = if whole {
+/// `named`: the databases a text match found the paper naming as its data (the rules' reading),
+/// for the model to check against the paper; it may keep or leave out each.
+pub fn question(text: &str, whole: bool, named: &[String]) -> Question {
+    let mut user = if whole {
         format!("<paper>\n{text}\n</paper>\n\nWrite the brief of this paper.")
     } else {
         format!("<paper-excerpts>\n{text}\n</paper-excerpts>\n\nThese are the paper's abstract, introduction, data section, sentences naming a method and conclusion. Write the brief of this paper from them; leave empty what they do not say.")
     };
+    if !named.is_empty() {
+        user.push_str(&format!(
+            "\n\nA text match found the paper naming these databases as its data: {}. Check each against the paper: list in data sources those it uses, by the names it gives, and leave out the rest.",
+            named.join("; ")
+        ));
+    }
     Question { system: SYSTEM.into(), user, schema: schema(), long: true }
 }
 
-/// A paper's whole text for a hosted model, page by page.
-pub fn paper_text(pages: &Pages) -> String {
+/// A paper's whole text, page by page, without its reference list (a brief needs none of it, and
+/// it is a tenth or more of a paper's words: as long again to read).
+pub fn paper_text(pages: &Pages, paper: &crate::structure::Paper) -> String {
+    let refs = crate::structure::reference_lines(paper, pages.lines.len()).unwrap_or(0..0);
     let mut out = String::new();
     let mut page = 0;
-    for l in &pages.lines {
+    for (i, l) in pages.lines.iter().enumerate() {
+        if refs.contains(&i) {
+            continue;
+        }
         if l.page != page {
             page = l.page;
             out.push_str(&format!("\n[page {page}]\n"));
@@ -408,9 +421,15 @@ pub fn parse(answer: &str, model: &str, whole: bool) -> Result<Brief, String> {
     clean(&mut b.paper.title);
     clean(&mut b.paper.journal);
     // The journal's name, not its volume and issue ("Econometrica, Vol. 93, No. 3").
-    let cut = [", Vol", " Vol.", " Volume", ", No", ", Issue"].iter().filter_map(|m| b.paper.journal.find(m)).chain(b.paper.journal.find(|c: char| c.is_ascii_digit())).min();
+    let cut = [", Vol", " Vol.", " Volume", ", No", ", Issue", " ("].iter().filter_map(|m| b.paper.journal.find(m)).chain(b.paper.journal.find(|c: char| c.is_ascii_digit())).min();
     if let Some(i) = cut {
         b.paper.journal = b.paper.journal[..i].trim_end_matches([' ', '.', ',', '(']).to_string();
+        // "NBER Working Paper No. 22344": the number's label goes with it.
+        for tail in [" No", " Vol", " Volume", " Issue"] {
+            if let Some(t) = b.paper.journal.strip_suffix(tail) {
+                b.paper.journal = t.trim_end_matches([' ', ',']).to_string();
+            }
+        }
     }
     clean_all(&mut b.paper.authors, 30);
     b.data.period_from = year(b.data.period_from);
@@ -427,6 +446,9 @@ pub fn parse(answer: &str, model: &str, whole: bool) -> Result<Brief, String> {
     // A theory paper with no data rests on no empirical design.
     if b.kind == "theory" && b.data.period_from == 0 && b.data.sources.iter().all(|x| x.trim().is_empty()) {
         b.strategy.designs.retain(|d| matches!(d.as_str(), "theory" | "simulation" | "calibration"));
+        b.strategy.identification.clear();
+        b.strategy.specification.clear();
+        b.strategy.measures.clear();
     }
     for s in [&mut b.tldr, &mut b.question, &mut b.motivation, &mut b.implications, &mut b.theory.framework, &mut b.theory.mechanism, &mut b.data.sample, &mut b.data.unit, &mut b.data.observations, &mut b.strategy.identification, &mut b.strategy.specification] {
         clean(s);
@@ -542,7 +564,16 @@ mod tests {
         a["kind"] = json!("theory");
         a["data"] = json!({"sources": [], "sample": "", "unit": "", "observations": "", "periodFrom": 0, "periodTo": 0, "countries": []});
         a["strategy"]["designs"] = json!(["theory", "rdd", "simulation"]);
-        assert_eq!(parse(&a.to_string(), "m", true).unwrap().strategy.designs, vec!["theory", "simulation"]);
+        let b = parse(&a.to_string(), "m", true).unwrap();
+        assert_eq!(b.strategy.designs, vec!["theory", "simulation"]);
+        assert!(b.strategy.identification.is_empty() && b.strategy.specification.is_empty() && b.strategy.measures.is_empty(), "nor an empirical strategy");
+    }
+
+    #[test]
+    fn the_rules_reading_of_the_data_is_given_to_the_model_to_check() {
+        assert!(!question("text", true, &[]).user.contains("text match"));
+        let q = question("text", true, &["CRSP".into(), "Compustat".into()]);
+        assert!(q.user.contains("CRSP; Compustat") && q.user.contains("Check each against the paper"));
     }
 
     #[test]
@@ -552,6 +583,10 @@ mod tests {
         let b = parse(&a.to_string(), "m", true).unwrap();
         assert_eq!((b.paper.title.as_str(), b.paper.authors.clone(), b.paper.year), ("Branch Closures and Lending", vec!["Ann Smith".to_string()], 0));
         assert_eq!(b.paper.journal, "Journal of Made-Up Finance", "its name without volume and issue");
+        for (printed, kept) in [("NBER Working Paper No. 22344", "NBER Working Paper"), ("Working Paper (November 2023)", "Working Paper")] {
+            a["paper"]["journal"] = json!(printed);
+            assert_eq!(parse(&a.to_string(), "m", true).unwrap().paper.journal, kept);
+        }
         a["paper"]["journal"] = json!("Journal of Money, Credit and Banking");
         assert_eq!(parse(&a.to_string(), "m", true).unwrap().paper.journal, "Journal of Money, Credit and Banking", "a comma in a name kept");
     }
@@ -563,8 +598,8 @@ mod tests {
         assert_eq!(names.len(), DESIGNS.len());
         assert_eq!(s["additionalProperties"], json!(false));
         assert_eq!(s["required"].as_array().unwrap().len(), s["properties"].as_object().unwrap().len());
-        assert!(question("text", true).user.contains("<paper>"));
-        assert!(question("text", false).user.contains("excerpts"));
+        assert!(question("text", true, &[]).user.contains("<paper>"));
+        assert!(question("text", false, &[]).user.contains("excerpts"));
     }
 
     #[test]
@@ -607,7 +642,7 @@ mod tests {
             let Ok(bytes) = std::fs::read(&p) else { continue };
             let Ok(pages) = crate::text::read_pdf(&bytes, crate::MOST_PAGES) else { continue };
             let paper = crate::structure::structure(&pages);
-            let line = serde_json::json!({ "file": p.file_name().unwrap_or_default().to_string_lossy(), "excerpt": excerpt(&paper), "text": paper_text(&pages), "pages": pages.pages });
+            let line = serde_json::json!({ "file": p.file_name().unwrap_or_default().to_string_lossy(), "excerpt": excerpt(&paper), "text": paper_text(&pages, &paper), "pages": pages.pages });
             writeln!(w, "{line}").unwrap();
         }
     }

@@ -81,6 +81,13 @@ fn is_data_title(title: &str) -> bool {
     data_title().is_match(title) || (!title.contains(' ') && glued.is_match(title))
 }
 
+/// The paper's lines of its reference list: from its heading to the end, or to an appendix after it.
+pub fn reference_lines(paper: &Paper, lines: usize) -> Option<std::ops::Range<usize>> {
+    let r = paper.headings.iter().position(|h| references_title().is_match(&h.title))?;
+    let end = paper.headings[r + 1..].iter().find(|h| appendix_title().is_match(&h.title)).map(|h| h.line).unwrap_or(lines);
+    Some(paper.headings[r].line..end)
+}
+
 fn references_title() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     re(&R, r"(?i)^(?:references|bibliography|works\s+cited|literature\s+cited|references\s+cited)$")

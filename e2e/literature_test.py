@@ -181,7 +181,7 @@ class FakeModel(http.server.BaseHTTPRequestHandler):
             brief = {"tldr": "", "kind": "theory", "jel": [], "jelPrinted": False, "topics": [], "question": "", "motivation": "",
                      "theory": {"framework": "", "mechanism": "", "hypotheses": []},
                      "data": {"sources": [], "sample": "", "unit": "", "observations": "", "periodFrom": 0, "periodTo": 0, "countries": []},
-                     "strategy": {"designs": [], "identification": "", "specification": "", "measures": []},
+                     "strategy": {"designs": ["theory-model"], "identification": "Propositions proved from the model.", "specification": "", "measures": [{"name": "q", "definition": "the bank's lending"}]},
                      "results": [], "mechanisms": [], "robustness": [], "contribution": [], "limitations": [], "implications": ""}
             if mine:
                 brief.update({"tldr": "Do firms hoard cash when their banks lend less? Yes: cash rises 4% of assets.", "kind": "empirical",
@@ -295,11 +295,10 @@ def lib_paper_by_id(app, id_):
     return next((p for p in library(app).get("papers", []) if p.get("id") == id_), {})
 
 
-def to_data(app):
-    """Literature from the toolbar, in its Data view (it opens on its library)."""
+def to_library(app):
+    """Literature from the toolbar: its library."""
     app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
-    app.wait(f"!!{PAGE}?.querySelector('.lit-seg')", 15)
-    app.js(f"[...{PAGE}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Data').click()")
+    app.wait(f"!!{PAGE}?.querySelector('.lib-bar')", 15)
 
 
 def papers(app):
@@ -390,54 +389,12 @@ def main(exe, scratch):
         # The page, from the toolbar.
         app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
         c("Literature opens on its library", app.wait(f"!!{PAGE}?.querySelector('.lib-bar')", 20))
-        app.js(f"[...{PAGE}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Data').click()")
-        c("and its Data view lists the papers", app.wait(f"{PAGE}?.querySelectorAll('.lit-card').length === 5", 20))
-        app.js(f"[...{PAGE}.querySelectorAll('.lit-card')].find(b => /Cash Holdings/.test(b.innerText)).click()")
-        c("a paper's findings are shown with the sentences they come from", app.wait(f"/Data used/i.test({PAGE}?.querySelector('.lit-detail')?.innerText || '') && !!{PAGE}.querySelector('.lit-quote')", 20))
-        txt = app.js(f"{PAGE}.querySelector('.lit-detail').innerText")
-        c("with its size and the filters", "Financial firms excluded" in txt and "45,210 firm-year observations" in txt and "45210" not in txt)
-        c("the tab is named for the paper", active_tab(app) == "Literature: cash_holdings.pdf")
-        c("the paper itself is shown beside its findings, in frds's PDF viewer", app.wait(f"!!{PAGE}.querySelector('.lit-pdf .frds-pdf .textLayer')", 20))
+        c("with no Data or Grid view: only the library", not app.js(f"!!{PAGE}.querySelector('.lit-seg, .lit-grid, .lit-card')"))
         if shots:
             app.screenshot(os.path.join(shots, "literature-page.png"))
-
-        # Narrowed to papers using a database.
-        app.js(f"[...{PAGE}.querySelectorAll('.lit-filters .lit-chip')].find(b => /^I\\/B\\/E\\/S/.test(b.innerText)).click()")
-        c("a database's chip narrows the list to papers using it", app.wait(f"{PAGE}.querySelectorAll('.lit-card').length === 1", 5))
-        app.js(f"[...{PAGE}.querySelectorAll('.lit-filters .lit-button')][0].click()")
-
-        c("there is no year range and no marking findings wrong", not app.js(f"!!{PAGE}.querySelector('.lit-year, .lit-wrong')"))
-        c("a paper's card gives its title and year, not its authors or journal", "Cash Holdings" in app.js(f"[...{PAGE}.querySelectorAll('.lit-card')].map(b => b.innerText).join('|')"))
-        c("TAQ, only mentioned, is not shown with the paper", "TAQ" not in app.js(f"{PAGE}.querySelector('.lit-detail').innerText"))
-        # Drawn again (here by opening and closing the model's set-up), a paper's details keep their place.
-        # A small window, the same however often the page is drawn: the details scroll.
-        app.js("(() => { const st = document.createElement('style'); st.id = 'e2e-small'; st.textContent = '.lit .lit-detail { height: 150px; align-self: start; }'; document.head.append(st); })()")
-        app.js(f"(() => {{ const d = {PAGE}.querySelector('.lit-detail'); d.scrollTop = 80; d.dispatchEvent(new Event('scroll')); }})()")
-        scrolled = app.js(f"{PAGE}.querySelector('.lit-detail').scrollTop")
-        app.js(f"{PAGE}.querySelector('.lit-model-button').click()")
-        app.wait(f"!!{PAGE}.querySelector('.lit-setup')", 10)
-        app.js(f"{PAGE}.querySelector('.lit-model-button').click()")
-        app.wait(f"!!{PAGE}.querySelector('.lit-detail')", 10)
-        c("a paper's details keep their place when the page is drawn again", scrolled == 80 and app.wait(f"{PAGE}.querySelector('.lit-detail').scrollTop === 80", 5))
-        app.js("document.getElementById('e2e-small').remove()")
-
-        # The grid.
-        app.js(f"[...{PAGE}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Grid').click()")
-        c("the grid shows papers by databases", app.wait(f"{PAGE}?.querySelectorAll('.lit-grid tbody tr').length === 6 && {PAGE}.querySelectorAll('.lit-grid th.db').length >= 2", 10))
-        if shots:
-            app.screenshot(os.path.join(shots, "literature-grid.png"))
-        app.js(f"[...{PAGE}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Data').click()")
-
-        # A sentence's page link shows it in the paper beside the findings.
-        app.wait(f"!!{PAGE}?.querySelector('.lit-quote .lit-link')", 10)
-        app.js(f"{PAGE}.querySelector('.lit-quote .lit-link').click()")
-        c("a finding's page link shows the paper at that page, with the sentence looked for", app.wait(f"(() => {{ const b = {PAGE}.querySelector('.lit-pdf .frds-pdf-bar'); return !!b && b.querySelector('.page').value === '1' && /CRSP/i.test(b.querySelector('.find').value); }})()", 20))
-        c("and found, marked on the page", app.wait(f"!!{PAGE}.querySelector('.lit-pdf .textLayer .highlight')", 15))
-        if shots:
-            app.screenshot(os.path.join(shots, "literature-page-pdf.png"))
-        # Open PDF: the paper's own tab.
-        app.js(f"[...{PAGE}.querySelectorAll('.lit-head-meta .lit-link')].find(b => b.innerText === 'Open PDF').click()")
-        c("Open PDF opens the paper in a tab of its own", app.wait("(document.querySelector('.tab.active .tab-title') || {}).innerText === 'cash_holdings.pdf' && !!document.querySelector('.tab-body:not([hidden]) .frds-pdf')", 15))
+        # A paper opened from the side bar: its line shows the data it uses.
+        tree_click(app, "cash_holdings.pdf")
+        c("a paper opens in a tab of its own", app.wait("(document.querySelector('.tab.active .tab-title') || {}).innerText === 'cash_holdings.pdf' && !!document.querySelector('.tab-body:not([hidden]) .frds-pdf')", 15))
         c("the paper's line shows the data it uses", app.wait("/Data:/.test(document.querySelector('.tab-body:not([hidden]) .lit-line')?.innerText || '') && !!document.querySelector('.tab-body:not([hidden]) .lit-line .lit-chip')", 15))
         if shots:
             app.screenshot(os.path.join(shots, "literature-paper.png"))
@@ -455,8 +412,8 @@ def main(exe, scratch):
             app.screenshot(os.path.join(shots, "literature-dataset.png"))
 
         # A paper changed is read again, and the page open shows it by itself: it is told, it does not poll.
-        to_data(app)
-        app.wait(f"{PAGE}?.querySelectorAll('.lit-card').length === 5", 15)
+        to_library(app)
+        app.wait(f"{PAGE}?.querySelectorAll('.lib-item').length === 5", 30)
         pdf(
             os.path.join(root, "papers", "cash_holdings.pdf"),
             "Cash Holdings and Credit Supply",
@@ -478,7 +435,7 @@ def main(exe, scratch):
                 break
             app.wait("false", 0.5)
         c("a PDF changed on disk is read again", again)
-        c("and the page open shows it, without being asked", app.wait(f"[...{PAGE}.querySelectorAll('.lit-card')].some(b => /Cash Holdings/.test(b.innerText) && /Morningstar/.test(b.innerText))", 10))
+        c("and the page open shows it, without being asked", app.wait(f"[...{PAGE}.querySelectorAll('.lib-item')].some(b => /Cash Holdings/.test(b.innerText) && /Morningstar/.test(b.innerText))", 15))
 
         # A model checks what the rules found (stage 2): a hosted one, the user's own, here a fake.
         model = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeModel)
@@ -495,10 +452,7 @@ def main(exe, scratch):
         c("and overturns a finding only with a quote from the paper", bool(checked) and "db:crsp" in checked.get("modelChanged", []) and "crsp" not in {d["id"] for d in checked.get("databases", [])})
         others = [x for x in papers(app).get("papers", []) if not x["path"].endswith("cash_holdings.pdf") and not x["scanned"]]
         c("a paper whose answers change nothing keeps the rules' findings", all(not x.get("modelChanged") for x in others))
-        to_data(app)
-        app.wait(f"[...({PAGE}?.querySelectorAll('.lit-card') || [])].some(b => /Cash Holdings/.test(b.innerText))", 15)
-        app.js(f"[...{PAGE}.querySelectorAll('.lit-card')].find(b => /Cash Holdings/.test(b.innerText)).click()")
-        c("the page says what the model took out", app.wait(f"/took out CRSP/.test({PAGE}?.querySelector('.lit-detail')?.innerText || '')", 15))
+        to_library(app)
         c("and which model is in use", app.wait(f"/Model: fake-model/.test({PAGE}?.querySelector('.lit-model-button')?.innerText || '')", 15))
         app.js(f"{PAGE}.querySelector('.lit-model-button').click()")
         c("its set-up lists the recommended models and the subscription in use", app.wait(f"/Llama 3.2 3B/.test({PAGE}?.querySelector('.lit-setup')?.innerText || '') && /In use: fake-model/.test({PAGE}.querySelector('.lit-setup').innerText)", 15))
@@ -521,9 +475,7 @@ def main(exe, scratch):
         model.shutdown()
 
         # The library: every project's literature as one library of papers.
-        app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
-        app.wait(f"!!{PAGE}?.querySelector('.lit-seg')", 15)
-        app.js(f"[...{PAGE}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Library').click()")
+        to_library(app)
         items = f"{PAGE}?.querySelectorAll('.lib-item').length"
         c("the library lists the five papers", app.wait(f"{items} === 5", 30))
         theory = lib_paper(app, "A Model of Precautionary")
@@ -590,6 +542,8 @@ def main(exe, scratch):
         c("a briefed paper shows its one line in the list", app.wait(f"[...{PAGE}.querySelectorAll('.lib-item')].some(b => /cash rises 4% of assets/.test(b.querySelector('.lib-tldr')?.innerText || ''))", 10))
         app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Analyst/.test(b.innerText)).click()")
         app.wait(f"/Analyst/.test({PAGE}?.querySelector('.lib-detail')?.innerText || '')", 10)
+        heads = f"[...{PAGE}.querySelectorAll('.lib-detail .lib-sec h3')].map(x => x.textContent).join('|')"
+        c("a theory paper's brief has no empirical strategy or measures", app.wait(f"/Theory/.test({PAGE}.querySelector('.lib-detail .lib-kind')?.innerText || '') && !/strategy|Measures/i.test({heads})", 10))
         app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Cash Holdings/.test(b.innerText)).click()")
         detail = f"({PAGE}?.querySelector('.lib-detail')?.innerText || '')"
         c("a paper reads as its brief: question, data, strategy, results with their size, contribution, limitations", app.wait(

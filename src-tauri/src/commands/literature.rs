@@ -73,7 +73,7 @@ pub(crate) struct ModelStatus {
     pub error: Option<String>,
 }
 
-fn model_status(r: &Reader) -> ModelStatus {
+pub(crate) fn model_status(r: &Reader) -> ModelStatus {
     ModelStatus {
         using: r.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|m| m.0.clone()),
         name: r.kept().ok().and_then(|k| k.choice()).map(|c| match c {

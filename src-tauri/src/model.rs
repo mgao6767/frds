@@ -88,6 +88,11 @@ fn chat_body(q: &Question, max_tokens: u32, model: Option<&str>) -> Value {
         // Qwen3 thinks aloud first unless told not to; other templates ignore this.
         "chat_template_kwargs": { "enable_thinking": false },
     });
+    if model.is_none() {
+        // llama.cpp turns the schema into a grammar for the answer's shape; the model never reads
+        // its descriptions (what each kind and design means), so they go in the instructions too.
+        body["messages"][0]["content"] = json!(format!("{}\n\nAnswer with JSON in this schema, whose descriptions say what each field holds:\n{}", q.system, q.schema));
+    }
     if q.long && model.is_none() {
         // Greedy decoding makes a quantized local model repeat itself in a long answer; Qwen's
         // own settings for answering without thinking.
@@ -556,6 +561,16 @@ pub(crate) mod tests {
 
     fn q() -> Question {
         Question { system: "sys".into(), user: "paper".into(), schema: json!({ "type": "object" }), long: false }
+    }
+
+    #[test]
+    fn a_local_model_reads_the_schema_a_hosted_one_is_given_it() {
+        let mut q = q();
+        q.schema = json!({ "type": "object", "properties": { "kind": { "type": "string", "description": "theory: a model's propositions" } } });
+        let local = chat_body(&q, 10, None);
+        assert!(local["messages"][0]["content"].as_str().unwrap().contains("theory: a model's propositions"));
+        let hosted = chat_body(&q, 10, Some("m1"));
+        assert_eq!(hosted["messages"][0]["content"], "sys", "a hosted model reads the schema's descriptions itself");
     }
 
     #[test]

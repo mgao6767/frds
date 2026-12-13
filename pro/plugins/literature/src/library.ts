@@ -6,7 +6,9 @@
 import type { EmbeddedViewer, PageContext } from "../../../../src/plugins/types.ts";
 import { briefWords, fieldName } from "./briefwords.ts";
 import { libWords } from "./libwords.ts";
-import { h, message } from "./ui.ts";
+import { h, message, type ModelStatus } from "./ui.ts";
+import { modelLabel, modelPanel } from "./model.ts";
+import { words } from "./words.ts";
 
 interface Brief {
   tldr: string;
@@ -91,6 +93,7 @@ interface View {
   lookup: { running: boolean; progress: [number, number] | null; error: string | null; services: string[] };
   broken: { why: string; newer: boolean; file: string; backup: string | null } | null;
   briefs: { on: boolean; running: boolean; done: number; total: number; model: string | null; error: string | null };
+  model: ModelStatus;
   meaning: { on: boolean; here: boolean; starting: boolean; ready: boolean; download: [string, number, number] | null; embedding: [number, number] | null; error: string | null; model: string; size: number; page: string };
 }
 interface Hit {
@@ -134,6 +137,8 @@ const decades = (from: number, to: number) => {
   for (let d = Math.floor(from / 10) * 10; d <= to; d += 10) out.push(`${d}s`);
   return out;
 };
+/** A journal grouped by its name, with or without a leading "The" ("The Journal of Finance"). */
+const journal = (v: string): string => v.trim().replace(/^the\s+/i, "");
 /** A paper's values of a facet. */
 const valuesOf = (p: Row, k: FacetKey): string[] => {
   const f = p.facets;
@@ -151,13 +156,13 @@ const valuesOf = (p: Row, k: FacetKey): string[] => {
     case "period":
       return f.period ? decades(f.period[0], f.period[1]) : [];
     case "journal":
-      return p.venue ? [p.venue] : [];
+      return p.venue ? [journal(p.venue)] : [];
     case "published":
       return p.year ? decades(p.year, p.year) : [];
   }
 };
 type Sort = "relevance" | "newest" | "year" | "title";
-type Panel = null | "settings" | "add" | { lookup: number[] };
+type Panel = null | "settings" | "model" | "add" | { lookup: number[] };
 
 const CHUNK = 150;
 const SETTLE_MS = 300;
@@ -169,9 +174,10 @@ export interface LibraryHandle {
   dispose(): void;
 }
 
-/** The library, drawn into its own element; `seg` is the page's switch between its views. */
-export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected: number | null, onSelect: (id: number | null) => void): LibraryHandle {
+/** The library, drawn into its own element. */
+export function mountLibrary(ctx: PageContext, selected: number | null, onSelect: (id: number | null) => void): LibraryHandle {
   const w = libWords(ctx.locale);
+  const mw = words(ctx.locale);
   const bw = briefWords(ctx.locale);
   const pro = ctx.pro!;
   const root = h("div", { class: "lib" });
@@ -328,7 +334,11 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
       h("span", { class: "lit-muted" }, v.syncing ? w.syncing : w.papers(v.papers.length)),
       searchBox,
       sort,
-      seg(),
+      h(
+        "button",
+        { class: `lit-button lit-model-button${st.panel === "model" ? " on" : ""}`, type: "button", title: v.model.error ?? undefined, onclick: () => ((st.panel = st.panel === "model" ? null : "model"), drawBody()) },
+        `${v.model.error ? "⚠ " : ""}${modelLabel(mw, v.model)}`,
+      ),
       h("button", { class: "lit-button", type: "button", onclick: () => void importBib() }, w.importBib),
       h("button", { class: "lit-button", type: "button", onclick: () => ((st.panel = "add"), drawBody()) }, w.addPaper),
       l.running
@@ -589,6 +599,12 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
       });
       return box;
     }
+    if (p === "model") {
+      // Kept while the library changes around it (the panel is drawn again only when it changes).
+      const box = h("div", { class: "lib-panel" });
+      modelPanel(box, ctx, mw, close, () => void load());
+      return box;
+    }
     if (p === "add") {
       const f = refForm({ title: null, authors: [], year: null, venue: null, doi: null, abstract: null, kind: "article", volume: null, issue: null, pages: null, url: null });
       return h(
@@ -786,7 +802,6 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
     if (b) parts.push(briefView(b));
     else {
       if (p.abstract) parts.push(h("h3", null, w.abstract), h("p", { class: "lib-abstract" }, p.abstract));
-      if (d.databases.length) parts.push(h("h3", null, w.dataUsed), h("div", { class: "lib-chips" }, d.databases.map((x) => plainChip(x[1], { cls: "lib-db", onClick: () => pick("data", x[0]) }))));
       if (p.copies.length) parts.push(h("div", { class: "lib-no-brief" }, h("strong", null, bw.noBrief), " ", st.view!.briefs.on ? (st.view!.briefs.running ? bw.briefsRunning(st.view!.briefs.model ?? "") : "") : bw.noBriefHow));
     }
 
@@ -829,6 +844,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
       xs.length ? h("span", { class: "lib-chips" }, xs.map((x) => plainChip(name(x), { cls, title: bw.searchThis, onClick: () => pick(k, x) }))) : null;
     const th = b.theory;
     const s = b.strategy;
+    const theory = b.kind === "theory";
     return h(
       "div",
       { class: "lib-brief" },
@@ -845,7 +861,15 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
         { class: "lib-grid" },
         sec(bw.question, false, t(b.question)),
         sec(bw.motivation, false, t(b.motivation)),
-        sec(bw.theory, true, t(th.framework), th.mechanism ? h("p", { class: "lit-muted" }, th.mechanism) : null, th.hypotheses.length ? h("div", null, h("div", { class: "lib-sub" }, bw.hypotheses), list(th.hypotheses)) : null),
+        sec(
+          bw.theory,
+          true,
+          // A theory paper's methods (a model, simulation or calibration) go with its theory: it has no empirical strategy.
+          theory ? chips("method", s.designs, (x) => bw.designName[x] ?? x, "lib-design") : null,
+          t(th.framework),
+          th.mechanism ? h("p", { class: "lit-muted" }, th.mechanism) : null,
+          th.hypotheses.length ? h("div", null, h("div", { class: "lib-sub" }, bw.hypotheses), list(th.hypotheses)) : null,
+        ),
         sec(
           bw.data,
           false,
@@ -858,8 +882,8 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
             [bw.countries, chips("country", dd.countries, (x) => x, "lib-country")],
           ]),
         ),
-        sec(bw.strategy, false, chips("method", s.designs, (x) => bw.designName[x] ?? x, "lib-design"), t(s.identification), s.specification ? h("p", { class: "lit-muted" }, s.specification) : null),
-        sec(bw.measures, true, kv(s.measures.map((m) => [m.name, m.definition]))),
+        theory ? null : sec(bw.strategy, false, chips("method", s.designs, (x) => bw.designName[x] ?? x, "lib-design"), t(s.identification), s.specification ? h("p", { class: "lit-muted" }, s.specification) : null),
+        theory ? null : sec(bw.measures, true, kv(s.measures.map((m) => [m.name, m.definition]))),
         sec(bw.results, true, b.results.length ? h("ol", null, b.results.map((r) => h("li", null, r.finding, r.magnitude ? [" ", h("span", { class: "lib-mag" }, r.magnitude)] : null))) : null),
         sec(bw.mechanisms, false, list(b.mechanisms)),
         sec(bw.robustness, false, list(b.robustness)),
@@ -945,7 +969,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
     if (st.error && !st.view) return root.replaceChildren(message(st.error));
     if (!st.view) return root.replaceChildren(h("div", { class: "lit-empty lit-muted" }, "…"));
     if (st.view.broken) return root.replaceChildren(brokenView(st.view.broken));
-    if (!st.view.folders && !st.view.papers.length) return root.replaceChildren(h("div", { class: "lib-bar" }, h("h2", null, w.library), seg(), h("button", { class: "lit-button", type: "button", onclick: () => void importBib() }, w.importBib)), message(w.noFolder, w.noFolderHow));
+    if (!st.view.folders && !st.view.papers.length) return root.replaceChildren(h("div", { class: "lib-bar" }, h("h2", null, w.library), h("button", { class: "lit-button", type: "button", onclick: () => void importBib() }, w.importBib)), message(w.noFolder, w.noFolderHow));
     const hadFocus = document.activeElement === searchBox;
     const caret = searchBox?.selectionStart ?? null;
     body = h("div", { class: "lib-body" });

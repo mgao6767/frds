@@ -61,11 +61,14 @@ pub fn brief_one(provider: &dyn Provider, path: &Path) -> Result<Brief> {
     let empty = || Brief { model: provider.id(), whole, ..Brief::default() };
     let Ok(bytes) = std::fs::read(path) else { return Ok(empty()) };
     let Ok(pages) = frds_pro_literature::text::read_pdf(&bytes, frds_pro_literature::MOST_PAGES) else { return Ok(empty()) };
-    let text = if whole { b::paper_text(&pages) } else { b::excerpt(&frds_pro_literature::structure::structure(&pages)) };
+    let paper = frds_pro_literature::structure::structure(&pages);
+    let text = if whole { b::paper_text(&pages, &paper) } else { b::excerpt(&paper) };
     if text.split_whitespace().count() < FEWEST_WORDS {
         return Ok(empty());
     }
-    let answer = provider.ask(&b::question(&text, whole), tokens(provider))?;
+    // The rules' reading of the data it uses, for the model to check.
+    let named: Vec<String> = frds_pro_literature::findings::findings(&paper).databases.into_iter().filter(|d| d.use_ == frds_pro_literature::findings::Use::Used).map(|d| d.name).collect();
+    let answer = provider.ask(&b::question(&text, whole, &named), tokens(provider))?;
     b::parse(&answer, &provider.id(), whole).map_err(Error::Other)
 }
 
@@ -266,7 +269,7 @@ mod tests {
             let x: serde_json::Value = serde_json::from_str(l).unwrap();
             let text = if whole { x["text"].as_str().unwrap_or_default().to_string() } else { b::fit(x["excerpt"].as_str().unwrap_or_default()) };
             let t = std::time::Instant::now();
-            let got = provider.ask(&b::question(&text, whole), tokens(provider.as_ref())).map_err(|e| e.to_string()).and_then(|a| b::parse(&a, &provider.id(), whole));
+            let got = provider.ask(&b::question(&text, whole, &[]), tokens(provider.as_ref())).map_err(|e| e.to_string()).and_then(|a| b::parse(&a, &provider.id(), whole));
             let line = match got {
                 Ok(brief) => serde_json::json!({ "file": x["file"], "secs": t.elapsed().as_secs_f64(), "brief": brief }),
                 Err(e) => serde_json::json!({ "file": x["file"], "secs": t.elapsed().as_secs_f64(), "error": e.chars().take(300).collect::<String>() }),
