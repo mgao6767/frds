@@ -92,6 +92,10 @@ export const settings = {
   "settings.proLicensedTo": (name: string) => `Licensed to ${name}`,
   "settings.proDetails": (id: string, issued: string, expires: string | null) =>
     `Licence ${id}, issued ${issued}${expires ? `, valid until ${expires}` : ""}`,
+  "settings.libraryKeep": (n: number) =>
+    `Your literature library holds ${n} papers. Without frds Pro it cannot be opened, but its papers, notes, tags and lists are yours: export them as BibTeX and Markdown notes.`,
+  "settings.libraryExport": "Export the library…",
+  "settings.libraryKept": (n: number) => `Exported ${n} papers.`,
   "settings.proRemove": "Remove licence key",
   "settings.proSaved": (problem: string) => `The saved licence key does not work: ${problem}`,
   "settings.plugins": "Plugins",

@@ -306,6 +306,7 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("literature.notGguf", "the file is not a GGUF model", "该文件不是 GGUF 模型"),
     ("literature.modelChanged", "the file does not match the published model of that name", "该文件与同名的已发布模型不一致"),
     ("literature.hostedIncomplete", "give the model's name and your key", "请填写模型名称和密钥"),
+    ("library.lookupBusy", "{host} asks frds to slow down; try again later", "{host} 要求 frds 放慢请求；请稍后再试"),
     ("library.noBackup", "there is no backup of the library to restore", "没有可恢复的文献库备份"),
     ("library.newer", "the library was saved by a newer frds; update frds to open it", "文献库由更新版本的 frds 保存；请更新 frds 后打开"),
     ("library.noPaper", "the paper is not in the library", "该文献不在文献库中"),

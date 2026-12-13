@@ -680,6 +680,16 @@ def main(exe, scratch):
         c("restored from the backup, the papers are back", app.wait("document.querySelectorAll('.lib-item').length >= 6", 30))
         kept = [f for f in os.listdir(os.path.dirname(file)) if f.startswith("papers-damaged-")]
         c("and the damaged file is kept beside it", bool(kept) and open(os.path.join(os.path.dirname(file), kept[0]), "rb").read() == b"damaged " * 512)
+
+        # Without Pro, the papers are still the person's to take.
+        invoke(app, "remove_licence")
+        c("without Pro, the library's papers are counted", (invoke(app, "library_count") or 0) >= 6)
+        c("but Pro's commands refuse", invoke_error(app, "pro_library") is not None)
+        shutil.rmtree(out, ignore_errors=True)
+        os.makedirs(out)
+        n = invoke(app, "library_keep")
+        files = os.listdir(out)
+        c("and exported whole, as BibTeX and notes", (n or 0) >= 6 and "library.bib" in files and sum(f.endswith(".md") for f in files) >= 6)
     finally:
         app.close()
     passes += app.passes

@@ -87,6 +87,10 @@ export const settings: Translation<typeof en> = {
   "settings.proActivate": "激活",
   "settings.proLicensedTo": (name) => `授权给 ${name}`,
   "settings.proDetails": (id, issued, expires) => `许可证 ${id}，签发于 ${issued}${expires ? `，有效期至 ${expires}` : ""}`,
+  "settings.libraryKeep": (n: number) =>
+    `你的文献库有 ${n} 篇论文。没有 frds Pro 无法打开它，但其中的论文、笔记、标签和列表属于你：可导出为 BibTeX 和 Markdown 笔记。`,
+  "settings.libraryExport": "导出文献库…",
+  "settings.libraryKept": (n: number) => `已导出 ${n} 篇论文。`,
   "settings.proRemove": "移除许可证密钥",
   "settings.proSaved": (problem) => `已保存的许可证密钥无效：${problem}`,
   "settings.plugins": "插件",

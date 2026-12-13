@@ -515,6 +515,8 @@ pub fn run() {
             commands::library::pro_library_candidate,
             commands::library::pro_library_meaning,
             commands::library::pro_library_mend,
+            commands::library::library_count,
+            commands::library::library_keep,
             commands::literature::pro_literature_papers,
             commands::literature::pro_literature_paper,
             commands::literature::pro_literature_read_cloud,

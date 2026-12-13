@@ -62,6 +62,18 @@ function Pro({ onChange }: { onChange: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [changed, setChanged] = useState(false);
 
+  // The literature library's papers, which stay the person's to take without Pro.
+  const [papers, setPapers] = useState(0);
+  const [kept, setKept] = useState<string | null>(null);
+  useEffect(() => {
+    invoke<number>("library_count").then(setPapers, () => setPapers(0));
+  }, []);
+  const keep = () =>
+    invoke<number | null>("library_keep").then(
+      (n) => n !== null && setKept(t("settings.libraryKept", n)),
+      (e) => setError(errorMessage(e)),
+    );
+
   const refresh = () =>
     invoke<{ licence: Licence | null; problem: string | null }>("licence_status")
       .then((s) => {
@@ -136,6 +148,15 @@ function Pro({ onChange }: { onChange: () => void }) {
             </button>
           </div>
         </form>
+      )}
+      {!licence && papers > 0 && (
+        <div className="pro-licence">
+          <div>{t("settings.libraryKeep", papers)}</div>
+          <div className="settings-actions">
+            <button onClick={keep}>{t("settings.libraryExport")}</button>
+          </div>
+          {kept && <div className="muted">{kept}</div>}
+        </div>
       )}
     </section>
   );

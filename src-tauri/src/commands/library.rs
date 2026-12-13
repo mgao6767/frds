@@ -612,6 +612,35 @@ pub(crate) async fn pro_library_export_notes(app: tauri::AppHandle, plugins: tau
     .await
 }
 
+/// How many papers the library holds, with or without frds Pro (none if its file cannot be opened).
+#[tauri::command]
+pub(crate) fn library_count(shelf: ShelfState<'_>) -> usize {
+    if shelf.usable().is_err() {
+        return 0;
+    }
+    shelf.records.papers().map(|p| p.len()).unwrap_or(0)
+}
+
+/// The whole library, as BibTeX and Markdown notes, in a folder the person picks: with or without
+/// frds Pro, so a person's papers, notes, tags and lists are always theirs to take.
+#[tauri::command]
+pub(crate) async fn library_keep(app: tauri::AppHandle, shelf: ShelfState<'_>, reader: tauri::State<'_, Arc<Reader>>) -> Result<Option<usize>> {
+    shelf.usable()?;
+    let (sh, r) = (shelf.inner().clone(), reader.inner().clone());
+    blocking(move || {
+        let ids: Vec<i64> = sh.records.papers()?.iter().map(|p| p.id).collect();
+        let bib = library::write_bibtex(&sh.records.cite_keys(&ids)?);
+        let notes = notes_of(&sh, r.kept().ok())?;
+        let Some(folder) = crate::own::pick_folder(&app, &crate::t!("library.exportWhere")) else { return Ok(None) };
+        crate::own::write_new(&folder, "library.bib", bib).map_err(|e| Error::Other(e.to_string()))?;
+        for (name, body) in &notes {
+            crate::own::write_new(&folder, &format!("{name}.md"), body).map_err(|e| Error::Other(e.to_string()))?;
+        }
+        Ok(Some(ids.len()))
+    })
+    .await
+}
+
 /// The Markdown notes of the library, by file name (without `.md`).
 pub(crate) fn notes_of(sh: &Shelf, kept: Option<&literature::Kept>) -> Result<Vec<(String, String)>> {
     let papers = sh.records.papers()?;

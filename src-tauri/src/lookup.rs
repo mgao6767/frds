@@ -75,6 +75,13 @@ pub trait Ask {
     fn get(&self, url: &str, query: &[(&str, &str)]) -> Result<Value>;
 }
 
+/// The longest a lookup waits when a service asks it to slow down.
+const MOST_WAIT: u64 = 30;
+
+fn host(url: &str) -> String {
+    url.split("://").nth(1).unwrap_or(url).split(['/', '?']).next().unwrap_or("").to_string()
+}
+
 pub struct Http {
     agent: ureq::Agent,
     user_agent: String,
@@ -105,15 +112,28 @@ fn routed(url: &str) -> String {
 impl Ask for Http {
     fn get(&self, url: &str, query: &[(&str, &str)]) -> Result<Value> {
         let url = routed(url);
-        let mut req = self.agent.get(&url).header("User-Agent", &self.user_agent).header("Accept", "application/json");
-        for (k, v) in query {
-            req = req.query(*k, *v);
-        }
-        let mut res = req.call().map_err(|e| Error::Other(crate::t!("library.lookupUnreached", error = e.to_string())))?;
-        let status = res.status().as_u16();
-        let text = res.body_mut().read_to_string().unwrap_or_default();
+        let mut tries = 0;
+        let (status, text) = loop {
+            let mut req = self.agent.get(&url).header("User-Agent", &self.user_agent).header("Accept", "application/json");
+            for (k, v) in query {
+                req = req.query(*k, *v);
+            }
+            let mut res = req.call().map_err(|e| Error::Other(crate::t!("library.lookupUnreached", error = e.to_string())))?;
+            let status = res.status().as_u16();
+            // Asked to slow down: wait as long as asked (at most half a minute), then once more.
+            if (status == 429 || status == 503) && tries == 0 {
+                tries += 1;
+                let after = res.headers().get("Retry-After").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(5);
+                std::thread::sleep(Duration::from_secs(after.min(MOST_WAIT)));
+                continue;
+            }
+            break (status, res.body_mut().read_to_string().unwrap_or_default());
+        };
         if status == 404 {
             return Ok(Value::Null);
+        }
+        if status == 429 || status == 503 {
+            return Err(Error::Other(crate::t!("library.lookupBusy", host = host(&url))));
         }
         if status >= 400 {
             return Err(Error::Other(crate::t!("library.lookupRefused", status = status.to_string())));
@@ -398,5 +418,29 @@ mod tests {
         let by_doi = Ref { doi: Some("10.1257/aer.20161720".into()), ..held };
         let o = look_up(&by_doi, &Settings { phds: false, ..Settings::default() }, &http, &|| std::thread::sleep(Duration::from_secs(1)));
         println!("Crossref by DOI: {}", matches!(o, Ok(Outcome::Found(..))));
+    }
+
+    #[test]
+    fn a_service_asking_to_slow_down_is_waited_for_once_then_named() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        // Busy, then an answer; then busy twice.
+        let answers = ["429 Too Many Requests\r\nRetry-After: 1", "200 OK", "429 Too Many Requests\r\nRetry-After: 0", "429 Too Many Requests\r\nRetry-After: 0"];
+        std::thread::spawn(move || {
+            for a in answers {
+                let (mut c, _) = server.accept().unwrap();
+                let mut buf = [0u8; 2048];
+                let _ = c.read(&mut buf);
+                let body = "{\"ok\": true}";
+                let _ = write!(c, "HTTP/1.1 {a}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        let http = Http::new(None);
+        let start = std::time::Instant::now();
+        assert_eq!(http.get(&format!("http://127.0.0.1:{port}/works"), &[]).unwrap()["ok"], true);
+        assert!(start.elapsed() >= Duration::from_secs(1), "it waited as asked");
+        let e = http.get(&format!("http://127.0.0.1:{port}/works"), &[]).unwrap_err().to_string();
+        assert!(e.contains("127.0.0.1"), "{e}");
     }
 }
