@@ -216,7 +216,12 @@ pub(crate) fn start_meaning(app: &tauri::AppHandle) {
     if m.starting.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
     }
-    m.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).starting = true;
+    {
+        let mut st = m.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        st.starting = true;
+        // Tried again: what failed before is not said while it tries.
+        st.error = None;
+    }
     changed(&app);
     std::thread::spawn(move || {
         start_meaning_now(&m, &local, &app);
@@ -255,7 +260,7 @@ fn start_meaning_now(m: &Arc<Meaning>, local: &std::path::Path, app: &tauri::App
                 sha256: meaning::MODEL_SHA256.into(),
                 licence: "Apache 2.0".into(),
                 page: meaning::MODEL_PAGE.into(),
-                link: meaning::MODEL_LINK.into(),
+                link: model_link(),
                 scores: String::new(),
                 recommended: false,
                 style: Default::default(),
@@ -431,6 +436,16 @@ pub(crate) async fn pro_library_paper(plugins: tauri::State<'_, PluginState>, sh
 }
 
 /// After a change: the library's search brought up to date, and the page told.
+/// Where search by meaning's model is downloaded from: Hugging Face, except that end-to-end tests
+/// of a debug build serve it themselves (`FRDS_E2E_MODEL_LINK`).
+fn model_link() -> String {
+    #[cfg(debug_assertions)]
+    if let Ok(link) = std::env::var("FRDS_E2E_MODEL_LINK") {
+        return link;
+    }
+    meaning::MODEL_LINK.into()
+}
+
 /// How old today's backup may be when the library changes before it is made again.
 fn backup_again() -> std::time::Duration {
     #[cfg(debug_assertions)]

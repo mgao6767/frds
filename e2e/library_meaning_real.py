@@ -1,12 +1,13 @@
 """Search by meaning with the real model, in the library library_scale_test.py
 made: llama.cpp and nomic-embed-text copied from frds's own local folder (never
 downloaded here). Turned on in the page; the papers given vectors; a search;
-turned off, its server stops; frds ended abruptly, no server is left; quit, none
-is left either. Not part of the suite: it needs the model on this computer.
+turned off, its server stops; frds ended abruptly, no server is left (a quit
+stops them too, in code, but is not checked here). Not part of the suite: it needs the model on this computer.
 
     python -X utf8 e2e/library_meaning_real.py <frds.exe> <scratch folder> <frds local folder>
 """
 
+import json
 import os
 import re
 import shutil
@@ -38,6 +39,11 @@ def main(exe, scratch, real_local):
     os.makedirs(os.path.join(local, "models"), exist_ok=True)
     if not os.path.exists(os.path.join(local, "models", MODEL)):
         shutil.copy(os.path.join(real_local, "models", MODEL), os.path.join(local, "models", MODEL))
+    # The vectors made anew, so the papers are read for meaning while the page is used.
+    for end in ["", "-wal", "-shm"]:
+        f = os.path.join(local, "literature-vectors.sqlite" + end)
+        if os.path.exists(f):
+            os.remove(f)
     before = set(servers())
     env = {"FRDS_KEYRING_SERVICE": "frds-e2e-test"}
     keys = os.path.join(scratch, "scale-keys", "test.pem")
@@ -60,12 +66,27 @@ def main(exe, scratch, real_local):
         t0 = time.time()
         invoke(app, "pro_library_meaning", {"on": True})
         m = {}
+        typed = []
         while time.time() - t0 < 900:
             m = invoke(app, "pro_library").get("meaning", {})
+            # While the papers are read for meaning, typing in the search still answers.
+            if m.get("embedding") and len(typed) < 4:
+                q = ["bank", "merger", "credit", ""][len(typed)]
+                typed.append(app.js(
+                    f"""(async () => {{
+                        const s = {PAGE}.querySelector('.lib-search'); const t = performance.now();
+                        const before = {PAGE}.querySelector('.lib-list')?.innerHTML;
+                        s.value = {json.dumps(q)}; s.dispatchEvent(new Event('input'));
+                        for (let i = 0; i < 400; i++) {{ await new Promise(r => setTimeout(r, 10)); if ({PAGE}.querySelector('.lib-list')?.innerHTML !== before) break; }}
+                        await new Promise(r => requestAnimationFrame(() => setTimeout(r)));
+                        return performance.now() - t;
+                    }})()"""))
+                continue
             if m.get("error") or (m.get("ready") and not m.get("embedding") and not m.get("starting")):
                 break
             app.wait("false", 3)
         c(f"with the real model, {n} papers given vectors in {time.time() - t0:.0f} s ({m.get('error') or 'no error'})", bool(m.get("ready")) and not m.get("error"))
+        c(f"typing while they are read redraws the list in at most {max(typed or [0]):.0f} ms ({len(typed)} tries)", bool(typed) and max(typed) < 1000)
         t0 = time.time()
         hits = invoke(app, "pro_library_search", {"query": "acquisitions of companies"})
         by_meaning = [h for h in hits if h.get("meaning")]
