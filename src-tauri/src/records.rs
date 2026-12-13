@@ -10,7 +10,7 @@
 //! The search index is made from it (`lit_index`) and can always be rebuilt.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use frds_pro_literature::library::{self, BibEntry, Ref};
@@ -82,6 +82,22 @@ CREATE TABLE IF NOT EXISTS lookups (
 CREATE TABLE IF NOT EXISTS dirty (paper INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 ";
+
+fn backups_dir(file: &Path) -> PathBuf {
+    file.parent().unwrap_or(Path::new(".")).join("library-backups")
+}
+
+/// A copy of the records, whole and consistent, as `library-backups/<name>.sqlite`.
+fn backup(db: &Connection, file: &Path, name: &str) -> Result<()> {
+    let dir = backups_dir(file);
+    crate::own::create_dir_all(&dir)?;
+    let to = dir.join(format!("{name}.sqlite"));
+    if to.exists() {
+        crate::own::remove_file(&to)?;
+    }
+    db.execute("VACUUM INTO ?1", [crate::own::check(&to)?.to_string_lossy()]).map_err(db_err)?;
+    Ok(())
+}
 
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
@@ -162,6 +178,8 @@ pub struct Imported {
 
 pub struct Records {
     db: Mutex<Connection>,
+    /// The file, for its backups (none for records in memory).
+    file: Mutex<Option<PathBuf>>,
 }
 
 const FIELDS: &str = "id, title, authors, year, venue, doi, abstract, kind, volume, issue, pages, url, doi_checked, edited, source, added";
@@ -209,25 +227,85 @@ fn ref_of_pdf(p: &Pdf) -> Ref {
 
 impl Records {
     pub fn open(file: &Path) -> Result<Records> {
+        Ok(Records { db: Mutex::new(Self::connect(file)?), file: Mutex::new(Some(file.to_path_buf())) })
+    }
+
+    /// The user's records opened, backed up before their format changes.
+    fn connect(file: &Path) -> Result<Connection> {
         if let Some(dir) = file.parent() {
             crate::own::create_dir_all(dir)?;
         }
-        Self::init(Connection::open(crate::own::check(file)?).map_err(db_err)?)
-    }
-
-    #[cfg(test)]
-    pub fn in_memory() -> Records {
-        Self::init(Connection::open_in_memory().unwrap()).unwrap()
-    }
-
-    fn init(db: Connection) -> Result<Records> {
-        db.execute_batch(SCHEMA).map_err(db_err)?;
+        let db = Connection::open(crate::own::check(file)?).map_err(db_err)?;
         let v: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(db_err)?;
         if v > VERSION {
             return Err(Error::Other(crate::t!("library.newer")));
         }
+        if v > 0 && v < VERSION {
+            backup(&db, file, &format!("before-v{VERSION}"))?;
+        }
+        Self::init(db)
+    }
+
+    /// Whether the file was saved by a newer frds (it is then left as it is).
+    pub fn is_newer(file: &Path) -> bool {
+        Connection::open_with_flags(file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .and_then(|db| db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)))
+            .is_ok_and(|v| v > VERSION)
+    }
+
+    /// Records that hold nothing and keep nothing, for while the user's file cannot be opened.
+    pub fn stand_in() -> Records {
+        Records { db: Mutex::new(Self::init(Connection::open_in_memory().expect("memory")).expect("schema")), file: Mutex::new(None) }
+    }
+
+    /// Open the user's file in place of what these records were (the stand-in, once mended).
+    pub fn reopen(&self, file: &Path) -> Result<()> {
+        let db = Self::connect(file)?;
+        *self.db() = db;
+        *self.file.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(file.to_path_buf());
+        Ok(())
+    }
+
+    /// Today's backup of the records, in `library-backups` beside the file, seven days kept: made
+    /// if there is none yet today, and made again if it is older than `again` (after changes).
+    pub fn back_up(&self, again: Option<std::time::Duration>) -> Result<()> {
+        let Some(file) = self.file.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() else { return Ok(()) };
+        let name = format!("papers-{}", crate::blueprint::ymd(crate::licence::today()));
+        let dir = backups_dir(&file);
+        let age = std::fs::metadata(dir.join(format!("{name}.sqlite"))).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+        if age.is_some_and(|a| again.is_none_or(|g| a < g)) {
+            return Ok(());
+        }
+        backup(&self.db(), &file, &name)?;
+        let mut daily: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .map(|d| d.flatten().map(|e| e.path()).filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("papers-20") && n.ends_with(".sqlite"))).collect())
+            .unwrap_or_default();
+        daily.sort();
+        for old in daily.iter().rev().skip(7) {
+            let _ = crate::own::remove_file(old);
+        }
+        Ok(())
+    }
+
+    /// The backups of the records beside `file`, newest first, by name ("papers-2026-12-13").
+    pub fn backups(file: &Path) -> Vec<(String, PathBuf)> {
+        let mut out: Vec<(String, PathBuf)> = std::fs::read_dir(backups_dir(file))
+            .map(|d| d.flatten().map(|e| e.path()).filter_map(|p| Some((p.file_stem()?.to_str()?.to_string(), p.clone()))).filter(|(n, p)| n.starts_with("papers-") && p.extension().is_some_and(|e| e == "sqlite")).collect())
+            .unwrap_or_default();
+        out.sort();
+        out.reverse();
+        out
+    }
+
+    #[cfg(test)]
+    pub fn in_memory() -> Records {
+        Self::stand_in()
+    }
+
+    fn init(db: Connection) -> Result<Connection> {
+        db.execute_batch(SCHEMA).map_err(db_err)?;
         db.execute_batch(&format!("PRAGMA user_version = {VERSION}")).map_err(db_err)?;
-        Ok(Records { db: Mutex::new(db) })
+        Ok(db)
     }
 
     fn db(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -1017,5 +1095,74 @@ mod tests {
         assert!(r.take_dirty().unwrap().is_empty());
         r.set_tags(a, &["x".into()]).unwrap();
         assert_eq!(r.take_dirty().unwrap(), vec![a]);
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("frds-records-{name}-{}-{}", std::process::id(), now()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_damaged_or_newer_file_is_left_as_it_is_and_can_be_mended_from_a_backup() {
+        let dir = scratch("mend");
+        let file = dir.join("papers.sqlite");
+        // A library with a paper, backed up today.
+        let r = Records::open(&file).unwrap();
+        r.add(&Ref { title: Some("Kept in the backup".into()), ..Default::default() }, "manual").unwrap();
+        r.back_up(None).unwrap();
+        r.back_up(None).unwrap();
+        drop(r);
+        assert_eq!(Records::backups(&file).len(), 1, "one a day");
+        // Damaged: not opened, not changed.
+        std::fs::write(&file, b"not a database at all, but the user's").unwrap();
+        assert!(Records::open(&file).is_err());
+        assert!(!Records::is_newer(&file));
+        assert_eq!(std::fs::read(&file).unwrap(), b"not a database at all, but the user's");
+        // The stand-in holds nothing; restored from the backup, the paper is back.
+        let r = Records::stand_in();
+        assert!(r.papers().unwrap().is_empty());
+        std::fs::copy(&Records::backups(&file)[0].1, &file).unwrap();
+        r.reopen(&file).unwrap();
+        assert_eq!(r.papers().unwrap()[0].reference.title.as_deref(), Some("Kept in the backup"));
+        drop(r);
+        // Saved by a newer frds: not opened, not changed, said so.
+        let db = Connection::open(&file).unwrap();
+        db.execute_batch("PRAGMA user_version = 99").unwrap();
+        drop(db);
+        let before = std::fs::read(&file).unwrap();
+        assert!(Records::open(&file).is_err());
+        assert!(Records::is_newer(&file));
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn seven_daily_backups_are_kept_and_one_is_made_before_the_format_changes() {
+        let dir = scratch("backups");
+        let file = dir.join("papers.sqlite");
+        std::fs::create_dir_all(dir.join("library-backups")).unwrap();
+        for d in 1..=9 {
+            std::fs::write(dir.join("library-backups").join(format!("papers-2020-01-0{d}.sqlite")), b"old").unwrap();
+        }
+        let r = Records::open(&file).unwrap();
+        r.back_up(None).unwrap();
+        let names: Vec<String> = Records::backups(&file).into_iter().map(|b| b.0).collect();
+        assert_eq!(names.len(), 7, "{names:?}");
+        assert!(names[0].starts_with("papers-20") && !names.contains(&"papers-2020-01-01".to_string()), "{names:?}");
+        drop(r);
+        // An older format: backed up as it was before it is brought up to date.
+        let db = Connection::open(&file).unwrap();
+        db.execute_batch("PRAGMA user_version = 0").unwrap();
+        drop(db);
+        if VERSION > 1 {
+            let db = Connection::open(&file).unwrap();
+            db.execute_batch(&format!("PRAGMA user_version = {}", VERSION - 1)).unwrap();
+            drop(db);
+            Records::open(&file).unwrap();
+            assert!(dir.join("library-backups").join(format!("before-v{VERSION}.sqlite")).exists());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

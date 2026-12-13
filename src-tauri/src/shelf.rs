@@ -30,6 +30,20 @@ pub struct Shelf {
     pub status: Mutex<Status>,
     /// Lookups at work (`lookup`).
     pub lookups: crate::lookup::Lookups,
+    /// Why the user's records could not be opened; the library then takes no changes.
+    pub broken: Mutex<Option<Broken>>,
+}
+
+/// The user's records could not be opened: why, and what can be done.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Broken {
+    pub why: String,
+    /// Saved by a newer frds: only updating frds opens it.
+    pub newer: bool,
+    pub file: String,
+    /// The newest backup, by name ("papers-2026-12-13"), to restore.
+    pub backup: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -75,7 +89,15 @@ pub fn from_pdf(p: &Paper, kept: Option<&Kept>) -> FromPdf {
 
 impl Shelf {
     pub fn new(records: Records, index: LitIndex) -> Shelf {
-        Shelf { records, index, running: AtomicBool::new(false), again: AtomicBool::new(false), texts: Mutex::default(), status: Mutex::default(), lookups: crate::lookup::Lookups::default() }
+        Shelf { records, index, running: AtomicBool::new(false), again: AtomicBool::new(false), texts: Mutex::default(), status: Mutex::default(), lookups: crate::lookup::Lookups::default(), broken: Mutex::default() }
+    }
+
+    /// Whether the library can be used, or why not.
+    pub fn usable(&self) -> Result<()> {
+        match &*self.broken.lock().unwrap_or_else(std::sync::PoisonError::into_inner) {
+            Some(b) => Err(crate::error::Error::Other(b.why.clone())),
+            None => Ok(()),
+        }
     }
 
     /// A PDF was read: its text goes to the search at the next pass.
@@ -91,6 +113,9 @@ impl Shelf {
         reader: Option<Arc<crate::literature::Reader>>,
         done: impl Fn(bool) + Send + 'static,
     ) {
+        if self.usable().is_err() {
+            return;
+        }
         if self.running.swap(true, Ordering::SeqCst) {
             self.again.store(true, Ordering::SeqCst);
             return;

@@ -23,7 +23,7 @@ import threading
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from driver import App  # noqa: E402
-from shell_test import active_tab, invoke, tab_titles, tree_click  # noqa: E402
+from shell_test import active_tab, invoke, invoke_error, tab_titles, tree_click  # noqa: E402
 from compare_test import choose, expand, right_click  # noqa: E402
 
 PAGE = "document.querySelector('.tab-body:not([hidden]) .lit')"
@@ -305,15 +305,17 @@ def main(exe, scratch):
     os.makedirs(out)
 
     # The keychain is the computer's: keys a test makes go under a name of their own.
-    app = App(exe, args=[root], data_dir=data, env={
+    env = {
             "FRDS_LICENCE_TEST_KEY": public,
             "FRDS_KEYRING_SERVICE": "frds-e2e-test",
             "FRDS_E2E_LOOKUP": f"http://127.0.0.1:{lookups.server_address[1]}",
             "FRDS_E2E_PICK_FILE": bib,
             "FRDS_E2E_PICK_FOLDER": out,
             "FRDS_E2E_EMBED": f"http://127.0.0.1:{embeds.server_address[1]}",
-        },
-    )
+            # Today's backup made again after every change, so the test can restore what it did.
+            "FRDS_E2E_BACKUP_SECS": "0",
+    }
+    app = App(exe, args=[root], data_dir=data, env=env)
     c = app.check
     ready = "/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')"
     try:
@@ -654,8 +656,36 @@ def main(exe, scratch):
         c("a folder no longer literature takes its papers off", app.wait("false", 0.5) or not papers(app).get("papers"))
     finally:
         app.close()
-    print(f"{app.passes} passed, {len(app.failures)} failed")
-    return 1 if app.failures else 0
+    passes, failures = app.passes, list(app.failures)
+
+    # The library's file damaged between runs: frds starts, says so, changes nothing, and mends it from the backup.
+    file = next(os.path.join(dp, "papers.sqlite") for dp, _, fs in os.walk(data) if "papers.sqlite" in fs)
+    with open(file, "wb") as f:
+        f.write(b"damaged " * 512)
+    app = App(exe, args=[root], data_dir=data, env=env)
+    c = app.check
+    try:
+        # The page may still be loading when first asked.
+        for _ in range(30):
+            try:
+                app.wait(ready, 60)
+                break
+            except KeyError:
+                app.wait("false", 1)
+        app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
+        c("frds starts with the library's file damaged, and the library says so", app.wait("/could not be opened/.test(document.body.innerText) && /papers-damaged/.test(document.body.innerText)", 30))
+        c("the file is left as it was", open(file, "rb").read() == b"damaged " * 512)
+        c("and nothing can be changed meanwhile", invoke_error(app, "pro_library_add", {"reference": {"title": "x", "authors": []}}) is not None)
+        app.js("[...document.querySelectorAll('.lib-broken .lit-button')].find(b => /Restore the backup/.test(b.innerText)).click()")
+        c("restored from the backup, the papers are back", app.wait("document.querySelectorAll('.lib-item').length >= 6", 30))
+        kept = [f for f in os.listdir(os.path.dirname(file)) if f.startswith("papers-damaged-")]
+        c("and the damaged file is kept beside it", bool(kept) and open(os.path.join(os.path.dirname(file), kept[0]), "rb").read() == b"damaged " * 512)
+    finally:
+        app.close()
+    passes += app.passes
+    failures += app.failures
+    print(f"{passes} passed, {len(failures)} failed")
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":

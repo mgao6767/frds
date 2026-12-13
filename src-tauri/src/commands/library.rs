@@ -68,6 +68,50 @@ pub(crate) fn refresh(app: &tauri::AppHandle) {
     );
 }
 
+/// Why the user's records could not be opened, for the library to say.
+pub(crate) fn broken(file: &std::path::Path, e: Error) -> shelf::Broken {
+    shelf::Broken {
+        why: e.to_string(),
+        newer: crate::records::Records::is_newer(file),
+        file: file.display().to_string(),
+        backup: crate::records::Records::backups(file).into_iter().next().map(|b| b.0),
+    }
+}
+
+/// Mend a library whose file could not be opened: the file is set aside, kept, as
+/// `papers-damaged-<time>.sqlite`, and the newest backup restored in its place (`restore`) or a
+/// new library begun. Not for a file saved by a newer frds.
+#[tauri::command]
+pub(crate) async fn pro_library_mend(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, restore: bool) -> Result<()> {
+    licensed(&plugins)?;
+    let Some(b) = shelf.broken.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() else { return Ok(()) };
+    if b.newer {
+        return Err(Error::Other(b.why));
+    }
+    let file = PathBuf::from(&b.file);
+    let sh = shelf.inner().clone();
+    blocking(move || {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        for end in ["", "-wal", "-shm", "-journal"] {
+            let f = PathBuf::from(format!("{}{end}", file.display()));
+            if f.exists() {
+                crate::own::rename(&f, file.with_file_name(format!("papers-damaged-{stamp}.sqlite{end}")))?;
+            }
+        }
+        if restore {
+            let Some((_, from)) = crate::records::Records::backups(&file).into_iter().next() else { return Err(Error::Other(crate::t!("library.noBackup"))) };
+            crate::own::copy_in(&from, &file)?;
+        }
+        sh.records.reopen(&file)?;
+        *sh.broken.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        Ok(())
+    })
+    .await?;
+    changed(&app);
+    refresh(&app);
+    Ok(())
+}
+
 /// A paper as the library's list shows it.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -109,6 +153,8 @@ pub(crate) struct LibraryView {
     error: Option<String>,
     lookup: LookupStatus,
     meaning: meaning::Status,
+    /// The user's records could not be opened.
+    broken: Option<shelf::Broken>,
 }
 
 #[derive(Serialize)]
@@ -246,6 +292,7 @@ pub(crate) fn resume_meaning(app: &tauri::AppHandle) {
 #[tauri::command]
 pub(crate) fn pro_library_meaning(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, meaning: MeaningState<'_>, on: bool) -> Result<()> {
     licensed(&plugins)?;
+    shelf.usable()?;
     shelf.records.set_setting(MEANING_ON, Some(if on { "on" } else { "off" }))?;
     if on {
         start_meaning(&app);
@@ -304,6 +351,7 @@ pub(crate) async fn pro_library(app: tauri::AppHandle, state: AppState<'_>, plug
             syncing: status.syncing,
             error: status.error,
             lookup: lookup_status(&sh),
+            broken: sh.broken.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone(),
             meaning: mn.status(),
         })
     })
@@ -319,6 +367,7 @@ pub(crate) async fn pro_library(app: tauri::AppHandle, state: AppState<'_>, plug
 #[tauri::command]
 pub(crate) async fn pro_library_search(plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, meaning: MeaningState<'_>, query: String) -> Result<Vec<Hit>> {
     licensed(&plugins)?;
+    shelf.usable()?;
     let (sh, mn) = (shelf.inner().clone(), meaning.inner().clone());
     blocking(move || {
         let words = sh.index.search(&query, 2000)?;
@@ -361,6 +410,7 @@ pub(crate) struct Detail {
 #[tauri::command]
 pub(crate) async fn pro_library_paper(plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, reader: tauri::State<'_, Arc<Reader>>, id: i64) -> Result<Detail> {
     licensed(&plugins)?;
+    shelf.usable()?;
     let (sh, r) = (shelf.inner().clone(), reader.inner().clone());
     blocking(move || {
         let paper = sh.records.paper(id)?.ok_or_else(|| Error::Other(crate::t!("library.noPaper")))?;
@@ -371,6 +421,15 @@ pub(crate) async fn pro_library_paper(plugins: tauri::State<'_, PluginState>, sh
 }
 
 /// After a change: the library's search brought up to date, and the page told.
+/// How old today's backup may be when the library changes before it is made again.
+fn backup_again() -> std::time::Duration {
+    #[cfg(debug_assertions)]
+    if let Some(s) = std::env::var("FRDS_E2E_BACKUP_SECS").ok().and_then(|s| s.parse().ok()) {
+        return std::time::Duration::from_secs(s);
+    }
+    std::time::Duration::from_secs(600)
+}
+
 fn after(app: &tauri::AppHandle) {
     refresh(app);
 }
@@ -378,8 +437,19 @@ fn after(app: &tauri::AppHandle) {
 macro_rules! change {
     ($app:expr, $plugins:expr, $shelf:expr, |$sh:ident| $body:expr) => {{
         licensed(&$plugins)?;
+        $shelf.usable()?;
         let $sh = $shelf.inner().clone();
-        let out = blocking(move || $body).await?;
+        let out = blocking(move || {
+            let out = $body;
+            if out.is_ok() {
+                // A change, and today's backup made again if it is older than this.
+                if let Err(e) = $sh.records.back_up(Some(backup_again())) {
+                    eprintln!("library backup: {e}");
+                }
+            }
+            out
+        })
+        .await?;
         after(&$app);
         Ok(out)
     }};
@@ -452,6 +522,7 @@ pub(crate) async fn pro_library_list_drop(app: tauri::AppHandle, plugins: tauri:
 #[tauri::command]
 pub(crate) async fn pro_library_list_order(plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, list: i64, papers: Vec<i64>) -> Result<()> {
     licensed(&plugins)?;
+    shelf.usable()?;
     let sh = shelf.inner().clone();
     blocking(move || sh.records.order_list(list, &papers)).await
 }
@@ -459,6 +530,7 @@ pub(crate) async fn pro_library_list_order(plugins: tauri::State<'_, PluginState
 #[tauri::command]
 pub(crate) async fn pro_library_list_items(plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, list: i64) -> Result<Vec<ListItem>> {
     licensed(&plugins)?;
+    shelf.usable()?;
     let sh = shelf.inner().clone();
     blocking(move || sh.records.list_items(list)).await
 }
@@ -466,6 +538,7 @@ pub(crate) async fn pro_library_list_items(plugins: tauri::State<'_, PluginState
 #[tauri::command]
 pub(crate) async fn pro_library_item_note(plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, list: i64, paper: i64, note: String) -> Result<()> {
     licensed(&plugins)?;
+    shelf.usable()?;
     let sh = shelf.inner().clone();
     blocking(move || sh.records.set_item_note(list, paper, &note)).await
 }
@@ -474,6 +547,7 @@ pub(crate) async fn pro_library_item_note(plugins: tauri::State<'_, PluginState>
 #[tauri::command]
 pub(crate) async fn pro_library_import(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>) -> Result<Option<Imported>> {
     licensed(&plugins)?;
+    shelf.usable()?;
     let sh = shelf.inner().clone();
     let a = app.clone();
     let out = blocking(move || {
@@ -633,6 +707,7 @@ pub(crate) fn notes_of(sh: &Shelf, kept: Option<&literature::Kept>) -> Result<Ve
 #[tauri::command]
 pub(crate) async fn pro_library_lookup(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, ids: Vec<i64>) -> Result<()> {
     licensed(&plugins)?;
+    shelf.usable()?;
     let sh = shelf.inner().clone();
     if Settings::load(&sh.records).services().is_empty() {
         return Err(Error::Other(crate::t!("library.noServices")));
@@ -658,12 +733,14 @@ pub(crate) fn pro_library_lookup_stop(app: tauri::AppHandle, plugins: tauri::Sta
 #[tauri::command]
 pub(crate) fn pro_library_lookup_settings(plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>) -> Result<Settings> {
     licensed(&plugins)?;
+    shelf.usable()?;
     Ok(Settings::load(&shelf.records))
 }
 
 #[tauri::command]
 pub(crate) fn pro_library_lookup_settings_set(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, settings: Settings) -> Result<Settings> {
     licensed(&plugins)?;
+    shelf.usable()?;
     settings.save(&shelf.records)?;
     changed(&app);
     Ok(Settings::load(&shelf.records))

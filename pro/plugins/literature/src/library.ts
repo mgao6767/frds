@@ -75,6 +75,7 @@ interface View {
   syncing: boolean;
   error: string | null;
   lookup: { running: boolean; progress: [number, number] | null; error: string | null; services: string[] };
+  broken: { why: string; newer: boolean; file: string; backup: string | null } | null;
   meaning: { on: boolean; starting: boolean; ready: boolean; download: [string, number, number] | null; embedding: [number, number] | null; error: string | null; model: string; size: number; page: string };
 }
 interface Hit {
@@ -315,6 +316,27 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
       : m.embedding
         ? h("span", { class: "lib-looking" }, w.meaningReading(m.embedding[0], m.embedding[1]))
         : null;
+
+  /** The user's library file could not be opened: why, where it is, and what can be done. */
+  const brokenView = (b: NonNullable<View["broken"]>) => {
+    const mend = (restore: boolean) => () => void invoke("pro_library_mend", { restore }).then(load).catch(fail);
+    return h(
+      "div",
+      { class: "lit-empty lib-broken" },
+      h("h2", null, w.brokenTitle),
+      h("p", null, b.why),
+      h("p", { class: "lit-muted" }, b.newer ? w.brokenNewer(b.file) : w.brokenHow(b.file)),
+      b.newer
+        ? null
+        : h(
+            "div",
+            { class: "lib-row" },
+            b.backup ? h("button", { class: "lit-button on", type: "button", onclick: mend(true) }, w.brokenRestore(b.backup.replace(/^papers-/, ""))) : null,
+            h("button", { class: "lit-button", type: "button", onclick: mend(false) }, w.brokenNew),
+          ),
+      st.flash ? h("p", { class: "lib-flash" }, st.flash) : null,
+    );
+  };
 
   // ---- the side -------------------------------------------------------------------------------
   const side = () => {
@@ -881,6 +903,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
     if (!live) return;
     if (st.error && !st.view) return root.replaceChildren(message(st.error));
     if (!st.view) return root.replaceChildren(h("div", { class: "lit-empty lit-muted" }, "…"));
+    if (st.view.broken) return root.replaceChildren(brokenView(st.view.broken));
     if (!st.view.folders && !st.view.papers.length) return root.replaceChildren(h("div", { class: "lib-bar" }, h("h2", null, w.library), seg(), h("button", { class: "lit-button", type: "button", onclick: () => void importBib() }, w.importBib)), message(w.noFolder, w.noFolderHow));
     const hadFocus = document.activeElement === searchBox;
     const caret = searchBox?.selectionStart ?? null;

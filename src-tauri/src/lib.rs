@@ -272,9 +272,22 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
         // Papers read: their text goes to the library's search.
         commands::library::refresh(&told);
     }));
-    let _ = reader.kept.set(literature::Kept::open(&local.join("literature.sqlite"))?);
+    // What Literature read and the library's vectors are made again from the PDFs and papers if they cannot be opened.
+    let _ = reader.kept.set(anew(&local.join("literature.sqlite"), literature::Kept::open)?);
     // The literature library: the user's papers (theirs, in the data folder) and its search (made from them).
-    let shelf = Arc::new(shelf::Shelf::new(records::Records::open(&data.join("papers.sqlite"))?, lit_index::LitIndex::new(local.join("literature-index"))));
+    // Their file is never made anew: if it cannot be opened, frds starts and the library says why.
+    let papers = data.join("papers.sqlite");
+    let (records, broken) = match records::Records::open(&papers) {
+        Ok(r) => {
+            if let Err(e) = r.back_up(None) {
+                eprintln!("library backup: {e}");
+            }
+            (r, None)
+        }
+        Err(e) => (records::Records::stand_in(), Some(commands::library::broken(&papers, e))),
+    };
+    let shelf = Arc::new(shelf::Shelf::new(records, lit_index::LitIndex::new(local.join("literature-index"))));
+    *shelf.broken.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = broken;
     let heard = shelf.clone();
     let _ = reader.on_read.set(Box::new(move |pdf, read, text| heard.read(pdf, read, text)));
     app.manage(shelf);
@@ -283,7 +296,7 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     commands::literature::use_choice(&reader);
     app.manage(reader);
     // Search by meaning: its papers' vectors, made from the library, in the local folder.
-    app.manage(Arc::new(meaning::Meaning::open(&local.join("literature-vectors.sqlite"))?));
+    app.manage(Arc::new(anew(&local.join("literature-vectors.sqlite"), meaning::Meaning::open)?));
     commands::library::resume_meaning(app.handle());
 
     trace::mark("literature");
@@ -301,6 +314,20 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
 /// frds cannot start: say why in a message of the system's own, since there
 /// is no window yet to say it in, and stop. Without this a release build
 /// (which has no console) would close without a word.
+/// A store made from other things (and so made again): opened, or, if it cannot be, deleted and made anew.
+fn anew<T>(file: &std::path::Path, open: impl Fn(&std::path::Path) -> error::Result<T>) -> error::Result<T> {
+    open(file).or_else(|e| {
+        eprintln!("{} made anew: {e}", file.display());
+        for end in ["", "-wal", "-shm", "-journal"] {
+            let f = std::path::PathBuf::from(format!("{}{end}", file.display()));
+            if f.exists() {
+                own::remove_file(&f)?;
+            }
+        }
+        open(file)
+    })
+}
+
 fn cannot_start(why: &str) -> ! {
     eprintln!("frds cannot start: {why}");
     let _ = rfd::MessageDialog::new()
@@ -487,6 +514,7 @@ pub fn run() {
             commands::library::pro_library_lookup_settings_set,
             commands::library::pro_library_candidate,
             commands::library::pro_library_meaning,
+            commands::library::pro_library_mend,
             commands::literature::pro_literature_papers,
             commands::literature::pro_literature_paper,
             commands::literature::pro_literature_read_cloud,

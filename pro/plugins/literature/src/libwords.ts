@@ -106,6 +106,11 @@ export interface LibWords {
   byNewest: string;
   byYear: string;
   byTitle: string;
+  brokenTitle: string;
+  brokenHow(file: string): string;
+  brokenNewer(file: string): string;
+  brokenRestore(date: string): string;
+  brokenNew: string;
   meaning: string;
   meaningHow(model: string, size: string): string;
   meaningOn(size: string): string;
@@ -237,6 +242,12 @@ const en: LibWords = {
   byNewest: "Newest added",
   byYear: "Year",
   byTitle: "Title",
+  brokenTitle: "The library could not be opened",
+  brokenHow: (f) =>
+    `Your papers, notes, tags and lists are in ${f}. frds has not changed it. You can restore the newest backup (made each day, seven kept), or begin a new library; either way the file is kept beside it, renamed papers-damaged-….sqlite.`,
+  brokenNewer: (f) => `Your library (${f}) was saved by a newer frds. frds has not changed it; update frds to open it.`,
+  brokenRestore: (d) => `Restore the backup of ${d}`,
+  brokenNew: "Begin a new library",
   meaning: "Search by meaning",
   meaningHow: (m, size) =>
     `A search also finds papers that say what you typed in other words. Each paper's title and abstract is turned into a vector by a small model, ${m} (${size}, Apache 2.0), run on this computer with llama.cpp; nothing is sent anywhere. Turning it on downloads the model from Hugging Face, checked against its published checksum. Searches with author:, quotes or other fields match words only.`,
@@ -367,6 +378,12 @@ const zh: LibWords = {
   byNewest: "最近添加",
   byYear: "年份",
   byTitle: "标题",
+  brokenTitle: "无法打开文献库",
+  brokenHow: (f) =>
+    `你的论文、笔记、标签和列表保存在 ${f}。frds 没有改动它。你可以恢复最新的备份（每天一份，保留七份），或新建一个文献库；无论哪种，原文件都会保留在旁边，改名为 papers-damaged-….sqlite。`,
+  brokenNewer: (f) => `你的文献库（${f}）由更新版本的 frds 保存。frds 没有改动它；请更新 frds 后打开。`,
+  brokenRestore: (d) => `恢复 ${d} 的备份`,
+  brokenNew: "新建文献库",
   meaning: "按含义搜索",
   meaningHow: (m, size) =>
     `搜索时也会找到用其他措辞表达相同内容的论文。每篇论文的标题和摘要由一个小模型 ${m}（${size}，Apache 2.0）在本机通过 llama.cpp 转为向量；不会发送任何内容。开启时会从 Hugging Face 下载该模型，并按其公布的校验和核对。带 author:、引号或其他字段的搜索只匹配词语。`,
