@@ -224,4 +224,35 @@ mod tests {
         drop(shelf);
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn a_paper_is_never_removed_by_itself_and_a_moved_pdf_stays_the_same_paper() {
+        let dir = std::env::temp_dir().join(format!("frds-shelf-keep-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        crate::own::claim(&dir);
+        let lit = dir.join("lit");
+        std::fs::create_dir_all(lit.join("a")).unwrap();
+        std::fs::create_dir_all(lit.join("b")).unwrap();
+        let (one, moved) = (lit.join("a").join("one.pdf"), lit.join("b").join("renamed.pdf"));
+        std::fs::write(&one, b"%PDF-1.4 the same bytes").unwrap();
+        let shelf = Shelf::new(Records::in_memory(), LitIndex::new(dir.join("index")));
+        let root = lit.display().to_string();
+        let pdf = |p: &std::path::Path| Pdf { path: p.display().to_string(), size: 23, mtime: 1, title: Some("Branch closures and small business credit".into()), ..Default::default() };
+        shelf.pass(&[pdf(&one)], std::slice::from_ref(&root), None).unwrap();
+        let id = shelf.records.papers().unwrap()[0].id;
+        shelf.records.set_note(id, "Read again.").unwrap();
+        // Moved and renamed: the same paper, its note kept.
+        std::fs::rename(&one, &moved).unwrap();
+        shelf.pass(&[pdf(&moved)], std::slice::from_ref(&root), None).unwrap();
+        let papers = shelf.records.papers().unwrap();
+        assert_eq!(papers.len(), 1);
+        assert_eq!((papers[0].id, papers[0].copies.len()), (id, 1));
+        // Deleted, or its folder no longer literature: the paper stays, without a PDF, with its note.
+        std::fs::remove_file(&moved).unwrap();
+        shelf.pass(&[], &[], None).unwrap();
+        let papers = shelf.records.papers().unwrap();
+        assert_eq!(papers.len(), 1);
+        assert!(papers[0].copies.is_empty() && papers[0].has_note);
+        drop(shelf);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

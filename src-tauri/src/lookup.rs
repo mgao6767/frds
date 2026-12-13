@@ -85,13 +85,27 @@ fn host(url: &str) -> String {
 pub struct Http {
     agent: ureq::Agent,
     user_agent: String,
+    /// Set when the run is stopped: a wait ends at once.
+    stop: Arc<AtomicBool>,
+    /// Services that asked to slow down twice: not asked again in this run.
+    busy: Mutex<Vec<String>>,
 }
 
 impl Http {
     pub fn new(email: Option<&str>) -> Http {
         let agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).http_status_as_error(false).build().into();
         let contact = email.map(|e| format!("; mailto:{e}")).unwrap_or_default();
-        Http { agent, user_agent: format!("frds/{} (https://frds.io{contact})", env!("CARGO_PKG_VERSION")) }
+        Http { agent, user_agent: format!("frds/{} (https://frds.io{contact})", env!("CARGO_PKG_VERSION")), stop: Arc::default(), busy: Mutex::default() }
+    }
+
+    /// One that stops waiting when `stop` is set.
+    pub fn stopped_by(self, stop: Arc<AtomicBool>) -> Http {
+        Http { stop, ..self }
+    }
+
+    /// The services left out of this run for asking to slow down.
+    pub fn busy(&self) -> Vec<String> {
+        self.busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 }
 
@@ -112,6 +126,10 @@ fn routed(url: &str) -> String {
 impl Ask for Http {
     fn get(&self, url: &str, query: &[(&str, &str)]) -> Result<Value> {
         let url = routed(url);
+        let host = host(&url);
+        if self.busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&host) {
+            return Err(Error::Other(crate::t!("library.lookupBusy", host = host)));
+        }
         let mut tries = 0;
         let (status, text) = loop {
             let mut req = self.agent.get(&url).header("User-Agent", &self.user_agent).header("Accept", "application/json");
@@ -124,7 +142,10 @@ impl Ask for Http {
             if (status == 429 || status == 503) && tries == 0 {
                 tries += 1;
                 let after = res.headers().get("Retry-After").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(5);
-                std::thread::sleep(Duration::from_secs(after.min(MOST_WAIT)));
+                let until = std::time::Instant::now() + Duration::from_secs(after.min(MOST_WAIT));
+                while std::time::Instant::now() < until && !self.stop.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
                 continue;
             }
             break (status, res.body_mut().read_to_string().unwrap_or_default());
@@ -133,7 +154,8 @@ impl Ask for Http {
             return Ok(Value::Null);
         }
         if status == 429 || status == 503 {
-            return Err(Error::Other(crate::t!("library.lookupBusy", host = host(&url))));
+            self.busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(host.clone());
+            return Err(Error::Other(crate::t!("library.lookupBusy", host = host)));
         }
         if status >= 400 {
             return Err(Error::Other(crate::t!("library.lookupRefused", status = status.to_string())));
@@ -227,7 +249,7 @@ fn mailto(s: &Settings) -> Vec<(&'static str, &str)> {
 #[derive(Default)]
 pub struct Lookups {
     running: AtomicBool,
-    stop: AtomicBool,
+    stop: Arc<AtomicBool>,
     queue: Mutex<VecDeque<i64>>,
     /// (done, of) in this run.
     pub progress: Mutex<Option<(usize, usize)>>,
@@ -270,6 +292,7 @@ pub fn run(shelf: Arc<crate::shelf::Shelf>, changed: impl Fn() + Send + 'static)
         let me = &shelf.lookups;
         *me.error.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         let mut failures = 0;
+        let mut http: Option<Http> = None;
         loop {
             let next = me.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pop_front();
             let Some(id) = next else { break };
@@ -277,16 +300,20 @@ pub fn run(shelf: Arc<crate::shelf::Shelf>, changed: impl Fn() + Send + 'static)
                 break;
             }
             let settings = Settings::load(&shelf.records);
-            let http = Http::new(settings.email.as_deref());
+            let http = http.get_or_insert_with(|| Http::new(settings.email.as_deref()).stopped_by(me.stop.clone()));
             let Ok(Some(paper)) = shelf.records.paper(id) else { continue };
             let wait = || {
                 if !me.stop.load(Ordering::SeqCst) {
                     std::thread::sleep(PACE);
                 }
             };
-            let _ = match look_up(&paper.reference, &settings, &http, &wait) {
+            let _ = match look_up(&paper.reference, &settings, http, &wait) {
                 Ok(o) => {
                     failures = 0;
+                    // A service left out is said, though others answer.
+                    if let Some(h) = http.busy().first() {
+                        *me.error.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(crate::t!("library.lookupBusy", host = h.as_str()));
+                    }
                     match o {
                         Outcome::Found(f, src) => shelf.records.take_lookup(id, &f, src),
                         Outcome::Offered(f, src) => shelf.records.note_lookup(id, "offered", Some(src), Some(&f)),
@@ -442,5 +469,26 @@ mod tests {
         assert!(start.elapsed() >= Duration::from_secs(1), "it waited as asked");
         let e = http.get(&format!("http://127.0.0.1:{port}/works"), &[]).unwrap_err().to_string();
         assert!(e.contains("127.0.0.1"), "{e}");
+        assert_eq!(http.busy(), vec![format!("127.0.0.1:{port}")]);
+        // Not asked again in this run.
+        let start = std::time::Instant::now();
+        let e = http.get(&format!("http://127.0.0.1:{port}/works"), &[]).unwrap_err().to_string();
+        assert!(e.contains("slow down") && start.elapsed() < Duration::from_millis(50), "{e}");
+        // A wait ends when the run is stopped.
+        let stop = Arc::new(AtomicBool::new(true));
+        let quick = Http::new(None).stopped_by(stop);
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut c, _) = server.accept().unwrap();
+                let mut buf = [0u8; 2048];
+                let _ = c.read(&mut buf);
+                let _ = write!(c, "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 30\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            }
+        });
+        let start = std::time::Instant::now();
+        assert!(quick.get(&format!("http://127.0.0.1:{port}/works"), &[]).is_err());
+        assert!(start.elapsed() < Duration::from_secs(5), "stopped, it did not wait half a minute");
     }
 }

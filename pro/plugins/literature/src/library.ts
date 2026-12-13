@@ -518,6 +518,24 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
       h("button", { class: "lit-button", type: "button", onclick: () => ((st.panel = { lookup: ids }), drawBody()) }, w.lookUp),
       h("button", { class: "lit-button", type: "button", onclick: () => void exportBib(ids) }, w.exportBib),
       ids.length >= 2 ? h("button", { class: "lit-button", type: "button", title: w.mergeHow, onclick: () => void merge(ids) }, w.merge) : null,
+      (() => {
+        const without = ids.filter((id) => st.view?.papers.find((p) => p.id === id)?.copies === 0);
+        if (!without.length) return null;
+        const sure = w.removeManySure(without.length);
+        return h(
+          "button",
+          {
+            class: "lit-link",
+            type: "button",
+            title: w.removeManyHow,
+            onclick: () => {
+              if (!confirmInline(sure)) return;
+              void invoke("pro_library_remove_many", { ids: without }).then(() => (st.checked.clear(), select(null), load())).catch(fail);
+            },
+          },
+          w.removeMany(without.length),
+        );
+      })(),
       h("button", { class: "lit-link", type: "button", onclick: () => (st.checked.clear(), drawBody()) }, w.clear),
     );
   };

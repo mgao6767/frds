@@ -261,6 +261,12 @@ impl Meaning {
         Ok(near)
     }
 
+    /// A search could not ask the model: said on the page, the search goes on by words.
+    pub fn failed(&self, e: &crate::error::Error) {
+        let why = e.to_string();
+        self.set(|s| s.error = Some(why));
+    }
+
     /// Every paper with its cosine to `query`, nearest first.
     fn similarities(&self, e: &dyn Embed, query: &str) -> Result<Vec<(i64, f32)>> {
         let q = unit(e.embed(&[format!("search_query: {query}")])?.pop().unwrap_or_default());
@@ -279,8 +285,10 @@ pub fn plain(query: &str) -> bool {
 
 /// The word search's hits and the papers nearest in meaning, as one list by rank (reciprocal rank
 /// fusion): a paper both find comes first. Each id with whether only its meaning matched.
+/// Meaning counts half as much as words, so a paper that has the words typed comes before one
+/// that only means them, rank for rank (measured: at most one paper in 200 less in the first ten).
 pub fn fuse(words: &[i64], meaning: &[i64]) -> Vec<(i64, bool)> {
-    fuse_weighted(words, meaning, 1.0)
+    fuse_weighted(words, meaning, 0.5)
 }
 
 fn fuse_weighted(words: &[i64], meaning: &[i64], weight: f64) -> Vec<(i64, bool)> {
@@ -336,7 +344,8 @@ mod tests {
 
     #[test]
     fn a_search_mixes_both_by_rank_and_fields_ask_for_words_only() {
-        assert_eq!(fuse(&[1, 2], &[3, 1]), vec![(1, false), (3, true), (2, false)], "found by both first, then by rank");
+        assert_eq!(fuse(&[1, 2], &[3, 1]), vec![(1, false), (2, false), (3, true)], "found by both first, then words, then meaning at the same rank");
+        assert_eq!(fuse(&[], &[3, 1]), vec![(3, true), (1, true)]);
         assert!(plain("bank lending to small firms"));
         assert!(!plain("author:smith") && !plain("\"a phrase\"") && !plain("cash -bank"));
         assert!(document(Some("A"), None).is_none(), "too little to mean anything");

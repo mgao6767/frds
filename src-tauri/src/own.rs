@@ -94,6 +94,26 @@ pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
     std::fs::rename(check(from.as_ref())?, check(to.as_ref())?)
 }
 
+/// A store frds makes from other things, opened; if it cannot be, it is set aside (renamed
+/// `<name>.damaged-<time>`, with its journal files, for whatever it held that cost something, such
+/// as a model's answers) and made anew.
+pub fn anew<T, E>(file: &Path, open: impl Fn(&Path) -> Result<T, E>) -> Result<T, E>
+where
+    E: std::fmt::Display + From<io::Error>,
+{
+    open(file).or_else(|e| {
+        eprintln!("{} made anew: {e}", file.display());
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        for end in ["", "-wal", "-shm", "-journal"] {
+            let f = std::path::PathBuf::from(format!("{}{end}", file.display()));
+            if f.exists() {
+                rename(&f, format!("{}.damaged-{stamp}{end}", file.display()))?;
+            }
+        }
+        open(file)
+    })
+}
+
 /// Copy a file into frds's folders. The source is only read, and may be anywhere.
 pub fn copy_in(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> {
     std::fs::copy(from, check(to.as_ref())?)
@@ -201,5 +221,21 @@ pub(crate) mod tests {
         std::fs::write(&file, "x\n1\n").unwrap();
         assert!(!own(&file));
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "x\n1\n");
+    }
+
+    #[test]
+    fn a_store_that_cannot_be_opened_is_set_aside_and_made_anew() {
+        let dir = std::env::temp_dir().join(format!("frds-anew-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("literature.sqlite");
+        std::fs::write(&file, b"not a database").unwrap();
+        let opened = crate::own::anew(&file, crate::literature::Kept::open);
+        assert!(opened.is_ok());
+        let aside: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.starts_with("literature.sqlite.damaged-")).collect();
+        assert_eq!(aside.len(), 1, "{aside:?}");
+        assert_eq!(std::fs::read(dir.join(&aside[0])).unwrap(), b"not a database", "kept as it was");
+        drop(opened);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

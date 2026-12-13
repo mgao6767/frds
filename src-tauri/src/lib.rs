@@ -273,7 +273,7 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
         commands::library::refresh(&told);
     }));
     // What Literature read and the library's vectors are made again from the PDFs and papers if they cannot be opened.
-    let _ = reader.kept.set(anew(&local.join("literature.sqlite"), literature::Kept::open)?);
+    let _ = reader.kept.set(own::anew(&local.join("literature.sqlite"), literature::Kept::open)?);
     // The literature library: the user's papers (theirs, in the data folder) and its search (made from them).
     // Their file is never made anew: if it cannot be opened, frds starts and the library says why.
     let papers = data.join("papers.sqlite");
@@ -296,7 +296,7 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     commands::literature::use_choice(&reader);
     app.manage(reader);
     // Search by meaning: its papers' vectors, made from the library, in the local folder.
-    app.manage(Arc::new(anew(&local.join("literature-vectors.sqlite"), meaning::Meaning::open)?));
+    app.manage(Arc::new(own::anew(&local.join("literature-vectors.sqlite"), meaning::Meaning::open)?));
     commands::library::resume_meaning(app.handle());
 
     trace::mark("literature");
@@ -314,20 +314,6 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
 /// frds cannot start: say why in a message of the system's own, since there
 /// is no window yet to say it in, and stop. Without this a release build
 /// (which has no console) would close without a word.
-/// A store made from other things (and so made again): opened, or, if it cannot be, deleted and made anew.
-fn anew<T>(file: &std::path::Path, open: impl Fn(&std::path::Path) -> error::Result<T>) -> error::Result<T> {
-    open(file).or_else(|e| {
-        eprintln!("{} made anew: {e}", file.display());
-        for end in ["", "-wal", "-shm", "-journal"] {
-            let f = std::path::PathBuf::from(format!("{}{end}", file.display()));
-            if f.exists() {
-                own::remove_file(&f)?;
-            }
-        }
-        open(file)
-    })
-}
-
 fn cannot_start(why: &str) -> ! {
     eprintln!("frds cannot start: {why}");
     let _ = rfd::MessageDialog::new()
@@ -516,6 +502,7 @@ pub fn run() {
             commands::library::pro_library_meaning,
             commands::library::pro_library_mend,
             commands::library::library_count,
+            commands::library::pro_library_remove_many,
             commands::library::pro_library_cite,
             commands::library::library_keep,
             commands::literature::pro_literature_papers,

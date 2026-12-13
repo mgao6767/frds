@@ -648,6 +648,11 @@ def main(exe, scratch):
         app.js(f"[...{PAGE}.querySelectorAll('.lib-cite .lit-button')].find(b => b.innerText === 'BibTeX').click()")
         c("copying says so", app.wait(f"/BibTeX copied/.test({PAGE}.innerText)", 10))
 
+        # Papers removed together: only those without a PDF.
+        extra = invoke(app, "pro_library_add", {"reference": {"title": "A Paper Added to Remove", "authors": []}})
+        gone = invoke(app, "pro_library_remove_many", {"ids": [extra, cash["id"]]})
+        c("papers removed together are only those without a PDF", gone == 1 and lib_paper(app, "A Paper Added") is None and lib_paper(app, "Cash Holdings") is not None)
+
         # BibTeX and notes out, as new files in a folder picked.
         invoke(app, "pro_library_export", {"papers": [p["id"] for p in library(app)["papers"]], "name": "library"})
         bibs = [f for f in os.listdir(out) if f.endswith(".bib")]

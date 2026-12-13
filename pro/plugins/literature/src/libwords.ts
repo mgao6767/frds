@@ -55,6 +55,9 @@ export interface LibWords {
   done: string;
   remove: string;
   removeSure: string;
+  removeMany(n: number): string;
+  removeManySure(n: number): string;
+  removeManyHow: string;
   title: string;
   authors: string;
   authorsHow: string;
@@ -186,6 +189,9 @@ const en: LibWords = {
   done: "Done",
   remove: "Remove from library",
   removeSure: "Remove this paper, with its tags and note, from the library?",
+  removeMany: (n) => `Remove ${n} without a PDF`,
+  removeManySure: (n) => `Remove ${n} papers without a PDF, with their tags and notes, from the library? Click again to remove.`,
+  removeManyHow: "Papers with a PDF stay: they are the literature folders'.",
   title: "Title",
   authors: "Authors",
   authorsHow: "One a line, family name first: Fama, Eugene F.",
@@ -327,6 +333,9 @@ const zh: LibWords = {
   done: "完成",
   remove: "从文献库中移除",
   removeSure: "将这篇论文及其标签和笔记从文献库中移除？",
+  removeMany: (n) => `移除 ${n} 篇没有 PDF 的论文`,
+  removeManySure: (n) => `从文献库中移除 ${n} 篇没有 PDF 的论文及其标签和笔记？再次点击以移除。`,
+  removeManyHow: "有 PDF 的论文会保留：它们属于文献文件夹。",
   title: "标题",
   authors: "作者",
   authorsHow: "每行一位，姓在前：Fama, Eugene F.",

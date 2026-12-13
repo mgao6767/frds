@@ -376,7 +376,14 @@ pub(crate) async fn pro_library_search(plugins: tauri::State<'_, PluginState>, s
         let words = sh.index.search(&query, 2000)?;
         // Words a reader typed are met in meaning too, when search by meaning is on; a failing
         // model leaves the word search as it is.
-        let near = if meaning::plain(&query) { mn.nearest(&query).unwrap_or_default() } else { Vec::new() };
+        let near = if meaning::plain(&query) {
+            mn.nearest(&query).unwrap_or_else(|e| {
+                mn.failed(&e);
+                Vec::new()
+            })
+        } else {
+            Vec::new()
+        };
         if near.is_empty() {
             return Ok(words);
         }
@@ -471,6 +478,18 @@ pub(crate) async fn pro_library_add(app: tauri::AppHandle, plugins: tauri::State
 #[tauri::command]
 pub(crate) async fn pro_library_remove(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, id: i64) -> Result<()> {
     change!(app, plugins, shelf, |sh| sh.records.remove(id))
+}
+
+/// Papers removed together: those of `ids` without a PDF (one with a PDF is the folder's).
+#[tauri::command]
+pub(crate) async fn pro_library_remove_many(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, ids: Vec<i64>) -> Result<usize> {
+    change!(app, plugins, shelf, |sh| {
+        let without: Vec<i64> = sh.records.papers_by_id(&ids)?.into_iter().filter(|p| p.copies.is_empty()).map(|p| p.id).collect();
+        for id in &without {
+            sh.records.remove(*id)?;
+        }
+        Ok(without.len())
+    })
 }
 
 #[tauri::command]
