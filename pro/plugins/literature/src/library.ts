@@ -76,7 +76,7 @@ interface View {
   error: string | null;
   lookup: { running: boolean; progress: [number, number] | null; error: string | null; services: string[] };
   broken: { why: string; newer: boolean; file: string; backup: string | null } | null;
-  meaning: { on: boolean; starting: boolean; ready: boolean; download: [string, number, number] | null; embedding: [number, number] | null; error: string | null; model: string; size: number; page: string };
+  meaning: { on: boolean; here: boolean; starting: boolean; ready: boolean; download: [string, number, number] | null; embedding: [number, number] | null; error: string | null; model: string; size: number; page: string };
 }
 interface Hit {
   id: number;
@@ -621,7 +621,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
       h("p", { class: "lit-muted" }, w.meaningHow(m.model, mb(m.size))),
       state ? h("div", null, state) : null,
       meaningNote(m),
-      m.starting ? null : h("div", { class: "lib-row" }, m.on ? h("button", { class: "lit-button", type: "button", onclick: () => set(false) }, w.meaningOff) : h("button", { class: "lit-button on", type: "button", onclick: () => set(true) }, w.meaningOn(mb(m.size)))),
+      m.starting ? null : h("div", { class: "lib-row" }, m.on ? h("button", { class: "lit-button", type: "button", onclick: () => set(false) }, w.meaningOff) : h("button", { class: "lit-button on", type: "button", onclick: () => set(true) }, m.here ? w.meaningOnHere : w.meaningOn(mb(m.size)))),
     );
   };
 

@@ -456,6 +456,33 @@ notes into a folder picked: one a paper (its details, card and note), one
 a list, a design and a database, linked with `[[…]]`, for Obsidian and the
 like. Both write new files only.
 
+**Citing**: a paper's details copy it as `\cite{key}` (the key kept from
+then on, the one an export writes), as its BibTeX, or as a reference in
+author-date form.
+
+**Bringing a library in**: a folder of PDFs is made a literature folder in
+any project (Zotero's `storage` folder works as it is), and a `.bib` from
+Zotero, Mendeley or JabRef is imported; its entries join the PDFs they
+describe by DOI or title, keeping their keys.
+
+**The user's data is kept safe.** `papers.sqlite` is backed up into
+`library-backups` beside it each day, made again after changes at most every
+ten minutes (seven days kept), and before its format changes. frds never
+removes a paper by itself: a PDF moved or renamed stays the same paper (by
+its hash), and one whose PDFs are gone stays with its notes, tags and lists
+until removed. If `papers.sqlite` cannot be opened (damaged, or saved by a
+newer frds), frds still starts; the library leaves the file as it is, says
+why, takes no changes, and offers to restore the newest backup or begin
+anew, the damaged file kept beside it. What Literature read and the vectors
+are made again if they cannot be opened. Without a licence, Settings exports
+the whole library as BibTeX and Markdown notes. Local models' servers end
+with frds (on Windows, however it ends).
+
+**At scale**: a test makes 1,000 PDFs and 4,000 BibTeX entries
+(`e2e/library_scale_test.py`); in a debug build they are read in 16 s, the
+library opens in a quarter of a second, a search takes under a fifth, and the
+list redraws in under half.
+
 **Lookups** (`src-tauri/src/lookup.rs`) are made only when asked, for the
 papers picked, and say first what is sent and where: a paper's DOI, or its
 title and first author's family name, never a PDF or its text, one request
@@ -466,6 +493,9 @@ key. A record that agrees (the same DOI, or title, year and author) fills
 in what the paper lacks and confirms its DOI; a value the user typed is
 never replaced. One that only may be the paper (another year) is offered,
 to confirm or turn down. Abstracts fetched are kept on this computer only.
+A service that asks to slow down (HTTP 429 or 503) is waited for as long as
+it asks, at most half a minute, and asked once more; three papers failing in
+a row stop the run and say why. OpenAlex has not been tried with a real key.
 
 ### How a paper is read
 

@@ -72,6 +72,8 @@ pub struct Status {
     pub model: &'static str,
     pub size: u64,
     pub page: &'static str,
+    /// The model is on this computer already (turning on downloads nothing, but llama.cpp if missing).
+    pub here: bool,
 }
 
 pub struct Meaning {

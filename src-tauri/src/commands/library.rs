@@ -352,7 +352,10 @@ pub(crate) async fn pro_library(app: tauri::AppHandle, state: AppState<'_>, plug
             error: status.error,
             lookup: lookup_status(&sh),
             broken: sh.broken.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone(),
-            meaning: mn.status(),
+            meaning: meaning::Status {
+                here: std::fs::metadata(r.local.get().cloned().unwrap_or_default().join("models").join(meaning::MODEL_FILE)).is_ok_and(|f| f.len() == meaning::MODEL_SIZE),
+                ..mn.status()
+            },
         })
     })
     .await?;
