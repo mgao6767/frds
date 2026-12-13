@@ -275,6 +275,7 @@ const en: LibWords = {
     ml: "Machine learning",
     theory: "Theory",
     "survey-data": "Survey data",
+    "selection-model": "Selection model",
   },
   distil: "Distil papers",
   distilHow:
@@ -295,6 +296,7 @@ const en: LibWords = {
     rdd: "RDD",
     "synthetic-control": "Synthetic control",
     matching: "Matching",
+    "selection-model": "Selection model",
     "natural-experiment": "Natural experiment",
     experiment: "Experiment",
     structural: "Structural",
@@ -466,6 +468,7 @@ const zh: LibWords = {
     ml: "机器学习",
     theory: "理论",
     "survey-data": "调查数据",
+    "selection-model": "样本选择模型",
   },
   distil: "提炼论文",
   distilHow:
@@ -486,6 +489,7 @@ const zh: LibWords = {
     rdd: "断点回归",
     "synthetic-control": "合成控制",
     matching: "匹配",
+    "selection-model": "样本选择模型",
     "natural-experiment": "自然实验",
     experiment: "实验",
     structural: "结构模型",

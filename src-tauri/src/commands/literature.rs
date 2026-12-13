@@ -487,7 +487,7 @@ mod real {
         let t = std::time::Instant::now();
         let server = crate::runtime::fetch(&dir, |_, _| {}).unwrap();
         println!("runtime fetched and checked in {:.0} s", t.elapsed().as_secs_f64());
-        let m = frds_pro_literature::model::listed_models().into_iter().find(|m| m.recommended).unwrap();
+        let m = frds_pro_literature::model::listed_models().into_iter().find(|m| m.id == "nuextract-2.0-4b").unwrap();
         let t = std::time::Instant::now();
         let path = super::download_model(&m, &dir.join("models"), |_, _| {}).unwrap();
         super::check_model_file(&path).unwrap();

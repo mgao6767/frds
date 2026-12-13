@@ -424,10 +424,31 @@ were right; the question is the weakest part.
 (MIT), on this computer, over each paper's details, card, tags, lists,
 note and its PDF's text, with the words matched shown in a passage:
 `author:`, `title:`, `journal:`, `year:2015`, `year:2010-2020`, `year:>2015`,
-`tag:`, `list:`, `design:iv`, `db:crsp`, "a phrase", `OR` and `-word`. The
+`tag:`, `list:`, `design:iv` or `method:iv`, `db:crsp`, "a phrase", `OR` and `-word`. The
 index is derived from the records and the PDFs, in the app's local data,
 and made again when its layout changes. The side bar narrows by list,
 tag, design and database.
+
+**Distilling papers** (`pro/literature/src/distil.rs`, `src-tauri/src/distil.rs`)
+is optional, turned on in the library's settings, with the model chosen for
+literature (a chat model: Qwen3 8B, recommended, runs on a GPU with 8 GB or
+more; or the user's own subscription). Each PDF's abstract, introduction,
+data and method sections, sentences naming a method, and conclusion are
+asked three questions: the paper's kind, methods and identification; its
+sample (unit, years, countries, observations, data, treatment, outcomes);
+and its question, findings, mechanism and contribution. A part is kept only
+when its quote is found in the paper, and shown with it and its page; a
+method the model calls secondary only when the rules found it too. What is
+distilled is kept with the records (backed up, never remade), asked again
+only when the questions change, and searched: `method:did` (the card's
+designs count too), `country:china`, `unit:firm`, `type:theory`,
+`period:2000-2010` (samples overlapping those years). Measured on 40 of the
+author's papers labelled by hand (December 2026), Qwen3 8B fully on a 10 GB
+GPU, about 20 s a paper: the kind right in 37, the sample's years in 35,
+its countries in 35, its unit in 29; methods as the rules find them
+(precision 0.89, recall 0.77; asking the model alone, 0.75 and 0.82).
+Qwen3 14B does not fit such a GPU and, part on the CPU, took up to five
+minutes a paper.
 
 **Search by meaning** (`src-tauri/src/meaning.rs`) is optional, turned on
 in the library's settings: a search then also finds papers that say what was

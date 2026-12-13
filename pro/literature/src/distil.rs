@@ -60,11 +60,12 @@ pub fn excerpt(p: &Paper) -> String {
 pub const METHODS: &[(&str, &str)] = &[
     ("did", "difference in differences (incl. staggered, triple differences)"),
     ("event-study", "event study (abnormal returns around events, or dynamic leads and lags of a treatment)"),
-    ("iv", "instrumental variables / 2SLS"),
+    ("iv", "instrumental variables: an instrument for an endogenous regressor, two-stage least squares (not a Heckman selection model, not instrumented PCA, not a regression on another's residuals)"),
     ("rdd", "regression discontinuity"),
-    ("synthetic-control", "synthetic control"),
+    ("synthetic-control", "synthetic control: a weighted combination of untreated units as the counterfactual"),
     ("matching", "matching / propensity scores"),
-    ("natural-experiment", "natural or quasi-natural experiment (an exogenous shock)"),
+    ("selection-model", "a Heckman or other sample selection model"),
+    ("natural-experiment", "natural or quasi-natural experiment: the paper exploits an exogenous change, such as a law, regulation, court ruling, disaster or policy shock"),
     ("experiment", "randomized, field or lab experiment"),
     ("structural", "structural estimation or calibration of a model"),
     ("panel-fe", "panel regressions with fixed effects as the main design"),
@@ -258,7 +259,9 @@ pub fn country_words(name: &str) -> String {
 
 /// A paper's answers to [`questions`] made one [`Distilled`]: a method, identification, sample,
 /// question or finding counts only with a quote from the excerpt; what cannot be read is left out.
-pub fn apply(excerpt: &str, answers: [Option<&str>; 3], model: &str) -> Distilled {
+/// A method the model calls secondary counts only when the rules `flagged` it too (measured on 40
+/// papers: secondary methods alone were wrong more often than right).
+pub fn apply(excerpt: &str, answers: [Option<&str>; 3], flagged: &[String], model: &str) -> Distilled {
     let ex_norm = norm(excerpt);
     let parse = |a: Option<&str>| a.and_then(|a| serde_json::from_str::<Value>(a).ok()).unwrap_or(Value::Null);
     let (m, s, f) = (parse(answers[0]), parse(answers[1]), parse(answers[2]));
@@ -277,6 +280,7 @@ pub fn apply(excerpt: &str, answers: [Option<&str>; 3], model: &str) -> Distille
     if matches!(d.kind.as_deref(), Some("theory" | "survey-of-literature")) {
         d.methods.retain(|m| matches!(m.id.as_str(), "theory" | "structural"));
     }
+    d.methods.retain(|m| m.main || flagged.contains(&m.id));
     d.methods.sort_by_key(|m| !m.main);
     if d.kind.as_deref() == Some("empirical") {
         d.identification = text(&m, "identification").zip(evidence(m.get("identification_quote").and_then(Value::as_str), excerpt, &ex_norm));
@@ -355,7 +359,7 @@ mod tests {
             "findings":[{"claim":"Closures cut lending","direction":"negative","size":"13%","quote":"closures reduce local small business lending by 13 percent"},
             {"claim":"Closures raise rates","direction":"positive","size":"","quote":"closures raise interest rates by a lot"}],
             "mechanism":"N/A","contribution":"Local effects of closures."}"#;
-        let d = apply(EXCERPT, [Some(methods), Some(sample), Some(findings)], "test");
+        let d = apply(EXCERPT, [Some(methods), Some(sample), Some(findings)], &[], "test");
         assert_eq!(d.methods.iter().map(|m| (m.id.as_str(), m.main)).collect::<Vec<_>>(), vec![("did", true)], "once, quoted, from the list");
         assert_eq!(d.methods[0].evidence.page, 2);
         assert_eq!(d.identification.as_ref().map(|i| i.1.page), Some(2));
@@ -365,6 +369,9 @@ mod tests {
         assert_eq!(d.findings.len(), 1, "a finding not in the paper is left out");
         assert_eq!(d.mechanism, None);
         assert!(d.words().contains("small business lending"));
+        let secondary = r#"{"kind":"empirical","methods":[{"id":"matching","role":"robustness","quote":"We use a difference-in-differences design"}],"identification":"","identification_quote":""}"#;
+        assert!(apply(EXCERPT, [Some(secondary), None, None], &[], "test").methods.is_empty(), "a secondary method alone is left out");
+        assert_eq!(apply(EXCERPT, [Some(secondary), None, None], &["matching".into()], "test").methods.len(), 1, "unless the rules found it too");
     }
 
     #[test]
@@ -372,9 +379,9 @@ mod tests {
         let methods = r#"{"kind":"theory","methods":[{"id":"did","role":"main","quote":"We use a difference-in-differences design"}],
             "identification":"x","identification_quote":"We use a difference-in-differences design"}"#;
         let sample = r#"{"unit":"firm","from_year":2012,"to_year":1999,"countries":[],"observations":"","sources":[],"treatment":"","outcomes":[],"quote":""}"#;
-        let d = apply(EXCERPT, [Some(methods), Some(sample), Some("not json")], "test");
+        let d = apply(EXCERPT, [Some(methods), Some(sample), Some("not json")], &[], "test");
         assert!(d.methods.is_empty() && d.identification.is_none() && d.unit.is_none() && d.from_year.is_none());
-        assert_eq!(apply(EXCERPT, [None, None, None], "test"), Distilled { model: "test".into(), ..Distilled::default() });
+        assert_eq!(apply(EXCERPT, [None, None, None], &[], "test"), Distilled { model: "test".into(), ..Distilled::default() });
     }
 
     #[test]

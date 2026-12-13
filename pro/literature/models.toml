@@ -2,7 +2,20 @@
 # None over 5 GB.
 # frds downloads the one the user picks, checked against its SHA-256. Scores: precision and recall of
 # the databases used on 20 papers the rules were never tuned on, the model checking the rules on
-# pdf-inspector's text as src/model.rs asks (December 2026).
+# pdf-inspector's text as src/model.rs asks (December 2026). Distilling papers (src/distil.rs) needs a
+# chat model; Qwen3 8B was measured on 40 papers labelled by hand (December 2026).
+
+[[model]]
+id = "qwen3-8b"
+name = "Qwen3 8B"
+file = "Qwen3-8B-Q4_K_M.gguf"
+size = 5027783488
+sha256 = "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785"
+licence = "Apache 2.0"
+page = "https://huggingface.co/Qwen/Qwen3-8B-GGUF"
+link = "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf"
+scores = "distils a paper in about 20 s on a GPU with 8 GB or more; kind right in 37 of 40 papers, sample years and countries in 35 of 40, methods as the rules find them (precision 0.89, recall 0.77)"
+recommended = true
 
 [[model]]
 id = "nuextract-2.0-4b"
@@ -13,8 +26,8 @@ sha256 = "97c2a6ab9b95f24fbbf4dca5d557a0959cdd2999635bae4b0a9b944f34fe5cd4"
 licence = "MIT"
 page = "https://huggingface.co/numind/NuExtract-2.0-4B-GGUF"
 link = "https://huggingface.co/numind/NuExtract-2.0-4B-GGUF/resolve/main/NuExtract-2.0-4B-Q4_K_M.gguf"
-scores = "precision 0.92, recall 0.88; 0.6 s a paper on a GPU"
-recommended = true
+scores = "precision 0.92, recall 0.88; 0.6 s a paper on a GPU; checks databases only, does not distil papers"
+recommended = false
 # Made for extraction: asked with JSON templates.
 style = "template"
 

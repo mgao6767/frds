@@ -177,8 +177,10 @@ pub struct Local {
 }
 
 impl Local {
+    /// llama.cpp puts as much of the model on the GPU as fits, the rest on the CPU: forcing all of
+    /// it there stops a model larger than the GPU's memory from loading at all.
     pub fn new(runtime: &Path, model: &Path) -> Local {
-        Self::with(runtime, model, &["-c", &CONTEXT.to_string(), "-ngl", "99", "--jinja"], "llama")
+        Self::with(runtime, model, &["-c", &CONTEXT.to_string(), "--jinja"], "llama")
     }
 
     /// The server for an embedding model: what search by meaning asks for a text's vector.

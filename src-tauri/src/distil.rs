@@ -62,7 +62,7 @@ pub fn distil_one(provider: &dyn Provider, path: &Path) -> Result<Distilled> {
     for (i, q) in d::questions(&excerpt, &flagged).iter().enumerate() {
         answers[i] = Some(provider.ask(q, ANSWER_TOKENS)?);
     }
-    Ok(d::apply(&excerpt, [answers[0].as_deref(), answers[1].as_deref(), answers[2].as_deref()], &provider.id()))
+    Ok(d::apply(&excerpt, [answers[0].as_deref(), answers[1].as_deref(), answers[2].as_deref()], &flagged, &provider.id()))
 }
 
 impl Distiller {
@@ -186,5 +186,37 @@ mod tests {
         assert_eq!(*told.1.lock().unwrap(), 0, "nothing asked");
         assert!(need_model(&None).is_err());
         assert!(need_model(&Some(Arc::new(told))).is_ok());
+    }
+
+    /// Distilling measured through the app's own questions and checks: the excerpts in
+    /// `FRDS_DISTIL_EXCERPTS` (JSON lines: excerpt, designs; those listed in `FRDS_DISTIL_PICK`, a
+    /// JSON list of line numbers, when given) asked of `FRDS_DISTIL_MODEL` on llama.cpp's
+    /// `FRDS_LIT_RUNTIME`, each result written to `FRDS_DISTIL_OUT` with its seconds. Read only.
+    #[test]
+    #[ignore]
+    fn bench_distil() {
+        let (Some(src), Some(model), Some(runtime), Some(out)) =
+            (std::env::var_os("FRDS_DISTIL_EXCERPTS"), std::env::var_os("FRDS_DISTIL_MODEL"), std::env::var_os("FRDS_LIT_RUNTIME"), std::env::var_os("FRDS_DISTIL_OUT"))
+        else {
+            return;
+        };
+        use std::io::Write;
+        let provider = crate::model::Local::new(Path::new(&runtime), Path::new(&model));
+        let lines: Vec<serde_json::Value> = std::fs::read_to_string(src).unwrap().lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+        let pick: Vec<usize> = std::env::var("FRDS_DISTIL_PICK").ok().and_then(|f| serde_json::from_str(&std::fs::read_to_string(f).ok()?).ok()).unwrap_or_else(|| (0..lines.len()).collect());
+        let mut w = std::fs::OpenOptions::new().create(true).append(true).open(out).unwrap();
+        for (k, i) in pick.iter().enumerate() {
+            let x = &lines[*i];
+            let excerpt = x["excerpt"].as_str().unwrap_or_default();
+            let flagged: Vec<String> = x["designs"].as_array().into_iter().flatten().filter_map(|d| d.as_str()).filter(|d| *d != "fe").map(|d| d::method_of_design(d).to_string()).collect();
+            let t = std::time::Instant::now();
+            let mut answers: [Option<String>; 3] = Default::default();
+            for (j, q) in d::questions(excerpt, &flagged).iter().enumerate() {
+                answers[j] = provider.ask(q, ANSWER_TOKENS).ok();
+            }
+            let got = d::apply(excerpt, [answers[0].as_deref(), answers[1].as_deref(), answers[2].as_deref()], &flagged, &provider.id());
+            let line = serde_json::json!({ "gid": format!("p{k:02}"), "secs": t.elapsed().as_secs_f64(), "failed": answers.iter().filter(|a| a.is_none()).count(), "distilled": got });
+            writeln!(w, "{line}").unwrap();
+        }
     }
 }
