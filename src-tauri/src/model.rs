@@ -28,6 +28,11 @@ pub trait Provider: Send + Sync {
     fn style(&self) -> Style {
         Style::Chat
     }
+    /// Whether it reads a whole paper: a hosted model does; a model on this computer, whose
+    /// context is small, reads an excerpt.
+    fn whole(&self) -> bool {
+        true
+    }
     /// A template model's answer: the document as the message, the template and instructions in the chat template.
     fn ask_template(&self, _q: &TemplateQuestion, _max_tokens: u32) -> Result<String> {
         Err(Error::Other("this model is not asked with templates".into()))
@@ -76,7 +81,10 @@ fn chat_body(q: &Question, max_tokens: u32, model: Option<&str>) -> Value {
     });
     if let Some(m) = model {
         body["model"] = json!(m);
-        body.as_object_mut().unwrap().remove("chat_template_kwargs");
+        // A hosted reasoning model takes no temperature.
+        let o = body.as_object_mut().unwrap();
+        o.remove("chat_template_kwargs");
+        o.remove("temperature");
     }
     body
 }
@@ -315,6 +323,10 @@ impl Provider for Local {
         chat_content(&v)
     }
 
+    fn whole(&self) -> bool {
+        false
+    }
+
     fn style(&self) -> Style {
         frds_pro_literature::model::style_of(&self.inner.model.file_name().unwrap_or_default().to_string_lossy())
     }
@@ -342,6 +354,30 @@ pub enum Kind {
     Anthropic,
 }
 
+/// A schema as structured output takes it: every object closed and every property required, and
+/// no bounds it does not read (lengths, counts).
+fn strict(schema: &Value) -> Value {
+    match schema {
+        Value::Object(o) => {
+            let mut out = serde_json::Map::new();
+            for (k, v) in o {
+                if matches!(k.as_str(), "maxLength" | "minLength" | "maxItems" | "minItems" | "maximum" | "minimum" | "pattern" | "format") {
+                    continue;
+                }
+                out.insert(k.clone(), strict(v));
+            }
+            if out.get("type").and_then(Value::as_str) == Some("object") || out.contains_key("properties") {
+                let keys: Vec<Value> = out.get("properties").and_then(Value::as_object).map(|p| p.keys().map(|k| json!(k)).collect()).unwrap_or_default();
+                out.insert("required".into(), Value::Array(keys));
+                out.insert("additionalProperties".into(), json!(false));
+            }
+            Value::Object(out)
+        }
+        Value::Array(a) => Value::Array(a.iter().map(strict).collect()),
+        other => other.clone(),
+    }
+}
+
 /// A hosted model with the user's own key.
 pub struct Hosted {
     pub kind: Kind,
@@ -367,21 +403,23 @@ impl Provider for Hosted {
                 chat_content(&v)
             }
             Kind::Anthropic => {
-                // The answer's shape as a tool the model must call.
+                // The answer in the question's shape (structured output); current models take no
+                // temperature and no forced tool.
                 let body = json!({
                     "model": self.model,
                     "max_tokens": max_tokens,
-                    "temperature": 0,
                     "system": q.system,
                     "messages": [{ "role": "user", "content": q.user }],
-                    "tools": [{ "name": "answer", "description": "The answer, in this shape.", "input_schema": q.schema }],
-                    "tool_choice": { "type": "tool", "name": "answer" },
+                    "output_config": { "format": { "type": "json_schema", "schema": strict(&q.schema) } },
                 });
                 let v = post(&a, &format!("{base}/messages"), &[("x-api-key", &self.key), ("anthropic-version", "2023-06-01")], &body)?;
-                v["content"]
-                    .as_array()
-                    .and_then(|c| c.iter().find(|x| x["type"] == "tool_use"))
-                    .map(|x| x["input"].to_string())
+                match v["stop_reason"].as_str() {
+                    Some("refusal") => return Err(Error::Other("the model declined to answer".into())),
+                    Some("max_tokens") => return Err(Error::Other("the model's answer was cut short".into())),
+                    _ => {}
+                }
+                let text: String = v["content"].as_array().into_iter().flatten().filter(|x| x["type"] == "text").filter_map(|x| x["text"].as_str()).collect();
+                Some(text).filter(|t| !t.trim().is_empty())
                     .ok_or_else(|| Error::Other("the model's answer had no text".into()))
             }
         }
@@ -473,11 +511,24 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn hosted_anthropic_answers_through_its_tool() {
-        let (port, seen) = fake(vec![(200, json!({ "content": [{ "type": "tool_use", "input": { "period": null } }] }).to_string())]);
+    fn hosted_anthropic_answers_in_the_schemas_shape() {
+        let (port, seen) = fake(vec![
+            (200, json!({ "stop_reason": "end_turn", "content": [{ "type": "thinking", "thinking": "" }, { "type": "text", "text": "{\"period\":null}" }] }).to_string()),
+            (200, json!({ "stop_reason": "refusal", "content": [] }).to_string()),
+        ]);
         let h = Hosted { kind: Kind::Anthropic, endpoint: format!("http://127.0.0.1:{port}/v1"), model: "claude".into(), key: "k".into() };
         assert_eq!(h.ask(&q(), 100).unwrap(), "{\"period\":null}");
-        assert!(seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[0].contains("\"tool_choice\""));
+        let req = seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[0].replace(char::is_whitespace, "");
+        assert!(req.contains("\"output_config\"") && req.contains("\"additionalProperties\":false") && !req.contains("tool_choice") && !req.contains("temperature"), "{req}");
+        assert!(h.ask(&q(), 100).unwrap_err().to_string().contains("declined"));
+    }
+
+    #[test]
+    fn a_schema_is_made_strict_for_structured_output() {
+        let s = strict(&json!({ "type": "object", "properties": { "a": { "type": "string", "maxLength": 9 }, "b": { "type": "array", "items": { "type": "object", "properties": { "c": { "type": "integer" } } } } }, "required": ["a"] }));
+        assert_eq!(s["required"], json!(["a", "b"]));
+        assert_eq!(s["properties"]["b"]["items"]["additionalProperties"], json!(false));
+        assert!(s["properties"]["a"].get("maxLength").is_none());
     }
 
     #[test]

@@ -2,7 +2,7 @@
 from its menu, its PDFs (and those in a folder inside it) read in the
 background, the page's list, a paper's findings with the page they come
 from, the grid, the line under a paper's title and
-the tab beside a dataset, and the library (search, a card, tags, a list, BibTeX
+the tab beside a dataset, and the library (search, facets, briefs by a model, BibTeX
 in and out, notes out, lookups at a server of the test's own); on made-up papers
 in a folder of their own, sending nothing out.
 
@@ -166,7 +166,7 @@ class FakeModel(http.server.BaseHTTPRequestHandler):
     It counts the questions it is asked."""
 
     asked = 0
-    distilled = 0
+    briefed = 0
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -175,27 +175,29 @@ class FakeModel(http.server.BaseHTTPRequestHandler):
         mine = "fund holdings from Morningstar" in user
         if system.startswith("You check"):
             answer = {"databases": [{"id": "crsp", "use": "mentioned", "quote": "We obtain stock returns from CRSP and fund holdings from Morningstar."}] if mine else []}
-        elif system.startswith("You read an academic paper"):
-            # Distilling: the three questions told apart by what they ask; a method with a quote not
-            # in the paper (IV) must be left out.
-            FakeModel.distilled += 1
-            if not mine:
-                answer = {"kind": "other", "methods": [], "identification": "", "identification_quote": ""} if "Method ids" in user else {}
-            elif "Method ids" in user:
-                answer = {"kind": "empirical", "identification": "Banks lending less to the firms that borrow from them.",
-                          "identification_quote": "when the banks they borrow from lend less to them",
-                          "methods": [{"id": "did", "role": "main", "quote": "Our sample includes 30,100 fund-year observations."},
-                                      {"id": "iv", "role": "robustness", "quote": "We instrument credit supply with bank failures."}]}
-            elif "own sample" in user:
-                answer = {"unit": "Fund-year", "from_year": 1990, "to_year": 2015, "countries": ["U.S."], "observations": "30,100",
-                          "sources": ["CRSP", "Morningstar"], "treatment": "credit supply", "outcomes": ["cash holdings"],
-                          "quote": "Our sample includes 30,100 fund-year observations."}
+        elif system.startswith("You are a senior scholar"):
+            # A brief: of the cash paper, with a design it rests on; of the others, a theory paper's.
+            FakeModel.briefed += 1
+            brief = {"tldr": "", "kind": "theory", "jel": [], "jelPrinted": False, "topics": [], "question": "", "motivation": "",
+                     "theory": {"framework": "", "mechanism": "", "hypotheses": []},
+                     "data": {"sources": [], "sample": "", "unit": "", "observations": "", "periodFrom": 0, "periodTo": 0, "countries": []},
+                     "strategy": {"designs": [], "identification": "", "specification": "", "measures": []},
+                     "results": [], "mechanisms": [], "robustness": [], "contribution": [], "limitations": [], "implications": ""}
+            if mine:
+                brief.update({"tldr": "Do firms hoard cash when their banks lend less? Yes: cash rises 4% of assets.", "kind": "empirical",
+                              "jel": ["G32", "G21"], "jelPrinted": True, "topics": ["cash holdings", "credit supply"],
+                              "question": "How much cash do firms hold when their banks lend less?", "motivation": "Credit shocks reach firms through their banks.",
+                              "theory": {"framework": "Precautionary saving", "mechanism": "Firms save against future credit cuts.", "hypotheses": ["Cash rises after a credit cut"]},
+                              "data": {"sources": ["CRSP", "Morningstar"], "sample": "US funds and firms", "unit": "Fund-year", "observations": "30,100 fund-years",
+                                       "periodFrom": 1990, "periodTo": 2015, "countries": ["U.S."]},
+                              "strategy": {"designs": ["difference-in-differences"], "identification": "Firms whose banks failed against those whose banks did not.",
+                                           "specification": "", "measures": [{"name": "Cash", "definition": "Cash over assets"}]},
+                              "results": [{"finding": "Firms hold more cash after their banks cut credit.", "magnitude": "4% of assets"}],
+                              "contribution": [{"literature": "Corporate cash holdings", "advance": "Credit supply as a cause."}],
+                              "limitations": ["Bank failures may not be random."], "implications": "Credit supply shapes liquidity."})
             else:
-                answer = {"question": "How much cash do firms hold when their banks lend less?",
-                          "question_quote": "We study how much cash firms hold when the banks they borrow from lend less to them.",
-                          "findings": [{"claim": "Firms hold more cash after their banks cut credit", "direction": "positive", "size": "",
-                                        "quote": "firms hold more cash after their banks cut the credit they supply to them"}],
-                          "mechanism": "Precautionary saving", "contribution": "Credit supply and cash."}
+                brief.update({"tldr": "A model of why firms hold cash.", "question": "Why do firms hold cash?"})
+            answer = brief
         else:
             answer = {"databases": []}
         out = json.dumps({"choices": [{"message": {"content": json.dumps(answer)}}]}).encode()
@@ -538,86 +540,84 @@ def main(exe, scratch):
         search("")
         app.wait(f"{items} === 5", 10)
 
-        # A paper's card and its PDF beside it.
+        # A paper without a brief yet, and its PDF beside it.
         app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Cash Holdings/.test(b.innerText)).click()")
-        c("a paper shows its card, from its own sentences with their pages", app.wait(f"/Card/.test({PAGE}?.querySelector('.lib-detail')?.innerText || '') && !!{PAGE}.querySelector('.lib-detail .lit-quote')", 15))
+        c("a paper without a brief says so", app.wait(f"/No brief yet/.test({PAGE}?.querySelector('.lib-detail')?.innerText || '')", 15))
         c("with its PDF", app.wait(f"/cash_holdings.pdf/.test({PAGE}.querySelector('.lib-detail').innerText) && !!{PAGE}.querySelector('.lib .lit-pdf .frds-pdf')", 20))
+        c("and no lists, tags or notes", app.js(f"!{PAGE}.querySelector('.lib-new-list, .lib-note, .lib-tag')"))
 
-        # Papers distilled by the literature model (a fake, as above): searched by method, country,
-        # unit, type and years; shown with the paper's own words; a method not in the paper left out.
+        # Papers briefed by the literature model (a fake, as above): grouped by facets, searched by
+        # method, country, unit, type, years and JEL code, and read as a one-page brief.
         try:
-            invoke(app, "pro_library_distil", {"on": True})
-            c("distilling needs a model chosen first", False)
+            invoke(app, "pro_library_briefs", {"on": True})
+            c("briefs need a model chosen first", False)
         except Exception:
-            c("distilling needs a model chosen first", True)
+            c("briefs need a model chosen first", True)
         model = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeModel)
         threading.Thread(target=model.serve_forever, daemon=True).start()
         invoke(app, "pro_literature_model_hosted", {"kind": "openai", "endpoint": f"http://127.0.0.1:{model.server_address[1]}/v1", "model": "fake-model", "key": "test-key-not-real"})
-        invoke(app, "pro_library_distil", {"on": True})
-        dist = {}
+        invoke(app, "pro_library_briefs", {"on": True})
+        got = {}
         for _ in range(120):
-            dist = invoke(app, "pro_library").get("distil", {})
-            if dist.get("total") and dist.get("done") == dist.get("total") and not dist.get("running"):
+            got = invoke(app, "pro_library").get("briefs", {})
+            if got.get("total") and got.get("done") == got.get("total") and not got.get("running"):
                 break
             app.wait("false", 0.5)
-        c(f"every paper with a PDF is distilled ({dist.get('done')} of {dist.get('total')}), three questions for a paper with text to read", dist.get("total", 0) >= 4 and dist.get("done") == dist.get("total") and FakeModel.distilled >= 3)
+        c(f"every paper with a PDF is briefed ({got.get('done')} of {got.get('total')}), one question a paper", got.get("total", 0) >= 4 and got.get("done") == got.get("total") and FakeModel.briefed >= 3)
         def found(q):
             for _ in range(20):
-                got = [lib_paper_by_id(app, h["id"]) for h in invoke(app, "pro_library_search", {"query": q})]
-                if got:
-                    return [g.get("title") for g in got]
+                hits = [lib_paper_by_id(app, h["id"]) for h in invoke(app, "pro_library_search", {"query": q})]
+                if hits:
+                    return [g.get("title") for g in hits]
                 app.wait("false", 0.5)
             return []
-        c("method:did finds the paper the model says uses it", found("method:did") == ["Cash Holdings and Credit Supply"])
-        c("a method quoted from words not in the paper is left out", found("method:iv") == [])
-        c("country:us, unit:fund, type:empirical and period:2000-2010 find it", all(found(q) == ["Cash Holdings and Credit Supply"] for q in ("country:us", "unit:fund", "type:empirical", "period:2000-2010")))
+        c("method:did finds the paper whose brief rests on it", found("method:did") == ["Cash Holdings and Credit Supply"])
+        c("country:us, unit:fund, type:empirical, period:2000-2010 and its JEL code find it", all(found(q) == ["Cash Holdings and Credit Supply"] for q in ("country:us", "unit:fund", "type:empirical", "period:2000-2010", "G32")))
         c("and a period outside its sample does not", found("period:2016-2020") == [])
+        facet = lambda group, value: f"[...([...{PAGE}.querySelectorAll('.lib-facet')].find(f => f.querySelector('.lib-side-head').textContent.startsWith({json.dumps(group)}))?.querySelectorAll('.lib-fv') || [])].find(b => b.innerText.includes({json.dumps(value)}))"
+        c("the side groups papers by type, field, method and country, with counts", app.wait(f"!!({facet('Type', 'Theory')}) && !!({facet('Field', 'G3 Corporate finance')}) && /1/.test(({facet('Method', 'Difference in differences')})?.innerText || '') && !!({facet('Country', 'United States')})", 15))
+        app.js(f"({facet('Method', 'Difference in differences')}).click()")
+        c("picking a method shows the papers using it", app.wait(f"{items} === 1 && /Cash Holdings/.test({PAGE}.querySelector('.lib-item').innerText)", 10))
+        app.js(f"({facet('Method', 'Difference in differences')}).click()")
+        app.wait(f"{items} === 5", 10)
+        app.js(f"({facet('Type', 'Theory')}).click()")
+        c("and a type the papers of that type", app.wait(f"{items} >= 1 && ![...{PAGE}.querySelectorAll('.lib-item')].some(b => /Cash Holdings/.test(b.innerText))", 10))
+        app.js(f"({facet('Type', 'Theory')}).click()")
+        app.wait(f"{items} === 5", 10)
+        c("a briefed paper shows its one line in the list", app.wait(f"[...{PAGE}.querySelectorAll('.lib-item')].some(b => /cash rises 4% of assets/.test(b.querySelector('.lib-tldr')?.innerText || ''))", 10))
         app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Analyst/.test(b.innerText)).click()")
         app.wait(f"/Analyst/.test({PAGE}?.querySelector('.lib-detail')?.innerText || '')", 10)
         app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Cash Holdings/.test(b.innerText)).click()")
-        c("a paper shows what was distilled, each part with the paper's words and page", app.wait(f"/Distilled/.test({PAGE}?.querySelector('.lib-detail')?.innerText || '') && /Diff-in-diff/.test({PAGE}.querySelector('.lib-detail').innerText) && /United States/.test({PAGE}.querySelector('.lib-detail').innerText) && /1990–2015/.test({PAGE}.querySelector('.lib-detail').innerText)", 15))
-        c("its method a search", app.wait(f"[...{PAGE}.querySelectorAll('.lib-detail .lib-chip')].some(b => /Diff-in-diff/.test(b.innerText) && b.tagName === 'BUTTON')", 5))
-        before = FakeModel.distilled
-        invoke(app, "pro_library_distil", {"on": False})
-        invoke(app, "pro_library_distil", {"on": True})
+        detail = f"({PAGE}?.querySelector('.lib-detail')?.innerText || '')"
+        c("a paper reads as its brief: question, data, strategy, results with their size, contribution, limitations", app.wait(
+            f"['How much cash do firms hold', 'Fund-year', '1990–2015', 'United States', 'Difference in differences', '4% of assets', 'Corporate cash holdings', 'Bank failures may not be random'].every(x => {detail}.includes(x))", 15))
+        c("with no quotes from the paper", app.js(f"!{PAGE}.querySelector('.lib-detail .lit-quote')"))
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lib-chip')].find(b => /Difference in differences/.test(b.innerText) && b.tagName === 'BUTTON').click()")
+        c("its method a facet picked", app.wait(f"{items} === 1", 10))
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-list-head .lit-link')].find(b => /Clear/.test(b.innerText)).click()")
+        c("cleared in one click", app.wait(f"{items} === 5", 10))
+        before = FakeModel.briefed
+        invoke(app, "pro_library_briefs", {"on": False})
+        invoke(app, "pro_library_briefs", {"on": True})
         app.wait("false", 2)
-        c("a paper distilled is not asked again", FakeModel.distilled == before)
-        invoke(app, "pro_library_distil", {"on": False})
+        c("a paper briefed is not asked again", FakeModel.briefed == before)
+        invoke(app, "pro_library_briefs", {"on": False})
         invoke(app, "pro_literature_model_off")
         model.shutdown()
         if shots:
             app.screenshot(os.path.join(shots, "literature-library.png"))
 
-        # Tags, a note and a list.
-        cash = lib_paper(app, "Cash Holdings")
-        invoke(app, "pro_library_tags", {"id": cash["id"], "tags": ["liquidity"]})
-        invoke(app, "pro_library_note", {"id": cash["id"], "body": "Compare with the theory paper."})
-        c("a tag shows in the side, with its count", app.wait(f"[...{PAGE}.querySelectorAll('.lib-side .lib-tag')].some(t => /liquidity/.test(t.innerText))", 10))
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Cash Holdings/.test(b.innerText)).querySelector('.lib-check').click()")
-        app.js(f"(() => {{ const i = {PAGE}.querySelector('.lib-new-list'); i.value = 'Reading'; i.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Enter'}})); }})()")
-        c("a list made with a paper picked holds it, and is shown", app.wait(f"{items} === 1 && [...{PAGE}.querySelectorAll('.lib-side-item.on')].some(b => /Reading/.test(b.innerText))", 10))
-        search("liquidity")
-        c("a tag is searched", app.wait(f"{items} === 1", 10))
-        search("theory paper")
-        c("and a note", app.wait(f"{items} === 1", 10))
-        search("")
-        app.wait(f"{items} === 1", 10)
-        # A list renamed and deleted from above its papers (deleting asks again, on the page).
-        app.js(f"(() => {{ const i = {PAGE}.querySelector('.lib-list-name'); i.value = 'To read'; i.dispatchEvent(new Event('change')); }})()")
-        c("a list is renamed", app.wait(f"[...{PAGE}.querySelectorAll('.lib-side-item')].some(b => /To read/.test(b.innerText))", 10))
-        delete = f"[...{PAGE}.querySelectorAll('.lib-list-head .lit-link')].find(b => b.innerText === 'Delete list').click()"
-        app.js(delete)
-        c("deleting a list asks first", app.wait(f"/Delete the list/.test({PAGE}.querySelector('.lib-flash')?.innerText || '')", 5) and bool(library(app).get("lists")))
-        app.js(delete)
-        c("and deletes it, its papers staying", app.wait(f"{items} === 5", 10) and not library(app).get("lists"))
-
         # What is typed stays while the library changes around it.
+        cash = lib_paper(app, "Cash Holdings")
         app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Analyst Forecasts/.test(b.innerText)).click()")
         app.wait(f"/Analyst Forecasts/.test({PAGE}.querySelector('.lib-detail h1')?.innerText || '')", 10)
-        app.js(f"{PAGE}.querySelector('.lib-note').value = 'half a thought'")
-        invoke(app, "pro_library_tags", {"id": cash["id"], "tags": ["liquidity", "cash"]})
-        app.wait(f"[...{PAGE}.querySelectorAll('.lib-side .lib-tag')].some(t => /^cash/.test(t.innerText))", 10)
-        c("a note being typed is kept while the page is drawn again", app.js(f"{PAGE}.querySelector('.lib-note').value") == "half a thought")
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-button')].find(b => b.innerText === 'Edit').click()")
+        app.wait(f"!!{PAGE}.querySelector('.lib-detail .lib-form input')", 10)
+        app.js(f"{PAGE}.querySelector('.lib-detail .lib-form input').value = 'half a title'")
+        invoke(app, "pro_library_tags", {"id": cash["id"], "tags": ["liquidity"]})
+        app.wait("false", 1.5)
+        c("a form being filled in is kept while the page is drawn again", app.js(f"{PAGE}.querySelector('.lib-detail .lib-form input')?.value") == "half a title")
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-button')].find(b => b.innerText === 'Cancel').click()")
 
         # BibTeX in: a paper in the library filled in, a paper without a PDF added.
         app.js(f"[...{PAGE}.querySelectorAll('.lib-bar .lit-button')].find(b => /Import BibTeX/.test(b.innerText)).click()")

@@ -20,7 +20,7 @@ use crate::error::{Error, Result};
 use crate::records::Paper;
 
 /// Bumped when the index's layout changes: it is made again.
-const LAYOUT: u32 = 2;
+const LAYOUT: u32 = 3;
 
 fn err(e: impl std::fmt::Display) -> Error {
     Error::Other(format!("library search: {e}"))
@@ -43,7 +43,7 @@ struct Fields {
     lists: Field,
     note: Field,
     kind: Field,
-    /// The card's designs and the methods a model distilled, as method ids (`method:did`).
+    /// The card's designs and the brief's, by id and name (`method:did`, `method:difference-in-differences`).
     methods: Field,
     country: Field,
     unit: Field,
@@ -95,8 +95,8 @@ pub struct Extra {
     pub text: Option<String>,
     pub lists: Vec<String>,
     pub note: String,
-    /// What a model distilled from the paper (kept with the records, so always given).
-    pub distilled: Option<frds_pro_literature::distil::Distilled>,
+    /// The paper's brief (kept with the records, so always given).
+    pub brief: Option<frds_pro_literature::brief::Brief>,
 }
 
 /// A paper found, with where the search matched.
@@ -207,11 +207,18 @@ impl LitIndex {
                 let designs = x.designs.as_ref().map(|d| d.join(" ")).or_else(|| old_str(f.designs)).unwrap_or_default();
                 let databases = x.databases.as_ref().map(|d| d.join(" ")).or_else(|| old_str(f.databases)).unwrap_or_default();
                 let text = x.text.clone().or_else(|| old_str(f.text)).unwrap_or_default();
-                // The card's designs by both their ids ("event") and as methods ("event-study"), then the model's.
-                let mut methods: Vec<String> = designs.split_whitespace().flat_map(|d| [d.to_string(), frds_pro_literature::distil::method_of_design(d).to_string()]).collect();
-                let dist = x.distilled.as_ref();
-                methods.extend(dist.into_iter().flat_map(|d| d.methods.iter().map(|m| m.id.clone())));
-                methods.dedup();
+                // The card's designs, then the brief's (the same ids), each by its id ("event") and as
+                // the model names it ("event-study").
+                let dist = x.brief.as_ref();
+                let mut methods: Vec<String> = Vec::new();
+                for id in designs.split_whitespace().map(str::to_string).chain(dist.into_iter().flat_map(|d| d.strategy.designs.iter().cloned())) {
+                    let named = frds_pro_literature::brief::DESIGNS.iter().find(|x| x.0 == id).map(|x| x.1.to_string());
+                    for m in std::iter::once(id).chain(named) {
+                        if !methods.contains(&m) {
+                            methods.push(m);
+                        }
+                    }
+                }
                 o.writer.delete_term(Term::from_field_u64(f.id, p.id as u64));
                 let r = &p.reference;
                 let mut d = doc!(
@@ -231,14 +238,14 @@ impl LitIndex {
                     f.methods => methods.join(" "),
                 );
                 if let Some(dd) = dist {
-                    use frds_pro_literature::distil::country_words;
-                    d.add_text(f.country, dd.countries.iter().map(|c| country_words(c)).collect::<Vec<_>>().join(" ; "));
-                    d.add_text(f.unit, dd.unit.clone().unwrap_or_default());
-                    d.add_text(f.paper_type, dd.kind.clone().unwrap_or_default());
-                    d.add_text(f.distilled, dd.words());
-                    if let Some(y) = dd.from_year {
-                        d.add_i64(f.sample_from, y as i64);
-                        d.add_i64(f.sample_to, dd.to_year.unwrap_or(y) as i64);
+                    use frds_pro_literature::brief::country_words;
+                    d.add_text(f.country, dd.data.countries.iter().map(|c| country_words(c)).collect::<Vec<_>>().join(" ; "));
+                    d.add_text(f.unit, dd.data.unit.clone());
+                    d.add_text(f.paper_type, dd.kind.clone());
+                    d.add_text(f.distilled, format!("{}\n{}", dd.words(), dd.jel.join(" ")));
+                    if dd.data.period_from > 0 {
+                        d.add_i64(f.sample_from, dd.data.period_from as i64);
+                        d.add_i64(f.sample_to, dd.data.period_to as i64);
                     }
                 }
                 if let Some(y) = r.year {
@@ -369,21 +376,16 @@ mod tests {
         assert_eq!(ids("design:iv"), vec![1]);
         assert_eq!(ix.text(1).unwrap().as_deref(), Some("The county panel covers rural lenders."));
 
-        // Distilled by a model: searched by method, country, unit, type, the sample's years and its words.
-        use frds_pro_literature::distil::{Distilled, Method};
-        use frds_pro_literature::findings::Evidence;
-        let ev = Evidence { page: 2, sentence: "We use a synthetic control.".into() };
-        let dd = Distilled {
-            kind: Some("empirical".into()),
-            methods: vec![Method { id: "synthetic-control".into(), main: true, evidence: ev }],
-            unit: Some("county-year".into()),
-            from_year: Some(1999),
-            to_year: Some(2012),
-            countries: vec!["United States".into()],
-            treatment: Some("mergers of rival banks".into()),
-            ..Distilled::default()
-        };
-        ix.update(&[(b.clone(), Extra { distilled: Some(dd), ..Extra::default() })], &[]).unwrap();
+        // Briefed by a model: searched by method, country, unit, type, the sample's years and its words.
+        use frds_pro_literature::brief::Brief;
+        let mut dd = Brief { kind: "empirical".into(), ..Brief::default() };
+        dd.strategy.designs = vec!["synth".into()];
+        dd.data.unit = "county-year".into();
+        (dd.data.period_from, dd.data.period_to) = (1999, 2012);
+        dd.data.countries = vec!["United States".into()];
+        dd.question = "Do mergers of rival banks cut lending?".into();
+        dd.jel = vec!["G21".into()];
+        ix.update(&[(b.clone(), Extra { brief: Some(dd), ..Extra::default() })], &[]).unwrap();
         assert_eq!(ids("method:synthetic-control"), vec![2]);
         assert_eq!(ids("design:iv"), vec![1], "the card's designs are methods too");
         assert_eq!(ids("method:iv"), vec![1]);
@@ -393,7 +395,9 @@ mod tests {
         assert_eq!(ids("period:2010-2020"), vec![2], "the sample's years overlap");
         assert!(ids("period:2013-2020").is_empty());
         assert_eq!(ids("period:2005"), vec![2]);
-        assert_eq!(ids("rival banks"), vec![2], "the distilled words are searched");
+        assert_eq!(ids("rival banks"), vec![2], "the brief's words are searched");
+        assert_eq!(ids("method:synth"), vec![2], "by its id too");
+        assert_eq!(ids("G21"), vec![2], "and its JEL codes");
 
         ix.update(&[], &[1]).unwrap();
         assert!(ids("closures").is_empty());

@@ -1,0 +1,263 @@
+//! Papers briefed by the model chosen for literature (`frds_pro_literature::brief`), in the
+//! background, one at a time: each PDF read whole (or, by a model on this computer, its excerpt),
+//! its brief kept with its record and its search entry brought up to date. Stopped and resumed at
+//! will; a paper is briefed again only when the template changes.
+
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use frds_pro_literature::brief::{self as b, Brief, BRIEF_TOKENS, BRIEF_VERSION};
+use frds_pro_literature::model::Style;
+use serde::Serialize;
+
+use crate::error::{Error, Result};
+use crate::model::Provider;
+use crate::shelf::Shelf;
+
+/// Papers the model fails on in a row before the run stops (a server that died, a key that ran out).
+const MOST_FAILURES: usize = 3;
+/// Papers briefed between updates of the search.
+const BATCH: usize = 3;
+/// Too few words to brief: a scan, or a PDF whose text could not be read.
+const FEWEST_WORDS: usize = 30;
+
+#[derive(Default)]
+pub struct Briefer {
+    running: AtomicBool,
+    stop: AtomicBool,
+    /// Why the last run stopped short.
+    error: Mutex<Option<String>>,
+    /// The model of the run going on.
+    model: Mutex<Option<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub on: bool,
+    pub running: bool,
+    /// Papers with a PDF here briefed, of how many.
+    pub done: usize,
+    pub total: usize,
+    pub model: Option<String>,
+    pub error: Option<String>,
+}
+
+/// One paper briefed: its PDF read, the model asked. A PDF that cannot be read is briefed as
+/// nothing (an empty brief, so it is not asked again); a model that cannot answer is an error.
+pub fn brief_one(provider: &dyn Provider, path: &Path) -> Result<Brief> {
+    let whole = provider.whole();
+    let empty = || Brief { model: provider.id(), whole, ..Brief::default() };
+    let Ok(bytes) = std::fs::read(path) else { return Ok(empty()) };
+    let Ok(pages) = frds_pro_literature::text::read_pdf(&bytes, frds_pro_literature::MOST_PAGES) else { return Ok(empty()) };
+    let text = if whole { b::paper_text(&pages) } else { b::excerpt(&frds_pro_literature::structure::structure(&pages)) };
+    if text.split_whitespace().count() < FEWEST_WORDS {
+        return Ok(empty());
+    }
+    let answer = provider.ask(&b::question(&text, whole), BRIEF_TOKENS)?;
+    b::parse(&answer, &provider.id(), whole).map_err(Error::Other)
+}
+
+impl Briefer {
+    pub fn status(&self, sh: &Shelf, on: bool) -> Status {
+        let (done, total) = sh.records.brief_count(BRIEF_VERSION).unwrap_or((0, 0));
+        Status {
+            on,
+            running: self.running.load(Ordering::SeqCst),
+            done,
+            total,
+            model: self.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone(),
+            error: self.error.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone(),
+        }
+    }
+
+    /// Stop after the paper being briefed.
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+
+    pub fn running(&self) -> bool {
+        self.running.load(Ordering::SeqCst)
+    }
+
+    fn fail(&self, e: impl std::fmt::Display) {
+        *self.error.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(e.to_string());
+    }
+
+    /// Brief the papers without a brief, in the background, unless a run is going on.
+    /// `updated` is told after each few papers (the search is then brought up to date).
+    pub fn start(self: &Arc<Self>, sh: Arc<Shelf>, provider: Option<Arc<dyn Provider>>, updated: impl Fn() + Send + 'static) {
+        if let Err(e) = need_model(&provider) {
+            self.fail(e);
+            return;
+        }
+        let Some(provider) = provider else { return };
+        if self.running.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        self.stop.store(false, Ordering::SeqCst);
+        *self.error.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        *self.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(provider.id());
+        updated();
+        let me = self.clone();
+        std::thread::spawn(move || {
+            me.drain(&sh, &|path| brief_one(provider.as_ref(), path), &updated);
+            *me.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            me.running.store(false, Ordering::SeqCst);
+            updated();
+        });
+    }
+
+    /// The papers without a brief, each given to `one`: what it gives kept, a paper it fails on
+    /// left for the next run (and said), the run stopped when it fails on several in a row (a
+    /// server that died, a key that ran out) or when asked to.
+    fn drain(&self, sh: &Shelf, one: &dyn Fn(&Path) -> Result<Brief>, updated: &dyn Fn()) {
+        let mut failures = 0;
+        let mut skipped: std::collections::HashSet<i64> = std::collections::HashSet::new();
+        loop {
+            let batch: Vec<(i64, String)> = match sh.records.to_brief(BRIEF_VERSION, BATCH + skipped.len()) {
+                Ok(b) => b.into_iter().filter(|(id, _)| !skipped.contains(id)).take(BATCH).collect(),
+                Err(e) => return self.fail(e),
+            };
+            if batch.is_empty() {
+                return;
+            }
+            for (id, path) in batch {
+                if self.stop.load(Ordering::SeqCst) || sh.usable().is_err() {
+                    return;
+                }
+                match one(Path::new(&path)) {
+                    Ok(got) => {
+                        failures = 0;
+                        if let Err(e) = sh.records.set_brief(id, BRIEF_VERSION, &got) {
+                            return self.fail(e);
+                        }
+                    }
+                    Err(e) => {
+                        failures += 1;
+                        skipped.insert(id);
+                        self.fail(&e);
+                        if failures >= MOST_FAILURES {
+                            return;
+                        }
+                    }
+                }
+            }
+            updated();
+        }
+    }
+}
+
+/// Why a run could not start, as an error for a command.
+pub fn need_model(provider: &Option<Arc<dyn Provider>>) -> Result<()> {
+    match provider {
+        None => Err(Error::Other(crate::t!("library.briefNoModel"))),
+        Some(p) if p.style() == Style::Template => Err(Error::Other(crate::t!("library.briefTemplate"))),
+        Some(_) => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use frds_pro_literature::model::Question;
+
+    /// A model answering as told, counting questions.
+    struct Told(Vec<&'static str>, Mutex<usize>);
+    impl Provider for Told {
+        fn id(&self) -> String {
+            "told".into()
+        }
+        fn ask(&self, _: &Question, _: u32) -> Result<String> {
+            let mut n = self.1.lock().unwrap();
+            *n += 1;
+            self.0.get((*n - 1) % self.0.len().max(1)).map(|s| s.to_string()).ok_or_else(|| Error::Other("no answer".into()))
+        }
+    }
+
+    #[test]
+    fn a_pdf_that_cannot_be_read_is_briefed_as_nothing_and_a_model_is_needed() {
+        let told = Told(vec![], Mutex::new(0));
+        let d = brief_one(&told, Path::new("/made-up/none.pdf")).unwrap();
+        assert_eq!(d, Brief { model: "told".into(), whole: true, ..Brief::default() });
+        assert_eq!(*told.1.lock().unwrap(), 0, "nothing asked");
+        assert!(need_model(&None).is_err());
+        assert!(need_model(&Some(Arc::new(told))).is_ok());
+    }
+
+    fn shelf_with(names: &[&str]) -> Arc<Shelf> {
+        use crate::store::Pdf;
+        let dir = std::env::temp_dir().join(format!("frds-brief-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        crate::own::claim(&dir);
+        let sh = Arc::new(Shelf::new(crate::records::Records::in_memory(), crate::lit_index::LitIndex::new(dir.join("index"))));
+        let pdfs: Vec<Pdf> = names.iter().map(|n| Pdf { path: format!("/made-up/lit/{n}.pdf"), size: 1, mtime: 1, title: Some(format!("Paper {n} about credit")), ..Default::default() }).collect();
+        sh.pass(&pdfs, &["/made-up/lit".into()], None).unwrap();
+        sh
+    }
+
+    #[test]
+    fn a_paper_the_model_fails_on_is_left_for_later_and_the_others_are_briefed() {
+        let sh = shelf_with(&["a", "b", "c", "d"]);
+        let br = Briefer::default();
+        let one = |p: &Path| if p.to_string_lossy().contains("/b.pdf") { Err(Error::Other("too long".into())) } else { Ok(Brief { tldr: "t".into(), model: "m".into(), ..Brief::default() }) };
+        br.drain(&sh, &one, &|| {});
+        assert_eq!(sh.records.brief_count(BRIEF_VERSION).unwrap(), (3, 4), "the run went past it and ended");
+        assert!(br.error.lock().unwrap().as_deref().is_some_and(|e| e.contains("too long")), "and says why");
+        // A model that fails on every paper: the run stops after a few, not one by one through all.
+        let sh = shelf_with(&["a", "b", "c", "d", "e", "f"]);
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        let dead = |_: &Path| -> Result<Brief> {
+            asked.fetch_add(1, Ordering::SeqCst);
+            Err(Error::Other("no server".into()))
+        };
+        Briefer::default().drain(&sh, &dead, &|| {});
+        assert_eq!(asked.load(Ordering::SeqCst), MOST_FAILURES);
+    }
+
+    /// Briefs written through the app's own question and reading: the papers in
+    /// `FRDS_BRIEF_PAPERS` (JSON lines with `file`, `text` and `excerpt`, as `dump_papers` writes
+    /// them) asked of a hosted Anthropic model (`FRDS_BRIEF_ANTHROPIC`: a file holding the key;
+    /// `FRDS_BRIEF_MODEL`: the model) or, with `FRDS_LIT_RUNTIME` and a GGUF `FRDS_BRIEF_MODEL`,
+    /// a model on this computer, or with `FRDS_BRIEF_OPENAI` an OpenAI-compatible server started by
+    /// hand (`FRDS_BRIEF_EXCERPT` to send it the excerpt, not the paper); each brief written to
+    /// `FRDS_BRIEF_OUT` with its seconds.
+    #[test]
+    #[ignore]
+    fn bench_brief() {
+        let (Some(src), Some(model), Some(out)) = (std::env::var_os("FRDS_BRIEF_PAPERS"), std::env::var("FRDS_BRIEF_MODEL").ok(), std::env::var_os("FRDS_BRIEF_OUT")) else {
+            return;
+        };
+        use std::io::Write;
+        let provider: Box<dyn Provider> = match (std::env::var_os("FRDS_BRIEF_ANTHROPIC"), std::env::var_os("FRDS_LIT_RUNTIME")) {
+            // A server started by hand (llama.cpp with its own settings), asked as any OpenAI-compatible one.
+            _ if std::env::var("FRDS_BRIEF_OPENAI").is_ok() => Box::new(crate::model::Hosted {
+                kind: crate::model::Kind::OpenAi,
+                endpoint: std::env::var("FRDS_BRIEF_OPENAI").unwrap(),
+                model,
+                key: "none".into(),
+            }),
+            (Some(key), _) => Box::new(crate::model::Hosted {
+                kind: crate::model::Kind::Anthropic,
+                endpoint: crate::model::ANTHROPIC_ENDPOINT.into(),
+                model,
+                key: std::fs::read_to_string(key).unwrap().trim().to_string(),
+            }),
+            (None, Some(runtime)) => Box::new(crate::model::Local::new(Path::new(&runtime), Path::new(&model))),
+            _ => return,
+        };
+        let whole = provider.whole() && std::env::var_os("FRDS_BRIEF_EXCERPT").is_none();
+        let mut w = std::fs::OpenOptions::new().create(true).append(true).open(out).unwrap();
+        for l in std::fs::read_to_string(src).unwrap().lines() {
+            let x: serde_json::Value = serde_json::from_str(l).unwrap();
+            let text = if whole { x["text"].as_str().unwrap_or_default().to_string() } else { b::fit(x["excerpt"].as_str().unwrap_or_default()) };
+            let t = std::time::Instant::now();
+            let got = provider.ask(&b::question(&text, whole), BRIEF_TOKENS).map_err(|e| e.to_string()).and_then(|a| b::parse(&a, &provider.id(), whole));
+            let line = match got {
+                Ok(brief) => serde_json::json!({ "file": x["file"], "secs": t.elapsed().as_secs_f64(), "brief": brief }),
+                Err(e) => serde_json::json!({ "file": x["file"], "secs": t.elapsed().as_secs_f64(), "error": e.chars().take(300).collect::<String>() }),
+            };
+            writeln!(w, "{line}").unwrap();
+        }
+    }
+}

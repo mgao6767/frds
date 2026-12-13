@@ -25,7 +25,7 @@ use crate::{blocking, App, AppState};
 
 type ShelfState<'a> = tauri::State<'a, Arc<Shelf>>;
 type MeaningState<'a> = tauri::State<'a, Arc<Meaning>>;
-type DistilState<'a> = tauri::State<'a, Arc<crate::distil::Distiller>>;
+type BriefState<'a> = tauri::State<'a, Arc<crate::brief::Briefer>>;
 
 /// Every project's literature folders.
 fn roots(s: &App) -> Vec<String> {
@@ -61,7 +61,7 @@ pub(crate) fn refresh(app: &tauri::AppHandle) {
         move |fresh| {
             changed(&told);
             refresh_meaning(&told);
-            resume_distil(&told);
+            resume_briefs(&told);
             // The search is new: the PDFs are read again for their text.
             if fresh {
                 crate::commands::literature::kick(&told);
@@ -147,11 +147,56 @@ pub(crate) struct Row {
     lists: Vec<i64>,
     designs: Vec<String>,
     databases: Vec<(String, String)>,
+    /// The brief's one line, and the values the library is grouped by.
+    tldr: Option<String>,
+    topics: Vec<String>,
+    facets: Facets,
     has_note: bool,
     has_abstract: bool,
     lookup: Option<String>,
     source: String,
     added: i64,
+}
+
+/// What a paper is grouped by: from its brief, and from what the rules read in its PDF when it
+/// has no brief (methods and databases).
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Facets {
+    /// One of the brief's kinds.
+    kind: Option<String>,
+    /// JEL codes' first two characters (`G3`).
+    fields: Vec<String>,
+    /// Design ids (`did`).
+    methods: Vec<String>,
+    countries: Vec<String>,
+    /// Database ids.
+    data: Vec<String>,
+    /// The sample's first and last years.
+    period: Option<(i32, i32)>,
+}
+
+fn facets(brief: Option<&frds_pro_literature::brief::Brief>, designs: &[String], databases: &mut Vec<(String, String)>) -> Facets {
+    let mut f = Facets { methods: designs.to_vec(), data: databases.iter().map(|d| d.0.clone()).collect(), ..Facets::default() };
+    if let Some(b) = brief.filter(|b| !b.kind.is_empty()) {
+        f.kind = Some(b.kind.clone());
+        f.fields = b.fields();
+        // The brief's designs are what the results rest on: they lead, the rules' follow.
+        let mut m = b.strategy.designs.clone();
+        m.extend(designs.iter().filter(|d| !b.strategy.designs.contains(d) && d.as_str() != "fe").cloned());
+        f.methods = m;
+        f.countries = b.data.countries.clone();
+        for id in b.databases() {
+            if !f.data.contains(&id) {
+                if let Some(d) = frds_pro_literature::catalogue::database(&id) {
+                    databases.push((d.id.clone(), d.name.clone()));
+                }
+                f.data.push(id);
+            }
+        }
+        f.period = (b.data.period_from > 0).then_some((b.data.period_from, b.data.period_to));
+    }
+    f
 }
 
 #[derive(Serialize)]
@@ -167,8 +212,8 @@ pub(crate) struct LibraryView {
     error: Option<String>,
     lookup: LookupStatus,
     meaning: meaning::Status,
-    /// Papers distilled by the literature model.
-    distil: crate::distil::Status,
+    /// Papers briefed by the literature model.
+    briefs: crate::brief::Status,
     /// The user's records could not be opened.
     broken: Option<shelf::Broken>,
 }
@@ -324,23 +369,24 @@ pub(crate) fn pro_library_meaning(app: tauri::AppHandle, plugins: tauri::State<'
     Ok(())
 }
 
-/// The setting kept in the library: whether papers are distilled by the literature model.
-const DISTIL_ON: &str = "distil";
+/// The setting kept in the library: whether papers are briefed by the literature model (named
+/// for the distillation that came before).
+const BRIEFS_ON: &str = "distil";
 
-/// Distil the papers not yet distilled, when the user turned it on and a model is chosen (no
+/// Brief the papers without a brief, when the user turned it on and a model is chosen (no
 /// download is ever started for it). Each few papers the search is brought up to date.
-pub(crate) fn resume_distil(app: &tauri::AppHandle) {
-    let (Some(sh), Some(plugins), Some(reader), Some(dl)) = (app.try_state::<Arc<Shelf>>(), app.try_state::<PluginState>(), app.try_state::<Arc<Reader>>(), app.try_state::<Arc<crate::distil::Distiller>>()) else { return };
-    if licensed(&plugins).is_err() || sh.usable().is_err() || dl.running() || sh.records.setting(DISTIL_ON).as_deref() != Some("on") {
+pub(crate) fn resume_briefs(app: &tauri::AppHandle) {
+    let (Some(sh), Some(plugins), Some(reader), Some(br)) = (app.try_state::<Arc<Shelf>>(), app.try_state::<PluginState>(), app.try_state::<Arc<Reader>>(), app.try_state::<Arc<crate::brief::Briefer>>()) else { return };
+    if licensed(&plugins).is_err() || sh.usable().is_err() || br.running() || sh.records.setting(BRIEFS_ON).as_deref() != Some("on") {
         return;
     }
     let provider = reader.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|m| m.1.clone());
     let told = app.clone();
-    dl.start(sh.inner().clone(), provider, move || after_distil(&told));
+    br.start(sh.inner().clone(), provider, move || after_briefs(&told));
 }
 
-/// A few papers distilled: their search entries written, the page told.
-fn after_distil(app: &tauri::AppHandle) {
+/// A few papers briefed: their search entries written, the page told.
+fn after_briefs(app: &tauri::AppHandle) {
     let Some(sh) = app.try_state::<Arc<Shelf>>() else { return };
     let (sh, reader, told) = (sh.inner().clone(), app.try_state::<Arc<Reader>>().map(|r| r.inner().clone()), app.clone());
     std::thread::spawn(move || {
@@ -349,19 +395,19 @@ fn after_distil(app: &tauri::AppHandle) {
     });
 }
 
-/// Turn distilling papers with the literature model on (it starts now) or off (it stops after the paper it is on).
+/// Turn briefing papers with the literature model on (it starts now) or off (it stops after the paper it is on).
 #[tauri::command]
-pub(crate) fn pro_library_distil(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, reader: tauri::State<'_, Arc<Reader>>, distil: DistilState<'_>, on: bool) -> Result<()> {
+pub(crate) fn pro_library_briefs(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, reader: tauri::State<'_, Arc<Reader>>, briefs: BriefState<'_>, on: bool) -> Result<()> {
     licensed(&plugins)?;
     shelf.usable()?;
     if on {
-        crate::distil::need_model(&reader.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|m| m.1.clone()))?;
+        crate::brief::need_model(&reader.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|m| m.1.clone()))?;
     }
-    shelf.records.set_setting(DISTIL_ON, Some(if on { "on" } else { "off" }))?;
+    shelf.records.set_setting(BRIEFS_ON, Some(if on { "on" } else { "off" }))?;
     if on {
-        resume_distil(&app);
+        resume_briefs(&app);
     } else {
-        distil.stop();
+        briefs.stop();
     }
     changed(&app);
     Ok(())
@@ -369,12 +415,12 @@ pub(crate) fn pro_library_distil(app: tauri::AppHandle, plugins: tauri::State<'_
 
 /// The library: every paper, with lists, tags and how syncing and lookups are going.
 #[tauri::command]
-pub(crate) async fn pro_library(app: tauri::AppHandle, state: AppState<'_>, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, reader: tauri::State<'_, Arc<Reader>>, meaning: MeaningState<'_>, distil: DistilState<'_>) -> Result<LibraryView> {
+pub(crate) async fn pro_library(app: tauri::AppHandle, state: AppState<'_>, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, reader: tauri::State<'_, Arc<Reader>>, meaning: MeaningState<'_>, briefs: BriefState<'_>) -> Result<LibraryView> {
     licensed(&plugins)?;
-    let (s, sh, r, mn, dl) = (state.inner().clone(), shelf.inner().clone(), reader.inner().clone(), meaning.inner().clone(), distil.inner().clone());
+    let (s, sh, r, mn, br) = (state.inner().clone(), shelf.inner().clone(), reader.inner().clone(), meaning.inner().clone(), briefs.inner().clone());
     let view = blocking(move || {
         let kept = r.kept().ok();
-        let mut distilled = sh.records.all_distilled().unwrap_or_default();
+        let mut briefs = sh.records.all_briefs().unwrap_or_default();
         let here = project_roots(&s);
         let papers = sh
             .records
@@ -382,23 +428,21 @@ pub(crate) async fn pro_library(app: tauri::AppHandle, state: AppState<'_>, plug
             .into_iter()
             .map(|p| {
                 let got = shelf::from_pdf(&p, kept);
+                let designs: Vec<String> = got.card.map(|c| c.designs.into_iter().map(|d| d.id).collect()).unwrap_or_default();
+                let mut databases = got.databases;
+                let brief = briefs.remove(&p.id);
+                let facets = facets(brief.as_ref(), &designs, &mut databases);
+                let (tldr, topics) = brief.map(|b| (Some(b.tldr).filter(|t| !t.is_empty()), b.topics)).unwrap_or_default();
                 Row {
                     id: p.id,
                     path: Shelf::viewable(&p),
                     copies: p.copies.len(),
                     in_project: p.copies.iter().any(|c| here.iter().any(|h| literature::under(&c.path, h))),
-                    // The card's designs, then the methods a model distilled, each once.
-                    designs: {
-                        let mut d: Vec<String> = got.card.map(|c| c.designs.into_iter().map(|d| d.id).collect()).unwrap_or_default();
-                        for m in distilled.remove(&p.id).map(|x| x.methods).unwrap_or_default() {
-                            let id = frds_pro_literature::distil::design_of_method(&m.id).to_string();
-                            if !d.contains(&id) {
-                                d.push(id);
-                            }
-                        }
-                        d
-                    },
-                    databases: got.databases,
+                    designs: facets.methods.clone(),
+                    databases,
+                    tldr,
+                    topics,
+                    facets,
                     has_abstract: p.reference.abstract_.as_deref().is_some_and(|a| !a.trim().is_empty()),
                     title: p.reference.title,
                     authors: p.reference.authors,
@@ -427,7 +471,7 @@ pub(crate) async fn pro_library(app: tauri::AppHandle, state: AppState<'_>, plug
             error: status.error,
             lookup: lookup_status(&sh),
             broken: sh.broken.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone(),
-            distil: dl.status(&sh, sh.records.setting(DISTIL_ON).as_deref() == Some("on")),
+            briefs: br.status(&sh, sh.records.setting(BRIEFS_ON).as_deref() == Some("on")),
             meaning: meaning::Status {
                 here: std::fs::metadata(r.local.get().cloned().unwrap_or_default().join("models").join(meaning::MODEL_FILE)).is_ok_and(|f| f.len() == meaning::MODEL_SIZE),
                 ..mn.status()
@@ -488,8 +532,8 @@ pub(crate) struct Detail {
     paper: Paper,
     note: String,
     card: Option<Card>,
-    /// What the literature model distilled from it.
-    distilled: Option<frds_pro_literature::distil::Distilled>,
+    /// Its brief, written by the literature model.
+    brief: Option<frds_pro_literature::brief::Brief>,
     databases: Vec<(String, String)>,
     /// The PDF to show.
     path: Option<String>,
@@ -503,7 +547,7 @@ pub(crate) async fn pro_library_paper(plugins: tauri::State<'_, PluginState>, sh
     blocking(move || {
         let paper = sh.records.paper(id)?.ok_or_else(|| Error::Other(crate::t!("library.noPaper")))?;
         let got = shelf::from_pdf(&paper, r.kept().ok());
-        Ok(Detail { note: sh.records.note(id)?, card: got.card, distilled: sh.records.distilled(id)?.map(|d| d.1), databases: got.databases, path: Shelf::viewable(&paper), paper })
+        Ok(Detail { note: sh.records.note(id)?, card: got.card, brief: sh.records.brief(id)?.map(|d| d.1).filter(|b| !b.kind.is_empty()), databases: got.databases, path: Shelf::viewable(&paper), paper })
     })
     .await
 }

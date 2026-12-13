@@ -387,68 +387,76 @@ apply and the dataset's columns they name.
 
 **How a researcher uses it.** Papers come from what they already have: a
 folder of PDFs (their own, Dropbox, or Zotero's `storage`) made a literature
-folder in any project, and a `.bib` imported. A paper is found by its words
-(title, authors, abstract, card, its PDF's text, tags, notes, `author:`,
-`year:`, `design:`, `db:`) and, turned on, by meaning; read by its card,
-each sentence with its page, beside the PDF; written with through ordered
-lists with notes, a citation copied, and a list exported as `.bib` with its
-keys kept. Its data is theirs: backed up, never lost to a PDF moving or a
-folder dropped, and exportable without Pro. Nothing is uploaded; lookups are
-asked for. Not done: syncing with Zotero's database, fetching PDFs, sharing
-a library between people, model-written card parts.
+folder in any project, and a `.bib` imported. The library is grouped, as
+phds.io groups papers, by facets: the paper's type, its JEL field, its
+method, the data it uses, the countries and years of its sample, its
+journal and when it was published. A paper is read as a one-page **brief**
+written by the literature model: the question and why it matters, the
+theory, the data, the empirical strategy, the key results with their size,
+the contribution, the limitations. A paper is also found by its words and,
+turned on, by meaning, and cited or exported as BibTeX with its keys kept.
+Its data is theirs: backed up, never lost to a PDF moving or a folder
+dropped, and exportable without Pro. Nothing is uploaded unless a
+subscription model is chosen for briefs; lookups are asked for. Not done:
+syncing with Zotero's database, fetching PDFs, sharing a library between
+people.
 
 The page opens on **Library**: the papers of every project's literature
 folders, as one library, kept across projects in the app's data
 (`papers.sqlite`, `src-tauri/src/records.rs`). A paper is a record and its
 PDFs are copies of it: a PDF joins a paper by its DOI, then by its file's
 SHA-256, then by its title and year, so a paper in three projects is one
-paper with three PDFs, and moving a PDF keeps its tags and note. A DOI read
+paper with three PDFs, and moving a PDF keeps its brief. A DOI read
 from a PDF is not trusted until a lookup confirms it (a cited paper's DOI
 can be on the first page), and one whose title differs never joins two
 papers. **This project** narrows the library to the open project's
 folders; **Without a PDF** lists papers imported from BibTeX or added by
 hand.
 
-Each paper has a **card**, read by rules from its own sentences
-(`literature/src/card.rs`), each with its page, which shows it in the PDF
-beside: its abstract, the question it asks, its research design
-(difference in differences, IV, RDD, event study, synthetic control,
-matching, natural experiment, structural, fixed effects), its instrument,
-its findings and conclusion, and the data it uses. A part not found is
-left out, not guessed, and a sentence that describes others' work is not
-the paper's. Read on papers of accounting and finance kept apart from
-those the rules were written on, about nine in ten of the sentences shown
-were right; the question is the weakest part.
+Each paper also has a **card**, read by rules from its own sentences
+(`literature/src/card.rs`): its abstract, research design and the data it
+uses. It is not shown; it gives a paper without a brief its abstract, its
+methods and its data for the facets and the search.
 
 **Search** (`src-tauri/src/lit_index.rs`) is [Tantivy](https://github.com/quickwit-oss/tantivy)
-(MIT), on this computer, over each paper's details, card, tags, lists,
-note and its PDF's text, with the words matched shown in a passage:
-`author:`, `title:`, `journal:`, `year:2015`, `year:2010-2020`, `year:>2015`,
-`tag:`, `list:`, `design:iv` or `method:iv`, `db:crsp`, "a phrase", `OR` and `-word`. The
-index is derived from the records and the PDFs, in the app's local data,
-and made again when its layout changes. The side bar narrows by list,
-tag, design and database.
+(MIT), on this computer, over each paper's details, brief and its PDF's
+text, with the words matched shown in a passage: `author:`, `title:`,
+`journal:`, `year:2015`, `year:2010-2020`, `year:>2015`, `method:did`,
+`country:china`, `unit:firm`, `type:theory`, `period:2000-2010` (samples
+overlapping those years), `db:crsp`, a JEL code such as `G32`, "a phrase",
+`OR` and `-word`. The index is derived from the records and the PDFs, in
+the app's local data, and made again when its layout changes.
 
-**Distilling papers** (`pro/literature/src/distil.rs`, `src-tauri/src/distil.rs`)
-is optional, turned on in the library's settings, with the model chosen for
-literature (a chat model: Qwen3 8B, recommended, runs on a GPU with 8 GB or
-more; or the user's own subscription). Each PDF's abstract, introduction,
-data and method sections, sentences naming a method, and conclusion are
-asked three questions: the paper's kind, methods and identification; its
-sample (unit, years, countries, observations, data, treatment, outcomes);
-and its question, findings, mechanism and contribution. A part is kept only
-when its quote is found in the paper, and shown with it and its page; a
-method the model calls secondary only when the rules found it too. What is
-distilled is kept with the records (backed up, never remade), asked again
-only when the questions change, and searched: `method:did` (the card's
-designs count too), `country:china`, `unit:firm`, `type:theory`,
-`period:2000-2010` (samples overlapping those years). Measured on 40 of the
-author's papers labelled by hand (December 2026), Qwen3 8B fully on a 10 GB
-GPU, about 20 s a paper: the kind right in 37, the sample's years in 35,
-its countries in 35, its unit in 29; methods as the rules find them
-(precision 0.89, recall 0.77; asking the model alone, 0.75 and 0.82).
-Qwen3 14B does not fit such a GPU and, part on the CPU, took up to five
-minutes a paper.
+**Facets** (the side bar): Type, Field (JEL, by its first two characters),
+Method, Data (the catalogue's databases), Country, Sample period (by
+decade), Journal and Published (by decade), each value with the number of
+papers it would show given the other facets picked. Within a facet any
+value picked matches; across facets all must. A value in a brief (a method,
+a country, a field) picks its facet.
+
+**Briefs** (`pro/literature/src/brief.rs`, `src-tauri/src/brief.rs`) are
+optional, turned on in the library's settings, with the model chosen for
+literature. A subscription model (Claude or GPT, the user's own key) reads
+the whole paper, which is sent to that service; a model on this computer
+reads the abstract, introduction, data and method sections and conclusion.
+The model answers one structured question (a JSON schema): a one-line
+takeaway, the paper's type, JEL codes, topics, question, motivation,
+theory (framework, mechanism, hypotheses), data (sources, sample, unit,
+size, years, countries), strategy (designs from a fixed list of 25,
+identification, specification, key measures), results with their
+magnitudes, mechanisms, robustness, contribution, limitations and
+conclusions. It is told to use only the paper, to leave a part empty
+rather than guess, and to give numbers as printed. Designs outside the
+list, countries not named as countries and years outside 1500 to 2100 are
+dropped. A brief is kept with the records (backed up), asked again only
+when the brief's version changes; a paper the model fails on is left for
+later, and three failures in a row stop the run. Measured on 30 papers
+from 16 journals (December 2026), Claude Opus 5.5 reading the whole paper
+took a median 28 seconds and about $0.27 a paper; of 1,521 numbers in the
+briefs, 7 were not found word for word in the paper, and none of 48
+sample periods. Qwen3 8B on a 10 GB GPU, reading the excerpt, took 25 to
+52 seconds a paper and its briefs were thinner, with methods the paper
+does not use.
 
 **Search by meaning** (`src-tauri/src/meaning.rs`) is optional, turned on
 in the library's settings: a search then also finds papers that say what was
@@ -479,16 +487,12 @@ Word search needs every word, so longer searches favour meaning; with one
 word it adds little. A search brings at most about eight papers by meaning
 alone into its first ten. Vectors for 600 abstracts took 15 seconds.
 
-**Lists, tags and notes** are the library's, not a project's: a list is
-ordered, with a note for each paper in it; a tag and a note are searched.
-Papers picked together can be added to a list, looked up, exported or
-merged (two records of one paper); a PDF that is another paper is split
-off. **BibTeX** is read (each entry on its own, so one bad entry does not
-stop the rest; an entry for a paper in the library fills in only what it
-lacks) and written, with cite keys kept. **Export notes** writes Markdown
-notes into a folder picked: one a paper (its details, card and note), one
-a list, a design and a database, linked with `[[…]]`, for Obsidian and the
-like. Both write new files only.
+Papers picked together can be looked up, exported or merged (two records
+of one paper); a PDF that is another paper is split off. **BibTeX** is read
+(each entry on its own, so one bad entry does not stop the rest; an entry
+for a paper in the library fills in only what it lacks) and written, with
+cite keys kept, as new files only. Lists, tags and notes made by earlier
+versions are kept in the records and the backup.
 
 **Citing**: a paper's details copy it as `\cite{key}` (the key kept from
 then on, the one an export writes), as its BibTeX, or as a reference in
@@ -503,7 +507,7 @@ describe by DOI or title, keeping their keys.
 `library-backups` beside it each day, made again after changes at most every
 ten minutes (seven days kept), and before its format changes. frds never
 removes a paper by itself: a PDF moved or renamed stays the same paper (by
-its hash), and one whose PDFs are gone stays with its notes, tags and lists
+its hash), and one whose PDFs are gone stays with its brief
 until removed. If `papers.sqlite` cannot be opened (damaged, or saved by a
 newer frds), frds still starts; the library leaves the file as it is, says
 why, takes no changes, and offers to restore the newest backup or begin

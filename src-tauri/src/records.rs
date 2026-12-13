@@ -78,7 +78,8 @@ CREATE TABLE IF NOT EXISTS lookups (
     source TEXT,
     candidate TEXT
 );
--- What a model distilled from a paper's PDF (frds_pro_literature::distil), as JSON: hours of work, kept with the records.
+-- A paper's brief written by a model (frds_pro_literature::brief), as JSON: hours of work, kept with the records.
+-- (Named for the distillation that came before it.)
 CREATE TABLE IF NOT EXISTS distilled (
     paper INTEGER PRIMARY KEY REFERENCES papers(id) ON DELETE CASCADE,
     version INTEGER NOT NULL,
@@ -742,13 +743,13 @@ impl Records {
         Ok(rows.flatten().collect())
     }
 
-    /// What a model distilled from the paper, at the version it was asked at.
-    pub fn distilled(&self, id: i64) -> Result<Option<(u32, frds_pro_literature::distil::Distilled)>> {
-        let row: Option<(u32, String)> = self.db().query_row("SELECT version, body FROM distilled WHERE paper = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional().map_err(db_err)?;
+    /// The paper's brief, at the version it was written at (an earlier distillation is none).
+    pub fn brief(&self, id: i64) -> Result<Option<(u32, frds_pro_literature::brief::Brief)>> {
+        let row: Option<(u32, String)> = self.db().query_row("SELECT version, body FROM distilled WHERE paper = ?1 AND version >= ?2", params![id, frds_pro_literature::brief::BRIEF_VERSION], |r| Ok((r.get(0)?, r.get(1)?))).optional().map_err(db_err)?;
         Ok(row.and_then(|(v, body)| serde_json::from_str(&body).ok().map(|d| (v, d))))
     }
 
-    pub fn set_distilled(&self, id: i64, version: u32, d: &frds_pro_literature::distil::Distilled) -> Result<()> {
+    pub fn set_brief(&self, id: i64, version: u32, d: &frds_pro_literature::brief::Brief) -> Result<()> {
         let db = self.db();
         let body = serde_json::to_string(d).map_err(|e| Error::Other(e.to_string()))?;
         db.execute(
@@ -759,16 +760,16 @@ impl Records {
         Self::touch(&db, id)
     }
 
-    /// Every paper's distillation, by paper.
-    pub fn all_distilled(&self) -> Result<HashMap<i64, frds_pro_literature::distil::Distilled>> {
+    /// Every paper's brief, by paper.
+    pub fn all_briefs(&self) -> Result<HashMap<i64, frds_pro_literature::brief::Brief>> {
         let db = self.db();
-        let mut st = db.prepare("SELECT paper, body FROM distilled").map_err(db_err)?;
+        let mut st = db.prepare(&format!("SELECT paper, body FROM distilled WHERE version >= {}", frds_pro_literature::brief::BRIEF_VERSION)).map_err(db_err)?;
         let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).map_err(db_err)?;
         Ok(rows.flatten().filter_map(|(id, b)| serde_json::from_str(&b).ok().map(|d| (id, d))).collect())
     }
 
-    /// Papers with a PDF on this computer not yet distilled at `version`, with the PDF: at most `most`.
-    pub fn to_distil(&self, version: u32, most: usize) -> Result<Vec<(i64, String)>> {
+    /// Papers with a PDF on this computer without a brief at `version`, with the PDF: at most `most`.
+    pub fn to_brief(&self, version: u32, most: usize) -> Result<Vec<(i64, String)>> {
         let db = self.db();
         let mut st = db
             .prepare(
@@ -780,8 +781,8 @@ impl Records {
         Ok(rows.flatten().collect())
     }
 
-    /// How many papers with a PDF here are distilled at `version`, of how many.
-    pub fn distil_count(&self, version: u32) -> Result<(usize, usize)> {
+    /// How many papers with a PDF here have a brief at `version`, of how many.
+    pub fn brief_count(&self, version: u32) -> Result<(usize, usize)> {
         self.db()
             .query_row(
                 "SELECT (SELECT count(DISTINCT c.paper) FROM copies c JOIN distilled d ON d.paper = c.paper WHERE c.cloud = 0 AND d.version >= ?1), \
@@ -1251,18 +1252,23 @@ mod tests {
     }
 
     #[test]
-    fn what_a_model_distilled_is_kept_with_the_paper_and_asked_again_at_a_new_version() {
-        use frds_pro_literature::distil::Distilled;
+    fn a_brief_is_kept_with_the_paper_and_written_again_at_a_new_version() {
+        use frds_pro_literature::brief::{Brief, BRIEF_VERSION as V};
         let r = Records::in_memory();
         r.sync(&[pdf("/made-up/lit/a.pdf", "Branch closures and lending", None)], &[ROOT.into()], |_| None).unwrap();
         let id = r.papers().unwrap()[0].id;
-        assert_eq!(r.to_distil(1, 10).unwrap(), vec![(id, "/made-up/lit/a.pdf".to_string())]);
-        assert_eq!(r.distil_count(1).unwrap(), (0, 1));
-        let d = Distilled { unit: Some("county-year".into()), model: "m".into(), ..Distilled::default() };
-        r.set_distilled(id, 1, &d).unwrap();
-        assert_eq!(r.distilled(id).unwrap(), Some((1, d)));
-        assert!(r.to_distil(1, 10).unwrap().is_empty());
-        assert_eq!(r.distil_count(1).unwrap(), (1, 1));
-        assert_eq!(r.to_distil(2, 10).unwrap().len(), 1, "a new version asks again");
+        assert_eq!(r.to_brief(V, 10).unwrap(), vec![(id, "/made-up/lit/a.pdf".to_string())]);
+        assert_eq!(r.brief_count(V).unwrap(), (0, 1));
+        // An earlier distillation is not a brief, and is written again.
+        r.db().execute("INSERT INTO distilled (paper, version, model, at, body) VALUES (?1, 1, 'm', 0, '{\"kind\":\"empirical\"}')", [id]).unwrap();
+        assert_eq!(r.brief(id).unwrap(), None);
+        assert_eq!(r.to_brief(V, 10).unwrap().len(), 1);
+        let d = Brief { tldr: "Closures cut lending.".into(), model: "m".into(), ..Brief::default() };
+        r.set_brief(id, V, &d).unwrap();
+        assert_eq!(r.brief(id).unwrap(), Some((V, d.clone())));
+        assert_eq!(r.all_briefs().unwrap().get(&id), Some(&d));
+        assert!(r.to_brief(V, 10).unwrap().is_empty());
+        assert_eq!(r.brief_count(V).unwrap(), (1, 1));
+        assert_eq!(r.to_brief(V + 1, 10).unwrap().len(), 1, "a new version asks again");
     }
 }

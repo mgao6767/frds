@@ -1,0 +1,547 @@
+//! A paper's brief: one page a scholar reads instead of the paper, written by a language model
+//! that reads the whole paper (or, for a small model on this computer, its excerpt). What it asks,
+//! why, the theory, the data, the empirical strategy, the results with their sizes, what it adds
+//! and its limits; and the values a library is grouped by (its kind, field, methods, countries,
+//! data and sample years). No quotes: a brief is read, not checked line by line.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::model::{cap, line, norm, upto, Question};
+use crate::structure::{Paper, Region};
+use crate::text::Pages;
+
+/// Bumped when the template or how answers are read change, so papers are briefed again.
+/// (Version 1 was the earlier three-question distillation.)
+pub const BRIEF_VERSION: u32 = 2;
+
+/// The longest brief, in tokens.
+pub const BRIEF_TOKENS: u32 = 16_000;
+
+const FRONT_WORDS: usize = 400;
+const INTRO_WORDS: usize = 1_800;
+const DATA_WORDS: usize = 1_800;
+const NAMING_CHARS: usize = 3_000;
+const END_WORDS: usize = 700;
+const MOST_LINE_CHARS: usize = 600;
+/// An excerpt for a model on this computer, whose context is small.
+const MOST_EXCERPT_CHARS: usize = 32_000;
+/// A whole paper for a hosted model: about 150,000 tokens, more than any paper with its appendix.
+const MOST_PAPER_CHARS: usize = 600_000;
+
+/// The kinds of paper.
+pub const KINDS: &[&str] = &["empirical", "theory", "structural", "experiment", "methods", "review"];
+
+/// The designs and methods a paper's results rest on: (id, as the model names it, English name).
+/// The ids the rules' designs (`crate::card`) use are the same, so both group papers alike.
+pub const DESIGNS: &[(&str, &str, &str)] = &[
+    ("did", "difference-in-differences", "Difference in differences"),
+    ("event", "event-study", "Event study"),
+    ("iv", "instrumental-variables", "Instrumental variables"),
+    ("rdd", "regression-discontinuity", "Regression discontinuity"),
+    ("synth", "synthetic-control", "Synthetic control"),
+    ("matching", "matching", "Matching"),
+    ("selection", "selection-model", "Selection model"),
+    ("natural", "natural-experiment", "Natural experiment"),
+    ("field-experiment", "field-experiment", "Field experiment"),
+    ("lab-experiment", "lab-experiment", "Lab experiment"),
+    ("survey", "survey", "Survey"),
+    ("structural", "structural-estimation", "Structural estimation"),
+    ("calibration", "calibration", "Calibration"),
+    ("fe", "panel-regression", "Panel regression"),
+    ("cross-section", "cross-sectional-regression", "Cross-sectional regression"),
+    ("time-series", "time-series", "Time series"),
+    ("portfolio-sorts", "portfolio-sorts", "Portfolio sorts"),
+    ("fama-macbeth", "fama-macbeth", "Fama-MacBeth"),
+    ("textual", "textual-analysis", "Textual analysis"),
+    ("ml", "machine-learning", "Machine learning"),
+    ("bunching", "bunching", "Bunching"),
+    ("case-study", "case-study", "Case study"),
+    ("meta-analysis", "meta-analysis", "Meta-analysis"),
+    ("theory", "theory-model", "Theory model"),
+    ("simulation", "simulation", "Simulation"),
+];
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Theory {
+    pub framework: String,
+    pub mechanism: String,
+    pub hypotheses: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Data {
+    pub sources: Vec<String>,
+    pub sample: String,
+    pub unit: String,
+    pub observations: String,
+    /// The sample's first and last years; 0 when none.
+    pub period_from: i32,
+    pub period_to: i32,
+    pub countries: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Measure {
+    pub name: String,
+    pub definition: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Strategy {
+    /// Ids of [`DESIGNS`].
+    pub designs: Vec<String>,
+    pub identification: String,
+    pub specification: String,
+    pub measures: Vec<Measure>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Finding {
+    pub finding: String,
+    pub magnitude: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Contribution {
+    pub literature: String,
+    pub advance: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Brief {
+    pub tldr: String,
+    /// One of [`KINDS`]; empty when the paper could not be read.
+    pub kind: String,
+    /// JEL codes, the paper's own when it prints them.
+    pub jel: Vec<String>,
+    pub jel_printed: bool,
+    pub topics: Vec<String>,
+    pub question: String,
+    pub motivation: String,
+    pub theory: Theory,
+    pub data: Data,
+    pub strategy: Strategy,
+    pub results: Vec<Finding>,
+    pub mechanisms: Vec<String>,
+    pub robustness: Vec<String>,
+    pub contribution: Vec<Contribution>,
+    pub limitations: Vec<String>,
+    pub implications: String,
+    /// The model that wrote it, and whether it read the whole paper or an excerpt.
+    pub model: String,
+    pub whole: bool,
+}
+
+const SYSTEM: &str = "You are a senior scholar in finance, accounting and economics writing a one-page brief of a paper for \
+colleagues who have not read it. The brief should let them grasp the paper in two minutes: what it asks, why, how, what it \
+finds, and what it adds.
+
+Rules:
+- Use only the paper. Never add facts from elsewhere. If the paper does not say something, leave the field empty (empty \
+string, empty list, or 0) rather than guess.
+- Numbers, years, sample sizes and data source names must match the paper exactly.
+- Be specific: name the setting, the shock, the instrument, the dataset, the estimate. Avoid generic phrasing such as \
+\"the authors use rigorous methods\" or \"this has important implications\".
+- Write tersely, as a scholar writes notes: plain words, no hype, no \"the authors find that\" in every line. The whole \
+brief is about 600-800 words; each list item is one or two sentences.
+- Fit the fields to the kind of paper. For a theory paper, describe the model under theory and strategy and its \
+propositions under results, and leave data empty. For a review, summarise its organising view and conclusions.
+- Designs: list only those the main results rest on, not ones mentioned in passing or only in robustness checks.
+- Countries: only those the paper names as where its sample is from, in common English names (United States, South \
+Korea, United Kingdom). For a sample of many countries the paper does not list, leave the list empty and say how many \
+in the sample.";
+
+fn s(d: &str) -> Value {
+    json!({ "type": "string", "description": d })
+}
+fn list(item: Value, d: &str) -> Value {
+    json!({ "type": "array", "items": item, "description": d })
+}
+fn object(props: Value, d: &str) -> Value {
+    let required: Vec<String> = props.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
+    json!({ "type": "object", "properties": props, "required": required, "additionalProperties": false, "description": d })
+}
+
+/// The brief's shape, as the model is asked to give it.
+pub fn schema() -> Value {
+    let designs: Vec<&str> = DESIGNS.iter().map(|d| d.1).collect();
+    object(
+        json!({
+            "tldr": s("One sentence: the question and the answer, with the headline number if there is one."),
+            "kind": { "type": "string", "enum": KINDS },
+            "jel": list(s(""), "JEL codes, e.g. G32. The paper's own if printed; otherwise the 1-3 that fit best."),
+            "jelPrinted": { "type": "boolean", "description": "Whether the paper prints its JEL codes." },
+            "topics": list(s(""), "3-6 short lowercase topic phrases a scholar would search for, e.g. 'short selling', 'audit fees'. Subjects only, not methods or data."),
+            "question": s("The research question, 1-2 sentences."),
+            "motivation": s("Why it matters and what gap it fills, 2-3 sentences."),
+            "theory": object(json!({
+                "framework": s("The theory, model or framework the paper builds on or builds; empty if none."),
+                "mechanism": s("The economic mechanism or channel proposed; empty if none."),
+                "hypotheses": list(s(""), "Hypotheses or predictions tested, or the model's main propositions; empty if none."),
+            }), ""),
+            "data": object(json!({
+                "sources": list(s(""), "Named data sources, by their usual names (CRSP, Compustat, I/B/E/S, TAQ, Audit Analytics, ExecuComp, BoardEx, SDC, DealScan, Thomson Reuters 13F, Census, a survey, hand-collected...). At most 6."),
+                "sample": s("What the sample is, in one sentence."),
+                "unit": s("Unit of observation, e.g. firm-year, loan, fund-month, county."),
+                "observations": s("Sample size as stated, with what is counted, e.g. '45,112 firm-years'; empty if not stated."),
+                "periodFrom": { "type": "integer", "description": "First year of the sample; 0 if none." },
+                "periodTo": { "type": "integer", "description": "Last year of the sample; 0 if none." },
+                "countries": list(s(""), "Countries the sample is from; empty for theory."),
+            }), ""),
+            "strategy": object(json!({
+                "designs": list(json!({ "type": "string", "enum": designs }), "Designs and methods the main results rest on."),
+                "identification": s("The variation exploited and the key identifying assumption, in plain words; for theory, the model's key assumptions."),
+                "specification": s("The main specification in words: outcome, key regressor, fixed effects, clustering; empty if not empirical."),
+                "measures": list(object(json!({ "name": s(""), "definition": s("") }), ""), "The 2-4 key variables or constructs and how they are measured."),
+            }), ""),
+            "results": list(object(json!({
+                "finding": s("One result, stated precisely."),
+                "magnitude": s("The size with units exactly as reported, e.g. '12 bp per month', 'a one-SD rise lowers Q by 4%'; empty if none."),
+            }), ""), "The 3-5 main results, most important first."),
+            "mechanisms": list(s(""), "Evidence on channels and heterogeneity, at most 4; empty if none."),
+            "robustness": list(s(""), "Alternative explanations ruled out and key robustness checks, most important first, at most 4."),
+            "contribution": list(object(json!({
+                "literature": s("The literature, named as scholars name it."),
+                "advance": s("What this paper adds to it."),
+            }), ""), "1-3 contributions."),
+            "limitations": list(s(""), "Limitations and threats to the conclusions: those the authors state and those a careful referee would raise; at most 3."),
+            "implications": s("Conclusions and implications for research, policy or practice, 1-2 sentences."),
+        }),
+        "",
+    )
+}
+
+/// The question that asks for a paper's brief: from its whole text, or (`whole` false) its excerpt.
+pub fn question(text: &str, whole: bool) -> Question {
+    let user = if whole {
+        format!("<paper>\n{text}\n</paper>\n\nWrite the brief of this paper.")
+    } else {
+        format!("<paper-excerpts>\n{text}\n</paper-excerpts>\n\nThese are the paper's abstract, introduction, data section, sentences naming a method and conclusion. Write the brief of this paper from them; leave empty what they do not say.")
+    };
+    Question { system: SYSTEM.into(), user, schema: schema() }
+}
+
+/// A paper's whole text for a hosted model, page by page.
+pub fn paper_text(pages: &Pages) -> String {
+    let mut out = String::new();
+    let mut page = 0;
+    for l in &pages.lines {
+        if l.page != page {
+            page = l.page;
+            out.push_str(&format!("\n[page {page}]\n"));
+        }
+        out.push_str(cap(&l.text, MOST_LINE_CHARS));
+        out.push('\n');
+    }
+    cap(&out, MOST_PAPER_CHARS).to_string()
+}
+
+/// What a model on this computer reads of a paper: the abstract, the introduction, the data
+/// section, the sentences naming a method, and the conclusion.
+pub fn excerpt(p: &Paper) -> String {
+    let front = upto(p.sentences.iter().filter(|s| s.region == Region::Front), FRONT_WORDS);
+    let body: Vec<_> = p.sentences.iter().filter(|s| s.region == Region::Body).collect();
+    let intro = upto(body.iter().copied(), INTRO_WORDS);
+    let data = if p.data_found { upto(p.sentences.iter().filter(|s| s.region == Region::Data), DATA_WORDS) } else { String::new() };
+    let naming: String = p
+        .sentences
+        .iter()
+        .filter(|s| matches!(s.region, Region::Body | Region::Data) && crate::card::designs().iter().any(|(_, _, r)| r.is_match(&s.text)))
+        .map(line)
+        .filter(|l| !intro.contains(l.as_str()) && !data.contains(l.as_str()))
+        .collect();
+    // The conclusion: the body's last words.
+    let mut end = Vec::new();
+    let mut n = 0;
+    for s in body.iter().rev() {
+        if n > END_WORDS {
+            break;
+        }
+        n += s.text.split_whitespace().count();
+        end.push(*s);
+    }
+    end.reverse();
+    let end: String = end.into_iter().map(line).filter(|l| !intro.contains(l.as_str())).collect();
+    let mut out = format!("## Title and abstract\n{front}\n## Introduction\n{intro}\n");
+    if !data.is_empty() {
+        out.push_str(&format!("## {}\n{data}\n", p.data_title.as_deref().unwrap_or("Data")));
+    }
+    if !naming.is_empty() {
+        out.push_str(&format!("## Other sentences naming a method\n{}\n", cap(&naming, NAMING_CHARS)));
+    }
+    out.push_str(&format!("## End of the paper\n{end}"));
+    fit(&out)
+}
+
+/// An excerpt kept within what a small model is given. A PDF whose text runs together reads as
+/// one endless sentence, many times longer in tokens than in words: each line is cut short too.
+pub fn fit(excerpt: &str) -> String {
+    let out: String = excerpt.lines().map(|l| format!("{}\n", cap(l, MOST_LINE_CHARS))).collect();
+    cap(&out, MOST_EXCERPT_CHARS).to_string()
+}
+
+/// A country as one name, whatever the model wrote ("U.S.", "USA", "Korea"); none for "global".
+pub fn country(name: &str) -> Option<String> {
+    let n = norm(name);
+    let n = n.trim_start_matches("the ");
+    let out = match n {
+        "" | "global" | "international" | "worldwide" | "multiple" | "various" | "cross country" | "many countries" => return None,
+        "us" | "u s" | "usa" | "u s a" | "united states" | "united states of america" | "america" => "United States",
+        "uk" | "u k" | "united kingdom" | "britain" | "great britain" | "england" => "United Kingdom",
+        "prc" | "china" | "mainland china" | "people s republic of china" => "China",
+        "korea" | "south korea" | "republic of korea" => "South Korea",
+        "russia" | "russian federation" => "Russia",
+        _ => {
+            // A description, not a country ("59 home countries").
+            if name.chars().any(|c| c.is_ascii_digit()) || name.split_whitespace().count() > 4 {
+                return None;
+            }
+            let mut c = name.trim().chars();
+            return c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str());
+        }
+    };
+    Some(out.into())
+}
+
+/// The search words of a country (`country:us` finds the United States).
+pub fn country_words(name: &str) -> String {
+    match name {
+        "United States" => "united states us usa america".into(),
+        "United Kingdom" => "united kingdom uk britain".into(),
+        "South Korea" => "south korea korea".into(),
+        other => other.to_lowercase(),
+    }
+}
+
+/// A design's id from how the model named it, or from an id.
+pub fn design(name: &str) -> Option<&'static str> {
+    DESIGNS.iter().find(|d| d.1 == name || d.0 == name).map(|d| d.0)
+}
+
+/// A JEL code as printed (`G32`), or none.
+fn jel(code: &str) -> Option<String> {
+    let c: String = code.trim().to_uppercase().chars().filter(|c| !c.is_whitespace()).collect();
+    let mut it = c.chars();
+    let letter = it.next()?;
+    let digits: String = it.collect();
+    (letter.is_ascii_uppercase() && letter != 'S' && letter != 'T' && letter != 'U' && letter != 'V' && letter != 'W' && letter != 'X' && digits.len() <= 2 && digits.chars().all(|d| d.is_ascii_digit()))
+        .then_some(c)
+}
+
+fn clean(s: &mut String) {
+    *s = s.trim().to_string();
+}
+
+fn clean_all(v: &mut Vec<String>, most: usize) {
+    v.iter_mut().for_each(clean);
+    v.retain(|x| !x.is_empty());
+    v.truncate(most);
+}
+
+/// A model's answer read into a brief, its values made one form: designs to ids, countries to
+/// one name each, JEL codes checked, topics lowercase, years sane. An answer that is not the
+/// brief's shape is an error.
+pub fn parse(answer: &str, model: &str, whole: bool) -> Result<Brief, String> {
+    let mut v: Value = serde_json::from_str(answer.trim()).map_err(|e| format!("the model's answer is not a brief: {e}"))?;
+    // The designs as the model named them, read before the rest becomes a brief.
+    let designs: Vec<String> = v["strategy"]["designs"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).filter_map(design).map(String::from).collect()).unwrap_or_default();
+    if let Some(st) = v.get_mut("strategy").and_then(Value::as_object_mut) {
+        st.remove("designs");
+    }
+    let mut b: Brief = serde_json::from_value(v).map_err(|e| format!("the model's answer is not a brief: {e}"))?;
+    b.model = model.to_string();
+    b.whole = whole;
+    if !KINDS.contains(&b.kind.as_str()) {
+        b.kind = "empirical".into();
+    }
+    let mut seen = std::collections::HashSet::new();
+    b.strategy.designs = designs.into_iter().filter(|d| seen.insert(d.clone())).collect();
+    let mut jels: Vec<String> = b.jel.iter().filter_map(|c| jel(c)).collect();
+    jels.dedup();
+    jels.truncate(8);
+    b.jel = jels;
+    let mut seen = std::collections::HashSet::new();
+    b.topics = b.topics.iter().map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty() && seen.insert(t.clone())).take(8).collect();
+    let mut seen = std::collections::HashSet::new();
+    b.data.countries = b.data.countries.iter().filter_map(|c| country(c)).filter(|c| seen.insert(c.clone())).take(40).collect();
+    let year = |y: i32| if (1500..=2100).contains(&y) { y } else { 0 };
+    b.data.period_from = year(b.data.period_from);
+    b.data.period_to = year(b.data.period_to);
+    if b.data.period_from == 0 {
+        b.data.period_from = b.data.period_to;
+    }
+    if b.data.period_to == 0 {
+        b.data.period_to = b.data.period_from;
+    }
+    if b.data.period_from > b.data.period_to {
+        std::mem::swap(&mut b.data.period_from, &mut b.data.period_to);
+    }
+    for s in [&mut b.tldr, &mut b.question, &mut b.motivation, &mut b.implications, &mut b.theory.framework, &mut b.theory.mechanism, &mut b.data.sample, &mut b.data.unit, &mut b.data.observations, &mut b.strategy.identification, &mut b.strategy.specification] {
+        clean(s);
+    }
+    clean_all(&mut b.theory.hypotheses, 8);
+    clean_all(&mut b.data.sources, 8);
+    clean_all(&mut b.mechanisms, 6);
+    clean_all(&mut b.robustness, 6);
+    clean_all(&mut b.limitations, 5);
+    b.results.retain(|r| !r.finding.trim().is_empty());
+    b.results.truncate(8);
+    b.contribution.retain(|c| !c.advance.trim().is_empty());
+    b.contribution.truncate(4);
+    b.strategy.measures.retain(|m| !m.name.trim().is_empty());
+    b.strategy.measures.truncate(6);
+    if b.tldr.is_empty() && b.question.is_empty() {
+        return Err("the model's brief is empty".into());
+    }
+    Ok(b)
+}
+
+impl Brief {
+    /// The fields of economics a paper is in: its JEL codes' first two characters (`G3`).
+    pub fn fields(&self) -> Vec<String> {
+        let mut out: Vec<String> = self.jel.iter().map(|c| c.chars().take(2).collect()).filter(|c: &String| c.len() == 2).collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// The catalogue's databases the brief names as its sources (`crsp`).
+    pub fn databases(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for s in &self.data.sources {
+            for d in crate::catalogue::databases() {
+                if !d.mentions(s).is_empty() && !out.contains(&d.id) {
+                    out.push(d.id.clone());
+                }
+            }
+        }
+        out
+    }
+
+    /// Its words, searched.
+    pub fn words(&self) -> String {
+        let mut w = vec![self.tldr.clone(), self.question.clone(), self.motivation.clone(), self.theory.framework.clone(), self.theory.mechanism.clone()];
+        w.extend(self.theory.hypotheses.iter().cloned());
+        w.extend([self.data.sample.clone(), self.data.unit.clone(), self.strategy.identification.clone(), self.implications.clone()]);
+        w.extend(self.data.sources.iter().cloned());
+        w.extend(self.topics.iter().cloned());
+        w.extend(self.results.iter().map(|r| format!("{} {}", r.finding, r.magnitude)));
+        w.extend(self.mechanisms.iter().cloned());
+        w.extend(self.contribution.iter().map(|c| format!("{} {}", c.literature, c.advance)));
+        w.extend(self.strategy.measures.iter().map(|m| format!("{} {}", m.name, m.definition)));
+        w.join("\n")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn answer() -> Value {
+        json!({
+            "tldr": "Do bank branch closures cut local lending? Yes: small business loans fall 13%.",
+            "kind": "empirical", "jel": ["G21", " g28 ", "Banking"], "jelPrinted": true,
+            "topics": ["Bank Branches", "small business lending", "bank branches"],
+            "question": "Do closures reduce credit?", "motivation": "Branches are closing.",
+            "theory": { "framework": "", "mechanism": "Soft information is lost.", "hypotheses": [] },
+            "data": { "sources": ["FDIC Summary of Deposits", "CRA data"], "sample": "US counties", "unit": "county-year",
+                      "observations": "45,112 county-years", "periodFrom": 2011, "periodTo": 1999, "countries": ["U.S.", "USA", "59 home countries"] },
+            "strategy": { "designs": ["difference-in-differences", "instrumental-variables", "astrology"], "identification": "Mergers close overlapping branches.",
+                          "specification": "", "measures": [{ "name": "Closure", "definition": "A branch closed after a merger" }] },
+            "results": [{ "finding": "Lending falls.", "magnitude": "13%" }, { "finding": " ", "magnitude": "" }],
+            "mechanisms": [], "robustness": ["Placebo mergers"], "contribution": [{ "literature": "Relationship lending", "advance": "Causal evidence." }],
+            "limitations": [], "implications": "Closures matter."
+        })
+    }
+
+    #[test]
+    fn an_answer_is_read_into_one_form() {
+        let b = parse(&answer().to_string(), "m", true).unwrap();
+        assert_eq!(b.strategy.designs, vec!["did", "iv"], "designs as ids, an unknown one dropped");
+        assert_eq!(b.data.countries, vec!["United States"], "one name each; a description is not a country");
+        assert_eq!(b.jel, vec!["G21", "G28"]);
+        assert_eq!(b.fields(), vec!["G2"]);
+        assert_eq!(b.topics, vec!["bank branches", "small business lending"]);
+        assert_eq!((b.data.period_from, b.data.period_to), (1999, 2011), "years put in order");
+        assert_eq!(b.results.len(), 1, "an empty result dropped");
+        assert_eq!((b.model.as_str(), b.whole), ("m", true));
+        assert!(b.words().contains("soft information") || b.words().contains("Soft information"));
+    }
+
+    #[test]
+    fn a_kind_or_year_out_of_bounds_is_made_safe_and_a_bad_answer_is_an_error() {
+        let mut a = answer();
+        a["kind"] = json!("poem");
+        a["data"]["periodFrom"] = json!(0);
+        a["data"]["periodTo"] = json!(20111);
+        let b = parse(&a.to_string(), "m", false).unwrap();
+        assert_eq!(b.kind, "empirical");
+        assert_eq!((b.data.period_from, b.data.period_to), (0, 0));
+        assert!(parse("not json", "m", true).is_err());
+        assert!(parse("{}", "m", true).is_err(), "an empty brief is not a brief");
+    }
+
+    #[test]
+    fn the_schema_names_every_design_and_is_strict() {
+        let s = schema();
+        let names = s["properties"]["strategy"]["properties"]["designs"]["items"]["enum"].as_array().unwrap();
+        assert_eq!(names.len(), DESIGNS.len());
+        assert_eq!(s["additionalProperties"], json!(false));
+        assert_eq!(s["required"].as_array().unwrap().len(), s["properties"].as_object().unwrap().len());
+        assert!(question("text", true).user.contains("<paper>"));
+        assert!(question("text", false).user.contains("excerpts"));
+    }
+
+    #[test]
+    fn a_brief_names_the_catalogues_databases() {
+        let mut b = Brief::default();
+        b.data.sources = vec!["CRSP daily stock file".into(), "Compustat".into(), "hand-collected filings".into()];
+        let d = b.databases();
+        assert!(d.contains(&"crsp".to_string()), "{d:?}");
+    }
+
+    #[test]
+    fn a_text_run_together_is_cut_to_fit_a_small_model() {
+        let long = "word ".repeat(40_000);
+        let f = fit(&long);
+        assert!(f.chars().count() <= MOST_LINE_CHARS + 1);
+    }
+
+    /// Dumps each PDF's excerpt and whole text as JSON lines, for measuring briefs outside the
+    /// app (FRDS_BRIEF_DUMP: a folder of PDFs; FRDS_BRIEF_OUT: the file to write).
+    #[test]
+    #[ignore]
+    fn dump_papers() {
+        let (Some(dir), Some(out)) = (std::env::var_os("FRDS_BRIEF_DUMP"), std::env::var_os("FRDS_BRIEF_OUT")) else { return };
+        use std::io::Write;
+        let mut w = std::fs::File::create(out).unwrap();
+        let mut files = Vec::new();
+        let mut stack = vec![std::path::PathBuf::from(dir)];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("pdf")) {
+                    files.push(p);
+                }
+            }
+        }
+        files.sort();
+        for p in files {
+            let Ok(bytes) = std::fs::read(&p) else { continue };
+            let Ok(pages) = crate::text::read_pdf(&bytes, crate::MOST_PAGES) else { continue };
+            let paper = crate::structure::structure(&pages);
+            let line = serde_json::json!({ "file": p.file_name().unwrap_or_default().to_string_lossy(), "excerpt": excerpt(&paper), "text": paper_text(&pages), "pages": pages.pages });
+            writeln!(w, "{line}").unwrap();
+        }
+    }
+}

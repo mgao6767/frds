@@ -189,7 +189,7 @@ impl Shelf {
                     text: text_of.remove(&p.id),
                     lists: p.lists.iter().filter_map(|l| lists.get(l).cloned()).collect(),
                     note: self.records.note(p.id)?,
-                    distilled: self.records.distilled(p.id)?.map(|d| d.1),
+                    brief: self.records.brief(p.id)?.map(|d| d.1),
                 };
                 docs.push((p, extra));
             }

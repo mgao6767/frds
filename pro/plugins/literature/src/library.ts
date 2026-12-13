@@ -1,48 +1,40 @@
-// Literature's library: every project's literature as one library of papers,
-// searched on this computer, with lists, tags, notes and a card per paper
-// (src-tauri/src/commands/library.rs). A paper is a record; its PDFs are
-// copies of it, so moving a PDF keeps its notes.
+// Literature's library: every project's literature as one library of papers, searched on this
+// computer, grouped by facets (type, field, method, data, country, sample period, journal, year)
+// and each paper read as a one-page brief written by the literature model
+// (src-tauri/src/commands/library.rs). A paper is a record; its PDFs are copies of it.
 
 import type { EmbeddedViewer, PageContext } from "../../../../src/plugins/types.ts";
+import { briefWords, fieldName } from "./briefwords.ts";
 import { libWords } from "./libwords.ts";
-import { h, message, phrase } from "./ui.ts";
+import { h, message } from "./ui.ts";
 
-interface Evidence {
-  page: number;
-  sentence: string;
-}
-interface Design {
-  id: string;
-  name: string;
-  mentions: number;
-  evidence: Evidence[];
-}
-interface Card {
-  summary: Evidence[];
-  question: Evidence[];
-  designs: Design[];
-  instrument: Evidence[];
-  findings: Evidence[];
-  conclusion: Evidence[];
-}
-interface Distilled {
-  kind: string | null;
-  methods: { id: string; main: boolean; evidence: Evidence }[];
-  identification: [string, Evidence] | null;
-  unit: string | null;
-  fromYear: number | null;
-  toYear: number | null;
-  countries: string[];
-  observations: string | null;
-  sources: string[];
-  treatment: string | null;
-  outcomes: string[];
-  sample: Evidence | null;
-  question: [string, Evidence] | null;
-  findings: { claim: string; direction: string; size: string; evidence: Evidence }[];
-  mechanism: string | null;
-  contribution: string | null;
+interface Brief {
+  tldr: string;
+  kind: string;
+  jel: string[];
+  jelPrinted: boolean;
+  topics: string[];
+  question: string;
+  motivation: string;
+  theory: { framework: string; mechanism: string; hypotheses: string[] };
+  data: { sources: string[]; sample: string; unit: string; observations: string; periodFrom: number; periodTo: number; countries: string[] };
+  strategy: { designs: string[]; identification: string; specification: string; measures: { name: string; definition: string }[] };
+  results: { finding: string; magnitude: string }[];
+  mechanisms: string[];
+  robustness: string[];
+  contribution: { literature: string; advance: string }[];
+  limitations: string[];
+  implications: string;
   model: string;
+  whole: boolean;
+}
+interface Facets {
+  kind: string | null;
+  fields: string[];
+  methods: string[];
+  countries: string[];
+  data: string[];
+  period: [number, number] | null;
 }
 interface Ref {
   title: string | null;
@@ -73,6 +65,9 @@ interface Row {
   lists: number[];
   designs: string[];
   databases: [string, string][];
+  tldr: string | null;
+  topics: string[];
+  facets: Facets;
   hasNote: boolean;
   hasAbstract: boolean;
   lookup: string | null;
@@ -95,7 +90,7 @@ interface View {
   error: string | null;
   lookup: { running: boolean; progress: [number, number] | null; error: string | null; services: string[] };
   broken: { why: string; newer: boolean; file: string; backup: string | null } | null;
-  distil: { on: boolean; running: boolean; done: number; total: number; model: string | null; error: string | null };
+  briefs: { on: boolean; running: boolean; done: number; total: number; model: string | null; error: string | null };
   meaning: { on: boolean; here: boolean; starting: boolean; ready: boolean; download: [string, number, number] | null; embedding: [number, number] | null; error: string | null; model: string; size: number; page: string };
 }
 interface Hit {
@@ -118,9 +113,7 @@ interface Paper extends Ref {
 }
 interface Detail {
   paper: Paper;
-  note: string;
-  card: Card | null;
-  distilled: Distilled | null;
+  brief: Brief | null;
   databases: [string, string][];
   path: string | null;
 }
@@ -131,7 +124,38 @@ interface Settings {
   email: string | null;
 }
 
-type Scope = { kind: "all" } | { kind: "project" } | { kind: "nopdf" } | { kind: "tocheck" } | { kind: "list"; id: number } | { kind: "tag"; tag: string };
+type Scope = { kind: "all" } | { kind: "project" } | { kind: "nopdf" } | { kind: "tocheck" };
+type FacetKey = "kind" | "field" | "method" | "data" | "country" | "period" | "journal" | "published";
+const FACETS: FacetKey[] = ["kind", "field", "method", "data", "country", "period", "journal", "published"];
+/** Values shown of a facet before "All". */
+const FEW = 6;
+const decades = (from: number, to: number) => {
+  const out: string[] = [];
+  for (let d = Math.floor(from / 10) * 10; d <= to; d += 10) out.push(`${d}s`);
+  return out;
+};
+/** A paper's values of a facet. */
+const valuesOf = (p: Row, k: FacetKey): string[] => {
+  const f = p.facets;
+  switch (k) {
+    case "kind":
+      return f.kind ? [f.kind] : [];
+    case "field":
+      return f.fields;
+    case "method":
+      return f.methods;
+    case "data":
+      return f.data;
+    case "country":
+      return f.countries;
+    case "period":
+      return f.period ? decades(f.period[0], f.period[1]) : [];
+    case "journal":
+      return p.venue ? [p.venue] : [];
+    case "published":
+      return p.year ? decades(p.year, p.year) : [];
+  }
+};
 type Sort = "relevance" | "newest" | "year" | "title";
 type Panel = null | "settings" | "add" | { lookup: number[] };
 
@@ -148,6 +172,7 @@ export interface LibraryHandle {
 /** The library, drawn into its own element; `seg` is the page's switch between its views. */
 export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected: number | null, onSelect: (id: number | null) => void): LibraryHandle {
   const w = libWords(ctx.locale);
+  const bw = briefWords(ctx.locale);
   const pro = ctx.pro!;
   const root = h("div", { class: "lib" });
   let live = true;
@@ -158,8 +183,8 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
     query: "",
     hits: null as Map<number, Hit> | null,
     scope: { kind: "all" } as Scope,
-    designs: new Set<string>(),
-    dbs: new Set<string>(),
+    facets: Object.fromEntries(FACETS.map((k) => [k, new Set<string>()])) as Record<FacetKey, Set<string>>,
+    open: new Set<FacetKey>(),
     sort: "newest" as Sort,
     selected,
     checked: new Set<number>(),
@@ -167,7 +192,6 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
     editing: false,
     panel: null as Panel,
     drawn: CHUNK,
-    items: null as { paper: number; note: string }[] | null,
     showPdf: true,
   };
 
@@ -194,7 +218,6 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
       st.view = v;
       st.error = null;
       if (st.query) await search(false);
-      if (st.scope.kind === "list") await loadItems(false);
       if (st.selected !== null && changed) await loadDetail(false);
       if (changed) draw();
     } catch (e) {
@@ -217,12 +240,6 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
         st.flash = String(e);
       }
     }
-    if (redraw) drawBody();
-  };
-
-  const loadItems = async (redraw = true) => {
-    if (st.scope.kind !== "list") return;
-    st.items = await invoke<{ paper: number; note: string }[]>("pro_library_list_items", { list: st.scope.id }).catch(() => []);
     if (redraw) drawBody();
   };
 
@@ -261,30 +278,20 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
         return p.copies === 0;
       case "tocheck":
         return p.lookup === "offered";
-      case "list":
-        return p.lists.includes(s.id);
-      case "tag":
-        return p.tags.includes(s.tag);
     }
   };
   const scoped = (): Row[] => (st.view?.papers ?? []).filter(inScope).filter((p) => !st.hits || st.hits.has(p.id));
+  /** Whether a paper has a value picked in each facet but `skip`. */
+  const passes = (p: Row, skip: FacetKey | null = null) =>
+    FACETS.every((k) => k === skip || !st.facets[k].size || valuesOf(p, k).some((v) => st.facets[k].has(v)));
   const shown = (): Row[] => {
-    const v = scoped().filter((p) => [...st.designs].every((d) => p.designs.includes(d)) && [...st.dbs].every((d) => p.databases.some((x) => x[0] === d)));
-    if (st.scope.kind === "list" && st.items && !st.hits) {
-      const at = new Map(st.items.map((x, i) => [x.paper, i]));
-      return v.sort((a, b) => (at.get(a.id) ?? 1e9) - (at.get(b.id) ?? 1e9));
-    }
+    const v = scoped().filter((p) => passes(p));
     const sort = st.hits && st.sort === "newest" ? "relevance" : st.sort;
     const title = (p: Row) => (p.title ?? "").toLowerCase();
     if (sort === "relevance" && st.hits) return v.sort((a, b) => (st.hits!.get(b.id)?.score ?? 0) - (st.hits!.get(a.id)?.score ?? 0));
     if (sort === "year") return v.sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || title(a).localeCompare(title(b)));
     if (sort === "title") return v.sort((a, b) => title(a).localeCompare(title(b)));
     return v.sort((a, b) => b.added - a.added || b.id - a.id);
-  };
-  const count = (rows: Row[], key: (p: Row) => string[]) => {
-    const m = new Map<string, number>();
-    for (const p of rows) for (const k of new Set(key(p))) m.set(k, (m.get(k) ?? 0) + 1);
-    return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   };
 
   // ---- pieces ---------------------------------------------------------------------------------
@@ -293,7 +300,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
     return fam.length > 3 ? `${fam[0]} et al.` : fam.join(", ");
   };
   const designChip = (id: string, opts: { on?: boolean; onClick?: () => void; n?: number } = {}) =>
-    h(opts.onClick ? "button" : "span", { class: `lib-chip lib-design${opts.on ? " on" : ""}`, type: opts.onClick ? "button" : undefined, onclick: opts.onClick }, w.designName[id] ?? id, opts.n !== undefined ? h("span", { class: "lib-n" }, opts.n) : null);
+    h(opts.onClick ? "button" : "span", { class: `lib-chip lib-design${opts.on ? " on" : ""}`, type: opts.onClick ? "button" : undefined, onclick: opts.onClick, title: opts.onClick ? bw.searchThis : undefined }, bw.designName[id] ?? id, opts.n !== undefined ? h("span", { class: "lib-n" }, opts.n) : null);
   const plainChip = (text: string, opts: { on?: boolean; onClick?: () => void; n?: number; cls?: string; title?: string } = {}) =>
     h(opts.onClick ? "button" : "span", { class: `lib-chip ${opts.cls ?? ""}${opts.on ? " on" : ""}`, type: opts.onClick ? "button" : undefined, onclick: opts.onClick, title: opts.title }, text, opts.n !== undefined ? h("span", { class: "lib-n" }, opts.n) : null);
 
@@ -323,7 +330,6 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
       sort,
       seg(),
       h("button", { class: "lit-button", type: "button", onclick: () => void importBib() }, w.importBib),
-      h("button", { class: "lit-button", type: "button", onclick: () => void exportNotes() }, w.exportNotes),
       h("button", { class: "lit-button", type: "button", onclick: () => ((st.panel = "add"), drawBody()) }, w.addPaper),
       l.running
         ? h("span", { class: "lib-looking" }, l.progress ? w.lookingUp(l.progress[0], l.progress[1]) : "…", h("button", { class: "lit-link", type: "button", onclick: () => void invoke("pro_library_lookup_stop").then(load) }, w.stop))
@@ -362,7 +368,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
     );
   };
 
-  // ---- the side -------------------------------------------------------------------------------
+  // ---- the side: where to look, then the facets ----------------------------------------------
   const side = () => {
     const v = st.view!;
     const all = v.papers;
@@ -370,18 +376,32 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
       const on = JSON.stringify(scope) === JSON.stringify(st.scope);
       return h("button", { class: `lib-side-item${on ? " on" : ""}`, type: "button", onclick: () => setScope(scope) }, h("span", null, label), h("span", { class: "lib-n" }, n));
     };
-    const rows = scoped();
-    const newList = h("input", { class: "lib-new-list", placeholder: w.newList }) as HTMLInputElement;
-    newList.onkeydown = (e) => {
-      if (e.key !== "Enter" || !newList.value.trim()) return;
-      void invoke<number>("pro_library_list_create", { name: newList.value, papers: [...st.checked] })
-        .then((id) => (st.checked.clear(), (st.scope = { kind: "list", id }), load()))
-        .catch(fail);
-    };
     const toCheck = all.filter((p) => p.lookup === "offered").length;
-    const designs = count(rows, (p) => p.designs);
-    const dbs = count(rows, (p) => p.databases.map((d) => d[0]));
     const dbName = new Map(all.flatMap((p) => p.databases));
+    const label = (k: FacetKey, x: string) =>
+      k === "kind" ? (bw.kindName[x] ?? x) : k === "field" ? fieldName(bw, x) : k === "method" ? (bw.designName[x] ?? x) : k === "data" ? (dbName.get(x) ?? x).replace(/\s*\(.*\)\s*$/, "") : x;
+    const rows = scoped();
+    const groups = FACETS.map((k) => {
+      // Counts with the other facets' picks applied: what picking this value would show.
+      const counts = new Map<string, number>();
+      for (const p of rows) if (passes(p, k)) for (const x of new Set(valuesOf(p, k))) counts.set(x, (counts.get(x) ?? 0) + 1);
+      const picked = st.facets[k];
+      for (const x of picked) if (!counts.has(x)) counts.set(x, 0);
+      if (!counts.size) return null;
+      const byTime = k === "period" || k === "published";
+      const vals = [...counts.entries()].sort((a, b) => (byTime ? b[0].localeCompare(a[0]) : b[1] - a[1] || label(k, a[0]).localeCompare(label(k, b[0]))));
+      const open = st.open.has(k);
+      const showing = open ? vals : vals.filter(([x], i) => i < FEW || picked.has(x));
+      return h(
+        "div",
+        { class: "lib-facet" },
+        h("div", { class: "lib-side-head" }, bw.facet[k], picked.size ? h("button", { class: "lit-link", type: "button", onclick: () => (picked.clear(), (st.drawn = CHUNK), drawBody()) }, bw.clearFacets) : null),
+        showing.map(([x, n]) =>
+          h("button", { class: `lib-side-item lib-fv${picked.has(x) ? " on" : ""}${n ? "" : " zero"}`, type: "button", title: label(k, x), onclick: () => toggle(picked, x) }, h("span", null, label(k, x)), h("span", { class: "lib-n" }, n)),
+        ),
+        vals.length > FEW ? h("button", { class: "lit-link lib-more-values", type: "button", onclick: () => (open ? st.open.delete(k) : st.open.add(k), drawBody()) }, open ? bw.fewer : bw.allValues(vals.length)) : null,
+      );
+    });
     return h(
       "div",
       { class: "lib-side" },
@@ -389,15 +409,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
       v.projectFolders ? item(w.thisProject, all.filter((p) => p.inProject).length, { kind: "project" }) : null,
       item(w.noPdf, all.filter((p) => p.copies === 0).length, { kind: "nopdf" }),
       toCheck ? item(w.toCheck, toCheck, { kind: "tocheck" }) : null,
-      h("div", { class: "lib-side-head" }, w.lists),
-      v.lists.map((l) => item(l.name, l.papers, { kind: "list", id: l.id })),
-      newList,
-      v.tags.length ? h("div", { class: "lib-side-head" }, w.tags) : null,
-      v.tags.length ? h("div", { class: "lib-chips" }, v.tags.slice(0, 40).map(([t, n]) => plainChip(t, { n, cls: "lib-tag", on: st.scope.kind === "tag" && st.scope.tag === t, onClick: () => setScope(st.scope.kind === "tag" && st.scope.tag === t ? { kind: "all" } : { kind: "tag", tag: t }) }))) : null,
-      designs.length ? h("div", { class: "lib-side-head" }, w.designs) : null,
-      designs.length ? h("div", { class: "lib-chips" }, designs.map(([d, n]) => designChip(d, { n, on: st.designs.has(d), onClick: () => toggle(st.designs, d) }))) : null,
-      dbs.length ? h("div", { class: "lib-side-head" }, w.databases) : null,
-      dbs.length ? h("div", { class: "lib-chips" }, dbs.slice(0, 24).map(([d, n]) => plainChip(dbName.get(d) ?? d, { n, cls: "lib-db", on: st.dbs.has(d), onClick: () => toggle(st.dbs, d) }))) : null,
+      groups,
     );
   };
   const toggle = (set: Set<string>, k: string) => {
@@ -406,29 +418,21 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
     st.drawn = CHUNK;
     drawBody();
   };
+  /** Show the papers with this value of a facet (from a paper's brief). */
+  const pick = (k: FacetKey, x: string) => {
+    st.facets[k].clear();
+    st.facets[k].add(x);
+    st.drawn = CHUNK;
+    drawBody();
+  };
   const setScope = (s: Scope) => {
     st.scope = s;
     st.drawn = CHUNK;
-    st.items = null;
-    if (s.kind === "list") void loadItems();
-    else drawBody();
+    drawBody();
   };
 
   // ---- the list -------------------------------------------------------------------------------
   const listOf = (rows: Row[]) => {
-    const inList = st.scope.kind === "list" ? st.scope.id : null;
-    const items = new Map((st.items ?? []).map((x) => [x.paper, x.note]));
-    const move = (id: number, by: number) => {
-      if (inList === null || !st.items) return;
-      const order = st.items.map((x) => x.paper);
-      const i = order.indexOf(id);
-      const j = i + by;
-      if (i < 0 || j < 0 || j >= order.length) return;
-      [order[i], order[j]] = [order[j], order[i]];
-      st.items = order.map((p) => ({ paper: p, note: items.get(p) ?? "" }));
-      drawBody();
-      void invoke("pro_library_list_order", { list: inList, papers: order }).catch(fail);
-    };
     const el = h(
       "div",
       { class: "lib-list" },
@@ -446,7 +450,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
             // Tantivy's snippet: the text escaped, the words matched in <b>.
             if (snippet && hit?.snippet) snippet.innerHTML = hit.snippet;
             const meta = [authorsShort(p.authors), p.year, p.venue].filter(Boolean).join(" · ");
-            const itemNote = inList !== null ? (items.get(p.id) ?? "") : null;
+            const methods = p.facets.methods.filter((d) => d !== "fe" || p.facets.kind);
             return h(
               "div",
               { class: `lib-item${p.id === st.selected ? " selected" : ""}`, onclick: () => select(p.id) },
@@ -456,21 +460,17 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
                 { class: "lib-item-body" },
                 h("div", { class: "lib-t" }, p.title || "—"),
                 meta ? h("div", { class: "lib-meta" }, meta) : null,
-                p.designs.length || p.tags.length || p.databases.length
-                  ? h("div", { class: "lib-chips" }, p.designs.filter((d) => d !== "fe").map((d) => designChip(d)), p.databases.slice(0, 4).map((d) => plainChip(d[1].replace(/\s*\(.*\)\s*$/, ""), { cls: "lib-db" })), p.tags.map((t) => plainChip(t, { cls: "lib-tag" })))
+                p.tldr ? h("div", { class: "lib-tldr" }, p.tldr) : null,
+                methods.length || p.databases.length
+                  ? h("div", { class: "lib-chips" }, methods.slice(0, 4).map((d) => designChip(d)), p.databases.slice(0, 3).map((d) => plainChip(d[1].replace(/\s*\(.*\)\s*$/, ""), { cls: "lib-db" })))
                   : null,
                 snippet,
-                itemNote !== null && itemNote ? h("div", { class: "lib-item-note" }, itemNote) : null,
               ),
               h(
                 "div",
                 { class: "lib-marks" },
                 p.copies ? h("span", { title: w.pdfs }, "📄") : null,
-                p.hasNote ? h("span", { title: w.note }, "✎") : null,
                 p.lookup === "offered" ? h("span", { title: w.toCheck }, "?") : null,
-                inList !== null && !st.hits
-                  ? h("span", { class: "lib-move" }, h("button", { class: "lit-link", type: "button", title: w.up, onclick: (e: Event) => (e.stopPropagation(), move(p.id, -1)) }, "↑"), h("button", { class: "lit-link", type: "button", title: w.down, onclick: (e: Event) => (e.stopPropagation(), move(p.id, 1)) }, "↓"))
-                  : null,
               ),
             );
           })
@@ -480,7 +480,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
     return el;
   };
 
-  /** Above the papers: ticking all those shown, and a list's name, note and deleting it. */
+  /** Above the papers: how many, ticking all those shown. */
   const listHead = (rows: Row[]) => {
     const all = h("input", { type: "checkbox", class: "lib-check", title: w.tickAll, checked: rows.length > 0 && rows.every((p) => st.checked.has(p.id)) }) as HTMLInputElement;
     all.onclick = () => {
@@ -488,54 +488,28 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
       else for (const p of rows) st.checked.delete(p.id);
       drawBody();
     };
-    const head = h("div", { class: "lib-list-head" }, h("label", { class: "lib-row" }, all, h("span", { class: "lit-muted" }, w.papers(rows.length))));
-    const s = st.scope;
-    if (s.kind !== "list") return head;
-    const list = st.view!.lists.find((l) => l.id === s.id);
-    if (!list) return head;
-    const name = h("input", { class: "lib-input lib-list-name", value: list.name, title: w.listName }) as HTMLInputElement;
-    const note = h("input", { class: "lib-input", value: list.note, placeholder: w.listNote }) as HTMLInputElement;
-    const save = () => {
-      if (!name.value.trim()) return;
-      void invoke("pro_library_list_update", { id: list.id, name: name.value.trim(), note: note.value }).then(load).catch(fail);
-    };
-    name.onchange = save;
-    note.onchange = save;
-    const del = h("button", { class: "lit-link", type: "button" }, w.deleteList);
-    del.onclick = () => {
-      if (!confirmInline(w.deleteListSure(list.name))) return;
-      void invoke("pro_library_list_remove", { id: list.id })
-        .then(() => ((st.scope = { kind: "all" }), (st.flash = null), load()))
-        .catch(fail);
-    };
-    head.prepend(h("div", { class: "lib-row" }, name, del), note);
-    return head;
+    const any = FACETS.some((k) => st.facets[k].size);
+    return h(
+      "div",
+      { class: "lib-list-head" },
+      h(
+        "label",
+        { class: "lib-row" },
+        all,
+        h("span", { class: "lit-muted" }, w.papers(rows.length)),
+        any ? h("button", { class: "lit-link", type: "button", title: bw.matchHow, onclick: () => (FACETS.forEach((k) => st.facets[k].clear()), drawBody()) }, bw.clearFacets) : null,
+      ),
+    );
   };
 
   // ---- what is done to the papers picked ------------------------------------------------------
   const batch = () => {
     if (!st.checked.size) return null;
     const ids = [...st.checked];
-    const lists = st.view!.lists;
-    const add = h(
-      "select",
-      {
-        class: "lib-select",
-        onchange: (e: Event) => {
-          const v = (e.target as HTMLSelectElement).value;
-          if (!v) return;
-          void invoke("pro_library_list_add", { list: Number(v), papers: ids }).then(load).catch(fail);
-        },
-      },
-      h("option", { value: "" }, `${w.addToList}…`),
-      lists.map((l) => h("option", { value: String(l.id) }, l.name)),
-    );
     return h(
       "div",
       { class: "lib-batch" },
       h("strong", null, w.selected(ids.length)),
-      lists.length ? add : null,
-      st.scope.kind === "list" ? h("button", { class: "lit-button", type: "button", onclick: () => void invoke("pro_library_list_drop", { list: (st.scope as { id: number }).id, papers: ids }).then(() => (st.checked.clear(), load())).catch(fail) }, w.removeFromList) : null,
       h("button", { class: "lit-button", type: "button", onclick: () => ((st.panel = { lookup: ids }), drawBody()) }, w.lookUp),
       h("button", { class: "lit-button", type: "button", onclick: () => void exportBib(ids) }, w.exportBib),
       ids.length >= 2 ? h("button", { class: "lit-button", type: "button", title: w.mergeHow, onclick: () => void merge(ids) }, w.merge) : null,
@@ -592,7 +566,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
           h("label", { class: "lib-row" }, crossref, " Crossref"),
           h("label", { class: "lib-field" }, h("span", null, w.lookupEmail), email, h("small", { class: "lit-muted" }, w.lookupEmailHow)),
           h("label", { class: "lib-field" }, h("span", null, w.openalexKey), key, h("small", { class: "lit-muted" }, w.openalexKeyHow)),
-          distilSection(),
+          briefSection(),
           meaningSection(),
           h(
             "div",
@@ -649,18 +623,18 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
     );
   };
 
-  /** Distilling papers with the literature model: what it does, how far it is, and on or off. */
-  const distilSection = () => {
-    const x = st.view!.distil;
-    const set = (on: boolean) => void invoke("pro_library_distil", { on }).then(load).catch(fail);
+  /** Briefs by the literature model: what they are, how far along, and on or off. */
+  const briefSection = () => {
+    const x = st.view!.briefs;
+    const set = (on: boolean) => void invoke("pro_library_briefs", { on }).then(load).catch(fail);
     return h(
       "div",
-      { class: "lib-distil" },
-      h("h3", null, w.distil),
-      h("p", { class: "lit-muted" }, w.distilHow),
-      h("div", null, w.distilDone(x.done, x.total), x.running && x.model ? h("span", { class: "lib-looking" }, " ", w.distilRunning(x.model)) : null),
+      { class: "lib-briefs" },
+      h("h3", null, bw.briefs),
+      h("p", { class: "lit-muted" }, bw.briefsHow),
+      h("div", null, bw.briefsDone(x.done, x.total), x.running && x.model ? h("span", { class: "lib-looking" }, " ", bw.briefsRunning(x.model)) : null),
       x.error ? h("div", { class: "lit-error" }, x.error) : null,
-      h("div", { class: "lib-row" }, x.on ? h("button", { class: "lit-button", type: "button", onclick: () => set(false) }, w.distilOff) : h("button", { class: "lit-button on", type: "button", onclick: () => set(true) }, w.distilOn)),
+      h("div", { class: "lib-row" }, x.on ? h("button", { class: "lit-button", type: "button", onclick: () => set(false) }, bw.briefsOff) : h("button", { class: "lit-button on", type: "button", onclick: () => set(true) }, bw.briefsOn)),
     );
   };
 
@@ -728,17 +702,10 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
       else v?.dispose();
     });
   };
-  const openAt = (path: string | null) => (page: number, words: string) => {
-    if (!path) return;
-    if (viewer && viewing === path) viewer.show(page, words);
-    else ctx.openFile(path, page, words);
-  };
-
   const detail = (): HTMLElement => {
     const d = st.detail;
     if (st.selected === null || !d) return h("div", { class: "lib-detail" }, message(w.pick));
     const p = d.paper;
-    const open = openAt(d.path);
     const parts: (HTMLElement | null)[] = [];
     if (st.editing) {
       const f = refForm(p);
@@ -814,124 +781,14 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
       );
     } else if (l) parts.push(h("div", { class: "lit-muted lib-small" }, l.outcome === "found" ? w.foundAt(l.source ?? "") : l.outcome === "failed" ? w.failed : w.notFound));
 
-    // The card.
-    const c = d.card;
-    const quotes = (ev: Evidence[]) => ev.map((e) => h("div", { class: "lit-quote" }, h("span", { class: "lit-quote-text" }, e.sentence), " ", h("button", { class: "lit-link", type: "button", onclick: () => open(e.page, phrase(e.sentence)) }, w.page(e.page))));
-    // A sentence once on the card: an abstract's first sentence is often its question too.
-    const said = new Set<string>();
-    const fresh = (ev: Evidence[]) => ev.filter((e) => !said.has(e.sentence) && said.add(e.sentence));
-    const section = (title: string, ev: Evidence[]) => {
-      const left = fresh(ev);
-      return left.length ? [h("h3", null, title), ...quotes(left)] : [];
-    };
-    parts.push(h("h2", { class: "lib-card-head" }, w.card));
-    if (p.abstract) {
-      parts.push(h("h3", null, w.summary), h("p", { class: "lib-abstract" }, p.abstract));
-      for (const e of c?.summary ?? []) said.add(e.sentence);
+    // The brief: one page instead of the paper.
+    const b = d.brief;
+    if (b) parts.push(briefView(b));
+    else {
+      if (p.abstract) parts.push(h("h3", null, w.abstract), h("p", { class: "lib-abstract" }, p.abstract));
+      if (d.databases.length) parts.push(h("h3", null, w.dataUsed), h("div", { class: "lib-chips" }, d.databases.map((x) => plainChip(x[1], { cls: "lib-db", onClick: () => pick("data", x[0]) }))));
+      if (p.copies.length) parts.push(h("div", { class: "lib-no-brief" }, h("strong", null, bw.noBrief), " ", st.view!.briefs.on ? (st.view!.briefs.running ? bw.briefsRunning(st.view!.briefs.model ?? "") : "") : bw.noBriefHow));
     }
-    else if (c?.summary.length) parts.push(...section(w.summaryFromPdf, c.summary));
-    if (c) {
-      parts.push(...section(w.question, c.question));
-      if (c.designs.length)
-        parts.push(
-          h("h3", null, w.design),
-          ...c.designs.flatMap((x) => [h("div", { class: "lib-design-line" }, designChip(x.id)), ...quotes(x.evidence.slice(0, 1))]),
-        );
-      parts.push(...section(w.instrument, c.instrument), ...section(w.findings, c.findings), ...section(w.conclusion, c.conclusion));
-    }
-    // What the literature model distilled: each part with the paper's words, a method a search.
-    const x = d.distilled;
-    if (x && (x.kind || x.methods.length || x.question || x.unit || x.findings.length)) {
-      const searchFor = (q: string) => {
-        st.query = q;
-        if (searchBox) searchBox.value = q;
-        void search();
-      };
-      const line = (label: string, value: string | null | undefined) => (value ? h("div", { class: "lib-distilled-line" }, h("span", { class: "lit-muted" }, `${label}: `), value) : null);
-      const years = x.fromYear ? (x.toYear && x.toYear !== x.fromYear ? `${x.fromYear}–${x.toYear}` : String(x.fromYear)) : null;
-      parts.push(
-        h("h2", { class: "lib-card-head" }, w.distilled),
-        line(w.paperKind, x.kind ? w.kindName[x.kind] ?? x.kind : null),
-        x.question ? h("div", null, h("h3", null, w.question), h("p", null, x.question[0]), quotes([x.question[1]])) : null,
-        x.methods.length
-          ? h(
-              "div",
-              null,
-              h("h3", null, w.methods),
-              ...x.methods.flatMap((m) => [
-                h("div", { class: "lib-design-line" }, plainChip(w.methodName[m.id] ?? m.id, { cls: m.main ? "lib-design" : "lib-design lib-minor", title: w.searchMethod, onClick: () => searchFor(`method:${m.id}`) })),
-                ...quotes([m.evidence]),
-              ]),
-            )
-          : null,
-        x.identification ? h("div", null, h("h3", null, w.identification), h("p", null, x.identification[0]), quotes([x.identification[1]])) : null,
-        x.unit || years || x.countries.length || x.observations
-          ? h(
-              "div",
-              null,
-              h("h3", null, w.sample),
-              line(w.unit, x.unit),
-              line(w.period, years),
-              line(w.countries, x.countries.join(", ")),
-              line(w.observations, x.observations),
-              line(w.sources, x.sources.join(", ")),
-              line(w.treatment, x.treatment),
-              line(w.outcomes, x.outcomes.join("; ")),
-              x.sample ? quotes([x.sample]) : null,
-            )
-          : null,
-        x.findings.length
-          ? h(
-              "div",
-              null,
-              h("h3", null, w.findings),
-              ...x.findings.flatMap((f) => [h("p", null, `${{ positive: "↑ ", negative: "↓ ", none: "○ ", mixed: "± " }[f.direction] ?? ""}${f.claim}${f.size ? ` (${f.size})` : ""}`), ...quotes([f.evidence])]),
-            )
-          : null,
-        line(w.mechanism, x.mechanism),
-        line(w.contribution, x.contribution),
-        h("div", { class: "lit-muted lib-small" }, w.distilledWhy(x.model)),
-      );
-    }
-    if (d.databases.length) parts.push(h("h3", null, w.dataUsed), h("div", { class: "lib-chips" }, d.databases.map((x) => plainChip(x[1], { cls: "lib-db" }))));
-    if (!c && p.copies.length) parts.push(h("div", { class: "lit-muted lib-small" }, w.notRead));
-    else if (c && !p.abstract && !c.summary.length && !c.question.length && !c.designs.length && !c.findings.length) parts.push(h("div", { class: "lit-muted lib-small" }, w.cardNone));
-    if (c) parts.push(h("div", { class: "lit-muted lib-small" }, w.cardWhy));
-
-    // Tags and lists.
-    const tags = h("input", { class: "lib-input", placeholder: w.tagsHow, value: p.tags.join(", ") }) as HTMLInputElement;
-    tags.onchange = () => void invoke("pro_library_tags", { id: p.id, tags: tags.value.split(",").map((t) => t.trim()).filter(Boolean) }).then(load).catch(fail);
-    const lists = st.view!.lists;
-    const addTo = h(
-      "select",
-      { class: "lib-select", onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; if (v) void invoke("pro_library_list_add", { list: Number(v), papers: [p.id] }).then(() => (load(), loadDetail())).catch(fail); } },
-      h("option", { value: "" }, `${w.addToList}…`),
-      lists.filter((x) => !p.lists.includes(x.id)).map((x) => h("option", { value: String(x.id) }, x.name)),
-    );
-    parts.push(
-      h("h3", null, w.tags),
-      tags,
-      h("h3", null, w.inLists),
-      h(
-        "div",
-        { class: "lib-chips" },
-        p.lists.map((id) => {
-          const x = lists.find((y) => y.id === id);
-          return x ? plainChip(`${x.name} ×`, { cls: "lib-list-chip", title: w.removeFromList, onClick: () => void invoke("pro_library_list_drop", { list: id, papers: [p.id] }).then(() => (load(), loadDetail())).catch(fail) }) : null;
-        }),
-        lists.length ? addTo : null,
-      ),
-    );
-    if (st.scope.kind === "list" && p.lists.includes(st.scope.id)) {
-      const list = st.scope.id;
-      const note = h("input", { class: "lib-input", placeholder: w.itemNote, value: st.items?.find((x) => x.paper === p.id)?.note ?? "" }) as HTMLInputElement;
-      note.onchange = () => void invoke("pro_library_item_note", { list, paper: p.id, note: note.value }).then(() => loadItems()).catch(fail);
-      parts.push(note);
-    }
-    const note = h("textarea", { class: "lib-input lib-note", rows: 4, placeholder: w.noteHow }) as HTMLTextAreaElement;
-    note.value = d.note;
-    note.onchange = () => void invoke("pro_library_note", { id: p.id, body: note.value }).then(load).catch(fail);
-    parts.push(h("h3", null, w.note), note);
 
     // Its PDFs.
     parts.push(
@@ -953,6 +810,66 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
         : h("div", { class: "lit-muted lib-small" }, w.noPdfHere),
     );
     return h("div", { class: "lib-detail" }, h("h1", null, p.title || "—"), parts);
+  };
+  /** A paper's brief, laid out as one page: its parts a scholar reads, each value a facet to group by. */
+  const briefView = (b: Brief): HTMLElement => {
+    const t = (s: string) => (s ? h("p", null, s) : null);
+    const list = (xs: string[]) => (xs.length ? h("ul", null, xs.map((x) => h("li", null, x))) : null);
+    const sec = (title: string, wide: boolean, ...body: (HTMLElement | null)[]) => {
+      const kept = body.filter((x): x is HTMLElement => x !== null);
+      return kept.length ? h("section", { class: `lib-sec${wide ? " wide" : ""}` }, h("h3", null, title), kept) : null;
+    };
+    const dd = b.data;
+    const period = dd.periodFrom ? (dd.periodFrom === dd.periodTo ? String(dd.periodFrom) : `${dd.periodFrom}–${dd.periodTo}`) : "";
+    const kv = (rows: [string, string | HTMLElement | null][]) => {
+      const kept = rows.filter(([, v]) => v);
+      return kept.length ? h("dl", { class: "lib-kv" }, kept.flatMap(([k, v]) => [h("dt", null, k), h("dd", null, v)])) : null;
+    };
+    const chips = (k: FacetKey, xs: string[], name: (x: string) => string, cls: string) =>
+      xs.length ? h("span", { class: "lib-chips" }, xs.map((x) => plainChip(name(x), { cls, title: bw.searchThis, onClick: () => pick(k, x) }))) : null;
+    const th = b.theory;
+    const s = b.strategy;
+    return h(
+      "div",
+      { class: "lib-brief" },
+      h(
+        "div",
+        { class: "lib-brief-tags" },
+        plainChip(bw.kindName[b.kind] ?? b.kind, { cls: "lib-kind", title: bw.searchThis, onClick: () => pick("kind", b.kind) }),
+        chips("field", [...new Set(b.jel.map((j) => j.slice(0, 2)))], (x) => fieldName(bw, x), "lib-field-chip"),
+        b.jel.length ? h("span", { class: "lit-muted lib-small" }, `JEL ${b.jel.join(", ")}`) : null,
+      ),
+      b.tldr ? h("div", { class: "lib-tldr-big" }, b.tldr) : null,
+      h(
+        "div",
+        { class: "lib-grid" },
+        sec(bw.question, false, t(b.question)),
+        sec(bw.motivation, false, t(b.motivation)),
+        sec(bw.theory, true, t(th.framework), th.mechanism ? h("p", { class: "lit-muted" }, th.mechanism) : null, th.hypotheses.length ? h("div", null, h("div", { class: "lib-sub" }, bw.hypotheses), list(th.hypotheses)) : null),
+        sec(
+          bw.data,
+          false,
+          kv([
+            [bw.sources, dd.sources.join("; ")],
+            [bw.sample, dd.sample],
+            [bw.unit, dd.unit],
+            [bw.size, dd.observations],
+            [bw.period, period],
+            [bw.countries, chips("country", dd.countries, (x) => x, "lib-country")],
+          ]),
+        ),
+        sec(bw.strategy, false, chips("method", s.designs, (x) => bw.designName[x] ?? x, "lib-design"), t(s.identification), s.specification ? h("p", { class: "lit-muted" }, s.specification) : null),
+        sec(bw.measures, true, kv(s.measures.map((m) => [m.name, m.definition]))),
+        sec(bw.results, true, b.results.length ? h("ol", null, b.results.map((r) => h("li", null, r.finding, r.magnitude ? [" ", h("span", { class: "lib-mag" }, r.magnitude)] : null))) : null),
+        sec(bw.mechanisms, false, list(b.mechanisms)),
+        sec(bw.robustness, false, list(b.robustness)),
+        sec(bw.contribution, false, ...b.contribution.map((c) => h("p", null, h("strong", null, c.literature), h("br"), c.advance))),
+        sec(bw.limitations, false, list(b.limitations)),
+        sec(bw.implications, true, t(b.implications)),
+      ),
+      b.topics.length ? h("div", { class: "lib-chips lib-topics" }, h("span", { class: "lit-muted" }, `${bw.topics}:`), b.topics.map((x) => plainChip(x))) : null,
+      h("div", { class: "lit-muted lib-small" }, bw.briefBy(b.model.replace(/^(anthropic|openai):[^:]*:/, ""), b.whole)),
+    );
   };
   const remove = (id: number) => {
     if (!confirmInline(w.removeSure)) return;
@@ -985,24 +902,13 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
   };
   const exportBib = async (ids: number[]) => {
     try {
-      const name = st.scope.kind === "list" ? (st.view!.lists.find((l) => l.id === (st.scope as { id: number }).id)?.name ?? "library") : "library";
-      const where = await invoke<string | null>("pro_library_export", { papers: ids, name });
+      const where = await invoke<string | null>("pro_library_export", { papers: ids, name: "library" });
       if (where) st.flash = w.exported(where);
       draw();
     } catch (e) {
       fail(e);
     }
   };
-  const exportNotes = async () => {
-    try {
-      const n = await invoke<number | null>("pro_library_export_notes");
-      if (n !== null) st.flash = w.notesExported(n);
-      draw();
-    } catch (e) {
-      fail(e);
-    }
-  };
-
   // ---- drawing --------------------------------------------------------------------------------
   let body: HTMLElement | null = null;
   let listScroll = 0;
@@ -1017,8 +923,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
     const listEl = listOf(rows);
     const path = st.detail?.path ?? null;
     view(st.showPdf ? path : null);
-    const item = st.items?.find((x) => x.paper === st.selected) ?? null;
-    const key = JSON.stringify([st.selected, st.detail, st.editing, st.view.lists, st.scope, item, citing]);
+    const key = JSON.stringify([st.selected, st.detail, st.editing, st.view.briefs.on, st.view.briefs.running, citing]);
     const detailEl = detailDrawn?.key === key ? detailDrawn.el : detail();
     detailDrawn = { key, el: detailEl };
     const panelKey = JSON.stringify([st.panel, st.view.lookup.services]);
@@ -1026,7 +931,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
     panelDrawn = { key: panelKey, el: p };
     // Only search by meaning's part of the settings follows its progress; what is typed above it stays.
     p?.querySelector(".lib-meaning")?.replaceWith(meaningSection());
-    p?.querySelector(".lib-distil")?.replaceWith(distilSection());
+    p?.querySelector(".lib-briefs")?.replaceWith(briefSection());
     body.replaceChildren(...[side(), h("div", { class: "lib-middle" }, batch(), p ? null : listHead(rows), p ?? listEl), detailEl, viewing ? pane : null].filter((x): x is HTMLElement => x !== null));
     body.classList.toggle("with-pdf", !!viewing);
     listEl.scrollTop = listScroll;
@@ -1077,11 +982,10 @@ export const LIB_STYLES = `
 .lib-search { flex: 1; min-width: 140px; padding: 4px 8px; border: 1px solid var(--lit-line); border-radius: 5px; background: var(--bg); color: var(--fg); font: inherit; }
 .lib-select, .lib-input { padding: 3px 6px; border: 1px solid var(--lit-line); border-radius: 5px; background: var(--bg); color: var(--fg); font: inherit; }
 .lib-input { width: 100%; box-sizing: border-box; }
-.lib-note { min-height: 70px; resize: vertical; }
 .lib-flash { padding: 6px 12px; background: var(--lit-soft); border-bottom: 1px solid var(--lit-line); display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .lib-looking { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
-.lib-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 180px minmax(0, 1fr) minmax(0, 1.1fr); overflow: hidden; }
-.lib-body.with-pdf { grid-template-columns: 170px minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1.2fr); }
+.lib-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 210px minmax(0, 0.9fr) minmax(0, 1.3fr); overflow: hidden; }
+.lib-body.with-pdf { grid-template-columns: 200px minmax(0, 0.8fr) minmax(0, 1.1fr) minmax(0, 1.1fr); }
 .lib-body > * { min-width: 0; min-height: 0; }
 .lib .lit-pdf { min-width: 0; overflow: hidden; border-left: 1px solid var(--lit-line); }
 .lib-side { overflow: auto; border-right: 1px solid var(--lit-line); padding: 8px; display: flex; flex-direction: column; gap: 2px; }
@@ -1089,7 +993,6 @@ export const LIB_STYLES = `
 .lib-side-item:hover { background: var(--lit-soft); }
 .lib-side-item.on { background: var(--accent); color: var(--accent-fg, #fff); }
 .lib-side-head { margin: 10px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-.lib-new-list { margin-top: 4px; padding: 3px 6px; border: 1px dashed var(--lit-line); border-radius: 4px; background: none; color: var(--fg); font: inherit; }
 .lib-n { margin-left: 4px; color: var(--muted); font-weight: 400; font-size: 11px; }
 .lib-side-item.on .lib-n { color: inherit; }
 .lib-middle { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--lit-line); }
@@ -1103,22 +1006,17 @@ export const LIB_STYLES = `
 .lib-meta { color: var(--muted); font-size: 12px; }
 .lib-snippet { font-size: 12px; color: var(--muted); }
 .lib-snippet b { color: var(--fg); background: rgba(250, 204, 21, 0.35); font-weight: 600; }
-.lib-item-note { font-size: 12px; font-style: italic; }
 .lib-marks { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 12px; color: var(--muted); }
-.lib-move { display: flex; }
 .lib-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .lib-chip { display: inline-flex; align-items: center; height: 19px; padding: 0 7px; border-radius: 10px; font-size: 11.5px; border: 1px solid var(--lit-line); background: var(--lit-soft); white-space: nowrap; }
 button.lib-chip { cursor: pointer; }
 .lib-chip.on { outline: 2px solid var(--accent); outline-offset: 1px; }
 .lib-design { background: #fef3c7; color: #92400e; border-color: transparent; }
 .lib-db { background: #dbeafe; color: #1d4ed8; border-color: transparent; }
-.lib-tag { background: #dcfce7; color: #166534; border-color: transparent; }
 .dark .lib-design { background: rgba(234,179,8,0.2); color: #fde047; }
 .dark .lib-db { background: rgba(59,130,246,0.22); color: #93c5fd; }
-.dark .lib-tag { background: rgba(34,197,94,0.2); color: #86efac; }
 .lib-list-head { padding: 6px 10px; border-bottom: 1px solid var(--lit-line); display: flex; flex-direction: column; gap: 4px; }
 .lib-list-head .lib-row { margin: 0; }
-.lib-list-name { font-weight: 600; flex: 1; }
 .lib-batch { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--lit-line); background: var(--lit-soft); }
 .lib-detail { overflow: auto; padding: 12px 16px; min-width: 0; }
 .lib-detail h1 { font-size: 17px; margin: 0 0 6px; line-height: 1.3; }
@@ -1130,16 +1028,40 @@ button.lib-chip { cursor: pointer; }
 .lib-offer { border: 1px solid var(--accent); border-radius: 6px; padding: 8px 10px; margin: 8px 0; display: flex; flex-direction: column; gap: 4px; }
 .lib-copy { display: flex; gap: 6px; align-items: baseline; font-size: 12px; }
 .lib-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; flex: 1; min-width: 0; color: var(--muted); }
-.lib-design-line { margin: 6px 0 2px; }
 .lib-panel { padding: 12px 16px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
 .lib-panel h3 { margin: 0; }
 .lib-field { display: flex; flex-direction: column; gap: 3px; }
 .lib-form { display: flex; flex-direction: column; gap: 8px; }
 .lib-by-meaning { font-style: italic; }
-.lib-distil { border-top: 1px solid var(--lit-line); padding-top: 8px; margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
-.lib-distilled-line { margin: 2px 0; }
-.lib-minor { opacity: 0.75; }
 .lib-meaning { border-top: 1px solid var(--lit-line); padding-top: 8px; margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
+.lib-facet { display: flex; flex-direction: column; gap: 1px; }
+.lib-facet .lib-side-head { display: flex; justify-content: space-between; align-items: baseline; }
+.lib-fv span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-fv.zero { opacity: 0.45; }
+.lib-more-values { align-self: flex-start; font-size: 12px; padding: 1px 6px; }
+.lib-tldr { font-size: 12.5px; line-height: 1.4; }
+.lib-brief { margin-top: 10px; }
+.lib-brief-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lib-tldr-big { font-size: 14.5px; line-height: 1.5; border-left: 3px solid var(--accent); background: var(--lit-soft); padding: 8px 12px; border-radius: 4px; margin: 10px 0; }
+.lib-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.lib-sec { border: 1px solid var(--lit-line); border-radius: 6px; padding: 8px 12px; min-width: 0; }
+.lib-sec.wide { grid-column: 1 / -1; }
+.lib-detail .lib-sec h3 { margin: 0 0 4px; }
+.lib-sec p { margin: 0 0 6px; line-height: 1.45; }
+.lib-sec ul, .lib-sec ol { margin: 0; padding-left: 18px; line-height: 1.45; }
+.lib-sec li { margin-bottom: 4px; }
+.lib-sub { font-size: 12px; color: var(--muted); margin: 4px 0 2px; }
+.lib-kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 0; }
+.lib-kv dt { color: var(--muted); }
+.lib-kv dd { margin: 0; min-width: 0; }
+.lib-mag { font-weight: 600; background: rgba(34,197,94,0.14); color: #166534; border-radius: 3px; padding: 0 4px; }
+.dark .lib-mag { color: #86efac; }
+.lib-kind { background: var(--accent); color: var(--accent-fg, #fff); border-color: transparent; }
+.lib-field-chip { background: #ede9fe; color: #5b21b6; border-color: transparent; }
+.dark .lib-field-chip { background: rgba(139,92,246,0.22); color: #c4b5fd; }
+.lib-topics { margin: 10px 0 4px; }
+.lib-no-brief { margin: 12px 0; padding: 8px 10px; border: 1px dashed var(--lit-line); border-radius: 6px; color: var(--muted); }
+.lib-briefs { border-top: 1px solid var(--lit-line); padding-top: 8px; margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
 .lib-sends { margin: 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
 `;
 
