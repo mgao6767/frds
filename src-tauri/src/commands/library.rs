@@ -99,10 +99,22 @@ pub(crate) async fn pro_library_mend(app: tauri::AppHandle, plugins: tauri::Stat
             }
         }
         if restore {
-            let Some((_, from)) = crate::records::Records::backups(&file).into_iter().next() else { return Err(Error::Other(crate::t!("library.noBackup"))) };
-            crate::own::copy_in(&from, &file)?;
+            // The newest backup that opens.
+            let mut restored = false;
+            for (_, from) in crate::records::Records::backups(&file) {
+                crate::own::copy_in(&from, &file)?;
+                if sh.records.reopen(&file).is_ok() {
+                    restored = true;
+                    break;
+                }
+                let _ = crate::own::remove_file(&file);
+            }
+            if !restored {
+                return Err(Error::Other(crate::t!("library.noBackup")));
+            }
+        } else {
+            sh.records.reopen(&file)?;
         }
-        sh.records.reopen(&file)?;
         *sh.broken.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         Ok(())
     })

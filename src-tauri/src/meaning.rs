@@ -86,7 +86,12 @@ pub struct Meaning {
     again: AtomicBool,
     /// One start at a time: a second click while the model downloads does nothing.
     pub starting: AtomicBool,
+    /// When a search last could not ask the model: searches go by words alone for a while.
+    failed_at: Mutex<Option<std::time::Instant>>,
 }
+
+/// How long searches leave meaning out after the model failed.
+const REST: std::time::Duration = std::time::Duration::from_secs(60);
 
 fn db_err(e: rusqlite::Error) -> Error {
     Error::Other(e.to_string())
@@ -144,6 +149,7 @@ impl Meaning {
             running: AtomicBool::new(false),
             again: AtomicBool::new(false),
             starting: AtomicBool::new(false),
+            failed_at: Mutex::new(None),
         };
         m.load()?;
         Ok(m)
@@ -167,6 +173,7 @@ impl Meaning {
 
     /// Use `e` for vectors from now on (search by meaning turned on), or none (off).
     pub fn use_embedder(&self, e: Option<Arc<dyn Embed>>) {
+        *self.failed_at.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         let on = e.is_some();
         *self.embedder.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = e;
         self.set(|s| {
@@ -256,7 +263,15 @@ impl Meaning {
         if self.vectors.read().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty() {
             return Ok(Vec::new());
         }
-        let mut near: Vec<(i64, f32)> = self.similarities(e.as_ref(), query)?.into_iter().filter(|(_, s)| *s >= NEAR_ENOUGH).collect();
+        if self.failed_at.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some_and(|t| t.elapsed() < REST) {
+            return Ok(Vec::new());
+        }
+        let all = self.similarities(e.as_ref(), query)?;
+        // Working again: what failed is no longer said.
+        if self.failed_at.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take().is_some() {
+            self.set(|s| s.error = None);
+        }
+        let mut near: Vec<(i64, f32)> = all.into_iter().filter(|(_, s)| *s >= NEAR_ENOUGH).collect();
         near.truncate(NEAREST);
         Ok(near)
     }
@@ -264,6 +279,7 @@ impl Meaning {
     /// A search could not ask the model: said on the page, the search goes on by words.
     pub fn failed(&self, e: &crate::error::Error) {
         let why = e.to_string();
+        *self.failed_at.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(std::time::Instant::now());
         self.set(|s| s.error = Some(why));
     }
 
@@ -285,10 +301,10 @@ pub fn plain(query: &str) -> bool {
 
 /// The word search's hits and the papers nearest in meaning, as one list by rank (reciprocal rank
 /// fusion): a paper both find comes first. Each id with whether only its meaning matched.
-/// Meaning counts half as much as words, so a paper that has the words typed comes before one
-/// that only means them, rank for rank (measured: at most one paper in 200 less in the first ten).
+/// Words and meaning count alike, rank for rank; at the same score, a paper with the words typed
+/// comes before one that only means them.
 pub fn fuse(words: &[i64], meaning: &[i64]) -> Vec<(i64, bool)> {
-    fuse_weighted(words, meaning, 0.5)
+    fuse_weighted(words, meaning, 1.0)
 }
 
 fn fuse_weighted(words: &[i64], meaning: &[i64], weight: f64) -> Vec<(i64, bool)> {
@@ -301,7 +317,7 @@ fn fuse_weighted(words: &[i64], meaning: &[i64], weight: f64) -> Vec<(i64, bool)
     }
     let by_words: std::collections::HashSet<i64> = words.iter().copied().collect();
     let mut out: Vec<(i64, f64)> = score.into_iter().collect();
-    out.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    out.sort_by(|a, b| b.1.total_cmp(&a.1).then(by_words.contains(&b.0).cmp(&by_words.contains(&a.0))).then(a.0.cmp(&b.0)));
     out.into_iter().map(|(id, _)| (id, !by_words.contains(&id))).collect()
 }
 
@@ -344,7 +360,8 @@ mod tests {
 
     #[test]
     fn a_search_mixes_both_by_rank_and_fields_ask_for_words_only() {
-        assert_eq!(fuse(&[1, 2], &[3, 1]), vec![(1, false), (2, false), (3, true)], "found by both first, then words, then meaning at the same rank");
+        assert_eq!(fuse(&[1, 2], &[3, 1]), vec![(1, false), (3, true), (2, false)], "found by both first, then by rank");
+        assert_eq!(fuse(&[9], &[3]), vec![(9, false), (3, true)], "at the same rank, words first, whatever the ids");
         assert_eq!(fuse(&[], &[3, 1]), vec![(3, true), (1, true)]);
         assert!(plain("bank lending to small firms"));
         assert!(!plain("author:smith") && !plain("\"a phrase\"") && !plain("cash -bank"));

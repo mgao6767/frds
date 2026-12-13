@@ -91,11 +91,16 @@ fn backups_dir(file: &Path) -> PathBuf {
 fn backup(db: &Connection, file: &Path, name: &str) -> Result<()> {
     let dir = backups_dir(file);
     crate::own::create_dir_all(&dir)?;
-    let to = dir.join(format!("{name}.sqlite"));
-    if to.exists() {
-        crate::own::remove_file(&to)?;
+    // Made under another name and put in place only when whole: a backup that fails leaves the one before.
+    let (to, making) = (dir.join(format!("{name}.sqlite")), dir.join(format!("{name}.sqlite.making")));
+    if making.exists() {
+        crate::own::remove_file(&making)?;
     }
-    db.execute("VACUUM INTO ?1", [crate::own::check(&to)?.to_string_lossy()]).map_err(db_err)?;
+    if let Err(e) = db.execute("VACUUM INTO ?1", [crate::own::check(&making)?.to_string_lossy()]) {
+        let _ = crate::own::remove_file(&making);
+        return Err(db_err(e));
+    }
+    crate::own::rename(&making, &to)?;
     Ok(())
 }
 
@@ -1097,6 +1102,8 @@ mod tests {
         assert_eq!(r.take_dirty().unwrap(), vec![a]);
     }
 
+    use std::time::Duration;
+
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("frds-records-{name}-{}-{}", std::process::id(), now()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1163,6 +1170,25 @@ mod tests {
             Records::open(&file).unwrap();
             assert!(dir.join("library-backups").join(format!("before-v{VERSION}.sqlite")).exists());
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_backup_that_fails_leaves_the_one_before() {
+        let dir = scratch("backup-fails");
+        let file = dir.join("papers.sqlite");
+        let r = Records::open(&file).unwrap();
+        r.add(&Ref { title: Some("Backed up".into()), ..Default::default() }, "manual").unwrap();
+        r.back_up(None).unwrap();
+        let (_, kept) = Records::backups(&file).remove(0);
+        let before = std::fs::read(&kept).unwrap();
+        // The records' file damaged under them: the backup fails, the one before is as it was.
+        drop(r);
+        std::fs::write(&file, b"damaged").unwrap();
+        let broken = Records { db: Mutex::new(Connection::open(&file).unwrap()), file: Mutex::new(Some(file.clone())) };
+        assert!(broken.back_up(Some(Duration::ZERO)).is_err());
+        assert_eq!(std::fs::read(&kept).unwrap(), before);
+        assert_eq!(Records::backups(&file).len(), 1, "nothing half-made is listed");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

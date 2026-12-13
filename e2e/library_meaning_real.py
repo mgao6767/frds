@@ -94,6 +94,21 @@ def main(exe, scratch, real_local):
         c("its server runs", bool(set(servers()) - before))
         hits = invoke(app, "pro_library_search", {"query": "takeover"})
         c("a word search still leads with its words", bool(hits) and not hits[0].get("meaning"))
+        # The model failing (its server gone, its file missing): searches go on by words, quickly.
+        for pid in set(servers()) - before:
+            subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+        model = os.path.join(local, "models", MODEL)
+        os.rename(model, model + ".away")
+        try:
+            took = []
+            for _ in range(2):
+                t0 = time.time()
+                hits = invoke(app, "pro_library_search", {"query": "bank credit"})
+                took.append(1000 * (time.time() - t0))
+                c("with the model failing, a search still finds by words", bool(hits) and not any(h.get("meaning") for h in hits))
+            c(f"and says why in the settings, the next search not trying again ({took[0]:.0f} ms, then {took[1]:.0f} ms)", bool(invoke(app, "pro_library").get("meaning", {}).get("error")) and took[1] < 1000)
+        finally:
+            os.rename(model + ".away", model)
         invoke(app, "pro_library_meaning", {"on": False})
         gone = False
         for _ in range(20):

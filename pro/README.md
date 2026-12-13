@@ -428,8 +428,8 @@ Literature's model is; nothing is sent anywhere. The vectors are derived, in
 the app's local data (`literature-vectors.sqlite`), and made again when a
 paper's text changes. A search of plain words takes the 20 papers nearest in
 meaning (cosine at least 0.6) and mixes them with the word search's by rank
-(reciprocal rank fusion, meaning counting half, so a paper with the words
-typed comes first); a paper found only by meaning is marked so. A
+(reciprocal rank fusion; at the same rank a paper with the words typed
+comes first); a paper found only by meaning is marked so. A
 search with fields, quotes or operators matches words only. Off, the
 search is as before. Measured on 600 public papers from phds.io's export,
 each searched for against the abstracts alone (`meaning::tests::bench`), the
@@ -437,7 +437,7 @@ paper was in the first ten:
 
 | Searched by | Words | Words and meaning |
 |---|---|---|
-| its title's longest word | 95 of 200 | 106 |
+| its title's longest word | 95 of 200 | 107 |
 | its title's two longest words | 73 | 130 |
 | its title's first five words | 37 | 161 |
 | its whole title | 27 | 192 |
@@ -481,7 +481,7 @@ with frds (on Windows, however it ends).
 
 **At scale**: a test makes 1,000 PDFs and 4,000 BibTeX entries
 (`e2e/library_scale_test.py`); in a debug build they are read in 16 s, the
-library opens in a quarter of a second, a search takes under a fifth, and the
+library opens in a quarter of a second, a search takes about a fifth, and the
 list redraws in under half.
 
 **Lookups** (`src-tauri/src/lookup.rs`) are made only when asked, for the
