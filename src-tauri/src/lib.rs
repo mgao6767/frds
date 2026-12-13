@@ -581,7 +581,12 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while running frds")
-        .run(on_run_event);
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                model::stop_all();
+            }
+            on_run_event(app, event)
+        });
 }
 
 /// macOS sends files opened with frds (double-clicked in the Finder, or

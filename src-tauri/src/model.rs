@@ -99,6 +99,44 @@ fn post(agent: &ureq::Agent, url: &str, headers: &[(&str, &str)], body: &Value) 
     serde_json::from_str(&text).map_err(|_| Error::Other("the model's answer was not JSON".into()))
 }
 
+/// Every local model's server frds made, to stop as it quits.
+static SERVERS: Mutex<Vec<std::sync::Weak<Inner>>> = Mutex::new(Vec::new());
+
+/// Stop every local model's server: frds is quitting.
+pub fn stop_all() {
+    for s in std::mem::take(&mut *SERVERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)) {
+        if let Some(i) = s.upgrade() {
+            i.stop();
+        }
+    }
+}
+
+/// A server ends when frds does, however it ends: on Windows, by a job that closes with frds.
+#[cfg(windows)]
+fn tie_to_frds(child: &Child) {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+    static JOB: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let job = *JOB.get_or_init(|| unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if job.is_null() {
+            return 0;
+        }
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info as *const _ as *const std::ffi::c_void, std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32);
+        job as usize
+    });
+    if job != 0 {
+        unsafe { AssignProcessToJobObject(job as _, child.as_raw_handle() as _) };
+    }
+}
+
+#[cfg(not(windows))]
+fn tie_to_frds(_: &Child) {}
+
 struct Running {
     child: Child,
     port: u16,
@@ -153,6 +191,7 @@ impl Local {
         let log = std::env::temp_dir().join("frds").join(format!("{name}-{}.log", std::process::id()));
         let args = args.iter().map(|a| a.to_string()).collect();
         let inner = Arc::new(Inner { runtime: runtime.into(), model: model.into(), args, running: Mutex::new(None), last: Mutex::new(Instant::now()), log });
+        SERVERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(Arc::downgrade(&inner));
         // Stops the server when idle; ends when the provider is dropped.
         let weak = Arc::downgrade(&inner);
         std::thread::spawn(move || loop {
@@ -195,6 +234,7 @@ impl Local {
             cmd.creation_flags(0x0800_0000);
         }
         let mut child = cmd.spawn().map_err(|e| Error::Other(format!("the model's runtime could not start: {e}")))?;
+        tie_to_frds(&child);
         let health = agent(Duration::from_secs(2));
         let start = Instant::now();
         loop {
