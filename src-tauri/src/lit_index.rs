@@ -88,6 +88,9 @@ pub struct Hit {
     pub score: f32,
     /// A passage of the text or abstract with the words matched marked (`<b>`), HTML escaped.
     pub snippet: Option<String>,
+    /// Found by its meaning, not its words (`crate::meaning`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub meaning: bool,
 }
 
 struct Open {
@@ -246,7 +249,7 @@ impl LitIndex {
                 let d: TantivyDocument = searcher.doc(addr).map_err(err)?;
                 let Some(id) = d.get_first(f.id).and_then(|v| v.as_u64()) else { continue };
                 let snippet = [&abs_snip, &card_snip, &text_snip].iter().map(|g| g.snippet_from_doc(&d)).find(|s| !s.highlighted().is_empty()).map(|s| s.to_html());
-                out.push(Hit { id: id as i64, score, snippet });
+                out.push(Hit { id: id as i64, score, snippet, meaning: false });
             }
             Ok(out)
         })

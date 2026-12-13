@@ -17,12 +17,14 @@ use crate::error::{Error, Result};
 use crate::lit_index::Hit;
 use crate::literature::{self, Reader};
 use crate::lookup::Settings;
+use crate::meaning::{self, Meaning};
 use crate::records::{Imported, List, ListItem, Paper};
 use crate::shelf::{self, Shelf};
 use crate::store::Pdf;
 use crate::{blocking, App, AppState};
 
 type ShelfState<'a> = tauri::State<'a, Arc<Shelf>>;
+type MeaningState<'a> = tauri::State<'a, Arc<Meaning>>;
 
 /// Every project's literature folders.
 fn roots(s: &App) -> Vec<String> {
@@ -57,6 +59,7 @@ pub(crate) fn refresh(app: &tauri::AppHandle) {
         reader,
         move |fresh| {
             changed(&told);
+            refresh_meaning(&told);
             // The search is new: the PDFs are read again for their text.
             if fresh {
                 crate::commands::literature::kick(&told);
@@ -105,6 +108,7 @@ pub(crate) struct LibraryView {
     syncing: bool,
     error: Option<String>,
     lookup: LookupStatus,
+    meaning: meaning::Status,
 }
 
 #[derive(Serialize)]
@@ -133,11 +137,112 @@ fn project_roots(s: &App) -> Vec<String> {
     s.library.folder_roles(project).unwrap_or_default().into_iter().filter(|(_, r)| r == literature::ROLE).map(|(p, _)| p).collect()
 }
 
+/// Each paper's text for search by meaning: its title and abstract, or the abstract its card read.
+fn documents(sh: &Shelf, kept: Option<&crate::literature::Kept>) -> Vec<(i64, String)> {
+    sh.records
+        .papers()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|p| {
+            let read = || shelf::from_pdf(&p, kept).card.map(|c| c.summary.into_iter().map(|e| e.sentence).collect::<Vec<_>>().join(" "));
+            let abs = p.reference.abstract_.clone().filter(|a| !a.trim().is_empty()).or_else(read);
+            meaning::document(p.reference.title.as_deref(), abs.as_deref()).map(|d| (p.id, d))
+        })
+        .collect()
+}
+
+/// Bring the papers' vectors up to date, in the background, when search by meaning is on.
+pub(crate) fn refresh_meaning(app: &tauri::AppHandle) {
+    let (Some(m), Some(sh)) = (app.try_state::<Arc<Meaning>>(), app.try_state::<Arc<Shelf>>()) else { return };
+    let (sh, reader, told) = (sh.inner().clone(), app.try_state::<Arc<Reader>>().map(|r| r.inner().clone()), app.clone());
+    m.refresh(move || documents(&sh, reader.as_ref().and_then(|r| r.kept().ok())), move || changed(&told));
+}
+
+/// The setting kept in the library: whether search by meaning is on.
+const MEANING_ON: &str = "meaning";
+
+/// Start search by meaning: llama.cpp and the embedding model downloaded if they are not here
+/// (each checked against its published SHA-256), then the papers given their vectors. In
+/// end-to-end tests of a debug build, a server of the test's own (`FRDS_E2E_EMBED`) instead.
+pub(crate) fn start_meaning(app: &tauri::AppHandle) {
+    let (Some(m), Some(reader)) = (app.try_state::<Arc<Meaning>>(), app.try_state::<Arc<Reader>>()) else { return };
+    let (m, local, app) = (m.inner().clone(), reader.local.get().cloned().unwrap_or_default(), app.clone());
+    std::thread::spawn(move || {
+        #[cfg(debug_assertions)]
+        if let Ok(at) = std::env::var("FRDS_E2E_EMBED") {
+            m.use_embedder(Some(Arc::new(meaning::At(at))));
+            changed(&app);
+            refresh_meaning(&app);
+            return;
+        }
+        let told = app.clone();
+        let tell = |what: &str, done: u64, total: u64| {
+            m.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).download = Some((what.to_string(), done, total));
+            // Told every few percent, not for every piece read.
+            if total > 0 && (done * 50 / total) != ((done.saturating_sub(1 << 20)) * 50 / total) {
+                changed(&told);
+            }
+        };
+        let got = (|| -> Result<(PathBuf, PathBuf)> {
+            let runtime = match crate::runtime::installed(&local) {
+                Some(r) => r,
+                None => crate::runtime::fetch(&local, |d, t| tell("runtime", d, t))?,
+            };
+            let listed = frds_pro_literature::model::ListedModel {
+                id: meaning::MODEL_ID.into(),
+                name: meaning::MODEL_NAME.into(),
+                file: meaning::MODEL_FILE.into(),
+                size: meaning::MODEL_SIZE,
+                sha256: meaning::MODEL_SHA256.into(),
+                licence: "Apache 2.0".into(),
+                page: meaning::MODEL_PAGE.into(),
+                link: meaning::MODEL_LINK.into(),
+                scores: String::new(),
+                recommended: false,
+                style: Default::default(),
+            };
+            let model = crate::commands::literature::download_model(&listed, &local.join("models"), |d, t| tell("model", d, t))?;
+            Ok((runtime, model))
+        })();
+        m.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).download = None;
+        match got {
+            Ok((runtime, model)) => {
+                m.use_embedder(Some(Arc::new(crate::model::Local::embedder(&runtime, &model))));
+                refresh_meaning(&app);
+            }
+            Err(e) => m.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).error = Some(e.to_string()),
+        }
+        changed(&app);
+    });
+}
+
+/// At start: search by meaning as the user left it.
+pub(crate) fn resume_meaning(app: &tauri::AppHandle) {
+    let Some(sh) = app.try_state::<Arc<Shelf>>() else { return };
+    if sh.records.setting(MEANING_ON).as_deref() == Some("on") {
+        start_meaning(app);
+    }
+}
+
+/// Turn search by meaning on (downloading what it needs, about 150 MB, the first time) or off.
+#[tauri::command]
+pub(crate) fn pro_library_meaning(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, meaning: MeaningState<'_>, on: bool) -> Result<()> {
+    licensed(&plugins)?;
+    shelf.records.set_setting(MEANING_ON, Some(if on { "on" } else { "off" }))?;
+    if on {
+        start_meaning(&app);
+    } else {
+        meaning.use_embedder(None);
+        changed(&app);
+    }
+    Ok(())
+}
+
 /// The library: every paper, with lists, tags and how syncing and lookups are going.
 #[tauri::command]
-pub(crate) async fn pro_library(app: tauri::AppHandle, state: AppState<'_>, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, reader: tauri::State<'_, Arc<Reader>>) -> Result<LibraryView> {
+pub(crate) async fn pro_library(app: tauri::AppHandle, state: AppState<'_>, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, reader: tauri::State<'_, Arc<Reader>>, meaning: MeaningState<'_>) -> Result<LibraryView> {
     licensed(&plugins)?;
-    let (s, sh, r) = (state.inner().clone(), shelf.inner().clone(), reader.inner().clone());
+    let (s, sh, r, mn) = (state.inner().clone(), shelf.inner().clone(), reader.inner().clone(), meaning.inner().clone());
     let view = blocking(move || {
         let kept = r.kept().ok();
         let here = project_roots(&s);
@@ -181,6 +286,7 @@ pub(crate) async fn pro_library(app: tauri::AppHandle, state: AppState<'_>, plug
             syncing: status.syncing,
             error: status.error,
             lookup: lookup_status(&sh),
+            meaning: mn.status(),
         })
     })
     .await?;
@@ -193,10 +299,34 @@ pub(crate) async fn pro_library(app: tauri::AppHandle, state: AppState<'_>, plug
 
 /// Search the library: the papers matching, best first, each with a passage that matched.
 #[tauri::command]
-pub(crate) async fn pro_library_search(plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, query: String) -> Result<Vec<Hit>> {
+pub(crate) async fn pro_library_search(plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, meaning: MeaningState<'_>, query: String) -> Result<Vec<Hit>> {
     licensed(&plugins)?;
-    let sh = shelf.inner().clone();
-    blocking(move || sh.index.search(&query, 2000)).await
+    let (sh, mn) = (shelf.inner().clone(), meaning.inner().clone());
+    blocking(move || {
+        let words = sh.index.search(&query, 2000)?;
+        // Words a reader typed are met in meaning too, when search by meaning is on; a failing
+        // model leaves the word search as it is.
+        let near = if meaning::plain(&query) { mn.nearest(&query).unwrap_or_default() } else { Vec::new() };
+        if near.is_empty() {
+            return Ok(words);
+        }
+        let ids: Vec<i64> = words.iter().map(|h| h.id).collect();
+        let near_ids: Vec<i64> = near.iter().map(|n| n.0).collect();
+        let mut by_id: HashMap<i64, Hit> = words.into_iter().map(|h| (h.id, h)).collect();
+        let total = ids.len() + near_ids.len();
+        Ok(meaning::fuse(&ids, &near_ids)
+            .into_iter()
+            .enumerate()
+            .map(|(rank, (id, only_meaning))| {
+                let mut h = by_id.remove(&id).unwrap_or(Hit { id, score: 0.0, snippet: None, meaning: true });
+                h.meaning = only_meaning;
+                // The page sorts by score: the fused order, best first.
+                h.score = (total - rank) as f32;
+                h
+            })
+            .collect())
+    })
+    .await
 }
 
 #[derive(Serialize)]

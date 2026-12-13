@@ -107,6 +107,8 @@ struct Running {
 struct Inner {
     runtime: PathBuf,
     model: PathBuf,
+    /// What the server is started with besides the model and its port.
+    args: Vec<String>,
     running: Mutex<Option<Running>>,
     last: Mutex<Instant>,
     /// Where the server's own messages go (why it would not start).
@@ -138,9 +140,19 @@ pub struct Local {
 
 impl Local {
     pub fn new(runtime: &Path, model: &Path) -> Local {
+        Self::with(runtime, model, &["-c", &CONTEXT.to_string(), "-ngl", "99", "--jinja"], "llama")
+    }
+
+    /// The server for an embedding model: what search by meaning asks for a text's vector.
+    pub fn embedder(runtime: &Path, model: &Path) -> Local {
+        Self::with(runtime, model, &["-c", "2048", "-b", "2048", "-ub", "2048", "-ngl", "99", "--embedding", "--pooling", "mean"], "llama-embed")
+    }
+
+    fn with(runtime: &Path, model: &Path, args: &[&str], name: &str) -> Local {
         // Among frds's temporary files, which is one of the folders it may write in (own.rs).
-        let log = std::env::temp_dir().join("frds").join(format!("llama-{}.log", std::process::id()));
-        let inner = Arc::new(Inner { runtime: runtime.into(), model: model.into(), running: Mutex::new(None), last: Mutex::new(Instant::now()), log });
+        let log = std::env::temp_dir().join("frds").join(format!("{name}-{}.log", std::process::id()));
+        let args = args.iter().map(|a| a.to_string()).collect();
+        let inner = Arc::new(Inner { runtime: runtime.into(), model: model.into(), args, running: Mutex::new(None), last: Mutex::new(Instant::now()), log });
         // Stops the server when idle; ends when the provider is dropped.
         let weak = Arc::downgrade(&inner);
         std::thread::spawn(move || loop {
@@ -171,7 +183,8 @@ impl Local {
         let mut cmd = Command::new(&self.inner.runtime);
         cmd.arg("-m")
             .arg(&self.inner.model)
-            .args(["-c", &CONTEXT.to_string(), "-ngl", "99", "--jinja", "--host", "127.0.0.1", "--port", &port.to_string()])
+            .args(&self.inner.args)
+            .args(["--host", "127.0.0.1", "--port", &port.to_string()])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(log);
@@ -207,6 +220,29 @@ impl Local {
         let _ = std::fs::File::open(&self.inner.log).and_then(|mut f| f.read_to_string(&mut s));
         s.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").chars().take(200).collect()
     }
+}
+
+impl Local {
+    /// The vectors of `texts`, from an embedding model's server.
+    pub fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>> {
+        *self.inner.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Instant::now();
+        let port = self.port()?;
+        embeddings(&format!("http://127.0.0.1:{port}"), texts)
+    }
+}
+
+/// The vectors of `texts` from an OpenAI-style embeddings endpoint at `base` (`/v1/embeddings`).
+pub fn embeddings(base: &str, texts: &[String]) -> Result<Vec<Vec<f32>>> {
+    let v = post(&agent(Duration::from_secs(120)), &format!("{base}/v1/embeddings"), &[], &serde_json::json!({ "input": texts }))?;
+    let mut data: Vec<(usize, Vec<f32>)> = v["data"]
+        .as_array()
+        .map(|a| a.iter().map(|d| (d["index"].as_u64().unwrap_or(0) as usize, d["embedding"].as_array().map(|e| e.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect()).unwrap_or_default())).collect())
+        .unwrap_or_default();
+    data.sort_by_key(|d| d.0);
+    if data.len() != texts.len() || data.iter().any(|d| d.1.is_empty()) {
+        return Err(Error::Other("the embedding model's answer was not a vector for each text".into()));
+    }
+    Ok(data.into_iter().map(|d| d.1).collect())
 }
 
 impl Drop for Local {

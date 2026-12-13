@@ -106,6 +106,16 @@ export interface LibWords {
   byNewest: string;
   byYear: string;
   byTitle: string;
+  meaning: string;
+  meaningHow(model: string, size: string): string;
+  meaningOn(size: string): string;
+  meaningOff: string;
+  meaningReady: string;
+  meaningStarting: string;
+  meaningFailed(why: string): string;
+  meaningDownloading(what: string, done: string, total: string): string;
+  meaningReading(done: number, total: number): string;
+  byMeaning: string;
 }
 
 const en: LibWords = {
@@ -227,6 +237,17 @@ const en: LibWords = {
   byNewest: "Newest added",
   byYear: "Year",
   byTitle: "Title",
+  meaning: "Search by meaning",
+  meaningHow: (m, size) =>
+    `A search also finds papers that say what you typed in other words. Each paper's title and abstract is turned into a vector by a small model, ${m} (${size}, Apache 2.0), run on this computer with llama.cpp; nothing is sent anywhere. Turning it on downloads the model from Hugging Face, checked against its published checksum. Searches with author:, quotes or other fields match words only.`,
+  meaningOn: (size) => `Turn on (downloads ${size})`,
+  meaningOff: "Turn off",
+  meaningReady: "On: searches find papers by meaning too.",
+  meaningStarting: "Starting…",
+  meaningFailed: (why) => `Search by meaning could not start: ${why}`,
+  meaningDownloading: (what, d, t) => `Downloading ${what}… ${d} of ${t}`,
+  meaningReading: (d, t) => `Reading papers for meaning… ${d} of ${t}`,
+  byMeaning: "Matched by meaning",
 };
 
 const zh: LibWords = {
@@ -346,6 +367,17 @@ const zh: LibWords = {
   byNewest: "最近添加",
   byYear: "年份",
   byTitle: "标题",
+  meaning: "按含义搜索",
+  meaningHow: (m, size) =>
+    `搜索时也会找到用其他措辞表达相同内容的论文。每篇论文的标题和摘要由一个小模型 ${m}（${size}，Apache 2.0）在本机通过 llama.cpp 转为向量；不会发送任何内容。开启时会从 Hugging Face 下载该模型，并按其公布的校验和核对。带 author:、引号或其他字段的搜索只匹配词语。`,
+  meaningOn: (size) => `开启（下载 ${size}）`,
+  meaningOff: "关闭",
+  meaningReady: "已开启：搜索也会按含义找到论文。",
+  meaningStarting: "正在启动…",
+  meaningFailed: (why) => `按含义搜索无法启动：${why}`,
+  meaningDownloading: (what, d, t) => `正在下载 ${what}… ${d}，共 ${t}`,
+  meaningReading: (d, t) => `正在按含义读取论文… 第 ${d} 篇，共 ${t} 篇`,
+  byMeaning: "按含义匹配",
 };
 
 export function libWords(locale: string | undefined): LibWords {

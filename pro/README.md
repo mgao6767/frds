@@ -416,6 +416,21 @@ index is derived from the records and the PDFs, in the app's local data,
 and made again when its layout changes. The side bar narrows by list,
 tag, design and database.
 
+**Search by meaning** (`src-tauri/src/meaning.rs`) is optional, turned on
+in the library's settings: a search then also finds papers that say what was
+typed in other words. Each paper's title and abstract (or the abstract its
+card read from the PDF) is turned into a vector by
+[nomic-embed-text v1.5](https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF)
+(Apache 2.0, 146 MB, downloaded when turned on and checked against its
+published SHA-256), run on this computer by llama.cpp's server as
+Literature's model is; nothing is sent anywhere. The vectors are derived, in
+the app's local data (`literature-vectors.sqlite`), and made again when a
+paper's text changes. A search of plain words takes the 50 papers nearest in
+meaning (cosine at least 0.45) and mixes them with the word search's by rank
+(reciprocal rank fusion); a paper found only by meaning is marked so. A
+search with fields, quotes or operators matches words only. Off, the
+search is as before.
+
 **Lists, tags and notes** are the library's, not a project's: a list is
 ordered, with a note for each paper in it; a tag and a note are searched.
 Papers picked together can be added to a list, looked up, exported or

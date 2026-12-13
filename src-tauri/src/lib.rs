@@ -24,6 +24,7 @@ mod library;
 mod records;
 mod lit_index;
 mod lookup;
+mod meaning;
 mod shelf;
 mod licence;
 mod links;
@@ -281,6 +282,9 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     // A model chosen before (stage 2) is used again; a local one starts only when asked.
     commands::literature::use_choice(&reader);
     app.manage(reader);
+    // Search by meaning: its papers' vectors, made from the library, in the local folder.
+    app.manage(Arc::new(meaning::Meaning::open(&local.join("literature-vectors.sqlite"))?));
+    commands::library::resume_meaning(app.handle());
 
     trace::mark("literature");
     app.manage(native_theme::Chosen::default());
@@ -482,6 +486,7 @@ pub fn run() {
             commands::library::pro_library_lookup_settings,
             commands::library::pro_library_lookup_settings_set,
             commands::library::pro_library_candidate,
+            commands::library::pro_library_meaning,
             commands::literature::pro_literature_papers,
             commands::literature::pro_literature_paper,
             commands::literature::pro_literature_read_cloud,

@@ -75,11 +75,14 @@ interface View {
   syncing: boolean;
   error: string | null;
   lookup: { running: boolean; progress: [number, number] | null; error: string | null; services: string[] };
+  meaning: { on: boolean; ready: boolean; download: [string, number, number] | null; embedding: [number, number] | null; error: string | null; model: string; size: number; page: string };
 }
 interface Hit {
   id: number;
   score: number;
   snippet: string | null;
+  /** Found by its meaning, not its words. */
+  meaning?: boolean;
 }
 interface Paper extends Ref {
   id: number;
@@ -300,9 +303,18 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
       l.running
         ? h("span", { class: "lib-looking" }, l.progress ? w.lookingUp(l.progress[0], l.progress[1]) : "…", h("button", { class: "lit-link", type: "button", onclick: () => void invoke("pro_library_lookup_stop").then(load) }, w.stop))
         : null,
+      meaningNote(v.meaning),
       h("button", { class: "lit-button", type: "button", title: w.lookupSettings, onclick: () => ((st.panel = "settings"), drawBody()) }, "⚙"),
     );
   };
+
+  const mb = (n: number) => `${Math.round(n / 1e6)} MB`;
+  const meaningNote = (m: View["meaning"]) =>
+    m.download
+      ? h("span", { class: "lib-looking" }, w.meaningDownloading(m.download[0] === "runtime" ? "llama.cpp" : m.model, mb(m.download[1]), mb(m.download[2])))
+      : m.embedding
+        ? h("span", { class: "lib-looking" }, w.meaningReading(m.embedding[0], m.embedding[1]))
+        : null;
 
   // ---- the side -------------------------------------------------------------------------------
   const side = () => {
@@ -384,9 +396,9 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
               drawBody();
             };
             const hit = st.hits?.get(p.id);
-            const snippet = hit?.snippet ? h("div", { class: "lib-snippet" }) : null;
+            const snippet = hit?.snippet ? h("div", { class: "lib-snippet" }) : hit?.meaning ? h("div", { class: "lib-snippet lib-by-meaning" }, w.byMeaning) : null;
             // Tantivy's snippet: the text escaped, the words matched in <b>.
-            if (snippet) snippet.innerHTML = hit!.snippet!;
+            if (snippet && hit?.snippet) snippet.innerHTML = hit.snippet;
             const meta = [authorsShort(p.authors), p.year, p.venue].filter(Boolean).join(" · ");
             const itemNote = inList !== null ? (items.get(p.id) ?? "") : null;
             return h(
@@ -516,6 +528,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
           h("label", { class: "lib-row" }, crossref, " Crossref"),
           h("label", { class: "lib-field" }, h("span", null, w.lookupEmail), email, h("small", { class: "lit-muted" }, w.lookupEmailHow)),
           h("label", { class: "lib-field" }, h("span", null, w.openalexKey), key, h("small", { class: "lit-muted" }, w.openalexKeyHow)),
+          meaningSection(),
           h(
             "div",
             { class: "lib-row" },
@@ -568,6 +581,22 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
         h("button", { class: "lit-button", type: "button", onclick: () => ((st.panel = "settings"), drawBody()) }, w.lookupSettings),
         h("button", { class: "lit-button", type: "button", onclick: close }, w.cancel),
       ),
+    );
+  };
+
+  /** Search by meaning: what it is, what it downloads, and on or off. */
+  const meaningSection = () => {
+    const m = st.view!.meaning;
+    const set = (on: boolean) => void invoke("pro_library_meaning", { on }).then(load).catch(fail);
+    const state = m.error ? w.meaningFailed(m.error) : m.download || m.embedding ? null : m.on ? (m.ready ? w.meaningReady : w.meaningStarting) : null;
+    return h(
+      "div",
+      { class: "lib-meaning" },
+      h("h3", null, w.meaning),
+      h("p", { class: "lit-muted" }, w.meaningHow(m.model, mb(m.size))),
+      state ? h("div", null, state) : null,
+      meaningNote(m),
+      h("div", { class: "lib-row" }, m.on ? h("button", { class: "lit-button", type: "button", onclick: () => set(false) }, w.meaningOff) : h("button", { class: "lit-button on", type: "button", onclick: () => set(true) }, w.meaningOn(mb(m.size)))),
     );
   };
 
@@ -835,7 +864,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
     const key = JSON.stringify([st.selected, st.detail, st.editing, st.view.lists, st.scope, item]);
     const detailEl = detailDrawn?.key === key ? detailDrawn.el : detail();
     detailDrawn = { key, el: detailEl };
-    const panelKey = JSON.stringify([st.panel, st.view.lookup.services]);
+    const panelKey = JSON.stringify([st.panel, st.view.lookup.services, st.panel === "settings" ? st.view.meaning : null]);
     const p = panelDrawn?.key === panelKey ? panelDrawn.el : panel();
     panelDrawn = { key: panelKey, el: p };
     body.replaceChildren(...[side(), h("div", { class: "lib-middle" }, batch(), p ? null : listHead(rows), p ?? listEl), detailEl, viewing ? pane : null].filter((x): x is HTMLElement => x !== null));
@@ -945,5 +974,7 @@ button.lib-chip { cursor: pointer; }
 .lib-panel h3 { margin: 0; }
 .lib-field { display: flex; flex-direction: column; gap: 3px; }
 .lib-form { display: flex; flex-direction: column; gap: 8px; }
+.lib-by-meaning { font-style: italic; }
+.lib-meaning { border-top: 1px solid var(--lit-line); padding-top: 8px; margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
 .lib-sends { margin: 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
 `;

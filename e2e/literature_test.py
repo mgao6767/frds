@@ -218,6 +218,30 @@ class FakeLookup(http.server.BaseHTTPRequestHandler):
         pass
 
 
+class FakeEmbed(http.server.BaseHTTPRequestHandler):
+    """An embedding model for the test: a text's vector counts its words of each meaning, so
+    "takeovers" is near a paper on mergers that never says it."""
+    GROUPS = [{"cash", "liquidity", "saving"}, {"merger", "mergers", "takeover", "takeovers", "acquisition", "deals"}, {"analyst", "analysts", "forecasts"}, {"bank", "banks", "lending", "credit"}]
+    asked = 0
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        FakeEmbed.asked += 1
+        data = []
+        for i, t in enumerate(body["input"]):
+            words = set(re.findall(r"[a-z]+", t.lower()))
+            data.append({"index": i, "embedding": [len(words & g) + 0.01 for g in FakeEmbed.GROUPS]})
+        out = json.dumps({"data": data}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    def log_message(self, *a):
+        pass
+
+
 BIB = """@article{chen2019,
   title = {Analyst Forecasts and Disclosure},
   author = {Chen, Li},
@@ -271,6 +295,8 @@ def main(exe, scratch):
     shots = os.environ.get("FRDS_E2E_SHOTS")
     lookups = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeLookup)
     threading.Thread(target=lookups.serve_forever, daemon=True).start()
+    embeds = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeEmbed)
+    threading.Thread(target=embeds.serve_forever, daemon=True).start()
     bib = os.path.join(scratch, "literature-import.bib")
     with open(bib, "w", encoding="utf-8") as f:
         f.write(BIB)
@@ -285,6 +311,7 @@ def main(exe, scratch):
             "FRDS_E2E_LOOKUP": f"http://127.0.0.1:{lookups.server_address[1]}",
             "FRDS_E2E_PICK_FILE": bib,
             "FRDS_E2E_PICK_FOLDER": out,
+            "FRDS_E2E_EMBED": f"http://127.0.0.1:{embeds.server_address[1]}",
         },
     )
     c = app.check
@@ -575,6 +602,36 @@ def main(exe, scratch):
         app.js(f"(() => {{ const a = {PAGE}.querySelector('.lib-list-head input[type=checkbox]'); a.click(); }})()")
         c("all the papers shown are picked at once", app.wait(f"/6 selected/.test({PAGE}.querySelector('.lib-batch')?.innerText || '')", 5))
         app.js(f"[...{PAGE}.querySelectorAll('.lib-batch .lit-link')].find(b => b.innerText === 'Clear').click()")
+
+        # Search by meaning: off at first, turned on in the settings, a model of the test's own.
+        search("takeovers")
+        c("without search by meaning, a word no paper has finds none", app.wait(f"{items} === 0", 10))
+        search("")
+        app.wait(f"{items} === 6", 10)
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-bar .lit-button')].find(b => b.innerText === '⚙').click()")
+        c("the settings say what search by meaning downloads and that it runs here", app.wait(f"/146 MB/.test({PAGE}.querySelector('.lib-meaning')?.innerText || '') && /nothing is sent/.test({PAGE}.querySelector('.lib-meaning').innerText)", 10))
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-meaning .lit-button')].find(b => /Turn on/.test(b.innerText)).click()")
+        ready = False
+        for _ in range(40):
+            m = library(app).get("meaning", {})
+            if m.get("on") and m.get("ready"):
+                ready = True
+                break
+            app.wait("false", 0.5)
+        c("turned on, the papers are given their vectors", ready and FakeEmbed.asked >= 1)
+        c("and the settings say it is on", app.wait(f"/On: searches find papers by meaning/.test({PAGE}.querySelector('.lib-meaning')?.innerText || '')", 10))
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-panel .lit-button')].find(b => b.innerText === 'Cancel').click()")
+        search("takeovers")
+        c("a search finds a paper that means it in other words", app.wait(f"{items} >= 1 && /Merger Waves/.test({PAGE}.querySelector('.lib-item').innerText) && /Matched by meaning/.test({PAGE}.querySelector('.lib-item').innerText)", 15))
+        search("author:Park takeovers")
+        c("a search with a field matches words only", app.wait(f"{items} === 0", 10))
+        search("")
+        invoke(app, "pro_library_meaning", {"on": False})
+        search("takeovers")
+        c("turned off, words only again", app.wait(f"{items} === 0", 10))
+        search("")
+        app.wait(f"{items} === 6", 10)
+        embeds.shutdown()
 
         # BibTeX and notes out, as new files in a folder picked.
         invoke(app, "pro_library_export", {"papers": [p["id"] for p in library(app)["papers"]], "name": "library"})
