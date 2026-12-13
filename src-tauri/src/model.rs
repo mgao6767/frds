@@ -143,6 +143,18 @@ pub fn stop_all() {
     }
 }
 
+/// Stop the local servers that read papers (not search by meaning's), now, answering or not:
+/// the user turned briefs off and wants the memory and GPU back. They start again when asked.
+pub fn stop_readers() {
+    for s in SERVERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter() {
+        if let Some(i) = s.upgrade() {
+            if !i.args.iter().any(|a| a == "--embedding") {
+                i.stop();
+            }
+        }
+    }
+}
+
 /// A server ends when frds does, however it ends: on Windows, by a job that closes with frds.
 #[cfg(windows)]
 fn tie_to_frds(child: &Child) {

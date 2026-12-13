@@ -473,6 +473,9 @@ def main(exe, scratch):
         tour('settings')
         app.js(f"(() => {{ const p = {PAGE}.querySelector('.lib-panel'); p.dataset.kept = '1'; p.scrollTop = 120; window.dispatchEvent(new CustomEvent('frds:focused', {{detail: {{on: false}}}})); }})()")
         c("the settings neither drawn again nor scrolled back when the library redraws", app.wait(f"(() => {{ const p = {PAGE}.querySelector('.lib-panel'); return !!p && p.dataset.kept === '1' && (p.scrollTop >= 100 || p.scrollHeight <= p.clientHeight + 100); }})()", 5))
+        app.js(f"(() => {{ const d = {PAGE}.querySelector('.lib-panel .lib-doi'); d.focus(); d.value = '10.1'; window.dispatchEvent(new CustomEvent('frds:focused', {{detail: {{on: false}}}})); }})()")
+        c("a setting being typed keeps the keyboard when the library redraws", app.wait(f"document.activeElement === {PAGE}.querySelector('.lib-panel .lib-doi') && {PAGE}.querySelector('.lib-panel .lib-doi').value === '10.1'", 5))
+        app.js(f"{PAGE}.querySelector('.lib-panel .lib-doi').value = ''")
         app.js(f"[...{PAGE}.querySelectorAll('.lib-panel .lit-button')].find(b => /Model: fake-model/.test(b.innerText)).click()")
         c("its set-up lists the recommended models and the subscription in use", app.wait(f"/Llama 3.2 3B/.test({PAGE}?.querySelector('.lit-setup')?.innerText || '') && /In use: fake-model/.test({PAGE}.querySelector('.lit-setup').innerText)", 15))
         if shots:
@@ -540,6 +543,8 @@ def main(exe, scratch):
         c("its PDF not open beside it until asked", app.js(f"!{PAGE}.querySelector('.lib .lit-pdf .frds-pdf')"))
         app.js(f"[...{PAGE}.querySelectorAll('.lib-seg .lit-button')].find(b => b.innerText === 'Both').click()")
         c("with its PDF", app.wait(f"!!{PAGE}.querySelector('.lib-detail') && !!{PAGE}.querySelector('.lib .lit-pdf .frds-pdf')", 20))
+        app.js(f"(() => {{ const p = {PAGE}.querySelector('.lib .lit-pdf'); window.__pdfIn = p.parentNode; p.__seen = 0; new MutationObserver(() => p.__seen++).observe(p.parentNode, {{childList: true}}); window.dispatchEvent(new CustomEvent('frds:focused', {{detail: {{on: false}}}})); }})()")
+        c("the PDF stays where it was read when the library redraws, not put back", app.wait(f"(() => {{ const p = {PAGE}.querySelector('.lib .lit-pdf'); return !!p && p.parentNode === window.__pdfIn && p.__seen === 0 && !!p.querySelector('.frds-pdf'); }})()", 5))
         tour('both')
         app.js(f"[...{PAGE}.querySelectorAll('.lib-seg .lit-button')].find(b => b.innerText === 'Brief').click()")
         c("and no lists, tags or notes", app.js(f"!{PAGE}.querySelector('.lib-new-list, .lib-note, .lib-tag')"))
@@ -600,6 +605,10 @@ def main(exe, scratch):
         c("a paper reads as its brief: question, data, strategy, results with their size, contribution, limitations", app.wait(
             f"['How much cash do firms hold', 'Fund-year', '1990–2015', 'United States', 'Difference in differences', '4% of assets', 'Corporate cash holdings', 'Bank failures may not be random'].every(x => {detail}.includes(x))", 15))
         tour('brief')
+        if shots and os.environ.get("FRDS_E2E_TOUR"):
+            app.js(f"{PAGE}.querySelector('.lib-open [aria-label=\\'Open on a page of its own\\']').click()")
+            tour("brief-page")
+            app.js(f"{PAGE}.querySelector('.lib-open [aria-label=\\'Show beside the list\\']').click()")
         c("with no quotes from the paper", app.js(f"!{PAGE}.querySelector('.lib-detail .lit-quote')"))
         app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lib-chip')].find(b => /Difference in differences/.test(b.innerText) && b.tagName === 'BUTTON').click()")
         c("its method a facet picked", app.wait(f"{items} === 1", 10))

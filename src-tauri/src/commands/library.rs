@@ -443,6 +443,8 @@ pub(crate) fn pro_library_briefs(app: tauri::AppHandle, plugins: tauri::State<'_
         resume_briefs(&app);
     } else {
         briefs.stop();
+        // The paper being read is let go, not finished: the model's memory and GPU come back now.
+        crate::model::stop_readers();
     }
     changed(&app);
     Ok(())

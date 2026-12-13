@@ -148,8 +148,14 @@ export async function activate(api: PluginApi) {
       let lastWidth = 0;
       const resized = new ResizeObserver(() => {
         const w = container.clientWidth;
-        if (fitting && w && Math.abs(w - lastWidth) > 2 && doc.numPages) viewer.currentScaleValue = "page-width";
-        lastWidth = w;
+        // Refitted only for a real change of width (not a scroll bar coming and going), and the
+        // reader kept at the same place in the paper, not sent to the top of the page.
+        if (fitting && w && lastWidth && Math.abs(w - lastWidth) > 24 && doc.numPages) {
+          const at = container.scrollHeight ? container.scrollTop / container.scrollHeight : 0;
+          viewer.currentScaleValue = "page-width";
+          requestAnimationFrame(() => (container.scrollTop = at * container.scrollHeight));
+        }
+        if (w) lastWidth = w;
       });
       resized.observe(container);
       eventBus.on("pagesinit", () => {

@@ -988,13 +988,15 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     );
     return h("div", { class: "lib-detail" }, h("h1", null, p.title || "—"), parts);
   };
-  /** A paper's brief, laid out as one page: its parts a scholar reads, each value a facet to group by. */
+  /** A paper's brief, laid out as one page to read: its answer first, what it rests on at a
+   * glance, then the paper's argument in a reading column with the details beside it. Each
+   * value a facet to group by. */
   const briefView = (b: Brief): HTMLElement => {
-    const t = (s: string) => (s ? h("p", null, s) : null);
+    const t = (s: string, cls?: string) => (s ? h("p", cls ? { class: cls } : null, s) : null);
     const list = (xs: string[]) => (xs.length ? h("ul", null, xs.map((x) => h("li", null, x))) : null);
-    const sec = (title: string, wide: boolean, ...body: (HTMLElement | null)[]) => {
+    const sec = (title: string, ...body: (HTMLElement | null)[]) => {
       const kept = body.filter((x): x is HTMLElement => x !== null);
-      return kept.length ? h("section", { class: `lib-sec${wide ? " wide" : ""}` }, h("h3", null, title), kept) : null;
+      return kept.length ? h("section", { class: "lib-sec" }, h("h3", null, title), kept) : null;
     };
     const dd = b.data;
     const period = dd.periodFrom ? (dd.periodFrom === dd.periodTo ? String(dd.periodFrom) : `${dd.periodFrom}–${dd.periodTo}`) : "";
@@ -1007,54 +1009,50 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     const th = b.theory;
     const s = b.strategy;
     const theory = b.kind === "theory";
+    // What the paper rests on, each in a tile: read at a glance, before the argument.
+    const tile = (label: string, value: string | HTMLElement | null) => (value ? h("div", { class: "lib-tile" }, h("div", { class: "lib-tile-k" }, label), h("div", { class: "lib-tile-v" }, value)) : null);
+    const glance = [
+      tile(bw.facet.method, chips("method", s.designs, (x) => bw.designName[x] ?? x, "lib-design")),
+      tile(bw.data, dd.sources.join(" · ")),
+      tile(bw.period, period),
+      tile(bw.unit, dd.unit),
+      tile(bw.size, dd.observations),
+      tile(bw.countries, chips("country", dd.countries, (x) => x, "lib-country")),
+    ].filter((x) => x !== null) as HTMLElement[];
+    const main = [
+      sec(bw.question, t(b.question, "lib-q"), b.motivation ? h("div", { class: "lib-why" }, h("span", { class: "lib-sub" }, bw.motivation), t(b.motivation)) : null),
+      sec(bw.theory, t(th.framework), t(th.mechanism, "lit-muted"), th.hypotheses.length ? h("div", null, h("div", { class: "lib-sub" }, bw.hypotheses), list(th.hypotheses)) : null),
+      theory ? null : sec(bw.strategy, t(s.identification), t(s.specification, "lit-muted")),
+      sec(
+        bw.results,
+        b.results.length ? h("ol", { class: "lib-results" }, b.results.map((r) => h("li", null, h("span", null, r.finding), r.magnitude ? h("span", { class: "lib-mag" }, r.magnitude) : null))) : null,
+      ),
+      sec(bw.mechanisms, list(b.mechanisms)),
+      sec(bw.robustness, list(b.robustness)),
+      sec(bw.contribution, ...b.contribution.map((c) => h("div", { class: "lib-contrib" }, h("div", { class: "lib-contrib-lit" }, c.literature), t(c.advance)))),
+      sec(bw.implications, t(b.implications)),
+    ];
+    const aside = [
+      sec(bw.data, kv([[bw.sources, dd.sources.join("; ")], [bw.sample, dd.sample]])),
+      theory ? null : sec(bw.measures, kv(s.measures.map((m) => [m.name, m.definition]))),
+      sec(bw.limitations, b.limitations.length ? h("ul", { class: "lib-limits" }, b.limitations.map((x) => h("li", null, x))) : null),
+      b.topics.length || b.jel.length
+        ? sec(bw.topics, b.topics.length ? h("div", { class: "lib-chips" }, b.topics.map((x) => plainChip(x))) : null, b.jel.length ? h("div", { class: "lit-muted lib-small" }, `JEL ${b.jel.join(", ")}`) : null)
+        : null,
+    ];
     return h(
-      "div",
+      "article",
       { class: "lib-brief" },
       h(
         "div",
         { class: "lib-brief-tags" },
         plainChip(bw.kindName[b.kind] ?? b.kind, { cls: "lib-kind", title: bw.searchThis, onClick: () => pick("kind", b.kind) }),
         chips("field", [...new Set(b.jel.map((j) => j.slice(0, 2)))], (x) => fieldName(bw, x), "lib-field-chip"),
-        b.jel.length ? h("span", { class: "lit-muted lib-small" }, `JEL ${b.jel.join(", ")}`) : null,
       ),
-      b.tldr ? h("div", { class: "lib-tldr-big" }, b.tldr) : null,
-      h(
-        "div",
-        { class: "lib-grid" },
-        sec(bw.question, false, t(b.question)),
-        sec(bw.motivation, false, t(b.motivation)),
-        sec(
-          bw.theory,
-          true,
-          // A theory paper's methods (a model, simulation or calibration) go with its theory: it has no empirical strategy.
-          theory ? chips("method", s.designs, (x) => bw.designName[x] ?? x, "lib-design") : null,
-          t(th.framework),
-          th.mechanism ? h("p", { class: "lit-muted" }, th.mechanism) : null,
-          th.hypotheses.length ? h("div", null, h("div", { class: "lib-sub" }, bw.hypotheses), list(th.hypotheses)) : null,
-        ),
-        sec(
-          bw.data,
-          false,
-          kv([
-            [bw.sources, dd.sources.join("; ")],
-            [bw.sample, dd.sample],
-            [bw.unit, dd.unit],
-            [bw.size, dd.observations],
-            [bw.period, period],
-            [bw.countries, chips("country", dd.countries, (x) => x, "lib-country")],
-          ]),
-        ),
-        theory ? null : sec(bw.strategy, false, chips("method", s.designs, (x) => bw.designName[x] ?? x, "lib-design"), t(s.identification), s.specification ? h("p", { class: "lit-muted" }, s.specification) : null),
-        theory ? null : sec(bw.measures, true, kv(s.measures.map((m) => [m.name, m.definition]))),
-        sec(bw.results, true, b.results.length ? h("ol", null, b.results.map((r) => h("li", null, r.finding, r.magnitude ? [" ", h("span", { class: "lib-mag" }, r.magnitude)] : null))) : null),
-        sec(bw.mechanisms, false, list(b.mechanisms)),
-        sec(bw.robustness, false, list(b.robustness)),
-        sec(bw.contribution, false, ...b.contribution.map((c) => h("p", null, h("strong", null, c.literature), h("br"), c.advance))),
-        sec(bw.limitations, false, list(b.limitations)),
-        sec(bw.implications, true, t(b.implications)),
-      ),
-      b.topics.length ? h("div", { class: "lib-chips lib-topics" }, h("span", { class: "lit-muted" }, `${bw.topics}:`), b.topics.map((x) => plainChip(x))) : null,
-      h("div", { class: "lit-muted lib-small" }, bw.briefBy(modelName(b.model), b.whole)),
+      b.tldr ? h("p", { class: "lib-lede" }, b.tldr) : null,
+      glance.length ? h("div", { class: "lib-glance" }, glance) : null,
+      h("div", { class: "lib-brief-cols" }, h("div", { class: "lib-brief-main" }, main), h("aside", { class: "lib-brief-aside" }, aside)),
+      h("footer", { class: "lib-brief-by" }, bw.briefBy(modelName(b.model), b.whole)),
     );
   };
   const remove = (id: number) => {
@@ -1162,8 +1160,29 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     );
   /** Where each scrolling part of the library was scrolled to, kept across a redraw. */
   const SCROLLERS = [".lib-side", ".lib-panel"];
+  /** `parent` made to hold `kids`, in order, moving none already where it should be: a node
+   * taken out of the page and put back loses its scroll and the keyboard (a PDF read halfway,
+   * a setting being typed). */
+  const place = (parent: HTMLElement, kids: (Node | null | false)[]) => {
+    const want = kids.filter(Boolean) as Node[];
+    for (const c of [...parent.childNodes]) if (!want.includes(c)) c.remove();
+    want.forEach((k, i) => {
+      if (parent.childNodes[i] !== k) parent.insertBefore(k, parent.childNodes[i] ?? null);
+    });
+  };
+  // The parts of the library that stay put across redraws; what is in them changes.
+  let parts: { middle: HTMLElement; open: HTMLElement; paper: HTMLElement; sideG: HTMLElement; listG: HTMLElement; briefG: HTMLElement } | null = null;
   const drawBody = () => {
     if (!body || !st.view) return;
+    parts ??= {
+      middle: h("div", { class: "lib-middle" }),
+      open: h("div", { class: "lib-open" }),
+      paper: h("div", { class: "lib-paper" }),
+      sideG: sideGutter(),
+      listG: listGutter(),
+      briefG: briefGutter(),
+    };
+    const { middle, open, paper, sideG, listG, briefG } = parts;
     applySizes();
     const scrolled = SCROLLERS.map((sel) => body!.querySelector<HTMLElement>(sel)?.scrollTop ?? 0);
     const rows = shown();
@@ -1201,10 +1220,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
         localStorage.setItem(LAYOUT_KEY, to);
         drawBody();
       };
-      const paper = h(
-        "div",
-        { class: "lib-open" },
-        h(
+      const paperBar = h(
           "div",
           { class: "lib-paper-bar" },
           beside ? null : h("button", { class: "lit-link lib-back", type: "button", onclick: () => (toList(), drawBody()) }, w.back),
@@ -1214,12 +1230,18 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
             ? h("button", { class: "lit-button lib-icon", type: "button", title: w.asPage, "aria-label": w.asPage, onclick: layout("page") }, "⤢")
             : h("button", { class: "lit-button lib-icon", type: "button", title: w.besideList, "aria-label": w.besideList, onclick: layout("beside") }, "◫"),
           beside ? h("button", { class: "lit-button lib-icon lib-back", type: "button", title: w.close, "aria-label": w.close, onclick: () => (toList(), drawBody()) }, "×") : null,
-        ),
-        h("div", { class: `lib-paper show-${show}` }, show !== "pdf" ? detailEl : null, show === "both" && viewing ? briefGutter() : null, viewing ? pane : null),
-      );
-      if (beside) body.replaceChildren(side(), sideGutter(), h("div", { class: "lib-middle" }, batch(), listHead(rows), listEl), listGutter(), paper);
-      else body.replaceChildren(paper);
-    } else body.replaceChildren(side(), sideGutter(), h("div", { class: "lib-middle" }, batch(), p ? null : listHead(rows), p ?? listEl));
+        );
+      paper.className = `lib-paper show-${show}`;
+      place(paper, [show !== "pdf" && detailEl, show === "both" && !!viewing && briefG, !!viewing && pane]);
+      place(open, [paperBar, paper]);
+      if (beside) {
+        place(middle, [batch(), listHead(rows), listEl]);
+        place(body, [side(), sideG, middle, listG, open]);
+      } else place(body, [open]);
+    } else {
+      place(middle, [batch(), p ? null : listHead(rows), p ?? listEl]);
+      place(body, [side(), sideG, middle]);
+    }
     body.classList.toggle("reading", reading && !beside);
     body.classList.toggle("beside", reading && beside);
     // A paper's brief and PDF side by side need the room the facets would take.
@@ -1367,8 +1389,8 @@ button.lib-chip { cursor: pointer; }
 .lib-list-head { padding: 6px 14px; border-bottom: 1px solid var(--lit-line); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .lib-list-head .lib-row { margin: 0; }
 .lib-batch { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--lit-line); background: var(--lit-soft); }
-.lib-detail { overflow: auto; overflow-x: hidden; padding: 12px 16px; min-width: 0; overflow-wrap: anywhere; }
-.lib-detail h1 { font-size: 17px; margin: 0 0 6px; line-height: 1.3; }
+.lib-detail { overflow: auto; overflow-x: hidden; padding: 16px 22px 24px; min-width: 0; overflow-wrap: anywhere; }
+.lib-detail h1 { font-size: 21px; margin: 2px 0 6px; line-height: 1.28; letter-spacing: -0.01em; }
 .lib-detail h2.lib-card-head { font-size: 14px; margin: 18px 0 4px; border-top: 1px solid var(--lit-line); padding-top: 10px; }
 .lib-detail h3 { font-size: 12px; margin: 14px 0 4px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .lib-abstract { margin: 0; line-height: 1.5; }
@@ -1395,17 +1417,45 @@ label.lib-row > input[type=checkbox] { flex: none; margin-top: 0.2em; }
 .lib-more-values { align-self: flex-start; font-size: 12px; padding: 1px 6px; }
 .lib-pill { font-size: 11px; padding: 0 6px; border-radius: 9px; background: var(--lit-soft); color: var(--accent); white-space: nowrap; }
 .lib-tldr { font-size: 13px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.lib-brief { margin-top: 10px; }
+.lib-brief { margin-top: 14px; container: brief / inline-size; }
 .lib-brief-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.lib-tldr-big { font-size: 14.5px; line-height: 1.5; border-left: 3px solid var(--accent); background: var(--lit-soft); padding: 8px 12px; border-radius: 4px; margin: 10px 0; }
-.lib-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 10px; }
-.lib-sec { border: 1px solid var(--lit-line); border-radius: 6px; padding: 8px 12px; min-width: 0; }
-.lib-sec.wide { grid-column: 1 / -1; }
-.lib-detail .lib-sec h3 { margin: 0 0 4px; }
-.lib-sec p { margin: 0 0 6px; line-height: 1.45; }
-.lib-sec ul, .lib-sec ol { margin: 0; padding-left: 18px; line-height: 1.45; }
-.lib-sec li { margin-bottom: 4px; }
-.lib-sub { font-size: 12px; color: var(--muted); margin: 4px 0 2px; }
+/* The answer first, set as a lede. */
+.lib-lede { font-family: Charter, "Iowan Old Style", Georgia, "Noto Serif", "Songti SC", serif; font-size: 18px; line-height: 1.5; margin: 14px 0 16px; padding-left: 14px; border-left: 3px solid var(--accent); color: var(--fg); }
+/* What the paper rests on, at a glance. */
+.lib-glance { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 1px; background: var(--lit-line); border: 1px solid var(--lit-line); border-radius: 8px; overflow: hidden; margin-bottom: 18px; }
+.lib-tile { background: var(--bg); padding: 8px 12px; min-width: 0; }
+.lib-tile-k { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 3px; }
+.lib-tile-v { font-size: 13.5px; font-weight: 600; line-height: 1.35; }
+.lib-tile-v .lib-chips { font-weight: 400; }
+.lib-tile-v .lib-chip { white-space: normal; height: auto; min-height: 19px; line-height: 1.3; padding: 1px 7px; max-width: 100%; box-sizing: border-box; }
+/* The argument in a reading column; the details beside it when there is room. */
+.lib-brief-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 28px; }
+@container brief (min-width: 780px) { .lib-brief-cols { grid-template-columns: minmax(0, 1fr) minmax(220px, 0.42fr); } }
+.lib-brief-main, .lib-brief-aside { min-width: 0; }
+.lib-brief-aside .lib-sec { font-size: 13px; }
+.lib-sec { padding: 12px 0 14px; border-top: 1px solid var(--lit-line); min-width: 0; }
+.lib-brief-main > .lib-sec:first-child, .lib-brief-aside > .lib-sec:first-child { border-top: 0; padding-top: 0; }
+@container brief (max-width: 779px) { .lib-brief-aside > .lib-sec:first-child { border-top: 1px solid var(--lit-line); padding-top: 12px; } }
+.lib-detail .lib-sec h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.09em; color: var(--accent); }
+.lib-sec p { margin: 0 0 6px; line-height: 1.6; font-size: 14px; }
+.lib-brief-aside .lib-sec p, .lib-brief-aside .lib-kv { font-size: 13px; line-height: 1.5; }
+.lib-q { font-size: 15.5px !important; font-weight: 600; line-height: 1.45 !important; }
+.lib-why { margin-top: 8px; }
+.lib-sec ul, .lib-sec ol { margin: 0; padding-left: 18px; line-height: 1.55; font-size: 14px; }
+.lib-sec li { margin-bottom: 5px; }
+.lib-sub { display: block; font-size: 11.5px; color: var(--muted); margin: 6px 0 2px; font-weight: 600; }
+/* Results numbered, each with its size beside it. */
+.lib-results { list-style: none; padding: 0 !important; counter-reset: res; }
+.lib-results li { counter-increment: res; position: relative; padding-left: 30px; margin-bottom: 9px; }
+.lib-results li::before { content: counter(res); position: absolute; left: 0; top: 1px; width: 20px; height: 20px; border-radius: 50%; background: var(--lit-soft); color: var(--accent); font-size: 11.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.lib-results .lib-mag { margin-left: 6px; white-space: nowrap; }
+.lib-contrib { margin-bottom: 8px; }
+.lib-contrib-lit { font-weight: 600; font-size: 13.5px; }
+.lib-contrib p { color: var(--fg); }
+.lib-limits { list-style: none; padding: 0 !important; }
+.lib-limits li { position: relative; padding-left: 16px; }
+.lib-limits li::before { content: ""; position: absolute; left: 2px; top: 0.6em; width: 6px; height: 6px; border-radius: 50%; background: #f59e0b; }
+.lib-brief-by { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--lit-line); font-size: 12px; color: var(--muted); }
 .lib-prompt { width: 100%; font: 12px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; resize: vertical; }
 .lib-set { border-top: 1px solid var(--lit-line); padding-top: 10px; margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
 .lib-set h3 { margin: 0 0 2px; }
@@ -1415,10 +1465,9 @@ label.lib-row > input[type=checkbox] { flex: none; margin-top: 0.2em; }
 .lib-kv dd { margin: 0; min-width: 0; }
 .lib-mag { font-weight: 600; background: rgba(34,197,94,0.14); color: #166534; border-radius: 3px; padding: 0 4px; }
 .dark .lib-mag { color: #86efac; }
-.lib-kind { background: var(--accent); color: var(--accent-fg, #fff); border-color: transparent; }
+.lib-kind { background: transparent; color: var(--accent); border-color: var(--accent); font-weight: 600; }
 .lib-field-chip { background: #ede9fe; color: #5b21b6; border-color: transparent; }
 .dark .lib-field-chip { background: rgba(139,92,246,0.22); color: #c4b5fd; }
-.lib-topics { margin: 10px 0 4px; }
 .lib-no-brief { margin: 12px 0; padding: 8px 10px; border: 1px dashed var(--lit-line); border-radius: 6px; color: var(--muted); }
 .lib-briefs { border-top: 1px solid var(--lit-line); padding-top: 8px; margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
 .lib-sends { margin: 0; padding-left: 18px; font-size: 12px; color: var(--muted); }

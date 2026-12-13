@@ -153,6 +153,8 @@ impl Briefer {
                             return self.fail(e);
                         }
                     }
+                    // The run stopped with the model's server: the paper is left for the next run.
+                    Err(_) if self.stop.load(Ordering::SeqCst) => return,
                     Err(e) => {
                         failures += 1;
                         skipped.insert(id);
@@ -232,6 +234,23 @@ mod tests {
         };
         Briefer::default().drain(&sh, &dead, &|| {});
         assert_eq!(asked.load(Ordering::SeqCst), MOST_FAILURES);
+    }
+
+    #[test]
+    fn a_paper_cut_off_by_briefs_turned_off_is_no_failure_and_the_run_ends() {
+        let sh = shelf_with(&["a", "b", "c"]);
+        let br = Briefer::default();
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        // Briefs turned off while the first paper is read: its server stopped under it.
+        let cut = |_: &Path| -> Result<Brief> {
+            asked.fetch_add(1, Ordering::SeqCst);
+            br.stop();
+            Err(Error::Other("the model could not be reached".into()))
+        };
+        br.drain(&sh, &cut, &|| {});
+        assert_eq!(asked.load(Ordering::SeqCst), 1, "no paper asked after");
+        assert!(br.error.lock().unwrap().is_none(), "and nothing said to have gone wrong");
+        assert_eq!(sh.records.brief_count(BRIEF_VERSION).unwrap(), (0, 3), "the paper left for the next run");
     }
 
     /// Briefs written through the app's own question and reading: the papers in
