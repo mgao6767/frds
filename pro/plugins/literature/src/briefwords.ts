@@ -31,6 +31,7 @@ export interface BriefWords {
   contribution: string;
   limitations: string;
   implications: string;
+  citeFor: string;
   topics: string;
   briefBy(model: string, whole: boolean): string;
   noBrief: string;
@@ -140,6 +141,7 @@ const en: BriefWords = {
   contribution: "Contribution",
   limitations: "Limitations",
   implications: "Conclusions and implications",
+  citeFor: "Cite it for",
   topics: "Topics",
   briefBy: (m, whole) => `Written by ${m} from ${whole ? "the whole paper" : "the paper's abstract, introduction, data, methods and conclusion"}. Check numbers against the paper before citing them.`,
   noBrief: "No brief yet.",
@@ -250,6 +252,7 @@ const zh: BriefWords = {
   contribution: "贡献",
   limitations: "局限",
   implications: "结论与启示",
+  citeFor: "引用要点",
   topics: "主题",
   briefBy: (m, whole) => `由 ${m} 根据${whole ? "全文" : "论文的摘要、引言、数据、方法与结论"}撰写。引用数字前请与原文核对。`,
   noBrief: "尚无简报。",

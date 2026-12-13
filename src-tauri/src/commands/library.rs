@@ -393,6 +393,20 @@ fn after_briefs(app: &tauri::AppHandle) {
     let (sh, reader, told) = (sh.inner().clone(), app.try_state::<Arc<Reader>>().map(|r| r.inner().clone()), app.clone());
     std::thread::spawn(move || {
         let _ = sh.update_entries(reader.as_ref().and_then(|r| r.kept().ok()));
+        // Papers briefed with a DOI looked up by it, if the user asked for that.
+        let s = Settings::load(&sh.records);
+        if s.after_brief && !s.services().is_empty() {
+            if let Ok(ids) = sh.records.doi_not_looked_up(200) {
+                if !ids.is_empty() {
+                    sh.lookups.add(&ids);
+                    let again = told.clone();
+                    crate::lookup::run(sh.clone(), move || {
+                        refresh(&again);
+                        changed(&again);
+                    });
+                }
+            }
+        }
         changed(&told);
     });
 }

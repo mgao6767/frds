@@ -27,6 +27,7 @@ interface Brief {
   contribution: { literature: string; advance: string }[];
   limitations: string[];
   implications: string;
+  citeFor?: string;
   model: string;
   whole: boolean;
 }
@@ -123,6 +124,7 @@ interface Detail {
 interface Settings {
   phds: boolean;
   crossref: boolean;
+  afterBrief: boolean;
   openalexKey: string | null;
   email: string | null;
 }
@@ -569,6 +571,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
       void invoke<Settings>("pro_library_lookup_settings").then((s) => {
         const phds = h("input", { type: "checkbox", checked: s.phds }) as HTMLInputElement;
         const crossref = h("input", { type: "checkbox", checked: s.crossref }) as HTMLInputElement;
+        const afterBrief = h("input", { type: "checkbox", checked: s.afterBrief }) as HTMLInputElement;
         const email = h("input", { type: "email", class: "lib-input", value: s.email ?? "", placeholder: "name@example.org" }) as HTMLInputElement;
         const key = h("input", { type: "password", class: "lib-input", value: s.openalexKey ?? "" }) as HTMLInputElement;
         box.replaceChildren(
@@ -576,6 +579,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
           h("p", { class: "lit-muted" }, w.lookupWhat(["phds.io", "Crossref", "OpenAlex"].join(", "))),
           h("label", { class: "lib-row" }, phds, " phds.io"),
           h("label", { class: "lib-row" }, crossref, " Crossref"),
+          h("label", { class: "lib-row" }, afterBrief, " ", w.afterBrief),
           h("label", { class: "lib-field" }, h("span", null, w.lookupEmail), email, h("small", { class: "lit-muted" }, w.lookupEmailHow)),
           h("label", { class: "lib-field" }, h("span", null, w.openalexKey), key, h("small", { class: "lit-muted" }, w.openalexKeyHow)),
           briefSection(),
@@ -590,7 +594,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
                 class: "lit-button on",
                 type: "button",
                 onclick: () =>
-                  void invoke("pro_library_lookup_settings_set", { settings: { phds: phds.checked, crossref: crossref.checked, email: email.value || null, openalexKey: key.value || null } })
+                  void invoke("pro_library_lookup_settings_set", { settings: { phds: phds.checked, crossref: crossref.checked, afterBrief: afterBrief.checked, email: email.value || null, openalexKey: key.value || null } })
                     .then(() => (close(), load()))
                     .catch(fail),
               },
@@ -940,6 +944,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
         sec(bw.contribution, false, ...b.contribution.map((c) => h("p", null, h("strong", null, c.literature), h("br"), c.advance))),
         sec(bw.limitations, false, list(b.limitations)),
         sec(bw.implications, true, t(b.implications)),
+        sec(bw.citeFor, true, t(b.citeFor ?? "")),
       ),
       b.topics.length ? h("div", { class: "lib-chips lib-topics" }, h("span", { class: "lit-muted" }, `${bw.topics}:`), b.topics.map((x) => plainChip(x))) : null,
       h("div", { class: "lit-muted lib-small" }, bw.briefBy(b.model.replace(/^(anthropic|openai):[^:]*:/, ""), b.whole)),

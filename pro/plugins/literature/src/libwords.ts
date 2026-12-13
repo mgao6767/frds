@@ -31,6 +31,7 @@ export interface LibWords {
   lookingUp(done: number, total: number): string;
   stop: string;
   lookupSettings: string;
+  afterBrief: string;
   lookupWhat(services: string): string;
   lookupNone: string;
   lookupEmail: string;
@@ -136,6 +137,7 @@ const en: LibWords = {
   lookingUp: (d, t) => `Looking up… ${d} of ${t}`,
   stop: "Stop",
   lookupSettings: "Lookup settings",
+  afterBrief: "Look up each paper briefed by its DOI, for its journal, year and authors as published (only the DOI is sent)",
   lookupWhat: (s) =>
     `A lookup sends each paper's DOI, or its title and first author's family name, to ${s}, one a second, and fills in what the paper lacks: its DOI, journal, year and abstract. Never a PDF or its text, and never a value you typed.`,
   lookupNone: "No service is turned on.",
@@ -243,6 +245,7 @@ const zh: LibWords = {
   lookingUp: (d, t) => `正在查询… 第 ${d} 篇，共 ${t} 篇`,
   stop: "停止",
   lookupSettings: "查询设置",
+  afterBrief: "按 DOI 查询每篇已撰写简报的论文，获取其正式发表的期刊、年份和作者（只发送 DOI）",
   lookupWhat: (s) => `查询会将每篇论文的 DOI，或其标题和第一作者的姓，发送给 ${s}，每秒一次，并补全论文缺少的信息：DOI、期刊、年份和摘要。不会发送 PDF 或其正文，也不会改动你输入的内容。`,
   lookupNone: "未开启任何服务。",
   lookupEmail: "你的电子邮箱，供 Crossref 使用（可选）",

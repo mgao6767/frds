@@ -32,11 +32,13 @@ pub struct Settings {
     pub openalex_key: Option<String>,
     /// The user's email, sent to Crossref only when given (its "polite" pool).
     pub email: Option<String>,
+    /// A paper briefed with a DOI is looked up by it (its journal, year and authors as published).
+    pub after_brief: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { phds: true, crossref: true, openalex_key: None, email: None }
+        Settings { phds: true, crossref: true, openalex_key: None, email: None, after_brief: false }
     }
 }
 
