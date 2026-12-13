@@ -216,6 +216,9 @@ pub(crate) struct Models {
     pub runtime: bool,
     /// There is a build of it for this computer.
     pub runtime_here: bool,
+    /// A faster build of llama.cpp for this computer (CUDA, with NVIDIA's driver) than the one
+    /// fetched before: what it would download, in bytes.
+    pub faster: Option<u64>,
     /// The listed models downloaded, by id.
     pub downloaded: Vec<String>,
     pub status: ModelStatus,
@@ -231,9 +234,38 @@ pub(crate) fn pro_literature_models(plugins: tauri::State<'_, PluginState>, read
         choice: reader.kept()?.choice(),
         runtime: crate::runtime::installed(&local).is_some(),
         runtime_here: crate::runtime::asset().is_some(),
+        faster: crate::runtime::asset().filter(|a| a.gpu.is_some() && crate::runtime::ready(&local).is_none() && crate::runtime::installed(&local).is_some()).map(|a| a.bytes()),
         downloaded: frds_pro_literature::model::listed_models().into_iter().filter(|m| std::fs::metadata(models_dir(&reader).join(&m.file)).is_ok_and(|x| x.len() == m.size)).map(|m| m.id).collect(),
         status: model_status(&reader),
     })
+}
+
+/// Fetch the faster build of llama.cpp for this computer (CUDA, with NVIDIA's driver) in place
+/// of the one fetched before, and run the model in use with it (frds Pro).
+#[tauri::command]
+pub(crate) async fn pro_literature_runtime_faster(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, reader: tauri::State<'_, Arc<Reader>>) -> Result<Models> {
+    licensed(&plugins)?;
+    let r = reader.inner().clone();
+    let told = app.clone();
+    let done = blocking(move || {
+        let local = r.local.get().cloned().unwrap_or_default();
+        let last = std::sync::Mutex::new(0u64);
+        crate::runtime::fetch(&local, |done, total| {
+            let mut l = last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if done - *l > 1 << 20 || done == total {
+                *l = done;
+                *r.download.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(("runtime".into(), done, total));
+                let _ = told.emit("literature-download", serde_json::json!({ "what": "runtime", "done": done, "total": total }));
+            }
+        })?;
+        use_choice(&r);
+        Ok(())
+    })
+    .await;
+    *reader.download.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    done?;
+    kick(&app);
+    pro_literature_models(plugins, reader)
 }
 
 /// Remove the fetched runtime (frds Pro).
@@ -290,93 +322,12 @@ fn models_dir(r: &Reader) -> PathBuf {
     r.local.get().cloned().unwrap_or_default().join("models")
 }
 
-/// A model is fetched a piece at a time, each piece in a request of its own that must end in
-/// `PIECE_WAIT` (at least about 50 KB a second), so a connection that stalls is noticed and the piece
-/// asked again, rather than the download waiting for hours.
-const PIECE: u64 = 32 << 20;
-const PIECE_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
-const PIECE_TRIES: usize = 4;
-
-/// Download a recommended model to `dir`, checked against its published SHA-256; `progress(read,
-/// total)` hears how far it is. A file already there and whole is kept; a download cut short
-/// goes on from where it stopped, the next time.
+/// Download a recommended model to `dir`, checked against its published SHA-256 (`crate::fetch`);
+/// `progress(read, total)` hears how far it is. A file already there and whole is kept; a download
+/// cut short goes on from where it stopped, the next time.
 pub(crate) fn download_model(m: &frds_pro_literature::model::ListedModel, dir: &Path, progress: impl Fn(u64, u64)) -> Result<PathBuf> {
-    use std::io::{Read, Write};
     let to = dir.join(&m.file);
-    if std::fs::metadata(&to).is_ok_and(|x| x.len() == m.size) {
-        return Ok(to);
-    }
-    crate::own::create_dir_all(dir)?;
-    let part = dir.join(format!("{}.part", m.file));
-    let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
-    let mut buf = vec![0; 1 << 20];
-    // What an earlier download got: kept, and counted in the checksum.
-    let mut done = std::fs::metadata(&part).map(|x| x.len()).unwrap_or(0);
-    if done > m.size {
-        crate::own::remove_file(&part)?;
-        done = 0;
-    }
-    if done > 0 {
-        let mut f = std::fs::File::open(&part)?;
-        loop {
-            let n = f.read(&mut buf)?;
-            if n == 0 {
-                break;
-            }
-            hash.update(&buf[..n]);
-        }
-    }
-    let mut out = crate::own::append(&part)?;
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(PIECE_WAIT)).build().into();
-    let mut tries = 0;
-    while done < m.size {
-        let end = (done + PIECE).min(m.size);
-        let got = (|| -> std::result::Result<u64, String> {
-            let mut res = agent.get(&m.link).header("Range", &format!("bytes={done}-{}", end - 1)).call().map_err(|e| e.to_string())?;
-            // A server that sends the whole file for a range: what is already here is skipped.
-            let mut skip = if res.status() == 200 { done } else { 0 };
-            let mut reader = res.body_mut().with_config().limit(m.size + 1).reader();
-            let mut got = 0u64;
-            while done + got < end {
-                let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
-                if n == 0 {
-                    break;
-                }
-                let mut b = &buf[..n];
-                let s = (skip.min(n as u64)) as usize;
-                skip -= s as u64;
-                b = &b[s..];
-                let b = &b[..b.len().min((end - done - got) as usize)];
-                out.write_all(b).map_err(|e| e.to_string())?;
-                hash.update(b);
-                got += b.len() as u64;
-                progress(done + got, m.size);
-            }
-            Ok(got)
-        })();
-        match got {
-            Ok(n) if n > 0 => {
-                done += n;
-                tries = 0;
-            }
-            other => {
-                tries += 1;
-                if tries >= PIECE_TRIES {
-                    out.flush()?;
-                    let why = other.err().unwrap_or_else(|| "the server sent nothing".into());
-                    return Err(Error::Other(format!("the model could not be downloaded ({why}); downloading it again goes on from where it stopped")));
-                }
-            }
-        }
-    }
-    out.flush()?;
-    drop(out);
-    let sum: String = hash.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect();
-    if done != m.size || sum != m.sha256 {
-        let _ = crate::own::remove_file(&part);
-        return Err(Error::Other("the downloaded model did not match its published checksum, so it was not used".into()));
-    }
-    crate::own::rename(&part, &to)?;
+    crate::fetch::download(&m.link, m.size, &m.sha256, &to, progress).map_err(|e| Error::Other(format!("the model: {e}")))?;
     Ok(to)
 }
 
@@ -393,7 +344,7 @@ pub(crate) async fn pro_literature_model_download(app: tauri::AppHandle, plugins
             *r.download.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((what.to_string(), done, total));
             let _ = told.emit("literature-download", serde_json::json!({ "what": what, "done": done, "total": total }));
         };
-        if crate::runtime::installed(&local).is_none() {
+        if crate::runtime::ready(&local).is_none() {
             let last = std::sync::Mutex::new(0u64);
             crate::runtime::fetch(&local, |done, total| {
                 let mut l = last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);

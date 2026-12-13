@@ -56,6 +56,7 @@ export interface Words {
   onComputerHow: string;
   runtimeReady: string;
   runtimeRemove: string;
+  runtimeFaster: (size: string) => string;
   runtimeNotHere: string;
   recommended: string;
   measured(scores: string): string;
@@ -147,9 +148,10 @@ const en: Words = {
   setupWhat: "The model reads each paper into a one-page brief: its question, theory, data, method, results and conclusions, by which the library is grouped and searched. Pick one on this computer, or use your own subscription.",
   close: "Close",
   onComputer: "A model on this computer",
-  onComputerHow: "Pick one and frds downloads it, with llama.cpp to run it (about 35 MB), each checked against its published checksum. It runs on this computer; nothing is sent anywhere. Qwen4 35B-A3B reads a whole paper in about 3 minutes with a 10 GB GPU and 32 GB of memory; a smaller model reads only its main sections.",
+  onComputerHow: "Pick one and frds downloads it, with llama.cpp to run it (about 35 MB; with an NVIDIA GPU, its CUDA build, about 770 MB and much faster), each checked against its published checksum. It runs on this computer; nothing is sent anywhere. Qwen4 35B-A3B reads a whole paper in about 2 minutes with a 10 GB NVIDIA GPU and 32 GB of memory; a smaller model reads only its main sections.",
   runtimeReady: "llama.cpp is here",
   runtimeRemove: "Remove",
+  runtimeFaster: (size) => `Get its CUDA build for this NVIDIA GPU, about twice as fast (${size})`,
   runtimeNotHere: "There is no build of llama.cpp for this computer.",
   recommended: "Recommended",
   measured: (s) => `Measured on papers it had never seen: ${s}.`,
@@ -241,9 +243,10 @@ const zh: Words = {
   setupWhat: "模型把每篇论文读成一页简报：研究问题、理论、数据、方法、结果与结论，文献库据此分组和检索。可选用本机模型，或您自己的订阅。",
   close: "关闭",
   onComputer: "本机上的模型",
-  onComputerHow: "选择一个模型，frds 会下载它以及运行它的 llama.cpp（约 35 MB），并按发布的校验值核对。模型在本机运行，不发送任何内容。Qwen4 35B-A3B 在 10 GB GPU 和 32 GB 内存下阅读全文每篇约 3 分钟；较小的模型只读主要部分。",
+  onComputerHow: "选择一个模型，frds 会下载它以及运行它的 llama.cpp（约 35 MB；有 NVIDIA GPU 时为其 CUDA 版本，约 770 MB，快得多），并按发布的校验值核对。模型在本机运行，不发送任何内容。Qwen4 35B-A3B 在 10 GB NVIDIA GPU 和 32 GB 内存下阅读全文每篇约 2 分钟；较小的模型只读主要部分。",
   runtimeReady: "已有 llama.cpp",
   runtimeRemove: "移除",
+  runtimeFaster: (size) => `获取适用于此 NVIDIA GPU 的 CUDA 版本，约快一倍（${size}）`,
   runtimeNotHere: "没有适用于本机的 llama.cpp 版本。",
   recommended: "推荐",
   measured: (s) => `在未见过的论文上测得：${s}。`,

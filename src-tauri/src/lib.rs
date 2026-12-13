@@ -10,6 +10,7 @@ mod commands;
 mod disk;
 mod docx;
 mod engine;
+mod fetch;
 mod error;
 mod files;
 mod git;
@@ -515,6 +516,7 @@ pub fn run() {
             commands::literature::pro_literature_for_dataset,
             commands::literature::pro_literature_models,
             commands::literature::pro_literature_runtime_remove,
+            commands::literature::pro_literature_runtime_faster,
             commands::literature::pro_literature_model_download,
             commands::literature::pro_literature_model_remove,
             commands::literature::pro_literature_model_hosted,

@@ -225,6 +225,12 @@ impl Drop for Asking<'_> {
     }
 }
 
+/// The server is llama.cpp's CUDA build: its CUDA library is beside it.
+fn cuda(runtime: &Path) -> bool {
+    let lib = if cfg!(windows) { "ggml-cuda.dll" } else { "libggml-cuda.so" };
+    runtime.parent().is_some_and(|d| d.join(lib).exists())
+}
+
 /// llama.cpp's server, on this computer, on a model file the user chose.
 pub struct Local {
     inner: Arc<Inner>,
@@ -238,10 +244,12 @@ impl Local {
     /// whole paper's context.
     pub fn new(runtime: &Path, model: &Path) -> Local {
         if mixture(model) {
-            // Flash attention and larger batches read a paper about a third faster (Qwen4 35B-A3B
-            // on a 10 GB GPU: 360 tokens a second, from 265); batches larger still take GPU memory
-            // from the model and halve the writing.
-            let mut l = Self::with(runtime, model, &["-c", &WHOLE_CONTEXT.to_string(), "--jinja", "-fa", "on", "-b", "2048", "-ub", "1024"], "llama");
+            // Flash attention and larger batches read a paper faster (Qwen4 35B-A3B on a 10 GB GPU,
+            // Vulkan: 440 tokens a second, from 265; CUDA, in batches of 2,048: 1,450); batches
+            // larger still take GPU memory from the model and slow the writing (CUDA: 34 tokens a
+            // second at 2,048, 19 at 4,096; Vulkan: 25 at 1,024, 20 at 2,048).
+            let batch = if cuda(runtime) { "2048" } else { "1024" };
+            let mut l = Self::with(runtime, model, &["-c", &WHOLE_CONTEXT.to_string(), "--jinja", "-fa", "on", "-b", "2048", "-ub", batch], "llama");
             l.whole = true;
             return l;
         }

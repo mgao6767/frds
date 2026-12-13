@@ -23,6 +23,8 @@ export interface Models {
   choice: Choice | null;
   runtime: boolean;
   runtimeHere: boolean;
+  /** Bytes of a faster build for this computer (CUDA), when the one here is not it. */
+  faster: number | null;
   /** The listed models downloaded, by id. */
   downloaded: string[];
   status: ModelStatus;
@@ -89,7 +91,13 @@ export function modelPanel(into: HTMLElement, ctx: PageContext, w: Words, close:
     const runtime = !m.runtimeHere
       ? h("div", { class: "lit-muted" }, w.runtimeNotHere)
       : m.runtime
-        ? h("div", { class: "lit-row" }, h("span", { class: "lit-muted" }, `✓ ${w.runtimeReady}`), h("button", { class: "lit-link", type: "button", disabled: busy !== null, onclick: () => act("runtime", () => pro.invoke("pro_literature_runtime_remove", {})) }, w.runtimeRemove))
+        ? h(
+            "div",
+            { class: "lit-row" },
+            h("span", { class: "lit-muted" }, `✓ ${w.runtimeReady}`),
+            m.faster ? h("button", { class: "lit-button on", type: "button", disabled: busy !== null, onclick: () => act("download", () => pro.invoke<Models>("pro_literature_runtime_faster", {})) }, w.runtimeFaster(amount(m.faster))) : null,
+            h("button", { class: "lit-link", type: "button", disabled: busy !== null, onclick: () => act("runtime", () => pro.invoke("pro_literature_runtime_remove", {})) }, w.runtimeRemove),
+          )
         : null;
     const dl = m.status.download;
     const progress = dl ? h("div", { class: "lit-note" }, w.downloading(dl[0] === "runtime" ? "runtime" : "model", amount(dl[1]), amount(dl[2]))) : null;
@@ -179,7 +187,7 @@ export function modelPanel(into: HTMLElement, ctx: PageContext, w: Words, close:
     })
     .catch((e) => {
       error = String(e);
-      models = { listed: [], choice: null, runtime: false, runtimeHere: false, downloaded: [], status: { using: null, name: null, checking: null, download: null, error: null } };
+      models = { listed: [], choice: null, runtime: false, runtimeHere: false, faster: null, downloaded: [], status: { using: null, name: null, checking: null, download: null, error: null } };
       draw();
     });
 }
