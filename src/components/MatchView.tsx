@@ -191,7 +191,6 @@ export default function MatchView({ start }: { start: string | null }) {
                 {p.name || t("match.helpers.yourAnswers")}
               </label>
             ))}
-            {summary.packs.length > 0 && <span className="muted match-small">{t("match.packsHint")}</span>}
           </div>
         )}
       </div>
@@ -201,7 +200,6 @@ export default function MatchView({ start }: { start: string | null }) {
         <div className="match-teach">
           <div>
             <strong>{summary.answered === 0 ? t("match.teach.first", doubtful) : t("match.teach.more", summary.answered, summary.confirmed)}</strong>
-            <div className="muted">{t("match.teach.why")}</div>
           </div>
           <button className="primary" onClick={() => startChecking()}>
             {t("match.teach.go", ROUND)}
@@ -287,18 +285,6 @@ function SetupPage({
         </h2>
         {onBack && <button onClick={onBack}>{t("match.backToResults")}</button>}
       </div>
-      <div className="match-lede">
-        {t("match.intro")}{" "}
-        <details className="match-how">
-          <summary>{t("match.how.title")}</summary>
-          <ol>
-            {([1, 2, 3] as const).map((k) => (
-              <li key={k}>{t(`match.how.${k}`)}</li>
-            ))}
-          </ol>
-        </details>
-      </div>
-
       <div className="match-pick">
         <FileSlot label={t("match.slotA")} path={files[0]} rows={plan?.rows[0]} onPick={(p) => setFiles([p, files[1]])} />
         <div className="match-arrow">→</div>
@@ -671,7 +657,6 @@ function FileSlot({ label, path, rows, onPick }: { label: string; path: string |
         </div>
       ) : (
         <>
-          <div className="muted match-slot-hint">{t("match.slotHint")}</div>
           <div className="match-slot-tree">
             <PickerTree
               selected={path}

@@ -110,7 +110,6 @@ def main(exe, scratch):
         c("each with an example of its values", app.js(f"[...{PAGE}.querySelectorAll('select[aria-label=names-a] option')].some(o => o.textContent === 'borrower (e.g. Granite Energy)')"))
         c("and finds the other columns that correspond", app.js(f"!!{PAGE}.querySelector('select[aria-label=pair-a-state]')"))
         c("and proposes B's ID as its key", sel("key-b") == "gvkey" and sel("key-a") == "")
-        c("how Match works is a click away", "How it works" in page(app))
         c("the setup fits on one screen", app.js(f"{PAGE}.scrollHeight <= {PAGE}.clientHeight + 1"))
         c("one button stands out: Match", app.js(f"{PAGE}.querySelectorAll('button.primary').length") == 1)
         shot("match-setup.png")

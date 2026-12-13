@@ -477,7 +477,7 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
           likely.replaceChildren(ls.length ? list(ls) : el("div", "cmp-muted", w.noLikely));
           const ss = vs.filter((v) => v.similar);
           similarHead.hidden = !ss.length;
-          similar.replaceChildren(...(ss.length ? [el("div", "cmp-muted", w.similarHint), list(ss)] : []));
+          similar.replaceChildren(...(ss.length ? [list(ss)] : []));
         } else {
           const os = vs.filter((v) => !v.likely && !v.similar);
           othersHead.hidden = false;
@@ -534,7 +534,7 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
     const wrap = el("div", "cmp-two-page");
     const top = el("div", "cmp-row-tools");
     top.append(el("h2", undefined, w.twoTitle), el("span", "cmp-spacer"), modes(s, "two"));
-    wrap.append(top, el("div", "cmp-muted", w.twoHint));
+    wrap.append(top);
     const panes = el("div", "cmp-two");
     const foot = el("div", "cmp-row-tools cmp-two-foot");
     const go = el("button", "cmp-button cmp-go", w.compareButton);
@@ -678,7 +678,7 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
     const revSel = el("select");
     tools.append(repoSel, el("span", "cmp-muted", w.since), revSel);
     const list = el("div", "cmp-changes");
-    wrap.append(top, el("div", "cmp-muted", w.sinceHint), tools, list);
+    wrap.append(top, tools, list);
     root.append(wrap);
     let repos: RepoRefs[] = [];
     const comparable = (p: string) => {

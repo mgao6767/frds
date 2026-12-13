@@ -6,6 +6,7 @@ import { filePage, loadPlugins, localTitle, makeFilePageContext, makePageContext
 import type { FilePage, FileTreeOptions, PluginPage, ViewerHandle } from "../plugins/types";
 import PickerTree from "./PickerTree";
 import { useProject } from "../shell/project";
+import { openTabSettings, setTabSettings } from "../shell/viewTools";
 
 interface Props {
   /** The file a file page is about; null for a plugin's page of its own. */
@@ -16,10 +17,12 @@ interface Props {
   nonce: number;
   onQuery: (query: string) => void;
   openFile: (path: string, line?: number, find?: string) => void;
+  /** The tab it is in, for its settings beside it. */
+  tab?: string;
 }
 
 /** A plugin's page, about a file or of its own, in a tab of its own. */
-export default function FilePageView({ path, query, nonce, onQuery, openFile }: Props) {
+export default function FilePageView({ path, query, nonce, onQuery, openFile, tab }: Props) {
   const bar = query.indexOf("|");
   const head = bar < 0 ? query : query.slice(0, bar);
   const arg = bar < 0 ? null : query.slice(bar + 1);
@@ -59,6 +62,7 @@ export default function FilePageView({ path, query, nonce, onQuery, openFile }: 
       setTitle: (title: string) => setFilePageTitle(head, path ?? "", title),
       openFile: (p: string, line?: number, find?: string) => latest.current.openFile(p, line, find),
       folders: latest.current.folders,
+      openSettings: tab ? () => openTabSettings(tab) : undefined,
       fileTree: (element: HTMLElement, options: FileTreeOptions) => {
         const id = ++nextTree.current;
         setTrees((t) => [...t, { id, element, options }]);
@@ -74,7 +78,10 @@ export default function FilePageView({ path, query, nonce, onQuery, openFile }: 
       )
       .then((h) => {
         if (!live) h.dispose();
-        else handle = h;
+        else {
+          handle = h;
+          if (tab && h.settings) setTabSettings(tab, h.settings.bind(h));
+        }
       })
       .catch((e) => {
         console.error(`page ${head} failed`, e);
@@ -82,6 +89,7 @@ export default function FilePageView({ path, query, nonce, onQuery, openFile }: 
       });
     return () => {
       live = false;
+      if (tab) setTabSettings(tab, null);
       handle?.dispose();
       setTrees([]);
       host.current?.replaceChildren();

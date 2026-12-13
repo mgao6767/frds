@@ -164,7 +164,7 @@ const valuesOf = (p: Row, k: FacetKey): string[] => {
   }
 };
 type Sort = "relevance" | "newest" | "year" | "title";
-type Panel = null | "settings" | "model" | "add" | { lookup: number[] };
+type Panel = null | "add" | { lookup: number[] };
 
 const CHUNK = 150;
 const SETTLE_MS = 300;
@@ -173,6 +173,8 @@ export interface LibraryHandle {
   element: HTMLElement;
   /** Draw again (the page came back to the library). */
   show(): void;
+  /** Its settings drawn into `into` (beside the page, or as a page of frds's Settings). */
+  settings(into: HTMLElement): () => void;
   dispose(): void;
 }
 
@@ -201,19 +203,19 @@ const readSizes = (): Sizes => {
   }
 };
 
-export function mountLibrary(ctx: PageContext, selected: number | null, onSelect: (id: number | null) => void): LibraryHandle {
+export function mountLibrary(ctx: PageContext, selected: number | null, onSelect: (id: number | null) => void, only: { settings?: HTMLElement } = {}): LibraryHandle {
   const w = libWords(ctx.locale);
   const mw = words(ctx.locale);
   const bw = briefWords(ctx.locale);
   const pro = ctx.pro!;
   const root = h("div", { class: "lib" });
   let live = true;
-  // Whether Literature has the window to itself (frds's focus).
-  let focused = document.querySelector(".app.focus") !== null;
-  const onFocused = (e: Event) => {
-    focused = !!(e as CustomEvent<{ on: boolean }>).detail?.on;
-    if (live) draw();
-  };
+  // Where its settings are drawn: beside the page (⚙), or alone as a page of frds's Settings.
+  let settingsHost: HTMLElement | null = only.settings ?? null;
+  let settingsDrawn: { key: string; el: HTMLElement } | null = null;
+  let choosingModel = false;
+  // frds's focus changed: drawn again for the room there is.
+  const onFocused = () => live && draw();
   window.addEventListener("frds:focused", onFocused);
   // Escape closes what is open, one at a time (a panel, a form, a paper), before it leaves focus.
   const onKey = (e: KeyboardEvent) => {
@@ -442,10 +444,9 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     place(barEl, [
       searchBox,
       same(barEl.querySelector<HTMLElement>(".lib-looking"), meaningNote(v.meaning)),
-      h("button", { class: "lit-link lib-status", type: "button", title: w.settings, onclick: () => ((st.panel = st.panel === "settings" ? null : "settings"), drawBody()) }, status),
+      h("button", { class: "lit-link lib-status", type: "button", title: w.settings, onclick: () => ctx.openSettings?.() }, status),
       l.running ? h("button", { class: "lit-link", type: "button", onclick: () => void invoke("pro_library_lookup_stop").then(load) }, w.stop) : null,
-      h("button", { class: `lit-button lib-icon${focused ? " on" : ""}`, type: "button", title: focused ? w.focusLeave : w.focusHow, "aria-label": focused ? w.focusLeave : w.focus, onclick: () => window.dispatchEvent(new CustomEvent("frds:focus", { detail: { on: !focused } })) }, "⛶"),
-      h("button", { class: `lit-button lib-icon${st.panel === "settings" ? " on" : ""}`, type: "button", title: w.settings, "aria-label": w.settings, onclick: () => ((st.panel = st.panel === "settings" ? null : "settings"), drawBody()) }, "⚙"),
+      same(barEl.querySelector<HTMLElement>(".lib-add"), h("button", { class: "lit-button lib-icon lib-add", type: "button", title: w.addPaper, "aria-label": w.addPaper, onclick: (e: MouseEvent) => addMenu(e) }, "＋")),
     ]);
     return barEl;
   };
@@ -648,6 +649,19 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
   };
 
   /** Above the papers: how many, ticking all those shown. */
+  /** Papers added: by DOI or typed in, or a BibTeX file imported. */
+  const addMenu = (e: MouseEvent) => {
+    const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    closeMenu();
+    const item = (label: string, run: () => void) => h("button", { class: "lib-menu-item", type: "button", role: "menuitem", onclick: () => (closeMenu(), run()) }, label);
+    menuEl = h("div", { class: "lib-menu", role: "menu" }, item(w.addPaper, () => ((st.panel = "add"), drawBody())), item(w.importBib, () => void importBib()));
+    root.append(menuEl);
+    const r = menuEl.getBoundingClientRect();
+    menuEl.style.left = `${Math.max(4, Math.min(b.right - r.width, window.innerWidth - r.width - 4))}px`;
+    menuEl.style.top = `${Math.min(b.bottom + 4, window.innerHeight - r.height - 4)}px`;
+    (menuEl.querySelector("button") as HTMLElement | null)?.focus();
+  };
+
   const listHead = (rows: Row[]) => {
     const all = h("input", { type: "checkbox", class: "lib-check", title: w.tickAll, checked: rows.length > 0 && rows.every((p) => st.checked.has(p.id)) }) as HTMLInputElement;
     all.onclick = () => {
@@ -724,94 +738,26 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     const p = st.panel;
     if (!p) return null;
     const close = () => ((st.panel = null), drawBody());
-    if (p === "settings") {
-      const box = h("div", { class: "lib-panel" }, h("h2", null, w.settings), h("div", { class: "lit-muted" }, "…"));
-      void invoke<Settings>("pro_library_lookup_settings").then((s) => {
-        const phds = h("input", { type: "checkbox", checked: s.phds }) as HTMLInputElement;
-        const crossref = h("input", { type: "checkbox", checked: s.crossref }) as HTMLInputElement;
-        const auto = h("input", { type: "checkbox", checked: s.auto }) as HTMLInputElement;
-        const email = h("input", { type: "email", class: "lib-input", value: s.email ?? "", placeholder: "name@example.org" }) as HTMLInputElement;
-        const key = h("input", { type: "password", class: "lib-input", value: s.openalexKey ?? "" }) as HTMLInputElement;
-        const doi = h("input", { type: "text", class: "lib-input lib-doi", placeholder: w.doiPlaceholder, spellcheck: false }) as HTMLInputElement;
-        const addDoi = () => {
-          const d = doi.value.trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, "").replace(/^doi:\s*/i, "");
-          if (!d) return;
-          const reference = { title: null, authors: [], year: null, venue: null, doi: d, abstract: null, kind: "article", volume: null, issue: null, pages: null, url: null };
-          // The user typed the DOI to have it looked up: it is sent to the lookup services.
-          void invoke<number>("pro_library_add", { reference })
-            .then((id) => invoke("pro_library_lookup", { ids: [id] }).catch(() => undefined).then(() => id))
-            .then((id) => (close(), (st.selected = id), load(), loadDetail()))
-            .catch(fail);
-        };
-        doi.onkeydown = (e) => e.key === "Enter" && addDoi();
-        box.replaceChildren(
-          h("div", { class: "lib-panel-head" }, h("h2", null, w.settings), h("button", { class: "lit-button lib-icon", type: "button", title: w.close, "aria-label": w.close, onclick: close }, "×")),
-          h(
-            "section",
-            { class: "lib-set" },
-            h("h3", null, w.papersFrom),
-            h("p", { class: "lit-muted" }, w.papersFromHow),
-          ),
-          h(
-            "section",
-            { class: "lib-set" },
-            h("h3", null, w.importTitle),
-            h("div", { class: "lib-row" }, doi, h("button", { class: "lit-button", type: "button", onclick: addDoi }, w.addDoi)),
-            h("div", { class: "lib-row" }, h("button", { class: "lit-button", type: "button", onclick: () => void importBib() }, w.importBib), h("button", { class: "lit-button", type: "button", onclick: () => ((st.panel = "add"), drawBody()) }, w.addByHand)),
-          ),
-          h(
-            "section",
-            { class: "lib-set" },
-            h("h3", null, mw.setupTitle),
-            h("div", { class: "lib-row" }, h("button", { class: "lit-button", type: "button", onclick: () => ((st.panel = "model"), drawBody()) }, `${modelLabel(mw, st.view!.model)} …`)),
-            briefSection(),
-            instructionsSection(),
-          ),
-          h(
-            "section",
-            { class: "lib-set" },
-            h("h3", null, w.lookups),
-            h("label", { class: "lib-row" }, auto, " ", w.afterBrief),
-            h("p", { class: "lit-muted" }, w.lookupWhat(["phds.io", "Crossref", "OpenAlex"].join(", "))),
-            h("label", { class: "lib-row" }, phds, " phds.io"),
-            h("label", { class: "lib-row" }, crossref, " Crossref"),
-            h("label", { class: "lib-field" }, h("span", null, w.lookupEmail), email, h("small", { class: "lit-muted" }, w.lookupEmailHow)),
-            h("label", { class: "lib-field" }, h("span", null, w.openalexKey), key, h("small", { class: "lit-muted" }, w.openalexKeyHow)),
-          ),
-          h("section", { class: "lib-set" }, meaningSection()),
-          h(
-            "div",
-            { class: "lib-row" },
-            h(
-              "button",
-              {
-                class: "lit-button on",
-                type: "button",
-                onclick: () =>
-                  void invoke("pro_library_lookup_settings_set", { settings: { phds: phds.checked, crossref: crossref.checked, auto: auto.checked, email: email.value || null, openalexKey: key.value || null } })
-                    .then(() => (close(), load()))
-                    .catch(fail),
-              },
-              w.save,
-            ),
-            h("button", { class: "lit-button", type: "button", onclick: close }, w.cancel),
-          ),
-        );
-      });
-      return box;
-    }
-    if (p === "model") {
-      // Kept while the library changes around it (the panel is drawn again only when it changes).
-      const box = h("div", { class: "lib-panel" });
-      modelPanel(box, ctx, mw, close, () => void load());
-      return box;
-    }
     if (p === "add") {
       const f = refForm({ title: null, authors: [], year: null, venue: null, doi: null, abstract: null, kind: "article", volume: null, issue: null, pages: null, url: null });
+      // A DOI alone is enough: the paper's details are found by it.
+      const doi = h("input", { type: "text", class: "lib-input lib-doi", placeholder: w.doiPlaceholder, spellcheck: false }) as HTMLInputElement;
+      const addDoi = () => {
+        const d = doi.value.trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, "").replace(/^doi:\s*/i, "");
+        if (!d) return;
+        const reference = { title: null, authors: [], year: null, venue: null, doi: d, abstract: null, kind: "article", volume: null, issue: null, pages: null, url: null };
+        void invoke<number>("pro_library_add", { reference })
+          .then((id) => invoke("pro_library_lookup", { ids: [id] }).catch(() => undefined).then(() => id))
+          .then((id) => (close(), (st.selected = id), load(), loadDetail()))
+          .catch(fail);
+      };
+      doi.onkeydown = (e) => e.key === "Enter" && addDoi();
       return h(
         "div",
         { class: "lib-panel" },
-        h("h3", null, w.addPaper),
+        h("div", { class: "lib-panel-head" }, h("h2", null, w.addPaper), h("button", { class: "lit-button lib-icon", type: "button", title: w.close, "aria-label": w.close, onclick: close }, "×")),
+        h("div", { class: "lib-row" }, doi, h("button", { class: "lit-button", type: "button", onclick: addDoi }, w.addDoi)),
+        h("hr", { class: "lib-or" }),
         f.el,
         h(
           "div",
@@ -834,10 +780,80 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
         "div",
         { class: "lib-row" },
         services.length ? h("button", { class: "lit-button on", type: "button", onclick: () => void invoke("pro_library_lookup", { ids }).then(() => (close(), st.checked.clear(), load())).catch(fail) }, w.lookUpN(ids.length)) : null,
-        h("button", { class: "lit-button", type: "button", onclick: () => ((st.panel = "settings"), drawBody()) }, w.lookupSettings),
+        ctx.openSettings ? h("button", { class: "lit-button", type: "button", onclick: () => ctx.openSettings?.() }, w.lookupSettings) : null,
         h("button", { class: "lit-button", type: "button", onclick: close }, w.cancel),
       ),
     );
+  };
+
+  /** A setting that is on or off. */
+  const onOff = (label: string, on: boolean, set: (on: boolean) => void, cls = "") => {
+    const box = h("input", { type: "checkbox", checked: on }) as HTMLInputElement;
+    box.onchange = () => set(box.checked);
+    return h("label", { class: `lib-toggle ${cls}` }, box, h("span", null, label));
+  };
+
+  /** The library's settings, each kept as it is changed. */
+  const settingsBody = (): HTMLElement => {
+    const box = h("div", { class: "lib-settings" });
+    if (choosingModel) {
+      modelPanel(box, ctx, mw, () => ((choosingModel = false), drawSettings()), () => void load());
+      return box;
+    }
+    void invoke<Settings>("pro_library_lookup_settings").then((s) => {
+      const save = () =>
+        void invoke("pro_library_lookup_settings_set", { settings: { ...s, email: email.value.trim() || null, openalexKey: key.value.trim() || null } })
+          .then(load)
+          .catch(fail);
+      const flag = (label: string, k: "auto" | "phds" | "crossref") => onOff(label, s[k], (on) => ((s[k] = on), save()));
+      const email = h("input", { type: "email", class: "lib-input", value: s.email ?? "", placeholder: w.lookupEmail, title: w.lookupEmailHow }) as HTMLInputElement;
+      const key = h("input", { type: "password", class: "lib-input", value: s.openalexKey ?? "", placeholder: w.openalexKey, title: w.openalexKeyHow }) as HTMLInputElement;
+      email.onchange = save;
+      key.onchange = save;
+      box.replaceChildren(
+        h(
+          "section",
+          { class: "lib-set" },
+          h("h3", null, mw.setupTitle),
+          h("button", { class: "lit-button lib-model-pick", type: "button", onclick: () => ((choosingModel = true), drawSettings()) }, `${modelLabel(mw, st.view!.model)} …`),
+          briefSection(),
+          instructionsSection(),
+        ),
+        h(
+          "section",
+          { class: "lib-set" },
+          h("h3", null, w.lookups),
+          flag(w.afterBrief, "auto"),
+          h("div", { class: "lib-services" }, flag("phds.io", "phds"), flag("Crossref", "crossref")),
+          h("p", { class: "lit-muted lib-small" }, w.lookupWhat(["phds.io", "Crossref", "OpenAlex"].join(", "))),
+          email,
+          key,
+        ),
+        h("section", { class: "lib-set" }, meaningSection()),
+      );
+    }).catch(fail);
+    return box;
+  };
+
+  /** The settings drawn where they are shown; only what follows progress is drawn again after. */
+  const drawSettings = () => {
+    if (!settingsHost || !st.view) return;
+    const key = JSON.stringify([choosingModel]);
+    if (settingsDrawn?.key !== key || settingsDrawn.el.parentNode !== settingsHost) {
+      settingsDrawn = { key, el: settingsBody() };
+      settingsHost.replaceChildren(settingsDrawn.el);
+      return;
+    }
+    const fresh = (sel: string, make: () => HTMLElement) => {
+      const old = settingsDrawn!.el.querySelector<HTMLElement>(sel);
+      if (!old) return;
+      const next = make();
+      if (next.outerHTML !== old.outerHTML) old.replaceWith(next);
+    };
+    fresh(".lib-meaning", meaningSection);
+    fresh(".lib-briefs", briefSection);
+    const pick = settingsDrawn.el.querySelector<HTMLElement>(".lib-model-pick");
+    if (pick) pick.textContent = `${modelLabel(mw, st.view.model)} …`;
   };
 
   /** Briefs by the literature model: what they are, how far along, and on or off. */
@@ -847,11 +863,9 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     return h(
       "div",
       { class: "lib-briefs" },
-      h("h3", null, bw.briefs),
-      h("p", { class: "lit-muted" }, bw.briefsHow),
-      h("div", null, bw.briefsDone(x.done, x.total), x.running && x.model ? h("span", { class: "lib-looking" }, " ", bw.briefsRunning(modelName(x.model))) : null),
+      onOff(bw.briefsOn, x.on, set),
+      h("div", { class: "lit-muted lib-small" }, bw.briefsDone(x.done, x.total), x.running && x.model ? h("span", { class: "lib-looking" }, " ", bw.briefsRunning(modelName(x.model))) : null),
       x.error ? h("div", { class: "lit-error" }, x.error) : null,
-      h("div", { class: "lib-row" }, x.on ? h("button", { class: "lit-button", type: "button", onclick: () => set(false) }, bw.briefsOff) : h("button", { class: "lit-button on", type: "button", onclick: () => set(true) }, bw.briefsOn)),
     );
   };
 
@@ -875,8 +889,6 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
         again.setAttribute("disabled", "");
       };
       box.replaceChildren(
-        h("h3", null, bw.instructions),
-        h("p", { class: "lit-muted" }, own ? bw.instructionsOwn : bw.instructionsFrds),
         open
           ? h(
               "div",
@@ -891,8 +903,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
                 h("button", { class: "lit-link", type: "button", onclick: () => ((open = false), draw(own, frds)) }, w.cancel),
               ),
             )
-          : h("div", { class: "lib-row" }, h("button", { class: "lit-button", type: "button", onclick: () => ((open = true), draw(own, frds)) }, bw.instructionsEdit)),
-        h("div", { class: "lib-row" }, again, h("span", { class: "lit-muted lib-small" }, bw.briefsAgainHow)),
+          : h("div", { class: "lib-row" }, h("button", { class: "lit-button", type: "button", onclick: () => ((open = true), draw(own, frds)) }, own ? bw.instructionsOwnEdit : bw.instructionsEdit), again),
       );
     };
     void invoke<{ own: string | null; frds: string }>("pro_library_brief_instructions").then((x) => draw(x.own, x.frds)).catch(fail);
@@ -904,14 +915,14 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     const m = st.view!.meaning;
     const set = (on: boolean) => void invoke("pro_library_meaning", { on }).then(load).catch(fail);
     const state = m.error ? w.meaningFailed(m.error) : m.download || m.embedding ? null : m.starting ? w.meaningStarting : m.on ? (m.ready ? w.meaningReady : w.meaningStarting) : null;
+    const on = onOff(w.meaning, m.on || m.starting, set);
+    if (m.starting) on.querySelector("input")!.setAttribute("disabled", "");
     return h(
       "div",
       { class: "lib-meaning" },
-      h("h3", null, w.meaning),
-      h("p", { class: "lit-muted" }, w.meaningHow(m.model, mb(m.size))),
-      state ? h("div", null, state) : null,
+      on,
+      h("div", { class: "lit-muted lib-small" }, state ?? (m.here ? w.meaningHere : w.meaningHow(m.model, mb(m.size)))),
       meaningNote(m),
-      m.starting ? null : h("div", { class: "lib-row" }, m.on ? h("button", { class: "lit-button", type: "button", onclick: () => set(false) }, w.meaningOff) : h("button", { class: "lit-button on", type: "button", onclick: () => set(true) }, m.here ? w.meaningOnHere : w.meaningOn(mb(m.size)))),
     );
   };
 
@@ -1068,8 +1079,12 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
             { class: "lib-no-brief" },
             h("strong", null, bw.noBrief),
             " ",
-            b.running ? bw.briefsRunning(modelName(b.model ?? "")) : b.on ? "" : bw.noBriefHow,
-            canNow ? h("div", { class: "lib-row" }, h("button", { class: "lit-button on", type: "button", onclick: () => briefNow([p.id]) }, bw.briefNow)) : null,
+            b.running ? bw.briefsRunning(modelName(b.model ?? "")) : "",
+            canNow
+              ? h("div", { class: "lib-row" }, h("button", { class: "lit-button on", type: "button", onclick: () => briefNow([p.id]) }, bw.briefNow))
+              : !b.running && ctx.openSettings
+                ? h("div", { class: "lib-row" }, h("button", { class: "lit-button", type: "button", onclick: () => ctx.openSettings?.() }, `${mw.setupTitle} …`))
+                : null,
           ),
         );
       }
@@ -1353,16 +1368,6 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     const panelKey = JSON.stringify([st.panel, st.view.lookup.services]);
     const p = panelDrawn?.key === panelKey ? panelDrawn.el : panel();
     panelDrawn = { key: panelKey, el: p };
-    // Only the parts of the settings that follow progress are drawn again, and only when what they
-    // say changed; what is typed elsewhere in them stays.
-    const fresh = (sel: string, make: () => HTMLElement) => {
-      const old = p?.querySelector<HTMLElement>(sel);
-      if (!old) return;
-      const next = make();
-      if (next.outerHTML !== old.outerHTML) old.replaceWith(next);
-    };
-    fresh(".lib-meaning", meaningSection);
-    fresh(".lib-briefs", briefSection);
     const beside = st.layout === "beside";
     if (reading) {
       // A paper open: its brief, its PDF, or both; beside the list, or on a page of its own.
@@ -1413,6 +1418,8 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
   };
   const draw = () => {
     if (!live) return;
+    drawSettings();
+    if (only.settings) return;
     if (st.error && !st.view) return root.replaceChildren(message(st.error));
     if (!st.view) return root.replaceChildren(h("div", { class: "lit-empty lit-muted" }, "…"));
     if (st.view.broken) return root.replaceChildren(brokenView(st.view.broken));
@@ -1437,11 +1444,21 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
   };
 
   draw();
-  void load().then(() => loadDetail());
+  void load().then(() => (only.settings ? undefined : loadDetail()));
 
   return {
     element: root,
     show: () => draw(),
+    settings(into) {
+      settingsHost = into;
+      settingsDrawn = null;
+      choosingModel = false;
+      drawSettings();
+      return () => {
+        if (settingsHost === into) settingsHost = null;
+        into.replaceChildren();
+      };
+    },
     dispose() {
       live = false;
       window.removeEventListener("frds:focused", onFocused);
@@ -1450,8 +1467,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
       window.removeEventListener("blur", onAway);
       window.removeEventListener("resize", onAway);
       closeMenu();
-      // Literature closed in focus: frds given back its toolbar, files and tabs.
-      if (focused) window.dispatchEvent(new CustomEvent("frds:focus", { detail: { on: false } }));
+      settingsHost?.replaceChildren();
       viewer?.dispose();
       if (timer) clearTimeout(timer);
       if (searchTimer) clearTimeout(searchTimer);
@@ -1565,7 +1581,7 @@ label.lib-row > input[type=checkbox] { flex: none; margin-top: 0.2em; }
 .lib-field { display: flex; flex-direction: column; gap: 3px; }
 .lib-form { display: flex; flex-direction: column; gap: 8px; }
 .lib-by-meaning { font-style: italic; }
-.lib-meaning { border-top: 1px solid var(--lit-line); padding-top: 8px; margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
+.lib-meaning { display: flex; flex-direction: column; gap: 6px; }
 .lib-facet { display: flex; flex-direction: column; gap: 1px; }
 .lib-facet .lib-side-head { display: flex; justify-content: space-between; align-items: baseline; }
 .lib-fv span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1636,6 +1652,14 @@ a.lib-ref.in:hover { text-decoration-color: var(--accent); }
 .lib-prompt { width: 100%; font: 12px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; resize: vertical; }
 .lib-set { border-top: 1px solid var(--lit-line); padding-top: 10px; margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
 .lib-set h3 { margin: 0 0 2px; }
+/* The settings, beside the library or as a page of frds's Settings. */
+.lib-settings { padding: 6px 18px 24px; display: flex; flex-direction: column; }
+.lib-settings > .lib-set:first-child { border-top: 0; margin-top: 0; }
+.lib-settings .lib-input { width: 100%; box-sizing: border-box; }
+.lib-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 2px 0; }
+.lib-services { display: flex; gap: 16px; padding-left: 24px; }
+.lib-model-pick { align-self: flex-start; }
+.lib-or { border: 0; border-top: 1px solid var(--lit-line); margin: 4px 0; }
 .lib-doi { max-width: 360px; }
 .lib-kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 0; }
 .lib-kv dt { color: var(--muted); }
@@ -1644,7 +1668,7 @@ a.lib-ref.in:hover { text-decoration-color: var(--accent); }
 .lib-field-chip { background: #ede9fe; color: #5b21b6; border-color: transparent; }
 .dark .lib-field-chip { background: rgba(139,92,246,0.22); color: #c4b5fd; }
 .lib-no-brief { margin: 12px 0; padding: 8px 10px; border: 1px dashed var(--lit-line); border-radius: 6px; color: var(--muted); }
-.lib-briefs { border-top: 1px solid var(--lit-line); padding-top: 8px; margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
+.lib-briefs { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .lib-sends { margin: 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
 `;
 

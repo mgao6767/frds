@@ -34,7 +34,6 @@ export interface BriefWords {
   topics: string;
   briefBy(model: string, whole: boolean): string;
   noBrief: string;
-  noBriefHow: string;
   briefs: string;
   briefsHow: string;
   briefsDone(n: number, of: number): string;
@@ -44,6 +43,7 @@ export interface BriefWords {
   instructionsFrds: string;
   instructionsOwn: string;
   instructionsEdit: string;
+  instructionsOwnEdit: string;
   instructionsReset: string;
   instructionsSaved: string;
   briefsAgain: string;
@@ -147,7 +147,6 @@ const en: BriefWords = {
   topics: "Topics",
   briefBy: (m, whole) => `Written by ${m} from ${whole ? "the whole paper" : "the paper's abstract, introduction, data, methods and conclusion"}. Check numbers against the paper before citing them.`,
   noBrief: "No brief yet.",
-  noBriefHow: "Turn on briefs in the settings (⚙) to have the literature model write one for each paper with a PDF.",
   briefs: "Briefs",
   briefsHow:
     "The literature model reads each paper with a PDF and writes a one-page brief: the question and why it matters, the theory, the data, the empirical strategy, the key results with their sizes, the contribution and the limitations. The library is then grouped by type, field, method, data, country and sample period. A subscription model (Claude or GPT) also reads the whole paper, which is then sent to that service: with Claude Opus 5.5, about 30 seconds and $0.30 a paper. On this computer, Qwen4 35B-A3B reads the whole paper in about a minute with an NVIDIA GPU (3 minutes with another GPU) and 32 GB of memory, with briefs close to Claude's; a smaller model reads only the main sections, and its briefs are thinner.",
@@ -157,7 +156,8 @@ const en: BriefWords = {
   instructions: "Instructions to the model",
   instructionsFrds: "Each brief is written to frds's instructions: what each part holds and how to write it. You can change them; what each field, kind of paper and method means is given with them.",
   instructionsOwn: "Briefs are written to your own instructions.",
-  instructionsEdit: "Read or change them",
+  instructionsEdit: "Instructions to the model…",
+  instructionsOwnEdit: "Your instructions to the model…",
   instructionsReset: "Back to frds's",
   instructionsSaved: "Saved: briefs written from now on follow them. Those written already stay until they are written again.",
   briefsAgain: "Write all briefs again",
@@ -261,7 +261,6 @@ const zh: BriefWords = {
   topics: "主题",
   briefBy: (m, whole) => `由 ${m} 根据${whole ? "全文" : "论文的摘要、引言、数据、方法与结论"}撰写。引用数字前请与原文核对。`,
   noBrief: "尚无简报。",
-  noBriefHow: "在设置（⚙）中开启简报，文献模型会为每篇有 PDF 的论文撰写一份。",
   briefs: "简报",
   briefsHow:
     "文献模型阅读每篇有 PDF 的论文，撰写一页简报：研究问题与意义、理论、数据、实证策略、带效应大小的主要结果、贡献与局限。文献库随后可按类型、领域、方法、数据、国家与样本期间分组。订阅模型（Claude 或 GPT）阅读全文，全文会发送给该服务：使用 Claude Opus 5.5 时每篇约 30 秒、约 0.30 美元。在本机上，Qwen4 35B-A3B 阅读全文，有 NVIDIA GPU 时每篇约 1 分钟（其他 GPU 约 3 分钟），需 32 GB 内存，简报接近 Claude；较小的模型只阅读主要部分，简报较简略。",
@@ -271,7 +270,8 @@ const zh: BriefWords = {
   instructions: "给模型的指示",
   instructionsFrds: "每份简报按 frds 的指示撰写：各部分写什么、怎么写。您可以修改；各字段、论文类型与方法的含义会随指示一并给出。",
   instructionsOwn: "简报按您自己的指示撰写。",
-  instructionsEdit: "查看或修改",
+  instructionsEdit: "给模型的指示…",
+  instructionsOwnEdit: "你给模型的指示…",
   instructionsReset: "恢复 frds 的指示",
   instructionsSaved: "已保存：此后撰写的简报按此指示。已写好的简报保留，直到重新撰写。",
   briefsAgain: "重新撰写全部简报",

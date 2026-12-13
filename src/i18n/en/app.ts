@@ -36,6 +36,10 @@ export const app = {
   "app.lineage": "Lineage",
   "app.query": "Query",
   "app.settings": "Settings",
+  "app.viewSettings": "Settings for this tab",
+  "app.focus": "Focus",
+  "app.focusLeave": "Leave focus (Esc)",
+  "app.close": "Close",
 
   // An open project with no tabs
   "app.start.search": "Find files, variables and words in code, notes and papers.",

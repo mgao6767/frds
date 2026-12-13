@@ -34,7 +34,7 @@ export const settings = {
   "settings.startupRestore": "Pick up where I left off",
   "settings.startupFresh": "Start fresh",
   "settings.checkUpdates": "Look for a newer frds",
-  "settings.checkUpdatesHint": "Each time it starts, and at most once a day while it stays open, frds asks frds.io for the number of the latest release, and says in the status bar when one is newer. Nothing about you or your project is sent, and nothing is downloaded or installed",
+  "settings.checkUpdatesHint": "Asks frds.io for the latest version number; nothing about you is sent.",
   "settings.updateOpen": "Open the download page",
   "settings.tabs": "Startup and tabs",
   "settings.datasets": "Datasets",
@@ -73,13 +73,6 @@ export const settings = {
 
   "settings.project": "This project: path variables",
   /** The intro to path variables; `global root` is Stata code and stays as it is. */
-  "settings.projectIntro": (): ReactNode => (
-    <>
-      Scripts often build paths from a macro or variable set elsewhere, such as <code>global root</code> in a master
-      do-file. Give each one the folder it stands for on this computer and links through it resolve. frds works this out
-      by reading your scripts; it does not run them.
-    </>
-  ),
   "settings.resolveWithComputer": "Use this computer's details to work out paths",
   "settings.resolveWithComputerHint":
     "Answers c(username), c(hostname), `: env X', os.getenv, Path.home(), ~ and similar from this computer, so a master do-file's branch for this computer is followed. The scripts are read, not run.",

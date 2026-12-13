@@ -7,7 +7,6 @@ export interface Words {
   likely: string;
   noLikely: string;
   similar: string;
-  similarHint: string;
   others: string;
   filter: string;
   browse: string;
@@ -26,7 +25,6 @@ export interface Words {
   changeFile: string;
   changeFiles: string;
   twoTitle: string;
-  twoHint: string;
   hint: string;
   leftFile: string;
   rightFile: string;
@@ -70,7 +68,6 @@ export interface Words {
   twoFiles: string;
   changesSince: string;
   sinceTitle: string;
-  sinceHint: string;
   since: string;
   tags: string;
   recentCommits: string;
@@ -88,7 +85,6 @@ const en: Words = {
   likely: "Its other versions",
   noLikely: "No other versions found by name, beside it or in a backup folder.",
   similar: "Similar names",
-  similarHint: "Named the same but for a tag such as initials or a country, so perhaps a version, perhaps another file.",
   others: "Other files",
   filter: "Find a file by name",
   browse: "Browse…",
@@ -107,7 +103,6 @@ const en: Words = {
   changeFile: "Compare with another…",
   changeFiles: "Choose other files…",
   twoTitle: "Compare two files",
-  twoHint: "Pick a file on each side: two versions of a script, a LaTeX source or a Word document.",
   hint: "Compare two versions of a script, a LaTeX source or a Word document",
   leftFile: "Left",
   rightFile: "Right",
@@ -159,7 +154,6 @@ const en: Words = {
   twoFiles: "Two files",
   changesSince: "Changes since…",
   sinceTitle: "Changes since a commit",
-  sinceHint: "The project's files that differ between a commit or tag and now: a click compares the file then and now.",
   since: "since",
   tags: "Tags",
   recentCommits: "Recent commits",
@@ -177,7 +171,6 @@ const zh: Words = {
   likely: "它的其他版本",
   noLikely: "按名称在同一文件夹或备份文件夹中未找到其他版本。",
   similar: "相似名称",
-  similarHint: "除缩写或国家等标记外名称相同，可能是另一版本，也可能是另一文件。",
   others: "其他文件",
   filter: "按名称查找文件",
   browse: "浏览…",
@@ -196,7 +189,6 @@ const zh: Words = {
   changeFile: "与其他文件比较…",
   changeFiles: "选择其他文件…",
   twoTitle: "比较两个文件",
-  twoHint: "在两侧各选一个文件：同一脚本、LaTeX 源文件或 Word 文档的两个版本。",
   hint: "比较脚本、LaTeX 源文件或 Word 文档的两个版本",
   leftFile: "左侧",
   rightFile: "右侧",
@@ -241,7 +233,6 @@ const zh: Words = {
   twoFiles: "两个文件",
   changesSince: "自…以来的改动",
   sinceTitle: "自某次提交以来的改动",
-  sinceHint: "项目中在某次提交或标签与现在之间有差异的文件：点击即可比较当时与现在。",
   since: "自",
   tags: "标签",
   recentCommits: "最近的提交",

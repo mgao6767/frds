@@ -35,7 +35,7 @@ export const settings: Translation<typeof en> = {
   "settings.startupRestore": "从上次离开的地方继续",
   "settings.startupFresh": "重新开始",
   "settings.checkUpdates": "检查是否有新版 frds",
-  "settings.checkUpdatesHint": "frds 每次启动时，以及保持打开期间每天至多一次，向 frds.io 询问最新版本号，如有更新则在状态栏提示。不会发送任何有关您或项目的信息，也不会下载或安装任何内容",
+  "settings.checkUpdatesHint": "向 frds.io 询问最新版本号；不会发送任何关于你的信息。",
   "settings.updateOpen": "打开下载页面",
   "settings.tabs": "启动与标签页",
   "settings.datasets": "数据集",
@@ -70,12 +70,6 @@ export const settings: Translation<typeof en> = {
   "settings.cloudNever": "从不下载",
 
   "settings.project": "本项目：路径变量",
-  "settings.projectIntro": () => (
-    <>
-      脚本常用在别处设置的宏或变量来构建路径，例如主 do-file 中的 <code>global root</code>
-      。为每个宏或变量指定它在这台电脑上代表的文件夹，经由它的链接即可解析。frds 通过阅读脚本来推算，不会运行它们。
-    </>
-  ),
   "settings.resolveWithComputer": "用这台电脑的信息推算路径",
   "settings.resolveWithComputerHint":
     "用这台电脑的信息回答 c(username)、c(hostname)、`: env X'、os.getenv、Path.home()、~ 等，从而沿着主 do-file 中针对这台电脑的分支推算路径。脚本只被读取，不被运行。",

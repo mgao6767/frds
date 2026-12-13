@@ -71,12 +71,6 @@ export const data: Translation<typeof en> = {
 
   "data.run": "运行",
   "data.running": "正在运行…",
-  "data.queryHint": () => (
-    <>
-      按 Ctrl+Enter 运行。文件名相对于项目文件夹；用 <code>*</code> 一次读取多个文件，用 <code>JOIN</code>{" "}
-      合并它们。Stata、SAS、SPSS、Excel、R 和 Feather 文件按其标签页的方式读取，每个文件写一个名称。查询读取文件并在此显示结果。
-    </>
-  ),
   "data.result": "结果",
   "data.milliseconds": (ms) => `${ms} ms`,
 };

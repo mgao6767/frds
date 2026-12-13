@@ -6,6 +6,7 @@ import { useContextMenu } from "./ContextMenu";
 import { fileMenu } from "./menus";
 import { useProject } from "./project";
 
+const FILTERS = ["kind:", "ext:", "in:", "name:", "var:", "tag:", "reads:", "writes:", "uses:", "def:", "comment:", "found:"]; // i18n-ignore: filters, typed as they are
 const EXAMPLES = ["permno ret", "kind:data var:gvkey", "reads:crsp", "def:lev*", "comment:todo", "in:code winsor*"]; // i18n-ignore: search queries, typed as they are
 
 type GroupBy = "none" | "kind" | "folder" | "type" | "root";
@@ -252,21 +253,22 @@ export default function SearchView({ query, onQuery }: Props) {
       </div>
       {!draft.trim() && (
         <div className="search-help">
-          <p>{t("search.help")}</p>
-          <details className="search-tips">
-            <summary>{t("search.syntax")}</summary>
-            <p>{t("search.syntaxHelp", (w) => <code key={w}>{w}</code>)}</p>
-            <div className="examples">
-              {EXAMPLES.map((e) => (
-                <button key={e} className="tag" onClick={() => setDraft(e)}>
-                  {e}
-                </button>
-              ))}
-            </div>
-          </details>
-          {!settings.indexContents && (
-            <p className="muted">{t("search.contentsOff")}</p>
-          )}
+          {/* What can be typed, shown by doing: filters to start with, searches to try. */}
+          <div className="examples">
+            {FILTERS.map((f) => (
+              <button key={f} className="tag" onClick={() => (setDraft(f), input.current?.focus())}>
+                {f}
+              </button>
+            ))}
+          </div>
+          <div className="examples">
+            {EXAMPLES.map((e) => (
+              <button key={e} className="tag muted-tag" onClick={() => setDraft(e)}>
+                {e}
+              </button>
+            ))}
+          </div>
+          {!settings.indexContents && <p className="muted">{t("search.contentsOff")}</p>}
         </div>
       )}
       {error && <div className="message error">{error}</div>}

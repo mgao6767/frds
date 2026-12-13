@@ -27,6 +27,10 @@ from shell_test import active_tab, invoke, invoke_error, tab_titles, tree_click 
 from compare_test import choose, expand, right_click  # noqa: E402
 
 PAGE = "document.querySelector('.tab-body:not([hidden]) .lit')"
+# A tab's settings, beside it (⚙ beside the tabs), and its buttons there.
+SET = "document.querySelector('.view-settings')"
+GEAR = "document.querySelector('.pane.current .tab-actions [aria-label=\"Settings for this tab\"]')"
+FOCUS_BUTTON = "document.querySelector('.pane.current .tab-actions [aria-label=Focus]')"
 
 
 def pdf(path, title, author, lines, year=None):
@@ -471,16 +475,17 @@ def main(exe, scratch):
         others = [x for x in papers(app).get("papers", []) if not x["path"].endswith("cash_holdings.pdf") and not x["scanned"]]
         c("a paper whose answers change nothing keeps the rules' findings", all(not x.get("modelChanged") for x in others))
         to_library(app)
-        app.js(f"{PAGE}.querySelector('.lib-bar [aria-label=Settings]').click()")
-        c("and which model is in use", app.wait(f"/Model: fake-model/.test({PAGE}?.querySelector('.lib-panel')?.innerText || '')", 15))
+        c("its settings are beside the tabs, as every tab's are", app.wait(f"!!{GEAR} && !!{FOCUS_BUTTON} && !{PAGE}.querySelector('.lib-bar [aria-label=Settings], .lib-bar [aria-label=Focus]')", 10))
+        app.js(f"{GEAR}.click()")
+        c("and which model is in use", app.wait(f"/Model: fake-model/.test({SET}?.innerText || '')", 15))
         tour('settings')
-        app.js(f"(() => {{ const p = {PAGE}.querySelector('.lib-panel'); p.dataset.kept = '1'; p.scrollTop = 120; window.dispatchEvent(new CustomEvent('frds:focused', {{detail: {{on: false}}}})); }})()")
-        c("the settings neither drawn again nor scrolled back when the library redraws", app.wait(f"(() => {{ const p = {PAGE}.querySelector('.lib-panel'); return !!p && p.dataset.kept === '1' && (p.scrollTop >= 100 || p.scrollHeight <= p.clientHeight + 100); }})()", 5))
-        app.js(f"(() => {{ const d = {PAGE}.querySelector('.lib-panel .lib-doi'); d.focus(); d.value = '10.1'; window.dispatchEvent(new CustomEvent('frds:focused', {{detail: {{on: false}}}})); }})()")
-        c("a setting being typed keeps the keyboard when the library redraws", app.wait(f"document.activeElement === {PAGE}.querySelector('.lib-panel .lib-doi') && {PAGE}.querySelector('.lib-panel .lib-doi').value === '10.1'", 5))
-        app.js(f"{PAGE}.querySelector('.lib-panel .lib-doi').value = ''")
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-panel .lit-button')].find(b => /Model: fake-model/.test(b.innerText)).click()")
-        c("its set-up lists the recommended models and the subscription in use", app.wait(f"/Llama 3.2 3B/.test({PAGE}?.querySelector('.lit-setup')?.innerText || '') && /In use: fake-model/.test({PAGE}.querySelector('.lit-setup').innerText)", 15))
+        app.js(f"(() => {{ const p = {SET}.querySelector('.lib-settings'); p.dataset.kept = '1'; {SET}.querySelector('.view-settings-body').scrollTop = 120; window.dispatchEvent(new CustomEvent('frds:focused', {{detail: {{on: false}}}})); }})()")
+        c("the settings neither drawn again nor scrolled back when the library redraws", app.wait(f"(() => {{ const p = {SET}?.querySelector('.lib-settings'); const b = {SET}?.querySelector('.view-settings-body'); return !!p && p.dataset.kept === '1' && (b.scrollTop >= 100 || b.scrollHeight <= b.clientHeight + 100); }})()", 5))
+        app.js(f"(() => {{ const d = {SET}.querySelector('input[type=email]'); d.focus(); d.value = 'a@b'; window.dispatchEvent(new CustomEvent('frds:focused', {{detail: {{on: false}}}})); }})()")
+        c("a setting being typed keeps the keyboard when the library redraws", app.wait(f"document.activeElement === {SET}.querySelector('input[type=email]') && {SET}.querySelector('input[type=email]').value === 'a@b'", 5))
+        app.js(f"{SET}.querySelector('input[type=email]').value = ''")
+        app.js(f"{SET}.querySelector('.lib-model-pick').click()")
+        c("its set-up lists the recommended models and the subscription in use", app.wait(f"/Llama 3.2 3B/.test({SET}?.querySelector('.lit-setup')?.innerText || '') && /In use: fake-model/.test({SET}.querySelector('.lit-setup').innerText)", 15))
         if shots:
             app.screenshot(os.path.join(shots, "literature-model.png"))
         def readable(path):
@@ -496,7 +501,17 @@ def main(exe, scratch):
         invoke(app, "pro_literature_model_off")
         back = next((x for x in papers(app).get("papers", []) if x["path"].endswith("cash_holdings.pdf")), {})
         c("without the model the rules' findings are back", not back.get("checked") and "crsp" in {d["id"] for d in back.get("databases", [])})
-        app.js(f"[...{PAGE}.querySelectorAll('.lit-setup .lit-link')].find(b => b.innerText === 'Close')?.click()")
+        app.js(f"[...{SET}.querySelectorAll('.lit-setup .lit-link')].find(b => b.innerText === 'Close')?.click()")
+        c("the settings come back from choosing a model", app.wait(f"!!{SET}?.querySelector('.lib-model-pick')", 5))
+        app.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))")
+        c("Escape closes a tab's settings", app.wait(f"!{SET}", 5))
+        # Papers added by hand or by DOI, from ＋.
+        app.js(f"{PAGE}.querySelector('.lib-add').click()")
+        app.js("[...document.querySelectorAll('.lib-menu .lib-menu-item')].find(b => /Add a paper/.test(b.innerText)).click()")
+        app.wait(f"!!{PAGE}.querySelector('.lib-panel .lib-doi')", 5)
+        app.js(f"(() => {{ const d = {PAGE}.querySelector('.lib-panel .lib-doi'); d.focus(); d.value = '10.1'; window.dispatchEvent(new CustomEvent('frds:focused', {{detail: {{on: false}}}})); }})()")
+        c("a DOI being typed keeps the keyboard when the library redraws", app.wait(f"document.activeElement === {PAGE}.querySelector('.lib-panel .lib-doi') && {PAGE}.querySelector('.lib-panel .lib-doi').value === '10.1'", 5))
+        app.js(f"{PAGE}.querySelector('.lib-panel [aria-label=Close]').click()")
         model.shutdown()
 
         # The library: every project's literature as one library of papers.
@@ -552,13 +567,13 @@ def main(exe, scratch):
         app.js(f"[...{PAGE}.querySelectorAll('.lib-seg .lit-button')].find(b => b.innerText === 'Brief').click()")
         c("and no lists, tags or notes", app.js(f"!{PAGE}.querySelector('.lib-new-list, .lib-note, .lib-tag')"))
         # Focus: Literature alone in the window; Escape gives frds back.
-        app.js(f"{PAGE}.querySelector('.lib-bar [aria-label=Focus]').click()")
-        c("in focus, Literature has the window to itself", app.wait("!!document.querySelector('.app.focus') && getComputedStyle(document.querySelector('.toolbar')).display === 'none' && !!document.querySelector('.lib-bar [aria-label=\\'Leave focus\\']')", 5))
+        app.js(f"{FOCUS_BUTTON}.click()")
+        c("in focus, Literature has the window to itself", app.wait("!!document.querySelector('.app.focus') && getComputedStyle(document.querySelector('.toolbar')).display === 'none' && !!document.querySelector('.pane.current .tab-actions [aria-label=\\'Leave focus (Esc)\\']')", 5))
         tour('focus')
         app.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))")
         c("Escape first closes the paper open", app.wait(f"!!document.querySelector('.app.focus') && !{PAGE}.querySelector('.lib-detail')", 5))
         app.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))")
-        c("and then gives frds back", app.wait(f"!document.querySelector('.app.focus') && !!{PAGE}.querySelector('.lib-bar [aria-label=Focus]')", 5))
+        c("and then gives frds back", app.wait(f"!document.querySelector('.app.focus') && !!{FOCUS_BUTTON}", 5))
 
         # Papers briefed by the literature model (a fake, as above): grouped by facets, searched by
         # method, country, unit, type, years and JEL code, and read as a one-page brief.
@@ -681,9 +696,9 @@ def main(exe, scratch):
         app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-button')].find(b => b.innerText === 'Cancel').click()")
 
         # BibTeX in: a paper in the library filled in, a paper without a PDF added.
-        app.js(f"{PAGE}.querySelector('.lib-bar [aria-label=Settings]').click()")
-        app.wait(f"[...{PAGE}.querySelectorAll('.lib-panel .lit-button')].some(b => /Import BibTeX/.test(b.innerText))", 10)
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-panel .lit-button')].find(b => /Import BibTeX/.test(b.innerText)).click()")
+        app.js(f"{PAGE}.querySelector('.lib-add').click()")
+        app.wait("[...document.querySelectorAll('.lib-menu .lib-menu-item')].some(b => /Import BibTeX/.test(b.innerText))", 10)
+        app.js("[...document.querySelectorAll('.lib-menu .lib-menu-item')].find(b => /Import BibTeX/.test(b.innerText)).click()")
         c("a BibTeX file imported says what it did", app.wait(f"/1 new, 1 already/.test({PAGE}?.querySelector('.lib-flash')?.innerText || '')", 15))
         c("a paper without a PDF joins the library", app.wait(f"{items} === 6", 15))
         chen = lib_paper(app, "Analyst Forecasts")
@@ -758,11 +773,11 @@ def main(exe, scratch):
         c("without search by meaning, a word no paper has finds none", app.wait(f"{items} === 0", 10))
         search("")
         app.wait(f"{items} === 6", 10)
-        app.js(f"{PAGE}.querySelector('.lib-bar [aria-label=Settings]').click()")
-        c("the settings say what search by meaning downloads and that it runs here", app.wait(f"/146 MB/.test({PAGE}.querySelector('.lib-meaning')?.innerText || '') && /nothing is sent/.test({PAGE}.querySelector('.lib-meaning').innerText)", 10))
+        app.js(f"{GEAR}.click()")
+        c("the settings say what search by meaning downloads and that it runs here", app.wait(f"/146 MB/.test({SET}?.querySelector('.lib-meaning')?.innerText || '') && /nothing is sent/.test({SET}.querySelector('.lib-meaning').innerText)", 10))
         tour('meaning')
-        app.js(f"{PAGE}.querySelector('.lib-panel input[type=email]').value = 'typed@example.org'")
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-meaning .lit-button')].find(b => /Turn on/.test(b.innerText)).click()")
+        app.js(f"{SET}.querySelector('input[type=email]').value = 'typed@example.org'")
+        app.js(f"{SET}.querySelector('.lib-meaning input[type=checkbox]').click()")
         ready = False
         for _ in range(40):
             m = library(app).get("meaning", {})
@@ -771,9 +786,9 @@ def main(exe, scratch):
                 break
             app.wait("false", 0.5)
         c("turned on, the papers are given their vectors", ready and FakeEmbed.asked >= 1)
-        c("and the settings say it is on", app.wait(f"/On: searches find papers by meaning/.test({PAGE}.querySelector('.lib-meaning')?.innerText || '')", 10))
-        c("what was typed in the settings stays while it starts", app.js(f"{PAGE}.querySelector('.lib-panel input[type=email]').value") == "typed@example.org")
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-panel .lit-button')].find(b => b.innerText === 'Cancel').click()")
+        c("and the settings say it is on", app.wait(f"/On: searches find papers by meaning/.test({SET}.querySelector('.lib-meaning')?.innerText || '') && {SET}.querySelector('.lib-meaning input').checked", 10))
+        c("what was typed in the settings stays while it starts", app.js(f"{SET}.querySelector('input[type=email]').value") == "typed@example.org")
+        app.js(f"{SET}.querySelector('[aria-label=Close]').click()")
         search("takeovers")
         c("a search finds a paper that means it in other words", app.wait(f"{items} >= 1 && /Merger Waves/.test({PAGE}.querySelector('.lib-item').innerText) && /Matched by meaning/.test({PAGE}.querySelector('.lib-item').innerText)", 15))
         search("author:Park takeovers")

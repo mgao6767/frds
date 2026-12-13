@@ -188,7 +188,6 @@ function Legend({ onClose }: { onClose: () => void }) {
         {item(<span className="legend-mark">⏱</span>, t("lineage.legend.stale"))}
         {item(<span className="legend-mark git">M</span>, t("lineage.legend.git"))}
       </ul>
-      <p className="muted">{t("lineage.legend.how")}</p>
     </div>
   );
 }
@@ -588,7 +587,6 @@ ${staleWhy(staleOf.get(n.path)!)}` : show(n.path)}>
         <PathVariables compact />
         {current?.kind === "column" ? (
           <PanelSection id="lineage-column" title={current.name} count={column?.touches.length}>
-            <p className="muted panel-note">{t("lineage.columnNote")}</p>
             {column && column.touches.length === 0 && <div className="muted io-empty">{t("lineage.noScriptNames")}</div>}
             {column?.touches.map((touch, i) => (
               <div
@@ -686,7 +684,6 @@ ${staleWhy(staleOf.get(n.path)!)}` : show(n.path)}>
               ))}
             </PanelSection>
             <PanelSection id="lineage-stale" title={t("lineage.stale")} count={graph.stale.length}>
-              <p className="muted panel-note">{t("lineage.staleHint")}</p>
               {graph.stale.map((s) => {
                 const node = graph.nodes.find((n) => n.path === s.path);
                 return (
@@ -703,7 +700,6 @@ ${staleWhy(staleOf.get(n.path)!)}` : show(n.path)}>
               })}
             </PanelSection>
             <PanelSection id="lineage-orphans" title={t("lineage.orphans")} count={graph.orphans.length}>
-              <p className="muted panel-note">{t("lineage.orphansHint")}</p>
               {graph.orphans.map((p) => (
                 <FileRow key={p} path={p} shown={show(p)} className="openable" onClick={() => onOpen({ id: p, kind: "dataset", path: p })} />
               ))}

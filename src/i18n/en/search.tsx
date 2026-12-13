@@ -1,28 +1,11 @@
 // English messages: search. See docs/translating.md.
 
-import type { ReactNode } from "react";
-
-/** Shows a filter word, such as `kind:`, as code. Filter words are never translated. */
-type Code = (word: string) => ReactNode;
-
 export const search = {
   "search.placeholder": "Search everything: files, variables, code, comments, notes and papers",
   "search.saveTitle": "Keep this search in the side bar",
   "search.saved": "Saved",
   "search.save": "Save as smart folder",
-  "search.help":
-    "Type anything. Words match file names, the variables and labels of datasets, the code and comments of scripts, notes, papers and text files, and where names are defined. Every word must match; the last may be the start of a word. Narrow the results with the choices that appear above them.",
-  "search.syntax": "Search syntax",
-  "search.syntaxHelp": (c: Code): ReactNode => (
-    <>
-      Filters can also be typed: {c("kind:")} (data, code, paper, text), {c("ext:")}, {c("in:")} (a folder),{" "}
-      {c("name:")}, {c("var:")}, {c("tag:")}, {c("reads:")}, {c("writes:")}, {c("uses:")} (code that mentions a
-      variable), {c("def:")} (where a function, program, table or column is defined or set), {c("comment:")} (words in
-      comments) and {c("found:")} (name, variables, definitions, contents, comments, notes). {c("*")} matches any
-      ending; put names with spaces in quotes.
-    </>
-  ),
-  "search.contentsOff": "Searching inside files is turned off in Settings, so only names and variables match.",
+  "search.contentsOff": "Only names and variables are searched.",
 
   "search.kind.data": "Datasets",
   "search.kind.code": "Scripts",

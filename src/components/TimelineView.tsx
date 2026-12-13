@@ -395,7 +395,6 @@ export default function TimelineView({ indexVersion }: { indexVersion: number })
       <div className="data-header timeline-header">
         <div className="data-title">
           <strong>{t("timeline.title")}</strong>
-          <span className="muted">{t("timeline.hint")}</span>
         </div>
         <div className="timeline-controls">
           <span className="segmented">
@@ -447,7 +446,6 @@ export default function TimelineView({ indexVersion }: { indexVersion: number })
           </svg>
           {t("timeline.commit")}
         </span>
-        <span className="muted timeline-help">{t("timeline.help")}</span>
       </div>
 
       <div

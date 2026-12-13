@@ -481,6 +481,21 @@
   gap: 6px;
 }
 
+.search-help .examples + .examples {
+  margin-top: 10px;
+}
+
+.search-help .tag {
+  cursor: pointer;
+  font-family: var(--mono, ui-monospace, monospace);
+}
+
+.search-help .muted-tag {
+  background: none;
+  border: 1px dashed var(--border);
+  color: var(--muted);
+}
+
 .hit-folder {
   font-weight: 400;
   overflow: hidden;
@@ -1224,4 +1239,97 @@ mark.find-hit.current {
 
 .type-row .role-count {
   font-size: 0.9em;
+}
+
+/* A group's tabs, then what the tab in front can do: its settings (⚙) and focus (⛶), always in
+   the same place for every kind of tab. */
+.tab-strip {
+  display: flex;
+  align-items: stretch;
+  flex: none;
+  background: var(--bg-alt);
+  border-bottom: 1px solid var(--border);
+}
+.tab-strip > .tab-bar {
+  flex: 1;
+  min-width: 0;
+  border-bottom: 0;
+}
+.tab-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+  flex: none;
+}
+.tab-actions .icon-button {
+  color: var(--muted);
+  font-size: 14px;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+}
+.tab-actions .icon-button:hover,
+.tab-actions .icon-button.on {
+  color: var(--fg);
+}
+.tab-actions .icon-button.on {
+  background: var(--bg-selected);
+}
+
+/* Focus: the group in use alone, its tabs out of sight; what leaves focus stays in its corner. */
+.app.focus .pane:not(.current) {
+  display: none;
+}
+.app.focus .tab-strip > .tab-bar {
+  display: none;
+}
+.app.focus .tab-actions {
+  margin-left: auto;
+}
+.app.focus .pane {
+  position: relative;
+}
+
+/* A tab's settings, beside it. */
+.view-settings {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(460px, 92%);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border-left: 1px solid var(--border);
+  box-shadow: -10px 0 30px rgba(0, 0, 0, 0.12);
+  user-select: text;
+}
+.view-settings-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px 8px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.view-settings-head .spacer {
+  flex: 1;
+}
+.view-settings-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.settings-view.embedded .settings-page {
+  padding: 4px 18px 24px;
+}
+.settings-view.embedded .settings-section > h2 {
+  display: none;
+}
+.settings-pages hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 6px 8px;
+  width: auto;
 }

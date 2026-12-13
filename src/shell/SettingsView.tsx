@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openDownloadPage, errorMessage, Settings } from "../api";
 import { LANGUAGE_NAMES, Locale, t } from "../i18n";
-import { pluginList, PluginInfo } from "../plugins/host";
+import { localTitle, makePageContext, onPluginsChanged, pageList, pluginList, PluginInfo } from "../plugins/host";
 import PathVariables from "./PathVariables";
 import { licenceChanged, useEdition } from "./edition";
 
@@ -17,6 +17,8 @@ interface Props {
   section?: string;
   /** Show another page: kept as the tab's own, so it comes back with the tab. */
   onPage: (page: string) => void;
+  /** One page alone, beside a tab (⚙): without the list of pages. */
+  embedded?: boolean;
 }
 
 /** The pages, in order, each with the heading it is listed under. */
@@ -33,14 +35,46 @@ type Page = (typeof PAGES)[number][0];
 /** Sections named from outside that live on a page of another name. */
 const PAGE_OF: Record<string, Page> = { pro: "plugins", cloud: "data", datasets: "data" };
 /** The page last shown, for Settings opened with none named. */
-let lastPage: Page = "appearance";
+let lastPage: string = "appearance";
 
-function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+/** Plugins' pages with settings of their own, each a page of Settings ("plugin:<plugin>/<page>"). */
+function pluginPages() {
+  return pageList()
+    .filter((p) => p.page.settings)
+    .map((p) => ({ id: `plugin:${p.plugin}/${p.page.id}` as string, plugin: p.plugin, page: p.page })); // i18n-ignore: an id
+}
+
+/** A plugin page's settings, drawn by the plugin. */
+function PluginSettings({ plugin, id }: { plugin: string; id: string }) {
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const page = pageList().find((p) => p.plugin === plugin && p.page.id === id)?.page;
+    if (!page?.settings || !host.current) return;
+    let live = true;
+    let handle: { dispose(): void } | null = null;
+    const ctx = makePageContext(plugin, null, {
+      setArg: () => undefined,
+      setTitle: () => undefined,
+      openFile: (path, line) => window.dispatchEvent(new CustomEvent("frds:open-file", { detail: { path, line } })),
+      folders: [],
+    });
+    Promise.resolve(page.settings.mount(host.current, ctx)).then((h) => (live ? (handle = h) : h.dispose()));
+    return () => {
+      live = false;
+      handle?.dispose();
+    };
+  }, [plugin, id]);
+  return <div className="plugin-settings" ref={host} />;
+}
+
+/** A setting: its name and its control. What it does more exactly is said when it is pointed at;
+ * only what it sends off this computer (`note`) is said beside it. */
+function Row({ label, hint, note, children }: { label: string; hint?: string; note?: string; children: React.ReactNode }) {
   return (
-    <label className="setting">
+    <label className="setting" title={hint}>
       <div className="setting-text">
         <div>{label}</div>
-        {hint && <div className="muted setting-hint">{hint}</div>}
+        {note && <div className="muted setting-hint">{note}</div>}
       </div>
       <div className="setting-control">{children}</div>
     </label>
@@ -101,8 +135,7 @@ function Pro({ onChange }: { onChange: () => void }) {
 
   return (
     <section className="settings-section" id="pro">
-      <h2>{t("settings.pro")}</h2>
-      <p className="muted">{t("settings.proIntro")}</p>
+      <h2 title={t("settings.proIntro")}>{t("settings.pro")}</h2>
       {changed && (
         <div className="banner">
           {t("settings.pluginsChanged")}{" "}
@@ -175,9 +208,8 @@ function Agents({ settings, set }: { settings: Settings; set: <K extends keyof S
   }, [settings.agents, settings.agentsPort]);
   return (
     <section className="settings-section" id="agents">
-      <h2>{t("settings.agents")}</h2>
-      <p className="muted">{t("settings.agentsIntro")}</p>
-      <Row label={t("settings.agentsOn")} hint={t("settings.agentsOnHint")}>
+      <h2 title={t("settings.agentsIntro")}>{t("settings.agents")}</h2>
+      <Row label={t("settings.agentsOn")} note={t("settings.agentsOnHint")}>
         <input type="checkbox" checked={settings.agents} onChange={(e) => set("agents", e.target.checked)} />
       </Row>
       <Row label={t("settings.agentsPort")} hint={t("settings.agentsPortHint")}>
@@ -273,8 +305,7 @@ function Plugins() {
 
   return (
     <section className="settings-section" id="plugins">
-      <h2>{t("settings.plugins")}</h2>
-      <p className="muted">{t("settings.pluginsIntro")}</p>
+      <h2 title={t("settings.pluginsIntro")}>{t("settings.plugins")}</h2>
       {changed && (
         <div className="banner">
           {t("settings.pluginsChanged")}{" "}
@@ -317,30 +348,50 @@ function Plugins() {
   );
 }
 
-export default function SettingsView({ settings, onChange, version, update, section, onPage }: Props) {
+export default function SettingsView({ settings, onChange, version, update, section, onPage, embedded }: Props) {
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => onChange({ ...settings, [key]: value });
   const edition = useEdition();
   const [skip, setSkip] = useState(settings.skipFolders.join(", "));
   const [pluginsShown, setPluginsShown] = useState(0);
   useEffect(() => setSkip(settings.skipFolders.join(", ")), [settings.skipFolders]);
 
-  const page: Page = PAGES.find((p) => p[0] === section)?.[0] ?? PAGE_OF[section ?? ""] ?? lastPage;
+  const [, plugged] = useState(0);
+  useEffect(() => onPluginsChanged(() => plugged((n) => n + 1)), []);
+  const own = pluginPages();
+  const page: string =
+    PAGES.find((p) => p[0] === section)?.[0] ?? PAGE_OF[section ?? ""] ?? own.find((p) => p.id === section)?.id ?? lastPage;
   lastPage = page;
+  const pluginShown = own.find((p) => p.id === page);
   // A section within a page (the licence, on the plugins page) is brought into view.
   useEffect(() => {
     if (section && section !== page) document.getElementById(section)?.scrollIntoView();
   }, [section, page]);
 
   return (
-    <div className="settings-view">
-      <nav className="settings-pages" aria-label={t("app.settings")}>
-        {PAGES.map(([id, label]) => (
-          <button key={id} className={id === page ? "on" : ""} aria-current={id === page ? "page" : undefined} onClick={() => onPage(id)}>
-            {t(label)}
-          </button>
-        ))}
-      </nav>
+    <div className={`settings-view${embedded ? " embedded" : ""}`}>
+      {!embedded && (
+        <nav className="settings-pages" aria-label={t("app.settings")}>
+          {PAGES.map(([id, label]) => (
+            <button key={id} className={id === page ? "on" : ""} aria-current={id === page ? "page" : undefined} onClick={() => onPage(id)}>
+              {t(label)}
+            </button>
+          ))}
+          {own.length > 0 && <hr />}
+          {own.map((p) => (
+            <button key={p.id} className={p.id === page ? "on" : ""} aria-current={p.id === page ? "page" : undefined} onClick={() => onPage(p.id)}>
+              {p.page.glyph ? `${p.page.glyph} ` : ""}
+              {localTitle(p.page)}
+            </button>
+          ))}
+        </nav>
+      )}
       <div className="settings-page">
+      {pluginShown && (
+        <section className="settings-section">
+          <h2>{localTitle(pluginShown.page)}</h2>
+          <PluginSettings key={pluginShown.id} plugin={pluginShown.plugin} id={pluginShown.page.id} />
+        </section>
+      )}
       {page === "appearance" && (
       <section className="settings-section">
         <h2>{t("settings.appearance")}</h2>
@@ -379,10 +430,9 @@ export default function SettingsView({ settings, onChange, version, update, sect
         <Row label={t("settings.dataInMargin")} hint={t("settings.dataInMarginHint")}>
           <input type="checkbox" checked={settings.dataInMargin} onChange={(e) => set("dataInMargin", e.target.checked)} />
         </Row>
-        <div className="setting">
+        <div className="setting" title={t("settings.statusBarHint")}>
           <div className="setting-text">
             <div>{t("settings.statusBar")}</div>
-            <div className="muted setting-hint">{t("settings.statusBarHint")}</div>
           </div>
           <div className="setting-control setting-checks">
             {(
@@ -418,7 +468,7 @@ export default function SettingsView({ settings, onChange, version, update, sect
             <option value="fresh">{t("settings.startupFresh")}</option>
           </select>
         </Row>
-        <Row label={t("settings.checkUpdates")} hint={t("settings.checkUpdatesHint")}>
+        <Row label={t("settings.checkUpdates")} note={t("settings.checkUpdatesHint")}>
           <input type="checkbox" checked={settings.checkUpdates} onChange={(e) => set("checkUpdates", e.target.checked)} />
         </Row>
         <Row label={t("settings.previewTabs")} hint={t("settings.previewTabsHint")}>
@@ -524,7 +574,6 @@ export default function SettingsView({ settings, onChange, version, update, sect
       {page === "project" && (
       <section className="settings-section" id="project">
         <h2>{t("settings.project")}</h2>
-        <p className="muted">{t("settings.projectIntro")}</p>
         <Row
           label={t("settings.resolveWithComputer")}
           hint={t("settings.resolveWithComputerHint")}

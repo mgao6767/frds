@@ -8,18 +8,7 @@ export const search: Translation<typeof en> = {
   "search.saveTitle": "把这次搜索保存在侧边栏中",
   "search.saved": "已保存",
   "search.save": "保存为智能文件夹",
-  "search.help":
-    "输入任意内容。词语会匹配文件名、数据集的变量和标签、脚本的代码和注释、备注、论文和文本文件，以及名称的定义位置。每个词都必须匹配；最后一个词可以只是词的开头。用结果上方出现的选项缩小结果范围。",
-  "search.syntax": "搜索语法",
-  "search.syntaxHelp": (c) => (
-    <>
-      也可以直接输入筛选条件：{c("kind:")}（data、code、paper、text）、{c("ext:")}、{c("in:")}（文件夹）、
-      {c("name:")}、{c("var:")}、{c("tag:")}、{c("reads:")}、{c("writes:")}、{c("uses:")}（提到某个变量的代码）、
-      {c("def:")}（定义或设置函数、程序、表或列的位置）、{c("comment:")}（注释中的词）和 {c("found:")}
-      （name、variables、definitions、contents、comments、notes）。{c("*")} 匹配任意结尾；含空格的名称请加引号。
-    </>
-  ),
-  "search.contentsOff": "已在设置中关闭文件内容搜索，因此只会匹配名称和变量。",
+  "search.contentsOff": "只搜索名称和变量。",
 
   "search.kind.data": "数据集",
   "search.kind.code": "脚本",

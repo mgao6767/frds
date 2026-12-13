@@ -22,6 +22,8 @@ interface Props {
 }
 
 /** SQL over the files of a project, including joins across files. */
+const KEYS = "Ctrl+Enter"; // i18n-ignore: the keys that run a query
+
 export default function QueryView({ sql: asked = null, nonce = 0 }: Props) {
   const [sql, setSql] = useState(() => asked ?? loadLastQuery());
   const [result, setResult] = useState<DatasetInfo | null>(null);
@@ -83,10 +85,10 @@ export default function QueryView({ sql: asked = null, nonce = 0 }: Props) {
           spellCheck={false}
         />
         <div className="query-actions">
-          <button className="primary" onClick={() => run()} disabled={running}>
+          <button className="primary" onClick={() => run()} disabled={running} title={KEYS}>
             {running ? t("data.running") : t("data.run")}
           </button>
-          <span className="muted">{t("data.queryHint")}</span>
+          <kbd className="muted">{KEYS}</kbd>
         </div>
       </div>
       {error && <div className="banner error">{error}</div>}

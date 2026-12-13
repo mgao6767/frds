@@ -33,10 +33,44 @@ export function mountPage(element: HTMLElement, ctx: PageContext): ViewerHandle 
   keep(picked(ctx.arg));
   root.replaceChildren(lib ? lib.element : message(w.title, "frds Pro"));
   return {
+    settings: lib
+      ? (into: HTMLElement) => {
+          const box = themed(ctx);
+          into.replaceChildren(box.el);
+          const stop = lib.settings(box.el);
+          return () => (stop(), box.stop());
+        }
+      : undefined,
     dispose() {
       lib?.dispose();
       stopTheme();
       root.remove();
+    },
+  };
+}
+
+/** An element in Literature's look, following frds's theme. */
+function themed(ctx: PageContext) {
+  const el = h("div", { class: "lit" });
+  const set = (t: "light" | "dark") => el.classList.toggle("dark", t === "dark");
+  set(ctx.theme());
+  return { el, stop: ctx.onThemeChange(set) };
+}
+
+/** Literature's settings as a page of frds's Settings, where the library is not open. */
+export function mountSettings(element: HTMLElement, ctx: PageContext): ViewerHandle {
+  const box = themed(ctx);
+  element.replaceChildren(h("style", null, STYLES + LIB_STYLES), box.el);
+  if (!ctx.pro) {
+    box.el.replaceChildren(message(words(ctx.locale).title, "frds Pro"));
+    return { dispose: () => (box.stop(), element.replaceChildren()) };
+  }
+  const lib = mountLibrary(ctx, null, () => undefined, { settings: box.el });
+  return {
+    dispose() {
+      lib.dispose();
+      box.stop();
+      element.replaceChildren();
     },
   };
 }

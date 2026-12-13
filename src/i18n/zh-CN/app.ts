@@ -35,6 +35,10 @@ export const app: Translation<typeof en> = {
   "app.timelineHint": "按最后修改时间排列的脚本、数据集和输出",
   "app.query": "查询",
   "app.settings": "设置",
+  "app.viewSettings": "此标签页的设置",
+  "app.focus": "专注",
+  "app.focusLeave": "退出专注（Esc）",
+  "app.close": "关闭",
 
   // An open project with no tabs
   "app.start.search": "查找文件、变量，以及代码、备注和论文中的文字。",

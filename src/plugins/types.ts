@@ -70,6 +70,11 @@ export interface ViewerHandle {
    * frds scales what the viewer shows. Added in frds 3.0.4.
    */
   zoom?(step: 1 | -1 | 0): void;
+  /**
+   * A page's settings, drawn into `element` when ⚙ beside its tabs is pressed; what it returns
+   * takes them away. Added in frds 3.1.0.
+   */
+  settings?(element: HTMLElement): () => void;
 }
 
 export interface Viewer {
@@ -299,6 +304,8 @@ export interface PageContext {
    * with (`open`). Added in frds 3.0.0; treat a missing method as no support.
    */
   fileTree?(element: HTMLElement, options: FileTreeOptions): FileTreeHandle;
+  /** Show the page's settings beside it, as ⚙ beside its tabs does. Added in frds 3.1.0. */
+  openSettings?(): void;
 }
 
 export interface FileTreeOptions {
@@ -337,6 +344,11 @@ export interface PluginPage {
   /** The tab's name from the page's state, before the page is drawn (as after a restart). */
   tabTitle?(arg: string | null, locale: string): string | null;
   mount(element: HTMLElement, ctx: PageContext): ViewerHandle | Promise<ViewerHandle>;
+  /**
+   * The page's settings as a page of frds's Settings, where the page is not open. Beside an open
+   * page, its handle's `settings` draws them. Added in frds 3.1.0.
+   */
+  settings?: { mount(element: HTMLElement, ctx: PageContext): ViewerHandle | Promise<ViewerHandle> };
 }
 
 /**

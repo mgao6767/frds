@@ -433,6 +433,7 @@ export interface PageOptions {
   openFile(path: string, line?: number, find?: string): void;
   folders: string[];
   fileTree?: PageContext["fileTree"];
+  openSettings?: () => void;
 }
 
 export function makePageContext(plugin: string, arg: string | null, opts: PageOptions): PageContext {
@@ -455,6 +456,7 @@ export function makePageContext(plugin: string, arg: string | null, opts: PageOp
     locale: locale(),
     folders: opts.folders,
     fileTree: opts.fileTree,
+    openSettings: opts.openSettings,
     viewFile: async (element, path, at) => {
       await loadPlugins();
       const found = viewerFor(path);

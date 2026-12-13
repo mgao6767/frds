@@ -47,14 +47,11 @@ export const lineage = {
   "lineage.legend.uncertain": "A guess: the path was matched by its end, or with unknown parts",
   "lineage.legend.stale": "May be out of date: older than what makes it",
   "lineage.legend.git": "Changed since the last Git commit (M modified, A added, U not in Git)",
-  "lineage.legend.how": "Scroll to move around; hold Ctrl (⌘ on a Mac) and scroll to zoom. Click a file to focus on it, double-click to open it, right-click for more.",
   "lineage.stepsAll": "All",
   "lineage.following": (name: string): ReactNode => <>Following <code className="var-name">{name}</code>…</>,
   "lineage.columnNowhere": (name: string): ReactNode => <>No dataset or script in the project has <code className="var-name">{name}</code>.</>,
   "lineage.noLinks":
     "There are no scripts or datasets in this project yet. Lineage draws Stata, Python, R, SQL and notebook files and the data they read and write.",
-  "lineage.columnNote":
-    "Matched by name, ignoring case; a rename starts a new name. Dashed links go through a script that never names the column, which may drop it.",
   "lineage.noScriptNames": "No script names it.",
   /** A file in focus that no script was found to read or write. */
   "lineage.fileAlone": (name: string) =>
@@ -79,7 +76,6 @@ export const lineage = {
   "lineage.noneFound": "None found",
   "lineage.scriptLine": (script: string, line: number) => `${script}, line ${line}`,
   "lineage.stale": "May be out of date",
-  "lineage.staleHint": "Files a script writes that are older than the script or what it reads. Run the script again if it changed. Sync apps and Git checkouts can change file times, so check before trusting this.",
   "lineage.staleBecause": (name: string, seconds: number) => `older than ${name}, changed ${later(seconds)} later`,
   "lineage.staleUpstream": (name: string) => `made from ${name}, which may be out of date`,
   "lineage.manifest": "Replication manifest",
@@ -93,12 +89,10 @@ export const lineage = {
   "manifest.refresh": "Refresh",
   "manifest.making": "Drafting the manifest…",
   "lineage.orphans": "Orphans",
-  "lineage.orphansHint": "Datasets that no script reads or writes.",
   "lineage.duplicates": "Possible duplicates",
   "lineage.sameVariable": "Same variable, different names",
   /** A variable's name, shown as code, and the dataset it is in. */
   "timeline.title": "Timeline",
-  "timeline.hint": "When each file last changed. Click a file for what it is made from and what is made from it.",
   "timeline.loading": "Reading the project…",
   "timeline.range.week": "Week",
   "timeline.range.month": "Month",
@@ -112,7 +106,6 @@ export const lineage = {
   "timeline.raw": "raw data",
   "timeline.mayBeStale": "may be out of date",
   "timeline.commit": "commit",
-  "timeline.help": "Wheel to move, Ctrl+wheel to zoom, drag to pan",
   "timeline.zoomIn": "Click to zoom in",
   "timeline.focus": "Focus here",
   "timeline.sessions": (n: string, files: string) => `${n} sessions, ${files} files in view`,

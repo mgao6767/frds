@@ -113,6 +113,7 @@ export interface LibWords {
   brokenNew: string;
   meaning: string;
   meaningHow(model: string, size: string): string;
+  meaningHere: string;
   meaningOn(size: string): string;
   meaningOff: string;
   meaningOnHere: string;
@@ -177,9 +178,8 @@ const en: LibWords = {
   lookingUp: (d, t) => `Finding publication details… ${d} of ${t}`,
   stop: "Stop",
   lookupSettings: "Publication details settings",
-  afterBrief: "Find each paper's publication details by itself, in the background: its journal, year, DOI and abstract as published",
-  lookupWhat: (s) =>
-    `Publication details are found by sending each paper's DOI, or its title and first author's family name, to ${s}, one a second, and fills in what the paper lacks: its DOI, journal, year and abstract. Never a PDF or its text, and never a value you typed.`,
+  afterBrief: "Find publication details by themselves",
+  lookupWhat: (s) => `Sends a paper's DOI, or its title and first author, to ${s}. Never a PDF or its text.`,
   lookupNone: "No service is turned on.",
   lookupEmail: "Your email, for Crossref (optional)",
   lookupEmailHow: "Crossref answers faster when a request says who is asking. It is sent to Crossref only.",
@@ -240,8 +240,8 @@ const en: LibWords = {
   brokenRestore: (d) => `Restore the backup of ${d}`,
   brokenNew: "Begin a new library",
   meaning: "Search by meaning",
-  meaningHow: (m, size) =>
-    `A search also finds papers that say what you typed in other words. Each paper's title and abstract is turned into a vector by a small model, ${m} (${size}, Apache 2.0), run on this computer with llama.cpp; nothing is sent anywhere. Turning it on downloads the model from Hugging Face, checked against its published checksum. Searches with author:, quotes or other fields match words only.`,
+  meaningHow: (m, size) => `${m}, ${size} from Hugging Face; runs on this computer, nothing is sent.`,
+  meaningHere: "Runs on this computer; nothing is sent.",
   meaningOn: (size) => `Turn on (downloads ${size})`,
   meaningOff: "Turn off",
   meaningOnHere: "Turn on",
@@ -305,8 +305,8 @@ const zh: LibWords = {
   lookingUp: (d, t) => `正在查找出版信息… 第 ${d} 篇，共 ${t} 篇`,
   stop: "停止",
   lookupSettings: "出版信息设置",
-  afterBrief: "在后台自动为每篇论文查找出版信息：正式发表的期刊、年份、DOI 和摘要",
-  lookupWhat: (s) => `查找出版信息时，会将每篇论文的 DOI，或其标题和第一作者的姓，发送给 ${s}，每秒一次，并补全论文缺少的信息：DOI、期刊、年份和摘要。不会发送 PDF 或其正文，也不会改动你输入的内容。`,
+  afterBrief: "自动查找出版信息",
+  lookupWhat: (s) => `会将论文的 DOI，或其标题和第一作者，发送给 ${s}。不会发送 PDF 或其正文。`,
   lookupNone: "未开启任何服务。",
   lookupEmail: "你的电子邮箱，供 Crossref 使用（可选）",
   lookupEmailHow: "请求注明发送者时，Crossref 的回应更快。邮箱只发送给 Crossref。",
@@ -367,8 +367,8 @@ const zh: LibWords = {
   brokenRestore: (d) => `恢复 ${d} 的备份`,
   brokenNew: "新建文献库",
   meaning: "按含义搜索",
-  meaningHow: (m, size) =>
-    `搜索时也会找到用其他措辞表达相同内容的论文。每篇论文的标题和摘要由一个小模型 ${m}（${size}，Apache 2.0）在本机通过 llama.cpp 转为向量；不会发送任何内容。开启时会从 Hugging Face 下载该模型，并按其公布的校验和核对。带 author:、引号或其他字段的搜索只匹配词语。`,
+  meaningHow: (m, size) => `${m}，从 Hugging Face 下载 ${size}；在本机运行，不发送任何内容。`,
+  meaningHere: "在本机运行，不发送任何内容。",
   meaningOn: (size) => `开启（下载 ${size}）`,
   meaningOff: "关闭",
   meaningOnHere: "开启",

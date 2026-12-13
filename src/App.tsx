@@ -756,9 +756,9 @@ export default function App() {
       case "dataset-page":
         return <DatasetPageView path={t.path!} query={t.query ?? ""} />;
       case "file-page":
-        return <FilePageView path={t.path!} query={t.query ?? ""} nonce={t.nonce} onQuery={(q) => nav.setQuery(keyOf(t), q)} openFile={(p, line, find) => openFile(p, { line, find: find ? `"${find.replace(/"/g, "")}"` : undefined })} />;
+        return <FilePageView tab={t.id} path={t.path!} query={t.query ?? ""} nonce={t.nonce} onQuery={(q) => nav.setQuery(keyOf(t), q)} openFile={(p, line, find) => openFile(p, { line, find: find ? `"${find.replace(/"/g, "")}"` : undefined })} />;
       case "plugin-page":
-        return <FilePageView path={null} query={t.query ?? ""} nonce={t.nonce} onQuery={(q) => nav.setQuery(keyOf(t), q)} openFile={(p, line, find) => openFile(p, { line, find: find ? `"${find.replace(/"/g, "")}"` : undefined })} />;
+        return <FilePageView tab={t.id} path={null} query={t.query ?? ""} nonce={t.nonce} onQuery={(q) => nav.setQuery(keyOf(t), q)} openFile={(p, line, find) => openFile(p, { line, find: find ? `"${find.replace(/"/g, "")}"` : undefined })} />;
       default:
         return null;
     }
@@ -859,6 +859,11 @@ export default function App() {
                 groups={state.groups.length}
                 isLast={i === state.groups.length - 1}
                 focused={g.id === state.focus && state.groups.length > 1}
+                current={g.id === state.focus}
+                inFocus={focus}
+                onFocusMode={() => setFocus((f) => !f)}
+                settingsPage={(section) => <SettingsView settings={settings} onChange={saveSettings} version={version} update={update} section={section} onPage={openSettings} embedded />}
+                onSettingsPage={openSettings}
                 render={renderTab}
                 empty={i === 0 ? (loose ? <p className="message">{t("app.loose.empty")}</p> : <EmptyProject summary={summary} onOpen={openPage} />) : null}
                 onFocus={() => g.id !== state.focus && nav.focus(g.id)}
