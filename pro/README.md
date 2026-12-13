@@ -483,6 +483,8 @@ with frds (on Windows, however it ends).
 (`e2e/library_scale_test.py`); in a debug build they are read in 16 s, the
 library opens in a quarter of a second, a search takes about a fifth, and the
 list redraws in under half.
+A release build is checked with a real licence (`e2e/release_pro_check.py`,
+the licence file copied for the run and deleted after).
 
 **Lookups** (`src-tauri/src/lookup.rs`) are made only when asked, for the
 papers picked, and say first what is sent and where: a paper's DOI, or its
