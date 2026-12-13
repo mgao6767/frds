@@ -11,6 +11,7 @@ export interface LibWords {
   thisProject: string;
   noPdf: string;
   toCheck: string;
+  confirmMark: string;
   noFolder: string;
   noFolderHow: string;
   empty: string;
@@ -130,6 +131,7 @@ const en: LibWords = {
   thisProject: "This project",
   noPdf: "Without a PDF",
   toCheck: "Lookups to confirm",
+  confirmMark: "to confirm",
   noFolder: "No literature folder yet.",
   noFolderHow:
     "Right-click a folder of papers in the side bar and choose Use as literature folder. Every project's literature folders make one library: each paper once, however many copies of its PDF there are. You can also import a BibTeX file.",
@@ -147,7 +149,7 @@ const en: LibWords = {
   importTitle: "Import",
   doiPlaceholder: "A DOI, e.g. 10.1111/jofi.12345",
   addDoi: "Add by DOI",
-  addByHand: "or type a paper in by hand",
+  addByHand: "Type a paper in by hand…",
   lookups: "Lookups",
   back: "← Papers",
   modeBrief: "Brief",
@@ -183,9 +185,9 @@ const en: LibWords = {
   clear: "Clear",
   edit: "Edit",
   remove: "Remove from library",
-  removeSure: "Remove this paper, with its tags and note, from the library?",
+  removeSure: "Remove this paper from the library? Click Remove again to remove it.",
   removeMany: (n) => `Remove ${n} without a PDF`,
-  removeManySure: (n) => `Remove ${n} papers without a PDF, with their tags and notes, from the library? Click again to remove.`,
+  removeManySure: (n) => `Remove ${n} papers without a PDF from the library? Click again to remove them.`,
   removeManyHow: "Papers with a PDF stay: they are the literature folders'.",
   title: "Title",
   authors: "Authors",
@@ -253,6 +255,7 @@ const zh: LibWords = {
   thisProject: "本项目",
   noPdf: "没有 PDF",
   toCheck: "待确认的查询",
+  confirmMark: "待确认",
   noFolder: "尚无文献文件夹。",
   noFolderHow: "在侧边栏中右键点击论文所在的文件夹，选择“用作文献文件夹”。所有项目的文献文件夹组成一个文献库：每篇论文只出现一次，无论其 PDF 有多少份。也可以导入 BibTeX 文件。",
   empty: "文献库为空。正在读取其中的 PDF，或可导入 BibTeX 文件。",
@@ -269,7 +272,7 @@ const zh: LibWords = {
   importTitle: "导入",
   doiPlaceholder: "DOI，例如 10.1111/jofi.12345",
   addDoi: "按 DOI 添加",
-  addByHand: "或手动输入一篇论文",
+  addByHand: "手动输入一篇论文…",
   lookups: "查询",
   back: "← 论文",
   modeBrief: "简报",
@@ -304,9 +307,9 @@ const zh: LibWords = {
   clear: "清除",
   edit: "编辑",
   remove: "从文献库中移除",
-  removeSure: "将这篇论文及其标签和笔记从文献库中移除？",
+  removeSure: "将这篇论文从文献库中移除？再次点击“移除”以确认。",
   removeMany: (n) => `移除 ${n} 篇没有 PDF 的论文`,
-  removeManySure: (n) => `从文献库中移除 ${n} 篇没有 PDF 的论文及其标签和笔记？再次点击以移除。`,
+  removeManySure: (n) => `从文献库中移除 ${n} 篇没有 PDF 的论文？再次点击以移除。`,
   removeManyHow: "有 PDF 的论文会保留：它们属于文献文件夹。",
   title: "标题",
   authors: "作者",

@@ -7,7 +7,52 @@ use serde_json::Value;
 use crate::library::{self, Agreement, Ref};
 
 fn s(v: &Value) -> Option<String> {
-    v.as_str().map(|x| x.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|x| !x.is_empty())
+    v.as_str().map(|x| entities(x).split_whitespace().collect::<Vec<_>>().join(" ")).filter(|x| !x.is_empty())
+}
+
+/// Text with the HTML character references some services send (`Gon&#x00E7;alves`) spelt out.
+pub fn entities(t: &str) -> String {
+    if !t.contains('&') {
+        return t.to_string();
+    }
+    let mut out = String::with_capacity(t.len());
+    let mut rest = t;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let end = rest.find(';').filter(|&e| e <= 10);
+        let named = end.and_then(|e| {
+            let name = &rest[1..e];
+            let c = if let Some(hex) = name.strip_prefix("#x").or_else(|| name.strip_prefix("#X")) {
+                u32::from_str_radix(hex, 16).ok().and_then(char::from_u32)
+            } else if let Some(dec) = name.strip_prefix('#') {
+                dec.parse().ok().and_then(char::from_u32)
+            } else {
+                match name {
+                    "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "quot" => Some('"'),
+                    "apos" => Some('\''),
+                    "nbsp" => Some(' '),
+                    _ => None,
+                }
+            };
+            c.map(|c| (c, e))
+        });
+        match named {
+            Some((c, e)) => {
+                out.push(c);
+                rest = &rest[e + 1..];
+            }
+            None => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Text without the JATS or HTML tags abstracts come in.
@@ -25,7 +70,7 @@ fn plain(t: &str) -> String {
             _ => {}
         }
     }
-    let t = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    let t = entities(&out).split_whitespace().collect::<Vec<_>>().join(" ");
     t.strip_prefix("Abstract ").or_else(|| t.strip_prefix("ABSTRACT ")).unwrap_or(&t).to_string()
 }
 
@@ -76,7 +121,7 @@ fn crossref_one(m: &Value) -> Ref {
         title: m["title"][0].as_str().and_then(|t| s(&Value::from(t))),
         authors: m["author"].as_array().map(|x| x.iter().filter_map(|a| person(s(&a["given"]), s(&a["family"])).or_else(|| s(&a["name"]))).collect()).unwrap_or_default(),
         year,
-        venue: m["container-title"][0].as_str().map(str::to_string).or_else(|| m["institution"][0]["name"].as_str().map(str::to_string)),
+        venue: s(&m["container-title"][0]).or_else(|| s(&m["institution"][0]["name"])),
         doi: m["DOI"].as_str().and_then(library::doi),
         abstract_: m["abstract"].as_str().map(plain).filter(|a| !a.is_empty()),
         kind: Some(kind.into()),
@@ -191,6 +236,17 @@ pub fn search_words(r: &Ref) -> Option<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn character_references_in_names_are_spelt_out() {
+        assert_eq!(entities("Gon&#x00E7;alves, Andrei S."), "Gonçalves, Andrei S.");
+        assert_eq!(entities("M&#252;ller &amp; Sons"), "Müller & Sons");
+        assert_eq!(entities("R&D; AT&T"), "R&D; AT&T");
+        let cr = json!({"message": {"title": ["Prices &amp; duration"], "author": [{"given": "Andrei S.", "family": "Gon&#x00E7;alves"}]}});
+        let r = &from_crossref(&cr)[0];
+        assert_eq!(r.title.as_deref(), Some("Prices & duration"));
+        assert_eq!(r.authors, vec!["Gonçalves, Andrei S.".to_string()]);
+    }
 
     #[test]
     fn phds_crossref_and_openalex_answers_are_read_as_records() {

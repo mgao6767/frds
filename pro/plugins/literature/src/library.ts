@@ -180,15 +180,19 @@ export interface LibraryHandle {
 const LAYOUT_KEY = "frds.literature.layout";
 /** The widths the user dragged the library's columns to. */
 const SIZES_KEY = "frds.literature.sizes";
-type Sizes = { side: number; list: number; brief: number };
+/** The list's width is its own when a paper's brief and PDF are beside it, as they need the room. */
+type Sizes = { side: number; list: number; listBoth: number; brief: number };
+/** A model as the user knows it: `openai:http://host:port/v1:qwen` is qwen. */
+const modelName = (m: string) => m.replace(/^(anthropic|openai):(https?:\/\/[^/]+[^:]*|[^:]*):/, "");
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 const readSizes = (): Sizes => {
-  const d: Sizes = { side: 220, list: 420, brief: 0.45 };
+  const d: Sizes = { side: 220, list: 380, listBoth: 280, brief: 0.45 };
   try {
     const s = JSON.parse(localStorage.getItem(SIZES_KEY) ?? "{}") as Partial<Sizes>;
     return {
       side: clamp(Number(s.side) || d.side, 140, 480),
       list: clamp(Number(s.list) || d.list, 240, 900),
+      listBoth: clamp(Number(s.listBoth) || d.listBoth, 200, 900),
       brief: clamp(Number(s.brief) || d.brief, 0.2, 0.8),
     };
   } catch {
@@ -213,6 +217,12 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
   // Escape closes what is open, one at a time (a panel, a form, a paper), before it leaves focus.
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || !live || !root.isConnected || !root.getClientRects().length) return;
+    const menu = root.querySelector("details.lib-more[open]");
+    if (menu) {
+      menu.removeAttribute("open");
+      e.preventDefault();
+      return;
+    }
     if (st.panel) st.panel = null;
     else if (st.editing) st.editing = false;
     else if (st.selected !== null) toList();
@@ -221,6 +231,11 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     drawBody();
   };
   window.addEventListener("keydown", onKey, true);
+  // A click anywhere but on an open menu closes it.
+  const onDown = (e: PointerEvent) => {
+    for (const m of root.querySelectorAll("details.lib-more[open]")) if (!m.contains(e.target as Node)) m.removeAttribute("open");
+  };
+  window.addEventListener("pointerdown", onDown, true);
   const st = {
     view: null as View | null,
     error: null as string | null,
@@ -246,6 +261,13 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
   const invoke = <T,>(cmd: string, args: Record<string, unknown> = {}) => pro.invoke<T>(cmd, args);
   /** The paper's citations shown, to copy. */
   let citing = false;
+  /** A message that something was done, gone by itself after a while (errors stay until closed). */
+  const notice = (msg: string) => {
+    st.flash = msg;
+    setTimeout(() => {
+      if (st.flash === msg && live) (st.flash = null), draw();
+    }, 8000);
+  };
   const fail = (e: unknown) => {
     st.flash = String(e);
     draw();
@@ -521,7 +543,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
                 "div",
                 { class: "lib-marks" },
                 p.copies ? h("span", { title: w.pdfs }, "📄") : null,
-                p.lookup === "offered" ? h("span", { title: w.toCheck }, "?") : null,
+                p.lookup === "offered" ? h("span", { class: "lib-pill", title: w.toCheck }, w.confirmMark) : null,
               ),
             );
           })
@@ -629,7 +651,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
         };
         doi.onkeydown = (e) => e.key === "Enter" && addDoi();
         box.replaceChildren(
-          h("h2", null, w.settings),
+          h("div", { class: "lib-panel-head" }, h("h2", null, w.settings), h("button", { class: "lit-button lib-icon", type: "button", title: w.close, "aria-label": w.close, onclick: close }, "×")),
           h(
             "section",
             { class: "lib-set" },
@@ -642,7 +664,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
             { class: "lib-set" },
             h("h3", null, w.importTitle),
             h("div", { class: "lib-row" }, doi, h("button", { class: "lit-button", type: "button", onclick: addDoi }, w.addDoi)),
-            h("div", { class: "lib-row" }, h("button", { class: "lit-button", type: "button", onclick: () => void importBib() }, w.importBib), h("button", { class: "lit-link", type: "button", onclick: () => ((st.panel = "add"), drawBody()) }, w.addByHand)),
+            h("div", { class: "lib-row" }, h("button", { class: "lit-button", type: "button", onclick: () => void importBib() }, w.importBib), h("button", { class: "lit-button", type: "button", onclick: () => ((st.panel = "add"), drawBody()) }, w.addByHand)),
           ),
           h(
             "section",
@@ -733,7 +755,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
       { class: "lib-briefs" },
       h("h3", null, bw.briefs),
       h("p", { class: "lit-muted" }, bw.briefsHow),
-      h("div", null, bw.briefsDone(x.done, x.total), x.running && x.model ? h("span", { class: "lib-looking" }, " ", bw.briefsRunning(x.model)) : null),
+      h("div", null, bw.briefsDone(x.done, x.total), x.running && x.model ? h("span", { class: "lib-looking" }, " ", bw.briefsRunning(modelName(x.model))) : null),
       x.error ? h("div", { class: "lit-error" }, x.error) : null,
       h("div", { class: "lib-row" }, x.on ? h("button", { class: "lit-button", type: "button", onclick: () => set(false) }, bw.briefsOff) : h("button", { class: "lit-button on", type: "button", onclick: () => set(true) }, bw.briefsOn)),
     );
@@ -753,7 +775,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
           .catch(fail);
       const again = h("button", { class: "lit-button", type: "button" }, bw.briefsAgain);
       again.onclick = () => {
-        if (!confirmInline("again")) return void (again.textContent = bw.briefsAgainSure);
+        if (!confirmInline("again", false)) return void (again.textContent = bw.briefsAgainSure);
         void invoke("pro_library_briefs_again").then(load).catch(fail);
         again.textContent = bw.briefsAgainStarted;
         again.setAttribute("disabled", "");
@@ -885,7 +907,8 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
           h("summary", { class: "lit-button", title: w.moreActions }, "⋯"),
           h(
             "div",
-            { class: "lib-more-menu" },
+            // Picking an item closes the menu.
+            { class: "lib-more-menu", onclick: (e: Event) => (e.currentTarget as HTMLElement).closest("details")?.removeAttribute("open") },
             d.path ? h("button", { class: "lit-link", type: "button", onclick: () => ctx.openFile(d.path!) }, w.pdfInTab) : null,
             h("button", { class: "lit-link", type: "button", onclick: () => ((st.editing = true), drawBody()) }, w.edit),
             h("button", { class: "lit-link", type: "button", onclick: () => ((st.panel = { lookup: [p.id] }), drawBody()) }, w.lookUp),
@@ -899,7 +922,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
         try {
           const c = await invoke<{ key: string; bibtex: string; reference: string }>("pro_library_cite", { id: p.id });
           await copyText(what === "key" ? `\\cite{${c.key}}` : c[what]);
-          st.flash = w.copied(label);
+          notice(w.copied(label));
         } catch (e) {
           st.flash = String(e);
         }
@@ -941,7 +964,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     if (b) parts.push(briefView(b));
     else {
       if (p.abstract) parts.push(h("h3", null, w.abstract), h("p", { class: "lib-abstract" }, p.abstract));
-      if (p.copies.length) parts.push(h("div", { class: "lib-no-brief" }, h("strong", null, bw.noBrief), " ", st.view!.briefs.on ? (st.view!.briefs.running ? bw.briefsRunning(st.view!.briefs.model ?? "") : "") : bw.noBriefHow));
+      if (p.copies.length) parts.push(h("div", { class: "lib-no-brief" }, h("strong", null, bw.noBrief), " ", st.view!.briefs.on ? (st.view!.briefs.running ? bw.briefsRunning(modelName(st.view!.briefs.model ?? "")) : "") : bw.noBriefHow));
     }
 
     // Its PDFs, when there is more than one (or none) to say about.
@@ -1031,7 +1054,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
         sec(bw.implications, true, t(b.implications)),
       ),
       b.topics.length ? h("div", { class: "lib-chips lib-topics" }, h("span", { class: "lit-muted" }, `${bw.topics}:`), b.topics.map((x) => plainChip(x))) : null,
-      h("div", { class: "lit-muted lib-small" }, bw.briefBy(b.model.replace(/^(anthropic|openai):[^:]*:/, ""), b.whole)),
+      h("div", { class: "lit-muted lib-small" }, bw.briefBy(modelName(b.model), b.whole)),
     );
   };
   const remove = (id: number) => {
@@ -1040,14 +1063,17 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
   };
   // The page avoids the browser's own dialogs (they stop the window); a second click confirms.
   let armed: string | null = null;
-  const confirmInline = (what: string) => {
+  const confirmInline = (what: string, say = true) => {
     if (armed === what) {
       armed = null;
       return true;
     }
     armed = what;
-    st.flash = `${what} ↻`;
-    draw();
+    // The button itself may say what a second click does; otherwise the message above does.
+    if (say) {
+      notice(what);
+      draw();
+    }
     setTimeout(() => (armed = null), 6000);
     return false;
   };
@@ -1056,7 +1082,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
   const importBib = async () => {
     try {
       const r = await invoke<{ added: number; matched: number; skipped: number } | null>("pro_library_import");
-      if (r) (st.flash = w.imported(r.added, r.matched, r.skipped)), (st.panel = null), toList();
+      if (r) notice(w.imported(r.added, r.matched, r.skipped)), (st.panel = null), toList();
       await load();
       draw();
     } catch (e) {
@@ -1066,7 +1092,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
   const exportBib = async (ids: number[]) => {
     try {
       const where = await invoke<string | null>("pro_library_export", { papers: ids, name: "library" });
-      if (where) st.flash = w.exported(where);
+      if (where) notice(w.exported(where));
       draw();
     } catch (e) {
       fail(e);
@@ -1084,6 +1110,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
   const applySizes = () => {
     body?.style.setProperty("--lib-side", `${sizes.side}px`);
     body?.style.setProperty("--lib-list", `${sizes.list}px`);
+    body?.style.setProperty("--lib-list-both", `${sizes.listBoth}px`);
     body?.style.setProperty("--lib-brief", `${sizes.brief * 100}%`);
   };
   /** A bar between two columns, dragged to resize the one before it; double-click puts it back. */
@@ -1113,8 +1140,18 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     };
     return g;
   };
-  const sideGutter = () => gutter((dx, s) => (sizes.side = clamp(s.side + dx, 140, 480)), () => (sizes.side = 220));
-  const listGutter = () => gutter((dx, s) => (sizes.list = clamp(s.list + dx, 240, 900)), () => (sizes.list = 420));
+  const sideGutter = () => gutterSide((dx, s) => (sizes.side = clamp(s.side + dx, 140, 480)), () => (sizes.side = 220));
+  const gutterSide = (...a: Parameters<typeof gutter>) => {
+    const g = gutter(...a);
+    g.classList.add("lib-gutter-side");
+    return g;
+  };
+  const both = () => !!body?.classList.contains("both");
+  const listGutter = () =>
+    gutter(
+      (dx, s) => (both() ? (sizes.listBoth = clamp(s.listBoth + dx, 200, 900)) : (sizes.list = clamp(s.list + dx, 240, 900))),
+      () => (both() ? (sizes.listBoth = 280) : (sizes.list = 380)),
+    );
   const briefGutter = () =>
     gutter(
       (dx, s, g) => {
@@ -1123,9 +1160,12 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
       },
       () => (sizes.brief = 0.45),
     );
+  /** Where each scrolling part of the library was scrolled to, kept across a redraw. */
+  const SCROLLERS = [".lib-side", ".lib-panel"];
   const drawBody = () => {
     if (!body || !st.view) return;
     applySizes();
+    const scrolled = SCROLLERS.map((sel) => body!.querySelector<HTMLElement>(sel)?.scrollTop ?? 0);
     const rows = shown();
     const listEl = listOf(rows);
     const path = st.detail?.path ?? null;
@@ -1140,9 +1180,16 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     const panelKey = JSON.stringify([st.panel, st.view.lookup.services]);
     const p = panelDrawn?.key === panelKey ? panelDrawn.el : panel();
     panelDrawn = { key: panelKey, el: p };
-    // Only search by meaning's part of the settings follows its progress; what is typed above it stays.
-    p?.querySelector(".lib-meaning")?.replaceWith(meaningSection());
-    p?.querySelector(".lib-briefs")?.replaceWith(briefSection());
+    // Only the parts of the settings that follow progress are drawn again, and only when what they
+    // say changed; what is typed elsewhere in them stays.
+    const fresh = (sel: string, make: () => HTMLElement) => {
+      const old = p?.querySelector<HTMLElement>(sel);
+      if (!old) return;
+      const next = make();
+      if (next.outerHTML !== old.outerHTML) old.replaceWith(next);
+    };
+    fresh(".lib-meaning", meaningSection);
+    fresh(".lib-briefs", briefSection);
     const beside = st.layout === "beside";
     if (reading) {
       // A paper open: its brief, its PDF, or both; beside the list, or on a page of its own.
@@ -1175,6 +1222,12 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     } else body.replaceChildren(side(), sideGutter(), h("div", { class: "lib-middle" }, batch(), p ? null : listHead(rows), p ?? listEl));
     body.classList.toggle("reading", reading && !beside);
     body.classList.toggle("beside", reading && beside);
+    // A paper's brief and PDF side by side need the room the facets would take.
+    body.classList.toggle("both", reading && beside && hasPdf && st.mode === "both");
+    SCROLLERS.forEach((sel, i) => {
+      const el = body!.querySelector<HTMLElement>(sel);
+      if (el && scrolled[i]) el.scrollTop = scrolled[i];
+    });
     listEl.scrollTop = listScroll;
     listEl.onscroll = () => listEl.isConnected && (listScroll = listEl.scrollTop);
     if (detailScroll.id === st.selected) detailEl.scrollTop = detailScroll.top;
@@ -1189,9 +1242,17 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     if (!st.view.folders && !st.view.papers.length) return root.replaceChildren(h("div", { class: "lib-bar" }, h("h2", null, w.library), h("button", { class: "lit-button", type: "button", onclick: () => void importBib() }, w.importBib)), message(w.noFolder, w.noFolderHow));
     const hadFocus = document.activeElement === searchBox;
     const caret = searchBox?.selectionStart ?? null;
-    body = h("div", { class: "lib-body" });
     const flash = st.flash ?? st.view.error ?? st.view.lookup.error;
-    root.replaceChildren(...[bar(), flash ? h("div", { class: "lib-flash" }, flash, h("button", { class: "lit-link", type: "button", onclick: () => ((st.flash = null), draw()) }, "×")) : null, body].filter((x): x is HTMLElement => x !== null));
+    const top = [bar(), flash ? h("div", { class: "lib-flash" }, flash, h("button", { class: "lit-link", type: "button", onclick: () => ((st.flash = null), draw()) }, "×")) : null].filter((x) => x !== null) as HTMLElement[];
+    // The library's body is kept, not put back, so nothing in it loses its place or flickers:
+    // only what is above it is drawn again.
+    if (body && body.parentNode === root) {
+      for (const el of [...root.children]) if (el !== body) el.remove();
+      for (const el of top) root.insertBefore(el, body);
+    } else {
+      body = h("div", { class: "lib-body" });
+      root.replaceChildren(...top, body);
+    }
     if (hadFocus && searchBox) {
       searchBox.focus();
       if (caret !== null) searchBox.setSelectionRange(caret, caret);
@@ -1209,6 +1270,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
       live = false;
       window.removeEventListener("frds:focused", onFocused);
       window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("pointerdown", onDown, true);
       // Literature closed in focus: frds given back its toolbar, files and tabs.
       if (focused) window.dispatchEvent(new CustomEvent("frds:focus", { detail: { on: false } }));
       viewer?.dispose();
@@ -1221,7 +1283,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
 }
 
 export const LIB_STYLES = `
-.lib { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.lib { display: flex; flex-direction: column; height: 100%; min-height: 0; container: library / inline-size; }
 .lib-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--lit-line); flex-wrap: wrap; }
 .lib-bar h2 { font-size: 15px; margin: 0; }
 .lib-search { flex: 1; min-width: 140px; padding: 4px 8px; border: 1px solid var(--lit-line); border-radius: 5px; background: var(--bg); color: var(--fg); font: inherit; }
@@ -1234,7 +1296,20 @@ export const LIB_STYLES = `
 .lib-gutter:hover, .lib-gutter.on { background: var(--accent); opacity: 0.5; }
 .lib-body.reading { display: flex; flex-direction: column; }
 .lib-body.reading > .lib-open { flex: 1; }
-.lib-body.beside { grid-template-columns: var(--lib-side, 220px) 5px var(--lib-list, 420px) 5px minmax(0, 1fr); }
+.lib-body.beside { grid-template-columns: var(--lib-side, 220px) 5px minmax(220px, var(--lib-list, 380px)) 5px minmax(360px, 1fr); }
+.lib-body.beside.both { grid-template-columns: minmax(200px, var(--lib-list-both, 280px)) 5px minmax(480px, 1fr); }
+.lib-body.beside.both > .lib-side, .lib-body.beside.both > .lib-gutter-side { display: none; }
+/* Too narrow for the facets beside a paper: the papers and the paper. Narrower still: the paper alone. */
+@container library (max-width: 1050px) {
+  .lib-body.beside { grid-template-columns: minmax(200px, var(--lib-list, 380px)) 5px minmax(0, 1fr); }
+  .lib-body.beside > .lib-side, .lib-body.beside > .lib-gutter-side { display: none; }
+}
+@container library (max-width: 720px) {
+  .lib-body.beside, .lib-body.beside.both { grid-template-columns: minmax(0, 1fr); }
+  .lib-body.beside > :not(.lib-open) { display: none; }
+  .lib-body:not(.beside):not(.reading) { grid-template-columns: minmax(0, 1fr); }
+  .lib-body:not(.beside):not(.reading) > .lib-side, .lib-body:not(.beside):not(.reading) > .lib-gutter { display: none; }
+}
 .lib-open { min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .lib-body.beside > .lib-open { border-left: 1px solid var(--lit-line); }
 .lib-grow { flex: 1; }
@@ -1255,7 +1330,7 @@ export const LIB_STYLES = `
 .lib-more { position: relative; display: inline-block; }
 .lib-more > summary { list-style: none; cursor: pointer; }
 .lib-more > summary::-webkit-details-marker { display: none; }
-.lib-more-menu { position: absolute; right: 0; top: 110%; z-index: 5; background: var(--bg); border: 1px solid var(--lit-line); border-radius: 6px; padding: 6px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 160px; box-shadow: 0 4px 14px rgba(0,0,0,0.12); }
+.lib-more-menu { position: absolute; left: 0; top: 110%; z-index: 5; background: var(--bg); border: 1px solid var(--lit-line); border-radius: 6px; padding: 6px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 160px; box-shadow: 0 4px 14px rgba(0,0,0,0.12); }
 .lib-body > * { min-width: 0; min-height: 0; }
 .lib .lit-pdf { min-width: 0; overflow: hidden; border-left: 1px solid var(--lit-line); }
 .lib-side { overflow: auto; border-right: 1px solid var(--lit-line); padding: 8px; display: flex; flex-direction: column; gap: 2px; }
@@ -1292,17 +1367,22 @@ button.lib-chip { cursor: pointer; }
 .lib-list-head { padding: 6px 14px; border-bottom: 1px solid var(--lit-line); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .lib-list-head .lib-row { margin: 0; }
 .lib-batch { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--lit-line); background: var(--lit-soft); }
-.lib-detail { overflow: auto; padding: 12px 16px; min-width: 0; }
+.lib-detail { overflow: auto; overflow-x: hidden; padding: 12px 16px; min-width: 0; overflow-wrap: anywhere; }
 .lib-detail h1 { font-size: 17px; margin: 0 0 6px; line-height: 1.3; }
 .lib-detail h2.lib-card-head { font-size: 14px; margin: 18px 0 4px; border-top: 1px solid var(--lit-line); padding-top: 10px; }
 .lib-detail h3 { font-size: 12px; margin: 14px 0 4px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .lib-abstract { margin: 0; line-height: 1.5; }
 .lib-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+label.lib-row { flex-wrap: nowrap; align-items: flex-start; }
+label.lib-row > input[type=checkbox] { flex: none; margin-top: 0.2em; }
 .lib-small { font-size: 12px; margin-top: 6px; }
 .lib-offer { border: 1px solid var(--accent); border-radius: 6px; padding: 8px 10px; margin: 8px 0; display: flex; flex-direction: column; gap: 4px; }
 .lib-copy { display: flex; gap: 6px; align-items: baseline; font-size: 12px; }
 .lib-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; flex: 1; min-width: 0; color: var(--muted); }
 .lib-panel { padding: 12px 16px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.lib-panel > * { max-width: 820px; width: 100%; box-sizing: border-box; }
+.lib-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lib-panel-head h2 { margin: 0; }
 .lib-panel h3 { margin: 0; }
 .lib-field { display: flex; flex-direction: column; gap: 3px; }
 .lib-form { display: flex; flex-direction: column; gap: 8px; }
@@ -1313,11 +1393,12 @@ button.lib-chip { cursor: pointer; }
 .lib-fv span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-fv.zero { opacity: 0.45; }
 .lib-more-values { align-self: flex-start; font-size: 12px; padding: 1px 6px; }
+.lib-pill { font-size: 11px; padding: 0 6px; border-radius: 9px; background: var(--lit-soft); color: var(--accent); white-space: nowrap; }
 .lib-tldr { font-size: 13px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .lib-brief { margin-top: 10px; }
 .lib-brief-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .lib-tldr-big { font-size: 14.5px; line-height: 1.5; border-left: 3px solid var(--accent); background: var(--lit-soft); padding: 8px 12px; border-radius: 4px; margin: 10px 0; }
-.lib-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.lib-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 10px; }
 .lib-sec { border: 1px solid var(--lit-line); border-radius: 6px; padding: 8px 12px; min-width: 0; }
 .lib-sec.wide { grid-column: 1 / -1; }
 .lib-detail .lib-sec h3 { margin: 0 0 4px; }

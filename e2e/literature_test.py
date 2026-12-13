@@ -320,6 +320,20 @@ def main(exe, scratch):
     public = "".join(b[2:] for b in re.findall(r"0x[0-9a-f]{2}", node("public", pem)))
     key = node("issue", pem, "--name", "E2E Test", "--id", "T-1")
     shots = os.environ.get("FRDS_E2E_SHOTS")
+    tour_n = [0]
+
+    def tour(name):
+        """With $FRDS_E2E_TOUR set as well, what the user sees, wide and narrow, to look over."""
+        if not (shots and os.environ.get("FRDS_E2E_TOUR")):
+            return
+        tour_n[0] += 1
+        app.wait("false", 0.6)
+        app.screenshot(os.path.join(shots, f"tour-{tour_n[0]:02d}-{name}-wide.png"))
+        app.cdp("Emulation.setDeviceMetricsOverride", {"width": 900, "height": 650, "deviceScaleFactor": 1, "mobile": False})
+        app.wait("false", 0.6)
+        app.screenshot(os.path.join(shots, f"tour-{tour_n[0]:02d}-{name}-narrow.png"))
+        app.cdp("Emulation.clearDeviceMetricsOverride")
+        app.wait("false", 0.4)
     lookups = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeLookup)
     threading.Thread(target=lookups.serve_forever, daemon=True).start()
     embeds = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeEmbed)
@@ -389,6 +403,7 @@ def main(exe, scratch):
         # The page, from the toolbar.
         app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
         c("Literature opens on its library", app.wait(f"!!{PAGE}?.querySelector('.lib-bar')", 20))
+        tour('list')
         c("with no Data or Grid view: only the library", not app.js(f"!!{PAGE}.querySelector('.lit-seg, .lit-grid, .lit-card')"))
         if shots:
             app.screenshot(os.path.join(shots, "literature-page.png"))
@@ -455,6 +470,9 @@ def main(exe, scratch):
         to_library(app)
         app.js(f"{PAGE}.querySelector('.lib-bar [aria-label=Settings]').click()")
         c("and which model is in use", app.wait(f"/Model: fake-model/.test({PAGE}?.querySelector('.lib-panel')?.innerText || '')", 15))
+        tour('settings')
+        app.js(f"(() => {{ const p = {PAGE}.querySelector('.lib-panel'); p.dataset.kept = '1'; p.scrollTop = 120; window.dispatchEvent(new CustomEvent('frds:focused', {{detail: {{on: false}}}})); }})()")
+        c("the settings neither drawn again nor scrolled back when the library redraws", app.wait(f"(() => {{ const p = {PAGE}.querySelector('.lib-panel'); return !!p && p.dataset.kept === '1' && (p.scrollTop >= 100 || p.scrollHeight <= p.clientHeight + 100); }})()", 5))
         app.js(f"[...{PAGE}.querySelectorAll('.lib-panel .lit-button')].find(b => /Model: fake-model/.test(b.innerText)).click()")
         c("its set-up lists the recommended models and the subscription in use", app.wait(f"/Llama 3.2 3B/.test({PAGE}?.querySelector('.lit-setup')?.innerText || '') && /In use: fake-model/.test({PAGE}.querySelector('.lit-setup').innerText)", 15))
         if shots:
@@ -496,11 +514,22 @@ def main(exe, scratch):
         # A paper without a brief yet, and its PDF beside it.
         app.js(f"{PAGE}.querySelector('.lib-back')?.click(); [...{PAGE}.querySelectorAll('.lib-item')].find(b => /Cash Holdings/.test(b.innerText)).click()")
         c("a paper without a brief says so", app.wait(f"/No brief yet/.test({PAGE}?.querySelector('.lib-detail')?.innerText || '')", 15))
+        app.js(f"{PAGE}.querySelector('.lib-open .lib-more > summary').click()")
+        c("its menu shown whole, not cut off", app.wait(f"(() => {{ const m = {PAGE}.querySelector('.lib-more-menu'), o = {PAGE}.querySelector('.lib-open'); if (!m || !m.offsetParent) return false; const a = m.getBoundingClientRect(), b = o.getBoundingClientRect(); return a.left >= b.left && a.right <= b.right; }})()", 5))
+        tour('menu')
+        app.js(f"{PAGE}.querySelector('.lib-open .lib-more > summary').click()")
         c("it opens beside the list, the list kept", app.js(f"!!{PAGE}.querySelector('.lib-body.beside .lib-list') && !!{PAGE}.querySelector('.lib-body.beside .lib-open .lib-detail')"))
         app.js(f"{PAGE}.querySelector('.lib-open [aria-label=\\'Open on a page of its own\\']').click()")
         c("or on a page of its own", app.wait(f"!!{PAGE}.querySelector('.lib-body.reading .lib-detail') && !{PAGE}.querySelector('.lib-list')", 5))
+        tour('page')
         app.js(f"{PAGE}.querySelector('.lib-open [aria-label=\\'Show beside the list\\']').click()")
         c("and back beside the list", app.wait(f"!!{PAGE}.querySelector('.lib-body.beside .lib-list')", 5))
+        app.cdp("Emulation.setDeviceMetricsOverride", {"width": 900, "height": 650, "deviceScaleFactor": 1, "mobile": False})
+        c("in a narrow window the paper still shows beside the papers, the facets set aside", app.wait(f"(() => {{ const o = {PAGE}.querySelector('.lib-open').getBoundingClientRect(), b = {PAGE}.querySelector('.lib-body').getBoundingClientRect(); return o.width >= 300 && o.right <= b.right + 1 && !{PAGE}.querySelector('.lib-body > .lib-side').offsetParent; }})()", 5))
+        app.cdp("Emulation.setDeviceMetricsOverride", {"width": 640, "height": 650, "deviceScaleFactor": 1, "mobile": False})
+        c("and narrower still, the paper alone", app.wait(f"(() => {{ const o = {PAGE}.querySelector('.lib-open').getBoundingClientRect(); return o.width >= 300 && !{PAGE}.querySelector('.lib-body > .lib-middle').offsetParent; }})()", 5))
+        app.cdp("Emulation.clearDeviceMetricsOverride")
+        app.wait(f"!!{PAGE}.querySelector('.lib-body > .lib-side')?.offsetParent", 5)
         drag = (f"(() => {{ const g = {PAGE}.querySelectorAll('.lib-body > .lib-gutter')[1], r = g.getBoundingClientRect(), x = r.left + 2, y = r.top + 50;"
                 f" const ev = (t, x) => g.dispatchEvent(new PointerEvent(t, {{clientX: x, clientY: y, pointerId: 1, bubbles: true}}));"
                 f" const w0 = {PAGE}.querySelector('.lib-middle').getBoundingClientRect().width;"
@@ -511,11 +540,13 @@ def main(exe, scratch):
         c("its PDF not open beside it until asked", app.js(f"!{PAGE}.querySelector('.lib .lit-pdf .frds-pdf')"))
         app.js(f"[...{PAGE}.querySelectorAll('.lib-seg .lit-button')].find(b => b.innerText === 'Both').click()")
         c("with its PDF", app.wait(f"!!{PAGE}.querySelector('.lib-detail') && !!{PAGE}.querySelector('.lib .lit-pdf .frds-pdf')", 20))
+        tour('both')
         app.js(f"[...{PAGE}.querySelectorAll('.lib-seg .lit-button')].find(b => b.innerText === 'Brief').click()")
         c("and no lists, tags or notes", app.js(f"!{PAGE}.querySelector('.lib-new-list, .lib-note, .lib-tag')"))
         # Focus: Literature alone in the window; Escape gives frds back.
         app.js(f"{PAGE}.querySelector('.lib-bar [aria-label=Focus]').click()")
         c("in focus, Literature has the window to itself", app.wait("!!document.querySelector('.app.focus') && getComputedStyle(document.querySelector('.toolbar')).display === 'none' && !!document.querySelector('.lib-bar [aria-label=\\'Leave focus\\']')", 5))
+        tour('focus')
         app.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))")
         c("Escape first closes the paper open", app.wait(f"!!document.querySelector('.app.focus') && !{PAGE}.querySelector('.lib-detail')", 5))
         app.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))")
@@ -568,6 +599,7 @@ def main(exe, scratch):
         detail = f"({PAGE}?.querySelector('.lib-detail')?.innerText || '')"
         c("a paper reads as its brief: question, data, strategy, results with their size, contribution, limitations", app.wait(
             f"['How much cash do firms hold', 'Fund-year', '1990–2015', 'United States', 'Difference in differences', '4% of assets', 'Corporate cash holdings', 'Bank failures may not be random'].every(x => {detail}.includes(x))", 15))
+        tour('brief')
         c("with no quotes from the paper", app.js(f"!{PAGE}.querySelector('.lib-detail .lit-quote')"))
         app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lib-chip')].find(b => /Difference in differences/.test(b.innerText) && b.tagName === 'BUTTON').click()")
         c("its method a facet picked", app.wait(f"{items} === 1", 10))
@@ -609,6 +641,7 @@ def main(exe, scratch):
         invoke(app, "pro_library_tags", {"id": cash["id"], "tags": ["liquidity"]})
         app.wait("false", 1.5)
         c("a form being filled in is kept while the page is drawn again", app.js(f"{PAGE}.querySelector('.lib-detail .lib-form input')?.value") == "half a title")
+        tour('edit')
         app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-button')].find(b => b.innerText === 'Cancel').click()")
 
         # BibTeX in: a paper in the library filled in, a paper without a PDF added.
@@ -629,6 +662,7 @@ def main(exe, scratch):
             app.js(f"{PAGE}.querySelector('.lib-back')?.click(); [...{PAGE}.querySelectorAll('.lib-item')].find(b => b.innerText.includes({json.dumps(t)})).querySelector('.lib-check').click()")
         app.js(f"[...{PAGE}.querySelectorAll('.lib-batch .lit-button')].find(b => b.innerText === 'Look up').click()")
         c("a lookup first says what is sent and where", app.wait(f"/phds.io, Crossref/.test({PAGE}.querySelector('.lib-panel')?.innerText || '') && /Precautionary/.test({PAGE}.querySelector('.lib-sends')?.innerText || '')", 10))
+        tour('lookup')
         app.js(f"[...{PAGE}.querySelectorAll('.lib-panel .lit-button')].find(b => b.innerText === 'Look up 2 papers').click()")
         done = False
         for _ in range(40):
@@ -645,6 +679,7 @@ def main(exe, scratch):
         app.wait(f"{items} === 1", 10)
         app.js(f"{PAGE}.querySelector('.lib-back')?.click(); {PAGE}.querySelector('.lib-item').click()")
         c("the paper shows the record offered", app.wait(f"/Review of Made-Up Studies/.test({PAGE}.querySelector('.lib-offer')?.innerText || '')", 15))
+        tour('offer')
         app.js(f"[...{PAGE}.querySelectorAll('.lib-offer .lit-button')].find(b => b.innerText === 'It is').click()")
         c("and taken when confirmed", app.wait("false", 1.5) or (lib_paper(app, "Merger Waves") or {}).get("venue") == "Review of Made-Up Studies")
         c("no lookup sent an email or a PDF's text", all("mailto" not in a and "Morningstar" not in a for a in FakeLookup.asked))
@@ -675,6 +710,7 @@ def main(exe, scratch):
         app.wait(f"{items} === 6", 10)
         app.js(f"{PAGE}.querySelector('.lib-bar [aria-label=Settings]').click()")
         c("the settings say what search by meaning downloads and that it runs here", app.wait(f"/146 MB/.test({PAGE}.querySelector('.lib-meaning')?.innerText || '') && /nothing is sent/.test({PAGE}.querySelector('.lib-meaning').innerText)", 10))
+        tour('meaning')
         app.js(f"{PAGE}.querySelector('.lib-panel input[type=email]').value = 'typed@example.org'")
         app.js(f"[...{PAGE}.querySelectorAll('.lib-meaning .lit-button')].find(b => /Turn on/.test(b.innerText)).click()")
         ready = False
@@ -706,6 +742,7 @@ def main(exe, scratch):
         app.wait(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-button')].some(b => b.innerText === 'Cite')", 10)
         app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-button')].find(b => b.innerText === 'Cite').click()")
         c("a paper offers its citation to copy", app.wait(f"!!{PAGE}.querySelector('.lib-cite')", 10))
+        tour('cite')
         cite = invoke(app, "pro_library_cite", {"id": cash["id"]})
         c("as a key kept from then on, BibTeX and an author-date reference", cite["key"] == invoke(app, "pro_library_cite", {"id": cash["id"]})["key"] and cite["bibtex"].startswith("@") and cite["key"] in cite["bibtex"] and "Cash Holdings and Credit Supply" in cite["reference"])
         app.js(f"[...{PAGE}.querySelectorAll('.lib-cite .lit-button')].find(b => b.innerText === 'BibTeX').click()")

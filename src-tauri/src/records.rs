@@ -207,13 +207,16 @@ type Row = (i64, Ref, bool, Vec<String>, String, i64);
 fn ref_of(r: &rusqlite::Row) -> rusqlite::Result<Row> {
     let authors: String = r.get(2)?;
     let edited: String = r.get(13)?;
+    // Records looked up before character references were spelt out (`Gon&#x00E7;alves`) read right.
+    let text = |t: Option<String>| t.map(|t| frds_pro_literature::lookup::entities(&t));
+    let authors: Vec<String> = serde_json::from_str(&authors).unwrap_or_default();
     Ok((
         r.get(0)?,
         Ref {
-            title: r.get(1)?,
-            authors: serde_json::from_str(&authors).unwrap_or_default(),
+            title: text(r.get(1)?),
+            authors: authors.iter().map(|a| frds_pro_literature::lookup::entities(a)).collect(),
             year: r.get(3)?,
-            venue: r.get(4)?,
+            venue: text(r.get(4)?),
             doi: r.get(5)?,
             abstract_: r.get(6)?,
             kind: r.get(7)?,

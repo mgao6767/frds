@@ -138,8 +138,22 @@ export async function activate(api: PluginApi) {
       const toPage = (n: number | null) => {
         if (n && n >= 1 && n <= doc.numPages) viewer.currentPageNumber = n;
       };
-      eventBus.on("pagesinit", () => {
+      // The page fills the pane's width, and keeps filling it as the pane is resized, until the
+      // user zooms in or out.
+      let fitting = true;
+      const fit = () => {
+        fitting = true;
         viewer.currentScaleValue = "page-width";
+      };
+      let lastWidth = 0;
+      const resized = new ResizeObserver(() => {
+        const w = container.clientWidth;
+        if (fitting && w && Math.abs(w - lastWidth) > 2 && doc.numPages) viewer.currentScaleValue = "page-width";
+        lastWidth = w;
+      });
+      resized.observe(container);
+      eventBus.on("pagesinit", () => {
+        fit();
         toPage(ctx.focusLine);
         findWords(ctx.find ?? []);
       });
@@ -150,9 +164,9 @@ export async function activate(api: PluginApi) {
         const a = (ev.target as HTMLElement).dataset.a;
         if (a === "prev") viewer.previousPage();
         if (a === "next") viewer.nextPage();
-        if (a === "in") viewer.increaseScale();
-        if (a === "out") viewer.decreaseScale();
-        if (a === "width") viewer.currentScaleValue = "page-width";
+        if (a === "in") (fitting = false), viewer.increaseScale();
+        if (a === "out") (fitting = false), viewer.decreaseScale();
+        if (a === "width") fit();
       };
       root.querySelector(".frds-pdf-bar")!.addEventListener("click", onClick);
       ($(".page") as HTMLInputElement).addEventListener("change", (ev) => {
@@ -181,11 +195,12 @@ export async function activate(api: PluginApi) {
         setFocusLine: toPage,
         // Back is the page's width, as it opened.
         zoom(step) {
-          if (step > 0) viewer.increaseScale();
-          else if (step < 0) viewer.decreaseScale();
-          else viewer.currentScaleValue = "page-width";
+          if (step > 0) (fitting = false), viewer.increaseScale();
+          else if (step < 0) (fitting = false), viewer.decreaseScale();
+          else fit();
         },
         dispose() {
+          resized.disconnect();
           stopTheme();
           doc.destroy();
           root.remove();
