@@ -314,6 +314,13 @@ mod tests {
         let hit = &ix.search("rural", 10).unwrap()[0];
         assert!(hit.snippet.as_deref().unwrap().contains("<b>rural</b>"));
 
+        // The page puts a passage in as HTML: what the paper says is text, never markup.
+        let c = paper(3, "Markup in a paper", "Lee, Kim", 2020);
+        let xc = Extra { text: Some("A wordy <img src=x onerror=alert(1)> passage & more.".into()), ..Extra::default() };
+        ix.update(&[(c, xc)], &[]).unwrap();
+        let s = ix.search("wordy", 10).unwrap()[0].snippet.clone().unwrap();
+        assert!(s.contains("<b>wordy</b>") && !s.contains("<img") && s.contains("&lt;img"), "{s}");
+
         // Tags changed: the entry is written again and keeps the text it had.
         let mut a2 = a.clone();
         a2.tags = vec!["credit".into()];

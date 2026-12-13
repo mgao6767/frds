@@ -503,8 +503,23 @@ def main(exe, scratch):
         search("theory paper")
         c("and a note", app.wait(f"{items} === 1", 10))
         search("")
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-side-item')].find(b => /All papers/.test(b.innerText)).click()")
-        app.wait(f"{items} === 5", 10)
+        app.wait(f"{items} === 1", 10)
+        # A list renamed and deleted from above its papers (deleting asks again, on the page).
+        app.js(f"(() => {{ const i = {PAGE}.querySelector('.lib-list-name'); i.value = 'To read'; i.dispatchEvent(new Event('change')); }})()")
+        c("a list is renamed", app.wait(f"[...{PAGE}.querySelectorAll('.lib-side-item')].some(b => /To read/.test(b.innerText))", 10))
+        delete = f"[...{PAGE}.querySelectorAll('.lib-list-head .lit-link')].find(b => b.innerText === 'Delete list').click()"
+        app.js(delete)
+        c("deleting a list asks first", app.wait(f"/Delete the list/.test({PAGE}.querySelector('.lib-flash')?.innerText || '')", 5) and bool(library(app).get("lists")))
+        app.js(delete)
+        c("and deletes it, its papers staying", app.wait(f"{items} === 5", 10) and not library(app).get("lists"))
+
+        # What is typed stays while the library changes around it.
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Analyst Forecasts/.test(b.innerText)).click()")
+        app.wait(f"/Analyst Forecasts/.test({PAGE}.querySelector('.lib-detail h1')?.innerText || '')", 10)
+        app.js(f"{PAGE}.querySelector('.lib-note').value = 'half a thought'")
+        invoke(app, "pro_library_tags", {"id": cash["id"], "tags": ["liquidity", "cash"]})
+        app.wait(f"[...{PAGE}.querySelectorAll('.lib-side .lib-tag')].some(t => /^cash/.test(t.innerText))", 10)
+        c("a note being typed is kept while the page is drawn again", app.js(f"{PAGE}.querySelector('.lib-note').value") == "half a thought")
 
         # BibTeX in: a paper in the library filled in, a paper without a PDF added.
         app.js(f"[...{PAGE}.querySelectorAll('.lib-bar .lit-button')].find(b => /Import BibTeX/.test(b.innerText)).click()")
@@ -515,10 +530,14 @@ def main(exe, scratch):
         search("downturns")
         c("a paper without a PDF is searched by its abstract", app.wait(f"{items} === 1 && /Bank Lending/.test({PAGE}.querySelector('.lib-item').innerText)", 15))
         search("")
+        app.wait(f"{items} === 6", 10)
 
         # Lookups: sent to the test's server, never out.
-        theory, mergers = lib_paper(app, "A Model of Precautionary"), lib_paper(app, "Merger Waves")
-        invoke(app, "pro_library_lookup", {"ids": [theory["id"], mergers["id"]]})
+        for t in ("A Model of Precautionary", "Merger Waves"):
+            app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => b.innerText.includes({json.dumps(t)})).querySelector('.lib-check').click()")
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-batch .lit-button')].find(b => b.innerText === 'Look up').click()")
+        c("a lookup first says what is sent and where", app.wait(f"/phds.io, Crossref/.test({PAGE}.querySelector('.lib-panel')?.innerText || '') && /Precautionary/.test({PAGE}.querySelector('.lib-sends')?.innerText || '')", 10))
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-panel .lit-button')].find(b => b.innerText === 'Look up 2 papers').click()")
         done = False
         for _ in range(40):
             v = library(app)
@@ -538,6 +557,24 @@ def main(exe, scratch):
         c("and taken when confirmed", app.wait("false", 1.5) or (lib_paper(app, "Merger Waves") or {}).get("venue") == "Review of Made-Up Studies")
         c("no lookup sent an email or a PDF's text", all("mailto" not in a and "Morningstar" not in a for a in FakeLookup.asked))
         app.js(f"[...{PAGE}.querySelectorAll('.lib-side-item')].find(b => /All papers/.test(b.innerText)).click()")
+
+        # A paper's details edited on the page, and kept from lookups.
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Bank Lending/.test(b.innerText)).click()")
+        app.wait(f"/Bank Lending/.test({PAGE}.querySelector('.lib-detail h1')?.innerText || '')", 10)
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-button')].find(b => b.innerText === 'Edit').click()")
+        app.wait(f"!!{PAGE}.querySelector('.lib-detail .lib-form')", 10)
+        app.js(f"(() => {{ const f = [...{PAGE}.querySelectorAll('.lib-detail .lib-field')].find(l => l.innerText.startsWith('Year')).querySelector('input'); f.value = '2002'; }})()")
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-button')].find(b => b.innerText === 'Save').click()")
+        wu = None
+        for _ in range(20):
+            wu = lib_paper(app, "Bank Lending")
+            if wu and wu.get("year") == 2002:
+                break
+            app.wait("false", 0.5)
+        c("a paper's details are edited on the page", bool(wu) and wu.get("year") == 2002 and wu.get("authors") == ["Wu, Mei", "Brown, Tom"] and wu.get("venue") == "Journal of Made-Up Banking")
+        app.js(f"(() => {{ const a = {PAGE}.querySelector('.lib-list-head input[type=checkbox]'); a.click(); }})()")
+        c("all the papers shown are picked at once", app.wait(f"/6 selected/.test({PAGE}.querySelector('.lib-batch')?.innerText || '')", 5))
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-batch .lit-link')].find(b => b.innerText === 'Clear').click()")
 
         # BibTeX and notes out, as new files in a folder picked.
         invoke(app, "pro_library_export", {"papers": [p["id"] for p in library(app)["papers"]], "name": "library"})

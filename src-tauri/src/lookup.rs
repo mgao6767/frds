@@ -374,4 +374,29 @@ mod tests {
         assert_eq!(Settings::load(&r).email.as_deref(), Some("me@example.org"));
         assert_eq!(Settings::load(&r).services(), vec!["phds.io", "Crossref"]);
     }
+
+    /// The services themselves, asked about a published paper (from phds.io's public export), with
+    /// no email: `FRDS_LOOKUP_LIVE=1 cargo test --lib live -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn live() {
+        if std::env::var("FRDS_LOOKUP_LIVE").is_err() {
+            return;
+        }
+        let http = Http::new(None);
+        let title = "Frictions in a Competitive, Regulated Market: Evidence from Taxis";
+        let held = Ref { title: Some(title.into()), ..Ref::default() };
+        for (name, s) in [("phds.io", Settings { crossref: false, ..Settings::default() }), ("Crossref", Settings { phds: false, ..Settings::default() })] {
+            let o = look_up(&held, &s, &http, &|| std::thread::sleep(Duration::from_secs(1)));
+            println!("{name} by title: {}", match &o {
+                Ok(Outcome::Found(f, src)) => format!("found at {src}, doi {:?}, venue {}", f.doi, f.venue.is_some()),
+                Ok(Outcome::Offered(f, src)) => format!("offered at {src}, doi {:?}", f.doi),
+                Ok(Outcome::None) => "none".into(),
+                Err(e) => format!("error {e}"),
+            });
+        }
+        let by_doi = Ref { doi: Some("10.1257/aer.20161720".into()), ..held };
+        let o = look_up(&by_doi, &Settings { phds: false, ..Settings::default() }, &http, &|| std::thread::sleep(Duration::from_secs(1)));
+        println!("Crossref by DOI: {}", matches!(o, Ok(Outcome::Found(..))));
+    }
 }

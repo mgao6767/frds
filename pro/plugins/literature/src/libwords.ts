@@ -45,6 +45,7 @@ export interface LibWords {
   cancel: string;
   close: string;
   selected(n: number): string;
+  tickAll: string;
   addToList: string;
   removeFromList: string;
   merge: string;
@@ -155,6 +156,7 @@ const en: LibWords = {
   cancel: "Cancel",
   close: "Close",
   selected: (n) => `${n} selected`,
+  tickAll: "Pick all those shown",
   addToList: "Add to list",
   removeFromList: "Take out of this list",
   merge: "Merge",
@@ -273,6 +275,7 @@ const zh: LibWords = {
   cancel: "取消",
   close: "关闭",
   selected: (n) => `已选 ${n} 篇`,
+  tickAll: "选择所有显示的论文",
   addToList: "加入列表",
   removeFromList: "移出此列表",
   merge: "合并",

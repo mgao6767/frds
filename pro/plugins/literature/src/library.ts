@@ -317,7 +317,7 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
     newList.onkeydown = (e) => {
       if (e.key !== "Enter" || !newList.value.trim()) return;
       void invoke<number>("pro_library_list_create", { name: newList.value, papers: [...st.checked] })
-        .then((id) => ((st.scope = { kind: "list", id }), load()))
+        .then((id) => (st.checked.clear(), (st.scope = { kind: "list", id }), load()))
         .catch(fail);
     };
     const toCheck = all.filter((p) => p.lookup === "offered").length;
@@ -420,6 +420,38 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
       rows.length > st.drawn ? h("button", { class: "lit-link lit-more", type: "button", onclick: () => ((st.drawn += CHUNK), drawBody()) }, w.more(rows.length - st.drawn)) : null,
     );
     return el;
+  };
+
+  /** Above the papers: ticking all those shown, and a list's name, note and deleting it. */
+  const listHead = (rows: Row[]) => {
+    const all = h("input", { type: "checkbox", class: "lib-check", title: w.tickAll, checked: rows.length > 0 && rows.every((p) => st.checked.has(p.id)) }) as HTMLInputElement;
+    all.onclick = () => {
+      if (all.checked) for (const p of rows) st.checked.add(p.id);
+      else for (const p of rows) st.checked.delete(p.id);
+      drawBody();
+    };
+    const head = h("div", { class: "lib-list-head" }, h("label", { class: "lib-row" }, all, h("span", { class: "lit-muted" }, w.papers(rows.length))));
+    const s = st.scope;
+    if (s.kind !== "list") return head;
+    const list = st.view!.lists.find((l) => l.id === s.id);
+    if (!list) return head;
+    const name = h("input", { class: "lib-input lib-list-name", value: list.name, title: w.listName }) as HTMLInputElement;
+    const note = h("input", { class: "lib-input", value: list.note, placeholder: w.listNote }) as HTMLInputElement;
+    const save = () => {
+      if (!name.value.trim()) return;
+      void invoke("pro_library_list_update", { id: list.id, name: name.value.trim(), note: note.value }).then(load).catch(fail);
+    };
+    name.onchange = save;
+    note.onchange = save;
+    const del = h("button", { class: "lit-link", type: "button" }, w.deleteList);
+    del.onclick = () => {
+      if (!confirmInline(w.deleteListSure(list.name))) return;
+      void invoke("pro_library_list_remove", { id: list.id })
+        .then(() => ((st.scope = { kind: "all" }), (st.flash = null), load()))
+        .catch(fail);
+    };
+    head.prepend(h("div", { class: "lib-row" }, name, del), note);
+    return head;
   };
 
   // ---- what is done to the papers picked ------------------------------------------------------
@@ -788,18 +820,31 @@ export function mountLibrary(ctx: PageContext, seg: () => HTMLElement, selected:
   // ---- drawing --------------------------------------------------------------------------------
   let body: HTMLElement | null = null;
   let listScroll = 0;
+  // A paper's details and a panel are drawn again only when what they show changes, so what is
+  // typed into them stays while the library changes around them (PDFs read, a lookup running).
+  let detailDrawn: { key: string; el: HTMLElement } | null = null;
+  let panelDrawn: { key: string; el: HTMLElement | null } | null = null;
+  let detailScroll = { id: null as number | null, top: 0 };
   const drawBody = () => {
     if (!body || !st.view) return;
     const rows = shown();
     const listEl = listOf(rows);
     const path = st.detail?.path ?? null;
     view(st.showPdf ? path : null);
-    const detailEl = detail();
-    const p = panel();
-    body.replaceChildren(...[side(), h("div", { class: "lib-middle" }, batch(), p ?? listEl), detailEl, viewing ? pane : null].filter((x): x is HTMLElement => x !== null));
+    const item = st.items?.find((x) => x.paper === st.selected) ?? null;
+    const key = JSON.stringify([st.selected, st.detail, st.editing, st.view.lists, st.scope, item]);
+    const detailEl = detailDrawn?.key === key ? detailDrawn.el : detail();
+    detailDrawn = { key, el: detailEl };
+    const panelKey = JSON.stringify([st.panel, st.view.lookup.services]);
+    const p = panelDrawn?.key === panelKey ? panelDrawn.el : panel();
+    panelDrawn = { key: panelKey, el: p };
+    body.replaceChildren(...[side(), h("div", { class: "lib-middle" }, batch(), p ? null : listHead(rows), p ?? listEl), detailEl, viewing ? pane : null].filter((x): x is HTMLElement => x !== null));
     body.classList.toggle("with-pdf", !!viewing);
     listEl.scrollTop = listScroll;
     listEl.onscroll = () => listEl.isConnected && (listScroll = listEl.scrollTop);
+    if (detailScroll.id === st.selected) detailEl.scrollTop = detailScroll.top;
+    else detailScroll = { id: st.selected, top: 0 };
+    detailEl.onscroll = () => detailEl.isConnected && (detailScroll = { id: st.selected, top: detailEl.scrollTop });
   };
   const draw = () => {
     if (!live) return;
@@ -881,6 +926,9 @@ button.lib-chip { cursor: pointer; }
 .dark .lib-design { background: rgba(234,179,8,0.2); color: #fde047; }
 .dark .lib-db { background: rgba(59,130,246,0.22); color: #93c5fd; }
 .dark .lib-tag { background: rgba(34,197,94,0.2); color: #86efac; }
+.lib-list-head { padding: 6px 10px; border-bottom: 1px solid var(--lit-line); display: flex; flex-direction: column; gap: 4px; }
+.lib-list-head .lib-row { margin: 0; }
+.lib-list-name { font-weight: 600; flex: 1; }
 .lib-batch { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--lit-line); background: var(--lit-soft); }
 .lib-detail { overflow: auto; padding: 12px 16px; min-width: 0; }
 .lib-detail h1 { font-size: 17px; margin: 0 0 6px; line-height: 1.3; }
