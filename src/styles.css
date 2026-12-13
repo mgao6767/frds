@@ -115,6 +115,14 @@ button.link {
   height: 100%;
 }
 
+.app.focus .toolbar,
+.app.focus .sidebar,
+.app.focus .tab-bar,
+.app.focus .status-bar,
+.app.focus .loose-bar {
+  display: none;
+}
+
 .toolbar {
   display: flex;
   align-items: center;

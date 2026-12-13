@@ -435,7 +435,7 @@ def main(exe, scratch):
                 break
             app.wait("false", 0.5)
         c("a PDF changed on disk is read again", again)
-        c("and the page open shows it, without being asked", app.wait(f"[...{PAGE}.querySelectorAll('.lib-item')].some(b => /Cash Holdings/.test(b.innerText) && /Morningstar/.test(b.innerText))", 15))
+        c("and the page open shows it, without being asked", app.wait(f"/Morningstar/.test({PAGE}.querySelector('.lib-side')?.innerText || '')", 15))
 
         # A model checks what the rules found (stage 2): a hosted one, the user's own, here a fake.
         model = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeModel)
@@ -496,10 +496,15 @@ def main(exe, scratch):
         app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Cash Holdings/.test(b.innerText)).click()")
         c("a paper without a brief says so", app.wait(f"/No brief yet/.test({PAGE}?.querySelector('.lib-detail')?.innerText || '')", 15))
         c("its PDF not open beside it until asked", app.js(f"!{PAGE}.querySelector('.lib .lit-pdf .frds-pdf')"))
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-button')].find(b => b.innerText === 'PDF').click()")
+        app.js(f"{PAGE}.querySelector('.lib-detail .lib-read').click()")
         c("with its PDF", app.wait(f"/cash_holdings.pdf/.test({PAGE}.querySelector('.lib-detail').innerText) && !!{PAGE}.querySelector('.lib .lit-pdf .frds-pdf')", 20))
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-button')].find(b => b.innerText === 'PDF').click()")
+        app.js(f"{PAGE}.querySelector('.lib-detail .lib-read').click()")
         c("and no lists, tags or notes", app.js(f"!{PAGE}.querySelector('.lib-new-list, .lib-note, .lib-tag')"))
+        # Focus: Literature alone in the window; Escape gives frds back.
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-bar .lit-button')].find(b => b.innerText === 'Focus').click()")
+        c("in focus, Literature has the window to itself", app.wait("!!document.querySelector('.app.focus') && getComputedStyle(document.querySelector('.toolbar')).display === 'none' && [...document.querySelectorAll('.lib-bar .lit-button')].some(b => b.innerText === 'Leave focus')", 5))
+        app.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
+        c("and Escape gives frds back", app.wait(f"!document.querySelector('.app.focus') && [...{PAGE}.querySelectorAll('.lib-bar .lit-button')].some(b => b.innerText === 'Focus')", 5))
 
         # Papers briefed by the literature model (a fake, as above): grouped by facets, searched by
         # method, country, unit, type, years and JEL code, and read as a one-page brief.
@@ -583,7 +588,7 @@ def main(exe, scratch):
         cash = lib_paper(app, "Cash Holdings")
         app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Analyst Forecasts/.test(b.innerText)).click()")
         app.wait(f"/Analyst Forecasts/.test({PAGE}.querySelector('.lib-detail h1')?.innerText || '')", 10)
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-button')].find(b => b.innerText === 'Edit').click()")
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-link')].find(b => b.innerText === 'Edit').click()")
         app.wait(f"!!{PAGE}.querySelector('.lib-detail .lib-form input')", 10)
         app.js(f"{PAGE}.querySelector('.lib-detail .lib-form input').value = 'half a title'")
         invoke(app, "pro_library_tags", {"id": cash["id"], "tags": ["liquidity"]})
@@ -631,7 +636,7 @@ def main(exe, scratch):
         # A paper's details edited on the page, and kept from lookups.
         app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Bank Lending/.test(b.innerText)).click()")
         app.wait(f"/Bank Lending/.test({PAGE}.querySelector('.lib-detail h1')?.innerText || '')", 10)
-        app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-button')].find(b => b.innerText === 'Edit').click()")
+        app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-link')].find(b => b.innerText === 'Edit').click()")
         app.wait(f"!!{PAGE}.querySelector('.lib-detail .lib-form')", 10)
         app.js(f"(() => {{ const f = [...{PAGE}.querySelectorAll('.lib-detail .lib-field')].find(l => l.innerText.startsWith('Year')).querySelector('input'); f.value = '2002'; }})()")
         app.js(f"[...{PAGE}.querySelectorAll('.lib-detail .lit-button')].find(b => b.innerText === 'Save').click()")

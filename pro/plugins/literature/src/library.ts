@@ -129,7 +129,7 @@ interface Settings {
 
 type Scope = { kind: "all" } | { kind: "project" } | { kind: "nopdf" } | { kind: "tocheck" };
 type FacetKey = "kind" | "field" | "method" | "data" | "country" | "period" | "journal" | "published";
-const FACETS: FacetKey[] = ["kind", "field", "method", "data", "country", "period", "journal", "published"];
+const FACETS: FacetKey[] = ["kind", "journal", "published", "field", "method", "data", "country", "period"];
 /** Values shown of a facet before "All". */
 const FEW = 6;
 const decades = (from: number, to: number) => {
@@ -182,6 +182,13 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
   const pro = ctx.pro!;
   const root = h("div", { class: "lib" });
   let live = true;
+  // Whether Literature has the window to itself (frds's focus).
+  let focused = document.querySelector(".app.focus") !== null;
+  const onFocused = (e: Event) => {
+    focused = !!(e as CustomEvent<{ on: boolean }>).detail?.on;
+    if (live) draw();
+  };
+  window.addEventListener("frds:focused", onFocused);
   const st = {
     view: null as View | null,
     error: null as string | null,
@@ -305,8 +312,6 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     const fam = a.map((x) => x.split(",")[0].trim()).filter(Boolean);
     return fam.length > 3 ? `${fam[0]} et al.` : fam.join(", ");
   };
-  const designChip = (id: string, opts: { on?: boolean; onClick?: () => void; n?: number } = {}) =>
-    h(opts.onClick ? "button" : "span", { class: `lib-chip lib-design${opts.on ? " on" : ""}`, type: opts.onClick ? "button" : undefined, onclick: opts.onClick, title: opts.onClick ? bw.searchThis : undefined }, bw.designName[id] ?? id, opts.n !== undefined ? h("span", { class: "lib-n" }, opts.n) : null);
   const plainChip = (text: string, opts: { on?: boolean; onClick?: () => void; n?: number; cls?: string; title?: string } = {}) =>
     h(opts.onClick ? "button" : "span", { class: `lib-chip ${opts.cls ?? ""}${opts.on ? " on" : ""}`, type: opts.onClick ? "button" : undefined, onclick: opts.onClick, title: opts.title }, text, opts.n !== undefined ? h("span", { class: "lib-n" }, opts.n) : null);
 
@@ -339,6 +344,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
         { class: `lit-button lit-model-button${st.panel === "model" ? " on" : ""}`, type: "button", title: v.model.error ?? undefined, onclick: () => ((st.panel = st.panel === "model" ? null : "model"), drawBody()) },
         `${v.model.error ? "⚠ " : ""}${modelLabel(mw, v.model)}`,
       ),
+      h("button", { class: `lit-button${focused ? " on" : ""}`, type: "button", title: w.focusHow, onclick: () => window.dispatchEvent(new CustomEvent("frds:focus", { detail: { on: !focused } })) }, focused ? w.focusLeave : w.focus),
       h("button", { class: "lit-button", type: "button", onclick: () => void importBib() }, w.importBib),
       h("button", { class: "lit-button", type: "button", onclick: () => ((st.panel = "add"), drawBody()) }, w.addPaper),
       l.running
@@ -460,7 +466,6 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
             // Tantivy's snippet: the text escaped, the words matched in <b>.
             if (snippet && hit?.snippet) snippet.innerHTML = hit.snippet;
             const meta = [authorsShort(p.authors), p.year, p.venue].filter(Boolean).join(" · ");
-            const methods = p.facets.methods.filter((d) => d !== "fe" || p.facets.kind);
             return h(
               "div",
               { class: `lib-item${p.id === st.selected ? " selected" : ""}`, onclick: () => select(p.id) },
@@ -471,9 +476,6 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
                 h("div", { class: "lib-t" }, p.title || "—"),
                 meta ? h("div", { class: "lib-meta" }, meta) : null,
                 p.tldr ? h("div", { class: "lib-tldr" }, p.tldr) : null,
-                methods.length || p.databases.length
-                  ? h("div", { class: "lib-chips" }, methods.slice(0, 4).map((d) => designChip(d)), p.databases.slice(0, 3).map((d) => plainChip(d[1].replace(/\s*\(.*\)\s*$/, ""), { cls: "lib-db" })))
-                  : null,
                 snippet,
               ),
               h(
@@ -793,10 +795,13 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
       h(
         "div",
         { class: "lib-row" },
-        h("button", { class: "lit-button", type: "button", onclick: () => ((st.editing = true), drawBody()) }, w.edit),
-        h("button", { class: "lit-button", type: "button", onclick: () => ((st.panel = { lookup: [p.id] }), drawBody()) }, w.lookUp),
-        d.path ? h("button", { class: `lit-button${st.showPdf ? " on" : ""}`, type: "button", onclick: () => ((st.showPdf = !st.showPdf), drawBody()) }, "PDF") : null,
-        h("button", { class: "lit-button", type: "button", onclick: () => ((citing = !citing), drawBody()) }, w.cite),
+        // Reading the paper first; what is done to its record after.
+        d.path ? h("button", { class: `lit-button lib-read${st.showPdf ? " on" : ""}`, type: "button", onclick: () => ((st.showPdf = !st.showPdf), drawBody()) }, `📄 ${w.readPdf}`) : null,
+        d.path ? h("button", { class: "lit-link", type: "button", onclick: () => ctx.openFile(d.path!) }, w.pdfInTab) : null,
+        h("button", { class: `lit-button${citing ? " on" : ""}`, type: "button", onclick: () => ((citing = !citing), drawBody()) }, w.cite),
+        h("span", { class: "lib-grow" }),
+        h("button", { class: "lit-link", type: "button", onclick: () => ((st.editing = true), drawBody()) }, w.edit),
+        h("button", { class: "lit-link", type: "button", onclick: () => ((st.panel = { lookup: [p.id] }), drawBody()) }, w.lookUp),
         p.copies.length === 0 ? h("button", { class: "lit-link", type: "button", onclick: () => remove(p.id) }, w.remove) : null,
       ),
     );
@@ -1037,6 +1042,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     show: () => draw(),
     dispose() {
       live = false;
+      window.removeEventListener("frds:focused", onFocused);
       viewer?.dispose();
       if (timer) clearTimeout(timer);
       if (searchTimer) clearTimeout(searchTimer);
@@ -1056,7 +1062,7 @@ export const LIB_STYLES = `
 .lib-flash { padding: 6px 12px; background: var(--lit-soft); border-bottom: 1px solid var(--lit-line); display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .lib-looking { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
 .lib-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 210px minmax(0, 0.8fr) minmax(0, 1.4fr); overflow: hidden; }
-.lib-body.with-pdf { grid-template-columns: 200px minmax(0, 0.8fr) minmax(0, 1.1fr) minmax(0, 1.1fr); }
+.lib-body.with-pdf { grid-template-columns: 190px minmax(0, 0.6fr) minmax(0, 1fr) minmax(0, 1.4fr); }
 .lib-body > * { min-width: 0; min-height: 0; }
 .lib .lit-pdf { min-width: 0; overflow: hidden; border-left: 1px solid var(--lit-line); }
 .lib-side { overflow: auto; border-right: 1px solid var(--lit-line); padding: 8px; display: flex; flex-direction: column; gap: 2px; }
@@ -1068,10 +1074,14 @@ export const LIB_STYLES = `
 .lib-side-item.on .lib-n { color: inherit; }
 .lib-middle { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--lit-line); }
 .lib-list { overflow: auto; flex: 1; }
-.lib-item { display: flex; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--lit-line); cursor: pointer; }
+.lib-item { display: flex; gap: 8px; padding: 5px 10px; border-bottom: 1px solid var(--lit-line); cursor: pointer; }
 .lib-item:hover { background: var(--lit-soft); }
 .lib-item.selected { background: var(--lit-soft); box-shadow: inset 3px 0 0 var(--accent); }
-.lib-item-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.lib-item-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.lib-item .lib-t { font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lib-item .lib-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-read { font-weight: 600; }
+.lib-grow { flex: 1; }
 .lib-check { margin-top: 3px; }
 .lib-t { font-weight: 600; line-height: 1.3; }
 .lib-meta { color: var(--muted); font-size: 12px; }
@@ -1110,7 +1120,7 @@ button.lib-chip { cursor: pointer; }
 .lib-fv span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-fv.zero { opacity: 0.45; }
 .lib-more-values { align-self: flex-start; font-size: 12px; padding: 1px 6px; }
-.lib-tldr { font-size: 12.5px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.lib-tldr { font-size: 12px; line-height: 1.35; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .lib-brief { margin-top: 10px; }
 .lib-brief-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .lib-tldr-big { font-size: 14.5px; line-height: 1.5; border-left: 3px solid var(--accent); background: var(--lit-soft); padding: 8px 12px; border-radius: 4px; margin: 10px 0; }

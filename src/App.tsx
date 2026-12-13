@@ -94,8 +94,26 @@ export default function App() {
   const [disk, setDisk] = useState<Record<string, number>>({});
   const [notices, setNotices] = useState<Notice[]>([]);
   const [sidebar, setSidebar] = useState(true);
+  // Focus: a page alone in the window, without the toolbar, sidebar, tabs and status bar.
+  const [focus, setFocus] = useState(false);
   const [starting, setStarting] = useState(true);
   const [about, setAbout] = useState(false);
+  useEffect(() => {
+    // A page asks for the window to itself (`frds:focus`, on or off, or toggled); Escape gives it back.
+    const ask = (e: Event) => setFocus((f) => (e as CustomEvent<{ on?: boolean }>).detail?.on ?? !f);
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) setFocus(false);
+    };
+    window.addEventListener("frds:focus", ask);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("frds:focus", ask);
+      window.removeEventListener("keydown", key);
+    };
+  }, []);
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("frds:focused", { detail: { on: focus } }));
+  }, [focus]);
   // Plugins' pages of their own get buttons once the plugins have loaded.
   const [pluginPages, setPluginPages] = useState(pageList);
   useEffect(() => onPluginsChanged(() => setPluginPages(pageList())), []);
@@ -750,7 +768,7 @@ export default function App() {
     <ProjectProvider value={ctx}>
       <ContextMenuProvider>
       {aboutDialog}
-      <div className="app" key={lang}>
+      <div className={`app${focus ? " focus" : ""}`} key={lang}>
         <header className="toolbar">
           <button className="icon-button" onClick={nav.back} disabled={!nav.canBack} title={t("app.back")}>
             ←
