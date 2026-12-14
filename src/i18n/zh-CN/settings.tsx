@@ -92,6 +92,11 @@ export const settings: Translation<typeof en> = {
   "settings.libraryExport": "导出文献库…",
   "settings.libraryKept": (n: number) => `已导出 ${n} 篇论文。`,
   "settings.proRemove": "移除许可证密钥",
+  "settings.proRemoveHint": "从这台电脑移除密钥并释放名额，以便在其他电脑上使用",
+  "settings.proSubscription": (since) => `订阅始于 ${since}`,
+  "settings.proManage": "管理订阅",
+  "settings.proBuy": "开始免费试用",
+  "settings.proActivating": "正在激活…",
   "settings.proSaved": (problem) => `已保存的许可证密钥无效：${problem}`,
   "settings.plugins": "插件",
   "settings.pluginsIntro":

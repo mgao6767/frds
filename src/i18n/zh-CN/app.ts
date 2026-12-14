@@ -34,6 +34,7 @@ export const app: Translation<typeof en> = {
   "app.lineage": "数据血缘",
   "app.timelineHint": "按最后修改时间排列的脚本、数据集和输出",
   "app.query": "查询",
+  "app.backToStart": "返回开始页 (Esc)",
   "app.settings": "设置",
   "app.viewSettings": "此标签页的设置",
   "app.focus": "专注",

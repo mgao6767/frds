@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
-import { useEdition } from "./shell/edition";
+import { checkLicenceLater, useEdition } from "./shell/edition";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import * as api from "./api";
@@ -101,6 +101,14 @@ export default function App() {
   const [focus, setFocus] = useState(false);
   const [starting, setStarting] = useState(true);
   const [about, setAbout] = useState(false);
+  // With no project open there are no tabs: Settings and the shortcuts open over the welcome screen.
+  const [home, setHome] = useState<{ kind: "settings" | "shortcuts"; query?: string } | null>(null);
+  useEffect(() => {
+    if (!home) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && setHome(null);
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [home]);
   useEffect(() => {
     // A page asks for the window to itself (`frds:focus`, on or off, or toggled); Escape gives it back.
     const ask = (e: Event) => setFocus((f) => (e as CustomEvent<{ on?: boolean }>).detail?.on ?? !f);
@@ -178,6 +186,7 @@ export default function App() {
 
   // The version is always in the title, with the open project, and "Pro" with a licence.
   const edition = useEdition();
+  useEffect(() => checkLicenceLater(), []);
   useEffect(() => {
     const shown = edition === "pro" ? `${version} ${t("app.about.editionPro")}` : version;
     const name = project?.name ?? (loose ? baseName(loose) : null);
@@ -506,7 +515,10 @@ export default function App() {
   }, [navOpen, openFile]);
   const openFolder = useCallback((path: string) => navOpen({ kind: "folder", path }), [navOpen]);
   const openSearch = useCallback((query: string) => navOpen({ kind: "search", query }), [navOpen]);
-  const openSettings = useCallback((section?: string) => navOpen({ kind: "settings", query: section }), [navOpen]);
+  const openSettings = useCallback(
+    (section?: string) => (!project && !loose ? setHome({ kind: "settings", query: section }) : navOpen({ kind: "settings", query: section })),
+    [navOpen, project, loose],
+  );
 
   // The viewer in front zooms its file; where there is none, the app's text changes size.
   const zoom = useCallback(
@@ -554,9 +566,9 @@ export default function App() {
       "open-manifest": () => nav.open({ kind: "manifest" }),
       "open-timeline": () => nav.open({ kind: "timeline" }),
       about: () => setAbout(true),
-      shortcuts: () => nav.open({ kind: "shortcuts" }),
+      shortcuts: () => (!project && !loose ? setHome({ kind: "shortcuts" }) : nav.open({ kind: "shortcuts" })),
     }),
-    [newProject, addFolder, closeProject, nav, openSettings, active, notify, openSearch, settings, saveSettings, zoom],
+    [newProject, addFolder, closeProject, nav, openSettings, active, notify, openSearch, settings, saveSettings, zoom, project, loose],
   );
 
   // A shortcut can arrive both from the menu bar's accelerator and from the
@@ -705,6 +717,29 @@ export default function App() {
       <AboutDialog version={version} onClose={() => setAbout(false)} />
     </Suspense>
   );
+
+  if ((!shown || !ctx) && home) {
+    return (
+      <div className="home-page">
+        {aboutDialog}
+        <div className="home-page-bar">
+          <button className="icon-button" onClick={() => setHome(null)} title={t("app.backToStart")} aria-label={t("app.backToStart")}>
+            ←
+          </button>
+          <span>{home.kind === "settings" ? t("app.settings") : t("app.shortcuts.title")}</span>
+        </div>
+        <div className="home-page-body">
+          <Suspense fallback={null}>
+            {home.kind === "settings" ? (
+              <SettingsView settings={settings} onChange={saveSettings} version={version} update={update} section={home.query} onPage={(s) => setHome({ kind: "settings", query: s })} />
+            ) : (
+              <Shortcuts />
+            )}
+          </Suspense>
+        </div>
+      </div>
+    );
+  }
 
   if (!shown || !ctx) {
     return (
@@ -934,7 +969,7 @@ function Breadcrumbs({ tab, folders, onFolder }: { tab: Tab | null; folders: str
 }
 
 /** What the menu and shortcuts may do with no project open, and with a file open on its own. */
-const NO_PROJECT_ACTIONS = ["new-project", "add-folder", "settings", "about", "plugins", "shortcuts", "theme-system", "theme-light", "theme-dark", "zoom-in", "zoom-out", "zoom-reset"];
+const NO_PROJECT_ACTIONS = ["new-project", "add-folder", "settings", "about", "plugins", "licence", "shortcuts", "theme-system", "theme-light", "theme-dark", "zoom-in", "zoom-out", "zoom-reset"];
 const LOOSE_ACTIONS = [...NO_PROJECT_ACTIONS, "close-project", "close-tab", "reopen-tab", "copy-path", "toggle-schema", "open-query", "split-right", "next-tab", "prev-tab", "back", "forward"];
 
 /** A path dragged in from the side bar: a folder when it has no extension. */

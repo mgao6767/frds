@@ -9,13 +9,15 @@ pub(crate) struct PluginState {
     disabled_file: PathBuf,
     /// The frds Pro licence key, as entered.
     licence_file: PathBuf,
+    /// A subscription key's activation on this computer, as Polar last told of it.
+    activation_file: PathBuf,
     found: std::sync::RwLock<Vec<plugins::Plugin>>,
 }
 
 impl PluginState {
     /// Plugins shipped in `builtin`, and the user's, their choices and licence under the app's data folder.
     pub(crate) fn new(builtin: PathBuf, data: &Path) -> PluginState {
-        PluginState { builtin, user: data.join("plugins"), disabled_file: data.join("plugins-disabled.json"), licence_file: data.join("licence.txt"), found: Default::default() }
+        PluginState { builtin, user: data.join("plugins"), disabled_file: data.join("plugins-disabled.json"), licence_file: data.join("licence.txt"), activation_file: data.join("licence-activation.json"), found: Default::default() }
     }
 
     fn disabled(&self) -> std::collections::HashSet<String> {
@@ -25,7 +27,31 @@ impl PluginState {
     /// The licence the saved key grants, or why it grants none; None without a key.
     pub(crate) fn licence(&self) -> Option<std::result::Result<licence::Licence, licence::Invalid>> {
         let text = std::fs::read_to_string(&self.licence_file).ok()?;
-        Some(licence::verify(&text, &licence::accepted_keys(), licence::today()))
+        if licence::is_signed(&text) {
+            return Some(licence::verify(&text, &licence::accepted_keys(), licence::today()));
+        }
+        let Some(a) = self.activation() else { return Some(Err(licence::Invalid::Malformed)) };
+        Some(match polar::standing(&a, polar::now()) {
+            Ok(()) => Ok(subscription(&a)),
+            Err(polar::Standing::Revoked) => Err(licence::Invalid::Revoked),
+            Err(polar::Standing::Unchecked(days)) => Err(licence::Invalid::Unchecked(days)),
+        })
+    }
+
+    fn activation(&self) -> Option<polar::Activation> {
+        std::fs::read_to_string(&self.activation_file).ok().and_then(|t| serde_json::from_str(&t).ok())
+    }
+
+    fn keep(&self, key: &str, a: Option<&polar::Activation>) -> Result<()> {
+        if let Some(dir) = self.licence_file.parent() {
+            crate::own::create_dir_all(dir)?;
+        }
+        match a {
+            Some(a) => crate::own::write(&self.activation_file, serde_json::to_string(a).unwrap_or_default())?,
+            None => forget(&self.activation_file)?,
+        }
+        crate::own::write(&self.licence_file, key.trim())?;
+        Ok(())
     }
 
     pub(crate) fn refresh(&self, app_version: &str) -> Vec<plugins::Plugin> {
@@ -33,6 +59,17 @@ impl PluginState {
         let found = plugins::discover(&self.builtin, &self.user, &self.disabled(), app_version, pro);
         *self.found.write().unwrap_or_else(std::sync::PoisonError::into_inner) = found.clone();
         found
+    }
+}
+
+fn subscription(a: &polar::Activation) -> licence::Licence {
+    licence::Licence { id: a.key_id.clone(), name: a.name.clone(), issued: a.issued.clone(), expires: None, subscription: true }
+}
+
+fn forget(file: &Path) -> Result<()> {
+    match crate::own::remove_file(file) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
     }
 }
 
@@ -80,7 +117,18 @@ pub(crate) fn licence_problem(e: licence::Invalid) -> String {
         licence::Invalid::Malformed => t!("error.licence.malformed"),
         licence::Invalid::Signature => t!("error.licence.signature"),
         licence::Invalid::Expired(date) => t!("error.licence.expired", date = date),
+        licence::Invalid::Revoked => t!("error.licence.revoked"),
+        licence::Invalid::Unchecked(days) => t!("error.licence.unchecked", days = days),
     }
+}
+
+fn polar_problem(p: polar::Problem) -> Error {
+    Error::Other(match p {
+        polar::Problem::Unknown => t!("error.licence.unknown"),
+        polar::Problem::NotPermitted => t!("error.licence.notPermitted"),
+        polar::Problem::Offline => t!("error.licence.offline"),
+        polar::Problem::Other(detail) => t!("error.licence.polar", detail = detail),
+    })
 }
 
 #[tauri::command]
@@ -92,26 +140,88 @@ pub(crate) fn licence_status(state: tauri::State<'_, PluginState>) -> LicenceSta
     }
 }
 
-/// Check a licence key and, if it is good, keep it.
+/// Check a licence key and, if it is good, keep it: a key frds signed is checked here; a
+/// subscription's key is activated on this computer with Polar.
 #[tauri::command]
-pub(crate) fn set_licence(app: tauri::AppHandle, state: tauri::State<'_, PluginState>, key: String) -> Result<licence::Licence> {
-    let l = licence::verify(&key, &licence::accepted_keys(), licence::today()).map_err(|e| Error::Other(licence_problem(e)))?;
-    if let Some(dir) = state.licence_file.parent() {
-        crate::own::create_dir_all(dir)?;
+pub(crate) async fn set_licence(app: tauri::AppHandle, key: String) -> Result<licence::Licence> {
+    let key = key.trim().to_string();
+    if licence::is_signed(&key) {
+        let l = licence::verify(&key, &licence::accepted_keys(), licence::today()).map_err(|e| Error::Other(licence_problem(e)))?;
+        let state = app.state::<PluginState>();
+        state.keep(&key, None)?;
+        state.refresh(&app.package_info().version.to_string());
+        return Ok(l);
     }
-    crate::own::write(&state.licence_file, key.trim())?;
+    if !polar::is_key(&key) {
+        return Err(Error::Other(licence_problem(licence::Invalid::Malformed)));
+    }
+    let k = key.clone();
+    let a = crate::blocking(move || polar::activate(&polar::base(), &k, &polar::label(), polar::now()).map_err(polar_problem)).await?;
+    let state = app.state::<PluginState>();
+    // A key moved from another computer's activation on this one: free the old place first.
+    if let (Ok(old), Some(was)) = (std::fs::read_to_string(&state.licence_file), state.activation()) {
+        if old.trim() == key && was.activation_id != a.activation_id {
+            let id = was.activation_id.clone();
+            let k = key.clone();
+            let _ = crate::blocking(move || {
+                polar::deactivate(&polar::base(), &k, &id);
+                Ok(())
+            })
+            .await;
+        }
+    }
+    state.keep(&key, Some(&a))?;
     state.refresh(&app.package_info().version.to_string());
-    Ok(l)
+    Ok(subscription(&a))
 }
 
+/// Ask Polar whether a subscription's key still holds, when a week has passed since it was
+/// last asked. True when what frds Pro may do changed.
 #[tauri::command]
-pub(crate) fn remove_licence(app: tauri::AppHandle, state: tauri::State<'_, PluginState>) -> Result<()> {
-    match crate::own::remove_file(&state.licence_file) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-        _ => {}
+pub(crate) async fn check_licence(app: tauri::AppHandle) -> Result<bool> {
+    let state = app.state::<PluginState>();
+    let Ok(key) = std::fs::read_to_string(&state.licence_file) else { return Ok(false) };
+    let Some(mut a) = state.activation().filter(|a| !licence::is_signed(&key) && polar::due(a, polar::now())) else { return Ok(false) };
+    let before = matches!(state.licence(), Some(Ok(_)));
+    let a = crate::blocking(move || {
+        // Offline or Polar unwell: kept as it was, to be asked again next time.
+        let _ = polar::validate(&polar::base(), &key, &mut a, polar::now());
+        Ok(a)
+    })
+    .await?;
+    let state = app.state::<PluginState>();
+    let key = std::fs::read_to_string(&state.licence_file).unwrap_or_default();
+    state.keep(&key, Some(&a))?;
+    let after = matches!(state.licence(), Some(Ok(_)));
+    if before != after {
+        state.refresh(&app.package_info().version.to_string());
     }
+    Ok(before != after)
+}
+
+/// Remove the key from this computer: a subscription's key also frees its place at Polar.
+#[tauri::command]
+pub(crate) async fn remove_licence(app: tauri::AppHandle) -> Result<()> {
+    let state = app.state::<PluginState>();
+    let key = std::fs::read_to_string(&state.licence_file).unwrap_or_default();
+    if let Some(a) = state.activation().filter(|_| !licence::is_signed(&key)) {
+        let _ = crate::blocking(move || {
+            polar::deactivate(&polar::base(), &key, &a.activation_id);
+            Ok(())
+        })
+        .await;
+    }
+    let state = app.state::<PluginState>();
+    forget(&state.activation_file)?;
+    forget(&state.licence_file)?;
     state.refresh(&app.package_info().version.to_string());
     Ok(())
+}
+
+/// Open the page where frds Pro is bought, or the one where a subscription is managed.
+#[tauri::command]
+pub(crate) fn open_pro_page(manage: bool) -> Result<()> {
+    crate::files::open_web(if manage { polar::PORTAL } else { polar::CHECKOUT })
 }
 
 /// The folder user plugins go in, to show people where to put them.

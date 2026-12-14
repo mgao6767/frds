@@ -35,6 +35,7 @@ export const app = {
   "app.search": "Search",
   "app.lineage": "Lineage",
   "app.query": "Query",
+  "app.backToStart": "Back to the start (Esc)",
   "app.settings": "Settings",
   "app.viewSettings": "Settings for this tab",
   "app.focus": "Focus",

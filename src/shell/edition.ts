@@ -37,3 +37,17 @@ export function useEdition(): Edition {
   }, []);
   return edition;
 }
+
+let checked = false;
+
+/** Once a session, a while after frds starts, ask Polar whether a subscription's key still
+ * holds (frds asks only when a week has passed since it last did). */
+export function checkLicenceLater(after = 8000) {
+  if (checked) return;
+  checked = true;
+  setTimeout(() => {
+    invoke<boolean>("check_licence")
+      .then((changed) => changed && licenceChanged())
+      .catch(() => {});
+  }, after);
+}

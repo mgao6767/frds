@@ -299,7 +299,7 @@ def main(exe, scratch):
         pro[who] = node("issue", pem, "--name", "E2E Test", "--id", "T-1")
 
     # Data check's read limits made small (development builds only), so a small file stands for a large one.
-    app = App(exe, args=[demo], data_dir=data, env={"FRDS_LICENCE_TEST_KEY": pro["test_public"], "FRDS_PRO_BUDGET": "4000", "FRDS_PRO_CALIBRATION_ROWS": "500"})
+    app = App(exe, args=[demo], data_dir=data, env={"FRDS_POLAR_API": "http://127.0.0.1:9", "FRDS_LICENCE_TEST_KEY": pro["test_public"], "FRDS_PRO_BUDGET": "4000", "FRDS_PRO_CALIBRATION_ROWS": "500"})
     try:
         run(app, demo, shared)
         licence(app, demo, pro)

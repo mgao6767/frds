@@ -32,6 +32,14 @@ pub struct Licence {
     pub issued: String,
     /// The last day the licence holds, as YYYY-MM-DD; none for no end.
     pub expires: Option<String>,
+    /// A subscription bought through Polar, which holds while it is paid for.
+    #[serde(default)]
+    pub subscription: bool,
+}
+
+/// Whether a key is one frds signed itself (as against one from Polar).
+pub fn is_signed(text: &str) -> bool {
+    text.trim().starts_with(PREFIX)
 }
 
 #[derive(Debug, PartialEq)]
@@ -42,6 +50,11 @@ pub enum Invalid {
     Signature,
     /// Signed, but past its last day.
     Expired(String),
+    /// A subscription key that no longer holds on this computer: the subscription ended, or
+    /// the computer was removed from the key.
+    Revoked,
+    /// A subscription key not checked with Polar for this many days.
+    Unchecked(u64),
 }
 
 /// The licence a key grants, checked against `keys` (the publisher's public

@@ -85,6 +85,16 @@ def main(exe, scratch):
             const t = [...document.querySelectorAll('.welcome-action')].map(e => e.getBoundingClientRect());
             return r.length >= 3 && Math.max(...r.map(b => b.left)) - Math.min(...r.map(b => b.left)) <= 1
               && Math.max(...t.map(b => b.height)) - Math.min(...t.map(b => b.height)) <= 1; })()"""))
+        # Before any project is open, Settings and the shortcuts open over the welcome screen, and Esc goes back.
+        tile = lambda name: f"[...document.querySelectorAll('.welcome-action')].find(b => b.innerText.includes('{name}')).click()"
+        app.js(tile("Settings"))
+        app.check("the welcome screen's Settings opens Settings", app.wait("!!document.querySelector('.home-page .settings-page')", 10))
+        app.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
+        app.check("and Esc goes back to the welcome screen", app.wait("!document.querySelector('.home-page') && !!document.querySelector('.welcome')", 5))
+        app.js(tile("Keyboard shortcuts"))
+        app.check("as do the keyboard shortcuts", app.wait("!!document.querySelector('.home-page') && /Ctrl/.test(document.querySelector('.home-page-body').innerText)", 10))
+        app.js("document.querySelector('.home-page-bar button').click()")
+        app.check("whose back button returns too", app.wait("!document.querySelector('.home-page') && !!document.querySelector('.welcome')", 5))
         # Taking a project off the list can be undone; nothing is forgotten until then.
         app.js("document.querySelector('.welcome-project .welcome-forget').click()")
         app.check("a project taken off the list offers Undo", app.wait("!!document.querySelector('.welcome-gone button')", 5))

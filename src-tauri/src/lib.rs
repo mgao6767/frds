@@ -39,6 +39,7 @@ mod native_theme;
 mod own;
 mod papers;
 mod plugins;
+mod polar;
 mod pro;
 mod profile;
 mod roles;
@@ -574,6 +575,8 @@ pub fn run() {
             licence_status,
             set_licence,
             remove_licence,
+            check_licence,
+            open_pro_page,
             blueprint::pro_blueprint_ready,
             blueprint::pro_blueprint_reply,
             blueprint::pro_blueprint_ack,

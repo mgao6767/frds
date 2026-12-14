@@ -96,6 +96,11 @@ export const settings = {
   "settings.libraryExport": "Export the library…",
   "settings.libraryKept": (n: number) => `Exported ${n} papers.`,
   "settings.proRemove": "Remove licence key",
+  "settings.proRemoveHint": "Removes the key from this computer and frees its place, so the key can be used on another",
+  "settings.proSubscription": (since: string) => `Subscription since ${since}`,
+  "settings.proManage": "Manage subscription",
+  "settings.proBuy": "Start a free trial",
+  "settings.proActivating": "Activating…",
   "settings.proSaved": (problem: string) => `The saved licence key does not work: ${problem}`,
   "settings.plugins": "Plugins",
   "settings.pluginsIntro":

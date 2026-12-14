@@ -89,6 +89,8 @@ interface Licence {
   name: string;
   issued: string;
   expires: string | null;
+  /** A subscription bought through Polar. */
+  subscription: boolean;
 }
 
 /** The frds Pro licence key, which turns on the Pro plugins. */
@@ -98,6 +100,8 @@ function Pro({ onChange }: { onChange: () => void }) {
   const [key, setKey] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [changed, setChanged] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const page = (manage: boolean) => invoke("open_pro_page", { manage }).catch((e) => setError(errorMessage(e)));
 
   // The literature library's papers, which stay the person's to take without Pro.
   const [papers, setPapers] = useState(0);
@@ -124,6 +128,7 @@ function Pro({ onChange }: { onChange: () => void }) {
 
   const act = async (f: () => Promise<unknown>) => {
     setError(null);
+    setBusy(true);
     try {
       await f();
       setKey("");
@@ -133,6 +138,8 @@ function Pro({ onChange }: { onChange: () => void }) {
       onChange();
     } catch (e) {
       setError(errorMessage(e));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -153,9 +160,16 @@ function Pro({ onChange }: { onChange: () => void }) {
           <div>
             <strong>{t("settings.proLicensedTo", licence.name)}</strong>
           </div>
-          <div className="muted">{t("settings.proDetails", licence.id, licence.issued, licence.expires)}</div>
+          <div className="muted">
+            {licence.subscription ? t("settings.proSubscription", licence.issued) : t("settings.proDetails", licence.id, licence.issued, licence.expires)}
+          </div>
           <div className="settings-actions">
-            <button className="link" onClick={() => act(() => invoke("remove_licence"))}>
+            {licence.subscription && (
+              <button className="link" onClick={() => page(true)}>
+                {t("settings.proManage")}
+              </button>
+            )}
+            <button className="link" disabled={busy} onClick={() => act(() => invoke("remove_licence"))} title={licence.subscription ? t("settings.proRemoveHint") : undefined}>
               {t("settings.proRemove")}
             </button>
           </div>
@@ -179,9 +193,17 @@ function Pro({ onChange }: { onChange: () => void }) {
             onChange={(e) => setKey(e.target.value)}
           />
           <div className="settings-actions">
-            <button type="submit" disabled={!key.trim()}>
-              {t("settings.proActivate")}
+            <button type="submit" disabled={!key.trim() || busy}>
+              {busy ? t("settings.proActivating") : t("settings.proActivate")}
             </button>
+            <button type="button" className="link" onClick={() => page(false)}>
+              {t("settings.proBuy")}
+            </button>
+            {problem && (
+              <button type="button" className="link" onClick={() => page(true)}>
+                {t("settings.proManage")}
+              </button>
+            )}
           </div>
         </form>
       )}
