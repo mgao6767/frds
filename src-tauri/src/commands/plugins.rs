@@ -155,21 +155,23 @@ pub(crate) async fn set_licence(app: tauri::AppHandle, key: String) -> Result<li
     if !polar::is_key(&key) {
         return Err(Error::Other(licence_problem(licence::Invalid::Malformed)));
     }
-    let k = key.clone();
-    let a = crate::blocking(move || polar::activate(&polar::base(), &k, &polar::label(), polar::now()).map_err(polar_problem)).await?;
+    // The same key entered again on this computer (after a renewal, say): its place here is
+    // reused when it still holds, and freed before a new one is taken when it does not.
     let state = app.state::<PluginState>();
-    // A key moved from another computer's activation on this one: free the old place first.
-    if let (Ok(old), Some(was)) = (std::fs::read_to_string(&state.licence_file), state.activation()) {
-        if old.trim() == key && was.activation_id != a.activation_id {
-            let id = was.activation_id.clone();
-            let k = key.clone();
-            let _ = crate::blocking(move || {
-                polar::deactivate(&polar::base(), &k, &id);
-                Ok(())
-            })
-            .await;
+    let earlier = std::fs::read_to_string(&state.licence_file).ok().filter(|k| k.trim() == key).and(state.activation());
+    let k = key.clone();
+    let a = crate::blocking(move || {
+        let base = polar::base();
+        if let Some(mut was) = earlier {
+            if polar::validate(&base, &k, &mut was, polar::now()).is_ok() && !was.revoked {
+                return Ok(was);
+            }
+            polar::deactivate(&base, &k, &was.activation_id);
         }
-    }
+        polar::activate(&base, &k, &polar::label(), polar::now()).map_err(polar_problem)
+    })
+    .await?;
+    let state = app.state::<PluginState>();
     state.keep(&key, Some(&a))?;
     state.refresh(&app.package_info().version.to_string());
     Ok(subscription(&a))
@@ -183,6 +185,7 @@ pub(crate) async fn check_licence(app: tauri::AppHandle) -> Result<bool> {
     let Ok(key) = std::fs::read_to_string(&state.licence_file) else { return Ok(false) };
     let Some(mut a) = state.activation().filter(|a| !licence::is_signed(&key) && polar::due(a, polar::now())) else { return Ok(false) };
     let before = matches!(state.licence(), Some(Ok(_)));
+    let asked = key.clone();
     let a = crate::blocking(move || {
         // Offline or Polar unwell: kept as it was, to be asked again next time.
         let _ = polar::validate(&polar::base(), &key, &mut a, polar::now());
@@ -190,8 +193,12 @@ pub(crate) async fn check_licence(app: tauri::AppHandle) -> Result<bool> {
     })
     .await?;
     let state = app.state::<PluginState>();
-    let key = std::fs::read_to_string(&state.licence_file).unwrap_or_default();
-    state.keep(&key, Some(&a))?;
+    // The key removed or changed while Polar was asked: what was heard is about a key no longer here.
+    let now_key = std::fs::read_to_string(&state.licence_file).unwrap_or_default();
+    if now_key.trim() != asked.trim() || state.activation().map(|x| x.activation_id) != Some(a.activation_id.clone()) {
+        return Ok(false);
+    }
+    state.keep(&now_key, Some(&a))?;
     let after = matches!(state.licence(), Some(Ok(_)));
     if before != after {
         state.refresh(&app.package_info().version.to_string());

@@ -33,6 +33,7 @@ class Polar:
 
     def __init__(self):
         self.seen = []
+        self.headers = {}
         self.revoked = False
         polar = self
 
@@ -41,6 +42,7 @@ class Polar:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
                 what = self.path.rsplit("/", 1)[-1]
                 polar.seen.append((what, body))
+                polar.headers = self.headers  # looked up without regard to case, as HTTP has it
                 if what == "activate":
                     status, out = (200, ACTIVATED) if body.get("key") == GOOD else (403, {"error": "NotPermitted", "detail": "limit"}) if body.get("key") == FULL else (404, {"error": "ResourceNotFound", "detail": "no"})
                 elif what == "validate":
@@ -100,6 +102,7 @@ def main(exe, scratch):
           sent.get("key") == GOOD and sent.get("organization_id") == "21081b5b-7f77-4e78-82ed-8507bfe9f694" and sent.get("label", "").startswith("frds") and set(sent) == {"key", "organization_id", "label"})
         c("it turns frds Pro on", invoke(app, "licence_status")["licence"]["subscription"] is True)
         c("and is not checked again within the week", invoke(app, "check_licence") is False and not polar.asked("validate"))
+        c("Polar is told it is frds asking, and which version of its API frds expects", polar.headers.get("Polar-Version") == "2026-10" and polar.headers.get("User-Agent", "").startswith("frds/"))
     finally:
         passes += app.passes
         failures += app.failures
@@ -126,6 +129,10 @@ def main(exe, scratch):
         menu(app, "licence")
         app.wait("!!document.querySelector('#pro textarea')", 20)
         c("the frds Pro page says so, with a way to manage the subscription", "Manage subscription" in app.js("document.querySelector('#pro').innerText"))
+
+        polar.revoked = False
+        asked = len(polar.asked("validate"))
+        c("once renewed, the next check (made at once for an ended key) turns frds Pro back on", invoke(app, "check_licence") is True and invoke(app, "licence_status")["licence"] is not None and len(polar.asked("validate")) == asked + 1)
 
         invoke(app, "remove_licence")
         freed = polar.asked("deactivate")

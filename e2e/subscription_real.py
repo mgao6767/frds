@@ -64,8 +64,12 @@ def main(exe, scratch, key_file, org, grant, cli="polar"):
         failures += app.failures
 
     try:
+        # Renewed: the next check (an ended key is asked about at every start) brings Pro back, on the same place.
+        before = json.load(open(activation, encoding="utf-8"))["activationId"]
+        app.check("once renewed, the next check turns frds Pro back on by itself", invoke(app, "check_licence") is True and invoke(app, "licence_status")["licence"] is not None)
+        app.check("on the same place, without taking another", json.load(open(activation, encoding="utf-8"))["activationId"] == before)
         l = invoke(app, "set_licence", {"key": key})
-        app.check("once the grant is restored, the key activates again", l and l["subscription"] is True)
+        app.check("entering the same key again keeps that place too", l and l["subscription"] is True and json.load(open(activation, encoding="utf-8"))["activationId"] == before)
         invoke(app, "remove_licence")
         app.check("removing it frees the place", invoke(app, "licence_status") == {"licence": None, "problem": None})
     finally:

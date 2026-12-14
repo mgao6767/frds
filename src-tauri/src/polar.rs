@@ -107,7 +107,8 @@ fn post(base: &str, path: &str, body: Value) -> std::result::Result<(u16, Value)
 fn problem(status: u16, body: &Value) -> Problem {
     match status {
         404 => Problem::Unknown,
-        403 => Problem::NotPermitted,
+        // Polar's own refusal; a 403 from anything in between (a firewall) is not about the key.
+        403 if body.get("error").and_then(Value::as_str) == Some("NotPermitted") => Problem::NotPermitted,
         _ => Problem::Other(body.get("detail").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| format!("HTTP {status}"))),
     }
 }
@@ -157,15 +158,21 @@ pub fn deactivate(base: &str, key: &str, activation_id: &str) {
     let _ = post(base, "deactivate", json!({"key": key.trim(), "organization_id": organization(), "activation_id": activation_id}));
 }
 
-/// Whether the key is to be checked again at `now`.
+/// Whether the key is to be checked again at `now`: a week on; at once when it was found
+/// not to hold (a renewed subscription comes back on the next start), or when its last check
+/// is dated after now.
 pub fn due(a: &Activation, now: u64) -> bool {
-    now.saturating_sub(a.checked) >= EVERY
+    a.revoked || a.checked > now || now - a.checked >= EVERY
 }
 
 /// Why the activation grants nothing at `now`: revoked, or unchecked for longer than the grace (in days).
 pub fn standing(a: &Activation, now: u64) -> std::result::Result<(), Standing> {
     if a.revoked {
         return Err(Standing::Revoked);
+    }
+    // A check dated more than a day ahead was not made by this clock: as good as none.
+    if a.checked > now + 86_400 {
+        return Err(Standing::Unchecked(0));
     }
     if now.saturating_sub(a.checked) > GRACE {
         return Err(Standing::Unchecked(now.saturating_sub(a.checked) / 86_400));
@@ -243,6 +250,9 @@ mod tests {
     fn activating_says_why_not() {
         let (base, _) = fake(vec![("/activate", 403, r#"{"error":"NotPermitted","detail":"limit"}"#)]);
         assert_eq!(activate(&base, "K", "L", 0), Err(Problem::NotPermitted));
+        // A 403 that is not Polar's (a firewall's page) is not about the key.
+        let (base, _) = fake(vec![("/activate", 403, "error code: 1010")]);
+        assert!(matches!(activate(&base, "K", "L", 0), Err(Problem::Other(_))));
         let (base, _) = fake(vec![("/activate", 404, r#"{"error":"ResourceNotFound","detail":"x"}"#)]);
         assert_eq!(activate(&base, "K", "L", 0), Err(Problem::Unknown));
         let (base, _) = fake(vec![("/activate", 500, r#"{"detail":"down"}"#)]);
@@ -286,6 +296,9 @@ mod tests {
     fn a_key_holds_for_the_grace_without_a_check() {
         let a = Activation { checked: 1_000, ..Default::default() };
         assert!(!due(&a, 1_000 + EVERY - 1) && due(&a, 1_000 + EVERY));
+        assert!(due(&Activation { revoked: true, checked: 1_000, ..Default::default() }, 1_001), "an ended key is asked about again at once");
+        assert!(due(&a, 999), "a check dated ahead is due");
+        assert_eq!(standing(&Activation { checked: 1_000 + 2 * 86_400, ..Default::default() }, 1_000), Err(Standing::Unchecked(0)));
         assert_eq!(standing(&a, 1_000 + GRACE), Ok(()));
         assert_eq!(standing(&a, 1_000 + GRACE + 86_400), Err(Standing::Unchecked(31)));
         assert_eq!(standing(&Activation { revoked: true, checked: 1_000, ..Default::default() }, 1_000), Err(Standing::Revoked));

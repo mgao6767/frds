@@ -45,9 +45,11 @@ let checked = false;
 export function checkLicenceLater(after = 8000) {
   if (checked) return;
   checked = true;
-  setTimeout(() => {
+  const check = () =>
     invoke<boolean>("check_licence")
       .then((changed) => changed && licenceChanged())
       .catch(() => {});
-  }, after);
+  setTimeout(check, after);
+  // And now and then while frds stays open; Polar is asked only when a check is due.
+  setInterval(check, 6 * 60 * 60 * 1000);
 }
