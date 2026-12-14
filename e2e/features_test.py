@@ -402,8 +402,14 @@ def run(app, demo, shared):
     def has_program(ext):
         if subprocess.run(["cmd", "/c", "assoc", "." + ext], capture_output=True).returncode == 0:
             return True
-        key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\." + ext + "\\UserChoice"
-        return subprocess.run(["reg", "query", key], capture_output=True).returncode == 0
+        # A program can also be registered for the person alone (an installer's
+        # file types, frds's own among them), which assoc does not show.
+        keys = [
+            "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\." + ext + "\\UserChoice",
+            "HKCU\\Software\\Classes\\." + ext,
+            "HKLM\\Software\\Classes\\." + ext,
+        ]
+        return any(subprocess.run(["reg", "query", k], capture_output=True).returncode == 0 for k in keys)
 
     odd = os.path.join(shared, "sample.frdsprobe")
     with open(odd, "w") as f:
