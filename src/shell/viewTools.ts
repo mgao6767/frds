@@ -21,15 +21,16 @@ export function onTabSettings(f: () => void): () => void {
   return () => listeners.delete(f);
 }
 
-/** frds's views and the page of Settings that governs each: what is searched and found (the
- * index), how datasets are read, how files are shown. */
+/** frds's views whose own behaviour a page of Settings governs: what Search looks inside, and how
+ * datasets are read. Lineage and Timeline have none of their own. */
 const CORE: Partial<Record<Tab["kind"], string>> = {
   search: "indexing",
-  lineage: "indexing",
-  timeline: "indexing",
   query: "data",
   "dataset-page": "data",
 };
+
+/** The name of each such page, which the settings beside a tab are titled with. */
+export const CORE_TITLE: Record<string, string> = { indexing: "settings.indexing", data: "settings.datasets" };
 
 export type ViewSettings = { kind: "page"; draw: Draw; section: string } | { kind: "core"; section: string };
 

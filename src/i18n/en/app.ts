@@ -60,7 +60,9 @@ export const app = {
   /** When a project was last opened, on the welcome screen. */
   "app.welcome.noFolders": "No folders",
   "app.welcome.forgetHint": "Remove this project from the list",
-  "app.welcome.forget": "Forget",
+  "app.welcome.forget": "Remove from the list",
+  "app.welcome.removed": (name: string) => `${name} removed from the list`,
+  "app.welcome.undo": "Undo",
   "app.welcome.newProject": "New project from a folder…",
 
   // About

@@ -1592,3 +1592,113 @@ kbd {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Where the keyboard is: every control drawn by hand shows a ring when reached by Tab. */
+.setting-control input[type="checkbox"]:focus-visible,
+input[type="checkbox"].switch:focus-visible,
+.lib-toggle input[type="checkbox"]:focus-visible,
+.plugin-actions input[type="checkbox"]:focus-visible,
+.icon-button:focus-visible,
+.toolbar-button:focus-visible,
+.settings-pages button:focus-visible,
+.focus-exit:focus-visible,
+.welcome-action:focus-visible,
+.welcome-forget:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* A switch that cannot be changed now looks it. */
+.setting-control input[type="checkbox"]:disabled,
+input[type="checkbox"].switch:disabled,
+.plugin-actions input[type="checkbox"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* "Saved", for a moment, at the top right of a page of Settings. */
+.settings-page {
+  position: relative;
+}
+.settings-saved {
+  position: absolute;
+  top: 6px;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 0.2s;
+  pointer-events: none;
+}
+.settings-saved.on {
+  opacity: 1;
+}
+.settings-saved .ico {
+  color: #2e9d5b;
+}
+
+/* Plugins: a quiet tag beside a name; the switch at the right of its row. */
+.plugin-table .badge {
+  margin-left: 8px;
+  font-size: 11px;
+  padding: 0 6px;
+  color: var(--muted);
+  vertical-align: 1px;
+}
+.plugin-table td {
+  padding: 10px 0;
+  vertical-align: top;
+}
+.plugin-table tr + tr td {
+  border-top: 1px solid var(--border);
+}
+.plugin-actions {
+  width: 60px;
+  text-align: right;
+}
+
+/* Text boxes and plain buttons inside Settings' cards look like the rest. */
+.settings-card textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: 12px var(--mono-font, ui-monospace, monospace);
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  resize: vertical;
+}
+.settings-card textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  border-color: transparent;
+}
+.settings-card button:not(.link):not(.icon-button):not(.lit-button):not(.lit-link) {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+.settings-card button:not(.link):not(.icon-button):not(.lit-button):not(.lit-link):hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+.settings-card button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* A field just kept. */
+.setting.just-saved .setting-control::before {
+  content: "✓";
+  color: #2e9d5b;
+  margin-right: 8px;
+  font-weight: 600;
+}

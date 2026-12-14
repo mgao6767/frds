@@ -58,7 +58,9 @@ export const app: Translation<typeof en> = {
   "app.welcome.start": "开始",
   "app.welcome.noFolders": "没有文件夹",
   "app.welcome.forgetHint": "从列表中移除此项目",
-  "app.welcome.forget": "移除",
+  "app.welcome.forget": "从列表中移除",
+  "app.welcome.removed": (name: string) => `已从列表中移除 ${name}`,
+  "app.welcome.undo": "撤销",
   "app.welcome.newProject": "从文件夹新建项目…",
 
   "app.about.edition": "Lite",

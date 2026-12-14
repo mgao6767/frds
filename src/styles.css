@@ -410,8 +410,22 @@ button.link {
   visibility: hidden;
 }
 
-.welcome-project:hover .welcome-forget {
+.welcome-project:hover .welcome-forget,
+.welcome-project:focus-within .welcome-forget {
   visibility: visible;
+}
+
+.welcome-project:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.welcome-gone {
+  cursor: default;
+}
+
+.welcome-gone:hover {
+  background: none;
 }
 
 .welcome-forget:hover {
@@ -2107,20 +2121,27 @@ button.primary.small {
 
 /* Timeline (TimelineView): lanes of files by when they last changed. */
 .timeline-view { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; }
-.timeline-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.timeline-header { display: flex; justify-content: flex-start; align-items: center; gap: 12px; flex-wrap: wrap; }
 .timeline-controls { display: flex; gap: 8px; align-items: center; }
 .timeline-controls .segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .timeline-controls .segmented button { border: none; border-radius: 0; background: transparent; padding: 3px 10px; }
 .timeline-controls .segmented button + button { border-left: 1px solid var(--border); }
 .timeline-controls .segmented button.active, .timeline-controls .segmented button:hover { background: var(--bg-selected); }
-.timeline-filter { width: 180px; }
+.timeline-filter { width: 200px; height: 28px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; }
+.timeline-filter:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+.timeline-controls .segmented button { height: 26px; }
 .timeline-view { --lane-scripts: var(--badge-code); --lane-data: var(--badge-data); --lane-outputs: var(--pink); --lane-documents: var(--accent); --stale: var(--warning, #c47f00); }
 .lane-scripts { --lane: var(--lane-scripts); }
 .lane-data { --lane: var(--lane-data); }
 .lane-outputs { --lane: var(--lane-outputs); }
 .lane-documents { --lane: var(--lane-documents); }
 .timeline-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--border); font-size: 12px; }
-.timeline-lane-toggle { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+/* Each lane a chip that is on or off, as the filters elsewhere; the box itself is kept for the keyboard. */
+.timeline-lane-toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 2px 10px 2px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); position: relative; }
+.timeline-lane-toggle.on { color: var(--fg); border-color: color-mix(in srgb, var(--lane) 45%, var(--border)); background: color-mix(in srgb, var(--lane) 9%, transparent); }
+.timeline-lane-toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.timeline-lane-toggle:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.timeline-lane-toggle:not(.on) .timeline-swatch { background: transparent; box-shadow: inset 0 0 0 1.5px var(--lane); }
 .timeline-swatch { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--lane); flex: none; }
 .timeline-key { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
 .timeline-help { margin-left: auto; }

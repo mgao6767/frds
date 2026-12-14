@@ -841,7 +841,7 @@ def licence(app, demo, pro):
     c("Settings takes a licence key and names its holder", app.wait("/Licensed to E2E Test/.test(document.querySelector('#pro')?.innerText || '')", 20))
     p = anomalies()
     c("which turns the Pro plugin on", p is not None and p["enabled"] and p["problem"] is None)
-    c("and Settings' plugin list agrees", app.wait("![...document.querySelectorAll('#plugins td')].some(td => /needs frds Pro/.test(td.innerText))", 10))
+    c("and Settings' plugin list agrees", app.wait("document.querySelectorAll('#plugins .plugin-actions input').length > 0 && ![...document.querySelectorAll('#plugins .plugin-actions input')].some(i => i.disabled)", 10))
 
     app.js("location.reload()")
     app.wait("/\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)

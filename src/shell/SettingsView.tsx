@@ -249,6 +249,7 @@ function Agents({ settings, set }: { settings: Settings; set: <K extends keyof S
 }
 
 function Plugins() {
+  const edition = useEdition();
   const [list, setList] = useState<PluginInfo[]>([]);
   const [folder, setFolder] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -276,29 +277,34 @@ function Plugins() {
   };
 
   const isPro = (p: PluginInfo) => p.id.startsWith("frds.pro.");
+  // A Pro plugin is listed under frds Pro, which says once what it needs; without a licence its
+  // switch cannot be turned on, rather than turning on to nothing.
+  const locked = (p: PluginInfo) => isPro(p) && edition !== "pro";
   const row = (p: PluginInfo) => {
     const failed = loaded.get(p.id)?.error;
+    const preview = /preview/i.test(p.name);
+    const name = p.name.replace(/\s*\(frds Pro[^)]*\)\s*$/i, "");
     return (
       <tr key={`${p.id}-${p.source}`}>
         <td>
-          <div>
-            <strong>{p.name}</strong> <span className="muted">{p.version}</span>{" "}
-            <span className="badge">{p.source === "builtin" ? t("settings.pluginShipped") : t("settings.pluginInstalled")}</span>
+          <div title={`${p.id} ${p.version}`}>
+            <strong>{name}</strong>
+            {preview && <span className="badge">{t("settings.pluginPreview")}</span>}
+            {p.source === "user" && <span className="badge">{t("settings.pluginInstalled")}</span>}
           </div>
           <div className="muted plugin-desc" title={p.description}>{p.description}</div>
-          {p.problem && <div className="error">{p.problem}</div>}
+          {p.problem && !locked(p) && <div className="error">{p.problem}</div>}
           {failed && <div className="error">{t("settings.pluginFailed", failed)}</div>}
-          <div className="muted mono setting-hint">{p.id}</div>
         </td>
         <td className="plugin-actions">
-          <label>
-            <input
-              type="checkbox"
-              checked={p.enabled}
-              onChange={(e) => act(() => invoke("set_plugin_enabled", { id: p.id, enabled: e.target.checked }))}
-            />{" "}
-            {t("settings.pluginEnabled")}
-          </label>
+          <input
+            type="checkbox"
+            aria-label={t("settings.pluginEnabled")}
+            title={locked(p) ? t("settings.pluginNeedsLicence") : t("settings.pluginEnabled")}
+            checked={p.enabled && !locked(p)}
+            disabled={locked(p)}
+            onChange={(e) => act(() => invoke("set_plugin_enabled", { id: p.id, enabled: e.target.checked }))}
+          />
           {p.source === "user" && (
             <button className="link" onClick={() => act(() => invoke("uninstall_plugin", { id: p.id }))}>
               {t("settings.remove")}
@@ -357,7 +363,14 @@ function Plugins() {
 }
 
 export default function SettingsView({ settings, onChange, version, update, section, onPage, embedded }: Props) {
-  const set = <K extends keyof Settings>(key: K, value: Settings[K]) => onChange({ ...settings, [key]: value });
+  // Settings are kept as they are changed; a word says so, then goes.
+  const [saved, setSaved] = useState(0);
+  useEffect(() => {
+    if (!saved) return;
+    const timer = window.setTimeout(() => setSaved(0), 1600);
+    return () => clearTimeout(timer);
+  }, [saved]);
+  const set = <K extends keyof Settings>(key: K, value: Settings[K]) => (onChange({ ...settings, [key]: value }), setSaved(Date.now()));
   const edition = useEdition();
   const [skip, setSkip] = useState(settings.skipFolders.join(", "));
   const [pluginsShown, setPluginsShown] = useState(0);
@@ -395,6 +408,9 @@ export default function SettingsView({ settings, onChange, version, update, sect
         </nav>
       )}
       <div className="settings-page">
+      <div className={`settings-saved${saved ? " on" : ""}`} aria-live="polite">
+        {saved ? <><Icon name="check" small /> {t("settings.saved")}</> : null}
+      </div>
       {!embedded && <h1 className="settings-title">{pluginShown ? localTitle(pluginShown.page) : t(PAGES.find((x) => x[0] === page)?.[1] ?? "app.settings")}</h1>}
       {pluginShown && (
         <section className="settings-section">

@@ -570,8 +570,12 @@ def main(exe, scratch):
         app.js(f"{FOCUS_BUTTON}.click()")
         c("in focus, Literature has the window to itself", app.wait("!!document.querySelector('.app.focus') && getComputedStyle(document.querySelector('.toolbar')).display === 'none' && !!document.querySelector('.focus-bar .focus-exit')", 5))
         tour('focus')
+        app.js("document.querySelector('.focus-bar .tab-gear').click()")
+        app.wait(f"!!{SET}?.querySelector('.lib-settings')", 10)
         app.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))")
-        c("Escape first closes the paper open", app.wait(f"!!document.querySelector('.app.focus') && !{PAGE}.querySelector('.lib-detail')", 5))
+        c("in focus, Escape closes the settings first", app.wait(f"!{SET} && !!document.querySelector('.app.focus') && !!{PAGE}.querySelector('.lib-detail')", 5))
+        app.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))")
+        c("then the paper open", app.wait(f"!!document.querySelector('.app.focus') && !{PAGE}.querySelector('.lib-detail')", 5))
         app.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))")
         c("and then gives frds back", app.wait(f"!document.querySelector('.app.focus') && !!{FOCUS_BUTTON}", 5))
 

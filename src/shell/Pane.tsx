@@ -3,7 +3,7 @@ import { t as tr } from "../i18n";
 import { Drop, Group, MAX_GROUPS, Tab } from "./navigation";
 import TabBar, { PATH_DRAG, TAB_DRAG, TabIcon, tabTitle } from "./TabBar";
 import { Icon } from "./Icon";
-import { onTabSettings, settingsOf, ViewSettings } from "./viewTools";
+import { CORE_TITLE, onTabSettings, settingsOf, ViewSettings } from "./viewTools";
 
 interface Props {
   group: Group;
@@ -150,7 +150,7 @@ export default function Pane(p: Props) {
           </div>
         ))}
         {zone && <div className={`drop-zone ${zone}`} />}
-        {open && has && front && <Drawer key={front.id} title={tabTitle(front)} has={has} page={p.settingsPage} onCentral={p.onSettingsPage} onClose={() => setOpen(false)} />}
+        {open && has && front && <Drawer key={front.id} title={has.kind === "core" ? String(tr(CORE_TITLE[has.section] as never)) : tabTitle(front)} has={has} page={p.settingsPage} onCentral={p.onSettingsPage} onClose={() => setOpen(false)} />}
       </div>
     </div>
   );

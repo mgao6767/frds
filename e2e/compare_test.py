@@ -74,6 +74,8 @@ def make_project(root):
 
 
 def right_click(app, name):
+    # The tree may still be filling in after the project opens.
+    app.wait(f"[...document.querySelectorAll('.tree-row .tree-name')].some(n => n.textContent === {json.dumps(name)})", 20)
     app.js(f"""(() => {{ const el = [...document.querySelectorAll('.tree-row')].find(r => r.querySelector('.tree-name')?.textContent === {json.dumps(name)});
         const r = el.getBoundingClientRect();
         el.dispatchEvent(new MouseEvent('contextmenu', {{bubbles: true, cancelable: true, clientX: r.left + 5, clientY: r.top + 5}})); }})()""")

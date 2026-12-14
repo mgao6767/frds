@@ -180,7 +180,7 @@ const en: LibWords = {
   lookingUp: (d, t) => `Finding publication details… ${d} of ${t}`,
   stop: "Stop",
   lookupSettings: "Publication details settings",
-  afterBrief: "Find publication details by themselves",
+  afterBrief: "Find publication details automatically",
   lookupWhat: (s) => `Sends a paper's DOI, or its title and first author, to ${s}. Never a PDF or its text.`,
   lookupNone: "No service is turned on.",
   lookupEmail: "Your email, for Crossref (optional)",

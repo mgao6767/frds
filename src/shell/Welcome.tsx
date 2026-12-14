@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { homeDir } from "@tauri-apps/api/path";
-import { formatDate, Project } from "../api";
+import { formatDay, Project } from "../api";
 import { t } from "../i18n";
 import { useEdition } from "./edition";
 import { Icon } from "./Icon";
@@ -28,6 +28,22 @@ export default function Welcome({ version, projects, onOpen, onNew, onDelete, no
   useEffect(() => {
     homeDir().then(setHome, () => setHome(null));
   }, []);
+  // A project taken off the list can be put back for a few seconds; it is forgotten after that,
+  // or when the screen is left.
+  const [gone, setGone] = useState<number[]>([]);
+  const timers = useRef(new Map<number, number>());
+  const forgetNow = useRef(onDelete);
+  forgetNow.current = onDelete;
+  useEffect(() => () => timers.current.forEach((timer, id) => (clearTimeout(timer), forgetNow.current(id))), []);
+  const forget = (id: number) => {
+    setGone((g) => [...g, id]);
+    timers.current.set(id, window.setTimeout(() => (timers.current.delete(id), forgetNow.current(id)), 6000));
+  };
+  const undo = (id: number) => {
+    clearTimeout(timers.current.get(id));
+    timers.current.delete(id);
+    setGone((g) => g.filter((x) => x !== id));
+  };
   return (
     <div className="welcome">
       <div className="welcome-inner">
@@ -55,20 +71,41 @@ export default function Welcome({ version, projects, onOpen, onNew, onDelete, no
               <h2>{t("app.welcome.projects")}</h2>
               <ul>
                 {projects.map((p) => {
+                  if (gone.includes(p.id))
+                    return (
+                      <li key={p.id} className="welcome-project welcome-gone">
+                        <span className="muted">{t("app.welcome.removed", p.name)}</span>
+                        <button className="link" onClick={() => undo(p.id)}>
+                          {t("app.welcome.undo")}
+                        </button>
+                      </li>
+                    );
                   const where = p.folders.length === 0 ? t("app.welcome.noFolders") : shown(p.folders[0], home);
                   return (
-                    <li key={p.id} className="welcome-project" onClick={() => onOpen(p.id)} title={p.folders.join("\n")}>
+                    <li
+                      key={p.id}
+                      className="welcome-project"
+                      tabIndex={0}
+                      role="button"
+                      onClick={() => onOpen(p.id)}
+                      onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return;
+                        if (e.key === "Enter" || e.key === " ") (e.preventDefault(), onOpen(p.id));
+                        if (e.key === "Delete") forget(p.id);
+                      }}
+                      title={p.folders.join("\n")}
+                    >
                       <span className="welcome-name">{p.name}</span>
                       <span className="welcome-path">{"\u200e" + where}</span>
                       {p.folders.length > 1 && <span className="welcome-more">+{p.folders.length - 1}</span>}
-                      <span className="welcome-when">{p.opened > 0 ? formatDate(p.opened) : ""}</span>
+                      <span className="welcome-when">{p.opened > 0 ? formatDay(p.opened) : ""}</span>
                       <button
                         className="welcome-forget"
                         title={t("app.welcome.forgetHint")}
                         aria-label={t("app.welcome.forget")}
                         onClick={(e) => {
                           e.stopPropagation();
-                          onDelete(p.id);
+                          forget(p.id);
                         }}
                       >
                         <Icon name="close" small />

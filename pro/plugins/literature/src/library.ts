@@ -813,15 +813,21 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
       return box;
     }
     void invoke<Settings>("pro_library_lookup_settings").then((s) => {
-      const save = () =>
+      // A field kept as it is left shows a tick for a moment, so its keeping is seen.
+      const save = (from?: Element) =>
         void invoke("pro_library_lookup_settings_set", { settings: { ...s, email: email.value.trim() || null, openalexKey: key.value.trim() || null } })
+          .then(() => {
+            const at = from?.closest(".setting");
+            at?.classList.add("just-saved");
+            window.setTimeout(() => at?.classList.remove("just-saved"), 1600);
+          })
           .then(load)
           .catch(fail);
       const flag = (k: "auto" | "phds" | "crossref") => onOff(s[k], (on) => ((s[k] = on), save()));
       const email = h("input", { type: "email", class: "lib-input", value: s.email ?? "", placeholder: "name@example.org", title: w.lookupEmailHow }) as HTMLInputElement;
       const key = h("input", { type: "password", class: "lib-input", value: s.openalexKey ?? "", title: w.openalexKeyHow }) as HTMLInputElement;
-      email.onchange = save;
-      key.onchange = save;
+      email.onchange = () => save(email);
+      key.onchange = () => save(key);
       box.replaceChildren(
         group(
           mw.setupTitle,
@@ -924,7 +930,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
               ),
             )]
           : []),
-        row(bw.briefsAgainTitle, again),
+        row(bw.briefsAgainTitle, again, bw.briefsAgainHow),
       );
     };
     void invoke<{ own: string | null; frds: string }>("pro_library_brief_instructions").then((x) => draw(x.own, x.frds)).catch(fail);

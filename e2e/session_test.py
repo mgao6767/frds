@@ -81,6 +81,12 @@ def main(exe, scratch):
         app.check("Close Project shows the welcome screen", app.wait("!!document.querySelector('.welcome')", 10))
         app.check("listing recent projects", app.wait("/Recent projects/i.test(document.querySelector('.welcome')?.innerText || '')", 10)
                   and app.wait("[...document.querySelectorAll('.welcome-project .welcome-when')].some(p => p.innerText.trim().length > 0)", 10))
+        # Taking a project off the list can be undone; nothing is forgotten until then.
+        app.js("document.querySelector('.welcome-project .welcome-forget').click()")
+        app.check("a project taken off the list offers Undo", app.wait("!!document.querySelector('.welcome-gone button')", 5))
+        app.js("document.querySelector('.welcome-gone button').click()")
+        app.check("and Undo puts it back", app.wait("!document.querySelector('.welcome-gone') && document.querySelectorAll('.welcome-project .welcome-forget').length >= 1", 5)
+                  and len(app.js("window.__TAURI_INTERNALS__.invoke('list_projects')")) >= 1)
 
     run([], second)
 

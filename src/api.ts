@@ -633,6 +633,11 @@ export function formatDate(secs: number | null): string {
   );
 }
 
+/** The day alone, for lists where the time of day is noise. */
+export function formatDay(secs: number | null): string {
+  return secs ? new Date(secs * 1000).toLocaleDateString(locale(), { year: "numeric", month: "short", day: "numeric" }) : "";
+}
+
 export function errorMessage(e: unknown): string {
   return typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e);
 }

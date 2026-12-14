@@ -100,6 +100,7 @@ export const lineage: Translation<typeof en> = {
   "timeline.zoomIn": "点击放大",
   "timeline.focus": "聚焦于此",
   "timeline.sessions": (n, files) => `${n} 个时段，视图中 ${files} 个文件`,
+  "timeline.sessionHow": "一个时段是间隔不超过 30 分钟的一组改动。文件按最后一次改动显示。",
   "timeline.leftOut": (n) => `未包含批量文件夹中的 ${n} 个文件`,
   "timeline.nothingInView": "此时间段内没有改动。",
   "timeline.empty": "尚无脚本、数据集或输出。",

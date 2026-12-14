@@ -393,9 +393,6 @@ export default function TimelineView({ indexVersion }: { indexVersion: number })
   return (
     <div className="timeline-view">
       <div className="data-header timeline-header">
-        <div className="data-title">
-          <strong>{t("timeline.title")}</strong>
-        </div>
         <div className="timeline-controls">
           <span className="segmented">
             {RANGES.map((r) => (
@@ -409,7 +406,7 @@ export default function TimelineView({ indexVersion }: { indexVersion: number })
       </div>
       <div className="timeline-legend">
         {LANES.map((l) => (
-          <label key={l} className={`timeline-lane-toggle lane-${l}`}>
+          <label key={l} className={`timeline-lane-toggle lane-${l}${lanesOn.has(l) ? " on" : ""}`}>
             <input
               type="checkbox"
               checked={lanesOn.has(l)}
@@ -570,7 +567,7 @@ export default function TimelineView({ indexVersion }: { indexVersion: number })
 
       <div className="timeline-below">
         <div className="timeline-sessions" ref={list}>
-          <div className="timeline-sessions-head muted">
+          <div className="timeline-sessions-head muted" title={t("timeline.sessionHow")}>
             {t("timeline.sessions", formatNumber(sessions.length), formatNumber(inView.length))}
             {data.leftOut > 0 && <span> · {t("timeline.leftOut", formatNumber(data.leftOut))}</span>}
           </div>
