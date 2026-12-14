@@ -37,7 +37,10 @@ export const app: Translation<typeof en> = {
   "app.settings": "设置",
   "app.viewSettings": "此标签页的设置",
   "app.focus": "专注",
-  "app.focusLeave": "退出专注（Esc）",
+  "app.focusKey": "专注：窗口中只显示此标签页（F11）",
+  "app.focusLeave": "退出专注",
+  "app.viewSettingsNone": "此标签页没有设置",
+  "app.settingsAll": "在设置中打开",
   "app.close": "关闭",
 
   // An open project with no tabs
@@ -52,13 +55,11 @@ export const app: Translation<typeof en> = {
   // Welcome
   "app.welcome.tagline": "浏览研究项目的数据集、代码和论文，并查看它们之间的联系。",
   "app.welcome.projects": "最近的项目",
-  "app.welcome.opened": (when) => `打开于 ${when}`,
+  "app.welcome.start": "开始",
   "app.welcome.noFolders": "没有文件夹",
-  "app.welcome.folders": (n) => `${formatNumber(n)} 个文件夹`,
   "app.welcome.forgetHint": "从列表中移除此项目",
   "app.welcome.forget": "移除",
   "app.welcome.newProject": "从文件夹新建项目…",
-  "app.welcome.about": "一个项目可以包含多个文件夹，例如代码在一个磁盘上、数据在另一个磁盘上。",
 
   "app.about.edition": "Lite",
   "app.about.editionPro": "Pro",
@@ -97,6 +98,7 @@ export const app: Translation<typeof en> = {
   "app.shortcuts.closeTab": "关闭标签页",
   "app.shortcuts.reopenTab": "重新打开最近关闭的标签页",
   "app.shortcuts.sidebar": "显示或隐藏侧边栏",
+  "app.shortcuts.focus": "专注：窗口中只显示此标签页，或恢复",
   "app.shortcuts.copyPath": "复制当前文件的路径",
   "app.shortcuts.rescan": "重新扫描项目",
   "app.shortcuts.definitionKeys": "F12 或 Ctrl+单击",

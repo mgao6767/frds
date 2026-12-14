@@ -118,7 +118,6 @@ export const lineage = {
   "timeline.count.documents": (n: string) => `${n} documents`,
   "timeline.moreFiles": (n: string) => `and ${n} more`,
   "timeline.moreSessions": (n: string) => `Show more (${n} earlier sessions)`,
-  "timeline.limit": "A file is shown when it last changed, not every time it did; in Git, commits mark earlier changes. A session is changes with no gap over 30 minutes.",
   "timeline.changed": (when: string) => `changed ${when}`,
   "timeline.staleBecause": (file: string, by: string) => `May be out of date: ${file} changed ${by} after it.`,
   "timeline.staleUpstream": (file: string) => `May be out of date: it is made from ${file}, which may be.`,

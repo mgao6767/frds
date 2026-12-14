@@ -80,7 +80,7 @@ def main(exe, scratch):
         menu(app, "close-project")
         app.check("Close Project shows the welcome screen", app.wait("!!document.querySelector('.welcome')", 10))
         app.check("listing recent projects", app.wait("/Recent projects/i.test(document.querySelector('.welcome')?.innerText || '')", 10)
-                  and app.wait("[...document.querySelectorAll('.welcome-project')].some(p => /Opened /.test(p.innerText))", 10))
+                  and app.wait("[...document.querySelectorAll('.welcome-project .welcome-when')].some(p => p.innerText.trim().length > 0)", 10))
 
     run([], second)
 

@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import "./styles.css";
 import "./shell/shell.css";
+import "./shell/icons.css";
 import { invoke } from "@tauri-apps/api/core";
 import App from "./App";
 import type { Settings } from "./api";

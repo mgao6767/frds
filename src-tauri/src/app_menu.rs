@@ -82,6 +82,8 @@ fn build<R: Runtime>(app: &AppHandle<R>, library: &Library) -> tauri::Result<Men
         .item(&theme)
         .separator()
         .item(&item("toggle-sidebar", &t!("menu.toggle-sidebar"), Some("CmdOrCtrl+B"))?)
+        .item(&item("focus-mode", &t!("menu.focus-mode"), Some("F11"))?)
+        .item(&item("tab-settings", &t!("menu.tab-settings"), None)?)
         .item(&item("toggle-schema", &t!("menu.toggle-schema"), None)?)
         .item(&item("split-right", &t!("menu.split-right"), Some("CmdOrCtrl+\\"))?)
         .separator()

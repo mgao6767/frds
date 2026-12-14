@@ -220,6 +220,8 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
   // Escape closes what is open, one at a time (a panel, a form, a paper), before it leaves focus.
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || !live || !root.isConnected || !root.getClientRects().length) return;
+    // Its settings shown beside it are closed first, by frds.
+    if (settingsHost?.isConnected) return;
     if (menuEl) {
       closeMenu();
       e.preventDefault();
@@ -786,12 +788,22 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     );
   };
 
-  /** A setting that is on or off. */
-  const onOff = (label: string, on: boolean, set: (on: boolean) => void, cls = "") => {
+  /** A row of settings, as frds's Settings lays them out: its name, and what it says of itself,
+   * on the left; its control on the right. A row whose control is a button is not a label. */
+  const row = (label: string, control: Node | null, hint: Node | string | null = null, cls = "") =>
+    h(
+      control instanceof HTMLInputElement ? "label" : "div",
+      { class: `setting ${cls}` },
+      h("div", { class: "setting-text" }, h("div", null, label), hint ? h("div", { class: "muted setting-hint" }, hint) : null),
+      h("div", { class: "setting-control" }, control ?? ""),
+    );
+  /** A setting that is on or off: a switch. */
+  const onOff = (on: boolean, set: (on: boolean) => void) => {
     const box = h("input", { type: "checkbox", checked: on }) as HTMLInputElement;
     box.onchange = () => set(box.checked);
-    return h("label", { class: `lib-toggle ${cls}` }, box, h("span", null, label));
+    return box;
   };
+  const group = (title: string, ...rows: (HTMLElement | null)[]) => h("section", { class: "settings-section" }, h("h2", null, title), h("div", { class: "settings-card" }, ...rows));
 
   /** The library's settings, each kept as it is changed. */
   const settingsBody = (): HTMLElement => {
@@ -805,31 +817,28 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
         void invoke("pro_library_lookup_settings_set", { settings: { ...s, email: email.value.trim() || null, openalexKey: key.value.trim() || null } })
           .then(load)
           .catch(fail);
-      const flag = (label: string, k: "auto" | "phds" | "crossref") => onOff(label, s[k], (on) => ((s[k] = on), save()));
-      const email = h("input", { type: "email", class: "lib-input", value: s.email ?? "", placeholder: w.lookupEmail, title: w.lookupEmailHow }) as HTMLInputElement;
-      const key = h("input", { type: "password", class: "lib-input", value: s.openalexKey ?? "", placeholder: w.openalexKey, title: w.openalexKeyHow }) as HTMLInputElement;
+      const flag = (k: "auto" | "phds" | "crossref") => onOff(s[k], (on) => ((s[k] = on), save()));
+      const email = h("input", { type: "email", class: "lib-input", value: s.email ?? "", placeholder: "name@example.org", title: w.lookupEmailHow }) as HTMLInputElement;
+      const key = h("input", { type: "password", class: "lib-input", value: s.openalexKey ?? "", title: w.openalexKeyHow }) as HTMLInputElement;
       email.onchange = save;
       key.onchange = save;
       box.replaceChildren(
-        h(
-          "section",
-          { class: "lib-set" },
-          h("h3", null, mw.setupTitle),
-          h("button", { class: "lit-button lib-model-pick", type: "button", onclick: () => ((choosingModel = true), drawSettings()) }, `${modelLabel(mw, st.view!.model)} …`),
+        group(
+          mw.setupTitle,
+          row(modelLabel(mw, st.view!.model), h("button", { class: "lit-button lib-model-pick", type: "button", onclick: () => ((choosingModel = true), drawSettings()) }, w.change)),
           briefSection(),
           instructionsSection(),
         ),
-        h(
-          "section",
-          { class: "lib-set" },
-          h("h3", null, w.lookups),
-          flag(w.afterBrief, "auto"),
-          h("div", { class: "lib-services" }, flag("phds.io", "phds"), flag("Crossref", "crossref")),
-          h("p", { class: "lit-muted lib-small" }, w.lookupWhat(["phds.io", "Crossref", "OpenAlex"].join(", "))),
-          email,
-          key,
+        group(
+          w.lookups,
+          row(w.afterBrief, flag("auto")),
+          row("phds.io", flag("phds")),
+          row("Crossref", flag("crossref")),
+          row(w.lookupEmail, email),
+          row(w.openalexKey, key),
+          h("p", { class: "muted setting-hint lib-sends-note" }, w.lookupWhat(["phds.io", "Crossref", "OpenAlex"].join(", "))),
         ),
-        h("section", { class: "lib-set" }, meaningSection()),
+        group(w.meaning, meaningSection()),
       );
     }).catch(fail);
     return box;
@@ -848,25 +857,31 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
       const old = settingsDrawn!.el.querySelector<HTMLElement>(sel);
       if (!old) return;
       const next = make();
-      if (next.outerHTML !== old.outerHTML) old.replaceWith(next);
+      if (same(old, next) !== old) old.replaceWith(next);
     };
+    // Where the library's own bar is not there to say it, what went wrong is said here.
+    if (only.settings) {
+      const said = settingsHost.querySelector(".lib-flash");
+      const flash = st.flash ?? st.view.error;
+      if (!flash) said?.remove();
+      else if (said?.firstChild?.textContent !== flash) {
+        const el = h("div", { class: "lib-flash" }, flash);
+        if (said) said.replaceWith(el);
+        else settingsHost.prepend(el);
+      }
+    }
     fresh(".lib-meaning", meaningSection);
     fresh(".lib-briefs", briefSection);
     const pick = settingsDrawn.el.querySelector<HTMLElement>(".lib-model-pick");
     if (pick) pick.textContent = `${modelLabel(mw, st.view.model)} …`;
   };
 
-  /** Briefs by the literature model: what they are, how far along, and on or off. */
+  /** Briefs by the literature model: how far along, and on or off. */
   const briefSection = () => {
     const x = st.view!.briefs;
     const set = (on: boolean) => void invoke("pro_library_briefs", { on }).then(load).catch(fail);
-    return h(
-      "div",
-      { class: "lib-briefs" },
-      onOff(bw.briefsOn, x.on, set),
-      h("div", { class: "lit-muted lib-small" }, bw.briefsDone(x.done, x.total), x.running && x.model ? h("span", { class: "lib-looking" }, " ", bw.briefsRunning(modelName(x.model))) : null),
-      x.error ? h("div", { class: "lit-error" }, x.error) : null,
-    );
+    const said = h("span", null, bw.briefsDone(x.done, x.total), x.running && x.model ? h("span", { class: "lib-looking" }, " ", bw.briefsRunning(modelName(x.model))) : null, x.error ? h("span", { class: "lit-error" }, " ", x.error) : null);
+    return row(bw.briefsOn, onOff(x.on, set), said, "lib-briefs");
   };
 
   /** The instructions the model is given for a brief, to read and change; and every brief written again. */
@@ -889,12 +904,17 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
         again.setAttribute("disabled", "");
       };
       box.replaceChildren(
-        open
-          ? h(
+        row(
+          bw.instructions,
+          open ? null : h("button", { class: "lit-button", type: "button", onclick: () => ((open = true), draw(own, frds)) }, `${w.edit}…`),
+          own ? bw.instructionsOwn : null,
+        ),
+        ...(open
+          ? [h(
               "div",
-              null,
+              { class: "lib-prompt-box" },
               text,
-              said ? h("div", { class: "lit-muted" }, said) : null,
+              said ? h("div", { class: "muted setting-hint" }, said) : null,
               h(
                 "div",
                 { class: "lib-row" },
@@ -902,28 +922,23 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
                 own ? h("button", { class: "lit-button", type: "button", onclick: () => save(null) }, bw.instructionsReset) : null,
                 h("button", { class: "lit-link", type: "button", onclick: () => ((open = false), draw(own, frds)) }, w.cancel),
               ),
-            )
-          : h("div", { class: "lib-row" }, h("button", { class: "lit-button", type: "button", onclick: () => ((open = true), draw(own, frds)) }, own ? bw.instructionsOwnEdit : bw.instructionsEdit), again),
+            )]
+          : []),
+        row(bw.briefsAgainTitle, again),
       );
     };
     void invoke<{ own: string | null; frds: string }>("pro_library_brief_instructions").then((x) => draw(x.own, x.frds)).catch(fail);
     return box;
   };
 
-  /** Search by meaning: what it is, what it downloads, and on or off. */
+  /** Search by meaning: what it downloads, and on or off. */
   const meaningSection = () => {
     const m = st.view!.meaning;
     const set = (on: boolean) => void invoke("pro_library_meaning", { on }).then(load).catch(fail);
     const state = m.error ? w.meaningFailed(m.error) : m.download || m.embedding ? null : m.starting ? w.meaningStarting : m.on ? (m.ready ? w.meaningReady : w.meaningStarting) : null;
-    const on = onOff(w.meaning, m.on || m.starting, set);
-    if (m.starting) on.querySelector("input")!.setAttribute("disabled", "");
-    return h(
-      "div",
-      { class: "lib-meaning" },
-      on,
-      h("div", { class: "lit-muted lib-small" }, state ?? (m.here ? w.meaningHere : w.meaningHow(m.model, mb(m.size)))),
-      meaningNote(m),
-    );
+    const box = onOff(m.on || m.starting, set);
+    if (m.starting) box.setAttribute("disabled", "");
+    return row(w.meaningSwitch, box, h("span", null, state ?? (m.here ? w.meaningHere : w.meaningHow(m.model, mb(m.size))), meaningNote(m)), "lib-meaning");
   };
 
   /** A form for a paper's details. */
@@ -1581,7 +1596,6 @@ label.lib-row > input[type=checkbox] { flex: none; margin-top: 0.2em; }
 .lib-field { display: flex; flex-direction: column; gap: 3px; }
 .lib-form { display: flex; flex-direction: column; gap: 8px; }
 .lib-by-meaning { font-style: italic; }
-.lib-meaning { display: flex; flex-direction: column; gap: 6px; }
 .lib-facet { display: flex; flex-direction: column; gap: 1px; }
 .lib-facet .lib-side-head { display: flex; justify-content: space-between; align-items: baseline; }
 .lib-fv span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1653,12 +1667,14 @@ a.lib-ref.in:hover { text-decoration-color: var(--accent); }
 .lib-set { border-top: 1px solid var(--lit-line); padding-top: 10px; margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
 .lib-set h3 { margin: 0 0 2px; }
 /* The settings, beside the library or as a page of frds's Settings. */
-.lib-settings { padding: 6px 18px 24px; display: flex; flex-direction: column; }
-.lib-settings > .lib-set:first-child { border-top: 0; margin-top: 0; }
-.lib-settings .lib-input { width: 100%; box-sizing: border-box; }
-.lib-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 2px 0; }
-.lib-services { display: flex; gap: 16px; padding-left: 24px; }
-.lib-model-pick { align-self: flex-start; }
+/* The settings use frds's own Settings layout (cards of rows, switches): only what is theirs here. */
+.lib-settings { padding: 16px; }
+.lib-settings .setting-control .lib-input { width: 210px; height: 28px; }
+.lib-instructions { display: contents; }
+.lib-instructions > * { border-top: 1px solid var(--border); }
+.lib-prompt-box { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; }
+.lib-prompt-box .lib-prompt { width: 100%; box-sizing: border-box; }
+.setting .lit-button { white-space: nowrap; }
 .lib-or { border: 0; border-top: 1px solid var(--lit-line); margin: 4px 0; }
 .lib-doi { max-width: 360px; }
 .lib-kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 0; }
@@ -1668,7 +1684,6 @@ a.lib-ref.in:hover { text-decoration-color: var(--accent); }
 .lib-field-chip { background: #ede9fe; color: #5b21b6; border-color: transparent; }
 .dark .lib-field-chip { background: rgba(139,92,246,0.22); color: #c4b5fd; }
 .lib-no-brief { margin: 12px 0; padding: 8px 10px; border: 1px dashed var(--lit-line); border-radius: 6px; color: var(--muted); }
-.lib-briefs { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .lib-sends { margin: 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
 `;
 

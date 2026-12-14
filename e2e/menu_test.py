@@ -140,6 +140,7 @@ try:
         ("View", "Lineage", "document.querySelector('.tab.active .tab-title')?.innerText === 'Lineage'"),
         ("Help", "Keyboard Shortcuts", "document.querySelector('.tab.active .tab-title')?.innerText === 'Keyboard shortcuts'"),
         ("File", "Settings…", "document.querySelector('.tab.active .tab-title')?.innerText === 'Settings'"),
+        ("View", "Focus Mode", "!!document.querySelector('.app.focus') && !!document.querySelector('.focus-bar .focus-exit')"),
     ]:
         sub = tops[top]
         items = {label(sub, i): u.GetMenuItemID(sub, i) for i in range(u.GetMenuItemCount(sub))}

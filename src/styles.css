@@ -263,22 +263,160 @@ button.link {
   white-space: pre-wrap;
 }
 
+/* The first screen, as editors open: the name, then where to start and what was open lately,
+   one line each. */
 .welcome {
   flex: 1;
+  overflow: auto;
   display: flex;
-  flex-direction: column;
+  justify-content: center;
+}
+
+.welcome-inner {
+  width: min(880px, 100%);
+  padding: 12vh 40px 40px;
+  box-sizing: border-box;
+}
+
+.welcome-head h1 {
+  font-size: 34px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+
+.welcome-version {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--muted);
+  margin-left: 10px;
+  letter-spacing: 0;
+}
+
+.welcome-head p {
+  margin: 6px 0 36px;
+  font-size: 15px;
+}
+
+.welcome-cols {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 48px;
+}
+
+@media (max-width: 760px) {
+  .welcome-cols {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+}
+
+.welcome h2 {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin: 0 0 10px;
+}
+
+.welcome-action {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 0;
+  background: none;
+  padding: 5px 0;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.welcome-action:hover {
+  text-decoration: underline;
+}
+
+.welcome-start,
+.welcome-recent {
+  min-width: 0;
+}
+
+.welcome-recent ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.welcome-project {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  padding: 0 6px 0 8px;
+  margin: 0 -8px;
+  border-radius: 6px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.welcome-project:hover {
+  background: var(--bg-hover);
+}
+
+.welcome-name {
+  color: var(--accent);
+  white-space: nowrap;
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The folder on one line, cut from its start so its end (the folder's own name) shows. */
+.welcome-path {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+  font-size: 12.5px;
+}
+
+.welcome-more,
+.welcome-when {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.welcome-forget {
+  flex: none;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  visibility: hidden;
 }
 
-.welcome h1 {
-  font-size: 40px;
-  margin: 0 0 8px;
+.welcome-project:hover .welcome-forget {
+  visibility: visible;
 }
 
-.welcome p {
-  margin: 0 0 8px;
+.welcome-forget:hover {
+  background: var(--bg-selected);
+  color: var(--fg);
 }
 
 .data-view {

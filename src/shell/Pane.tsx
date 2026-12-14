@@ -1,7 +1,8 @@
-import { DragEvent, ReactNode, useEffect, useRef, useState } from "react";
+import { DragEvent, ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { t as tr } from "../i18n";
 import { Drop, Group, MAX_GROUPS, Tab } from "./navigation";
-import TabBar, { PATH_DRAG, TAB_DRAG, tabTitle } from "./TabBar";
+import TabBar, { PATH_DRAG, TAB_DRAG, TabIcon, tabTitle } from "./TabBar";
+import { Icon } from "./Icon";
 import { onTabSettings, settingsOf, ViewSettings } from "./viewTools";
 
 interface Props {
@@ -75,27 +76,50 @@ export default function Pane(p: Props) {
         onMove={p.onMove}
         onDropPath={p.onDropPath}
       />
-        {front && (
+        {front && !p.inFocus && (
           <div className="tab-actions">
-            {has && (
-              <button
-                className={`icon-button${open ? " on" : ""}`}
-                title={tr("app.viewSettings")}
-                aria-label={tr("app.viewSettings")}
-                aria-pressed={open}
-                onClick={() => setOpen((o) => !o)}
-              >
-                ⚙
-              </button>
-            )}
-            {(p.current || !p.inFocus) && (
-              <button className={`icon-button${p.inFocus ? " on" : ""}`} title={tr(p.inFocus ? "app.focusLeave" : "app.focus")} aria-label={tr(p.inFocus ? "app.focusLeave" : "app.focus")} aria-pressed={p.inFocus} onClick={p.onFocusMode}>
-                {p.inFocus ? "⤡" : "⛶"}
-              </button>
-            )}
+            <button className="icon-button" title={tr("app.focusKey")} aria-label={tr("app.focus")} onClick={p.onFocusMode}>
+              <Icon name="focus" />
+            </button>
+            <span className="tab-actions-rule" />
+            <button
+              className={`icon-button tab-gear${open ? " on" : ""}`}
+              title={has ? tr("app.viewSettings") : tr("app.viewSettingsNone")}
+              aria-label={tr("app.viewSettings")}
+              aria-pressed={open}
+              disabled={!has}
+              onClick={() => setOpen((o) => !o)}
+            >
+              <Icon name="gear" />
+            </button>
           </div>
         )}
       </div>
+      {/* In focus, the tab's name and the way out, where the tabs were. */}
+      {front && p.inFocus && p.current && (
+        <div className="focus-bar">
+          <TabIcon tab={front} />
+          <span className="focus-title">{tabTitle(front)}</span>
+          <span className="spacer" />
+          <div className="tab-actions">
+            <button
+              className={`icon-button tab-gear${open ? " on" : ""}`}
+              title={has ? tr("app.viewSettings") : tr("app.viewSettingsNone")}
+              aria-label={tr("app.viewSettings")}
+              aria-pressed={open}
+              disabled={!has}
+              onClick={() => setOpen((o) => !o)}
+            >
+              <Icon name="gear" />
+            </button>
+          </div>
+          <button className="focus-exit" onClick={p.onFocusMode}>
+            <Icon name="unfocus" small />
+            {tr("app.focusLeave")}
+            <kbd>Esc</kbd>{/* i18n-ignore: a key */}
+          </button>
+        </div>
+      )}
       <div
         className="tab-bodies"
         onDragOver={(e) => {
@@ -135,10 +159,12 @@ export default function Pane(p: Props) {
 /** A tab's settings beside it: its own (a plugin's page draws them) or its page of frds's Settings. */
 function Drawer({ title, has, page, onCentral, onClose }: { title: string; has: ViewSettings; page: (s: string) => ReactNode; onCentral: (s: string) => void; onClose: () => void }) {
   const host = useRef<HTMLDivElement>(null);
+  // Drawn once while open: the page keeps them up to date itself, and what is typed in them stays.
+  const draw = has.kind === "page" ? has.draw : null;
   useEffect(() => {
-    if (has.kind !== "page" || !host.current) return;
-    return has.draw(host.current);
-  }, [has]);
+    if (!draw || !host.current) return;
+    return draw(host.current);
+  }, [draw]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) {
@@ -155,16 +181,15 @@ function Drawer({ title, has, page, onCentral, onClose }: { title: string; has: 
       <header className="view-settings-head">
         <strong>{title}</strong>
         <span className="spacer" />
-        {(
-          <button className="icon-button" title={tr("app.settings")} aria-label={tr("app.settings")} onClick={() => (onCentral(has.section), onClose())}>
-            ↗
-          </button>
-        )}
+        <button className="icon-button" title={tr("app.settingsAll")} aria-label={tr("app.settings")} onClick={() => (onCentral(has.section), onClose())}>
+          <Icon name="external" />
+        </button>
         <button className="icon-button" title={tr("app.close")} aria-label={tr("app.close")} onClick={onClose}>
-          ×
+          <Icon name="close" />
         </button>
       </header>
-      <div className="view-settings-body">{has.kind === "core" ? page(has.section) : <div ref={host} />}</div>
+      {/* Settings' page is loaded when first shown. */}
+      <div className="view-settings-body">{has.kind === "core" ? <Suspense fallback={null}>{page(has.section)}</Suspense> : <div ref={host} />}</div>
     </aside>
   );
 }

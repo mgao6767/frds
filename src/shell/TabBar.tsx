@@ -9,6 +9,7 @@ import { datasetPage, filePage, fileRef, pluginPage, filePagesFor, filePageTitle
 import { useProject } from "./project";
 import { parseVersion } from "../components/VersionView";
 import { roleTabTitle } from "./fileRoles";
+import { GLYPH_ICON, Icon, IconName } from "./Icon";
 
 const TITLES = {
   lineage: "app.lineage",
@@ -57,7 +58,18 @@ export function tabTitle(t: Tab): string {
   return key ? tr(key) : t.kind;
 }
 
-const GLYPH: Record<string, string> = { lineage: "⇄", query: "⌨", timeline: "◷", match: "⇋", search: "⌕", settings: "⚙", shortcuts: "⌘", "dataset-page": "◆", "file-page": "◇", "plugin-page": "◇", roles: "▤" };
+const ICONS: Record<string, IconName> = { lineage: "lineage", query: "query", timeline: "timeline", match: "match", search: "search", settings: "gear", shortcuts: "keyboard", "dataset-page": "database", "file-page": "file", "plugin-page": "file", roles: "roles" };
+
+/** A tab's icon: what kind of page it is (a plugin's page by its own glyph). */
+export function TabIcon({ tab }: { tab: Tab }) {
+  if (tab.kind === "plugin-page") {
+    const [plugin, id] = (tab.query ?? "").split("|")[0].split("/");
+    const glyph = pluginPage(plugin, id)?.glyph;
+    if (glyph && !GLYPH_ICON[glyph]) return <span className="tab-glyph">{glyph}</span>;
+    if (glyph) return <Icon name={GLYPH_ICON[glyph]} small />;
+  }
+  return <Icon name={ICONS[tab.kind] ?? "file"} small />;
+}
 
 /** What is being dragged: a tab, or a file from the side bar. */
 export const TAB_DRAG = "application/x-frds-tab";
@@ -182,7 +194,7 @@ export default function TabBar(p: Props) {
           {t.kind === "file" || t.kind === "folder" ? (
             ctx.settings.fileIcons && <FileIcon name={baseName(t.path ?? "")} dir={t.kind === "folder"} />
           ) : (
-            <span className="tab-glyph">{GLYPH[t.kind] ?? "•"}</span>
+            <TabIcon tab={t} />
           )}
           <span className="tab-title">{tabTitle(t)}</span>
           <button

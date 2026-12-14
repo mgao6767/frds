@@ -74,6 +74,7 @@ export default function QueryView({ sql: asked = null, nonce = 0 }: Props) {
       <div className="query-editor">
         <textarea
           className="mono"
+          placeholder={EXAMPLE}
           value={sql}
           onChange={(e) => setSql(e.target.value)}
           onKeyDown={(e) => {

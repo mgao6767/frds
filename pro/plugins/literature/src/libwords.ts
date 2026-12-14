@@ -67,6 +67,8 @@ export interface LibWords {
   mergeHow: string;
   clear: string;
   edit: string;
+  change: string;
+  meaningSwitch: string;
   remove: string;
   removeSure: string;
   removeMany(n: number): string;
@@ -194,6 +196,8 @@ const en: LibWords = {
   mergeHow: "These are one paper: keep the first, with the others' PDFs, tags, lists and notes.",
   clear: "Clear",
   edit: "Edit",
+  change: "Change…",
+  meaningSwitch: "Find papers by meaning",
   remove: "Remove from library",
   removeSure: "Remove this paper from the library? Click Remove again to remove it.",
   removeMany: (n) => `Remove ${n} without a PDF`,
@@ -321,6 +325,8 @@ const zh: LibWords = {
   mergeHow: "这些是同一篇论文：保留第一篇，并合并其他论文的 PDF、标签、列表和笔记。",
   clear: "清除",
   edit: "编辑",
+  change: "更改…",
+  meaningSwitch: "按含义查找论文",
   remove: "从文献库中移除",
   removeSure: "将这篇论文从文献库中移除？再次点击“移除”以确认。",
   removeMany: (n) => `移除 ${n} 篇没有 PDF 的论文`,

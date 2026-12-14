@@ -6,6 +6,7 @@ import { LANGUAGE_NAMES, Locale, t } from "../i18n";
 import { localTitle, makePageContext, onPluginsChanged, pageList, pluginList, PluginInfo } from "../plugins/host";
 import PathVariables from "./PathVariables";
 import { licenceChanged, useEdition } from "./edition";
+import { GLYPH_ICON, Icon, IconName } from "./Icon";
 
 interface Props {
   settings: Settings;
@@ -32,6 +33,7 @@ const PAGES = [
   ["about", "settings.about"],
 ] as const;
 type Page = (typeof PAGES)[number][0];
+const PAGE_ICON: Record<Page, IconName> = { appearance: "palette", tabs: "tabs", data: "database", indexing: "search", project: "folder", plugins: "puzzle", about: "info" };
 /** Sections named from outside that live on a page of another name. */
 const PAGE_OF: Record<string, Page> = { pro: "plugins", cloud: "data", datasets: "data" };
 /** The page last shown, for Settings opened with none named. */
@@ -136,6 +138,7 @@ function Pro({ onChange }: { onChange: () => void }) {
   return (
     <section className="settings-section" id="pro">
       <h2 title={t("settings.proIntro")}>{t("settings.pro")}</h2>
+      <div className="settings-card">
       {changed && (
         <div className="banner">
           {t("settings.pluginsChanged")}{" "}
@@ -191,6 +194,7 @@ function Pro({ onChange }: { onChange: () => void }) {
           {kept && <div className="muted">{kept}</div>}
         </div>
       )}
+      </div>
     </section>
   );
 }
@@ -209,6 +213,7 @@ function Agents({ settings, set }: { settings: Settings; set: <K extends keyof S
   return (
     <section className="settings-section" id="agents">
       <h2 title={t("settings.agentsIntro")}>{t("settings.agents")}</h2>
+      <div className="settings-card">
       <Row label={t("settings.agentsOn")} note={t("settings.agentsOnHint")}>
         <input type="checkbox" checked={settings.agents} onChange={(e) => set("agents", e.target.checked)} />
       </Row>
@@ -238,6 +243,7 @@ function Agents({ settings, set }: { settings: Settings; set: <K extends keyof S
         </div>
       )}
       {settings.agents && status.problem && <div className="banner error">{t("settings.agentsProblem", settings.agentsPort, status.problem)}</div>}
+      </div>
     </section>
   );
 }
@@ -279,7 +285,7 @@ function Plugins() {
             <strong>{p.name}</strong> <span className="muted">{p.version}</span>{" "}
             <span className="badge">{p.source === "builtin" ? t("settings.pluginShipped") : t("settings.pluginInstalled")}</span>
           </div>
-          <div className="muted">{p.description}</div>
+          <div className="muted plugin-desc" title={p.description}>{p.description}</div>
           {p.problem && <div className="error">{p.problem}</div>}
           {failed && <div className="error">{t("settings.pluginFailed", failed)}</div>}
           <div className="muted mono setting-hint">{p.id}</div>
@@ -306,6 +312,7 @@ function Plugins() {
   return (
     <section className="settings-section" id="plugins">
       <h2 title={t("settings.pluginsIntro")}>{t("settings.plugins")}</h2>
+      <div className="settings-card">
       {changed && (
         <div className="banner">
           {t("settings.pluginsChanged")}{" "}
@@ -344,6 +351,7 @@ function Plugins() {
           </span>
         )}
       </div>
+      </div>
     </section>
   );
 }
@@ -373,28 +381,31 @@ export default function SettingsView({ settings, onChange, version, update, sect
         <nav className="settings-pages" aria-label={t("app.settings")}>
           {PAGES.map(([id, label]) => (
             <button key={id} className={id === page ? "on" : ""} aria-current={id === page ? "page" : undefined} onClick={() => onPage(id)}>
+              <Icon name={PAGE_ICON[id]} />
               {t(label)}
             </button>
           ))}
           {own.length > 0 && <hr />}
           {own.map((p) => (
             <button key={p.id} className={p.id === page ? "on" : ""} aria-current={p.id === page ? "page" : undefined} onClick={() => onPage(p.id)}>
-              {p.page.glyph ? `${p.page.glyph} ` : ""}
+              {p.page.glyph && GLYPH_ICON[p.page.glyph] ? <Icon name={GLYPH_ICON[p.page.glyph]} /> : <span className="nav-glyph">{p.page.glyph}</span>}
               {localTitle(p.page)}
             </button>
           ))}
         </nav>
       )}
       <div className="settings-page">
+      {!embedded && <h1 className="settings-title">{pluginShown ? localTitle(pluginShown.page) : t(PAGES.find((x) => x[0] === page)?.[1] ?? "app.settings")}</h1>}
       {pluginShown && (
         <section className="settings-section">
-          <h2>{localTitle(pluginShown.page)}</h2>
+          <div className="settings-card">
           <PluginSettings key={pluginShown.id} plugin={pluginShown.plugin} id={pluginShown.page.id} />
+          </div>
         </section>
       )}
       {page === "appearance" && (
       <section className="settings-section">
-        <h2>{t("settings.appearance")}</h2>
+        <div className="settings-card">
         <Row label={t("settings.language")} hint={t("settings.languageHint")}>
           <select value={settings.language} onChange={(e) => set("language", e.target.value as Settings["language"])}>
             <option value="system">{t("settings.languageSystem")}</option>
@@ -456,12 +467,13 @@ export default function SettingsView({ settings, onChange, version, update, sect
             onChange={(e) => set("showHiddenFiles", e.target.checked)}
           />
         </Row>
+        </div>
       </section>
       )}
 
       {page === "tabs" && (
       <section className="settings-section">
-        <h2>{t("settings.tabs")}</h2>
+        <div className="settings-card">
         <Row label={t("settings.startup")} hint={t("settings.startupHint")}>
           <select value={settings.startup} onChange={(e) => set("startup", e.target.value as Settings["startup"])}>
             <option value="restore">{t("settings.startupRestore")}</option>
@@ -483,13 +495,14 @@ export default function SettingsView({ settings, onChange, version, update, sect
             onChange={(e) => set("maxTabs", Number(e.target.value) || 12)}
           />
         </Row>
+        </div>
       </section>
       )}
 
       {page === "data" && (
       <>
       <section className="settings-section" id="datasets">
-        <h2>{t("settings.datasets")}</h2>
+        <div className="settings-card">
         <Row label={t("settings.largeFile")} hint={t("settings.largeFileHint")}>
           <input
             type="number"
@@ -508,9 +521,11 @@ export default function SettingsView({ settings, onChange, version, update, sect
             onChange={(e) => set("memoryMb", Math.max(0, Math.round(Number(e.target.value) || 0)) * 1024)}
           />
         </Row>
+        </div>
       </section>
       <section className="settings-section" id="cloud">
         <h2>{t("settings.cloud")}</h2>
+        <div className="settings-card">
         <Row label={t("settings.cloudOnly")} hint={t("settings.cloudOnlyHint")}>
           <select value={settings.cloudFiles} onChange={(e) => set("cloudFiles", e.target.value as Settings["cloudFiles"])}>
             <option value="ask">{t("settings.cloudAsk")}</option>
@@ -518,13 +533,14 @@ export default function SettingsView({ settings, onChange, version, update, sect
             <option value="never">{t("settings.cloudNever")}</option>
           </select>
         </Row>
+        </div>
       </section>
       </>
       )}
 
       {page === "indexing" && (
       <section className="settings-section">
-        <h2>{t("settings.indexing")}</h2>
+        <div className="settings-card">
         <Row label={t("settings.watchFolders")} hint={t("settings.watchFoldersHint")}>
           <input type="checkbox" checked={settings.watchFolders} onChange={(e) => set("watchFolders", e.target.checked)} />
         </Row>
@@ -555,6 +571,7 @@ export default function SettingsView({ settings, onChange, version, update, sect
         <Row label={t("settings.skipFolders")} hint={t("settings.skipFoldersHint")}>
           <input
             className="wide"
+            placeholder="node_modules, .venv, archive" // i18n-ignore: folder names
             value={skip}
             onChange={(e) => setSkip(e.target.value)}
             onBlur={() =>
@@ -568,12 +585,13 @@ export default function SettingsView({ settings, onChange, version, update, sect
             }
           />
         </Row>
+        </div>
       </section>
       )}
 
       {page === "project" && (
       <section className="settings-section" id="project">
-        <h2>{t("settings.project")}</h2>
+        <div className="settings-card">
         <Row
           label={t("settings.resolveWithComputer")}
           hint={t("settings.resolveWithComputerHint")}
@@ -585,6 +603,7 @@ export default function SettingsView({ settings, onChange, version, update, sect
           />
         </Row>
         <PathVariables />
+        </div>
       </section>
       )}
 
@@ -598,7 +617,7 @@ export default function SettingsView({ settings, onChange, version, update, sect
 
       {page === "about" && (
       <section className="settings-section" id="about">
-        <h2>{t("settings.about")}</h2>
+        <div className="settings-card">
         <p>
           <strong>frds</strong> {t(edition === "pro" ? "app.about.editionPro" : "app.about.edition")} {version}{/* i18n-ignore: the app name */}
         </p>
@@ -613,6 +632,7 @@ export default function SettingsView({ settings, onChange, version, update, sect
         <p>{t("app.about.purpose")}</p>
         <p className="muted">{t("app.about.licence")}</p>
         <p className="muted">{t("settings.thirdParty")}</p>
+        </div>
       </section>
       )}
       </div>

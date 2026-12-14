@@ -325,6 +325,15 @@ def run(app, demo, shared):
     c("search finds words inside scripts", app.wait("[...document.querySelectorAll('.tab-body:not([hidden]) .hit')].some(h => /\\.(do|py|R|sql)/.test(h.innerText))", 20))
     app.type(".search.big", "kind:paper")
     c("filters narrow the search", app.wait("[...document.querySelectorAll('.tab-body:not([hidden]) .hit')].every(h => /\\.pdf/.test(h.innerText)) && document.querySelectorAll('.tab-body:not([hidden]) .hit').length >= 1", 20))
+    # Every tab's settings and focus, beside its tabs: Search's settings are Settings' indexing page.
+    app.js("document.querySelector('.pane.current .tab-gear').click()")
+    c("a tab's settings open beside it", app.wait("!!document.querySelector('.view-settings .settings-page .settings-card')", 10))
+    app.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))")
+    c("and Escape closes them", app.wait("!document.querySelector('.view-settings')", 5))
+    app.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'F11', bubbles: true, cancelable: true}))")
+    c("F11 puts the tab alone in the window, with the way out shown", app.wait("!!document.querySelector('.app.focus') && !!document.querySelector('.focus-bar .focus-exit')", 5))
+    app.js("document.querySelector('.focus-bar .focus-exit').click()")
+    c("and its button leaves focus", app.wait("!document.querySelector('.app.focus')", 5))
 
     # A second folder, elsewhere on disk.
     project = invoke(app, "list_projects")[0]

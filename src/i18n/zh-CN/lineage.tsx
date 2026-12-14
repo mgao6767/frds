@@ -109,7 +109,6 @@ export const lineage: Translation<typeof en> = {
   "timeline.count.documents": (n) => `${n} 个文档`,
   "timeline.moreFiles": (n) => `另有 ${n} 个`,
   "timeline.moreSessions": (n) => `显示更多（更早的 ${n} 个时段）`,
-  "timeline.limit": "每个文件按其最后修改时间显示，而非每次修改；在 Git 中，提交标出更早的改动。一个时段是间隔不超过 30 分钟的连续改动。",
   "timeline.changed": (when) => `修改于 ${when}`,
   "timeline.staleBecause": (file, by) => `可能已过时：${file} 在它之后 ${by} 被修改。`,
   "timeline.staleUpstream": (file) => `可能已过时：它由 ${file} 生成，而后者可能已过时。`,

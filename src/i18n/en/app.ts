@@ -38,7 +38,10 @@ export const app = {
   "app.settings": "Settings",
   "app.viewSettings": "Settings for this tab",
   "app.focus": "Focus",
-  "app.focusLeave": "Leave focus (Esc)",
+  "app.focusKey": "Focus: this tab alone in the window (F11)",
+  "app.focusLeave": "Exit focus",
+  "app.viewSettingsNone": "This tab has no settings",
+  "app.settingsAll": "Open in Settings",
   "app.close": "Close",
 
   // An open project with no tabs
@@ -53,14 +56,12 @@ export const app = {
   // Welcome
   "app.welcome.tagline": "Browse a research project's datasets, code and papers, and see how they connect.",
   "app.welcome.projects": "Recent projects",
+  "app.welcome.start": "Start",
   /** When a project was last opened, on the welcome screen. */
-  "app.welcome.opened": (when: string) => `Opened ${when}`,
   "app.welcome.noFolders": "No folders",
-  "app.welcome.folders": (n: number) => `${formatNumber(n)} folders`,
   "app.welcome.forgetHint": "Remove this project from the list",
   "app.welcome.forget": "Forget",
   "app.welcome.newProject": "New project from a folder…",
-  "app.welcome.about": "A project can hold several folders, for example code on one drive and data on another.",
 
   // About
   "app.about.edition": "Lite",
@@ -100,6 +101,7 @@ export const app = {
   "app.shortcuts.closeTab": "Close the tab",
   "app.shortcuts.reopenTab": "Reopen the last closed tab",
   "app.shortcuts.sidebar": "Show or hide the side bar",
+  "app.shortcuts.focus": "Focus: the tab alone in the window, or back",
   "app.shortcuts.copyPath": "Copy the path of the open file",
   "app.shortcuts.rescan": "Rescan the project",
   "app.shortcuts.definitionKeys": "F12 or Ctrl+click",

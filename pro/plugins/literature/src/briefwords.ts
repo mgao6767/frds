@@ -40,6 +40,7 @@ export interface BriefWords {
   briefsRunning(model: string): string;
   briefsOn: string;
   instructions: string;
+  briefsAgainTitle: string;
   instructionsFrds: string;
   instructionsOwn: string;
   instructionsEdit: string;
@@ -154,6 +155,7 @@ const en: BriefWords = {
   briefsRunning: (m) => `Writing briefs with ${m}…`,
   briefsOn: "Write briefs",
   instructions: "Instructions to the model",
+  briefsAgainTitle: "Every brief",
   instructionsFrds: "Each brief is written to frds's instructions: what each part holds and how to write it. You can change them; what each field, kind of paper and method means is given with them.",
   instructionsOwn: "Briefs are written to your own instructions.",
   instructionsEdit: "Instructions to the model…",
@@ -268,6 +270,7 @@ const zh: BriefWords = {
   briefsRunning: (m) => `正在用 ${m} 撰写简报…`,
   briefsOn: "撰写简报",
   instructions: "给模型的指示",
+  briefsAgainTitle: "全部简报",
   instructionsFrds: "每份简报按 frds 的指示撰写：各部分写什么、怎么写。您可以修改；各字段、论文类型与方法的含义会随指示一并给出。",
   instructionsOwn: "简报按您自己的指示撰写。",
   instructionsEdit: "给模型的指示…",

@@ -158,6 +158,8 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("menu.theme-dark", "Dark", "深色"),
     ("menu.view", "View", "视图"),
     ("menu.toggle-sidebar", "Toggle Sidebar", "显示/隐藏侧边栏"),
+    ("menu.focus-mode", "Focus Mode", "专注模式"),
+    ("menu.tab-settings", "Settings for This Tab", "此标签页的设置"),
     ("menu.toggle-schema", "Toggle Schema Panel", "显示/隐藏结构面板"),
     ("menu.split-right", "Split Right", "向右拆分"),
     ("menu.open-search", "Search", "搜索"),

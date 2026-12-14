@@ -612,7 +612,6 @@ export default function TimelineView({ indexVersion }: { indexVersion: number })
               {t("timeline.moreSessions", formatNumber(sessions.length - shown))}
             </button>
           )}
-          <p className="muted timeline-limit">{t("timeline.limit")}</p>
         </div>
 
         {sel && (

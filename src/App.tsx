@@ -21,6 +21,8 @@ import Sidebar from "./shell/Sidebar";
 import StatusBar from "./shell/StatusBar";
 import { tabTitle } from "./shell/TabBar";
 import Welcome from "./shell/Welcome";
+import { openTabSettings } from "./shell/viewTools";
+import { GLYPH_ICON, Icon } from "./shell/Icon";
 import { zoomViewer } from "./components/zoom";
 
 // Views not needed to start are loaded when first opened, so the window starts on less code.
@@ -527,6 +529,8 @@ export default function App() {
       "theme-light": () => settings && saveSettings({ ...settings, theme: "light" }),
       "theme-dark": () => settings && saveSettings({ ...settings, theme: "dark" }),
       "toggle-sidebar": () => setSidebar((s) => !s),
+      "focus-mode": () => setFocus((f) => !f),
+      "tab-settings": () => active && openTabSettings(active.id),
       "toggle-schema": () => window.dispatchEvent(new Event("frds:toggle-schema")),
       "open-search": () => openSearch(""),
       // Around the file in the active tab, if there is one.
@@ -602,6 +606,7 @@ export default function App() {
       else if (mod && e.shiftKey && k === "n") id = "new-project";
       else if (mod && e.shiftKey && k === "c") id = "copy-path";
       else if (mod && !e.shiftKey && k === "w") id = "close-tab";
+      else if (e.key === "F11") id = "focus-mode";
       else if (mod && !e.shiftKey && k === "p") id = "go-to-file";
       else if (mod && !e.shiftKey && k === "b") id = "toggle-sidebar";
       else if (mod && e.key === "\\") id = "split-right";
@@ -780,25 +785,25 @@ export default function App() {
           {/* Search, Lineage and the Timeline are about a project's files: not for a file on its own. */}
           {!loose && (
             <button className="toolbar-button" onClick={() => openSearch("")} title={t("app.searchProject")}>
-              ⌕ {t("app.search")}
+              <Icon name="search" /> {t("app.search")}
             </button>
           )}
           {!loose && (
             <button className="toolbar-button" onClick={() => run("open-lineage")} title={t("app.lineageHint")}>
-              ⇄ {t("app.lineage")}
+              <Icon name="lineage" /> {t("app.lineage")}
             </button>
           )}
           <button className="toolbar-button" onClick={() => openPage("query")} title={t("app.queryHint")}>
-            ⌨ {t("app.query")}
+            <Icon name="query" /> {t("app.query")}
           </button>
           {!loose && (
             <button className="toolbar-button" onClick={() => openPage("timeline")} title={t("app.timelineHint")}>
-              ◷ {t("timeline.title")}
+              <Icon name="timeline" /> {t("timeline.title")}
             </button>
           )}
           {!loose && (
             <button className="toolbar-button" onClick={() => openPage("match")} title={t("match.hint")}>
-              ⇋ {t("match.title")}
+              <Icon name="match" /> {t("match.title")}
             </button>
           )}
           {/* Plugins' pages of their own, such as Compare. */}
@@ -809,7 +814,7 @@ export default function App() {
               onClick={() => openPluginPage(plugin, page.id)}
               title={page.hints?.[lang] ?? page.hints?.[lang.split("-")[0]] ?? page.hint ?? localTitle(page)}
             >
-              {page.glyph ? `${page.glyph} ` : ""}
+              {page.glyph && GLYPH_ICON[page.glyph] ? <Icon name={GLYPH_ICON[page.glyph]} /> : page.glyph ? `${page.glyph} ` : ""}{" "}
               {localTitle(page)}
             </button>
           ))}

@@ -21,8 +21,15 @@ export function onTabSettings(f: () => void): () => void {
   return () => listeners.delete(f);
 }
 
-/** frds's views with settings of their own: the page of Settings they are on. */
-const CORE: Partial<Record<Tab["kind"], string>> = { search: "indexing" };
+/** frds's views and the page of Settings that governs each: what is searched and found (the
+ * index), how datasets are read, how files are shown. */
+const CORE: Partial<Record<Tab["kind"], string>> = {
+  search: "indexing",
+  lineage: "indexing",
+  timeline: "indexing",
+  query: "data",
+  "dataset-page": "data",
+};
 
 export type ViewSettings = { kind: "page"; draw: Draw; section: string } | { kind: "core"; section: string };
 

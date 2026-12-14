@@ -12,6 +12,7 @@ const SHORTCUTS: [string | { key: Text }, Text][] = [
   ["Ctrl+W", "app.shortcuts.closeTab"],
   ["Ctrl+Shift+T", "app.shortcuts.reopenTab"],
   ["Ctrl+B", "app.shortcuts.sidebar"],
+  ["F11", "app.shortcuts.focus"],
   ["Ctrl+Shift+L", "app.lineage"],
   ["Ctrl+Shift+Q", "app.query"],
   ["Ctrl+Shift+C", "app.shortcuts.copyPath"],
