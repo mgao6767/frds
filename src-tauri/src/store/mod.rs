@@ -41,6 +41,7 @@ const VERSION: i64 = 12;
 
 const SCHEMA: &str = "
 PRAGMA journal_mode = WAL;
+PRAGMA journal_size_limit = 67108864;
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS folders (
     id INTEGER PRIMARY KEY,
@@ -483,6 +484,13 @@ impl Index {
         db.execute_batch(SCHEMA)?;
         db.execute_batch(&format!("PRAGMA user_version = {VERSION}"))?;
         Ok(Index { db: Mutex::new(db) })
+    }
+
+    /// Fold the write-ahead log back into the index and cut it short, so that a big scan does not
+    /// leave hundreds of megabytes for the next start to read.
+    pub fn checkpoint(&self) {
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _ = db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)");
     }
 
     /// The folder rows for `paths`, created when new.
@@ -958,6 +966,19 @@ pub(crate) mod tests {
         std::fs::write(&file, b"not a database, half written".repeat(200)).unwrap();
         let index = Index::open(&file).unwrap();
         assert_eq!(index.summary(&Scope { folders: vec![], vars: vec![] }).unwrap().files, 0);
+    }
+
+    /// What a scan writes is folded back into the index once it is idle: the log is left empty.
+    #[test]
+    fn a_checkpoint_leaves_the_log_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("index.sqlite");
+        let index = Index::open(&file).unwrap();
+        index.scope(&(0..2000).map(|i| format!("/folder/{i}")).collect::<Vec<_>>()).unwrap();
+        let wal = dir.path().join("index.sqlite-wal");
+        assert!(std::fs::metadata(&wal).unwrap().len() > 0);
+        index.checkpoint();
+        assert_eq!(std::fs::metadata(&wal).unwrap().len(), 0);
     }
 
     pub fn write(root: &Path, rel: &str, text: &[u8]) -> PathBuf {

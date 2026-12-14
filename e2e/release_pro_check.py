@@ -52,7 +52,7 @@ def main(exe, scratch, licence, real_local=None):
                 break
             app.wait("false", 1)
         c(f"its PDFs become the library's papers, read for their cards ({len(lib.get('papers', []))} papers)", len(lib.get("papers", [])) >= 3)
-        app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
+        app.js("document.querySelector('.activity-item[aria-label=Literature]').click()")
         c("the library page shows them", app.wait(f"({PAGE}?.querySelectorAll('.lib-item').length || 0) >= 3", 30))
         # A PDF's text comes to the search once it is read, after its paper.
         for _ in range(30):

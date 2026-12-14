@@ -170,7 +170,7 @@ def main(exe, scratch):
         c("a Word document's first commit against now, word by word", app.wait(f"[...{PAGE}.querySelectorAll('span.a')].some(s => s.innerText === '2023')", 20))
 
         # The toolbar's Compare: two versions of one file.
-        app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Compare/.test(b.innerText)).click()")
+        app.js("document.querySelector('.activity-item[aria-label=Compare]').click()")
         app.wait(f"{PAGE}?.querySelectorAll('.cmp-panel').length === 2", 20)
         panel = lambda i: f"{PAGE}.querySelectorAll('.cmp-panel')[{i}]"
         prow = lambda i, name: f"[...{panel(i)}.querySelectorAll('.tree-row')].find(r => r.querySelector('.tree-name')?.textContent === {json.dumps(name)})"

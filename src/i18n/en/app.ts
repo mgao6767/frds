@@ -40,6 +40,8 @@ export const app = {
   "app.focus": "Focus",
   "app.focusKey": "Focus: this tab alone in the window (F11)",
   "app.focusLeave": "Exit focus",
+  "app.explorer": "Files",
+  "app.explorerHint": "Show or hide the sidebar (Ctrl+B)",
   "app.viewSettingsNone": "This tab has no settings",
   "app.settingsAll": "Open in Settings",
   "app.close": "Close",

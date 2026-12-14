@@ -59,8 +59,8 @@ def main(exe, scratch, real_local):
                 break
             except KeyError:
                 app.wait("false", 1)
-        app.wait(f"!!{PAGE} || [...document.querySelectorAll('.toolbar-button')].some(b => /Literature/.test(b.innerText))", 30)
-        app.js(f"{PAGE} || [...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
+        app.wait(f"!!{PAGE} || [...document.querySelectorAll('.activity-item')].some(b => /Literature/.test(b.innerText))", 30)
+        app.js(f"{PAGE} || document.querySelector('.activity-item[aria-label=Literature]').click()")
         app.wait(f"({PAGE}?.querySelectorAll('.lib-item').length || 0) > 0", 60)
         n = len(invoke(app, "pro_library")["papers"])
         t0 = time.time()

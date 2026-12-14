@@ -261,6 +261,10 @@ impl Indexer {
                 eprintln!("the scan of {folder} stopped on an error");
             }
             self.busy.store(false, Ordering::SeqCst);
+            // With nothing more to scan, the log the scans wrote is folded back into the index.
+            if self.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner).jobs.is_empty() {
+                self.index.checkpoint();
+            }
             changed.sort();
             changed.dedup();
             let scope = self.scope();

@@ -214,6 +214,7 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("menu.path-variables", "Path Variables…", "路径变量…"),
     ("menu.help", "Help", "帮助"),
     ("menu.plugins", "Plugins…", "插件…"),
+    ("menu.licence", "frds Pro Licence…", "frds Pro 许可证…"),
     ("menu.shortcuts", "Keyboard Shortcuts", "键盘快捷键"),
     ("menu.about", "About frds", "关于 frds"),
     // The app, Edit and Window menus on macOS.

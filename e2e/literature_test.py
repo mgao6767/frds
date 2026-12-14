@@ -301,7 +301,7 @@ def lib_paper_by_id(app, id_):
 
 def to_library(app):
     """Literature from the toolbar: its library."""
-    app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
+    app.js("document.querySelector('.activity-item[aria-label=Literature]').click()")
     app.wait(f"!!{PAGE}?.querySelector('.lib-bar')", 15)
 
 
@@ -408,7 +408,7 @@ def main(exe, scratch):
         c("a PDF with no text is told to be a scan", by.get("scanned.pdf", {}).get("scanned") is True)
 
         # The page, from the toolbar.
-        app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
+        app.js("document.querySelector('.activity-item[aria-label=Literature]').click()")
         c("Literature opens on its library", app.wait(f"!!{PAGE}?.querySelector('.lib-bar')", 20))
         tour('list')
         c("with no Data or Grid view: only the library", not app.js(f"!!{PAGE}.querySelector('.lit-seg, .lit-grid, .lit-card')"))
@@ -808,7 +808,7 @@ def main(exe, scratch):
         app.js(f"{SET}.querySelector('[aria-label=Settings]').click()")
         c("a tab's settings are also a page of frds's Settings", app.wait("!!document.querySelector('.tab-body:not([hidden]) .settings-pages button.on') && /Literature/.test(document.querySelector('.tab-body:not([hidden]) .settings-pages button.on').innerText) && !!document.querySelector('.tab-body:not([hidden]) .settings-page .lib-model-pick')", 15))
         tour('central-settings')
-        app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
+        app.js("document.querySelector('.activity-item[aria-label=Literature]').click()")
         app.wait(f"!!{PAGE}?.querySelector('.lib-search')", 10)
         search("takeovers")
         c("a search finds a paper that means it in other words", app.wait(f"{items} >= 1 && /Merger Waves/.test({PAGE}.querySelector('.lib-item').innerText) && /Matched by meaning/.test({PAGE}.querySelector('.lib-item').innerText)", 15))
@@ -895,7 +895,7 @@ def main(exe, scratch):
                 break
             except KeyError:
                 app.wait("false", 1)
-        app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
+        app.js("document.querySelector('.activity-item[aria-label=Literature]').click()")
         c("frds starts with the library's file damaged, and the library says so", app.wait("/could not be opened/.test(document.body.innerText) && /papers-damaged/.test(document.body.innerText)", 30))
         c("the file is left as it was", open(file, "rb").read() == b"damaged " * 512)
         c("and nothing can be changed meanwhile", invoke_error(app, "pro_library_add", {"reference": {"title": "x", "authors": []}}) is not None)

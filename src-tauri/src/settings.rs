@@ -53,6 +53,25 @@ pub enum CloudFiles {
     Open,
 }
 
+/// How the views down the window's left edge are shown: icons alone, or each with its name.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum RailLabels {
+    Icons,
+    #[default]
+    Names,
+}
+
+/// How big the views down the window's left edge are.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum RailSize {
+    Compact,
+    #[default]
+    Normal,
+    Large,
+}
+
 /// What frds shows when it starts.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
@@ -76,6 +95,9 @@ pub struct Settings {
     pub font_size: u32,
     pub show_hidden_files: bool,
     pub file_icons: bool,
+    /// The views down the left edge: with their names or not, and how big.
+    pub rail_labels: RailLabels,
+    pub rail_size: RailSize,
     /// Wrap long lines in scripts and text files instead of scrolling sideways.
     pub wrap_lines: bool,
     /// Data in the margin: beside a script's lines, the datasets and columns they read, write or set.
@@ -134,6 +156,8 @@ impl Default for Settings {
             font_size: 13,
             show_hidden_files: false,
             file_icons: true,
+            rail_labels: RailLabels::Names,
+            rail_size: RailSize::Normal,
             wrap_lines: false,
             data_in_margin: true,
             preview_tabs: true,

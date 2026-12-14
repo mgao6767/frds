@@ -334,6 +334,28 @@ def run(app, demo, shared):
     c("F11 puts the tab alone in the window, with the way out shown", app.wait("!!document.querySelector('.app.focus') && !!document.querySelector('.focus-bar .focus-exit')", 5))
     app.js("document.querySelector('.focus-bar .focus-exit').click()")
     c("and its button leaves focus", app.wait("!document.querySelector('.app.focus')", 5))
+    c("the views are down the left edge, the one in front marked", app.wait("document.querySelector('.activity-item.on')?.getAttribute('aria-label') === 'Search' && !document.querySelector('.toolbar .activity-item')", 5))
+    # How they are shown is a choice in Appearance: icons alone, and smaller.
+    menu(app, "settings")
+    app.wait("!!document.querySelector('.tab-body:not([hidden]) .settings-pages button')", 10)
+    app.js("document.querySelector('.tab-body:not([hidden]) .settings-pages button').click()")
+    page = "document.querySelector('.tab-body:not([hidden]) .settings-page')"
+    app.wait(f"!!{page}?.querySelector('[data-setting=railSize]')", 10)
+    # Every control in a card ends on the card's one edge; measured, not judged by eye.
+    c("each card of Appearance has one edge its controls end on", app.js(f"""[...{page}.querySelectorAll('.settings-card')].every(card => {{
+        const ends = [...card.querySelectorAll(':scope > .setting .setting-control')].map(e => Math.round(e.getBoundingClientRect().right));
+        return ends.length > 0 && Math.max(...ends) - Math.min(...ends) <= 1; }})"""))
+    app.js(f"{page}.querySelector('input[data-setting=railLabels]').click()")
+    app.js(f"[...{page}.querySelectorAll('[data-setting=railSize] button')][0].click()")
+    c("Appearance can show the navigation bar as icons alone, compact", app.wait("document.querySelector('.activity-bar').matches('.compact:not(.named)') && getComputedStyle(document.querySelector('.activity-item .sr-only')).position === 'absolute'", 5))
+    c("its icons share one centre line, evenly spaced", app.js("""(() => { const r = [...document.querySelectorAll('.activity-item .ico')].map(e => e.getBoundingClientRect());
+        const xs = r.map(b => Math.round(b.left + b.width / 2)), gaps = r.slice(1).map((b, i) => Math.round(b.top - r[i].top));
+        return Math.max(...xs) - Math.min(...xs) <= 1 && Math.max(...gaps) - Math.min(...gaps) <= 1; })()"""))
+    app.js(f"{page}.querySelector('input[data-setting=railLabels]').click()")
+    app.js(f"[...{page}.querySelectorAll('[data-setting=railSize] button')][1].click()")
+    c("or with their labels again, none cut short", app.wait("document.querySelector('.activity-bar').matches('.normal.named')", 5)
+      and app.js("[...document.querySelectorAll('.activity-label')].every(l => l.scrollWidth <= l.clientWidth + 1)"))
+    app.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'w', ctrlKey: true, bubbles: true, cancelable: true}))")
 
     # A second folder, elsewhere on disk.
     project = invoke(app, "list_projects")[0]

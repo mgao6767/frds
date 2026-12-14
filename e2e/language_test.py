@@ -87,12 +87,12 @@ def main(exe, scratch):
     c = app.check
     try:
         c("the window opens in English, as pinned", app.wait("document.documentElement.lang === 'en'", 30))
-        app.wait("[...document.querySelectorAll('.toolbar-button')].some(b => b.innerText.includes('Search'))", 30)
+        app.wait("[...document.querySelectorAll('.activity-item')].some(b => b.innerText.includes('Search'))", 30)
         c("the menu bar is in English", app.wait("true") and menu_titles(app)[:2] == ["File", "Edit"])
 
         set_language(app, "zh-CN")
         c("choosing 简体中文 switches the window", app.wait("document.documentElement.lang === 'zh-CN'", 10))
-        c("the toolbar is in Chinese", app.wait("[...document.querySelectorAll('.toolbar-button')].some(b => b.innerText.includes('搜索'))", 10))
+        c("the toolbar is in Chinese", app.wait("[...document.querySelectorAll('.activity-item')].some(b => b.innerText.includes('搜索'))", 10))
         c("and the menu bar", app.wait("true") and menu_titles(app)[:2] == ["文件", "编辑"])
         err = invoke_error(app, "open_with_default", {"path": os.path.join(demo, "code", "01_clean.do")})
         c("messages from the Rust side are in Chinese", "frds 只在其他程序中打开数据" in (err or ""))
@@ -132,7 +132,7 @@ def main(exe, scratch):
 
         set_language(app, "en")
         c("switching back to English works", app.wait("document.documentElement.lang === 'en'", 10)
-          and app.wait("[...document.querySelectorAll('.toolbar-button')].some(b => b.innerText.includes('Search'))", 10))
+          and app.wait("[...document.querySelectorAll('.activity-item')].some(b => b.innerText.includes('Search'))", 10))
         c("the menu bar too", app.wait("true") and menu_titles(app)[:2] == ["File", "Edit"])
     finally:
         app.close()

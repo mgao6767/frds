@@ -39,7 +39,7 @@ def projects(app):
 
 
 def toolbar(app):
-    return app.js("[...document.querySelectorAll('.toolbar-button')].map(b => b.innerText).join('|')")
+    return app.js("[...document.querySelectorAll('.activity-item')].map(b => b.innerText).join('|')")
 
 
 def launch(exe, data, *args):

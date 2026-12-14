@@ -38,6 +38,8 @@ export const app: Translation<typeof en> = {
   "app.viewSettings": "此标签页的设置",
   "app.focus": "专注",
   "app.focusKey": "专注：窗口中只显示此标签页（F11）",
+  "app.explorer": "文件",
+  "app.explorerHint": "显示或隐藏侧边栏 (Ctrl+B)",
   "app.focusLeave": "退出专注",
   "app.viewSettingsNone": "此标签页没有设置",
   "app.settingsAll": "在设置中打开",

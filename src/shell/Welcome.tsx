@@ -4,6 +4,7 @@ import { formatDay, Project } from "../api";
 import { t } from "../i18n";
 import { useEdition } from "./edition";
 import { Icon } from "./Icon";
+import logo from "../../src-tauri/icons/128x128.png";
 
 interface Props {
   version: string;
@@ -11,6 +12,7 @@ interface Props {
   onOpen: (id: number) => void;
   onNew: () => void;
   onDelete: (id: number) => void;
+  onAction: (id: string) => void;
   notices: { id: number; text: string }[];
 }
 
@@ -22,7 +24,20 @@ function shown(path: string, home: string | null): string {
 }
 
 /** The first screen: start a project, or open a recent one; one line each, as editors list them. */
-export default function Welcome({ version, projects, onOpen, onNew, onDelete, notices }: Props) {
+/** A project's mark: its initials on a colour of its own, the same each time. */
+function Mark({ name }: { name: string }) {
+  const words = name.split(/[\s_\-.]+/).filter(Boolean);
+  const letters = (words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2)).toUpperCase();
+  let hue = 0;
+  for (const c of name) hue = (hue * 31 + c.charCodeAt(0)) % 360;
+  return (
+    <span className="welcome-mark" style={{ "--hue": hue } as React.CSSProperties} aria-hidden="true">
+      {letters}
+    </span>
+  );
+}
+
+export default function Welcome({ version, projects, onOpen, onNew, onDelete, onAction, notices }: Props) {
   const edition = useEdition();
   const [home, setHome] = useState<string | null>(null);
   useEffect(() => {
@@ -48,6 +63,7 @@ export default function Welcome({ version, projects, onOpen, onNew, onDelete, no
     <div className="welcome">
       <div className="welcome-inner">
         <header className="welcome-head">
+          <img className="welcome-logo" src={logo} alt="" width={64} height={64} />
           <h1>
             frds<span className="welcome-version">{version}{edition === "pro" ? ` ${t("app.about.editionPro")}` : ""}</span>{/* i18n-ignore: the product name */}
           </h1>
@@ -61,9 +77,19 @@ export default function Welcome({ version, projects, onOpen, onNew, onDelete, no
         <div className="welcome-cols">
           <section className="welcome-start">
             <h2>{t("app.welcome.start")}</h2>
-            <button className="welcome-action" onClick={onNew}>
-              <Icon name="folder" />
-              {t("app.welcome.newProject")}
+            <button className="welcome-action main" onClick={onNew}>
+              <span className="welcome-action-icon"><Icon name="folder" /></span>
+              <span className="welcome-action-name">{t("app.welcome.newProject")}</span>
+              <kbd>Ctrl+Shift+N</kbd>{/* i18n-ignore: a key */}
+            </button>
+            <button className="welcome-action" onClick={() => onAction("settings")}>
+              <span className="welcome-action-icon"><Icon name="gear" /></span>
+              <span className="welcome-action-name">{t("app.settings")}</span>
+              <kbd>Ctrl+,</kbd>{/* i18n-ignore: a key */}
+            </button>
+            <button className="welcome-action" onClick={() => onAction("shortcuts")}>
+              <span className="welcome-action-icon"><Icon name="keyboard" /></span>
+              <span className="welcome-action-name">{t("app.shortcuts.title")}</span>
             </button>
           </section>
           {projects.length > 0 && (
@@ -95,9 +121,14 @@ export default function Welcome({ version, projects, onOpen, onNew, onDelete, no
                       }}
                       title={p.folders.join("\n")}
                     >
-                      <span className="welcome-name">{p.name}</span>
-                      <span className="welcome-path">{"\u200e" + where}</span>
-                      {p.folders.length > 1 && <span className="welcome-more">+{p.folders.length - 1}</span>}
+                      <Mark name={p.name} />
+                      <span className="welcome-text">
+                        <span className="welcome-name">{p.name}</span>
+                        <span className="welcome-where">
+                          <span className="welcome-path">{"\u200e" + where}</span>
+                          {p.folders.length > 1 && <span className="welcome-more">+{p.folders.length - 1}</span>}
+                        </span>
+                      </span>
                       <span className="welcome-when">{p.opened > 0 ? formatDay(p.opened) : ""}</span>
                       <button
                         className="welcome-forget"

@@ -29,11 +29,12 @@ const PAGES = [
   ["data", "settings.datasets"],
   ["indexing", "settings.indexing"],
   ["project", "settings.project"],
+  ["licence", "settings.pro"],
   ["plugins", "settings.plugins"],
   ["about", "settings.about"],
 ] as const;
 type Page = (typeof PAGES)[number][0];
-const PAGE_ICON: Record<Page, IconName> = { appearance: "palette", tabs: "tabs", data: "database", indexing: "search", project: "folder", plugins: "puzzle", about: "info" };
+const PAGE_ICON: Record<Page, IconName> = { appearance: "palette", tabs: "tabs", data: "database", indexing: "search", project: "folder", licence: "key", plugins: "puzzle", about: "info" };
 /** Sections named from outside that live on a page of another name. */
 const PAGE_OF: Record<string, Page> = { pro: "plugins", cloud: "data", datasets: "data" };
 /** The page last shown, for Settings opened with none named. */
@@ -137,7 +138,6 @@ function Pro({ onChange }: { onChange: () => void }) {
 
   return (
     <section className="settings-section" id="pro">
-      <h2 title={t("settings.proIntro")}>{t("settings.pro")}</h2>
       <div className="settings-card">
       {changed && (
         <div className="banner">
@@ -248,7 +248,7 @@ function Agents({ settings, set }: { settings: Settings; set: <K extends keyof S
   );
 }
 
-function Plugins() {
+function Plugins({ onLicence }: { onLicence: () => void }) {
   const edition = useEdition();
   const [list, setList] = useState<PluginInfo[]>([]);
   const [folder, setFolder] = useState("");
@@ -297,8 +297,10 @@ function Plugins() {
           {failed && <div className="error">{t("settings.pluginFailed", failed)}</div>}
         </td>
         <td className="plugin-actions">
+          {/* A locked switch takes a click to where the licence is entered. */}
           <input
             type="checkbox"
+            onClickCapture={locked(p) ? onLicence : undefined}
             aria-label={t("settings.pluginEnabled")}
             title={locked(p) ? t("settings.pluginNeedsLicence") : t("settings.pluginEnabled")}
             checked={p.enabled && !locked(p)}
@@ -317,7 +319,6 @@ function Plugins() {
 
   return (
     <section className="settings-section" id="plugins">
-      <h2 title={t("settings.pluginsIntro")}>{t("settings.plugins")}</h2>
       <div className="settings-card">
       {changed && (
         <div className="banner">
@@ -331,6 +332,11 @@ function Plugins() {
       <div className="plugin-group pro">
         <h3>
           <span className="badge badge-pro">Pro</span> {t("settings.pluginsPro")}{/* i18n-ignore: the edition's name */}
+          {edition !== "pro" && (
+            <button className="link plugin-licence" onClick={onLicence}>
+              {t("settings.enterLicence")}
+            </button>
+          )}
         </h3>
         <table className="plugin-table">
           <tbody>{list.filter(isPro).map(row)}</tbody>
@@ -359,6 +365,19 @@ function Plugins() {
       </div>
       </div>
     </section>
+  );
+}
+
+/** A choice among a few, all in view: one button each, the one chosen marked. */
+function Segmented({ name, value, options, onChange }: { name: string; value: string; options: [string, string][]; onChange: (v: string) => void }) {
+  return (
+    <span className="segmented-control" role="radiogroup" data-setting={name}>
+      {options.map(([v, label]) => (
+        <button key={v} type="button" role="radio" aria-checked={v === value} className={v === value ? "on" : ""} onClick={() => onChange(v)}>
+          {label}
+        </button>
+      ))}
+    </span>
   );
 }
 
@@ -457,25 +476,6 @@ export default function SettingsView({ settings, onChange, version, update, sect
         <Row label={t("settings.dataInMargin")} hint={t("settings.dataInMarginHint")}>
           <input type="checkbox" checked={settings.dataInMargin} onChange={(e) => set("dataInMargin", e.target.checked)} />
         </Row>
-        <div className="setting" title={t("settings.statusBarHint")}>
-          <div className="setting-text">
-            <div>{t("settings.statusBar")}</div>
-          </div>
-          <div className="setting-control setting-checks">
-            {(
-              [
-                ["statusCpu", "settings.statusCpu"],
-                ["statusMemory", "settings.statusMemory"],
-                ["statusDiskIo", "settings.statusDiskIo"],
-                ["statusDiskFree", "settings.statusDiskFree"],
-              ] as const
-            ).map(([key, label]) => (
-              <label key={key}>
-                <input type="checkbox" checked={settings[key]} onChange={(e) => set(key, e.target.checked)} /> {t(label)}
-              </label>
-            ))}
-          </div>
-        </div>
         <Row label={t("settings.showHidden")} hint={t("settings.showHiddenHint")}>
           <input
             type="checkbox"
@@ -483,6 +483,43 @@ export default function SettingsView({ settings, onChange, version, update, sect
             onChange={(e) => set("showHiddenFiles", e.target.checked)}
           />
         </Row>
+        </div>
+      </section>
+      )}
+      {page === "appearance" && (
+      <section className="settings-section">
+        <h2>{t("settings.rail")}</h2>
+        <div className="settings-card">
+        <Row label={t("settings.railLabels")}>
+          <input type="checkbox" data-setting="railLabels" checked={settings.railLabels !== "icons"} onChange={(e) => set("railLabels", e.target.checked ? "names" : "icons")} />
+        </Row>
+        <Row label={t("settings.railSize")}>
+          <Segmented
+            name="railSize"
+            value={settings.railSize}
+            options={[["compact", t("settings.railCompact")], ["normal", t("settings.railNormal")], ["large", t("settings.railLarge")]]}
+            onChange={(v) => set("railSize", v as Settings["railSize"])}
+          />
+        </Row>
+        </div>
+      </section>
+      )}
+      {page === "appearance" && (
+      <section className="settings-section" title={t("settings.statusBarHint")}>
+        <h2>{t("settings.statusBar")}</h2>
+        <div className="settings-card">
+        {(
+          [
+            ["statusCpu", "settings.statusCpu"],
+            ["statusMemory", "settings.statusMemory"],
+            ["statusDiskIo", "settings.statusDiskIo"],
+            ["statusDiskFree", "settings.statusDiskFree"],
+          ] as const
+        ).map(([key, label]) => (
+          <Row key={key} label={t(label)}>
+            <input type="checkbox" checked={settings[key]} onChange={(e) => set(key, e.target.checked)} />
+          </Row>
+        ))}
         </div>
       </section>
       )}
@@ -623,10 +660,11 @@ export default function SettingsView({ settings, onChange, version, update, sect
       </section>
       )}
 
+      {page === "licence" && <Pro onChange={() => setPluginsShown((n) => n + 1)} />}
+
       {page === "plugins" && (
       <>
-      <Pro onChange={() => setPluginsShown((n) => n + 1)} />
-      <Plugins key={pluginsShown} />
+      <Plugins key={pluginsShown} onLicence={() => onPage?.("licence")} />
       <Agents settings={settings} set={set} />
       </>
       )}
@@ -635,7 +673,11 @@ export default function SettingsView({ settings, onChange, version, update, sect
       <section className="settings-section" id="about">
         <div className="settings-card">
         <p>
-          <strong>frds</strong> {t(edition === "pro" ? "app.about.editionPro" : "app.about.edition")} {version}{/* i18n-ignore: the app name */}
+          <strong>frds</strong>{" "}{/* i18n-ignore: the app name */}
+          <button className="link" onClick={() => onPage?.("licence")}>
+            {t(edition === "pro" ? "app.about.editionPro" : "app.about.edition")}
+          </button>{" "}
+          {version}{/* i18n-ignore: the app name */}
         </p>
         {update && (
           <p>

@@ -22,7 +22,8 @@ import StatusBar from "./shell/StatusBar";
 import { tabTitle } from "./shell/TabBar";
 import Welcome from "./shell/Welcome";
 import { openTabSettings } from "./shell/viewTools";
-import { GLYPH_ICON, Icon } from "./shell/Icon";
+import { GLYPH_ICON } from "./shell/Icon";
+import ActivityBar, { Activity } from "./shell/ActivityBar";
 import { zoomViewer } from "./components/zoom";
 
 // Views not needed to start are loaded when first opened, so the window starts on less code.
@@ -548,6 +549,7 @@ export default function App() {
       "pause-indexing": () => api.pauseIndexing(true).then(() => setPaused(true)),
       "resume-indexing": () => api.pauseIndexing(false).then(() => setPaused(false)),
       plugins: () => openSettings("plugins"),
+      licence: () => openSettings("licence"),
       "path-variables": () => openSettings("project"),
       "open-manifest": () => nav.open({ kind: "manifest" }),
       "open-timeline": () => nav.open({ kind: "timeline" }),
@@ -714,6 +716,7 @@ export default function App() {
         onOpen={(id) => openProject(id)}
         onNew={newProject}
         onDelete={(id) => api.deleteProject(id).then(refreshProjects)}
+        onAction={run}
         notices={notices}
       />
       </>
@@ -769,6 +772,37 @@ export default function App() {
     }
   };
 
+  // The views down the left edge. Search, Lineage, the Timeline and Match are about a project's
+  // files: not for a file on its own.
+  const pageOf = active?.kind === "plugin-page" ? (active.query ?? "").split("|")[0] : null;
+  const activities: Activity[] = [
+    ...(!loose
+      ? [
+          { id: "explorer", label: t("app.explorer"), hint: t("app.explorerHint"), icon: "explorer" as const, panel: true, active: sidebar, run: () => setSidebar((s) => !s) },
+          { id: "search", label: t("app.search"), hint: t("app.searchProject"), icon: "search" as const, active: active?.kind === "search", run: () => openSearch("") },
+          { id: "lineage", label: t("app.lineage"), hint: t("app.lineageHint"), icon: "lineage" as const, active: active?.kind === "lineage", run: () => run("open-lineage") },
+        ]
+      : []),
+    { id: "query", label: t("app.query"), hint: t("app.queryHint"), icon: "query" as const, active: active?.kind === "query", run: () => openPage("query") },
+    ...(!loose
+      ? [
+          { id: "timeline", label: t("timeline.title"), hint: t("app.timelineHint"), icon: "timeline" as const, active: active?.kind === "timeline", run: () => openPage("timeline") },
+          { id: "match", label: t("match.title"), hint: t("match.hint"), icon: "match" as const, active: active?.kind === "match", run: () => openPage("match") },
+        ]
+      : []),
+    // Plugins' pages of their own, such as Compare.
+    ...pluginPages.map(({ plugin, page }, i) => ({
+      id: `${plugin}/${page.id}`,
+      label: localTitle(page),
+      hint: page.hints?.[lang] ?? page.hints?.[lang.split("-")[0]] ?? page.hint,
+      icon: page.glyph ? GLYPH_ICON[page.glyph] : undefined,
+      glyph: page.glyph,
+      apart: i === 0,
+      active: pageOf === `${plugin}/${page.id}`,
+      run: () => openPluginPage(plugin, page.id),
+    })),
+  ];
+
   return (
     <ProjectProvider value={ctx}>
       <ContextMenuProvider>
@@ -782,42 +816,6 @@ export default function App() {
             →
           </button>
           <Breadcrumbs tab={active} folders={folders} onFolder={openFolder} />
-          {/* Search, Lineage and the Timeline are about a project's files: not for a file on its own. */}
-          {!loose && (
-            <button className="toolbar-button" onClick={() => openSearch("")} title={t("app.searchProject")}>
-              <Icon name="search" /> {t("app.search")}
-            </button>
-          )}
-          {!loose && (
-            <button className="toolbar-button" onClick={() => run("open-lineage")} title={t("app.lineageHint")}>
-              <Icon name="lineage" /> {t("app.lineage")}
-            </button>
-          )}
-          <button className="toolbar-button" onClick={() => openPage("query")} title={t("app.queryHint")}>
-            <Icon name="query" /> {t("app.query")}
-          </button>
-          {!loose && (
-            <button className="toolbar-button" onClick={() => openPage("timeline")} title={t("app.timelineHint")}>
-              <Icon name="timeline" /> {t("timeline.title")}
-            </button>
-          )}
-          {!loose && (
-            <button className="toolbar-button" onClick={() => openPage("match")} title={t("match.hint")}>
-              <Icon name="match" /> {t("match.title")}
-            </button>
-          )}
-          {/* Plugins' pages of their own, such as Compare. */}
-          {pluginPages.map(({ plugin, page }) => (
-            <button
-              key={`${plugin}/${page.id}`}
-              className="toolbar-button"
-              onClick={() => openPluginPage(plugin, page.id)}
-              title={page.hints?.[lang] ?? page.hints?.[lang.split("-")[0]] ?? page.hint ?? localTitle(page)}
-            >
-              {page.glyph && GLYPH_ICON[page.glyph] ? <Icon name={GLYPH_ICON[page.glyph]} /> : page.glyph ? `${page.glyph} ` : ""}{" "}
-              {localTitle(page)}
-            </button>
-          ))}
           {!loose && <input
             className="search toolbar-search"
             placeholder={t("app.searchProject")}
@@ -842,6 +840,7 @@ export default function App() {
           </div>
         )}
         <main className="main">
+          <ActivityBar items={activities} names={settings.railLabels !== "icons"} size={settings.railSize ?? "normal"} />
           <Sidebar
             hidden={!sidebar || !!loose}
             projects={projects}

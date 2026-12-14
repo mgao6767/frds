@@ -1675,7 +1675,7 @@ a.lib-ref.in:hover { text-decoration-color: var(--accent); }
 /* The settings, beside the library or as a page of frds's Settings. */
 /* The settings use frds's own Settings layout (cards of rows, switches): only what is theirs here. */
 .lib-settings { padding: 16px; }
-.lib-settings .setting-control .lib-input { width: 210px; height: 28px; }
+.lib-settings .setting-control .lib-input { width: 220px; height: 28px; }
 .lib-instructions { display: contents; }
 .lib-instructions > * { border-top: 1px solid var(--border); }
 .lib-prompt-box { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; }

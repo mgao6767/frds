@@ -112,7 +112,7 @@ def main(exe, scratch, n_pdf=1000, n_bib=4000):
             c(f"a search ({q}) takes {ms:.0f} ms", ms < 500)
 
         # The page: drawn, and redrawn after a search, timed in the page.
-        app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
+        app.js("document.querySelector('.activity-item[aria-label=Literature]').click()")
         t0 = time.time()
         c("the page shows the library", app.wait(f"({PAGE}?.querySelectorAll('.lib-item').length || 0) > 0", 60))
         print(f"  first drawn {1000 * (time.time() - t0):.0f} ms after asked; {app.js(f'{PAGE}.querySelectorAll(\".lib-item\").length')} items in the page")

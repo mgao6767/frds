@@ -81,6 +81,10 @@ def main(exe, scratch):
         app.check("Close Project shows the welcome screen", app.wait("!!document.querySelector('.welcome')", 10))
         app.check("listing recent projects", app.wait("/Recent projects/i.test(document.querySelector('.welcome')?.innerText || '')", 10)
                   and app.wait("[...document.querySelectorAll('.welcome-project .welcome-when')].some(p => p.innerText.trim().length > 0)", 10))
+        app.check("the welcome screen's actions line up", app.js("""(() => { const r = [...document.querySelectorAll('.welcome-action .welcome-action-icon')].map(e => e.getBoundingClientRect());
+            const t = [...document.querySelectorAll('.welcome-action')].map(e => e.getBoundingClientRect());
+            return r.length >= 3 && Math.max(...r.map(b => b.left)) - Math.min(...r.map(b => b.left)) <= 1
+              && Math.max(...t.map(b => b.height)) - Math.min(...t.map(b => b.height)) <= 1; })()"""))
         # Taking a project off the list can be undone; nothing is forgotten until then.
         app.js("document.querySelector('.welcome-project .welcome-forget').click()")
         app.check("a project taken off the list offers Undo", app.wait("!!document.querySelector('.welcome-gone button')", 5))

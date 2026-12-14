@@ -116,6 +116,7 @@ button.link {
 }
 
 .app.focus .toolbar,
+.app.focus .activity-bar,
 .app.focus .sidebar,
 .app.focus .tab-bar,
 .app.focus .status-bar,
@@ -263,78 +264,78 @@ button.link {
   white-space: pre-wrap;
 }
 
-/* The first screen, as editors open: the name, then where to start and what was open lately,
-   one line each. */
+/* The first screen: frds's name, where to start, and the projects open lately, on a softly lit
+   ground; one card of projects, each with a mark of its own. */
 .welcome {
   flex: 1;
   overflow: auto;
   display: flex;
   justify-content: center;
+  background:
+    radial-gradient(900px 480px at 12% -10%, color-mix(in srgb, #5b3df5 12%, transparent), transparent 70%),
+    radial-gradient(760px 440px at 100% 110%, color-mix(in srgb, #38bdf8 11%, transparent), transparent 70%),
+    var(--bg-alt);
 }
 
 .welcome-inner {
-  width: min(880px, 100%);
-  padding: 12vh 40px 40px;
+  width: min(960px, 100%);
+  padding: 11vh 44px 44px;
   box-sizing: border-box;
 }
 
+.welcome-head {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 18px;
+  align-items: center;
+  margin-bottom: 40px;
+}
+
+.welcome-logo {
+  grid-row: span 2;
+  width: 64px;
+  height: 64px;
+}
+
 .welcome-head h1 {
-  font-size: 34px;
+  font-size: 32px;
   font-weight: 650;
   letter-spacing: -0.02em;
   margin: 0;
+  line-height: 1.1;
 }
 
 .welcome-version {
-  font-size: 14px;
-  font-weight: 400;
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--muted);
   margin-left: 10px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
   letter-spacing: 0;
+  vertical-align: 6px;
 }
 
 .welcome-head p {
-  margin: 6px 0 36px;
+  margin: 4px 0 0;
   font-size: 15px;
 }
 
 .welcome-cols {
   display: grid;
-  grid-template-columns: 220px 1fr;
-  gap: 48px;
+  grid-template-columns: 340px 1fr;
+  gap: 40px;
+  align-items: start;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 820px) {
   .welcome-cols {
     grid-template-columns: 1fr;
     gap: 28px;
   }
-}
-
-.welcome h2 {
-  font-size: 12px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
-  margin: 0 0 10px;
-}
-
-.welcome-action {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  border: 0;
-  background: none;
-  padding: 5px 0;
-  color: var(--accent);
-  font: inherit;
-  cursor: pointer;
-  text-align: left;
-}
-
-.welcome-action:hover {
-  text-decoration: underline;
 }
 
 .welcome-start,
@@ -342,20 +343,120 @@ button.link {
   min-width: 0;
 }
 
+.welcome h2 {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 0 0 10px 2px;
+}
+
+.welcome-start {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.welcome-start h2 {
+  margin-bottom: 2px;
+}
+
+.welcome-action {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.12s, box-shadow 0.12s, transform 0.12s;
+}
+
+.welcome-action:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.07);
+  transform: translateY(-1px);
+}
+
+.welcome-action-icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  background: var(--bg-alt);
+}
+
+.welcome-action.main .welcome-action-icon {
+  color: #fff;
+  background: var(--accent);
+}
+
+.welcome-action.main .welcome-action-name {
+  font-weight: 600;
+}
+
+.welcome-action-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.welcome-action.main {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.welcome-action.main .welcome-action-icon {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.welcome-action.main kbd {
+  color: rgba(255, 255, 255, 0.85);
+  border-color: rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.welcome-action kbd {
+  flex: none;
+  font: 11px var(--mono-font, ui-monospace, monospace);
+  color: var(--muted);
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--bg-alt);
+}
+
 .welcome-recent ul {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.05);
 }
 
 .welcome-project {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 30px;
-  padding: 0 6px 0 8px;
-  margin: 0 -8px;
-  border-radius: 6px;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 8px 6px 10px;
+  border-radius: 8px;
   cursor: pointer;
   min-width: 0;
 }
@@ -364,18 +465,55 @@ button.link {
   background: var(--bg-hover);
 }
 
-.welcome-name {
-  color: var(--accent);
-  white-space: nowrap;
+.welcome-mark {
   flex: none;
-  max-width: 40%;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 650;
+  color: hsl(var(--hue) 55% 38%);
+  background: hsl(var(--hue) 70% 92%);
+}
+
+:root[data-theme="dark"] .welcome-mark {
+  color: hsl(var(--hue) 70% 78%);
+  background: hsl(var(--hue) 35% 24%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .welcome-mark {
+    color: hsl(var(--hue) 70% 78%);
+    background: hsl(var(--hue) 35% 24%);
+  }
+}
+
+.welcome-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.welcome-name {
+  font-weight: 550;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.welcome-where {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+
 /* The folder on one line, cut from its start so its end (the folder's own name) shows. */
 .welcome-path {
-  flex: 1;
   min-width: 0;
   color: var(--muted);
   white-space: nowrap;
@@ -383,7 +521,7 @@ button.link {
   text-overflow: ellipsis;
   direction: rtl;
   text-align: left;
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .welcome-more,
@@ -399,11 +537,11 @@ button.link {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   background: none;
   color: var(--muted);
   cursor: pointer;
@@ -422,6 +560,7 @@ button.link {
 
 .welcome-gone {
   cursor: default;
+  min-height: 52px;
 }
 
 .welcome-gone:hover {

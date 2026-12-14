@@ -61,6 +61,7 @@ impl Kept {
     fn init(db: Connection) -> Result<Kept> {
         db.execute_batch(
             "PRAGMA journal_mode = WAL;
+             PRAGMA journal_size_limit = 67108864;
              CREATE TABLE IF NOT EXISTS read (path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime INTEGER NOT NULL, version INTEGER NOT NULL, json TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS checked (path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime INTEGER NOT NULL, version INTEGER NOT NULL, model TEXT NOT NULL, json TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS choice (k TEXT PRIMARY KEY, v TEXT NOT NULL);",

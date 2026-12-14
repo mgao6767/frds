@@ -69,8 +69,8 @@ def main(exe, scratch, real_local):
         invoke(app, "set_licence", {"key": key})
         app.js("location.reload()")
         app.wait("false", 3)
-        app.wait("document.querySelectorAll('.toolbar-button').length > 3", 60)
-        app.js(f"{PAGE} || [...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
+        app.wait("document.querySelectorAll('.activity-item').length > 3", 60)
+        app.js(f"{PAGE} || document.querySelector('.activity-item[aria-label=Literature]').click()")
         app.wait(f"!!{PAGE}?.querySelector('.lib-bar') || !!{PAGE}?.querySelector('.lit-empty')", 30)
         on = lambda: invoke(app, "pro_library_meaning", {"on": True})
         m = {}

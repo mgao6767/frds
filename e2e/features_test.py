@@ -431,6 +431,8 @@ def run(app, demo, shared):
             started = openwith_pids() - before
             if started:
                 break
+        if err is not None or not started:
+            print(f"  open_with_default: error {err!r}, new picker processes {started}")
         c(f"Open in default app hands a .{free} file to Windows", err is None and bool(started))
         for pid in started:
             subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
@@ -515,7 +517,7 @@ def run(app, demo, shared):
     c("and the scripts that set it", app.wait(
         f"[...document.querySelectorAll('{lin}.react-flow__node')].some(n => n.innerText.includes('05_summary.sql') && n.innerText.includes('sets at 2'))", 20))
     c("and lists the lines that name it", app.wait(f"[...document.querySelectorAll('{lin}.lineage-side .touch')].some(t => /05_summary\\.sql\\s*:2/.test(t.innerText))", 20))
-    c("the toolbar has Lineage and Query buttons", app.js("[...document.querySelectorAll('.toolbar-button')].map(b => b.innerText).join(' ')").count("Lineage") == 1)
+    c("the toolbar has Lineage and Query buttons", app.js("[...document.querySelectorAll('.activity-item')].map(b => b.innerText).join(' ')").count("Lineage") == 1)
 
     # Tabs: reorder by dragging, split by dropping on the right edge.
     for name in ("01_clean.do", "02_merge.py", "03_plot.R"):
@@ -687,7 +689,7 @@ def run(app, demo, shared):
     c("Ctrl+click on an import's name goes to the import", app.wait(
         "!!document.querySelector('.tab-body:not([hidden]) .line.focus[data-line=\"1\"]')", 10))
     # The Lineage button centres on the open file.
-    app.js("[...document.querySelectorAll('.toolbar-button')].find(b => b.innerText.includes('Lineage')).click()")
+    app.js("document.querySelector('.activity-item[aria-label=Lineage]').click()")
     c("the Lineage button shows the open file's lineage", app.wait(
         "document.querySelector('.tab-body:not([hidden]) .lineage-title')?.innerText === '02_merge.py'", 20))
     context(app, row("survey.sav"))
@@ -708,7 +710,7 @@ def run(app, demo, shared):
     c("with its callouts", app.wait(f"{qmd}.querySelector('.fx-callout-note .fx-callout-title')?.innerText === 'Note'"))
     c("and its code chunks coloured as code", app.wait(f"[...{qmd}.querySelectorAll('.fx-code .tok-keyword')].some(k => k.innerText === 'import')"))
     c("and says the code was not run", app.wait(f"/not run/.test({qmd}.querySelector('.fx-notice')?.innerText || '')"))
-    c("Markdown fills the pane", app.js(f"{qmd}.querySelector('h2').getBoundingClientRect().width > 900"))
+    c("Markdown fills the pane", app.js(f"{qmd}.querySelector('h2').getBoundingClientRect().width > 0.8 * document.querySelector('.tab-body:not([hidden])').getBoundingClientRect().width"))
 
     # HTML, rendered without its scripts.
     tree_click(app, "report.html", double=True)
@@ -738,8 +740,9 @@ def run(app, demo, shared):
         "[...document.querySelectorAll('.tab-body:not([hidden]) .margin-chip.column')].some(c => /leverage/.test(c.innerText) && /not made yet/.test(c.innerText))", 10))
 
     # The Timeline: files in lanes by when they last changed, grouped into sessions; a file's links.
-    app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Timeline/.test(b.innerText)).click()")
-    c("the Timeline shows the project's files as dots", app.wait("document.querySelectorAll('.timeline-dot').length >= 5", 20))
+    app.js("document.querySelector('.activity-item[aria-label=Timeline]').click()")
+    # Files are dots, or columns where they crowd together (as in a narrow pane); a column's tooltip starts with its count.
+    c("the Timeline shows the project's files", app.wait("document.querySelectorAll('.timeline-dot').length + [...document.querySelectorAll('.timeline-column > title')].reduce((n, t) => n + parseInt(t.textContent.match(/\\d+/)?.[0] || '0'), 0) >= 5", 20))
     c("in lanes of scripts, datasets and outputs", app.wait(
         "['Scripts', 'Datasets', 'Outputs'].every(l => [...document.querySelectorAll('.timeline-lane text')].some(x => x.textContent === l))", 5))
     c("and grouped into sessions", app.wait("document.querySelectorAll('.timeline-session .timeline-row').length >= 5", 5))
@@ -834,13 +837,19 @@ def licence(app, demo, pro):
 
     # Entered in Settings, as a user would.
     menu(app, "plugins")
-    app.wait("!!document.querySelector('#pro textarea')", 20)
+    app.wait("document.querySelectorAll('#plugins .plugin-actions input:disabled').length > 0", 20)
+    c("without a licence, the Pro plugins' switches are locked", app.js("[...document.querySelectorAll('#plugins .plugin-actions input')].some(i => i.disabled)"))
+    app.js("document.querySelector('#plugins .plugin-licence').click()")
+    c("and lead to where a licence is entered, a page of its own", app.wait("!!document.querySelector('#pro textarea') && !document.querySelector('#plugins')", 10))
+    menu(app, "licence")
+    c("which Help > frds Pro Licence also opens", app.wait("!!document.querySelector('#pro textarea')", 20))
     app.js(f"""(() => {{ const a = document.querySelector('#pro textarea');
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(a, {json.dumps(pro["test"] + chr(10))});
         a.dispatchEvent(new Event('input', {{bubbles: true}})); a.form.requestSubmit(); }})()""")
     c("Settings takes a licence key and names its holder", app.wait("/Licensed to E2E Test/.test(document.querySelector('#pro')?.innerText || '')", 20))
     p = anomalies()
     c("which turns the Pro plugin on", p is not None and p["enabled"] and p["problem"] is None)
+    menu(app, "plugins")
     c("and Settings' plugin list agrees", app.wait("document.querySelectorAll('#plugins .plugin-actions input').length > 0 && ![...document.querySelectorAll('#plugins .plugin-actions input')].some(i => i.disabled)", 10))
 
     app.js("location.reload()")

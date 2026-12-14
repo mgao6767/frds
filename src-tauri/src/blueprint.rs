@@ -164,7 +164,7 @@ impl Blueprint {
             return ("200 OK", json!({ "jsonrpc": "2.0", "id": id, "result": {} }).to_string());
         }
         if crate::commands::data::licensed(&self.app.state::<PluginState>()).is_err() {
-            return fail(-32001, "Blueprint needs frds Pro: enter a licence key in Settings ▸ Plugins ▸ frds Pro".into());
+            return fail(-32001, "Blueprint needs frds Pro: enter a licence key in Settings ▸ frds Pro".into());
         }
         match self.forward(&msg) {
             Ok(answer) => ("200 OK", answer.to_string()),

@@ -552,6 +552,8 @@ export interface Settings {
   fontSize: number;
   showHiddenFiles: boolean;
   fileIcons: boolean;
+  railLabels: "icons" | "names";
+  railSize: "compact" | "normal" | "large";
   /** Wrap long lines in scripts and text files instead of scrolling sideways. */
   wrapLines: boolean;
   dataInMargin: boolean;

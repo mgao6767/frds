@@ -119,6 +119,7 @@ fn build<R: Runtime>(app: &AppHandle<R>, library: &Library) -> tauri::Result<Men
         .item(&item("open-timeline", &t!("menu.open-timeline"), None)?)
         .build()?;
     let help = SubmenuBuilder::with_id(app, HELP_SUBMENU_ID, t!("menu.help"))
+        .item(&item("licence", &t!("menu.licence"), None)?)
         .item(&item("plugins", &t!("menu.plugins"), None)?)
         .item(&item("shortcuts", &t!("menu.shortcuts"), None)?);
     #[cfg(not(target_os = "macos"))]

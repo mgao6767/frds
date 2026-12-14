@@ -211,7 +211,7 @@ def main(exe, scratch):
             app.screenshot(os.path.join(shots, "compare-docx.png"))
 
         # Compare on its own: from the toolbar, a file picked in each of two panels.
-        app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Compare/.test(b.innerText)).click()")
+        app.js("document.querySelector('.activity-item[aria-label=Compare]').click()")
         c("Compare has a button of its own on the toolbar, opening two panels", app.wait(f"{PAGE}?.querySelectorAll('.cmp-panel').length === 2", 20))
         panel = lambda i: f"{PAGE}.querySelectorAll('.cmp-panel')[{i}]"
         row = lambda i, name: f"[...{panel(i)}.querySelectorAll('.tree-row')].find(r => r.querySelector('.tree-name')?.textContent === {json.dumps(name)})"
