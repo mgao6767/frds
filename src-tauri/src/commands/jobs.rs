@@ -52,7 +52,9 @@ pub(crate) fn track_jobs(app: tauri::AppHandle) {
                     .saturating_sub(j.started);
                 let body = t!("jobs.finished", job = describe_job(&j), minutes = secs / 60, seconds = secs % 60);
                 let _ = app.emit("job-finished", (&j, &body));
-                let _ = app.notification().builder().title("frds").body(&body).show();
+                if !crate::background() {
+                    let _ = app.notification().builder().title("frds").body(&body).show();
+                }
             }
             if now != running {
                 let _ = app.emit("jobs", &now);

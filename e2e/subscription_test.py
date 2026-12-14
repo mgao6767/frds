@@ -21,6 +21,8 @@ from shell_test import invoke, invoke_error, menu  # noqa: E402
 
 GOOD = "FRDS-11111111-2222-4333-8444-555555555555"
 FULL = "FRDS-99999999-2222-4333-8444-555555555555"
+ENDED = "FRDS-88888888-2222-4333-8444-555555555555"
+OTHER = "FRDS-77777777-2222-4333-8444-555555555555"
 ACTIVATED = {
     "id": "act-1", "license_key_id": "key-1", "label": "x", "meta": {}, "created_at": "2026-12-14T01:00:00Z",
     "license_key": {"id": "key-1", "created_at": "2026-12-10T09:00:00Z", "status": "granted", "limit_activations": 3,
@@ -44,9 +46,9 @@ class Polar:
                 polar.seen.append((what, body))
                 polar.headers = self.headers  # looked up without regard to case, as HTTP has it
                 if what == "activate":
-                    status, out = (200, ACTIVATED) if body.get("key") == GOOD else (403, {"error": "NotPermitted", "detail": "limit"}) if body.get("key") == FULL else (404, {"error": "ResourceNotFound", "detail": "no"})
+                    status, out = (200, ACTIVATED) if body.get("key") == GOOD else (200, {**ACTIVATED, "id": "act-2"}) if body.get("key") == OTHER else (403, {"error": "NotPermitted", "detail": "limit"}) if body.get("key") in (FULL, ENDED) else (404, {"error": "ResourceNotFound", "detail": "no"})
                 elif what == "validate":
-                    status, out = (404, {"error": "ResourceNotFound", "detail": "revoked"}) if polar.revoked else (200, ACTIVATED["license_key"])
+                    status, out = (404, {"error": "ResourceNotFound", "detail": "revoked"}) if polar.revoked or body.get("key") == ENDED else (200, ACTIVATED["license_key"])
                 else:
                     status, out = 204, None
                 data = b"" if out is None else json.dumps(out).encode()
@@ -93,6 +95,9 @@ def main(exe, scratch):
         c("a key Polar does not know says so", app.wait("/does not know this key/.test(document.querySelector('#pro').innerText)", 20))
         enter(app, FULL)
         c("a key on as many computers as it allows says what to do", app.wait("/Remove it from a computer you no longer use/.test(document.querySelector('#pro').innerText)", 20))
+        enter(app, ENDED)
+        c("a key whose subscription has ended says so, not that it is on too many computers", app.wait("/subscription has ended. Renew it/.test(document.querySelector('#pro').innerText)", 20)
+          and "Remove it from a computer" not in app.js("document.querySelector('#pro').innerText"))
 
         enter(app, GOOD + "\n")
         c("a subscription's key is activated and names who bought it", app.wait("/Licensed to Sub Scriber/.test(document.querySelector('#pro').innerText)", 20))
@@ -101,8 +106,18 @@ def main(exe, scratch):
         c("Polar is told the key, frds's organisation and this computer's name, and nothing else",
           sent.get("key") == GOOD and sent.get("organization_id") == "21081b5b-7f77-4e78-82ed-8507bfe9f694" and sent.get("label", "").startswith("frds") and set(sent) == {"key", "organization_id", "label"})
         c("it turns frds Pro on", invoke(app, "licence_status")["licence"]["subscription"] is True)
-        c("and is not checked again within the week", invoke(app, "check_licence") is False and not polar.asked("validate"))
+        c("and is not checked again within the week", invoke(app, "check_licence") is False and not [b for b in polar.asked("validate") if "activation_id" in b])
         c("Polar is told it is frds asking, and which version of its API frds expects", polar.headers.get("Polar-Version") == "2026-10" and polar.headers.get("User-Agent", "").startswith("frds/"))
+
+        # Another key in its place.
+        c("a key that fails to replace it leaves it on, and its place at Polar taken",
+          "subscription has ended" in (invoke_error(app, "set_licence", {"key": ENDED}) or "") and invoke(app, "licence_status")["licence"] is not None and not polar.asked("deactivate"))
+        invoke(app, "set_licence", {"key": OTHER})
+        c("a key that replaces it frees the old key's place at Polar",
+          polar.asked("deactivate") == [{"key": GOOD, "organization_id": "21081b5b-7f77-4e78-82ed-8507bfe9f694", "activation_id": "act-1"}])
+        invoke(app, "set_licence", {"key": GOOD})
+        c("and back again, the other's", polar.asked("deactivate")[-1] == {"key": OTHER, "organization_id": "21081b5b-7f77-4e78-82ed-8507bfe9f694", "activation_id": "act-2"}
+          and invoke(app, "licence_status")["licence"] is not None)
     finally:
         passes += app.passes
         failures += app.failures
@@ -116,12 +131,13 @@ def main(exe, scratch):
     with open(file, "w", encoding="utf-8") as f:
         json.dump(a, f)
     polar.revoked = True
+    validated = len(polar.asked("validate"))
 
     app = App(exe, data_dir=data, env=env)
     try:
         c = app.check
         app.wait("!!document.querySelector('.welcome')", 60)
-        c("a week on, frds asks Polar again by itself, a while after it starts", app.wait("document.title.length > 0", 5) and (time.sleep(12) or bool(polar.asked("validate"))))
+        c("a week on, frds asks Polar again by itself, a while after it starts", app.wait("document.title.length > 0", 5) and (time.sleep(12) or len(polar.asked("validate")) > validated))
         c("about this computer's activation", polar.asked("validate") and polar.asked("validate")[-1].get("activation_id") == "act-1")
         status = invoke(app, "licence_status")
         c("an ended subscription turns frds Pro off, saying why", status["licence"] is None and "no longer works on this computer" in (status["problem"] or ""))

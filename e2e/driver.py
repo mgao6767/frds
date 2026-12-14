@@ -35,7 +35,12 @@ class App:
     def __init__(self, exe, args=(), data_dir=None, env=None):
         e = dict(os.environ)
         self.port = free_port()
-        e["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={self.port}"
+        # Off-screen windows still draw and run timers as if seen.
+        e["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (f"--remote-debugging-port={self.port} --disable-features=CalculateNativeWinOcclusion"
+                                                       " --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling")
+        # In the background: off-screen, never focused, no taskbar entry, tray icon or notification,
+        # and nothing handed to another program (it is noted in handoffs.jsonl instead).
+        e["FRDS_E2E_BACKGROUND"] = "1"
         if data_dir:
             e["FRDS_DATA_DIR"] = data_dir
             # A browser profile of its own, so page storage never mixes with a real one.

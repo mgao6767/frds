@@ -125,6 +125,15 @@ def brightness(hwnd, rect=None):
     return sorted(vals)[len(vals) // 2] if vals else -1
 
 
+def dropdown(name, ok):
+    """Windows opens a drop-down only for the window that has focus, and tests never take it from
+    the person's own programs: unopened, its colour is left unchecked."""
+    if drop_light is None and u.GetForegroundWindow() != hwnd:
+        print(f"SKIPPED {name}: a drop-down opens only in the focused window, and the test window never takes focus")
+    else:
+        app.check(name, ok)
+
+
 exe, S = sys.argv[1], sys.argv[2]
 data = os.path.join(S, "menu-data")
 shutil.rmtree(data, ignore_errors=True)
@@ -172,10 +181,10 @@ try:
         print(f"{theme}: menu bar brightness {bar_light:.0f}, drop-down brightness {drop_light if drop_light is None else round(drop_light)}")
         if theme == "dark":
             app.check("in dark mode the menu bar is dark", bar_light < 90)
-            app.check("and so is its drop-down", drop_light is not None and drop_light < 90)
+            dropdown("and so is its drop-down", drop_light is not None and drop_light < 90)
         else:
             app.check("in light mode the menu bar is light", bar_light > 160)
-            app.check("and so is its drop-down", drop_light is not None and drop_light > 160)
+            dropdown("and so is its drop-down", drop_light is not None and drop_light > 160)
     app.js(f"window.__TAURI_INTERNALS__.invoke('set_settings', {{settings: {json.dumps(settings)}}})")
 finally:
     app.close()

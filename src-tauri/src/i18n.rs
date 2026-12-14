@@ -337,7 +337,8 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("error.licence.revoked", "this key no longer works on this computer: its subscription has ended, or the computer was removed from it at Polar. Renew the subscription, or enter the key again", "此密钥在这台电脑上已不可用：订阅已结束，或已在 Polar 中移除了这台电脑。请续订，或重新输入密钥"),
     ("error.licence.unchecked", "frds has not been able to check this key with Polar for {days} days. Connect to the internet and frds will check it again", "frds 已有 {days} 天无法向 Polar 核对此密钥。连接互联网后，frds 会再次核对"),
     ("error.licence.unknown", "Polar does not know this key. Check that it was copied in full", "Polar 无法识别此密钥。请检查是否完整复制"),
-    ("error.licence.notPermitted", "this key is already in use on as many computers as it allows, or its subscription has ended. Remove it from a computer you no longer use (in frds there, or at Polar), then try again", "此密钥已在允许数量的电脑上使用，或其订阅已结束。请先从不再使用的电脑上移除（在该电脑的 frds 中或在 Polar 中），然后重试"),
+    ("error.licence.notPermitted", "this key is already in use on as many computers as it allows. Remove it from a computer you no longer use (in frds there, or at Polar), then try again", "此密钥已在允许数量的电脑上使用。请先从不再使用的电脑上移除（在该电脑的 frds 中或在 Polar 中），然后重试"),
+    ("error.licence.ended", "this key's subscription has ended. Renew it at Polar, then enter the key again", "此密钥的订阅已结束。请在 Polar 续订后重新输入密钥"),
     ("error.licence.offline", "frds could not reach Polar to activate the key. Check the internet connection and try again", "frds 无法连接 Polar 以激活密钥。请检查网络连接后重试"),
     ("error.licence.polar", "Polar could not activate the key: {detail}", "Polar 无法激活此密钥：{detail}"),
     // Reading delimited files.

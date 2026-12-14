@@ -91,38 +91,6 @@ def drag(app, source_js, target_js, at="center"):
     }})()""")
 
 
-def explorer_windows():
-    """Open File Explorer windows, as {handle: title}."""
-    import ctypes
-    from ctypes import wintypes
-    u = ctypes.WinDLL("user32")
-    out = {}
-
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    def each(hwnd, _):
-        cls = ctypes.create_unicode_buffer(64)
-        u.GetClassNameW(hwnd, cls, 64)
-        if cls.value == "CabinetWClass" and u.IsWindowVisible(hwnd):
-            title = ctypes.create_unicode_buffer(260)
-            u.GetWindowTextW(hwnd, title, 260)
-            out[hwnd] = title.value
-        return True
-
-    u.EnumWindows(each, 0)
-    return out
-
-
-def openwith_pids():
-    """Process ids of Windows' "How do you want to open this file?" picker."""
-    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq OpenWith.exe", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
-    return {int(line.split('","')[1]) for line in out.splitlines() if line.startswith('"OpenWith.exe"')}
-
-
-def close_window(hwnd):
-    import ctypes
-    ctypes.WinDLL("user32").PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
-
-
 def main(exe, scratch):
     # Long names, as the index stores them (not 8.3 names such as JANEDO~1).
     scratch = os.path.realpath(scratch)
@@ -380,62 +348,29 @@ def run(app, demo, shared):
     c("right-click on a tab offers close, split and copy", all(x in items for x in ["Close", "Split right", "Copy path"]) and any("Close others" in x for x in items))
     app.key(".context-menu", "Escape")
 
-    # Reveal opens File Explorer at the file; the new window is closed again.
-    before = explorer_windows()
-    invoke(app, "reveal_in_folder", {"path": os.path.join(demo, "raw", "funda.dta")})
-    # A new Explorer window is titled for its folder only once it has opened it: wait for that.
-    new = {}
-    for _ in range(80):
-        time.sleep(0.25)
-        new = {h: t for h, t in explorer_windows().items() if h not in before}
-        if any(t.split(" - ")[0] == "raw" for t in new.values()):
-            break
-    c("Reveal in File Explorer opens the file's folder", any(t.split(" - ")[0] == "raw" for t in new.values()))
-    for h in new:
-        close_window(h)
+    # Reveal and Open in default app hand the file to Windows. Tests run in the background, where
+    # frds notes the hand-off (handoffs.jsonl in its data folder) rather than opening a window.
+    def handoffs():
+        try:
+            with open(os.path.join(os.path.dirname(demo), "features-data", "handoffs.jsonl"), encoding="utf-8") as f:
+                return [json.loads(line) for line in f if line.strip()]
+        except FileNotFoundError:
+            return []
 
-    # Open in default app goes through the system's file associations, and
-    # only for data, documents and images. An allowed type no program is
-    # registered for makes Windows ask which program to use (OpenWith.exe),
-    # which shows the launch happened without starting any of the person's
-    # programs; that one new process is closed again.
-    def has_program(ext):
-        if subprocess.run(["cmd", "/c", "assoc", "." + ext], capture_output=True).returncode == 0:
-            return True
-        # A program can also be registered for the person alone (an installer's
-        # file types, frds's own among them), which assoc does not show.
-        keys = [
-            "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\." + ext + "\\UserChoice",
-            "HKCU\\Software\\Classes\\." + ext,
-            "HKLM\\Software\\Classes\\." + ext,
-        ]
-        return any(subprocess.run(["reg", "query", k], capture_output=True).returncode == 0 for k in keys)
+    funda = os.path.join(demo, "raw", "funda.dta")
+    invoke(app, "reveal_in_folder", {"path": funda})
+    c("Reveal in File Explorer hands the file to File Explorer", {"kind": "reveal", "target": funda} in handoffs())
 
     odd = os.path.join(shared, "sample.frdsprobe")
     with open(odd, "w") as f:
         f.write("probe\n")
     err = invoke_error(app, "open_with_default", {"path": odd})
     c("Open in default app refuses types that are not data, documents or images", err is not None and "only opens" in err)
-    free = next((e for e in ("feather", "arrow", "por") if not has_program(e)), None)
-    if free is None:
-        print("  SKIPPED: every probe type has a program here, so the hand-off to Windows is not checked")
-    else:
-        probe = os.path.join(shared, "sample." + free)
-        with open(probe, "w") as f:
-            f.write("probe\n")
-        before = openwith_pids()
-        err = invoke_error(app, "open_with_default", {"path": probe})
-        started = set()
-        for _ in range(40):
-            time.sleep(0.25)
-            started = openwith_pids() - before
-            if started:
-                break
-        if err is not None or not started:
-            print(f"  open_with_default: error {err!r}, new picker processes {started}")
-        c(f"Open in default app hands a .{free} file to Windows", err is None and bool(started))
-        for pid in started:
-            subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
+    probe = os.path.join(shared, "sample.feather")
+    with open(probe, "w") as f:
+        f.write("probe\n")
+    err = invoke_error(app, "open_with_default", {"path": probe})
+    c("Open in default app hands a data file to Windows", err is None and {"kind": "open", "target": probe} in handoffs())
 
     # Query and lineage from a file.
     c("Query this file is offered for a Stata file", "Query this file" in context(app, row("funda.dta")))

@@ -126,6 +126,7 @@ fn polar_problem(p: polar::Problem) -> Error {
     Error::Other(match p {
         polar::Problem::Unknown => t!("error.licence.unknown"),
         polar::Problem::NotPermitted => t!("error.licence.notPermitted"),
+        polar::Problem::Ended => t!("error.licence.ended"),
         polar::Problem::Offline => t!("error.licence.offline"),
         polar::Problem::Other(detail) => t!("error.licence.polar", detail = detail),
     })
@@ -145,11 +146,26 @@ pub(crate) fn licence_status(state: tauri::State<'_, PluginState>) -> LicenceSta
 #[tauri::command]
 pub(crate) async fn set_licence(app: tauri::AppHandle, key: String) -> Result<licence::Licence> {
     let key = key.trim().to_string();
+    // A subscription's key this one takes the place of: its place at Polar is freed once the new one is kept.
+    let replaced = {
+        let state = app.state::<PluginState>();
+        std::fs::read_to_string(&state.licence_file).ok().map(|k| k.trim().to_string()).filter(|k| *k != key && !licence::is_signed(k)).zip(state.activation())
+    };
+    let free_replaced = || async {
+        if let Some((old, a)) = replaced.clone() {
+            let _ = crate::blocking(move || {
+                polar::deactivate(&polar::base(), &old, &a.activation_id);
+                Ok(())
+            })
+            .await;
+        }
+    };
     if licence::is_signed(&key) {
         let l = licence::verify(&key, &licence::accepted_keys(), licence::today()).map_err(|e| Error::Other(licence_problem(e)))?;
         let state = app.state::<PluginState>();
         state.keep(&key, None)?;
         state.refresh(&app.package_info().version.to_string());
+        free_replaced().await;
         return Ok(l);
     }
     if !polar::is_key(&key) {
@@ -174,6 +190,7 @@ pub(crate) async fn set_licence(app: tauri::AppHandle, key: String) -> Result<li
     let state = app.state::<PluginState>();
     state.keep(&key, Some(&a))?;
     state.refresh(&app.package_info().version.to_string());
+    free_replaced().await;
     Ok(subscription(&a))
 }
 

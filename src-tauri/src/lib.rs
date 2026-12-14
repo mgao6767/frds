@@ -375,6 +375,32 @@ fn startup_mark(name: String) -> bool {
     trace::on()
 }
 
+/// Tests run in the background (FRDS_E2E_BACKGROUND, development builds only): the window
+/// opens off-screen without taking focus or a place on the taskbar, there is no tray icon or
+/// notification, and what would be handed to another program is noted instead (files.rs).
+pub(crate) fn background() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("FRDS_E2E_BACKGROUND").is_some()
+}
+
+/// The main window, as tauri.conf.json describes it; in the background, out of the way.
+fn make_window(app: &tauri::App) -> tauri::Result<()> {
+    let Some(mut config) = app.config().app.windows.first().cloned() else { return Ok(()) };
+    config.create = true;
+    if background() {
+        config.focus = false;
+        config.skip_taskbar = true;
+        config.center = false;
+        // Shown only once off-screen (a position given at creation is not kept on Windows).
+        config.visible = false;
+    }
+    let w = tauri::WebviewWindowBuilder::from_config(app, &config)?.build()?;
+    if background() {
+        w.set_position(tauri::PhysicalPosition::new(-30_000, -30_000))?;
+        w.show()?;
+    }
+    Ok(())
+}
+
 pub fn run() {
     trace::begin();
     // frds's temporary files (the data engine's, a local model's log): the first of its own folders (see own.rs).
@@ -399,6 +425,9 @@ pub fn run() {
         .register_uri_scheme_protocol("frds-plugin", |ctx, request| serve_plugin(ctx.app_handle(), &request))
         .setup(move |app| {
             trace::mark("setup");
+            if let Err(e) = make_window(app) {
+                cannot_start(&e.to_string());
+            }
             if let Err(e) = start(app, engine) {
                 // The window is already open, and with nothing behind it would show a developer's
                 // error: only the message is left.
@@ -418,7 +447,9 @@ pub fn run() {
             static TRAY: std::sync::Once = std::sync::Once::new();
             if matches!(p.event(), tauri::webview::PageLoadEvent::Finished) {
                 TRAY.call_once(|| {
-                    let _ = add_tray(webview.app_handle());
+                    if !background() {
+                        let _ = add_tray(webview.app_handle());
+                    }
                 });
             }
         })

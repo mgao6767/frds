@@ -50,8 +50,10 @@ pub struct Activation {
 pub enum Problem {
     /// Polar does not know the key.
     Unknown,
-    /// The key is on as many computers as it allows, or is not in force.
+    /// The key is on as many computers as it allows.
     NotPermitted,
+    /// The key is no longer in force: its subscription has ended.
+    Ended,
     /// Polar could not be reached.
     Offline,
     /// Polar answered something else.
@@ -117,7 +119,13 @@ fn problem(status: u16, body: &Value) -> Problem {
 pub fn activate(base: &str, key: &str, label: &str, now: u64) -> std::result::Result<Activation, Problem> {
     let (status, body) = post(base, "activate", json!({"key": key.trim(), "organization_id": organization(), "label": label}))?;
     if status != 200 {
-        return Err(problem(status, &body));
+        let p = problem(status, &body);
+        // Polar refuses alike a key on too many computers and one whose subscription has ended;
+        // asked about the key alone, it knows an ended one no more (404), and still knows the other.
+        if p == Problem::NotPermitted && matches!(post(base, "validate", json!({"key": key.trim(), "organization_id": organization()})), Ok((404, _))) {
+            return Err(Problem::Ended);
+        }
+        return Err(p);
     }
     let k = &body["license_key"];
     let customer = &k["customer"];
@@ -248,7 +256,15 @@ mod tests {
 
     #[test]
     fn activating_says_why_not() {
-        let (base, _) = fake(vec![("/activate", 403, r#"{"error":"NotPermitted","detail":"limit"}"#)]);
+        // On as many computers as it allows: Polar still knows the key when asked about it alone.
+        let (base, seen) = fake(vec![("/activate", 403, r#"{"error":"NotPermitted","detail":"License key activation limit already reached"}"#), ("/validate", 200, r#"{"id":"key-1","status":"granted"}"#)]);
+        assert_eq!(activate(&base, "K", "L", 0), Err(Problem::NotPermitted));
+        assert_eq!(seen.lock().unwrap()[1].1, json!({"key": "K", "organization_id": ORGANIZATION}), "the key alone, and no computer");
+        // Its subscription ended: Polar refuses it the same way, and no longer knows it alone.
+        let (base, _) = fake(vec![("/activate", 403, r#"{"error":"NotPermitted","detail":"License key is no longer active."}"#), ("/validate", 404, r#"{"error":"ResourceNotFound","detail":"License key is no longer active."}"#)]);
+        assert_eq!(activate(&base, "K", "L", 0), Err(Problem::Ended));
+        // Polar unsure on the second question: as it said first.
+        let (base, _) = fake(vec![("/activate", 403, r#"{"error":"NotPermitted","detail":"x"}"#), ("/validate", 500, "{}")]);
         assert_eq!(activate(&base, "K", "L", 0), Err(Problem::NotPermitted));
         // A 403 that is not Polar's (a firewall's page) is not about the key.
         let (base, _) = fake(vec![("/activate", 403, "error code: 1010")]);
@@ -302,5 +318,50 @@ mod tests {
         assert_eq!(standing(&a, 1_000 + GRACE), Ok(()));
         assert_eq!(standing(&a, 1_000 + GRACE + 86_400), Err(Standing::Unchecked(31)));
         assert_eq!(standing(&Activation { revoked: true, checked: 1_000, ..Default::default() }, 1_000), Err(Standing::Revoked));
+    }
+}
+
+/// A key bought through Polar's sandbox checkout, run against the sandbox itself. Opt-in
+/// (needs the network and a sandbox purchase), with no window: run with `--ignored` and
+/// FRDS_POLAR_API, FRDS_POLAR_ORG, FRDS_POLAR_TEST_KEY (a file holding the key) and
+/// FRDS_POLAR_TEST_STATE (where the activation is kept between steps). First `bought_key_activates_and_holds`;
+/// then end the subscription at Polar; then `ended_subscription_no_longer_holds`.
+#[cfg(test)]
+mod sandbox {
+    use super::*;
+
+    fn setup() -> (String, String, String) {
+        let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k} is not set"));
+        let key = std::fs::read_to_string(var("FRDS_POLAR_TEST_KEY")).unwrap().trim().to_string();
+        (base(), key, var("FRDS_POLAR_TEST_STATE"))
+    }
+
+    #[test]
+    #[ignore]
+    fn bought_key_activates_and_holds() {
+        let (base, key, state) = setup();
+        assert!(base.contains("sandbox"), "only against the sandbox");
+        assert!(is_key(&key));
+        let mut a = activate(&base, &key, "frds sandbox test", now()).expect("the bought key activates");
+        assert!(!a.activation_id.is_empty() && !a.key_id.is_empty());
+        assert!(standing(&a, now()).is_ok());
+        validate(&base, &key, &mut a, now()).expect("Polar answers the check");
+        assert!(!a.revoked, "while the subscription runs, the key holds");
+        assert!(standing(&a, now()).is_ok());
+        std::fs::write(state, serde_json::to_string(&a).unwrap()).unwrap();
+    }
+
+    #[test]
+    #[ignore]
+    fn ended_subscription_no_longer_holds() {
+        let (base, key, state) = setup();
+        assert!(base.contains("sandbox"), "only against the sandbox");
+        let mut a: Activation = serde_json::from_str(&std::fs::read_to_string(state).unwrap()).unwrap();
+        validate(&base, &key, &mut a, now()).expect("Polar answers the check");
+        assert!(a.revoked, "once the subscription has ended, the key no longer holds");
+        assert_eq!(standing(&a, now()), Err(Standing::Revoked));
+        assert!(due(&a, now()), "and it is asked about again at the next start");
+        assert_eq!(activate(&base, &key, "frds sandbox test", now()), Err(Problem::Ended), "entered again, it is said to have ended, not to be on too many computers");
+        deactivate(&base, &key, &a.activation_id);
     }
 }

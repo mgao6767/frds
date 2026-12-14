@@ -214,8 +214,25 @@ pub fn may_open(path: &Path) -> bool {
         && path.extension().and_then(|e| e.to_str()).is_some_and(|e| OPENS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
+/// In the background (tests, crate::background), what would go to another program is written to
+/// `handoffs.jsonl` in the data folder instead, and nothing is opened. True when so.
+fn noted(kind: &str, target: &std::ffi::OsStr) -> bool {
+    if !crate::background() {
+        return false;
+    }
+    if let Some(dir) = std::env::var_os("FRDS_DATA_DIR").and_then(|d| std::path::absolute(PathBuf::from(d)).ok()) {
+        use std::io::Write;
+        let line = serde_json::json!({"kind": kind, "target": target.to_string_lossy()}).to_string() + "\n";
+        let _ = crate::own::append(dir.join("handoffs.jsonl")).and_then(|mut f| f.write_all(line.as_bytes()));
+    }
+    true
+}
+
 /// Show a file selected in the system's file manager.
 pub fn reveal(path: &Path) -> Result<()> {
+    if noted("reveal", path.as_os_str()) {
+        return Ok(());
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -230,6 +247,9 @@ pub fn reveal(path: &Path) -> Result<()> {
 
 /// Open a document in the program the system uses for its type.
 pub fn open_default(path: &Path) -> Result<()> {
+    if noted("open", path.as_os_str()) {
+        return Ok(());
+    }
     #[cfg(windows)]
     shell_open(path.as_os_str())?;
     #[cfg(target_os = "macos")]
@@ -263,6 +283,9 @@ fn shell_open(target: &std::ffi::OsStr) -> Result<()> {
 /// Hand a web address to the system's browser. Only for addresses frds makes itself
 /// (its own download page): never one read from a file or the network.
 pub fn open_web(url: &str) -> Result<()> {
+    if noted("web", std::ffi::OsStr::new(url)) {
+        return Ok(());
+    }
     #[cfg(windows)]
     shell_open(std::ffi::OsStr::new(url))?;
     #[cfg(target_os = "macos")]
