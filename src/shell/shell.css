@@ -1733,6 +1733,20 @@ input[type="checkbox"].switch:disabled,
   background: var(--border);
   margin: 4px auto 5px;
 }
+/* A group's name over its first item, when the rail shows names. */
+.activity-group {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted, var(--fg));
+  opacity: 0.8;
+  margin: 2px 0 1px;
+  max-width: var(--rail-w, 56px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .activity-item {
   position: relative;
   display: flex;

@@ -130,8 +130,8 @@ interface Settings {
 }
 
 type Scope = { kind: "all" } | { kind: "project" } | { kind: "nopdf" } | { kind: "tocheck" };
-type FacetKey = "kind" | "field" | "method" | "data" | "country" | "period" | "journal" | "published";
-const FACETS: FacetKey[] = ["kind", "journal", "published", "field", "method", "data", "country", "period"];
+type FacetKey = "brief" | "kind" | "field" | "method" | "data" | "country" | "period" | "journal" | "published";
+const FACETS: FacetKey[] = ["brief", "kind", "journal", "published", "field", "method", "data", "country", "period"];
 /** Values shown of a facet before "All". */
 const FEW = 6;
 const decades = (from: number, to: number) => {
@@ -145,6 +145,8 @@ const journal = (v: string): string => v.trim().replace(/^the\s+/i, "");
 const valuesOf = (p: Row, k: FacetKey): string[] => {
   const f = p.facets;
   switch (k) {
+    case "brief":
+      return [p.tldr ? "yes" : "no"];
     case "kind":
       return f.kind ? [f.kind] : [];
     case "field":
@@ -488,12 +490,12 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     const all = v.papers;
     const item = (label: string, n: number, scope: Scope) => {
       const on = JSON.stringify(scope) === JSON.stringify(st.scope);
-      return h("button", { class: `lib-side-item${on ? " on" : ""}`, type: "button", onclick: () => setScope(scope) }, h("span", null, label), h("span", { class: "lib-n" }, n));
+      return h("button", { class: `lib-side-item lib-scope${on ? " on" : ""}`, type: "button", "aria-current": on ? "true" : undefined, onclick: () => setScope(scope) }, h("span", null, label), h("span", { class: "lib-n" }, n));
     };
     const toCheck = all.filter((p) => p.lookup === "offered").length;
     const dbName = new Map(all.flatMap((p) => p.databases));
     const label = (k: FacetKey, x: string) =>
-      k === "kind" ? (bw.kindName[x] ?? x) : k === "field" ? fieldName(bw, x) : k === "method" ? (bw.designName[x] ?? x) : k === "data" ? (dbName.get(x) ?? x).replace(/\s*\(.*\)\s*$/, "") : x;
+      k === "brief" ? (x === "yes" ? bw.briefed.yes : bw.briefed.no) : k === "kind" ? (bw.kindName[x] ?? x) : k === "field" ? fieldName(bw, x) : k === "method" ? (bw.designName[x] ?? x) : k === "data" ? (dbName.get(x) ?? x).replace(/\s*\(.*\)\s*$/, "") : x;
     const rows = scoped();
     const groups = FACETS.map((k) => {
       // Counts with the other facets' picks applied: what picking this value would show.
@@ -503,26 +505,46 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
       for (const x of picked) if (!counts.has(x)) counts.set(x, 0);
       if (!counts.size) return null;
       const byTime = k === "period" || k === "published";
-      const vals = [...counts.entries()].sort((a, b) => (byTime ? b[0].localeCompare(a[0]) : b[1] - a[1] || label(k, a[0]).localeCompare(label(k, b[0]))));
+      const vals = [...counts.entries()].sort((a, b) =>
+        k === "brief" ? b[0].localeCompare(a[0]) : byTime ? b[0].localeCompare(a[0]) : b[1] - a[1] || label(k, a[0]).localeCompare(label(k, b[0])),
+      );
       const open = st.open.has(k);
       const showing = open ? vals : vals.filter(([x], i) => i < FEW || picked.has(x));
       return h(
         "div",
-        { class: "lib-facet" },
-        h("div", { class: "lib-side-head" }, bw.facet[k], picked.size ? h("button", { class: "lit-link", type: "button", onclick: () => (picked.clear(), (st.drawn = CHUNK), drawBody()) }, bw.clearFacets) : null),
-        showing.map(([x, n]) =>
-          h("button", { class: `lib-side-item lib-fv${picked.has(x) ? " on" : ""}${n ? "" : " zero"}`, type: "button", title: label(k, x), onclick: () => toggle(picked, x) }, h("span", null, label(k, x)), h("span", { class: "lib-n" }, n)),
+        { class: "lib-facet", role: "group", "aria-label": bw.facet[k] },
+        h(
+          "div",
+          { class: "lib-facet-head" },
+          h("span", { class: "lib-facet-name" }, bw.facet[k]),
+          picked.size ? h("button", { class: "lit-link", type: "button", onclick: () => (picked.clear(), (st.drawn = CHUNK), drawBody()) }, bw.clearFacets) : null,
         ),
-        vals.length > FEW ? h("button", { class: "lit-link lib-more-values", type: "button", onclick: () => (open ? st.open.delete(k) : st.open.add(k), drawBody()) }, open ? bw.fewer : bw.allValues(vals.length)) : null,
+        showing.map(([x, n]) =>
+          h(
+            "button",
+            { class: `lib-fv${picked.has(x) ? " on" : ""}${n ? "" : " zero"}`, type: "button", role: "checkbox", "aria-checked": String(picked.has(x)), title: label(k, x), onclick: () => toggle(picked, x) },
+            h("span", { class: "lib-fv-name" }, label(k, x)),
+            h("span", { class: "lib-n" }, n),
+          ),
+        ),
+        vals.length > FEW
+          ? h("button", { class: `lit-link lib-more-values${open ? " open" : ""}`, type: "button", "aria-expanded": String(open), onclick: () => (open ? st.open.delete(k) : st.open.add(k), drawBody()) }, open ? bw.fewer : bw.allValues(vals.length))
+          : null,
       );
     });
     return h(
       "div",
       { class: "lib-side" },
-      item(w.all, all.length, { kind: "all" }),
-      v.projectFolders ? item(w.thisProject, all.filter((p) => p.inProject).length, { kind: "project" }) : null,
-      item(w.noPdf, all.filter((p) => p.copies === 0).length, { kind: "nopdf" }),
-      toCheck ? item(w.toCheck, toCheck, { kind: "tocheck" }) : null,
+      h(
+        "nav",
+        { class: "lib-scopes", "aria-label": w.papersHead },
+        h("div", { class: "lib-side-title" }, w.papersHead),
+        item(w.all, all.length, { kind: "all" }),
+        v.projectFolders ? item(w.thisProject, all.filter((p) => p.inProject).length, { kind: "project" }) : null,
+        item(w.noPdf, all.filter((p) => p.copies === 0).length, { kind: "nopdf" }),
+        toCheck ? item(w.toCheck, toCheck, { kind: "tocheck" }) : null,
+      ),
+      groups.some(Boolean) ? h("div", { class: "lib-side-title lib-facets-title" }, w.facetsHead) : null,
       groups,
     );
   };
@@ -1553,7 +1575,13 @@ export const LIB_STYLES = `
 .lib-side-item:hover { background: var(--lit-soft); }
 .lib-side-item.on { background: var(--accent); color: var(--accent-fg, #fff); }
 .lib-side-head { margin: 10px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-.lib-n { margin-left: 4px; color: var(--muted); font-weight: 400; font-size: 11px; }
+.lib-n { margin-left: auto; padding-left: 6px; color: var(--muted); font-weight: 400; font-size: 11px; font-variant-numeric: tabular-nums; }
+/* Where to look: a list of places, the one shown marked by a bar as well as its colour. */
+.lib-side-title { margin: 4px 6px 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.lib-scopes { display: flex; flex-direction: column; gap: 1px; padding-bottom: 10px; }
+.lib-scope { font-weight: 500; }
+.lib-scope.on { box-shadow: inset 3px 0 0 var(--accent-fg, #fff); }
+.lib-facets-title { border-top: 1px solid var(--lit-line); padding-top: 12px; margin-top: 2px; }
 .lib-side-item.on .lib-n { color: inherit; }
 .lib-middle { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--lit-line); }
 .lib-list { overflow: auto; flex: 1; }
@@ -1602,11 +1630,23 @@ label.lib-row > input[type=checkbox] { flex: none; margin-top: 0.2em; }
 .lib-field { display: flex; flex-direction: column; gap: 3px; }
 .lib-form { display: flex; flex-direction: column; gap: 8px; }
 .lib-by-meaning { font-style: italic; }
-.lib-facet { display: flex; flex-direction: column; gap: 1px; }
-.lib-facet .lib-side-head { display: flex; justify-content: space-between; align-items: baseline; }
-.lib-fv span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A facet: its name over its values, set in from it. A picked value is tinted in the accent, its
+   count with it (any of a group's values matches); where to look, above, is filled solid. */
+.lib-facet { display: flex; flex-direction: column; gap: 2px; padding: 6px 0 8px; }
+.lib-facet + .lib-facet { border-top: 1px solid var(--lit-line); }
+.lib-facet-head { display: flex; justify-content: space-between; align-items: baseline; margin: 2px 6px 4px; }
+.lib-facet-name { font-size: 12.5px; font-weight: 650; color: var(--fg); }
+.lib-fv { display: flex; align-items: center; gap: 6px; border: 0; background: none; text-align: left; padding: 3px 8px 3px 10px; border-radius: 6px; cursor: pointer; font-size: 12.5px; color: var(--fg); transition: background-color 0.12s; }
+.lib-fv:hover { background: var(--lit-soft); }
+.lib-fv:focus-visible, .lib-scope:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lib-fv-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.lib-fv.on { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); font-weight: 600; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+.lib-fv.on:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.lib-fv.on .lib-n { color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 16%, transparent); border-radius: 8px; padding: 0 6px; }
 .lib-fv.zero { opacity: 0.45; }
-.lib-more-values { align-self: flex-start; font-size: 12px; padding: 1px 6px; }
+.lib-more-values { align-self: flex-start; font-size: 12px; padding: 2px 10px; color: var(--accent); }
+.lib-more-values::after { content: ""; display: inline-block; width: 5px; height: 5px; margin-left: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.lib-more-values.open::after { transform: translateY(1px) rotate(-135deg); }
 .lib-pill { font-size: 11px; padding: 0 6px; border-radius: 9px; background: var(--lit-soft); color: var(--accent); white-space: nowrap; }
 .lib-tldr { font-size: 13px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 /* A paper as a note: a serif title and answer, its properties, one reading column, and its

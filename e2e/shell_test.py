@@ -348,13 +348,18 @@ def run(app, demo, shared):
     app.js(f"{page}.querySelector('input[data-setting=railLabels]').click()")
     app.js(f"[...{page}.querySelectorAll('[data-setting=railSize] button')][0].click()")
     c("Appearance can show the navigation bar as icons alone, compact", app.wait("document.querySelector('.activity-bar').matches('.compact:not(.named)') && getComputedStyle(document.querySelector('.activity-item .sr-only')).position === 'absolute'", 5))
-    c("its icons share one centre line, evenly spaced", app.js("""(() => { const r = [...document.querySelectorAll('.activity-item .ico')].map(e => e.getBoundingClientRect());
-        const xs = r.map(b => Math.round(b.left + b.width / 2)), gaps = r.slice(1).map((b, i) => Math.round(b.top - r[i].top));
+    c("its icons share one centre line, evenly spaced within each group", app.js("""(() => { const slots = [...document.querySelectorAll('.activity-slot')];
+        const r = slots.map(e => e.querySelector('.activity-item .ico').getBoundingClientRect());
+        const xs = r.map(b => Math.round(b.left + b.width / 2));
+        const gaps = r.slice(1).map((b, i) => slots[i + 1].querySelector('.activity-rule') ? null : Math.round(b.top - r[i].top)).filter(g => g !== null);
         return Math.max(...xs) - Math.min(...xs) <= 1 && Math.max(...gaps) - Math.min(...gaps) <= 1; })()"""))
     app.js(f"{page}.querySelector('input[data-setting=railLabels]').click()")
     app.js(f"[...{page}.querySelectorAll('[data-setting=railSize] button')][1].click()")
     c("or with their labels again, none cut short", app.wait("document.querySelector('.activity-bar').matches('.normal.named')", 5)
       and app.js("[...document.querySelectorAll('.activity-label')].every(l => l.scrollWidth <= l.clientWidth + 1)"))
+    groups = app.js("[...document.querySelectorAll('.activity-slot[role=group]')].map(g => g.querySelector('.activity-group').textContent + ':' + g.querySelector('.activity-item').getAttribute('aria-label'))")
+    if not c("the bar's views of the project and its tools that work on their own are two named groups", groups == ["Project:Files", "Tools:Match"]):
+        print("  groups:", groups)
     app.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'w', ctrlKey: true, bubbles: true, cancelable: true}))")
 
     # A second folder, elsewhere on disk.

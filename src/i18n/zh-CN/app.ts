@@ -33,6 +33,8 @@ export const app: Translation<typeof en> = {
   "app.search": "搜索",
   "app.lineage": "数据血缘",
   "app.timelineHint": "按最后修改时间排列的脚本、数据集和输出",
+  "app.railProject": "项目",
+  "app.railTools": "工具",
   "app.query": "查询",
   "app.backToStart": "返回开始页 (Esc)",
   "app.settings": "设置",

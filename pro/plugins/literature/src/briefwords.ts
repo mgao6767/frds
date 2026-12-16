@@ -2,7 +2,9 @@
 // designs (ids as frds_pro_literature::brief::DESIGNS), the JEL fields, and the brief's parts.
 
 export interface BriefWords {
-  facet: { kind: string; field: string; method: string; data: string; country: string; period: string; journal: string; published: string };
+  facet: { brief: string; kind: string; field: string; method: string; data: string; country: string; period: string; journal: string; published: string };
+  /** The brief facet's values. */
+  briefed: { yes: string; no: string };
   allValues(n: number): string;
   fewer: string;
   clearFacets: string;
@@ -60,9 +62,10 @@ export interface BriefWords {
 }
 
 const en: BriefWords = {
-  facet: { kind: "Type", field: "Field", method: "Method", data: "Data", country: "Country", period: "Sample period", journal: "Journal", published: "Published" },
-  allValues: (n) => `All ${n}`,
-  fewer: "Fewer",
+  facet: { brief: "Brief", kind: "Type", field: "Field", method: "Method", data: "Data", country: "Country", period: "Sample period", journal: "Journal", published: "Published" },
+  briefed: { yes: "With a brief", no: "Without a brief" },
+  allValues: (n) => `Show all ${n}`,
+  fewer: "Show fewer",
   clearFacets: "Clear",
   matchHow: "Within a group any value matches; across groups all must.",
   kindName: { empirical: "Empirical", theory: "Theory", structural: "Structural", experiment: "Experiment", methods: "Methods", review: "Review" },
@@ -175,8 +178,9 @@ const en: BriefWords = {
 };
 
 const zh: BriefWords = {
-  facet: { kind: "类型", field: "领域", method: "方法", data: "数据", country: "国家", period: "样本期间", journal: "期刊", published: "发表" },
-  allValues: (n) => `全部 ${n} 项`,
+  facet: { brief: "简报", kind: "类型", field: "领域", method: "方法", data: "数据", country: "国家", period: "样本期间", journal: "期刊", published: "发表" },
+  briefed: { yes: "有简报", no: "无简报" },
+  allValues: (n) => `显示全部 ${n} 项`,
   fewer: "收起",
   clearFacets: "清除",
   matchHow: "同一组内满足任一值即可；不同组须同时满足。",

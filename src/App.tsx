@@ -813,30 +813,30 @@ export default function App() {
   const activities: Activity[] = [
     ...(!loose
       ? [
-          { id: "explorer", label: t("app.explorer"), hint: t("app.explorerHint"), icon: "explorer" as const, panel: true, active: sidebar, run: () => setSidebar((s) => !s) },
+          { id: "explorer", label: t("app.explorer"), hint: t("app.explorerHint"), icon: "explorer" as const, panel: true, group: t("app.railProject"), active: sidebar, run: () => setSidebar((s) => !s) },
           { id: "search", label: t("app.search"), hint: t("app.searchProject"), icon: "search" as const, active: active?.kind === "search", run: () => openSearch("") },
           { id: "lineage", label: t("app.lineage"), hint: t("app.lineageHint"), icon: "lineage" as const, active: active?.kind === "lineage", run: () => run("open-lineage") },
         ]
       : []),
-    { id: "query", label: t("app.query"), hint: t("app.queryHint"), icon: "query" as const, active: active?.kind === "query", run: () => openPage("query") },
-    ...(!loose
-      ? [
-          { id: "timeline", label: t("timeline.title"), hint: t("app.timelineHint"), icon: "timeline" as const, active: active?.kind === "timeline", run: () => openPage("timeline") },
-          { id: "match", label: t("match.title"), hint: t("match.hint"), icon: "match" as const, active: active?.kind === "match", run: () => openPage("match") },
-        ]
-      : []),
-    // Plugins' pages of their own, such as Compare.
-    ...pluginPages.map(({ plugin, page }, i) => ({
+    { id: "query", label: t("app.query"), hint: t("app.queryHint"), icon: "query" as const, group: loose ? t("app.railProject") : undefined, active: active?.kind === "query", run: () => openPage("query") },
+    ...(!loose ? [{ id: "timeline", label: t("timeline.title"), hint: t("app.timelineHint"), icon: "timeline" as const, active: active?.kind === "timeline", run: () => openPage("timeline") }] : []),
+    // The tools that work on their own rather than on the project's files: Match, and plugins' pages
+    // such as Compare and Literature.
+    ...(!loose ? [{ id: "match", label: t("match.title"), hint: t("match.hint"), icon: "match" as const, active: active?.kind === "match", run: () => openPage("match") }] : []),
+    ...pluginPages.map(({ plugin, page }) => ({
       id: `${plugin}/${page.id}`,
       label: localTitle(page),
       hint: page.hints?.[lang] ?? page.hints?.[lang.split("-")[0]] ?? page.hint,
       icon: page.glyph ? GLYPH_ICON[page.glyph] : undefined,
       glyph: page.glyph,
-      apart: i === 0,
       active: pageOf === `${plugin}/${page.id}`,
       run: () => openPluginPage(plugin, page.id),
     })),
   ];
+  {
+    const tools = activities.findIndex((a) => a.id === "match" || a.id.includes("/"));
+    if (tools >= 0) activities[tools] = { ...activities[tools], group: t("app.railTools") };
+  }
 
   return (
     <ProjectProvider value={ctx}>

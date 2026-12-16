@@ -32,6 +32,8 @@ export const app = {
   "app.lineageHint": "How data flows through the scripts, around the open file (Ctrl+Shift+L)",
   "app.queryHint": "SQL over the project files (Ctrl+Shift+Q)",
   "app.timelineHint": "The scripts, datasets and outputs by when they last changed",
+  "app.railProject": "Project",
+  "app.railTools": "Tools",
   "app.search": "Search",
   "app.lineage": "Lineage",
   "app.query": "Query",

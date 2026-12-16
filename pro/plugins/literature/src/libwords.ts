@@ -8,6 +8,10 @@ export interface LibWords {
   searchHelp: string;
   syncing: string;
   all: string;
+  /** The heading over where to look (all papers, this project's, those without a PDF). */
+  papersHead: string;
+  /** The heading over the facets. */
+  facetsHead: string;
   thisProject: string;
   noPdf: string;
   toCheck: string;
@@ -136,6 +140,8 @@ const en: LibWords = {
     "Words must all match, in a paper's details, brief or its PDF's text. \"A phrase\" in quotes; author:, title:, journal:, year:2015 or year:2010-2020 or year:>2015, method: (did, iv, rdd, event, synth, matching, natural, structural, fe, portfolio-sorts, textual, theory…), country:, unit:, type: (empirical, theory, structural, experiment, methods, review), period:2000-2010 (the sample's years), db: (a database's id such as crsp or compustat), a JEL code such as G32; OR between words; -word leaves out.",
   syncing: "Bringing the library up to date…",
   all: "All papers",
+  papersHead: "Papers",
+  facetsHead: "Narrow by",
   thisProject: "This project",
   noPdf: "Without a PDF",
   toCheck: "Details to confirm",
@@ -266,6 +272,8 @@ const zh: LibWords = {
     "所有词语都须在论文的信息、简报或 PDF 正文中出现。引号内为短语；可用 author:、title:、journal:、year:2015、year:2010-2020 或 year:>2015、method:（did、iv、rdd、event、synth、matching、natural、structural、fe、portfolio-sorts、textual、theory 等）、country:、unit:、type:（empirical、theory、structural、experiment、methods、review）、period:2000-2010（样本年份）、db:（数据库编号，如 crsp、compustat）、JEL 代码如 G32；词语之间可用 OR；-词语 表示排除。",
   syncing: "正在更新文献库…",
   all: "全部论文",
+  papersHead: "论文",
+  facetsHead: "筛选",
   thisProject: "本项目",
   noPdf: "没有 PDF",
   toCheck: "待确认的出版信息",

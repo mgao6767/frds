@@ -607,7 +607,7 @@ def main(exe, scratch):
         c("method:did finds the paper whose brief rests on it", found("method:did") == ["Cash Holdings and Credit Supply"])
         c("country:us, unit:fund, type:empirical, period:2000-2010 and its JEL code find it", all(found(q) == ["Cash Holdings and Credit Supply"] for q in ("country:us", "unit:fund", "type:empirical", "period:2000-2010", "G32")))
         c("and a period outside its sample does not", found("period:2016-2020") == [])
-        facet = lambda group, value: f"[...([...{PAGE}.querySelectorAll('.lib-facet')].find(f => f.querySelector('.lib-side-head').textContent.startsWith({json.dumps(group)}))?.querySelectorAll('.lib-fv') || [])].find(b => b.innerText.includes({json.dumps(value)}))"
+        facet = lambda group, value: f"[...([...{PAGE}.querySelectorAll('.lib-facet')].find(f => f.querySelector('.lib-facet-name').textContent.startsWith({json.dumps(group)}))?.querySelectorAll('.lib-fv') || [])].find(b => b.innerText.includes({json.dumps(value)}))"
         c("the side groups papers by type, field, method and country, with counts", app.wait(f"!!({facet('Type', 'Theory')}) && !!({facet('Field', 'G3 Corporate finance')}) && /1/.test(({facet('Method', 'Difference in differences')})?.innerText || '') && !!({facet('Country', 'United States')})", 15))
         app.js(f"({facet('Method', 'Difference in differences')}).click()")
         c("picking a method shows the papers using it", app.wait(f"{items} === 1 && /Cash Holdings/.test({PAGE}.querySelector('.lib-item').innerText)", 10))
@@ -616,6 +616,12 @@ def main(exe, scratch):
         app.js(f"({facet('Type', 'Theory')}).click()")
         c("and a type the papers of that type", app.wait(f"{items} >= 1 && ![...{PAGE}.querySelectorAll('.lib-item')].some(b => /Cash Holdings/.test(b.innerText))", 10))
         app.js(f"({facet('Type', 'Theory')}).click()")
+        app.wait(f"{items} === 5", 10)
+        app.js(f"({facet('Brief', 'With a brief')}).click()")
+        c("the Brief facet shows the papers with a brief, and only those", app.wait(f"{items} >= 1 && {items} < 5 && [...{PAGE}.querySelectorAll('.lib-item')].every(b => b.querySelector('.lib-tldr'))", 10))
+        tour('facets')
+        c("its value is marked picked, apart from the places above it", app.js(f"({facet('Brief', 'With a brief')}).getAttribute('aria-checked') === 'true' && getComputedStyle({facet('Brief', 'With a brief')}).backgroundColor !== getComputedStyle({facet('Brief', 'Without a brief')}).backgroundColor && !{PAGE}.querySelector('.lib-scopes .lib-fv') && /Papers/i.test({PAGE}.querySelector('.lib-scopes .lib-side-title').textContent)"))
+        app.js(f"({facet('Brief', 'With a brief')}).click()")
         app.wait(f"{items} === 5", 10)
         c("a briefed paper shows its one line in the list", app.wait(f"[...{PAGE}.querySelectorAll('.lib-item')].some(b => /cash rises 4% of assets/.test(b.querySelector('.lib-tldr')?.innerText || ''))", 10))
         app.js(f"{PAGE}.querySelector('.lib-back')?.click(); [...{PAGE}.querySelectorAll('.lib-item')].find(b => /Analyst/.test(b.innerText)).click()")
