@@ -30,6 +30,9 @@ export const data: Translation<typeof en> = {
   "data.stop": "停止",
   "data.clear": "清除",
   "data.noColumns": "没有列。",
+  "data.openAgain": "重新打开",
+  "data.rowsUnread": "数据集尚未载入。",
+  "data.loadRows": "载入",
 
   "data.filterColumns": (n) => `筛选 ${n} 列`,
   "data.computingStats": "正在后台计算统计…",

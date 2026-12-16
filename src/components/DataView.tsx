@@ -233,7 +233,15 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
     apply(wanted.current ? wanted.current.filter : applied, next);
   };
 
-  if (error) return <div className="message error">{error}</div>;
+  if (error)
+    return (
+      <div className="message error">
+        {error}{" "}
+        <button className="link" onClick={() => setReloadTick((n) => n + 1)}>
+          {t("data.openAgain")}
+        </button>
+      </div>
+    );
   if (!info) return <div className="message">{t("data.opening", entry.name)}</div>;
 
   const shown = view ?? info;
@@ -338,6 +346,7 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
           onHeaderClick={onHeaderClick}
           find={find}
           goTo={goTo}
+          onRetry={() => (apply("", null), setReloadTick((n) => n + 1))}
         />
         {showSchema && (() => {
           const tabs = panels.length > 0 && (

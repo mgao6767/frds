@@ -9,7 +9,7 @@ pub(crate) async fn open_dataset(state: AppState<'_>, path: PathBuf, allow_downl
         let allow = allow_download.unwrap_or(false);
         s.gate(&path, allow)?;
         s.engine.set_large_bytes(s.settings.get().large_file_mb.saturating_mul(1 << 20));
-        let info = s.engine.open(&path)?;
+        let info = s.engine.open_held(&path)?;
         if allow {
             s.agreed.lock().map_err(|e| Error::Other(e.to_string()))?.insert(path);
         }

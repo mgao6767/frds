@@ -604,6 +604,12 @@ button.link {
   min-height: 0;
 }
 
+/* Said in the rows' place when they cannot be read: it fills that place, the schema stays beside it. */
+.data-body > .message {
+  flex: 1;
+  min-width: 0;
+}
+
 .grid-wrap {
   flex: 1;
   min-width: 0;

@@ -450,6 +450,9 @@ pub struct Engine {
     /// How many times each path has been closed, so that an open that finishes
     /// after its file was closed can tell, and free what it loaded.
     closes: Mutex<HashMap<PathBuf, u64>>,
+    /// Files a tab has open: what is opened for a moment (a glance, a query) is let go
+    /// after only if no tab has opened it meanwhile.
+    held: Mutex<std::collections::HashSet<PathBuf>>,
     next_id: Mutex<u64>,
     spill: PathBuf,
     /// Queries running on each open file, to stop when it is closed.
@@ -545,6 +548,7 @@ impl Engine {
             conn: Mutex::new(conn),
             opened: Default::default(),
             closes: Mutex::new(HashMap::new()),
+            held: Mutex::new(std::collections::HashSet::new()),
             next_id: Mutex::new(0),
             stats_jobs: crate::stats::Stats::start(spill.join("stats")),
             spill,
@@ -635,7 +639,7 @@ impl Engine {
             self.stats_jobs.keep(path, s);
         }
         if !was_open {
-            let _ = self.close(path);
+            self.let_go(path);
         }
         stats.map(Some)
     }
@@ -957,7 +961,7 @@ impl Engine {
         let mut ours: Vec<PathBuf> = Vec::new();
         let result = self.query_loaded(&conn, &sql, &sources, &search, &loads, &mut ours);
         for f in &ours {
-            let _ = self.close(f);
+            self.let_go(f);
         }
         result
     }
@@ -1759,8 +1763,28 @@ impl Engine {
         }
     }
 
+    /// Open a file for a tab: it stays open until the tab closes it, whatever else opens
+    /// and lets go of it meanwhile.
+    pub fn open_held(&self, path: &Path) -> Result<DatasetInfo> {
+        self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(path.to_path_buf());
+        self.open(path)
+    }
+
+    /// Close a file opened for a moment, unless a tab has it open.
+    fn let_go(&self, path: &Path) {
+        let held = self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !held.contains(path) {
+            let _ = self.close_file(path);
+        }
+    }
+
     /// Forget a file and free any memory it used.
     pub fn close(&self, path: &Path) -> Result<()> {
+        self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(path);
+        self.close_file(path)
+    }
+
+    fn close_file(&self, path: &Path) -> Result<()> {
         self.stats_jobs.cancel(path);
         if let Some(running) = self.busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(path) {
             for (_, h, stopped) in running {
@@ -2416,6 +2440,27 @@ mod tests {
         assert!(s.iter().any(|c| c.name == "at"));
         assert!(!e.is_open(&path), "let go again");
         assert_eq!(e.glance_stats(&path, Glance::Kept).unwrap(), Some(s), "and kept");
+    }
+
+    /// A glance or a query that found a file closed lets it go after, but not when a tab
+    /// opened it meanwhile (two tabs at start, a folder's and the file's, open it at once).
+    #[test]
+    fn what_a_tab_opens_is_not_let_go_by_a_glance() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        let path = dir.path().join("funda.dta");
+        std::fs::copy(crate::meta::tests::fixture("funda_v118.dta"), &path).unwrap();
+        // The glance found it closed and opened it; the tab opens it before the glance is done.
+        e.open(&path).unwrap();
+        e.open_held(&path).unwrap();
+        e.let_go(&path);
+        assert!(e.is_open(&path), "the tab's file stays open");
+        assert!(e.rows(&path, 0, 1).is_ok());
+        // Once the tab closes it, a glance lets it go again.
+        e.close(&path).unwrap();
+        e.open(&path).unwrap();
+        e.let_go(&path);
+        assert!(!e.is_open(&path));
     }
 
     #[test]

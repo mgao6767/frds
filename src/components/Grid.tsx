@@ -80,13 +80,15 @@ interface Props {
   find?: string[];
   /** A cell to scroll to and mark; a new `nonce` asks again for the same cell. */
   goTo?: { row: number; column?: string; nonce: number } | null;
+  /** Offered when the rows cannot be read: open the file again. */
+  onRetry?: () => void;
 }
 
 /**
  * A read-only grid over a dataset, fetching rows in pages as they scroll into
  * view. Give it a new `key` for each dataset so its caches start empty.
  */
-export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSelected, version = 0, find = NO_WORDS, goTo = null }: Props) {
+export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSelected, version = 0, find = NO_WORDS, goTo = null, onRetry }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [widths, setWidths] = useState<Record<string, number>>({});
   const [autoWidths, setAutoWidths] = useState<number[]>([]);
@@ -256,7 +258,20 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
     [numeric, dark, onCellEdit],
   );
 
-  if (error) return <div className="message error">{error}</div>;
+  if (error)
+    return (
+      <div className={onRetry ? "message" : "message error"} title={onRetry ? error : undefined}>
+        {onRetry ? t("data.rowsUnread") : error}
+        {onRetry && (
+          <>
+            {" "}
+            <button className="link" onClick={onRetry}>
+              {t("data.loadRows")}
+            </button>
+          </>
+        )}
+      </div>
+    );
   if (info.columns.length === 0) return <div className="message">{t("data.noColumns")}</div>;
 
   return (

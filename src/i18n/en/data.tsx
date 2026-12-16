@@ -38,6 +38,9 @@ export const data = {
   "data.stop": "Stop",
   "data.clear": "Clear",
   "data.noColumns": "No columns.",
+  "data.openAgain": "Open again",
+  "data.rowsUnread": "The dataset is not loaded.",
+  "data.loadRows": "Load",
 
   // The schema panel.
   "data.filterColumns": (n: number) => `Filter ${n} columns`,
