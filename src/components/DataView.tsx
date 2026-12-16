@@ -1,10 +1,13 @@
-import { ReactNode, useEffect, useRef, useState } from "react";
+import { lazy, ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { closeDataset, DatasetInfo, Entry, errorMessage, formatBytes, onDatasetCounted, onDatasetSorted, openDataset, stopWork, viewDataset } from "../api";
 import { formatNumber, locale, t } from "../i18n";
 import Grid, { Sort } from "./Grid";
 import SchemaPanel from "./SchemaPanel";
 import DatasetPanelHost from "./DatasetPanelHost";
 import { datasetPanelList, loadPlugins, onPluginsChanged, takePendingCell, takePendingFilter } from "../plugins/host";
+
+// Loaded when a dataset's overview is first asked for.
+const OverviewView = lazy(() => import("./OverviewView"));
 
 interface Props {
   entry: Entry;
@@ -21,6 +24,8 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
   const [info, setInfo] = useState<DatasetInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showSchema, setShowSchema] = useState(true);
+  // The rows in the grid, or the dataset at a glance.
+  const [mode, setMode] = useState<"rows" | "overview">("rows");
   // The panels plugins add beside the schema, and the one shown ("" is the schema).
   const [panels, setPanels] = useState(datasetPanelList);
   const [side, setSide] = useState("");
@@ -250,13 +255,29 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
           </span>
         </div>
         <div className="header-actions">
-          <button className="link" onClick={() => setShowSchema((s) => !s)}>
-            {showSchema ? t("data.hideSchema") : t("data.showSchema")}
-          </button>
+          <span className="segmented-control" role="radiogroup" aria-label={t("data.mode")} data-mode={mode}>
+            <button type="button" role="radio" aria-checked={mode === "rows"} className={mode === "rows" ? "on" : ""} onClick={() => setMode("rows")}>
+              {t("data.modeRows")}
+            </button>
+            <button type="button" role="radio" aria-checked={mode === "overview"} className={mode === "overview" ? "on" : ""} onClick={() => setMode("overview")}>
+              {t("data.modeOverview")}
+            </button>
+          </span>
+          {mode === "rows" && (
+            <button className="link" onClick={() => setShowSchema((s) => !s)}>
+              {showSchema ? t("data.hideSchema") : t("data.showSchema")}
+            </button>
+          )}
         </div>
       </div>
       {extra}
       {info.note && <div className="banner">{info.note}</div>}
+      {mode === "overview" && (
+        <Suspense fallback={<div className="message">{t("ov.working")}</div>}>
+          <OverviewView key={`${info.path}:${reloadTick}`} info={info} />
+        </Suspense>
+      )}
+      {mode === "rows" && (<>
       <form
         className="filter-bar"
         onSubmit={(e) => {
@@ -352,6 +373,7 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
           );
         })()}
       </div>
+      </>)}
     </div>
   );
 }

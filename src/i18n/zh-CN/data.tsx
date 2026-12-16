@@ -73,4 +73,149 @@ export const data: Translation<typeof en> = {
   "data.running": "正在运行…",
   "data.result": "结果",
   "data.milliseconds": (ms) => `${ms} ms`,
+  "data.mode": "显示",
+  "data.modeRows": "数据行",
+  "data.modeOverview": "概览",
+  "ov.working": "正在读取数据…",
+  "ov.readWhole": (rows) => `基于全部 ${rows} 行。`,
+  "ov.readBlocks": (read, rows) => `分布、占比和相关性基于 ${rows} 行中的 ${read} 行，按块均匀取自整个文件。`,
+  "ov.readFirst": (read, rows) => `分布、占比和相关性基于 ${rows} 行中的前 ${read} 行。`,
+  "ov.workingEvery": "正在读取每一行…",
+  "ov.readEvery": (rows, some) => `基于全部 ${rows} 行。分位数、秩相关和重复行基于其中的 ${some} 行。`,
+  "ov.readChoice": "读取的行",
+  "ov.readSome": "抽样",
+  "ov.readAll": "每一行",
+  "ov.rows": "行数",
+  "ov.columns": "列数",
+  "ov.missingCells": "缺失单元格",
+  "ov.completeRows": "无缺失的行",
+  "ov.repeatedRows": "与其他行完全相同的行",
+  "ov.kind": (kind) => ({ number: "数值", flag: "二值", category: "类别", time: "日期", id: "标识符", text: "文本" })[kind] ?? kind,
+  "ov.notes": "值得注意",
+  "ov.notesNone": "所读取的行中没有特别之处。",
+  "ov.columnsHead": "各列",
+  "ov.missingHead": "缺失值",
+  "ov.relatedHead": "相关关系",
+  "ov.timeHead": "时间维度",
+  "ov.note": (kind, a, b, v, text) => {
+    switch (kind) {
+      case "empty":
+        return <>{a} 没有任何值。</>;
+      case "constant":
+        return <>{a} 在每一行都相同{text ? `（${text}）` : ""}。</>;
+      case "mostlyMissing":
+        return <>{a} 在 {v} 的行中缺失。</>;
+      case "numbersAsText":
+        return <>{a} 以文本存储，但内容是数字。</>;
+      case "dateAsNumber":
+        return <>{a} 是以数字书写的日期（{text}）。</>;
+      case "piledBoth":
+        return <>{a} 有 {v} 的值落在最小值上，最大值上也有同样多：看起来经过缩尾或截断。</>;
+      case "piledHigh":
+        return <>{a} 有 {v} 的值等于最大值 {text}：可能在此处被截断。</>;
+      case "piledLow":
+        return <>{a} 有 {v} 的值等于最小值 {text}：可能在此处被截断。</>;
+      case "mostlyZero":
+        return <>{a} 在 {v} 的行中为零。</>;
+      case "heavyTails":
+        return <>{a} 尾部很厚：{v} 的值远在通常范围之外。</>;
+      case "skewedRight":
+        return <>{a} 严重偏斜，有一条很长的大值尾部。</>;
+      case "skewedLeft":
+        return <>{a} 严重偏斜，有一条很长的小值尾部。</>;
+      case "infinite":
+        return <>{a} 含有 {v} 个无穷值。</>;
+      case "sameAs":
+        return <>{a} 与 {b} 携带相同的信息（相关系数 {v}）。</>;
+      case "movesWith":
+        return <>{a} 与 {b} 高度同步变动（相关系数 {v}）。</>;
+      case "startsAt":
+        return <>{a} 在 {text} 之前没有值。</>;
+      case "endsAt":
+        return <>{a} 在 {text} 之后没有值。</>;
+      case "keyRepeats":
+        return b ? <>{v} 行的 {a} 和 {b} 与其他行重复。</> : <>{v} 行的 {a} 与其他行重复。</>;
+      case "keyUnique":
+        return b ? <>每一行对应一个 {a} 的一个 {b}：没有重复。</> : <>每一行有自己的 {a}：没有重复。</>;
+      case "rowsRepeat":
+        return <>{v} 行与另一行完全相同。</>;
+      default:
+        return <>{a}</>;
+    }
+  },
+  "ov.find": "查找列",
+  "ov.allKinds": "所有类型",
+  "ov.sort": "排序",
+  "ov.sortFile": "按文件顺序",
+  "ov.sortMissing": "缺失最多在前",
+  "ov.sortSkew": "偏斜最大在前",
+  "ov.sortDistinct": "不同值最多在前",
+  "ov.showAll": (n) => `显示全部 ${n} 项`,
+  "ov.noColumns": "没有匹配的列。",
+  "ov.noMissing": "无缺失",
+  "ov.missing": (share) => `缺失 ${share}`,
+  "ov.distinct": (n, more) => `${n}${more ? "+" : ""} 个不同值`,
+  "ov.other": (n) => `其他 ${n}`,
+  "ov.chars": (a, b) => (a === b ? `${a} 个字符` : `${a}–${b} 个字符`),
+  "ov.stat": (name) =>
+    ({
+      min: "最小值",
+      max: "最大值",
+      mean: "均值",
+      sd: "标准差",
+      median: "中位数",
+      skew: "偏度",
+      kurtosis: "超额峰度",
+      zeros: "零值",
+      negatives: "负值",
+      missing: "缺失",
+      distinct: "不同值",
+    })[name] ?? name,
+  "ov.close": "关闭",
+  "ov.scale": "刻度",
+  "ov.linear": "线性",
+  "ov.log": "对数",
+  "ov.smaller": (n) => `另有 ${n} 个更小`,
+  "ov.larger": (n) => `另有 ${n} 个更大`,
+  "ov.outliers": (share, low, high) => `${share} 的值在通常范围之外：${low} 个偏低，${high} 个偏高（超出中间一半的宽度的 1.5 倍）。`,
+  "ov.noOutliers": "没有值落在通常范围之外（超出中间一半的宽度的 1.5 倍）。",
+  "ov.wholeFile": "整个文件",
+  "ov.rowsRead": "所读取的行",
+  "ov.values": (n) => `${n} 行`,
+  "ov.noneMissing": "所读取的行中没有缺失值。",
+  "ov.byColumn": "按列",
+  "ov.together": "同时缺失",
+  "ov.togetherHint": "每一行是一组在相同的行中同时缺失的列。",
+  "ov.absentOverTime": (time) => `随时间变化（按 ${time}）`,
+  "ov.absentHint": "颜色越深：该列在这段时间内缺失越多。",
+  "ov.moreColumns": (n) => `另有 ${n} 列`,
+  "ov.relatedHint": "数值列之间的相关系数。标识符、日期和类别不参与。",
+  "ov.pearson": "Pearson",
+  "ov.spearman": "Spearman（秩）",
+  "ov.strongest": "最强",
+  "ov.relatedNone": "可比较的数值列少于两列。",
+  "ov.relatedMore": (n) => `另有 ${n} 列未显示。`,
+  "ov.positive": "同向变动",
+  "ov.negative": "反向变动",
+  "ov.entity": "个体",
+  "ov.time": "时间",
+  "ov.none": "无",
+  "ov.guessed": "由 frds 根据各列选出；如果不是主键，请更改。",
+  "ov.noTime": "没有找到日期、年份或月份列。如果有，请选择。",
+  "ov.panelWorking": "正在读取每一行的主键…",
+  "ov.entities": "个体数",
+  "ov.periods": "期数",
+  "ov.step": (step) => ({ year: "年度", quarter: "季度", month: "月度", day: "日度" })[step] ?? step,
+  "ov.covers": "覆盖",
+  "ov.perEntity": "每个个体的行数（中位数）",
+  "ov.range": (a, b) => `${a} 至 ${b}`,
+  "ov.inEvery": "每期都在的个体",
+  "ov.withGaps": "中间有缺期的个体",
+  "ov.repeatedKeys": "主键重复的行",
+  "ov.rowsOverTime": "各期行数",
+  "ov.entered": "首次出现的个体",
+  "ov.left": "最后出现的个体",
+  "ov.perEntityHist": "按行数划分的个体",
+  "ov.entitiesMore": "个体超过 500 万：按个体的数字仅基于前 500 万个。",
+  "ov.unkeyed": (n) => `${n} 行没有时间或个体，未计入。`,
 };

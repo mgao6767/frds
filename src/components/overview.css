@@ -1,0 +1,662 @@
+/* A dataset at a glance. One hue (the accent) for what is counted, ink for what is missing,
+   two poles about a neutral middle for correlations, and a mark for what to look at. */
+.ov {
+  --ov-data: var(--accent);
+  --ov-gone: color-mix(in srgb, var(--fg) 58%, var(--bg));
+  --ov-mark: #c77a1e;
+  --ov-neg: #d1493f;
+  --ov-mid: color-mix(in srgb, var(--fg) 8%, var(--bg));
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 16px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+:root[data-theme="dark"] .ov {
+  --ov-mark: #e0a060;
+  --ov-neg: #ef6b6b;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ov {
+    --ov-mark: #e0a060;
+    --ov-neg: #ef6b6b;
+  }
+}
+
+.ov h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ov h4 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ov p {
+  margin: 0 0 6px;
+}
+.ov section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ov-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.ov-row h3,
+.ov-row p {
+  margin: 0;
+}
+.ov-row .search {
+  width: 200px;
+}
+.ov-row select,
+.ov-row .search {
+  height: 28px;
+  box-sizing: border-box;
+}
+/* Drop-downs as in Settings. */
+.ov select {
+  appearance: none;
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E")
+    no-repeat right 6px center / 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0 26px 0 8px;
+  min-width: 150px;
+}
+.ov select:focus-visible,
+.ov .search:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 0;
+  border-color: var(--accent);
+}
+/* Every plot sits in a panel like a column's card, on one grid. */
+.ov-panel {
+  margin: 0;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  min-width: 0;
+}
+.ov-panel > h4,
+.ov-panel > figcaption {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.ov-spring {
+  flex: 1;
+}
+.ov-working::after {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-left: 8px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: ov-spin 0.8s linear infinite;
+  vertical-align: -1px;
+}
+@keyframes ov-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* The figures that sum the file up. */
+.ov-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.ov-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-alt);
+  min-width: 0;
+}
+.ov-tile-name {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.ov-tile-value {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+.ov-tile-value .ov-small {
+  font-size: 14px;
+}
+.ov-tile-hint {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.ov-read {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: -14px 0 0;
+  font-size: 12px;
+}
+
+/* What stands out. */
+.ov-notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 24px;
+}
+.ov-notes li {
+  position: relative;
+  padding-left: 14px;
+  line-height: 1.5;
+}
+.ov-notes li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0.62em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ov-mark);
+}
+.ov-name {
+  padding: 0;
+  font-weight: 600;
+}
+
+/* A card a column. */
+.ov-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.ov-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+.ov-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+.ov-card.open {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.ov-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.ov-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.ov-card-head strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov-kind {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.ov-flag {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ov-mark);
+  align-self: center;
+}
+.ov-label,
+.ov-gist {
+  color: var(--muted);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov-gone {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.ov-gone .ov-meter {
+  flex: 1;
+}
+.ov-empty-chart {
+  height: 68px;
+  border-radius: 4px;
+  background: repeating-linear-gradient(135deg, transparent 0 5px, var(--bg-hover) 5px 6px);
+}
+
+/* Bars. */
+.ov-bars {
+  display: block;
+  width: 100%;
+  height: 52px;
+}
+.ov-bars.wide {
+  height: 130px;
+}
+.ov-bar {
+  fill: var(--ov-data);
+}
+.ov-hit {
+  fill: transparent;
+}
+.ov-bars g:hover .ov-hit {
+  fill: var(--bg-hover);
+}
+.ov-bars g:hover .ov-bar {
+  fill: color-mix(in srgb, var(--ov-data) 75%, var(--fg));
+}
+.ov-hist {
+  min-width: 0;
+}
+.ov-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ov-off {
+  color: var(--ov-mark);
+  font-weight: 600;
+}
+
+/* A line with a bar: a value and its share. */
+.ov-tops {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 68px;
+}
+.ov-top,
+.ov-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px 40px;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  min-width: 0;
+}
+.ov-pair {
+  grid-template-columns: minmax(0, 1fr) clamp(80px, 40%, 220px) 48px;
+  gap: 10px;
+  padding: 3px 0;
+  font-size: 12px;
+}
+.ov-top-name,
+.ov-pair > .mono,
+.ov-pair > .link {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.ov-top.rest {
+  display: block;
+  color: var(--muted);
+}
+.ov-top-n {
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ov-meter {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--ov-mid);
+  overflow: hidden;
+}
+.ov-meter i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--ov-data);
+}
+.ov-meter.gone i {
+  background: var(--ov-gone);
+}
+.ov-meter.neg i {
+  background: var(--ov-neg);
+}
+.ov-gone .ov-meter {
+  height: 4px;
+}
+
+/* A column looked at closely. */
+.ov-detail {
+  margin-bottom: 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--bg-alt);
+}
+.ov-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+.ov-detail-head .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov-detail-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 250px;
+  gap: 18px;
+  padding: 12px;
+}
+.ov-detail-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.ov-detail-chart .ov-tops {
+  max-width: 420px;
+  min-height: 0;
+}
+.ov-box {
+  display: block;
+  width: 100%;
+  height: 16px;
+}
+.ov-whisker {
+  stroke: var(--muted);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.ov-mid {
+  fill: color-mix(in srgb, var(--ov-data) 30%, var(--bg));
+}
+.ov-half {
+  fill: color-mix(in srgb, var(--ov-data) 65%, var(--bg));
+}
+.ov-median {
+  stroke: var(--fg);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.ov-say {
+  color: var(--muted);
+  font-size: 12px;
+}
+.ov-say.noted {
+  color: var(--fg);
+}
+.ov-say.error {
+  color: var(--error);
+}
+.ov-facts {
+  margin: 0;
+  font-size: 12px;
+}
+.ov-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 0;
+  border-bottom: 1px solid var(--border);
+}
+.ov-facts dt {
+  color: var(--muted);
+}
+.ov-facts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ov-facts > .ov-facts-head {
+  margin-top: 8px;
+  font-weight: 600;
+  border-bottom-color: var(--fg);
+}
+
+/* What is missing. */
+.ov-missing {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: stretch;
+}
+.ov-missing > .ov-panel:only-child {
+  grid-column: 1 / -1;
+}
+.ov-missing-wide {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.ov-patterns {
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+.ov-patterns {
+  width: 100%;
+}
+.ov-patterns th,
+.ov-patterns td:not(.ov-patterns-bar):not(.ov-top-n) {
+  width: 22px;
+}
+.ov-patterns .ov-top-n {
+  width: 48px;
+}
+.ov-patterns td.ov-patterns-bar {
+  width: 100%;
+  padding-left: 12px;
+}
+.ov-patterns th {
+  padding: 0 2px 4px;
+  vertical-align: bottom;
+  font-weight: 400;
+}
+.ov-patterns th span {
+  display: block;
+  max-height: 80px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+.ov-patterns td {
+  padding: 3px 5px;
+  text-align: center;
+  border-top: 1px solid var(--border);
+}
+.ov-patterns tbody tr:hover {
+  background: var(--bg-hover);
+}
+.ov-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ov-mid);
+}
+.ov-dot.on {
+  background: var(--ov-gone);
+}
+.ov-absent {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ov-absent-row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.ov-absent-row svg {
+  display: block;
+  width: 100%;
+  height: 14px;
+  background: var(--ov-mid);
+  border-radius: 2px;
+}
+.ov-absent-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  text-align: right;
+}
+.ov-cell {
+  fill: var(--ov-gone);
+}
+
+/* What moves together. */
+.ov-related {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: stretch;
+}
+.ov-matrix {
+  display: grid;
+  gap: 2px;
+  overflow: auto;
+  max-width: 100%;
+  width: max-content;
+  margin: 0 auto;
+}
+.ov-matrix-row {
+  display: contents;
+}
+.ov-matrix-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  text-align: right;
+  padding-right: 6px;
+  align-self: center;
+}
+.ov-corr {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ov-data) var(--strength, 0%), var(--ov-mid));
+  color: var(--fg);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+}
+.ov-corr.neg {
+  background: color-mix(in srgb, var(--ov-neg) var(--strength, 0%), var(--ov-mid));
+}
+.ov-corr.none {
+  background: repeating-linear-gradient(135deg, transparent 0 3px, var(--ov-mid) 3px 4px);
+}
+.ov-legend {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  padding-top: 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.ov-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  vertical-align: -1px;
+}
+
+/* Over time. */
+.ov-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 2px;
+}
+.ov-charts figure:only-child {
+  grid-column: 1 / -1;
+}
+.ov [data-section="time"] label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.ov-tip {
+  position: fixed;
+  z-index: 50;
+  max-width: 250px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  font-size: 11.5px;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+.ov-tip span {
+  color: var(--muted);
+}
+
+@media (max-width: 900px) {
+  .ov-notes,
+  .ov-missing,
+  .ov-charts,
+  .ov-detail-body,
+  .ov-related {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

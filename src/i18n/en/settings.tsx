@@ -48,6 +48,9 @@ export const settings = {
   "settings.previewTabsHint": "A single click shows a file in a tab that the next single click replaces",
   "settings.maxTabs": "Most open tabs",
   "settings.maxTabsHint": "The oldest tab closes when another opens; each open dataset uses memory",
+  "settings.overviewRows": "Rows an overview reads at once",
+  "settings.overviewRowsHint":
+    "A dataset with no more rows than this has every row in its overview. A longer one is summed up from this many of its rows, with a choice there to read every row. More rows take more memory and time.",
   "settings.largeFile": "Read large data files in place (MB)",
   "settings.largeFileHint":
     "Files this size or larger are not loaded: rows are read from the file as you scroll, and filters, sorts and statistics read the whole file. R and Excel files are always loaded.",

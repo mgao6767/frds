@@ -587,6 +587,15 @@ export default function SettingsView({ settings, onChange, version, update, sect
             onChange={(e) => set("largeFileMb", Number(e.target.value) || 1024)}
           />
         </Row>
+        <Row label={t("settings.overviewRows")} hint={t("settings.overviewRowsHint")}>
+          <input
+            type="number"
+            min={1000}
+            step={100000}
+            value={settings.overviewRows}
+            onChange={(e) => set("overviewRows", Math.round(Number(e.target.value)) || 200000)}
+          />
+        </Row>
         <Row label={t("settings.memory")} hint={t("settings.memoryHint")}>
           <input
             type="number"

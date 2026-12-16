@@ -134,6 +134,9 @@ pub struct Settings {
     /// Data check reads ahead and holds at once. 0 for a quarter of this
     /// computer's memory.
     pub memory_mb: u64,
+    /// Rows a dataset's overview reads at once: a file of no more rows is read whole, a longer
+    /// one by this many of its rows (and through every row when asked).
+    pub overview_rows: u64,
     /// What the right of the status bar shows.
     pub status_cpu: bool,
     pub status_memory: bool,
@@ -175,6 +178,7 @@ impl Default for Settings {
             cloud_files: CloudFiles::Ask,
             large_file_mb: 1024,
             memory_mb: 0,
+            overview_rows: 200_000,
             status_cpu: true,
             status_memory: true,
             status_disk_io: false,
@@ -204,6 +208,7 @@ impl Settings {
         self.max_tabs = self.max_tabs.clamp(1, 50);
         self.max_index_mb = self.max_index_mb.clamp(1, 500);
         self.large_file_mb = self.large_file_mb.max(1);
+        self.overview_rows = self.overview_rows.clamp(1_000, 100_000_000);
         self.agents_port = self.agents_port.max(1024);
         self.rescan_minutes = self.rescan_minutes.min(24 * 60);
         self.skip_folders.retain(|s| !s.trim().is_empty());

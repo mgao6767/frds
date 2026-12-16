@@ -39,6 +39,29 @@ pub(crate) async fn column_stats(state: AppState<'_>, path: PathBuf) -> Result<O
     .await
 }
 
+/// A dataset at a glance (see `overview`), worked out when asked for and kept while the file stays as it is.
+/// `id` and `time` name its key; without either, frds looks for one. `whole`: every row of a long file is read, not some.
+#[tauri::command]
+pub(crate) async fn dataset_overview(state: AppState<'_>, path: PathBuf, id: Option<String>, time: Option<String>, whole: Option<bool>) -> Result<Arc<serde_json::Value>> {
+    let s = state.inner().clone();
+    blocking(move || {
+        s.gate_in_place(&path)?;
+        overview::overview(&s.engine, &path, id.as_deref(), time.as_deref(), whole.unwrap_or(false), s.settings.get().overview_rows)
+    })
+    .await
+}
+
+/// The panel a dataset's rows make over time, from every row's key.
+#[tauri::command]
+pub(crate) async fn dataset_panel(state: AppState<'_>, path: PathBuf, id: Option<String>, time: String) -> Result<Arc<serde_json::Value>> {
+    let s = state.inner().clone();
+    blocking(move || {
+        s.gate_in_place(&path)?;
+        overview::panel(&s.engine, &path, id.as_deref(), &time)
+    })
+    .await
+}
+
 /// Statistics of a file's columns for the margin of a script: kept ones, or worked out when asked.
 #[tauri::command]
 pub(crate) async fn glance_stats(state: AppState<'_>, path: PathBuf, work_out: engine::Glance) -> Result<Option<Vec<ColumnStats>>> {

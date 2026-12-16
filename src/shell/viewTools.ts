@@ -2,6 +2,7 @@
 // open (drawn by the page itself), or a page of frds's own Settings for one of frds's views.
 
 import type { Tab } from "./navigation";
+import { kindOf } from "../api";
 
 type Draw = (element: HTMLElement) => () => void;
 
@@ -38,7 +39,8 @@ export function settingsOf(tab: Tab | undefined): ViewSettings | null {
   if (!tab) return null;
   const draw = drawn.get(tab.id);
   if (draw) return { kind: "page", draw, section: `plugin:${(tab.query ?? "").split("|")[0]}` }; // i18n-ignore: an id
-  const section = CORE[tab.kind];
+  // A dataset open in a tab is governed by how datasets are read, as a page of them is.
+  const section = tab.kind === "file" && tab.path && kindOf(tab.path) === "data" ? "data" : CORE[tab.kind];
   return section ? { kind: "core", section } : null;
 }
 

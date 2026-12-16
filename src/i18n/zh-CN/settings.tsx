@@ -49,6 +49,8 @@ export const settings: Translation<typeof en> = {
   "settings.previewTabsHint": "单击文件时在一个标签页中显示，下次单击会替换它",
   "settings.maxTabs": "最多打开的标签页",
   "settings.maxTabsHint": "打开新标签页时关闭最早的一个；每个打开的数据集都会占用内存",
+  "settings.overviewRowsHint": "行数不超过此值的数据集，概览会读取每一行。更长的数据集按这么多行抽样概括，并可在概览中选择读取每一行。行数越多，占用的内存和时间越多。",
+  "settings.overviewRows": "概览一次读取的行数",
   "settings.largeFile": "大数据文件不载入（MB）",
   "settings.largeFileHint": "达到此大小的文件不整体载入：滚动时从文件读取所需的行，筛选、排序和统计会读取整个文件。R 和 Excel 文件始终整体载入。",
   "settings.memory": "数据可用内存（GB）",

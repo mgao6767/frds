@@ -40,6 +40,7 @@ mod own;
 mod papers;
 mod plugins;
 mod polar;
+mod overview;
 mod pro;
 mod profile;
 mod roles;
@@ -476,6 +477,8 @@ pub fn run() {
             open_dataset,
             read_rows,
             column_stats,
+            dataset_overview,
+            dataset_panel,
             glance_stats,
             value_counts,
             stop_work,

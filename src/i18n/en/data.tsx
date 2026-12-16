@@ -90,4 +90,155 @@ export const data = {
   "data.running": "Running…",
   "data.result": "Result",
   "data.milliseconds": (ms: number) => `${ms} ms`,
+  // A dataset's overview: the dashboard beside its rows.
+  "data.mode": "Show",
+  "data.modeRows": "Rows",
+  "data.modeOverview": "Overview",
+  "ov.working": "Reading the data…",
+  "ov.readWhole": (rows: string) => `From all ${rows} rows.`,
+  "ov.readBlocks": (read: string, rows: string) =>
+    `Shapes, shares and relationships come from ${read} of the ${rows} rows, read in blocks spread across the file.`,
+  "ov.readFirst": (read: string, rows: string) => `Shapes, shares and relationships come from the first ${read} of the ${rows} rows.`,
+  "ov.workingEvery": "Reading every row…",
+  "ov.readEvery": (rows: string, some: string) =>
+    `From all ${rows} rows. Percentiles, rank correlations and copied rows come from ${some} of them.`,
+  "ov.readChoice": "Rows read",
+  "ov.readSome": "A sample",
+  "ov.readAll": "Every row",
+  "ov.rows": "Rows",
+  "ov.columns": "Columns",
+  "ov.missingCells": "Cells missing",
+  "ov.completeRows": "Rows with nothing missing",
+  "ov.repeatedRows": "Rows that copy another",
+  "ov.kind": (kind: string) =>
+    ({ number: "Number", flag: "Two values", category: "Category", time: "Date", id: "Identifier", text: "Text" })[kind] ?? kind,
+  "ov.notes": "Worth knowing",
+  "ov.notesNone": "Nothing stands out in the rows read.",
+  "ov.columnsHead": "Columns",
+  "ov.missingHead": "Missing values",
+  "ov.relatedHead": "Relationships",
+  "ov.timeHead": "Over time",
+  /** One thing worth knowing; `a` and `b` are column names, `v` a number or share already written out. */
+  "ov.note": (kind: string, a: ReactNode, b: ReactNode, v: string, text: string): ReactNode => {
+    switch (kind) {
+      case "empty":
+        return <>{a} has no values.</>;
+      case "constant":
+        return <>{a} is the same in every row{text ? ` (${text})` : ""}.</>;
+      case "mostlyMissing":
+        return <>{a} is missing in {v} of rows.</>;
+      case "numbersAsText":
+        return <>{a} is stored as text but reads as numbers.</>;
+      case "dateAsNumber":
+        return <>{a} holds dates written as numbers ({text}).</>;
+      case "piledBoth":
+        return <>{a} has {v} of its values at its smallest and as many at its largest: it looks winsorised or capped.</>;
+      case "piledHigh":
+        return <>{v} of {a} sits at its largest value, {text}: it may be capped there.</>;
+      case "piledLow":
+        return <>{v} of {a} sits at its smallest value, {text}: it may be cut off there.</>;
+      case "mostlyZero":
+        return <>{a} is zero in {v} of rows.</>;
+      case "heavyTails":
+        return <>{a} has heavy tails: {v} of its values lie far outside the usual range.</>;
+      case "skewedRight":
+        return <>{a} is strongly skewed, with a long tail of large values.</>;
+      case "skewedLeft":
+        return <>{a} is strongly skewed, with a long tail of small values.</>;
+      case "infinite":
+        return <>{a} holds {v} infinite values.</>;
+      case "sameAs":
+        return <>{a} and {b} carry the same information (correlation {v}).</>;
+      case "movesWith":
+        return <>{a} and {b} move closely together (correlation {v}).</>;
+      case "startsAt":
+        return <>{a} has no values before {text}.</>;
+      case "endsAt":
+        return <>{a} has no values after {text}.</>;
+      case "keyRepeats":
+        return b ? <>{v} rows share their {a} and {b} with another row.</> : <>{v} rows share their {a} with another row.</>;
+      case "keyUnique":
+        return b ? <>Each row is one {a} at one {b}: none comes twice.</> : <>Each row has its own {a}: none comes twice.</>;
+      case "rowsRepeat":
+        return <>{v} rows are exact copies of another row.</>;
+      default:
+        return <>{a}</>;
+    }
+  },
+  "ov.find": "Find a column",
+  "ov.allKinds": "All kinds",
+  "ov.sort": "Order",
+  "ov.sortFile": "As in the file",
+  "ov.sortMissing": "Most missing first",
+  "ov.sortSkew": "Most skewed first",
+  "ov.sortDistinct": "Most different values first",
+  "ov.showAll": (n: number) => `Show all ${n}`,
+  "ov.noColumns": "No column matches.",
+  "ov.noMissing": "None missing",
+  "ov.missing": (share: string) => `${share} missing`,
+  "ov.distinct": (n: string, more: boolean) => `${n}${more ? "+" : ""} different values`,
+  "ov.other": (n: string) => `${n} other`,
+  "ov.chars": (a: number, b: number) => (a === b ? `${a} characters` : `${a}–${b} characters`),
+  "ov.stat": (name: string) =>
+    ({
+      min: "Smallest",
+      max: "Largest",
+      mean: "Mean",
+      sd: "Standard deviation",
+      median: "Median",
+      skew: "Skewness",
+      kurtosis: "Excess kurtosis",
+      zeros: "Zeros",
+      negatives: "Negative",
+      missing: "Missing",
+      distinct: "Different values",
+    })[name] ?? name,
+  "ov.close": "Close",
+  "ov.scale": "Scale",
+  "ov.linear": "Linear",
+  "ov.log": "Log",
+  "ov.smaller": (n: string) => `${n} smaller`,
+  "ov.larger": (n: string) => `${n} larger`,
+  "ov.outliers": (share: string, low: string, high: string) =>
+    `${share} of values lie outside the usual range: ${low} below and ${high} above (more than 1.5 times the middle half's width beyond it).`,
+  "ov.noOutliers": "No value lies outside the usual range (1.5 times the middle half's width beyond it).",
+  "ov.wholeFile": "Whole file",
+  "ov.rowsRead": "Rows read",
+  "ov.values": (n: string) => `${n} rows`,
+  "ov.noneMissing": "No value is missing in the rows read.",
+  "ov.byColumn": "By column",
+  "ov.together": "Missing together",
+  "ov.togetherHint": "Each line is a set of columns missing in the same rows.",
+  "ov.absentOverTime": (time: string) => `Over time, by ${time}`,
+  "ov.absentHint": "Darker: more of the column missing in that stretch of time.",
+  "ov.moreColumns": (n: number) => `and ${n} more`,
+  "ov.relatedHint": "Correlations between columns of numbers. Identifiers, dates and categories are left out.",
+  "ov.pearson": "Pearson",
+  "ov.spearman": "Spearman (ranks)",
+  "ov.strongest": "Strongest",
+  "ov.relatedNone": "Fewer than two columns of numbers to compare.",
+  "ov.relatedMore": (n: number) => `${n} more columns are not shown.`,
+  "ov.positive": "Move together",
+  "ov.negative": "Move apart",
+  "ov.entity": "Entity",
+  "ov.time": "Time",
+  "ov.none": "None",
+  "ov.guessed": "Chosen by frds from the columns; change them if they are not the key.",
+  "ov.noTime": "No column of dates, years or months was found. Choose one if there is.",
+  "ov.panelWorking": "Reading every row's key…",
+  "ov.entities": "Entities",
+  "ov.periods": "Periods",
+  "ov.step": (step: string) => ({ year: "yearly", quarter: "quarterly", month: "monthly", day: "daily" })[step] ?? step,
+  "ov.covers": "Covers",
+  "ov.perEntity": "Rows per entity (median)",
+  "ov.range": (a: string, b: string) => `${a} to ${b}`,
+  "ov.inEvery": "Entities in every period",
+  "ov.withGaps": "Entities with gaps",
+  "ov.repeatedKeys": "Rows repeating a key",
+  "ov.rowsOverTime": "Rows over time",
+  "ov.entered": "Entities first seen",
+  "ov.left": "Entities last seen",
+  "ov.perEntityHist": "Entities by how many rows they have",
+  "ov.entitiesMore": "More than 5 million entities: figures by entity are of the first 5 million.",
+  "ov.unkeyed": (n: string) => `${n} rows have no time or no entity and are left out.`,
 };

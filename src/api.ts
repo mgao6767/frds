@@ -161,6 +161,97 @@ export const openDataset = (path: string) => invoke<DatasetInfo>("open_dataset",
 export const readRows = (path: string, offset: number, limit: number) => invoke<Row[]>("read_rows", { path, offset, limit });
 /** A file's statistics, or null while a background job works them out
  * (`onStatsReady` says when it has). */
+/** Counts over equal steps from `lo` to `hi`, and the values outside. */
+export interface OvHist {
+  lo: number;
+  hi: number;
+  counts: number[];
+  below: number;
+  above: number;
+}
+export type OvKind = "number" | "flag" | "category" | "time" | "id" | "text";
+export interface OvColumn {
+  name: string;
+  dtype: string;
+  label?: string;
+  kind: OvKind;
+  n: number;
+  missing: number;
+  distinct: number;
+  distinctMore: boolean;
+  num?: {
+    min: number;
+    max: number;
+    mean: number;
+    sd: number;
+    skew: number | null;
+    kurtosis: number | null;
+    /** The 1st, 5th, 25th, 50th, 75th, 95th and 99th percentiles. */
+    q: number[];
+    zeros: number;
+    negatives: number;
+    infinite: number;
+    whole: boolean;
+    low: number;
+    high: number;
+    atMin: number;
+    atMax: number;
+    hist: OvHist;
+    log?: OvHist;
+  };
+  time?: { form: string; first: string; last: string; by: "year" | "month"; step: number; start: number; counts: number[] };
+  text?: { shortest: number; longest: number; numbers: number };
+  top?: [string, number][];
+}
+export interface OvNote {
+  kind: string;
+  columns: string[];
+  value?: number;
+  text?: string;
+}
+/** A dataset at a glance, from the rows read (see `overview.rs`). */
+export interface Overview {
+  rows: number;
+  read: number;
+  how: "whole" | "blocks" | "first";
+  /** After every row of a long file was read: the rows some figures still come from; 0 when none do. */
+  sampled: number;
+  columns: OvColumn[];
+  missingCells: number;
+  completeRows: number;
+  repeatedRows: number;
+  patterns: { columns: number[]; rows: number }[];
+  related?: { columns: number[]; pearson: (number | null)[]; spearman: (number | null)[]; more: number };
+  absent?: { by: "year" | "month"; step: number; start: number; rows: number[]; columns: number[]; share: (number | null)[][] };
+  keys: { id?: string; time?: string; repeated: number; guessed: boolean; series: boolean };
+  notes: OvNote[];
+}
+/** Entities over time, from every row's key. */
+export interface OvPanel {
+  rows: number;
+  unkeyed: number;
+  entities: number;
+  entitiesMore: boolean;
+  periods: number;
+  step: "year" | "quarter" | "month" | "day";
+  first: string;
+  last: string;
+  by: "year" | "month";
+  every: number;
+  start: number;
+  counts: number[];
+  entered: number[];
+  left: number[];
+  perEntity: number[];
+  perEntityHist: OvHist;
+  complete: number;
+  withGaps?: number;
+  repeated: number;
+}
+/** `id` and `time` name the key ("" for none); without either, frds looks for one. `whole`: every row of a long file is read. */
+export const datasetOverview = (path: string, id?: string, time?: string, whole?: boolean) =>
+  invoke<Overview>("dataset_overview", { path, id, time, whole });
+export const datasetPanel = (path: string, id: string | undefined, time: string) => invoke<OvPanel>("dataset_panel", { path, id, time });
 export const columnStats = (path: string) => invoke<ColumnStats[] | null>("column_stats", { path });
 /** Statistics for a glance (a script's margin): kept ones only; worked out now if the file is
  * under the large-file size; or worked out whatever its size. A file opened for it is let go again. */
@@ -569,6 +660,7 @@ export interface Settings {
   resolveWithComputer: boolean;
   cloudFiles: "never" | "ask" | "open";
   largeFileMb: number;
+  overviewRows: number;
   /** Memory frds may use for data, in MB; 0 for a quarter of this computer's. */
   memoryMb: number;
   statusCpu: boolean;
