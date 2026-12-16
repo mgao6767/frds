@@ -283,31 +283,88 @@ pub fn question(text: &str, whole: bool, named: &[String], instructions: &str) -
     Question { system: instructions.into(), user, schema: schema(), long: true }
 }
 
-/// A paper's whole text, page by page, without its reference list (a brief needs none of it, and
-/// it is a tenth or more of a paper's words: as long again to read).
+/// A paper's whole text, without its reference list (a brief needs none of it, and it is a tenth
+/// or more of a paper's words: as long again to read), laid out as a layout reader gives it to a
+/// model: headings marked ("## ", "### "), each paragraph one line with its broken words mended
+/// and running on across a page or column, a table's rows with their cells parted by " | ", and
+/// footnotes after the paragraph they interrupt, each marked "[footnote]". A page's number is
+/// noted where a paragraph begins on a new page.
 pub fn paper_text(pages: &Pages, paper: &crate::structure::Paper) -> String {
+    use crate::text::Kind;
     let refs = crate::structure::reference_lines(paper, pages.lines.len()).unwrap_or(0..0);
+    let headings: std::collections::HashMap<usize, &crate::structure::Heading> = paper.headings.iter().map(|h| (h.line, h)).collect();
     let mut out = String::new();
+    let mut para = String::new();
+    let mut feet: Vec<String> = Vec::new();
+    let mut foot = String::new();
     let mut page = 0;
+    let join = |into: &mut String, text: &str| {
+        if into.ends_with('-') && text.chars().next().is_some_and(char::is_lowercase) && !into.ends_with(" -") {
+            into.pop();
+        } else if !into.is_empty() {
+            into.push(' ');
+        }
+        into.push_str(text);
+    };
+    let end_foot = |foot: &mut String, feet: &mut Vec<String>| {
+        if !foot.trim().is_empty() {
+            feet.push(format!("[footnote] {}", cap(foot.trim(), MOST_LINE_CHARS)));
+        }
+        foot.clear();
+    };
+    let end_para = |para: &mut String, feet: &mut Vec<String>, out: &mut String| {
+        if !para.trim().is_empty() {
+            out.push_str(cap(para.trim(), MOST_LINE_CHARS * 16));
+            out.push('\n');
+        }
+        para.clear();
+        for f in feet.drain(..) {
+            out.push_str(&f);
+            out.push('\n');
+        }
+    };
     for (i, l) in pages.lines.iter().enumerate() {
         if refs.contains(&i) {
             continue;
         }
-        if l.page != page {
-            page = l.page;
-            out.push_str(&format!("\n[page {page}]\n"));
+        if l.kind == Kind::Foot {
+            join(&mut foot, &l.text);
+            if l.ends {
+                end_foot(&mut foot, &mut feet);
+            }
+            continue;
         }
-        out.push_str(cap(&l.text, MOST_LINE_CHARS));
-        out.push('\n');
+        if let Some(h) = headings.get(&i) {
+            end_para(&mut para, &mut feet, &mut out);
+            out.push_str(&format!("\n{} {}\n", if h.level <= 1 { "##" } else { "###" }, h.title));
+            continue;
+        }
+        if para.is_empty() && l.page != page {
+            page = l.page;
+            out.push_str(&format!("[page {page}]\n"));
+        }
+        if l.kind == Kind::Table {
+            end_para(&mut para, &mut feet, &mut out);
+            out.push_str(&format!("| {} |\n", cap(&l.text, MOST_LINE_CHARS)));
+            continue;
+        }
+        join(&mut para, &l.text);
+        // A paragraph whose end was not seen is parted at a sentence's end once it is long.
+        let long = para.len() > MOST_LINE_CHARS * 4 && [".", "?", "!", ".\"", ".)"].iter().any(|e| l.text.ends_with(e));
+        if (l.ends && !l.text.ends_with('-')) || long {
+            end_para(&mut para, &mut feet, &mut out);
+        }
     }
+    end_foot(&mut foot, &mut feet);
+    end_para(&mut para, &mut feet, &mut out);
     cap(&out, MOST_PAPER_CHARS).to_string()
 }
 
 /// What a model on this computer reads of a paper: the abstract, the introduction, the data
 /// section, the sentences naming a method, and the conclusion.
 pub fn excerpt(p: &Paper) -> String {
-    let front = upto(p.sentences.iter().filter(|s| s.region == Region::Front), FRONT_WORDS);
-    let body: Vec<_> = p.sentences.iter().filter(|s| s.region == Region::Body).collect();
+    let front = upto(p.sentences.iter().filter(|s| s.region == Region::Front && !s.foot), FRONT_WORDS);
+    let body: Vec<_> = p.sentences.iter().filter(|s| s.region == Region::Body && !s.foot).collect();
     let intro = upto(body.iter().copied(), INTRO_WORDS);
     let data = if p.data_found { upto(p.sentences.iter().filter(|s| s.region == Region::Data), DATA_WORDS) } else { String::new() };
     let naming: String = p
@@ -593,6 +650,26 @@ mod tests {
         assert!(!question("text", true, &[], INSTRUCTIONS).user.contains("text match"));
         let q = question("text", true, &["CRSP".into(), "Compustat".into()], INSTRUCTIONS);
         assert!(q.user.contains("CRSP; Compustat") && q.user.contains("Check each against the paper"));
+    }
+
+    #[test]
+    fn the_whole_paper_is_given_as_headings_paragraphs_tables_and_footnotes() {
+        use crate::text::{Kind, Line, Pages};
+        let l = |page: u32, text: &str, size: f32, bold: bool, kind: Kind, ends: bool| Line { page, text: text.into(), size, bold, kind, ends, x0: 72.0, x1: 500.0, ..Line::default() };
+        let mut lines = vec![l(1, "1. Introduction", 12.0, true, Kind::Body, true)];
+        lines.extend((0..12).map(|i| l(1, &format!("Line {i} of the introduction, which runs on and on."), 10.0, false, Kind::Body, false)));
+        lines.push(l(1, "We draw returns from the CRSP monthly file of all com-", 10.0, false, Kind::Body, false));
+        lines.push(l(1, "1 We thank a referee.", 8.0, false, Kind::Foot, true));
+        lines.push(l(2, "mon stocks.", 10.0, false, Kind::Body, true));
+        lines.push(l(2, "2. Data", 12.0, true, Kind::Body, true));
+        lines.push(l(2, "Leverage | 0.231 | (0.045)", 9.0, false, Kind::Table, true));
+        let pages = Pages { lines, pages: 2, scanned: false, ocr: false };
+        let paper = crate::structure::structure(&pages);
+        let t = paper_text(&pages, &paper);
+        assert!(t.contains("## Introduction\n"), "{t}");
+        assert!(t.contains("of all common stocks.\n[footnote] 1 We thank a referee.\n"), "the footnote after the paragraph it interrupts: {t}");
+        assert!(t.contains("## Data\n") && t.contains("| Leverage | 0.231 | (0.045) |\n"), "{t}");
+        assert!(t.find("## Data").unwrap() < t.find("[page 2]").unwrap(), "a page's number where a paragraph begins on it, not inside one: {t}");
     }
 
     #[test]

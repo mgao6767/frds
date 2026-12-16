@@ -2096,6 +2096,7 @@ name = "frds-pro-literature"
 version = "0.1.0"
 dependencies = [
  "biblatex",
+ "lopdf 0.47.0",
  "pdf-inspector",
  "regex",
  "serde",

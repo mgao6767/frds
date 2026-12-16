@@ -60,11 +60,11 @@ pub fn excerpts(p: &Paper) -> Excerpts {
         .sentences
         .iter()
         .filter(|s| s.region != Region::References && databases().iter().any(|d| !d.mentions(&s.text).is_empty()))
-        .map(|s| format!("[p{} {:?}] {}\n", s.page, s.region, s.text))
+        .map(|s| format!("[p{} {:?}{}] {}\n", s.page, s.region, if s.foot { " footnote" } else { "" }, s.text))
         .collect();
     let named = cap(&named, NAMED_CHARS);
     let main = if p.data_found { Region::Data } else { Region::Body };
-    let front: String = p.sentences.iter().filter(|s| s.region == Region::Front).take(12).map(|s| format!("{}\n", s.text)).collect();
+    let front: String = p.sentences.iter().filter(|s| s.region == Region::Front && !s.foot).take(12).map(|s| format!("{}\n", s.text)).collect();
     let front = cap(&front, FRONT_CHARS);
     let data = upto(p.sentences.iter().filter(|s| s.region == main), DATA_WORDS);
     let room = SHORT_CHARS.saturating_sub(front.chars().count() + named.chars().count());
@@ -341,12 +341,12 @@ mod tests {
     }
 
     fn paper(words: usize) -> Paper {
-        let mut sentences = vec![Sentence { page: 1, text: "We study how firms hold cash over the business cycle in the United States.".into(), region: Region::Front }];
+        let mut sentences = vec![Sentence { page: 1, text: "We study how firms hold cash over the business cycle in the United States.".into(), region: Region::Front, foot: false }];
         for i in 0..words / 10 {
-            sentences.push(Sentence { page: 9, text: format!("Filler sentence {i} of the data section says little about data at all."), region: Region::Data });
+            sentences.push(Sentence { page: 9, text: format!("Filler sentence {i} of the data section says little about data at all."), region: Region::Data, foot: false });
         }
-        sentences.push(Sentence { page: 9, text: "We obtain stock returns from CRSP and accounting data from Compustat for our analysis.".into(), region: Region::Data });
-        sentences.push(Sentence { page: 3, text: "Prior studies of liquidity use TAQ quotes, which we do not need here.".into(), region: Region::Body });
+        sentences.push(Sentence { page: 9, text: "We obtain stock returns from CRSP and accounting data from Compustat for our analysis.".into(), region: Region::Data, foot: false });
+        sentences.push(Sentence { page: 3, text: "Prior studies of liquidity use TAQ quotes, which we do not need here.".into(), region: Region::Body, foot: false });
         Paper { headings: Vec::new(), sentences, data_found: true, data_title: Some("2. Data".into()) }
     }
 

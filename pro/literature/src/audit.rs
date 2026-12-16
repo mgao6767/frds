@@ -115,3 +115,34 @@ fn excerpts() {
     }
     println!("{n} papers' excerpts written");
 }
+
+/// One row a paper into `FRDS_LIT_ROWS` (a file): what was found and how long reading took, for
+/// setting one version of the reader against another. Prints counts only.
+#[test]
+#[ignore]
+fn rows() {
+    let Ok(out) = std::env::var("FRDS_LIT_ROWS") else { return };
+    let mut tsv = String::new();
+    for (i, p) in papers().iter().enumerate() {
+        let bytes = std::fs::read(p).unwrap();
+        let t = std::time::Instant::now();
+        let Ok(pages) = crate::text::read_pdf(&bytes, crate::MOST_PAGES) else { continue };
+        let paper = structure(&pages);
+        let secs = t.elapsed().as_secs_f64();
+        let f = crate::findings::findings(&paper);
+        let mut used: Vec<String> = f.databases.iter().filter(|d| d.use_ == crate::findings::Use::Used).map(|d| d.name.clone()).collect();
+        used.sort();
+        let long = paper.sentences.iter().filter(|s| s.text.split_whitespace().count() > 80).count();
+        let data_words: usize = paper.sentences.iter().filter(|s| s.region == Region::Data).map(|s| s.text.split_whitespace().count()).sum();
+        tsv.push_str(&format!(
+            "{i}\t{}\t{}\t{}\t{}\t{}\t{long}\t{data_words}\t{secs:.3}\n",
+            used.join(";"),
+            paper.data_found,
+            paper.data_title.as_deref().unwrap_or(""),
+            paper.headings.len(),
+            paper.sentences.len()
+        ));
+    }
+    std::fs::write(&out, tsv).unwrap();
+    println!("{} papers", papers().len());
+}

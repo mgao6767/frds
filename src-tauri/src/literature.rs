@@ -77,12 +77,14 @@ impl Kept {
         json.and_then(|j| serde_json::from_str(&j).ok())
     }
 
-    /// Whether a PDF needs reading: never read, changed, or read by an older engine.
+    /// Whether a PDF needs reading: never read, changed, or read by an older engine. What a newer
+    /// frds read stands: going back to an older one (a second copy, a build) does not read every
+    /// paper again, nor the newer one after it.
     pub fn stale(&self, pdf: &Pdf) -> bool {
         let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let kept: Option<(i64, i64, i64)> =
             db.query_row("SELECT size, mtime, version FROM read WHERE path = ?1", [&pdf.path], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional().ok().flatten();
-        kept != Some((pdf.size, pdf.mtime, frds_pro_literature::VERSION as i64))
+        !kept.is_some_and(|(size, mtime, version)| size == pdf.size && mtime == pdf.mtime && version >= frds_pro_literature::VERSION as i64)
     }
 
     /// The findings a model checked, while the PDF, the engine and the model are the same as when it did.
@@ -90,7 +92,7 @@ impl Kept {
         let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let json: Option<String> = db
             .query_row(
-                "SELECT json FROM checked WHERE path = ?1 AND size = ?2 AND mtime = ?3 AND version = ?4 AND model = ?5",
+                "SELECT json FROM checked WHERE path = ?1 AND size = ?2 AND mtime = ?3 AND version >= ?4 AND model = ?5",
                 params![pdf.path, pdf.size, pdf.mtime, checked_version(), model],
                 |r| r.get(0),
             )
@@ -179,8 +181,13 @@ impl Kept {
 }
 
 /// What a model's check was made with: the engine and the questions.
+/// The reader's version a model's checks stand on. Not the reader's own: a better reading of the
+/// text (footnotes, tables, paragraphs told apart) leaves what a model checked standing, rather than
+/// have a model on this computer check every paper again for hours. Raise it when it should not.
+const CHECKED_READER: i64 = 7;
+
 fn checked_version() -> i64 {
-    frds_pro_literature::VERSION as i64 * 1000 + frds_pro_literature::model::MODEL_VERSION as i64
+    CHECKED_READER * 1000 + frds_pro_literature::model::MODEL_VERSION as i64
 }
 
 /// The model the user chose for checking what the rules found (stage 2).
@@ -613,6 +620,12 @@ mod tests {
         assert_eq!(kept.get(&a.path).unwrap().error.as_deref(), Some("x"));
         assert!(kept.stale(&pdf("C:/lit/a.pdf", 11, 100)), "a changed size");
         assert!(kept.stale(&pdf("C:/lit/a.pdf", 10, 101)), "a changed time");
+        // Read by an older engine: again; by a newer one (another copy of frds): it stands.
+        let v = frds_pro_literature::VERSION as i64;
+        for (version, stale) in [(v - 1, true), (v + 1, false)] {
+            kept.db.lock().unwrap().execute("UPDATE read SET version = ?1 WHERE path = ?2", params![version, a.path]).unwrap();
+            assert_eq!(kept.stale(&a), stale, "read by version {version}");
+        }
         // Cloud-only PDFs wait to be asked for.
         let mut c = pdf("C:/lit/c.pdf", 1, 1);
         c.cloud = true;

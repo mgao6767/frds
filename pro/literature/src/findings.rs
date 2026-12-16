@@ -327,7 +327,7 @@ mod tests {
     use super::*;
 
     fn s(region: Region, text: &str) -> Sentence {
-        Sentence { page: 3, text: text.into(), region }
+        Sentence { page: 3, text: text.into(), region, foot: false }
     }
 
     fn paper(sentences: Vec<Sentence>) -> Paper {

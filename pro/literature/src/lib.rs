@@ -21,7 +21,7 @@ pub use findings::{Confidence, DatabaseFinding, Evidence, Findings, Use, Valued,
 /// Pages read at most: a paper's data section is never later.
 pub const MOST_PAGES: u32 = 80;
 /// Bumped when what is found changes, so papers already read are read again.
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 
 /// What a paper says about its data, from its PDF's bytes.
 pub fn analyse(bytes: &[u8]) -> Result<Analysis, String> {

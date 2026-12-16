@@ -15,7 +15,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 toml = "0.8"
 # Reading PDFs, in pure Rust.
 pdf-inspector = "1.27"
+# A scan's hidden OCR layer made readable (the version the app already builds).
+lopdf = { version = "0.47", default-features = false }
 biblatex = "0.10"
 
-[dev-dependencies]
-lopdf = { version = "0.47", default-features = false }

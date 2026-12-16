@@ -192,7 +192,7 @@ fn theirs(s: &Sentence) -> bool {
 
 /// The paper's own text, in order: not its references.
 fn own(p: &Paper) -> impl Iterator<Item = &Sentence> {
-    p.sentences.iter().filter(|s| s.region != Region::References && readable(s))
+    p.sentences.iter().filter(|s| s.region != Region::References && !s.foot && readable(s))
 }
 
 /// The card of a paper read into `pages` and `paper`.
@@ -213,8 +213,8 @@ fn not_abstract() -> &'static Regex {
 /// paragraph before its introduction (most journals do not label it).
 fn summary(pages: &Pages, p: &Paper) -> Vec<Evidence> {
     let take = |from: usize, to: usize, strip: bool| -> Vec<Evidence> {
-        let lines: Vec<(u32, Region, &str)> = pages.lines[from..to.min(pages.lines.len())].iter().map(|l| (l.page, Region::Front, l.text.as_str())).collect();
-        crate::structure::sentences(&lines)
+        let none = std::collections::HashSet::new();
+        crate::structure::sentences(&crate::structure::sentence_lines(&pages.lines, from..to.min(pages.lines.len()), &none, |_| Region::Front, false))
             .iter()
             .filter(|s| readable(s) && s.text.split_whitespace().count() >= 10 && !not_abstract().is_match(&s.text) && !not_prose().is_match(&s.text) && !header_caps(&s.text))
             .take(6)
@@ -307,7 +307,7 @@ fn conclusion(pages: &Pages, p: &Paper) -> Vec<Evidence> {
     });
     let Some(at) = at else { return Vec::new() };
     let end = p.headings.iter().map(|h| h.line).find(|&h| h > at).unwrap_or(refs).min(at + 80).min(refs);
-    let lines: Vec<(u32, Region, &str)> = pages.lines[at + 1..end.max(at + 1)].iter().map(|l| (l.page, Region::Body, l.text.as_str())).collect();
+    let lines = crate::structure::sentence_lines(&pages.lines, at + 1..end.max(at + 1), &std::collections::HashSet::new(), |_| Region::Body, false);
     let all: Vec<Sentence> = crate::structure::sentences(&lines).into_iter().filter(|s| readable(s) && !not_prose().is_match(&s.text)).take(12).collect();
     // The authors' own conclusions ("we find", "this paper shows"), not the background a
     // conclusion often opens with; that only when there is nothing else.
@@ -322,7 +322,7 @@ mod tests {
     use crate::text::Line;
 
     fn line(page: u32, text: &str, size: f32, bold: bool) -> Line {
-        Line { page, text: text.to_string(), size, bold, x0: 72.0, x1: 500.0, y: 0.0 }
+        Line { page, text: text.to_string(), size, bold, x0: 72.0, x1: 500.0, ..Line::default() }
     }
 
     fn paper() -> Pages {
@@ -352,7 +352,7 @@ mod tests {
             line(5, "References", 10.0, true),
             b(5, "Jones, A., 2015. A regression discontinuity design in banking. Journal of Made-up Finance 1, 1-20."),
         ]);
-        Pages { lines, pages: 5, scanned: false }
+        Pages { lines, pages: 5, scanned: false, ocr: false }
     }
 
     fn card_of(p: &Pages) -> Card {
@@ -406,6 +406,7 @@ mod tests {
             ],
             pages: 2,
             scanned: false,
+            ocr: false,
         };
         let c = card_of(&p);
         assert_eq!(c.summary.len(), 1, "{:?}", c.summary);
@@ -425,7 +426,7 @@ mod tests {
             b(2, "Future research using instrumental variables must justify why the chosen instrument is valid."),
             b(2, "We price credit default swaps and other CDS instruments as the market quotes them each day."),
         ]);
-        let c = card_of(&Pages { lines, pages: 2, scanned: false });
+        let c = card_of(&Pages { lines, pages: 2, scanned: false, ocr: false });
         assert!(c.designs.iter().all(|d| d.id != "iv"), "{:?}", c.designs);
         assert!(c.instrument.is_empty(), "no instrument without instrumental variables: {:?}", c.instrument);
 
@@ -438,6 +439,7 @@ mod tests {
             ],
             pages: 2,
             scanned: false,
+            ocr: false,
         };
         assert!(card_of(&survey).designs.is_empty(), "a survey's methods are others'");
     }
@@ -456,6 +458,7 @@ mod tests {
             ],
             pages: 10,
             scanned: false,
+            ocr: false,
         };
         let c = card_of(&p);
         assert_eq!(c.conclusion.len(), 1, "{:?}", c.conclusion);
@@ -464,7 +467,7 @@ mod tests {
 
     #[test]
     fn a_paper_without_these_has_an_empty_card() {
-        let p = Pages { lines: vec![line(1, "A note", 16.0, true), line(1, "Some text without any of it here at all.", 10.0, false)], pages: 1, scanned: false };
+        let p = Pages { lines: vec![line(1, "A note", 16.0, true), line(1, "Some text without any of it here at all.", 10.0, false)], pages: 1, scanned: false, ocr: false };
         let c = card_of(&p);
         assert!(c.designs.is_empty() && c.instrument.is_empty() && c.conclusion.is_empty());
     }
