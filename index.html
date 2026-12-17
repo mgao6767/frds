@@ -50,6 +50,7 @@
       <ul id="site-menu" class="site-menu" popover="auto">
         <li><a href="/#features">Features</a></li>
         <li><a href="/pro">Pro</a></li>
+        <li><a href="/pricing">Pricing</a></li>
         <li><a href="/docs/">Guide</a></li>
         <li><a href="https://github.com/mgao6767/frds">GitHub</a></li>
         <li class="menu-cta"><a class="button ink small" href="/download">Download</a></li>
@@ -408,8 +409,20 @@
       </article>
       <article class="edition pro">
         <h3>frds Pro</h3>
-        <p class="price">With a licence key</p>
-        <p class="edition-note">Lite, plus more</p>
+        <fieldset class="billing">
+          <legend class="visually-hidden">Billing</legend>
+          <label><input type="radio" name="billing" value="yearly" checked> Yearly <span class="saving">6 months free</span></label>
+          <label><input type="radio" name="billing" value="monthly"> Monthly</label>
+        </fieldset>
+        <div class="plan yearly">
+          <p class="price">A$3.99<span class="per">/month</span></p>
+          <p class="billed">A$47.88 billed yearly. <s>A$95.88</s> <strong class="save">Save 50%</strong></p>
+        </div>
+        <div class="plan monthly">
+          <p class="price">A$7.99<span class="per">/month</span></p>
+          <p class="billed">Billed monthly. A$95.88 a year.</p>
+        </div>
+        <p class="edition-note">Free for the first 7 days. Cancel any time.</p>
         <ul class="ticks">
           <li>Everything in Lite</li>
           <li>Data check: what to look at in a dataset, in files of any size</li>
@@ -419,9 +432,13 @@
           <li>More features, delivered as plugins</li>
           <li>Same platforms as Lite</li>
         </ul>
-        <a class="text-link" href="/pro">See what Pro does <span aria-hidden="true">→</span></a>
+        <div class="actions">
+          <a class="button ink" href="https://buy.polar.sh/polar_cl_VMm84jDdEUnaH8srlOXPrddflm4UwbtKfXCwe4RsWTG">Start free trial</a>
+          <a class="text-link" href="/pro">See what Pro does <span aria-hidden="true">→</span></a>
+        </div>
       </article>
     </div>
+  </div>
 </section>
 
 <section class="faq">
@@ -482,7 +499,7 @@
         <li><a href="/#features">Features</a></li>
         <li><a href="/pro">frds Pro</a></li>
         <li><a href="/download">Download</a></li>
-        <li><a href="/#editions">Lite and Pro</a></li>
+        <li><a href="/pricing">Pricing</a></li>
       </ul>
     </nav>
     <nav aria-label="Guide">

@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<script>
+  // The theme the visitor picked, or the system's.
+  (() => {
+    let saved = null;
+    try { saved = localStorage.getItem("frds-theme"); } catch {}
+    const system = matchMedia("(prefers-color-scheme: dark)");
+    const set = () => { document.documentElement.dataset.theme = saved === "light" || saved === "dark" ? saved : system.matches ? "dark" : "light"; };
+    set();
+    system.addEventListener("change", () => { try { saved = localStorage.getItem("frds-theme"); } catch {} set(); });
+  })();
+</script>
+<script>
+  // A page reached by its file's name is shown by its address: /pro.html as /pro, /docs/index.html as /docs/.
+  (() => {
+    const path = location.pathname.replace(/(^|\/)index\.html$/, "$1").replace(/\.html$/, "");
+    if (path !== location.pathname) history.replaceState(null, "", path + location.search + location.hash);
+  })();
+</script>
+<title>Thank you · frds Pro</title>
+<meta name="description" content="What to do after starting frds Pro.">
+<meta property="og:title" content="Thank you · frds Pro">
+<meta property="og:description" content="What to do after starting frds Pro.">
+<meta property="og:image" content="https://frds.io/img/banner-light.png">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="preload" href="/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<link rel="canonical" href="https://frds.io/thanks">
+<meta name="referrer" content="no-referrer">
+</head>
+<body class="subpage">
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="/" aria-label="frds, Financial Research Data Services, home">
+      <img src="/img/mark.png" alt="" width="30" height="30">
+      <span class="brand-name">frds</span>
+      <span class="brand-full">Financial Research<br>Data Services</span>
+    </a>
+    <button class="theme-toggle" type="button" aria-label="Use the light theme" title="Light or dark"><svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8.2 8.2 0 0 1 9.4 4a8.2 8.2 0 1 0 10.6 10.6z"/></svg></button>
+    <button class="menu-button" type="button" popovertarget="site-menu" aria-controls="site-menu">
+      <span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span>
+    </button>
+    <nav aria-label="Site">
+      <ul id="site-menu" class="site-menu" popover="auto">
+        <li><a href="/#features">Features</a></li>
+        <li><a href="/pro">Pro</a></li>
+        <li><a href="/pricing">Pricing</a></li>
+        <li><a href="/docs/">Guide</a></li>
+        <li><a href="https://github.com/mgao6767/frds">GitHub</a></li>
+        <li class="menu-cta"><a class="button ink small" href="/download">Download</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+<main id="main">
+<section class="page-hero">
+  <div class="wrap narrow center">
+    <p class="eyebrow">frds Pro</p>
+    <h1>Thank you</h1>
+    <p class="lede" id="key-where">Your frds Pro licence key is in the email from Polar, and in Polar's customer portal.</p>
+    <div class="key-box" id="key-box" hidden>
+      <code id="key"></code>
+      <button type="button" class="button line small" id="key-copy">Copy</button>
+    </div>
+  </div>
+</section>
+
+<section class="wrap narrow prose">
+  <ol>
+    <li>Download and install frds, if you have not already.</li>
+    <li>In frds, open <strong>Settings ▸ frds Pro</strong> and paste your key.</li>
+  </ol>
+  <p>The key works on up to 3 computers. To use it on another, remove it from one in frds or in Polar's customer portal. Your subscription renews each month, or each year if you chose yearly, until you cancel it there.</p>
+  <div class="actions">
+    <a class="button ink" href="/download">Download frds</a>
+  </div>
+</section>
+</main>
+<script>
+  // After checkout Polar sends the buyer here with a customer session token, which lets
+  // this page ask Polar for the buyer's key. The token is taken out of the address at once,
+  // so it is not kept in the history or bookmarked; without it the page says where the key is.
+  (async () => {
+    const token = new URLSearchParams(location.search).get("customer_session_token");
+    if (!token) return;
+    history.replaceState(null, "", location.pathname);
+    try {
+      const r = await fetch("https://api.polar.sh/v1/customer-portal/license-keys/", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      if (r.status === 401 || r.status === 403) {
+        // Polar's token lasts about an hour, so a link opened later, or from history, has expired.
+        const where = document.getElementById("key-where");
+        where.textContent = "This link to your key has expired. Your key is in the email from Polar, and in ";
+        const portal = document.createElement("a");
+        portal.href = "https://polar.sh/frds-io/portal";
+        portal.textContent = "Polar's customer portal";
+        where.append(portal, ".");
+        return;
+      }
+      if (!r.ok) return;
+      const found = (await r.json()).items?.find((k) => k.status === "granted" && k.key);
+      if (!found) return;
+      document.getElementById("key").textContent = found.key;
+      document.getElementById("key-where").textContent =
+        "Your frds Pro licence key. Polar has emailed it to you too, and keeps it in its customer portal.";
+      document.getElementById("key-box").hidden = false;
+      document.getElementById("key-copy").addEventListener("click", async (e) => {
+        try { await navigator.clipboard.writeText(found.key); e.target.textContent = "Copied"; } catch {}
+      });
+    } catch {}
+  })();
+</script>
+
+<footer class="site-footer">
+  <div class="wrap footer-grid">
+    <div class="footer-brand">
+      <a class="brand" href="/"><img src="/img/mark.png" alt="" width="30" height="30"><span class="brand-name">frds</span></a>
+      <p>Financial Research Data Services. A desktop workspace for empirical research projects.</p>
+    </div>
+    <nav aria-label="Product">
+      <h2>Product</h2>
+      <ul>
+        <li><a href="/#features">Features</a></li>
+        <li><a href="/pro">frds Pro</a></li>
+        <li><a href="/download">Download</a></li>
+        <li><a href="/pricing">Pricing</a></li>
+      </ul>
+    </nav>
+    <nav aria-label="Guide">
+      <h2>Guide</h2>
+      <ul>
+        <li><a href="/docs/getting-started">Getting started</a></li>
+        <li><a href="/docs/search">Search</a></li>
+        <li><a href="/docs/lineage">Lineage</a></li>
+        <li><a href="/docs/plugins">Plugins</a></li>
+      </ul>
+    </nav>
+    <nav aria-label="Project">
+      <h2>Project</h2>
+      <ul>
+        <li><a href="https://github.com/mgao6767/frds">Source on GitHub</a></li>
+        <li><a href="https://github.com/mgao6767/frds/issues">Report a problem</a></li>
+        <li><a href="/python">frds Python package</a></li>
+        <li><a href="/about">About</a></li>
+      </ul>
+    </nav>
+  </div>
+  <div class="wrap footer-base">
+    <p>© 2020–2026 <a href="https://mingze-gao.com">Mingze Gao</a> · <a href="/about">About</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>
+  </div>
+</footer>
+<script>
+  // Light or dark, remembered on this device.
+  const toggle = document.querySelector(".theme-toggle");
+  const label = () => toggle.setAttribute("aria-label", document.documentElement.dataset.theme === "light" ? "Use the dark theme" : "Use the light theme");
+  label();
+  toggle.addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    const apply = () => { document.documentElement.dataset.theme = next; label(); };
+    if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(apply);
+    else apply();
+    try { localStorage.setItem("frds-theme", next); } catch {}
+  });
+
+  // Screenshots of one feature: a tab shows its slide, and the slide in view marks its tab.
+  for (const box of document.querySelectorAll("[data-shots]")) {
+    const track = box.querySelector(".shots-track");
+    const tabs = [...box.querySelectorAll(".shots-tab")];
+    const mark = (i) => tabs.forEach((t, k) => t.setAttribute("aria-current", String(k === i)));
+    tabs.forEach((tab, i) => tab.addEventListener("click", () => {
+      track.scrollTo({ left: i * track.clientWidth });
+      mark(i);
+    }));
+    let pending = 0;
+    track.addEventListener("scroll", () => {
+      cancelAnimationFrame(pending);
+      pending = requestAnimationFrame(() => mark(Math.round(track.scrollLeft / track.clientWidth)));
+    }, { passive: true });
+  }
+</script>
+</body>
+</html>

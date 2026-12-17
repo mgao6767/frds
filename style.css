@@ -272,6 +272,13 @@
 }
 
 @layer pages {
+  /* The thanks page's licence key, shown when Polar's checkout sent the buyer here. */
+  .key-box {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.75rem;
+    margin-block-start: 1.5rem;
+    code { font-size: 1rem; padding: 0.55rem 0.9rem; border-radius: 8px; background: var(--paper-deep); box-shadow: inset 0 0 0 1px var(--rule-strong); user-select: all; overflow-wrap: anywhere; }
+  }
+
   section { padding-block: clamp(4rem, 2.5rem + 6vw, 8rem); }
 
   /* Hero */
@@ -459,6 +466,30 @@
     > :last-child { margin-block-start: auto; align-self: start; }
     &.pro { background: var(--paper-deep); border-style: dashed; }
   }
+  /* Pro's billing: yearly or monthly, chosen without script. */
+  .billing {
+    display: flex; gap: 0.25rem; margin-block-start: 1rem; padding: 0.25rem; inline-size: fit-content;
+    border: 1px solid var(--rule); border-radius: 999px; background: var(--card);
+    label {
+      display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.4rem 0.95rem; border-radius: 999px;
+      color: var(--muted); font-size: 0.92rem; font-weight: 600; cursor: pointer;
+      &:hover { color: var(--ink); }
+      &:has(:checked) { background: var(--ink); color: var(--paper); .saving { background: var(--accent); color: #fff; } }
+      &:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+    }
+    input { position: absolute; opacity: 0; pointer-events: none; }
+    .saving {
+      padding: 0.1rem 0.5rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em;
+      background: var(--accent-wash); color: var(--accent-ink);
+    }
+  }
+  .edition .per { font-family: var(--sans, inherit); font-size: 1rem; font-weight: 500; letter-spacing: 0; color: var(--muted); margin-inline-start: 0.2rem; }
+  .edition .billed { color: var(--ink); font-size: 0.98rem; margin-block-start: 0.35rem; s { color: var(--muted); } .save { color: var(--accent-ink); } }
+  .edition:has([value="yearly"]:checked) .plan.monthly, .edition:has([value="monthly"]:checked) .plan.yearly { display: none; }
+
+  /* The pricing page: its cards in the middle. */
+  .pricing-page .editions-grid { margin-inline: auto; }
+  .pricing-more { margin: 2rem auto 0; max-inline-size: 56rem; text-align: center; color: var(--muted); }
 
   /* FAQ */
   .faq { border-block-start: 1px solid var(--rule); }
