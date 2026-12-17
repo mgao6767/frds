@@ -124,9 +124,9 @@ struct Opened {
     head: Option<Arc<Head>>,
 }
 
-/// Sorts every row of a view, on a thread of its own: the relation to read them by, and the
-/// file holding them.
-type SortJob = Box<dyn FnOnce(&Connection) -> Result<(String, Option<PathBuf>)> + Send>;
+/// Sorts every row of a view, on a thread of its own, ending early when told it is stopped:
+/// the relation to read them by, and the file holding them.
+type SortJob = Box<dyn FnOnce(&Connection, &dyn Fn() -> bool) -> Result<(String, Option<PathBuf>)> + Send>;
 
 /// Called with a sorted view once every row of it is sorted, its pages from then on read
 /// from them: pages read before, from its first rows, may have put rows that tie in another order.
@@ -294,6 +294,8 @@ pub enum Task {
     Stats,
     /// Columns read for a plugin.
     Read,
+    /// The file being opened: read, or loaded into memory.
+    Load,
 }
 
 /// A connection doing work on an open file; see `Engine::work`.
@@ -365,7 +367,7 @@ fn work_dir(spill: &Path) -> PathBuf {
 
 /// Load a large file of a format DuckDB cannot read into a database file named `name` among
 /// `spill`'s temporary files, kept open by `attach`, once: the relation to read it by.
-fn load_large_into(conn: &Connection, attach: Connection, spill: &Path, name: &str, path: &Path, l: &Large) -> Result<String> {
+fn load_large_into(conn: &Connection, attach: Connection, spill: &Path, name: &str, path: &Path, l: &Large, stopped: &dyn Fn() -> bool) -> Result<String> {
     let _one = l.loading.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let current = l.relation.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
     if !current.is_empty() {
@@ -380,7 +382,7 @@ fn load_large_into(conn: &Connection, attach: Connection, spill: &Path, name: &s
     let loaded = conn
         .execute_batch(&format!("USE {name}"))
         .map_err(Error::from)
-        .and_then(|()| crate::rows::load(conn, "t", path).map(|_| ()));
+        .and_then(|()| crate::rows::load_until(conn, "t", path, stopped).map(|_| ()));
     let _ = conn.execute_batch("USE memory");
     if let Err(e) = loaded {
         let _ = conn.execute_batch(&format!("DETACH {name}"));
@@ -518,6 +520,11 @@ pub fn offline_connection() -> Result<Connection> {
     let conn = Connection::open_in_memory()?;
     conn.execute_batch("SET autoinstall_known_extensions = false; SET autoload_known_extensions = false;")?;
     Ok(conn)
+}
+
+/// A file's name as the engine keeps it open: its full path, without Windows' `\\?\` prefix.
+pub(crate) fn named(p: &Path) -> PathBuf {
+    std::fs::canonicalize(p).map(crate::files::strip_verbatim).unwrap_or_else(|_| p.to_path_buf())
 }
 
 /// Quote a string as a SQL literal.
@@ -670,11 +677,14 @@ impl Engine {
             .or_else(|| crate::rows::loadable(path))
             .ok_or_else(|| Error::Unsupported(path.display().to_string()))?;
         let path_str = path.to_string_lossy();
-        let conn = self.connection()?;
         let closes_before = self.close_count(path);
+        // Closing the file while it is read stops the reading.
+        let work = self.work(path, Task::Load)?;
+        let conn = &work.conn;
+        let stopped = || work.stopped.load(Ordering::Relaxed);
 
         if self.is_large(format, meta.len()) {
-            if let Some((info, large)) = self.open_large(&conn, path, format, meta.len())? {
+            if let Some((info, large)) = self.open_large(conn, path, format, meta.len())? {
                 let relation = large.relation.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
                 let stats = Some(if relation.is_empty() {
                     crate::stats::Source::Rows
@@ -682,7 +692,7 @@ impl Engine {
                     crate::stats::Source::Sql { relation, exact: large.exact.clone() }
                 });
                 let opened = Opened { relation: String::new(), info, modified, large: Some(Arc::new(large)), file: None, stats, head: None };
-                return Ok(self.keep(&conn, path, closes_before, opened));
+                return Ok(self.keep(conn, path, closes_before, opened));
             }
         }
 
@@ -698,6 +708,11 @@ impl Engine {
                 let delim = if format == Format::Tsv { '\t' } else { ',' };
                 let mut last_err: Option<Error> = None;
                 for (options, attempt_note) in CSV_ATTEMPTS {
+                    // Stopped: no other way of reading it is tried.
+                    if stopped() {
+                        drop_relation(conn, &table);
+                        return Err(Error::Other("Interrupted".into()));
+                    }
                     let source = source_with(path, format, options);
                     let loaded = conn
                         .execute_batch(&format!("CREATE OR REPLACE TABLE {table} AS SELECT * FROM {source}"))
@@ -710,7 +725,7 @@ impl Engine {
                                     return Err(Error::Other(t!("error.csv.rejected", rows = rejected)));
                                 }
                             }
-                            describe(&conn, &table)
+                            describe(conn, &table)
                         });
                     match loaded {
                         // When rows disagree on their number of fields, the
@@ -732,7 +747,7 @@ impl Engine {
                     }
                 }
                 if let Some(e) = last_err {
-                    drop_relation(&conn, &table);
+                    drop_relation(conn, &table);
                     return Err(e);
                 }
                 table
@@ -746,13 +761,13 @@ impl Engine {
             Format::Parquet => source_sql(path, format),
             Format::Stata | Format::Spss | Format::Excel | Format::Feather | Format::Sas | Format::R => {
                 let table = self.fresh_table_name();
-                match crate::rows::load(&conn, &table, path) {
+                match crate::rows::load_until(conn, &table, path, &stopped) {
                     Ok(l) => {
                         note = l.note;
                         labels = l.labels;
                     }
                     Err(e) => {
-                        drop_relation(&conn, &table);
+                        drop_relation(conn, &table);
                         return Err(e);
                     }
                 }
@@ -761,14 +776,14 @@ impl Engine {
             Format::Query => return Err(Error::Unsupported(path.display().to_string())),
         };
 
-        let summary = describe(&conn, &relation).and_then(|columns| {
+        let summary = describe(conn, &relation).and_then(|columns| {
             let n: i64 = conn.query_row(&format!("SELECT count(*) FROM {relation}"), [], |r| r.get(0))?;
             Ok((columns, n))
         });
         let (mut columns, row_count) = match summary {
             Ok(x) => x,
             Err(e) => {
-                drop_relation(&conn, &relation);
+                drop_relation(conn, &relation);
                 return Err(e);
             }
         };
@@ -778,7 +793,7 @@ impl Engine {
             }
         } else if matches!(format, Format::Stata | Format::Spss | Format::Sas) {
             // Their headers are small; the labels are read from there.
-            if let Ok(m) = crate::meta::read(path, &conn) {
+            if let Ok(m) = crate::meta::read(path, conn) {
                 for (c, v) in columns.iter_mut().zip(m.variables) {
                     c.label = v.label;
                 }
@@ -800,7 +815,7 @@ impl Engine {
         if matches!(format, Format::Json | Format::Parquet) {
             stats = crate::stats::Source::Sql { relation: source_sql(path, format), exact: None };
         }
-        Ok(self.keep(&conn, path, closes_before, Opened { relation, info, modified, large: None, file: None, stats: Some(stats), head: None }))
+        Ok(self.keep(conn, path, closes_before, Opened { relation, info, modified, large: None, file: None, stats: Some(stats), head: None }))
     }
 
     /// Remember an opened file, unless it was closed while it was opening,
@@ -931,7 +946,9 @@ impl Engine {
     /// temporary files, for work that needs every row of a format DuckDB
     /// cannot read itself. Only the first caller loads; others wait.
     fn load_large(&self, path: &Path, l: &Large) -> Result<String> {
-        load_large_into(&self.connection()?, self.connection()?, &self.spill, &self.fresh_table_name(), path, l)
+        // Closing the file while it loads stops the loading.
+        let work = self.work(path, Task::Load)?;
+        load_large_into(&work.conn, self.connection()?, &self.spill, &self.fresh_table_name(), path, l, &|| work.stopped.load(Ordering::Relaxed))
     }
 
     /// Run a SQL query over files. File names in it resolve against `root`,
@@ -1126,7 +1143,7 @@ impl Engine {
             out.row_count = info.row_count;
         }
         let (sql, table, on_disk, spill) = (sql.to_string(), self.fresh_table_name(), info.large, self.spill.clone());
-        self.sort_rest(&work.path, &out, Box::new(move |all: &Connection| materialise(all, &sql, &table, on_disk, &spill)))?;
+        self.sort_rest(&work.path, &out, Box::new(move |all: &Connection, _: &dyn Fn() -> bool| materialise(all, &sql, &table, on_disk, &spill)))?;
         out.first_sorted = Some(head_rows);
         Ok(out)
     }
@@ -1160,7 +1177,7 @@ impl Engine {
         let (opened, busy, source) = (self.opened.clone(), self.busy.clone(), source.to_path_buf());
         let sorted = self.on_sorted.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         std::thread::spawn(move || {
-            let r = if halt.load(Ordering::Relaxed) { Err(Error::Other("Interrupted".into())) } else { job(&all) };
+            let r = if halt.load(Ordering::Relaxed) { Err(Error::Other("Interrupted".into())) } else { job(&all, &|| halt.load(Ordering::Relaxed)) };
             {
                 let mut busy = busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 for p in [&source, &key] {
@@ -1235,8 +1252,8 @@ impl Engine {
         self.sort_rest(
             path,
             &out,
-            Box::new(move |all: &Connection| {
-                let relation = load_large_into(all, attach, &spill, &name, &file, &large)?;
+            Box::new(move |all: &Connection, stopped: &dyn Fn() -> bool| {
+                let relation = load_large_into(all, attach, &spill, &name, &file, &large, stopped)?;
                 materialise(all, &format!("SELECT * FROM {relation}{sql_tail}"), &table, true, &spill)
             }),
         )?;
@@ -1365,6 +1382,32 @@ impl Engine {
             },
             r => r,
         }
+    }
+
+    /// Run `f` on two files' rows at once, each opened as the viewer opens it
+    /// (one already open in a tab is used as it is), then let go unless a tab
+    /// has it. `f` is given each file's relation and what the file is. Once
+    /// `stopped`, no more is opened; a file being opened is stopped by
+    /// letting it go (`release`), under the name `named` gives it.
+    pub(crate) fn with_two<T>(&self, a: &Path, b: &Path, stopped: &dyn Fn() -> bool, f: impl Fn([(&str, &DatasetInfo); 2]) -> Result<T>) -> Result<T> {
+        let (a, b) = (named(a), named(b));
+        let mut ours: Vec<PathBuf> = Vec::new();
+        let result = (|| {
+            for p in [&a, &b] {
+                if stopped() {
+                    return Err(Error::Other("Interrupted".into()));
+                }
+                if !self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains_key(p) && !ours.contains(p) {
+                    ours.push(p.clone());
+                }
+                self.open(p)?;
+            }
+            self.whole(&a, |ra, ia| self.whole(&b, |rb, ib| f([(ra, ia), (rb, ib)])))
+        })();
+        for p in &ours {
+            self.let_go(p);
+        }
+        result
     }
 
     fn close_count(&self, path: &Path) -> u64 {
@@ -1783,6 +1826,11 @@ impl Engine {
             self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(path);
         }
         info
+    }
+
+    /// Let go of a file opened for a moment, stopping its opening, unless a tab has it open.
+    pub(crate) fn release(&self, path: &Path) {
+        self.let_go(path);
     }
 
     /// Close a file opened for a moment, unless a tab has it open. Whether a tab holds it and

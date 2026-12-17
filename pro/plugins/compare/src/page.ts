@@ -6,6 +6,7 @@
 import type { FilePageContext, FileRef, PageContext, Token, ViewerHandle } from "../../../../src/plugins/types.ts";
 import { STYLES } from "./styles.ts";
 import { words, type Words } from "./words.ts";
+import { drawData, type DataPair, type DataState, DEFAULT_TOLERANCE } from "./data.ts";
 
 // What the engine sends (pro/compare/src/diff.rs and read.rs).
 type Kind = "line" | "paragraph" | "heading" | "item" | "cell" | "footnote" | "endnote" | "comment" | "remark";
@@ -134,19 +135,44 @@ interface State {
   space?: boolean;
   case?: boolean;
   comments?: boolean;
+  /** Two datasets: how they are compared. */
+  data?: DataState;
+  /** Two CSV or TSV files compared as text rather than as data. */
+  asText?: boolean;
 }
 
 // The kinds of file compared with one another (pro/compare/src/read.rs).
 const TEX = ["tex", "sty", "cls"];
 const DOCX = ["docx", "docm"];
 export const CODE = [
-  "do", "ado", "py", "r", "sql", "ipynb", "jl", "sas", "m", "sh", "ps1", "md", "txt", "csv", "tsv", "bib", "json", "yaml", "yml", "toml", "log", "rmd", "qmd",
+  "do", "ado", "py", "r", "sql", "ipynb", "jl", "sas", "m", "sh", "ps1", "md", "txt", "bib", "json", "yaml", "yml", "toml", "log", "rmd", "qmd",
   "js", "ts", "c", "cpp", "h", "java", "go", "rs", "bat", "cfg", "ini", "xml", "html", "css",
 ];
-export const EXTENSIONS = [...CODE, ...TEX, ...DOCX];
+/** Datasets, compared by their columns and rows; CSV and TSV can be compared as text too. */
+export const DATA = [
+  "csv", "tsv", "tab", "parquet", "pq", "jsonl", "ndjson", "dta", "sav", "zsav", "xlsx", "xlsm", "xls", "xlsb", "ods", "feather", "arrow", "ipc", "sas7bdat", "xpt", "xport", "rds", "rdata", "rda",
+];
+const DELIMITED = ["csv", "tsv", "tab"];
+export const EXTENSIONS = [...CODE, ...TEX, ...DOCX, ...DATA];
 
 function familyOf(ext: string): string[] {
-  return TEX.includes(ext) ? TEX : DOCX.includes(ext) ? DOCX : CODE;
+  return TEX.includes(ext) ? TEX : DOCX.includes(ext) ? DOCX : DATA.includes(ext) ? DATA : CODE;
+}
+
+function extOf(p: string): string {
+  const n = baseName(p);
+  const d = n.lastIndexOf(".");
+  return d > 0 ? n.slice(d + 1).toLowerCase() : "";
+}
+
+/** A dataset, compared by its columns and rows. */
+function isData(p: string): boolean {
+  return DATA.includes(extOf(p));
+}
+
+/** A dataset with no versions in Git: CSV and TSV are text there, and are compared as text at a commit. */
+function noHistory(p: string): boolean {
+  return isData(p) && !DELIMITED.includes(extOf(p));
 }
 
 /** Items drawn at first, and rows of a fold opened at a time. */
@@ -327,8 +353,16 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
 
   // The side bar's trees drawn in the panels, let go before the page is drawn again.
   let trees: { dispose(): void }[] = [];
+  // Comparisons this page shows, kept by the app for their rows; let go when it is drawn again or closed.
+  let shown: { text: number[]; data: number[] } = { text: [], data: [] };
+  const forgetShown = () => {
+    if (shown.text.length || shown.data.length) void ctx.pro!.invoke("pro_compare_forget", shown).catch(() => {});
+    shown = { text: [], data: [] };
+  };
   const render = () => {
     run++;
+    stopData();
+    forgetShown();
     trees.forEach((t) => t.dispose());
     trees = [];
     root.replaceChildren();
@@ -396,7 +430,7 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
     pick.append(tools, historyHead, historyBox, el("h3", undefined, w.likely), likely, similarHead, similar, othersHead, others);
     root.append(pick);
 
-    const openable = !DOCX.includes(file.ext);
+    const openable = !DOCX.includes(file.ext) && !noHistory(file.path);
     const commitRow = (c: Commit) => {
       const row = el("div", "cmp-item cmp-commit");
       row.tabIndex = 0;
@@ -453,7 +487,8 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
         // Without Git, the picker is as it was.
       }
     };
-    void loadHistory(null, null);
+    // A dataset is compared as it is now, not at a commit; CSV and TSV, as text, at one too.
+    if (!noHistory(file.path)) void loadHistory(null, null);
 
     const list = (vs: Version[]) => {
       const l = el("div", "cmp-list");
@@ -543,11 +578,6 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
     wrap.append(panes, foot);
     root.append(wrap);
 
-    const extOf = (p: string) => {
-      const n = baseName(p);
-      const d = n.lastIndexOf(".");
-      return d > 0 ? n.slice(d + 1).toLowerCase() : "";
-    };
     // Word's lock files (~$paper.docx) are not documents.
     const comparable = (p: string) => EXTENSIONS.includes(extOf(p)) && !baseName(p).startsWith("~$");
     const sameKind = (x: string, y: string) => familyOf(extOf(x)) === familyOf(extOf(y));
@@ -603,7 +633,8 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
       };
       const loadVersions = async (after: string | null) => {
         const p = chosen[side];
-        if (!p) return void (version.hidden = true);
+        // A dataset is compared as it is now, not at a commit; CSV and TSV, as text, at one too.
+        if (!p || noHistory(p)) return void (version.hidden = true);
         try {
           const h = await ctx.pro!.invoke<FileHistory>("pro_compare_history", { path: p, after });
           if (gone || me !== run || chosen[side] !== p) return;
@@ -702,10 +733,10 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
       if (!changes.length) return void list.replaceChildren(el("div", "cmp-muted cmp-pad", w.noChanges));
       const l = el("div", "cmp-list");
       for (const c of changes) {
-        const ok = comparable(c.path);
+        const ok = comparable(c.path) && !noHistory(c.path);
         const b = el("button", "cmp-item cmp-change");
         b.disabled = !ok;
-        if (!ok) b.title = w.cannotCompare;
+        if (!ok) b.title = noHistory(c.path) ? w.dataAtCommit : w.cannotCompare;
         const name = el("span", "cmp-name");
         name.append(el("span", `cmp-kind-letter git-${c.kind}`, w.changeLetter[c.kind]), ` ${rel(repo.work, c.path)}`);
         b.append(name, el("span", "cmp-when", w.changeKind[c.kind]));
@@ -781,6 +812,10 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
 
   async function showCompare(s: State, sides: [Side, Side], me: number, allowDownload: boolean) {
     const [a, b] = sides;
+    const delimited = DELIMITED.includes(extOf(a.path)) && DELIMITED.includes(extOf(b.path));
+    // CSV and TSV at a commit, or added or deleted since one, are compared as text.
+    const asText = delimited && (!!s.asText || !!(a.rev || b.rev || a.empty || b.empty));
+    if (isData(a.path) && isData(b.path) && !asText) return showData(s, sides, me, allowDownload);
     const opts = (x: Side) => ({ rev: x.rev ?? null, revPath: x.revPath ?? null, empty: !!x.empty });
     root.append(el("div", "cmp-empty", w.reading));
     let pair: Pair;
@@ -796,30 +831,113 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
       });
     } catch (e) {
       if (gone || me !== run) return;
-      root.replaceChildren();
-      const box = el("div", "cmp-pick");
-      const again = el("button", "cmp-button", file ? w.changeFile : w.changeFiles);
-      again.onclick = () => back(s);
-      const why = errorText(e);
-      // A file only in the cloud is downloaded only when asked to.
-      const cloud = /^cloud-only: (.*)$/.exec(why);
-      const tools = el("div", "cmp-row-tools");
-      box.append(el("div", undefined, cloud ? w.cloudOnly(baseName(cloud[1])) : w.failed(why)), tools);
-      if (cloud) {
-        const download = el("button", "cmp-button", w.download);
-        download.onclick = () => {
-          root.replaceChildren();
-          void showCompare(s, sides, me, true);
-        };
-        tools.append(download);
-      }
-      tools.append(again);
-      root.append(box);
-      return;
+      return showFailure(s, errorText(e), () => void showCompare(s, sides, me, true));
     }
-    if (gone || me !== run) return;
+    if (gone || me !== run) return void ctx.pro!.invoke("pro_compare_forget", { text: [pair.id], data: [] }).catch(() => {});
+    shown.text.push(pair.id);
     root.replaceChildren();
     drawCompare(s, pair, w, me);
+  }
+
+  /** Why a comparison could not be made, with a way to download a file only in the cloud. */
+  function showFailure(s: State, why: string, retry: () => void) {
+    root.replaceChildren();
+    const box = el("div", "cmp-pick");
+    const again = el("button", "cmp-button", file ? w.changeFile : w.changeFiles);
+    again.onclick = () => back(s);
+    const cloud = /^cloud-only: (.*)$/.exec(why);
+    const tools = el("div", "cmp-row-tools");
+    box.append(el("div", undefined, cloud ? w.cloudOnly(baseName(cloud[1])) : w.failed(why)), tools);
+    if (cloud) {
+      const download = el("button", "cmp-button", w.download);
+      download.onclick = () => {
+        root.replaceChildren();
+        retry();
+      };
+      tools.append(download);
+    }
+    tools.append(again);
+    root.append(box);
+  }
+
+  // A dataset comparison running, to stop when the page closes or compares again.
+  let dataToken: string | null = null;
+  const stopData = () => {
+    if (dataToken) void ctx.pro!.invoke("pro_compare_data_stop", { token: dataToken }).catch(() => {});
+    dataToken = null;
+  };
+
+  async function showData(s: State, sides: [Side, Side], me: number, allowDownload: boolean) {
+    const [a, b] = sides;
+    if (a.rev || b.rev || a.empty || b.empty) return showFailure(s, w.dataAtCommit, () => {});
+    const d: DataState = s.data ?? {};
+    root.append(el("div", "cmp-empty", w.reading));
+    stopData();
+    const token = `cmp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    dataToken = token;
+    let pair: DataPair;
+    try {
+      pair = await ctx.pro!.invoke<DataPair>("pro_compare_data", {
+        a: a.path,
+        b: b.path,
+        options: { tolerance: d.tolerance === undefined ? DEFAULT_TOLERANCE : d.tolerance, key: d.key ?? null, ignoreCase: !!d.case, ignoreSpace: !!d.space },
+        token,
+        // About a file, the older on the left; sides picked or swapped stay where they were put.
+        olderFirst: !!file && !s.order,
+        allowDownload,
+      });
+    } catch (e) {
+      if (dataToken === token) dataToken = null;
+      if (gone || me !== run) return;
+      return showFailure(s, errorText(e), () => void showData(s, sides, me, true));
+    }
+    if (dataToken === token) dataToken = null;
+    // A page closed or drawn again meanwhile lets this comparison go at once.
+    if (gone || me !== run) return void ctx.pro!.invoke("pro_compare_forget", { text: [], data: [pair.id] }).catch(() => {});
+    shown.data.push(pair.id);
+    root.replaceChildren();
+    const swap = el("button", "cmp-button", `⇄ ${w.swap}`);
+    swap.onclick = () => {
+      state = { ...s, order: [{ path: pair.rightPath }, { path: pair.leftPath }] };
+      save();
+      render();
+    };
+    const change = el("button", "cmp-button", file ? w.changeFile : w.changeFiles);
+    change.onclick = () => back(s);
+    const tools: HTMLElement[] = [];
+    if (DELIMITED.includes(extOf(a.path)) && DELIMITED.includes(extOf(b.path))) {
+      const l = el("label", "cmp-check");
+      const c = el("input");
+      c.type = "checkbox";
+      c.onchange = () => {
+        state = { ...s, asText: true };
+        save();
+        render();
+      };
+      l.append(c, w.asText);
+      tools.push(l);
+    }
+    tools.push(swap, change);
+    drawData({
+      ctx,
+      w,
+      root,
+      pair,
+      state: d,
+      current: () => !gone && me === run,
+      update: (x) => {
+        state = { ...s, data: x };
+        save();
+        render();
+      },
+      keep: (x) => {
+        state = { ...s, data: x };
+        save();
+      },
+      tools,
+      fmtDate,
+    });
+    root.focus({ preventScroll: true });
   }
 
   function drawCompare(s: State, pair: Pair, w: Words, me: number) {
@@ -887,6 +1005,7 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
     change.onclick = () => back(s);
     bar.append(seg, prev, next, count, el("span", "cmp-spacer"), check(w.ignoreSpace, !!s.space, (v) => ({ ...s, space: v })), check(w.ignoreCase, !!s.case, (v) => ({ ...s, case: v })));
     if (pair.family !== "code") bar.append(check(w.hideComments, !!s.comments, (v) => ({ ...s, comments: v })));
+    if (s.asText && DELIMITED.includes(extOf(pair.leftPath)) && DELIMITED.includes(extOf(pair.rightPath))) bar.append(check(w.asText, true, () => ({ ...s, asText: false })));
     bar.append(swap, change);
     root.append(bar);
 
@@ -1058,6 +1177,8 @@ function mountCompare(element: HTMLElement, ctx: PageContext, file: FileRef | nu
   return {
     dispose() {
       gone = true;
+      stopData();
+      forgetShown();
       trees.forEach((t) => t.dispose());
       offTheme();
       element.replaceChildren();

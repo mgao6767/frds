@@ -38,7 +38,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>, skipped: &mut usize) {
         let Ok(ft) = e.file_type() else { continue };
         if ft.is_dir() {
             walk(&p, out, skipped);
-        } else if ft.is_file() && family_of(&p).is_some() {
+        } else if ft.is_file() && family_of(&p).is_some_and(|f| f != frds_pro_compare::Family::Data) {
             if crate::cloud::is_online_only(&p) {
                 *skipped += 1;
             } else {

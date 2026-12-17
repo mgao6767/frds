@@ -76,6 +76,41 @@ export interface Words {
   nothingThen: string;
   changeLetter: Record<"added" | "modified" | "deleted" | "renamed", string>;
   changeKind: Record<"added" | "modified" | "deleted" | "renamed", string>;
+  // Datasets.
+  numbers: string;
+  exact: string;
+  within: string;
+  toleranceHint: string;
+  badTolerance: string;
+  asText: string;
+  rowsLine(left: number, right: number): string;
+  rowCount(n: number): string;
+  pairedBy: string;
+  wholeRows: string;
+  changeKey: string;
+  keyPick: string;
+  keyApply: string;
+  keyAuto: string;
+  keyBadge: string;
+  columnsTab: string;
+  changedTab(n: number): string;
+  onlyLeftTab(n: number): string;
+  onlyRightTab(n: number): string;
+  sameRows(n: number): string;
+  colName: string;
+  colType: string;
+  colMissing: string;
+  colMean: string;
+  colRange: string;
+  colChanged: string;
+  colChange: Record<"added" | "dropped" | "retyped" | "relabelled", string>;
+  noKey: string;
+  keyRepeats: string;
+  nothingPaired: string;
+  capped(kept: number, total: number): string;
+  dataSame: string;
+  noRows: string;
+  dataAtCommit: string;
 }
 
 const en: Words = {
@@ -103,7 +138,7 @@ const en: Words = {
   changeFile: "Compare with another…",
   changeFiles: "Choose other files…",
   twoTitle: "Compare two files",
-  hint: "Compare two versions of a script, a LaTeX source or a Word document",
+  hint: "Compare two versions of a script, a LaTeX source, a Word document or a dataset",
   leftFile: "Left",
   rightFile: "Right",
   noneChosen: "none chosen",
@@ -162,6 +197,40 @@ const en: Words = {
   nothingThen: "(none)",
   changeLetter: { added: "A", modified: "M", deleted: "D", renamed: "R" },
   changeKind: { added: "added", modified: "modified", deleted: "deleted", renamed: "renamed" },
+  numbers: "Numbers",
+  exact: "Exact",
+  within: "Within",
+  toleranceHint: "Numbers count as the same when they differ by no more than this share of the larger one, or by this much when both are below 1",
+  badTolerance: "Enter a number such as 1e-6.",
+  asText: "Compare as text",
+  rowsLine: (l, r) => `${l.toLocaleString()} ${l === 1 ? "row" : "rows"} → ${r.toLocaleString()} ${r === 1 ? "row" : "rows"}`,
+  rowCount: (n) => `${n.toLocaleString()} ${n === 1 ? "row" : "rows"}`,
+  pairedBy: "Rows paired by",
+  wholeRows: "Rows compared whole",
+  changeKey: "Change…",
+  keyPick: "Pair rows by these columns:",
+  keyApply: "Pair rows",
+  keyAuto: "Find for me",
+  keyBadge: "key",
+  columnsTab: "Columns",
+  changedTab: (n) => `Changed rows (${n.toLocaleString()})`,
+  onlyLeftTab: (n) => `Only on the left (${n.toLocaleString()})`,
+  onlyRightTab: (n) => `Only on the right (${n.toLocaleString()})`,
+  sameRows: (n) => `${n.toLocaleString()} ${n === 1 ? "row" : "rows"} the same`,
+  colName: "Column",
+  colType: "Type",
+  colMissing: "Missing",
+  colMean: "Mean",
+  colRange: "Least – greatest",
+  colChanged: "Values changed",
+  colChange: { added: "added", dropped: "dropped", retyped: "type changed", relabelled: "label changed" },
+  noKey: "No columns pick out one row on both sides, so whole rows are compared, numbers exactly as stored: a row that changed shows as one only on the left and one only on the right. Choose columns to pair rows by.",
+  keyRepeats: "Those columns do not pick out one row on both sides, so whole rows are compared, numbers exactly as stored. Choose others to pair rows by.",
+  nothingPaired: "No row on the left met a row on the right. The columns pairing rows may be written differently on each side.",
+  capped: (kept, total) => `The first ${kept.toLocaleString()} of ${total.toLocaleString()} are kept to show.`,
+  dataSame: "The two datasets hold the same rows and values.",
+  noRows: "None.",
+  dataAtCommit: "Datasets are compared as they are now, not at a commit.",
 };
 
 const zh: Words = {
@@ -189,7 +258,7 @@ const zh: Words = {
   changeFile: "与其他文件比较…",
   changeFiles: "选择其他文件…",
   twoTitle: "比较两个文件",
-  hint: "比较脚本、LaTeX 源文件或 Word 文档的两个版本",
+  hint: "比较脚本、LaTeX 源文件、Word 文档或数据集的两个版本",
   leftFile: "左侧",
   rightFile: "右侧",
   noneChosen: "未选择",
@@ -241,6 +310,40 @@ const zh: Words = {
   nothingThen: "（无）",
   changeLetter: { added: "A", modified: "M", deleted: "D", renamed: "R" },
   changeKind: { added: "新增", modified: "修改", deleted: "删除", renamed: "重命名" },
+  numbers: "数值",
+  exact: "精确",
+  within: "容差",
+  toleranceHint: "两个数之差不超过较大者的这一比例（两者都小于 1 时，不超过这一数值）即视为相同",
+  badTolerance: "请输入数字，例如 1e-6。",
+  asText: "按文本比较",
+  rowsLine: (l, r) => `${l.toLocaleString()} 行 → ${r.toLocaleString()} 行`,
+  rowCount: (n) => `${n.toLocaleString()} 行`,
+  pairedBy: "配对行所用的列：",
+  wholeRows: "按整行比较",
+  changeKey: "更改…",
+  keyPick: "按这些列配对行：",
+  keyApply: "配对行",
+  keyAuto: "自动查找",
+  keyBadge: "键",
+  columnsTab: "列",
+  changedTab: (n) => `有改动的行（${n.toLocaleString()}）`,
+  onlyLeftTab: (n) => `仅在左侧（${n.toLocaleString()}）`,
+  onlyRightTab: (n) => `仅在右侧（${n.toLocaleString()}）`,
+  sameRows: (n) => `${n.toLocaleString()} 行相同`,
+  colName: "列",
+  colType: "类型",
+  colMissing: "缺失",
+  colMean: "均值",
+  colRange: "最小 – 最大",
+  colChanged: "改动的值",
+  colChange: { added: "新增", dropped: "删除", retyped: "类型改变", relabelled: "标签改变" },
+  noKey: "没有哪些列能在两侧都唯一确定一行，因此按整行比较，数值按存储值精确比较：改动过的行会显示为仅在左侧的一行和仅在右侧的一行。可选择用于配对行的列。",
+  keyRepeats: "这些列不能在两侧都唯一确定一行，因此按整行比较，数值按存储值精确比较。请选择其他列来配对行。",
+  nothingPaired: "左侧没有任何一行与右侧配对。用于配对的列在两侧的写法可能不同。",
+  capped: (kept, total) => `共 ${total.toLocaleString()} 行，保留前 ${kept.toLocaleString()} 行用于显示。`,
+  dataSame: "两个数据集的行和值相同。",
+  noRows: "无。",
+  dataAtCommit: "数据集只按当前版本比较，不能按提交比较。",
 };
 
 export function words(locale: string | undefined): Words {

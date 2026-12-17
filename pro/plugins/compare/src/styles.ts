@@ -106,4 +106,28 @@ export const STYLES = `
 .cmp .comment { color: var(--muted); font-style: italic; }
 .cmp b, .cmp strong, .cmp span.b { font-weight: 700; }
 .cmp span.i { font-style: italic; }
+
+/* Two datasets. */
+.cmp [hidden] { display: none !important; }
+.cmp input.cmp-tol { font: inherit; font-variant-numeric: tabular-nums; color: var(--fg); background: var(--bg); border: 1px solid var(--cmp-line); border-radius: 6px; padding: 3px 6px; width: 7em; }
+.cmp input.cmp-tol:disabled { opacity: 0.45; }
+.cmp input.cmp-tol.bad { border-color: #d14343; }
+.cmp .cmp-summary { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px 12px; border-bottom: 1px solid var(--cmp-line); flex: none; font-size: 12.5px; }
+.cmp .cmp-stat { color: var(--muted); }
+.cmp code.cmp-colname { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 0.92em; color: var(--fg); }
+.cmp .cmp-keybox { display: grid; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--cmp-line); flex: none; }
+.cmp .cmp-keycols { display: flex; flex-wrap: wrap; gap: 4px 14px; max-height: 120px; overflow: auto; }
+.cmp .cmp-tabrow { padding: 8px 12px 0; flex: none; }
+.cmp .cmp-data { padding: 8px 12px 16px; }
+.cmp table.cmp-table { border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.cmp table.cmp-table th { text-align: left; font-weight: 600; color: var(--muted); padding: 4px 10px; border-bottom: 1px solid var(--cmp-line); position: sticky; top: 0; background: var(--bg); white-space: nowrap; }
+.cmp table.cmp-table td { padding: 3px 10px; border-bottom: 1px solid var(--cmp-line); white-space: nowrap; max-width: 28em; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
+.cmp table.cmp-table tr:hover td { background: var(--bg-hover); }
+.cmp table.cmp-rows td { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 12px; }
+.cmp .cmp-colcell .cmp-kind, .cmp th .cmp-kind { margin: 0 0 0 6px; }
+.cmp .cmp-numcell { text-align: right; }
+.cmp .cmp-hot { font-weight: 600; }
+.cmp .cmp-missing { color: var(--muted); }
+.cmp td.cmp-changed { background: var(--cmp-del); background: linear-gradient(90deg, var(--cmp-del), var(--cmp-add)); }
+.cmp .cmp-fold.cmp-data-more { display: block; width: 100%; }
 `;

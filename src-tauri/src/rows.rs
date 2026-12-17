@@ -353,7 +353,12 @@ pub struct Loaded {
 /// Load every row of `path` into a new table. The file is read on a thread
 /// of its own while this one writes the table, a batch of rows at a time.
 pub fn load(conn: &Connection, table: &str, path: &Path) -> Result<Loaded> {
-    load_with(conn, table, path, None)
+    load_with(conn, table, path, None, &|| false)
+}
+
+/// `load`, ending as soon as `stopped` says so (asked after every batch), its reader too.
+pub fn load_until(conn: &Connection, table: &str, path: &Path, stopped: &dyn Fn() -> bool) -> Result<Loaded> {
+    load_with(conn, table, path, None, stopped)
 }
 
 /// `load` a block at a time: whenever `table` holds about `cells` values, and once at the end,
@@ -361,10 +366,10 @@ pub fn load(conn: &Connection, table: &str, path: &Path) -> Result<Loaded> {
 /// them where deleting would not). A large file is gathered in memory and moved to disk this
 /// way, and a sort's first rows are kept as the file is read.
 pub fn load_in_blocks(conn: &Connection, table: &str, path: &Path, cells: u64, each: &mut dyn FnMut() -> Result<()>) -> Result<Loaded> {
-    load_with(conn, table, path, Some((cells, each)))
+    load_with(conn, table, path, Some((cells, each)), &|| false)
 }
 
-fn load_with(conn: &Connection, table: &str, path: &Path, mut blocks: Option<(u64, &mut dyn FnMut() -> Result<()>)>) -> Result<Loaded> {
+fn load_with(conn: &Connection, table: &str, path: &Path, mut blocks: Option<(u64, &mut dyn FnMut() -> Result<()>)>, stopped: &dyn Fn() -> bool) -> Result<Loaded> {
     if loadable(path).is_none() {
         return Err(Error::Unsupported(path.display().to_string()));
     }
@@ -385,6 +390,9 @@ fn load_with(conn: &Connection, table: &str, path: &Path, mut blocks: Option<(u6
             let mut appender: Option<Appender> = None;
             let (mut width, mut held) = (1u64, 0u64);
             for message in &from {
+                if stopped() {
+                    return Err(Error::Other("Interrupted".into()));
+                }
                 match message {
                     Message::Columns(columns) => {
                         create_table(conn, table, &columns)?;
@@ -535,6 +543,16 @@ impl Sink for Collect {
 mod tests {
     use super::*;
     use crate::meta::tests::fixture;
+
+    #[test]
+    fn a_load_stopped_ends_and_keeps_nothing() {
+        let conn = crate::engine::offline_connection().unwrap();
+        let r = load_until(&conn, "t", &fixture("funda_v118.dta"), &|| true);
+        assert!(r.is_err_and(|e| e.to_string().contains("Interrupted")));
+        let tables: i64 = conn.query_row("SELECT count(*) FROM duckdb_tables() WHERE table_name = 't'", [], |r| r.get(0)).unwrap();
+        assert_eq!(tables, 0, "stopped before its rows came, no table is made");
+        assert!(load_until(&conn, "t", &fixture("funda_v118.dta"), &|| false).is_ok());
+    }
 
     fn count(conn: &Connection, table: &str) -> i64 {
         conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0)).unwrap()

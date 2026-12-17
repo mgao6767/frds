@@ -115,7 +115,10 @@ fn read_bytes(p: &Path, bytes: &[u8], fam: Family, o: &Options) -> Result<(Doc, 
 /// Two files compared; they must be of one family. With the encodings each was read in.
 #[cfg(test)]
 pub fn run(a: &Path, b: &Path, o: &Options) -> Result<(Compared, [Option<&'static str>; 2])> {
-    let fam = family_pair(a, b)?;
+    let fam = match family_pair(a, b)? {
+        Family::Data => Family::Code,
+        f => f,
+    };
     let ((da, ea), (db, eb)) = (read(a, fam, o)?, read(b, fam, o)?);
     Ok((compare(&da, &db, fam, o), [ea, eb]))
 }
@@ -162,14 +165,24 @@ pub struct Pair {
     pub right_empty: bool,
 }
 
-fn modified(p: &Path) -> i64 {
+pub(crate) fn modified(p: &Path) -> i64 {
     std::fs::metadata(p).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
+/// Delimited text, which is data but can be compared as text too.
+fn delimited(p: &Path) -> bool {
+    matches!(ext_of(p).as_str(), "csv" | "tsv" | "tab")
+}
+
 /// Two files (or versions) compared, the older on the left when `older_first`, else `a` on the left.
+/// Datasets are compared by `crate::compare_data`; here only CSV and TSV files, as text.
 #[allow(clippy::too_many_arguments)]
 pub fn pair(a: &Path, b: &Path, sides: &[SideOpts; 2], o: &Options, older_first: bool, cache: &Cache, g: &GitCtx) -> Result<Pair> {
-    let fam = family_pair(a, b)?;
+    let fam = match family_pair(a, b)? {
+        Family::Data if delimited(a) && delimited(b) => Family::Code,
+        Family::Data => return Err(Error::Other(t!("compare.cannot"))),
+        f => f,
+    };
     let (sa, sb) = (source(a, &sides[0], g)?, source(b, &sides[1], g)?);
     let (ea, eb) = (sides[0].empty, sides[1].empty);
     let ((l, le_), (r, re_)) = if older_first && !ea && !eb && sb.time < sa.time { ((sb, eb), (sa, ea)) } else { ((sa, ea), (sb, eb)) };
@@ -197,6 +210,11 @@ pub fn pair(a: &Path, b: &Path, sides: &[SideOpts; 2], o: &Options, older_first:
         left_empty: le_,
         right_empty: re_,
     })
+}
+
+/// Let go of comparisons a page no longer shows.
+pub fn forget(cache: &Cache, ids: &[u64]) {
+    cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).list.retain(|(i, _)| !ids.contains(i));
 }
 
 /// Rows `[from, to)` of a comparison kept, to open a fold; None once it is no longer kept.

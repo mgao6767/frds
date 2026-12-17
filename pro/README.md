@@ -11,8 +11,8 @@ published so it can be read and checked, under the frds Pro licence
 |---|---|
 | `engine/` | Data check's engine, in Rust: what a dataset is, the checks, and the check of every row of a large file |
 | `plugins/anomalies/` | Data check's window: the tab beside the schema and the page of its own (TypeScript) |
-| `compare/` | Compare's engine, in Rust: a script, LaTeX source or Word document read into blocks, and two versions compared |
-| `plugins/compare/` | Compare's page: the picker of a file's versions and the two views (TypeScript) |
+| `compare/` | Compare's engine, in Rust: a script, LaTeX source or Word document read into blocks, and two versions compared; two datasets' columns paired and the SQL that compares their rows |
+| `plugins/compare/` | Compare's page: the picker of a file's versions, the two views, and two datasets' columns and rows (TypeScript) |
 | `literature/` | Literature's engine, in Rust: a PDF's text and structure, what it says about its data, and the catalogue of databases |
 | `plugins/literature/` | Literature's page, the line under a paper's title and the tab beside a dataset (TypeScript) |
 | `plugins/blueprint/` | Blueprint: the view of a blueprint (TypeScript), and the engine and the tools agents use (`engine/`, JavaScript, run in a worker) |
@@ -230,6 +230,47 @@ each other, Word documents with each other. Each file is read into blocks
   drop cap with the word it begins. A document with tracked changes is read
   as it now reads, insertions kept and deletions left out (formatting as it
   is now, too), and the page says so. Comments can be hidden.
+- **Datasets:** any two that frds opens, of one format or two (`.dta`
+  against its `.parquet` copy, SAS against Stata, CSV, SPSS, Excel, Feather,
+  R), compared by their columns and rows; see *Two datasets* below. CSV and
+  TSV can be compared as text instead.
+
+### Two datasets
+
+`compare/src/data.rs` pairs the columns and writes the SQL;
+`src-tauri/src/compare_data.rs` runs it on DuckDB, each file opened as the
+viewer opens it (one open in a tab is used as it is) and let go after.
+
+- **Columns** are matched by name, exactly or else regardless of case:
+  added, dropped, of another type (a number became text; any two numbers
+  are one type, since SPSS keeps whole numbers as doubles), or with another
+  label; with each side's missing values, mean, and least and greatest.
+- **Rows** are paired by a key: the fewest shared columns that pick out one
+  row on both sides, none missing, tried first among columns named as IDs
+  and times (`permno`, `gvkey`, `date`, `fyear`), so a firm and a date come
+  before text that happens to differ on every row. An ID kept as a number on
+  one side and as text on the other still pairs. The key can be chosen; one
+  that repeats is refused and said so. Without a key, whole rows of the
+  shared columns are compared, each counted as often as it is there.
+- **Values:** numbers exactly, or within a tolerance the user sets (by
+  default one millionth: two numbers are the same when they differ by no
+  more than that share of the larger, or by that much when both are below
+  1). Exactly means as stored: a 32-bit float against a double is compared
+  as a float. Dates and times as times, the rest as text, optionally
+  without regard to case or to spaces at either end. Missing equals missing.
+- **What is shown:** the rows on each side, how rows are paired, how many
+  are the same; the columns, changed ones first, with how many of each
+  one's values changed; and the changed rows (the key, then each changed
+  column's old value struck out beside the new), the rows only on the left
+  and those only on the right, 500 at a time. The rows that differ are kept
+  in tables, the first 100,000 of each kind, for the last four comparisons.
+- **Closing the tab** stops a comparison still running, the reading of a
+  file it was loading included, and lets go of the files it opened (unless
+  a tab has one open) and of the rows it kept; comparing again in the tab
+  lets the previous comparison go. A text comparison's rows are let go the
+  same way.
+
+Datasets are compared as they are now, not at a commit.
 
 ### How it compares
 

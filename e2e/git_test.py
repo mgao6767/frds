@@ -71,6 +71,7 @@ def make_repo(root):
     write(os.path.join(root, "code", "gone.do"), "display 1\n", now)
     os.makedirs(os.path.join(root, "paper"))
     docx(os.path.join(root, "paper", "draft.docx"), [("Heading1", "Introduction"), ("", "The sample ends in 2020.")], now)
+    write(os.path.join(root, "data", "firms.csv"), "gvkey,at\n1,10\n2,20\n", now)
     commit(root, "First draft of the cleaning")
     write(os.path.join(root, "code", "a.do"), "use raw.dta, clear\ngen x = 1\ngen y = 2\nsave clean.dta, replace\n", now)
     docx(os.path.join(root, "paper", "draft.docx"), [("Heading1", "Introduction"), ("", "The sample ends in 2023.")], now)
@@ -83,6 +84,8 @@ def make_repo(root):
     write(os.path.join(root, "code", "new.do"), "display 2\n", now)
     os.remove(os.path.join(root, "code", "gone.do"))
     write(os.path.join(root, "code", "run.log"), "log\n", now)
+    # A later time: Git takes a file of the same size and time as unchanged.
+    write(os.path.join(root, "data", "firms.csv"), "gvkey,at\n1,10\n2,25\n", now + 60)
 
 
 def row(name):
@@ -201,6 +204,12 @@ def main(exe, scratch):
         app.wait(f"!!{PAGE}?.querySelector('.cmp-change')", 20)
         app.js(f"[...{PAGE}.querySelectorAll('.cmp-change')].find(b => /gone\\.do/.test(b.innerText)).click()")
         c("a deleted file compares with nothing", app.wait(f"/1 deleted/.test({PAGE}?.querySelector('.cmp-count')?.innerText || '') && /\\(none\\)/.test({PAGE}.querySelector('.cmp-files').innerText)", 20))
+        # A CSV file at the tag: data now, but at a commit compared as text, as before.
+        app.js(f"[...{PAGE}.querySelectorAll('.cmp-button')].find(b => /Choose other files/.test(b.innerText)).click()")
+        app.wait(f"!!{PAGE}?.querySelector('.cmp-change')", 20)
+        c("a CSV file changed since the tag can be compared", app.js(f"[...{PAGE}.querySelectorAll('.cmp-change')].some(b => /firms\\.csv/.test(b.innerText) && !b.disabled)"))
+        app.js(f"[...{PAGE}.querySelectorAll('.cmp-change')].find(b => /firms\\.csv/.test(b.innerText)).click()")
+        c("and is compared at the tag as text", app.wait(f"/1 changed/.test({PAGE}?.querySelector('.cmp-count')?.innerText || '')", 20))
 
         c("nothing under .git changed", snapshot(root) == before)
 

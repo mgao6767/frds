@@ -329,6 +329,83 @@ pub(crate) async fn pro_compare(
     .await
 }
 
+/// Two datasets compared (frds Pro): their columns, the rows only one has, and the rows and values that changed.
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+pub(crate) async fn pro_compare_data(
+    state: AppState<'_>,
+    plugins: tauri::State<'_, PluginState>,
+    kept: tauri::State<'_, Arc<crate::compare_data::Cache>>,
+    a: PathBuf,
+    b: PathBuf,
+    options: Option<frds_pro_compare::data::DataOptions>,
+    token: Option<String>,
+    older_first: Option<bool>,
+    allow_download: Option<bool>,
+) -> Result<crate::compare_data::DataPair> {
+    licensed(&plugins)?;
+    let s = state.inner().clone();
+    let kept = kept.inner().clone();
+    blocking(move || {
+        let allow = allow_download.unwrap_or(false);
+        for p in [&a, &b] {
+            s.gate(p, allow)?;
+        }
+        // About a file, the older on the left, as for text.
+        let (a, b) = if older_first.unwrap_or(false) && crate::compare::modified(&b) < crate::compare::modified(&a) { (b, a) } else { (a, b) };
+        crate::compare_data::pair(&s.engine, &a, &b, &options.unwrap_or_default(), &kept, token.as_deref())
+    })
+    .await
+}
+
+/// Rows `[from, to)` of one kind of a dataset comparison (frds Pro): `changed`, `left` or `right`; null once it is no longer kept.
+#[tauri::command]
+pub(crate) async fn pro_compare_data_rows(
+    state: AppState<'_>,
+    plugins: tauri::State<'_, PluginState>,
+    kept: tauri::State<'_, Arc<crate::compare_data::Cache>>,
+    id: u64,
+    kind: String,
+    from: u64,
+    to: u64,
+) -> Result<Option<crate::compare_data::Rows>> {
+    licensed(&plugins)?;
+    let s = state.inner().clone();
+    let kept = kept.inner().clone();
+    blocking(move || crate::compare_data::rows(&s.engine, &kept, id, &kind, from, to)).await
+}
+
+/// Stop a dataset comparison the page started (frds Pro): its queries, and the files it was reading.
+#[tauri::command]
+pub(crate) async fn pro_compare_data_stop(state: AppState<'_>, kept: tauri::State<'_, Arc<crate::compare_data::Cache>>, token: String) -> Result<()> {
+    let s = state.inner().clone();
+    let kept = kept.inner().clone();
+    blocking(move || {
+        crate::compare_data::stop(&s.engine, &kept, &token);
+        Ok(())
+    })
+    .await
+}
+
+/// Let go of comparisons a page no longer shows (a tab closed, or compared again): `text` and `data` by their ids.
+#[tauri::command]
+pub(crate) async fn pro_compare_forget(
+    state: AppState<'_>,
+    text_kept: tauri::State<'_, Arc<crate::compare::Cache>>,
+    data_kept: tauri::State<'_, Arc<crate::compare_data::Cache>>,
+    text: Vec<u64>,
+    data: Vec<u64>,
+) -> Result<()> {
+    crate::compare::forget(&text_kept, &text);
+    let s = state.inner().clone();
+    let kept = data_kept.inner().clone();
+    blocking(move || {
+        crate::compare_data::forget(&s.engine, &kept, &data);
+        Ok(())
+    })
+    .await
+}
+
 /// A file's history in Git (frds Pro): a page of the commits that changed it, and whether it has changed since the last.
 #[tauri::command]
 pub(crate) async fn pro_compare_history(state: AppState<'_>, plugins: tauri::State<'_, PluginState>, path: PathBuf, after: Option<String>) -> Result<crate::git::FileHistory> {

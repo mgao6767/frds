@@ -20,11 +20,18 @@ pub enum Family {
     Tex,
     /// Word documents.
     Docx,
+    /// Datasets, compared by their columns and rows (`data`).
+    Data,
 }
 
 const CODE: &[&str] = &[
-    "do", "ado", "py", "r", "sql", "ipynb", "jl", "sas", "m", "sh", "ps1", "md", "txt", "csv", "tsv", "bib", "json", "yaml", "yml", "toml", "log", "rmd", "qmd",
+    "do", "ado", "py", "r", "sql", "ipynb", "jl", "sas", "m", "sh", "ps1", "md", "txt", "bib", "json", "yaml", "yml", "toml", "log", "rmd", "qmd",
     "js", "ts", "c", "cpp", "h", "java", "go", "rs", "bat", "cfg", "ini", "xml", "html", "css",
+];
+
+/// Datasets: what frds opens as data. CSV and TSV are data, and can be compared as text too.
+pub const DATA: &[&str] = &[
+    "csv", "tsv", "tab", "parquet", "pq", "jsonl", "ndjson", "dta", "sav", "zsav", "xlsx", "xlsm", "xls", "xlsb", "ods", "feather", "arrow", "ipc", "sas7bdat", "xpt", "xport", "rds", "rdata", "rda",
 ];
 
 /// The family of a file by its extension, if it is one that can be compared.
@@ -34,6 +41,7 @@ pub fn family(ext: &str) -> Option<Family> {
         "tex" | "sty" | "cls" => Some(Family::Tex),
         "docx" | "docm" => Some(Family::Docx),
         _ if CODE.contains(&e.as_str()) => Some(Family::Code),
+        _ if DATA.contains(&e.as_str()) => Some(Family::Data),
         _ => None,
     }
 }
@@ -789,6 +797,8 @@ pub(crate) mod tests {
         assert_eq!(family("DO"), Some(Family::Code));
         assert_eq!(family("tex"), Some(Family::Tex));
         assert_eq!(family("docx"), Some(Family::Docx));
+        assert_eq!(family("dta"), Some(Family::Data));
+        assert_eq!(family("CSV"), Some(Family::Data));
         assert_eq!(family("pdf"), None);
     }
 }

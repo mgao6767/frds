@@ -1,6 +1,6 @@
 """End-to-end checks of Compare (frds Pro): Compare with… on a script, a
-LaTeX source and a Word document, the picker of their versions, and the two
-views, on made-up files in a folder of their own.
+LaTeX source, a Word document and datasets, the picker of their versions,
+and the views, on made-up files in a folder of their own.
 
     python -X utf8 e2e/compare_test.py <frds.exe> <scratch-folder>
 
@@ -71,6 +71,13 @@ def make_project(root):
     docx(os.path.join(root, "paper", "draft.docx"), [("Heading1", "Introduction"), ("", "We study how firms |hold cash over the cycle."), ("", "The sample runs from 1980 to 2023.")], new)
     # The lock file Word leaves beside a document it has open: not a document.
     write(os.path.join(root, "paper", "~$draft.docx"), "lock", new)
+    # A panel of returns and its older copy: a return within float noise, one changed, a tag's case, a firm each side alone, a column added.
+    write(os.path.join(root, "data", "old", "panel_v1.csv"), "permno,date,ret,tag\n1,2020-01-31,0.5,x\n1,2020-02-29,0.25,y\n2,2020-01-31,1.0,z\n3,2020-01-31,2.0,w\n", old)
+    write(os.path.join(root, "data", "panel.csv"), "permno,date,ret,tag,extra\n1,2020-01-31,0.5000000001,x,7\n1,2020-02-29,0.25,Y,7\n2,2020-01-31,1.5,z,7\n4,2020-01-31,3.0,v,7\n", new)
+    # The app's own made-up Compustat rows, as Stata and as SAS saved them.
+    fixtures = os.path.join(HERE, "..", "src-tauri", "tests", "fixtures")
+    shutil.copy(os.path.join(fixtures, "funda_v118.dta"), os.path.join(root, "data", "funda.dta"))
+    shutil.copy(os.path.join(fixtures, "funda.sas7bdat"), os.path.join(root, "data", "funda.sas7bdat"))
 
 
 def right_click(app, name):
@@ -210,6 +217,68 @@ def main(exe, scratch):
         if shots:
             app.screenshot(os.path.join(shots, "compare-docx.png"))
 
+        # Datasets: paired by the firm and the date, numbers within a tolerance by default.
+        expand(app, "data")
+        app.wait("[...document.querySelectorAll('.tree-row')].some(r => r.innerText.includes('panel.csv'))", 10)
+        menu_items = right_click(app, "panel.csv")
+        c("Compare with… is in a dataset's menu", "Compare with…" in menu_items)
+        choose(app, "Compare with…")
+        c("its older copy is found", app.wait(f"/panel_v1\\.csv/.test({PAGE}?.innerText || '')", 20))
+        c("and no Git history is offered for a dataset", "History in Git" not in page_text(app))
+        app.js(f"[...{PAGE}.querySelectorAll('.cmp-item')].find(b => /panel_v1/.test(b.innerText)).click()")
+        tabs = f"[...{PAGE}.querySelectorAll('.cmp-tabs button')].map(b => b.innerText).join('|')"
+        c("two datasets are compared, rows paired by the firm and the date", app.wait(f"/Rows paired by permno, date/.test({PAGE}?.querySelector('.cmp-summary')?.innerText || '')", 30))
+        c("two rows changed, one only on each side, float noise aside", app.js(tabs) == "Columns|Changed rows (2)|Only on the left (1)|Only on the right (1)")
+        c("the older copy on the left", app.js(f"{PAGE}.querySelector('.cmp-files > div').innerText.includes('panel_v1.csv')"))
+        c("the key's chooser stays shut until asked for", app.js(f"{PAGE}.querySelector('.cmp-keybox').offsetParent === null"))
+        c("the column added is marked", app.js(f"[...{PAGE}.querySelectorAll('.cmp-table tr')].some(r => /extra/.test(r.innerText) && /added/.test(r.innerText))"))
+        c("each column's values changed are counted", app.js(f"[...{PAGE}.querySelectorAll('.cmp-table tr')].find(r => /^ret/.test(r.innerText))?.querySelector('.cmp-numcell')?.innerText.trim().startsWith('1')"))
+        if shots:
+            app.screenshot(os.path.join(shots, "compare-data-columns.png"))
+        app.js(f"[...{PAGE}.querySelectorAll('.cmp-tabs button')].find(b => /Changed rows/.test(b.innerText)).click()")
+        c("a changed value shows the old struck out and the new", app.wait(f"[...{PAGE}.querySelectorAll('td.cmp-changed')].some(t => t.querySelector('span.d')?.innerText === 'y' && t.querySelector('span.a')?.innerText === 'Y')", 10))
+        if shots:
+            app.screenshot(os.path.join(shots, "compare-data-rows.png"))
+        app.js(f"[...{PAGE}.querySelectorAll('.cmp-bar .cmp-seg button')].find(b => b.innerText === 'Exact').click()")
+        c("exactly, the return within float noise is a change too", app.wait(f"{tabs}.includes('Changed rows (3)')", 30))
+        c("and the tab shown is kept", app.js(f"{PAGE}.querySelector('.cmp-tabs button.on')?.innerText.startsWith('Changed rows')"))
+        app.js(f"[...{PAGE}.querySelectorAll('.cmp-bar .cmp-check')].find(l => /Ignore case/.test(l.innerText)).querySelector('input').click()")
+        c("ignoring case, a tag in capitals is not a change", app.wait(f"{tabs}.includes('Changed rows (2)')", 30))
+        app.js(f"[...{PAGE}.querySelectorAll('.cmp-bar .cmp-seg button')].find(b => b.innerText === 'Within').click()")
+        app.wait(f"!!{PAGE}?.querySelector('.cmp-tol') && !{PAGE}.querySelector('.cmp-tol').disabled", 30)
+        app.js(f"(() => {{ const t = {PAGE}.querySelector('.cmp-tol'); t.value = '0.5'; t.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Enter', bubbles: true}})); }})()")
+        c("a tolerance set by the user: 1.0 and 1.5 within a half of the larger", app.wait(f"{tabs}.includes('Changed rows (0)')", 30))
+        # Rows paired by columns that repeat: whole rows compared, and said so.
+        app.js(f"[...{PAGE}.querySelectorAll('.cmp-summary .cmp-link')].find(b => /Change/.test(b.innerText)).click()")
+        app.js(f"[...{PAGE}.querySelectorAll('.cmp-keybox label')].find(l => /date/.test(l.innerText)).querySelector('input').click()")
+        app.js(f"[...{PAGE}.querySelectorAll('.cmp-keybox .cmp-button')].find(b => b.innerText === 'Pair rows').click()")
+        c("a key that repeats is refused, whole rows compared", app.wait(f"/do not pick out one row/.test({PAGE}?.innerText || '') && /Rows compared whole/.test({PAGE}.querySelector('.cmp-summary').innerText)", 30))
+        app.js(f"[...{PAGE}.querySelectorAll('.cmp-summary .cmp-link')].find(b => /Change/.test(b.innerText)).click()")
+        app.js(f"[...{PAGE}.querySelectorAll('.cmp-keybox .cmp-button')].find(b => b.innerText === 'Find for me').click()")
+        c("and found again on request", app.wait(f"/Rows paired by permno, date/.test({PAGE}?.querySelector('.cmp-summary')?.innerText || '')", 30))
+        # CSV can be compared as text too.
+        app.js(f"[...{PAGE}.querySelectorAll('.cmp-bar .cmp-check')].find(l => /Compare as text/.test(l.innerText)).querySelector('input').click()")
+        c("CSV compared as text, line by line", app.wait(f"/changed/.test({PAGE}?.querySelector('.cmp-count')?.innerText || '')", 30))
+        app.js(f"[...{PAGE}.querySelectorAll('.cmp-bar .cmp-check')].find(l => /Compare as text/.test(l.innerText)).querySelector('input').click()")
+        c("and back as data", app.wait(f"!!{PAGE}?.querySelector('.cmp-summary')", 30))
+        # Two formats: Stata against SAS, found by a search in the picker.
+        right_click(app, "funda.dta")
+        choose(app, "Compare with…")
+        app.wait(f"!!{PAGE}?.querySelector('.cmp-pick input[type=search]')", 20)
+        app.js(f"(() => {{ const i = {PAGE}.querySelector('.cmp-pick input[type=search]'); i.value = 'funda'; i.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
+        c("a dataset of another format is offered", app.wait(f"[...{PAGE}.querySelectorAll('.cmp-item')].some(b => /funda\\.sas7bdat/.test(b.innerText))", 20))
+        app.js(f"[...{PAGE}.querySelectorAll('.cmp-item')].find(b => /funda\\.sas7bdat/.test(b.innerText)).click()")
+        ok = app.wait(f"/Rows paired by gvkey/.test({PAGE}?.querySelector('.cmp-summary')?.innerText || '') && {tabs} === 'Columns|Changed rows (1)|Only on the left (2)|Only on the right (0)'", 30)
+        c("Stata against SAS: paired by gvkey, a total missing in SAS a change within the tolerance, two firms only in Stata", ok)
+        c("columns SAS lacks are dropped, its date added, a label changed", app.js(f"(() => {{ const t = {PAGE}.querySelector('.cmp-table').innerText; return /lt\\s*dropped/.test(t) && /datadate\\s*added/.test(t) && /at\\s*label changed/.test(t); }})()"))
+        if shots:
+            app.screenshot(os.path.join(shots, "compare-data-formats.png"))
+        # What a page keeps is let go when it compares again or closes.
+        kept = "Promise.all([...Array(60).keys()].map(i => window.__TAURI_INTERNALS__.invoke('pro_compare_data_rows', {id: i + 1, kind: 'left', from: 0, to: 1}).then(r => r ? 1 : 0, () => 0))).then(x => x.reduce((a, b) => a + b, 0))"
+        c("only the comparisons shown are kept, one for each tab of datasets", app.js(kept) == 2)
+        app.js("[...document.querySelectorAll('.tab')].find(t => t.querySelector('.tab-title')?.innerText === 'funda.dta ↔ funda.sas7bdat').querySelector('.tab-close').click()")
+        c("closing a tab lets its comparison go", app.wait(f"({kept}).then(n => n === 1)", 10))
+
         # Compare on its own: from the toolbar, a file picked in each of two panels.
         app.js("document.querySelector('.activity-item[aria-label=Compare]').click()")
         c("Compare has a button of its own on the toolbar, opening two panels", app.wait(f"{PAGE}?.querySelectorAll('.cmp-panel').length === 2", 20))
@@ -255,6 +324,8 @@ def main(exe, scratch):
         again.check("after a restart the comparisons' tabs are back, named for both files", again.wait(named, 20))
         again.js("[...document.querySelectorAll('.tab')].find(t => t.querySelector('.tab-title')?.innerText === 'main.tex ↔ main_v2.tex').click()")
         again.check("and show their pair, swapped and in one column as left", again.wait(f"/changed/.test({PAGE}?.querySelector('.cmp-count')?.innerText || '') && !!{PAGE}.querySelector('.cmp-grid.one') && {PAGE}.querySelector('.cmp-files > div').innerText.includes('main.tex')", 30))
+        again.js("[...document.querySelectorAll('.tab')].find(t => t.querySelector('.tab-title')?.innerText === 'panel.csv ↔ panel_v1.csv').click()")
+        again.check("a comparison of datasets is back with the key and the tab it showed", again.wait(f"/Rows paired by permno, date/.test({PAGE}?.querySelector('.cmp-summary')?.innerText || '') && /Changed rows/.test({PAGE}.querySelector('.cmp-tabs button.on')?.innerText || '')", 30))
     finally:
         again.close()
     failures = app.failures + again.failures

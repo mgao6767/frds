@@ -16,6 +16,7 @@ mod files;
 mod git;
 mod i18n;
 mod compare;
+mod compare_data;
 mod matching;
 #[cfg(test)]
 mod compare_audit;
@@ -270,6 +271,7 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     }
     app.manage(bp);
     app.manage(Arc::new(compare::Cache::default()));
+    app.manage(Arc::new(compare_data::Cache::default()));
     app.manage(Arc::new(matching::Matches::new(data.join("match").join("packs"))));
     let reader = Arc::new(literature::Reader::default());
     let told = app.handle().clone();
@@ -516,6 +518,10 @@ pub fn run() {
             pro_compare,
             pro_compare_versions,
             pro_compare_rows,
+            pro_compare_data,
+            pro_compare_data_rows,
+            pro_compare_data_stop,
+            pro_compare_forget,
             folder_roles,
             set_folder_role,
             set_file_role,
