@@ -1,0 +1,66 @@
+---
+title: Thank you · frds Pro
+description: What to do after starting frds Pro.
+nav: none
+bodyClass: subpage
+head: <meta name="referrer" content="no-referrer">
+---
+<main id="main">
+<section class="page-hero">
+  <div class="wrap narrow center">
+    <p class="eyebrow">frds Pro</p>
+    <h1>Thank you</h1>
+    <p class="lede" id="key-where">Your frds Pro licence key is in the email from Polar, and in Polar's customer portal.</p>
+    <div class="key-box" id="key-box" hidden>
+      <code id="key"></code>
+      <button type="button" class="button line small" id="key-copy">Copy</button>
+    </div>
+  </div>
+</section>
+
+<section class="wrap narrow prose">
+  <ol>
+    <li>Download and install frds, if you have not already.</li>
+    <li>In frds, open <strong>Settings ▸ frds Pro</strong> and paste your key.</li>
+  </ol>
+  <p>The key works on up to 3 computers. To use it on another, remove it from one in frds or in Polar's customer portal. Your subscription renews each month, or each year if you chose yearly, until you cancel it there.</p>
+  <div class="actions">
+    <a class="button ink" href="download.html">Download frds</a>
+  </div>
+</section>
+</main>
+<script>
+  // After checkout Polar sends the buyer here with a customer session token, which lets
+  // this page ask Polar for the buyer's key. The token is taken out of the address at once,
+  // so it is not kept in the history or bookmarked; without it the page says where the key is.
+  (async () => {
+    const token = new URLSearchParams(location.search).get("customer_session_token");
+    if (!token) return;
+    history.replaceState(null, "", location.pathname);
+    try {
+      const r = await fetch("https://api.polar.sh/v1/customer-portal/license-keys/", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      if (r.status === 401 || r.status === 403) {
+        // Polar's token lasts about an hour, so a link opened later, or from history, has expired.
+        const where = document.getElementById("key-where");
+        where.textContent = "This link to your key has expired. Your key is in the email from Polar, and in ";
+        const portal = document.createElement("a");
+        portal.href = "https://polar.sh/frds-io/portal";
+        portal.textContent = "Polar's customer portal";
+        where.append(portal, ".");
+        return;
+      }
+      if (!r.ok) return;
+      const found = (await r.json()).items?.find((k) => k.status === "granted" && k.key);
+      if (!found) return;
+      document.getElementById("key").textContent = found.key;
+      document.getElementById("key-where").textContent =
+        "Your frds Pro licence key. Polar has emailed it to you too, and keeps it in its customer portal.";
+      document.getElementById("key-box").hidden = false;
+      document.getElementById("key-copy").addEventListener("click", async (e) => {
+        try { await navigator.clipboard.writeText(found.key); e.target.textContent = "Copied"; } catch {}
+      });
+    } catch {}
+  })();
+</script>
