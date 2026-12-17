@@ -1,0 +1,92 @@
+---
+title: Open SAS7BDAT Files Without SAS: Free Viewer · frds
+description: Open .sas7bdat and .xpt files without SAS. frds is a free desktop viewer for Windows, Mac and Linux that reads compressed SAS files too.
+nav: none
+bodyClass: subpage task-page
+app: true
+---
+<main id="main">
+<section class="page-hero">
+  <div class="wrap narrow center">
+    <p class="eyebrow">SAS files</p>
+    <h1>Open SAS .sas7bdat files <em>without SAS</em>.</h1>
+    <p class="lede">frds is a free desktop app that reads SAS datasets, compressed ones included, and shows them in a fast grid with their labels, dates and missing values.</p>
+    <div class="actions center">
+      <a class="button ink large" href="download.html">Download frds, free</a>
+      <span class="task-os">Windows, macOS and Linux</span>
+    </div>
+  </div>
+</section>
+
+<section class="task-shot">
+  <div class="wrap">
+    {{shot:task-sas|A SAS .sas7bdat file open in frds, with its columns' labels and statistics in the schema panel.}}
+  </div>
+</section>
+
+<section class="task-body">
+  <div class="wrap narrow prose">
+    <h2>How to open a .sas7bdat file</h2>
+    <ol class="steps">
+      <li><strong>Download frds</strong> for Windows, macOS or Linux and install it. It is free.</li>
+      <li><strong>Double-click a .sas7bdat file.</strong> frds is set up as an app for SAS data when it is installed.</li>
+      <li><strong>Scroll, sort and filter</strong> the rows. A filter is a condition such as <code>fyear = 2020 AND at &gt; 1000</code>.</li>
+      <li><strong>Open the schema panel</strong> for each column's label, type, missing values and summary statistics.</li>
+    </ol>
+    <h2>What frds does with it</h2>
+    <ul class="ticks">
+      <li>SAS datasets (.sas7bdat), compressed with RLE or RDC or not, and SAS transport files (.xpt)</li>
+      <li>SAS dates and missing values read as such, and column labels shown</li>
+      <li>Large files read in pieces: a 1.5 GB SAS file of 5 million rows shows a sort's first rows in about 5 seconds</li>
+      <li>An Overview of the dataset: missing values, distributions, correlations and panel structure</li>
+      <li>SQL over SAS files, joined to Stata, CSV or Parquet files</li>
+    </ul>
+  </div>
+</section>
+
+<section class="faq">
+  <div class="wrap narrow">
+    <header class="section-head">
+      <h2>Questions</h2>
+    </header>
+    <details name="faq">
+      <summary>Do I need SAS installed?</summary>
+      <p>No. frds reads SAS files itself, on Windows, macOS and Linux, so you can look inside WRDS downloads and other SAS datasets on any computer.</p>
+    </details>
+    <details name="faq">
+      <summary>Does it read compressed SAS files?</summary>
+      <p>Yes, files compressed with RLE (CHAR) and RDC (BINARY). frds's reading of SAS files has been checked value by value against pandas' test files.</p>
+    </details>
+    <details name="faq">
+      <summary>How large a file can it open?</summary>
+      <p>Files of many gigabytes. Rows are read from the file as they come on screen, and statistics for every column are worked out in one pass in the background, on every processor core: a 2.7 GB file of 2 million rows and 160 columns is summarised in about 3 seconds.</p>
+    </details>
+    <details name="faq">
+      <summary>Is frds free?</summary>
+      <p>Yes. Everything on this page is in frds Lite, which is free and open source under the MIT licence, for Windows, macOS and Linux. frds Pro, a paid upgrade, adds further tools; you never need it for this.</p>
+    </details>
+    <details name="faq">
+      <summary>Are my files uploaded anywhere?</summary>
+      <p>No. frds reads your files on your computer, and they never leave it. It works offline; the only thing it asks the internet for, unless you ask it to do more, is whether a newer version is out.</p>
+    </details>
+  </div>
+</section>
+
+<section class="task-more">
+  <div class="wrap narrow">
+    <h2>More you can do with frds</h2>
+    {{related}}
+  </div>
+</section>
+
+<section class="cta">
+  <div class="wrap cta-inner">
+    <h2>Try it on your own files.</h2>
+    <p>frds is free and open source, and your files never leave your computer.</p>
+    <div class="actions center">
+      <a class="button paper large" href="download.html">Download frds</a>
+      <a class="text-link light" href="index.html">See everything frds does <span aria-hidden="true">→</span></a>
+    </div>
+  </div>
+</section>
+</main>

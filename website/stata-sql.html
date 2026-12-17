@@ -1,0 +1,92 @@
+---
+title: Query Stata .dta Files with SQL · frds
+description: Run SQL on Stata .dta files, and join them to SAS, CSV and Parquet files, with no import step. Free in frds for Windows, Mac and Linux.
+nav: none
+bodyClass: subpage task-page
+app: true
+---
+<main id="main">
+<section class="page-hero">
+  <div class="wrap narrow center">
+    <p class="eyebrow">SQL for Stata files</p>
+    <h1>Query Stata files <em>with SQL</em>.</h1>
+    <p class="lede">frds runs SQL over the .dta files in your folders, as they are, and joins them to SAS, SPSS, CSV and Parquet files. Check a merge key or count a sample before you write the do-file.</p>
+    <div class="actions center">
+      <a class="button ink large" href="download.html">Download frds, free</a>
+      <span class="task-os">Windows, macOS and Linux</span>
+    </div>
+  </div>
+</section>
+
+<section class="task-shot">
+  <div class="wrap">
+    {{shot:task-sql|frds's Query tab: a SQL query over a Stata file, with its result in a grid.}}
+  </div>
+</section>
+
+<section class="task-body">
+  <div class="wrap narrow prose">
+    <h2>How to query a .dta file</h2>
+    <ol class="steps">
+      <li><strong>Download frds</strong> and open your project's folder (or a single file).</li>
+      <li><strong>Open Query</strong> from the navigation bar. It suggests a query over the dataset you last looked at.</li>
+      <li><strong>Write SQL</strong> naming files by their path: <code>SELECT fyear, count(*) FROM 'data/funda.dta' GROUP BY fyear</code>. Columns are suggested as you type, from the files' headers.</li>
+      <li><strong>Press Ctrl+Enter</strong> to run it. The result opens in the grid, to sort, filter and look at.</li>
+    </ol>
+    <h2>What frds does with it</h2>
+    <ul class="ticks">
+      <li>Joins across formats: <code>SELECT count(*) FROM 'raw/funda.dta' f JOIN 'raw/msf.sas7bdat' m USING (permno)</code></li>
+      <li>DuckDB's SQL: window functions, <code>GROUP BY</code>, <code>QUALIFY</code>, percentiles and more</li>
+      <li>Large .dta files read through a temporary database file, let go when the query has run</li>
+      <li>Column names suggested as you type, and SQL shown in colour</li>
+      <li>Nothing is written to your files: queries read them and show the result</li>
+    </ul>
+  </div>
+</section>
+
+<section class="faq">
+  <div class="wrap narrow">
+    <header class="section-head">
+      <h2>Questions</h2>
+    </header>
+    <details name="faq">
+      <summary>Do I need to import the .dta file first?</summary>
+      <p>No. Name the file in the query, in quotes, as you would a table: <code>FROM 'data/panel.dta'</code>. frds reads it as its tab does.</p>
+    </details>
+    <details name="faq">
+      <summary>Which SQL does it use?</summary>
+      <p>DuckDB's, which is close to PostgreSQL's, with extras such as <code>QUALIFY</code> and <code>SUMMARIZE</code>.</p>
+    </details>
+    <details name="faq">
+      <summary>Can I join a Stata file to a SAS file?</summary>
+      <p>Yes. Each file is one name in the query, whatever its format: Stata, SAS, SPSS, Excel, R, Feather, CSV, Parquet and JSON.</p>
+    </details>
+    <details name="faq">
+      <summary>Is frds free?</summary>
+      <p>Yes. Everything on this page is in frds Lite, which is free and open source under the MIT licence, for Windows, macOS and Linux. frds Pro, a paid upgrade, adds further tools; you never need it for this.</p>
+    </details>
+    <details name="faq">
+      <summary>Are my files uploaded anywhere?</summary>
+      <p>No. frds reads your files on your computer, and they never leave it. It works offline; the only thing it asks the internet for, unless you ask it to do more, is whether a newer version is out.</p>
+    </details>
+  </div>
+</section>
+
+<section class="task-more">
+  <div class="wrap narrow">
+    <h2>More you can do with frds</h2>
+    {{related}}
+  </div>
+</section>
+
+<section class="cta">
+  <div class="wrap cta-inner">
+    <h2>Try it on your own files.</h2>
+    <p>frds is free and open source, and your files never leave your computer.</p>
+    <div class="actions center">
+      <a class="button paper large" href="download.html">Download frds</a>
+      <a class="text-link light" href="index.html">See everything frds does <span aria-hidden="true">→</span></a>
+    </div>
+  </div>
+</section>
+</main>

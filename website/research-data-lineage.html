@@ -1,0 +1,88 @@
+---
+title: Data Lineage for Empirical Research Projects · frds
+description: Trace every dataset, table and figure in a research project back to its raw data and the scripts in between, in Stata, Python, R and SAS. Free.
+nav: none
+bodyClass: subpage task-page
+app: true
+---
+<main id="main">
+<section class="page-hero">
+  <div class="wrap narrow center">
+    <p class="eyebrow">Data lineage</p>
+    <h1>Where every number in your paper <em>comes from</em>.</h1>
+    <p class="lede">frds reads the scripts in a research project and links them to the files they read and write, so every table and figure traces back through each script to the raw data.</p>
+    <div class="actions center">
+      <a class="button ink large" href="download.html">Download frds, free</a>
+      <span class="task-os">Windows, macOS and Linux</span>
+    </div>
+  </div>
+</section>
+
+<section class="task-shot">
+  <div class="wrap">
+    {{shot:lineage|frds's lineage graph of a research project, from raw data through scripts to tables and figures.}}
+  </div>
+</section>
+
+<section class="task-body">
+  <div class="wrap narrow prose">
+    <h2>How to see a project's lineage</h2>
+    <ol class="steps">
+      <li><strong>Download frds</strong> and open your project's folders.</li>
+      <li><strong>Let frds read the project.</strong> It indexes every file in the background and links scripts to their data.</li>
+      <li><strong>Open Lineage</strong> for the graph from raw data to outputs, or pick a table to see how it is made.</li>
+      <li><strong>Follow a column:</strong> pick a variable to see the scripts that create, change and use it.</li>
+    </ol>
+    <h2>What frds does with it</h2>
+    <ul class="ticks">
+      <li>Stata, Python, Jupyter, R, SAS, SQL, Julia and LaTeX read for the files they use</li>
+      <li>Paths worked out as the scripts build them: globals, config modules, <code>source</code>, <code>%include</code>, loops and functions</li>
+      <li>What may be out of date, by file times, with or without Git</li>
+      <li>Data in the margin: beside each line of a script that reads or writes a dataset, its rows and columns</li>
+      <li>A draft of the replication package's README (<a href="replication-package.html">prepare a replication package</a>)</li>
+    </ul>
+  </div>
+</section>
+
+<section class="faq">
+  <div class="wrap narrow">
+    <header class="section-head">
+      <h2>Questions</h2>
+    </header>
+    <details name="faq">
+      <summary>Which languages does it understand?</summary>
+      <p>Stata do-files, Python scripts and Jupyter notebooks, R, SAS, SQL, Julia and LaTeX, in one project and one graph.</p>
+    </details>
+    <details name="faq">
+      <summary>Does it need Git?</summary>
+      <p>No. Lineage comes from the scripts themselves. With Git, frds also marks what changed since the last commit.</p>
+    </details>
+    <details name="faq">
+      <summary>Is frds free?</summary>
+      <p>Yes. Everything on this page is in frds Lite, which is free and open source under the MIT licence, for Windows, macOS and Linux. frds Pro, a paid upgrade, adds further tools; you never need it for this.</p>
+    </details>
+    <details name="faq">
+      <summary>Are my files uploaded anywhere?</summary>
+      <p>No. frds reads your files on your computer, and they never leave it. It works offline; the only thing it asks the internet for, unless you ask it to do more, is whether a newer version is out.</p>
+    </details>
+  </div>
+</section>
+
+<section class="task-more">
+  <div class="wrap narrow">
+    <h2>More you can do with frds</h2>
+    {{related}}
+  </div>
+</section>
+
+<section class="cta">
+  <div class="wrap cta-inner">
+    <h2>Try it on your own files.</h2>
+    <p>frds is free and open source, and your files never leave your computer.</p>
+    <div class="actions center">
+      <a class="button paper large" href="download.html">Download frds</a>
+      <a class="text-link light" href="index.html">See everything frds does <span aria-hidden="true">→</span></a>
+    </div>
+  </div>
+</section>
+</main>

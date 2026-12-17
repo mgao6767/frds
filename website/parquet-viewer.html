@@ -1,0 +1,88 @@
+---
+title: Desktop Parquet File Viewer, Free · frds
+description: Open Parquet files on your desktop. frds is a free viewer for Windows, Mac and Linux: browse, filter and sort millions of rows, and query them with SQL.
+nav: none
+bodyClass: subpage task-page
+app: true
+---
+<main id="main">
+<section class="page-hero">
+  <div class="wrap narrow center">
+    <p class="eyebrow">Parquet files</p>
+    <h1>A desktop viewer for <em>Parquet</em> files.</h1>
+    <p class="lede">frds opens .parquet files in a fast grid on your computer, with no Python, Spark or notebook needed, and runs SQL over them, many at once.</p>
+    <div class="actions center">
+      <a class="button ink large" href="download.html">Download frds, free</a>
+      <span class="task-os">Windows, macOS and Linux</span>
+    </div>
+  </div>
+</section>
+
+<section class="task-shot">
+  <div class="wrap">
+    {{shot:task-parquet|A Parquet file of over a million rows open in frds, with the schema panel.}}
+  </div>
+</section>
+
+<section class="task-body">
+  <div class="wrap narrow prose">
+    <h2>How to open a Parquet file</h2>
+    <ol class="steps">
+      <li><strong>Download frds</strong> for Windows, macOS or Linux and install it. It is free.</li>
+      <li><strong>Double-click a .parquet file</strong>, which frds is set up to open when it is installed.</li>
+      <li><strong>Scroll, sort and filter</strong> with a condition such as <code>ret &gt; 0.05 AND date &gt;= '2015-01-01'</code>.</li>
+      <li><strong>Query it with SQL</strong> in the Query tab, alone or with other files: <code>SELECT * FROM 'data/*.parquet'</code>.</li>
+    </ol>
+    <h2>What frds does with it</h2>
+    <ul class="ticks">
+      <li>Millions of rows: the grid reads only the rows on screen</li>
+      <li>Each column's type, missing values, summary statistics and most common values in the schema panel</li>
+      <li>SQL over Parquet files, a folder of them at once with <code>*</code>, joined to CSV, Stata or SAS files</li>
+      <li>An Overview of the dataset: missing values, distributions, correlations and panel structure</li>
+      <li>CSV, JSON, Feather and Excel files open the same way</li>
+    </ul>
+  </div>
+</section>
+
+<section class="faq">
+  <div class="wrap narrow">
+    <header class="section-head">
+      <h2>Questions</h2>
+    </header>
+    <details name="faq">
+      <summary>Do I need Python or Spark?</summary>
+      <p>No. frds reads Parquet with DuckDB, built in. Install frds and double-click the file.</p>
+    </details>
+    <details name="faq">
+      <summary>Can I query several Parquet files at once?</summary>
+      <p>Yes. In the Query tab, <code>SELECT * FROM 'data/part-*.parquet'</code> reads every matching file as one table, and a query can join Parquet files to CSV, Stata, SAS or SPSS files.</p>
+    </details>
+    <details name="faq">
+      <summary>Is frds free?</summary>
+      <p>Yes. Everything on this page is in frds Lite, which is free and open source under the MIT licence, for Windows, macOS and Linux. frds Pro, a paid upgrade, adds further tools; you never need it for this.</p>
+    </details>
+    <details name="faq">
+      <summary>Are my files uploaded anywhere?</summary>
+      <p>No. frds reads your files on your computer, and they never leave it. It works offline; the only thing it asks the internet for, unless you ask it to do more, is whether a newer version is out.</p>
+    </details>
+  </div>
+</section>
+
+<section class="task-more">
+  <div class="wrap narrow">
+    <h2>More you can do with frds</h2>
+    {{related}}
+  </div>
+</section>
+
+<section class="cta">
+  <div class="wrap cta-inner">
+    <h2>Try it on your own files.</h2>
+    <p>frds is free and open source, and your files never leave your computer.</p>
+    <div class="actions center">
+      <a class="button paper large" href="download.html">Download frds</a>
+      <a class="text-link light" href="index.html">See everything frds does <span aria-hidden="true">→</span></a>
+    </div>
+  </div>
+</section>
+</main>

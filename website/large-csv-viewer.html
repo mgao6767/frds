@@ -1,0 +1,92 @@
+---
+title: Open Large CSV Files Fast: Free Desktop Viewer · frds
+description: Open CSV files too large for Excel. frds opens a 16 GB CSV in a quarter of a second and stays under 100 MB of memory. Free for Windows, Mac and Linux.
+nav: none
+bodyClass: subpage task-page
+app: true
+---
+<main id="main">
+<section class="page-hero">
+  <div class="wrap narrow center">
+    <p class="eyebrow">Large CSV files</p>
+    <h1>Open CSV files <em>too large for Excel</em>.</h1>
+    <p class="lede">frds opens a CSV of any size at once. It reads only the rows on screen, so a 16 GB file opens in a quarter of a second and frds stays under 100 MB of memory.</p>
+    <div class="actions center">
+      <a class="button ink large" href="download.html">Download frds, free</a>
+      <span class="task-os">Windows, macOS and Linux</span>
+    </div>
+  </div>
+</section>
+
+<section class="task-shot">
+  <div class="wrap">
+    {{shot:task-csv|A CSV file of tens of millions of rows open in frds, scrolled far down.}}
+  </div>
+</section>
+
+<section class="task-body">
+  <div class="wrap narrow prose">
+    <h2>How to open a large CSV file</h2>
+    <ol class="steps">
+      <li><strong>Download frds</strong> for Windows, macOS or Linux and install it. It is free.</li>
+      <li><strong>Double-click the CSV file.</strong> frds is set up as an app for CSV and TSV files when it is installed.</li>
+      <li><strong>Scroll anywhere.</strong> The rows are counted in the background; until then the row count is an estimate.</li>
+      <li><strong>Filter or sort</strong> the whole file when you ask: a sort shows its first rows as soon as one pass finds them.</li>
+    </ol>
+    <h2>What frds does with it</h2>
+    <ul class="ticks">
+      <li>No limit of 1,048,576 rows: files of tens of millions of rows open at once</li>
+      <li>CSV and TSV, compressed (.csv.gz) or not; messy files with ragged rows or Latin-1 text open with relaxed settings and a note saying so</li>
+      <li>Filters, sorts and value counts over the whole file, written to a temporary file rather than held in memory</li>
+      <li>Each column's type and statistics, worked out in the background at low priority</li>
+      <li>SQL over CSV files, with <code>*</code> for many at once (<code>SELECT * FROM 'raw/*.csv'</code>)</li>
+    </ul>
+  </div>
+</section>
+
+<section class="faq">
+  <div class="wrap narrow">
+    <header class="section-head">
+      <h2>Questions</h2>
+    </header>
+    <details name="faq">
+      <summary>How large a CSV can frds open?</summary>
+      <p>As large as your disk holds. frds reads a page of rows from the file when it comes on screen rather than loading the file, so a 16 GB CSV opens in a quarter of a second.</p>
+    </details>
+    <details name="faq">
+      <summary>Will it use all my memory?</summary>
+      <p>No. Scrolling a large file keeps frds under 100 MB of memory. Filters and sorts write their results to a temporary file, and DuckDB, which runs them, is held to a quarter of your computer's memory.</p>
+    </details>
+    <details name="faq">
+      <summary>Why not Excel?</summary>
+      <p>Excel stops at 1,048,576 rows and loads the whole file into memory. frds has no row limit, opens at once, and never changes the file.</p>
+    </details>
+    <details name="faq">
+      <summary>Is frds free?</summary>
+      <p>Yes. Everything on this page is in frds Lite, which is free and open source under the MIT licence, for Windows, macOS and Linux. frds Pro, a paid upgrade, adds further tools; you never need it for this.</p>
+    </details>
+    <details name="faq">
+      <summary>Are my files uploaded anywhere?</summary>
+      <p>No. frds reads your files on your computer, and they never leave it. It works offline; the only thing it asks the internet for, unless you ask it to do more, is whether a newer version is out.</p>
+    </details>
+  </div>
+</section>
+
+<section class="task-more">
+  <div class="wrap narrow">
+    <h2>More you can do with frds</h2>
+    {{related}}
+  </div>
+</section>
+
+<section class="cta">
+  <div class="wrap cta-inner">
+    <h2>Try it on your own files.</h2>
+    <p>frds is free and open source, and your files never leave your computer.</p>
+    <div class="actions center">
+      <a class="button paper large" href="download.html">Download frds</a>
+      <a class="text-link light" href="index.html">See everything frds does <span aria-hidden="true">→</span></a>
+    </div>
+  </div>
+</section>
+</main>

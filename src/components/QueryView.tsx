@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { closeDataset, DatasetInfo, errorMessage, querySql, runQuery } from "../api";
 import { formatNumber, t } from "../i18n";
 import Grid from "./Grid";
+import QueryEditor from "./QueryEditor";
 
 const EXAMPLE = "SELECT *\nFROM 'raw/*.csv'\nLIMIT 1000"; // i18n-ignore: SQL is code
 const LAST_QUERY = "frds.lastQuery"; // i18n-ignore: a localStorage key
@@ -86,19 +87,7 @@ export default function QueryView({ sql: asked = null, nonce = 0, run: runAsked 
   return (
     <div className="query-view">
       <div className="query-editor">
-        <textarea
-          className="mono"
-          placeholder={suggested}
-          value={sql}
-          onChange={(e) => setSql(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-              e.preventDefault();
-              run();
-            }
-          }}
-          spellCheck={false}
-        />
+        <QueryEditor value={sql} onChange={setSql} onRun={() => run()} placeholder={suggested} />
         <div className="query-actions">
           <button className="primary" onClick={() => run()} disabled={running} title={KEYS}>
             {running ? t("data.running") : t("data.run")}

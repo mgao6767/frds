@@ -1418,17 +1418,57 @@ code.var-name {
   gap: 6px;
 }
 
+/* SQL typed in a textarea whose text is clear, over the same text in colour; both share one type and box. */
+.query-input { position: relative; }
+.query-editor textarea, .query-shown {
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  white-space: pre;
+  tab-size: 4;
+  margin: 0;
+}
 .query-editor textarea {
+  position: relative;
+  display: block;
   width: 100%;
   min-height: 110px;
   resize: vertical;
-  font-size: 12px;
+  color: transparent;
+  caret-color: var(--fg);
+  background: transparent;
+  overflow: auto;
+}
+.query-editor textarea::placeholder { color: var(--muted); }
+.query-editor textarea::selection { color: transparent; background: var(--bg-selected); }
+.query-shown {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
   color: var(--fg);
+  background: var(--bg);
+  border-color: transparent;
+  pointer-events: none;
+}
+/* What may finish the word being typed, under the caret. */
+.query-offer {
+  position: absolute;
+  z-index: 20;
+  margin: 2px 0 0;
+  padding: 4px;
+  list-style: none;
+  min-width: 160px;
+  max-width: 360px;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  font-size: 12px;
 }
+.query-offer li { padding: 2px 8px; border-radius: 4px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.query-offer li.on, .query-offer li:hover { background: var(--bg-selected); }
 
 .query-actions {
   display: flex;
@@ -2530,3 +2570,6 @@ button.match-chip:hover { border-color: var(--accent); }
   min-height: 0;
   overflow: auto;
 }
+
+/* Lineage's steps beside the file in focus: a label and the segmented control. */
+.lineage-steps { display: inline-flex; align-items: center; gap: 6px; }

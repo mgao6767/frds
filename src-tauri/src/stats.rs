@@ -404,9 +404,11 @@ fn summarize_with(conn: &Connection, relation: &str, drop: &str) -> Result<Vec<C
         })
         .collect();
     let select = if select.is_empty() { "*".to_string() } else { select.join(", ") };
+    // The distinct count is an estimate (HyperLogLog), so it is held to the values there are.
     let sql = format!(
         "SELECT column_name, column_type, \
-         CAST(min AS VARCHAR), CAST(max AS VARCHAR), CAST(approx_unique AS VARCHAR), \
+         CAST(min AS VARCHAR), CAST(max AS VARCHAR), \
+         CAST(least(approx_unique, round(count * (100 - coalesce(null_percentage, 0)) / 100)::BIGINT) AS VARCHAR), \
          CAST(avg AS VARCHAR), CAST(std AS VARCHAR), CAST(q25 AS VARCHAR), \
          CAST(q50 AS VARCHAR), CAST(q75 AS VARCHAR), CAST(null_percentage AS VARCHAR) \
          FROM (SUMMARIZE SELECT {select} FROM {relation})"
@@ -487,6 +489,16 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         panic!("no statistics for {path:?}");
+    }
+
+    #[test]
+    fn a_distinct_count_is_never_more_than_the_values_there_are() {
+        let conn = duckdb::Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE t AS SELECT range::DOUBLE AS id, CASE WHEN range % 2 = 0 THEN range END AS half FROM range(5000)").unwrap();
+        let stats = super::summarize(&conn, "t").unwrap();
+        let unique = |name: &str| stats.iter().find(|c| c.name == name).unwrap().approx_unique.as_deref().unwrap().parse::<u64>().unwrap();
+        assert!(unique("id") <= 5000, "{}", unique("id"));
+        assert!(unique("half") <= 2500, "{}", unique("half"));
     }
 
     #[test]

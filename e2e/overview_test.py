@@ -203,6 +203,20 @@ def main(exe, scratch):
         text = "document.querySelector('.tab-body:not([hidden]) .query-view textarea')"
         c("Query suggests a query over the dataset looked at", app.wait(f"{text}?.value.includes({json.dumps(file)})", 10))
         c("and runs nothing until asked", not app.js("!!document.querySelector('.tab-body:not([hidden]) .query-view .data-body')"))
+        shown = "document.querySelector('.tab-body:not([hidden]) .query-shown')"
+        c("the query is shown in SQL's colours", app.wait(f"{shown}?.querySelectorAll('.tok-keyword').length >= 2", 10))
+        # Typing offers the columns of the file the query names, and Tab takes one.
+        typed = "SELECT ret, pe\nFROM '" + file.replace("'", "''") + "'"
+        app.type(".tab-body:not([hidden]) .query-view textarea", typed)
+        time.sleep(1)
+        app.js(f"{text}.focus(); {text}.setSelectionRange(14, 14)")
+        app.cdp("Input.insertText", {"text": "r"})
+        offer = "document.querySelector('.tab-body:not([hidden]) .query-offer')"
+        c("typing a column's first letters offers it from the file's header", app.wait(f"{offer}?.innerText.includes('permno')", 10))
+        if shots:
+            app.screenshot(os.path.join(shots, "query.png"))
+        app.press("Tab", "Tab", 9)
+        c("and Tab puts it in the query", app.wait(f"{text}.value.startsWith('SELECT ret, permno') && !{offer}", 5))
     finally:
         app.close()
 

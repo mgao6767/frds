@@ -3,7 +3,10 @@
     python scripts/site-demo.py <demo-folder> [--no-papers]
     python -X utf8 scripts/site-shots.py <frds.exe, a debug build> <demo-folder> <scratch-folder> [lite|pro]
 
-With `lite`, only frds Lite's (Query, project health, the replication
+With `tasks`, the task pages' (the Stata, SAS, SPSS, Parquet and large CSV
+viewers, a Stata project's graph and SQL, and the project's lineage); the demo
+folder is then the one holding scripts/site-task-demo.py's projects and
+site-demo.py's, as momentum-leverage. With `lite`, only frds Lite's (Query, project health, the replication
 manifest, Data in the margin, the Timeline and a Word document), which need no papers in the demo; with `pro`,
 only frds Pro's; with neither, both.
 
@@ -243,7 +246,131 @@ def run(exe, demo, data, public, key, theme):
         app.close()
 
 
+TASK_QUERY = """-- Firms and their median leverage by year, from a Stata file
+SELECT fyear, count(*) AS firms, round(median(lev), 3) AS median_leverage
+FROM 'data/raw/firm_financials.dta'
+WHERE sic <> '6021'
+GROUP BY fyear
+ORDER BY fyear;"""
+
+GRID = f"!!{BODY}?.querySelector('.grid-wrap canvas') && !!{BODY}?.querySelector('.schema-list')"
+
+
+def settle(app, theme):
+    """A new window at the shots' size and theme, ready."""
+    app.cdp("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 800, "deviceScaleFactor": 2, "mobile": False})
+    app.wait(READY, 180)
+    close_tabs(app)
+
+
+def open_file(app, name):
+    app.wait(f"[...document.querySelectorAll('.tree-row')].some(r => r.querySelector('.tree-name')?.innerText === {json.dumps(name)})", 30)
+    tree_click(app, name, double=True)
+    app.wait(GRID, 60)
+    # The schema panel's statistics, worked out in the background, before the shot.
+    app.wait(f"!/…/.test({BODY}.querySelector('.schema-list')?.innerText || '…')", 60)
+
+
+def file_graph(app, folders, file):
+    """A file's lineage, every step back and on (Steps: All), alone in the window."""
+    for folder in folders:
+        app.wait(f"[...document.querySelectorAll('.tree-row')].some(r => r.querySelector('.tree-name')?.textContent === {json.dumps(folder)})", 30)
+        expand(app, folder)
+        time.sleep(0.5)
+    app.wait(f"[...document.querySelectorAll('.tree-row')].some(r => r.querySelector('.tree-name')?.innerText === {json.dumps(file)})", 30)
+    tree_click(app, file, double=True)
+    time.sleep(1.5)
+    menu(app, "open-lineage")
+    app.wait(f"{BODY}?.querySelectorAll('.react-flow__node').length >= 4", 60)
+    app.js(f"[...{BODY}.querySelectorAll('.lineage-steps button')].find(b => b.innerText === 'All')?.click()")
+    time.sleep(1)
+    menu(app, "focus-mode")
+    time.sleep(1.5)
+    # As frds draws it, centred on the file at a size to read, two steps further out.
+    for _ in range(2):
+        app.js(f"{BODY}.querySelector('.react-flow__controls-zoomout')?.click()")
+        time.sleep(0.8)
+    time.sleep(1)
+
+
+def task_files(app, theme):
+    """One dataset of each kind, for the viewers' pages."""
+    for file, name in [
+        ("firm_financials.dta", "task-stata"),
+        ("annual_fundamentals.sas7bdat", "task-sas"),
+        ("household_survey_2024.sav", "task-spss"),
+        ("stock_returns_monthly.parquet", "task-parquet"),
+    ]:
+        open_file(app, file)
+        shoot(app, name, theme)
+        close_tabs(app)
+    # The large CSV, scrolled most of the way down once its rows are counted.
+    tree_click(app, "trades_2024-03-15.csv", double=True)
+    app.wait(f"!!{BODY}?.querySelector('.grid-wrap canvas')", 60)
+    app.wait(f"/30,000,000 rows/.test({BODY}.querySelector('.data-title')?.innerText || '')", 180)
+    app.js(f"(() => {{ const s = {BODY}.querySelector('.grid-wrap .dvn-scroller'); s.scrollTop = s.scrollHeight * 0.62; }})()")
+    time.sleep(2)
+    shoot(app, "task-csv", theme)
+    close_tabs(app)
+
+
+def task_stata(app, theme):
+    """A Stata project: its do-files as a graph, and SQL over one of its datasets."""
+    file_graph(app, ["code"], "03_merge.do")
+    shoot(app, "task-stata-graph", theme)
+    menu(app, "focus-mode")
+    close_tabs(app)
+    menu(app, "open-query")
+    ta = f"{BODY}.querySelector('.query-editor textarea')"
+    app.wait(f"!!{ta}", 20)
+    app.js(f"""(() => {{ const ta = {ta};
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, {json.dumps(TASK_QUERY)});
+      ta.dispatchEvent(new Event('input', {{bubbles: true}})); }})()""")
+    app.js(f"{BODY}.querySelector('.query-actions button.primary').click()")
+    app.wait(f"/\\d+ rows/.test({BODY}.querySelector('.query-view')?.innerText || '') && !!{BODY}.querySelector('canvas')", 60)
+    shoot(app, "task-sql", theme)
+    close_tabs(app)
+
+
+def task_lineage(app, theme):
+    """The research project: a dataset with its schema, and a file's lineage."""
+    for folder in ("data", "raw"):
+        app.wait(f"[...document.querySelectorAll('.tree-row')].some(r => r.querySelector('.tree-name')?.textContent === {json.dumps(folder)})", 30)
+        expand(app, folder)
+        time.sleep(0.5)
+    open_file(app, "firm_financials.dta")
+    shoot(app, "dataset", theme)
+    close_tabs(app)
+    file_graph(app, ["data", "clean"], "financials.dta")
+    shoot(app, "lineage", theme)
+    menu(app, "focus-mode")
+    close_tabs(app)
+
+
+def run_tasks(exe, root, data, theme):
+    """The task pages' shots: a folder of datasets, a Stata project and the research project."""
+    for project, take in [("files", task_files), ("stata-project", task_stata), ("momentum-leverage", task_lineage)]:
+        settings = os.path.join(data, "settings.json")
+        os.makedirs(data, exist_ok=True)
+        s = json.load(open(settings, encoding="utf-8")) if os.path.exists(settings) else {}
+        s.update({"language": "en", "theme": theme})
+        json.dump(s, open(settings, "w", encoding="utf-8"))
+        app = App(exe, args=[os.path.join(root, project)], data_dir=data)
+        try:
+            settle(app, theme)
+            take(app, theme)
+        finally:
+            app.close()
+
+
 def main(exe, demo, scratch, which=None):
+    if which == "tasks":
+        # Here the demo is the folder holding site-task-demo.py's projects and site-demo.py's (momentum-leverage).
+        for theme in ("light", "dark"):
+            data = os.path.join(scratch, f"shots-data-tasks-{theme}")
+            shutil.rmtree(data, ignore_errors=True)
+            run_tasks(exe, demo, data, theme)
+        return
     if which in (None, "lite"):
         data = os.path.join(scratch, "shots-data-lite")
         shutil.rmtree(data, ignore_errors=True)

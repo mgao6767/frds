@@ -1,0 +1,88 @@
+---
+title: How to Prepare a Replication Package · frds
+description: Draft the README a journal's data editor asks for: every dataset, script and output, the order to run them, and what to check. Free in frds.
+nav: none
+bodyClass: subpage task-page
+app: true
+---
+<main id="main">
+<section class="page-hero">
+  <div class="wrap narrow center">
+    <p class="eyebrow">Replication packages</p>
+    <h1>Prepare a <em>replication package</em> in minutes.</h1>
+    <p class="lede">frds drafts the README a journal's data editor asks for, from the project itself: every dataset, every script in the order to run it, and how each table and figure is made.</p>
+    <div class="actions center">
+      <a class="button ink large" href="download.html">Download frds, free</a>
+      <span class="task-os">Windows, macOS and Linux</span>
+    </div>
+  </div>
+</section>
+
+<section class="task-shot">
+  <div class="wrap">
+    {{shot:manifest|frds's replication manifest: the datasets, the scripts in the order to run them, and the outputs, as Markdown.}}
+  </div>
+</section>
+
+<section class="task-body">
+  <div class="wrap narrow prose">
+    <h2>How to draft the README</h2>
+    <ol class="steps">
+      <li><strong>Download frds</strong> and open the project's folders.</li>
+      <li><strong>Check the Lineage panel</strong> for broken links, datasets no script uses and outputs that may be out of date, and fix what it finds.</li>
+      <li><strong>Choose Index ▸ Replication Manifest.</strong> frds drafts the README as Markdown.</li>
+      <li><strong>Copy it into your README</strong> and add where the raw data comes from and how to get access to it.</li>
+    </ol>
+    <h2>What frds does with it</h2>
+    <ul class="ticks">
+      <li>Every dataset with its format, rows, variables, and the script that makes it, or that it is raw input</li>
+      <li>Every script in an order to run it, with what it reads and writes</li>
+      <li>Every table and figure with how it is made, back to raw data</li>
+      <li>What to check before submitting: broken links, orphans and outputs that may be out of date</li>
+      <li>frds writes no file: the draft is yours to edit</li>
+    </ul>
+  </div>
+</section>
+
+<section class="faq">
+  <div class="wrap narrow">
+    <header class="section-head">
+      <h2>Questions</h2>
+    </header>
+    <details name="faq">
+      <summary>What should a replication package contain?</summary>
+      <p>Journals following the AEA's Data and Code Availability Policy and the Social Science Data Editors' template ask for the data (or how to get it), the code, and a README that lists every dataset and program, the order to run them, the computing environment, and which program makes each table and figure. frds drafts the lists from the project; you add the data's sources and access.</p>
+    </details>
+    <details name="faq">
+      <summary>Does frds run my code to work this out?</summary>
+      <p>No. It reads the scripts and the files they use. Run the package from scratch before you submit, as data editors will.</p>
+    </details>
+    <details name="faq">
+      <summary>Is frds free?</summary>
+      <p>Yes. Everything on this page is in frds Lite, which is free and open source under the MIT licence, for Windows, macOS and Linux. frds Pro, a paid upgrade, adds further tools; you never need it for this.</p>
+    </details>
+    <details name="faq">
+      <summary>Are my files uploaded anywhere?</summary>
+      <p>No. frds reads your files on your computer, and they never leave it. It works offline; the only thing it asks the internet for, unless you ask it to do more, is whether a newer version is out.</p>
+    </details>
+  </div>
+</section>
+
+<section class="task-more">
+  <div class="wrap narrow">
+    <h2>More you can do with frds</h2>
+    {{related}}
+  </div>
+</section>
+
+<section class="cta">
+  <div class="wrap cta-inner">
+    <h2>Try it on your own files.</h2>
+    <p>frds is free and open source, and your files never leave your computer.</p>
+    <div class="actions center">
+      <a class="button paper large" href="download.html">Download frds</a>
+      <a class="text-link light" href="index.html">See everything frds does <span aria-hidden="true">→</span></a>
+    </div>
+  </div>
+</section>
+</main>

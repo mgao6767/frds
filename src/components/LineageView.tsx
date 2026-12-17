@@ -515,14 +515,16 @@ ${staleWhy(staleOf.get(n.path)!)}` : show(n.path)}>
           <FocusPicker graph={graph} onPick={pick} />
           <strong className="lineage-title">{title}</strong>
           {current?.kind === "file" && (
-            <label className="muted">
-              {t("lineage.steps")}{" "}
-              <select value={depth} onChange={(e) => setDepth(Number(e.target.value) as Depth)}>
-                <option value={1}>1</option>
-                <option value={2}>2</option>
-                <option value={0}>{t("lineage.stepsAll")}</option>
-              </select>
-            </label>
+            <span className="lineage-steps">
+              <span className="muted">{t("lineage.steps")}</span>
+              <span className="segmented-control" role="radiogroup" aria-label={t("lineage.steps")}>
+                {([1, 2, 0] as Depth[]).map((d) => (
+                  <button key={d} type="button" role="radio" aria-checked={depth === d} className={depth === d ? "on" : ""} onClick={() => setDepth(d)}>
+                    {d === 0 ? t("lineage.stepsAll") : d}
+                  </button>
+                ))}
+              </span>
+            </span>
           )}
           <span className="spacer" />
           <button

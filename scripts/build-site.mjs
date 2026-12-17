@@ -113,6 +113,60 @@ const GUIDE = [
   ["blueprint", "Blueprint (preview)"],
 ];
 
+/** Pages for one task each, as people search for it: [file, the link's words]. Each lists the others under it. */
+const TASKS = [
+  ["stata-viewer", "Open Stata .dta files"],
+  ["sas-viewer", "Open SAS .sas7bdat files"],
+  ["spss-viewer", "Open SPSS .sav files"],
+  ["parquet-viewer", "Open Parquet files"],
+  ["large-csv-viewer", "Open large CSV files"],
+  ["stata-sql", "Query Stata files with SQL"],
+  ["stata-dependency-graph", "Map a Stata project's do-files"],
+  ["research-data-lineage", "Data lineage for research"],
+  ["replication-package", "Prepare a replication package"],
+];
+
+/** The task pages other than this one, as links. */
+function related(here) {
+  return `<ul class="task-links">${TASKS.filter(([f]) => f !== here)
+    .map(([f, words]) => `<li><a href="/${f}">${escapeHtml(words)}</a></li>`)
+    .join("")}</ul>`;
+}
+
+/** What search engines read about frds as an app, for pages about it. */
+const APP_LD = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: "frds",
+  alternateName: "Financial Research Data Services",
+  applicationCategory: "DeveloperApplication",
+  applicationSubCategory: "Research data tool",
+  operatingSystem: "Windows, macOS, Linux",
+  url: "https://frds.io/",
+  downloadUrl: "https://frds.io/download",
+  softwareVersion: VERSION,
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+  author: { "@type": "Person", name: "Mingze Gao", url: "https://mingze-gao.com" },
+};
+
+/** A page's questions and answers (<section class="faq">, each a <details> with its <summary>), for search engines. */
+function faqLd(body) {
+  const faq = /<section[^>]*class="[^"]*\bfaq\b[^"]*"[^>]*>([\s\S]*?)<\/section>/.exec(body);
+  if (!faq) return null;
+  const text = (html) => html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  const items = [...faq[1].matchAll(/<summary[^>]*>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/g)].map(([, q, a]) => ({
+    "@type": "Question",
+    name: text(q),
+    acceptedAnswer: { "@type": "Answer", text: text(a) },
+  }));
+  return items.length ? { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: items } : null;
+}
+
+const ld = (o) => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, "\\u003c")}</script>`;
+
+/** The pages search engines are told of, by their address. */
+const indexed = [];
+
 let zooms = 0;
 
 /** A screenshot in the site's theme (light or dark), sized for the screen, that
@@ -259,18 +313,30 @@ function render(file, rel) {
     .replace(/\{\{crop:([\w-]+)\|([^|}]*)\}\}/g, (_, name, alt) => crop(rootPath, name, alt))
     .replace(/\{\{version\}\}/g, VERSION)
     .replace(/\{\{blueprint:operations\}\}/g, () => blueprintOperations())
-    .replace(/\{\{blueprint:functions\}\}/g, () => blueprintFunctions());
+    .replace(/\{\{blueprint:functions\}\}/g, () => blueprintFunctions())
+    .replace(/\{\{related\}\}/g, () => related(rel.replace(/\.html$/, "")));
   body = releaseState(body);
   if (meta.layout === "doc") body = guidePage(body, rel.split(/[\\/]/).pop().replace(/\.html$/, ""));
   const title = meta.layout === "doc" && !/frds/.test(meta.title) ? `${meta.title} · frds guide` : meta.title;
+  // The page's address without ".html": how it is linked, and what search engines are told.
+  const url = `https://frds.io${clean("/" + rel.split(/[\\/]/).join("/"))}`;
+  const faq = faqLd(body);
+  if (meta.noindex !== "true") indexed.push(url);
   return absolute(fill(
     layout,
     {
       title: escapeHtml(title ?? "frds"),
       description: escapeHtml(meta.description ?? ""),
       root: rootPath,
-      // The page's address without ".html": how it is linked, and what search engines are told.
-      head: `<link rel="canonical" href="https://frds.io${clean("/" + rel.split(/[\\/]/).join("/"))}">${meta.head ? "\n" + meta.head : ""}`,
+      head: [
+        `<link rel="canonical" href="${url}">`,
+        `<meta property="og:url" content="${url}">`,
+        meta.noindex === "true" ? '<meta name="robots" content="noindex">' : "",
+        meta.app === "true" ? ld(APP_LD) : "",
+        faq ? ld(faq) : "",
+        meta.head ?? "",
+      ].filter(Boolean).join("\n"),
+      url,
       bodyClass: escapeHtml([meta.bodyClass, meta.layout === "doc" ? "docs" : ""].filter(Boolean).join(" ")),
       content: body,
     },
@@ -370,6 +436,15 @@ for (const entry of readdirSync(out)) {
 build(site, out);
 await bundleFlow();
 writeFileSync(join(out, "CNAME"), "frds.io\n");
+// For search engines: every page made from website/ that is not marked noindex, and where that list is.
+writeFileSync(
+  join(out, "sitemap.xml"),
+  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${indexed
+    .sort()
+    .map((u) => `  <url><loc>${u}</loc></url>`)
+    .join("\n")}\n</urlset>\n`,
+);
+writeFileSync(join(out, "robots.txt"), "User-agent: *\nAllow: /\n\nSitemap: https://frds.io/sitemap.xml\n");
 // What frds asks, at most once a day, to tell of a newer version (src-tauri/src/update.rs): only the number.
 if (RELEASED) writeFileSync(join(out, "latest.json"), JSON.stringify({ version: RELEASED_VERSION }) + "\n");
 if (!existsSync(join(out, ".nojekyll"))) writeFileSync(join(out, ".nojekyll"), "");

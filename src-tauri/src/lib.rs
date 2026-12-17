@@ -397,9 +397,28 @@ fn make_window(app: &tauri::App) -> tauri::Result<()> {
     let w = tauri::WebviewWindowBuilder::from_config(app, &config)?.build()?;
     if background() {
         w.set_position(tauri::PhysicalPosition::new(-30_000, -30_000))?;
-        w.show()?;
+        show_without_focus(&w)?;
     }
     Ok(())
+}
+
+/// Shows a test's window without making it the active one: on Windows it is marked never
+/// to take focus, so keys typed into another program stay there however the test drives it.
+#[cfg(windows)]
+fn show_without_focus(w: &tauri::WebviewWindow) -> tauri::Result<()> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, SetWindowLongPtrW, ShowWindow, GWL_EXSTYLE, SW_SHOWNOACTIVATE, WS_EX_NOACTIVATE};
+    let h = w.hwnd()?.0 as windows_sys::Win32::Foundation::HWND;
+    unsafe {
+        let style = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        SetWindowLongPtrW(h, GWL_EXSTYLE, style | WS_EX_NOACTIVATE as isize);
+        ShowWindow(h, SW_SHOWNOACTIVATE);
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn show_without_focus(w: &tauri::WebviewWindow) -> tauri::Result<()> {
+    w.show()
 }
 
 pub fn run() {

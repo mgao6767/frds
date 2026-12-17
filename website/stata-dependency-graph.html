@@ -1,0 +1,88 @@
+---
+title: Stata Do-File Dependency Graph · frds
+description: See which do-files read and write which datasets, across a Stata project, as a graph. frds reads your do-files without running them. Free.
+nav: none
+bodyClass: subpage task-page
+app: true
+---
+<main id="main">
+<section class="page-hero">
+  <div class="wrap narrow center">
+    <p class="eyebrow">Stata projects</p>
+    <h1>See how your <em>do-files</em> fit together.</h1>
+    <p class="lede">frds reads every do-file in a project, without running it, and draws which datasets each one reads and writes, from raw data to the tables in the paper.</p>
+    <div class="actions center">
+      <a class="button ink large" href="download.html">Download frds, free</a>
+      <span class="task-os">Windows, macOS and Linux</span>
+    </div>
+  </div>
+</section>
+
+<section class="task-shot">
+  <div class="wrap">
+    {{shot:task-stata-graph|The lineage graph of a Stata project in frds: raw datasets, the do-files that read them, and the datasets and tables they write.}}
+  </div>
+</section>
+
+<section class="task-body">
+  <div class="wrap narrow prose">
+    <h2>How to map a Stata project</h2>
+    <ol class="steps">
+      <li><strong>Download frds</strong> and open the project's folder (or several folders, such as code in Git and data in Dropbox).</li>
+      <li><strong>Wait a moment</strong> while frds reads the do-files. It finds <code>use</code>, <code>merge</code>, <code>append</code>, <code>save</code>, <code>import</code>, <code>export</code>, <code>esttab</code> and more.</li>
+      <li><strong>Open Lineage</strong> from the navigation bar for the graph. Pick a file to see what it depends on and what depends on it.</li>
+      <li><strong>Set what <code>$root</code> stands for</strong> on your computer, if a master do-file points at a co-author's folder, and the links resolve exactly.</li>
+    </ol>
+    <h2>What frds does with it</h2>
+    <ul class="ticks">
+      <li>Globals from a master do-file followed into the do-files it runs; loops followed over their values (<code>foreach</code>, <code>forvalues</code>)</li>
+      <li>Programs read where they are called, with their arguments; <code>c(pwd)</code> and <code>: dir</code> worked out</li>
+      <li>Broken links (a do-file reading a file that does not exist), datasets no do-file uses, and outputs that may be out of date</li>
+      <li>“If this changes, 2 do-files and 3 outputs are affected” for any file</li>
+      <li>Python, R, SAS, SQL, Julia and LaTeX files in the same project, in the same graph</li>
+    </ul>
+  </div>
+</section>
+
+<section class="faq">
+  <div class="wrap narrow">
+    <header class="section-head">
+      <h2>Questions</h2>
+    </header>
+    <details name="faq">
+      <summary>Does frds run my do-files?</summary>
+      <p>No. It reads them, as Stata would, and works out the paths they build. Nothing is run and nothing in the project is changed.</p>
+    </details>
+    <details name="faq">
+      <summary>My master do-file picks the folder by user name. Does that work?</summary>
+      <p>Yes. With <em>Use this computer's details to work out paths</em> on in Settings, frds answers <code>c(username)</code> and <code>c(hostname)</code> from your computer and follows the branch for it. Otherwise it links on the folder and file names and marks the link as uncertain.</p>
+    </details>
+    <details name="faq">
+      <summary>Is frds free?</summary>
+      <p>Yes. Everything on this page is in frds Lite, which is free and open source under the MIT licence, for Windows, macOS and Linux. frds Pro, a paid upgrade, adds further tools; you never need it for this.</p>
+    </details>
+    <details name="faq">
+      <summary>Are my files uploaded anywhere?</summary>
+      <p>No. frds reads your files on your computer, and they never leave it. It works offline; the only thing it asks the internet for, unless you ask it to do more, is whether a newer version is out.</p>
+    </details>
+  </div>
+</section>
+
+<section class="task-more">
+  <div class="wrap narrow">
+    <h2>More you can do with frds</h2>
+    {{related}}
+  </div>
+</section>
+
+<section class="cta">
+  <div class="wrap cta-inner">
+    <h2>Try it on your own files.</h2>
+    <p>frds is free and open source, and your files never leave your computer.</p>
+    <div class="actions center">
+      <a class="button paper large" href="download.html">Download frds</a>
+      <a class="text-link light" href="index.html">See everything frds does <span aria-hidden="true">→</span></a>
+    </div>
+  </div>
+</section>
+</main>
