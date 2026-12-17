@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://frds.io/</loc></url>
+  <url><loc>https://frds.io/about</loc></url>
+  <url><loc>https://frds.io/docs/</loc></url>
+  <url><loc>https://frds.io/docs/blueprint</loc></url>
+  <url><loc>https://frds.io/docs/datasets</loc></url>
+  <url><loc>https://frds.io/docs/getting-started</loc></url>
+  <url><loc>https://frds.io/docs/languages</loc></url>
+  <url><loc>https://frds.io/docs/lineage</loc></url>
+  <url><loc>https://frds.io/docs/plugins</loc></url>
+  <url><loc>https://frds.io/docs/search</loc></url>
+  <url><loc>https://frds.io/download</loc></url>
+  <url><loc>https://frds.io/large-csv-viewer</loc></url>
+  <url><loc>https://frds.io/parquet-viewer</loc></url>
+  <url><loc>https://frds.io/pricing</loc></url>
+  <url><loc>https://frds.io/privacy</loc></url>
+  <url><loc>https://frds.io/pro</loc></url>
+  <url><loc>https://frds.io/python</loc></url>
+  <url><loc>https://frds.io/replication-package</loc></url>
+  <url><loc>https://frds.io/research-data-lineage</loc></url>
+  <url><loc>https://frds.io/sas-viewer</loc></url>
+  <url><loc>https://frds.io/spss-viewer</loc></url>
+  <url><loc>https://frds.io/stata-dependency-graph</loc></url>
+  <url><loc>https://frds.io/stata-sql</loc></url>
+  <url><loc>https://frds.io/stata-viewer</loc></url>
+  <url><loc>https://frds.io/terms</loc></url>
+</urlset>

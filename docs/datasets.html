@@ -27,11 +27,15 @@
 <meta property="og:title" content="Datasets and queries · frds guide">
 <meta property="og:description" content="Look inside datasets in frds and run SQL over the project's files, Stata and SAS included.">
 <meta property="og:image" content="https://frds.io/img/banner-light.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="frds">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.png" type="image/png">
 <link rel="preload" href="/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <link rel="canonical" href="https://frds.io/docs/datasets">
+<meta property="og:url" content="https://frds.io/docs/datasets">
 </head>
 <body class="docs">
 <a class="skip" href="#main">Skip to content</a>
@@ -78,13 +82,13 @@
 <h1>Datasets and queries</h1>
 <p class="lead">This page covers opening a dataset, filtering and sorting it, the schema panel, the Query tab and large files.</p>
 <figure class="shot"><div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-dataset-1" aria-label="Enlarge: A CSV file open in frds, with the schema panel on the right."><img class="for-dark" src="/img/dataset-dark-1280.webp" srcset="/img/dataset-dark-1280.webp 1280w, /img/dataset-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A CSV file open in frds, with the schema panel on the right." loading="lazy" decoding="async">
-<img class="for-light" src="/img/dataset-light-1280.webp" srcset="/img/dataset-light-1280.webp 1280w, /img/dataset-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A CSV file open in frds, with the schema panel on the right." loading="lazy" decoding="async"></button>
+<button class="shot-open" type="button" popovertarget="zoom-dataset-1" aria-label="Enlarge: A Stata dataset open in frds, with the schema panel on the right."><img class="for-dark" src="/img/dataset-dark-1280.webp" srcset="/img/dataset-dark-1280.webp 1280w, /img/dataset-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Stata dataset open in frds, with the schema panel on the right." loading="lazy" decoding="async">
+<img class="for-light" src="/img/dataset-light-1280.webp" srcset="/img/dataset-light-1280.webp 1280w, /img/dataset-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A Stata dataset open in frds, with the schema panel on the right." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
 <div id="zoom-dataset-1" class="zoom-view" popover>
 <button class="zoom-close" type="button" popovertarget="zoom-dataset-1" popovertargetaction="hide">Close</button>
-<img class="for-dark" src="/img/dataset-dark-1280.webp" srcset="/img/dataset-dark-1280.webp 1280w, /img/dataset-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A CSV file open in frds, with the schema panel on the right." loading="lazy" decoding="async">
-<img class="for-light" src="/img/dataset-light-1280.webp" srcset="/img/dataset-light-1280.webp 1280w, /img/dataset-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A CSV file open in frds, with the schema panel on the right." loading="lazy" decoding="async">
+<img class="for-dark" src="/img/dataset-dark-1280.webp" srcset="/img/dataset-dark-1280.webp 1280w, /img/dataset-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Stata dataset open in frds, with the schema panel on the right." loading="lazy" decoding="async">
+<img class="for-light" src="/img/dataset-light-1280.webp" srcset="/img/dataset-light-1280.webp 1280w, /img/dataset-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A Stata dataset open in frds, with the schema panel on the right." loading="lazy" decoding="async">
 </div>
 </div></figure>
 
@@ -208,6 +212,25 @@ GROUP BY ALL HAVING count(*) &gt; 1</code></pre>
         <li><a href="/docs/search">Search</a></li>
         <li><a href="/docs/lineage">Lineage</a></li>
         <li><a href="/docs/plugins">Plugins</a></li>
+      </ul>
+    </nav>
+    <nav aria-label="Open files">
+      <h2>Open files</h2>
+      <ul>
+        <li><a href="/stata-viewer">Stata .dta viewer</a></li>
+        <li><a href="/sas-viewer">SAS .sas7bdat viewer</a></li>
+        <li><a href="/spss-viewer">SPSS .sav viewer</a></li>
+        <li><a href="/parquet-viewer">Parquet viewer</a></li>
+        <li><a href="/large-csv-viewer">Large CSV viewer</a></li>
+      </ul>
+    </nav>
+    <nav aria-label="Research">
+      <h2>Research</h2>
+      <ul>
+        <li><a href="/stata-sql">SQL on Stata files</a></li>
+        <li><a href="/stata-dependency-graph">Stata do-file graph</a></li>
+        <li><a href="/research-data-lineage">Research data lineage</a></li>
+        <li><a href="/replication-package">Replication packages</a></li>
       </ul>
     </nav>
     <nav aria-label="Project">
