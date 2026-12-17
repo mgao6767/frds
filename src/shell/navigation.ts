@@ -25,6 +25,8 @@ export interface Tab extends Location {
   preview: boolean;
   /** Bumped when the same tab is asked to show a new line. */
   nonce: number;
+  /** Brought back from the last session: shown as it was, nothing run again until asked. */
+  restored?: boolean;
 }
 
 export interface Group {
@@ -127,7 +129,7 @@ function show(s: NavState, loc: Location, preview: boolean, maxTabs: number, tar
   let tab = tabs.find((t) => keyOf(t) === key);
   if (tab) {
     // Same tab: show the new line or query; opening it for real pins it.
-    tab = { ...tab, ...loc, preview: tab.preview && preview, nonce: tab.nonce + 1 };
+    tab = { ...tab, ...loc, preview: tab.preview && preview, nonce: tab.nonce + 1, restored: false };
     tabs = tabs.map((t) => (t.id === tab!.id ? tab! : t));
   } else {
     tab = { ...loc, id: `t${++seq}`, preview, nonce: 0 };
@@ -255,7 +257,7 @@ function reducer(s: NavState, a: Action): NavState {
         .slice(0, MAX_GROUPS)
         .map((saved) => {
           const g = newGroup();
-          const tabs = saved.tabs.filter((l) => KINDS.includes(l.kind)).map((l) => ({ ...l, id: `t${++seq}`, preview: false, nonce: 0 }));
+          const tabs = saved.tabs.filter((l) => KINDS.includes(l.kind)).map((l) => ({ ...l, id: `t${++seq}`, preview: false, nonce: 0, restored: true }));
           return { ...g, tabs, active: (tabs[saved.active] ?? tabs[0])?.id ?? null };
         })
         .filter((g) => g.tabs.length);

@@ -1,7 +1,7 @@
 // What right-clicking a file, folder or tab offers.
 
 import { invoke } from "@tauri-apps/api/core";
-import { baseName, errorMessage, extOf, FileRole, Kind, kindOf, setFileRole } from "../api";
+import { baseName, errorMessage, extOf, FileRole, Kind, kindOf, QUERYABLE, querySql, setFileRole } from "../api";
 import { t } from "../i18n";
 import { filePagesFor, localCommand, localTitle, openFilePage } from "../plugins/host";
 import { offeredRoles, roleOf, setFolderRole } from "./roles";
@@ -18,9 +18,6 @@ const OPENS = new Set(
 );
 
 // What a query can read: what DuckDB reads, and the formats frds loads for it.
-const QUERYABLE = new Set(
-  "csv tsv parquet pq json jsonl ndjson dta sav zsav sas7bdat xpt xport xlsx xlsm xls xlsb ods feather arrow ipc rds rdata rda".split(" "),
-);
 
 async function copy(ctx: ProjectContext, text: string, done: string) {
   try {
@@ -91,7 +88,7 @@ export function fileMenu(ctx: ProjectContext, path: string, kind: Kind = kindOf(
       ? [
           {
             label: t("files.menu.query"),
-            onClick: () => ctx.openPage("query", `SELECT *\nFROM '${path.replace(/'/g, "''")}'\nLIMIT 1000;`),
+            onClick: () => ctx.openPage("query", querySql(path)),
           } as MenuItem,
         ]
       : []),

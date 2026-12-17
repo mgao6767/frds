@@ -1764,27 +1764,40 @@ impl Engine {
     }
 
     /// Open a file for a tab: it stays open until the tab closes it, whatever else opens
-    /// and lets go of it meanwhile.
+    /// and lets go of it meanwhile. It is held before it opens, so what lets go of it while it
+    /// opens leaves it; a file that cannot be opened is not held.
     pub fn open_held(&self, path: &Path) -> Result<DatasetInfo> {
-        self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(path.to_path_buf());
-        self.open(path)
+        let fresh = self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(path.to_path_buf());
+        let info = self.open(path);
+        if info.is_err() && fresh {
+            self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(path);
+        }
+        info
     }
 
-    /// Close a file opened for a moment, unless a tab has it open.
+    /// Close a file opened for a moment, unless a tab has it open. Whether a tab holds it and
+    /// taking it out of the open files go together; its memory is freed after.
     fn let_go(&self, path: &Path) {
-        let held = self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !held.contains(path) {
-            let _ = self.close_file(path);
-        }
+        let removed = {
+            let held = self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if held.contains(path) {
+                return;
+            }
+            self.detach(path)
+        };
+        self.free(removed);
     }
 
     /// Forget a file and free any memory it used.
     pub fn close(&self, path: &Path) -> Result<()> {
         self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(path);
-        self.close_file(path)
+        let removed = self.detach(path);
+        self.free(removed);
+        Ok(())
     }
 
-    fn close_file(&self, path: &Path) -> Result<()> {
+    /// Stop what reads a file and take it out of the open files.
+    fn detach(&self, path: &Path) -> Option<Opened> {
         self.stats_jobs.cancel(path);
         if let Some(running) = self.busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(path) {
             for (_, h, stopped) in running {
@@ -1792,15 +1805,16 @@ impl Engine {
                 h.interrupt();
             }
         }
-        let removed = {
-            let mut opened = self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            *self.closes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(path.to_path_buf()).or_insert(0) += 1;
-            opened.remove(path)
-        };
-        if let Some(o) = removed {
-            forget(&self.connection()?, o);
+        let mut opened = self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        *self.closes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(path.to_path_buf()).or_insert(0) += 1;
+        opened.remove(path)
+    }
+
+    /// Free what a file taken out of the open files held.
+    fn free(&self, removed: Option<Opened>) {
+        if let (Some(o), Ok(conn)) = (removed, self.connection()) {
+            forget(&conn, o);
         }
-        Ok(())
     }
 }
 
@@ -2461,6 +2475,13 @@ mod tests {
         e.open(&path).unwrap();
         e.let_go(&path);
         assert!(!e.is_open(&path));
+        // A file a tab could not open is not held: once it can be, a glance lets it go.
+        let later = dir.path().join("later.dta");
+        assert!(e.open_held(&later).is_err());
+        std::fs::copy(&path, &later).unwrap();
+        e.open(&later).unwrap();
+        e.let_go(&later);
+        assert!(!e.is_open(&later));
     }
 
     #[test]

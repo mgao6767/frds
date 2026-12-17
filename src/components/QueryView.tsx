@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { closeDataset, DatasetInfo, errorMessage, runQuery } from "../api";
+import { closeDataset, DatasetInfo, errorMessage, querySql, runQuery } from "../api";
 import { formatNumber, t } from "../i18n";
 import Grid from "./Grid";
 
 const EXAMPLE = "SELECT *\nFROM 'raw/*.csv'\nLIMIT 1000"; // i18n-ignore: SQL is code
 const LAST_QUERY = "frds.lastQuery"; // i18n-ignore: a localStorage key
 
-function loadLastQuery(): string {
+function loadLastQuery(): string | null {
   try {
-    return localStorage.getItem(LAST_QUERY) ?? EXAMPLE;
+    return localStorage.getItem(LAST_QUERY);
   } catch {
-    return EXAMPLE;
+    return null;
   }
 }
 
@@ -19,13 +19,26 @@ interface Props {
   sql?: string | null;
   /** Changes when the same SQL is asked for again. */
   nonce?: number;
+  /** False for a tab brought back from the last session: its SQL is shown, not run. */
+  run?: boolean;
+  /** The dataset looked at last, to suggest a query over it. */
+  suggest?: string | null;
 }
 
 /** SQL over the files of a project, including joins across files. */
 const KEYS = "Ctrl+Enter"; // i18n-ignore: the keys that run a query
 
-export default function QueryView({ sql: asked = null, nonce = 0 }: Props) {
-  const [sql, setSql] = useState(() => asked ?? loadLastQuery());
+export default function QueryView({ sql: asked = null, nonce = 0, run: runAsked = true, suggest = null }: Props) {
+  const suggested = suggest ? querySql(suggest) : EXAMPLE;
+  const [sql, setSql] = useState(() => asked ?? (suggest ? suggested : (loadLastQuery() ?? EXAMPLE)));
+  // A suggestion not yet changed follows the dataset looked at.
+  const offered = useRef(asked ? null : sql);
+  useEffect(() => {
+    if (!suggest || offered.current === null || sql !== offered.current) return;
+    offered.current = suggested;
+    setSql(suggested);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [suggest]);
   const [result, setResult] = useState<DatasetInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
@@ -43,7 +56,8 @@ export default function QueryView({ sql: asked = null, nonce = 0 }: Props) {
   useEffect(() => {
     if (!asked) return;
     setSql(asked);
-    run(asked);
+    offered.current = null;
+    if (runAsked) run(asked);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asked, nonce]);
 
@@ -74,7 +88,7 @@ export default function QueryView({ sql: asked = null, nonce = 0 }: Props) {
       <div className="query-editor">
         <textarea
           className="mono"
-          placeholder={EXAMPLE}
+          placeholder={suggested}
           value={sql}
           onChange={(e) => setSql(e.target.value)}
           onKeyDown={(e) => {

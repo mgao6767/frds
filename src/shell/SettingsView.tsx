@@ -240,7 +240,7 @@ function Agents({ settings, set }: { settings: Settings; set: <K extends keyof S
         <input type="checkbox" checked={settings.agents} onChange={(e) => set("agents", e.target.checked)} />
       </Row>
       <Row label={t("settings.agentsPort")} hint={t("settings.agentsPortHint")}>
-        <input type="number" min={1024} max={65535} value={settings.agentsPort} onChange={(e) => set("agentsPort", Math.min(65535, Math.max(1024, Number(e.target.value) || 6767)))} />
+        <NumberBox min={1024} max={65535} value={settings.agentsPort} onCommit={(n) => set("agentsPort", Math.min(65535, Math.max(1024, n || 6767)))} />
       </Row>
       {settings.agents && status.address && (
         <div className="setting">
@@ -403,6 +403,34 @@ function Segmented({ name, value, options, onChange }: { name: string; value: st
   );
 }
 
+/** A number box that saves what is typed on Enter or on leaving it, not at each key, so a
+ * value limited when saved does not jump while it is typed. */
+function NumberBox({ value, onCommit, ...rest }: { value: number; onCommit: (n: number) => void; min?: number; max?: number; step?: number }) {
+  const [text, setText] = useState<string | null>(null);
+  const commit = () => {
+    if (text === null) return;
+    setText(null);
+    if (text.trim() !== "" && Number(text) !== value) onCommit(Number(text));
+  };
+  // What is typed is saved too when the settings close before the box is left.
+  const last = useRef(commit);
+  last.current = commit;
+  useEffect(() => () => last.current(), []);
+  return (
+    <input
+      type="number"
+      {...rest}
+      value={text ?? String(value)}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") commit();
+        if (e.key === "Escape") setText(null);
+      }}
+    />
+  );
+}
+
 export default function SettingsView({ settings, onChange, version, update, section, onPage, embedded }: Props) {
   // Settings are kept as they are changed; a word says so, then goes.
   const [saved, setSaved] = useState(0);
@@ -481,12 +509,11 @@ export default function SettingsView({ settings, onChange, version, update, sect
           </select>
         </Row>
         <Row label={t("settings.textSize")} hint={t("settings.textSizeHint")}>
-          <input
-            type="number"
+          <NumberBox
             min={10}
             max={20}
             value={settings.fontSize}
-            onChange={(e) => set("fontSize", Number(e.target.value) || 13)}
+            onCommit={(n) => set("fontSize", n || 13)}
           />
         </Row>
         <Row label={t("settings.fileIcons")} hint={t("settings.fileIconsHint")}>
@@ -562,12 +589,11 @@ export default function SettingsView({ settings, onChange, version, update, sect
           <input type="checkbox" checked={settings.previewTabs} onChange={(e) => set("previewTabs", e.target.checked)} />
         </Row>
         <Row label={t("settings.maxTabs")} hint={t("settings.maxTabsHint")}>
-          <input
-            type="number"
+          <NumberBox
             min={2}
             max={50}
             value={settings.maxTabs}
-            onChange={(e) => set("maxTabs", Number(e.target.value) || 12)}
+            onCommit={(n) => set("maxTabs", n || 12)}
           />
         </Row>
         </div>
@@ -579,30 +605,27 @@ export default function SettingsView({ settings, onChange, version, update, sect
       <section className="settings-section" id="datasets">
         <div className="settings-card">
         <Row label={t("settings.largeFile")} hint={t("settings.largeFileHint")}>
-          <input
-            type="number"
+          <NumberBox
             min={1}
             step={256}
             value={settings.largeFileMb}
-            onChange={(e) => set("largeFileMb", Number(e.target.value) || 1024)}
+            onCommit={(n) => set("largeFileMb", n || 1024)}
           />
         </Row>
         <Row label={t("settings.overviewRows")} hint={t("settings.overviewRowsHint")}>
-          <input
-            type="number"
+          <NumberBox
             min={1000}
             step={100000}
             value={settings.overviewRows}
-            onChange={(e) => set("overviewRows", Math.round(Number(e.target.value)) || 200000)}
+            onCommit={(n) => set("overviewRows", Math.round(n) || 200000)}
           />
         </Row>
         <Row label={t("settings.memory")} hint={t("settings.memoryHint")}>
-          <input
-            type="number"
+          <NumberBox
             min={0}
             step={1}
             value={Math.round(settings.memoryMb / 1024)}
-            onChange={(e) => set("memoryMb", Math.max(0, Math.round(Number(e.target.value) || 0)) * 1024)}
+            onCommit={(n) => set("memoryMb", Math.max(0, Math.round(n || 0)) * 1024)}
           />
         </Row>
         </div>
@@ -629,12 +652,11 @@ export default function SettingsView({ settings, onChange, version, update, sect
           <input type="checkbox" checked={settings.watchFolders} onChange={(e) => set("watchFolders", e.target.checked)} />
         </Row>
         <Row label={t("settings.rescanMinutes")} hint={t("settings.rescanMinutesHint")}>
-          <input
-            type="number"
+          <NumberBox
             min={0}
             max={1440}
             value={settings.rescanMinutes}
-            onChange={(e) => set("rescanMinutes", Number(e.target.value) || 0)}
+            onCommit={(n) => set("rescanMinutes", n || 0)}
           />
         </Row>
         <Row label={t("settings.indexContents")} hint={t("settings.indexContentsHint")}>
@@ -644,12 +666,11 @@ export default function SettingsView({ settings, onChange, version, update, sect
           <input type="checkbox" checked={settings.searchComments} onChange={(e) => set("searchComments", e.target.checked)} />
         </Row>
         <Row label={t("settings.maxIndexMb")} hint={t("settings.maxIndexMbHint")}>
-          <input
-            type="number"
+          <NumberBox
             min={1}
             max={100}
             value={settings.maxIndexMb}
-            onChange={(e) => set("maxIndexMb", Number(e.target.value) || 5)}
+            onCommit={(n) => set("maxIndexMb", n || 5)}
           />
         </Row>
         <Row label={t("settings.skipFolders")} hint={t("settings.skipFoldersHint")}>

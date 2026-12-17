@@ -72,6 +72,9 @@ def main(exe, scratch):
     try:
         app.wait(READY, 60)
         c("the dataset opens in the grid", app.wait(GRID, 30))
+        hint = "document.querySelector('.tab-body:not([hidden]) .filter-bar input')?.placeholder || ''"
+        c("the filter's example is made of the dataset's own columns and values",
+          app.wait(f"/e\\.g\\. ret > -?[0-9.]+ AND ticker = 'T000'\\./.test({hint})", 15))
         loaded = "performance.getEntriesByType('resource').some(r => /OverviewView/.test(r.name))"
         c("with a choice of its rows or its overview, the rows shown", app.js("document.querySelector('.header-actions [data-mode]')?.dataset.mode") == "rows")
         c("nothing of the overview is loaded or worked out until it is asked for", not app.js(loaded) and not app.js(f"!!{OV}"))
@@ -139,6 +142,67 @@ def main(exe, scratch):
 
         app.click(".header-actions .segmented-control button", "Rows")
         c("Rows goes back to the grid", app.wait(GRID, 15) and not app.js(f"!!{OV}"))
+
+        # The settings button beside a dataset's tab opens the Datasets settings, where how many
+        # rows an overview reads is typed: kept as typed, saved on Enter.
+        c("the settings button beside a dataset's tab is on", app.js("!document.querySelector('.tab-gear')?.disabled"))
+        app.js("document.querySelector('.tab-gear').click()")
+        box = "[...document.querySelectorAll('.setting')].find(r => /Rows an overview reads/.test(r.innerText))?.querySelector('input')"
+        c("and opens the Datasets settings beside it", app.wait(f"!!{box}", 10))
+        app.js(f"{box}.focus()")
+        steady = True
+        for typed in ("5", "50", "500", "5000"):
+            app.js(f"(() => {{ const el = {box}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '{typed}'); el.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
+            time.sleep(0.3)
+            steady = steady and app.js(f"{box}.value") == typed
+        rows_setting = lambda: app.js("window.__TAURI_INTERNALS__.invoke('get_settings').then(s => s.overviewRows)")
+        c("a number is kept as it is typed, not saved at each key", steady and rows_setting() == 200000)
+        app.js(f"{box}.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Enter', bubbles: true}}))")
+        c("and saved on Enter", app.wait("window.__TAURI_INTERNALS__.invoke('get_settings').then(s => s.overviewRows === 5000)", 10))
+        app.js(f"(() => {{ const el = {box}; el.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '6000'); el.dispatchEvent(new Event('input', {{bubbles: true}})); el.dispatchEvent(new FocusEvent('focusout', {{bubbles: true}})); }})()")
+        c("or on leaving the box", app.wait("window.__TAURI_INTERNALS__.invoke('get_settings').then(s => s.overviewRows === 6000)", 10))
+        app.js("document.querySelector('.tab-gear').click()")
+
+        # Fewer rows than the file has: a sample, said so, or every row when asked.
+        app.click(".header-actions .segmented-control button", "Overview")
+        c("an open overview reads as many rows as the setting says", app.wait(f"/of the {rows:,} rows/.test({OV}?.querySelector('.ov-read')?.innerText || '')", 60))
+        app.click(".ov-read .segmented-control button", "Every row")
+        c("or every row, when asked", app.wait(f"/From all {rows:,} rows\\. Percentiles/.test({OV}?.querySelector('.ov-read')?.innerText || '')", 60))
+        c("its different values then counted over every row", app.js(f"{OV}.querySelector('[data-column=permno]').innerText").find(f"{FIRMS}") >= 0)
+        app.click(".ov-read .segmented-control button", "A sample")
+        app.click(".header-actions .segmented-control button", "Rows")
+        app.wait(GRID, 15)
+
+        # A file let go under its tab is opened again without a word, its rows read as before.
+        app.js(f"window.__TAURI_INTERNALS__.invoke('close_dataset', {{path: {json.dumps(file)}}})")
+        time.sleep(0.5)
+        x, y = app.center("document.querySelector('.tab-body:not([hidden]) canvas')")
+        for _ in range(30):
+            app.cdp("Input.dispatchMouseEvent", {"type": "mouseWheel", "x": x, "y": y, "deltaX": 0, "deltaY": 3000})
+        time.sleep(2)
+        c("a file let go under its tab is opened again quietly",
+          app.wait(f"window.__TAURI_INTERNALS__.invoke('read_rows', {{path: {json.dumps(file)}, offset: 0, limit: 1}}).then(() => true, () => false)", 20)
+          and app.js(GRID) and not app.js("!!document.querySelector('.tab-body:not([hidden]) .message')"))
+        # Let go again soon after: not opened again in a loop, but said calmly, with a way to load it.
+        app.js(f"window.__TAURI_INTERNALS__.invoke('close_dataset', {{path: {json.dumps(file)}}})")
+        time.sleep(0.5)
+        x, y = app.center("document.querySelector('.tab-body:not([hidden]) canvas')")
+        for _ in range(30):
+            app.cdp("Input.dispatchMouseEvent", {"type": "mouseWheel", "x": x, "y": y, "deltaX": 0, "deltaY": 3000})
+        calm = "document.querySelector('.tab-body:not([hidden]) .data-body > .message')"
+        c("let go again soon after, it says calmly that it is not loaded",
+          app.wait(f"{calm}?.innerText.startsWith('The dataset is not loaded.')", 15)
+          and not app.js(f"{calm}.classList.contains('error') || /not open|\\\\|:/.test({calm}.innerText)"))
+        if shots:
+            app.screenshot(os.path.join(shots, "not-loaded.png"))
+        app.js(f"[...{calm}.querySelectorAll('button')].find(b => b.innerText === 'Load').click()")
+        c("and Load reads it again", app.wait(f"!{calm} && " + GRID, 20))
+
+        # Query, from beside the dataset: a query over it is suggested, not run.
+        app.js("document.querySelector('.activity-item[aria-label=Query]').click()")
+        text = "document.querySelector('.tab-body:not([hidden]) .query-view textarea')"
+        c("Query suggests a query over the dataset looked at", app.wait(f"{text}?.value.includes({json.dumps(file)})", 10))
+        c("and runs nothing until asked", not app.js("!!document.querySelector('.tab-body:not([hidden]) .query-view .data-body')"))
     finally:
         app.close()
 

@@ -1,5 +1,5 @@
 import { lazy, ReactNode, Suspense, useEffect, useRef, useState } from "react";
-import { closeDataset, DatasetInfo, Entry, errorMessage, formatBytes, onDatasetCounted, onDatasetSorted, openDataset, stopWork, viewDataset } from "../api";
+import { closeDataset, DatasetInfo, datasetIsOpen, readRows, Entry, errorMessage, formatBytes, onDatasetCounted, onDatasetSorted, openDataset, stopWork, viewDataset } from "../api";
 import { formatNumber, locale, t } from "../i18n";
 import Grid, { Sort } from "./Grid";
 import SchemaPanel from "./SchemaPanel";
@@ -20,6 +20,29 @@ interface Props {
 }
 
 /** A dataset in a read-only grid, with filtering, sorting and its schema. */
+/** A condition over a dataset's own columns, for the filter box's hint: a measure above a
+ * value it takes and, if there is one, a short label equal to one, as in its first rows. */
+export function filterExample(columns: { name: string; dtype: string }[], rows: (string | null)[][]): string {
+  const name = (n: string) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(n) ? n : `"${n.replace(/"/g, '""')}"`);
+  const first = (i: number) => rows.map((r) => r[i]).find((v) => v !== null && v !== undefined && v.trim() !== "") ?? null;
+  const pick = (ok: (dtype: string) => boolean) => {
+    for (let i = 0; i < columns.length; i++) {
+      const v = ok(columns[i].dtype) ? first(i) : null;
+      if (v !== null) return { column: columns[i].name, value: v };
+    }
+    return null;
+  };
+  // A measure (a fraction more than a count, which is often a code) and a label.
+  const measure = pick((d) => /^(DOUBLE|FLOAT|REAL|DECIMAL)/i.test(d)) ?? pick((d) => /INT/i.test(d));
+  const label = pick((d) => /^VARCHAR/i.test(d));
+  const when = pick((d) => /^(DATE|TIMESTAMP)/i.test(d));
+  const parts: string[] = [];
+  if (measure && Number.isFinite(Number(measure.value))) parts.push(`${name(measure.column)} > ${measure.value}`);
+  if (label && label.value.length <= 24) parts.push(`${name(label.column)} = '${label.value.replace(/'/g, "''")}'`);
+  else if (when) parts.push(`${name(when.column)} >= '${when.value.slice(0, 10)}'`);
+  return parts.join(" AND ");
+}
+
 export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, find }: Props) {
   const [info, setInfo] = useState<DatasetInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -48,6 +71,9 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
   const wanted = useRef<{ filter: string; sort: Sort | null } | null>(null);
   const viewKey = useRef<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  const lostAt = useRef(0);
+  // A filter or sort to apply again once the file is open again.
+  const again = useRef<{ filter: string; sort: Sort | null } | null>(null);
   const path = entry.path;
 
   useEffect(() => {
@@ -128,6 +154,36 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
 
   useEffect(() => {
     if (info) takeFilter.current();
+  }, [info]);
+
+  // The filter box's example, made of this dataset's own columns and its first rows' values.
+  const [example, setExample] = useState("");
+  useEffect(() => {
+    setExample("");
+    if (!info) return;
+    let live = true;
+    readRows(path, 0, 20)
+      .then((rows) => live && setExample(filterExample(info.columns, rows)))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [info, path]);
+
+  // Open the file again, keeping the filter and sort shown.
+  const reopen = () => {
+    again.current = applied || sort ? { filter: applied, sort } : null;
+    if (viewKey.current) closeDataset(viewKey.current).catch(() => {});
+    viewKey.current = null;
+    setView(null);
+    setReloadTick((n) => n + 1);
+  };
+  useEffect(() => {
+    const a = again.current;
+    if (!info || !a) return;
+    again.current = null;
+    apply(a.filter, a.sort);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info]);
 
   // View ▸ Toggle Schema Panel.
@@ -296,7 +352,7 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
       >
         <input
           className="search mono"
-          placeholder={t(info.large ? "data.filterPlaceholderLarge" : "data.filterPlaceholder")}
+          placeholder={example ? t(info.large ? "data.filterPlaceholderLarge" : "data.filterPlaceholder", example) : t("data.filterPlaceholderPlain")}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           spellCheck={false}
@@ -346,7 +402,15 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
           onHeaderClick={onHeaderClick}
           find={find}
           goTo={goTo}
-          onRetry={() => (apply("", null), setReloadTick((n) => n + 1))}
+          onRetry={reopen}
+          onLost={async (p) => {
+            // The tab's own file let go under it is opened again, silently, once in a while.
+            if (p !== path || (await datasetIsOpen(p).catch(() => true))) return "failed";
+            if (Date.now() - lostAt.current < 30_000) return "closed";
+            lostAt.current = Date.now();
+            reopen();
+            return "reopened";
+          }}
         />
         {showSchema && (() => {
           const tabs = panels.length > 0 && (

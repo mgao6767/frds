@@ -82,14 +82,28 @@ interface Props {
   goTo?: { row: number; column?: string; nonce: number } | null;
   /** Offered when the rows cannot be read: open the file again. */
   onRetry?: () => void;
+  /** Told first when rows of `path` cannot be read: "reopened" if it opens the file again
+   * itself, "closed" if the file is not open, else "failed". */
+  onLost?: (path: string) => Promise<"reopened" | "closed" | "failed">;
 }
 
 /**
  * A read-only grid over a dataset, fetching rows in pages as they scroll into
  * view. Give it a new `key` for each dataset so its caches start empty.
  */
-export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSelected, version = 0, find = NO_WORDS, goTo = null, onRetry }: Props) {
+export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSelected, version = 0, find = NO_WORDS, goTo = null, onRetry, onLost }: Props) {
   const [error, setError] = useState<string | null>(null);
+  // The file is not open, and was not opened again: said calmly, without the message.
+  const [closed, setClosed] = useState(false);
+  const lost = useRef(onLost);
+  lost.current = onLost;
+  const alive = useRef(true);
+  useEffect(
+    () => () => {
+      alive.current = false;
+    },
+    [],
+  );
   const [widths, setWidths] = useState<Record<string, number>>({});
   const [autoWidths, setAutoWidths] = useState<number[]>([]);
   const pages = useRef(new Map<number, Row[]>());
@@ -189,6 +203,11 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
           for (let c = 0; c < info.columns.length; c++) cells.push({ cell: [c, page * PAGE + r] });
         grid.current?.updateCells(cells);
       } catch (e) {
+        // A grid gone, or a view let go as another took its place: nothing to say.
+        if (!alive.current) return;
+        const how = lost.current ? await lost.current(path) : "failed";
+        if (how === "reopened" || !alive.current) return;
+        setClosed(how === "closed");
         setError(errorMessage(e));
       } finally {
         inflight.delete(page);
@@ -260,8 +279,8 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
 
   if (error)
     return (
-      <div className={onRetry ? "message" : "message error"} title={onRetry ? error : undefined}>
-        {onRetry ? t("data.rowsUnread") : error}
+      <div className={onRetry ? "message" : "message error"}>
+        {onRetry && closed ? t("data.rowsUnread") : error}
         {onRetry && (
           <>
             {" "}

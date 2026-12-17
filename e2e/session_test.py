@@ -59,6 +59,13 @@ def main(exe, scratch):
         app.js("document.querySelector('.tab.active')?.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}))")
         menu(app, "split-right")
         app.check("two panes open", app.wait("document.querySelectorAll('.pane').length === 2"))
+        # A query over a dataset, run: kept with the tabs.
+        open_result(app, "crsp_msf.csv")
+        app.js("document.querySelector('.activity-item[aria-label=Query]').click()")
+        query = "document.querySelector('.tab-body:not([hidden]) .query-view')"
+        app.check("Query suggests a query over the dataset looked at", app.wait(f"/crsp_msf\\.csv/.test({query}?.querySelector('textarea').value || '')", 10))
+        app.js(f"{query}.querySelector('button.primary').click()")
+        app.check("which runs when asked", app.wait(f"!!{query}.querySelector('.data-body')", 30))
         time.sleep(1.5)  # the tabs are kept a moment after they change
 
     run([demo], first)
@@ -69,6 +76,11 @@ def main(exe, scratch):
         app.check("with its tabs", app.wait("[...document.querySelectorAll('.tab-title')].map(t => t.innerText).join() .includes('01_clean.do')", 20)
                   and "02_merge.py" in ",".join(tab_titles(app)))
         app.check("and its panes", app.js("document.querySelectorAll('.pane').length") == 2)
+        # The query is back as it was written, not run again at the start.
+        app.js("[...document.querySelectorAll('.tab')].find(t => t.innerText.includes('Query')).click()")
+        query = "document.querySelector('.tab-body:not([hidden]) .query-view')"
+        app.check("a Query tab comes back with its query", app.wait(f"/crsp_msf\\.csv/.test({query}?.querySelector('textarea').value || '')", 10))
+        app.check("not run again until asked", not app.js(f"!!{query}.querySelector('.data-body')"))
         # About, from the Help menu.
         menu(app, "about")
         app.check("About opens a dialog", app.wait("!!document.querySelector('dialog.about-dialog[open]')", 10))

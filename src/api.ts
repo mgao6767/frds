@@ -264,6 +264,13 @@ export const valueCounts = (path: string, column: string, keptOnly = false) =>
 /** Stop a filter or sort ("view"), or a count of values ("counts"), running on a file. */
 export const stopWork = (path: string, task: "view" | "counts") => invoke<void>("stop_work", { path, task });
 export const closeDataset = (path: string) => invoke<void>("close_dataset", { path });
+/** Formats the Query tab reads by name. */
+export const QUERYABLE = new Set(
+  "csv tsv parquet pq json jsonl ndjson dta sav zsav sas7bdat xpt xport xlsx xlsm xls xlsb ods feather arrow ipc rds rdata rda".split(" "),
+);
+/** A first query over one file: its first thousand rows. */
+export const querySql = (path: string) => `SELECT *\nFROM '${path.replace(/'/g, "''")}'\nLIMIT 1000;`; // i18n-ignore: SQL is code
+export const datasetIsOpen = (path: string) => invoke<boolean>("dataset_is_open", { path });
 export const viewDataset = (path: string, filter: string | null, sort: string | null, descending: boolean) =>
   invoke<DatasetInfo>("view_dataset", { path, filter, sort, descending });
 export const runQuery = (sql: string) => invoke<DatasetInfo>("run_query", { sql });

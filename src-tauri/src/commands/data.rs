@@ -224,6 +224,12 @@ pub(crate) async fn stop_work(state: AppState<'_>, path: PathBuf, task: engine::
     Ok(())
 }
 
+/// Whether a file is open, so a tab whose rows cannot be read can tell whether it was let go.
+#[tauri::command]
+pub(crate) fn dataset_is_open(state: AppState<'_>, path: PathBuf) -> bool {
+    state.engine.is_open(&path)
+}
+
 #[tauri::command]
 pub(crate) async fn close_dataset(state: AppState<'_>, checks: tauri::State<'_, Arc<pro::Checks>>, path: PathBuf) -> Result<()> {
     // A Data check reading the file stops with it.

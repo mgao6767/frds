@@ -25,9 +25,10 @@ export const data = {
     `This page about ${name} comes from a plugin that is not loaded now. It may need frds Pro, or have been turned off in Settings ▸ Plugins.`,
   "data.hideSchema": "Hide schema",
   "data.showSchema": "Show schema",
-  "data.filterPlaceholder": "Filter rows, e.g. ret > 0.05 AND ticker = 'IBM'. Click a column header to sort.",
-  "data.filterPlaceholderLarge":
-    "Filter rows, e.g. ret > 0.05. Click a column header to sort. Both read the whole file, which takes a while for a file this size.",
+  "data.filterPlaceholder": (example: string) => `Filter rows, e.g. ${example}. Click a column header to sort.`,
+  "data.filterPlaceholderLarge": (example: string) =>
+    `Filter rows, e.g. ${example}. Click a column header to sort. Both read the whole file, which takes a while for a file this size.`,
+  "data.filterPlaceholderPlain": "Filter rows with a condition on the columns. Click a column header to sort.",
   "data.filter": "Filter",
   "data.filtering": "Filtering…",
   "data.sorting": "Sorting…",

@@ -139,6 +139,14 @@ export default function App() {
   const stateRef = useRef(state);
   stateRef.current = state;
   const active = nav.active;
+  // The dataset looked at last, which the Query tab suggests a query over; else one open in a tab.
+  const [seenDataset, setSeenDataset] = useState<string | null>(null);
+  const queryable = (t: Tab | null | undefined) => !!t && t.kind === "file" && !!t.path && api.kindOf(t.path) === "data" && api.QUERYABLE.has(api.extOf(t.path));
+  useEffect(() => {
+    if (queryable(active)) setSeenDataset(active!.path!);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active?.kind, active?.path]);
+  const lastDataset = (seenDataset && nav.allTabs.some((t) => t.path === seenDataset) ? seenDataset : null) ?? nav.allTabs.find(queryable)?.path ?? null;
   // The latest groups, for callbacks that must not change on every render.
   const groupsRef = useRef(state.groups);
   groupsRef.current = state.groups;
@@ -779,7 +787,7 @@ export default function App() {
           />
         );
       case "query":
-        return <QueryView sql={t.query ?? null} nonce={t.nonce} />;
+        return <QueryView sql={t.query ?? null} nonce={t.nonce} run={!t.restored} suggest={lastDataset} />;
       case "manifest":
         return <ManifestView indexVersion={indexVersion} />;
       case "timeline":

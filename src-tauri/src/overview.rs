@@ -35,6 +35,10 @@ const BINS: usize = 30;
 /// Different values counted in a column when every row is read: past these, "more than".
 const MOST_NUMBERS: usize = 100_000;
 const MOST_WORDS: usize = 10_000;
+/// Different values counted at once over all columns, numbers and texts, so a wide file's
+/// counting stays within a few hundred megabytes: each column counts its share, at least 1,000.
+const ALL_NUMBERS: usize = 4_000_000;
+const ALL_WORDS: usize = 1_000_000;
 const MOST_RELATED: usize = 40;
 const MOST_PATTERN_COLUMNS: usize = 64;
 /// Entities followed in a panel; past this the rest are counted, not followed.
@@ -434,10 +438,10 @@ fn number_column(c: &Column, v: &[f64]) -> Col {
     let (fence_lo, fence_hi) = (q[2] - 1.5 * iqr, q[4] + 1.5 * iqr);
     // The histogram leaves the far tails to two marks at its ends, so the bulk has a shape.
     let (mut lo, mut hi) = (min.max(q[2] - 3.0 * iqr), max.min(q[4] + 3.0 * iqr));
-    if !(hi > lo) {
+    if hi.partial_cmp(&lo) != Some(std::cmp::Ordering::Greater) {
         (lo, hi) = (q[0], q[6]);
     }
-    if !(hi > lo) {
+    if hi.partial_cmp(&lo) != Some(std::cmp::Ordering::Greater) {
         (lo, hi) = (min, max);
     }
     let bins = if whole && hi - lo < BINS as f64 { (hi - lo) as usize + 1 } else { BINS };
@@ -854,7 +858,7 @@ fn notes(o: &Overview) -> Vec<Note> {
     if o.repeated_rows > 0 {
         out.push(note("rowsRepeat", 7, &[], Some(o.repeated_rows as f64), None));
     }
-    out.sort_by(|a, b| b.weight.cmp(&a.weight));
+    out.sort_by_key(|n| std::cmp::Reverse(n.weight));
     out
 }
 
@@ -1018,11 +1022,13 @@ struct Tally {
     log: Option<Hist>,
     form: Option<Form>,
     months: BTreeMap<i32, u64>,
-    /// Rows by value, which counts the different values too; given up past `MOST_NUMBERS` numbers
-    /// or `MOST_WORDS` texts, when `over` says there are more than were counted.
+    /// Rows by value, which counts the different values too; given up past `most` values
+    /// (a share of `ALL_NUMBERS` or `ALL_WORDS`), when `over` says there are more than were counted.
     numbers: Option<HashMap<u64, u64>>,
     words: Option<HashMap<String, u64>>,
     over: bool,
+    /// Different values counted before giving up.
+    most: usize,
     /// Rows without a value in each stretch of time.
     gone: Vec<u32>,
 }
@@ -1107,7 +1113,7 @@ impl Tally {
                     }
                     if let Some(map) = &mut self.numbers {
                         *map.entry((x + 0.0).to_bits()).or_default() += 1;
-                        if map.len() > MOST_NUMBERS {
+                        if map.len() > self.most {
                             (self.numbers, self.over) = (None, true);
                         }
                     }
@@ -1118,7 +1124,7 @@ impl Tally {
                     for s in t.iter().filter(|s| !blank(s)).filter_map(|s| s.as_deref()) {
                         *map.entry(s.to_string()).or_default() += 1;
                     }
-                    if map.len() > MOST_WORDS {
+                    if map.len() > self.most {
                         (self.words, self.over) = (None, true);
                     }
                 }
@@ -1134,7 +1140,7 @@ impl Tally {
                     for (label, k) in labels.iter().zip(k).filter(|(l, k)| *k > 0 && !l.trim().is_empty()) {
                         *map.entry(label.clone()).or_default() += k;
                     }
-                    if map.len() > MOST_WORDS {
+                    if map.len() > self.most {
                         (self.words, self.over) = (None, true);
                     }
                 }
@@ -1157,6 +1163,11 @@ fn every_row(engine: &Arc<Engine>, path: &Path, info: &DatasetInfo, o: &mut Over
     let when = o.keys.time.as_deref().and_then(|t| o.columns.iter().position(|c| c.name == t)).and_then(|i| o.columns[i].time.as_ref().map(|s| (i, s.form, s.by, s.step, s.start, s.counts.len())));
     let bars = when.map_or(0, |w| w.5);
     let mut tallies: Vec<Tally> = o.columns.iter().map(|c| Tally::of(c, bars)).collect();
+    let (numbers, words) = (tallies.iter().filter(|t| t.numbers.is_some()).count(), tallies.iter().filter(|t| t.words.is_some()).count());
+    let share = |all: usize, n: usize, most: usize| (all / n.max(1)).clamp(1_000, most);
+    for t in &mut tallies {
+        t.most = if t.words.is_some() { share(ALL_WORDS, words, MOST_WORDS) } else { share(ALL_NUMBERS, numbers, MOST_NUMBERS) };
+    }
     let mut lacking: Vec<usize> = (0..o.columns.len()).filter(|&i| o.columns[i].missing > 0).collect();
     lacking.sort_by_key(|&i| (std::cmp::Reverse(o.columns[i].missing), i));
     lacking.truncate(MOST_PATTERN_COLUMNS);
@@ -1276,7 +1287,7 @@ fn every_row(engine: &Arc<Engine>, path: &Path, info: &DatasetInfo, o: &mut Over
             }
         }
         if t.over {
-            (c.distinct, c.distinct_more) = (c.distinct.max(if c.text.is_some() { MOST_WORDS } else { MOST_NUMBERS }), true);
+            (c.distinct, c.distinct_more) = (c.distinct.max(t.most), true);
         }
         if let Some(n) = t.numbers.as_ref().map(HashMap::len) {
             (c.distinct, c.distinct_more) = (n, false);
