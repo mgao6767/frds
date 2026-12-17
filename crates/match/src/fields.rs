@@ -140,10 +140,18 @@ pub fn prepare(compare: &Compare, v: &Values) -> Prepared {
     let n = v.len();
     match compare {
         Compare::Ratio { .. } => Prepared::Number((0..n).map(|i| v.number(i).filter(|x| *x > 0.0).map(f64::log10)).collect()),
-        Compare::Exact => Prepared::Text((0..n).map(|i| v.text(i).map(|s| s.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" "))).collect()),
+        // A short ID read as a number ("10107.0", "001690") is that number.
+        Compare::Exact => Prepared::Text((0..n).map(|i| v.text(i).map(|s| whole(&s).map_or_else(|| s.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" "), String::from))).collect()),
         Compare::Identifier => Prepared::Text(
             (0..n)
-                .map(|i| v.text(i).map(|s| s.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_uppercase()).filter(|s| !s.is_empty() && s.chars().any(|c| c != '0')))
+                .map(|i| {
+                    v.text(i)
+                        .map(|s| {
+                            let s = whole(&s).unwrap_or(&s).to_string();
+                            s.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_uppercase()
+                        })
+                        .filter(|s| !s.is_empty() && s.chars().any(|c| c != '0'))
+                })
                 .collect(),
         ),
         // "2834.0", as a number written out, is 2834.
@@ -178,6 +186,19 @@ pub fn prepare(compare: &Compare, v: &Values) -> Prepared {
         ),
         Compare::Period { .. } => Prepared::Span((0..n).map(|i| v.text(i).and_then(|s| span(&s))).collect()),
     }
+}
+
+/// An ID written as a whole number, as a SAS number cast to text or a code
+/// that lost or kept its leading zeros: "10107.0" and "001690" are "10107"
+/// and "1690". `None` for anything else (a CUSIP with letters, "12.5").
+fn whole(s: &str) -> Option<&str> {
+    let s = s.trim();
+    let s = s.split_once('.').map_or(Some(s), |(i, f)| (!f.is_empty() && f.bytes().all(|b| b == b'0')).then_some(i))?;
+    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let t = s.trim_start_matches('0');
+    Some(if t.is_empty() { "0" } else { t })
 }
 
 /// The level a pair of values falls in, or `None` when either is missing.
@@ -309,5 +330,21 @@ mod tests {
         assert_eq!(one(&Compare::Text, t("Sony Turntable"), t("Bose speaker"), 0.0), Some(3));
         assert_eq!(one(&Compare::Place, t("California"), t("CA"), 0.0), Some(0));
         assert_eq!(one(&Compare::Code, Values::Number(vec![Some(2834.0)]), t("2834"), 0.0), Some(0));
+    }
+
+    #[test]
+    fn an_id_read_as_a_number_meets_the_same_id_as_text() {
+        let id = Compare::Identifier;
+        assert_eq!(one(&id, t("10107.0"), t("10107"), 0.0), Some(0));
+        assert_eq!(one(&id, t("001690"), t("1690"), 0.0), Some(0));
+        assert_eq!(one(&id, t("001690.00"), Values::Number(vec![Some(1690.0)]), 0.0), Some(0));
+        assert_eq!(one(&id, t("10107.0"), t("10108"), 0.0), Some(1));
+        assert_eq!(one(&id, t("0.0"), t("0"), 0.0), None);
+        // Letters keep the ID as written, leading zeros and all.
+        assert_eq!(one(&id, t("00206R102"), t("00206R10"), 0.0), Some(0));
+        assert_eq!(one(&id, t("00206R102"), t("206R102"), 0.0), Some(1));
+        assert_eq!(one(&Compare::Exact, t("10107.0"), t("10107"), 0.0), Some(0));
+        assert_eq!(one(&Compare::Exact, t("001690"), t("1690"), 0.0), Some(0));
+        assert_eq!(one(&Compare::Exact, t("New  York"), t("new york"), 0.0), Some(0));
     }
 }

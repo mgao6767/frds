@@ -326,7 +326,7 @@ impl Summary<'_> {
 impl Sink for Summary<'_> {
     fn columns(&mut self, columns: &[(String, ColType)]) -> Result<()> {
         if self.cols.is_empty() {
-            self.cols = columns.iter().map(|(name, kind)| Col::new(name.clone(), *kind, self.target)).collect();
+            self.cols = crate::rows::named(columns).into_iter().map(|(name, kind)| Col::new(name, kind, self.target)).collect();
         }
         Ok(())
     }

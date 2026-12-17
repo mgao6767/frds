@@ -144,8 +144,13 @@ pub(crate) async fn pro_literature_read_cloud(app: tauri::AppHandle, state: AppS
     let d = blocking(move || {
         let pdf = pdfs(&s).into_iter().find(|p| p.path == path).ok_or_else(|| Error::Other(crate::t!("literature.notInFolders")))?;
         s.gate(Path::new(&path), true)?;
-        let read = literature::read_one(Path::new(&path));
+        let (read, text) = literature::read_with_text(Path::new(&path));
         r.kept()?.put(&pdf, &read)?;
+        // Its text goes to the library's search, as for a paper read in the background.
+        if let Some(f) = r.on_read.get() {
+            f(&pdf, &read, text);
+        }
+        r.changed();
         detail(&s, &r, &path)
     })
     .await?;

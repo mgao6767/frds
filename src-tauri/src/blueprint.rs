@@ -568,7 +568,11 @@ pub(crate) async fn pro_blueprint_db(state: AppState<'_>, plugins: tauri::State<
                 let (_, root) = project_file(&s, "x")?;
                 let settings = s.settings.get();
                 let mut out = Vec::new();
-                for e in walkdir::WalkDir::new(&root).into_iter().filter_entry(|e| e.depth() == 0 || !settings.skips(&e.file_name().to_string_lossy())).flatten() {
+                // Folders the cloud keeps as names alone are listed too.
+                let found: Vec<walkdir::DirEntry> = crate::cloud::fetching(|| {
+                    walkdir::WalkDir::new(&root).into_iter().filter_entry(|e| e.depth() == 0 || !settings.skips(&e.file_name().to_string_lossy())).flatten().collect()
+                });
+                for e in found {
                     let name = e.file_name().to_string_lossy().to_ascii_lowercase();
                     if e.file_type().is_file() && [".dta", ".csv", ".csv.gz", ".parquet"].iter().any(|x| name.ends_with(x)) && !crate::cloud::is_online_only(e.path()) {
                         if let Ok(rel) = e.path().strip_prefix(&root) {

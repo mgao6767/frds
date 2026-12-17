@@ -87,7 +87,8 @@ export default function MatchView({ start }: { start: string | null }) {
         const s = await api.matchRerun(id, off);
         setSummary(s);
         if (off) setSettings((x) => ({ ...x, off }));
-        if (before) setNotice(t("match.updated", s.answered - before.answered, before.sure, s.sure));
+        // Sure counts the model's links only; a match confirmed by hand is sure too.
+        if (before) setNotice(t("match.updated", s.answered - before.answered, before.sure + before.confirmed, s.sure + s.confirmed));
         setReload((n) => n + 1);
       } catch (e) {
         setError(String(e));
@@ -339,15 +340,23 @@ function ColumnSelect({ columns, value, onChange, none, name }: { columns: Match
 function Compare({ plan, settings, set, files }: { plan: MatchPlan; settings: Settings; set: (p: Partial<Settings>) => void; files: [string, string] }) {
   const { a, b } = plan.plan;
   const found: [string, string][] = plan.plan.fields.map((f) => [f.a, f.b]);
-  const names: [string | null, string | null] = settings.names ?? [plan.plan.names[0] != null ? a[plan.plan.names[0]].name : null, plan.plan.names[1] != null ? b[plan.plan.names[1]].name : null];
+  // A side Match found no names for waits for a pick; a pick on one side
+  // only is kept here until the other side has one too.
+  const [half, setHalf] = useState<[string | null, string | null]>([null, null]);
+  const known = settings.names ?? [plan.plan.names[0] != null ? a[plan.plan.names[0]].name : null, plan.plan.names[1] != null ? b[plan.plan.names[1]].name : null];
+  const has = (cols: MatchColumn[], v: string | null) => (v != null && cols.some((c) => c.name === v) ? v : null);
+  const names: [string | null, string | null] = [known[0] ?? has(a, half[0]), known[1] ?? has(b, half[1])];
   const pairs = settings.fields ?? found;
   const [addA, setAddA] = useState<string | null>(null);
   const [addB, setAddB] = useState<string | null>(null);
   const setName = (k: 0 | 1, v: string | null) => {
     if (!v) return;
-    const n: [string, string] = [names[0] ?? "", names[1] ?? ""];
+    const n: [string | null, string | null] = [names[0], names[1]];
     n[k] = v;
-    set({ names: n });
+    if (n[0] && n[1]) {
+      setHalf([null, null]);
+      set({ names: [n[0], n[1]] });
+    } else setHalf(n);
   };
   // A pair is added as soon as both of its columns are chosen.
   const add = (x: string | null, y: string | null) => {
@@ -372,9 +381,9 @@ function Compare({ plan, settings, set, files }: { plan: MatchPlan; settings: Se
           <div />
 
           <div className="match-grid-label">{t("match.names")}</div>
-          <ColumnSelect name="names-a" columns={a} value={names[0]} onChange={(v) => setName(0, v)} />
+          <ColumnSelect name="names-a" columns={a} value={names[0]} onChange={(v) => setName(0, v)} none={names[0] == null ? t("match.pickColumn") : undefined} />
           <div className="match-grid-arrow">↔</div>
-          <ColumnSelect name="names-b" columns={b} value={names[1]} onChange={(v) => setName(1, v)} />
+          <ColumnSelect name="names-b" columns={b} value={names[1]} onChange={(v) => setName(1, v)} none={names[1] == null ? t("match.pickColumn") : undefined} />
           <div />
 
           {pairs.map(([x, y], i) => (
@@ -697,7 +706,8 @@ const BANDS = ["sure", "likely", "unsure", "unmatched"] as const;
 /** How many matched, by how sure; each count filters the list below. */
 function Bands({ summary, band, setBand }: { summary: MatchSummary; band: MatchBand | "all"; setBand: (b: MatchBand | "all") => void }) {
   const n = summary.rows[0];
-  const matched = summary.sure + summary.likely;
+  // Answered records are counted apart from the bands; those matched by hand count as matched.
+  const matched = summary.sure + summary.likely + summary.confirmed;
   const filters: MatchBand[] = summary.answered > 0 ? [...BANDS, "checked"] : [...BANDS];
   const count = (b: MatchBand) => (b === "checked" ? summary.answered : summary[b as (typeof BANDS)[number]]);
   return (

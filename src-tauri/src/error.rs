@@ -2,7 +2,7 @@ use serde::{Serialize, Serializer};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("{0}")]
+    #[error("{}", io_message(.0))]
     Io(#[from] std::io::Error),
     #[error("{0}")]
     DuckDb(#[from] duckdb::Error),
@@ -18,9 +18,22 @@ pub enum Error {
     CloudOnly(String),
     #[error("{0}")]
     Other(String),
+    /// A model failing on one paper, not on every paper: an answer not in the question's shape,
+    /// cut short or declined, or a request the provider turned down for what it held.
+    #[error("{0}")]
+    Paper(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// A read macOS held back because the file is only in the cloud says so, rather than "resource deadlock avoided".
+fn io_message(e: &std::io::Error) -> String {
+    if crate::cloud::is_held_back(e) {
+        crate::t!("error.cloudHeldBack")
+    } else {
+        e.to_string()
+    }
+}
 
 // Commands return errors to the UI as plain messages.
 impl Serialize for Error {

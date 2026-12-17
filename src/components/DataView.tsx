@@ -212,6 +212,8 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
   // Free the last filtered view when leaving.
   useEffect(
     () => () => {
+      // A view still being made is let go when it comes.
+      asked.current++;
       if (viewKey.current) closeDataset(viewKey.current).catch(() => {});
     },
     [],

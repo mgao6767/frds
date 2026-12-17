@@ -4,6 +4,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
+import { reloadPlugins } from "../plugins/host";
 
 export type Edition = "lite" | "pro";
 
@@ -45,9 +46,15 @@ let checked = false;
 export function checkLicenceLater(after = 8000) {
   if (checked) return;
   checked = true;
+  // When a check changed what frds Pro may do (a key that had gone unchecked for a while holds
+  // again, say), Pro's plugins start or stop now rather than at the next start.
   const check = () =>
     invoke<boolean>("check_licence")
-      .then((changed) => changed && licenceChanged())
+      .then((changed) => {
+        if (!changed) return;
+        licenceChanged();
+        return reloadPlugins();
+      })
       .catch(() => {});
   setTimeout(check, after);
   // And now and then while frds stays open; Polar is asked only when a check is due.

@@ -315,6 +315,15 @@ def run(app, demo, shared):
     app.press("w", "KeyW", 87, CTRL)
     app.press("ArrowLeft", "ArrowLeft", 37, ALT)
     c("Back reaches a closed tab again", app.wait("[...document.querySelectorAll('.tab .tab-title')].some(t => t.innerText === 'main.pdf')"))
+    # Reopening a tab whose file is open again in a new tab shows that tab, not an empty pane.
+    app.wait("document.querySelector('.tab.active .tab-title')?.innerText === 'main.pdf'")
+    app.press("w", "KeyW", 87, CTRL)
+    tree_click(app, "main.pdf", double=True)
+    app.wait("document.querySelector('.tab.active .tab-title')?.innerText === 'main.pdf'")
+    app.press("T", "KeyT", 84, CTRL | SHIFT)
+    time.sleep(1)
+    c("Ctrl+Shift+T on a file open again leaves its tab shown", app.wait(
+        "document.querySelector('.tab.active .tab-title')?.innerText === 'main.pdf' && !!document.querySelector('.tab-body:not([hidden])')", 5))
     c("breadcrumbs show the path", "paper" in app.text(".breadcrumbs"))
 
     # Search: BM25 over names, variables and file contents.

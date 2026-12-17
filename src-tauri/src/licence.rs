@@ -55,6 +55,8 @@ pub enum Invalid {
     Revoked,
     /// A subscription key not checked with Polar for this many days.
     Unchecked(u64),
+    /// A subscription key last checked on a date after this computer's clock.
+    ClockBehind,
 }
 
 /// The licence a key grants, checked against `keys` (the publisher's public
@@ -75,7 +77,9 @@ pub fn verify(text: &str, keys: &[[u8; 32]], today: i64) -> Result<Licence, Inva
     let licence: Licence = serde_json::from_slice(&payload).map_err(|_| Invalid::Malformed)?;
     if let Some(last) = &licence.expires {
         let day = day_number(last).ok_or(Invalid::Malformed)?;
-        if today > day {
+        // The last day holds until it has ended wherever the holder is, up to 14 hours after it
+        // ends in UTC: a day more is allowed.
+        if today > day + 1 {
             return Err(Invalid::Expired(last.clone()));
         }
     }
@@ -172,6 +176,16 @@ mod tests {
     }
 
     #[test]
+    fn the_last_day_holds_to_its_end_anywhere() {
+        let p = pair(1);
+        let key = issue(&p, BODY);
+        // 2027-12-31 is still the last day somewhere until 2028-01-01 ends in UTC.
+        assert!(verify(&key, &[public(&p)], day_number("2027-12-31").unwrap()).is_ok());
+        assert!(verify(&key, &[public(&p)], day_number("2028-01-01").unwrap()).is_ok());
+        assert_eq!(verify(&key, &[public(&p)], day_number("2028-01-02").unwrap()), Err(Invalid::Expired("2027-12-31".into())));
+    }
+
+    #[test]
     fn refuses_other_signers_changes_expiry_and_junk() {
         let p = pair(1);
         let key = issue(&p, BODY);
@@ -181,7 +195,7 @@ mod tests {
         let sig = key.rsplit('.').next().unwrap();
         let forged = format!("{PREFIX}{}.{sig}", b64.encode(BODY.replace("2027", "2099")));
         assert_eq!(verify(&forged, &[public(&p)], 0), Err(Invalid::Signature));
-        assert_eq!(verify(&key, &[public(&p)], day_number("2028-01-01").unwrap()), Err(Invalid::Expired("2027-12-31".into())));
+        assert_eq!(verify(&key, &[public(&p)], day_number("2028-01-02").unwrap()), Err(Invalid::Expired("2027-12-31".into())));
         for junk in ["", "frds-pro-1.", "frds-pro-1.abc", "frds-pro-1.!!.??", "hello", &key.replace("frds-pro-1.", "frds-pro-2.")] {
             assert_eq!(verify(junk, &[public(&p)], 0), Err(Invalid::Malformed), "{junk}");
         }

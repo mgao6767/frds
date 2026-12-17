@@ -96,7 +96,7 @@ pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
 /// With the values of names set by the scripts it `source`s.
 pub(crate) fn extract_in(src: &str, machine: Option<&super::Machine>, known: &std::collections::HashMap<String, String>) -> Vec<FileRef> {
     let src = super::strip_hash_comments(src);
-    let refs = super::extract_calls(&src, machine, RULES, PATH_KEYWORDS, call_re(), assignment_re(), &["setwd"], known, &super::brace_branches(&src));
+    let refs = super::extract_calls(&src, machine, RULES, PATH_KEYWORDS, call_re(), assignment_re(), &["setwd"], &["%>%", "|>"], known, &super::brace_branches(&src));
     // `output = "latex"` names a format, not a file: a file written has a folder or an extension.
     refs.into_iter().filter(|r| r.access == Access::Read || r.partial || r.target.contains(['.', '/', '\\'])).collect()
 }
@@ -203,5 +203,13 @@ mod output_tests {
     fn formats_are_not_files() {
         let got: Vec<String> = extract("modelsummary(m, output = \"latex\")\nmodelsummary(m, output = \"tables/t2.tex\")\n").into_iter().map(|r| r.target).collect();
         assert_eq!(got, ["tables/t2.tex"]);
+    }
+
+    /// A data frame piped in is the first argument: the path is the first one written.
+    #[test]
+    fn piped_writes() {
+        let src = "df %>% write_csv(\"out/clean.csv\")\ndf |> saveRDS(\"m.rds\")\nres %>%\n  data.table::fwrite(\"x.csv\")\nwrite_csv(df, \"y.csv\")\n";
+        let got: Vec<(Access, String)> = extract(src).into_iter().map(|r| (r.access, r.target)).collect();
+        assert_eq!(got, [(Write, "out/clean.csv".to_string()), (Write, "m.rds".to_string()), (Write, "x.csv".to_string()), (Write, "y.csv".to_string())]);
     }
 }

@@ -38,6 +38,15 @@ head: <meta name="referrer" content="no-referrer">
     const token = new URLSearchParams(location.search).get("customer_session_token");
     if (!token) return;
     history.replaceState(null, "", location.pathname);
+    // The key may be granted a moment after checkout, so Polar is asked a few times, two seconds apart.
+    for (let tries = 0; tries < 6; tries++) {
+      if (tries) await new Promise((done) => setTimeout(done, 2000));
+      if (await ask(token)) return;
+    }
+  })();
+
+  /** Shows the key if Polar has granted it; true when there is nothing more to ask. */
+  async function ask(token) {
     try {
       const r = await fetch("https://api.polar.sh/v1/customer-portal/license-keys/", {
         headers: { Authorization: "Bearer " + token },
@@ -50,11 +59,11 @@ head: <meta name="referrer" content="no-referrer">
         portal.href = "https://polar.sh/frds-io/portal";
         portal.textContent = "Polar's customer portal";
         where.append(portal, ".");
-        return;
+        return true;
       }
-      if (!r.ok) return;
+      if (!r.ok) return false;
       const found = (await r.json()).items?.find((k) => k.status === "granted" && k.key);
-      if (!found) return;
+      if (!found) return false;
       document.getElementById("key").textContent = found.key;
       document.getElementById("key-where").textContent =
         "Your frds Pro licence key. Polar has emailed it to you too, and keeps it in its customer portal.";
@@ -62,6 +71,9 @@ head: <meta name="referrer" content="no-referrer">
       document.getElementById("key-copy").addEventListener("click", async (e) => {
         try { await navigator.clipboard.writeText(found.key); e.target.textContent = "Copied"; } catch {}
       });
-    } catch {}
-  })();
+      return true;
+    } catch {
+      return false;
+    }
+  }
 </script>

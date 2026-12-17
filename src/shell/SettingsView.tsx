@@ -204,6 +204,12 @@ function Pro({ onChange }: { onChange: () => void }) {
                 {t("settings.proManage")}
               </button>
             )}
+            {/* A saved key that grants nothing (ended, removed at Polar, not checked for a while) can still be removed. */}
+            {problem && (
+              <button type="button" className="link" disabled={busy} onClick={() => act(() => invoke("remove_licence"))} title={t("settings.proRemoveHint")}>
+                {t("settings.proRemove")}
+              </button>
+            )}
           </div>
         </form>
       )}

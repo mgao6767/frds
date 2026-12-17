@@ -6,16 +6,39 @@ use std::path::{Path, PathBuf};
 use super::{Access, FileRef};
 
 /// Join `///` continuations and remove comments, keeping each command on the
-/// line where it starts.
+/// line where it starts. After `#delimit ;` commands end at `;` instead, until `#delimit cr`.
 pub(crate) fn logical_lines(src: &str) -> Vec<(u32, String)> {
     let mut out = Vec::new();
     let mut in_block = false;
     let mut pending: Option<(u32, String)> = None;
+    // Under `#delimit ;`: the command read so far, from the line where it starts.
+    let mut semi: Option<Option<(u32, String)>> = None;
+    let keep = |out: &mut Vec<(u32, String)>, text: (u32, String)| {
+        if !text.1.trim().is_empty() && !text.1.trim_start().starts_with('*') {
+            out.push(text);
+        }
+    };
     for (i, raw) in src.lines().enumerate() {
+        let start = (i + 1) as u32;
+        if !in_block {
+            let mut ws = raw.split(|c: char| c.is_whitespace() || c == ';').filter(|w| !w.is_empty());
+            if ws.next().is_some_and(|w| w.len() >= 2 && "#delimit".starts_with(w)) {
+                let to_semi = raw.contains(';');
+                if to_semi || ws.next() == Some("cr") {
+                    if let Some(Some(text)) = semi.take() {
+                        keep(&mut out, text);
+                    }
+                    out.extend(pending.take());
+                    semi = to_semi.then_some(None);
+                    continue;
+                }
+            }
+        }
         let mut line = String::new();
         let mut chars = raw.chars().peekable();
         let mut quote = false;
         let mut prev_space = true;
+        let mut continues = false;
         while let Some(c) = chars.next() {
             if in_block {
                 if c == '*' && chars.peek() == Some(&'/') {
@@ -33,13 +56,39 @@ pub(crate) fn logical_lines(src: &str) -> Vec<(u32, String)> {
                 continue;
             }
             if !quote && c == '/' && chars.peek() == Some(&'/') && prev_space {
-                break; // `//` and `///` comments run to the end of the line
+                // `//` and `///` comments run to the end of the line; after `///` the line goes on.
+                let mut ahead = chars.clone();
+                ahead.next();
+                continues = ahead.next() == Some('/');
+                break;
             }
             prev_space = c.is_whitespace();
             line.push(c);
         }
-        let continues = raw.trim_end().ends_with("///");
-        let start = (i + 1) as u32;
+        if let Some(cur) = semi.as_mut() {
+            let mut quote = false;
+            for c in line.chars() {
+                if c == '"' {
+                    quote = !quote;
+                }
+                if c == ';' && !quote {
+                    if let Some(text) = cur.take() {
+                        keep(&mut out, text);
+                    }
+                    continue;
+                }
+                match cur {
+                    Some((_, acc)) => acc.push(c),
+                    None if !c.is_whitespace() => *cur = Some((start, c.to_string())),
+                    None => {}
+                }
+            }
+            if let Some((_, acc)) = cur {
+                acc.push(' ');
+            }
+            continue;
+        }
+        let continues = continues || raw.trim_end().ends_with("///");
         let text = match pending.take() {
             Some((n, mut acc)) => {
                 acc.push(' ');
@@ -53,6 +102,9 @@ pub(crate) fn logical_lines(src: &str) -> Vec<(u32, String)> {
         } else if !text.1.trim_start().starts_with('*') {
             out.push(text);
         }
+    }
+    if let Some(Some(text)) = semi {
+        keep(&mut out, text);
     }
     out.extend(pending);
     out
@@ -279,6 +331,8 @@ struct Run<'a> {
 struct Frame {
     path: PathBuf,
     macros: HashMap<String, String>,
+    /// Macros set somewhere frds could not follow: unknown, not empty, when named again.
+    dropped: HashSet<String>,
     temps: Vec<String>,
 }
 
@@ -380,17 +434,18 @@ fn expand_once(s: &str, macros: &HashMap<String, String>) -> (String, bool) {
 }
 
 /// Whether a line may name a file or change what later paths are: a file command, a do-file run,
-/// a global or `cd`.
+/// a macro (a list of files built in a loop) or `cd`.
 fn names_files(line: &str) -> bool {
     let cmd = strip_prefixes(line.trim().trim_start_matches('}').trim());
     let first = cmd.split(|c: char| c.is_whitespace() || c == ',').next().unwrap_or("");
     let second = cmd.split_whitespace().nth(1).unwrap_or("");
-    matches!(first, "do" | "run" | "include" | "cd" | "joinby" | "cross" | "import" | "export" | "insheet" | "infile" | "infix" | "outsheet" | "esttab" | "estout" | "outreg2" | "outreg" | "texsave" | "putdocx" | "saveold" | "tempfile")
+    matches!(first, "do" | "run" | "include" | "cd" | "joinby" | "cross" | "import" | "export" | "insheet" | "infile" | "infix" | "outsheet" | "esttab" | "estout" | "outreg2" | "outreg" | "texsave" | "putdocx" | "putpdf" | "saveold" | "tempfile")
         || is_abbrev(first, "use", 1)
         || is_abbrev(first, "append", 2)
         || is_abbrev(first, "merge", 3)
         || is_abbrev(first, "save", 2)
         || is_abbrev(first, "global", 2)
+        || is_abbrev(first, "local", 3)
         || (matches!(first, "graph" | "gr") && second == "export")
         || (first == "putexcel" && second == "set")
         || (first == "log" && second == "using")
@@ -583,7 +638,7 @@ pub(crate) fn expand_globals(target: &str, globals: &[(String, String)]) -> (Str
 impl Run<'_> {
     /// Run one do-file with the globals it starts with; the globals it leaves.
     fn file(&mut self, path: &Path, src: &str, globals: HashMap<String, String>) -> HashMap<String, String> {
-        let mut frame = Frame { path: path.to_path_buf(), macros: globals, temps: Vec::new() };
+        let mut frame = Frame { path: path.to_path_buf(), macros: globals, dropped: HashSet::new(), temps: Vec::new() };
         if let Some(m) = self.machine {
             for (k, v) in [("username", &m.user), ("hostname", &m.host), ("os", &m.os)] {
                 frame.macros.insert(format!("`c({k})"), v.clone());
@@ -755,7 +810,13 @@ impl Run<'_> {
             // Set in a branch frds cannot decide: its value is unknown here.
             if uncertain {
                 f.macros.remove(&key);
+                f.dropped.insert(key);
                 return;
+            }
+            // A macro named in its own value before it is defined (`local files `files' a.dta`)
+            // is empty, as in Stata; one set where frds could not follow stays unknown.
+            if !f.dropped.contains(&key) {
+                f.macros.entry(key.clone()).or_default();
             }
             let value = match rest.get(1).map(|s| s.as_str()) {
                 None => Some(String::new()),
@@ -768,16 +829,30 @@ impl Run<'_> {
                     Some("dir") => self.dir_listing(f, &rest[3..]),
                     _ => None,
                 },
-                Some(_) => Some(expand(&rest[1..].iter().map(|w| unquote(w)).collect::<Vec<_>>().join(" "), &f.macros).0),
+                Some(_) => {
+                    let text = rest[1..].iter().map(|w| unquote(w)).collect::<Vec<_>>().join(" ");
+                    // Added to itself while its value is unknown: the whole is unknown too.
+                    let name = &rest[0];
+                    let names_itself = if is_global { text.contains(&format!("${name}")) || text.contains(&format!("${{{name}}}")) } else { text.contains(&format!("`{name}'")) };
+                    if names_itself && !f.macros.contains_key(&key) {
+                        None
+                    } else {
+                        Some(expand(&text, &f.macros).0.trim().to_string())
+                    }
+                }
             };
             match value {
                 Some(v) => {
                     if is_global && self.undecided == 0 && !v.contains(['$', '`']) && !v.is_empty() {
                         self.set.entry(key.clone()).or_default().insert(v.clone());
                     }
+                    f.dropped.remove(&key);
                     f.macros.insert(key, v)
                 }
-                None => f.macros.remove(&key),
+                None => {
+                    f.dropped.insert(key.clone());
+                    f.macros.remove(&key)
+                }
             };
             return;
         }
@@ -828,9 +903,12 @@ impl Run<'_> {
         } else if first == "import" && rest.len() > 1 {
             (using_or_first(&rest[1..], false), Access::Read, None)
         } else if first == "export" && rest.len() > 1 {
-            (using_only(&rest[1..]), Access::Write, None)
+            // `export excel using "t.xlsx"` or `export excel "t.xlsx"`.
+            (using_or_first(&rest[1..], false), Access::Write, None)
         } else if matches!(first, "insheet" | "infile" | "infix") {
             (using_only(rest), Access::Read, None)
+        } else if matches!(first, "putdocx" | "putpdf") && rest.first().map(|s| s.as_str()) == Some("save") {
+            (before_comma(&rest[1..]).iter().take(1).cloned().collect(), Access::Write, Some(if first == "putdocx" { "docx" } else { "pdf" }))
         } else if matches!(first, "outsheet" | "esttab" | "estout" | "outreg2" | "outreg" | "texsave" | "putdocx") {
             (using_only(rest), Access::Write, None)
         } else if matches!(
@@ -908,7 +986,7 @@ impl Run<'_> {
         if times >= MOST_CALLS || !self.calls.insert((first.to_string(), args.clone())) {
             return true;
         }
-        let mut frame = Frame { path: program.path.clone(), macros: f.macros.iter().filter(|(k, _)| k.starts_with('$') || k.starts_with("`c(")).map(|(k, v)| (k.clone(), v.clone())).collect(), temps: Vec::new() };
+        let mut frame = Frame { path: program.path.clone(), macros: f.macros.iter().filter(|(k, _)| k.starts_with('$') || k.starts_with("`c(")).map(|(k, v)| (k.clone(), v.clone())).collect(), dropped: HashSet::new(), temps: Vec::new() };
         frame.macros.insert("`0".into(), args.clone());
         for (k, w) in words(&args).iter().take_while(|w| *w != ",").enumerate() {
             frame.macros.insert(format!("`{}", k + 1), unquote(w));
@@ -965,7 +1043,7 @@ impl Run<'_> {
         names.sort();
         for name in names {
             let Some(program) = self.programs.get(&name).cloned() else { continue };
-            let mut frame = Frame { path: program.path.clone(), macros: HashMap::new(), temps: Vec::new() };
+            let mut frame = Frame { path: program.path.clone(), macros: HashMap::new(), dropped: HashSet::new(), temps: Vec::new() };
             self.stack.push(program.path.clone());
             self.lines(&mut frame, &program.lines, 0, program.lines.len(), false);
             self.stack.pop();
@@ -1127,6 +1205,43 @@ use "$unknown/x.dta"
         assert_eq!(got, [(4, "yes1.dta".into()), (5, "yes2.dta".into()), (7, "http://x//y.dta".into())]);
     }
 
+    /// Text after `///` is a comment, and the line still goes on.
+    #[test]
+    fn a_comment_after_a_continuation() {
+        let src = "merge 1:1 id /// keys\n  using \"raw/names\"\n";
+        assert_eq!(found(src), [(Access::Read, 1, "raw/names.dta".into(), false)]);
+    }
+
+    /// After `#delimit ;` a command ends at `;`, over lines; `#delimit cr` goes back.
+    #[test]
+    fn delimit_semicolon() {
+        let src = "#delimit ;\nsave out/clean;\nmerge 1:1 id\n using \"x.dta\"; use\n a;\n#delimit cr\nuse b\n";
+        assert_eq!(
+            found(src),
+            [
+                (Access::Write, 2, "out/clean.dta".into(), false),
+                (Access::Read, 3, "x.dta".into(), false),
+                (Access::Read, 4, "a.dta".into(), false),
+                (Access::Read, 7, "b.dta".into(), false),
+            ]
+        );
+    }
+
+    /// `export excel` and `export delimited` with the file first, `putdocx save` and `putpdf save`.
+    #[test]
+    fn exports_without_using() {
+        let src = "export excel \"tables/t1.xlsx\", firstrow(var) replace\nexport delimited \"x.csv\"\nputdocx save \"x.docx\", replace\nputpdf save \"x.pdf\"\n";
+        assert_eq!(
+            found(src),
+            [
+                (Access::Write, 1, "tables/t1.xlsx".into(), false),
+                (Access::Write, 2, "x.csv".into(), false),
+                (Access::Write, 3, "x.docx".into(), false),
+                (Access::Write, 4, "x.pdf".into(), false),
+            ]
+        );
+    }
+
     #[test]
     fn skips_tempfiles() {
         let src = "tempfile names t2\nsave `names'\nmerge 1:1 id using \"`t2'\"\nsave real\n";
@@ -1170,6 +1285,23 @@ mod run_tests {
     fn a_list_naming_itself_ends() {
         let src = "foreach v in a b {\n local list `list' `v'\n}\nuse \"`list'\"\n";
         assert_eq!(extract(src).len(), 1);
+    }
+
+    /// A list of files built in a loop, then read in another.
+    #[test]
+    fn a_list_built_in_a_loop() {
+        let src = "foreach y in 2001 2002 {\n  local files `files' raw_`y'.dta\n}\nforeach f of local files {\n  use `f'\n}\n";
+        let got: Vec<(String, bool)> = extract(src).into_iter().map(|r| (r.target, r.partial)).collect();
+        assert_eq!(got, [("raw_2001.dta".to_string(), false), ("raw_2002.dta".to_string(), false)]);
+    }
+
+    #[test]
+    fn a_list_set_where_frds_cannot_follow_stays_unknown() {
+        // Whether `files` holds a.dta depends on $mode, so the list is not just b.dta.
+        let src = "if \"$mode\" == \"a\" {\n  local files a.dta\n}\nlocal files `files' b.dta\nforeach f of local files {\n  use `f'\n}\n";
+        let got: Vec<(String, bool)> = extract(src).into_iter().map(|r| (r.target, r.partial)).collect();
+        assert_ne!(got, [("b.dta".to_string(), false)]);
+        assert!(got.iter().all(|(t, _)| !t.contains("b.dta b.dta")), "{got:?}");
     }
 }
 

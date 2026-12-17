@@ -266,6 +266,12 @@ pub(crate) async fn run_query(state: AppState<'_>, sql: String) -> Result<Datase
 pub(crate) async fn dataset_meta(state: AppState<'_>, path: PathBuf) -> Result<DataMeta> {
     let s = state.inner().clone();
     blocking(move || {
+        // A name relative to the project, as a query writes it, is found the way a query finds it: in each folder in turn.
+        let path = if path.is_relative() {
+            s.folders().iter().map(|f| Path::new(f).join(&path)).find(|p| p.exists()).unwrap_or(path)
+        } else {
+            path
+        };
         if s.gate(&path, false).is_ok() {
             if let Ok(m) = meta::read(&path, &engine::offline_connection()?) {
                 return Ok(m);

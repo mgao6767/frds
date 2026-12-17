@@ -195,6 +195,8 @@ impl Sink for Collector {
         self.at.clear();
         self.out.clear();
         self.index.clear();
+        // The names wanted are those the columns are shown with.
+        let columns = crate::rows::named(columns);
         for name in &self.want {
             let (i, (_, kind)) = columns
                 .iter()

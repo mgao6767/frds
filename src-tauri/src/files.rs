@@ -71,7 +71,7 @@ fn is_hidden(name: &str, show_hidden: bool) -> bool {
 /// The entries of one directory: folders first, then files, each sorted by name.
 pub fn list_dir(dir: &Path, show_hidden: bool) -> Result<Vec<Entry>> {
     let mut entries = Vec::new();
-    for item in std::fs::read_dir(dir)? {
+    for item in crate::cloud::read_dir(dir)? {
         let Ok(item) = item else { continue };
         let raw = item.file_name().to_string_lossy().into_owned();
         // iCloud shows a file that is not downloaded as `.name.icloud`.
@@ -117,7 +117,7 @@ pub fn project_root(dir: &Path) -> Option<&Path> {
     dir.ancestors().take_while(|d| !stop(d)).find(|d| {
         d.join(".git").exists()
             || d.join(".here").exists()
-            || std::fs::read_dir(d).is_ok_and(|mut it| {
+            || crate::cloud::read_dir(d).is_ok_and(|mut it| {
                 it.any(|e| e.is_ok_and(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("Rproj"))))
             })
     })

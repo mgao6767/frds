@@ -68,8 +68,27 @@ pub fn check(path: &Path) -> io::Result<&Path> {
     }
 }
 
+/// Write a whole file at once: to a file beside it first, then put in its place, so a crash or a
+/// full disk partway leaves the old file whole rather than a cut one.
 pub fn write(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> io::Result<()> {
-    std::fs::write(check(path.as_ref())?, contents)
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let path = check(path.as_ref())?;
+    let name = path.file_name().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("not a file: {}", path.display())))?;
+    // Named for this process and this write, so two writes of the same file never share it.
+    let temp = path.with_file_name(format!(".{}.{}-{}.tmp", name.to_string_lossy(), std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let wrote = (|| {
+        let mut f = std::fs::File::create(check(&temp)?)?;
+        f.write_all(contents.as_ref())?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(check(&temp)?, path)
+    })();
+    if wrote.is_err() {
+        let _ = check(&temp).and_then(std::fs::remove_file);
+    }
+    wrote
 }
 
 /// A new, empty file (or an existing one emptied) to write to.
@@ -195,6 +214,34 @@ pub(crate) mod tests {
         assert_eq!(write_new(&f, "links.csv", "x").unwrap(), dir.path().join("links (3).csv"));
         assert!(write_new(&f, "../up.csv", "x").is_err());
         assert!(write_new(&f, "a\\b.csv", "x").is_err());
+    }
+
+    #[test]
+    fn a_file_is_written_whole_and_put_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("settings.json");
+        write(&f, "old").unwrap();
+        write(&f, "new and longer").unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "new and longer");
+        // Many at once: each write whole, and nothing left beside it.
+        std::thread::scope(|s| {
+            for i in 0..8 {
+                let f = &f;
+                s.spawn(move || {
+                    for _ in 0..20 {
+                        write(f, format!("{i}").repeat(1000)).unwrap();
+                    }
+                });
+            }
+        });
+        let text = std::fs::read_to_string(&f).unwrap();
+        assert!(text.len() == 1000 && text.chars().all(|c| c == text.chars().next().unwrap()), "one write, whole");
+        let names: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        assert_eq!(names, ["settings.json"]);
+        // A write that cannot be put in place (a folder there) leaves nothing beside it.
+        std::fs::create_dir(dir.path().join("taken")).unwrap();
+        assert!(write(dir.path().join("taken"), "x").is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 
     #[test]

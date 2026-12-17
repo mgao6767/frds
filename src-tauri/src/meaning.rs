@@ -201,7 +201,7 @@ impl Meaning {
             return;
         }
         let me = self.clone();
-        std::thread::spawn(move || {
+        std::thread::spawn(move || loop {
             loop {
                 me.again.store(false, Ordering::SeqCst);
                 if let Err(e) = me.pass(&docs()) {
@@ -214,6 +214,10 @@ impl Meaning {
                 }
             }
             me.running.store(false, Ordering::SeqCst);
+            // Asked between the last check and now: passed again, unless another pass began.
+            if !me.again.load(Ordering::SeqCst) || me.running.swap(true, Ordering::SeqCst) {
+                break;
+            }
         });
     }
 

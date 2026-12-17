@@ -161,16 +161,19 @@ impl LitIndex {
         let made = !self.dir.exists();
         crate::own::create_dir_all(&self.dir)?;
         let dir = tantivy::directory::MmapDirectory::open(crate::own::check(&self.dir)?).map_err(err)?;
+        let mut remade = false;
         let index = match Index::open_or_create(dir, schema.clone()) {
             Ok(i) => i,
-            // Another layout, or a damaged index: made anew (it is made from the records).
+            // Another layout, or a damaged index: made anew (it is made from the records), and so
+            // filled again like a new one.
             Err(_) => {
                 crate::own::remove_dir_all(&self.dir)?;
                 crate::own::create_dir_all(&self.dir)?;
+                remade = true;
                 Index::open_or_create(tantivy::directory::MmapDirectory::open(crate::own::check(&self.dir)?).map_err(err)?, schema).map_err(err)?
             }
         };
-        if made || current != Some(LAYOUT) {
+        if made || remade || current != Some(LAYOUT) {
             crate::own::write(self.layout_file(), LAYOUT.to_string().as_bytes())?;
             self.fresh.store(true, std::sync::atomic::Ordering::SeqCst);
         }
@@ -401,6 +404,22 @@ mod tests {
 
         ix.update(&[], &[1]).unwrap();
         assert!(ids("closures").is_empty());
+        drop(ix);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_damaged_index_is_made_anew_and_filled_again() {
+        let (ix, dir) = index();
+        ix.update(&[(paper(1, "Branch closures", "Smith, Ann", 2019), Extra::default())], &[]).unwrap();
+        assert!(ix.take_fresh());
+        drop(ix);
+        std::fs::write(dir.join("index").join("meta.json"), b"not an index").unwrap();
+        let ix = LitIndex::new(dir.join("index"));
+        ix.ready().unwrap();
+        assert!(ix.take_fresh(), "every paper's entry is written again");
+        assert!(dir.join("index").join("frds-layout").exists(), "and the layout kept, so it is not made anew each time");
+        assert!(ix.search("closures", 10).unwrap().is_empty());
         drop(ix);
         let _ = std::fs::remove_dir_all(&dir);
     }

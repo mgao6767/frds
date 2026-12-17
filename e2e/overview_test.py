@@ -217,6 +217,19 @@ def main(exe, scratch):
             app.screenshot(os.path.join(shots, "query.png"))
         app.press("Tab", "Tab", 9)
         c("and Tab puts it in the query", app.wait(f"{text}.value.startsWith('SELECT ret, permno') && !{offer}", 5))
+        # Enter after a word typed in full (OR) starts a line rather than lengthen it (ORDER BY).
+        app.js(f"{text}.focus(); {text}.setSelectionRange({text}.value.length, {text}.value.length)")
+        app.cdp("Input.insertText", {"text": " WHERE ret > 0 OR"})
+        c("a word typed in full is still offered longer ones", app.wait(f"{offer}?.innerText.includes('ORDER BY')", 5))
+        app.press("Enter", "Enter", 13)
+        c("but Enter does not take one", app.wait(f"!{offer} && {text}.value.endsWith('ret > 0 OR')", 5))
+        # Moving the caret away from the word closes the offer, so nothing is put in the wrong place.
+        app.cdp("Input.insertText", {"text": " su"})
+        c("typing offers again", app.wait(f"{offer}?.innerText.includes('sum')", 5))
+        app.press("Home", "Home", 36)
+        c("and the caret moved home closes it", app.wait(f"!{offer}", 5))
+        app.press("Tab", "Tab", 9)
+        c("so Tab then takes nothing", app.js(f"{text}.value").endswith("OR su"))
     finally:
         app.close()
 

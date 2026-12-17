@@ -45,9 +45,12 @@ export default function QueryView({ sql: asked = null, nonce = 0, run: runAsked 
   const [running, setRunning] = useState(false);
   const [elapsed, setElapsed] = useState<number | null>(null);
   const resultKey = useRef<string | null>(null);
+  /** The latest run asked for; an earlier run's result, or one that comes after the tab closed, is let go. */
+  const latest = useRef(0);
 
   useEffect(
     () => () => {
+      latest.current++;
       if (resultKey.current) closeDataset(resultKey.current).catch(() => {});
     },
     [],
@@ -63,6 +66,7 @@ export default function QueryView({ sql: asked = null, nonce = 0, run: runAsked 
   }, [asked, nonce]);
 
   const run = async (text: string = sql) => {
+    const mine = ++latest.current;
     setRunning(true);
     setError(null);
     try {
@@ -73,14 +77,18 @@ export default function QueryView({ sql: asked = null, nonce = 0, run: runAsked 
     const started = performance.now();
     try {
       const r = await runQuery(text);
+      if (mine !== latest.current) {
+        closeDataset(r.path).catch(() => {});
+        return;
+      }
       if (resultKey.current) closeDataset(resultKey.current).catch(() => {});
       resultKey.current = r.path;
       setResult(r);
       setElapsed(performance.now() - started);
     } catch (e) {
-      setError(errorMessage(e));
+      if (mine === latest.current) setError(errorMessage(e));
     } finally {
-      setRunning(false);
+      if (mine === latest.current) setRunning(false);
     }
   };
 

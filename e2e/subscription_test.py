@@ -144,7 +144,8 @@ def main(exe, scratch):
         c("and the edition shown goes back to Lite", app.wait("!/Pro/.test(document.title)", 10))
         menu(app, "licence")
         app.wait("!!document.querySelector('#pro textarea')", 20)
-        c("the frds Pro page says so, with a way to manage the subscription", "Manage subscription" in app.js("document.querySelector('#pro').innerText"))
+        c("the frds Pro page says so, with a way to manage the subscription", app.wait("document.querySelector('#pro')?.innerText.includes('Manage subscription')", 10))
+        c("and a way to remove the key", app.wait("document.querySelector('#pro')?.innerText.includes('Remove')", 5))
 
         polar.revoked = False
         asked = len(polar.asked("validate"))

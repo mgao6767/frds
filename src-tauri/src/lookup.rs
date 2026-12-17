@@ -6,7 +6,7 @@
 //! typed), one found likely is offered to confirm, and one not found is kept
 //! as not found so it is not asked again unless the user asks.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -80,6 +80,10 @@ impl Settings {
 /// Asks a service for JSON. The app's asks over the network; tests answer from what they hold.
 pub trait Ask {
     fn get(&self, url: &str, query: &[(&str, &str)]) -> Result<Value>;
+    /// The services left out of this run for asking to slow down.
+    fn busy(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// The longest a lookup waits when a service asks it to slow down.
@@ -108,11 +112,6 @@ impl Http {
     /// One that stops waiting when `stop` is set.
     pub fn stopped_by(self, stop: Arc<AtomicBool>) -> Http {
         Http { stop, ..self }
-    }
-
-    /// The services left out of this run for asking to slow down.
-    pub fn busy(&self) -> Vec<String> {
-        self.busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 }
 
@@ -168,6 +167,10 @@ impl Ask for Http {
             return Err(Error::Other(crate::t!("library.lookupRefused", status = status.to_string())));
         }
         serde_json::from_str(&text).map_err(|_| Error::Other(crate::t!("library.lookupNotJson")))
+    }
+
+    fn busy(&self) -> Vec<String> {
+        self.busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 }
 
@@ -257,6 +260,12 @@ fn mailto(s: &Settings) -> Vec<(&'static str, &str)> {
 pub struct Lookups {
     running: AtomicBool,
     stop: Arc<AtomicBool>,
+    /// Stopped by the user, or by failing paper after paper (the network is down): papers are not
+    /// looked up by themselves again until the settings change or the user asks.
+    held: AtomicBool,
+    /// Papers whose lookup failed in this session (the network or a service, not the paper): not
+    /// kept as the paper's outcome, and not looked up by themselves again until the user asks.
+    failed: Mutex<HashSet<i64>>,
     queue: Mutex<VecDeque<i64>>,
     /// (done, of) in this run.
     pub progress: Mutex<Option<(usize, usize)>>,
@@ -277,8 +286,10 @@ impl Lookups {
         *p = Some((done, done + q.len()));
     }
 
+    /// Stop after the paper being looked up; none is looked up by itself until asked.
     pub fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
+        self.held.store(true, Ordering::SeqCst);
         self.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     }
 
@@ -286,39 +297,75 @@ impl Lookups {
         self.running.load(Ordering::SeqCst)
     }
 
+    /// Whether papers are left alone until the settings change or the user asks.
+    pub fn held(&self) -> bool {
+        self.held.load(Ordering::SeqCst)
+    }
+
+    /// The user asked, or changed the settings: papers are looked up by themselves again, those
+    /// that failed too.
+    pub fn release(&self) {
+        self.held.store(false, Ordering::SeqCst);
+        self.failed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    }
+
+    /// Of these papers, at most `most` whose lookup has not failed in this session.
+    pub fn not_failed(&self, ids: Vec<i64>, most: usize) -> Vec<i64> {
+        let failed = self.failed.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        ids.into_iter().filter(|id| !failed.contains(id)).take(most).collect()
+    }
+
+    /// How many papers' lookups have failed in this session.
+    pub fn failed(&self) -> usize {
+        self.failed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len()
+    }
 }
 
-/// Look the papers waiting up, in the background; `changed` hears each paper done.
+/// Look the papers waiting up, in the background; `changed` hears each paper done. Asked while a
+/// run stopped by the user winds down, that run looks up the papers asked for.
 pub fn run(shelf: Arc<crate::shelf::Shelf>, changed: impl Fn() + Send + 'static) {
     let me = &shelf.lookups;
+    me.stop.store(false, Ordering::SeqCst);
     if me.running.swap(true, Ordering::SeqCst) {
         return;
     }
-    me.stop.store(false, Ordering::SeqCst);
     std::thread::spawn(move || {
-        let me = &shelf.lookups;
+        let http = |s: &Settings, stop: Arc<AtomicBool>| -> Box<dyn Ask> { Box::new(Http::new(s.email.as_deref()).stopped_by(stop)) };
+        look_up_waiting(&shelf, &changed, &http, PACE);
+    });
+}
+
+/// What a run asks services through, made for its settings and stopped by its stop.
+type MakeAsk = dyn Fn(&Settings, Arc<AtomicBool>) -> Box<dyn Ask>;
+
+/// A run's work, `running` already set: the papers waiting, each asked of what `ask` makes,
+/// `pace` apart. Papers asked for as it ends are looked up too.
+fn look_up_waiting(shelf: &crate::shelf::Shelf, changed: &dyn Fn(), ask: &MakeAsk, pace: Duration) {
+    let me = &shelf.lookups;
+    loop {
         *me.error.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         let mut failures = 0;
-        let mut http: Option<Http> = None;
+        let mut asker: Option<Box<dyn Ask>> = None;
         loop {
-            let next = me.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pop_front();
-            let Some(id) = next else { break };
+            // Stopped: a paper asked for after is not taken and lost, but left for the run it asks for.
             if me.stop.load(Ordering::SeqCst) {
                 break;
             }
+            let next = me.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pop_front();
+            let Some(id) = next else { break };
             let settings = Settings::load(&shelf.records);
-            let http = http.get_or_insert_with(|| Http::new(settings.email.as_deref()).stopped_by(me.stop.clone()));
+            let asker = asker.get_or_insert_with(|| ask(&settings, me.stop.clone()));
             let Ok(Some(paper)) = shelf.records.paper(id) else { continue };
             let wait = || {
                 if !me.stop.load(Ordering::SeqCst) {
-                    std::thread::sleep(PACE);
+                    std::thread::sleep(pace);
                 }
             };
-            let _ = match look_up(&paper.reference, &settings, http, &wait) {
+            let _ = match look_up(&paper.reference, &settings, asker.as_ref(), &wait) {
                 Ok(o) => {
                     failures = 0;
                     // A service left out is said, though others answer.
-                    if let Some(h) = http.busy().first() {
+                    if let Some(h) = asker.busy().first() {
                         *me.error.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(crate::t!("library.lookupBusy", host = h.as_str()));
                     }
                     match o {
@@ -327,18 +374,22 @@ pub fn run(shelf: Arc<crate::shelf::Shelf>, changed: impl Fn() + Send + 'static)
                         Outcome::None => shelf.records.note_lookup(id, "none", None, None),
                     }
                 }
+                // The network or a service, not the paper: nothing kept, so it is looked up again
+                // when the user asks (or frds starts again), not now and again by itself.
                 Err(e) => {
                     failures += 1;
                     *me.error.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(e.to_string());
-                    shelf.records.note_lookup(id, "failed", None, None)
+                    me.failed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(id);
+                    Ok(())
                 }
             };
             if let Some(p) = me.progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
                 p.0 += 1;
             }
             changed();
-            // The network is down or a service refuses: stop, and say why.
+            // The network is down or a service refuses: stop, say why, and wait to be asked.
             if failures >= 3 {
+                me.held.store(true, Ordering::SeqCst);
                 me.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
                 break;
             }
@@ -347,7 +398,13 @@ pub fn run(shelf: Arc<crate::shelf::Shelf>, changed: impl Fn() + Send + 'static)
         *me.progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         me.running.store(false, Ordering::SeqCst);
         changed();
-    });
+        // Papers asked for as the run ended (after a stop, say): looked up now, unless another run took them.
+        let waiting = me.queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len();
+        if waiting == 0 || me.stop.load(Ordering::SeqCst) || me.running.swap(true, Ordering::SeqCst) {
+            break;
+        }
+        *me.progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((0, waiting));
+    }
 }
 
 #[cfg(test)]
@@ -416,6 +473,84 @@ mod tests {
         assert_eq!(look_up(&held(), &s, &ask, &|| {}).unwrap(), Outcome::None);
         let short = Ref { title: Some("Notes".into()), ..Ref::default() };
         assert_eq!(look_up(&short, &s, &ask, &|| {}).unwrap(), Outcome::None, "too little to search by");
+    }
+
+    /// A shelf with papers of these titles, and their ids.
+    fn shelf_of(titles: &[&str]) -> (Arc<crate::shelf::Shelf>, Vec<i64>) {
+        use crate::store::Pdf;
+        let dir = std::env::temp_dir().join(format!("frds-lookup-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        crate::own::claim(&dir);
+        let sh = Arc::new(crate::shelf::Shelf::new(Records::in_memory(), crate::lit_index::LitIndex::new(dir.join("index"))));
+        let pdfs: Vec<Pdf> = titles.iter().enumerate().map(|(i, t)| Pdf { path: format!("/made-up/lit/{i}.pdf"), size: 1, mtime: 1, title: Some(t.to_string()), ..Default::default() }).collect();
+        sh.pass(&pdfs, &["/made-up/lit".into()], None).unwrap();
+        let ids = sh.records.details_not_looked_up(100).unwrap();
+        (sh, ids)
+    }
+
+    /// Fails for a title holding "unreachable" (as with no network), finds nothing for the others.
+    struct Patchy;
+    impl Ask for Patchy {
+        fn get(&self, _: &str, query: &[(&str, &str)]) -> Result<Value> {
+            if query.iter().any(|(_, v)| v.contains("unreachable")) {
+                return Err(Error::Other("could not reach".into()));
+            }
+            Ok(Value::Null)
+        }
+    }
+
+    fn patchy(_: &Settings, _: Arc<AtomicBool>) -> Box<dyn Ask> {
+        Box::new(Patchy)
+    }
+
+    fn outcome(sh: &crate::shelf::Shelf, id: i64) -> Option<String> {
+        sh.records.paper(id).unwrap().unwrap().lookup.map(|l| l.outcome)
+    }
+
+    #[test]
+    fn failing_offline_keeps_nothing_and_holds_lookups_until_asked() {
+        let (sh, ids) = shelf_of(&["Stress tests unreachable one", "Bank lending unreachable two", "Credit supply unreachable three", "Deposit flows unreachable four"]);
+        sh.lookups.running.store(true, Ordering::SeqCst);
+        sh.lookups.add(&ids);
+        look_up_waiting(&sh, &|| {}, &patchy, Duration::ZERO);
+        assert!(!sh.lookups.running());
+        assert!(sh.lookups.held(), "three failures in a row stop lookups by themselves");
+        assert_eq!(sh.lookups.failed(), 3);
+        assert!(ids.iter().all(|id| outcome(&sh, *id).is_none()), "no paper kept as failed");
+        assert!(sh.lookups.error.lock().unwrap().as_deref().is_some_and(|e| e.contains("could not reach")), "and why is said");
+        // The user asks, or changes the settings: tried again.
+        sh.lookups.release();
+        assert!(!sh.lookups.held());
+        assert_eq!(sh.lookups.not_failed(sh.records.details_not_looked_up(100).unwrap(), 100).len(), 4);
+    }
+
+    #[test]
+    fn a_stop_holds_lookups_and_a_paper_failing_alone_is_not_asked_again_by_itself() {
+        let (sh, ids) = shelf_of(&["Stress tests and bank lending decisions", "Bank lending unreachable decisions", "Credit supply and small business"]);
+        sh.lookups.running.store(true, Ordering::SeqCst);
+        sh.lookups.add(&ids);
+        look_up_waiting(&sh, &|| {}, &patchy, Duration::ZERO);
+        assert!(!sh.lookups.held(), "one failure does not stop lookups");
+        assert_eq!((outcome(&sh, ids[0]).as_deref(), outcome(&sh, ids[1]), outcome(&sh, ids[2]).as_deref()), (Some("none"), None, Some("none")));
+        // What a run's end would look up by itself: not the paper that failed, again and again.
+        let next = sh.lookups.not_failed(sh.records.details_not_looked_up(100 + sh.lookups.failed()).unwrap(), 100);
+        assert!(next.is_empty(), "{next:?}");
+        sh.lookups.stop();
+        assert!(sh.lookups.held(), "stopped: not started again by itself");
+    }
+
+    #[test]
+    fn papers_asked_for_after_a_stop_are_looked_up_by_the_run_winding_down() {
+        let (sh, ids) = shelf_of(&["Stress tests and bank lending decisions", "Credit supply and small business"]);
+        // A run going on is stopped, and papers asked for at once.
+        sh.lookups.running.store(true, Ordering::SeqCst);
+        sh.lookups.stop();
+        sh.lookups.release();
+        sh.lookups.add(&ids);
+        run(sh.clone(), || {});
+        // The run winding down goes on to them, rather than dropping them.
+        look_up_waiting(&sh, &|| {}, &patchy, Duration::ZERO);
+        assert!(ids.iter().all(|id| outcome(&sh, *id).as_deref() == Some("none")));
+        assert!(!sh.lookups.running());
     }
 
     #[test]

@@ -190,8 +190,10 @@ pub fn aliases(raw: &str) -> Vec<String> {
         }
     }
     main.push_str(rest);
-    // "Acme Inc (formerly Widget Corp)", "Acme Inc fka Widget Corp".
-    let lower = main.to_lowercase();
+    // "Acme Inc (formerly Widget Corp)", "Acme Inc fka Widget Corp". The
+    // markers are ASCII, and ASCII lower case keeps every byte where it was,
+    // so a place found in `lower` is the same place in `main`.
+    let lower = main.to_ascii_lowercase();
     let markers = ["formerly known as", "formerly", "f/k/a", "fka", "d/b/a", "dba", "a/k/a", "aka"];
     let mut cut: Option<(usize, usize)> = None;
     for m in markers {
@@ -210,7 +212,7 @@ pub fn aliases(raw: &str) -> Vec<String> {
         }
     }
     if let Some((p, len)) = cut {
-        let tail = main[p + len..].trim_matches(|c: char| c == ')' || c == ':' || c == ',' || c.is_whitespace()).to_string();
+        let tail = main[p + len..].trim_matches(|c: char| matches!(c, ')' | ':' | ',' | '-' | '\u{2013}' | '\u{2014}') || c.is_whitespace()).to_string();
         let mut head = main[..p].trim_end().to_string();
         if head.ends_with('(') {
             head.pop();
@@ -328,6 +330,15 @@ mod tests {
         assert_eq!(aliases("Acme Inc fka Widget Corp"), vec!["Acme Inc", "Widget Corp"]);
         assert_eq!(aliases("Morgan (J P) & Co"), vec!["Morgan (J P) & Co"]);
         assert_eq!(aliases("Akamai Technologies"), vec!["Akamai Technologies"]);
+    }
+
+    #[test]
+    fn a_letter_that_grows_in_lower_case_does_not_move_the_cut() {
+        // "İ" is two bytes, its lower case three: the cut must still fall
+        // where the marker is in the name as written.
+        assert_eq!(aliases("İnci Holding fka Acme"), vec!["İnci Holding", "Acme"]);
+        assert_eq!(aliases("İnci Holding fka—Acme"), vec!["İnci Holding", "Acme"]);
+        assert_eq!(aliases("İİİ Holding (formerly Acme Corp)"), vec!["İİİ Holding", "Acme Corp"]);
     }
 
     #[test]

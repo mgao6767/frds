@@ -106,9 +106,15 @@ fn post(base: &str, path: &str, body: Value) -> std::result::Result<(u16, Value)
     Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
 }
 
+/// Whether an answer is Polar's own "not found" (its JSON names the error), as against a 404 page
+/// from something in between (a proxy, a captive portal), which says nothing about the key.
+fn not_found(status: u16, body: &Value) -> bool {
+    status == 404 && body.get("error").and_then(Value::as_str) == Some("ResourceNotFound")
+}
+
 fn problem(status: u16, body: &Value) -> Problem {
     match status {
-        404 => Problem::Unknown,
+        404 if not_found(status, body) => Problem::Unknown,
         // Polar's own refusal; a 403 from anything in between (a firewall) is not about the key.
         403 if body.get("error").and_then(Value::as_str) == Some("NotPermitted") => Problem::NotPermitted,
         _ => Problem::Other(body.get("detail").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| format!("HTTP {status}"))),
@@ -122,7 +128,7 @@ pub fn activate(base: &str, key: &str, label: &str, now: u64) -> std::result::Re
         let p = problem(status, &body);
         // Polar refuses alike a key on too many computers and one whose subscription has ended;
         // asked about the key alone, it knows an ended one no more (404), and still knows the other.
-        if p == Problem::NotPermitted && matches!(post(base, "validate", json!({"key": key.trim(), "organization_id": organization()})), Ok((404, _))) {
+        if p == Problem::NotPermitted && post(base, "validate", json!({"key": key.trim(), "organization_id": organization()})).is_ok_and(|(s, b)| not_found(s, &b)) {
             return Err(Problem::Ended);
         }
         return Err(p);
@@ -151,8 +157,9 @@ pub fn validate(base: &str, key: &str, a: &mut Activation, now: u64) -> std::res
             a.revoked = false;
             Ok(())
         }
-        // Revoked, disabled, or this computer's activation removed (in Polar's portal).
-        404 => {
+        // Revoked, disabled, or this computer's activation removed (in Polar's portal). Only when
+        // Polar itself says so: any other 404 is a passing problem, and the key is left as it was.
+        _ if not_found(status, &body) => {
             a.checked = now;
             a.revoked = true;
             Ok(())
@@ -161,9 +168,50 @@ pub fn validate(base: &str, key: &str, a: &mut Activation, now: u64) -> std::res
     }
 }
 
-/// Free this computer's place on the key. Polar unreachable or the activation gone: nothing to do.
-pub fn deactivate(base: &str, key: &str, activation_id: &str) {
-    let _ = post(base, "deactivate", json!({"key": key.trim(), "organization_id": organization(), "activation_id": activation_id}));
+/// Free this computer's place on the key. The activation already gone is as good as freed;
+/// Polar unreachable or unwell is an error, and the place is to be freed later (see `Pending`).
+pub fn deactivate(base: &str, key: &str, activation_id: &str) -> std::result::Result<(), Problem> {
+    let (status, body) = post(base, "deactivate", json!({"key": key.trim(), "organization_id": organization(), "activation_id": activation_id}))?;
+    if (200..300).contains(&status) || not_found(status, &body) {
+        Ok(())
+    } else {
+        Err(problem(status, &body))
+    }
+}
+
+/// A computer's place on a key that could not be freed when the key was removed or replaced
+/// (offline, say): kept, and asked of Polar again at the next check.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Pending {
+    pub key: String,
+    pub activation_id: String,
+}
+
+/// Free `key`'s place `activation_id`; what could not be freed, to be kept for later.
+pub fn free(base: &str, key: &str, activation_id: &str) -> Option<Pending> {
+    deactivate(base, key, activation_id).err().map(|_| Pending { key: key.trim().to_string(), activation_id: activation_id.to_string() })
+}
+
+/// Free each place in `pending`; the ones still not freed.
+pub fn free_pending(base: &str, pending: Vec<Pending>) -> Vec<Pending> {
+    pending.into_iter().filter(|p| deactivate(base, &p.key, &p.activation_id).is_err()).collect()
+}
+
+/// Activate `key` on this computer, reusing `earlier` (this computer's activation of the same key)
+/// while Polar says it holds. When Polar says it no longer does, its place is freed and a new one
+/// taken; when Polar cannot say (offline, busy, unwell), nothing changes and the error is returned.
+/// Also gives the earlier place if it could not be freed, to be kept for later.
+pub fn enter(base: &str, key: &str, earlier: Option<Activation>, label: &str, now: u64) -> std::result::Result<(Activation, Option<Pending>), Problem> {
+    let mut stale = None;
+    if let Some(mut was) = earlier {
+        validate(base, key, &mut was, now)?;
+        if !was.revoked {
+            return Ok((was, None));
+        }
+        stale = free(base, key, &was.activation_id);
+    }
+    activate(base, key, label, now).map(|a| (a, stale))
 }
 
 /// Whether the key is to be checked again at `now`: a week on; at once when it was found
@@ -178,9 +226,10 @@ pub fn standing(a: &Activation, now: u64) -> std::result::Result<(), Standing> {
     if a.revoked {
         return Err(Standing::Revoked);
     }
-    // A check dated more than a day ahead was not made by this clock: as good as none.
+    // A check dated more than a day ahead: this computer's clock is behind (or was ahead then).
+    // As good as no check, and said as such; the next check, due at once, puts it right.
     if a.checked > now + 86_400 {
-        return Err(Standing::Unchecked(0));
+        return Err(Standing::ClockBehind);
     }
     if now.saturating_sub(a.checked) > GRACE {
         return Err(Standing::Unchecked(now.saturating_sub(a.checked) / 86_400));
@@ -192,6 +241,8 @@ pub fn standing(a: &Activation, now: u64) -> std::result::Result<(), Standing> {
 pub enum Standing {
     Revoked,
     Unchecked(u64),
+    /// The last check is dated more than a day after this computer's clock.
+    ClockBehind,
 }
 
 pub fn now() -> u64 {
@@ -199,16 +250,16 @@ pub fn now() -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::sync::{Arc, Mutex};
 
     /// A stand-in for Polar on this computer: answers each path with a status and body,
     /// and records what was sent.
-    type Seen = Arc<Mutex<Vec<(String, Value)>>>;
+    pub(crate) type Seen = Arc<Mutex<Vec<(String, Value)>>>;
 
-    fn fake(answers: Vec<(&'static str, u16, &'static str)>) -> (String, Seen) {
+    pub(crate) fn fake(answers: Vec<(&'static str, u16, &'static str)>) -> (String, Seen) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -295,11 +346,83 @@ mod tests {
     }
 
     #[test]
+    fn a_404_that_is_not_polars_is_not_a_revoked_key() {
+        // A proxy's or captive portal's page: a passing problem, and the key as it was.
+        let mut a = Activation { activation_id: "act-1".into(), checked: 10, ..Default::default() };
+        let (base, _) = fake(vec![("/validate", 404, "<html>Not Found</html>")]);
+        assert!(matches!(validate(&base, "K", &mut a, 50), Err(Problem::Other(_))));
+        assert_eq!((a.checked, a.revoked), (10, false));
+        let (base, _) = fake(vec![("/validate", 404, r#"{"detail":"no such route"}"#)]);
+        assert!(validate(&base, "K", &mut a, 50).is_err());
+        assert_eq!((a.checked, a.revoked), (10, false));
+        // Nor an unknown key, nor an ended one, when activating.
+        let (base, _) = fake(vec![("/activate", 404, "Not Found")]);
+        assert!(matches!(activate(&base, "K", "L", 0), Err(Problem::Other(_))));
+        let (base, _) = fake(vec![("/activate", 403, r#"{"error":"NotPermitted","detail":"x"}"#), ("/validate", 404, "Not Found")]);
+        assert_eq!(activate(&base, "K", "L", 0), Err(Problem::NotPermitted));
+    }
+
+    #[test]
     fn removing_frees_the_computer() {
         let (base, seen) = fake(vec![("/deactivate", 204, "")]);
-        deactivate(&base, "K", "act-1");
+        assert_eq!(deactivate(&base, "K", "act-1"), Ok(()));
         let sent = seen.lock().unwrap();
         assert_eq!(sent[0].1, json!({"key": "K", "organization_id": ORGANIZATION, "activation_id": "act-1"}));
+        // Already gone at Polar: nothing left to free.
+        let (base, _) = fake(vec![("/deactivate", 404, r#"{"error":"ResourceNotFound","detail":"x"}"#)]);
+        assert_eq!(deactivate(&base, "K", "act-1"), Ok(()));
+    }
+
+    #[test]
+    fn a_place_that_could_not_be_freed_is_kept_for_later() {
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let offline = format!("http://{closed}");
+        assert_eq!(deactivate(&offline, "K", "act-1"), Err(Problem::Offline));
+        let kept = free(&offline, " K \n", "act-1");
+        assert_eq!(kept, Some(Pending { key: "K".into(), activation_id: "act-1".into() }));
+        // Polar unwell, or a page that is not Polar's: kept too.
+        let (base, _) = fake(vec![("/deactivate", 503, "")]);
+        assert!(free(&base, "K", "act-1").is_some());
+        let (base, _) = fake(vec![("/deactivate", 404, "Not Found")]);
+        assert!(free(&base, "K", "act-1").is_some());
+        // Asked again later: freed ones go, the rest stay.
+        let two = vec![Pending { key: "K".into(), activation_id: "act-1".into() }, Pending { key: "K".into(), activation_id: "act-2".into() }];
+        assert_eq!(free_pending(&offline, two.clone()), two);
+        let (base, seen) = fake(vec![("/deactivate", 204, "")]);
+        assert_eq!(free_pending(&base, two), vec![]);
+        assert_eq!(seen.lock().unwrap().iter().map(|(_, b)| b["activation_id"].as_str().unwrap().to_string()).collect::<Vec<_>>(), ["act-1", "act-2"]);
+    }
+
+    #[test]
+    fn the_same_key_entered_again_is_reactivated_only_when_polar_says_it_no_longer_holds() {
+        let was = Activation { key_id: "key-1".into(), activation_id: "act-0".into(), checked: 10, ..Default::default() };
+        let paths = |seen: &Seen| seen.lock().unwrap().iter().map(|(p, _)| p.rsplit('/').next().unwrap().to_string()).collect::<Vec<_>>();
+        // Still holds: its place here is reused.
+        let (base, seen) = fake(vec![("/validate", 200, r#"{"id":"key-1"}"#)]);
+        let (a, stale) = enter(&base, "K", Some(was.clone()), "L", 50).unwrap();
+        assert_eq!((a.activation_id.as_str(), a.checked, stale), ("act-0", 50, None));
+        assert_eq!(paths(&seen), ["validate"]);
+        // Polar cannot say (busy, unwell, or a page not its own): the error, and the place left alone.
+        for (status, body) in [(429, r#"{"detail":"slow down"}"#), (502, ""), (404, "Not Found")] {
+            let (base, seen) = fake(vec![("/validate", status, body), ("/deactivate", 204, ""), ("/activate", 200, ACTIVATED)]);
+            assert!(enter(&base, "K", Some(was.clone()), "L", 50).is_err(), "{status}");
+            assert_eq!(paths(&seen), ["validate"], "{status}");
+        }
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        assert_eq!(enter(&format!("http://{closed}"), "K", Some(was.clone()), "L", 50), Err(Problem::Offline));
+        // Polar says it no longer holds: its place is freed and a new one taken.
+        let (base, seen) = fake(vec![("/validate", 404, r#"{"error":"ResourceNotFound","detail":"x"}"#), ("/deactivate", 204, ""), ("/activate", 200, ACTIVATED)]);
+        let (a, stale) = enter(&base, "K", Some(was.clone()), "L", 50).unwrap();
+        assert_eq!((a.activation_id.as_str(), stale), ("act-1", None));
+        assert_eq!(paths(&seen), ["validate", "deactivate", "activate"]);
+        // The old place could not be freed: the new one all the same, and the old one to free later.
+        let (base, _) = fake(vec![("/validate", 404, r#"{"error":"ResourceNotFound","detail":"x"}"#), ("/deactivate", 500, ""), ("/activate", 200, ACTIVATED)]);
+        let (a, stale) = enter(&base, "K", Some(was), "L", 50).unwrap();
+        assert_eq!((a.activation_id.as_str(), stale), ("act-1", Some(Pending { key: "K".into(), activation_id: "act-0".into() })));
+        // No earlier place: activated.
+        let (base, seen) = fake(vec![("/activate", 200, ACTIVATED)]);
+        assert_eq!(enter(&base, "K", None, "L", 50).unwrap().0.activation_id, "act-1");
+        assert_eq!(paths(&seen), ["activate"]);
     }
 
     #[test]
@@ -314,7 +437,8 @@ mod tests {
         assert!(!due(&a, 1_000 + EVERY - 1) && due(&a, 1_000 + EVERY));
         assert!(due(&Activation { revoked: true, checked: 1_000, ..Default::default() }, 1_001), "an ended key is asked about again at once");
         assert!(due(&a, 999), "a check dated ahead is due");
-        assert_eq!(standing(&Activation { checked: 1_000 + 2 * 86_400, ..Default::default() }, 1_000), Err(Standing::Unchecked(0)));
+        assert_eq!(standing(&Activation { checked: 1_000 + 2 * 86_400, ..Default::default() }, 1_000), Err(Standing::ClockBehind), "the clock is behind, said as such");
+        assert_eq!(standing(&Activation { checked: 1_000 + 86_400, ..Default::default() }, 1_000), Ok(()), "a day's difference is let be");
         assert_eq!(standing(&a, 1_000 + GRACE), Ok(()));
         assert_eq!(standing(&a, 1_000 + GRACE + 86_400), Err(Standing::Unchecked(31)));
         assert_eq!(standing(&Activation { revoked: true, checked: 1_000, ..Default::default() }, 1_000), Err(Standing::Revoked));
@@ -362,6 +486,6 @@ mod sandbox {
         assert_eq!(standing(&a, now()), Err(Standing::Revoked));
         assert!(due(&a, now()), "and it is asked about again at the next start");
         assert_eq!(activate(&base, &key, "frds sandbox test", now()), Err(Problem::Ended), "entered again, it is said to have ended, not to be on too many computers");
-        deactivate(&base, &key, &a.activation_id);
+        deactivate(&base, &key, &a.activation_id).expect("Polar frees the computer");
     }
 }

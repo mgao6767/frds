@@ -127,13 +127,14 @@ impl App {
         cloud::check_read(path, self.settings.get().cloud_files, allow)
     }
 
-    /// Parquet files are read in place each time, not loaded once, so one
-    /// that went back to the cloud after it was opened must not be fetched
-    /// again without asking.
+    /// Files read in place each time (Parquet, and large CSV, Stata, SAS, SPSS and Feather files), or opened anew
+    /// for an overview or a check, may have gone back to the cloud since they were opened: one is not fetched
+    /// again without asking, unless the user already agreed to it. Rows already in memory need no file.
     fn gate_in_place(&self, path: &Path) -> Result<()> {
-        match engine::Format::from_path(path) {
-            Some(engine::Format::Parquet) => self.gate(path, self.agreed(path)),
-            _ => Ok(()),
+        if self.engine.reads_in_place(path) {
+            self.gate(path, self.agreed(path))
+        } else {
+            Ok(())
         }
     }
 
@@ -423,6 +424,8 @@ fn show_without_focus(w: &tauri::WebviewWindow) -> tauri::Result<()> {
 
 pub fn run() {
     trace::begin();
+    // Nothing frds reads downloads a cloud-only file without the user's word (macOS; see cloud.rs).
+    cloud::hold_downloads();
     // frds's temporary files (the data engine's, a local model's log): the first of its own folders (see own.rs).
     let temporary = std::env::temp_dir().join("frds");
     own::claim(&temporary);

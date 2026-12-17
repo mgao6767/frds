@@ -109,10 +109,16 @@ const initial: NavState = { groups: [first], focus: first.id, history: [], at: -
 const groupOf = (s: NavState, id: string) => s.groups.find((g) => g.id === id) ?? s.groups[0];
 const withGroup = (s: NavState, g: Group): NavState => ({ ...s, groups: s.groups.map((x) => (x.id === g.id ? g : x)) });
 
+/** Where a location points, without what belongs to a tab (its id, preview, nonce): a tab is often passed as a location. */
+function placeOf(loc: Location): Location {
+  const { id: _id, preview: _preview, nonce: _nonce, restored: _restored, ...place } = loc as Partial<Tab> & Location;
+  return place;
+}
+
 function record(s: NavState, loc: Location): NavState {
   const here = s.history[s.at];
   if (here && keyOf(here) === keyOf(loc) && here.line === loc.line) return s;
-  const history = [...s.history.slice(0, s.at + 1), { ...loc }].slice(-200);
+  const history = [...s.history.slice(0, s.at + 1), placeOf(loc)].slice(-200);
   return { ...s, history, at: history.length - 1 };
 }
 
@@ -129,10 +135,11 @@ function show(s: NavState, loc: Location, preview: boolean, maxTabs: number, tar
   let tab = tabs.find((t) => keyOf(t) === key);
   if (tab) {
     // Same tab: show the new line or query; opening it for real pins it.
-    tab = { ...tab, ...loc, preview: tab.preview && preview, nonce: tab.nonce + 1, restored: false };
+    // Keep this tab's own id: `loc` may be another tab of the same file (split, reopen, history).
+    tab = { ...tab, ...placeOf(loc), preview: tab.preview && preview, nonce: tab.nonce + 1, restored: false };
     tabs = tabs.map((t) => (t.id === tab!.id ? tab! : t));
   } else {
-    tab = { ...loc, id: `t${++seq}`, preview, nonce: 0 };
+    tab = { ...placeOf(loc), id: `t${++seq}`, preview, nonce: 0 };
     const replace = preview ? tabs.findIndex((t) => t.preview) : -1;
     if (replace >= 0) {
       tabs = tabs.map((t, i) => (i === replace ? tab! : t));

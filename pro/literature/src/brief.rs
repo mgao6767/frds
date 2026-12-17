@@ -466,7 +466,7 @@ fn clean_all(v: &mut Vec<String>, most: usize) {
 /// one name each, JEL codes checked, topics lowercase, years sane. An answer that is not the
 /// brief's shape is an error.
 pub fn parse(answer: &str, model: &str, whole: bool) -> Result<Brief, String> {
-    let mut v: Value = serde_json::from_str(answer.trim()).map_err(|e| format!("the model's answer is not a brief: {e}"))?;
+    let mut v: Value = serde_json::from_str(crate::model::unwrap_json(answer)).map_err(|e| format!("the model's answer is not a brief: {e}"))?;
     // The designs as the model named them, read before the rest becomes a brief.
     let designs: Vec<String> = v["strategy"]["designs"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).filter_map(design).map(String::from).collect()).unwrap_or_default();
     if let Some(st) = v.get_mut("strategy").and_then(Value::as_object_mut) {
@@ -628,6 +628,9 @@ mod tests {
         assert_eq!(b.kind, "empirical");
         assert_eq!((b.data.period_from, b.data.period_to), (0, 0));
         assert!(parse("not json", "m", true).is_err());
+        // Thinking aloud first, or a code fence round the JSON: the brief within is read.
+        let wrapped = format!("<think>The paper uses county data.</think>\n```json\n{}\n```", answer());
+        assert_eq!(parse(&wrapped, "m", true).unwrap().jel, vec!["G21", "G28"]);
         assert!(parse("{}", "m", true).is_err(), "an empty brief is not a brief");
     }
 

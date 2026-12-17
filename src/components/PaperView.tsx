@@ -33,7 +33,14 @@ function PaperInfoLines({ path, onShow }: { path: string; onShow?: (page: number
         const el = document.createElement("div");
         host.current.appendChild(el);
         try {
-          handles.push(await info.mount(el, makePaperInfoContext(plugin, path, (page, phrase) => show.current?.(page, phrase))));
+          const handle = await info.mount(el, makePaperInfoContext(plugin, path, (page, phrase) => show.current?.(page, phrase)));
+          // Mounted after the paper changed or the view closed: let go at once.
+          if (!live) {
+            handle.dispose();
+            el.remove();
+            return;
+          }
+          handles.push(handle);
         } catch (e) {
           console.error(`paper info ${plugin} failed`, e);
           el.remove();

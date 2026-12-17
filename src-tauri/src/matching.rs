@@ -134,7 +134,8 @@ pub struct Summary {
     pub compared: Vec<String>,
     /// The comparisons a person may name as what decided a pick.
     pub reasons: Vec<String>,
-    /// Records of A by how sure their link is.
+    /// Records of A not yet answered, by how sure their link is; with
+    /// `answered`, each record is counted once.
     pub sure: usize,
     pub likely: usize,
     pub unsure: usize,
@@ -300,8 +301,10 @@ fn summary(id: u64, s: &Session, dir: &Path, seconds: f64) -> Summary {
     let n = s.a.rows();
     let best = best_links(&s.outcome.links);
     let checked: HashSet<usize> = s.recipe.choices.iter().map(|c| c.a).collect();
+    // An answered record counts as answered only, as in the list and the
+    // saved links: an answer wins over the model.
     let (mut sure, mut likely, mut unsure) = (0, 0, 0);
-    for l in best.values() {
+    for l in best.values().filter(|l| !checked.contains(&l.a)) {
         match band(l.probability) {
             "sure" => sure += 1,
             "likely" => likely += 1,
@@ -334,7 +337,7 @@ fn summary(id: u64, s: &Session, dir: &Path, seconds: f64) -> Summary {
         sure,
         likely,
         unsure,
-        unmatched: n - best.len(),
+        unmatched: (0..n).filter(|i| !best.contains_key(i) && !checked.contains(i)).count(),
         answered: checked.len(),
         confirmed,
         learned,
@@ -513,27 +516,28 @@ pub fn links(m: &Matches, id: u64, band_of: &str, find: &str, offset: usize, lim
     let s = m.session(id)?;
     let s = s.lock().map_err(|_| Error::Other("match state poisoned".into()))?;
     let best = best_links(&s.outcome.links);
-    let checked: HashSet<usize> = s.recipe.choices.iter().map(|c| c.a).collect();
+    let checked: HashMap<usize, Option<usize>> = s.recipe.choices.iter().map(|c| (c.a, c.picked)).collect();
     let find = find.trim().to_lowercase();
     let mut rows = Vec::new();
     for i in 0..s.a.rows() {
         let l = best.get(&i);
-        let b = if checked.contains(&i) {
-            "checked"
-        } else {
-            l.map_or("unmatched", |l| band(l.probability))
+        // An answer wins over the model, as in the saved links: the record
+        // picked, or none.
+        let (b, b_row, probability) = match checked.get(&i) {
+            Some(&picked) => ("checked", picked, picked.map(|_| 1.0)),
+            None => (l.map_or("unmatched", |l| band(l.probability)), l.map(|l| l.b), l.map(|l| l.probability)),
         };
         if band_of != "all" && band_of != b {
             continue;
         }
         let a_name = name_of(&s.a, s.names[0], i);
-        let b_name = l.map(|l| name_of(&s.b, s.names[1], l.b));
+        let b_name = b_row.map(|j| name_of(&s.b, s.names[1], j));
         let a_key = s.keys[0].and_then(|k| s.a.columns[k].1.text(i));
-        let b_key = s.keys[1].and_then(|k| l.and_then(|l| s.b.columns[k].1.text(l.b)));
+        let b_key = s.keys[1].and_then(|k| b_row.and_then(|j| s.b.columns[k].1.text(j)));
         if !find.is_empty() && !a_name.to_lowercase().contains(&find) && !b_name.as_deref().is_some_and(|n| n.to_lowercase().contains(&find)) && !a_key.as_deref().is_some_and(|k| k.to_lowercase().contains(&find)) && !b_key.as_deref().is_some_and(|k| k.to_lowercase().contains(&find)) {
             continue;
         }
-        rows.push(Row { a_row: i, a_name, a_key, b_row: l.map(|l| l.b), b_name, b_key, probability: l.map(|l| l.probability), band: b });
+        rows.push(Row { a_row: i, a_name, a_key, b_row, b_name, b_key, probability, band: b });
     }
     let total = rows.len();
     let rows = rows.into_iter().skip(offset).take(limit).collect();
@@ -595,10 +599,12 @@ pub fn ask_about(m: &Matches, id: u64, a_row: usize) -> Result<Question> {
 pub fn answer(m: &Matches, id: u64, a_row: usize, shown: Vec<usize>, picked: Option<usize>, reason: Option<String>, drawn: bool) -> Result<()> {
     let s = m.session(id)?;
     let mut s = s.lock().map_err(|_| Error::Other("match state poisoned".into()))?;
-    // A second answer about the same record replaces the first.
+    // A second answer about the same record replaces the first: its pick,
+    // and what it said of the candidates shown again. A candidate turned
+    // down before and not shown this time stays turned down.
     s.recipe.choices.retain(|c| c.a != a_row);
     s.recipe.confirmed.retain(|p| p.0 != a_row);
-    s.recipe.rejected.retain(|p| p.0 != a_row);
+    s.recipe.rejected.retain(|p| p.0 != a_row || (!shown.contains(&p.1) && Some(p.1) != picked));
     s.recipe.sampled.retain(|p| p.0 != a_row);
     feedback::answer(&mut s.recipe, a_row, &shown, picked, reason, drawn);
     Ok(())
@@ -820,6 +826,71 @@ mod tests {
         assert_eq!(installed(&m).0.len(), 1);
         close(&m, s.id);
         assert!(links(&m, s.id, "all", "", 0, 1).is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Ten firms in A; in B each as "X Inc" (row 2i) and "X Holdings Ltd" (row 2i + 1).
+    fn firms(tag: &str) -> (PathBuf, Matches, u64) {
+        let dir = std::env::temp_dir().join(format!("frds_matching_{tag}_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let firms = ["Acme Widgets", "Globex", "Initech Systems", "Umbrella Pharma", "Stark Industries", "Wayne Enterprises", "Hooli", "Vandelay Imports", "Soylent Foods", "Tyrell Robotics"];
+        let mut a = String::from("company,state\n");
+        let mut b = String::from("conm,gvkey,state\n");
+        for (i, f) in firms.iter().enumerate() {
+            a.push_str(&format!("{f},NY\n"));
+            b.push_str(&format!("\"{} Inc\",{:06},NY\n", f.to_uppercase(), 1000 + i));
+            b.push_str(&format!("{} Holdings Ltd,{:06},CA\n", f.split(' ').next().unwrap().to_uppercase(), 2000 + i));
+        }
+        let (pa, pb) = (write(&dir, "a.csv", &a), write(&dir, "b.csv", &b));
+        let m = Matches::new(dir.join("packs"));
+        let id = start(&m, &pa, &pb, Setup::default()).unwrap().id;
+        (dir, m, id)
+    }
+
+    fn rejected(m: &Matches, id: u64, a: usize) -> Vec<(usize, usize)> {
+        let s = m.session(id).unwrap();
+        let s = s.lock().unwrap();
+        let mut r: Vec<(usize, usize)> = s.recipe.rejected.iter().filter(|p| p.0 == a).copied().collect();
+        r.sort();
+        r
+    }
+
+    #[test]
+    fn a_second_answer_keeps_earlier_rejections() {
+        let (dir, m, id) = firms("again");
+        // None of two, then none of a third: the first two stay turned down.
+        answer(&m, id, 0, vec![0, 1], None, None, false).unwrap();
+        answer(&m, id, 0, vec![5], None, None, false).unwrap();
+        assert_eq!(rejected(&m, id, 0), vec![(0, 0), (0, 1), (0, 5)]);
+        assert_eq!(m.session(id).unwrap().lock().unwrap().recipe.choices.iter().filter(|c| c.a == 0).count(), 1);
+        // Shown again and picked: no longer turned down.
+        answer(&m, id, 0, vec![1], Some(1), None, false).unwrap();
+        assert_eq!(rejected(&m, id, 0), vec![(0, 0), (0, 5)]);
+        assert_eq!(m.session(id).unwrap().lock().unwrap().recipe.confirmed, vec![(0, 1)]);
+        close(&m, id);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn an_answered_record_counts_once_and_shows_its_answer() {
+        let (dir, m, id) = firms("answered");
+        // Record 2 has a link from the model; answered "none", it shows none.
+        let before = links(&m, id, "all", "", 0, 100).unwrap();
+        assert!(before.rows.iter().find(|r| r.a_row == 2).unwrap().b_row.is_some());
+        answer(&m, id, 2, vec![19], None, None, false).unwrap();
+        answer(&m, id, 0, vec![0, 1], Some(1), None, false).unwrap();
+        let sum = rerun(&m, id, None).unwrap();
+        assert_eq!((sum.answered, sum.confirmed), (2, 1));
+        // Each record counted once: in a band, unmatched, or answered.
+        assert_eq!(sum.sure + sum.likely + sum.unsure + sum.unmatched + sum.answered, 10);
+        let checked = links(&m, id, "checked", "", 0, 100).unwrap();
+        assert_eq!(checked.total, 2);
+        let none = checked.rows.iter().find(|r| r.a_row == 2).unwrap();
+        assert_eq!((none.b_row, none.b_name.as_deref(), none.probability), (None, None, None));
+        // The record picked, not the model's.
+        let picked = checked.rows.iter().find(|r| r.a_row == 0).unwrap();
+        assert_eq!((picked.b_row, picked.b_name.as_deref()), (Some(1), Some("ACME Holdings Ltd")));
+        close(&m, id);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

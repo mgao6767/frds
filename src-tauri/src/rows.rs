@@ -53,14 +53,18 @@ pub enum Value {
 }
 
 impl Value {
+    /// The value in a text column, written as it is shown elsewhere: dates
+    /// as dates rather than counts of days, numbers as DuckDB writes them.
     fn to_text(&self) -> String {
         match self {
             Value::Null => String::new(),
             Value::Int(v) => v.to_string(),
-            Value::Float(v) => v.to_string(),
+            // Excel keeps whole numbers as floats: in text they read as the sheet shows them, 1001 rather than 1001.0.
+            Value::Float(v) if v.fract() == 0.0 && v.abs() < 1e15 => format!("{}", *v as i64),
+            Value::Float(v) => crate::window::double(*v),
             Value::Text(s) => s.clone(),
-            Value::Date(d) => format!("{d}"),
-            Value::Timestamp(t) => format!("{t}"),
+            Value::Date(d) => crate::window::date(*d as i64),
+            Value::Timestamp(t) => crate::window::timestamp(*t),
             Value::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_string(),
         }
     }
@@ -273,20 +277,35 @@ impl Sink for BatchSink {
     }
 }
 
-/// Create `table` with these columns: names made unique and non-empty.
-fn create_table(conn: &Connection, table: &str, columns: &[(String, ColType)]) -> Result<()> {
+/// A file's column names as frds shows them: an empty name becomes
+/// `columnN`, and one that matches an earlier name but for case (which SQL
+/// cannot tell apart) gets `_N` added, N being the column's place. Used
+/// wherever a reader's columns are named, so a column has the same name
+/// whether the file is loaded or read where it is. Names already made so
+/// are kept as they are.
+pub fn unique_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
-    let defs: Vec<String> = columns
-        .iter()
+    names
+        .into_iter()
         .enumerate()
-        .map(|(i, (name, ty))| {
-            let mut n = if name.trim().is_empty() { format!("column{}", i + 1) } else { name.clone() };
+        .map(|(i, name)| {
+            let mut n = if name.trim().is_empty() { format!("column{}", i + 1) } else { name.to_string() };
             while !seen.insert(n.to_lowercase()) {
                 n = format!("{n}_{}", i + 1);
             }
-            format!("{} {}", ident(&n), ty.sql())
+            n
         })
-        .collect();
+        .collect()
+}
+
+/// `columns` with their names as `unique_names` makes them.
+pub fn named(columns: &[(String, ColType)]) -> Vec<(String, ColType)> {
+    unique_names(columns.iter().map(|c| c.0.as_str())).into_iter().zip(columns.iter().map(|c| c.1)).collect()
+}
+
+/// Create `table` with these columns: names made unique and non-empty.
+fn create_table(conn: &Connection, table: &str, columns: &[(String, ColType)]) -> Result<()> {
+    let defs: Vec<String> = named(columns).iter().map(|(n, ty)| format!("{} {}", ident(n), ty.sql())).collect();
     conn.execute_batch(&format!("CREATE TABLE {table} ({})", defs.join(", ")))?;
     Ok(())
 }
@@ -445,6 +464,8 @@ pub fn top_rows(path: &Path, column: &str, descending: bool, n: usize, stopped: 
             for message in &from {
                 match message {
                     Message::Columns(c) => {
+                        // Named as the loaded table would name them, as `column` is.
+                        let c = named(&c);
                         at = c.iter().position(|(name, _)| name == column).ok_or_else(|| Error::Other(format!("no column {column}")))?;
                         columns = c;
                     }
@@ -530,6 +551,37 @@ mod tests {
             load(&conn, &table, &fixture(f)).unwrap_or_else(|e| panic!("{f}: {e}"));
             assert!(count(&conn, &table) > 0, "{f}");
         }
+    }
+
+    /// A date, time or number in a column made text by other cells (as an
+    /// Excel column with one text cell is) is written as it is shown
+    /// elsewhere, not as a count of days or microseconds.
+    #[test]
+    fn text_columns_show_dates_as_dates() {
+        let mut b = Builder::new(ColType::Text);
+        for v in [
+            Value::Date(18_262),
+            Value::Timestamp((18_262 * 86_400 + 45_000) * 1_000_000),
+            Value::Float(0.5),
+            Value::Float(1001.0),
+            Value::Float(1e16),
+            Value::Int(7),
+            Value::Text("n/a".into()),
+        ] {
+            b.push(&v);
+        }
+        let a = b.finish();
+        let got: Vec<&str> = (0..a.len()).map(|i| a.as_string::<i32>().value(i)).collect();
+        assert_eq!(got, ["2020-01-01", "2020-01-01 12:30:00", "0.5", "1001", "1e+16", "7", "n/a"]);
+    }
+
+    /// Names that differ only in case, or are empty, are made unique the same
+    /// way every time, and names already made so are kept.
+    #[test]
+    fn names_are_made_unique_once() {
+        let names = unique_names(["id", "ID", "", "x", "Id"]);
+        assert_eq!(names, ["id", "ID_2", "column3", "x", "Id_5"]);
+        assert_eq!(unique_names(names.iter().map(String::as_str)), names);
     }
 
     /// A file that breaks part way through reports the reader's error

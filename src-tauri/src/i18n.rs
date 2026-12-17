@@ -270,6 +270,7 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     // Files and projects.
     ("error.unsupported", "unsupported file type: {path}", "不支持的文件类型：{path}"),
     ("error.notOpen", "file is not open: {path}", "文件未打开：{path}"),
+    ("error.cloudHeldBack", "this file is only in the cloud, so it was not downloaded. Open it from the file list to download it", "此文件仅在云端，因此未下载。从文件列表中打开它即可下载"),
     ("error.noProject", "no project is open", "没有打开的项目"),
     ("error.notInProject", "that file is not in the open project", "该文件不在已打开的项目中"),
     (
@@ -336,6 +337,7 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("error.licence.expired", "this licence ended on {date}", "此许可证已于 {date} 到期"),
     ("error.licence.revoked", "this key no longer works on this computer: its subscription has ended, or the computer was removed from it at Polar. Renew the subscription, or enter the key again", "此密钥在这台电脑上已不可用：订阅已结束，或已在 Polar 中移除了这台电脑。请续订，或重新输入密钥"),
     ("error.licence.unchecked", "frds has not been able to check this key with Polar for {days} days. Connect to the internet and frds will check it again", "frds 已有 {days} 天无法向 Polar 核对此密钥。连接互联网后，frds 会再次核对"),
+    ("error.licence.clock", "this computer's clock seems to be behind: it shows a date before the last time frds checked this key with Polar. Once the clock is right, or frds can reach Polar, the key will be checked again", "这台电脑的时钟似乎慢了：它显示的日期早于 frds 上次向 Polar 核对此密钥的日期。时钟校准后，或 frds 能连接 Polar 时，会再次核对此密钥"),
     ("error.licence.unknown", "Polar does not know this key. Check that it was copied in full", "Polar 无法识别此密钥。请检查是否完整复制"),
     ("error.licence.notPermitted", "this key is already in use on as many computers as it allows. Remove it from a computer you no longer use (in frds there, or at Polar), then try again", "此密钥已在允许数量的电脑上使用。请先从不再使用的电脑上移除（在该电脑的 frds 中或在 Polar 中），然后重试"),
     ("error.licence.ended", "this key's subscription has ended. Renew it at Polar, then enter the key again", "此密钥的订阅已结束。请在 Polar 续订后重新输入密钥"),

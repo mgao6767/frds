@@ -4,10 +4,10 @@ import { highlight, loadPlugins } from "../plugins/host";
 
 /** Words of DuckDB's SQL offered as they are typed. */
 const KEYWORDS = [
-  "SELECT", "FROM", "WHERE", "GROUP BY", "ORDER BY", "HAVING", "LIMIT", "OFFSET", "DISTINCT", "AS",
-  "JOIN", "LEFT JOIN", "INNER JOIN", "FULL JOIN", "CROSS JOIN", "ON", "USING", "UNION ALL", "WITH",
-  "AND", "OR", "NOT", "IN", "IS NULL", "IS NOT NULL", "BETWEEN", "LIKE", "ILIKE",
-  "CASE", "WHEN", "THEN", "ELSE", "END", "OVER", "PARTITION BY", "QUALIFY", "DESC", "ASC",
+  "SELECT", "FROM", "WHERE", "GROUP BY", "ORDER BY", "HAVING", "LIMIT", "OFFSET", "DISTINCT", "AS", // i18n-ignore
+  "JOIN", "LEFT JOIN", "INNER JOIN", "FULL JOIN", "CROSS JOIN", "ON", "USING", "UNION ALL", "WITH", // i18n-ignore
+  "AND", "OR", "NOT", "IN", "IS NULL", "IS NOT NULL", "BETWEEN", "LIKE", "ILIKE", // i18n-ignore
+  "CASE", "WHEN", "THEN", "ELSE", "END", "OVER", "PARTITION BY", "QUALIFY", "DESC", "ASC", // i18n-ignore
   "COUNT", "SUM", "AVG", "MIN", "MAX", "MEDIAN", "STDDEV", "QUANTILE_CONT", "COALESCE", "CAST",
   "YEAR", "MONTH", "DATE_TRUNC", "LAG", "LEAD", "ROW_NUMBER", "DESCRIBE", "SUMMARIZE",
   "read_csv", "read_parquet",
@@ -17,9 +17,17 @@ const MOST = 8;
 /** A file named in the query: a quoted string ending in a file's extension. */
 const FILE = /'((?:[^']|'')+\.[A-Za-z0-9]{1,8})'/g;
 
-/** A column's name as SQL takes it, quoted when it is not a plain identifier. */
+/** Words DuckDB keeps for itself: a column so named is quoted. */
+const RESERVED = new Set(
+  ("all analyse analyze and any array as asc asymmetric both case cast check collate column constraint create default deferrable desc " + // i18n-ignore
+    "describe distinct do else end except false fetch for foreign from grant group having in initially intersect into lateral leading " + // i18n-ignore
+    "limit not null offset on only or order pivot placing primary qualify references returning select show some summarize symmetric " + // i18n-ignore
+    "table then to trailing true union unique unpivot using variadic when where window with").split(" "), // i18n-ignore
+);
+
+/** A column's name as SQL takes it, quoted when it is not a plain identifier or is a word SQL keeps. */
 function asSql(name: string): string {
-  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : `"${name.replace(/"/g, '""')}"`;
+  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !RESERVED.has(name.toLowerCase()) ? name : `"${name.replace(/"/g, '""')}"`;
 }
 
 interface Offer {
@@ -27,6 +35,10 @@ interface Offer {
   pick: number;
   /** Where the word being typed starts. */
   from: number;
+  /** Where the caret was when offered: moving it elsewhere closes the offer. */
+  at: number;
+  /** Whether one was chosen with the arrow keys: only then does Enter take it, rather than start a line. */
+  moved: boolean;
   top: number;
   left: number;
 }
@@ -63,7 +75,7 @@ export default function QueryEditor({ value, onChange, onRun, placeholder }: Pro
         try {
           known.current.set(f, (await datasetMeta(f)).variables.map((v) => v.name));
         } catch {
-          known.current.set(f, []);
+          // Not (yet) a file: asked again once the query changes.
         }
       }
       if (live) setColumns([...new Set(files.flatMap((f) => known.current.get(f) ?? []))]);
@@ -75,12 +87,25 @@ export default function QueryEditor({ value, onChange, onRun, placeholder }: Pro
   }, [value]);
 
   const sync = () => {
-    if (shown.current && area.current) {
-      shown.current.scrollTop = area.current.scrollTop;
-      shown.current.scrollLeft = area.current.scrollLeft;
-    }
+    const pre = shown.current;
+    const ta = area.current;
+    if (!pre || !ta) return;
+    // The colours leave room for the box's scroll bars, so both scroll as far.
+    const style = getComputedStyle(ta);
+    const bars = (a: number, b: number, c: string, d: string) => Math.max(0, a - b - parseFloat(c) - parseFloat(d));
+    pre.style.right = `${bars(ta.offsetWidth, ta.clientWidth, style.borderLeftWidth, style.borderRightWidth)}px`;
+    pre.style.bottom = `${bars(ta.offsetHeight, ta.clientHeight, style.borderTopWidth, style.borderBottomWidth)}px`;
+    pre.scrollTop = ta.scrollTop;
+    pre.scrollLeft = ta.scrollLeft;
   };
   useLayoutEffect(sync, [value]);
+  useEffect(() => {
+    const ta = area.current;
+    if (!ta) return;
+    const watch = new ResizeObserver(() => sync());
+    watch.observe(ta);
+    return () => watch.disconnect();
+  }, []);
 
   /** Offers what may finish the word before the caret, below it. */
   const look = (text: string, caret: number) => {
@@ -107,11 +132,15 @@ export default function QueryEditor({ value, onChange, onRun, placeholder }: Pro
     const ch = probe.getBoundingClientRect().width / 10;
     probe.remove();
     const row = before.split("\n").length - 1;
-    const col = before.length - before.lastIndexOf("\n") - 1 - word.length;
+    // Columns as shown: a tab reaches the next stop of 4.
+    let col = 0;
+    for (const c of before.slice(before.lastIndexOf("\n") + 1, before.length - word.length)) col = c === "\t" ? col + 4 - (col % 4) : col + 1;
     setOffer({
       items,
       pick: 0,
       from: caret - word.length,
+      at: caret,
+      moved: false,
       top: parseFloat(style.paddingTop) + parseFloat(style.borderTopWidth) + (row + 1) * lineHeight - ta.scrollTop,
       left: parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth) + col * ch - ta.scrollLeft,
     });
@@ -120,8 +149,7 @@ export default function QueryEditor({ value, onChange, onRun, placeholder }: Pro
   const take = (item: string) => {
     const ta = area.current;
     if (!ta || !offer) return;
-    const caret = ta.selectionStart;
-    const next = value.slice(0, offer.from) + item + value.slice(caret);
+    const next = value.slice(0, offer.from) + item + value.slice(offer.at);
     onChange(next);
     setOffer(null);
     const at = offer.from + item.length;
@@ -142,10 +170,13 @@ export default function QueryEditor({ value, onChange, onRun, placeholder }: Pro
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const n = offer.items.length;
-      setOffer({ ...offer, pick: (offer.pick + (e.key === "ArrowDown" ? 1 : n - 1)) % n });
-    } else if (e.key === "Enter" || e.key === "Tab") {
+      setOffer({ ...offer, pick: (offer.pick + (e.key === "ArrowDown" ? 1 : n - 1)) % n, moved: true });
+    } else if (e.key === "Tab" || (e.key === "Enter" && offer.moved)) {
       e.preventDefault();
       take(offer.items[offer.pick]);
+    } else if (e.key === "Enter") {
+      // A word typed in full (DESC, OR) is not to be lengthened: Enter starts a line.
+      setOffer(null);
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -187,6 +218,11 @@ export default function QueryEditor({ value, onChange, onRun, placeholder }: Pro
         }}
         onBlur={() => setOffer(null)}
         onClick={() => setOffer(null)}
+        // The caret moved away from the word (Home, End, arrows, a selection): the offer no longer fits.
+        onSelect={(e) => {
+          const ta = e.currentTarget;
+          setOffer((o) => (o && ta.selectionStart === o.at && ta.selectionEnd === o.at ? o : null));
+        }}
       />
       {offer && (
         <ul className="query-offer" role="listbox" style={{ top: offer.top, left: offer.left }}>

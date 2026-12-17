@@ -324,6 +324,14 @@ const NAME_LEVELS: &[&str] = &[
 ];
 
 
+/// The part of a prepared identifier that candidates are found by: its first
+/// six characters (an 8-character CUSIP meets a 9-character one), or all of a
+/// shorter one, such as a GVKEY "001690" read as "1690", which `fields::level`
+/// calls the same only when the whole is.
+fn id_block(v: &str) -> &str {
+    &v[..v.len().min(6)]
+}
+
 fn name_level(s: f64, acronym: bool, exact_shared: bool) -> u8 {
     if s >= 1.0 {
         return if exact_shared { 1 } else { 0 };
@@ -499,9 +507,7 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
         if let (Compare::Identifier, fields::Prepared::Text(y)) = (&f.compare, pb) {
             for (j, &o) in ob.iter().enumerate() {
                 if let Some(v) = &y[o] {
-                    if v.len() >= 6 {
-                        ident.entry(format!("{}:{}", f.b, &v[..6])).or_default().push(j as u32);
-                    }
+                    ident.entry(format!("{}:{}", f.b, id_block(v))).or_default().push(j as u32);
                 }
             }
         }
@@ -512,10 +518,8 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
         for (f, (pa, _)) in recipe.fields.iter().zip(&prepared) {
             if let (Compare::Identifier, fields::Prepared::Text(x)) = (&f.compare, pa) {
                 if let Some(v) = &x[oa[i]] {
-                    if v.len() >= 6 {
-                        if let Some(js) = ident.get(&format!("{}:{}", f.b, &v[..6])) {
-                            out.extend_from_slice(js);
-                        }
+                    if let Some(js) = ident.get(&format!("{}:{}", f.b, id_block(v))) {
+                        out.extend_from_slice(js);
                     }
                 }
             }
@@ -805,6 +809,30 @@ fn choose(all: &mut [Link], cardinality: Cardinality) -> Vec<Link> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_short_id_is_found_by_all_of_it() {
+        let c = Compare::Identifier;
+        let (a, b) = (fields::prepare(&c, &Values::Text(vec![Some("001690".into())])), fields::prepare(&c, &Values::Text(vec![Some("1690.0".into())])));
+        let (fields::Prepared::Text(a), fields::Prepared::Text(b)) = (a, b) else { panic!() };
+        assert_eq!(id_block(a[0].as_deref().unwrap()), "1690");
+        assert_eq!(id_block(a[0].as_deref().unwrap()), id_block(b[0].as_deref().unwrap()));
+        assert_eq!(id_block("03783310"), id_block("037833100"));
+    }
+
+    #[test]
+    fn a_short_id_alone_finds_its_record() {
+        // Names that share no word: only the GVKEY, written two ways, joins them.
+        let a = Side { names: vec!["Zyx Quorn".into()], aliases: Vec::new(), columns: vec![("gvkey".into(), Values::Text(vec![Some("001690".into())]))] };
+        let mut names: Vec<String> = (0..30).map(|i| format!("Other Firm {i}")).collect();
+        let mut keys: Vec<Option<String>> = (0..30).map(|i| Some(format!("{}.0", 5000 + i))).collect();
+        names.push("Plumb Vexing".into());
+        keys.push(Some("1690.0".into()));
+        let b = Side { names, aliases: Vec::new(), columns: vec![("gvkey".into(), Values::Text(keys))] };
+        let recipe = Recipe { fields: vec![Field { a: "gvkey".into(), b: "gvkey".into(), compare: Compare::Identifier, prior: None }], ..Recipe::default() };
+        let o = run(&a, &b, &recipe).unwrap();
+        assert!(o.links.iter().chain(&o.shortlist).any(|l| l.a == 0 && l.b == 30), "{:?}", o.links);
+    }
 
     fn side(names: &[&str], state: &[&str]) -> Side {
         Side { names: names.iter().map(|s| s.to_string()).collect(), aliases: Vec::new(), columns: vec![("state".into(), Values::Text(state.iter().map(|s| Some(s.to_string())).collect()))] }

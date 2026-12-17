@@ -156,7 +156,9 @@ def main(exe, scratch):
         app.click(".tab-body:not([hidden]) .match-filter", "Checked")
         c("the legend filters the list: the checked records", app.wait(f"{PAGE}.querySelectorAll('.match-tr:not(.match-th)').length == {answered}", 10))
         sure_after = int(app.js(f"{PAGE}.querySelector('.match-legend strong').innerText").replace(",", ""))
-        c(f"sure matches do not fall ({sure_before} -> {sure_after})", sure_after >= sure_before)
+        # An answered record leaves the bands for Checked: at most one fewer sure for each.
+        c(f"sure matches do not fall but by the records answered ({sure_before} -> {sure_after}, {answered} answered)", sure_after + answered >= sure_before)
+        confirmed = int((re.search(r"You checked \d+ records? \((\d+) matched\)", page(app)) or [0, "0"])[1])
         shot("match-after.png")
         heights = app.js(f"[...{PAGE}.querySelectorAll('.match-actions > button')].map(b => b.offsetHeight)")
         c(f"the result's buttons are one size ({heights})", bool(heights) and len(set(heights)) == 1)
@@ -168,7 +170,7 @@ def main(exe, scratch):
         shot("match-save.png")
         app.click(".tab-body:not([hidden]) .match-save-panel button", "Cancel")
         c("Cancel closes it", app.wait(f"!{PAGE}.querySelector('.match-save-panel')", 5))
-        if sure_before == sure_after:
+        if sure_before == sure_after + confirmed:
             c("a notice with nothing changed says so", "as before" in page(app))
 
         # Saving: the links with both sides' columns, the answers, the recipe.

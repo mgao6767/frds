@@ -265,6 +265,11 @@ struct Found {
 /// Every file under `root`, skipping folders the settings exclude and
 /// `nested` folders, which are indexed on their own.
 fn walk(root: &Path, settings: &Settings, nested: &[PathBuf]) -> Vec<Found> {
+    // Folders the cloud keeps as names alone are listed (their names, not their files' contents, are fetched).
+    crate::cloud::fetching(|| walk_here(root, settings, nested))
+}
+
+fn walk_here(root: &Path, settings: &Settings, nested: &[PathBuf]) -> Vec<Found> {
     walkdir::WalkDir::new(root)
         .into_iter()
         .filter_entry(|e| {
@@ -549,7 +554,7 @@ impl Index {
     ) -> Result<ScanResult> {
         let (folder_id, root) = folder;
         let mut result = ScanResult::default();
-        if std::fs::read_dir(root).is_err() {
+        if crate::cloud::read_dir(root).is_err() {
             self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner).execute("UPDATE folders SET available = 0 WHERE id = ?1", [folder_id])?;
             return Ok(result);
         }

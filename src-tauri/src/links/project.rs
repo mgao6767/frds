@@ -93,7 +93,7 @@ impl super::stata::Host for Project<'_> {
         let r = FileRef { access: Access::Read, line: 0, target: if dir.is_empty() { ".".into() } else { dir.to_string() }, base: pwd.map(str::to_string), partial: false };
         let folder = candidates(&r, from, self.root).into_iter().find(|c| self.inside(c) && c.is_dir())?;
         let re = glob_regex(pattern);
-        let mut names: Vec<String> = std::fs::read_dir(&folder)
+        let mut names: Vec<String> = crate::cloud::read_dir(&folder)
             .ok()?
             .flatten()
             .filter(|e| e.path().is_dir() == dirs)

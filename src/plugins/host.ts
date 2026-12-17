@@ -72,10 +72,32 @@ export function pluginUrl(id: string, file: string): string {
   return `${pluginBase()}${encodeURIComponent(id)}/${file.split("/").map(encodeURIComponent).join("/")}`;
 }
 
+// Plugins started in this window: each is started once.
+const started = new Set<string>();
+
+function unregister(plugin: string) {
+  for (const list of [viewers, highlighters, blockRenderers, datasetPanels, datasetPages, filePages, pages, folderRoles, paperInfos] as Registered<unknown>[][]) {
+    for (let i = list.length - 1; i >= 0; i--) if (list[i].plugin === plugin) list.splice(i, 1);
+  }
+}
+
 async function load(): Promise<void> {
   const appVersion = await getVersion();
+  const before = new Map(plugins.map((p) => [p.id, p]));
   plugins = await invoke<PluginInfo[]>("list_plugins");
+  // Started before but no longer to run (frds Pro's licence lapsed): what they added goes.
+  const on = new Set(plugins.filter((p) => p.enabled).map((p) => p.id));
+  for (const id of [...started]) {
+    if (!on.has(id)) {
+      unregister(id);
+      started.delete(id);
+    }
+  }
   for (const p of plugins.filter((p) => p.enabled)) {
+    if (started.has(p.id)) {
+      p.error = before.get(p.id)?.error;
+      continue;
+    }
     const api: PluginApi = {
       appVersion,
       registerViewer: (item) => viewers.push({ plugin: p.id, item }),
@@ -94,12 +116,11 @@ async function load(): Promise<void> {
       // The version in the URL makes the webview fetch a replaced plugin anew.
       const mod = (await import(/* @vite-ignore */ `${pluginUrl(p.id, p.main)}?v=${p.version}`)) as PluginModule;
       await mod.activate(api);
+      started.add(p.id);
     } catch (e) {
       // A broken plugin must not break the app; its file types fall back to the plain view.
       p.error = e instanceof Error ? e.message : String(e);
-      for (const list of [viewers, highlighters, blockRenderers, datasetPanels, datasetPages, filePages, pages, folderRoles, paperInfos] as Registered<unknown>[][]) {
-        for (let i = list.length - 1; i >= 0; i--) if (list[i].plugin === p.id) list.splice(i, 1);
-      }
+      unregister(p.id);
       console.error(`plugin ${p.id} failed to load`, e);
     }
   }
@@ -109,6 +130,13 @@ async function load(): Promise<void> {
 /** Load the plugins once; later calls wait for the same load. */
 export function loadPlugins(): Promise<void> {
   loaded ??= load();
+  return loaded;
+}
+
+/** Load the plugins again after the licence changed: those now allowed start, those no longer
+ * allowed are let go, and the rest stay as they are. */
+export function reloadPlugins(): Promise<void> {
+  loaded = (loaded ?? Promise.resolve()).catch(() => {}).then(load);
   return loaded;
 }
 

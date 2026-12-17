@@ -164,11 +164,18 @@ pub struct Applied {
     pub dropped: usize,
 }
 
+/// A model's answer without what may wrap its JSON: its thinking aloud, and a code fence some
+/// models put round JSON despite the schema.
+pub fn unwrap_json(text: &str) -> &str {
+    let t = match text.find("</think>") {
+        Some(e) if text.contains("<think>") => &text[e + "</think>".len()..],
+        _ => text,
+    };
+    t.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim()
+}
+
 fn parse(answer: Option<&str>) -> Option<Value> {
-    let a = answer?.trim();
-    // Some models wrap JSON in a code fence despite the schema.
-    let a = a.trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim();
-    serde_json::from_str(a).ok()
+    serde_json::from_str(unwrap_json(answer?)).ok()
 }
 
 /// Merge a model's check into the rules' findings. An answer that is not JSON, or a verdict without a quote found

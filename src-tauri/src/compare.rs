@@ -223,20 +223,20 @@ pub struct Version {
 const BACKUP_DIRS: &[&str] = &["backup", "backups", "old", "archive", "archives", "versions", "bak", "previous", "drafts", "_old", "_backup", "_archive", "old versions"];
 
 fn files_in(dir: &Path, out: &mut Vec<PathBuf>) {
-    if let Ok(rd) = std::fs::read_dir(dir) {
+    if let Ok(rd) = crate::cloud::read_dir(dir) {
         out.extend(rd.flatten().map(|e| e.path()).filter(|p| p.is_file()));
     }
 }
 
 /// Backup folders under a folder, a level or two down (`old/2024-03/`).
 fn backup_dirs(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = crate::cloud::read_dir(dir) else { return };
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().to_lowercase();
         let p = e.path();
         if p.is_dir() && BACKUP_DIRS.contains(&name.as_str()) {
             files_in(&p, out);
-            if let Ok(sub) = std::fs::read_dir(&p) {
+            if let Ok(sub) = crate::cloud::read_dir(&p) {
                 for s in sub.flatten().filter(|s| s.path().is_dir()) {
                     files_in(&s.path(), out);
                 }

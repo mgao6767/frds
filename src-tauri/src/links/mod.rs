@@ -443,6 +443,7 @@ pub(crate) fn call_regex(rules: &[CallRule]) -> regex::Regex {
 /// order, so a later call sees earlier values (Julia, R). `src` has its comments removed already.
 /// A call of a function in `chdir` (`setwd`, `cd`) moves the folder later paths are relative to;
 /// `known` holds the values of names set before the script runs (by a script that runs it).
+/// A call on the right of one of `pipes` (R's `%>%`, `|>`) has its first argument piped in.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn extract_calls(
     src: &str,
@@ -452,6 +453,7 @@ pub(crate) fn extract_calls(
     calls: &regex::Regex,
     assignment: &regex::Regex,
     chdir: &[&str],
+    pipes: &[&str],
     known: &std::collections::HashMap<String, String>,
     branches: &[(usize, usize, Option<bool>)],
 ) -> Vec<FileRef> {
@@ -477,8 +479,13 @@ pub(crate) fn extract_calls(
         let open = m.get(0).unwrap().end() - 1;
         let Some(inner) = balanced(src, open) else { continue };
         let args = split_args(inner);
-        let (_, access, position) = rules.iter().find(|r| r.0 == name.as_str()).unwrap();
-        let Some(arg) = python::path_argument(&args, *position, keywords) else { continue };
+        let (_, access, mut position) = *rules.iter().find(|r| r.0 == name.as_str()).unwrap();
+        // `df %>% write_csv("x.csv")`: the path is one place earlier than written out.
+        let before = src[..name.start()].trim_end_matches(|c: char| c.is_alphanumeric() || c == '_' || c == '.' || c == ':').trim_end();
+        if position >= 1 && position != usize::MAX && pipes.iter().any(|p| before.ends_with(p)) {
+            position -= 1;
+        }
+        let Some(arg) = python::path_argument(&args, position, keywords) else { continue };
         let Some((mut target, mut partial)) = env.eval(&arg) else { continue };
         // A loop's name (`for (f in files)`, `for f in files`): one of the paths it goes over.
         if partial && python::is_identifier(arg.trim()) && !arg.contains('.') {
@@ -496,7 +503,7 @@ pub(crate) fn extract_calls(
         if partial && target.starts_with('{') && !target.contains(['/', '\\', '.']) {
             continue;
         }
-        out.push(FileRef { access: *access, line: line_of(src, name.start()), target, base: base.clone(), partial });
+        out.push(FileRef { access, line: line_of(src, name.start()), target, base: base.clone(), partial });
     }
     // `lapply(files, read.csv)`, `map_dfr(files, ~ read_csv(.x))`: each of `files` read so.
     static APPLY: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();

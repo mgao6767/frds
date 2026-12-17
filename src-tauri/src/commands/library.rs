@@ -82,7 +82,7 @@ fn catch_up_literature(s: &App) {
         let mut stack = vec![within.clone()];
         let mut new = false;
         while let Some(dir) = stack.pop() {
-            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            let Ok(entries) = crate::cloud::read_dir(&dir) else { continue };
             for e in entries.flatten() {
                 let p = e.path();
                 let name = e.file_name().to_string_lossy().into_owned();
@@ -107,17 +107,20 @@ fn catch_up_literature(s: &App) {
 }
 
 /// Papers lacking publication details found them, in the background, if the user has not turned
-/// that off and a service is on: never while frds starts.
+/// that off and a service is on: never while frds starts, nor after the user stopped lookups or
+/// they failed paper after paper (until the settings change or the user asks), nor for a paper
+/// whose lookup failed in this session.
 pub(crate) fn auto_lookup(app: &tauri::AppHandle) {
     let (Some(sh), Some(plugins)) = (app.try_state::<Arc<Shelf>>(), app.try_state::<PluginState>()) else { return };
-    if !settled() || licensed(&plugins).is_err() || sh.usable().is_err() || sh.lookups.running() {
+    if !settled() || licensed(&plugins).is_err() || sh.usable().is_err() || sh.lookups.running() || sh.lookups.held() {
         return;
     }
     let s = Settings::load(&sh.records);
     if !s.auto || s.services().is_empty() {
         return;
     }
-    let Ok(ids) = sh.records.details_not_looked_up(100) else { return };
+    let Ok(ids) = sh.records.details_not_looked_up(100 + sh.lookups.failed()) else { return };
+    let ids = sh.lookups.not_failed(ids, 100);
     if ids.is_empty() {
         return;
     }
@@ -497,7 +500,8 @@ const BRIEFS_ON: &str = "distil";
 pub(crate) fn resume_briefs(app: &tauri::AppHandle) {
     let (Some(sh), Some(plugins), Some(reader), Some(br)) = (app.try_state::<Arc<Shelf>>(), app.try_state::<PluginState>(), app.try_state::<Arc<Reader>>(), app.try_state::<Arc<crate::brief::Briefer>>()) else { return };
     // Not while frds starts: a model on this computer takes its memory and GPU (`settle`).
-    if !settled() || licensed(&plugins).is_err() || sh.usable().is_err() || br.running() || sh.records.setting(BRIEFS_ON).as_deref() != Some("on") {
+    // A run going on is left to go on (one stopped and winding down is followed by a new one).
+    if !settled() || licensed(&plugins).is_err() || sh.usable().is_err() || sh.records.setting(BRIEFS_ON).as_deref() != Some("on") {
         return;
     }
     let provider = reader.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|m| m.1.clone());
@@ -1110,6 +1114,8 @@ pub(crate) async fn pro_library_lookup(app: tauri::AppHandle, plugins: tauri::St
     if Settings::load(&sh.records).services().is_empty() {
         return Err(Error::Other(crate::t!("library.noServices")));
     }
+    // Asked: lookups held after a stop or failures go on.
+    sh.lookups.release();
     sh.lookups.add(&ids);
     let told = app.clone();
     crate::lookup::run(sh, move || {
@@ -1140,7 +1146,8 @@ pub(crate) fn pro_library_lookup_settings_set(app: tauri::AppHandle, plugins: ta
     licensed(&plugins)?;
     shelf.usable()?;
     settings.save(&shelf.records)?;
-    // Turned on: the papers lacking their details found now.
+    // Turned on, or changed after lookups stopped: the papers lacking their details found now.
+    shelf.lookups.release();
     auto_lookup(&app);
     changed(&app);
     Ok(Settings::load(&shelf.records))

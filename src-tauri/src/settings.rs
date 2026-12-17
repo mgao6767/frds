@@ -243,11 +243,13 @@ impl Store {
 
     pub fn set(&self, s: Settings) -> Result<Settings> {
         let s = s.clamped();
+        // Held across the file and the settings in memory, so two saves at once leave both the same.
+        let mut current = self.current.write().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(dir) = self.file.parent() {
             crate::own::create_dir_all(dir)?;
         }
         crate::own::write(&self.file, serde_json::to_string_pretty(&s).unwrap_or_default())?;
-        *self.current.write().unwrap_or_else(std::sync::PoisonError::into_inner) = s.clone();
+        *current = s.clone();
         Ok(s)
     }
 }
@@ -270,6 +272,24 @@ mod tests {
         next.cloud_files = CloudFiles::Never;
         s.set(next).unwrap();
         assert_eq!(Store::open(&f).get().cloud_files, CloudFiles::Never);
+    }
+
+    #[test]
+    fn saves_at_once_leave_the_file_and_memory_alike() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("settings.json");
+        let s = Store::open(&f);
+        std::thread::scope(|scope| {
+            for i in 0..8 {
+                let s = &s;
+                scope.spawn(move || {
+                    for _ in 0..10 {
+                        s.set(Settings { font_size: 10 + i, ..Settings::default() }).unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(Store::open(&f).get(), s.get());
     }
 
     #[test]

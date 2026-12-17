@@ -41,11 +41,7 @@ pub trait Provider: Send + Sync {
 
 /// A template model's text without what may wrap the JSON (a fence, a model's thinking).
 fn unwrap_json(text: &str) -> String {
-    let t = match (text.find("<think>"), text.find("</think>")) {
-        (Some(_), Some(e)) => &text[e + "</think>".len()..],
-        _ => text,
-    };
-    t.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim().to_string()
+    frds_pro_literature::model::unwrap_json(text).to_string()
 }
 
 /// The context the local server is started with: the long excerpt fits (about 16,000 tokens at most) with room to answer.
@@ -78,7 +74,13 @@ fn refused(status: u16, body: &str) -> Error {
     };
     // A provider's own message helps (a model name it does not know); keep it short.
     let detail: String = body.chars().filter(|c| !c.is_control()).take(160).collect();
-    Error::Other(if detail.is_empty() { why } else { format!("{why}: {detail}") })
+    let why = if detail.is_empty() { why } else { format!("{why}: {detail}") };
+    // A request turned down for what it held (too long a paper) is that paper's; a refused key,
+    // a model or address not found, a timeout or a server error is every paper's.
+    match status {
+        400..=499 if !matches!(status, 401 | 403 | 404 | 408 | 429) => Error::Paper(why),
+        _ => Error::Other(why),
+    }
 }
 
 fn chat_body(q: &Question, max_tokens: u32, model: Option<&str>) -> Value {
@@ -114,8 +116,14 @@ fn chat_body(q: &Question, max_tokens: u32, model: Option<&str>) -> Value {
 }
 
 fn chat_content(v: &Value) -> Result<String> {
+    // Stopped at the most it may write: what it wrote is not a whole answer.
+    if v["choices"][0]["finish_reason"].as_str() == Some("length") {
+        return Err(Error::Paper(CUT_SHORT.into()));
+    }
     v["choices"][0]["message"]["content"].as_str().map(str::to_string).ok_or_else(|| Error::Other("the model's answer had no text".into()))
 }
+
+pub(crate) const CUT_SHORT: &str = "the model's answer was cut short";
 
 fn post(agent: &ureq::Agent, url: &str, headers: &[(&str, &str)], body: &Value) -> Result<Value> {
     let mut req = agent.post(url);
@@ -184,6 +192,8 @@ fn tie_to_frds(_: &Child) {}
 struct Running {
     child: Child,
     port: u16,
+    /// Answering: false while the model loads.
+    ready: bool,
 }
 
 struct Inner {
@@ -191,7 +201,11 @@ struct Inner {
     model: PathBuf,
     /// What the server is started with besides the model and its port.
     args: Vec<String>,
+    /// The server, loading or answering. Held only for a moment, never through the load, so
+    /// stopping (from the window, say) does not wait for a model to load.
     running: Mutex<Option<Running>>,
+    /// One start at a time: a second question waits for the server the first is starting.
+    start: Mutex<()>,
     last: Mutex<Instant>,
     /// Questions being answered: a server answering is not idle, however long the answer takes.
     busy: std::sync::atomic::AtomicUsize,
@@ -287,7 +301,7 @@ impl Local {
         // Among frds's temporary files, which is one of the folders it may write in (own.rs).
         let log = std::env::temp_dir().join("frds").join(format!("{name}-{}.log", std::process::id()));
         let args = args.iter().map(|a| a.to_string()).collect();
-        let inner = Arc::new(Inner { runtime: runtime.into(), model: model.into(), args, running: Mutex::new(None), last: Mutex::new(Instant::now()), busy: Default::default(), log });
+        let inner = Arc::new(Inner { runtime: runtime.into(), model: model.into(), args, running: Mutex::new(None), start: Mutex::new(()), last: Mutex::new(Instant::now()), busy: Default::default(), log });
         SERVERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(Arc::downgrade(&inner));
         // Stops the server when idle; ends when the provider is dropped.
         let weak = Arc::downgrade(&inner);
@@ -304,12 +318,17 @@ impl Local {
     }
 
     fn port(&self) -> Result<u16> {
-        let mut running = self.inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(r) = running.as_mut() {
-            if matches!(r.child.try_wait(), Ok(None)) {
-                return Ok(r.port);
+        let _one = self.inner.start.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        {
+            let mut running = self.inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(r) = running.as_mut() {
+                if r.ready && matches!(r.child.try_wait(), Ok(None)) {
+                    return Ok(r.port);
+                }
+                let _ = r.child.kill();
+                let _ = r.child.wait();
+                *running = None;
             }
-            *running = None;
         }
         let port = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| Error::Other(e.to_string()))?.port();
         if let Some(dir) = self.inner.log.parent() {
@@ -330,29 +349,60 @@ impl Local {
             // No console window.
             cmd.creation_flags(0x0800_0000);
         }
-        let mut child = cmd.spawn().map_err(|e| Error::Other(format!("the model's runtime could not start: {e}")))?;
+        let child = cmd.spawn().map_err(|e| Error::Other(format!("the model's runtime could not start: {e}")))?;
         tie_to_frds(&child);
+        let pid = child.id();
+        *self.inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Running { child, port, ready: false });
+        self.wait_ready(pid, port, START_WAIT)
+    }
+
+    /// Wait for the server started (`pid`) to answer on `port`, for at most `most`. Stopped
+    /// meanwhile, it is gone from `running` and the wait ends at once.
+    fn wait_ready(&self, pid: u32, port: u16, most: Duration) -> Result<u16> {
         let health = agent(Duration::from_secs(2));
         let start = Instant::now();
         loop {
-            if let Ok(Some(status)) = child.try_wait() {
-                if self.log_says("failed to fit params") {
-                    return Err(Error::Other(crate::t!("literature.noFit")));
+            {
+                let mut running = self.inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                let Some(r) = running.as_mut().filter(|r| r.child.id() == pid) else {
+                    return Err(Error::Other("the model was stopped as it loaded".into()));
+                };
+                if let Ok(Some(status)) = r.child.try_wait() {
+                    *running = None;
+                    drop(running);
+                    if self.log_says("failed to fit params") {
+                        return Err(Error::Other(crate::t!("literature.noFit")));
+                    }
+                    return Err(Error::Other(format!("the model's runtime stopped ({status}): {}", self.last_log_line())));
                 }
-                return Err(Error::Other(format!("the model's runtime stopped ({status}): {}", self.last_log_line())));
             }
             if health.get(&format!("http://127.0.0.1:{port}/health")).call().is_ok_and(|r| r.status() == 200) {
-                break;
+                let mut running = self.inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                return match running.as_mut().filter(|r| r.child.id() == pid) {
+                    Some(r) => {
+                        r.ready = true;
+                        Ok(port)
+                    }
+                    None => Err(Error::Other("the model was stopped as it loaded".into())),
+                };
             }
-            if start.elapsed() > START_WAIT {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(Error::Other(format!("the model did not load in {} s: {}", START_WAIT.as_secs(), self.last_log_line())));
+            if start.elapsed() > most {
+                let taken = {
+                    let mut running = self.inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    if running.as_ref().is_some_and(|r| r.child.id() == pid) {
+                        running.take()
+                    } else {
+                        None
+                    }
+                };
+                if let Some(mut r) = taken {
+                    let _ = r.child.kill();
+                    let _ = r.child.wait();
+                }
+                return Err(Error::Other(format!("the model did not load in {} s: {}", most.as_secs(), self.last_log_line())));
             }
             std::thread::sleep(Duration::from_millis(250));
         }
-        *running = Some(Running { child, port });
-        Ok(port)
     }
 
     /// Whether the runtime's log holds these words.
@@ -499,8 +549,8 @@ impl Provider for Hosted {
                 });
                 let v = post(&a, &format!("{base}/messages"), &[("x-api-key", &self.key), ("anthropic-version", "2023-06-01")], &body)?;
                 match v["stop_reason"].as_str() {
-                    Some("refusal") => return Err(Error::Other("the model declined to answer".into())),
-                    Some("max_tokens") => return Err(Error::Other("the model's answer was cut short".into())),
+                    Some("refusal") => return Err(Error::Paper("the model declined to answer".into())),
+                    Some("max_tokens") => return Err(Error::Paper(CUT_SHORT.into())),
                     _ => {}
                 }
                 let text: String = v["content"].as_array().into_iter().flatten().filter(|x| x["type"] == "text").filter_map(|x| x["text"].as_str()).collect();
@@ -640,6 +690,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_answer_cut_short_or_turned_down_is_the_papers_failure_and_a_refused_key_is_not() {
+        let (port, _) = fake(vec![
+            (200, json!({ "choices": [{ "message": { "content": "{\"tldr\": \"Banks" }, "finish_reason": "length" }] }).to_string()),
+            (400, "{\"error\":\"too many tokens\"}".into()),
+            (401, "{}".into()),
+        ]);
+        let h = Hosted { kind: Kind::OpenAi, endpoint: format!("http://127.0.0.1:{port}/v1"), model: "m".into(), key: "k".into() };
+        assert!(matches!(h.ask(&q(), 10), Err(Error::Paper(e)) if e.contains("cut short")));
+        assert!(matches!(h.ask(&q(), 10), Err(Error::Paper(_))));
+        assert!(matches!(h.ask(&q(), 10), Err(Error::Other(_))));
+    }
+
+    #[test]
     fn a_refused_key_is_said_once_without_the_key() {
         let (port, _) = fake(vec![(401, "{\"error\":\"invalid api key\"}".into())]);
         let h = Hosted { kind: Kind::OpenAi, endpoint: format!("http://127.0.0.1:{port}/v1"), model: "m".into(), key: "sk-secret".into() };
@@ -657,13 +720,40 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A long-running stand-in for the server.
+    fn stand_in() -> Child {
+        if cfg!(windows) { Command::new("ping").args(["-n", "60", "127.0.0.1"]).stdout(Stdio::null()).spawn() } else { Command::new("sleep").arg("60").spawn() }.unwrap()
+    }
+
+    #[test]
+    fn a_server_loading_is_stopped_at_once_and_its_wait_ends() {
+        let dir = std::env::temp_dir();
+        let l = Arc::new(Local::new(&dir.join("x"), &dir.join("m.gguf")));
+        let child = stand_in();
+        let pid = child.id();
+        // A port nothing answers on: the model never loads.
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        *l.inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Running { child, port, ready: false });
+        let waiting = l.clone();
+        let wait = std::thread::spawn(move || {
+            let _one = waiting.inner.start.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            waiting.wait_ready(pid, port, Duration::from_secs(120))
+        });
+        std::thread::sleep(Duration::from_millis(600));
+        let t = Instant::now();
+        l.inner.stop();
+        assert!(t.elapsed() < Duration::from_secs(5), "stopping does not wait for the model to load");
+        assert!(l.inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_none(), "the loading server is killed");
+        let e = wait.join().unwrap().unwrap_err().to_string();
+        assert!(e.contains("stopped"), "{e}");
+    }
+
     #[test]
     fn an_idle_server_is_stopped() {
         let dir = std::env::temp_dir();
         let l = Local::new(&dir.join("x"), &dir.join("m.gguf"));
-        // A long-running stand-in for the server.
-        let child = if cfg!(windows) { Command::new("ping").args(["-n", "60", "127.0.0.1"]).stdout(Stdio::null()).spawn() } else { Command::new("sleep").arg("60").spawn() }.unwrap();
-        *l.inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Running { child, port: 1 });
+        let child = stand_in();
+        *l.inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Running { child, port: 1, ready: true });
         assert!(!l.inner.stop_if_idle(Duration::from_secs(3600)));
         assert!(l.inner.stop_if_idle(Duration::ZERO));
         assert!(l.inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_none());

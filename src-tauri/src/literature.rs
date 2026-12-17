@@ -216,11 +216,17 @@ pub fn check_one(provider: &dyn crate::model::Provider, path: &Path, rules: &Fin
     let bytes = std::fs::read(path)?;
     let pages = frds_pro_literature::text::read_pdf(&bytes, frds_pro_literature::MOST_PAGES).map_err(Error::Other)?;
     let ex = m::excerpts(&frds_pro_literature::structure::structure(&pages));
+    // An answer cut short changes nothing, as an answer that does not parse; the paper is not
+    // asked again.
+    let own = |r: Result<String>| match r {
+        Err(Error::Paper(m)) if m == crate::model::CUT_SHORT => Ok(String::new()),
+        r => r,
+    };
     let check = match provider.style() {
-        m::Style::Chat => provider.ask(&m::check_question(&ex, &named), 1500)?,
+        m::Style::Chat => own(provider.ask(&m::check_question(&ex, &named), 1500))?,
         // An extraction model fills in a template; its answer is put in the chat answer's shape.
         m::Style::Template => {
-            let answer = provider.ask_template(&m::check_template(&ex, &named), 800)?;
+            let answer = own(provider.ask_template(&m::check_template(&ex, &named), 800))?;
             m::from_template(rules, &ex, Some(&answer)).unwrap_or_default()
         }
     };
@@ -256,6 +262,7 @@ pub fn to_read(pdfs: &[Pdf], kept: &Kept) -> Vec<Pdf> {
 }
 
 /// Read one PDF; a failure is kept as the paper's error, not lost.
+#[cfg(test)]
 pub fn read_one(path: &Path) -> Read {
     read_with_text(path).0
 }
@@ -682,7 +689,7 @@ mod tests {
         let mut files = Vec::new();
         let mut stack = vec![PathBuf::from(dir)];
         while let Some(d) = stack.pop() {
-            for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            for e in crate::cloud::read_dir(&d).into_iter().flatten().flatten() {
                 let p = e.path();
                 if p.is_dir() {
                     stack.push(p);

@@ -65,6 +65,90 @@ pub fn metadata_online_only(meta: &Metadata) -> bool {
     }
 }
 
+/// macOS fetches a cloud-only ("dataless") file whenever a program reads it, so a read that missed the gate
+/// would download the file quietly, after which it looks like any other. Apple's way out (TN3150) is an I/O
+/// policy: with it off, such a read fails with EDEADLK instead. frds turns it off for the whole process at start,
+/// and on again only on the thread doing what the user agreed to (see `fetching`). A thread's setting overrides
+/// the process's.
+#[cfg(target_os = "macos")]
+mod policy {
+    use std::os::raw::c_int;
+    const IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES: c_int = 3;
+    pub const SCOPE_PROCESS: c_int = 0;
+    pub const SCOPE_THREAD: c_int = 1;
+    pub const OFF: c_int = 1;
+    pub const ON: c_int = 2;
+    extern "C" {
+        fn setiopolicy_np(iotype: c_int, scope: c_int, policy: c_int) -> c_int;
+        fn getiopolicy_np(iotype: c_int, scope: c_int) -> c_int;
+    }
+    pub fn set(scope: c_int, policy: c_int) -> bool {
+        // SAFETY: a system call taking three integers; it reads and writes no memory of ours.
+        unsafe { setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, scope, policy) == 0 }
+    }
+    pub fn get(scope: c_int) -> c_int {
+        // SAFETY: as above.
+        unsafe { getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, scope) }
+    }
+}
+
+/// At start: no read anywhere in frds downloads a cloud-only file unless the user agreed to it.
+pub fn hold_downloads() {
+    #[cfg(target_os = "macos")]
+    policy::set(policy::SCOPE_PROCESS, policy::OFF);
+}
+
+/// Runs `f` with downloading by reading allowed on this thread: for a file the user agreed to download, and for
+/// listing a folder (which fetches its names, not the contents of its files).
+pub fn fetching<T>(f: impl FnOnce() -> T) -> T {
+    #[cfg(target_os = "macos")]
+    {
+        let was = policy::get(policy::SCOPE_THREAD);
+        policy::set(policy::SCOPE_THREAD, policy::ON);
+        let out = f();
+        // A thread's earlier setting (usually "as the process") comes back.
+        if was >= 0 {
+            policy::set(policy::SCOPE_THREAD, was);
+        }
+        out
+    }
+    #[cfg(not(target_os = "macos"))]
+    f()
+}
+
+/// A folder's entries, listed even where the cloud keeps only the folder's name (macOS lists such a folder by
+/// fetching its names).
+/// Used as `std::fs::read_dir` is.
+pub fn read_dir(dir: impl AsRef<Path>) -> std::io::Result<std::vec::IntoIter<std::io::Result<std::fs::DirEntry>>> {
+    fetching(|| std::fs::read_dir(dir).map(|r| r.collect::<Vec<_>>().into_iter()))
+}
+
+/// Whether an error is a read held back because the file is only in the cloud (see `policy`).
+pub fn is_held_back(e: &std::io::Error) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        e.raw_os_error() == Some(11) // EDEADLK on macOS
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = e;
+        false
+    }
+}
+
+/// Downloads a cloud-only file the user agreed to, so what reads it next (DuckDB's threads among them) finds it
+/// on disk. Elsewhere than macOS reading it does this by itself.
+fn bring_down(path: &Path) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::io::Read;
+        // Reading its first byte makes macOS fetch the whole file before the read returns.
+        fetching(|| std::fs::File::open(path).and_then(|mut f| f.read(&mut [0u8; 1])))?;
+    }
+    let _ = path;
+    Ok(())
+}
+
 /// Whether a file's contents are only in the cloud, without opening it.
 pub fn is_online_only(path: &Path) -> bool {
     #[cfg(windows)]
@@ -92,13 +176,13 @@ pub fn icloud_stub(path: &Path) -> Option<String> {
 /// The one gate every read of file contents goes through.
 ///
 /// `allow` is true when the user has just agreed to download this file.
-pub fn check_read(path: &Path, policy: CloudFiles, allow: bool) -> Result<()> {
+pub fn check_read(path: &Path, files: CloudFiles, allow: bool) -> Result<()> {
     if !is_online_only(path) {
         return Ok(());
     }
-    match policy {
-        CloudFiles::Open => Ok(()),
-        CloudFiles::Ask if allow => Ok(()),
+    match files {
+        CloudFiles::Open => bring_down(path),
+        CloudFiles::Ask if allow => bring_down(path),
         _ => Err(Error::CloudOnly(path.display().to_string())),
     }
 }
@@ -130,6 +214,28 @@ mod tests {
         std::fs::write(&p, vec![b'x'; 100_000]).unwrap();
         assert!(!is_online_only(&p));
         let _ = std::fs::remove_file(&p);
+    }
+
+    /// macOS: what the user agreed to is fetched on its own thread, and the thread is put back after.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn fetching_allows_downloads_on_its_thread_alone() {
+        std::thread::spawn(|| {
+            assert!(policy::set(policy::SCOPE_THREAD, policy::OFF));
+            assert_eq!(fetching(|| policy::get(policy::SCOPE_THREAD)), policy::ON);
+            assert_eq!(policy::get(policy::SCOPE_THREAD), policy::OFF);
+        })
+        .join()
+        .unwrap();
+    }
+
+    /// macOS: a read held back says the file is in the cloud, calmly.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_read_held_back_says_why() {
+        let e = std::io::Error::from_raw_os_error(11);
+        assert!(is_held_back(&e));
+        assert!(Error::Io(e).to_string().contains("cloud"));
     }
 
     #[test]

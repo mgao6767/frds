@@ -3,6 +3,7 @@
 //! its brief kept with its record and its search entry brought up to date. Stopped and resumed at
 //! will; a paper is briefed again only when the template changes.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -17,6 +18,9 @@ use crate::shelf::Shelf;
 
 /// Papers the model fails on in a row before the run stops (a server that died, a key that ran out).
 const MOST_FAILURES: usize = 3;
+/// Papers failing each for itself (an answer not a brief, a paper too long) in a row before the
+/// run stops all the same: so many is the model or its settings, not the papers.
+const MOST_PAPER_FAILURES: usize = 10;
 /// Papers briefed between updates of the search.
 const BATCH: usize = 3;
 /// Too few words to brief: a scan, or a PDF whose text could not be read.
@@ -32,6 +36,11 @@ pub struct Briefer {
     model: Mutex<Option<String>>,
     /// Papers the user asked to have briefed now, briefed or not: before any other.
     wanted: Mutex<std::collections::VecDeque<i64>>,
+    /// Papers the model (by its id) failed on for themselves in this session: passed over by later
+    /// runs, so they do not hold up the papers after them, until asked for or the model changes.
+    passed: Mutex<(String, HashSet<i64>)>,
+    /// A run asked for while one stopped winds down: started when it has.
+    next: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -59,12 +68,18 @@ fn tokens(provider: &dyn Provider) -> u32 {
 /// The library's setting: the user's own instructions to the model, in place of [`b::INSTRUCTIONS`].
 pub const INSTRUCTIONS: &str = "brief.instructions";
 
-/// One paper briefed: its PDF read, the model asked. A PDF that cannot be read is briefed as
-/// nothing (an empty brief, so it is not asked again); a model that cannot answer is an error.
+/// One paper briefed: its PDF read, the model asked. A PDF that cannot be read now (moved, on a
+/// drive unplugged, locked) is an error, tried again later; one read but with too little text
+/// (a scan) or not a PDF is briefed as nothing (an empty brief, so it is not asked again); a
+/// model that cannot answer is an error.
 pub fn brief_one(provider: &dyn Provider, path: &Path, instructions: &str) -> Result<Brief> {
     let whole = provider.whole();
     let empty = || Brief { model: provider.id(), whole, ..Brief::default() };
-    let Ok(bytes) = std::fs::read(path) else { return Ok(empty()) };
+    // The library's note that a copy is on disk can be older than the cloud freeing it: asked again here.
+    if crate::cloud::is_online_only(path) {
+        return Err(Error::CloudOnly(path.display().to_string()));
+    }
+    let bytes = std::fs::read(path)?;
     let Ok(pages) = frds_pro_literature::text::read_pdf(&bytes, frds_pro_literature::MOST_PAGES) else { return Ok(empty()) };
     let paper = frds_pro_literature::structure::structure(&pages);
     let text = if whole { b::paper_text(&pages, &paper) } else { b::excerpt(&paper) };
@@ -75,7 +90,7 @@ pub fn brief_one(provider: &dyn Provider, path: &Path, instructions: &str) -> Re
     // The rules' reading of the data it uses, for the model to check.
     let named: Vec<String> = frds_pro_literature::findings::findings(&paper).databases.into_iter().filter(|d| d.use_ == frds_pro_literature::findings::Use::Used).map(|d| d.name).collect();
     let answer = provider.ask(&b::question(&text, whole, &named, instructions), tokens(provider))?;
-    b::parse(&answer, &provider.id(), whole).map_err(Error::Other)
+    b::parse(&answer, &provider.id(), whole).map_err(Error::Paper)
 }
 
 impl Briefer {
@@ -91,14 +106,17 @@ impl Briefer {
         }
     }
 
-    /// Stop after the paper being briefed; the papers asked for are let go too.
+    /// Stop after the paper being briefed; the papers asked for, and a run asked for meanwhile,
+    /// are let go too.
     pub fn stop(&self) {
+        self.next.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
         self.stop.store(true, Ordering::SeqCst);
         self.wanted.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     }
 
     /// Brief these papers next, whether they have a brief or not.
     pub fn want(&self, ids: &[i64]) {
+        self.passed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).1.retain(|id| !ids.contains(id));
         let mut w = self.wanted.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         for id in ids {
             if !w.contains(id) {
@@ -119,7 +137,8 @@ impl Briefer {
         *self.error.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(e.to_string());
     }
 
-    /// Brief the papers without a brief, in the background, unless a run is going on.
+    /// Brief the papers without a brief, in the background, unless a run is going on; asked while
+    /// a stopped run winds down, once it has.
     /// `updated` is told after each few papers (the search is then brought up to date).
     /// `all`: whether the papers not asked for are briefed too (briefs are on), asked as the
     /// run goes, so a run started for a paper asked for briefs only it while briefs are off.
@@ -129,10 +148,26 @@ impl Briefer {
             return;
         }
         let Some(provider) = provider else { return };
-        if self.running.swap(true, Ordering::SeqCst) {
-            return;
+        {
+            let mut next = self.next.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if self.running.load(Ordering::SeqCst) {
+                // Stopped (briefs turned off and on, say): the new run follows, with what it was given.
+                if self.stop.load(Ordering::SeqCst) {
+                    let me = self.clone();
+                    *next = Some(Box::new(move || me.start(sh, Some(provider), all, updated)));
+                }
+                return;
+            }
+            self.running.store(true, Ordering::SeqCst);
         }
         self.stop.store(false, Ordering::SeqCst);
+        {
+            // Another model: the papers passed over are tried by it.
+            let mut passed = self.passed.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if passed.0 != provider.id() {
+                *passed = (provider.id(), HashSet::new());
+            }
+        }
         *self.error.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         *self.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(provider.id());
         updated();
@@ -147,19 +182,35 @@ impl Briefer {
                     break;
                 }
             }
-            *me.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-            me.running.store(false, Ordering::SeqCst);
-            updated();
+            me.finish(&updated);
         });
+    }
+
+    /// A run ended: said, and a run asked for as it wound down started.
+    fn finish(&self, updated: &dyn Fn()) {
+        *self.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        self.running.store(false, Ordering::SeqCst);
+        updated();
+        let next = self.next.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+        if let Some(start) = next {
+            start();
+        }
     }
 
     /// The papers without a brief, each given to `one`: what it gives kept, a paper it fails on
     /// left for the next run (and said), the run stopped when it fails on several in a row (a
-    /// server that died, a key that ran out) or when asked to.
+    /// server that died, a key that ran out) or when asked to. A paper failing for itself (an
+    /// answer that is not a brief) or whose PDF cannot be read now does not count toward the stop;
+    /// the first is passed over by later runs too.
     fn drain(&self, sh: &Shelf, one: &dyn Fn(&Path) -> Result<Brief>, updated: &dyn Fn(), all: &dyn Fn() -> bool) {
         let mut failures = 0;
-        let mut skipped: std::collections::HashSet<i64> = std::collections::HashSet::new();
+        let mut own_failures = 0;
+        let mut skipped: HashSet<i64> = self.passed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).1.clone();
         loop {
+            // Stopped: papers asked for since are left for the run that follows, not taken and dropped.
+            if self.stop.load(Ordering::SeqCst) {
+                return;
+            }
             // The papers asked for first, then (briefs on) those without a brief.
             let mut batch: Vec<(i64, String)> = Vec::new();
             while let Some(id) = self.next_wanted() {
@@ -183,12 +234,27 @@ impl Briefer {
                 match one(Path::new(&path)) {
                     Ok(got) => {
                         failures = 0;
+                        own_failures = 0;
                         if let Err(e) = sh.records.set_brief(id, BRIEF_VERSION, &got).and_then(|()| sh.records.take_printed(id, &got.paper).map(drop)) {
                             return self.fail(e);
                         }
                     }
                     // The run stopped with the model's server: the paper is left for the next run.
                     Err(_) if self.stop.load(Ordering::SeqCst) => return,
+                    // The PDF cannot be read now (or is only in the cloud): tried again by the next run.
+                    Err(e @ (Error::Io(_) | Error::CloudOnly(_))) => {
+                        skipped.insert(id);
+                        self.fail(&e);
+                    }
+                    Err(e @ Error::Paper(_)) => {
+                        own_failures += 1;
+                        skipped.insert(id);
+                        self.passed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).1.insert(id);
+                        self.fail(&e);
+                        if own_failures >= MOST_PAPER_FAILURES {
+                            return;
+                        }
+                    }
                     Err(e) => {
                         failures += 1;
                         skipped.insert(id);
@@ -232,10 +298,18 @@ mod tests {
     }
 
     #[test]
-    fn a_pdf_that_cannot_be_read_is_briefed_as_nothing_and_a_model_is_needed() {
+    fn a_pdf_not_there_now_is_tried_again_one_that_is_no_pdf_is_briefed_as_nothing_and_a_model_is_needed() {
         let told = Told(vec![], Mutex::new(0));
-        let d = brief_one(&told, Path::new("/made-up/none.pdf"), b::INSTRUCTIONS).unwrap();
+        // Moved, or on a drive unplugged: an error, so the paper is briefed when it is back.
+        assert!(matches!(brief_one(&told, Path::new("/made-up/none.pdf"), b::INSTRUCTIONS), Err(Error::Io(_))));
+        // Read, but no text to brief: an empty brief, not asked again.
+        let dir = std::env::temp_dir().join(format!("frds-brief-read-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let junk = dir.join("junk.pdf");
+        std::fs::write(&junk, b"not a pdf at all").unwrap();
+        let d = brief_one(&told, &junk, b::INSTRUCTIONS).unwrap();
         assert_eq!(d, Brief { model: "told".into(), whole: true, ..Brief::default() });
+        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(*told.1.lock().unwrap(), 0, "nothing asked");
         assert!(need_model(&None).is_err());
         assert!(need_model(&Some(Arc::new(told))).is_ok());
@@ -268,6 +342,66 @@ mod tests {
         };
         Briefer::default().drain(&sh, &dead, &|| {}, &|| true);
         assert_eq!(asked.load(Ordering::SeqCst), MOST_FAILURES);
+    }
+
+    #[test]
+    fn papers_failing_each_for_itself_or_not_readable_now_do_not_hold_up_the_rest() {
+        let sh = shelf_with(&["a", "b", "c", "d", "e", "f", "g"]);
+        let br = Briefer::default();
+        let asked = Mutex::new(Vec::new());
+        // Three answers that are never a brief, then three PDFs not there now, then a good paper.
+        let one = |p: &Path| -> Result<Brief> {
+            let p = p.to_string_lossy().into_owned();
+            asked.lock().unwrap().push(p.clone());
+            if ["/a.pdf", "/b.pdf", "/c.pdf"].iter().any(|x| p.ends_with(x)) {
+                Err(Error::Paper("the model's answer is not a brief".into()))
+            } else if ["/d.pdf", "/e.pdf", "/f.pdf"].iter().any(|x| p.ends_with(x)) {
+                Err(Error::Io(std::io::Error::new(std::io::ErrorKind::NotFound, "not there")))
+            } else {
+                Ok(Brief { tldr: "t".into(), model: "m".into(), ..Brief::default() })
+            }
+        };
+        br.drain(&sh, &one, &|| {}, &|| true);
+        assert_eq!(sh.records.brief_count(BRIEF_VERSION).unwrap(), (1, 7), "the paper after them is briefed");
+        assert_eq!(asked.lock().unwrap().len(), 7);
+        // The next run passes over the papers that failed for themselves, and tries the PDFs again.
+        asked.lock().unwrap().clear();
+        br.drain(&sh, &one, &|| {}, &|| true);
+        let again = asked.lock().unwrap().clone();
+        assert_eq!(again.len(), 3, "{again:?}");
+        assert!(again.iter().all(|p| ["/d.pdf", "/e.pdf", "/f.pdf"].iter().any(|x| p.ends_with(x))), "{again:?}");
+        // Asked for by the user: tried again.
+        let a = sh.records.to_brief(BRIEF_VERSION, 10).unwrap()[0].0;
+        br.want(&[a]);
+        asked.lock().unwrap().clear();
+        br.drain(&sh, &one, &|| {}, &|| false);
+        assert!(asked.lock().unwrap()[0].ends_with("/a.pdf"));
+    }
+
+    #[test]
+    fn a_run_asked_for_while_a_stopped_one_winds_down_starts_when_it_has() {
+        let sh = shelf_with(&["a"]);
+        let br = Arc::new(Briefer::default());
+        let id = sh.records.to_brief(BRIEF_VERSION, 10).unwrap()[0].0;
+        // A run stopped, its paper not yet let go.
+        br.running.store(true, Ordering::SeqCst);
+        br.stop.store(true, Ordering::SeqCst);
+        br.want(&[id]);
+        let told: Arc<dyn Provider> = Arc::new(Told(vec![], Mutex::new(0)));
+        br.start(sh.clone(), Some(told), || false, || {});
+        assert!(br.stop.load(Ordering::SeqCst), "the stopped run is not revived");
+        // Winding down, it takes no paper asked for since.
+        br.drain(&sh, &|_| panic!("asked after the stop"), &|| {}, &|| true);
+        assert_eq!(br.wanted.lock().unwrap().len(), 1);
+        // It ends: the run asked for starts, and briefs the paper asked for (its PDF is made up, so it fails).
+        br.finish(&|| {});
+        let t = std::time::Instant::now();
+        while br.running() && t.elapsed() < std::time::Duration::from_secs(10) {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(!br.running());
+        assert!(br.wanted.lock().unwrap().is_empty(), "the paper asked for was taken");
+        assert!(br.error.lock().unwrap().is_some(), "and tried");
     }
 
     #[test]

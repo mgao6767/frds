@@ -45,20 +45,69 @@ impl<R: Read> Reader<R> {
     }
 }
 
-fn text(b: &[u8]) -> String {
+/// How a file's text is written: UTF-8 (the default, and what SPSS writes
+/// in Unicode mode), or one byte a character in Windows-1252 or Latin-1.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Encoding {
+    Utf8,
+    Single,
+}
+
+/// The encoding a file names in record 7 subtype 20, if frds reads it as one
+/// byte a character.
+fn encoding_named(name: &str) -> Option<Encoding> {
+    let n = name.trim().to_ascii_lowercase().replace(['-', '_'], "");
+    match n.as_str() {
+        "utf8" => Some(Encoding::Utf8),
+        "windows1252" | "cp1252" | "iso88591" | "latin1" | "iso885915" | "latin9" => Some(Encoding::Single),
+        _ => None,
+    }
+}
+
+/// Characters 0x80 to 0x9F in Windows-1252; the rest are as in Latin-1.
+const CP1252_HIGH: [char; 32] = [
+    '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™',
+    'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
+];
+
+fn text(b: &[u8], enc: Encoding) -> String {
     // Trailing spaces and NULs are padding; trimmed before converting, once.
     let end = b.iter().rposition(|&c| c != b' ' && c != 0).map_or(0, |i| i + 1);
-    match std::str::from_utf8(&b[..end]) {
-        Ok(s) => s.to_owned(),
-        Err(_) => String::from_utf8_lossy(&b[..end]).into_owned(),
+    let b = &b[..end];
+    if enc == Encoding::Utf8 || b.is_ascii() {
+        if let Ok(s) = std::str::from_utf8(b) {
+            return s.to_owned();
+        }
+    }
+    // A file in Windows-1252 or Latin-1, or one whose text is not UTF-8
+    // after all, as SAS files are read.
+    b.iter().map(|&c| if (0x80..0xa0).contains(&c) { CP1252_HIGH[(c - 0x80) as usize] } else { c as char }).collect()
+}
+
+/// A variable's user-defined missing values, which are read as missing, as
+/// haven and pyreadstat do.
+#[derive(Clone, Default)]
+struct Missing {
+    values: Vec<f64>,
+    /// Every number from the first to the second, both included.
+    range: Option<(f64, f64)>,
+    texts: Vec<String>,
+}
+
+impl Missing {
+    fn number(&self, n: f64) -> bool {
+        self.values.contains(&n) || self.range.is_some_and(|(lo, hi)| n >= lo && n <= hi)
     }
 }
 
 /// One variable record, before long names and very long strings are applied.
 struct RawVar {
-    short_name: String,
+    short_name: Vec<u8>,
     width: i32,
-    label: Option<String>,
+    label: Option<Vec<u8>>,
+    missing: Missing,
+    /// String missing values, decoded once the encoding is known.
+    missing_texts: Vec<Vec<u8>>,
     /// The display format type (5 is F, 20 DATE, 22 DATETIME and so on).
     format: u8,
     /// How many 8-byte slots the variable takes in a row.
@@ -74,6 +123,7 @@ struct Var {
     format: u8,
     /// Raw variables (segments) it spans, each with its slot count.
     segments: Vec<usize>,
+    missing: Missing,
 }
 
 #[derive(Clone)]
@@ -84,6 +134,7 @@ struct Header {
     rows: Option<u64>,
     label: String,
     vars: Vec<Var>,
+    enc: Encoding,
 }
 
 fn header<R: Read>(r: &mut Reader<R>) -> Result<Header> {
@@ -106,12 +157,14 @@ fn header<R: Read>(r: &mut Reader<R>) -> Result<Header> {
     let ncases = r.i32()?;
     let bias = r.f64()?;
     r.bytes(9 + 8)?; // creation date and time
-    let label = text(&r.bytes(64)?);
+    // Text is kept as bytes until the records that say how it is written
+    // (record 7, after the variables) have been read.
+    let label = r.bytes(64)?;
     r.bytes(3)?;
 
     let mut raw: Vec<RawVar> = Vec::new();
-    let mut long_names: HashMap<String, String> = HashMap::new();
-    let mut long_widths: HashMap<String, i32> = HashMap::new();
+    let (mut long_names, mut long_widths) = (Vec::new(), Vec::new());
+    let (mut named, mut code) = (None, None);
 
     loop {
         match r.i32()? {
@@ -121,18 +174,43 @@ fn header<R: Read>(r: &mut Reader<R>) -> Result<Header> {
                 let n_missing = r.i32()?;
                 let print = r.i32()?;
                 r.i32()?; // write format
-                let short_name = text(&r.bytes(8)?);
+                let short_name = r.bytes(8)?;
                 let label = if has_label == 1 {
                     let len = r.count("label length")?;
-                    let b = r.bytes(len.div_ceil(4) * 4)?;
-                    Some(text(&b[..len])).filter(|l| !l.is_empty())
+                    let mut b = r.bytes(len.div_ceil(4) * 4)?;
+                    b.truncate(len);
+                    Some(b)
                 } else {
                     None
                 };
-                r.bytes(n_missing.unsigned_abs() as usize * 8)?;
+                // Up to three values; -2 is a range, -3 a range and a value.
+                // A string variable has values only, compared as text.
+                let (mut missing, mut missing_texts) = (Missing::default(), Vec::new());
+                match (width, n_missing) {
+                    (0, -3 | -2) => {
+                        let (lo, hi) = (r.f64()?, r.f64()?);
+                        missing.range = Some((lo, hi));
+                        if n_missing == -3 {
+                            missing.values.push(r.f64()?);
+                        }
+                    }
+                    (0, 1..=3) => {
+                        for _ in 0..n_missing {
+                            missing.values.push(r.f64()?);
+                        }
+                    }
+                    (w, 1..=3) if w > 0 => {
+                        for _ in 0..n_missing {
+                            missing_texts.push(r.bytes(8)?);
+                        }
+                    }
+                    _ => {
+                        r.bytes(n_missing.unsigned_abs() as usize * 8)?;
+                    }
+                }
                 // Width -1 continues the previous string variable by one slot.
                 if width >= 0 {
-                    raw.push(RawVar { short_name, width, label, format: ((print >> 16) & 0xff) as u8, slots: 1 });
+                    raw.push(RawVar { short_name, width, label, missing, missing_texts, format: ((print >> 16) & 0xff) as u8, slots: 1 });
                 } else if let Some(last) = raw.last_mut() {
                     last.slots += 1;
                 }
@@ -158,21 +236,15 @@ fn header<R: Read>(r: &mut Reader<R>) -> Result<Header> {
                 let size = r.count("record size")?;
                 let count = r.count("record count")?;
                 let data = r.bytes(size * count)?;
-                let pairs = |data: &[u8]| -> Vec<(String, String)> {
-                    text(data)
-                        .split(['\t', '\0'])
-                        .filter_map(|p| p.split_once('=').map(|(a, b)| (a.to_string(), b.to_string())))
-                        .collect()
-                };
                 match subtype {
-                    13 => long_names.extend(pairs(&data)),
-                    14 => {
-                        for (short, w) in pairs(&data) {
-                            if let Ok(w) = w.trim_end_matches('\0').parse() {
-                                long_widths.insert(short, w);
-                            }
-                        }
+                    // Machine integer info, whose last field is the character code.
+                    3 if data.len() >= 32 => {
+                        let b: [u8; 4] = data[28..32].try_into().unwrap();
+                        code = Some(if r.little { i32::from_le_bytes(b) } else { i32::from_be_bytes(b) });
                     }
+                    13 => long_names = data,
+                    14 => long_widths = data,
+                    20 => named = encoding_named(&String::from_utf8_lossy(&data)),
                     _ => {}
                 }
             }
@@ -184,6 +256,21 @@ fn header<R: Read>(r: &mut Reader<R>) -> Result<Header> {
         }
     }
 
+    // The encoding's name wins over the older character code.
+    let enc = named.unwrap_or(match code {
+        Some(1252 | 28591 | 28605) => Encoding::Single,
+        _ => Encoding::Utf8,
+    });
+    let pairs = |data: &[u8]| -> Vec<(String, String)> {
+        text(data, enc)
+            .split(['\t', '\0'])
+            .filter_map(|p| p.split_once('=').map(|(a, b)| (a.to_string(), b.to_string())))
+            .collect()
+    };
+    let long_names: HashMap<String, String> = pairs(&long_names).into_iter().collect();
+    let long_widths: HashMap<String, i32> =
+        pairs(&long_widths).into_iter().filter_map(|(short, w)| w.trim_end_matches('\0').parse().ok().map(|w| (short, w))).collect();
+
     // Very long strings are stored as several segment variables; the first
     // keeps the real name and width.
     let mut vars: Vec<Var> = Vec::new();
@@ -194,20 +281,24 @@ fn header<R: Read>(r: &mut Reader<R>) -> Result<Header> {
             vars.last_mut().unwrap().segments.push(v.slots);
             continue;
         }
-        let width = long_widths.get(&v.short_name).copied().unwrap_or(v.width);
+        let short_name = text(&v.short_name, enc);
+        let width = long_widths.get(&short_name).copied().unwrap_or(v.width);
         if width > 255 {
             pending = (width as usize).div_ceil(252) - 1;
         }
+        let mut missing = v.missing;
+        missing.texts = v.missing_texts.iter().map(|b| text(b, enc)).collect();
         vars.push(Var {
-            name: long_names.get(&v.short_name).cloned().unwrap_or(v.short_name),
+            name: long_names.get(&short_name).cloned().unwrap_or(short_name),
             width,
-            label: v.label,
+            label: v.label.map(|l| text(&l, enc)).filter(|l| !l.is_empty()),
             format: v.format,
             segments: vec![v.slots],
+            missing,
         });
     }
 
-    Ok(Header { compressed_z, compression, bias, rows: u64::try_from(ncases).ok(), label, vars })
+    Ok(Header { compressed_z, compression, bias, rows: u64::try_from(ncases).ok(), label: text(&label, enc), vars, enc })
 }
 
 pub fn read(path: &Path) -> Result<DataMeta> {
@@ -236,7 +327,7 @@ fn kind_of(v: &Var) -> ColType {
     match (v.width, v.format) {
         (w, _) if w > 0 => ColType::Text,
         (_, 20 | 23 | 24 | 28 | 29 | 30 | 38 | 39) => ColType::Date,
-        (_, 22) => ColType::Timestamp,
+        (_, 22 | 41) => ColType::Timestamp,
         _ => ColType::Float,
     }
 }
@@ -404,7 +495,8 @@ impl<'h> RowReader<'h> {
                     Slot::Number(n) => Some(n),
                     Slot::Bytes(b) => Some(if little { f64::from_le_bytes(b) } else { f64::from_be_bytes(b) })
                         .filter(|n| *n != -f64::MAX),
-                };
+                }
+                .filter(|n| !v.missing.number(*n));
                 self.values.push(match (value, kind) {
                     (None, _) => Value::Null,
                     (Some(s), ColType::Date) => Value::Date(((s / 86_400.0).floor() as i64 - DAYS_1582_TO_1970) as i32),
@@ -436,7 +528,8 @@ impl<'h> RowReader<'h> {
                     }
                     self.bytes.extend_from_slice(&self.seg);
                 }
-                self.values.push(Value::Text(text(&self.bytes)));
+                let s = text(&self.bytes, self.h.enc);
+                self.values.push(if v.missing.texts.contains(&s) { Value::Null } else { Value::Text(s) });
             }
         }
         Ok(true)
@@ -632,10 +725,191 @@ impl Drop for SpssWindow {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::meta::tests::fixture;
     use crate::rows::Collect;
+
+    /// A variable of a test file: its name, width (0 for numbers), print
+    /// format type and label as bytes, and its missing values as SPSS
+    /// writes them (the count, then 8-byte words).
+    pub(crate) struct TestVar {
+        pub name: Vec<u8>,
+        pub width: i32,
+        pub format: u8,
+        pub label: Option<Vec<u8>>,
+        pub missing: (i32, Vec<[u8; 8]>),
+    }
+
+    impl TestVar {
+        pub fn number(name: &str) -> TestVar {
+            TestVar { name: name.into(), width: 0, format: 5, label: None, missing: (0, Vec::new()) }
+        }
+        pub fn string(name: &str, width: i32) -> TestVar {
+            TestVar { name: name.into(), width, format: 1, label: None, missing: (0, Vec::new()) }
+        }
+    }
+
+    /// A value in a test file's row.
+    pub(crate) enum Cell {
+        N(f64),
+        S(Vec<u8>),
+    }
+
+    pub(crate) fn word(v: f64) -> [u8; 8] {
+        v.to_le_bytes()
+    }
+
+    pub(crate) fn text_word(s: &[u8]) -> [u8; 8] {
+        let mut w = *b"        ";
+        w[..s.len()].copy_from_slice(s);
+        w
+    }
+
+    /// Write an uncompressed little-endian `.sav` file, naming `encoding` in
+    /// record 7 subtype 20 when given.
+    pub(crate) fn write_sav(path: &Path, file_label: &[u8], vars: &[TestVar], rows: &[Vec<Cell>], encoding: Option<&str>) {
+        let i = |o: &mut Vec<u8>, v: i32| o.extend_from_slice(&v.to_le_bytes());
+        let padded = |o: &mut Vec<u8>, b: &[u8], n: usize| {
+            o.extend_from_slice(b);
+            o.resize(o.len() + n - b.len(), b' ');
+        };
+        let slots = |v: &TestVar| if v.width == 0 { 1 } else { (v.width as usize).div_ceil(8) };
+        let mut o = b"$FL2".to_vec();
+        padded(&mut o, b"@(#) SPSS DATA FILE frds test", 60);
+        i(&mut o, 2);
+        i(&mut o, vars.iter().map(slots).sum::<usize>() as i32);
+        i(&mut o, 0);
+        i(&mut o, 0);
+        i(&mut o, rows.len() as i32);
+        o.extend_from_slice(&100f64.to_le_bytes());
+        padded(&mut o, b"01 Jan 20", 9);
+        padded(&mut o, b"00:00:00", 8);
+        padded(&mut o, file_label, 64);
+        o.extend_from_slice(&[0; 3]);
+        for v in vars {
+            let format = (v.format as i32) << 16 | (if v.width == 0 { 8 } else { v.width }) << 8 | if v.width == 0 { 2 } else { 0 };
+            i(&mut o, 2);
+            i(&mut o, v.width);
+            i(&mut o, v.label.is_some() as i32);
+            i(&mut o, v.missing.0);
+            i(&mut o, format);
+            i(&mut o, format);
+            padded(&mut o, &v.name, 8);
+            if let Some(l) = &v.label {
+                i(&mut o, l.len() as i32);
+                padded(&mut o, l, l.len().div_ceil(4) * 4);
+            }
+            for w in &v.missing.1 {
+                o.extend_from_slice(w);
+            }
+            for _ in 1..slots(v) {
+                for x in [2, -1, 0, 0, 0, 0] {
+                    i(&mut o, x);
+                }
+                padded(&mut o, b"", 8);
+            }
+        }
+        if let Some(e) = encoding {
+            for x in [7, 20, 1, e.len() as i32] {
+                i(&mut o, x);
+            }
+            o.extend_from_slice(e.as_bytes());
+        }
+        i(&mut o, 999);
+        i(&mut o, 0);
+        for row in rows {
+            for (v, c) in vars.iter().zip(row) {
+                match c {
+                    Cell::N(n) => o.extend_from_slice(&n.to_le_bytes()),
+                    Cell::S(b) => padded(&mut o, b, slots(v) * 8),
+                }
+            }
+        }
+        std::fs::write(path, o).unwrap();
+    }
+
+    fn collect(path: &Path) -> Collect {
+        let mut c = Collect::default();
+        rows(path, &mut c).unwrap();
+        c
+    }
+
+    /// User-defined missing values (up to three, a range, or a range and one
+    /// value; strings only values) are read as missing, as haven does.
+    #[test]
+    fn user_missing_values_are_read_as_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("m.sav");
+        let mut a = TestVar::number("a");
+        a.missing = (2, vec![word(-9.0), word(-8.0)]);
+        let mut b = TestVar::number("b");
+        b.missing = (-2, vec![word(97.0), word(99.0)]);
+        let mut c = TestVar::number("c");
+        c.missing = (-3, vec![word(90.0), word(99.0), word(-1.0)]);
+        let mut s = TestVar::string("s", 4);
+        s.missing = (1, vec![text_word(b"NA")]);
+        let n = Cell::N;
+        let st = |x: &str| Cell::S(x.into());
+        let rows_in = vec![
+            vec![n(-9.0), n(97.0), n(90.0), st("NA")],
+            vec![n(-8.0), n(98.5), n(-1.0), st("ok")],
+            vec![n(1.0), n(99.0), n(89.0), st("NAB")],
+            vec![n(-7.0), n(100.0), n(-2.0), st("")],
+        ];
+        write_sav(&path, b"", &[a, b, c, s], &rows_in, Some("UTF-8"));
+        let got = collect(&path).rows;
+        let f = Value::Float;
+        let t = |x: &str| Value::Text(x.into());
+        assert_eq!(got[0], [Value::Null, Value::Null, Value::Null, Value::Null]);
+        assert_eq!(got[1], [Value::Null, Value::Null, Value::Null, t("ok")]);
+        assert_eq!(got[2], [f(1.0), Value::Null, f(89.0), t("NAB")]);
+        assert_eq!(got[3], [f(-7.0), f(100.0), f(-2.0), t("")]);
+    }
+
+    /// Text is read in the encoding the file names, and as Windows-1252 when
+    /// it names none and is not UTF-8.
+    #[test]
+    fn reads_text_in_the_encoding_the_file_names() {
+        let dir = tempfile::tempdir().unwrap();
+        // "café €" in Windows-1252.
+        let cafe: &[u8] = b"caf\xe9 \x80";
+        let make = |name: &str, encoding: Option<&str>, value: &[u8]| {
+            let path = dir.path().join(name);
+            let mut v = TestVar::string("s", 8);
+            v.label = Some(cafe.to_vec());
+            write_sav(&path, cafe, &[v], &[vec![Cell::S(value.to_vec())]], encoding);
+            path
+        };
+        for (name, encoding) in [("named.sav", Some("windows-1252")), ("unnamed.sav", None)] {
+            let path = make(name, encoding, cafe);
+            let m = read(&path).unwrap();
+            assert_eq!(m.label.as_deref(), Some("café €"), "{name}");
+            assert_eq!(m.variables[0].label.as_deref(), Some("café €"), "{name}");
+            assert_eq!(collect(&path).rows[0][0], Value::Text("café €".into()), "{name}");
+        }
+        // Bytes that happen to be UTF-8 are still single characters in a
+        // file that says it is in Windows-1252.
+        let path = make("latin.sav", Some("windows-1252"), b"\xc3\xa9");
+        assert_eq!(collect(&path).rows[0][0], Value::Text("Ã©".into()));
+        let path = make("utf8.sav", Some("UTF-8"), "é".as_bytes());
+        assert_eq!(collect(&path).rows[0][0], Value::Text("é".into()));
+    }
+
+    /// YMDHMS (format 41) holds a date and time, like DATETIME.
+    #[test]
+    fn ymdhms_is_a_timestamp() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.sav");
+        let mut v = TestVar::number("t");
+        v.format = 41;
+        // 2020-01-01 12:30:00, in seconds from 1582-10-14.
+        let secs = (18_262.0 + DAYS_1582_TO_1970 as f64) * 86_400.0 + 45_000.0;
+        write_sav(&path, b"", &[v], &[vec![Cell::N(secs)]], None);
+        let c = collect(&path);
+        assert_eq!(c.columns[0].1, ColType::Timestamp);
+        assert_eq!(c.rows[0][0], Value::Timestamp((18_262 * 86_400 + 45_000) * 1_000_000));
+    }
 
     #[test]
     fn reads_names_labels_and_types() {

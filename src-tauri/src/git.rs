@@ -46,6 +46,12 @@ fn under(path: &str, dir: &str) -> bool {
 }
 
 /// Whether a file is only in the cloud, so reading it would download it.
+/// Whether any of a repository's packs (where most of its history is kept) is only in the cloud.
+fn packs_in_cloud(git_dir: &Path) -> bool {
+    std::fs::read_dir(git_dir.join("objects").join("pack"))
+        .is_ok_and(|d| d.flatten().any(|e| e.metadata().is_ok_and(|m| crate::cloud::metadata_online_only(&m))))
+}
+
 fn cloud_only(p: &Path) -> bool {
     #[cfg(test)]
     if tests::forced_cloud(p) {
@@ -123,7 +129,7 @@ impl Repos {
         let wk = key(&work);
         // A repository whose own records are only in the cloud is left alone: reading them would download them.
         let git_dir = ts.git_dir().to_path_buf();
-        if cloud_only(&git_dir.join("HEAD")) || cloud_only(&git_dir.join("index")) {
+        if cloud_only(&git_dir.join("HEAD")) || cloud_only(&git_dir.join("index")) || packs_in_cloud(&git_dir) {
             return None;
         }
         // Above the project folder this is in, the repository must track files under that folder.

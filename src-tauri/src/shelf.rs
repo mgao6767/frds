@@ -122,27 +122,33 @@ impl Shelf {
         }
         let me = self.clone();
         std::thread::spawn(move || {
-            me.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).syncing = true;
             let mut fresh = false;
             loop {
-                me.again.store(false, Ordering::SeqCst);
-                let (list, roots) = pdfs();
-                let r = me.pass(&list, &roots, reader.as_ref().and_then(|r| r.kept().ok()));
-                let mut st = me.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                match r {
-                    Ok(f) => {
-                        fresh |= f;
-                        st.error = None;
+                me.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).syncing = true;
+                loop {
+                    me.again.store(false, Ordering::SeqCst);
+                    let (list, roots) = pdfs();
+                    let r = me.pass(&list, &roots, reader.as_ref().and_then(|r| r.kept().ok()));
+                    let mut st = me.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    match r {
+                        Ok(f) => {
+                            fresh |= f;
+                            st.error = None;
+                        }
+                        Err(e) => st.error = Some(e.to_string()),
                     }
-                    Err(e) => st.error = Some(e.to_string()),
+                    drop(st);
+                    if !me.again.load(Ordering::SeqCst) {
+                        break;
+                    }
                 }
-                drop(st);
-                if !me.again.load(Ordering::SeqCst) {
+                me.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).syncing = false;
+                me.running.store(false, Ordering::SeqCst);
+                // Asked between the last check and now: passed again, unless another pass began.
+                if !me.again.load(Ordering::SeqCst) || me.running.swap(true, Ordering::SeqCst) {
                     break;
                 }
             }
-            me.status.lock().unwrap_or_else(std::sync::PoisonError::into_inner).syncing = false;
-            me.running.store(false, Ordering::SeqCst);
             done(fresh);
         });
     }

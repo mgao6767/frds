@@ -608,6 +608,15 @@ impl Engine {
         format!("ds_{}", *id)
     }
 
+    /// Whether working on a file reads the file itself rather than rows already in memory: it is not open (and
+    /// would be opened anew), it is Parquet, or it is large enough to be read a page at a time.
+    pub fn reads_in_place(&self, path: &Path) -> bool {
+        let format = Format::from_path(path);
+        !self.is_open(path)
+            || matches!(format, Some(Format::Parquet))
+            || format.is_some_and(|f| std::fs::metadata(path).is_ok_and(|m| self.is_large(f, m.len())))
+    }
+
     /// Whether a file is open (in a tab, or for a query that is running).
     pub fn is_open(&self, path: &Path) -> bool {
         self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains_key(path)
@@ -839,7 +848,8 @@ impl Engine {
                 Ok(m) if format != Format::Feather => m.variables.into_iter().map(|v| v.label).collect(),
                 _ => Vec::new(),
             };
-            let columns = cols
+            // Named as when the file is loaded, so SQL on the loaded rows finds them.
+            let columns = crate::rows::named(&cols)
                 .into_iter()
                 .enumerate()
                 .map(|(i, (name, ty))| Column { name, dtype: ty.sql().to_string(), label: labels.get(i).cloned().flatten() })
@@ -1990,6 +2000,45 @@ mod tests {
                 }
                 e.close(&path).unwrap();
             }
+        }
+    }
+
+    /// A file with names that differ only in case, or are empty, has the
+    /// same column names read where it is as loaded, and sorting, filtering,
+    /// reading a column and summarizing it all find the column by them.
+    #[test]
+    fn large_and_loaded_files_name_columns_alike() {
+        use crate::columns::Values;
+        use crate::meta::spss::tests::{write_sav, Cell, TestVar};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("case.sav");
+        let rows: Vec<Vec<Cell>> = (0..5).map(|k| vec![Cell::N(k as f64), Cell::N(10.0 - k as f64), Cell::N(k as f64 * 2.0)]).collect();
+        write_sav(&path, b"", &[TestVar::number("id"), TestVar::number("ID"), TestVar::number("")], &rows, None);
+        let names = |i: &DatasetInfo| i.columns.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
+        let small = engine();
+        let loaded = small.open(&path).unwrap();
+        assert_eq!(names(&loaded), ["id", "ID_2", "column3"]);
+        let e = engine();
+        e.set_large_bytes(1);
+        let info = e.open(&path).unwrap();
+        assert!(info.large);
+        assert_eq!(names(&info), names(&loaded));
+
+        let c = e.read_columns(&path, &["ID_2".to_string()], 0, 10, false).unwrap();
+        assert!(matches!(&c.columns[0].1, Values::Numbers(v) if v == &[10.0, 9.0, 8.0, 7.0, 6.0]));
+        let stats = crate::profile::profile(&path, 2, &|| false).unwrap();
+        assert_eq!(stats.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["id", "ID_2", "column3"]);
+        assert_eq!(stats[1].min.as_deref(), Some("6.0"));
+
+        // Sorted by ID_2 smallest first, the rows come with id largest first,
+        // read straight from the file and with a filter.
+        for filter in [None, Some("ID_2 > 6")] {
+            let v = e.view(&path, filter, Some(("ID_2", false))).unwrap();
+            let got = e.rows(Path::new(&v.path), 0, 10).unwrap();
+            let ids: Vec<_> = got.iter().map(|r| r[0].clone().unwrap()).collect();
+            let want: &[&str] = if filter.is_none() { &["4.0", "3.0", "2.0", "1.0", "0.0"] } else { &["3.0", "2.0", "1.0", "0.0"] };
+            assert_eq!(ids, want, "{filter:?}");
+            e.close(Path::new(&v.path)).unwrap();
         }
     }
 
