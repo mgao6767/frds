@@ -430,7 +430,7 @@ mod tests {
         let cut = cut_to(&a, &b, &["lei".to_string()], &[&pack_names, &pack_parents]).unwrap();
         let col = |t: &crate::Table, k: usize| (0..t.rows()).map(|i| t.columns[k].1.text(i).unwrap_or_default()).collect::<Vec<_>>();
         assert_eq!(col(&cut[0], 1), ["Firm 1", "Firm 2", "Firm 3"]);
-        assert_eq!(col(&cut[1], 0), [x.clone()]);
+        assert_eq!(col(&cut[1], 0), vec![x.to_string()]);
         // A small pack is left whole.
         let small = table("gleif_names", &[("lei", &s(&ids[..10])), ("name", &s(&names[..10]))]);
         assert!(cut_to(&a, &b, &["lei".to_string()], &[&small]).is_none());
