@@ -22,6 +22,8 @@ interface Props {
   nonce: number;
   /** Bumped when the file changes on disk. */
   diskVersion: number;
+  /** The tab's id, whose ⚙ shows a viewer's settings. */
+  tab?: string;
 }
 
 /**
@@ -75,7 +77,7 @@ function CloudGate({ path, children }: { path: string; children: JSX.Element }) 
   return children;
 }
 
-export default function FileTab({ path, line, find: query, nonce, diskVersion }: Props) {
+export default function FileTab({ path, line, find: query, nonce, diskVersion, tab }: Props) {
   const { openFile, bumpNotes, indexVersion, project } = useProject();
   // A file on its own has no project's scripts to link it to, and no project to keep notes in.
   const alone = project.id === ALONE;
@@ -120,6 +122,7 @@ export default function FileTab({ path, line, find: query, nonce, diskVersion }:
       view = (
         <PaperView
           key={key}
+          tab={tab}
           entry={entry}
           extra={<>{links}{notes}</>}
           onOpenFile={(p, l) => openFile(p, { line: l })}
@@ -140,6 +143,7 @@ export default function FileTab({ path, line, find: query, nonce, diskVersion }:
           {notes}
           <div className="viewer-body">
             <PluginView
+              tab={tab}
               path={path}
               focusLine={line}
               find={find}

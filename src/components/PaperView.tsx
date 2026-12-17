@@ -16,6 +16,8 @@ interface Props {
   page?: number | null;
   /** Show a page of this paper with a phrase marked (from a plugin's line about it). */
   onShow?: (page: number, phrase?: string) => void;
+  /** The tab it is in. */
+  tab?: string;
 }
 
 /** The lines plugins add under a paper's title, such as the data it uses (frds Pro's Literature). */
@@ -56,7 +58,7 @@ function PaperInfoLines({ path, onShow }: { path: string; onShow?: (page: number
   return <div ref={host} className="paper-info" />;
 }
 
-export default function PaperView({ entry, extra, onOpenFile, find, page, onShow }: Props) {
+export default function PaperView({ entry, extra, onOpenFile, find, page, onShow, tab }: Props) {
   const [paper, setPaper] = useState<Paper | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -99,6 +101,7 @@ export default function PaperView({ entry, extra, onOpenFile, find, page, onShow
       </div>
       <div className="viewer-body">
         <PluginView
+          tab={tab}
           path={entry.path}
           focusLine={page}
           find={find}

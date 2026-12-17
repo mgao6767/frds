@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openDownloadPage, errorMessage, Settings } from "../api";
 import { LANGUAGE_NAMES, Locale, t } from "../i18n";
-import { localTitle, makePageContext, onPluginsChanged, pageList, pluginList, PluginInfo } from "../plugins/host";
+import { localTitle, makePageContext, onPluginsChanged, pageList, pluginList, PluginInfo, viewerList } from "../plugins/host";
 import PathVariables from "./PathVariables";
 import { licenceChanged, useEdition } from "./edition";
 import { GLYPH_ICON, Icon, IconName } from "./Icon";
@@ -40,18 +40,22 @@ const PAGE_OF: Record<string, Page> = { pro: "plugins", cloud: "data", datasets:
 /** The page last shown, for Settings opened with none named. */
 let lastPage: string = "appearance";
 
-/** Plugins' pages with settings of their own, each a page of Settings ("plugin:<plugin>/<page>"). */
+/** Plugins' pages and viewers with settings of their own, each a page of Settings ("plugin:<plugin>/<page>"). */
 function pluginPages() {
-  return pageList()
+  const pages = pageList()
     .filter((p) => p.page.settings)
     .map((p) => ({ id: `plugin:${p.plugin}/${p.page.id}` as string, plugin: p.plugin, page: p.page })); // i18n-ignore: an id
+  const viewers = viewerList()
+    .filter((v) => v.viewer.settings)
+    .map((v) => ({ id: `plugin:${v.plugin}/${v.viewer.id}` as string, plugin: v.plugin, page: { id: v.viewer.id, title: v.viewer.title, glyph: undefined as string | undefined, settings: v.viewer.settings } })); // i18n-ignore: an id
+  return [...pages, ...viewers];
 }
 
-/** A plugin page's settings, drawn by the plugin. */
+/** A plugin page's or viewer's settings, drawn by the plugin. */
 function PluginSettings({ plugin, id }: { plugin: string; id: string }) {
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const page = pageList().find((p) => p.plugin === plugin && p.page.id === id)?.page;
+    const page = pluginPages().find((p) => p.plugin === plugin && p.page.id === id)?.page;
     if (!page?.settings || !host.current) return;
     let live = true;
     let handle: { dispose(): void } | null = null;
@@ -476,7 +480,7 @@ export default function SettingsView({ settings, onChange, version, update, sect
           {own.length > 0 && <hr />}
           {own.map((p) => (
             <button key={p.id} className={p.id === page ? "on" : ""} aria-current={p.id === page ? "page" : undefined} onClick={() => onPage(p.id)}>
-              {p.page.glyph && GLYPH_ICON[p.page.glyph] ? <Icon name={GLYPH_ICON[p.page.glyph]} /> : <span className="nav-glyph">{p.page.glyph}</span>}
+              {p.page.glyph && GLYPH_ICON[p.page.glyph] ? <Icon name={GLYPH_ICON[p.page.glyph]} /> : p.page.glyph ? <span className="nav-glyph">{p.page.glyph}</span> : <Icon name="file" />}
               {localTitle(p.page)}
             </button>
           ))}

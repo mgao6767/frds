@@ -1,5 +1,6 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { fileRef, loadPlugins, makeContext, viewerFor } from "../plugins/host";
+import { setTabSettings } from "../shell/viewTools";
 import type { ViewerHandle } from "../plugins/types";
 import { t } from "../i18n";
 import { stepZoom, useZoomInput, ZoomBadge } from "./zoom";
@@ -13,12 +14,14 @@ interface Props {
   onOpenFile: (path: string, line?: number) => void;
   /** Shown when no plugin handles the file, or the plugin fails. */
   fallback: ReactNode;
+  /** The tab it is in, whose ⚙ shows the viewer's settings. */
+  tab?: string;
 }
 
 const NONE: string[] = [];
 
 /** The plugin viewer for a file, or the fallback. */
-export default function PluginView({ path, focusLine = null, marks, find = NONE, onOpenFile, fallback }: Props) {
+export default function PluginView({ path, focusLine = null, marks, find = NONE, onOpenFile, fallback, tab }: Props) {
   const host = useRef<HTMLDivElement | null>(null);
   const handle = useRef<ViewerHandle | null>(null);
   const [state, setState] = useState<"loading" | "plugin" | "fallback">("loading");
@@ -49,7 +52,10 @@ export default function PluginView({ path, focusLine = null, marks, find = NONE,
         const ctx = makeContext(found.plugin, path, { focusLine, marks, find, openFile: onOpenFile });
         const h = await found.viewer.mount(host.current, fileRef(path), ctx);
         if (!live) h.dispose();
-        else handle.current = h;
+        else {
+          handle.current = h;
+          if (tab && h.settings) setTabSettings(tab, h.settings.bind(h), `plugin:${found.plugin}/${found.viewer.id}`); // i18n-ignore: an id
+        }
       } catch (e) {
         console.error(`viewer ${found.viewer.id} failed`, e);
         if (!live) return;
@@ -60,6 +66,7 @@ export default function PluginView({ path, focusLine = null, marks, find = NONE,
     })();
     return () => {
       live = false;
+      if (tab) setTabSettings(tab, null);
       handle.current?.dispose();
       handle.current = null;
     };

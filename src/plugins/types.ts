@@ -85,6 +85,11 @@ export interface Viewer {
   /** Higher wins when several viewers handle an extension. Built-in viewers use 0. */
   priority?: number;
   mount(element: HTMLElement, file: FileRef, ctx: ViewerContext): ViewerHandle | Promise<ViewerHandle>;
+  /**
+   * The viewer's settings as a page of frds's Settings, where no file is open in it. Beside a
+   * file open in it, its handle's `settings` draws them (⚙ beside the tab). Added in frds 3.2.0.
+   */
+  settings?: { mount(element: HTMLElement, ctx: PageContext): ViewerHandle | Promise<ViewerHandle> };
 }
 
 export interface Highlighter {

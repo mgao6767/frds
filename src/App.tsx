@@ -773,7 +773,7 @@ export default function App() {
       case "file": {
         const version = parseVersion(t.query);
         if (version) return <VersionView path={t.path!} version={version} />;
-        return <FileTab path={t.path!} line={t.line ?? null} find={t.find ?? null} nonce={t.nonce} diskVersion={diskVersion} />;
+        return <FileTab tab={t.id} path={t.path!} line={t.line ?? null} find={t.find ?? null} nonce={t.nonce} diskVersion={diskVersion} />;
       }
       case "folder":
         return <FolderView path={t.path!} diskVersion={indexVersion} />;

@@ -6,13 +6,14 @@ import { kindOf } from "../api";
 
 type Draw = (element: HTMLElement) => () => void;
 
-const drawn = new Map<string, Draw>();
+const drawn = new Map<string, { draw: Draw; section?: string }>();
 const listeners = new Set<() => void>();
 const told = () => listeners.forEach((f) => f());
 
-/** A plugin page open in a tab draws its settings itself. */
-export function setTabSettings(tab: string, draw: Draw | null) {
-  if (draw) drawn.set(tab, draw);
+/** A plugin page, or a plugin viewer, open in a tab draws its settings itself; `section` is its page of
+ * Settings, when not the page's own. */
+export function setTabSettings(tab: string, draw: Draw | null, section?: string) {
+  if (draw) drawn.set(tab, { draw, section });
   else drawn.delete(tab);
   told();
 }
@@ -37,8 +38,8 @@ export type ViewSettings = { kind: "page"; draw: Draw; section: string } | { kin
 
 export function settingsOf(tab: Tab | undefined): ViewSettings | null {
   if (!tab) return null;
-  const draw = drawn.get(tab.id);
-  if (draw) return { kind: "page", draw, section: `plugin:${(tab.query ?? "").split("|")[0]}` }; // i18n-ignore: an id
+  const own = drawn.get(tab.id);
+  if (own) return { kind: "page", draw: own.draw, section: own.section ?? `plugin:${(tab.query ?? "").split("|")[0]}` }; // i18n-ignore: an id
   // A dataset open in a tab is governed by how datasets are read, as a page of them is.
   const section = tab.kind === "file" && tab.path && kindOf(tab.path) === "data" ? "data" : CORE[tab.kind];
   return section ? { kind: "core", section } : null;

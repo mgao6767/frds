@@ -347,6 +347,11 @@ export function extOf(path: string): string {
 }
 
 /** The best viewer for a file, if any plugin handles it. */
+/** The viewers plugins registered. */
+export function viewerList(): { plugin: string; viewer: Viewer }[] {
+  return viewers.map((v) => ({ plugin: v.plugin, viewer: v.item }));
+}
+
 export function viewerFor(path: string): { plugin: string; viewer: Viewer } | null {
   const ext = extOf(path);
   const matches = viewers.filter((v) => v.item.extensions.includes(ext));
