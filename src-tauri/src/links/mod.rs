@@ -11,6 +11,7 @@ mod audit;
 mod odd_text;
 mod julia;
 pub(crate) mod project;
+pub(crate) mod solve;
 pub(crate) use project::Pattern;
 mod python;
 mod r;

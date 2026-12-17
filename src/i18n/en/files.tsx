@@ -120,6 +120,13 @@ export const files = {
   "files.io.notFoundTitle": (path: string) => `Not found: ${path}`,
   "files.io.line": (line: string) => `line ${line}`,
   "files.io.unresolved": "unresolved",
+  "files.io.workedOut": "worked out",
+  "files.io.why": (note: string): string => {
+    const [kind, n] = note.split(":");
+    if (kind === "agree") return `Part of the path was not written out. ${n} of this script's paths built the same way are files in this folder.`;
+    if (kind === "columns") return `Part of the path was not written out. The dataset here has ${n} of the columns this script names.`;
+    return "Part of the path was not written out. This is the only place in the project the rest of it is.";
+  },
   "files.io.notFound": "not found",
   "files.io.defTitle": (kind: Definition["kind"], name: string, line: string) => `${DEF_WORDS[kind]} ${name}, line ${line}`,
   /** Beside a definition in the list: its kind (not for columns) and line. */

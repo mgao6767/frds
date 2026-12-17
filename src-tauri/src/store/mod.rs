@@ -37,7 +37,7 @@ use crate::settings::Settings;
 /// was published (`papers::read`).
 /// 11: the words of Word documents are searchable (`docx::text`).
 /// 12: bulk folders (`BULK_FILES`) are listed by name, their contents read when asked.
-const VERSION: i64 = 12;
+const VERSION: i64 = 13;
 
 const SCHEMA: &str = "
 PRAGMA journal_mode = WAL;
@@ -93,7 +93,9 @@ CREATE TABLE IF NOT EXISTS refs (
     target TEXT NOT NULL,
     base TEXT,
     partial INTEGER NOT NULL,
-    name_key TEXT NOT NULL
+    name_key TEXT NOT NULL,
+    -- Why a path's unknown part was taken to be what it was: `agree:3`, `columns:5`, `only`.
+    note TEXT
 );
 CREATE INDEX IF NOT EXISTS refs_name ON refs(name_key);
 CREATE INDEX IF NOT EXISTS refs_file ON refs(file_id);
@@ -609,11 +611,16 @@ impl Index {
         // config module's paths) and on the files there are, all listed already, not on what the
         // other files say: worked out again for the whole folder when anything in it changed, as
         // soon as the scripts are read. Told then, and again once the datasets are in.
+        let mut again = false;
         let mut step = |i: usize, this: &Self| -> Result<()> {
             if i == scripts && anything {
-                this.link_pass(folder_id, root, &found, settings, machine.as_ref())?;
+                again = this.link_pass(folder_id, root, &found, settings, machine.as_ref())?;
                 linked();
             } else if i == datasets && datasets > scripts {
+                // A guess wanted the columns of datasets just read: worked out again with them.
+                if again {
+                    this.link_pass(folder_id, root, &found, settings, machine.as_ref())?;
+                }
                 linked();
             }
             Ok(())
@@ -685,7 +692,8 @@ impl Index {
     /// The files every script in a folder reads and writes, worked out across the folder (see
     /// `links::project`), in place of what each script said on its own. Files only in the cloud,
     /// and scripts over the size read for the index, are not read.
-    fn link_pass(&self, folder_id: i64, root: &Path, found: &[Found], settings: &Settings, machine: Option<&links::Machine>) -> Result<()> {
+    /// Whether a guess wanted the columns of datasets not read yet: worth doing again once they are.
+    fn link_pass(&self, folder_id: i64, root: &Path, found: &[Found], settings: &Settings, machine: Option<&links::Machine>) -> Result<bool> {
         let most = settings.max_index_mb as u64 * 1024 * 1024;
         let readable: HashSet<String> = found.iter().filter(|f| matches!(f.kind, Kind::Code) && !f.cloud && f.size <= most).map(|f| graph::path_key(&f.path)).collect();
         let files: Vec<PathBuf> = found.iter().map(|f| f.path.clone()).collect();
@@ -695,8 +703,20 @@ impl Index {
             }
             std::fs::read(p).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
         };
-        let project = links::project::Project::new(root, &files, &read);
-        let resolved = links::project::resolve(&project, machine);
+        // The columns of the datasets read so far, to tell apart datasets of one name.
+        let mut columns: HashMap<String, Vec<String>> = HashMap::new();
+        {
+            let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut stmt = db.prepare("SELECT f.path, v.name FROM variables v JOIN files f ON f.id = v.file_id WHERE f.folder_id = ?1")?;
+            let rows = stmt.query_map([folder_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            for row in rows {
+                let (path, name) = row?;
+                columns.entry(graph::path_key(Path::new(&path))).or_default().push(name);
+            }
+        }
+        let columns_of = |p: &Path| columns.get(&graph::path_key(p)).cloned();
+        let project = links::project::Project::new(root, &files, &read).with_columns(&columns_of);
+        let (resolved, notes) = links::project::resolve_noted(&project, machine);
         let mut db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tx = db.transaction()?;
         for (path, refs) in resolved {
@@ -705,13 +725,14 @@ impl Index {
                 continue;
             };
             tx.execute("DELETE FROM refs WHERE file_id = ?1", [id])?;
-            let mut stmt = tx.prepare("INSERT INTO refs (file_id, access, line, target, base, partial, name_key) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
+            let mut stmt = tx.prepare("INSERT INTO refs (file_id, access, line, target, base, partial, name_key, note) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?;
             for r in &refs {
-                stmt.execute(params![id, r.access.as_str(), r.line, r.target, r.base, r.partial, links::file_name_key(&r.target)])?;
+                let note = notes.get(&(path.clone(), r.line, r.target.clone()));
+                stmt.execute(params![id, r.access.as_str(), r.line, r.target, r.base, r.partial, links::file_name_key(&r.target), note])?;
             }
         }
         tx.commit()?;
-        Ok(())
+        Ok(project.wanted_columns.get())
     }
 
     /// Many files in one transaction: a folder of texts is stored as fast as it is read.

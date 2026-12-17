@@ -377,6 +377,8 @@ export interface FileUse {
   exists: boolean;
   dataset: boolean;
   partial: boolean;
+  /** Why the path's unknown folder was taken to be what it was: `agree:3`, `columns:5`, `only`. */
+  note?: string;
 }
 
 export interface Definition {
@@ -426,6 +428,8 @@ export interface GraphEdge {
   certain: boolean;
   /** `from`, a script, writes `to`; else `to` reads (or runs) `from`. */
   write: boolean;
+  /** As `FileUse.note`. */
+  note?: string;
 }
 
 export interface BrokenLink {

@@ -38,6 +38,9 @@ pub struct FileUse {
     pub exists: bool,
     pub dataset: bool,
     pub partial: bool,
+    /// Why the path's unknown part was taken to be what it was (`agree:3`, `columns:5`, `only`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -102,6 +105,9 @@ pub struct GraphEdge {
     pub certain: bool,
     /// The script writes the file (else it reads it, or runs another script).
     pub write: bool,
+    /// Why the path's unknown part was taken to be what it was, if guessed: see `FileUse::note`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -212,6 +218,8 @@ struct Ref {
     script: PathBuf,
     root: PathBuf,
     r: FileRef,
+    /// Why the path's unknown part was taken to be what it was (`agree:3`), if guessed.
+    note: Option<String>,
 }
 
 /// Equal for paths that name the same file.
@@ -228,7 +236,7 @@ impl Index {
     fn refs(&self, scope: &Scope, filter: &str, arg: &str) -> Result<Vec<Ref>> {
         let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut stmt = db.prepare(&format!(
-            "SELECT f.path, f.folder_id, r.access, r.line, r.target, r.base, r.partial
+            "SELECT f.path, f.folder_id, r.access, r.line, r.target, r.base, r.partial, r.note
              FROM refs r JOIN files f ON f.id = r.file_id
              WHERE f.folder_id IN {} {filter} ORDER BY f.path, r.line",
             scope.ids()
@@ -244,11 +252,12 @@ impl Index {
                     base: r.get(5)?,
                     partial: r.get(6)?,
                 },
+                r.get::<_, Option<String>>(7)?,
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (script, folder, mut r) = row?;
+            let (script, folder, mut r, note) = row?;
             // Fill in path variables the project has set.
             if r.partial && !scope.vars.is_empty() {
                 let t = links::substitute(&r.target, &scope.vars);
@@ -258,7 +267,7 @@ impl Index {
                 }
             }
             let root = scope.root_of(folder).map(Path::to_path_buf).unwrap_or_default();
-            out.push(Ref { script: PathBuf::from(script), root, r });
+            out.push(Ref { script: PathBuf::from(script), root, r, note });
         }
         Ok(out)
     }
@@ -354,6 +363,7 @@ impl Index {
                 exists: found.is_some(),
                 dataset: path.is_some_and(|p| meta::is_dataset(p)),
                 partial: x.r.partial,
+                note: x.note.clone(),
             };
             match x.r.access {
                 Access::Read => out.reads.push(entry),
@@ -468,7 +478,7 @@ impl Index {
                 Access::Write => (script_id, file_id),
             };
             if from != to && seen.insert((from.clone(), to.clone())) {
-                g.edges.push(GraphEdge { from, to, line: r.line, certain, write: r.access == Access::Write });
+                g.edges.push(GraphEdge { from, to, line: r.line, certain, write: r.access == Access::Write, note: x.note.clone() });
             }
         }
         // A missing input that some script writes is just not made yet.
@@ -653,6 +663,39 @@ mod tests {
         let links = index.dataset_links(&scope, &csv).unwrap();
         assert!(links.read_by.iter().any(|u| u.certain), "{links:?}");
         assert_eq!(index.unresolved_vars(&scope).unwrap().len(), 1);
+    }
+
+    /// Unknown folders worked out in a scan: two paths on `$out` agree on one folder; of two
+    /// datasets of one name, the script's columns say which, once the datasets have been read.
+    #[test]
+    fn unknown_folders_worked_out_in_a_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::files::strip_verbatim(dir.path().canonicalize().unwrap());
+        for (rel, text) in [
+            ("data/clean/firms.csv", "gvkey,leverage,roa_w,sales_g,tangib\n1,0.1,0.2,0.3,0.4\n"),
+            ("data/raw/firms.csv", "permno,ret\n1,0.1\n"),
+            ("out/grid/grid.log", "x"),
+            ("out/grid/grid_results.dta", "x"),
+            ("old/grid.log", "x"),
+            (
+                "code/a.do",
+                "import delimited \"$d/firms.csv\", clear\nreg leverage roa_w sales_g tangib, cluster(gvkey)\nlog using \"${out}/grid.log\"\nsave \"${out}/grid_results.dta\"\nsave \"${out}/grid_desc.dta\"\n",
+            ),
+        ] {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, text).unwrap();
+        }
+        let index = Index::in_memory();
+        let scope = index.scope(&[root.to_string_lossy().into_owned()]).unwrap();
+        index.scan((scope.folders[0].0, &root), &crate::settings::Settings::default(), &|_| String::new(), |_, _| {}).unwrap();
+        let links = index.script_links(&scope, &root.join("code/a.do")).unwrap();
+        let read = links.reads.iter().find(|u| u.target.ends_with("firms.csv")).unwrap();
+        assert!(!read.partial && read.note.as_deref() == Some("columns:5"), "{read:?}");
+        assert!(links::same_path(Path::new(read.path.as_deref().unwrap()), &root.join("data/clean/firms.csv")));
+        let desc = links.writes.iter().find(|u| u.target.ends_with("grid_desc.dta")).unwrap();
+        assert!(!desc.partial && !desc.exists && desc.note.as_deref() == Some("agree:2"), "{desc:?}");
+        assert!(links::same_path(Path::new(desc.path.as_deref().unwrap()), &root.join("out/grid/grid_desc.dta")));
     }
 
     /// Letters whose lowercase is longer or shorter in bytes (İ, the Kelvin

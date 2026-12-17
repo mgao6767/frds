@@ -115,6 +115,16 @@ def main(exe, scratch):
     with open(os.path.join(shared, "master.do"), "w") as f:
         f.write('global root "C:/somewhere/else"\nuse "$base/raw/crsp_msf.csv", clear\nuse "$base/raw/funda.dta", clear\n')
 
+    # A folder a script names only through a macro it never sets: two of its paths are files in
+    # one folder, so frds works out the folder, and the third path, not made yet, goes there too.
+    os.makedirs(os.path.join(shared, "out", "grid"), exist_ok=True)
+    for name in ("grid.log", "grid_results.csv"):
+        with open(os.path.join(shared, "out", "grid", name), "w") as f:
+            f.write("x\n")
+    with open(os.path.join(shared, "grid.do"), "w") as f:
+        f.write('log using "${out}/grid.log", replace\nexport delimited using "${out}/grid_results.csv", replace\n'
+                'export delimited using "${out}/grid_desc.csv", replace\n')
+
     # A master do-file that picks the project folder by user name, as many do.
     me = os.environ.get("USERNAME") or os.environ.get("USER") or "me"
     with open(os.path.join(shared, "master_by_user.do"), "w") as f:
@@ -731,6 +741,16 @@ def run(app, demo, shared):
     after = invoke(app, "script_links", {"path": master})
     c("once set, the script's reads resolve to real files", not any(r["exists"] for r in before["reads"]) and all(r["exists"] for r in after["reads"]))
     c("and the variable is saved", ["base", sugg.replace("Use ", "")] in [list(x) for x in invoke(app, "path_variables")["set"]])
+
+    # A folder worked out from the paths that agree on it, and said so beside each.
+    grid = invoke(app, "script_links", {"path": os.path.join(shared, "grid.do")})["writes"]
+    c("a folder a script never sets is worked out from its paths that agree",
+      len(grid) == 3 and all(w.get("note") == "agree:2" and not w["partial"] for w in grid)
+      and all(w["path"].replace("\\", "/").lower().endswith("shell-shared/out/grid/" + w["target"].rsplit("/", 1)[1]) for w in grid))
+    tree_click(app, "grid.do", double=True)
+    flags = "[...document.querySelectorAll('.tab-body:not([hidden]) .io-flag.worked-out')]"
+    c("and the script's panel says so beside the files found", app.wait(f"{flags}.length === 2", 20))
+    c("with the reason on hovering", app.js(f"{flags}[0].closest('.file-row, .io-item')?.title || ''").find("2 of this script's paths") >= 0)
 
     # Paths chosen by user name: without this computer's details, each way the script may go is
     # followed, so the folder that exists is found; with them, this computer's branch.

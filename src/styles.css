@@ -954,6 +954,12 @@ code.var-name {
   color: var(--error);
 }
 
+/* A path whose unknown folder frds worked out: a note, not a warning. */
+.io-flag.worked-out {
+  border-color: var(--border);
+  color: var(--muted);
+}
+
 .io-item.unresolved .io-flag {
   border-color: var(--muted);
   color: var(--muted);

@@ -47,14 +47,15 @@ function FileList({
             className={`${state}${u.dataset && u.exists ? " openable" : ""}`}
             onClick={() => onPick(u)}
             title={
-              u.exists
+              (u.exists
                 ? u.path ?? u.target
                 : u.partial
                   ? t("files.io.unresolvedTitle", u.target)
-                  : t("files.io.notFoundTitle", u.path ?? u.target)
+                  : t("files.io.notFoundTitle", u.path ?? u.target)) + (u.note ? `\n${t("files.io.why", u.note)}` : "")
             }
             end={
               <>
+                {u.note && u.exists && <span className="io-flag worked-out">{t("files.io.workedOut")}</span>}
                 {!u.exists && <span className="io-flag">{u.partial ? t("files.io.unresolved") : t("files.io.notFound")}</span>}
                 <span className="muted io-line">{t("files.io.line", formatNumber(u.line))}</span>
               </>

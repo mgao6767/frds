@@ -119,7 +119,7 @@ pub(crate) fn whole_project(root: &Path, files: &[PathBuf]) -> Vec<(PathBuf, Fil
     let p = super::project::Project::new(root, files, &read);
     // As the app reads it with "Use this computer's details" on: `FRDS_LINK_AUDIT_MACHINE=1`.
     let machine = std::env::var("FRDS_LINK_AUDIT_MACHINE").is_ok().then(super::Machine::current);
-    super::project::resolve(&p, machine.as_ref()).into_iter().flat_map(|(f, refs)| refs.into_iter().map(move |r| (f.clone(), r))).collect()
+    super::project::resolve_noted(&p, machine.as_ref()).0.into_iter().flat_map(|(f, refs)| refs.into_iter().map(move |r| (f.clone(), r))).collect()
 }
 
 /// One project, read only: `FRDS_LINK_AUDIT_ONE=<project>` and
@@ -206,4 +206,100 @@ fn link_pass_time() {
     let t = std::time::Instant::now();
     let refs = whole_project(&root, &files);
     println!("{} files, {scripts} scripts: {} references in {:.1} s", files.len(), refs.len(), t.elapsed().as_secs_f64());
+}
+
+/// How often guessing an unknown folder is right, read only: in each script, the folder of the
+/// files it names that frds found is hidden (`{hidden}/file.dta`), guessed again from the rest,
+/// and the guess compared with the folder. `FRDS_LINK_AUDIT_ONE=<project>`; with
+/// `FRDS_LINK_AUDIT_COLUMNS=1` the datasets' columns are read for it, as after a scan.
+#[test]
+#[ignore]
+fn link_audit_blind() {
+    use super::solve::{decide, words, Ground, Reason};
+    let Ok(root) = std::env::var("FRDS_LINK_AUDIT_ONE") else { return };
+    let root = PathBuf::from(root);
+    let mut files = Vec::new();
+    walk(&root, &mut files);
+    let duck = crate::engine::offline_connection().ok();
+    let with_columns = std::env::var("FRDS_LINK_AUDIT_COLUMNS").is_ok();
+    let memo: std::cell::RefCell<HashMap<PathBuf, Option<Vec<String>>>> = Default::default();
+    let columns = |p: &Path| -> Option<Vec<String>> {
+        if !with_columns {
+            return None;
+        }
+        memo.borrow_mut()
+            .entry(p.to_path_buf())
+            .or_insert_with(|| duck.as_ref().and_then(|d| crate::meta::read(p, d).ok()).map(|m| m.variables.into_iter().map(|v| v.name).collect()))
+            .clone()
+    };
+    let ground = Ground::new(files.iter().cloned(), &columns);
+    let mut groups: HashMap<(PathBuf, PathBuf), Vec<(Access, String)>> = HashMap::new();
+    let mut decoys: Vec<(PathBuf, Access, String)> = Vec::new();
+    for (script, r) in whole_project(&root, &files) {
+        if r.partial {
+            continue;
+        }
+        let cands = candidates(&r, &script, &root);
+        let Some(found) = cands.iter().find(|c| c.starts_with(&root) && c.is_file()).cloned() else {
+            // Not there at all: any place guessed for it would be a wrong link.
+            if let Some(name) = cands.last().and_then(|c| c.file_name()).map(|n| n.to_string_lossy().into_owned()) {
+                decoys.push((script.clone(), r.access, name));
+            }
+            continue;
+        };
+        let (Some(dir), Some(name)) = (found.parent(), found.file_name()) else { continue };
+        let g = groups.entry((script.clone(), dir.to_path_buf())).or_default();
+        let name = name.to_string_lossy().into_owned();
+        if !g.iter().any(|(_, n)| *n == name) {
+            g.push((r.access, name));
+        }
+    }
+    let mut tally: HashMap<String, (usize, usize)> = HashMap::new();
+    let (mut asked, mut none) = (0, 0);
+    let mut wrong = Vec::new();
+    let mut keys: Vec<_> = groups.keys().cloned().collect();
+    keys.sort();
+    for key in keys {
+        let paths = &groups[&key];
+        asked += 1;
+        let src = std::fs::read(&key.0).ok().map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        let w = std::rc::Rc::new(words(&src));
+        let view: Vec<(Access, &str)> = paths.iter().map(|(a, n)| (*a, n.as_str())).collect();
+        match decide(&view, &ground, &|| w.clone()) {
+            None => none += 1,
+            Some((place, why)) => {
+                let kind = match why {
+                    Reason::Agree(_) => "agree",
+                    Reason::Columns(_) => "columns",
+                    Reason::Only => "only",
+                };
+                let right = super::same_path(&place, &key.1);
+                let t = tally.entry(kind.into()).or_default();
+                if right {
+                    t.0 += 1;
+                } else {
+                    t.1 += 1;
+                    wrong.push(format!("{kind}\t{}\t{}\t{}", key.0.display(), key.1.display(), place.display()));
+                }
+            }
+        }
+    }
+    println!("asked {asked}, left unknown {none}");
+    // Files named but nowhere: each guessed alone, as a path on an unknown folder would be.
+    let mut false_links = 0;
+    for (script, access, name) in &decoys {
+        let src = std::fs::read(script).ok().map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        let w = std::rc::Rc::new(words(&src));
+        if let Some((place, why)) = decide(&[(*access, name.as_str())], &ground, &|| w.clone()) {
+            false_links += 1;
+            wrong.push(format!("decoy {why:?}\t{}\t{name}\t{}", script.display(), place.display()));
+        }
+    }
+    println!("not there: {} asked, {false_links} given a place", decoys.len());
+    for (k, (right, bad)) in &tally {
+        println!("{k}: {right} right, {bad} wrong");
+    }
+    if let Ok(out) = std::env::var("FRDS_LINK_AUDIT_OUT") {
+        std::fs::write(out, wrong.join("\n")).unwrap();
+    }
 }

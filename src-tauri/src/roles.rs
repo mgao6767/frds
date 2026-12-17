@@ -302,7 +302,7 @@ mod tests {
     }
 
     fn edge(from: &str, to: &str, write: bool) -> GraphEdge {
-        GraphEdge { from: path_key_of(from), to: path_key_of(to), line: 1, certain: true, write }
+        GraphEdge { from: path_key_of(from), to: path_key_of(to), line: 1, certain: true, write, note: None }
     }
 
     fn files(list: &[(&str, &str)]) -> Vec<(String, String)> {

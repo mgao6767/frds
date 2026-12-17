@@ -33,11 +33,24 @@ pub(crate) struct Project<'a> {
     by_name: std::sync::OnceLock<HashMap<String, Vec<usize>>>,
     /// The files' paths as compared, made when first wanted.
     keys: std::sync::OnceLock<HashSet<Vec<String>>>,
+    /// The columns of the project's datasets read so far, to tell apart datasets of one name.
+    columns: &'a dyn Fn(&Path) -> Option<Vec<String>>,
+    /// Whether a guess wanted the columns of a dataset not yet read.
+    pub wanted_columns: std::cell::Cell<bool>,
 }
+
+/// Why a link was worked out by guessing its unknown part, by script, line and target: see `solve::Reason`.
+pub(crate) type Notes = HashMap<(PathBuf, u32, String), String>;
 
 impl<'a> Project<'a> {
     pub fn new(root: &'a Path, files: &'a [PathBuf], read: &'a dyn Fn(&Path) -> Option<String>) -> Self {
-        Project { root, files, read, texts: Default::default(), by_name: Default::default(), keys: Default::default() }
+        Project { root, files, read, texts: Default::default(), by_name: Default::default(), keys: Default::default(), columns: &|_| None, wanted_columns: Default::default() }
+    }
+
+    /// With the columns of the datasets read so far.
+    pub fn with_columns(mut self, columns: &'a dyn Fn(&Path) -> Option<Vec<String>>) -> Self {
+        self.columns = columns;
+        self
     }
 
     /// The files by their lower-case name.
@@ -146,7 +159,13 @@ fn glob_regex(pattern: &str) -> regex::Regex {
 }
 
 /// Every script's references, worked out across the project.
+#[cfg(test)]
 pub(crate) fn resolve(p: &Project, machine: Option<&Machine>) -> HashMap<PathBuf, Vec<FileRef>> {
+    resolve_noted(p, machine).0
+}
+
+/// As `resolve`, with why each link worked out by guessing was.
+pub(crate) fn resolve_noted(p: &Project, machine: Option<&Machine>) -> (HashMap<PathBuf, Vec<FileRef>>, Notes) {
     let mut out: HashMap<PathBuf, Vec<FileRef>> = HashMap::new();
     // From the run of the script itself (0), or of a script that runs it (1): the latter knows more.
     let mut found: HashMap<(PathBuf, u32, Access), [Vec<FileRef>; 2]> = HashMap::new();
@@ -292,14 +311,32 @@ pub(crate) fn resolve(p: &Project, machine: Option<&Machine>) -> HashMap<PathBuf
     let index: Vec<(String, &PathBuf)> = p.files.iter().map(|f| (f.to_string_lossy().replace('\\', "/").to_lowercase(), f)).collect();
     for (script, refs) in out.iter_mut() {
         let stata = language_of(script) == Some(Language::Stata);
-        let mut done = Vec::with_capacity(refs.len());
-        for mut r in std::mem::take(refs) {
+        for r in refs.iter_mut() {
             if r.partial && stata {
                 (r.target, r.partial) = super::stata::expand_globals(&r.target, &single);
             }
             if r.partial && language_of(script) == Some(Language::Sas) {
                 (r.target, r.partial) = super::sas::fill(&r.target, &sas_single);
             }
+        }
+    }
+    // Unknown folders worked out from the files there are and those the scripts write.
+    let written: Vec<PathBuf> = out
+        .iter()
+        .flat_map(|(script, refs)| refs.iter().filter(|r| r.access == Access::Write && !r.partial).filter_map(move |r| candidates(r, script, p.root).into_iter().find(|c| p.inside(c))))
+        .collect();
+    let ground = super::solve::Ground::new(p.files.iter().cloned().chain(written), p.columns);
+    let mut notes = Notes::new();
+    for (script, refs) in out.iter_mut() {
+        let text = p.text(script);
+        for (i, why) in super::solve::solve_script(refs, &ground, text.as_deref()) {
+            notes.insert((script.clone(), refs[i].line, refs[i].target.clone()), why.code());
+        }
+    }
+    p.wanted_columns.set(ground.wanted.get());
+    for (script, refs) in out.iter_mut() {
+        let mut done = Vec::with_capacity(refs.len());
+        for mut r in std::mem::take(refs) {
             if !r.partial && language_of(script) == Some(Language::Tex) {
                 if let Some(f) = tex_search(&r, script, &index, p.root) {
                     r.target = f;
@@ -315,7 +352,7 @@ pub(crate) fn resolve(p: &Project, machine: Option<&Machine>) -> HashMap<PathBuf
         done.sort_by_key(|r| r.line);
         *refs = done;
     }
-    out
+       (out, notes)
 }
 
 /// Where TeX finds a file a document inputs that is not beside it: TeX's search path is often set

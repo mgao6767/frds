@@ -114,6 +114,13 @@ export const files: Translation<typeof en> = {
   "files.io.notFoundTitle": (path) => `未找到：${path}`,
   "files.io.line": (line) => `第 ${line} 行`,
   "files.io.unresolved": "未解析",
+  "files.io.workedOut": "已推断",
+  "files.io.why": (note) => {
+    const [kind, n] = note.split(":");
+    if (kind === "agree") return `路径的一部分未写明。此脚本以同样方式构成的路径中，有 ${n} 个是此文件夹中的文件。`;
+    if (kind === "columns") return `路径的一部分未写明。此处的数据集包含此脚本提到的 ${n} 个列。`;
+    return "路径的一部分未写明。项目中只有此处有路径的其余部分。";
+  },
   "files.io.notFound": "未找到",
   "files.io.defTitle": (kind, name, line) => `${DEF_WORDS[kind]} ${name}，第 ${line} 行`,
   "files.io.defLine": (kind, line) => (kind === "column" ? `第 ${line} 行` : `${DEF_WORDS[kind]} · 第 ${line} 行`),
