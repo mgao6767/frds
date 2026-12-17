@@ -180,6 +180,7 @@ function Legend({ onClose }: { onClose: () => void }) {
         {item(node("kind-script"), t("lineage.legend.script"))}
         {item(node("kind-file"), t("lineage.legend.file"))}
         {item(node("kind-missing"), t("lineage.legend.missing"))}
+        {item(node("kind-source"), t("lineage.legend.source"))}
         {item(node(LEGEND_SELECTED), t("lineage.legend.selected"))}
         {item(node(LEGEND_UPSTREAM), t("lineage.legend.upstream"))}
         {item(node(LEGEND_DOWNSTREAM), t("lineage.legend.downstream"))}
@@ -485,7 +486,9 @@ ${staleWhy(staleOf.get(n.path)!)}` : show(n.path)}>
   if (error) return <div className="message error">{error}</div>;
   if (!graph) return <div className="message">{t("lineage.building")}</div>;
 
-  const open = (n: GraphNode) => n.kind !== "missing" && onOpen(n, n.line);
+  // A file not found, or a database outside the project, has nothing to open.
+  const openable = (n: GraphNode) => n.kind !== "missing" && n.kind !== "source";
+  const open = (n: GraphNode) => openable(n) && onOpen(n, n.line);
   // The file in focus and the files next to it: what the view centres on.
   const centre = selected && shown ? [selected, ...shown.edges.flatMap((e) => (e.from === selected ? [e.to] : e.to === selected ? [e.from] : []))] : null;
   // A node's menu: focus or centre on it, then what the file's own menu offers.
@@ -494,7 +497,7 @@ ${staleWhy(staleOf.get(n.path)!)}` : show(n.path)}>
     const n = shown?.nodes.find((x) => x.id === id);
     if (!n) return;
     const here: MenuItem[] = [{ label: t("lineage.focusHere"), onClick: () => pick({ kind: "file", id: n.id }) }];
-    if (n.kind === "missing") {
+    if (!openable(n)) {
       menu.show(ev, [...here, "separator", { label: t("files.menu.copyPath"), onClick: () => void navigator.clipboard.writeText(n.path) }]);
     } else {
       menu.show(ev, [...here, "separator", ...fileMenu(project, n.path)]);
@@ -613,9 +616,9 @@ ${staleWhy(staleOf.get(n.path)!)}` : show(n.path)}>
               <FileRow
                 path={sel.path}
                 shown={show(sel.path)}
-                className={sel.kind === "missing" ? "missing" : "openable"}
+                className={openable(sel) ? "openable" : "missing"}
                 onClick={() => open(sel)}
-                end={sel.kind !== "missing" && <span className="row-action">{t("lineage.open")}</span>}
+                end={openable(sel) && <span className="row-action">{t("lineage.open")}</span>}
               />
               <p className="muted panel-note">
                 {downstream.size === 0
@@ -633,7 +636,7 @@ ${staleWhy(staleOf.get(n.path)!)}` : show(n.path)}>
                     className={n.kind === "missing" ? "missing" : "openable"}
                     onClick={() => pick({ kind: "file", id: n.id })}
                     end={
-                      <span className={`badge badge-${n.kind === "script" ? "code" : n.kind === "dataset" ? "data" : "text"}`}>
+                      <span className={`badge badge-${n.kind === "script" ? "code" : n.kind === "dataset" || n.kind === "source" ? "data" : "text"}`}>
                         {t("lineage.kind", n.kind)}
                       </span>
                     }

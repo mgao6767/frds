@@ -439,7 +439,7 @@ fn names_files(line: &str) -> bool {
     let cmd = strip_prefixes(line.trim().trim_start_matches('}').trim());
     let first = cmd.split(|c: char| c.is_whitespace() || c == ',').next().unwrap_or("");
     let second = cmd.split_whitespace().nth(1).unwrap_or("");
-    matches!(first, "do" | "run" | "include" | "cd" | "joinby" | "cross" | "import" | "export" | "insheet" | "infile" | "infix" | "outsheet" | "esttab" | "estout" | "outreg2" | "outreg" | "texsave" | "putdocx" | "putpdf" | "saveold" | "tempfile")
+    matches!(first, "do" | "run" | "include" | "cd" | "setroot" | "joinby" | "cross" | "import" | "export" | "insheet" | "infile" | "infix" | "outsheet" | "esttab" | "estout" | "outreg2" | "outreg" | "texsave" | "putdocx" | "putpdf" | "saveold" | "tempfile")
         || is_abbrev(first, "use", 1)
         || is_abbrev(first, "append", 2)
         || is_abbrev(first, "merge", 3)
@@ -603,7 +603,7 @@ pub fn extract(src: &str) -> Vec<FileRef> {
 /// answered from this computer, so conditions on them can be decided.
 pub fn extract_on(src: &str, machine: Option<&super::Machine>) -> Vec<FileRef> {
     let mut run = Run { machine, host: None, pwd: None, moved: false, out: Vec::new(), stack: Vec::new(), set: HashMap::new(), steps: 0, ran: HashSet::new(), undecided: 0, cut: false, entered: Vec::new(), programs: HashMap::new(), called: HashSet::new(), no_ado: HashSet::new(), calls: HashSet::new() };
-    run.file(Path::new(""), src, HashMap::new());
+    run.file(Path::new(""), src, HashMap::new(), None);
     run.uncalled();
     run.out.into_iter().map(|(_, r)| r).collect()
 }
@@ -624,7 +624,7 @@ pub(crate) struct Ran {
 
 pub(crate) fn run_project(path: &Path, src: &str, machine: Option<&super::Machine>, host: &dyn Host) -> Ran {
     let mut run = Run { machine, host: Some(host), pwd: None, moved: false, out: Vec::new(), stack: Vec::new(), set: HashMap::new(), steps: 0, ran: HashSet::new(), undecided: 0, cut: false, entered: Vec::new(), programs: HashMap::new(), called: HashSet::new(), no_ado: HashSet::new(), calls: HashSet::new() };
-    run.file(path, src, HashMap::new());
+    run.file(path, src, HashMap::new(), None);
     run.uncalled();
     Ran { refs: run.out, set: run.set, cut: run.cut, entered: run.entered }
 }
@@ -637,8 +637,17 @@ pub(crate) fn expand_globals(target: &str, globals: &[(String, String)]) -> (Str
 
 impl Run<'_> {
     /// Run one do-file with the globals it starts with; the globals it leaves.
-    fn file(&mut self, path: &Path, src: &str, globals: HashMap<String, String>) -> HashMap<String, String> {
+    /// `args`: the words a calling do-file gave it (`do grid.do nosole`), its `0', `1'...; none when
+    /// it is read alone, so they are not known.
+    fn file(&mut self, path: &Path, src: &str, globals: HashMap<String, String>, args: Option<&[String]>) -> HashMap<String, String> {
         let mut frame = Frame { path: path.to_path_buf(), macros: globals, dropped: HashSet::new(), temps: Vec::new() };
+        if let Some(args) = args {
+            frame.macros.insert("`0".into(), args.join(" "));
+            // Arguments not given are empty, as in Stata.
+            for k in 1..=args.len().max(9) {
+                frame.macros.insert(format!("`{k}"), args.get(k - 1).map(|w| unquote(w)).unwrap_or_default());
+            }
+        }
         if let Some(m) = self.machine {
             for (k, v) in [("username", &m.user), ("hostname", &m.host), ("os", &m.os)] {
                 frame.macros.insert(format!("`c({k})"), v.clone());
@@ -655,6 +664,8 @@ impl Run<'_> {
 
     fn lines(&mut self, f: &mut Frame, lines: &[(u32, String)], start: usize, end: usize, uncertain: bool) {
         let mut i = start;
+        // Whether the one-line `if` just before held, for an `else` after it.
+        let mut last_if: Option<Option<bool>> = None;
         while i < end.min(lines.len()) {
             if self.out.len() >= MOST_REFS || self.steps >= MOST_STEPS {
                 self.cut = true;
@@ -685,16 +696,24 @@ impl Run<'_> {
             }
             if !cmd.ends_with('{') {
                 if head == "else" {
-                    // `else command` after a one-line `if`: may run.
-                    self.command(f, *line, cmd["else".len()..].trim(), true);
+                    // `else command` after a one-line `if`: runs when that `if` did not, if known.
+                    match last_if.take() {
+                        Some(Some(true)) => {}
+                        Some(Some(false)) => self.command(f, *line, cmd["else".len()..].trim(), uncertain),
+                        _ => self.command(f, *line, cmd["else".len()..].trim(), true),
+                    }
                 } else if head == "if" {
                     let (v, rest) = condition(&cmd[2..], &f.macros);
                     let v = super::python::decide(v);
+                    last_if = Some(v);
                     if v != Some(false) && !rest.trim().is_empty() {
                         let rest = rest.trim().to_string();
                         self.command(f, *line, &rest, uncertain || v.is_none());
                     }
+                    i += 1;
+                    continue;
                 } else {
+                    last_if = None;
                     self.command(f, *line, cmd, uncertain);
                 }
                 i += 1;
@@ -887,6 +906,10 @@ impl Run<'_> {
             }
             return;
         }
+        if first == "setroot" {
+            self.setroot(f, cmd["setroot".len()..].trim(), uncertain);
+            return;
+        }
 
         // The files, how they are used, and the extension Stata adds when there is none.
         let (files, access, ext): (Vec<String>, Access, Option<&str>) = if matches!(first, "do" | "run" | "include") {
@@ -935,9 +958,76 @@ impl Run<'_> {
             self.out.push((f.path.clone(), FileRef { access, line, target: target.clone(), base, partial }));
             // A do-file run in a branch frds cannot decide may run: its references are worth having.
             if access == Access::Read && ext == Some("do") && !partial {
-                self.run_child(f, first == "include", &target, uncertain);
+                let args: Vec<String> = before_comma(rest).iter().skip(1).cloned().collect();
+                self.run_child(f, first == "include", &target, &args, uncertain);
             }
         }
+    }
+
+    /// `setroot` (a community command): the nearest folder, from the working folder up, holding one
+    /// of its markers (`.git`, `README.md`...) is `$root`, or the local `root` with `local`; with
+    /// `more`, `$code`, `$data` and the other usual folders under it too. Only whether a marker
+    /// exists is asked of the disk. With no root found, nothing is set, as in Stata.
+    fn setroot(&mut self, f: &mut Frame, args: &str, uncertain: bool) {
+        static OPT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let opt = OPT.get_or_init(|| regex::Regex::new(r"([A-Za-z]+)\s*(?:\(([^)]*)\))?").unwrap());
+        let (opts, _) = expand(args.split_once(',').map_or("", |(_, o)| o), &f.macros);
+        let mut markers: Vec<String> = [".here", ".project", ".git", "DESCRIPTION", "LICENSE", "README.md", "project.toml", "manifest.toml", "pyproject.toml"].map(String::from).to_vec();
+        let (mut local, mut more) = (false, false);
+        for c in opt.captures_iter(&opts) {
+            let name = &c[1];
+            if is_abbrev(name, "local", 3) {
+                local = true;
+            } else if is_abbrev(name, "global", 3) {
+                local = false;
+            } else if name == "more" {
+                more = true;
+            } else if is_abbrev(name, "search", 3) {
+                markers = c.get(2).map_or("", |v| v.as_str()).replace(['"', '`', '\''], " ").split_whitespace().map(String::from).collect();
+            } else if is_abbrev(name, "add", 3) {
+                // Makes a marker and stops, without looking for the root.
+                return;
+            }
+        }
+        let Some(start) = self.working_folder() else { return };
+        let Some(root) = start.ancestors().find(|d| markers.iter().any(|m| d.join(m).exists())) else { return };
+        let root = root.to_string_lossy().replace('\\', "/");
+        let root = if root.len() > 1 && !root.ends_with(":/") { root.trim_end_matches('/').to_string() } else { root };
+        let mut set = vec![(if local { "`root" } else { "$root" }, root.clone())];
+        if more {
+            for (k, sub) in [("$code", "code"), ("$data", "data"), ("$temp", "temp"), ("$log", "log"), ("$input", "input"), ("$output", "output"), ("$figures", "output/figures")] {
+                set.push((k, super::join_parts(&[root.clone(), sub.into()])));
+            }
+        }
+        for (key, value) in set {
+            // Set in a branch frds cannot decide: unknown here.
+            if uncertain {
+                f.macros.remove(key);
+                f.dropped.insert(key.into());
+                continue;
+            }
+            if key.starts_with('$') && self.undecided == 0 {
+                self.set.entry(key.into()).or_default().insert(value.clone());
+            }
+            f.dropped.remove(key);
+            f.macros.insert(key.into(), value);
+        }
+    }
+
+    /// The working folder on this computer: the folder the run started in (the first do-file's),
+    /// or the one it moved to. None where that is not known, or is on another computer.
+    fn working_folder(&self) -> Option<PathBuf> {
+        let started = self.stack.first()?.parent().filter(|d| d.is_absolute())?;
+        let dir = match &self.pwd {
+            Some(p) if p.contains(['$', '`']) => return None,
+            Some(p) if Path::new(p).is_absolute() => PathBuf::from(p),
+            // `~`, or a path absolute only on another system.
+            Some(p) if super::is_absolute(p) => return None,
+            Some(p) => started.join(p),
+            None => started.to_path_buf(),
+        };
+        let dir = super::normalize(&dir);
+        (!super::on_network(&dir)).then_some(dir)
     }
 
     /// Whether a line calls a program the do-files defined, or one the project has as an `.ado` file.
@@ -970,7 +1060,7 @@ impl Run<'_> {
             }
             self.no_ado.insert(first.to_string());
             let globals: HashMap<String, String> = f.macros.iter().filter(|(k, _)| k.starts_with('$')).map(|(k, v)| (k.clone(), v.clone())).collect();
-            self.file(&path, &src, globals);
+            self.file(&path, &src, globals, None);
             if !self.programs.contains_key(first) {
                 return false;
             }
@@ -1064,7 +1154,7 @@ impl Run<'_> {
     }
 
     /// Run a do-file another runs: `do` and `run` share globals, `include` its locals too.
-    fn run_child(&mut self, f: &mut Frame, include: bool, target: &str, uncertain: bool) {
+    fn run_child(&mut self, f: &mut Frame, include: bool, target: &str, args: &[String], uncertain: bool) {
         let Some(host) = self.host else { return };
         if self.stack.len() >= MOST_DEPTH {
             return;
@@ -1089,13 +1179,14 @@ impl Run<'_> {
             sorted.sort();
             let mut h = std::collections::hash_map::DefaultHasher::new();
             sorted.hash(&mut h);
+            args.hash(&mut h);
             (path.clone(), h.finish())
         };
         if !self.ran.insert(key) {
             return;
         }
         self.undecided += usize::from(uncertain);
-        let after = self.file(&path, &src, globals.clone());
+        let after = self.file(&path, &src, globals.clone(), Some(args));
         self.undecided -= usize::from(uncertain);
         f.macros.retain(|k, _| !k.starts_with('$'));
         if uncertain {
@@ -1355,5 +1446,120 @@ mod nested_tests {
         assert_eq!(expand("`file`n''.dta", &m), ("`file`n''.dta".to_string(), true));
         let (t, p) = expand("$root/`a`b`c'''/x", &m);
         assert!(p && !t.contains('\u{1}'), "{t:?}");
+    }
+}
+
+#[cfg(test)]
+mod setroot_tests {
+    use super::*;
+    use crate::links::project::{resolve, Project};
+
+    const MARKERS: [&str; 9] = [".here", ".project", ".git", "DESCRIPTION", "LICENSE", "README.md", "project.toml", "manifest.toml", "pyproject.toml"];
+
+    /// A made-up project's files written to a new folder, and every script's references.
+    fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf, HashMap<PathBuf, Vec<FileRef>>) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::files::strip_verbatim(dir.path().canonicalize().unwrap());
+        let mut paths = Vec::new();
+        for (rel, text) in files {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, text).unwrap();
+            paths.push(p);
+        }
+        let read = |p: &Path| std::fs::read_to_string(p).ok();
+        let out = resolve(&Project::new(&root, &paths, &read), None);
+        (dir, root, out)
+    }
+
+    fn of(out: &HashMap<PathBuf, Vec<FileRef>>, name: &str) -> Vec<(String, bool)> {
+        out.iter().find(|(k, _)| k.ends_with(name)).map(|(_, v)| v.iter().map(|r| (r.target.clone(), r.partial)).collect()).unwrap_or_default()
+    }
+
+    fn slash(p: &Path) -> String {
+        p.to_string_lossy().replace('\\', "/")
+    }
+
+    /// `setroot, more` in `code/main.do` finds the root by its README, and the folders it sets
+    /// reach the do-files the master runs.
+    #[test]
+    fn globals_reach_the_do_files_run() {
+        let (_d, root, out) = project(&[
+            ("README.md", "x"),
+            ("code/main.do", "setroot, more verbose\ndo \"${code}/clean.do\"\nlog using \"${log}/main.log\"\n"),
+            ("code/clean.do", "use \"${data}/raw.dta\"\nsave \"${temp}/x.dta\", replace\ngraph export \"$figures/f1.png\"\n"),
+        ]);
+        let r = slash(&root);
+        assert_eq!(of(&out, "main.do"), [(format!("{r}/code/clean.do"), false), (format!("{r}/log/main.log"), false)]);
+        assert_eq!(of(&out, "clean.do"), [(format!("{r}/data/raw.dta"), false), (format!("{r}/temp/x.dta"), false), (format!("{r}/output/figures/f1.png"), false)]);
+    }
+
+    /// A do-file run without arguments has `1' empty, so its `if` is decided; with one, that one.
+    #[test]
+    fn arguments_a_master_gives_a_do_file() {
+        let (_d, _root, out) = project(&[
+            ("code/main.do", "global grid_out \"../out\"\ndo grid.do\ndo grid.do nosole\n"),
+            ("code/grid.do", "local variant \"`1'\"\nif \"`variant'\" == \"nosole\" global out \"${grid_out}/grid_nosole\"\nelse global out \"${grid_out}/grid\"\nsave \"${out}/r.dta\", replace\n"),
+        ]);
+        let got = of(&out, "grid.do");
+        assert!(got.contains(&("../out/grid/r.dta".into(), false)), "{got:?}");
+        assert!(got.contains(&("../out/grid_nosole/r.dta".into(), false)), "{got:?}");
+    }
+
+    /// The marker two folders up, a `.git` folder, and the root's own globals only, without `more`.
+    #[test]
+    fn a_marker_two_folders_up() {
+        let (d, root, _) = project(&[("code/stata/main.do", "")]);
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        let src = "qui setroot\nuse \"$root/data/a.dta\"\nuse \"$data/b.dta\"\n";
+        std::fs::write(root.join("code/stata/main.do"), src).unwrap();
+        let files = vec![root.join("code/stata/main.do")];
+        let read = |p: &Path| std::fs::read_to_string(p).ok();
+        let out = resolve(&Project::new(&root, &files, &read), None);
+        let got = of(&out, "main.do");
+        assert_eq!(got[0], (format!("{}/data/a.dta", slash(&root)), false));
+        assert!(got[1].1, "{got:?}");
+        drop(d);
+    }
+
+    /// `search()` replaces the markers: the nearest folder with one of those given is the root,
+    /// though a README is nearer.
+    #[test]
+    fn search_names_the_markers() {
+        let (_d, root, out) = project(&[
+            ("study.marker", ""),
+            ("paper/README.md", ""),
+            ("paper/code/main.do", "setroot, sea(\"study.marker\") more\nuse \"$input/a.dta\"\n"),
+        ]);
+        assert_eq!(of(&out, "main.do"), [(format!("{}/input/a.dta", slash(&root)), false)]);
+    }
+
+    /// With `local`, the root is the do-file's local `root`, not a global.
+    #[test]
+    fn local_sets_a_local() {
+        let (_d, root, out) = project(&[("LICENSE", ""), ("code/main.do", "setroot, loc\nuse \"`root'/a.dta\"\nuse \"$root/b.dta\"\n")]);
+        let got = of(&out, "main.do");
+        assert_eq!(got[0], (format!("{}/a.dta", slash(&root)), false));
+        assert!(got[1].1, "{got:?}");
+    }
+
+    /// No marker anywhere up: nothing is set, and paths built on the globals stay unknown.
+    #[test]
+    fn no_marker_sets_nothing() {
+        let (_d, _root, out) = project(&[("code/main.do", "setroot, search(frds_made_up_marker_none) more\nuse \"$data/a.dta\"\nuse \"$root/b.dta\"\n")]);
+        assert!(of(&out, "main.do").iter().all(|(t, p)| *p && t.starts_with('$')), "{:?}", of(&out, "main.do"));
+        // With the usual markers too, where no folder above the temporary one has one.
+        let (_d, root, out) = project(&[("code/main.do", "setroot, more\nuse \"$data/a.dta\"\n")]);
+        if root.ancestors().any(|d| MARKERS.iter().any(|m| d.join(m).exists())) {
+            return;
+        }
+        assert!(of(&out, "main.do").iter().all(|(_, p)| *p), "{:?}", of(&out, "main.do"));
+    }
+
+    /// `add()` makes a marker and stops: it sets nothing.
+    #[test]
+    fn add_sets_nothing() {
+        let (_d, _root, out) = project(&[("README.md", ""), ("main.do", "setroot, add(.here)\nuse \"$root/a.dta\"\n")]);
+        assert!(of(&out, "main.do").iter().all(|(_, p)| *p));
     }
 }

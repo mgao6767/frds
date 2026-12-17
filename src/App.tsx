@@ -783,7 +783,7 @@ export default function App() {
             focus={t.query ?? null}
             focusNonce={t.nonce}
             indexVersion={indexVersion}
-            onOpen={(node, line) => (node.kind === "missing" ? undefined : openFile(node.path, { line }))}
+            onOpen={(node, line) => (node.kind === "missing" || node.kind === "source" ? undefined : openFile(node.path, { line }))}
           />
         );
       case "query":

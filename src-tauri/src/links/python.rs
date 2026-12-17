@@ -1,6 +1,6 @@
 //! Pattern rules for Python scripts and notebooks.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -827,6 +827,132 @@ pub(crate) fn loop_value(src: &str, at: usize, name: &str, env: &Env, assignment
     None
 }
 
+/// Most values a loop is followed over, one reference each.
+const MOST_LOOP_VALUES: usize = 400;
+
+/// The lines a call is written under: its own, then each line above it with less indent.
+fn enclosing_lines(src: &str, at: usize) -> Vec<&str> {
+    let line_start = src[..at].rfind('\n').map_or(0, |i| i + 1);
+    let line_end = src[at..].find('\n').map_or(src.len(), |i| at + i);
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let mut lines = vec![&src[line_start..line_end]];
+    let mut deepest = indent(&src[line_start..line_end]);
+    for l in src[..line_start].lines().rev().take(60) {
+        if deepest == 0 {
+            break;
+        }
+        if !l.trim().is_empty() && indent(l) < deepest {
+            deepest = indent(l);
+            lines.push(l);
+        }
+    }
+    lines
+}
+
+/// The values a loop's name takes where a call uses it, when the loop goes over something known:
+/// `for i in range(NCHUNK)` (NCHUNK = 32), `range(1, 5)`, a list or tuple written out, or a name
+/// assigned one. None when any of it is unknown (data read at run time, say).
+fn loop_values(src: &str, at: usize, name: &str, env: &Env) -> Option<Vec<String>> {
+    static FOR: OnceLock<Regex> = OnceLock::new();
+    let re = FOR.get_or_init(|| Regex::new(r"\bfor\s+([A-Za-z_]\w*)\s+in\s+").unwrap());
+    for l in enclosing_lines(src, at) {
+        for c in re.captures_iter(l) {
+            if &c[1] != name {
+                continue;
+            }
+            let rest = &l[c.get(0).unwrap().end()..];
+            let iterable = if let Some(open) = rest.find(['(', '[']).filter(|&o| rest[..o].trim().chars().all(|ch| ch.is_alphanumeric() || ch == '_')) {
+                let inner = super::balanced(rest, open)?;
+                &rest[..open + inner.len() + 2]
+            } else {
+                rest.split(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '.')).next().unwrap_or("")
+            };
+            return values_of(src, at, iterable.trim(), env, 0);
+        }
+    }
+    None
+}
+
+/// The values of a known iterable: `range(...)`, `[...]`, `(...)`, or a name assigned one above `at`.
+fn values_of(src: &str, at: usize, e: &str, env: &Env, depth: u32) -> Option<Vec<String>> {
+    let int = |a: &str| -> Option<i64> {
+        let a = a.trim();
+        a.parse::<i64>().ok().or_else(|| env.vars.get(a).and_then(|v| v.trim().parse().ok())).or_else(|| {
+            let assigned = assignment_re().captures_iter(&src[..at]).filter(|m| &m[1] == a).last()?;
+            assigned[2].split('#').next()?.trim().parse().ok()
+        })
+    };
+    if let Some(args) = e.strip_prefix("range(").and_then(|r| r.strip_suffix(')')) {
+        let n: Vec<i64> = super::split_args(args).iter().map(|a| int(a)).collect::<Option<_>>()?;
+        let (from, to, step) = match n[..] {
+            [to] => (0, to, 1),
+            [from, to] => (from, to, 1),
+            [from, to, step] if step != 0 => (from, to, step),
+            _ => return None,
+        };
+        let count = if step > 0 { (to - from + step - 1) / step } else { (from - to - step - 1) / -step };
+        if count <= 0 || count as usize > MOST_LOOP_VALUES {
+            return None;
+        }
+        return Some((0..count).map(|k| (from + k * step).to_string()).collect());
+    }
+    if (e.starts_with('[') && e.ends_with(']')) || (e.starts_with('(') && e.ends_with(')')) {
+        let items = super::split_args(&e[1..e.len() - 1]);
+        let out: Vec<String> = items
+            .iter()
+            .filter(|i| !i.trim().is_empty())
+            .map(|i| {
+                let i = i.trim();
+                string_literal(i).filter(|(_, unknown)| !unknown).map(|(v, _)| v).or_else(|| i.parse::<f64>().is_ok().then(|| i.to_string()))
+            })
+            .collect::<Option<_>>()?;
+        return (!out.is_empty() && out.len() <= MOST_LOOP_VALUES).then_some(out);
+    }
+    if depth < 3 && is_identifier(e) {
+        let assigned = assignment_re().captures_iter(&src[..at]).filter(|m| &m[1] == e).last()?;
+        return values_of(src, at, assigned[2].trim().trim_end_matches(':'), env, depth + 1);
+    }
+    None
+}
+
+/// An f-string field's value as its format spec writes it: `{i:02d}` of 7 is `07`.
+fn formatted(value: &str, spec: Option<&str>) -> String {
+    let Some(spec) = spec else { return value.to_string() };
+    if let (Some(width), Ok(n)) = (spec.strip_suffix('d'), value.parse::<i64>()) {
+        let zero = width.starts_with('0');
+        if let Ok(w) = width.trim_start_matches('0').parse::<usize>() {
+            return if zero { format!("{n:0w$}") } else { format!("{n:w$}") };
+        }
+        return n.to_string();
+    }
+    value.to_string()
+}
+
+/// A path whose only unknown parts are names of loops over known values, one per value: the files
+/// the loop goes through, known exactly. `expr` is the path as written, for its format specs.
+fn enumerate_loops(src: &str, at: usize, expr: &str, target: &str, env: &Env) -> Option<Vec<String>> {
+    let names = super::placeholders(target);
+    if names.is_empty() || !target.contains('{') {
+        return None;
+    }
+    let mut out = vec![target.to_string()];
+    let mut seen = HashSet::new();
+    for name in names {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        let values = loop_values(src, at, &name, env)?;
+        let spec_re = Regex::new(&format!(r"\{{\s*{}\s*(?:![rsa])?\s*:\s*([^}}]*)\}}", regex::escape(&name))).ok()?;
+        let spec = spec_re.captures(expr).map(|c| c[1].to_string());
+        let field = format!("{{{name}}}");
+        out = out.iter().flat_map(|t| values.iter().map(|v| t.replace(&field, &formatted(v, spec.as_deref())))).collect();
+        if out.len() > MOST_LOOP_VALUES {
+            return None;
+        }
+    }
+    (!out.iter().any(|t| !super::placeholders(t).is_empty())).then_some(out)
+}
+
 pub(crate) fn split_top(s: &str, op: char) -> Vec<String> {
     let mut out = Vec::new();
     let mut depth = 0i32;
@@ -998,7 +1124,12 @@ fn extract_flat(src: &str, machine: Option<&super::Machine>, file: Option<&std::
             if partial && target.starts_with('{') && !target.contains(['/', '\\', '.']) {
                 continue;
             }
-            out.push(FileRef { access, line: line_of(&src, name.start()), target, base: None, partial });
+            let line = line_of(&src, name.start());
+            if let Some(all) = partial.then(|| enumerate_loops(&src, name.start(), recv, &target, &env)).flatten() {
+                out.extend(all.into_iter().map(|target| FileRef { access, line, target, base: None, partial: false }));
+                continue;
+            }
+            out.push(FileRef { access, line, target, base: None, partial });
             continue;
         }
         let (access, arg) = if name.as_str() == "open" {
@@ -1020,7 +1151,13 @@ fn extract_flat(src: &str, machine: Option<&super::Machine>, file: Option<&std::
         if partial && target.starts_with('{') && !target.contains(['/', '\\', '.']) {
             continue; // a bare unknown variable tells us nothing
         }
-        out.push(FileRef { access, line: line_of(&src, name.start()), target, base: None, partial });
+        let line = line_of(&src, name.start());
+        // A loop over known values (`for i in range(32)`): each of its files, known exactly.
+        if let Some(all) = partial.then(|| enumerate_loops(&src, name.start(), &arg, &target, &env)).flatten() {
+            out.extend(all.into_iter().map(|target| FileRef { access, line, target, base: None, partial: false }));
+            continue;
+        }
+        out.push(FileRef { access, line, target, base: None, partial });
     }
     out
 }
@@ -1512,6 +1649,24 @@ mod glob_tests {
         for want in ["data/ann/{glob}/listing.csv", "clean/parts/{glob}__A.csv", "raw/crsp_{glob}.csv", "clean/parts/{glob}.parquet"] {
             assert!(got.contains(&(Access::Read, want.to_string(), true)), "{want} in {got:?}");
         }
+    }
+
+    /// A loop over known values reads known files: each one, exactly, as its f-string writes it.
+    #[test]
+    fn loops_over_known_values_name_each_file() {
+        let src = "from pathlib import Path\nimport numpy as np\nFULL = Path('clean')\nNCHUNK = 3\n\ndef go():\n    parts = [np.load(FULL / 'intervals' / f'part_{i:02d}.npz') for i in range(NCHUNK)]\n";
+        let got: Vec<(String, bool)> = extract(src).into_iter().map(|r| (r.target, r.partial)).collect();
+        assert_eq!(got, [("clean/intervals/part_00.npz".to_string(), false), ("clean/intervals/part_01.npz".to_string(), false), ("clean/intervals/part_02.npz".to_string(), false)]);
+        let src = "import pandas as pd\nYEARS = [2001, 2002]\nfor y in YEARS:\n    for k in ('a', 'b'):\n        pd.read_csv(f'raw/{k}_{y}.csv')\n";
+        let mut got: Vec<String> = extract(src).into_iter().filter(|r| !r.partial).map(|r| r.target).collect();
+        got.sort();
+        assert_eq!(got, ["raw/a_2001.csv", "raw/a_2002.csv", "raw/b_2001.csv", "raw/b_2002.csv"]);
+        let src = "import pandas as pd\nfor y in range(1990, 2000, 5):\n    pd.read_csv(f'raw/y{y}.csv')\n";
+        let got: Vec<String> = extract(src).into_iter().map(|r| r.target).collect();
+        assert_eq!(got, ["raw/y1990.csv", "raw/y1995.csv"]);
+        // Over values known only when it runs: left as before, unknown.
+        let src = "import pandas as pd\ncodes = pd.read_csv('codes.csv').code\nfor c in codes:\n    pd.read_csv(f'raw/{c}/listing.csv')\n";
+        assert!(extract(src).iter().any(|r| r.partial && r.target.contains("{c}")), "{:?}", extract(src));
     }
 
     /// Paths made in a comprehension and read in another, as part files joined together are.

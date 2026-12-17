@@ -23,7 +23,7 @@ export const lineage = {
   "lineage.dup.sameName": "Names that differ only in case or underscores",
 
   /** A badge for what a node is; `missing` is a file a script names that is not there. */
-  "lineage.kind": (kind: NodeKind | "column"): string => (kind === "missing" ? "not found" : kind),
+  "lineage.kind": (kind: NodeKind | "column"): string => (kind === "missing" ? "not found" : kind === "source" ? "database" : kind),
   /** What a script does with a column, as a badge: the code is `sets`, `changes` or `uses`. */
   "lineage.how": (how: ColumnTouch["how"]): string => how,
   "lineage.focusPlaceholder": "Focus on a file or a column…",
@@ -40,6 +40,7 @@ export const lineage = {
   "lineage.legend.script": "Script, notebook or LaTeX file",
   "lineage.legend.file": "Other file: a table, figure, PDF or log",
   "lineage.legend.missing": "Named in a script but not found",
+  "lineage.legend.source": "A database outside the project (WRDS, say)",
   "lineage.legend.selected": "The file in focus",
   "lineage.legend.upstream": "What it is made from",
   "lineage.legend.downstream": "What is made from it",

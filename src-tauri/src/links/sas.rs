@@ -3,8 +3,10 @@
 //! A dataset is named `lib.member`, where `libname lib "folder"` says which
 //! folder; its file is `folder/member.sas7bdat`. One-level names are in the
 //! WORK library, gone when SAS stops, and are left out. Macro variables set
-//! with `%let` are expanded (`&root.`); those not known are kept as `{name}`,
-//! as other languages' variables are.
+//! with `%let` are expanded (`&root.`), as are macro functions (`%sysget`,
+//! `%substr`, `%sysfunc(pathname(lib))` and others) and macros defined with
+//! `%macro` that give a line of text; what is not known, variable or macro,
+//! is kept as `{name}`, as other languages' variables are.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -141,15 +143,183 @@ fn words(s: &str) -> Vec<String> {
     out
 }
 
-fn macro_re() -> &'static regex::Regex {
+/// A part not known, kept as `{name}`.
+fn unknown_re() -> &'static regex::Regex {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| regex::Regex::new(r"&+(\w+)\.?").unwrap())
+    RE.get_or_init(|| regex::Regex::new(r"\{\w+\}").unwrap())
+}
+
+/// `%mend`, which ends a macro's definition.
+fn mend_re() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r"(?i)%mend\b").unwrap())
+}
+
+/// Macros called within one another at most, in one value.
+const MOST_NESTING: usize = 16;
+
+/// The length of the SAS name at the start of `s`.
+fn name_len(s: &str) -> usize {
+    let b = s.as_bytes();
+    if !b.first().is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_') {
+        return 0;
+    }
+    b.iter().take_while(|c| c.is_ascii_alphanumeric() || **c == b'_').count()
+}
+
+/// Where the bracket opened at `open` closes. Quotes are kept whole, and `%(`, `%)` and `%'`
+/// (as `%str` writes them) are not brackets or quotes.
+fn closing(s: &str, open: usize) -> Option<usize> {
+    let mut depth = 0i32;
+    let mut quote: Option<char> = None;
+    let mut chars = s[open..].char_indices();
+    while let Some((i, c)) = chars.next() {
+        if c == '%' {
+            chars.next();
+            continue;
+        }
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '"' | '\'' => quote = Some(c),
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(open + i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// A macro call's arguments: split at commas outside brackets and quotes, each trimmed.
+fn arguments(s: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let (mut depth, mut quote, mut start) = (0i32, None::<char>, 0);
+    let mut chars = s.char_indices();
+    while let Some((i, c)) = chars.next() {
+        if c == '%' {
+            chars.next();
+            continue;
+        }
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '"' | '\'' => quote = Some(c),
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(s[start..i].trim());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(s[start..].trim());
+    out
+}
+
+/// A whole-number expression as `%eval` reads one: `+ - * /` and brackets.
+fn arithmetic(s: &str) -> Option<i64> {
+    fn sum(t: &[u8], i: &mut usize) -> Option<i64> {
+        let mut v = product(t, i)?;
+        while let Some(&op) = t.get(*i).filter(|c| matches!(c, b'+' | b'-')) {
+            *i += 1;
+            let r = product(t, i)?;
+            v = if op == b'+' { v.checked_add(r)? } else { v.checked_sub(r)? };
+        }
+        Some(v)
+    }
+    fn product(t: &[u8], i: &mut usize) -> Option<i64> {
+        let mut v = unit(t, i)?;
+        while let Some(&op) = t.get(*i).filter(|c| matches!(c, b'*' | b'/')) {
+            *i += 1;
+            let r = unit(t, i)?;
+            v = if op == b'*' { v.checked_mul(r)? } else { v.checked_div(r)? };
+        }
+        Some(v)
+    }
+    fn unit(t: &[u8], i: &mut usize) -> Option<i64> {
+        match t.get(*i)? {
+            b'-' => {
+                *i += 1;
+                unit(t, i)?.checked_neg()
+            }
+            b'+' => {
+                *i += 1;
+                unit(t, i)
+            }
+            b'(' => {
+                *i += 1;
+                let v = sum(t, i)?;
+                if t.get(*i) != Some(&b')') {
+                    return None;
+                }
+                *i += 1;
+                Some(v)
+            }
+            _ => {
+                let n = t[*i..].iter().take_while(|c| c.is_ascii_digit()).count();
+                let v = std::str::from_utf8(&t[*i..*i + n]).ok()?.parse().ok()?;
+                *i += n;
+                Some(v)
+            }
+        }
+    }
+    let t: Vec<u8> = s.bytes().filter(|c| !c.is_ascii_whitespace()).collect();
+    let mut i = 0;
+    let v = sum(&t, &mut i)?;
+    (i == t.len()).then_some(v)
+}
+
+/// A macro defined with `%macro`: its parameters, each with its default if it is a keyword
+/// parameter, and its statements.
+#[derive(Clone, Default)]
+struct Def {
+    params: Vec<(String, Option<String>)>,
+    body: Vec<String>,
+}
+
+/// `%macro name(a, b=x) / options`: the macro's name and parameters.
+fn definition(stmt: &str) -> Option<(String, Def)> {
+    let rest = stmt.get(6..)?.trim_start();
+    let n = name_len(rest);
+    if n == 0 {
+        return None;
+    }
+    let mut def = Def::default();
+    let after = rest[n..].trim_start();
+    if after.starts_with('(') {
+        let end = closing(after, 0)?;
+        for a in arguments(&after[1..end]).into_iter().filter(|a| !a.is_empty()) {
+            def.params.push(match a.split_once('=') {
+                Some((k, v)) => (k.trim().to_lowercase(), Some(v.trim().to_string())),
+                None => (a.to_lowercase(), None),
+            });
+        }
+    }
+    Some((rest[..n].to_lowercase(), def))
 }
 
 struct Program<'a> {
     macros: HashMap<String, String>,
     libs: HashMap<String, String>,
     filerefs: HashMap<String, String>,
+    /// Macros defined with `%macro`, by their lower-case name.
+    defs: HashMap<String, Def>,
+    /// The macro being defined: statements up to `%mend` are its body.
+    defining: Option<(String, Def)>,
     out: super::Located,
     /// The program being read, and those including it.
     stack: Vec<PathBuf>,
@@ -158,29 +328,270 @@ struct Program<'a> {
 }
 
 impl Program<'_> {
-    /// Macro variables in `s` put in; unknown ones kept as `{name}`.
+    /// Macro variables and macros in `s` put in; those not known kept as `{name}`.
     fn expand(&self, s: &str) -> (String, bool) {
+        let (v, partial) = self.eval(s, &HashMap::new(), 0);
+        let partial = partial || unknown_re().is_match(&v);
+        (v, partial)
+    }
+
+    /// A macro variable: the macro's own first, then the program's.
+    fn var(&self, name: &str, locals: &HashMap<String, String>) -> Option<String> {
+        let name = name.to_lowercase();
+        locals.get(&name).or_else(|| self.macros.get(&name)).cloned()
+    }
+
+    /// Macro text resolved, as SAS's macro processor would: `&name`, macro functions, and
+    /// macros defined here. What cannot be worked out becomes `{name}`, never the text as written.
+    fn eval(&self, s: &str, locals: &HashMap<String, String>, depth: usize) -> (String, bool) {
+        if depth > MOST_NESTING {
+            return ("{macro}".into(), true);
+        }
+        let mut out = String::new();
         let mut partial = false;
-        let mut s = s.to_string();
-        for _ in 0..8 {
-            if !s.contains('&') {
-                break;
-            }
-            let next = macro_re()
-                .replace_all(&s, |c: &regex::Captures| match self.macros.get(&c[1].to_lowercase()) {
-                    Some(v) => v.clone(),
+        let mut i = 0;
+        while let Some(c) = s[i..].chars().next() {
+            if c == '&' {
+                let amps = s[i..].bytes().take_while(|b| *b == b'&').count();
+                let n = name_len(&s[i + amps..]);
+                if n == 0 {
+                    out.push_str(&s[i..i + amps]);
+                    i += amps;
+                    continue;
+                }
+                let name = &s[i + amps..i + amps + n];
+                i += amps + n;
+                if s[i..].starts_with('.') {
+                    i += 1;
+                }
+                match self.var(name, locals) {
+                    Some(v) => out.push_str(&v),
                     None => {
                         partial = true;
-                        format!("{{{}}}", &c[1])
+                        out.push_str(&format!("{{{name}}}"));
                     }
-                })
-                .into_owned();
-            if next == s {
-                break;
+                }
+                continue;
             }
-            s = next;
+            if c == '%' {
+                let n = name_len(&s[i + 1..]);
+                if n > 0 {
+                    let (v, p, end) = self.call(s, i + 1, n, locals, depth);
+                    out.push_str(&v);
+                    partial |= p;
+                    i = end;
+                    continue;
+                }
+            }
+            out.push(c);
+            i += c.len_utf8();
         }
-        (s, partial)
+        (out, partial)
+    }
+
+    /// The call of the macro or macro function named at `s[at..at + n]`: its value, whether it
+    /// is not wholly known, and where the call ends.
+    fn call(&self, s: &str, at: usize, n: usize, locals: &HashMap<String, String>, depth: usize) -> (String, bool, usize) {
+        let word = &s[at..at + n];
+        let name = word.to_lowercase();
+        let after = at + n;
+        // The bracketed text after the name, if any: its inside and where it ends.
+        let bracket = || {
+            let open = after + (s[after..].len() - s[after..].trim_start().len());
+            s[open..].starts_with('(').then(|| closing(s, open).map(|end| (&s[open + 1..end], end + 1))).flatten()
+        };
+        let unknown = |end: usize| (format!("{{{name}}}"), true, end);
+        let eval = |t: &str| self.eval(t, locals, depth + 1);
+        let builtin = matches!(
+            name.as_str(),
+            "str" | "nrstr" | "quote" | "nrquote" | "bquote" | "nrbquote" | "unquote" | "superq" | "sysget" | "length" | "klength" | "upcase" | "qupcase" | "lowcase" | "qlowcase" | "trim" | "qtrim" | "left" | "qleft" | "eval" | "substr" | "qsubstr" | "ksubstr" | "scan" | "qscan" | "sysfunc" | "qsysfunc"
+        );
+        if builtin {
+            let Some((inside, end)) = bracket() else { return unknown(after) };
+            let (v, p) = match name.as_str() {
+                "nrstr" => (inside.to_string(), false),
+                "superq" => match self.var(inside.trim(), locals) {
+                    Some(v) => (v, false),
+                    None => return unknown(end),
+                },
+                "sysget" => {
+                    // The program SAS was asked to run: the first, not one it includes.
+                    let program = self.stack.first().filter(|p| !p.as_os_str().is_empty());
+                    let v = match inside.trim().to_uppercase().as_str() {
+                        "SAS_EXECFILEPATH" => program.map(|p| p.to_string_lossy().into_owned()),
+                        "SAS_EXECFILENAME" => program.and_then(|p| p.file_name()).map(|f| f.to_string_lossy().into_owned()),
+                        _ => None,
+                    };
+                    match v {
+                        Some(v) => (v, false),
+                        None => return (format!("{{{}}}", inside.trim()), true, end),
+                    }
+                }
+                "length" | "klength" => match eval(inside) {
+                    (v, false) => (v.chars().count().to_string(), false),
+                    _ => return unknown(end),
+                },
+                "upcase" | "qupcase" => {
+                    let (v, p) = eval(inside);
+                    (v.to_uppercase(), p)
+                }
+                "lowcase" | "qlowcase" => {
+                    let (v, p) = eval(inside);
+                    (v.to_lowercase(), p)
+                }
+                "trim" | "qtrim" => {
+                    let (v, p) = eval(inside);
+                    (v.trim_end().to_string(), p)
+                }
+                "left" | "qleft" => {
+                    let (v, p) = eval(inside);
+                    (v.trim_start().to_string(), p)
+                }
+                "eval" => match eval(inside) {
+                    (v, false) => match arithmetic(&v) {
+                        Some(x) => (x.to_string(), false),
+                        None => return unknown(end),
+                    },
+                    _ => return unknown(end),
+                },
+                "substr" | "qsubstr" | "ksubstr" => {
+                    let args = arguments(inside);
+                    let vals: Vec<(String, bool)> = args.iter().map(|a| eval(a)).collect();
+                    if vals.iter().any(|v| v.1) || !(2..=3).contains(&vals.len()) {
+                        return unknown(end);
+                    }
+                    let chars: Vec<char> = vals[0].0.chars().collect();
+                    let Some(start) = arithmetic(&vals[1].0).filter(|s| *s >= 1 && *s as usize <= chars.len()) else { return unknown(end) };
+                    let from = start as usize - 1;
+                    let len = match vals.get(2) {
+                        Some((l, _)) => match arithmetic(l).filter(|l| *l >= 0) {
+                            Some(l) => (l as usize).min(chars.len() - from),
+                            None => return unknown(end),
+                        },
+                        None => chars.len() - from,
+                    };
+                    (chars[from..from + len].iter().collect(), false)
+                }
+                "scan" | "qscan" => {
+                    let args = arguments(inside);
+                    let vals: Vec<(String, bool)> = args.iter().map(|a| eval(a)).collect();
+                    if vals.iter().any(|v| v.1) || !(2..=3).contains(&vals.len()) {
+                        return unknown(end);
+                    }
+                    let delims: Vec<char> = match vals.get(2) {
+                        Some((d, _)) if !d.is_empty() => d.chars().collect(),
+                        _ => " .<(+&!$*);^-/,%|".chars().collect(),
+                    };
+                    let parts: Vec<&str> = vals[0].0.split(|c| delims.contains(&c)).filter(|w| !w.is_empty()).collect();
+                    let pick = match arithmetic(&vals[1].0) {
+                        Some(k) if k > 0 => parts.get(k as usize - 1),
+                        Some(k) if k < 0 => parts.len().checked_sub(k.unsigned_abs() as usize).and_then(|j| parts.get(j)),
+                        _ => return unknown(end),
+                    };
+                    (pick.map(|w| w.to_string()).unwrap_or_default(), false)
+                }
+                "sysfunc" | "qsysfunc" => match self.sysfunc(inside, locals, depth) {
+                    Some(v) => (v, false),
+                    None => return unknown(end),
+                },
+                // %str, %quote and the like: the text, resolved.
+                _ => eval(inside),
+            };
+            return (v, p, end);
+        }
+        let named = |n: &str| self.defs.get(n).map(|d| (n.len(), d));
+        // `%grabpathRaw_data`, where no macro has that name but `grabpath` does: written for
+        // `%grabpath` followed by the text, so read that way.
+        let found = named(&name).or_else(|| {
+            (1..name.len()).rev().filter_map(|k| name.get(..k)).find_map(|pre| named(pre).filter(|(_, d)| d.params.is_empty()))
+        });
+        let Some((len, def)) = found else {
+            // A macro not known here: its arguments, if any, are part of the call.
+            return unknown(bracket().map_or(after, |(_, end)| end));
+        };
+        let rest = &word[len..];
+        let (args, end) = match bracket().filter(|_| !def.params.is_empty() && rest.is_empty()) {
+            Some((inside, end)) => (Some(inside), end),
+            None if !def.params.is_empty() => return unknown(after),
+            None => (None, after),
+        };
+        // Its parameters: positional ones in order, keyword ones by name or their default.
+        let mut own = HashMap::new();
+        let mut positional = def.params.iter().filter(|p| p.1.is_none());
+        for a in args.map(arguments).unwrap_or_default().into_iter().filter(|a| !a.is_empty()) {
+            let keyword = a.split_once('=').filter(|(k, _)| def.params.iter().any(|p| p.1.is_some() && p.0.eq_ignore_ascii_case(k.trim())));
+            let (key, value) = match keyword {
+                Some((k, v)) => (k.trim().to_lowercase(), v.trim()),
+                None => match positional.next() {
+                    Some(p) => (p.0.clone(), a),
+                    None => return unknown(end),
+                },
+            };
+            let (v, p) = eval(value);
+            if p {
+                return unknown(end);
+            }
+            own.insert(key, v);
+        }
+        for (k, default) in &def.params {
+            if !own.contains_key(k) {
+                let (v, p) = default.as_deref().map_or((String::new(), false), eval);
+                if p {
+                    return unknown(end);
+                }
+                own.insert(k.clone(), v);
+            }
+        }
+        match self.body(def, own, depth + 1) {
+            Some(v) => (format!("{v}{rest}"), false, end),
+            None => (format!("{{{}}}{rest}", &name[..len]), true, end),
+        }
+    }
+
+    /// The text a macro gives, if it gives one line of text: `%let`, `%local` and `%put` may
+    /// come before it. One that writes steps, or decides with `%if` or `%do`, is not followed.
+    fn body(&self, def: &Def, mut locals: HashMap<String, String>, depth: usize) -> Option<String> {
+        let mut text = None;
+        for stmt in &def.body {
+            let first = stmt.split(|c: char| c.is_whitespace() || c == '(').next().unwrap_or_default().to_lowercase();
+            match first.as_str() {
+                "%let" => {
+                    let (name, value) = stmt[4..].split_once('=')?;
+                    let (v, p) = self.eval(value.trim(), &locals, depth);
+                    if p {
+                        return None;
+                    }
+                    locals.insert(name.trim().to_lowercase(), v.trim().to_string());
+                }
+                "%local" | "%global" | "%put" => {}
+                "%if" | "%do" | "%end" | "%else" | "%then" | "%goto" | "%return" | "%abort" => return None,
+                _ if text.is_some() => return None,
+                _ => text = Some(stmt.as_str()),
+            }
+        }
+        let (v, p) = self.eval(text.unwrap_or_default(), &locals, depth);
+        (!p).then(|| v.trim().to_string())
+    }
+
+    /// What `%sysfunc` gives: `pathname` of a library or fileref set here. WORK's folder is
+    /// SAS's own, gone when it stops, so not known.
+    fn sysfunc(&self, inside: &str, locals: &HashMap<String, String>, depth: usize) -> Option<String> {
+        let t = inside.trim();
+        let n = name_len(t);
+        let rest = t[n..].trim_start();
+        if !t[..n].eq_ignore_ascii_case("pathname") || !rest.starts_with('(') || closing(rest, 0)? != rest.len() - 1 {
+            return None;
+        }
+        let args = arguments(&rest[1..rest.len() - 1]);
+        let (name, p) = self.eval(args.first()?, locals, depth + 1);
+        if p {
+            return None;
+        }
+        let name = name.trim().trim_matches(['"', '\'']).to_lowercase();
+        if SYSTEM_LIBS.contains(&name.as_str()) {
+            return None;
+        }
+        self.libs.get(&name).or_else(|| self.filerefs.get(&name)).cloned()
     }
 
     /// A word naming a file: a quoted path (macros expanded), or a fileref.
@@ -198,10 +609,11 @@ impl Program<'_> {
     /// A word naming a dataset: `lib.member` in a library's folder, a quoted path, or None for a
     /// one-level (WORK) name. Options in brackets after it are left out.
     fn dataset(&self, w: &str) -> Option<(String, bool)> {
-        let t = w.split('(').next().unwrap_or(w).trim();
-        if t.starts_with('"') || t.starts_with('\'') {
-            return self.file(t);
+        // A quoted path may hold brackets (`%sysfunc(...)`): it ends at its closing quote.
+        if w.trim().starts_with(['"', '\'']) {
+            return self.file(w);
         }
+        let t = w.split('(').next().unwrap_or(w).trim();
         let (t, partial) = self.expand(t);
         let (lib, member) = t.split_once('.')?;
         let (lib, member) = (lib.trim(), member.trim());
@@ -228,6 +640,8 @@ impl Program<'_> {
     fn push(&mut self, access: Access, line: u32, v: Option<(String, bool)>) {
         if let Some((target, partial)) = v {
             if !target.trim().is_empty() {
+                // A part kept as `{name}` is not known, however it got there.
+                let partial = partial || unknown_re().is_match(&target);
                 let at = self.stack.last().cloned().unwrap_or_default();
                 self.out.push((at, FileRef { access, line, target, base: None, partial }));
             }
@@ -239,14 +653,14 @@ impl Program<'_> {
         if let Some(path) = ws.iter().find(|w| w.starts_with(['"', '\''])).and_then(|w| self.file(w)) {
             return Some(path.0);
         }
-        let w = ws.first().filter(|w| w.starts_with('&'))?;
+        let w = ws.first().filter(|w| w.starts_with(['&', '%']))?;
         let (v, partial) = self.expand(w);
         (!partial).then_some(v)
     }
 }
 
 pub fn extract(src: &str) -> Vec<FileRef> {
-    let mut p = Program { macros: HashMap::new(), libs: HashMap::new(), filerefs: HashMap::new(), out: Vec::new(), stack: vec![PathBuf::new()], include: None };
+    let mut p = Program { macros: HashMap::new(), libs: HashMap::new(), filerefs: HashMap::new(), defs: HashMap::new(), defining: None, out: Vec::new(), stack: vec![PathBuf::new()], include: None };
     run(&mut p, src);
     p.out.into_iter().map(|(_, r)| r).collect()
 }
@@ -263,7 +677,7 @@ pub(crate) struct Ran {
 }
 
 pub(crate) fn run_project(path: &Path, src: &str, include: super::Loader) -> Ran {
-    let mut p = Program { macros: HashMap::new(), libs: HashMap::new(), filerefs: HashMap::new(), out: Vec::new(), stack: vec![path.to_path_buf()], include: Some(include) };
+    let mut p = Program { macros: HashMap::new(), libs: HashMap::new(), filerefs: HashMap::new(), defs: HashMap::new(), defining: None, out: Vec::new(), stack: vec![path.to_path_buf()], include: Some(include) };
     run(&mut p, src);
     Ran { refs: p.out, libs: p.libs, macros: p.macros }
 }
@@ -291,7 +705,22 @@ fn run(p: &mut Program, src: &str) {
     for (line, stmt) in statements(src) {
         let ws = words(&stmt);
         let Some(first) = ws.first().map(|w| w.to_lowercase()) else { continue };
+        // A macro's statements are kept as its body, and read as they are as well. Its text
+        // line is often written without `;` before `%mend`.
+        if let Some((_, def)) = p.defining.as_mut() {
+            let end = mend_re().find(&stmt).map(|m| m.start());
+            let own = stmt[..end.unwrap_or(stmt.len())].trim();
+            if !own.is_empty() {
+                def.body.push(own.to_string());
+            }
+            if end.is_some() {
+                if let Some((name, def)) = p.defining.take() {
+                    p.defs.insert(name, def);
+                }
+            }
+        }
         match first.as_str() {
+            "%macro" => p.defining = definition(&stmt),
             "%let" => {
                 // %let name = value
                 let body = stmt[4..].trim();
@@ -477,6 +906,126 @@ data &lib..y; set &lib..z; run;
                 (Access::Read, "/home/me/proj/code/macros.sas".into(), false),
                 (Access::Write, "{lib}/y.sas7bdat".into(), true),
                 (Access::Read, "{lib}/z.sas7bdat".into(), true),
+            ]
+        );
+    }
+
+    /// As a project reads it: the program at `path`, including nothing.
+    fn ran(path: &str, src: &str) -> Vec<(Access, String, bool)> {
+        let none = |_: &str, _: &Path| None;
+        run_project(Path::new(path), src, &none).refs.into_iter().map(|(_, r)| (r.access, r.target, r.partial)).collect()
+    }
+
+    const GRABPATH: &str = r#"
+%macro GrabPath;
+  %qsubstr(%sysget(SAS_EXECFILEPATH), 1
+    ,%length(%sysget(SAS_EXECFILEPATH)) - %length(%sysget(SAS_EXECFILEname)));
+%mend grabpath;
+libname PROJ "%grabpath";
+data proj.final; set "%grabpathRaw_data/comp.sas7bdat"; run;
+%include "%GRABPATHMacros/winsor.sas";
+%let prog = %sysget(SAS_EXECFILENAME);
+%let here = %grabpath;
+data _null_; file "&here.logs/&prog..txt"; run;
+"#;
+
+    #[test]
+    fn the_programs_own_folder() {
+        assert_eq!(
+            ran("/proj/code/main.sas", GRABPATH),
+            [
+                (Access::Write, "/proj/code/final.sas7bdat".into(), false),
+                (Access::Read, "/proj/code/Raw_data/comp.sas7bdat".into(), false),
+                (Access::Read, "/proj/code/Macros/winsor.sas".into(), false),
+                (Access::Write, "/proj/code/logs/main.sas.txt".into(), false),
+            ]
+        );
+        // Read alone, the program's path is not known: never the macro as written.
+        let alone = found(GRABPATH);
+        assert_eq!(alone.len(), 4, "{alone:?}");
+        assert!(alone.iter().all(|(_, t, partial)| *partial && !t.contains('%')), "{alone:?}");
+        assert_eq!(alone[1].1, "{grabpath}Raw_data/comp.sas7bdat");
+    }
+
+    #[test]
+    fn pathname_of_a_library_or_fileref() {
+        let src = r#"
+%let root = /proj;
+libname input "&root/input";
+filename cfg "&root/conf/settings.txt";
+%include "%sysfunc(pathname(input))/x.sas";
+data a; set "%sysfunc(pathname(INPUT))/y"; run;
+data "%qsysfunc(pathname( 'input' ))/z"; set b; run;
+data c; infile "%sysfunc(pathname(cfg))"; run;
+data d; set "%sysfunc(pathname(work))/w"; run;
+data e; set "%sysfunc(pathname(nolib))/v"; run;
+"#;
+        assert_eq!(
+            found(src),
+            [
+                (Access::Read, "/proj/input/x.sas".into(), false),
+                (Access::Read, "/proj/input/y".into(), false),
+                (Access::Write, "/proj/input/z".into(), false),
+                (Access::Read, "/proj/conf/settings.txt".into(), false),
+                (Access::Read, "{sysfunc}/w".into(), true),
+                (Access::Read, "{sysfunc}/v".into(), true),
+            ]
+        );
+    }
+
+    #[test]
+    fn macros_not_known_leave_the_path_unknown() {
+        let src = r#"
+data a; set "%grabpath/proj_final.sas7bdat"; run;
+%include "%dir(code, x)/m.sas";
+libname l "%nowhere";
+data l.x; run;
+data b; set "&undefined/y.sas7bdat"; run;
+%let p = &missing/raw;
+data c; set "&p/z.sas7bdat"; run;
+%macro steps; data out.q; set in.r; run; %mend;
+%include "%steps/s.sas";
+"#;
+        let got = found(src);
+        assert_eq!(
+            got[..6],
+            [
+                (Access::Read, "{grabpath}/proj_final.sas7bdat".into(), true),
+                (Access::Read, "{dir}/m.sas".into(), true),
+                (Access::Write, "{nowhere}/x.sas7bdat".into(), true),
+                (Access::Read, "{undefined}/y.sas7bdat".into(), true),
+                (Access::Read, "{missing}/raw/z.sas7bdat".into(), true),
+                (Access::Write, "{out}/q.sas7bdat".into(), true),
+            ]
+        );
+        // A macro that writes steps gives no path.
+        assert_eq!(got.last(), Some(&(Access::Read, "{steps}/s.sas".into(), true)));
+        assert!(got.iter().all(|(_, t, partial)| *partial && !t.contains(['%', '&'])), "{got:?}");
+    }
+
+    #[test]
+    fn macros_with_parameters_and_functions() {
+        let src = r#"
+%macro sub(dir, file=main.sas);
+  %let d = %lowcase(&dir);
+  &d/&file
+%mend sub;
+%macro top;
+  %scan(%sysget(SAS_EXECFILEPATH), 1, /)
+%mend;
+%include "/%top/%SUB(CODE)";
+%include "/%top/%sub(Code, file=Clean.sas)";
+%include "/%top/%sub(%str(a,b))";
+%let n = %eval(2 * (3 + 1) - 1);
+data x; set "/proj/%substr(abcdefgh, 2, &n - 4)/%upcase(%trim(%left(%str( q ))))"; run;
+"#;
+        assert_eq!(
+            ran("/proj/code/main.sas", src),
+            [
+                (Access::Read, "/proj/code/main.sas".into(), false),
+                (Access::Read, "/proj/code/Clean.sas".into(), false),
+                (Access::Read, "/proj/a,b/main.sas".into(), false),
+                (Access::Read, "/proj/bcd/Q".into(), false),
             ]
         );
     }

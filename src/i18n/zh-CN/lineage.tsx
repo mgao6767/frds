@@ -4,7 +4,7 @@ import type { lineage as en } from "../en/lineage";
 import { formatNumber } from "../locale";
 import type { Translation } from "../types";
 
-const KINDS = { dataset: "数据集", script: "脚本", file: "文件", missing: "未找到", column: "列" };
+const KINDS = { dataset: "数据集", script: "脚本", file: "文件", missing: "未找到", source: "数据库", column: "列" };
 const HOW = { sets: "设置", changes: "修改", uses: "使用" };
 
 
@@ -40,6 +40,7 @@ export const lineage: Translation<typeof en> = {
   "lineage.legend.script": "脚本、笔记本或 LaTeX 文件",
   "lineage.legend.file": "其他文件：表格、图形、PDF 或日志",
   "lineage.legend.missing": "脚本中提到但未找到",
+  "lineage.legend.source": "项目之外的数据库（如 WRDS）",
   "lineage.legend.selected": "当前聚焦的文件",
   "lineage.legend.upstream": "它由哪些文件生成",
   "lineage.legend.downstream": "由它生成的文件",

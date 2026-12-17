@@ -81,6 +81,20 @@ pub fn render(index: &Index, scope: &Scope, source: &dyn Fn(&str, &[String]) -> 
         out.push('\n');
     }
 
+    // Databases read from outside the project (WRDS's libraries, say), with the scripts that read them.
+    let mut sources: Vec<_> = g.nodes.iter().filter(|n| n.kind == NodeKind::Source).collect();
+    sources.sort_by(|a, b| a.path.cmp(&b.path));
+    if !sources.is_empty() {
+        out.push_str(&format!("{}\n\n", t!("manifest.databases")));
+        for d in sources {
+            let mut by: Vec<String> = g.edges.iter().filter(|e| e.from == d.id).map(|e| format!("`{}`", shown(path[e.to.as_str()]))).collect();
+            by.sort();
+            by.dedup();
+            out.push_str(&format!("- `{}`: {}\n", d.path, by.join(", ")));
+        }
+        out.push('\n');
+    }
+
     // Code, each script after the scripts that make what it reads.
     out.push_str(&format!("## {}\n\n", t!("manifest.code")));
     let scripts: Vec<&str> = g.nodes.iter().filter(|n| n.kind == NodeKind::Script).map(|n| n.id.as_str()).collect();

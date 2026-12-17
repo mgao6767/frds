@@ -255,7 +255,9 @@ pub fn on_network(p: &Path) -> bool {
 pub fn candidates(r: &FileRef, script: &Path, root: &Path) -> Vec<PathBuf> {
     let target = to_path(&r.target);
     if is_absolute(&r.target) {
-        return vec![normalize(&target)];
+        let mut out = vec![normalize(&target)];
+        out.extend(rerooted(&r.target, script, root));
+        return out;
     }
     let mut out = Vec::new();
     if let Some(base) = &r.base {
@@ -275,6 +277,81 @@ pub fn candidates(r: &FileRef, script: &Path, root: &Path) -> Vec<PathBuf> {
     out.push(normalize(&root.join(&target)));
     out.dedup();
     out
+}
+
+/// An absolute path from another computer (`C:/data/temp/x.dta`, `/Users/.../output/t1.tex`), placed in
+/// this project as a person would: where the folders it ends in are, nearest the script first. Only
+/// when its own folder is not on this computer, and at least one folder of it (besides the file's name)
+/// is found here; the longest such ending wins.
+fn rerooted(target: &str, script: &Path, root: &Path) -> Option<PathBuf> {
+    let t = target.replace('\\', "/");
+    let path = to_path(&t);
+    if path.parent().is_none_or(|d| d.exists()) || on_network(&path) {
+        return None;
+    }
+    let parts: Vec<&str> = t.split('/').filter(|p| !p.is_empty() && *p != "." && !p.ends_with(':')).collect();
+    let (file, dirs) = parts.split_last()?;
+    // Folders to look in: the script's, each up to the project's, then the project's.
+    let mut bases: Vec<&Path> = Vec::new();
+    let mut d = script.parent();
+    while let Some(dir) = d.filter(|d| d.starts_with(root)) {
+        bases.push(dir);
+        d = dir.parent();
+    }
+    if bases.is_empty() {
+        bases.push(root);
+    }
+    // The longest ending of its folders that is found, then the nearest base holding it.
+    for k in 0..dirs.len() {
+        let tail = &dirs[k..];
+        if tail.iter().any(|p| *p == ".." || p.contains("...")) {
+            continue;
+        }
+        let rel: PathBuf = tail.iter().collect();
+        if let Some(base) = bases.iter().find(|b| b.join(&rel).is_dir()) {
+            return Some(normalize(&base.join(&rel).join(file)));
+        }
+    }
+    None
+}
+
+/// Libraries of WRDS and the databases researchers name the same way (`set comp.funda`).
+const DATABASES: &[&str] = &[
+    "comp", "compa", "compd", "compg", "comph", "compm", "compq", "comp_na_daily_all", "comp_execucomp", "execcomp", "crsp", "crspa", "crspm",
+    "crspq", "crsp_a_ccm", "crsp_a_stock", "crsp_m_stock", "ccm", "ibes", "tfn", "tr_ibes", "tr_13f", "tr_dealscan", "dealscan", "optionm",
+    "optionm_all", "taq", "taqmsec", "taqm", "ff", "ff_all", "frb", "fisd", "trace", "trace_enhanced", "mergent", "boardex", "ciq", "audit",
+    "risk", "issm", "kld", "ktmine", "ravenpack", "rpna", "wrdsapps", "wrdsapps_finratio", "bank", "totalq", "pitchbk", "markit", "msci",
+    "sdc", "thomson", "factset", "bvd", "orbis", "worldscope", "datastream", "lseg", "cusip", "dmef", "ims",
+];
+
+/// A database a script reads from outside the project, named as researchers name it (`comp.funda`):
+/// a WRDS library the script never set (`set comp.funda`), a folder on WRDS's servers
+/// (`/wrds/crsp/sasdata/a_stock/dsf`), or a folder named for one on another computer
+/// (`Q:/Data-ReadOnly/CRSP/dsf.sas7bdat`). Only for a path not found here.
+pub fn database(target: &str) -> Option<String> {
+    let t = target.replace('\\', "/");
+    let parts: Vec<&str> = t.split('/').filter(|p| !p.is_empty()).collect();
+    let (file, dirs) = parts.split_last()?;
+    let table = file.rsplit_once('.').filter(|(_, e)| matches!(e.to_ascii_lowercase().as_str(), "sas7bdat" | "sas7bvew" | "sas7bndx" | "dta" | "parquet" | "csv")).map_or(*file, |(s, _)| s);
+    if table.is_empty() || table.contains(['{', '`', '$', '%', '&', '*']) {
+        return None;
+    }
+    let known = |d: &str| DATABASES.contains(&d.to_ascii_lowercase().as_str());
+    let table = table.to_ascii_lowercase();
+    // A library the script never set: `{comp}/funda`.
+    if let [only] = dirs {
+        if let Some(lib) = only.strip_prefix('{').and_then(|l| l.strip_suffix('}')) {
+            return known(lib).then(|| format!("{}.{table}", lib.to_ascii_lowercase()));
+        }
+    }
+    if !is_absolute(&t) || dirs.iter().any(|d| d.contains(['{', '`', '$', '%', '&'])) {
+        return None;
+    }
+    let lower: Vec<String> = dirs.iter().map(|d| d.to_ascii_lowercase()).collect();
+    let on_wrds = lower.iter().any(|d| d == "wrds" || d == "wrdslin" || d.starts_with("wrds-"));
+    // The nearest folder named for a database; on WRDS's servers, the folder holding the file.
+    let lib = lower.iter().rev().find(|d| known(d)).cloned().or_else(|| on_wrds.then(|| lower.last().cloned()).flatten())?;
+    Some(format!("{lib}.{table}"))
 }
 
 /// Compare paths component by component, ignoring case where the file
@@ -812,6 +889,39 @@ x <- readRDS(path.expand("~/g.rds"))
 
 #[cfg(test)]
 mod tests {
+
+    /// Databases read from outside the project are named as researchers name them.
+    #[test]
+    fn databases_outside_the_project() {
+        assert_eq!(database("{comp}/funda.sas7bdat").as_deref(), Some("comp.funda"));
+        assert_eq!(database("{CRSP}/msf").as_deref(), Some("crsp.msf"));
+        assert_eq!(database("/wrdslin/tfn/sasdata/dealscan/facility.sas7bdat").as_deref(), Some("dealscan.facility"));
+        assert_eq!(database("/wrds/crsp/sasdata/a_stock/dsf.sas7bdat").as_deref(), Some("crsp.dsf"));
+        assert_eq!(database(r"Q:\Data-ReadOnly\CRSP/dsf.sas7bdat").as_deref(), Some("crsp.dsf"));
+        assert_eq!(database("/wrds/lib/utility/wrdslib.sas").as_deref(), Some("utility.wrdslib.sas"));
+        // Not a database: a project's own file, a library the reader does not know, a folder unknown.
+        assert_eq!(database("../input/dealscan.sas7bdat"), None);
+        assert_eq!(database("{mylib}/sample.sas7bdat"), None);
+        assert_eq!(database("{root}/crsp/{y}.dta"), None);
+        assert_eq!(database("C:/Users/x/projects/firms.dta"), None);
+    }
+
+    /// A path from the author's computer lands where its folders are in this project.
+    #[test]
+    fn a_path_from_another_computer_lands_in_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("data/temp")).unwrap();
+        std::fs::create_dir_all(root.join("code/gen")).unwrap();
+        let script = root.join("code/gen/a.do");
+        let r = |t: &str| FileRef { access: Access::Write, line: 1, target: t.into(), base: None, partial: false };
+        let want = normalize(&root.join("data/temp/x.dta"));
+        let got = candidates(&r("/Users/someone-else/proj/data/temp/x.dta"), &script, root);
+        assert!(got.iter().any(|c| same_path(c, &want)), "{got:?}");
+        assert!(candidates(&r("C:/Users/...redacted/data/temp/x.dta"), &script, root).iter().any(|c| same_path(c, &want)));
+        // Nothing of it here: left as written.
+        assert_eq!(candidates(&r("/Users/someone-else/elsewhere/y.dta"), &script, root).len(), 1);
+    }
     use super::*;
 
     fn r(target: &str, base: Option<&str>) -> FileRef {

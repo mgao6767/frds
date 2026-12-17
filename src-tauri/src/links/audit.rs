@@ -70,7 +70,11 @@ pub(crate) fn project(root: &Path, resolve: Resolver) -> Vec<(PathBuf, FileRef, 
     let mut out = Vec::new();
     for (script, r) in resolve(root, &files) {
         let tail = || by_name.get(&super::file_name_key(&r.target)).is_some_and(|fs| fs.iter().any(|f| tail_matches(&r.target, f)));
-        let state = if r.partial {
+        let exists = || candidates(&r, &script, root).iter().any(|c| !super::on_network(c) && c.exists());
+        // A database outside the project (WRDS's `comp.funda`), as the lineage shows it.
+        let state = if r.access == Access::Read && !exists() && super::database(&r.target).is_some() {
+            "source"
+        } else if r.partial {
             // The lineage links a path unknown only at its start by its tail, and a file found by
             // matching an unknown part, both marked uncertain.
             if tail() || candidates(&r, &script, root).iter().any(|c| !super::on_network(c) && c.exists()) {
@@ -113,7 +117,9 @@ pub(crate) fn each_script(_root: &Path, files: &[PathBuf]) -> Vec<(PathBuf, File
 pub(crate) fn whole_project(root: &Path, files: &[PathBuf]) -> Vec<(PathBuf, FileRef)> {
     let read = |p: &Path| std::fs::read(p).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
     let p = super::project::Project::new(root, files, &read);
-    super::project::resolve(&p, None).into_iter().flat_map(|(f, refs)| refs.into_iter().map(move |r| (f.clone(), r))).collect()
+    // As the app reads it with "Use this computer's details" on: `FRDS_LINK_AUDIT_MACHINE=1`.
+    let machine = std::env::var("FRDS_LINK_AUDIT_MACHINE").is_ok().then(super::Machine::current);
+    super::project::resolve(&p, machine.as_ref()).into_iter().flat_map(|(f, refs)| refs.into_iter().map(move |r| (f.clone(), r))).collect()
 }
 
 /// One project, read only: `FRDS_LINK_AUDIT_ONE=<project>` and

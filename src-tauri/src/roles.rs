@@ -51,7 +51,7 @@ pub fn classify(files: &[(String, String)], g: &ProjectGraph) -> Vec<FileRole> {
     let mut read = HashSet::new();
     for e in &g.edges {
         let (Some(a), Some(b)) = (kinds.get(e.from.as_str()), kinds.get(e.to.as_str())) else { continue };
-        if *a == NodeKind::Missing || *b == NodeKind::Missing {
+        if matches!(a, NodeKind::Missing | NodeKind::Source) || matches!(b, NodeKind::Missing | NodeKind::Source) {
             continue;
         }
         if e.write {

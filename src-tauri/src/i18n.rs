@@ -185,6 +185,7 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("manifest.col.madeBy", "Made by", "生成脚本"),
     ("manifest.col.source", "Source", "来源"),
     ("manifest.rawInput", "raw input", "原始输入"),
+    ("manifest.databases", "Read from databases outside the project (to obtain from their providers):", "从项目之外的数据库读取（需向其提供方获取）："),
     ("manifest.runs", "runs {files}", "运行 {files}"),
     ("manifest.includes", "includes {files}", "包含 {files}"),
     ("manifest.reads", "reads {files}", "读取 {files}"),

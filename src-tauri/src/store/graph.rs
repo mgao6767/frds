@@ -64,6 +64,8 @@ pub enum NodeKind {
     Script,
     File,
     Missing,
+    /// A database read from outside the project (`comp.funda` on WRDS).
+    Source,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -435,6 +437,8 @@ impl Index {
                 };
                 // A file found by matching a path's unknown part against the files is a guess.
                 (add(&mut g, kind, found.to_string_lossy().into_owned(), path_key(found)), !r.partial)
+            } else if let Some(db) = (r.access == Access::Read).then(|| links::database(&r.target)).flatten() {
+                (add(&mut g, NodeKind::Source, db.clone(), format!("db:{db}")), true)
             } else if let Some(d) = by_name
                 .get(&links::file_name_key(&r.target))
                 .and_then(|ds| ds.iter().find(|d| links::tail_matches(&r.target, Path::new(d))))

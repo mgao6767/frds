@@ -300,6 +300,11 @@ pub(crate) fn resolve(p: &Project, machine: Option<&Machine>) -> HashMap<PathBuf
             if r.partial && language_of(script) == Some(Language::Sas) {
                 (r.target, r.partial) = super::sas::fill(&r.target, &sas_single);
             }
+            if !r.partial && language_of(script) == Some(Language::Tex) {
+                if let Some(f) = tex_search(&r, script, &index, p.root) {
+                    r.target = f;
+                }
+            }
             let found = if r.partial { matching(&r, &index, p.root) } else { vec![] };
             if found.is_empty() {
                 done.push(r);
@@ -311,6 +316,29 @@ pub(crate) fn resolve(p: &Project, machine: Option<&Machine>) -> HashMap<PathBuf
         *refs = done;
     }
     out
+}
+
+/// Where TeX finds a file a document inputs that is not beside it: TeX's search path is often set
+/// outside the files (`TEXINPUTS=sections:`, latexmk), so `\input{1_introduction}` is
+/// `sections/1_introduction.tex`. The one file so named under the document's folder (or the folder
+/// above it, then the one above that), nearest first; none when two are.
+fn tex_search(r: &FileRef, script: &Path, index: &[(String, &PathBuf)], root: &Path) -> Option<String> {
+    if super::is_absolute(&r.target) || super::candidates(r, script, root).iter().any(|c| c.exists()) {
+        return None;
+    }
+    let tail = format!("/{}", r.target.replace('\\', "/").trim_start_matches("./").to_lowercase());
+    let mut dir = script.parent();
+    for _ in 0..3 {
+        let d = dir.filter(|d| d.starts_with(root))?;
+        let under = format!("{}/", d.to_string_lossy().replace('\\', "/").to_lowercase());
+        let hits: Vec<&PathBuf> = index.iter().filter(|(l, _)| l.starts_with(&under) && l.ends_with(&tail)).map(|(_, f)| *f).collect();
+        match hits[..] {
+            [one] => return Some(one.to_string_lossy().replace('\\', "/")),
+            [] => dir = d.parent(),
+            _ => return None,
+        }
+    }
+    None
 }
 
 fn runs_re() -> &'static regex::Regex {
@@ -491,9 +519,12 @@ fn matching(r: &FileRef, files: &[(String, &PathBuf)], root: &Path) -> Vec<FileR
     if hits.is_empty() || hits.len() > MOST_MATCHES {
         return vec![];
     }
+    // A glob's pattern in a known folder (`QR.glob("results_*.json")`) reads exactly the files it
+    // matches: known. Any other unknown part (a variable, a macro) is a guess at it, shown as uncertain.
+    let names = placeholders(&r.target);
+    let only_glob = names.iter().all(|n| n == "glob") && super::placeholder_at_start(&r.target).is_none();
     hits.into_iter()
-        // Still partial: a guess at what the unknown part is, shown as uncertain.
-        .map(|f| FileRef { access: r.access, line: r.line, target: f.to_string_lossy().replace('\\', "/"), base: None, partial: true })
+        .map(|f| FileRef { access: r.access, line: r.line, target: f.to_string_lossy().replace('\\', "/"), base: None, partial: !only_glob })
         .collect()
 }
 
@@ -564,6 +595,9 @@ mod tests {
         assert!(matching(&r("/p/raw/{fname}"), &index, root).is_empty());
         assert!(matching(&r("raw/{name}.dta"), &index, root).is_empty());
         assert!(matching(&r("$root/raw/other.dta"), &index, root).is_empty());
+        // A glob in a known folder: exactly the files it matches. A variable's value: a guess.
+        assert!(matching(&r("/p/raw/data_{glob}.dta"), &index, root).iter().all(|m| !m.partial));
+        assert!(matching(&r("raw/data_`yr'.dta"), &index, root).iter().all(|m| m.partial));
     }
 }
 
@@ -593,6 +627,21 @@ mod project_tests {
 
     /// A config run in a branch frds cannot decide (whose computer is it?) leaves its globals unknown
     /// after it, though the config's own paths use them.
+    /// A document's sections found where TeX's search path, set outside the files, puts them.
+    #[test]
+    fn tex_inputs_found_where_the_search_path_puts_them() {
+        let (dir, refs) = project(&[
+            ("paper/main.tex", "\\documentclass{article}\n\\begin{document}\n\\input{1_introduction}\n\\input{tables/t1}\n\\end{document}\n"),
+            ("paper/sections/1_introduction.tex", "Hello."),
+            ("paper/tables/t1.tex", "x"),
+        ]);
+        let _keep = dir;
+        let mine = of(&refs, "main.tex");
+        let intro = mine.iter().find(|r| r.target.contains("1_introduction")).unwrap();
+        assert!(!intro.partial && intro.target.replace('\\', "/").ends_with("paper/sections/1_introduction.tex"), "{intro:?}");
+        assert!(mine.iter().any(|r| r.target == "tables/t1.tex"), "{mine:?}");
+    }
+
     #[test]
     fn globals_from_undecided_branches_are_each_taken() {
         let (_d, out) = project(&[

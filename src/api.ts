@@ -395,7 +395,7 @@ export interface ScriptLinks {
 export const datasetLinks = (path: string) => invoke<DatasetLinks>("dataset_links", { path });
 export const scriptLinks = (path: string) => invoke<ScriptLinks>("script_links", { path });
 
-export type NodeKind = "dataset" | "script" | "file" | "missing";
+export type NodeKind = "dataset" | "script" | "file" | "missing" | "source";
 
 export interface GraphNode {
   id: string;

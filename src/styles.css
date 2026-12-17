@@ -1269,6 +1269,11 @@ code.var-name {
   border-left-color: var(--badge-text);
 }
 
+.lineage-node.kind-source {
+  border-style: dotted;
+  border-left-color: var(--badge-data);
+}
+
 .lineage-node.kind-missing {
   border-style: dashed;
   border-left-color: var(--error);
@@ -2202,6 +2207,7 @@ button.primary.small {
 .legend-node.kind-script { border-left-color: var(--badge-code); }
 .legend-node.kind-file { border-left-color: var(--badge-text); }
 .legend-node.kind-missing { border-style: dashed; border-left-color: var(--error); }
+.legend-node.kind-source { border-style: dotted; border-left-color: var(--badge-data); }
 .legend-node.is-selected { box-shadow: 0 0 0 2px var(--accent); }
 .legend-node.is-upstream { background: color-mix(in srgb, var(--badge-data) 12%, var(--bg)); }
 .legend-node.is-downstream { background: var(--bg-selected); }
