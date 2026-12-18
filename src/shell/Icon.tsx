@@ -1,6 +1,6 @@
 /** One of frds's icons (icons.css), in the text colour. */
 export type IconName =
-  | "gear" | "focus" | "unfocus" | "close" | "external" | "plus" | "chevron" | "search" | "lineage" | "query" | "timeline"
+  | "gear" | "focus" | "unfocus" | "close" | "external" | "plus" | "chevron" | "search" | "lineage" | "query" | "timeline" | "changes"
   | "match" | "compare" | "book" | "palette" | "tabs" | "database" | "folder" | "puzzle" | "info" | "file" | "keyboard" | "roles" | "check" | "key" | "explorer";
 
 export function Icon({ name, small }: { name: IconName; small?: boolean }) {

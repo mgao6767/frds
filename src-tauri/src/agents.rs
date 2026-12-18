@@ -21,7 +21,7 @@ use crate::*;
 const MOST: usize = 200;
 
 /// The tools frds answers itself, free of a licence.
-const FREE: [&str; 5] = ["project_summary", "project_health", "file_lineage", "change_impact", "dataset_schema"];
+const FREE: [&str; 6] = ["project_summary", "project_health", "file_lineage", "change_impact", "dataset_schema", "changes_since_mark"];
 /// Those that need frds Pro.
 const PRO: [&str; 2] = ["compare_datasets", "check_dataset"];
 /// Rows of each kind an answer shows.
@@ -43,7 +43,8 @@ pub(crate) fn instructions(folders: &[String]) -> String {
         "frds indexes a research project (scripts in Stata, SAS, R, Python, SQL and LaTeX, and datasets in any format) and \
          knows which script reads and writes which file. Use its tools to check your work on the project: before changing a \
          script, call change_impact on it to see what it feeds; after, call project_health to see what is now out of date or \
-         broken, and file_lineage to see how a file is made. Paths are relative to the project's folder (or absolute inside it). \
+         broken, file_lineage to see how a file is made, and changes_since_mark to see everything changed since frds marked \
+         the project (it marks it when an agent connects). Paths are relative to the project's folder (or absolute inside it). \
          The tools read only; frds changes nothing in the project. {project}"
     )
 }
@@ -68,6 +69,7 @@ pub(crate) fn tools() -> Vec<Value> {
             "tolerance": { "type": "number", "description": "Numbers closer than this are equal: relative above 1, absolute below. Default 1e-6; 0 compares exactly" },
         }, "required": ["left", "right"], "additionalProperties": false })),
         ("check_dataset", "frds Pro. Data check: reads a dataset (a sample spread across a large file) and finds what is likely wrong or worth checking: codes standing for missing (-99, 9999), values at a bound or off scale (a unit changed), repeated keys or rows, gaps and level shifts in a panel, text variants and misspellings, placeholder dates, numbers stored as text, leading zeros lost. Each finding has its kind (glossed), weight (3 likely an error, 2 worth checking, 1 context), column, rows affected, example rows and a SQL condition picking them out. Use it on data a script just wrote.", path_arg("A dataset of the project")),
+        ("changes_since_mark", "What changed in the project since frds marked it (it marks a project when an agent connects, unless the changes since the last mark are still to be reviewed; the user can mark it again): scripts and other files changed (lines added and removed), added or removed; datasets whose rows or columns changed; outputs out of date since then. Newest first. The user reviews the same list on frds's Changes page.", json!({ "type": "object", "properties": {}, "additionalProperties": false })),
         ("dataset_schema", "A dataset's format, row count when known, label and columns (name, type, label), read from the file's header without loading it. Works for Stata, SAS, SPSS, Excel, Parquet, CSV, Feather and R files.", path_arg("A dataset of the project")),
     ]
     .into_iter()
@@ -87,6 +89,8 @@ pub(crate) fn call(s: &App, name: &str, args: &Value, licensed: bool) -> Value {
         compare(s, &folders, args)
     } else if name == "check_dataset" {
         check(s, &folders, args)
+    } else if name == "changes_since_mark" {
+        s.current().map_err(|e| e.to_string()).and_then(|id| s.marks.changes(id, &s.index, &scope).map_err(|e| e.to_string())).map(|c| since(c.as_ref(), &folders))
     } else {
         run(&s.index, &scope, &folders, name, args, &|p| resolve(s, &folders, p), &|p| schema(s, p))
     };
@@ -94,6 +98,51 @@ pub(crate) fn call(s: &App, name: &str, args: &Value, licensed: bool) -> Value {
         Ok(v) => json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&v).unwrap_or_default() }], "isError": false }),
         Err(e) => json!({ "content": [{ "type": "text", "text": e }], "isError": true }),
     }
+}
+
+/// The changes since the mark, for an agent: paths relative, lists capped.
+fn since(c: Option<&crate::marks::Changes>, folders: &[String]) -> Value {
+    let Some(c) = c else {
+        return json!({ "marked": false, "note": "frds has no mark of this project yet. It takes one when an agent connects, once the project has been read; the user can also mark it on the Changes page." });
+    };
+    let rel = |p: &str| relative(folders, p);
+    let list = |group: &str| -> Vec<Value> {
+        c.changes
+            .iter()
+            .filter(|x| x.group == group)
+            .map(|x| {
+                let mut v = json!({ "path": rel(&x.path), "what": x.what, "when": x.time });
+                if let Some((a, r)) = x.lines {
+                    v["linesAdded"] = json!(a);
+                    v["linesRemoved"] = json!(r);
+                }
+                if let Some((before, after)) = x.rows {
+                    v["rows"] = json!({ "before": before, "after": after });
+                }
+                for (k, l) in [("columnsAdded", &x.columns_added), ("columnsDropped", &x.columns_dropped)] {
+                    if !l.is_empty() {
+                        v[k] = json!(l);
+                    }
+                }
+                if !x.columns_retyped.is_empty() {
+                    v["columnsRetyped"] = json!(x.columns_retyped.iter().map(|(n, a, b)| json!({ "column": n, "before": a, "after": b })).collect::<Vec<_>>());
+                }
+                if let Some(b) = &x.because {
+                    v["because"] = json!(rel(b));
+                }
+                v
+            })
+            .collect()
+    };
+    json!({
+        "marked": true,
+        "markedAt": c.taken,
+        "markedWhen": if c.why.is_empty() { "the user marked it".to_string() } else { format!("{} connected", c.why) },
+        "scripts": capped(list("scripts"), "scripts added, removed or changed since the mark"),
+        "data": capped(list("data"), "datasets added, removed or changed since the mark"),
+        "outOfDate": capped(list("stale"), "outputs out of date since the mark: run the scripts that write them again"),
+        "otherFiles": capped(list("other"), "other files added, removed or changed since the mark"),
+    })
 }
 
 /// One tool's answer. `resolve` turns the agent's path into a file of the project; `schema` reads a dataset's header.
@@ -553,6 +602,31 @@ mod tests {
         assert!(!is_ours("describe_dataset") && !is_ours("add_step"), "Blueprint's tools stay Blueprint's");
         assert!(instructions(&["/p".into()]).contains("/p"));
         assert!(instructions(&[]).contains("No project is open"));
+    }
+
+    #[test]
+    fn changes_since_the_mark_by_kind_with_relative_paths() {
+        use crate::marks::{Change, Changes};
+        let folders = vec!["/p".to_string()];
+        assert_eq!(since(None, &folders)["marked"], false);
+        let c = Changes {
+            taken: 1,
+            why: "Claude Code".into(),
+            kept_bytes: 10,
+            changes: vec![
+                Change { path: "/p/code/clean.do".into(), group: "scripts", what: "changed", time: 3, lines: Some((4, 1)), ..Default::default() },
+                Change { path: "/p/data/panel.dta".into(), group: "data", what: "changed", time: 2, rows: Some((Some(400), Some(390))), columns_added: vec!["w".into()], columns_retyped: vec![("id".into(), "int".into(), "str".into())], ..Default::default() },
+                Change { path: "/p/out/t1.csv".into(), group: "stale", what: "stale", time: 3, because: Some("/p/code/clean.do".into()), ..Default::default() },
+            ],
+        };
+        let v = since(Some(&c), &folders);
+        assert_eq!(v["markedWhen"], "Claude Code connected");
+        assert_eq!(v["scripts"]["shown"][0], json!({ "path": "code/clean.do", "what": "changed", "when": 3, "linesAdded": 4, "linesRemoved": 1 }));
+        let d = &v["data"]["shown"][0];
+        assert_eq!((d["rows"]["before"].clone(), d["rows"]["after"].clone(), d["columnsAdded"][0].clone()), (json!(400), json!(390), json!("w")));
+        assert_eq!(d["columnsRetyped"][0]["after"], "str");
+        assert_eq!(v["outOfDate"]["shown"][0]["because"], "code/clean.do");
+        assert_eq!(v["otherFiles"]["total"], 0);
     }
 
     #[test]

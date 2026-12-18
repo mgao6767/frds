@@ -26,6 +26,7 @@ pub(crate) fn create_project(app: tauri::AppHandle, state: AppState<'_>, name: S
 #[tauri::command]
 pub(crate) fn delete_project(app: tauri::AppHandle, state: AppState<'_>, id: i64) -> Result<()> {
     state.library.delete_project(id)?;
+    state.marks.forget(id);
     state.index.prune(&state.library.indexed_folders()?)?;
     app_menu::refresh(&app, &state.library);
     Ok(())

@@ -191,3 +191,61 @@ pub(crate) async fn index_bulk_folder(state: AppState<'_>, path: String, content
     })
     .await
 }
+
+/// The open project's mark and what changed since, and whether a mark is being taken now.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MarkState {
+    marking: bool,
+    changes: Option<crate::marks::Changes>,
+}
+
+#[tauri::command]
+pub(crate) async fn mark_changes(state: AppState<'_>) -> Result<MarkState> {
+    let s = state.inner().clone();
+    blocking(move || {
+        let id = s.current()?;
+        let changes = s.marks.changes(id, &s.index, &s.indexer.scope())?;
+        Ok(MarkState { marking: s.marks.busy(id), changes })
+    })
+    .await
+}
+
+/// Mark the open project as it is now, replacing its last mark; `mark-done` says when it is taken.
+#[tauri::command]
+pub(crate) fn mark_now(app: tauri::AppHandle, state: AppState<'_>) -> Result<()> {
+    let id = state.current()?;
+    mark_in_background(app, state.inner().clone(), id, String::new(), false);
+    Ok(())
+}
+
+/// Take a mark of a project once its folders have been read, off the window's thread. `only_if_still`: only if
+/// it has no mark or nothing has changed since its mark (an agent connecting must not replace a mark whose changes
+/// the person has not looked at).
+pub(crate) fn mark_in_background(app: tauri::AppHandle, s: Arc<App>, id: i64, why: String, only_if_still: bool) {
+    std::thread::spawn(move || {
+        // A mark of a project not yet read whole would take most files as added later.
+        let start = std::time::Instant::now();
+        while !(s.indexer.idle() && s.index.scanned(&s.indexer.scope()).unwrap_or(false)) {
+            if start.elapsed() > std::time::Duration::from_secs(30 * 60) || s.current().ok() != Some(id) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        if s.current().ok() != Some(id) {
+            return;
+        }
+        let scope = s.indexer.scope();
+        if only_if_still {
+            match s.marks.changes(id, &s.index, &scope) {
+                Ok(Some(c)) if !c.changes.is_empty() => return,
+                Err(_) => return,
+                _ => {}
+            }
+        }
+        let _ = app.emit("mark-started", serde_json::json!({ "project": id }));
+        let done = s.marks.take(id, &s.index, &scope, &scope.paths(), &why);
+        let error = done.err().map(|e| e.to_string());
+        let _ = app.emit("mark-done", serde_json::json!({ "project": id, "error": error }));
+    });
+}

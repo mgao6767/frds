@@ -32,6 +32,7 @@ export const app = {
   "app.lineageHint": "How data flows through the scripts, around the open file (Ctrl+Shift+L)",
   "app.queryHint": "SQL over the project files (Ctrl+Shift+Q)",
   "app.timelineHint": "The scripts, datasets and outputs by when they last changed",
+  "app.changesHint": "What changed in the project since it was marked, as when an AI agent connected",
   "app.railProject": "Project",
   "app.railTools": "Tools",
   "app.search": "Search",
@@ -54,6 +55,7 @@ export const app = {
   "app.start.lineage": "See which scripts read and write which data, from raw files to the paper.",
   "app.start.query": "Run SQL over the project files, joins included, to read and summarise them.",
   "app.start.timeline": "See when each script, dataset and output last changed, and what changed together.",
+  "app.start.changes": "See what changed since the project was marked, as when an AI agent connected: scripts, data and outputs.",
   "app.empty.intro": "Open a file from the side bar, or start with one of these.",
   "app.empty.hint": (files: number) =>
     `${formatNumber(files)} files indexed. Single-click previews a file, double-click keeps it open, and files or tabs dragged to the right edge open side by side.`,

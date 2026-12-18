@@ -2320,6 +2320,30 @@ button.primary.small {
 .margin-card-head strong { white-space: nowrap; }
 
 /* Timeline (TimelineView): lanes of files by when they last changed. */
+/* Changes since the mark: groups of files, each a row with what happened and its actions at the right. */
+.changes-view { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.changes-head-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; flex: none; white-space: nowrap; }
+.changes-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 24px 40px; }
+.changes-empty { padding: 24px; max-width: 640px; line-height: 1.5; }
+.changes-empty p { color: var(--muted); }
+.changes-nothing { color: var(--muted); }
+.changes-group h3 { font-size: 13px; font-weight: 600; margin: 18px 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+.changes-group ul { list-style: none; margin: 0; padding: 0; }
+.changes-row { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
+.changes-row:hover { background: var(--bg-alt); }
+.changes-file { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.changes-name { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.changes-base { font-weight: 600; white-space: nowrap; }
+.changes-folder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.changes-what { display: flex; gap: 8px; align-items: baseline; font-size: 12px; min-width: 0; flex-wrap: wrap; }
+.changes-tag { font-weight: 600; white-space: nowrap; }
+.changes-added { color: #2e9b55; }
+.changes-changed { color: #c08a00; }
+.changes-removed { color: var(--muted); }
+.changes-stale { color: var(--warning, #c47f00); font-weight: 400; white-space: normal; }
+.changes-when { font-size: 12px; white-space: nowrap; flex: none; }
+.changes-actions { display: flex; gap: 6px; justify-content: flex-end; flex: none; min-width: 150px; }
+.changes-kept { font-size: 12px; margin-top: 18px; }
 .timeline-view { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; }
 .timeline-header { display: flex; justify-content: flex-start; align-items: center; gap: 12px; flex-wrap: wrap; }
 .timeline-controls { display: flex; gap: 8px; align-items: center; }

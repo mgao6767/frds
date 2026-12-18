@@ -483,6 +483,45 @@ export interface Timeline {
   commits: RepoCommit[];
 }
 export const timeline = () => invoke<Timeline>("timeline");
+// --- Changes since a mark -----------------------------------------------------------
+/** One change since the project's mark (marks.rs `Change`). */
+export interface MarkChange {
+  path: string;
+  group: "scripts" | "data" | "other" | "stale";
+  what: "added" | "removed" | "changed" | "stale";
+  /** When it last changed, ms. */
+  time: number;
+  /** Lines added and removed, against the copy kept at the mark. */
+  lines?: [number, number];
+  /** Rows at the mark and now, when known. */
+  rows?: [number | null, number | null];
+  columnsAdded?: string[];
+  columnsDropped?: string[];
+  /** As [name, type at the mark, type now]. */
+  columnsRetyped?: [string, string, string][];
+  /** The copy kept at the mark, to compare with. */
+  kept?: string;
+  /** Why no copy was kept: large, cloud, moving, room. */
+  notKept?: string;
+  /** For an output out of date: the newer file. */
+  because?: string;
+}
+export interface MarkChanges {
+  /** When the mark was taken, ms. */
+  taken: number;
+  /** The agent it was taken for; empty when the person took it. */
+  why: string;
+  keptBytes: number;
+  changes: MarkChange[];
+}
+export interface MarkState {
+  marking: boolean;
+  changes: MarkChanges | null;
+}
+export const markChanges = () => invoke<MarkState>("mark_changes");
+export const markNow = () => invoke<void>("mark_now");
+export const onMarkStarted = (f: () => void) => listen("mark-started", () => f());
+export const onMarkDone = (f: (error: string | null) => void) => listen<{ project: number; error: string | null }>("mark-done", (e) => f(e.payload.error));
 // --- Files by role: raw data, derived data, scripts… ------------------------------
 export type FileRole = "raw" | "derived" | "script" | "output" | "document" | "other";
 export interface RoleCounts {

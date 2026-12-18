@@ -143,6 +143,14 @@ pub fn copy_in(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> 
     std::fs::copy(from, check(to.as_ref())?)
 }
 
+/// Copy a file into frds's folders keeping the time it was last changed, as a copy of it as it was.
+pub fn copy_in_as_it_was(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> {
+    let modified = from.as_ref().metadata()?.modified()?;
+    let n = std::fs::copy(from.as_ref(), check(to.as_ref())?)?;
+    std::fs::File::options().write(true).open(check(to.as_ref())?)?.set_modified(modified)?;
+    Ok(n)
+}
+
 /// A folder the person picked, just now, in frds's own folder dialog, to
 /// save something new in. The one way frds writes outside its own folders:
 /// only there, only new files, never one that exists.

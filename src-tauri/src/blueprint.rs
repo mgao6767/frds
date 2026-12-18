@@ -171,6 +171,12 @@ impl Blueprint {
         match msg["method"].as_str() {
             Some("initialize") => {
                 let s = self.app.state::<Arc<App>>();
+                // The project as it is when an agent comes, to show later what it changed (unless the last mark's
+                // changes are still to be looked at).
+                if let Ok(id) = s.current() {
+                    let who = msg["params"]["clientInfo"]["name"].as_str().map(agent_name).unwrap_or_else(|| "an AI agent".into());
+                    crate::commands::index::mark_in_background(self.app.clone(), s.inner().clone(), id, who, true);
+                }
                 let mut said = crate::agents::instructions(&s.folders());
                 let mut answer = json!({
                     "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
@@ -274,6 +280,16 @@ impl Request {
 }
 
 /// The next request on a connection, or None at its end (or one too large to take).
+/// An agent's name as people know it, from the name its client gives (`claude-code`, `codex-mcp-client`…).
+fn agent_name(client: &str) -> String {
+    let c = client.to_lowercase();
+    let known = [("claude-code", "Claude Code"), ("claude", "Claude"), ("codex", "Codex"), ("cursor", "Cursor"), ("gemini", "Gemini CLI"), ("copilot", "GitHub Copilot"), ("windsurf", "Windsurf"), ("cline", "Cline"), ("zed", "Zed")];
+    match known.iter().find(|(k, _)| c.starts_with(k)) {
+        Some((_, name)) => name.to_string(),
+        None => client.chars().filter(|ch| !ch.is_control()).take(40).collect::<String>().trim().to_string(),
+    }
+}
+
 fn read_request(input: &mut BufReader<TcpStream>) -> Option<Request> {
     let mut line = String::new();
     if input.read_line(&mut line).ok()? == 0 {

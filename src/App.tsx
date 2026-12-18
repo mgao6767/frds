@@ -31,6 +31,7 @@ const LineageView = lazy(() => import("./components/LineageView"));
 const QueryView = lazy(() => import("./components/QueryView"));
 const ManifestView = lazy(() => import("./components/ManifestView"));
 const TimelineView = lazy(() => import("./components/TimelineView"));
+const ChangesView = lazy(() => import("./components/ChangesView"));
 const MatchView = lazy(() => import("./components/MatchView"));
 const SearchView = lazy(() => import("./shell/SearchView"));
 const SettingsView = lazy(() => import("./shell/SettingsView"));
@@ -792,6 +793,8 @@ export default function App() {
         return <ManifestView indexVersion={indexVersion} />;
       case "timeline":
         return <TimelineView indexVersion={indexVersion} />;
+      case "changes":
+        return <ChangesView indexVersion={indexVersion} />;
       case "match":
         return <MatchView key={t.id} start={t.query ?? null} />;
       case "roles": {
@@ -828,6 +831,7 @@ export default function App() {
       : []),
     { id: "query", label: t("app.query"), hint: t("app.queryHint"), icon: "query" as const, group: loose ? t("app.railProject") : undefined, active: active?.kind === "query", run: () => openPage("query") },
     ...(!loose ? [{ id: "timeline", label: t("timeline.title"), hint: t("app.timelineHint"), icon: "timeline" as const, active: active?.kind === "timeline", run: () => openPage("timeline") }] : []),
+    ...(!loose ? [{ id: "changes", label: t("changes.title"), hint: t("app.changesHint"), icon: "changes" as const, active: active?.kind === "changes", run: () => openPage("changes") }] : []),
     // The tools that work on their own rather than on the project's files: Match, and plugins' pages
     // such as Compare and Literature.
     ...(!loose ? [{ id: "match", label: t("match.title"), hint: t("match.hint"), icon: "match" as const, active: active?.kind === "match", run: () => openPage("match") }] : []),
@@ -988,6 +992,7 @@ const STARTS = [
   { kind: "lineage", glyph: "⇄", titleKey: "app.lineage", textKey: "app.start.lineage" },
   { kind: "query", glyph: "⌨", titleKey: "app.query", textKey: "app.start.query" },
   { kind: "timeline", glyph: "◷", titleKey: "timeline.title", textKey: "app.start.timeline" },
+  { kind: "changes", glyph: "⚑", titleKey: "changes.title", textKey: "app.start.changes" },
   { kind: "match", glyph: "⇋", titleKey: "match.title", textKey: "match.startText" },
 ] as const;
 

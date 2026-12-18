@@ -33,6 +33,7 @@ export const app: Translation<typeof en> = {
   "app.search": "搜索",
   "app.lineage": "数据血缘",
   "app.timelineHint": "按最后修改时间排列的脚本、数据集和输出",
+  "app.changesHint": "自项目被标记以来（例如 AI 代理连接时）改动了什么",
   "app.railProject": "项目",
   "app.railTools": "工具",
   "app.query": "查询",
@@ -52,6 +53,7 @@ export const app: Translation<typeof en> = {
   "app.start.search": "查找文件、变量，以及代码、备注和论文中的文字。",
   "app.start.lineage": "查看哪些脚本读取和写入哪些数据，从原始文件一直到论文。",
   "app.start.timeline": "查看每个脚本、数据集和输出最后修改于何时，以及哪些文件一起改动。",
+  "app.start.changes": "查看自项目被标记以来（例如 AI 代理连接时）脚本、数据和输出改动了什么。",
   "app.start.query": "对项目文件运行 SQL（可跨文件连接），用来读取和汇总数据。",
   "app.empty.intro": "从侧边栏打开一个文件，或从下面任选一项开始。",
   "app.empty.hint": (files) =>

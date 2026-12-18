@@ -905,6 +905,13 @@ impl Index {
         Ok(())
     }
 
+    /// Whether every folder of the scope that can be reached has been scanned at least once.
+    pub fn scanned(&self, scope: &Scope) -> Result<bool> {
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let waiting: i64 = db.query_row(&format!("SELECT COUNT(*) FROM folders WHERE id IN {} AND available = 1 AND scanned IS NULL", scope.ids()), [], |r| r.get(0))?;
+        Ok(waiting == 0)
+    }
+
     /// Every file the index lists in the scope's folders.
     pub fn file_paths(&self, scope: &Scope) -> Result<Vec<String>> {
         let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);

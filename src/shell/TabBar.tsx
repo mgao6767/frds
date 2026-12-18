@@ -16,6 +16,7 @@ const TITLES = {
   query: "app.query",
   manifest: "manifest.title",
   timeline: "timeline.title",
+  changes: "changes.title",
   match: "match.title",
   search: "app.search",
   settings: "app.settings",
@@ -58,7 +59,7 @@ export function tabTitle(t: Tab): string {
   return key ? tr(key) : t.kind;
 }
 
-const ICONS: Record<string, IconName> = { lineage: "lineage", query: "query", timeline: "timeline", match: "match", search: "search", settings: "gear", shortcuts: "keyboard", "dataset-page": "database", "file-page": "file", "plugin-page": "file", roles: "roles" };
+const ICONS: Record<string, IconName> = { lineage: "lineage", query: "query", timeline: "timeline", changes: "changes", match: "match", search: "search", settings: "gear", shortcuts: "keyboard", "dataset-page": "database", "file-page": "file", "plugin-page": "file", roles: "roles" };
 
 /** A tab's icon: what kind of page it is (a plugin's page by its own glyph). */
 export function TabIcon({ tab }: { tab: Tab }) {

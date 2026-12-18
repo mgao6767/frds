@@ -3,6 +3,7 @@
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 mod agents;
+mod marks;
 mod app_menu;
 mod blueprint;
 mod cloud;
@@ -91,6 +92,8 @@ struct App {
     /// The folder of a file open on its own, outside every project: where Query looks for
     /// the files it names, as it looks in a project's folders. Nothing in it is indexed.
     alone: std::sync::Mutex<Option<PathBuf>>,
+    /// Each project as it was at a moment, to show what changed since.
+    marks: Arc<marks::Marks>,
 }
 
 #[derive(Default)]
@@ -250,7 +253,7 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     engine.on_sorted(Arc::new(move |path: &Path| {
         let _ = sorted.emit("dataset-sorted", serde_json::json!({ "path": path }));
     }));
-    let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default(), agreed: Default::default(), usage: Default::default(), scans: Default::default(), git: Default::default(), alone: Default::default(), roles: Default::default() });
+    let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default(), agreed: Default::default(), usage: Default::default(), scans: Default::default(), git: Default::default(), alone: Default::default(), roles: Default::default(), marks: Arc::new(marks::Marks::new(local.join("marks"))) });
     app.manage(state);
 
     // Shipped plugins are app resources. Development builds read them
@@ -518,6 +521,8 @@ pub fn run() {
             pro_recheck,
             pro_check_stop,
             pro_check_close,
+            mark_changes,
+            mark_now,
             pro_compare,
             pro_compare_versions,
             pro_compare_rows,
