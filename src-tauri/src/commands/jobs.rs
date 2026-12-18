@@ -84,7 +84,20 @@ pub(crate) fn tray_menu<R: tauri::Runtime, M: tauri::Manager<R>>(app: &M) -> tau
 pub(crate) fn add_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     use tauri::tray::TrayIconBuilder;
     let menu = tray_menu(app)?;
-    let mut tray = TrayIconBuilder::with_id("main").tooltip("frds").menu(&menu).on_menu_event(|app, event| match event.id.as_ref() {
+    let show = |app: &tauri::AppHandle| {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    };
+    // A click on the icon shows frds; the menu (Show frds, Quit) is on the other button.
+    let mut tray = TrayIconBuilder::with_id("main").tooltip("frds").menu(&menu).show_menu_on_left_click(false).on_tray_icon_event(move |tray, event| {
+        use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+            show(tray.app_handle());
+        }
+    }).on_menu_event(|app, event| match event.id.as_ref() {
         "tray-show" => {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();

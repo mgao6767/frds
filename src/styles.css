@@ -1501,6 +1501,9 @@ code.var-name {
   max-width: 380px;
   z-index: 10;
 }
+/* A newer release, announced once: above the other notices' place, so neither covers the other. */
+.alerts.update-alert { bottom: auto; top: 52px; }
+.update-note { color: var(--muted); }
 
 .alert {
   background: var(--bg);

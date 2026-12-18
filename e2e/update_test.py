@@ -51,7 +51,7 @@ def main(exe, scratch):
     open(os.path.join(root, "notes.txt"), "w").write("a file\n")
     server, asked = serve(
         {
-            "/newer.json": (200, json.dumps({"version": "99.1.0", "url": "https://elsewhere.example/", "more": [1, 2]})),
+            "/newer.json": (200, json.dumps({"version": "99.1.0", "note": "See what an AI agent changed\nsecond line", "url": "https://elsewhere.example/", "more": [1, 2]})),
             "/same.json": (200, json.dumps({"version": "0.0.1"})),
             "/bad.json": (200, "<!doctype html><title>Not found</title>"),
         }
@@ -77,6 +77,21 @@ def main(exe, scratch):
     def newer(app, data):
         record("a newer release is told of in the status bar", app.wait(f"/frds 99\\.1\\.0 is out/.test({NOTICE}?.innerText || '')", 30))
         record("outside what the status bar says of the index", app.js(f"!{NOTICE}.closest('.status-index')"))
+        # Announced once, with the site's line on what is new and three ways to answer.
+        banner = "document.querySelector('.update-alert')"
+        record("and announced once, with what is new in a line", app.wait(f"/frds 99\\.1\\.0 is out/.test({banner}?.innerText || '') && /See what an AI agent changed/.test({banner}.innerText) && !/second line/.test({banner}.innerText)", 15),)
+        record("with See what's new, Later and Skip this version", app.js(f"[...{banner}.querySelectorAll('button')].map(b => b.innerText).join('|')") == "See what's new|Later|Skip this version")
+        app.js(f"[...{banner}.querySelectorAll('button')].find(b => b.innerText === 'Later').click()")
+        record("Later: the announcement goes, the status bar goes on naming the release", app.wait(f"!{banner} && !!{NOTICE}", 10) and invoke(app, "get_settings")["updateTold"] == "99.1.0")
+        s0 = invoke(app, "get_settings")
+        invoke(app, "set_settings", {"settings": {**s0, "updateTold": ""}})
+        app.wait(f"!!{banner}", 10)
+        app.js(f"[...{banner}.querySelectorAll('button')].find(b => b.innerText === 'Skip this version').click()")
+        record("Skip this version: nothing more is said of it", app.wait(f"!{banner} && !{NOTICE}", 10) and invoke(app, "get_settings")["updateSkipped"] == "99.1.0")
+        s0 = invoke(app, "get_settings")
+        invoke(app, "set_settings", {"settings": {**s0, "updateSkipped": ""}})
+        app.wait(f"!!{NOTICE}", 10)
+        record("closing the window asks only when frds is working, until the person has said", s0["onClose"] == "ask")
         record("what was heard is kept with frds's data, to ask at most once a day", json.load(open(os.path.join(data, "update.json")))["version"] == "99.1.0")
         n = len(asked)
         record("asking again within the day asks the website nothing", invoke(app, "check_update") == "99.1.0" and len(asked) == n)

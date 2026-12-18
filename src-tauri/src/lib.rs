@@ -452,7 +452,22 @@ pub fn run() {
         Err(e) => cannot_start(&e.to_string()),
     };
     trace::mark("data engine made");
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    // One frds at a time: started again (from the Start menu, or by opening a file with it) while it runs, even
+    // hidden in the tray, the one running shows its window and opens what the other was given. Not for a frds given
+    // a data folder of its own (tests, screenshots): that one is another frds, beside the person's.
+    if !background() && std::env::var_os("FRDS_DATA_DIR").is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            let paths: Vec<PathBuf> = args.iter().skip(1).filter(|a| !a.starts_with('-')).map(PathBuf::from).collect();
+            let n = paths.len();
+            app.state::<Launches>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend(paths);
+            for _ in 0..n {
+                let _ = app.emit("launch", ());
+            }
+            show_main(app);
+        }));
+    }
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri::plugin::Builder::<tauri::Wry>::new("stay-in-app").on_navigation(|_, url| stays_in_app(url)).build())
@@ -668,6 +683,7 @@ pub fn run() {
             system_language,
             set_settings,
             check_update,
+            update_note,
             open_download_page,
             disk_space,
             app_usage,
@@ -733,10 +749,61 @@ fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     }
 }
 
+/// On Windows and Linux, closing the window quits frds, or keeps it running with its icon in the system tray, as
+/// Settings say. Until the person has said, it quits, unless it is working for them in the background (agents may
+/// connect, datasets are being read): then it asks once, and remembers the answer.
 #[cfg(not(target_os = "macos"))]
-fn on_window_event(_: &tauri::Window, _: &tauri::WindowEvent) {}
+fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+    use settings::{Closing, OnClose};
+    let tauri::WindowEvent::CloseRequested { api, .. } = event else { return };
+    // In tests there is no tray to come back from.
+    if window.label() != "main" || background() {
+        return;
+    }
+    let app = window.app_handle().clone();
+    let Some(state) = app.try_state::<Arc<App>>().map(|s| s.inner().clone()) else { return };
+    let set = state.settings.get();
+    match set.on_close.closing(set.agents || state.marks.working()) {
+        Closing::Quit => {}
+        Closing::Hide => {
+            api.prevent_close();
+            let _ = window.hide();
+        }
+        Closing::Ask => {
+            api.prevent_close();
+            let window = window.clone();
+            std::thread::spawn(move || {
+                let (keep, quit, cancel) = (t!("close.keep"), t!("close.quit"), t!("close.cancel"));
+                let said = rfd::MessageDialog::new()
+                    .set_level(rfd::MessageLevel::Info)
+                    .set_title(t!("close.title"))
+                    .set_description(t!("close.text"))
+                    .set_buttons(rfd::MessageButtons::YesNoCancelCustom(keep.to_string(), quit.to_string(), cancel.to_string()))
+                    .set_parent(&window)
+                    .show();
+                let chose = |on_close: OnClose| {
+                    let mut s = state.settings.get();
+                    s.on_close = on_close;
+                    if let Ok(saved) = state.settings.set(s) {
+                        let _ = app.emit("settings-changed", saved);
+                    }
+                };
+                match said {
+                    rfd::MessageDialogResult::Custom(c) if c == keep => {
+                        chose(OnClose::Tray);
+                        let _ = window.hide();
+                    }
+                    rfd::MessageDialogResult::Custom(c) if c == quit => {
+                        chose(OnClose::Quit);
+                        app.exit(0);
+                    }
+                    _ => {}
+                }
+            });
+        }
+    }
+}
 
-#[cfg(target_os = "macos")]
 fn show_main(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();

@@ -20,6 +20,9 @@ const EVERY: Duration = Duration::from_secs(24 * 3600);
 #[derive(Deserialize)]
 struct Latest {
     version: String,
+    /// A line on what is new in it, shown as plain words beside the number.
+    #[serde(default)]
+    note: Option<String>,
 }
 
 /// What was last heard, kept in frds's data folder (`update.json`).
@@ -29,6 +32,17 @@ struct Heard {
     asked: u64,
     /// The latest release it named, if it answered.
     version: Option<String>,
+    /// And its line on what is new, if it gave one.
+    #[serde(default)]
+    note: Option<String>,
+}
+
+/// The site's line on what is new, as plain words: one line, nothing but text, 140 characters at most. It is shown
+/// as text and never followed as an address.
+fn plain(note: &str) -> Option<String> {
+    let line: String = note.lines().next().unwrap_or("").chars().filter(|c| !c.is_control()).take(140).collect();
+    let line = line.trim().to_string();
+    (!line.is_empty()).then_some(line)
 }
 
 /// The version `latest` names, when it is a release newer than `current`. A
@@ -40,8 +54,14 @@ pub fn newer(current: &str, latest: &str) -> Option<String> {
 }
 
 /// The version in the site's answer, if it reads.
+#[cfg(test)]
 fn named(body: &str) -> Option<String> {
-    serde_json::from_str::<Latest>(body).ok().map(|l| l.version)
+    said(body).map(|l| l.0)
+}
+
+/// The version and the line on what is new in the site's answer.
+fn said(body: &str) -> Option<(String, Option<String>)> {
+    serde_json::from_str::<Latest>(body).ok().map(|l| (l.version, l.note.as_deref().and_then(plain)))
 }
 
 /// Where to ask. A debug build asks nowhere unless FRDS_UPDATE_URL says where,
@@ -54,10 +74,18 @@ fn address() -> Option<String> {
 }
 
 /// Ask the site. Nothing when it cannot be reached, answers with an error, or says something unreadable.
-fn ask(url: &str) -> Option<String> {
+fn ask(url: &str) -> Option<(String, Option<String>)> {
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(8))).build().into();
     let body = agent.get(url).call().ok()?.body_mut().with_config().limit(64 * 1024).read_to_string().ok()?;
-    named(&body)
+    said(&body)
+}
+
+/// What is new in the newer release last heard of, in the site's words; nothing when it said nothing or the release
+/// is not newer than this one. Asks nothing: `check` does.
+pub fn note(data: &Path, current: &str) -> Option<String> {
+    let heard: Heard = std::fs::read_to_string(data.join("update.json")).ok().and_then(|t| serde_json::from_str(&t).ok())?;
+    newer(current, heard.version.as_deref()?)?;
+    heard.note.as_deref().and_then(plain)
 }
 
 /// The newer release to tell of, if there is one: by asking when `fresh` (as frds
@@ -72,8 +100,9 @@ fn check_at(url: &str, data: &Path, current: &str, fresh: bool) -> Option<String
     let mut heard: Heard = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     if fresh || heard.asked == 0 || now.saturating_sub(heard.asked) >= EVERY.as_secs() {
         // A failed try counts as asked, so a computer that is offline is not asked for again all day; what was heard before is kept.
-        if let Some(v) = ask(url) {
+        if let Some((v, note)) = ask(url) {
             heard.version = Some(v);
+            heard.note = note;
         }
         heard.asked = now;
         if let Ok(text) = serde_json::to_string(&heard) {
@@ -105,6 +134,19 @@ mod tests {
         for bad in ["", "not json", "{}", r#"{"version": 3}"#, "<!doctype html>"] {
             assert_eq!(named(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn what_is_new_is_plain_words_and_only_for_a_newer_release() {
+        assert_eq!(said(r#"{"version": "3.2.0", "note": "See what an AI agent changed"}"#), Some(("3.2.0".into(), Some("See what an AI agent changed".into()))));
+        assert_eq!(said(r#"{"version": "3.2.0"}"#), Some(("3.2.0".into(), None)));
+        assert_eq!(plain("one\ntwo").as_deref(), Some("one"));
+        assert_eq!(plain(&"x".repeat(500)).map(|s| s.len()), Some(140));
+        assert_eq!(plain(" \u{7}\t "), None);
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("update.json"), r#"{"asked": 1, "version": "9.0.0", "note": "New things"}"#).unwrap();
+        assert_eq!(note(dir.path(), "3.0.0").as_deref(), Some("New things"));
+        assert_eq!(note(dir.path(), "9.0.0"), None, "not newer than this one");
     }
 
     #[test]

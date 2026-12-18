@@ -234,15 +234,43 @@ pub fn reveal(path: &Path) -> Result<()> {
         return Ok(());
     }
     #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", path.display())).spawn()?;
+    if !select_in_folder(path) {
+        // Its folder opened, when the file cannot be picked out in it.
+        shell_open(path.parent().unwrap_or(path).as_os_str())?;
     }
     #[cfg(target_os = "macos")]
     std::process::Command::new("open").arg("-R").arg(path).spawn()?;
     #[cfg(all(unix, not(target_os = "macos")))]
     std::process::Command::new("xdg-open").arg(path.parent().unwrap_or(path)).spawn()?;
     Ok(())
+}
+
+/// Opens a file's folder with the file selected, by asking the Windows shell to (SHOpenFolderAndSelectItems), as
+/// any program's "Show in folder" does: no explorer.exe started by hand, which Windows Security can take for
+/// malware. False when the shell cannot.
+#[cfg(windows)]
+fn select_in_folder(path: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+    use windows_sys::Win32::UI::Shell::{ILFree, SHOpenFolderAndSelectItems, SHParseDisplayName};
+    // The shell wants a plain path: no `\\?\` prefix, backslashes only.
+    let plain = strip_verbatim(path.to_path_buf());
+    let wide: Vec<u16> = plain.as_os_str().encode_wide().map(|c| if c == b'/' as u16 { b'\\' as u16 } else { c }).chain(std::iter::once(0)).collect();
+    // SAFETY: the path is NUL-terminated and outlives the calls; the item list the shell gives is freed with
+    // ILFree; COM is left as this thread had it (uninitialised again only if this call initialised it).
+    unsafe {
+        let com = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
+        let mut item = std::ptr::null_mut();
+        let mut shown = false;
+        if SHParseDisplayName(wide.as_ptr(), std::ptr::null_mut(), &mut item, 0, std::ptr::null_mut()) >= 0 && !item.is_null() {
+            shown = SHOpenFolderAndSelectItems(item, 0, std::ptr::null(), 0) >= 0;
+            ILFree(item);
+        }
+        if com >= 0 {
+            CoUninitialize();
+        }
+        shown
+    }
 }
 
 /// Open a document in the program the system uses for its type.

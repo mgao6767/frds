@@ -18,6 +18,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "~2.11", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
 tauri-plugin-dialog = "~2.7"
 # A message when frds cannot start, before there is a window (the dialog plugin already uses it).
 rfd = { version = "0.16", default-features = false, features = ["common-controls-v6"] }
@@ -82,7 +83,7 @@ tree-sitter-bash = "0.25.1"
 tantivy = "0.27.0"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Globalization", "Win32_System_Threading", "Win32_System_Ioctl", "Win32_System_IO", "Win32_Security", "Win32_UI_Shell", "Win32_System_JobObjects"] }
+windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Globalization", "Win32_System_Threading", "Win32_System_Ioctl", "Win32_System_IO", "Win32_Security", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_System_Com", "Win32_System_JobObjects"] }
 
 [dev-dependencies]
 tempfile = "3"

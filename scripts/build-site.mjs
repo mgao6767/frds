@@ -62,6 +62,8 @@ const out = resolve(args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "
 // once the release is public, and is not package.json's version: main moves
 // on to the next version long before that one is out.
 const RELEASED_VERSION = "3.1.0";
+// A line on what is new in it, which frds shows beside the number: plain words, 140 characters at most.
+const RELEASED_NOTE = "";
 const RELEASED = RELEASED_VERSION !== null;
 // The version the pages name: the latest release, or before the first, the one being made.
 const VERSION = RELEASED_VERSION ?? JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
@@ -448,7 +450,7 @@ writeFileSync(
 );
 writeFileSync(join(out, "robots.txt"), "User-agent: *\nAllow: /\n\nSitemap: https://frds.io/sitemap.xml\n");
 // What frds asks, at most once a day, to tell of a newer version (src-tauri/src/update.rs): only the number.
-if (RELEASED) writeFileSync(join(out, "latest.json"), JSON.stringify({ version: RELEASED_VERSION }) + "\n");
+if (RELEASED) writeFileSync(join(out, "latest.json"), JSON.stringify(RELEASED_NOTE ? { version: RELEASED_VERSION, note: RELEASED_NOTE } : { version: RELEASED_VERSION }) + "\n");
 if (!existsSync(join(out, ".nojekyll"))) writeFileSync(join(out, ".nojekyll"), "");
 
 const legacy = readFileSync(join(site, "legacy-paths.txt"), "utf8")

@@ -148,6 +148,12 @@ pub struct Settings {
     /// `http://127.0.0.1:<agents_port>/mcp`, while frds is open.
     pub agents: bool,
     pub agents_port: u16,
+    /// What closing the window does (Windows and Linux; on a Mac it always hides the window, as Mac apps do).
+    pub on_close: OnClose,
+    /// The newer version the person chose not to be told of.
+    pub update_skipped: String,
+    /// The newer version already announced once in a banner (the status bar still names it).
+    pub update_told: String,
     /// Mark the open project when an agent connects, so Changes can show what the agent changed.
     pub mark_on_connect: bool,
     /// How much a mark reads of each dataset, quietly after it is taken: nothing (sizes and times only), each
@@ -163,6 +169,38 @@ pub struct Settings {
     /// Copies of datasets up to this many megabytes each, and this many in all with the scripts'.
     pub mark_copy_mb: u64,
     pub mark_copies_mb: u64,
+}
+
+/// What closing the window does.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum OnClose {
+    /// Quit, unless frds is working for the person in the background: then ask once, and remember the answer.
+    #[default]
+    Ask,
+    Quit,
+    /// Keep running, with its icon in the system tray.
+    Tray,
+}
+
+/// What to do with a window being closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Closing {
+    Quit,
+    Hide,
+    Ask,
+}
+
+impl OnClose {
+    /// `working`: frds is doing something that closing would end (agents may connect, datasets are being read).
+    pub fn closing(self, working: bool) -> Closing {
+        match self {
+            OnClose::Quit => Closing::Quit,
+            OnClose::Tray => Closing::Hide,
+            OnClose::Ask if working => Closing::Ask,
+            OnClose::Ask => Closing::Quit,
+        }
+    }
 }
 
 /// How hard reading datasets at a mark works.
@@ -210,6 +248,9 @@ impl Default for Settings {
             check_updates: true,
             agents: false,
             agents_port: 6767,
+            on_close: OnClose::Ask,
+            update_skipped: String::new(),
+            update_told: String::new(),
             mark_on_connect: true,
             mark_datasets: crate::prints::Level::Off,
             mark_largest_mb: 2048,
@@ -342,5 +383,19 @@ mod tests {
         assert!(!s.skips("raw"));
         let s = Settings { show_hidden_files: true, ..Settings::default() };
         assert!(!s.skips(".hidden") && s.skips(".git"));
+    }
+}
+
+#[cfg(test)]
+mod close_tests {
+    use super::*;
+
+    #[test]
+    fn closing_quits_unless_told_to_stay_and_asks_only_when_working() {
+        assert_eq!(OnClose::Ask.closing(false), Closing::Quit);
+        assert_eq!(OnClose::Ask.closing(true), Closing::Ask);
+        assert_eq!(OnClose::Quit.closing(true), Closing::Quit);
+        assert_eq!(OnClose::Tray.closing(false), Closing::Hide);
+        assert_eq!(Settings::default().on_close, OnClose::Ask);
     }
 }

@@ -593,6 +593,16 @@ export default function SettingsView({ settings, onChange, version, update, sect
             <option value="fresh">{t("settings.startupFresh")}</option>
           </select>
         </Row>
+        {/* On a Mac, closing the window always hides it, as Mac apps do. */}
+        {!navigator.userAgent.includes("Mac") && (
+          <Row label={t("settings.onClose")} hint={t("settings.onCloseHint")}>
+            <select value={settings.onClose} onChange={(e) => set("onClose", e.target.value as Settings["onClose"])}>
+              <option value="ask">{t("settings.onCloseAsk")}</option>
+              <option value="quit">{t("settings.onCloseQuit")}</option>
+              <option value="tray">{t("settings.onCloseTray")}</option>
+            </select>
+          </Row>
+        )}
         <Row label={t("settings.checkUpdates")} note={t("settings.checkUpdatesHint")}>
           <input type="checkbox" checked={settings.checkUpdates} onChange={(e) => set("checkUpdates", e.target.checked)} />
         </Row>

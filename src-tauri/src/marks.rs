@@ -295,6 +295,11 @@ impl Marks {
             .ok();
     }
 
+    /// Whether datasets are being read or counted now, or wait to be.
+    pub fn working(&self) -> bool {
+        lock(&self.running).is_some() || !lock(&self.queue).is_empty()
+    }
+
     pub fn set_options(&self, o: Options) {
         let before = std::mem::replace(&mut *self.options.write().unwrap_or_else(PoisonError::into_inner), o);
         // Reading turned off, or slower: the dataset being read stops now (and is read again later, or not).

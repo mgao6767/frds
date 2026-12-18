@@ -739,6 +739,11 @@ export interface Settings {
   /** Let agents on this computer use frds Pro's Blueprint over MCP while frds is open. */
   agents: boolean;
   agentsPort: number;
+  onClose: "ask" | "quit" | "tray";
+  /** The newer version the person chose not to be told of. */
+  updateSkipped: string;
+  /** The newer version already announced once. */
+  updateTold: string;
   markOnConnect: boolean;
   markDatasets: "off" | "columns" | "rows";
   markLargestMb: number;
@@ -751,6 +756,8 @@ export interface Settings {
 /** The newer frds that is out, if there is one and frds is set to look. */
 /** A newer frds, if one is out: `fresh` asks frds.io now, as frds starts; otherwise its answer is kept for a day. */
 export const checkUpdate = (fresh = false) => invoke<string | null>("check_update", { fresh });
+/** What is new in the newer release, in a line, when the site said. */
+export const updateNote = () => invoke<string | null>("update_note");
 export const openDownloadPage = () => invoke<void>("open_download_page");
 
 export const getSettings = () => invoke<Settings>("get_settings");

@@ -66,11 +66,21 @@ export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   // A newer frds that is out, when frds is set to look: asked of frds.io at most once a day.
   const [update, setUpdate] = useState<string | null>(null);
+  // What is new in it, in the site's line, when it gave one.
+  const [updateNote, setUpdateNote] = useState<string | null>(null);
   const checkUpdates = settings?.checkUpdates;
   useEffect(() => {
     if (!checkUpdates) return setUpdate(null);
     let live = true;
-    const look = (fresh: boolean) => void api.checkUpdate(fresh).then((v) => live && setUpdate(v)).catch(() => {});
+    const look = (fresh: boolean) =>
+      void api
+        .checkUpdate(fresh)
+        .then((v) => {
+          if (!live) return;
+          setUpdate(v);
+          if (v) void api.updateNote().then((n) => live && setUpdateNote(n)).catch(() => {});
+        })
+        .catch(() => {});
     // The site is asked each time frds starts.
     look(true);
     // Again every hour, for a window left open for days: frds keeps the site's answer for
@@ -942,9 +952,37 @@ export default function App() {
           onPause={(p) => run(p ? "pause-indexing" : "resume-indexing")}
           onJobFinished={(m) => notify(m)}
           show={show}
-          update={update}
+          update={update && settings?.updateSkipped !== update ? update : null}
           alone={!!loose}
         />
+        {/* A newer release, announced once: afterwards the status bar goes on naming it, unless it was skipped. */}
+        {update && settings && settings.updateSkipped !== update && settings.updateTold !== update && (
+          <div className="alerts update-alert">
+            <div className="alert">
+              <div>
+                <strong>{t("app.status.update", update)}</strong>
+                {updateNote && <span className="update-note"> {updateNote}</span>}
+              </div>
+              <div className="alert-actions">
+                <button
+                  className="link"
+                  onClick={() => {
+                    saveSettings({ ...settings, updateTold: update });
+                    void api.openDownloadPage().catch(() => {});
+                  }}
+                >
+                  {t("app.update.see")}
+                </button>
+                <button className="link" onClick={() => saveSettings({ ...settings, updateTold: update })}>
+                  {t("app.update.later")}
+                </button>
+                <button className="link" onClick={() => saveSettings({ ...settings, updateTold: update, updateSkipped: update })}>
+                  {t("app.update.skip")}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         <Notices notices={notices} onDismiss={(id) => setNotices((x) => x.filter((n) => n.id !== id))} />
       </div>
       </ContextMenuProvider>

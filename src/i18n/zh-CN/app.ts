@@ -95,6 +95,9 @@ export const app: Translation<typeof en> = {
   "app.status.pause": "暂停",
   "app.status.resume": "继续",
   "app.status.update": (version: string) => `frds ${version} 已发布`,
+  "app.update.see": "查看新内容",
+  "app.update.later": "以后再说",
+  "app.update.skip": "跳过此版本",
   "app.status.updateHint": "在浏览器中打开下载页面。frds 不会自行下载或安装任何内容。",
 
   // Keyboard shortcuts
