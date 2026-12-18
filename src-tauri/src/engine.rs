@@ -1914,7 +1914,11 @@ mod tests {
         let path = write_fixture(dir.path(), "race.csv", 300_000);
         let opener = {
             let (e, path) = (e.clone(), path.clone());
-            std::thread::spawn(move || e.open(&path).unwrap())
+            // Closed while loading, the load is stopped and the open ends with an error; closed
+            // after, it has finished. Either way nothing it loaded may be left behind.
+            std::thread::spawn(move || {
+                let _ = e.open(&path);
+            })
         };
         std::thread::sleep(std::time::Duration::from_millis(5));
         e.close(&path).unwrap();
