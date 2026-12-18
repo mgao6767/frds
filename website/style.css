@@ -228,6 +228,11 @@
       opacity: 0; transition: opacity 0.15s ease; pointer-events: none;
     }
     &:hover .shot-hint, &:focus-within .shot-hint { opacity: 1; }
+    /* A short recording: the window as it plays, framed as a screenshot is. */
+    &.recording img {
+      display: block; inline-size: 100%; block-size: auto; aspect-ratio: 16 / 10;
+      border: 1px solid var(--rule-strong); border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow);
+    }
   }
   /* Screenshots of one feature, one at a time: tabs above, a swipe between them. */
   .shots {

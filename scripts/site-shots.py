@@ -3,7 +3,8 @@
     python scripts/site-demo.py <demo-folder> [--papers-from <a frds library's papers.sqlite>]
     python -X utf8 scripts/site-shots.py <frds.exe, a debug build> <demo-folder> <scratch-folder> [lite|pro]
 
-With `tasks`, the task pages' (the Stata, SAS, SPSS, Parquet and large CSV
+With `changes`, an agent's session as Changes shows it (and a short recording of it); the agent changes a copy of
+the demo made beside it. With `tasks`, the task pages' (the Stata, SAS, SPSS, Parquet and large CSV
 viewers, a Stata project's graph and SQL, and the project's lineage); the demo
 folder is then the one holding scripts/site-task-demo.py's projects and
 site-demo.py's, as momentum-leverage. With `lite`, only frds Lite's (Query, project health, the replication
@@ -575,6 +576,89 @@ def run_databases(exe, demo, data, public, key, theme, server):
         app.close()
 
 
+AGENT_PORT = 4795
+
+
+def agent_says(method, params=None):
+    """A request to frds's endpoint for agents, as an agent sends it."""
+    import urllib.request
+
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}).encode()
+    req = urllib.request.Request(f"http://127.0.0.1:{AGENT_PORT}/mcp", data=body, method="POST",
+                                 headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return json.loads(r.read() or b"null")
+
+
+def frame(app):
+    """The window as it is now, 1280 by 800, for the recording."""
+    import base64
+
+    time.sleep(0.8)
+    data = app.cdp("Page.captureScreenshot", {"format": "png"})["result"]["data"]
+    return Image.open(io.BytesIO(base64.b64decode(data))).convert("RGB").resize((1280, 800), Image.LANCZOS)
+
+
+def agent_session(app, root, theme):
+    """An agent's session as frds sees it: Claude Code connects and frds marks the project; the agent changes the
+    cleaning script and the data it writes; Changes lists that, the outputs now out of date, and Compare shows the
+    script's change. The shot `changes`, and the recording `agent-session-<theme>.webp`."""
+    import pandas as pd
+
+    frames = []
+    app.click(".activity-item", "Changes")
+    agent_says("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "claude-code", "version": "2"}})
+    app.wait("document.querySelector('.changes-view .data-title')?.innerText.includes('Claude Code')", 120)
+    app.wait("!!document.querySelector('.changes-view .changes-nothing')", 30)
+    frames.append((frame(app), 2600))
+    # The agent's change: stricter winsorising, and firms with negative liabilities dropped; then the script "run".
+    do = os.path.join(root, "code", "01_clean_financials.do")
+    text = open(do, encoding="utf-8").read()
+    text = text.replace("drop if assets <= 0 | missing(assets)", "drop if assets <= 0 | missing(assets)\ndrop if liabilities < 0")
+    text = text.replace("cuts(1 99)", "cuts(5 95)")
+    open(do, "w", encoding="utf-8", newline="\n").write(text)
+    fin = os.path.join(root, "data", "clean", "financials.dta")
+    df = pd.read_stata(fin)
+    df = df.iloc[: int(len(df) * 0.97)]
+    df.to_stata(fin, write_index=False, version=118)
+    app.wait("document.querySelectorAll('.changes-view .changes-group').length >= 2", 120)
+    time.sleep(2)
+    shoot(app, "changes", theme)
+    frames.append((frame(app), 4200))
+    app.js("""[...document.querySelectorAll('.changes-view .changes-group[data-group="scripts"] .changes-row')]
+        .find(r => r.querySelector('.changes-base').innerText === '01_clean_financials.do')?.querySelector('.changes-actions button').click()""")
+    app.wait("(document.querySelector('.tab.active .tab-title')?.innerText || '').includes('↔')", 30)
+    time.sleep(1.5)
+    frames.append((frame(app), 4200))
+    first, rest = frames[0][0], [f for f, _ in frames[1:]]
+    first.save(os.path.join(IMG, f"agent-session-{theme}.webp"), save_all=True, append_images=rest, duration=[d for _, d in frames], loop=0, quality=80, method=6)
+    print(f"  agent-session-{theme} (recording)")
+    close_tabs(app)
+
+
+def run_changes(exe, demo, scratch, public, key, theme):
+    """The Changes shots, on a copy of the demo (the agent changes it), with agents turned on."""
+    root = os.path.join(os.path.dirname(os.path.abspath(demo)), "agent-session", os.path.basename(os.path.abspath(demo)))
+    data = os.path.join(os.path.dirname(os.path.abspath(demo)), "agent-session", "frds-data")
+    for d in (root, data):
+        shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(demo, root, ignore=shutil.ignore_patterns("literature"))
+    os.makedirs(data)
+    json.dump({"language": "en", "theme": theme, "agents": True, "agentsPort": AGENT_PORT}, open(os.path.join(data, "settings.json"), "w", encoding="utf-8"))
+    app = App(exe, args=[root], data_dir=data, env={"FRDS_LICENCE_TEST_KEY": public})
+    try:
+        app.cdp("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 800, "deviceScaleFactor": 2, "mobile": False})
+        app.wait(READY, 120)
+        invoke(app, "set_licence", {"key": key})
+        app.js("location.reload()")
+        app.wait(READY, 120)
+        close_tabs(app)
+        agent_session(app, root, theme)
+    finally:
+        app.close()
+    shutil.rmtree(os.path.join(os.path.dirname(os.path.abspath(demo)), "agent-session"), ignore_errors=True)
+
+
 def main(exe, demo, scratch, which=None):
     if which == "databases":
         # A PostgreSQL server holding scripts/site-database.sql's tables, as
@@ -585,6 +669,12 @@ def main(exe, demo, scratch, which=None):
         public, key = licence(scratch)
         for theme in ("light", "dark"):
             run_databases(exe, demo, data, public, key, theme, server)
+        return
+    if which == "changes":
+        # Made on a copy of the demo beside it (agent-session), removed after.
+        public, key = licence(scratch)
+        for theme in ("light", "dark"):
+            run_changes(exe, demo, scratch, public, key, theme)
         return
     if which == "tasks":
         # Here the demo is the folder holding site-task-demo.py's projects and site-demo.py's (momentum-leverage).

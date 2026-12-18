@@ -1,6 +1,6 @@
 ---
 title: frds · Financial Research Data Services
-description: frds maps the connections in an empirical research project: which scripts make which datasets, which data feeds which table, and where every variable comes from.
+description: AI agents write research code in minutes. frds maps how an empirical project connects (which scripts make which datasets, which data feeds which table) and shows what a change did to your data and results.
 nav: home
 bodyClass: home
 app: true
@@ -10,11 +10,11 @@ app: true
 <section class="hero">
   <div class="wrap hero-grid">
     <div class="hero-words">
-    <h1>Your research project, <em>understood.</em></h1>
-    <p class="lede">Datasets, scripts, tables and drafts only make sense together. frds maps how they connect, so you can see where every number comes from, search everything at once and look inside any file instantly.</p>
+    <h1>AI writes the code. <em>See what it changed.</em></h1>
+    <p class="lede">An agent can rewrite a cleaning script in a minute. Whether that changed your sample, or left Table&nbsp;3 out of date, is still yours to check. frds maps how your scripts, data and results connect, so you can see what a change did and where every number comes from.</p>
     <div class="actions">
       <a class="button ink large" href="download.html">Download frds</a>
-      <a class="text-link" href="#questions">See what it answers <span aria-hidden="true">↓</span></a>
+      <a class="text-link" href="#agents">See an agent's session <span aria-hidden="true">↓</span></a>
     </div>
     </div>
     <div id="hero-flow" class="hero-flow" role="group" aria-label="A lineage graph of a made-up project: three raw datasets, the scripts that build a panel from them, and the tables, figure and paper that come out of it."></div>
@@ -25,6 +25,26 @@ app: true
   if (matchMedia("(min-width: 760px)").matches) import("/js/hero-flow.js");
 </script>
 
+<section id="agents" class="feature agents">
+  <div class="wrap feature-grid">
+    <div class="feature-text">
+      <p class="eyebrow">Changes</p>
+      <h2>Check what the agent <em>did</em>.</h2>
+      <p>When Claude Code, Codex or Cursor connects to frds, frds marks your project. Afterwards, Changes lists what the session changed: the scripts, with the lines added and removed; the datasets, with their rows and columns before and after; and the tables and figures now out of date, with why. Open any change beside the version from before.</p>
+      <ul class="ticks">
+        <li>“financials.dta: 24,060 rows, now 23,338”</li>
+        <li>The agent can ask frds too: what a change affects, what is out of date, what changed</li>
+        <li>Read only: frds never changes your project</li>
+      </ul>
+      <p><a class="text-link" href="docs/agents.html">Connect an agent <span aria-hidden="true">→</span></a></p>
+    </div>
+    <div class="shot recording">
+      <img class="for-dark" src="img/agent-session-dark.webp" width="1280" height="800" loading="lazy" decoding="async" alt="A recording of frds during an agent's session on a made-up project: Claude Code connects and frds marks the project; the agent changes the cleaning script, and Changes lists the script (2 lines added, 1 removed), the cleaned financials (24,060 rows, now 23,338) and three outputs now out of date; then the script is shown beside its version from before.">
+      <img class="for-light" src="img/agent-session-light.webp" width="1280" height="800" loading="lazy" decoding="async" alt="A recording of frds during an agent's session on a made-up project: Claude Code connects and frds marks the project; the agent changes the cleaning script, and Changes lists the script (2 lines added, 1 removed), the cleaned financials (24,060 rows, now 23,338) and three outputs now out of date; then the script is shown beside its version from before.">
+    </div>
+  </div>
+</section>
+
 <section id="questions" class="questions">
   <div class="wrap">
     <header class="section-head">
@@ -32,6 +52,11 @@ app: true
       <h2>The questions every project asks, answered <em>at a glance</em>.</h2>
     </header>
     <ol class="question-list">
+      <li>
+        <blockquote>“What did the agent just change?”</blockquote>
+        <p>Changes lists every script, dataset and output a session touched, and what is now out of date.</p>
+        <a href="#agents">Changes</a>
+      </li>
       <li>
         <blockquote>“Which script made Table&nbsp;3?”</blockquote>
         <p>Lineage traces every table, figure and dataset back through the scripts and files behind it.</p>
