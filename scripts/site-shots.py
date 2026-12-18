@@ -18,8 +18,8 @@ Windows, C:/Users/Public/frds-demo/momentum-leverage).
 The app is driven as the end-to-end checks drive it (e2e/driver.py), with a
 licence key made for the run (a debug build takes a test key). Each view is
 taken at 1280 by 800, twice the pixels, in the light and the dark theme, and
-written to website/img/<name>-<theme>-<1280|2560>.webp. Those whose made-up data could be taken for licensed
-data (`SIMULATED`) carry a watermark in their pixels saying it is simulated.
+written to website/img/<name>-<theme>-<1280|2560>.webp. Those that show data
+(`SIMULATED`) carry a watermark in their pixels saying it is simulated.
 
 Needs Pillow and websocket-client.
 """
@@ -59,15 +59,15 @@ def licence(scratch):
 
 
 WATERMARK = "Simulated data"
-# The screenshots whose made-up data could be taken for licensed data, by name: they say in their pixels that it is
-# simulated. (A database's tables; a SAS file with a data vendor's short column names.)
-SIMULATED = ("pro-databases", "pro-databases-browse", "task-sas")
+# The screenshots that show data (rows, values, statistics), by name: each says in its pixels that the data is
+# simulated. Those showing only files, code and how they connect do not.
+SIMULATED = ("dataset", "query", "margin", "pro-check", "pro-databases", "pro-databases-browse",
+             "task-csv", "task-parquet", "task-sas", "task-spss", "task-stata", "task-sql")
 
 
 def stamp(im):
     """The picture with a watermark saying its data is simulated, in its pixels so it goes wherever the picture
-    does: the words large and faint across its middle, and plainly in a corner. For the screenshots whose made-up
-    data could be taken for a data vendor's (`SIMULATED`): the others' is plainly a made-up project's."""
+    does: the words large and faint across its middle, and plainly in a corner. For the screenshots that show data (`SIMULATED`)."""
     from PIL import ImageDraw, ImageFont
 
     def font(size):

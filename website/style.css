@@ -594,6 +594,8 @@
   }
 
   /* frds Pro */
+  /* The page's opening fills the first screen, its words on the screen's middle line, so the tour starts below it. */
+  .pro-hero { min-block-size: calc(100vh - 4.25rem); display: grid; align-items: center; padding-block: 3rem; }
   .pro-hero h1 { max-inline-size: 16ch; }
   .pro-jump {
     display: grid; gap: 1rem; margin-block-start: 2.5rem; max-inline-size: 60rem;
