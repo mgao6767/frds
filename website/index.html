@@ -56,9 +56,10 @@ app: true
   </div>
 </section>
 
-<div id="features" class="tour">
+<div id="features" class="tour" data-tour>
+  <div class="tour-steps">
   <section id="lineage" class="tour-feature">
-    <div class="wrap">
+    <div class="wrap tour-text">
       <p class="eyebrow">Lineage</p>
       <h2>Trace every result back to its source</h2>
       <ul class="ticks">
@@ -66,11 +67,11 @@ app: true
         <li>Pick a dataset, a table or one column, and see what leads to it and what depends on it</li>
         <li>“If this changes, 2 scripts and 3 outputs are affected”</li>
       </ul>
-      {{shot:lineage|The lineage of a cleaned dataset, financials.dta: the script that makes it from the raw file, and the scripts, datasets and tables that follow from it, with what a change to it affects.}}
+      <div class="tour-inline">{{shot:lineage|The lineage of a cleaned dataset, financials.dta: the script that makes it from the raw file, and the scripts, datasets and tables that follow from it, with what a change to it affects.}}</div>
     </div>
   </section>
   <section id="timeline" class="tour-feature">
-    <div class="wrap">
+    <div class="wrap tour-text">
       <p class="eyebrow">Timeline</p>
       <h2>See what changed, and when</h2>
       <ul class="ticks">
@@ -78,11 +79,11 @@ app: true
         <li>Click Table&nbsp;3 for the code and data behind it, and how long before or after it each one changed</li>
         <li>A table older than the script that makes it is flagged</li>
       </ul>
-      {{shot:timeline|The Timeline of a project: Table 3 picked, linked to the script that makes it and the datasets it is made from, and flagged as possibly out of date because the script changed four days after it.}}
+      <div class="tour-inline">{{shot:timeline|The Timeline of a project: Table 3 picked, linked to the script that makes it and the datasets it is made from, and flagged as possibly out of date because the script changed four days after it.}}</div>
     </div>
   </section>
   <section id="agents" class="tour-feature">
-    <div class="wrap">
+    <div class="wrap tour-text">
       <p class="eyebrow">Changes</p>
       <h2>Check what an AI agent did</h2>
       <ul class="ticks">
@@ -90,11 +91,11 @@ app: true
         <li>Changes then lists the scripts, datasets and outputs the session changed or left out of date, with why</li>
         <li>The agent can ask frds too: what a change affects, what is out of date. <a href="docs/agents.html">Connect an agent</a></li>
       </ul>
-      {{shot:changes|The Changes page after an agent's session: the cleaning script with 2 lines added and 1 removed, the cleaned financials with 24,060 rows now 23,338, and three outputs now out of date.}}
+      <div class="tour-inline">{{shot:changes|The Changes page after an agent's session: the cleaning script with 2 lines added and 1 removed, the cleaned financials with 24,060 rows now 23,338, and three outputs now out of date.}}</div>
     </div>
   </section>
   <section id="health" class="tour-feature">
-    <div class="wrap">
+    <div class="wrap tour-text">
       <p class="eyebrow">Project health</p>
       <h2>Catch problems before a referee does</h2>
       <ul class="ticks">
@@ -102,11 +103,11 @@ app: true
         <li>The same variable under two names: <code>book_leverage</code> here, <code>lev</code> there</li>
         <li>Orphans, broken links, and tables older than the script that makes them</li>
       </ul>
-      {{shot:health|The Lineage view with the project's health beside it: broken links, a table that may be out of date, orphan datasets, possible duplicates and the same variable under different names.}}
+      <div class="tour-inline">{{shot:health|The Lineage view with the project's health beside it: broken links, a table that may be out of date, orphan datasets, possible duplicates and the same variable under different names.}}</div>
     </div>
   </section>
   <section id="replication" class="tour-feature">
-    <div class="wrap">
+    <div class="wrap tour-text">
       <p class="eyebrow">Replication</p>
       <h2>Draft the replication package's README from the project</h2>
       <ul class="ticks">
@@ -114,11 +115,11 @@ app: true
         <li>Every script in an order to run it, and every table and figure traced back to raw data</li>
         <li>Copy it as Markdown into your README. Nothing is written into your folders</li>
       </ul>
-      {{shot:manifest|The replication manifest in frds: every dataset with its format, rows, variables and the script that makes it, then the scripts in an order to run them.}}
+      <div class="tour-inline">{{shot:manifest|The replication manifest in frds: every dataset with its format, rows, variables and the script that makes it, then the scripts in an order to run them.}}</div>
     </div>
   </section>
   <section id="search" class="tour-feature">
-    <div class="wrap">
+    <div class="wrap tour-text">
       <p class="eyebrow">Search</p>
       <h2>Search the whole project at once</h2>
       <ul class="ticks">
@@ -126,11 +127,11 @@ app: true
         <li>Finds <code>lag</code> inside <code>ret_lag</code>, and the line it is on</li>
         <li>Narrow by kind, file type or folder, and open the file with your words highlighted</li>
       </ul>
-      {{shot:search-kind|Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size.}}
+      <div class="tour-inline">{{shot:search-kind|Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size.}}</div>
     </div>
   </section>
   <section id="datasets" class="tour-feature">
-    <div class="wrap">
+    <div class="wrap tour-text">
       <p class="eyebrow">Viewer</p>
       <h2>Open any data file without a statistics package</h2>
       <ul class="ticks">
@@ -138,11 +139,11 @@ app: true
         <li>A 47 GB SAS dataset of 33 million rows opens in 0.03 s</li>
         <li>Each column's type, missing values and statistics. Filter with a condition, sort with a click</li>
       </ul>
-      {{shot:dataset|A Stata dataset in frds, with each variable's label and statistics in the schema panel.}}
+      <div class="tour-inline">{{shot:dataset|A Stata dataset in frds, with each variable's label and statistics in the schema panel.}}</div>
     </div>
   </section>
   <section id="code" class="tour-feature">
-    <div class="wrap">
+    <div class="wrap tour-text">
       <p class="eyebrow">Code</p>
       <h2>See what each script reads, writes and defines</h2>
       <ul class="ticks">
@@ -150,11 +151,11 @@ app: true
         <li>Ctrl+click a name to go to where it was set, in the same script or another</li>
         <li>Syntax colouring for Stata, SAS, Python, R, SQL, Julia, MATLAB and more</li>
       </ul>
-      {{shot:script|A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets.}}
+      <div class="tour-inline">{{shot:script|A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets.}}</div>
     </div>
   </section>
   <section id="margin" class="tour-feature">
-    <div class="wrap">
+    <div class="wrap tour-text">
       <p class="eyebrow">Data in the margin</p>
       <h2>The data beside the code</h2>
       <ul class="ticks">
@@ -162,11 +163,11 @@ app: true
         <li>Next to <code>gen</code>, the new column's median, spread and missing values</li>
         <li>Next to <code>reg</code> or <code>merge</code>, the columns the line uses. Nothing is run</li>
       </ul>
-      {{shot:margin|A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values.}}
+      <div class="tour-inline">{{shot:margin|A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values.}}</div>
     </div>
   </section>
   <section id="query" class="tour-feature">
-    <div class="wrap">
+    <div class="wrap tour-text">
       <p class="eyebrow">Query</p>
       <h2>Ask your data a question in SQL</h2>
       <ul class="ticks">
@@ -174,11 +175,11 @@ app: true
         <li>Check merge keys before writing the merge</li>
         <li>Join files of different formats to one another</li>
       </ul>
-      {{shot:query|The Query tab checking whether firm and year are unique in a Stata file: 2,212 firm-years appear more than once.}}
+      <div class="tour-inline">{{shot:query|The Query tab checking whether firm and year are unique in a Stata file: 2,212 firm-years appear more than once.}}</div>
     </div>
   </section>
   <section id="papers" class="tour-feature">
-    <div class="wrap">
+    <div class="wrap tour-text">
       <p class="eyebrow">Papers</p>
       <h2>The paper is part of the project</h2>
       <ul class="ticks">
@@ -186,9 +187,49 @@ app: true
         <li>Word drafts in pages with tracked changes, notebooks with their outputs, PDFs with find</li>
         <li>Tag any file and keep notes on it</li>
       </ul>
-      {{shot:latex|The LaTeX source of a paper in frds, with the tables and figure it includes.}}
+      <div class="tour-inline">{{shot:latex|The LaTeX source of a paper in frds, with the tables and figure it includes.}}</div>
     </div>
   </section>
+  </div>
+  <div class="tour-stage">
+    <div class="tour-heads" aria-hidden="true"></div>
+    <div class="tour-frames">
+      <div class="tour-frame on">
+        {{shot:lineage|The lineage of a cleaned dataset, financials.dta: the script that makes it from the raw file, and the scripts, datasets and tables that follow from it, with what a change to it affects.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:timeline|The Timeline of a project: Table 3 picked, linked to the script that makes it and the datasets it is made from, and flagged as possibly out of date because the script changed four days after it.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:changes|The Changes page after an agent's session: the cleaning script with 2 lines added and 1 removed, the cleaned financials with 24,060 rows now 23,338, and three outputs now out of date.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:health|The Lineage view with the project's health beside it: broken links, a table that may be out of date, orphan datasets, possible duplicates and the same variable under different names.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:manifest|The replication manifest in frds: every dataset with its format, rows, variables and the script that makes it, then the scripts in an order to run them.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:search-kind|Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:dataset|A Stata dataset in frds, with each variable's label and statistics in the schema panel.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:script|A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:margin|A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:query|The Query tab checking whether firm and year are unique in a Stata file: 2,212 firm-years appear more than once.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:latex|The LaTeX source of a paper in frds, with the tables and figure it includes.}}
+      </div>
+    </div>
+  </div>
+  <p class="wrap tour-skip"><a href="#more">Skip the tour <span aria-hidden="true">↓</span></a></p>
 </div>
 
 <section id="more" class="more">
