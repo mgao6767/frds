@@ -149,37 +149,6 @@
     }, { passive: true });
   }
 
-  // The features' tour, on a wide screen: the feature whose stretch of the page crosses the middle of the screen is
-  // the one shown. The stage takes each feature's words from the page: its name and what it does above the
-  // screenshot, its points below.
-  const tour = document.querySelector("[data-tour]");
-  if (tour) {
-    const stage = tour.querySelector(".tour-stage");
-    const features = [...tour.querySelectorAll(".tour-feature")];
-    const frames = [...stage.querySelectorAll(".tour-frame")];
-    const part = (cls, into, html) => {
-      const d = document.createElement("div");
-      d.className = cls;
-      d.innerHTML = html;
-      stage.querySelector(into).append(d);
-      return d;
-    };
-    const heads = features.map((f) => {
-      const t = f.querySelector(".tour-text");
-      const words = [...t.querySelectorAll(":scope > p:not(.eyebrow)")].map((p) => p.outerHTML).join("");
-      return part("tour-head", ".tour-heads", `${t.querySelector(".eyebrow").outerHTML}<h3>${t.querySelector("h2").innerHTML}</h3>${words}`);
-    });
-    const feet = features.map((f) => part("tour-foot", ".tour-feet", f.querySelector(".ticks").outerHTML));
-    const show = (i) => {
-      [heads, feet, frames].forEach((all) => all.forEach((e, k) => e.classList.toggle("on", k === i)));
-      frames.forEach((f, k) => { f.inert = k !== i; });
-    };
-    const seen = new IntersectionObserver((entries) => {
-      for (const e of entries) if (e.isIntersecting) show(features.indexOf(e.target));
-    }, { rootMargin: "-50% 0px -50% 0px" });
-    features.forEach((f) => seen.observe(f));
-    show(0);
-  }
 </script>
 </body>
 </html>
