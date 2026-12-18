@@ -149,49 +149,35 @@
     }, { passive: true });
   }
 
-  // The features' tour, on a wide screen: the step whose stretch of the page crosses the middle of the screen is the
-  // one shown. The stage takes each feature's name and each step's words from the page, and moves the screenshot in
-  // on the part a step is about (its data-zoom: the point, as fractions of the screenshot, and how close).
+  // The features' tour, on a wide screen: the feature whose stretch of the page crosses the middle of the screen is
+  // the one shown. The stage takes each feature's words from the page: its name and what it does above the
+  // screenshot, its points below.
   const tour = document.querySelector("[data-tour]");
   if (tour) {
     const stage = tour.querySelector(".tour-stage");
     const features = [...tour.querySelectorAll(".tour-feature")];
     const frames = [...stage.querySelectorAll(".tour-frame")];
-    const beats = [...tour.querySelectorAll(".tour-beat")];
-    const heads = features.map((f) => {
+    const part = (cls, into, html) => {
       const d = document.createElement("div");
-      d.className = "tour-head";
-      d.innerHTML = `<p class="eyebrow"></p><p></p>`;
-      d.firstChild.textContent = f.querySelector(".eyebrow").textContent;
-      d.lastChild.textContent = f.querySelector("h2").textContent;
-      stage.querySelector(".tour-heads").append(d);
+      d.className = cls;
+      d.innerHTML = html;
+      stage.querySelector(into).append(d);
       return d;
+    };
+    const heads = features.map((f) => {
+      const t = f.querySelector(".tour-text");
+      const words = [...t.querySelectorAll(":scope > p:not(.eyebrow)")].map((p) => p.outerHTML).join("");
+      return part("tour-head", ".tour-heads", `${t.querySelector(".eyebrow").outerHTML}<h3>${t.querySelector("h2").innerHTML}</h3>${words}`);
     });
-    const captions = beats.map((b) => {
-      const d = document.createElement("p");
-      d.className = "tour-caption";
-      d.textContent = b.textContent.trim();
-      stage.querySelector(".tour-captions").append(d);
-      return d;
-    });
-    const featureOf = beats.map((b) => features.indexOf(b.closest(".tour-feature")));
-    let shown = -1;
+    const feet = features.map((f) => part("tour-foot", ".tour-feet", f.querySelector(".ticks").outerHTML));
     const show = (i) => {
-      if (i === shown || i < 0) return;
-      shown = i;
-      const f = featureOf[i];
-      heads.forEach((h, k) => h.classList.toggle("on", k === f));
-      frames.forEach((fr, k) => fr.classList.toggle("on", k === f));
-      captions.forEach((c, k) => c.classList.toggle("on", k === i));
-      const [x, y, z] = beats[i].dataset.zoom.split(" ").map(Number);
-      // The point moved to the middle, as far as the screenshot's edges allow.
-      const to = (p) => Math.min(0, Math.max(1 - z, 0.5 - z * p)) * 100;
-      frames[f].querySelector(".tour-zoom").style.transform = `translate(${to(x)}%, ${to(y)}%) scale(${z})`;
+      [heads, feet, frames].forEach((all) => all.forEach((e, k) => e.classList.toggle("on", k === i)));
+      frames.forEach((f, k) => { f.inert = k !== i; });
     };
     const seen = new IntersectionObserver((entries) => {
-      for (const e of entries) if (e.isIntersecting) show(beats.indexOf(e.target));
+      for (const e of entries) if (e.isIntersecting) show(features.indexOf(e.target));
     }, { rootMargin: "-50% 0px -50% 0px" });
-    beats.forEach((b) => seen.observe(b));
+    features.forEach((f) => seen.observe(f));
     show(0);
   }
 </script>
