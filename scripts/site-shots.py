@@ -18,8 +18,8 @@ Windows, C:/Users/Public/frds-demo/momentum-leverage).
 The app is driven as the end-to-end checks drive it (e2e/driver.py), with a
 licence key made for the run (a debug build takes a test key). Each view is
 taken at 1280 by 800, twice the pixels, in the light and the dark theme, and
-written to website/img/<name>-<theme>-<1280|2560>.webp, each with a watermark in its pixels saying its data is
-simulated.
+written to website/img/<name>-<theme>-<1280|2560>.webp. Those whose made-up data could be taken for licensed
+data (`SIMULATED`) carry a watermark in their pixels saying it is simulated.
 
 Needs Pillow and websocket-client.
 """
@@ -59,12 +59,15 @@ def licence(scratch):
 
 
 WATERMARK = "Simulated data"
+# The screenshots whose made-up data could be taken for licensed data, by name: they say in their pixels that it is
+# simulated. (A database's tables; a SAS file with a data vendor's short column names.)
+SIMULATED = ("pro-databases", "pro-databases-browse", "task-sas")
 
 
 def stamp(im):
     """The picture with a watermark saying its data is simulated, in its pixels so it goes wherever the picture
-    does: the words large and faint across its middle, and plainly in a corner. Every screenshot of the site is
-    of a made-up project, and says so itself."""
+    does: the words large and faint across its middle, and plainly in a corner. For the screenshots whose made-up
+    data could be taken for a data vendor's (`SIMULATED`): the others' is plainly a made-up project's."""
     from PIL import ImageDraw, ImageFont
 
     def font(size):
@@ -100,27 +103,6 @@ def stamp(im):
     return Image.alpha_composite(im.convert("RGBA"), layer).convert("RGB")
 
 
-def stamp_all():
-    """Stamp every picture of the app already in website/img (with `stamp`). Run once on pictures taken before
-    `stamp` was: one stamped twice says so twice."""
-    import glob
-
-    for path in sorted(glob.glob(os.path.join(IMG, "*.webp")) + [os.path.join(IMG, "readme-search.png")]):
-        im = Image.open(path)
-        if getattr(im, "n_frames", 1) > 1:
-            frames, times = [], []
-            for i in range(im.n_frames):
-                im.seek(i)
-                times.append(im.info.get("duration", 100))
-                frames.append(stamp(im.copy()))
-            frames[0].save(path, save_all=True, append_images=frames[1:], duration=times, loop=0, quality=80, method=6)
-        elif path.endswith(".png"):
-            stamp(im).save(path)
-        else:
-            stamp(im).save(path, quality=88 if "2560" not in path else 86, method=6)
-        print(f"  stamped {os.path.basename(path)}")
-
-
 def shoot(app, name, theme):
     """The window as it is now, at twice the pixels and as is."""
     time.sleep(0.8)
@@ -128,8 +110,9 @@ def shoot(app, name, theme):
     import base64
 
     big = Image.open(io.BytesIO(base64.b64decode(data))).convert("RGB")
-    stamp(big).save(os.path.join(IMG, f"{name}-{theme}-2560.webp"), quality=86, method=6)
-    stamp(big.resize((1280, 800), Image.LANCZOS)).save(os.path.join(IMG, f"{name}-{theme}-1280.webp"), quality=88, method=6)
+    mark = stamp if name in SIMULATED else (lambda im: im)
+    mark(big).save(os.path.join(IMG, f"{name}-{theme}-2560.webp"), quality=86, method=6)
+    mark(big.resize((1280, 800), Image.LANCZOS)).save(os.path.join(IMG, f"{name}-{theme}-1280.webp"), quality=88, method=6)
     print(f"  {name}-{theme}")
 
 
@@ -151,7 +134,7 @@ def crop(app, selector, name, theme):
     box = ImageChops.difference(body, bg).point(lambda v: 255 if v > 12 else 0).getbbox()
     if box:
         im = im.crop((0, 0, im.width, min(im.height, box[3] + 16)))
-    stamp(im).save(os.path.join(IMG, f"{name}-{theme}-2x.webp"), quality=88, method=6)
+    im.save(os.path.join(IMG, f"{name}-{theme}-2x.webp"), quality=88, method=6)
     print(f"  {name}-{theme} (close-up)")
 
 
@@ -687,7 +670,7 @@ def frame(app):
 
     time.sleep(0.8)
     data = app.cdp("Page.captureScreenshot", {"format": "png"})["result"]["data"]
-    return stamp(Image.open(io.BytesIO(base64.b64decode(data))).convert("RGB").resize((1280, 800), Image.LANCZOS))
+    return Image.open(io.BytesIO(base64.b64decode(data))).convert("RGB").resize((1280, 800), Image.LANCZOS)
 
 
 def agent_session(app, root, theme):
@@ -760,9 +743,6 @@ def main(exe, demo, scratch, which=None):
         public, key = licence(scratch)
         for theme in ("light", "dark"):
             run_databases(exe, demo, data, public, key, theme, server)
-        return
-    if which == "stamp":
-        stamp_all()
         return
     if which == "health":
         data = os.path.join(scratch, "shots-data-health")
