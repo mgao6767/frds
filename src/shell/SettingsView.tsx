@@ -29,12 +29,13 @@ const PAGES = [
   ["data", "settings.datasets"],
   ["indexing", "settings.indexing"],
   ["project", "settings.project"],
+  ["changes", "settings.changes"],
   ["licence", "settings.pro"],
   ["plugins", "settings.plugins"],
   ["about", "settings.about"],
 ] as const;
 type Page = (typeof PAGES)[number][0];
-const PAGE_ICON: Record<Page, IconName> = { appearance: "palette", tabs: "tabs", data: "database", indexing: "search", project: "folder", licence: "key", plugins: "puzzle", about: "info" };
+const PAGE_ICON: Record<Page, IconName> = { appearance: "palette", tabs: "tabs", data: "database", indexing: "search", project: "folder", changes: "changes", licence: "key", plugins: "puzzle", about: "info" };
 /** Sections named from outside that live on a page of another name. */
 const PAGE_OF: Record<string, Page> = { pro: "plugins", cloud: "data", datasets: "data" };
 /** The page last shown, for Settings opened with none named. */
@@ -252,9 +253,6 @@ function Agents({ settings, set }: { settings: Settings; set: <K extends keyof S
       <Row label={t("settings.agentsPort")} hint={t("settings.agentsPortHint")}>
         <NumberBox min={1024} max={65535} value={settings.agentsPort} onCommit={(n) => set("agentsPort", Math.min(65535, Math.max(1024, n || 6767)))} />
       </Row>
-      <Row label={t("settings.markCopies")} note={t("settings.markCopiesHint")}>
-        <input type="checkbox" checked={settings.markDataCopies} onChange={(e) => set("markDataCopies", e.target.checked)} />
-      </Row>
       {settings.agents && status.address && (
         <div className="setting">
           <div className="setting-text">
@@ -418,7 +416,7 @@ function Segmented({ name, value, options, onChange }: { name: string; value: st
 
 /** A number box that saves what is typed on Enter or on leaving it, not at each key, so a
  * value limited when saved does not jump while it is typed. */
-function NumberBox({ value, onCommit, ...rest }: { value: number; onCommit: (n: number) => void; min?: number; max?: number; step?: number }) {
+function NumberBox({ value, onCommit, ...rest }: { value: number; onCommit: (n: number) => void; min?: number; max?: number; step?: number; disabled?: boolean }) {
   const [text, setText] = useState<string | null>(null);
   const commit = () => {
     if (text === null) return;
@@ -723,6 +721,54 @@ export default function SettingsView({ settings, onChange, version, update, sect
         <PathVariables />
         </div>
       </section>
+      )}
+
+      {page === "changes" && (
+      <>
+      <p className="muted settings-intro">{t("settings.changesIntro")}</p>
+      <section className="settings-section" id="changes">
+        <div className="settings-card">
+        <Row label={t("settings.markOnConnect")} hint={t("settings.markOnConnectHint")}>
+          <input type="checkbox" checked={settings.markOnConnect} onChange={(e) => set("markOnConnect", e.target.checked)} />
+        </Row>
+        </div>
+      </section>
+      <section className="settings-section">
+        <h2>{t("settings.markDatasetsSection")}</h2>
+        <div className="settings-card">
+        <Row label={t("settings.markDatasets")} hint={t("settings.markDatasetsHint")}>
+          <select value={settings.markDatasets} onChange={(e) => set("markDatasets", e.target.value as Settings["markDatasets"])}>
+            <option value="off">{t("settings.markDatasetsOff")}</option>
+            <option value="columns">{t("settings.markDatasetsColumns")}</option>
+            <option value="rows">{t("settings.markDatasetsRows")}</option>
+          </select>
+        </Row>
+        <Row label={t("settings.markLargestMb")} hint={t("settings.markLargestMbHint")}>
+          <NumberBox min={0} max={1048576} disabled={settings.markDatasets === "off"} value={settings.markLargestMb} onCommit={(n) => set("markLargestMb", Math.max(0, Math.round(n || 0)))} />
+        </Row>
+        <Row label={t("settings.markPace")} hint={t("settings.markPaceHint")}>
+          <select value={settings.markPace} disabled={settings.markDatasets === "off" && !settings.markDataCopies} onChange={(e) => set("markPace", e.target.value as Settings["markPace"])}>
+            <option value="gentle">{t("settings.markPaceGentle")}</option>
+            <option value="normal">{t("settings.markPaceNormal")}</option>
+          </select>
+        </Row>
+        </div>
+      </section>
+      <section className="settings-section">
+        <h2>{t("settings.markCopiesSection")}</h2>
+        <div className="settings-card">
+        <Row label={t("settings.markCopies")} hint={t("settings.markCopiesHint")}>
+          <input type="checkbox" checked={settings.markDataCopies} onChange={(e) => set("markDataCopies", e.target.checked)} />
+        </Row>
+        <Row label={t("settings.markCopyMb")} hint={t("settings.markCopyMbHint")}>
+          <NumberBox min={1} max={1048576} disabled={!settings.markDataCopies} value={settings.markCopyMb} onCommit={(n) => set("markCopyMb", Math.max(1, Math.round(n || 256)))} />
+        </Row>
+        <Row label={t("settings.markCopiesMb")} hint={t("settings.markCopiesMbHint")}>
+          <NumberBox min={1} max={1048576} value={settings.markCopiesMb} onCommit={(n) => set("markCopiesMb", Math.max(1, Math.round(n || 1024)))} />
+        </Row>
+        </div>
+      </section>
+      </>
       )}
 
       {page === "licence" && <Pro onChange={() => setPluginsShown((n) => n + 1)} />}

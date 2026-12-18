@@ -173,7 +173,7 @@ impl Blueprint {
                 let s = self.app.state::<Arc<App>>();
                 // The project as it is when an agent comes, to show later what it changed (unless the last mark's
                 // changes are still to be looked at).
-                if let Ok(id) = s.current() {
+                if let (Ok(id), true) = (s.current(), s.settings.get().mark_on_connect) {
                     let who = msg["params"]["clientInfo"]["name"].as_str().map(agent_name).unwrap_or_else(|| "an AI agent".into());
                     crate::commands::index::mark_in_background(self.app.clone(), s.inner().clone(), id, who, true);
                 }

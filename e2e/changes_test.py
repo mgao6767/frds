@@ -9,10 +9,13 @@ and the agent tool `changes_since_mark` say so, the output made from the changed
 a second agent connecting does not replace the mark. A dataset is kept only as a summary: the rows dropped
 by its key and each column's summary are shown, with no copy to compare with. With frds Pro a script opens in
 Compare against its copy; with copies of datasets turned on, Mark now keeps them and a dataset changed again
-opens in Compare against its copy. Mark now starts again from nothing. The page in Chinese fits. Screenshots go to
+opens in Compare against its copy. Mark now starts again from nothing. A large dataset read gently keeps frds
+under half a processor; frds closed while it is read keeps the mark, goes on when opened again, and Stop leaves
+the rest unread. The page in Chinese fits. Screenshots go to
 <scratch>/changes-shots. frds writes nothing in the project.
 """
 
+import glob
 import hashlib
 import json
 import os
@@ -21,6 +24,8 @@ import sys
 import time
 import urllib.error
 import urllib.request
+
+import psutil
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -85,6 +90,25 @@ def cut_off(app):
         .filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.innerText)""")
 
 
+def settings_page(app, c, shots, name):
+    """Settings ▸ Changes, opened from the Changes page: its intro shown, no label cut off, every control on one edge."""
+    app.click(f"{PAGE} .changes-kept button.link")
+    c(f"{name}: Settings opens on Changes, saying what a mark is", app.wait("!!document.querySelector('#changes') && !!document.querySelector('.settings-intro')", 10))
+    time.sleep(0.5)
+    m = app.js("""(() => {
+        const rows = [...document.querySelectorAll('.settings-page .setting')];
+        const cut = rows.map(r => r.querySelector('.setting-text > div')).filter(e => e && e.scrollWidth > e.clientWidth + 1).map(e => e.innerText);
+        const edges = [...new Set(rows.map(r => Math.round(r.querySelector('.setting-control').lastElementChild.getBoundingClientRect().right)))];
+        const labels = [...new Set(rows.map(r => Math.round(r.querySelector('.setting-text').getBoundingClientRect().left)))];
+        return {rows: rows.length, cut, edges, labels};
+    })()""")
+    c(f"{name}: seven settings, none cut off", m["rows"] == 7 and m["cut"] == [], json.dumps(m))
+    c(f"{name}: one label edge and one control edge", len(m["edges"]) == 1 and len(m["labels"]) == 1, json.dumps(m))
+    app.screenshot(os.path.join(shots, f"settings-{name}.png"))
+    app.click(".activity-item", "Changes")
+    app.wait(f"!!document.querySelector('{PAGE}')", 10)
+
+
 def main(exe, scratch):
     scratch = os.path.abspath(scratch)
     root = os.path.join(scratch, "changes-project")
@@ -102,7 +126,7 @@ def main(exe, scratch):
     write(root, "code/table.py", "import pandas as pd\ndf = pd.read_csv('data/clean.csv')\ndf.to_csv('out/table1.csv')\n", 4)
     write(root, "out/table1.csv", "gvkey,n\n000001,10\n", 3)
     write(root, "notes.md", "# Notes\n", 3)
-    json.dump({"language": "en", "agents": True, "agentsPort": PORT}, open(os.path.join(data, "settings.json"), "w"))
+    json.dump({"language": "en", "agents": True, "agentsPort": PORT, "markDatasets": "rows", "markPace": "normal"}, open(os.path.join(data, "settings.json"), "w"))
     public, key = licence(scratch)
 
     app = App(exe, args=[root], data_dir=data, env={"FRDS_LICENCE_TEST_KEY": public})
@@ -193,7 +217,7 @@ def main(exe, scratch):
         time.sleep(1.5)
         write(root, "data/clean.csv", "\n".join(r for r in clean if not r.startswith("000004,")) + "\n")
         c("Compare is offered for the changed data", app.wait(f"JSON.stringify({rows_of('data')}).includes('Compare')", 60), json.dumps(app.js(rows_of("data"))))
-        c("its rows dropped, and changed none", "About 0 rows added, 10 dropped, 0 changed" in json.dumps(app.js(rows_of("data"))), json.dumps(app.js(rows_of("data"))))
+        c("its rows dropped, and changed none, once counted", app.wait(f"JSON.stringify({rows_of('data')}).includes('About 0 rows added, 10 dropped, 0 changed')", 120), json.dumps(app.js(rows_of("data"))))
         app.js(f"""document.querySelector('{PAGE} .changes-group[data-group="data"] .changes-row .changes-actions button').click()""")
         c("the data opens in Compare against its copy", app.wait("(document.querySelector('.tab.active .tab-title')?.innerText || '').includes('clean.csv ↔ clean.csv')", 20)
           and app.wait("/390/.test(document.querySelector('.tab-body:not([hidden])')?.innerText || '') && /380/.test(document.querySelector('.tab-body:not([hidden])')?.innerText || '')", 60),
@@ -210,6 +234,64 @@ def main(exe, scratch):
           app.js(f"document.querySelector('{PAGE}')?.innerText"))
         c("the agent tool follows", since().get("markedWhen") == "the user marked it")
 
+        settings_page(app, c, shots, "en")
+
+        # A large dataset read gently, frds closed partway, and opened again.
+        big = ["permno,date,ret"] + [f"{i % 5000},{20000101 + i // 5000},{(i % 97) / 1000}" for i in range(2_000_000)]
+        write(root, "data/big.csv", "\n".join(big) + "\n")
+        del big
+        s = invoke(app, "get_settings")
+        invoke(app, "set_settings", {"settings": {**s, "markPace": "gentle"}})
+        app.wait(f"JSON.stringify({rows_of('data')}).includes('big.csv')", 60)
+        app.click(f"{PAGE} .changes-head-actions button", "Mark now")
+        c("the datasets are read after the mark, and the page says so", app.wait(f"!!document.querySelector('{PAGE} .changes-reading')", 60),
+          app.js(f"document.querySelector('{PAGE} .data-header')?.innerText"))
+        c("with a Stop button", "Stop" in app.text(f"{PAGE} .changes-head-actions"))
+        proc = psutil.Process(app.proc.pid)
+        proc.cpu_percent(None)
+        samples, rss = [], []
+        for _ in range(16):
+            time.sleep(0.5)
+            samples.append(proc.cpu_percent(None))
+            rss.append(proc.memory_info().rss >> 20)
+        cpu = sum(samples) / len(samples)
+        c("reading gently keeps frds under half a processor", cpu < 50, f"{cpu:.0f}% of one processor, memory {min(rss)}–{max(rss)} MB")
+        print(f"  reading gently: {cpu:.0f}% of one processor on average, memory {min(rss)}–{max(rss)} MB")
+        c("the page still answers at once", app.wait(f"!!document.querySelector('{PAGE} .changes-body')", 2))
+        app.screenshot(os.path.join(shots, "4-reading.png"))
+        app.close()
+        home = os.path.join(data, "local", "marks")
+        project_dir = next(d for d in glob.glob(os.path.join(home, "*")) if os.path.isfile(os.path.join(d, "current")))
+        current = open(os.path.join(project_dir, "current")).read().strip()
+        left = json.load(open(os.path.join(project_dir, current, "mark.json")))
+        c("closed partway, the mark is kept with the rest still to read", left.get("pending") is True and any(f["path"].endswith("big.csv") for f in left["files"]))
+        passes, failures = app.passes, app.failures
+        app = App(exe, args=[root], data_dir=data, env={"FRDS_LICENCE_TEST_KEY": public})
+        app.passes, app.failures = passes, failures
+        c = app.check
+        app.wait(INDEXED, 60)
+        app.click(".activity-item", "Changes")
+        c("opened again, it goes on reading", app.wait(f"!!document.querySelector('{PAGE} .changes-reading')", 30), app.js(f"document.querySelector('{PAGE} .data-header')?.innerText"))
+        s = invoke(app, "get_settings")
+        invoke(app, "set_settings", {"settings": {**s, "markPace": "normal"}})
+        c("and finishes", app.wait(f"!document.querySelector('{PAGE} .changes-reading')", 240))
+        done = json.load(open(os.path.join(project_dir, open(os.path.join(project_dir, "current")).read().strip(), "mark.json")))
+        c("every dataset read, the large one too", not done.get("pending") and all(f.get("print") for f in done["files"] if f["path"].endswith(".csv")),
+          json.dumps([(os.path.basename(f["path"]), bool(f.get("print")), f.get("notRead")) for f in done["files"]]))
+        c("no folder left of the mark cut short", [d for d in os.listdir(project_dir) if os.path.isdir(os.path.join(project_dir, d))] == [current])
+        invoke(app, "set_settings", {"settings": {**s, "markPace": "gentle"}})
+        app.click(f"{PAGE} .changes-head-actions button", "Mark now")
+        app.wait(f"!!document.querySelector('{PAGE} .changes-reading')", 60)
+        app.click(f"{PAGE} .changes-head-actions button", "Stop")
+        c("Stop leaves the rest unread", app.wait(f"!document.querySelector('{PAGE} .changes-reading')", 10))
+        time.sleep(1)
+        stopped = json.load(open(os.path.join(project_dir, open(os.path.join(project_dir, "current")).read().strip(), "mark.json")))
+        c("and says which", not stopped.get("pending") and any(f.get("notRead") == "stopped" for f in stopped["files"]))
+        os.remove(os.path.join(root, "data", "big.csv"))
+        app.wait(f"JSON.stringify({rows_of('data')}).includes('big.csv')", 60)
+        app.click(f"{PAGE} .changes-head-actions button", "Mark now")
+        app.wait(f"document.querySelector('{PAGE} .changes-nothing') !== null", 60)
+
         # The page in Chinese, with a change to show.
         write(root, "code/robustness.py", "import pandas as pd\ndf = pd.read_csv('data/clean.csv')\nprint(df.describe())\nprint(df.head())\n")
         after_agent = fingerprint(root)
@@ -219,6 +301,7 @@ def main(exe, scratch):
         c("in Chinese", app.wait(f"document.querySelector('{PAGE} .data-title')?.innerText.includes('改动')", 10) and app.wait(f"document.querySelector('{PAGE}')?.innerText.includes('新增 1 行')", 20),
           app.js(f"document.querySelector('{PAGE}')?.innerText"))
         c("nothing is cut off in Chinese", cut_off(app) == [], json.dumps(cut_off(app)))
+        settings_page(app, c, shots, "zh-CN")
         app.screenshot(os.path.join(shots, "4-zh-CN.png"))
         c("frds wrote nothing in the project", fingerprint(root) == after_agent and before_agent != after_agent)
     finally:

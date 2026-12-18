@@ -148,9 +148,30 @@ pub struct Settings {
     /// `http://127.0.0.1:<agents_port>/mcp`, while frds is open.
     pub agents: bool,
     pub agents_port: u16,
-    /// When a project is marked (an agent connecting, or Mark now), keep copies of its datasets too, to see a
-    /// changed one beside its version from before. Off: a dataset is kept only as a print, without its values.
+    /// Mark the open project when an agent connects, so Changes can show what the agent changed.
+    pub mark_on_connect: bool,
+    /// How much a mark reads of each dataset, quietly after it is taken: nothing (sizes and times only), each
+    /// column's summary, or that and filters of its rows to count rows added, dropped and changed.
+    pub mark_datasets: crate::prints::Level,
+    /// Datasets larger than this many megabytes are not read at a mark; 0 for any size.
+    pub mark_largest_mb: u64,
+    /// How hard reading datasets at a mark works: gently (about a quarter of one processor) or about one processor,
+    /// at background priority either way.
+    pub mark_pace: MarkPace,
+    /// Keep copies of datasets at a mark too, to see a changed one beside its version from before.
     pub mark_data_copies: bool,
+    /// Copies of datasets up to this many megabytes each, and this many in all with the scripts'.
+    pub mark_copy_mb: u64,
+    pub mark_copies_mb: u64,
+}
+
+/// How hard reading datasets at a mark works.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum MarkPace {
+    #[default]
+    Gentle,
+    Normal,
 }
 
 impl Default for Settings {
@@ -189,12 +210,30 @@ impl Default for Settings {
             check_updates: true,
             agents: false,
             agents_port: 6767,
+            mark_on_connect: true,
+            mark_datasets: crate::prints::Level::Off,
+            mark_largest_mb: 2048,
+            mark_pace: MarkPace::Gentle,
             mark_data_copies: false,
+            mark_copy_mb: 256,
+            mark_copies_mb: 1024,
         }
     }
 }
 
 impl Settings {
+    /// What a mark reads and keeps.
+    pub fn mark_options(&self) -> crate::marks::Options {
+        crate::marks::Options {
+            level: self.mark_datasets,
+            largest: self.mark_largest_mb << 20,
+            pace: crate::prints::Pace { gentle: self.mark_pace == MarkPace::Gentle },
+            copies: self.mark_data_copies,
+            copy_most: self.mark_copy_mb.max(1) << 20,
+            room: self.mark_copies_mb.max(1) << 20,
+        }
+    }
+
     /// The memory frds may use for data, in bytes (see `memory_mb`): at least 2 GB, below
     /// which a check of every row on a many-core computer goes over it anyway (as measured),
     /// and at most this computer's memory.

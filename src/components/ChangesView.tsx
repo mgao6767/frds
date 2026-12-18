@@ -1,10 +1,11 @@
 // Changes: what changed in the project since it was marked (when an AI agent connected, or by hand):
 // scripts, data and other files added, removed or changed, and outputs out of date since then, each
-// newest first: lines added and removed against the copy kept of a script, a dataset's rows added, dropped and changed and its
-// columns' summaries against the print kept of it, and, with frds Pro, a comparison against a copy where one was kept.
+// newest first: lines added and removed against the copy kept of a script; a dataset's rows added, dropped and changed
+// and its columns' summaries against what was read of it at the mark (when Settings ask frds to read datasets, which
+// it does quietly after the mark, saying so here); and, with frds Pro, a comparison against a copy where one was kept.
 
 import { useCallback, useEffect, useState } from "react";
-import { baseName, errorMessage, formatBytes, formatDate, MarkChange, markChanges, MarkState, markNow, onMarkDone, onMarkStarted } from "../api";
+import { baseName, errorMessage, formatBytes, formatDate, MarkChange, markChanges, MarkState, markNow, markStop, onMarkDone, onMarkProgress, onMarkStarted } from "../api";
 import { FileIcon } from "../icons";
 import { formatNumber, t } from "../i18n";
 import { filePage, openFilePage } from "../plugins/host";
@@ -14,17 +15,22 @@ const GROUPS = ["scripts", "data", "outputs", "documents", "stale", "other"] as 
 
 const n = (x: number | null | undefined) => (x === null || x === undefined ? "?" : formatNumber(x));
 
+const openSettings = () => window.dispatchEvent(new CustomEvent("frds:open-settings", { detail: { section: "changes" } }));
+
 /** What happened to a file, in a few words. */
 function details(c: MarkChange): string[] {
   const out: string[] = [];
   if (c.lines) out.push(t("changes.lines", formatNumber(c.lines[0]), formatNumber(c.lines[1])));
-  if (c.rows) out.push(c.rows[0] === null ? t("changes.rowsNow", n(c.rows[1])) : t("changes.rows", n(c.rows[0]), n(c.rows[1])));
+  if (c.rows) out.push(c.rows[0] === null ? t("changes.rowsNow", n(c.rows[1])) : c.rows[1] === null ? t("changes.rowsThen", n(c.rows[0])) : t("changes.rows", n(c.rows[0]), n(c.rows[1])));
   if (c.what !== "added" && c.columnsAdded?.length) out.push(t("changes.columnsAdded", c.columnsAdded.join(", ")));
   if (c.columnsDropped?.length) out.push(t("changes.columnsDropped", c.columnsDropped.join(", ")));
   if (c.columnsRetyped?.length) out.push(t("changes.columnsRetyped", c.columnsRetyped.map(([name, a, b]) => `${name} (${a} → ${b})`).join(", ")));
   const r = c.rowShift;
   if (r) out.push(r.changed !== undefined && r.key?.length ? t("changes.rowShiftKey", formatNumber(r.added), formatNumber(r.dropped), formatNumber(r.changed), r.key.join(", ")) : t("changes.rowShift", formatNumber(r.added), formatNumber(r.dropped)));
-  if (c.what === "changed" && c.notKept) out.push(t(`changes.notKept.${c.notKept}` as "changes.notKept.large"));
+  if (r?.repeated) out.push(r.key?.length ? t("changes.repeatedKey", formatNumber(r.repeated)) : t("changes.repeated", formatNumber(r.repeated)));
+  if (c.counting) out.push(t("changes.counting"));
+  if (c.what === "changed" && c.notRead) out.push(t(`changes.notRead.${c.notRead}` as "changes.notRead.large"));
+  if (c.what === "changed" && c.notKept && c.group !== "data") out.push(t(`changes.notKept.${c.notKept}` as "changes.notKept.large"));
   return out;
 }
 
@@ -117,9 +123,20 @@ export default function ChangesView({ indexVersion }: { indexVersion: number }) 
       setError(why ? t("changes.failed", why) : null);
       setAgain((x) => x + 1);
     });
+    // More is known of the mark (a dataset read, a change counted): asked again, a moment later at most once.
+    let soon: ReturnType<typeof setTimeout> | null = null;
+    const progress = onMarkProgress(() => {
+      if (soon) return;
+      soon = setTimeout(() => {
+        soon = null;
+        setAgain((x) => x + 1);
+      }, 300);
+    });
     return () => {
       started.then((f) => f());
       done.then((f) => f());
+      progress.then((f) => f());
+      if (soon) clearTimeout(soon);
     };
   }, []);
 
@@ -136,6 +153,7 @@ export default function ChangesView({ indexVersion }: { indexVersion: number }) 
   const compare = filePage("frds.pro.compare", "compare") ? (c: MarkChange) => openFilePage(c.path, "frds.pro.compare", "compare", JSON.stringify({ with: c.kept })) : null;
   const ch = state?.changes ?? null;
   const since = ch ? (ch.why ? t("changes.sinceAgent", formatDate(ch.taken / 1000), ch.why) : t("changes.sinceYou", formatDate(ch.taken / 1000))) : null;
+  const dataChanged = ch?.changes.some((c) => c.group === "data" && c.what === "changed") ?? false;
 
   return (
     <div className="changes-view">
@@ -146,6 +164,16 @@ export default function ChangesView({ indexVersion }: { indexVersion: number }) 
         </div>
         <div className="changes-head-actions">
           {marking && <span className="muted">{t("changes.marking")}</span>}
+          {!marking && ch?.reading && (
+            <>
+              <span className="muted changes-reading" title={t("changes.readingHint")}>
+                {t("changes.reading", formatNumber(ch.reading[0]), formatNumber(ch.reading[1]))}
+              </span>
+              <button title={t("changes.stopHint")} onClick={() => void markStop().then(() => setAgain((x) => x + 1))}>
+                {t("changes.stop")}
+              </button>
+            </>
+          )}
           <button title={t("changes.markNowHint")} onClick={mark} disabled={marking}>
             {t("changes.markNow")}
           </button>
@@ -157,6 +185,11 @@ export default function ChangesView({ indexVersion }: { indexVersion: number }) 
         <div className="changes-empty">
           <strong>{t("changes.emptyTitle")}</strong>
           <p>{t("changes.emptyText")}</p>
+          <p>
+            <button className="link" onClick={openSettings}>
+              {t("changes.settings")}
+            </button>
+          </p>
         </div>
       )}
       {ch && (
@@ -178,7 +211,13 @@ export default function ChangesView({ indexVersion }: { indexVersion: number }) 
               </section>
             );
           })}
-          {ch.keptBytes > 0 && <p className="muted changes-kept">{t("changes.kept", formatBytes(ch.keptBytes))}</p>}
+          <p className="muted changes-kept">
+            {ch.keptBytes > 0 && <>{t("changes.kept", formatBytes(ch.keptBytes))} · </>}
+            {dataChanged && ch.printed === 0 && !ch.reading && <>{t("changes.sizesOnly")} </>}
+            <button className="link" onClick={openSettings}>
+              {t("changes.settings")}
+            </button>
+          </p>
         </div>
       )}
     </div>

@@ -254,7 +254,14 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     engine.on_sorted(Arc::new(move |path: &Path| {
         let _ = sorted.emit("dataset-sorted", serde_json::json!({ "path": path }));
     }));
-    let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default(), agreed: Default::default(), usage: Default::default(), scans: Default::default(), git: Default::default(), alone: Default::default(), roles: Default::default(), marks: Arc::new(marks::Marks::new(local.join("marks"))) });
+    // Marks: datasets read quietly after a mark is taken, on a worker of their own; the page is told when more is known.
+    let marks = Arc::new(marks::Marks::new(local.join("marks")));
+    marks.set_options(settings.get().mark_options());
+    let told = app.handle().clone();
+    marks.start(Arc::new(move |project: i64| {
+        let _ = told.emit("mark-progress", serde_json::json!({ "project": project }));
+    }));
+    let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default(), agreed: Default::default(), usage: Default::default(), scans: Default::default(), git: Default::default(), alone: Default::default(), roles: Default::default(), marks: marks.clone() });
     app.manage(state);
 
     // Shipped plugins are app resources. Development builds read them
@@ -524,6 +531,8 @@ pub fn run() {
             pro_check_close,
             mark_changes,
             mark_now,
+            mark_stop,
+            mark_stop,
             pro_compare,
             pro_compare_versions,
             pro_compare_rows,

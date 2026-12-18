@@ -138,6 +138,12 @@ fn since(c: Option<&crate::marks::Changes>, folders: &[String]) -> Value {
                 if !x.columns_changed.is_empty() {
                     v["columnsSummaryChanged"] = json!(x.columns_changed);
                 }
+                if let Some(n) = x.row_shift.as_ref().and_then(|r| r.repeated) {
+                    v["rowsAboutRepeated"] = json!(n);
+                }
+                if x.counting {
+                    v["stillCounting"] = json!(true);
+                }
                 if let Some(b) = &x.because {
                     v["because"] = json!(rel(b));
                     if x.upstream {
@@ -152,8 +158,9 @@ fn since(c: Option<&crate::marks::Changes>, folders: &[String]) -> Value {
         "marked": true,
         "markedAt": c.taken,
         "markedWhen": if c.why.is_empty() { "the user marked it".to_string() } else { format!("{} connected", c.why) },
+        "datasetsRead": match c.reading { Some((done, all)) => json!(format!("frds is still reading the datasets as they were at the mark ({done} of {all}); ask again later for rows added and dropped")), None if c.printed == 0 => json!("datasets are compared by size and time only: the user can have frds read them at each mark in Settings ▸ Changes"), None => json!(true) },
         "scripts": capped(list("scripts"), "scripts added, removed or changed since the mark"),
-        "data": capped(list("data"), "datasets added, removed or changed since the mark (rowsAbout*: rows added, dropped and, by rowKey, changed, counted about from filters kept at the mark; columnsSummaryChanged: each column's missing values, distinct values, least, greatest and mean before and after)"),
+        "data": capped(list("data"), "datasets added, removed or changed since the mark (rowsAbout*: rows added, dropped and, by rowKey, changed, counted about from filters kept at the mark; columnsSummaryChanged: each column's missing values, distinct values, min, max and mean before and after; rowsAboutRepeated: rows now repeating another, or its key; stillCounting: being read, ask again later)"),
         "outputs": capped(list("outputs"), "tables, figures and other outputs added, removed or changed since the mark"),
         "documents": capped(list("documents"), "papers, notes and other documents added, removed or changed since the mark"),
         "outOfDate": capped(list("stale"), "outputs out of date since the mark: run the scripts that write them again (madeFromAStaleFile: made from a file that is itself out of date)"),
@@ -634,6 +641,7 @@ mod tests {
                 Change { path: "/p/data/panel.dta".into(), group: "data", what: "changed", time: 2, rows: Some((Some(400), Some(390))), columns_added: vec!["w".into()], columns_retyped: vec![("id".into(), "int".into(), "str".into())], ..Default::default() },
                 Change { path: "/p/out/t1.csv".into(), group: "stale", what: "stale", time: 3, because: Some("/p/code/clean.do".into()), ..Default::default() },
             ],
+            ..Default::default()
         };
         let v = since(Some(&c), &folders);
         assert_eq!(v["markedWhen"], "Claude Code connected");

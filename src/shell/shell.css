@@ -593,6 +593,13 @@
   margin: 0 0 8px 4px;
 }
 
+/* What a page of settings is about, above its cards. */
+.settings-intro {
+  margin: 0 4px 16px;
+  max-width: 72ch;
+  line-height: 1.5;
+}
+
 /* A group of settings: a card of rows split by hairlines. */
 .settings-card {
   background: var(--bg);

@@ -219,6 +219,13 @@ pub(crate) fn mark_now(app: tauri::AppHandle, state: AppState<'_>) -> Result<()>
     Ok(())
 }
 
+/// Stop reading the open project's datasets for its mark; those not read yet are left.
+#[tauri::command]
+pub(crate) async fn mark_stop(state: AppState<'_>) -> Result<()> {
+    let s = state.inner().clone();
+    blocking(move || s.marks.stop_reading(s.current()?)).await
+}
+
 /// Take a mark of a project once its folders have been read, off the window's thread. `only_if_still`: only if
 /// it has no mark or nothing has changed since its mark (an agent connecting must not replace a mark whose changes
 /// the person has not looked at).
@@ -237,7 +244,7 @@ pub(crate) fn mark_in_background(app: tauri::AppHandle, s: Arc<App>, id: i64, wh
         }
         let scope = s.indexer.scope();
         if only_if_still {
-            match s.marks.changes(id, &s.index, None, &scope) {
+            match s.marks.changes(id, &s.index, &scope, false) {
                 Ok(Some(c)) if !c.changes.is_empty() => return,
                 Err(_) => return,
                 // Nothing changed since the mark: it is the project as it is, said to be taken now.
@@ -250,7 +257,7 @@ pub(crate) fn mark_in_background(app: tauri::AppHandle, s: Arc<App>, id: i64, wh
             }
         }
         let _ = app.emit("mark-started", serde_json::json!({ "project": id }));
-        let done = s.marks.take(id, &s.index, &s.engine, &scope, &scope.paths(), &why, s.settings.get().mark_data_copies);
+        let done = s.marks.take(id, &s.index, &scope, &scope.paths(), &why);
         let error = done.err().map(|e| e.to_string());
         let _ = app.emit("mark-done", serde_json::json!({ "project": id, "error": error }));
     });
@@ -260,7 +267,7 @@ pub(crate) fn mark_in_background(app: tauri::AppHandle, s: Arc<App>, id: i64, wh
 /// data, outputs, documents (a file the index no longer has, as its name says).
 pub(crate) fn changes_by_role(s: &App, project: i64) -> Result<Option<crate::marks::Changes>> {
     let scope = s.indexer.scope();
-    let Some(mut ch) = s.marks.changes(project, &s.index, Some(&s.engine), &scope)? else { return Ok(None) };
+    let Some(mut ch) = s.marks.changes(project, &s.index, &scope, true)? else { return Ok(None) };
     let roles = s.roles.get(&s.index, &scope)?;
     let fixes = fixes(s);
     use crate::roles::FileRole;

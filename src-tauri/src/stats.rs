@@ -346,7 +346,7 @@ fn pace(conn: &Connection, urgent: bool) {
 }
 
 /// A DuckDB of its own: one thread, a little memory, spilling to `work`.
-fn quiet_connection(work: &Path) -> Result<Connection> {
+pub(crate) fn quiet_connection(work: &Path) -> Result<Connection> {
     let conn = offline_connection()?;
     conn.execute_batch(&format!(
         "SET threads = 1; SET memory_limit = '512MB'; SET preserve_insertion_order = false; SET temp_directory = {};",

@@ -528,6 +528,12 @@ export default function App() {
     (section?: string) => (!project && !loose ? setHome({ kind: "settings", query: section }) : navOpen({ kind: "settings", query: section })),
     [navOpen, project, loose],
   );
+  // A page asking for a part of Settings (Changes, for what a mark keeps).
+  useEffect(() => {
+    const open = (e: Event) => openSettings((e as CustomEvent<{ section?: string }>).detail?.section);
+    window.addEventListener("frds:open-settings", open);
+    return () => window.removeEventListener("frds:open-settings", open);
+  }, [openSettings]);
 
   // The viewer in front zooms its file; where there is none, the app's text changes size.
   const zoom = useCallback(

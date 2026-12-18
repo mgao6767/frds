@@ -57,6 +57,9 @@ pub(crate) fn set_settings(app: tauri::AppHandle, state: AppState<'_>, settings:
     if (before.agents, before.agents_port) != (saved.agents, saved.agents_port) {
         app.state::<Arc<crate::blueprint::Blueprint>>().serve(saved.agents, saved.agents_port);
     }
+    if before.mark_options() != saved.mark_options() {
+        state.marks.set_options(saved.mark_options());
+    }
     if before.memory_mb != saved.memory_mb {
         state.engine.set_memory(saved.memory_bytes())?;
     }

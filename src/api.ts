@@ -503,7 +503,11 @@ export interface MarkChange {
   /** Columns whose summary changed, each as [at the mark, now]. */
   columnsChanged?: { name: string; missing?: [number, number]; distinct?: [number, number]; min?: [string | null, string | null]; max?: [string | null, string | null]; mean?: [number | null, number | null] }[];
   /** Rows added, dropped and (with a key) changed, about. */
-  rowShift?: { added: number; dropped: number; changed?: number; key?: string[] };
+  rowShift?: { added: number; dropped: number; changed?: number; key?: string[]; repeated?: number };
+  /** Being read on frds's worker, to say how it changed. */
+  counting?: boolean;
+  /** Why it was not read at the mark: large, cloud, moving, format, stopped, failed. */
+  notRead?: string;
   /** The copy kept at the mark, to compare with. */
   kept?: string;
   /** Why no copy was kept: large, cloud, moving, room. */
@@ -520,6 +524,10 @@ export interface MarkChanges {
   why: string;
   keptBytes: number;
   changes: MarkChange[];
+  /** Datasets read so far and in all, while the mark's are being read. */
+  reading?: [number, number];
+  /** Datasets the mark has read. */
+  printed: number;
 }
 export interface MarkState {
   marking: boolean;
@@ -527,6 +535,8 @@ export interface MarkState {
 }
 export const markChanges = () => invoke<MarkState>("mark_changes");
 export const markNow = () => invoke<void>("mark_now");
+export const markStop = () => invoke<void>("mark_stop");
+export const onMarkProgress = (f: () => void) => listen("mark-progress", () => f());
 export const onMarkStarted = (f: () => void) => listen("mark-started", () => f());
 export const onMarkDone = (f: (error: string | null) => void) => listen<{ project: number; error: string | null }>("mark-done", (e) => f(e.payload.error));
 // --- Files by role: raw data, derived data, scripts… ------------------------------
@@ -729,7 +739,13 @@ export interface Settings {
   /** Let agents on this computer use frds Pro's Blueprint over MCP while frds is open. */
   agents: boolean;
   agentsPort: number;
+  markOnConnect: boolean;
+  markDatasets: "off" | "columns" | "rows";
+  markLargestMb: number;
+  markPace: "gentle" | "normal";
   markDataCopies: boolean;
+  markCopyMb: number;
+  markCopiesMb: number;
 }
 
 /** The newer frds that is out, if there is one and frds is set to look. */

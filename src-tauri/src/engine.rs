@@ -478,7 +478,7 @@ pub fn source_sql(path: &Path, format: Format) -> String {
 }
 
 /// `options` are extra `read_csv` settings; other formats ignore them.
-fn source_with(path: &Path, format: Format, options: &str) -> String {
+pub(crate) fn source_with(path: &Path, format: Format, options: &str) -> String {
     let p = literal(&path.to_string_lossy());
     match format {
         Format::Csv => format!("read_csv({p}, {options})"),
@@ -1406,22 +1406,6 @@ impl Engine {
         })();
         for p in &ours {
             self.let_go(p);
-        }
-        result
-    }
-
-    /// Run `f` on one file's rows, opened as the viewer opens it (one open in a tab is used as it is), then let go
-    /// unless a tab has it. `f` is given a connection, the file's relation and what the file is.
-    pub(crate) fn with_one<T>(&self, path: &Path, f: impl Fn(&Connection, &str, &DatasetInfo) -> Result<T>) -> Result<T> {
-        let p = named(path);
-        let ours = !self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains_key(&p);
-        let result = (|| {
-            self.open(&p)?;
-            let conn = self.connection()?;
-            self.whole(&p, |r, i| f(&conn, r, i))
-        })();
-        if ours {
-            self.let_go(&p);
         }
         result
     }
