@@ -9,7 +9,7 @@ import { formatNumber, t } from "../i18n";
 import { filePage, openFilePage } from "../plugins/host";
 import { useProject } from "../shell/project";
 
-const GROUPS = ["scripts", "data", "stale", "other"] as const;
+const GROUPS = ["scripts", "data", "outputs", "documents", "stale", "other"] as const;
 
 const n = (x: number | null | undefined) => (x === null || x === undefined ? "?" : formatNumber(x));
 
@@ -21,7 +21,7 @@ function details(c: MarkChange): string[] {
   if (c.what !== "added" && c.columnsAdded?.length) out.push(t("changes.columnsAdded", c.columnsAdded.join(", ")));
   if (c.columnsDropped?.length) out.push(t("changes.columnsDropped", c.columnsDropped.join(", ")));
   if (c.columnsRetyped?.length) out.push(t("changes.columnsRetyped", c.columnsRetyped.map(([name, a, b]) => `${name} (${a} → ${b})`).join(", ")));
-  if (c.what === "changed" && c.notKept && (c.group === "scripts" || c.group === "data")) out.push(t(`changes.notKept.${c.notKept}` as "changes.notKept.large"));
+  if (c.what === "changed" && c.notKept) out.push(t(`changes.notKept.${c.notKept}` as "changes.notKept.large"));
   return out;
 }
 
@@ -30,7 +30,7 @@ function Row({ c, onCompare }: { c: MarkChange; onCompare: ((c: MarkChange) => v
   const shown = show(c.path);
   const cut = Math.max(shown.lastIndexOf("/"), shown.lastIndexOf("\\"));
   const folder = cut > 0 ? shown.slice(0, cut) : "";
-  const what = c.what === "stale" ? t("changes.because", show(c.because ?? "")) : t(`changes.${c.what}`);
+  const what = c.what === "stale" ? (c.upstream ? t("changes.becauseUpstream", show(c.because ?? "")) : t("changes.because", show(c.because ?? ""))) : t(`changes.${c.what}`);
   const more = details(c);
   return (
     <li className="changes-row">

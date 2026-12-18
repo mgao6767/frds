@@ -205,7 +205,7 @@ pub(crate) async fn mark_changes(state: AppState<'_>) -> Result<MarkState> {
     let s = state.inner().clone();
     blocking(move || {
         let id = s.current()?;
-        let changes = s.marks.changes(id, &s.index, &s.indexer.scope())?;
+        let changes = changes_by_role(&s, id)?;
         Ok(MarkState { marking: s.marks.busy(id), changes })
     })
     .await
@@ -240,7 +240,13 @@ pub(crate) fn mark_in_background(app: tauri::AppHandle, s: Arc<App>, id: i64, wh
             match s.marks.changes(id, &s.index, &scope) {
                 Ok(Some(c)) if !c.changes.is_empty() => return,
                 Err(_) => return,
-                _ => {}
+                // Nothing changed since the mark: it is the project as it is, said to be taken now.
+                Ok(Some(_)) => {
+                    let error = s.marks.touch(id, &why).err().map(|e| e.to_string());
+                    let _ = app.emit("mark-done", serde_json::json!({ "project": id, "error": error }));
+                    return;
+                }
+                Ok(None) => {}
             }
         }
         let _ = app.emit("mark-started", serde_json::json!({ "project": id }));
@@ -248,4 +254,25 @@ pub(crate) fn mark_in_background(app: tauri::AppHandle, s: Arc<App>, id: i64, wh
         let error = done.err().map(|e| e.to_string());
         let _ = app.emit("mark-done", serde_json::json!({ "project": id, "error": error }));
     });
+}
+
+/// The changes since the project's mark, each file in the group its role gives it, as the Timeline's lanes: scripts,
+/// data, outputs, documents (a file the index no longer has, as its name says).
+pub(crate) fn changes_by_role(s: &App, project: i64) -> Result<Option<crate::marks::Changes>> {
+    let scope = s.indexer.scope();
+    let Some(mut ch) = s.marks.changes(project, &s.index, &scope)? else { return Ok(None) };
+    let roles = s.roles.get(&s.index, &scope)?;
+    let fixes = fixes(s);
+    use crate::roles::FileRole;
+    for c in ch.changes.iter_mut().filter(|c| c.group != "stale") {
+        c.group = match roles.role_of(&c.path, &fixes) {
+            Some(FileRole::Script) => "scripts",
+            Some(FileRole::Raw | FileRole::Derived) => "data",
+            Some(FileRole::Output) => "outputs",
+            Some(FileRole::Document) => "documents",
+            Some(FileRole::Other) => "other",
+            None => c.group,
+        };
+    }
+    Ok(Some(ch))
 }

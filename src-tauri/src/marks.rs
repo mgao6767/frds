@@ -90,6 +90,9 @@ pub struct Change {
     /// For an output out of date: the file newer than it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub because: Option<String>,
+    /// `because` did not change itself but may be out of date: the output is made from it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub upstream: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -164,12 +167,20 @@ impl Marks {
         Marks { dir, busy: Mutex::default() }
     }
 
+    /// A project's marks: each in a folder of its own, `current` naming the one in use.
     fn folder(&self, project: i64) -> PathBuf {
         self.dir.join(project.to_string())
     }
 
+    /// The folder of the mark in use.
+    fn current(&self, project: i64) -> Option<PathBuf> {
+        let name = std::fs::read_to_string(self.folder(project).join("current")).ok()?;
+        let name = name.trim();
+        (!name.is_empty() && name.chars().all(|c| c.is_ascii_digit())).then(|| self.folder(project).join(name))
+    }
+
     pub fn get(&self, project: i64) -> Option<Mark> {
-        let text = std::fs::read(self.folder(project).join("mark.json")).ok()?;
+        let text = std::fs::read(self.current(project)?.join("mark.json")).ok()?;
         serde_json::from_slice(&text).ok()
     }
 
@@ -185,6 +196,16 @@ impl Marks {
         }
     }
 
+    /// The mark kept, said to be taken now (for `why`): when nothing has changed since it, its copies are still the
+    /// project as it is, and need not be made again.
+    pub fn touch(&self, project: i64, why: &str) -> Result<()> {
+        let (Some(at), Some(mut mark)) = (self.current(project), self.get(project)) else { return Ok(()) };
+        mark.taken = now_ms();
+        mark.why = why.to_string();
+        own::write(at.join("mark.json"), serde_json::to_vec(&mark).map_err(|e| Error::Other(e.to_string()))?)?;
+        Ok(())
+    }
+
     /// Take a mark of the project now, replacing the last. Returns None when one is being taken already.
     pub fn take(&self, project: i64, index: &Index, scope: &Scope, folders: &[String], why: &str) -> Result<Option<Mark>> {
         if !self.busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(project) {
@@ -196,23 +217,35 @@ impl Marks {
     }
 
     fn take_now(&self, project: i64, index: &Index, scope: &Scope, folders: &[String], why: &str) -> Result<Mark> {
-        let new = self.dir.join(format!("{project}.new"));
-        if new.exists() {
-            own::remove_dir_all(&new)?;
-        }
-        let kept_dir = new.join("kept");
-        own::create_dir_all(&kept_dir)?;
         let taken = now_ms();
+        let home = self.folder(project);
+        let at = home.join(taken.to_string());
+        if at.exists() {
+            own::remove_dir_all(&at)?;
+        }
+        let kept_dir = at.join("kept");
+        own::create_dir_all(&kept_dir)?;
+        // Every file's size and time first, at once: an agent may be changing files while the rest is read.
         let mut files = Vec::new();
-        for (path, indexed) in listed(index, scope)? {
-            let p = Path::new(&path);
-            let Ok(m) = std::fs::metadata(p) else { continue };
-            if !m.is_file() {
+        let mut indexed = Vec::new();
+        for (path, when) in listed(index, scope)? {
+            let Ok(m) = std::fs::metadata(&path) else { continue };
+            if m.is_file() {
+                files.push(Marked { mtime: mtime_ms(&m), size: m.len(), path, rows: None, columns: None, kept: None, not_kept: None });
+                indexed.push(when);
+            }
+        }
+        // Then each dataset's rows and columns, kept only if the file did not change while they were read.
+        for (f, when) in files.iter_mut().zip(indexed) {
+            let p = PathBuf::from(&f.path);
+            if group(&p) != "data" {
                 continue;
             }
-            let mtime = mtime_ms(&m);
-            let (rows, columns) = if group(p) == "data" { shape(index, p, Some(indexed), mtime) } else { (None, None) };
-            files.push(Marked { path, size: m.len(), mtime, rows, columns, kept: None, not_kept: None });
+            let (rows, columns) = shape(index, &p, Some(when), f.mtime);
+            match std::fs::metadata(&p) {
+                Ok(m) if m.len() == f.size && mtime_ms(&m) == f.mtime => (f.rows, f.columns) = (rows, columns),
+                _ => f.not_kept = Some("moving".into()),
+            }
         }
         // Copies: scripts, text and datasets small enough, smallest first, until the room is used.
         let mut order: Vec<usize> = (0..files.len()).collect();
@@ -226,6 +259,9 @@ impl Marks {
                 Kind::Data => DATA_MOST,
                 _ => continue,
             };
+            if f.not_kept.is_some() {
+                continue;
+            }
             if f.size > most {
                 f.not_kept = Some("large".into());
                 continue;
@@ -259,28 +295,25 @@ impl Marks {
         }
         let stale = index.graph(scope)?.stale.into_iter().map(|s| s.path).collect();
         let mark = Mark { taken, why: why.to_string(), folders: folders.to_vec(), files, stale, kept_bytes: used };
-        own::write(new.join("mark.json"), serde_json::to_vec(&mark).map_err(|e| Error::Other(e.to_string()))?)?;
-        // In place of the last, only now that it is complete.
-        let at = self.folder(project);
-        let old = self.dir.join(format!("{project}.old"));
-        if old.exists() {
-            own::remove_dir_all(&old)?;
-        }
-        if at.exists() {
-            own::rename(&at, &old)?;
-        }
-        own::rename(&new, &at)?;
-        if old.exists() {
-            let _ = own::remove_dir_all(&old);
+        own::write(at.join("mark.json"), serde_json::to_vec(&mark).map_err(|e| Error::Other(e.to_string()))?)?;
+        // In use only now that it is complete; the name is put in place whole.
+        own::write(home.join("current.new"), taken.to_string())?;
+        own::rename(home.join("current.new"), home.join("current"))?;
+        // The marks before it go; one whose copy is open (in a Compare tab) goes the next time.
+        if let Ok(all) = std::fs::read_dir(&home) {
+            for e in all.flatten() {
+                if e.path().is_dir() && e.path() != at {
+                    let _ = own::remove_dir_all(e.path());
+                }
+            }
         }
         Ok(mark)
     }
 
     /// What has changed in the project since its mark; None without a mark.
     pub fn changes(&self, project: i64, index: &Index, scope: &Scope) -> Result<Option<Changes>> {
-        let Some(mark) = self.get(project) else { return Ok(None) };
-        let kept_dir = self.folder(project).join("kept");
-        Ok(Some(changes_since(&mark, &kept_dir, index, scope)?))
+        let (Some(at), Some(mark)) = (self.current(project), self.get(project)) else { return Ok(None) };
+        Ok(Some(changes_since(&mark, &at.join("kept"), index, scope)?))
     }
 }
 
@@ -362,7 +395,7 @@ pub fn changes_since(mark: &Mark, kept_dir: &Path, index: &Index, scope: &Scope)
     for s in index.graph(scope)?.stale {
         if !was_stale.contains(s.path.as_str()) {
             let time = std::fs::metadata(&s.because).map(|m| mtime_ms(&m)).unwrap_or(0);
-            out.push(Change { path: s.path.clone(), group: "stale", what: "stale", time, because: Some(s.because), ..Default::default() });
+            out.push(Change { path: s.path.clone(), group: "stale", what: "stale", time, because: Some(s.because), upstream: s.upstream, ..Default::default() });
         }
     }
     out.sort_by(|a, b| b.time.cmp(&a.time).then_with(|| a.path.cmp(&b.path)));
@@ -458,6 +491,28 @@ mod tests {
     }
 
     #[test]
+    fn a_mark_said_again_keeps_its_copies_and_a_copy_held_open_does_not_stop_the_next() {
+        let (_dir, own, index, scope, folders) = project();
+        let marks = Marks::new(own.path().join("marks"));
+        let first = marks.take(4, &index, &scope, &folders, "Claude Code").unwrap().unwrap();
+        later();
+        marks.touch(4, "Codex").unwrap();
+        let again = marks.get(4).unwrap();
+        assert_eq!(again.why, "Codex");
+        assert!(again.taken > first.taken);
+        assert_eq!(again.files, first.files, "the same copies");
+        // A copy open elsewhere (a Compare tab) while the next mark is taken.
+        let ch = marks.changes(4, &index, &scope).unwrap().unwrap();
+        assert!(ch.changes.is_empty());
+        let kept = marks.current(4).unwrap().join("kept").join(first.files.iter().find_map(|f| f.kept.clone()).unwrap());
+        let held = std::fs::File::open(&kept).unwrap();
+        later();
+        marks.take(4, &index, &scope, &folders, "").unwrap().unwrap();
+        assert_eq!(marks.get(4).unwrap().why, "", "the new mark is in use");
+        drop(held);
+    }
+
+    #[test]
     fn a_new_mark_replaces_the_last_and_a_removed_project_forgets_it() {
         let (dir, own, index, scope, folders) = project();
         let marks = Marks::new(own.path().join("marks"));
@@ -470,7 +525,8 @@ mod tests {
         let ch = marks.changes(3, &index, &scope).unwrap().unwrap();
         assert_eq!(ch.why, "Codex");
         assert!(ch.changes.is_empty(), "the output out of date already at the new mark is not new: {:?}", ch.changes);
-        assert!(!own.path().join("marks").join("3.new").exists() && !own.path().join("marks").join("3.old").exists());
+        let dirs = std::fs::read_dir(own.path().join("marks").join("3")).unwrap().flatten().filter(|e| e.path().is_dir()).count();
+        assert_eq!(dirs, 1, "the mark before is gone");
         marks.forget(3);
         assert!(marks.get(3).is_none());
     }

@@ -176,6 +176,15 @@ def main(exe, scratch):
         app.click(".activity-item", "Changes")
         app.wait(f"!!document.querySelector('{PAGE}')", 10)
         c("Compare is offered for the changed data too", app.wait(f"JSON.stringify({rows_of('data')}).includes('Compare')", 20))
+        app.js(f"""document.querySelector('{PAGE} .changes-group[data-group="data"] .changes-row .changes-actions button').click()""")
+        c("the data opens in Compare against its copy", app.wait("(document.querySelector('.tab.active .tab-title')?.innerText || '').includes('clean.csv ↔ clean.csv')", 20)
+          and app.wait("/390/.test(document.querySelector('.tab-body:not([hidden])')?.innerText || '') && /400/.test(document.querySelector('.tab-body:not([hidden])')?.innerText || '')", 60),
+          app.js("(document.querySelector('.tab-body:not([hidden])')?.innerText || '').slice(0, 400)"))
+        time.sleep(1)
+        app.screenshot(os.path.join(shots, "3b-compare-data.png"))
+        # Mark now with that tab open: the copy it reads must not stop the new mark.
+        app.click(".activity-item", "Changes")
+        app.wait(f"!!document.querySelector('{PAGE}')", 10)
 
         # Mark now: a new starting point.
         app.click(f"{PAGE} .changes-head-actions button", "Mark now")

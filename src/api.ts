@@ -487,7 +487,8 @@ export const timeline = () => invoke<Timeline>("timeline");
 /** One change since the project's mark (marks.rs `Change`). */
 export interface MarkChange {
   path: string;
-  group: "scripts" | "data" | "other" | "stale";
+  /** By the file's role, as the Timeline's lanes; `stale` for an output out of date since the mark. */
+  group: "scripts" | "data" | "outputs" | "documents" | "other" | "stale";
   what: "added" | "removed" | "changed" | "stale";
   /** When it last changed, ms. */
   time: number;
@@ -505,6 +506,8 @@ export interface MarkChange {
   notKept?: string;
   /** For an output out of date: the newer file. */
   because?: string;
+  /** `because` did not change itself but may be out of date; the output is made from it. */
+  upstream?: boolean;
 }
 export interface MarkChanges {
   /** When the mark was taken, ms. */

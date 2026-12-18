@@ -32,14 +32,14 @@ app: true
       <li><strong>Connect the agent to frds.</strong> In Claude Code: <code>claude mcp add --transport http frds http://127.0.0.1:6767/mcp</code>. When it connects, frds marks the project as it is.</li>
       <li><strong>Ask the agent to check before it changes.</strong> "Before you edit <code>02_clean.do</code>, ask frds what it affects." frds answers with the scripts downstream, in order, and the files they write.</li>
       <li><strong>Let it work, and run what it changed.</strong> frds follows the files as they change.</li>
-      <li><strong>Review in Changes.</strong> Every script changed (lines added and removed), every dataset whose rows or columns moved, every table and figure now out of date, and each change beside its version from before.</li>
+      <li><strong>Review in Changes.</strong> Every script changed (lines added and removed), every dataset whose rows or columns moved, and every table and figure now out of date. With frds Pro, each change opens beside its version from before.</li>
     </ol>
     <h2>Why it matters for research</h2>
     <ul class="ticks">
       <li>A one-line change to a cleaning script can drop a thousand observations without an error; the row counts before and after show it</li>
       <li>A table made before the data changed is flagged until its script runs again</li>
       <li>The agent can ask frds too, so it checks its own work: what a change affects, what is out of date, what changed since the mark</li>
-      <li>Read only: frds never changes your project, and sends nothing anywhere</li>
+      <li>Read only: frds never changes your project</li>
     </ul>
     <p>The steps for each agent are in the guide: <a href="docs/agents.html">frds for AI agents</a>.</p>
   </div>
@@ -60,7 +60,7 @@ app: true
     </details>
     <details name="faq">
       <summary>Is it free?</summary>
-      <p>Changes and the tools agents ask are in frds Lite, which is free and open source. frds Pro adds comparing a dataset row by row with its copy from before, and its Data check.</p>
+      <p>Changes and the tools agents ask are in frds Lite, which is free and open source. frds Pro adds Compare, which shows each changed script line by line and each changed dataset row by row beside its copy from before, and Data check.</p>
     </details>
     <details name="faq">
       <summary>Does frds send my code or data to the agent's company?</summary>

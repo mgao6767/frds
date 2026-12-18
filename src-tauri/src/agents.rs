@@ -90,7 +90,7 @@ pub(crate) fn call(s: &App, name: &str, args: &Value, licensed: bool) -> Value {
     } else if name == "check_dataset" {
         check(s, &folders, args)
     } else if name == "changes_since_mark" {
-        s.current().map_err(|e| e.to_string()).and_then(|id| s.marks.changes(id, &s.index, &scope).map_err(|e| e.to_string())).map(|c| since(c.as_ref(), &folders))
+        s.current().map_err(|e| e.to_string()).and_then(|id| crate::commands::index::changes_by_role(s, id).map_err(|e| e.to_string())).map(|c| since(c.as_ref(), &folders))
     } else {
         run(&s.index, &scope, &folders, name, args, &|p| resolve(s, &folders, p), &|p| schema(s, p))
     };
@@ -129,6 +129,9 @@ fn since(c: Option<&crate::marks::Changes>, folders: &[String]) -> Value {
                 }
                 if let Some(b) = &x.because {
                     v["because"] = json!(rel(b));
+                    if x.upstream {
+                        v["madeFromAStaleFile"] = json!(true);
+                    }
                 }
                 v
             })
@@ -140,7 +143,9 @@ fn since(c: Option<&crate::marks::Changes>, folders: &[String]) -> Value {
         "markedWhen": if c.why.is_empty() { "the user marked it".to_string() } else { format!("{} connected", c.why) },
         "scripts": capped(list("scripts"), "scripts added, removed or changed since the mark"),
         "data": capped(list("data"), "datasets added, removed or changed since the mark"),
-        "outOfDate": capped(list("stale"), "outputs out of date since the mark: run the scripts that write them again"),
+        "outputs": capped(list("outputs"), "tables, figures and other outputs added, removed or changed since the mark"),
+        "documents": capped(list("documents"), "papers, notes and other documents added, removed or changed since the mark"),
+        "outOfDate": capped(list("stale"), "outputs out of date since the mark: run the scripts that write them again (madeFromAStaleFile: made from a file that is itself out of date)"),
         "otherFiles": capped(list("other"), "other files added, removed or changed since the mark"),
     })
 }
