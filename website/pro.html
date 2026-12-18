@@ -15,86 +15,108 @@ app: true
   </div>
 </section>
 
+<div id="features" class="tour" data-tour>
+  <div class="tour-steps">
+  <section id="check" class="tour-feature">
+    <div class="wrap tour-text">
+      <p class="eyebrow">Data check</p>
+      <h2>Find the problems before they reach a regression</h2>
+      <ul class="ticks">
+        <li>Data check works out what a dataset is (a panel of firms by year, a daily series) and checks it as that</li>
+        <li><code>-99</code> standing for missing, a value entered in thousands, rows saved twice, gaps in a firm's years</li>
+        <li>Each with why, and the fix to paste in Stata, R, Python or SAS. 5 million rows checked in 2 s</li>
+      </ul>
+      <div class="tour-inline">{{shot:pro-check|Data check on a made-up file of annual financials: 140 values of -99 in R&D, a value of assets about 1,000 times what is usual, and rows saved twice, each with what to do.}}</div>
+    </div>
+  </section>
+  <section id="compare" class="tour-feature">
+    <div class="wrap tour-text">
+      <p class="eyebrow">Compare</p>
+      <h2>See what changed between drafts</h2>
+      <ul class="ticks">
+        <li>Right-click a script, a LaTeX file or a Word document and choose Compare with</li>
+        <li>frds finds its other versions (<code>_v2</code>, <code>_old</code>, a backup folder) and marks the words that changed</li>
+        <li>A paragraph rewrapped is not a change, and a moved one is linked to where it went</li>
+      </ul>
+      <div class="tour-inline">{{shot:pro-compare|Two drafts of a paper compared side by side: the abstract's changed words, a renamed section and a new sentence marked.}}</div>
+    </div>
+  </section>
+  <section id="databases" class="tour-feature">
+    <div class="wrap tour-text">
+      <p class="eyebrow">Databases</p>
+      <h2>Query WRDS and your other databases beside your project</h2>
+      <ul class="ticks">
+        <li>Save a connection to any PostgreSQL server, WRDS included</li>
+        <li>Write SQL with table and column names suggested as you type, and run it on the server</li>
+        <li>Open the rows as a dataset, or save them as Parquet or CSV</li>
+      </ul>
+      <div class="tour-inline">{{shot:pro-databases|A query of a made-up table shaped like Compustat's annual fundamentals: median leverage by fiscal year, with the editor suggesting the columns sale and sich as a condition is typed.}}</div>
+    </div>
+  </section>
+  <section id="browse" class="tour-feature">
+    <div class="wrap tour-text">
+      <p class="eyebrow">Databases</p>
+      <h2>Browse the tables you may read</h2>
+      <ul class="ticks">
+        <li>Every table with its columns and what they hold. A double click previews a table</li>
+        <li>Search every table and column at once</li>
+        <li>Queries run read-only. Passwords are kept in your system's keychain, never in frds's files</li>
+      </ul>
+      <div class="tour-inline">{{shot:pro-databases-browse|The tables searched for gvkey, two columns matching, and a made-up company table previewed in frds's data viewer.}}</div>
+    </div>
+  </section>
+  <section id="literature" class="tour-feature">
+    <div class="wrap tour-text">
+      <p class="eyebrow">Literature</p>
+      <h2>Your papers, read and briefed</h2>
+      <ul class="ticks">
+        <li>The PDFs in your literature folders, in every project, become one library</li>
+        <li>A language model reads each paper into a one-page brief: the question, the data, the strategy, the results</li>
+        <li>It runs on your computer, about a minute a paper on a 10 GB NVIDIA GPU, or through your own subscription</li>
+      </ul>
+      <div class="tour-inline">{{shot:pro-literature|The Literature library of ten open-access articles, each with its one-line summary, and one, The maturity premium, read as its one-page brief beside the list: the question, the data and sample, the strategy and the results.}}</div>
+    </div>
+  </section>
+  <section id="paper" class="tour-feature">
+    <div class="wrap tour-text">
+      <p class="eyebrow">Literature</p>
+      <h2>A brief beside its PDF</h2>
+      <ul class="ticks">
+        <li>Read a brief beside its PDF, with its maths typeset</li>
+        <li>Narrow the library by JEL field, method, data, country, journal and year</li>
+        <li>Cite a paper as <code>\cite{key}</code> or BibTeX, and bring in a <code>.bib</code> or a Zotero folder</li>
+      </ul>
+      <div class="tour-inline">{{shot:pro-literature-paper|The maturity premium in a tab of its own: the PDF, with the line above it saying the databases the paper uses.}}</div>
+    </div>
+  </section>
+  </div>
+  <div class="tour-stage">
+    <div class="tour-heads" aria-hidden="true"></div>
+    <div class="tour-frames">
+      <div class="tour-frame on">
+        {{shot:pro-check|Data check on a made-up file of annual financials: 140 values of -99 in R&D, a value of assets about 1,000 times what is usual, and rows saved twice, each with what to do.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:pro-compare|Two drafts of a paper compared side by side: the abstract's changed words, a renamed section and a new sentence marked.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:pro-databases|A query of a made-up table shaped like Compustat's annual fundamentals: median leverage by fiscal year, with the editor suggesting the columns sale and sich as a condition is typed.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:pro-databases-browse|The tables searched for gvkey, two columns matching, and a made-up company table previewed in frds's data viewer.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:pro-literature|The Literature library of ten open-access articles, each with its one-line summary, and one, The maturity premium, read as its one-page brief beside the list: the question, the data and sample, the strategy and the results.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:pro-literature-paper|The maturity premium in a tab of its own: the PDF, with the line above it saying the databases the paper uses.}}
+      </div>
+    </div>
+  </div>
+  <p class="tour-skip"><a href="#blueprint">Skip the tour <span aria-hidden="true">↓</span></a></p>
+</div>
+
 <div class="features">
-
-  <section id="check" class="feature">
-    <div class="wrap feature-grid">
-      <div class="feature-text">
-        <p class="eyebrow">Data check</p>
-        <h2>Find the problems <em>before</em> they reach a regression</h2>
-        <p>Open a dataset and Data check works out what it is: a panel of firms by year, a daily series, events at irregular times. Then it checks it as that, and lists what to look at, most likely errors first, each with why and what to do about it.</p>
-        <ul class="ticks">
-          <li><code>-99</code> standing for missing, a value entered in thousands, an industry code that changes in one row</li>
-          <li>Rows saved twice, gaps in a firm's years, a file that steps from yearly to quarterly</li>
-          <li>The fix to paste in Stata, R, Python or SAS, and the rows to see in the grid</li>
-        </ul>
-        <dl class="speed">
-          <div><dt>2 s</dt><dd>to check every row of a 5-million-row monthly stock file</dd></div>
-          <div><dt>39 s</dt><dd>for a daily stock file of 108 million rows</dd></div>
-        </dl>
-      </div>
-      {{shot:pro-check|Data check on a made-up file of annual financials: 140 values of -99 in R&D, a value of assets about 1,000 times what is usual, and rows saved twice, each with what to do.}}
-    </div>
-  </section>
-
-  <section id="compare" class="feature">
-    <div class="wrap feature-grid">
-      <div class="feature-text">
-        <p class="eyebrow">Compare</p>
-        <h2>See what changed between <em>drafts</em></h2>
-        <p>Right-click a script, a LaTeX file or a Word document and choose Compare with. frds finds its other versions, wherever they are saved (<code>_v2</code>, <code>_old</code>, a backup folder), and shows the two side by side, the words that changed marked.</p>
-        <ul class="ticks">
-          <li>A paragraph rewrapped is not a change; a moved paragraph is linked to where it went</li>
-          <li>Hide comments, ignore spaces or case, swap sides, step from change to change</li>
-          <li>Word documents compared by their text, however Word split it</li>
-        </ul>
-      </div>
-      {{shot:pro-compare|Two drafts of a paper compared side by side: the abstract's changed words, a renamed section and a new sentence marked.}}
-    </div>
-  </section>
-
-  <section id="databases" class="feature">
-    <div class="wrap feature-grid">
-      <div class="feature-text">
-        <p class="eyebrow">Databases</p>
-        <h2>Query WRDS and your other databases <em>beside your project</em></h2>
-        <p>Save a connection to any PostgreSQL server, WRDS included, and frds lists the tables you may read, with their columns and what they hold. Write SQL with the same colouring and suggestions as Query, run it on the server, and open the rows as a dataset or save them as Parquet or CSV.</p>
-        <ul class="ticks">
-          <li>Table and column names suggested as you type; a double click previews a table</li>
-          <li>Search every table and column at once; schemas you can't read kept out of the way</li>
-          <li>Queries run read-only; passwords kept in your system's keychain, never in frds's files</li>
-        </ul>
-      </div>
-      {{shots
-      pro-databases|Query|A query of a made-up table shaped like Compustat's annual fundamentals: median leverage by fiscal year, with the editor suggesting the columns sale and sich as a condition is typed.
-      pro-databases-browse|Browse|The tables searched for gvkey, two columns matching, and a made-up company table previewed in frds's data viewer.
-      }}
-    </div>
-  </section>
-
-  <section id="literature" class="feature">
-    <div class="wrap feature-grid">
-      <div class="feature-text">
-        <p class="eyebrow">Literature</p>
-        <h2>Your papers, read and <em>briefed</em></h2>
-        <p>The PDFs in your literature folders, in every project, become one library. A language model reads each paper into a one-page brief: the question, the data and sample, the empirical strategy, the key results with their size, the contribution and the limitations, with its maths typeset.</p>
-        <ul class="ticks">
-          <li>Narrow the library by type, JEL field, method, data, country, sample period, journal and year</li>
-          <li>Search by words and, if you turn it on, by meaning, on your computer</li>
-          <li>Read a brief beside its PDF, cite a paper as <code>\cite{key}</code> or BibTeX, and bring in a <code>.bib</code> or a Zotero folder</li>
-          <li>The model runs on your computer, or through your own subscription if you choose</li>
-        </ul>
-        <dl class="speed">
-          <div><dt>1 min</dt><dd>to brief a paper on a 10 GB NVIDIA GPU, on your computer</dd></div>
-          <div><dt>1,000</dt><dd>PDFs and 4,000 BibTeX entries in the library we test it with</dd></div>
-        </dl>
-      </div>
-      {{shots
-pro-literature|The library|The Literature library of ten open-access articles, each with its one-line summary, and one, The maturity premium, read as its one-page brief beside the list: the question, the data and sample, the strategy and the results.
-pro-literature-paper|A paper|The maturity premium in a tab of its own: the PDF, with the line above it saying the databases the paper uses.
-}}
-    </div>
-  </section>
 
   <section id="blueprint" class="feature">
     <div class="wrap feature-grid">
