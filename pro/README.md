@@ -790,7 +790,7 @@ frds turns an empirical study into a blueprint. Each step (load, select, filter,
 ### What the preview has
 
 - **A blueprint opens as its steps:** `blueprint.toml`, or any TOML file that is one, each step said in words, its formulas and regressions typeset, where its data come from and go, and whether the compiled script beside it still matches it, step by step. Any other TOML file opens as text.
-- **Agents build blueprints through frds**, over MCP, while frds is open: Settings ▸ Plugins ▸ Agents ▸ Let agents connect (off until turned on). frds then listens at `http://127.0.0.1:6767/mcp` (the port can be changed), for programs on this computer only, and answers for the project open in frds. frds writes nothing to the project: the agent saves the blueprint and the script it is given.
+- **Agents build blueprints through frds**, over MCP, while frds is open: Settings ▸ Plugins ▸ Agents ▸ Let agents connect (off until turned on). frds then listens at `http://127.0.0.1:6767/mcp` (the port can be changed), for programs on this computer only, and answers for the project open in frds. frds writes nothing to the project: the agent saves the blueprint and the script it is given. The same address serves frds's own tools for agents (below), which Blueprint's are listed after.
 
 ### Connecting an agent
 
@@ -813,6 +813,15 @@ The server tells the agent how to work when it connects, and names the project's
 - **The endpoint** (`src-tauri/src/blueprint.rs`): a thread that waits for connections, started only when agents are turned on, so frds starts as fast either way (measured: the same time to a project's window, with frds Pro, on and off). It speaks MCP's Streamable HTTP, answering each request with JSON; the plugin says at once that it has a request, so an agent is told within seconds when Blueprint is not running; refuses requests from web pages (any `Origin`, or a `Host` other than `127.0.0.1` or `localhost` at its port); checks the licence itself; and hands each request to the plugin, one at a time.
 - **The tools** (`engine/tools.mjs`, with the engine beside it) run in a Web Worker of the plugin (`src/worker.ts`), started on the first request, so the window's thread stays free. The same modules run under Node for tests (`pro/blueprint/server.mjs`, over stdio), with the host the only difference.
 - **The host** (`pro_blueprint_db`): a DuckDB connection of its own, made on first use, spilling to a folder of frds's own; files of the open project's first folder only, named relative to it, never absolute or with `..`, never downloaded from the cloud; Stata and the other formats DuckDB cannot read are read by frds's own readers. It runs only statements that read: a single query (never one that names a file or a table function other than DuckDB's catalog), a table or view made from one, a drop, a delete from a table.
+
+### frds's own tools for agents
+
+An agent that changes a project's code should be able to see what that did. frds answers it as it answers the researcher, from the index it keeps, and writes nothing:
+
+- Without a licence: `project_summary` (what the project holds, and how many outputs are out of date, links broken, datasets unused), `project_health` (each of those, with why), `file_lineage` (what writes a file and what that reads; what reads it and what that writes; for a script, what it reads and writes, by line), `change_impact` (every script downstream of a file, in an order that runs each after what it reads, and the files they write) and `dataset_schema` (a dataset's columns, types and labels from its header).
+- With frds Pro: `compare_datasets` (two datasets compared row by row, as Compare does, with the first changed rows) and `check_dataset` (Data check of a sample spread across the file; each finding as its kind, a line saying what that kind means, its weight, column, rows and a SQL condition picking them out).
+
+They are answered in Rust (`src-tauri/src/agents.rs`), on the connection's own thread, so they need no plugin and never wait behind a Blueprint call. `initialize` gives frds's instructions, then Blueprint's when it is on and licensed; `tools/list` gives frds's tools, then Blueprint's. Paths are relative to the project's folder, or absolute inside it; a plain relative name may name an output no script has made yet; anything else outside the project is refused, and a file only in the cloud is never downloaded. Compare keeps an agent's comparison in a cache of its own, numbered apart from the tabs', and lets it and the files go after, so an agent never pushes out what a tab shows. Tests: `agents::tests` (a made-up project; a comparison; a check finding a missing code) and `e2e/blueprint_agents_test.py`, which asks each tool over HTTP with and without a licence and with Blueprint off.
 
 ### The blueprint language
 

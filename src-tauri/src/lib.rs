@@ -2,6 +2,7 @@
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+mod agents;
 mod app_menu;
 mod blueprint;
 mod cloud;

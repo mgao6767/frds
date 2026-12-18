@@ -1,11 +1,13 @@
-"""End-to-end checks of frds Pro's Blueprint for agents (MCP over HTTP), run against a built frds.exe.
+"""End-to-end checks of frds's tools for agents and frds Pro's Blueprint (MCP over HTTP), run against a built frds.exe.
 
     python -X utf8 e2e/blueprint_agents_test.py <frds.exe, a debug build> <scratch-folder>
 
-A made-up project of two CSV files. frds is started with agents turned on; the checks talk to it
-as an agent would, over HTTP: refused without a licence and from web pages, then a blueprint built
-step by step, checked and compiled, and nothing in the project changed. Then agents are turned
-off, and frds stops listening.
+A made-up project of CSV files and a script. frds is started with agents turned on; the checks talk to
+it as an agent would, over HTTP. Without a licence, frds's own tools answer (summary, health, lineage,
+what a change affects, a dataset's columns) and frds Pro's and Blueprint's say they need frds Pro. With
+one: web pages refused, two datasets compared, a Data check, then a blueprint built step by step,
+checked and compiled, and nothing in the project changed. With Blueprint off, frds's tools still
+answer at once. Then agents are turned off, and frds stops listening.
 """
 
 import hashlib
@@ -68,6 +70,14 @@ def main(exe, scratch):
     rows = ["gvkey,fyear,at,ib"] + [f"{f:06d},{y},{10 + f + y % 7},{(f * y) % 5 - 1}" for f in range(1, 41) for y in range(2001, 2011)]
     open(os.path.join(root, "data", "firms.csv"), "w").write("\n".join(rows) + "\n")
     open(os.path.join(root, "data", "sector.csv"), "w").write("gvkey,sector\n" + "".join(f"{f:06d},{'AB'[f % 2]}\n" for f in range(1, 41)))
+    # A script making a cleaned copy, as an agent might have changed it: firm 000003 dropped, one value changed, -99 for missing.
+    os.makedirs(os.path.join(root, "code"))
+    open(os.path.join(root, "code", "clean.py"), "w").write("import pandas as pd\ndf = pd.read_csv('data/firms.csv')\ndf.to_csv('data/clean.csv')\n")
+    open(os.path.join(root, "code", "table.py"), "w").write("import pandas as pd\ndf = pd.read_csv('data/clean.csv')\ndf.to_csv('out/table1.csv')\n")
+    clean = [rows[0]] + [r for r in rows[1:] if not r.startswith("000003,")]
+    clean = [r.replace("000005,2004,", "000005,2004,") if not r.startswith("000005,2004,") else "000005,2004,99,1" for r in clean]
+    clean = [r if not (r.startswith("000007,") or r.startswith("000011,")) or not r.split(",")[1] in ("2003", "2008") else ",".join(r.split(",")[:3] + ["-99"]) for r in clean]
+    open(os.path.join(root, "data", "clean.csv"), "w").write("\n".join(clean) + "\n")
     json.dump({"language": "en", "agents": True, "agentsPort": PORT}, open(os.path.join(data, "settings.json"), "w"))
     before = fingerprint(root)
     public, key = licence(scratch)
@@ -78,7 +88,33 @@ def main(exe, scratch):
     try:
         app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
         s, a = post(init)
-        c("without a licence, a clear error", s == 200 and "needs frds Pro" in json.dumps(a))
+        c("without a licence, frds answers and names the project", s == 200 and "agents-project" in a["result"]["instructions"] and "change_impact" in a["result"]["instructions"])
+        _, a = post({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        names = {t["name"] for t in a["result"]["tools"]}
+        c("frds's tools are listed, Blueprint's not", {"project_summary", "project_health", "file_lineage", "change_impact", "dataset_schema", "compare_datasets", "check_dataset"} <= names and "add_step" not in names)
+        c("each is marked read-only", all(t.get("annotations", {}).get("readOnlyHint") for t in a["result"]["tools"]))
+        text, err = call("project_summary", {})
+        v = json.loads(text) if not err else {}
+        c("the summary counts the scripts and datasets", v.get("scripts") == 2 and v.get("datasets") == 3, text[:300])
+        text, err = call("file_lineage", {"path": "data/clean.csv"})
+        v = json.loads(text) if not err else {}
+        c("lineage: what writes a file and what it reads", v.get("writtenBy", {}).get("shown", [{}])[0].get("path") == "code/clean.py" and v["writtenBy"]["shown"][0].get("reads") == ["data/firms.csv"], text[:300])
+        c("lineage: what reads it and what that writes", v.get("readBy", {}).get("shown", [{}])[0].get("writes") == ["out/table1.csv"], text[:300])
+        text, err = call("change_impact", {"path": "data/firms.csv"})
+        v = json.loads(text) if not err else {}
+        c("a change's impact: the scripts to run again, in order", [x for x in v.get("runAgain", {}).get("shown", [])] == ["code/clean.py", "code/table.py"], text[:300])
+        text, err = call("project_health", {})
+        v = json.loads(text) if not err else {}
+        c("health answers with its lists", not err and {"stale", "brokenLinks", "unusedDatasets"} <= set(v), text[:300])
+        text, err = call("dataset_schema", {"path": "data/firms.csv"})
+        v = json.loads(text) if not err else {}
+        c("a dataset's columns", [x["name"] for x in v.get("columns", [])] == ["gvkey", "fyear", "at", "ib"], text[:300])
+        text, err = call("file_lineage", {"path": "../outside.csv"})
+        c("a path outside the project is refused", err and "outside the project" in text, text)
+        text, err = call("compare_datasets", {"left": "data/firms.csv", "right": "data/clean.csv"})
+        c("Compare says calmly that it needs frds Pro", err and "frds Pro" in text, text)
+        text, err = call("describe_project", {})
+        c("so does Blueprint", err and "needs frds Pro" in text, text)
         invoke(app, "set_licence", {"key": key})
         app.js("location.reload()")
         app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
@@ -87,13 +123,22 @@ def main(exe, scratch):
         c("a request under another host name is refused", post({"jsonrpc": "2.0", "id": 1, "method": "ping"}, {"Host": f"attacker.example:{PORT}"})[0] == 403)
         c("a notification is accepted without an answer", post({"jsonrpc": "2.0", "method": "notifications/initialized"})[0] == 202)
         s, a = post(init)
-        c("initialize names the project's folder", s == 200 and "agents-project" in a["result"]["instructions"])
+        c("initialize names the project's folder, Blueprint's part after frds's", s == 200 and "agents-project" in a["result"]["instructions"] and a["result"]["instructions"].index("change_impact") < a["result"]["instructions"].index("blueprint tools"))
         _, a = post({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         names = {t["name"] for t in a["result"]["tools"]}
-        c("the tools are listed", {"describe_project", "describe_dataset", "start_blueprint", "add_step", "check_blueprint", "compile_blueprint", "operations"} <= names)
+        c("the tools are listed", {"describe_project", "describe_dataset", "start_blueprint", "add_step", "check_blueprint", "compile_blueprint", "operations", "file_lineage", "compare_datasets"} <= names)
+
+        text, err = call("compare_datasets", {"left": "data/firms.csv", "right": "data/clean.csv"})
+        v = json.loads(text) if not err else {}
+        c("Compare pairs the rows by their key", v.get("pairedBy") == ["gvkey", "fyear"], text[:400])
+        c("and counts what changed", v.get("counts", {}).get("onlyLeft") == 10 and v["counts"].get("changed") == 5 and v["counts"].get("onlyRight") == 0, text[:400])
+        c("with the changed values shown", any(r["changes"].get("ib", {}).get("to") == "-99" for r in v.get("changedRows", {}).get("first", [])), text[:600])
+        text, err = call("check_dataset", {"path": "data/clean.csv"})
+        v = json.loads(text) if not err else {}
+        c("a Data check answers with its findings", not err and v.get("rowsInFile") == 390 and "findings" in v, text[:400])
 
         text, err = call("describe_project", {})
-        c("the project's datasets are described", not err and "data/firms.csv: 400 rows" in text and "data/sector.csv: 40 rows" in text)
+        c("the project's datasets are described", not err and "data/firms.csv: 400 rows" in text and "data/sector.csv: 40 rows" in text, text[:300])
         text, err = call("describe_dataset", {"file": "../outside.csv"})
         c("a file outside the project is refused", err and "outside the project" in text)
 
@@ -127,7 +172,12 @@ def main(exe, scratch):
         app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
         t0 = time.time()
         s, a = post(init)
-        c("Blueprint turned off: a clear error within seconds", "not running" in json.dumps(a) and time.time() - t0 < 30)
+        c("Blueprint turned off: frds still answers, within seconds", s == 200 and "agents-project" in a["result"]["instructions"] and time.time() - t0 < 15)
+        t0 = time.time()
+        text, err = call("file_lineage", {"path": "data/clean.csv"})
+        c("and its tools at once", not err and time.time() - t0 < 5)
+        text, err = call("describe_project", {})
+        c("Blueprint's say it is not running", err and "not running" in text and time.time() - t0 < 30, text)
         invoke(app, "set_plugin_enabled", {"id": "frds.pro.blueprint", "enabled": True})
         app.js("location.reload()")
         app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)

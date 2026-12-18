@@ -112,13 +112,14 @@ class App:
             time.sleep(0.25)
         return False
 
-    def check(self, name, ok):
+    def check(self, name, ok, detail=None):
+        """`detail`: what to print when it fails."""
         if ok:
             self.passes += 1
             print(f"PASS {name}")
         else:
             self.failures.append(name)
-            print(f"FAIL {name}")
+            print(f"FAIL {name}" + (f": {detail}" if detail is not None else ""))
         return ok
 
     def text(self, sel):

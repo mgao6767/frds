@@ -31,6 +31,7 @@ Datasets, scripts, tables and drafts only make sense together. **frds** maps how
 - **Replication:** the replication package's README drafted from the project itself.
 - **Search:** every file name, variable, line of code, note and PDF from one box.
 - **Viewer:** Stata, SAS, SPSS, Parquet, Excel and CSV files open instantly, however large.
+- **For AI agents:** Claude Code, Codex or Cursor can ask frds, over MCP, how a file is made, what a change to a script would affect and what is now out of date, so an agent can check its own work on your project.
 
 **[Download frds and see what it does at frds.io →](https://frds.io)**
 

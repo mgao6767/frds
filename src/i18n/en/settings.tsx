@@ -111,7 +111,7 @@ export const settings = {
   "settings.pluginsChanged": "Plugin changes take effect after a reload.",
   "settings.reloadNow": "Reload now",
   "settings.agents": "Agents",
-  "settings.agentsIntro": "With frds Pro, an AI agent on this computer can build a study's blueprint through MCP while frds is open: it learns the open project's data, declares the steps, each checked against the data, and gets the compiled script. frds reads the project and writes nothing to it; the agent saves the blueprint and the script.",
+  "settings.agentsIntro": "An AI agent on this computer (Claude Code, Codex, Cursor) can check its work on the open project through frds while frds is open: what each file is made from and feeds, what a change would affect, what is now out of date or broken, and a dataset's columns. With frds Pro it can also compare two datasets, run a Data check, and build a study's blueprint. frds reads the project and writes nothing to it.",
   "settings.agentsOn": "Let agents connect",
   "settings.agentsOnHint": "frds listens at an address on this computer only. Web pages cannot use it",
   "settings.agentsPort": "Port",

@@ -106,7 +106,7 @@ export const settings: Translation<typeof en> = {
   "settings.pluginsChanged": "插件的更改在重新加载后生效。",
   "settings.reloadNow": "立即重新加载",
   "settings.agents": "智能体",
-  "settings.agentsIntro": "有了 frds Pro，本机上的 AI 智能体可在 frds 打开时通过 MCP 构建研究的蓝图：了解当前项目的数据，声明各个步骤（每一步都对照数据检查），并取得编译好的脚本。frds 只读取项目，不向其中写入任何内容；蓝图和脚本由智能体保存。",
+  "settings.agentsIntro": "frds 打开时，本机上的 AI 智能体（Claude Code、Codex、Cursor）可通过 frds 检查它对当前项目所做的工作：每个文件由什么生成、又供哪些文件使用，一处改动会影响什么，哪些结果已过时或链接已失效，以及数据集有哪些列。有了 frds Pro，它还能比较两个数据集、运行数据检查，以及构建研究的蓝图。frds 只读取项目，不向其中写入任何内容。",
   "settings.agentsOn": "允许智能体连接",
   "settings.agentsOnHint": "frds 仅在本机的一个地址上监听，网页无法使用",
   "settings.agentsPort": "端口",

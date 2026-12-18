@@ -207,11 +207,13 @@ pub fn key_candidates(cols: &[Pairing], distinct: &dyn Fn(&str) -> u64, rows: u6
 /// as IDs, then as IDs and times, then the rest; within each, single
 /// columns, then pairs, then threes, among the first candidates. Each only
 /// if its columns' distinct values could be enough (counted roughly, so a
-/// tenth short still is). So a firm and a date are
+/// tenth short still is, or half for columns whose names all say they make a key together). So a firm and a date are
 /// tried before a column of text that happens to differ on every row.
 pub fn key_tries(cands: &[String], distinct: &dyn Fn(&str) -> u64, rows: u64) -> Vec<Vec<String>> {
     let mut out: Vec<Vec<String>> = Vec::new();
-    let enough = |set: &[&String]| set.iter().map(|c| distinct(c).max(1) as f64).product::<f64>() >= rows as f64 * 0.9;
+    // Distinct values are estimated, so a few short on each column (39 firms and 9 years for 40 and 10) can leave a
+    // set short of the rows: columns whose names all say they make a key need only half the rows together, as trying them settles it.
+    let enough = |set: &[&String]| set.iter().map(|c| distinct(c).max(1) as f64).product::<f64>() >= rows as f64 * if set.len() > 1 && set.iter().all(|c| key_rank(c) < 2) { 0.5 } else { 0.9 };
     for a in cands.iter().take(8) {
         if enough(&[a]) {
             out.push(vec![a.clone()]);

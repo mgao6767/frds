@@ -360,6 +360,22 @@ impl Checks {
     }
 }
 
+/// A check of the rows a sample holds, done at once rather than as events (for an agent): what the
+/// dataset is, the rows read and in the file, and what was found, with the file's row numbers.
+pub fn check_now(engine: &Engine, path: &Path, memory: u64) -> Result<(Plan, usize, u64, Examined)> {
+    let info = engine.open(path)?;
+    let (names, cost) = columns_of(&info);
+    if names.is_empty() {
+        return Err(Error::Other("no-numbers".into()));
+    }
+    let size = sizes(memory, rayon::current_num_threads());
+    let sample = read_sample(engine, path, &names, (size.sample_values / cost).max(1))?;
+    let base = plan_of(&sample.data);
+    let (plan, settings) = settings_for(&base, &Request::default(), sample.blocks > 1, sample.all);
+    let e = examine_all(&sample.data, &plan, &settings);
+    Ok((base, sample.data.rows, sample.total, in_file(e, &sample.row_of)))
+}
+
 fn examine_sample(tell: Tell, sample: &Sample, base: &Plan, req: &Request) -> Result<(Plan, Settings, Examined)> {
     let t = Instant::now();
     let (plan, settings) = settings_for(base, req, sample.blocks > 1, sample.all);

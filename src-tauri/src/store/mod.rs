@@ -10,9 +10,7 @@ mod search;
 mod columns;
 mod definitions;
 
-pub use graph::{DatasetLinks, NodeKind, ProjectGraph, ScriptLinks, UnresolvedVar};
-#[cfg(test)]
-pub use graph::{GraphEdge, GraphNode};
+pub use graph::{DatasetLinks, GraphEdge, GraphNode, NodeKind, ProjectGraph, ScriptLinks, UnresolvedVar};
 pub use columns::ColumnLineage;
 pub use definitions::DefSite;
 pub use search::{Duplicates, SearchResult, VariableUse};

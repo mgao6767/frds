@@ -136,6 +136,12 @@ struct Running {
 
 pub type Cache = Mutex<Kept>;
 
+/// A cache of its own, for comparisons no tab shows (an agent's): numbered far from the tabs', so their tables never meet,
+/// and kept apart, so one never pushes a tab's rows out.
+pub fn apart() -> Cache {
+    Mutex::new(Kept { next: 1 << 40, ..Default::default() })
+}
+
 fn lock(c: &Cache) -> std::sync::MutexGuard<'_, Kept> {
     c.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
@@ -691,5 +697,30 @@ mod tests {
         let p = pair(&e, &a, &b, &DataOptions { tolerance: Some(1e-6), ..Default::default() }, &cache, None).unwrap();
         println!("{n} rows: key {:?}, {:?} in {:.1} s", p.key, p.counts, t.elapsed().as_secs_f64());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_firm_and_a_year_pair_rows_whose_values_changed() {
+        let (e, d) = engine();
+        let rows = |edit: bool| -> String {
+            let mut s = String::from("gvkey,fyear,at,ib\n");
+            for f in 1..=40u32 {
+                for y in 2001..=2010u32 {
+                    if edit && f == 3 {
+                        continue;
+                    }
+                    let (at, ib) = if edit && f == 5 && y == 2004 { (99, 1) } else { (10 + f + y % 7, (f * y) % 5) };
+                    s.push_str(&format!("{f:06},{y},{at},{ib}\n"));
+                }
+            }
+            s
+        };
+        let (a, b) = (d.join("firms.csv"), d.join("clean.csv"));
+        std::fs::write(&a, rows(false)).unwrap();
+        std::fs::write(&b, rows(true)).unwrap();
+        let cache = Cache::default();
+        let p = pair(&e, &a, &b, &DataOptions::default(), &cache, None).unwrap();
+        assert_eq!(p.key.as_deref(), Some(&["gvkey".to_string(), "fyear".to_string()][..]));
+        assert_eq!(p.counts, DataCounts { only_left: 10, only_right: 0, changed: 1, same: 389 });
     }
 }

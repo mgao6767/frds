@@ -231,7 +231,7 @@ function Pro({ onChange }: { onChange: () => void }) {
   );
 }
 
-/** Agents: frds Pro's Blueprint over MCP, at an address on this computer, while frds is open. */
+/** Agents: frds's tools for AI agents (and, with frds Pro, Blueprint's) over MCP, at an address on this computer, while frds is open. */
 function Agents({ settings, set }: { settings: Settings; set: <K extends keyof Settings>(key: K, value: Settings[K]) => void }) {
   const [status, setStatus] = useState<{ address: string | null; problem: string | null }>({ address: null, problem: null });
   const [copied, setCopied] = useState(false);

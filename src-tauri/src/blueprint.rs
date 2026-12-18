@@ -31,6 +31,8 @@ use crate::*;
 const CALL_LIMIT: Duration = Duration::from_secs(30 * 60);
 /// How long a request waits for the plugin to be ready (frds just started, say).
 const READY_WAIT: Duration = Duration::from_secs(10);
+/// How long frds's own answers wait for Blueprint to add its part: not long, as frds answers without it.
+const PLUGIN_WAIT: Duration = Duration::from_secs(2);
 /// How long the plugin has to say it has a request.
 const ACK_WAIT: Duration = Duration::from_secs(5);
 const BODY_LIMIT: usize = 16 << 20;
@@ -163,20 +165,58 @@ impl Blueprint {
         if msg["method"] == "ping" {
             return ("200 OK", json!({ "jsonrpc": "2.0", "id": id, "result": {} }).to_string());
         }
-        if crate::commands::data::licensed(&self.app.state::<PluginState>()).is_err() {
+        let ok = |result: Value| ("200 OK", json!({ "jsonrpc": "2.0", "id": msg["id"], "result": result }).to_string());
+        let licensed = crate::commands::data::licensed(&self.app.state::<PluginState>()).is_ok();
+        // frds's own tools (agents.rs) need no licence and no plugin, and never wait behind a Blueprint call.
+        match msg["method"].as_str() {
+            Some("initialize") => {
+                let s = self.app.state::<Arc<App>>();
+                let mut said = crate::agents::instructions(&s.folders());
+                let mut answer = json!({
+                    "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
+                    "capabilities": { "tools": {} },
+                    "serverInfo": { "name": "frds", "version": self.app.package_info().version.to_string() },
+                });
+                if let Some(bp) = licensed.then(|| self.plugin(&msg)).flatten() {
+                    if let Some(theirs) = bp["result"]["instructions"].as_str() {
+                        said = format!("{said}\n\n{theirs}");
+                    }
+                }
+                answer["instructions"] = json!(said);
+                return ok(answer);
+            }
+            Some("tools/list") => {
+                let mut tools = crate::agents::tools();
+                if let Some(bp) = licensed.then(|| self.plugin(&msg)).flatten() {
+                    tools.extend(bp["result"]["tools"].as_array().cloned().unwrap_or_default().into_iter().filter(|t| !t["name"].as_str().is_some_and(crate::agents::is_ours)));
+                }
+                return ok(json!({ "tools": tools }));
+            }
+            Some("tools/call") if msg["params"]["name"].as_str().is_some_and(crate::agents::is_ours) => {
+                let s = self.app.state::<Arc<App>>();
+                return ok(crate::agents::call(&s, msg["params"]["name"].as_str().unwrap_or(""), &msg["params"]["arguments"], licensed));
+            }
+            _ => {}
+        }
+        if !licensed {
             return fail(-32001, "Blueprint needs frds Pro: enter a licence key in Settings ▸ frds Pro".into());
         }
-        match self.forward(&msg) {
+        match self.forward(&msg, READY_WAIT) {
             Ok(answer) => ("200 OK", answer.to_string()),
             Err(e) => fail(-32002, e),
         }
     }
 
+    /// Blueprint's own answer to a request, if it is running (waiting a moment for it after a start), else None.
+    fn plugin(&self, msg: &Value) -> Option<Value> {
+        self.forward(msg, PLUGIN_WAIT).ok().filter(|a| a.get("result").is_some())
+    }
+
     /// Hand a request to the plugin and wait for its answer.
-    fn forward(&self, msg: &Value) -> std::result::Result<Value, String> {
+    fn forward(&self, msg: &Value, wait: Duration) -> std::result::Result<Value, String> {
         let waited = std::time::Instant::now();
         while !self.ready.load(Ordering::SeqCst) {
-            if waited.elapsed() > READY_WAIT {
+            if waited.elapsed() > wait {
                 return Err("Blueprint is not running in frds: turn it on in Settings ▸ Plugins".into());
             }
             std::thread::sleep(Duration::from_millis(100));

@@ -1,0 +1,44 @@
+---
+title: frds for AI agents
+description: Let an AI agent (Claude Code, Codex, Cursor) check its work on your research project through frds, over MCP: how files are made, what a change affects, what is out of date, and, with frds Pro, what changed in the data.
+layout: doc
+---
+<h1>frds for AI agents</h1>
+<p class="lead">An agent can rewrite a cleaning script in a minute. Whether that changed your sample, or left Table 3 out of date, is still for you to check. frds gives the agent the same view of the project it gives you, so it can check its own work, and you can ask it to.</p>
+
+<h2>What an agent can ask</h2>
+<ul>
+  <li><strong>project_summary:</strong> what the project holds, and how many outputs are out of date, links broken and datasets unused.</li>
+  <li><strong>file_lineage:</strong> how a file is made (the scripts that write it, and what they read) and what it feeds (the scripts that read it, and what they write). For a script, what it reads and writes, line by line.</li>
+  <li><strong>change_impact:</strong> what a change to a script or dataset would affect: every script downstream, in the order to run them again, and every file they write.</li>
+  <li><strong>project_health:</strong> outputs older than the code or data that make them, files scripts read that do not exist, and datasets nothing uses.</li>
+  <li><strong>dataset_schema:</strong> a dataset's columns, types and labels, for Stata, SAS, SPSS, Excel, Parquet, CSV and R files.</li>
+</ul>
+<p>With frds Pro, two more:</p>
+<ul>
+  <li><strong>compare_datasets:</strong> two datasets compared row by row, in any formats: rows dropped and added, values that changed (the first ones shown), and columns added, dropped or retyped.</li>
+  <li><strong>check_dataset:</strong> the Data check: codes standing for missing, values off scale, repeated keys, gaps, misspellings, placeholder dates and more, each with the rows it affects.</li>
+</ul>
+<p>frds answers from the index it keeps, reads only, and writes nothing to your project. It never downloads a file that is only in the cloud.</p>
+
+<h2>Connect an agent</h2>
+<ol>
+  <li>In frds, open your project and turn on <strong>Settings ▸ Plugins ▸ Agents ▸ Let agents connect</strong>. frds then listens at <code>http://127.0.0.1:6767/mcp</code>; the port can be changed there.</li>
+  <li>Add that address to your agent as an MCP server over HTTP. In Claude Code:
+<pre class="code" tabindex="0"><code>claude mcp add --transport http frds http://127.0.0.1:6767/mcp</code></pre>
+  In a client configured with JSON:
+<pre class="code" tabindex="0"><code>{ "mcpServers": { "frds": { "type": "http", "url": "http://127.0.0.1:6767/mcp" } } }</code></pre></li>
+  <li>Work as usual. When the agent connects, frds tells it what the tools are for and names the project's folder. Paths are relative to that folder.</li>
+</ol>
+<p>Only programs on your computer can connect; web pages cannot. frds answers while it is open, for the project open in it.</p>
+
+<h2>Asking for a check</h2>
+<p>Agents use the tools when they help, and more reliably when asked. For example:</p>
+<ul>
+  <li>"Before you change <code>code/02_clean.do</code>, ask frds what it affects."</li>
+  <li>"After the change, run the scripts frds says to run again, then compare the new <code>data/panel.dta</code> with the old copy and tell me what changed."</li>
+  <li>"Ask frds what is out of date in the project, and why."</li>
+</ul>
+
+<h2>Blueprint</h2>
+<p>With frds Pro, the same address also serves <a href="blueprint.html">Blueprint</a>'s tools, through which an agent builds a study as declared steps that frds checks against the data and compiles into Stata or Python.</p>
