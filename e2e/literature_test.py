@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -924,25 +925,68 @@ def main(exe, scratch):
         invoke(app, "pro_library_source_on", {"key": place["key"], "on": False})
         c("a source left out takes its papers out of the list", app.wait(f"{items} === {all_n - 1}", 10) and lib_paper(app, "Deposit Insurance") is None)
         c("but keeps them", invoke(app, "library_count") == kept)
-        c("the side bar says it is left out", app.wait(f"[...{side}.querySelectorAll('.lib-src-off')].some(b => /literature-elsewhere/.test(b.innerText) && /Left out/.test(b.innerText))", 10))
-        c("and still fits", app.js(fits))
-        tour('sources-left-out')
+        c("the side bar no longer lists it", app.wait(f"![...{side}.querySelectorAll('.lib-src')].some(b => /literature-elsewhere/.test(b.innerText))", 10))
         c("and briefs leave it out", (library(app).get("briefs") or {}).get("total") == all_n - 1 - sum(1 for p in library(app)["papers"] if p["copies"] == 0))
-        invoke(app, "pro_library_source_on", {"key": place["key"], "on": True})
+        c("Sources (Manage…) still lists it, switched off", any(x["key"] == place["key"] and not x["on"] for x in library(app).get("sources", [])))
+        app.js(f"{side}.querySelector('.lib-sources-manage').click()")
+        c("saying it is left out", app.wait(f"[...({SET}?.querySelectorAll('.lib-src-row.off') || [])].some(r => /literature-elsewhere/.test(r.innerText) && /Left out/.test(r.innerText) && !r.querySelector('input').checked)", 10))
+        how = app.js(f"{SET}.querySelector('.lib-src-how')?.innerText || ''")
+        c("Sources tells the two apart: switched off for now, nothing lost; Stop using forgets the folder", "nothing is lost" in how and "forget a folder" in how)
+        c("the switch says what it means", "Switch on to bring" in (app.js(f"[...{SET}.querySelectorAll('.lib-src-row')].find(r => /literature-elsewhere/.test(r.innerText)).querySelector('input').title") or ""))
+        tour('sources-left-out')
+        app.js(f"[...{SET}.querySelectorAll('.lib-src-row')].find(r => /literature-elsewhere/.test(r.innerText)).querySelector('input').click()")
+        c("switched on, it says the papers are back", app.wait("/is back in the library: 1 paper/.test(document.querySelector('.lib-flash')?.innerText || '')", 10))
+        app.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))")
+        app.wait(f"!{SET}", 5)
         c("put back, its paper is back at once", app.wait(f"{items} === {all_n}", 10) and bool(lib_paper(app, "Deposit Insurance")))
         again = invoke(app, "pro_library_source_add")
         c("a folder added twice is said to be there already", bool(again) and again["already"] is True)
+        # In Chinese: the side bar's sources and Sources' words fit, none cut off.
+        s0 = invoke(app, "get_settings")
+        invoke(app, "set_settings", {"settings": {**s0, "language": "zh-CN"}})
+
+        def reload_to_library():
+            """The window loaded again (asked while it loads, it may not answer), then the library, by
+            its activity in either language."""
+            app.js("location.reload()")
+            for _ in range(120):
+                try:
+                    if app.js("document.readyState === 'complete' && !!document.querySelector('.activity-item')"):
+                        break
+                except KeyError:
+                    pass
+                time.sleep(0.5)
+            app.js("[...document.querySelectorAll('.activity-item')].find(a => /Literature|文献/.test(a.getAttribute('aria-label') || '')).click()")
+            app.wait(f"!!{PAGE}?.querySelector('.lib-bar')", 20)
+
+        reload_to_library()
+        app.wait(f"!!{side}?.querySelector('.lib-src')", 15)
+        c("in Chinese, the side bar names its sources", app.js(f"/来源/.test({side}.innerText) && /管理…/.test({side}.innerText)"))
+        c("and each source fits", app.js(fits))
+        app.js(f"{side}.querySelector('.lib-sources-manage').click()")
+        app.wait(f"!!{sources}", 10)
+        c("Sources tells the two apart in Chinese", app.js(f"/关闭/.test({sources}.innerText) && /停止使用/.test({sources}.innerText) && /重新扫描/.test({sources}.innerText)"))
+        cut = f"[...{sources}.querySelectorAll('button, .setting-text > div:first-child')].filter(b => b.scrollWidth > b.clientWidth + 1).length"
+        c("no button or name in Sources is cut off in Chinese", app.js(cut) == 0)
+        tour('sources-zh')
+        app.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))")
+        invoke(app, "set_settings", {"settings": {**s0, "language": s0.get("language")}})
+        reload_to_library()
+        app.wait(f"!!{side}?.querySelector('.lib-src')", 15)
+
         # Stopped: asked first, then the folder no longer used, its paper kept without the PDF.
         app.js(f"{side}.querySelector('.lib-sources-manage').click()")
         app.wait(f"!!{sources}", 10)
         row = f"[...{sources}.querySelectorAll('.lib-src-row')].find(r => /literature-elsewhere/.test(r.innerText))"
         app.js(f"[...{row}.querySelectorAll('.lit-link')].find(b => b.innerText === 'Stop using').click()")
-        c("Stop using asks first, saying what happens", app.wait(f"/stay in the library/.test({row}?.querySelector('.lib-src-sure')?.innerText || '')", 5))
+        c("Stop using asks first, saying what happens and what to do instead", app.wait(f"/forgets this folder/.test({row}?.querySelector('.lib-src-sure')?.innerText || '') && /switch it off instead/.test({row}.querySelector('.lib-src-sure').innerText)", 5))
+        tour('sources-stop-using')
         app.js(f"[...{row}.querySelectorAll('.lit-button')].find(b => b.innerText === 'Cancel').click()")
         c("Cancel leaves it", app.wait(f"!{row}.querySelector('.lib-src-sure') && !!{row}", 5))
         app.js(f"[...{row}.querySelectorAll('.lit-link')].find(b => b.innerText === 'Stop using').click()")
         app.wait(f"!!{row}?.querySelector('.lib-src-sure')", 5)
         app.js(f"[...{row}.querySelectorAll('.lit-button')].find(b => b.innerText === 'Stop using it').click()")
+        c("stopped, it says where its papers went", app.wait("/Stopped using literature-elsewhere\\. Its paper is under Without a PDF/.test(document.querySelector('.lib-flash')?.innerText || '')", 10))
         c("stopped, it is no longer a source", app.wait(f"!{row}", 10) and not any(x["kind"] == "place" for x in library(app).get("sources", [])))
         gone_pdf = None
         for _ in range(30):

@@ -132,6 +132,16 @@ export interface LibWords {
   /** The heading over where papers come from, in the side bar and the settings. */
   sources: string;
   sourcesHow: string;
+  /** The two ways a source goes, side by side: for now (the switch), or for good (Stop using). */
+  offTerm: string;
+  offHow: string;
+  stopHow: string;
+  /** What the switch means, on pointing at it. */
+  switchHow(on: boolean): string;
+  leftOutNow(name: string, n: number): string;
+  backNow(name: string, n: number): string;
+  rescanHow: string;
+  stopUsingInstead: string;
   /** Opens the library's settings at its sources. */
   manage: string;
   importedSource: string;
@@ -140,20 +150,19 @@ export interface LibWords {
   notInProject: string;
   fromBibtex: string;
   leftOut: string;
-  leftOutHow: string;
   folderNotFound: string;
   sourcePapers(n: number): string;
   rescan: string;
   rescanning(name: string): string;
   stopUsing: string;
   stopUsingSure: string;
-  stopUsingHow: string;
+  stopUsingHow(n: number): string;
   anotherFolder: string;
   anotherFolderHow: string;
   addFolder: string;
   added(name: string, project: string | null): string;
   alreadyIn(name: string): string;
-  stoppedUsing(name: string): string;
+  stoppedUsing(name: string, n: number): string;
   clearSources: string;
 }
 
@@ -288,27 +297,34 @@ const en: LibWords = {
   meaningReading: (d, t) => `Reading papers for meaning… ${d} of ${t}`,
   byMeaning: "Matched by meaning",
   sources: "Sources",
-  sourcesHow: "Where the library's papers come from. Each paper shows once, however many sources have its PDF. Turn a source off to leave it out for now: its papers keep their notes, tags and briefs, and come back as soon as it is on.",
+  sourcesHow: "Where the library's papers come from. Each paper shows once, however many sources have its PDF.",
+  offTerm: "Switch off",
+  offHow: "to leave a source out for now. Its papers are hidden and not briefed, but nothing is lost: switch it on and they are back at once.",
+  stopHow: "to forget a folder. Its papers stay in the library with their notes and briefs, but without its PDFs. Add the folder again to bring them back.",
+  switchHow: (on) => (on ? "In the library. Switch off to leave it out for now; nothing is lost." : "Left out for now. Switch on to bring its papers back."),
+  leftOutNow: (name, n) => `${name} is left out for now: ${n === 1 ? "1 paper" : `${n} papers`} hidden, nothing lost. Switch it on in Sources to bring ${n === 1 ? "it" : "them"} back.`,
+  backNow: (name, n) => `${name} is back in the library: ${n === 1 ? "1 paper" : `${n} papers`}.`,
+  rescanHow: "Look through the folder again for PDFs added, changed or removed.",
+  stopUsingInstead: "To hide it only for now, switch it off instead.",
   manage: "Manage…",
   importedSource: "Imported",
   inProjects: (names) => names.join(", "),
   notInProject: "Not in a project",
   fromBibtex: "Papers imported from BibTeX",
   leftOut: "Left out",
-  leftOutHow: "Left out of the library for now. Turn it on in Sources to see its papers.",
   folderNotFound: "Not found on this computer",
   sourcePapers: (n) => (n === 1 ? "1 paper" : `${n} papers`),
   rescan: "Rescan",
   rescanning: (name) => `Looking through ${name} for new and changed PDFs…`,
   stopUsing: "Stop using",
   stopUsingSure: "Stop using it",
-  stopUsingHow: "Its papers stay in the library, with their notes and briefs, without these PDFs. The folder itself is not touched.",
+  stopUsingHow: (n) => `frds forgets this folder and stops watching it. Its ${n === 1 ? "paper stays" : `${n} papers stay`} in the library with notes and briefs, but without these PDFs (under Without a PDF). The folder and its files are not touched.`,
   anotherFolder: "Another folder",
   anotherFolderHow: "Any folder on this computer. One inside a project becomes that project's literature folder.",
   addFolder: "Add folder…",
   added: (name, project) => (project ? `${name} is now a literature folder of ${project}. Its papers appear as they are read.` : `${name} is in the library. Its papers appear as they are read.`),
   alreadyIn: (name) => `Already in the library, through ${name}.`,
-  stoppedUsing: (name) => `${name} is no longer used.`,
+  stoppedUsing: (name, n) => `Stopped using ${name}. ${n === 1 ? "Its paper is" : `Its ${n} papers are`} under Without a PDF; add the folder again to bring the PDFs back.`,
   clearSources: "Clear",
 };
 
@@ -442,27 +458,34 @@ const zh: LibWords = {
   meaningReading: (d, t) => `正在按含义读取论文… 第 ${d} 篇，共 ${t} 篇`,
   byMeaning: "按含义匹配",
   sources: "来源",
-  sourcesHow: "文献库中论文的来源。无论几个来源中有同一篇论文的 PDF，它都只出现一次。关闭某个来源可暂时将其排除：其论文的笔记、标签和简报都会保留，重新开启后立即恢复。",
+  sourcesHow: "文献库中论文的来源。无论几个来源中有同一篇论文的 PDF，它都只出现一次。",
+  offTerm: "关闭",
+  offHow: "可暂时排除某个来源。其论文会被隐藏、不再生成简报，但不会丢失任何内容：重新开启后立即恢复。",
+  stopHow: "会让 frds 忘记该文件夹。其论文仍留在文献库中，笔记和简报都保留，只是不再有其 PDF。重新添加该文件夹即可恢复。",
+  switchHow: (on) => (on ? "在文献库中。关闭可暂时排除它，不会丢失任何内容。" : "已暂时排除。开启即可恢复其论文。"),
+  leftOutNow: (name, n) => `${name} 已暂时排除：隐藏了 ${n} 篇论文，没有丢失任何内容。在“来源”中开启即可恢复。`,
+  backNow: (name, n) => `${name} 已回到文献库：${n} 篇论文。`,
+  rescanHow: "重新查找该文件夹中新增、修改或删除的 PDF。",
+  stopUsingInstead: "如只想暂时隐藏，请改为关闭它。",
   manage: "管理…",
   importedSource: "导入",
   inProjects: (names) => names.join("、"),
   notInProject: "不在项目中",
   fromBibtex: "从 BibTeX 导入的论文",
   leftOut: "已排除",
-  leftOutHow: "暂时排除在文献库之外。在“来源”中开启即可看到其论文。",
   folderNotFound: "在这台电脑上找不到",
   sourcePapers: (n) => `${n} 篇论文`,
   rescan: "重新扫描",
   rescanning: (name) => `正在查找 ${name} 中新增和修改的 PDF…`,
   stopUsing: "停止使用",
   stopUsingSure: "确认停止使用",
-  stopUsingHow: "其论文仍留在文献库中，笔记和简报都保留，只是不再有这些 PDF。文件夹本身不受影响。",
+  stopUsingHow: (n) => `frds 将忘记此文件夹并停止监视它。其 ${n} 篇论文仍留在文献库中，笔记和简报都保留，只是不再有这些 PDF（归入“没有 PDF”）。文件夹及其中的文件不受影响。`,
   anotherFolder: "其他文件夹",
   anotherFolderHow: "这台电脑上的任意文件夹。位于某个项目中的文件夹会成为该项目的文献文件夹。",
   addFolder: "添加文件夹…",
   added: (name, project) => (project ? `${name} 已成为 ${project} 的文献文件夹。读取后其论文会出现在这里。` : `${name} 已加入文献库。读取后其论文会出现在这里。`),
   alreadyIn: (name) => `已在文献库中，来自 ${name}。`,
-  stoppedUsing: (name) => `已停止使用 ${name}。`,
+  stoppedUsing: (name, n) => `已停止使用 ${name}。其 ${n} 篇论文已归入“没有 PDF”；重新添加该文件夹即可恢复 PDF。`,
   clearSources: "清除",
 };
 

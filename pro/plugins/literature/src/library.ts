@@ -576,10 +576,12 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     );
   };
   /** Where the papers come from, each with how many of those shown it holds: a click shows only
-   * its papers, as a facet's value does; one left out says so and leads to Sources. */
+   * its papers, as a facet's value does. A source left out shows nothing, so it is not listed here,
+   * only in Sources (Manage…). */
   const sourcesNav = () => {
     const v = st.view!;
-    if (!v.sources.length) return null;
+    const using = v.sources.filter((x) => x.on);
+    if (!using.length) return null;
     const rows = (v.papers ?? []).filter(inScope).filter((p) => !st.hits || st.hits.has(p.id)).filter((p) => passes(p));
     const open = () => ctx.openSettings?.();
     return h(
@@ -592,10 +594,8 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
         st.sources.size ? h("button", { class: "lit-link", type: "button", onclick: () => (st.sources.clear(), (st.drawn = CHUNK), drawBody()) }, w.clearSources) : null,
         ctx.openSettings ? h("button", { class: "lit-link lib-sources-manage", type: "button", onclick: open }, w.manage) : null,
       ),
-      v.sources.map((x) => {
+      using.map((x) => {
         const name = h("span", { class: "lib-src-text" }, h("span", { class: "lib-fv-name" }, sourceName(x)), h("span", { class: "lib-src-where" }, x.found ? sourceWhere(x) : w.folderNotFound));
-        if (!x.on)
-          return h("button", { class: "lib-fv lib-src lib-src-off", type: "button", title: `${sourceTitle(x)}\n${w.leftOutHow}`, onclick: open }, name, h("span", { class: "lib-n" }, w.leftOut));
         const on = st.sources.has(x.key);
         const n = rows.filter((p) => p.sources.includes(x.key)).length;
         return h(
@@ -984,12 +984,19 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     const v = st.view!;
     const name = (x: Source) => sourceName(x);
     const rows = v.sources.map((x) => {
-      const box = h("input", { type: "checkbox", checked: x.on, "aria-label": name(x) }) as HTMLInputElement;
-      box.onchange = () => void invoke("pro_library_source_on", { key: x.key, on: box.checked }).then(load).catch(fail);
+      const box = h("input", { type: "checkbox", checked: x.on, "aria-label": name(x), title: w.switchHow(x.on) }) as HTMLInputElement;
+      box.onchange = () => {
+        const on = box.checked;
+        void invoke("pro_library_source_on", { key: x.key, on })
+          .then(() => (notice(on ? w.backNow(name(x), x.papers) : w.leftOutNow(name(x), x.papers)), load()))
+          .then(() => draw())
+          .catch(fail);
+      };
       const rescan = () => void invoke("pro_library_source_rescan", { key: x.key }).then(() => (notice(w.rescanning(name(x))), draw())).catch(fail);
       const stop = () =>
         void invoke("pro_library_source_remove", { key: x.key })
-          .then(() => ((stopping = null), st.sources.delete(x.key), notice(w.stoppedUsing(name(x))), load()))
+          .then(() => ((stopping = null), st.sources.delete(x.key), notice(w.stoppedUsing(name(x), x.papers)), load()))
+          .then(() => draw())
           .catch(fail);
       const acts =
         x.kind === "imported"
@@ -998,21 +1005,21 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
             ? h(
                 "div",
                 { class: "lib-src-sure", role: "alert" },
-                h("span", null, w.stopUsingHow),
+                h("span", null, w.stopUsingHow(x.papers), " ", h("b", null, w.stopUsingInstead)),
                 h("button", { class: "lit-button lib-src-danger", type: "button", onclick: stop }, w.stopUsingSure),
                 h("button", { class: "lit-button", type: "button", onclick: () => ((stopping = null), drawSettings()) }, w.cancel),
               )
             : h(
                 "div",
                 { class: "lib-src-acts" },
-                h("button", { class: "lit-link", type: "button", disabled: !x.found, onclick: rescan }, w.rescan),
+                h("button", { class: "lit-link", type: "button", disabled: !x.found, title: w.rescanHow, onclick: rescan }, w.rescan),
                 h("button", { class: "lit-link", type: "button", onclick: () => ((stopping = x.key), drawSettings()) }, w.stopUsing),
               );
       const hint = h(
         "div",
         { class: "muted setting-hint" },
         x.kind === "imported" ? null : h("div", { class: "lib-src-path", title: x.key }, x.key),
-        h("div", null, [sourceWhere(x), w.sourcePapers(x.papers)].join(" · "), x.found ? null : h("span", { class: "lib-src-missing" }, ` · ${w.folderNotFound}`)),
+        h("div", null, [sourceWhere(x), w.sourcePapers(x.papers), x.on ? null : w.leftOut].filter(Boolean).join(" · "), x.found ? null : h("span", { class: "lib-src-missing" }, ` · ${w.folderNotFound}`)),
         acts,
       );
       return h("div", { class: `setting lib-src-row${x.on ? "" : " off"}` }, h("div", { class: "setting-text" }, h("div", null, name(x)), hint), h("div", { class: "setting-control" }, box));
@@ -1024,7 +1031,12 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
       h(
         "div",
         { class: "settings-card" },
-        h("p", { class: "muted setting-hint lib-sends-note" }, w.sourcesHow),
+        h(
+          "div",
+          { class: "muted setting-hint lib-sends-note lib-src-how" },
+          h("p", null, w.sourcesHow),
+          h("ul", null, h("li", null, h("b", null, w.offTerm), " ", w.offHow), h("li", null, h("b", null, w.stopUsing), " ", w.stopHow)),
+        ),
         ...rows,
         row(w.anotherFolder, h("button", { class: "lit-button", type: "button", onclick: () => void addFolder() }, w.addFolder), w.anotherFolderHow),
       ),
@@ -1729,18 +1741,21 @@ export const LIB_STYLES = `
 .lib-src-text { display: flex; flex-direction: column; min-width: 0; }
 .lib-src-where { font-size: 11px; color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-src .lib-n { align-self: center; }
-.lib-src-off { opacity: 0.65; }
-.lib-src-off .lib-n { font-style: italic; }
-.lib-src-gone .lib-src-where, .lib-src-missing { color: var(--danger, #c0392b); }
+.lib-src-gone .lib-src-where, .lib-src-missing { color: var(--error, #c0392b); }
 .lib-src-row.off .setting-text > div:first-child { color: var(--muted); }
 .lib-src-path { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11.5px; overflow-wrap: anywhere; }
 .lib-src-acts { display: flex; gap: 14px; margin-top: 4px; }
-/* Links that act look like links, not like the muted text around them. */
-.lib-src-acts button.lit-link, .lib-sources-title button.lit-link { color: var(--accent); }
+/* Links that act look like links, not like the muted text around them: in the side bar (Manage…, Clear,
+   a facet's other values) and under a source in its settings. */
+.lib-side button.lit-link, .lib-src-acts button.lit-link { color: var(--accent); }
 .lib-src-acts button.lit-link:disabled { color: var(--muted); cursor: default; text-decoration: none; }
 .lib-src-sure { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
 .lib-src-sure > span { flex-basis: 100%; color: var(--fg); }
-.lib-src-danger { color: var(--danger, #c0392b); }
+.lib-src-how p { margin: 0 0 6px; }
+.lib-src-how ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.lib-src-how b, .lib-src-sure b { color: var(--fg); font-weight: 600; }
+/* Stop using, asked: marked as Databases' Remove is when it asks. */
+.lib-src-sure .lib-src-danger { border-color: var(--error, #c0392b); color: var(--error, #c0392b); }
 .lib-side-item.on .lib-n { color: inherit; }
 .lib-middle { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--lit-line); }
 .lib-list { overflow: auto; flex: 1; }
