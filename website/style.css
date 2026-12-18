@@ -594,9 +594,34 @@
   }
 
   /* frds Pro */
-  /* The page's opening fills the first screen, its words on the screen's middle line, so the tour starts below it. */
-  .pro-hero { min-block-size: calc(100vh - 4.25rem); display: grid; align-items: center; padding-block: 3rem; }
-  .pro-hero h1 { max-inline-size: 16ch; }
+  /* The page for frds Pro opens on its name, filling the first screen: the words in the middle, and below them four
+     of its screens fanned out, rising off the screen's foot, Compare and Databases in front. */
+  .pro-hero {
+    min-block-size: calc(100vh - 4.25rem); display: flex; flex-direction: column; overflow: clip; padding-block-end: 0; text-align: center;
+    .eyebrow { display: block; }
+    h1 { max-inline-size: 22ch; margin-inline: auto; font-size: clamp(2.6rem, 1.2rem + 4vw, 4.8rem); margin-block: 0.9rem 1rem; }
+    .lede { margin-inline: auto; max-inline-size: 44rem; }
+    .actions { margin-block-start: 1.75rem; display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; align-items: center; justify-content: center; }
+  }
+  .pro-hero-words { padding-block: clamp(1.5rem, 5vh, 4rem) 2rem; }
+  @media (width < 52rem) { .pro-hero { min-block-size: 0; } .pro-fan { flex: none; block-size: 62vw; min-block-size: 0; } }
+  .pro-fan { position: relative; flex: 1; min-block-size: 16rem; inline-size: min(100% - 2.5rem, 82rem); margin-inline: auto; }
+  .pro-fan-card {
+    position: absolute; inset-block-start: 0; inline-size: 46%;
+    border: 1px solid var(--rule-strong); border-radius: var(--radius); overflow: clip; background: var(--card); box-shadow: var(--shadow);
+    img { inline-size: 100%; block-size: auto; }
+    &.c1 { inset-inline-start: 0; rotate: -5deg; translate: 0 3.5rem; }
+    &.c2 { inset-inline-end: 0; rotate: 5deg; translate: 0 3.5rem; }
+    &.c3 { inset-inline-start: 16%; rotate: -1.5deg; translate: 0 1rem; z-index: 1; }
+    &.c4 { inset-inline-end: 16%; rotate: 2deg; translate: 0 0.25rem; z-index: 2; }
+    @media (width < 52rem) {
+      inline-size: 70%;
+      &.c1, &.c2 { display: none; }
+      &.c3 { inset-inline-start: 0; }
+      &.c4 { inset-inline-end: 0; }
+    }
+  }
+  .pro-fan:hover { .c3 { translate: 0 0; } .c4 { translate: 0 -0.75rem; } }
   .pro-jump {
     display: grid; gap: 1rem; margin-block-start: 2.5rem; max-inline-size: 60rem;
     grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
@@ -822,6 +847,7 @@
 
 @layer motion {
   @media (prefers-reduced-motion: no-preference) {
+    .pro-fan-card { transition: translate 0.35s cubic-bezier(0.2, 0.7, 0.2, 1); }
     :is(.tour-frame, .tour-head) { transition: opacity 0.25s ease, visibility 0s linear 0.25s; }
     :is(.tour-frame, .tour-head).on { transition: opacity 0.25s ease, visibility 0s; }
   }
