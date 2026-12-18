@@ -1,4 +1,4 @@
-import { KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { KeyboardEvent, MutableRefObject, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { datasetMeta } from "../api";
 import { highlight, loadPlugins } from "../plugins/host";
 
@@ -12,6 +12,9 @@ const KEYWORDS = [
   "YEAR", "MONTH", "DATE_TRUNC", "LAG", "LEAD", "ROW_NUMBER", "DESCRIBE", "SUMMARIZE",
   "read_csv", "read_parquet",
 ]; // i18n-ignore: SQL is code
+
+/** DuckDB's own: not offered when the query runs elsewhere (`files` false). */
+const LOCAL_ONLY = new Set(["read_csv", "read_parquet", "DESCRIBE", "SUMMARIZE", "QUALIFY"]); // i18n-ignore: SQL is code
 
 const MOST = 8;
 /** A file named in the query: a quoted string ending in a file's extension. */
@@ -48,13 +51,48 @@ interface Props {
   onChange: (sql: string) => void;
   onRun: () => void;
   placeholder?: string;
+  /** More words to offer, such as a remote server's tables and columns, offered as given. */
+  names?: () => string[];
+  /** Offer the columns of the local files the query names (DuckDB's words too); true unless false. */
+  files?: boolean;
+  /** Filled with a way to put text where the caret is, and to focus the editor. */
+  control?: MutableRefObject<QueryEditorControl | null>;
+}
+
+export interface QueryEditorControl {
+  insert(text: string): void;
+  focus(): void;
 }
 
 /** SQL typed over its own colours, with the columns of the files it names and SQL's words offered as they are typed. */
-export default function QueryEditor({ value, onChange, onRun, placeholder }: Props) {
+export default function QueryEditor({ value, onChange, onRun, placeholder, names, files = true, control }: Props) {
   const area = useRef<HTMLTextAreaElement>(null);
   const shown = useRef<HTMLPreElement>(null);
   const [offer, setOffer] = useState<Offer | null>(null);
+
+  useImperativeHandle(
+    control,
+    () => ({
+      insert(text: string) {
+        const ta = area.current;
+        if (!ta) return;
+        // Read from the box itself, as it is now, rather than as last drawn.
+        const start = ta.selectionStart ?? ta.value.length;
+        const end = ta.selectionEnd ?? start;
+        onChange(ta.value.slice(0, start) + text + ta.value.slice(end));
+        setOffer(null);
+        const at = start + text.length;
+        requestAnimationFrame(() => {
+          ta.focus();
+          ta.setSelectionRange(at, at);
+        });
+      },
+      focus() {
+        area.current?.focus();
+      },
+    }),
+    [onChange],
+  );
 
   // SQL's colours come from the highlighter plugin, which may still be loading at start.
   const [ready, setReady] = useState(false);
@@ -67,10 +105,11 @@ export default function QueryEditor({ value, onChange, onRun, placeholder }: Pro
   const [columns, setColumns] = useState<string[]>([]);
   const known = useRef(new Map<string, string[]>());
   useEffect(() => {
-    const files = [...new Set([...value.matchAll(FILE)].map((m) => m[1].replace(/''/g, "'")))].filter((f) => !/[*?]/.test(f));
+    if (!files) return;
+    const named = [...new Set([...value.matchAll(FILE)].map((m) => m[1].replace(/''/g, "'")))].filter((f) => !/[*?]/.test(f));
     let live = true;
     const timer = window.setTimeout(async () => {
-      for (const f of files) {
+      for (const f of named) {
         if (known.current.has(f)) continue;
         try {
           known.current.set(f, (await datasetMeta(f)).variables.map((v) => v.name));
@@ -78,13 +117,13 @@ export default function QueryEditor({ value, onChange, onRun, placeholder }: Pro
           // Not (yet) a file: asked again once the query changes.
         }
       }
-      if (live) setColumns([...new Set(files.flatMap((f) => known.current.get(f) ?? []))]);
+      if (live) setColumns([...new Set(named.flatMap((f) => known.current.get(f) ?? []))]);
     }, 300);
     return () => {
       live = false;
       window.clearTimeout(timer);
     };
-  }, [value]);
+  }, [value, files]);
 
   const sync = () => {
     const pre = shown.current;
@@ -117,10 +156,15 @@ export default function QueryEditor({ value, onChange, onRun, placeholder }: Pro
     const low = word.toLowerCase();
     const lowerCase = word === low;
     const cols = columns.filter((c) => c.toLowerCase().startsWith(low) && c !== word);
-    const words = KEYWORDS.filter((k) => k.toLowerCase().startsWith(low) && k.toLowerCase() !== low).map((k) =>
+    // Names may come quoted ("Firm"): matched on what is inside the quotes.
+    const extra = (names?.() ?? []).filter((n) => {
+      const bare = n.replace(/^"/, "").toLowerCase();
+      return bare.startsWith(low) && bare !== low;
+    });
+    const words = KEYWORDS.filter((k) => (files || !LOCAL_ONLY.has(k)) && k.toLowerCase().startsWith(low) && k.toLowerCase() !== low).map((k) =>
       lowerCase && k === k.toUpperCase() ? k.toLowerCase() : k,
     );
-    const items = [...new Set([...cols.map(asSql), ...words])].slice(0, MOST);
+    const items = [...new Set([...cols.map(asSql), ...extra, ...words])].slice(0, MOST);
     if (!items.length) return setOffer(null);
     // Where the caret is: lines and characters are of one size in the editor's type.
     const style = getComputedStyle(ta);

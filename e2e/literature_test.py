@@ -342,6 +342,11 @@ def main(exe, scratch):
     threading.Thread(target=lookups.serve_forever, daemon=True).start()
     embeds = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeEmbed)
     threading.Thread(target=embeds.serve_forever, daemon=True).start()
+    # Papers in a folder outside the project, added to the library from its Sources.
+    elsewhere = os.path.join(scratch, "literature-elsewhere")
+    shutil.rmtree(elsewhere, ignore_errors=True)
+    pdf(os.path.join(elsewhere, "bank_runs.pdf"), "Deposit Insurance and Bank Runs", "Ana Ruiz",
+        [(16, True, "Deposit Insurance and Bank Runs"), (10, False, "Ana Ruiz")] + body(["Depositors run less where deposits are insured."]), year=2018)
     bib = os.path.join(scratch, "literature-import.bib")
     with open(bib, "w", encoding="utf-8") as f:
         f.write(BIB)
@@ -356,6 +361,7 @@ def main(exe, scratch):
             "FRDS_E2E_LOOKUP": f"http://127.0.0.1:{lookups.server_address[1]}",
             "FRDS_E2E_PICK_FILE": bib,
             "FRDS_E2E_PICK_FOLDER": out,
+            "FRDS_E2E_PICK_SOURCE": elsewhere,
             "FRDS_E2E_EMBED": f"http://127.0.0.1:{embeds.server_address[1]}",
             # Today's backup made again after every change, so the test can restore what it did.
             "FRDS_E2E_BACKUP_SECS": "0",
@@ -878,6 +884,76 @@ def main(exe, scratch):
         invoke(app, "pro_library_briefs", {"on": False})
         invoke(app, "pro_literature_model_off")
         model.shutdown()
+
+        # Sources: where the papers come from, each shown, picked, left out for now, added and stopped.
+        to_library(app)
+        side = f"{PAGE}.querySelector('.lib-side .lib-sources')"
+        c("the side bar lists the library's sources", app.wait(f"!!{side}?.querySelector('.lib-src')", 15))
+        names = app.js(f"[...{side}.querySelectorAll('.lib-src')].map(b => b.innerText.replace(/\\s+/g, ' ').trim())") or []
+        c("this project's literature folder, named and placed, first", bool(names) and names[0].startswith("papers This project"))
+        c("and the papers imported from BibTeX", any(n.startswith("Imported") for n in names))
+        fits = f"[...{side}.querySelectorAll('.lib-src')].every(b => b.scrollWidth <= b.clientWidth + 1)"
+        c("each source fits the side bar", app.js(fits))
+        app.js(f"{side}.querySelector('.lib-sources-manage').click()")
+        sources = f"{SET}?.querySelector('.lib-sources-set')"
+        c("Manage… opens the library's settings at Sources, first", app.wait(f"!!{sources} && {SET}.querySelector('.settings-section') === {sources}", 10))
+        tour('sources')
+        # A folder outside every project, added from there.
+        app.js(f"[...{sources}.querySelectorAll('.lit-button')].find(b => b.innerText === 'Add folder…').click()")
+        c("Add folder… says what it did", app.wait(f"/bank_runs|literature-elsewhere/.test(document.querySelector('.lib-flash')?.innerText || '') && /is in the library/.test(document.querySelector('.lib-flash')?.innerText || '')", 15))
+        place = None
+        for _ in range(60):
+            place = next((x for x in library(app).get("sources", []) if x["kind"] == "place"), None)
+            if place and place["papers"] == 1 and lib_paper(app, "Deposit Insurance"):
+                break
+            app.wait("false", 0.5)
+        c("a folder outside the project is a source of its own, not in a project", bool(place) and place["projects"] == [] and place["on"])
+        c("and its paper is read into the library", bool(lib_paper(app, "Deposit Insurance")))
+        c("the settings list it, with its path", app.wait(f"[...{sources}.querySelectorAll('.lib-src-path')].some(p => /literature-elsewhere/.test(p.innerText))", 10))
+        app.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))")
+        app.wait(f"!{SET}", 5)
+        # Picked in the side bar, as a facet's value is: only its papers.
+        app.js(f"[...{side}.querySelectorAll('.lib-src')].find(b => /literature-elsewhere/.test(b.innerText)).click()")
+        c("a source picked shows only its papers", app.wait(f"{items} === 1 && /Deposit Insurance/.test({PAGE}.querySelector('.lib-item').innerText)", 10))
+        c("marked as picked", app.js(f"[...{side}.querySelectorAll('.lib-src')].find(b => /literature-elsewhere/.test(b.innerText)).getAttribute('aria-checked') === 'true'"))
+        app.js(f"[...{side}.querySelectorAll('.lit-link')].find(b => b.innerText === 'Clear').click()")
+        all_n = len(library(app)["papers"])
+        c("Clear shows every source's papers again", app.wait(f"{items} === {all_n}", 10))
+        # Left out for now: hidden, not briefed, kept.
+        kept = invoke(app, "library_count")
+        invoke(app, "pro_library_source_on", {"key": place["key"], "on": False})
+        c("a source left out takes its papers out of the list", app.wait(f"{items} === {all_n - 1}", 10) and lib_paper(app, "Deposit Insurance") is None)
+        c("but keeps them", invoke(app, "library_count") == kept)
+        c("the side bar says it is left out", app.wait(f"[...{side}.querySelectorAll('.lib-src-off')].some(b => /literature-elsewhere/.test(b.innerText) && /Left out/.test(b.innerText))", 10))
+        c("and still fits", app.js(fits))
+        tour('sources-left-out')
+        c("and briefs leave it out", (library(app).get("briefs") or {}).get("total") == all_n - 1 - sum(1 for p in library(app)["papers"] if p["copies"] == 0))
+        invoke(app, "pro_library_source_on", {"key": place["key"], "on": True})
+        c("put back, its paper is back at once", app.wait(f"{items} === {all_n}", 10) and bool(lib_paper(app, "Deposit Insurance")))
+        again = invoke(app, "pro_library_source_add")
+        c("a folder added twice is said to be there already", bool(again) and again["already"] is True)
+        # Stopped: asked first, then the folder no longer used, its paper kept without the PDF.
+        app.js(f"{side}.querySelector('.lib-sources-manage').click()")
+        app.wait(f"!!{sources}", 10)
+        row = f"[...{sources}.querySelectorAll('.lib-src-row')].find(r => /literature-elsewhere/.test(r.innerText))"
+        app.js(f"[...{row}.querySelectorAll('.lit-link')].find(b => b.innerText === 'Stop using').click()")
+        c("Stop using asks first, saying what happens", app.wait(f"/stay in the library/.test({row}?.querySelector('.lib-src-sure')?.innerText || '')", 5))
+        app.js(f"[...{row}.querySelectorAll('.lit-button')].find(b => b.innerText === 'Cancel').click()")
+        c("Cancel leaves it", app.wait(f"!{row}.querySelector('.lib-src-sure') && !!{row}", 5))
+        app.js(f"[...{row}.querySelectorAll('.lit-link')].find(b => b.innerText === 'Stop using').click()")
+        app.wait(f"!!{row}?.querySelector('.lib-src-sure')", 5)
+        app.js(f"[...{row}.querySelectorAll('.lit-button')].find(b => b.innerText === 'Stop using it').click()")
+        c("stopped, it is no longer a source", app.wait(f"!{row}", 10) and not any(x["kind"] == "place" for x in library(app).get("sources", [])))
+        gone_pdf = None
+        for _ in range(30):
+            gone_pdf = lib_paper(app, "Deposit Insurance")
+            if gone_pdf and gone_pdf["copies"] == 0:
+                break
+            app.wait("false", 0.5)
+        c("its paper stays, without the PDF", bool(gone_pdf) and gone_pdf["copies"] == 0)
+        c("and the folder is left as it was", os.path.exists(os.path.join(elsewhere, "bank_runs.pdf")))
+        app.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))")
+        app.wait(f"!{SET}", 5)
 
         # Taken off: the papers go.
         # As the window names it (the scratch folder may be given by its short name).

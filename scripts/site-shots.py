@@ -1,6 +1,6 @@
 """Take frds's screenshots for frds.io from the made-up demo project.
 
-    python scripts/site-demo.py <demo-folder> [--no-papers]
+    python scripts/site-demo.py <demo-folder> [--papers-from <a frds library's papers.sqlite>]
     python -X utf8 scripts/site-shots.py <frds.exe, a debug build> <demo-folder> <scratch-folder> [lite|pro]
 
 With `tasks`, the task pages' (the Stata, SAS, SPSS, Parquet and large CSV
@@ -103,7 +103,29 @@ ORDER BY firm_id, fyear;"""
 
 
 def lite(app, theme):
-    """Query on a Stata file, the project's health, the replication manifest, Data in the margin, the Timeline, a Word document."""
+    """Search, a script, a paper's LaTeX, Query on a Stata file, the project's health, the replication manifest,
+    Data in the margin, the Timeline, a Word document."""
+    # Search: a word across the project, then a variable's name with the results grouped by kind.
+    for word, name in [("leverage", "search"), ("firm_id", "search-kind")]:
+        app.type(".toolbar-search", word)
+        app.key(".toolbar-search", "Enter")
+        app.wait(f"{BODY}?.querySelectorAll('.hit').length >= 2", 30)
+        if name == "search-kind":
+            app.js(f"(s => {{ if (s) {{ s.value = 'kind'; s.dispatchEvent(new Event('change', {{bubbles: true}})); }} }})([...{BODY}.querySelectorAll('select')].find(s => [...s.options].some(o => o.value === 'kind')))")
+        app.js(f"{BODY}.querySelector('.search.big')?.blur()")
+        shoot(app, name, theme)
+        close_tabs(app)
+
+    # A script, with what it reads, writes, defines and sets; a paper's LaTeX, with what it includes.
+    for folder, file, name in [("code", "02_build_panel.py", "script"), ("paper", "main.tex", "latex")]:
+        expand(app, folder)
+        app.wait(f"[...document.querySelectorAll('.tree-row')].some(r => r.innerText.includes('{file}'))", 10)
+        tree_click(app, file, double=True)
+        app.wait(f"!!{BODY}?.querySelector('.cm-content, .code-view, pre')", 30)
+        time.sleep(1.5)
+        shoot(app, name, theme)
+        close_tabs(app)
+
     menu(app, "open-query")
     ta = f"{BODY}.querySelector('.query-editor textarea')"
     app.wait(f"!!{ta}", 20)
@@ -193,57 +215,155 @@ def run(exe, demo, data, public, key, theme):
             app.wait(READY, 120)
         close_tabs(app)
 
-        # Literature: the folder of papers marked, read, and one paper shown with the PDF beside it.
-        roles = invoke(app, "pro_literature_papers") or {}
-        if not roles.get("folders"):
-            right_click(app, "literature")
-            choose(app, "Use as literature folder")
-        for _ in range(120):
-            p = invoke(app, "pro_literature_papers") or {}
-            if p.get("papers") and not any(x["pending"] for x in p["papers"]):
-                break
-            time.sleep(0.5)
-        app.js("[...document.querySelectorAll('.toolbar-button')].find(b => /Literature/.test(b.innerText)).click()")
-        page = f"{BODY}.querySelector('.lit')"
-        app.wait(f"{page}?.querySelectorAll('.lit-card').length > 5", 30)
-        app.js(f"[...{page}.querySelectorAll('.lit-card')].find(b => /Responding to Activist Short Sellers/.test(b.innerText)).click()")
-        app.wait(f"!!{page}.querySelector('.lit-pdf .frds-pdf .textLayer') && !!{page}.querySelector('.lit-quote')", 30)
-        # The paper as it opens, before a finding's page link is followed (that fills the viewer's find box).
-        shoot(app, "pro-literature", theme)
-        app.js(f"[...{page}.querySelectorAll('.lit-seg .lit-button')].find(b => b.innerText === 'Grid').click()")
-        app.wait(f"!!{page}.querySelector('.lit-grid')", 10)
-        shoot(app, "pro-literature-grid", theme)
-        close_tabs(app)
+        # Literature: the folder of papers marked, read, and one paper shown with the PDF beside it;
+        # left as it was when the demo has no papers (site-demo.py --papers-from adds them).
+        if os.path.isdir(os.path.join(demo, "literature")):
+            literature_shots(app, theme)
 
         # Data check: the annual financials, its page with an issue opened.
-        for d in ("data", "raw"):
-            app.wait(f"[...document.querySelectorAll('.tree-row')].some(r => r.querySelector('.tree-name')?.textContent === '{d}')", 10)
-            expand(app, d)
-            time.sleep(0.5)
-        app.wait("[...document.querySelectorAll('.tree-row')].some(r => r.innerText.includes('firm_financials.dta'))", 10)
-        tree_click(app, "firm_financials.dta", double=True)
-        tab = f"[...({BODY}?.querySelectorAll('.side-tabs button') || [])].find(b => b.innerText === 'Data check')"
-        app.wait(f"!!{tab}", 30)
-        app.js(f"{tab}.click()")
-        app.wait(f"!!{BODY}.querySelector('.uv-open')", 60)
-        app.js(f"{BODY}.querySelector('.uv-open').click()")
-        uv = f"{BODY}.querySelector('.uv-page')"
-        app.wait(f"!!{uv}?.querySelector('.uv-issue') && !/…/.test({uv}.querySelector('.uv-status')?.innerText || '…')", 90)
-        app.js(f"(() => {{ const i = [...{uv}.querySelectorAll('.uv-issue')].find(li => /-99/.test(li.innerText)) || {uv}.querySelector('.uv-issue'); i.querySelector('.uv-issue-head').click(); }})()")
-        shoot(app, "pro-check", theme)
-        close_tabs(app)
-
-        # Compare: the paper against its first draft.
-        expand(app, "paper")
-        app.wait("[...document.querySelectorAll('.tree-row')].some(r => r.innerText.includes('main.tex'))", 10)
-        right_click(app, "main.tex")
-        choose(app, "Compare with…")
-        app.wait(f"/main_v1\\.tex/.test({BODY}?.innerText || '')", 30)
-        app.js(f"[...{BODY}.querySelectorAll('.cmp-item')].find(b => /main_v1/.test(b.innerText)).click()")
-        app.wait(f"/changed/.test({BODY}?.querySelector('.cmp-count')?.innerText || '')", 30)
-        shoot(app, "pro-compare", theme)
+        data_check_and_compare(app, theme)
     finally:
         app.close()
+
+
+def literature_shots(app, theme):
+    """Literature: the folder of papers marked and read, each briefed by the model chosen (see
+    borrow_model), the library with one paper's brief beside it, and that paper in a tab of its own with
+    the data it uses."""
+    roles = invoke(app, "pro_literature_papers") or {}
+    if not roles.get("folders"):
+        right_click(app, "literature")
+        choose(app, "Use as literature folder")
+    for _ in range(240):
+        p = invoke(app, "pro_literature_papers") or {}
+        if p.get("papers") and not any(x["pending"] for x in p["papers"]):
+            break
+        time.sleep(0.5)
+    if BRIEFS_FROM:
+        # Briefs written already in another frds library, copied in once every paper is in the library.
+        for _ in range(240):
+            lib = invoke(app, "pro_library") or {}
+            if sum(1 for x in lib.get("papers", []) if x.get("copies")) >= len(p.get("papers", [])) > 0 and not lib.get("syncing"):
+                break
+            time.sleep(0.5)
+        take_briefs(BRIEFS_FROM, SHOTS_DATA)
+    else:
+        # Every paper briefed (by the dark theme's turn they are already).
+        invoke(app, "pro_library_briefs", {"on": True})
+    for _ in range(3600):
+        got = (invoke(app, "pro_library") or {}).get("briefs", {})
+        if got.get("total") and got.get("done") == got.get("total") and not got.get("running"):
+            break
+        time.sleep(1)
+    print(f"  briefs: {got.get('done')} of {got.get('total')}")
+    app.js("document.querySelector('.activity-item[aria-label=Literature]').click()")
+    page = f"{BODY}?.querySelector('.lit')"
+    app.wait(f"{page}?.querySelectorAll('.lib-item').length >= 8", 60)
+    app.js(f"[...{page}.querySelectorAll('.lib-item')].find(b => /{PAPER}/.test(b.innerText)).click()")
+    app.wait(f"/{PAPER}/.test({page}.querySelector('.lib-detail')?.innerText || '') && {page}.querySelectorAll('.lib-detail .lib-sec').length > 2", 30)
+    shoot(app, "pro-literature", theme)
+    close_tabs(app)
+
+    # The paper in a tab of its own: its PDF, and the line saying the data it uses.
+    expand(app, "literature")
+    app.wait(f"[...document.querySelectorAll('.tree-row')].some(r => r.innerText.includes('{PAPER_FILE}'))", 10)
+    tree_click(app, PAPER_FILE)
+    app.wait(f"!!{BODY}?.querySelector('.frds-pdf .textLayer') && !!{BODY}.querySelector('.lit-line')", 60)
+    time.sleep(2)
+    shoot(app, "pro-literature-paper", theme)
+    close_tabs(app)
+
+
+PAPER = "The maturity premium"
+PAPER_FILE = "Chaderina_2022_JFE.pdf"
+# A frds library (papers.sqlite) whose briefs of the site's papers are copied in, from
+# FRDS_SHOTS_BRIEFS_FROM; none, and the shots' frds writes them with the model it borrows.
+BRIEFS_FROM = os.environ.get("FRDS_SHOTS_BRIEFS_FROM")
+SHOTS_DATA = None
+
+
+def take_briefs(source, data):
+    """The briefs of the site's papers in another frds library, copied into the shots' library by each PDF's
+    file name: the model's words as written there, none written again. That library is only read, and only
+    the briefs of the papers in site-papers.json are taken from it."""
+    import sqlite3
+
+    with open(os.path.join(HERE, "site-papers.json"), encoding="utf-8") as f:
+        names = {p["file"] for p in json.load(f)}
+    base = lambda p: p.replace("\\", "/").rsplit("/", 1)[-1]
+    src = sqlite3.connect(f"file:{source.replace(os.sep, '/')}?mode=ro", uri=True)
+    got = {}
+    for path, version, model, at, body in src.execute("SELECT c.path, d.version, d.model, d.at, d.body FROM distilled d JOIN copies c ON c.paper = d.paper"):
+        if base(path) in names:
+            got[base(path)] = (version, model, at, body)
+    src.close()
+    file = next(os.path.join(dp, "papers.sqlite") for dp, _, fs in os.walk(data) if "papers.sqlite" in fs)
+    mine = sqlite3.connect(file, timeout=30)
+    n = 0
+    for paper, path in mine.execute("SELECT paper, path FROM copies").fetchall():
+        b = got.get(base(path))
+        if b:
+            mine.execute("INSERT OR REPLACE INTO distilled (paper, version, model, at, body) VALUES (?, ?, ?, ?, ?)", (paper, *b))
+            n += 1
+    mine.commit()
+    mine.close()
+    print(f"  briefs copied: {n} of {len(names)}")
+
+
+def borrow_model(data):
+    """The literature model this computer's frds uses, for the briefs: its choice copied into the shots' own
+    folder. A subscription's key stays in the system's keychain, where frds put it and the shots' frds reads
+    it; a model file on this computer is run by llama.cpp reached through a link to frds's folder of it.
+    Nothing is downloaded, and frds's own folders are only read."""
+    import sqlite3
+
+    real = os.path.join(os.environ["LOCALAPPDATA"], "io.frds.desktop")
+    have = sqlite3.connect(f"file:{real}/literature.sqlite?mode=ro".replace("\\", "/"), uri=True)
+    row = have.execute("SELECT v FROM choice WHERE k = 'model'").fetchone()
+    if not row:
+        raise SystemExit("frds on this computer has no literature model chosen")
+    print(f"  briefs by: {json.loads(row[0]).get('kind')} {json.loads(row[0]).get('model', '')}")
+    local = os.path.join(data, "local")
+    os.makedirs(local, exist_ok=True)
+    mine = sqlite3.connect(os.path.join(local, "literature.sqlite"))
+    mine.execute("CREATE TABLE IF NOT EXISTS choice (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
+    mine.execute("INSERT OR REPLACE INTO choice (k, v) VALUES ('model', ?)", row)
+    mine.commit()
+    mine.close()
+    link = os.path.join(local, "llama")
+    if json.loads(row[0]).get("kind") == "local" and not os.path.exists(link):
+        subprocess.run(["cmd", "/c", "mklink", "/J", link, os.path.join(real, "llama")], check=True, capture_output=True)
+
+
+
+def data_check_and_compare(app, theme):
+    """Data check on the annual financials, an issue opened; Compare on the paper and its first draft."""
+    for d in ("data", "raw"):
+        app.wait(f"[...document.querySelectorAll('.tree-row')].some(r => r.querySelector('.tree-name')?.textContent === '{d}')", 10)
+        expand(app, d)
+        time.sleep(0.5)
+    app.wait("[...document.querySelectorAll('.tree-row')].some(r => r.innerText.includes('firm_financials.dta'))", 10)
+    tree_click(app, "firm_financials.dta", double=True)
+    tab = f"[...({BODY}?.querySelectorAll('.side-tabs button') || [])].find(b => b.innerText === 'Data check')"
+    app.wait(f"!!{tab}", 30)
+    app.js(f"{tab}.click()")
+    app.wait(f"!!{BODY}.querySelector('.uv-open')", 60)
+    app.js(f"{BODY}.querySelector('.uv-open').click()")
+    uv = f"{BODY}.querySelector('.uv-page')"
+    app.wait(f"!!{uv}?.querySelector('.uv-issue') && !/…/.test({uv}.querySelector('.uv-status')?.innerText || '…')", 90)
+    app.js(f"(() => {{ const i = [...{uv}.querySelectorAll('.uv-issue')].find(li => /-99/.test(li.innerText)) || {uv}.querySelector('.uv-issue'); i.querySelector('.uv-issue-head').click(); }})()")
+    shoot(app, "pro-check", theme)
+    close_tabs(app)
+
+    # Compare: the paper against its first draft.
+    expand(app, "paper")
+    app.wait("[...document.querySelectorAll('.tree-row')].some(r => r.innerText.includes('main.tex'))", 10)
+    right_click(app, "main.tex")
+    choose(app, "Compare with…")
+    app.wait(f"/main_v1\\.tex/.test({BODY}?.innerText || '')", 30)
+    app.js(f"[...{BODY}.querySelectorAll('.cmp-item')].find(b => /main_v1/.test(b.innerText)).click()")
+    app.wait(f"/changed/.test({BODY}?.querySelector('.cmp-count')?.innerText || '')", 30)
+    shoot(app, "pro-compare", theme)
 
 
 TASK_QUERY = """-- Firms and their median leverage by year, from a Stata file
@@ -272,7 +392,7 @@ def open_file(app, name):
 
 
 def file_graph(app, folders, file):
-    """A file's lineage, every step back and on (Steps: All), alone in the window."""
+    """A file's lineage, two steps back and on (Steps: 2), alone in the window."""
     for folder in folders:
         app.wait(f"[...document.querySelectorAll('.tree-row')].some(r => r.querySelector('.tree-name')?.textContent === {json.dumps(folder)})", 30)
         expand(app, folder)
@@ -282,15 +402,13 @@ def file_graph(app, folders, file):
     time.sleep(1.5)
     menu(app, "open-lineage")
     app.wait(f"{BODY}?.querySelectorAll('.react-flow__node').length >= 4", 60)
-    app.js(f"[...{BODY}.querySelectorAll('.lineage-steps button')].find(b => b.innerText === 'All')?.click()")
+    app.js(f"[...{BODY}.querySelectorAll('.lineage-steps button')].find(b => b.innerText === '2')?.click()")
     time.sleep(1)
     menu(app, "focus-mode")
     time.sleep(1.5)
-    # As frds draws it, centred on the file at a size to read, two steps further out.
-    for _ in range(2):
-        app.js(f"{BODY}.querySelector('.react-flow__controls-zoomout')?.click()")
-        time.sleep(0.8)
-    time.sleep(1)
+    # All of it in view, the pane fitted to the graph.
+    app.js(f"{BODY}.querySelector('.react-flow__controls-fitview')?.click()")
+    time.sleep(1.5)
 
 
 def task_files(app, theme):
@@ -363,7 +481,111 @@ def run_tasks(exe, root, data, theme):
             app.close()
 
 
+DB_QUERY = """-- Median leverage by fiscal year, from the annual fundamentals
+SELECT fyear, count(*) AS firms,
+       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY lt / at)::numeric, 3)
+         AS median_leverage
+FROM comp.funda
+WHERE indfmt = 'INDL' AND datafmt = 'STD' AND at > 0
+GROUP BY fyear
+ORDER BY fyear;"""
+
+
+def run_databases(exe, demo, data, public, key, theme, server):
+    """Databases, on a PostgreSQL server of the screenshots' own holding made-up tables in the shape of
+    a research data service's (scripts/site-database.sql): a query of the annual fundamentals with the
+    editor offering columns, and the tables searched with one previewed. Nothing real is shown."""
+    host, port, database, user, password = server
+    settings = os.path.join(data, "settings.json")
+    os.makedirs(data, exist_ok=True)
+    s = json.load(open(settings, encoding="utf-8")) if os.path.exists(settings) else {}
+    s.update({"language": "en", "theme": theme})
+    json.dump(s, open(settings, "w", encoding="utf-8"))
+    env = {"FRDS_LICENCE_TEST_KEY": public, "FRDS_KEYRING_SERVICE": "frds-site-shots"}
+    app = App(exe, args=[demo], data_dir=data, env=env)
+    page = f"{BODY}?.querySelector('.dbs')"
+    side = f"{page}?.querySelector('.dbs-sidebar')"
+    field = lambda root, name, value: app.js(
+        f"(e => {{ e.value = {json.dumps(value)}; e.dispatchEvent(new Event('input', {{bubbles: true}})); e.dispatchEvent(new Event('change', {{bubbles: true}})); }})({root}.querySelector('[name={name}]'))"
+    )
+
+    def row(name, double=False):
+        find = f"[...{side}.querySelectorAll('.dbs-sb-tree .dbs-sb-row')].find(r => r.querySelector('.dbs-sb-name')?.innerText.trim() === {json.dumps(name)})"
+        app.wait(f"!!{find}", 10)
+        app.js(f"{find}.dispatchEvent(new MouseEvent('click', {{bubbles: true, detail: 1}}))")
+        if double:
+            time.sleep(0.3)
+            app.js(f"{find}.dispatchEvent(new MouseEvent('click', {{bubbles: true, detail: 2}}))")
+        time.sleep(0.4)
+
+    def editor(text, caret=None):
+        # Typed as React hears it, the caret left where a person typing would have it.
+        at = len(text) if caret is None else caret
+        app.js(
+            f"(t => {{ t.focus(); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, {json.dumps(text)}); t.setSelectionRange({at}, {at}); t.dispatchEvent(new Event('input', {{bubbles: true}})); }})({page}.querySelector('.dbs-q-editor textarea'))"
+        )
+
+    try:
+        app.cdp("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 800, "deviceScaleFactor": 2, "mobile": False})
+        app.wait(READY, 120)
+        if not (invoke(app, "licence_status") or {}).get("licence"):
+            invoke(app, "set_licence", {"key": key})
+            app.js("location.reload()")
+            app.wait(READY, 120)
+        close_tabs(app)
+        app.wait("!!document.querySelector('.activity-item[aria-label=Databases]')", 20)
+        app.js("document.querySelector('.activity-item[aria-label=Databases]').click()")
+        app.wait(f"!!{page}?.querySelector('.dbs-sidebar, .dbs-empty-box .dbs-settings')", 20)
+        if app.js(f"!!{page}.querySelector('.dbs-empty-box')"):
+            form = f"{page}.querySelector('.dbs-empty-box .dbs-settings')"
+            for name, value in [("name", "WRDS"), ("host", host), ("port", str(port)), ("database", database), ("user", user), ("password", password), ("tls", "unverified")]:
+                field(form, name, value)
+            app.js(f"{form}.querySelector('.dbs-save').click()")
+        app.wait(f"!!{side}?.querySelector('.dbs-sb-connect')", 20)
+        app.js(f"{side}.querySelector('.dbs-sb-connect').click()")
+        app.wait(f"/Connected/.test({side}.querySelector('.dbs-sb-state')?.innerText || '') && {side}.querySelectorAll('.dbs-sb-tree .dbs-sb-row').length > 1", 30)
+
+        # The query, run; then a condition being added, the editor offering the table's columns.
+        row("comp")
+        row("funda")
+        editor(DB_QUERY)
+        app.js(f"{page}.querySelector('.dbs-q-run').click()")
+        app.wait(f"/16 rows/.test({page}.querySelector('.dbs-q-status')?.innerText || '') && !!{page}.querySelector('.dbs-q-view .data-view')", 30)
+        # The whole query in view, as if the editor were dragged taller.
+        app.js(f"(t => {{ t.style.height = '172px'; }})({page}.querySelector('.dbs-q-editor textarea'))")
+        at = DB_QUERY.index(" AND at > 0") + len(" AND at > 0")
+        editor(DB_QUERY[:at] + " AND s" + DB_QUERY[at:], at + len(" AND s"))
+        app.wait(f"{page}.querySelectorAll('.query-offer li').length > 1", 10)
+        shoot(app, "pro-databases", theme)
+
+        # The tables searched for a column, and one of them previewed.
+        editor(DB_QUERY)  # the offer closed: the caret is past the last word
+        app.js(f"(f => {{ f.value = 'gvkey'; f.dispatchEvent(new Event('input', {{bubbles: true}})); }})({side}.querySelector('.dbs-sb-filter input'))")
+        app.wait(f"!!{side}.querySelector('.dbs-sb-group')", 10)
+        row("company", double=True)
+        app.wait(f"/Preview of comp\\.company/.test({page}.innerText) && !!{page}.querySelector('.dbs-q-view .data-view')", 30)
+        shoot(app, "pro-databases-browse", theme)
+
+        app.js(f"{side}.querySelector('.dbs-sb-disconnect')?.click()")
+        time.sleep(1)
+        # The connection and its password are not kept.
+        for srv in invoke(app, "pro_db_servers", {}) or []:
+            invoke(app, "pro_db_remove", {"id": (srv.get("server") or srv)["id"]})
+    finally:
+        app.close()
+
+
 def main(exe, demo, scratch, which=None):
+    if which == "databases":
+        # A PostgreSQL server holding scripts/site-database.sql's tables, as
+        # FRDS_SHOTS_DATABASE="host port database user password".
+        server = os.environ["FRDS_SHOTS_DATABASE"].split()
+        data = os.path.join(scratch, "shots-data-databases")
+        shutil.rmtree(data, ignore_errors=True)
+        public, key = licence(scratch)
+        for theme in ("light", "dark"):
+            run_databases(exe, demo, data, public, key, theme, server)
+        return
     if which == "tasks":
         # Here the demo is the folder holding site-task-demo.py's projects and site-demo.py's (momentum-leverage).
         for theme in ("light", "dark"):
@@ -378,7 +600,17 @@ def main(exe, demo, scratch, which=None):
             run_lite(exe, demo, data, theme)
     if which in (None, "pro"):
         data = os.path.join(scratch, "shots-data")
-        shutil.rmtree(data, ignore_errors=True)
+        # Kept from a run before, as briefs take long to write; FRDS_SHOTS_FRESH=1 starts afresh (a link
+        # inside is removed, not what it leads to).
+        if os.environ.get("FRDS_SHOTS_FRESH"):
+            link = os.path.join(data, "local", "llama")
+            if os.path.isdir(link):
+                os.rmdir(link)
+            shutil.rmtree(data, ignore_errors=True)
+        global SHOTS_DATA
+        SHOTS_DATA = data
+        if os.path.isdir(os.path.join(demo, "literature")) and not BRIEFS_FROM:
+            borrow_model(data)
         public, key = licence(scratch)
         for theme in ("light", "dark"):
             run(exe, demo, data, public, key, theme)

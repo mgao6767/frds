@@ -64,6 +64,8 @@ interface Row {
   path: string | null;
   copies: number;
   inProject: boolean;
+  /** The sources in the library it comes from (`Source.key`). */
+  sources: string[];
   tags: string[];
   lists: number[];
   designs: string[];
@@ -83,12 +85,24 @@ interface List {
   note: string;
   papers: number;
 }
+/** Where papers come from: a project's literature folder, a folder outside every project, or
+ * the papers imported from BibTeX; in the library, or left out of it for now. */
+interface Source {
+  key: string;
+  kind: "folder" | "place" | "imported";
+  projects: string[];
+  here: boolean;
+  on: boolean;
+  papers: number;
+  found: boolean;
+}
 interface View {
   papers: Row[];
   lists: List[];
   tags: [string, number][];
   folders: number;
   projectFolders: number;
+  sources: Source[];
   syncing: boolean;
   error: string | null;
   lookup: { running: boolean; progress: [number, number] | null; error: string | null; services: string[] };
@@ -260,6 +274,8 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     query: "",
     hits: null as Map<number, Hit> | null,
     scope: { kind: "all" } as Scope,
+    /** The sources picked to show, none for all of them. */
+    sources: new Set<string>(),
     facets: Object.fromEntries(FACETS.map((k) => [k, new Set<string>()])) as Record<FacetKey, Set<string>>,
     open: new Set<FacetKey>(),
     sort: "newest" as Sort,
@@ -276,6 +292,12 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
   };
 
   const invoke = <T,>(cmd: string, args: Record<string, unknown> = {}) => pro.invoke<T>(cmd, args);
+  /** A folder's own name, the last part of its path. */
+  const baseName = (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
+  const sourceName = (x: Source) => (x.kind === "imported" ? w.importedSource : baseName(x.key));
+  /** Where a source is: the project it is a literature folder of, or none. */
+  const sourceWhere = (x: Source) => (x.kind === "imported" ? w.fromBibtex : x.here ? w.thisProject : x.projects.length ? w.inProjects(x.projects) : w.notInProject);
+  const sourceTitle = (x: Source) => (x.kind === "imported" ? w.fromBibtex : `${x.key}\n${sourceWhere(x)}`);
   /** `parent` made to hold `kids`, in order, moving none already where it should be: a node
    * taken out of the page and put back loses its scroll and the keyboard (a PDF read halfway,
    * a setting being typed). */
@@ -320,6 +342,8 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     if (!live) return;
     try {
       const v = await invoke<View>("pro_library");
+      // A source picked that is gone or left out is no longer picked.
+      for (const k of st.sources) if (!v.sources.some((x) => x.key === k && x.on)) st.sources.delete(k);
       const changed = JSON.stringify(v) !== JSON.stringify(st.view);
       st.view = v;
       st.error = null;
@@ -395,7 +419,9 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
         return p.lookup === "offered";
     }
   };
-  const scoped = (): Row[] => (st.view?.papers ?? []).filter(inScope).filter((p) => !st.hits || st.hits.has(p.id));
+  /** A paper from a source picked, or any paper when none is. */
+  const fromPicked = (p: Row) => !st.sources.size || p.sources.some((k) => st.sources.has(k));
+  const scoped = (): Row[] => (st.view?.papers ?? []).filter(inScope).filter(fromPicked).filter((p) => !st.hits || st.hits.has(p.id));
   /** Whether a paper has a value picked in each facet but `skip`. */
   const passes = (p: Row, skip: FacetKey | null = null) =>
     FACETS.every((k) => k === skip || !st.facets[k].size || valuesOf(p, k).some((v) => st.facets[k].has(v)));
@@ -544,8 +570,41 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
         item(w.noPdf, all.filter((p) => p.copies === 0).length, { kind: "nopdf" }),
         toCheck ? item(w.toCheck, toCheck, { kind: "tocheck" }) : null,
       ),
+      sourcesNav(),
       groups.some(Boolean) ? h("div", { class: "lib-side-title lib-facets-title" }, w.facetsHead) : null,
       groups,
+    );
+  };
+  /** Where the papers come from, each with how many of those shown it holds: a click shows only
+   * its papers, as a facet's value does; one left out says so and leads to Sources. */
+  const sourcesNav = () => {
+    const v = st.view!;
+    if (!v.sources.length) return null;
+    const rows = (v.papers ?? []).filter(inScope).filter((p) => !st.hits || st.hits.has(p.id)).filter((p) => passes(p));
+    const open = () => ctx.openSettings?.();
+    return h(
+      "nav",
+      { class: "lib-sources", "aria-label": w.sources },
+      h(
+        "div",
+        { class: "lib-side-title lib-sources-title" },
+        h("span", null, w.sources),
+        st.sources.size ? h("button", { class: "lit-link", type: "button", onclick: () => (st.sources.clear(), (st.drawn = CHUNK), drawBody()) }, w.clearSources) : null,
+        ctx.openSettings ? h("button", { class: "lit-link lib-sources-manage", type: "button", onclick: open }, w.manage) : null,
+      ),
+      v.sources.map((x) => {
+        const name = h("span", { class: "lib-src-text" }, h("span", { class: "lib-fv-name" }, sourceName(x)), h("span", { class: "lib-src-where" }, x.found ? sourceWhere(x) : w.folderNotFound));
+        if (!x.on)
+          return h("button", { class: "lib-fv lib-src lib-src-off", type: "button", title: `${sourceTitle(x)}\n${w.leftOutHow}`, onclick: open }, name, h("span", { class: "lib-n" }, w.leftOut));
+        const on = st.sources.has(x.key);
+        const n = rows.filter((p) => p.sources.includes(x.key)).length;
+        return h(
+          "button",
+          { class: `lib-fv lib-src${on ? " on" : ""}${n ? "" : " zero"}${x.found ? "" : " lib-src-gone"}`, type: "button", role: "checkbox", "aria-checked": String(on), title: sourceTitle(x), onclick: () => (toList(), toggle(st.sources, x.key)) },
+          name,
+          h("span", { class: "lib-n" }, n),
+        );
+      }),
     );
   };
   const toggle = (set: Set<string>, k: string) => {
@@ -851,6 +910,7 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
       email.onchange = () => save(email);
       key.onchange = () => save(key);
       box.replaceChildren(
+        sourcesGroup(),
         group(
           mw.setupTitle,
           row(modelLabel(mw, st.view!.model), h("button", { class: "lit-button lib-model-pick", type: "button", onclick: () => ((choosingModel = true), drawSettings()) }, w.change)),
@@ -900,8 +960,75 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     }
     fresh(".lib-meaning", meaningSection);
     fresh(".lib-briefs", briefSection);
+    fresh(".lib-sources-set", sourcesGroup);
     const pick = settingsDrawn.el.querySelector<HTMLElement>(".lib-model-pick");
     if (pick) pick.textContent = `${modelLabel(mw, st.view.model)} …`;
+  };
+
+  /** A folder chosen from anywhere on this computer, added to the library. */
+  const addFolder = async () => {
+    try {
+      const got = await invoke<{ key: string; project: string | null; already: boolean } | null>("pro_library_source_add");
+      if (!got) return;
+      notice(got.already ? w.alreadyIn(baseName(got.key)) : w.added(baseName(got.key), got.project));
+      await load();
+      draw();
+    } catch (e) {
+      fail(e);
+    }
+  };
+  /** The library's sources, each with a switch to leave it out for now, a way to look through
+   * it again and one to stop using it; and a folder to add from anywhere on this computer. */
+  let stopping: string | null = null;
+  const sourcesGroup = () => {
+    const v = st.view!;
+    const name = (x: Source) => sourceName(x);
+    const rows = v.sources.map((x) => {
+      const box = h("input", { type: "checkbox", checked: x.on, "aria-label": name(x) }) as HTMLInputElement;
+      box.onchange = () => void invoke("pro_library_source_on", { key: x.key, on: box.checked }).then(load).catch(fail);
+      const rescan = () => void invoke("pro_library_source_rescan", { key: x.key }).then(() => (notice(w.rescanning(name(x))), draw())).catch(fail);
+      const stop = () =>
+        void invoke("pro_library_source_remove", { key: x.key })
+          .then(() => ((stopping = null), st.sources.delete(x.key), notice(w.stoppedUsing(name(x))), load()))
+          .catch(fail);
+      const acts =
+        x.kind === "imported"
+          ? null
+          : stopping === x.key
+            ? h(
+                "div",
+                { class: "lib-src-sure", role: "alert" },
+                h("span", null, w.stopUsingHow),
+                h("button", { class: "lit-button lib-src-danger", type: "button", onclick: stop }, w.stopUsingSure),
+                h("button", { class: "lit-button", type: "button", onclick: () => ((stopping = null), drawSettings()) }, w.cancel),
+              )
+            : h(
+                "div",
+                { class: "lib-src-acts" },
+                h("button", { class: "lit-link", type: "button", disabled: !x.found, onclick: rescan }, w.rescan),
+                h("button", { class: "lit-link", type: "button", onclick: () => ((stopping = x.key), drawSettings()) }, w.stopUsing),
+              );
+      const hint = h(
+        "div",
+        { class: "muted setting-hint" },
+        x.kind === "imported" ? null : h("div", { class: "lib-src-path", title: x.key }, x.key),
+        h("div", null, [sourceWhere(x), w.sourcePapers(x.papers)].join(" · "), x.found ? null : h("span", { class: "lib-src-missing" }, ` · ${w.folderNotFound}`)),
+        acts,
+      );
+      return h("div", { class: `setting lib-src-row${x.on ? "" : " off"}` }, h("div", { class: "setting-text" }, h("div", null, name(x)), hint), h("div", { class: "setting-control" }, box));
+    });
+    return h(
+      "section",
+      { class: "settings-section lib-sources-set" },
+      h("h2", null, w.sources),
+      h(
+        "div",
+        { class: "settings-card" },
+        h("p", { class: "muted setting-hint lib-sends-note" }, w.sourcesHow),
+        ...rows,
+        row(w.anotherFolder, h("button", { class: "lit-button", type: "button", onclick: () => void addFolder() }, w.addFolder), w.anotherFolderHow),
+      ),
+    );
   };
 
   /** Briefs by the literature model: how far along, and on or off. */
@@ -1466,7 +1593,18 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     if (st.error && !st.view) return root.replaceChildren(message(st.error));
     if (!st.view) return root.replaceChildren(h("div", { class: "lit-empty lit-muted" }, "…"));
     if (st.view.broken) return root.replaceChildren(brokenView(st.view.broken));
-    if (!st.view.folders && !st.view.papers.length) return root.replaceChildren(h("div", { class: "lib-bar" }, h("h2", null, w.library), h("button", { class: "lit-button", type: "button", onclick: () => void importBib() }, w.importBib)), message(w.noFolder, w.noFolderHow));
+    if (!st.view.folders && !st.view.papers.length)
+      return root.replaceChildren(
+        ...[h(
+          "div",
+          { class: "lib-bar" },
+          h("h2", null, w.library),
+          h("button", { class: "lit-button", type: "button", onclick: () => void addFolder() }, w.addFolder),
+          h("button", { class: "lit-button", type: "button", onclick: () => void importBib() }, w.importBib),
+        ),
+        st.flash ? h("div", { class: "lib-flash" }, st.flash) : null,
+        message(w.noFolder, w.noFolderHow)].filter((x): x is HTMLElement => x !== null),
+      );
     const hadFocus = document.activeElement === searchBox;
     const caret = searchBox?.selectionStart ?? null;
     const flash = st.flash ?? st.view.error ?? st.view.lookup.error;
@@ -1582,6 +1720,27 @@ export const LIB_STYLES = `
 .lib-scope { font-weight: 500; }
 .lib-scope.on { box-shadow: inset 3px 0 0 var(--accent-fg, #fff); }
 .lib-facets-title { border-top: 1px solid var(--lit-line); padding-top: 12px; margin-top: 2px; }
+/* Where papers come from: each source's name with where it is beneath, and how many papers. */
+.lib-sources { display: flex; flex-direction: column; gap: 1px; padding: 12px 0 10px; border-top: 1px solid var(--lit-line); margin-top: 2px; }
+.lib-sources-title { display: flex; align-items: baseline; gap: 10px; }
+.lib-sources-title > span { flex: 1; }
+.lib-sources-title .lit-link { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 12px; }
+.lib-src { align-items: flex-start; }
+.lib-src-text { display: flex; flex-direction: column; min-width: 0; }
+.lib-src-where { font-size: 11px; color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-src .lib-n { align-self: center; }
+.lib-src-off { opacity: 0.65; }
+.lib-src-off .lib-n { font-style: italic; }
+.lib-src-gone .lib-src-where, .lib-src-missing { color: var(--danger, #c0392b); }
+.lib-src-row.off .setting-text > div:first-child { color: var(--muted); }
+.lib-src-path { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11.5px; overflow-wrap: anywhere; }
+.lib-src-acts { display: flex; gap: 14px; margin-top: 4px; }
+/* Links that act look like links, not like the muted text around them. */
+.lib-src-acts button.lit-link, .lib-sources-title button.lit-link { color: var(--accent); }
+.lib-src-acts button.lit-link:disabled { color: var(--muted); cursor: default; text-decoration: none; }
+.lib-src-sure { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.lib-src-sure > span { flex-basis: 100%; color: var(--fg); }
+.lib-src-danger { color: var(--danger, #c0392b); }
 .lib-side-item.on .lib-n { color: inherit; }
 .lib-middle { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--lit-line); }
 .lib-list { overflow: auto; flex: 1; }

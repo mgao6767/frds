@@ -26,7 +26,7 @@ pub(crate) fn create_project(app: tauri::AppHandle, state: AppState<'_>, name: S
 #[tauri::command]
 pub(crate) fn delete_project(app: tauri::AppHandle, state: AppState<'_>, id: i64) -> Result<()> {
     state.library.delete_project(id)?;
-    state.index.prune(&state.library.all_folders()?)?;
+    state.index.prune(&state.library.indexed_folders()?)?;
     app_menu::refresh(&app, &state.library);
     Ok(())
 }
@@ -102,7 +102,7 @@ pub(crate) async fn add_folder(app: tauri::AppHandle, state: AppState<'_>, proje
         // Other folders, other repositories.
         s.git.forget();
         let p = s.library.add_folder(project, &path)?;
-        s.index.prune(&s.library.all_folders()?)?;
+        s.index.prune(&s.library.indexed_folders()?)?;
         if *s.project.lock().unwrap_or_else(std::sync::PoisonError::into_inner) == Some(project) {
             s.activate(&app, &p)?;
         }
@@ -118,7 +118,7 @@ pub(crate) async fn remove_folder(app: tauri::AppHandle, state: AppState<'_>, pr
         // Other folders, other repositories.
         s.git.forget();
         let p = s.library.remove_folder(project, &path)?;
-        s.index.prune(&s.library.all_folders()?)?;
+        s.index.prune(&s.library.indexed_folders()?)?;
         if *s.project.lock().unwrap_or_else(std::sync::PoisonError::into_inner) == Some(project) {
             s.activate(&app, &p)?;
         }

@@ -52,6 +52,7 @@ base64 = "0.22"
 # frds Pro's Data check (source-available, run only with a licence key).
 frds-pro-engine = { path = "../pro/engine" }
 frds-pro-compare = { path = "../pro/compare" }
+frds-pro-connect = { path = "../pro/connect" }
 frds-pro-literature = { path = "../pro/literature" }
 # Match: linking the firms in two datasets (MIT, part of frds Lite).
 frds-match = { path = "../crates/match" }

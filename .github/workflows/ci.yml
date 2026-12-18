@@ -122,6 +122,11 @@ jobs:
         working-directory: pro/compare
         run: cargo test
 
+      # frds Pro's Databases: the list of a server's tables, and the made-up server (no real one is reached).
+      - name: frds Pro Databases' tests
+        working-directory: pro/connect
+        run: cargo test
+
       # frds Pro's Literature: a PDF's text and structure, and what it says about its data.
       - name: frds Pro Literature's tests
         working-directory: pro/literature

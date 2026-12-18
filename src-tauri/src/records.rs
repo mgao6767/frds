@@ -115,6 +115,10 @@ fn backup(db: &Connection, file: &Path, name: &str) -> Result<()> {
 
 /// The setting: when every brief was asked to be written again.
 const AGAIN: &str = "brief.again";
+/// The library's sources the user left out, as JSON: folders, and `imported` for papers from BibTeX.
+const SOURCES_OFF: &str = "sources.off";
+/// The source of the papers imported from BibTeX.
+pub const IMPORTED: &str = "imported";
 
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
@@ -804,12 +808,13 @@ impl Records {
 
     /// Papers lacking publication details (a DOI, journal or year) never looked up, to find them.
     pub fn details_not_looked_up(&self, most: usize) -> Result<Vec<i64>> {
+        let skip = self.not_left_out("id");
         let db = self.db();
         let mut st = db
-            .prepare(
+            .prepare(&format!(
                 "SELECT id FROM papers WHERE (doi IS NULL OR doi = '' OR venue IS NULL OR venue = '' OR year IS NULL) \
-                 AND title IS NOT NULL AND title <> '' AND id NOT IN (SELECT paper FROM lookups) ORDER BY id LIMIT ?1",
-            )
+                 AND title IS NOT NULL AND title <> '' AND id NOT IN (SELECT paper FROM lookups){skip} ORDER BY id LIMIT ?1"
+            ))
             .map_err(db_err)?;
         let rows = st.query_map([most as i64], |r| r.get::<_, i64>(0)).map_err(db_err)?;
         rows.collect::<std::result::Result<Vec<_>, _>>().map_err(db_err)
@@ -826,15 +831,78 @@ impl Records {
         self.setting(AGAIN).and_then(|x| x.parse().ok()).unwrap_or(0)
     }
 
+    /// The sources left out of the library (folders, or `IMPORTED`): their papers are kept, and
+    /// their PDFs kept up to date, but they are not shown, briefed or looked up.
+    pub fn sources_off(&self) -> Vec<String> {
+        self.setting(SOURCES_OFF).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+    }
+
+    /// Put a source back in the library, or leave it out.
+    pub fn set_source_on(&self, source: &str, on: bool) -> Result<()> {
+        let mut off = self.sources_off();
+        off.retain(|s| s != source);
+        if !on {
+            off.push(source.to_string());
+            off.sort();
+        }
+        let v = serde_json::to_string(&off).unwrap_or_default();
+        self.set_setting(SOURCES_OFF, (!off.is_empty()).then_some(v.as_str()))
+    }
+
+    /// The papers left out: those whose every PDF is in a source left out, and that are not also
+    /// imported from BibTeX with that source in the library (a paper that is neither, its PDFs
+    /// gone, stays). Nothing is read when no source is left out.
+    pub fn left_out(&self) -> Result<HashSet<i64>> {
+        let off = self.sources_off();
+        if off.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let imported_off = off.iter().any(|s| s == IMPORTED);
+        let folders: Vec<&String> = off.iter().filter(|s| *s != IMPORTED).collect();
+        let db = self.db();
+        // Each paper's sources: (any copy in the library, any copy left out, imported).
+        let mut of: HashMap<i64, (bool, bool, bool)> = HashMap::new();
+        let mut st = db.prepare("SELECT paper, path FROM copies").map_err(db_err)?;
+        for (paper, path) in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).map_err(db_err)?.flatten() {
+            let e = of.entry(paper).or_default();
+            if folders.iter().any(|f| crate::literature::under(&path, f)) {
+                e.1 = true;
+            } else {
+                e.0 = true;
+            }
+        }
+        let mut st = db.prepare("SELECT id FROM papers WHERE source = 'bibtex'").map_err(db_err)?;
+        for id in st.query_map([], |r| r.get::<_, i64>(0)).map_err(db_err)?.flatten() {
+            of.entry(id).or_default().2 = true;
+        }
+        Ok(of
+            .into_iter()
+            .filter(|(_, (kept, gone, imported))| !kept && (*gone || *imported) && (!imported || imported_off))
+            .map(|(id, _)| id)
+            .collect())
+    }
+
+    /// `AND <column> NOT IN (…)` for the papers left out, or nothing.
+    fn not_left_out(&self, column: &str) -> String {
+        let out = self.left_out().unwrap_or_default();
+        if out.is_empty() {
+            return String::new();
+        }
+        let ids: Vec<String> = out.iter().map(|i| i.to_string()).collect();
+        format!(" AND {column} NOT IN ({})", ids.join(","))
+    }
+
     /// Papers with a PDF on this computer without a brief at `version`, with the PDF: at most `most`.
+    /// A paper left out of the library is not briefed.
     pub fn to_brief(&self, version: u32, most: usize) -> Result<Vec<(i64, String)>> {
         let again = self.again();
+        let skip = self.not_left_out("c.paper");
         let db = self.db();
         let mut st = db
-            .prepare(
+            .prepare(&format!(
                 "SELECT c.paper, min(c.path) FROM copies c LEFT JOIN distilled d ON d.paper = c.paper \
-                 WHERE c.cloud = 0 AND (d.paper IS NULL OR d.version < ?1 OR d.at < ?3) GROUP BY c.paper ORDER BY c.paper LIMIT ?2",
-            )
+                 WHERE c.cloud = 0 AND (d.paper IS NULL OR d.version < ?1 OR d.at < ?3){skip} GROUP BY c.paper ORDER BY c.paper LIMIT ?2"
+            ))
             .map_err(db_err)?;
         let rows = st.query_map(params![version, most as i64, again], |r| Ok((r.get(0)?, r.get(1)?))).map_err(db_err)?;
         Ok(rows.flatten().collect())
@@ -848,10 +916,13 @@ impl Records {
     /// How many papers with a PDF here have a brief at `version`, of how many.
     pub fn brief_count(&self, version: u32) -> Result<(usize, usize)> {
         let again = self.again();
+        let (a, b) = (self.not_left_out("c.paper"), self.not_left_out("paper"));
         self.db()
             .query_row(
-                "SELECT (SELECT count(DISTINCT c.paper) FROM copies c JOIN distilled d ON d.paper = c.paper WHERE c.cloud = 0 AND d.version >= ?1 AND d.at >= ?2), \
-                        (SELECT count(DISTINCT paper) FROM copies WHERE cloud = 0)",
+                &format!(
+                    "SELECT (SELECT count(DISTINCT c.paper) FROM copies c JOIN distilled d ON d.paper = c.paper WHERE c.cloud = 0 AND d.version >= ?1 AND d.at >= ?2{a}), \
+                            (SELECT count(DISTINCT paper) FROM copies WHERE cloud = 0{b})"
+                ),
                 params![version, again],
                 |r| Ok((r.get::<_, i64>(0)? as usize, r.get::<_, i64>(1)? as usize)),
             )
@@ -1101,6 +1172,37 @@ mod tests {
         // Unchanged, nothing happens.
         let s = r.sync(&[a, b], &[ROOT.into()], |_| None).unwrap();
         assert_eq!((s.added, s.copies, s.gone), (0, 0, 0));
+    }
+
+    #[test]
+    fn a_source_left_out_hides_its_papers_from_briefs_and_lookups_and_keeps_them() {
+        let r = Records::in_memory();
+        let other = "/made-up/elsewhere";
+        let a = pdf("/made-up/lit/a.pdf", "Stress tests and bank lending decisions", None);
+        let b = pdf("/made-up/elsewhere/b.pdf", "Deposit insurance and bank runs", None);
+        let both = pdf("/made-up/elsewhere/c.pdf", "Leverage cycles and the anxious economy", None);
+        let both_here = pdf("/made-up/lit/c-copy.pdf", "Leverage cycles and the anxious economy", None);
+        r.sync(&[a, b, both, both_here], &[ROOT.into(), other.into()], |_| None).unwrap();
+        let imported = r.add(&Ref { title: Some("A paper from BibTeX".into()), ..Default::default() }, "bibtex").unwrap();
+        let id_of = |t: &str| r.papers().unwrap().into_iter().find(|p| p.reference.title.as_deref() == Some(t)).unwrap().id;
+        assert!(r.left_out().unwrap().is_empty());
+        assert_eq!(r.to_brief(1, 10).unwrap().len(), 3);
+        r.set_source_on(other, false).unwrap();
+        assert_eq!(r.sources_off(), [other]);
+        // Only the paper whose every PDF is there is left out; one with a copy in the library stays.
+        assert_eq!(r.left_out().unwrap(), HashSet::from([id_of("Deposit insurance and bank runs")]));
+        assert_eq!(r.to_brief(1, 10).unwrap().len(), 2);
+        assert_eq!(r.brief_count(1).unwrap(), (0, 2));
+        assert!(!r.details_not_looked_up(10).unwrap().contains(&id_of("Deposit insurance and bank runs")));
+        r.set_source_on(IMPORTED, false).unwrap();
+        assert!(r.left_out().unwrap().contains(&imported));
+        assert!(!r.details_not_looked_up(10).unwrap().contains(&imported));
+        // Put back, everything is as it was, and the papers were never gone.
+        r.set_source_on(other, true).unwrap();
+        r.set_source_on(IMPORTED, true).unwrap();
+        assert!(r.sources_off().is_empty());
+        assert!(r.left_out().unwrap().is_empty());
+        assert_eq!(r.papers().unwrap().len(), 4);
     }
 
     #[test]

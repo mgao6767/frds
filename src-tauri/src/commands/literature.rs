@@ -14,15 +14,17 @@ use crate::commands::plugins::PluginState;
 use crate::store::Pdf;
 use crate::{blocking, App, AppState};
 
-/// The open project's literature folders.
-fn folders(s: &App) -> Vec<String> {
+type ShelfState<'a> = tauri::State<'a, Arc<crate::shelf::Shelf>>;
+
+/// The open project's literature folders, but those the user left out of the library (`off`).
+fn folders(s: &App, off: &[String]) -> Vec<String> {
     let Ok(project) = s.current() else { return Vec::new() };
-    s.library.folder_roles(project).unwrap_or_default().into_iter().filter(|(_, r)| r == literature::ROLE).map(|(p, _)| p).collect()
+    s.library.folder_roles(project).unwrap_or_default().into_iter().filter(|(p, r)| r == literature::ROLE && !off.contains(p)).map(|(p, _)| p).collect()
 }
 
 /// The PDFs in them, as indexed.
-fn pdfs(s: &App) -> Vec<Pdf> {
-    let folders = folders(s);
+fn pdfs(s: &App, off: &[String]) -> Vec<Pdf> {
+    let folders = folders(s, off);
     if folders.is_empty() {
         return Vec::new();
     }
@@ -33,15 +35,19 @@ fn pdfs(s: &App) -> Vec<Pdf> {
 /// Read the literature folders' new and changed PDFs in the background, when frds Pro is in place.
 pub(crate) fn kick(app: &tauri::AppHandle) {
     let (Some(state), Some(plugins), Some(reader)) = (app.try_state::<Arc<App>>(), app.try_state::<PluginState>(), app.try_state::<Arc<Reader>>()) else { return };
-    if licensed(&plugins).is_err() || state.library.folders_with_role(literature::ROLE).map(|f| f.is_empty()).unwrap_or(true) {
+    if licensed(&plugins).is_err() || crate::commands::library::roots(&state).is_empty() {
         return;
     }
     let s = state.inner().clone();
     let told = app.clone();
-    // Every project's literature is read: it is one library.
+    let sh = app.try_state::<Arc<crate::shelf::Shelf>>().map(|x| x.inner().clone());
+    // Every project's literature is read: it is one library. A source left out of it is not.
     reader.kick(
         app.path().resource_dir().ok(),
-        move || crate::commands::library::all_pdfs(&s).0,
+        move || {
+            let off = sh.as_ref().map(|x| x.records.sources_off()).unwrap_or_default();
+            crate::commands::library::all_pdfs(&s).0.into_iter().filter(|p| !off.iter().any(|f| literature::under(&p.path, f))).collect()
+        },
         move |done, total, path| {
             let _ = told.emit("literature", serde_json::json!({ "done": done, "total": total, "path": path }));
         },
@@ -94,14 +100,15 @@ fn served(r: &Reader, pdf: &Pdf, read: Option<literature::Read>) -> Option<liter
 
 /// Every paper in the literature folders with what was found, and how reading is going (frds Pro).
 #[tauri::command]
-pub(crate) async fn pro_literature_papers(app: tauri::AppHandle, state: AppState<'_>, plugins: tauri::State<'_, PluginState>, reader: tauri::State<'_, Arc<Reader>>) -> Result<Papers> {
+pub(crate) async fn pro_literature_papers(app: tauri::AppHandle, state: AppState<'_>, plugins: tauri::State<'_, PluginState>, reader: tauri::State<'_, Arc<Reader>>, shelf: ShelfState<'_>) -> Result<Papers> {
     licensed(&plugins)?;
     let s = state.inner().clone();
     let r = reader.inner().clone();
+    let off = shelf.records.sources_off();
     let papers = blocking(move || {
         let kept = r.kept()?;
         let model = r.model.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|m| m.0.clone());
-        let papers = pdfs(&s)
+        let papers = pdfs(&s, &off)
             .iter()
             .map(|p| {
                 kept.row_kept(p, model.as_deref()).unwrap_or_else(|| {
@@ -112,7 +119,7 @@ pub(crate) async fn pro_literature_papers(app: tauri::AppHandle, state: AppState
                 })
             })
             .collect();
-        Ok(Papers { folders: folders(&s), papers, reading: *r.progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner), model: model_status(&r) })
+        Ok(Papers { folders: folders(&s, &off), papers, reading: *r.progress.lock().unwrap_or_else(std::sync::PoisonError::into_inner), model: model_status(&r) })
     })
     .await?;
     if papers.papers.iter().any(|p| p.pending && !p.cloud) && !reader.reading() {
@@ -121,8 +128,8 @@ pub(crate) async fn pro_literature_papers(app: tauri::AppHandle, state: AppState
     Ok(papers)
 }
 
-fn detail(s: &App, r: &Reader, path: &str) -> Result<PaperDetail> {
-    let pdf = pdfs(s).into_iter().find(|p| p.path == path).ok_or_else(|| Error::Other(crate::t!("literature.notInFolders")))?;
+fn detail(s: &App, r: &Reader, path: &str, off: &[String]) -> Result<PaperDetail> {
+    let pdf = pdfs(s, off).into_iter().find(|p| p.path == path).ok_or_else(|| Error::Other(crate::t!("literature.notInFolders")))?;
     let kept = r.kept()?;
     let read = served(r, &pdf, kept.get(path));
     Ok(PaperDetail { row: literature::row(&pdf, read.as_ref(), kept.stale(&pdf)), findings: read.and_then(|r| r.analysis).and_then(|a| a.findings) })
@@ -130,19 +137,19 @@ fn detail(s: &App, r: &Reader, path: &str) -> Result<PaperDetail> {
 
 /// One paper with every finding and where it is said (frds Pro).
 #[tauri::command]
-pub(crate) async fn pro_literature_paper(state: AppState<'_>, plugins: tauri::State<'_, PluginState>, reader: tauri::State<'_, Arc<Reader>>, path: String) -> Result<PaperDetail> {
+pub(crate) async fn pro_literature_paper(state: AppState<'_>, plugins: tauri::State<'_, PluginState>, reader: tauri::State<'_, Arc<Reader>>, shelf: ShelfState<'_>, path: String) -> Result<PaperDetail> {
     licensed(&plugins)?;
-    let (s, r) = (state.inner().clone(), reader.inner().clone());
-    blocking(move || detail(&s, &r, &path)).await
+    let (s, r, off) = (state.inner().clone(), reader.inner().clone(), shelf.records.sources_off());
+    blocking(move || detail(&s, &r, &path, &off)).await
 }
 
 /// Read a cloud-only PDF now, downloading it (the window asks first, as for any cloud file) (frds Pro).
 #[tauri::command]
-pub(crate) async fn pro_literature_read_cloud(app: tauri::AppHandle, state: AppState<'_>, plugins: tauri::State<'_, PluginState>, reader: tauri::State<'_, Arc<Reader>>, path: String) -> Result<PaperDetail> {
+pub(crate) async fn pro_literature_read_cloud(app: tauri::AppHandle, state: AppState<'_>, plugins: tauri::State<'_, PluginState>, reader: tauri::State<'_, Arc<Reader>>, shelf: ShelfState<'_>, path: String) -> Result<PaperDetail> {
     licensed(&plugins)?;
-    let (s, r) = (state.inner().clone(), reader.inner().clone());
+    let (s, r, off) = (state.inner().clone(), reader.inner().clone(), shelf.records.sources_off());
     let d = blocking(move || {
-        let pdf = pdfs(&s).into_iter().find(|p| p.path == path).ok_or_else(|| Error::Other(crate::t!("literature.notInFolders")))?;
+        let pdf = pdfs(&s, &off).into_iter().find(|p| p.path == path).ok_or_else(|| Error::Other(crate::t!("literature.notInFolders")))?;
         s.gate(Path::new(&path), true)?;
         let (read, text) = literature::read_with_text(Path::new(&path));
         r.kept()?.put(&pdf, &read)?;
@@ -151,7 +158,7 @@ pub(crate) async fn pro_literature_read_cloud(app: tauri::AppHandle, state: AppS
             f(&pdf, &read, text);
         }
         r.changed();
-        detail(&s, &r, &path)
+        detail(&s, &r, &path, &off)
     })
     .await?;
     let _ = app.emit("literature", serde_json::json!({ "path": d.row.path }));
@@ -160,13 +167,13 @@ pub(crate) async fn pro_literature_read_cloud(app: tauri::AppHandle, state: AppS
 
 /// The papers that use the database a dataset comes from, the filters they apply and the columns they name (frds Pro).
 #[tauri::command]
-pub(crate) async fn pro_literature_for_dataset(state: AppState<'_>, plugins: tauri::State<'_, PluginState>, reader: tauri::State<'_, Arc<Reader>>, path: PathBuf) -> Result<DatasetLit> {
+pub(crate) async fn pro_literature_for_dataset(state: AppState<'_>, plugins: tauri::State<'_, PluginState>, reader: tauri::State<'_, Arc<Reader>>, shelf: ShelfState<'_>, path: PathBuf) -> Result<DatasetLit> {
     licensed(&plugins)?;
-    let (s, r) = (state.inner().clone(), reader.inner().clone());
+    let (s, r, off) = (state.inner().clone(), reader.inner().clone(), shelf.records.sources_off());
     blocking(move || {
         let columns: Vec<String> = s.index.dataset(&path)?.map(|(m, _)| m.variables.into_iter().map(|v| v.name).collect()).unwrap_or_default();
         let kept = r.kept()?;
-        let papers: Vec<_> = pdfs(&s)
+        let papers: Vec<_> = pdfs(&s, &off)
             .into_iter()
             .map(|p| {
                 let f = if kept.stale(&p) {

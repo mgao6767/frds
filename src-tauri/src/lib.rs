@@ -44,6 +44,7 @@ mod polar;
 mod overview;
 mod pro;
 mod profile;
+mod remote;
 mod roles;
 mod rows;
 mod settings;
@@ -229,7 +230,7 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     trace::mark("library and settings");
     let index = Arc::new(Index::open(&local.join("index.sqlite"))?);
     trace::mark("index opened");
-    index.prune(&library.all_folders()?)?;
+    index.prune(&library.indexed_folders()?)?;
     let notes = library.clone();
     let note_of = Box::new(move |p: &str| {
         notes.note(p).map(|n| format!("{} {}", n.tags.join(" "), n.note)).unwrap_or_default()
@@ -272,6 +273,7 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     app.manage(bp);
     app.manage(Arc::new(compare::Cache::default()));
     app.manage(Arc::new(compare_data::Cache::default()));
+    app.manage(Arc::new(remote::Remote::open(&data, &local)));
     app.manage(Arc::new(matching::Matches::new(data.join("match").join("packs"))));
     let reader = Arc::new(literature::Reader::default());
     let told = app.handle().clone();
@@ -522,6 +524,25 @@ pub fn run() {
             pro_compare_data_rows,
             pro_compare_data_stop,
             pro_compare_forget,
+            commands::remote::pro_db_servers,
+            commands::remote::pro_db_save,
+            commands::remote::pro_db_remove,
+            commands::remote::pro_db_test,
+            commands::remote::pro_db_connect,
+            commands::remote::pro_db_disconnect,
+            commands::remote::pro_db_refresh,
+            commands::remote::pro_db_schemas,
+            commands::remote::pro_db_tables,
+            commands::remote::pro_db_columns,
+            commands::remote::pro_db_search,
+            commands::remote::pro_db_run,
+            commands::remote::pro_db_rows,
+            commands::remote::pro_db_export,
+            commands::remote::pro_db_open,
+            commands::remote::pro_db_progress,
+            commands::remote::pro_db_stop,
+            commands::remote::pro_db_close,
+            commands::remote::pro_db_forget,
             folder_roles,
             set_folder_role,
             set_file_role,
@@ -574,6 +595,10 @@ pub fn run() {
             commands::library::pro_library_brief_now,
             commands::library::pro_library_briefs,
             commands::library::pro_library_mend,
+            commands::library::pro_library_source_add,
+            commands::library::pro_library_source_on,
+            commands::library::pro_library_source_rescan,
+            commands::library::pro_library_source_remove,
             commands::library::library_count,
             commands::library::pro_library_remove_many,
             commands::library::pro_library_cite,

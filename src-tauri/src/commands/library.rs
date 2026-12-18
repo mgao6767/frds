@@ -27,9 +27,15 @@ type ShelfState<'a> = tauri::State<'a, Arc<Shelf>>;
 type MeaningState<'a> = tauri::State<'a, Arc<Meaning>>;
 type BriefState<'a> = tauri::State<'a, Arc<crate::brief::Briefer>>;
 
-/// Every project's literature folders.
-fn roots(s: &App) -> Vec<String> {
-    s.library.folders_with_role(literature::ROLE).unwrap_or_default()
+/// The library's folders: every project's literature folders, and the places outside every
+/// project the user added. Those left out of the library are among them: their PDFs are still
+/// kept up to date, or their papers would lose them.
+pub(crate) fn roots(s: &App) -> Vec<String> {
+    let mut all = s.library.folders_with_role(literature::ROLE).unwrap_or_default();
+    all.extend(s.library.places().unwrap_or_default());
+    all.sort();
+    all.dedup();
+    all
 }
 
 static SETTLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -142,8 +148,13 @@ pub(crate) fn watch_literature(s: &App) {
         .iter()
         .filter_map(|r| {
             let within = spelt(r);
-            // The project folder it is in: the deepest one, if folders are nested.
-            all.iter().filter(|(_, root, _)| within.starts_with(root)).max_by_key(|(_, root, _)| root.as_os_str().len()).map(|(id, _, root)| (*id, root.clone(), within.clone()))
+            // The project folder it is in: the deepest one, if folders are nested. A place outside
+            // every project is a folder of the index of its own.
+            all.iter()
+                .filter(|(_, root, _)| within.starts_with(root))
+                .max_by_key(|(_, root, _)| root.as_os_str().len())
+                .map(|(id, _, root)| (*id, root.clone(), within.clone()))
+                .or_else(|| s.index.scope(std::slice::from_ref(r)).ok().and_then(|sc| sc.folders.first().map(|f| (f.0, f.1.clone(), within.clone()))))
         })
         .collect();
     extra.sort();
@@ -157,8 +168,11 @@ pub(crate) fn all_pdfs(s: &App) -> (Vec<Pdf>, Vec<String>) {
     if roots.is_empty() {
         return (Vec::new(), roots);
     }
-    let Ok(scope) = s.index.scope(&s.library.all_folders().unwrap_or_default()) else { return (Vec::new(), roots) };
-    (literature::in_folders(s.index.pdfs(&scope).unwrap_or_default(), &roots), roots)
+    let Ok(scope) = s.index.scope(&s.library.indexed_folders().unwrap_or_default()) else { return (Vec::new(), roots) };
+    let mut pdfs = literature::in_folders(s.index.pdfs(&scope).unwrap_or_default(), &roots);
+    // A place inside a project's folder is indexed twice: each PDF once.
+    pdfs.dedup_by(|a, b| a.path == b.path);
+    (pdfs, roots)
 }
 
 fn changed(app: &tauri::AppHandle) {
@@ -263,6 +277,8 @@ pub(crate) struct Row {
     copies: usize,
     /// Has a PDF in the open project's literature folders.
     in_project: bool,
+    /// The sources in the library it comes from (`Source::key`).
+    sources: Vec<String>,
     tags: Vec<String>,
     lists: Vec<i64>,
     designs: Vec<String>,
@@ -328,6 +344,8 @@ pub(crate) struct LibraryView {
     /// Literature folders in all projects, and in the open one.
     folders: usize,
     project_folders: usize,
+    /// Where the papers come from, each in the library or left out.
+    sources: Vec<Source>,
     syncing: bool,
     error: Option<String>,
     lookup: LookupStatus,
@@ -338,6 +356,64 @@ pub(crate) struct LibraryView {
     model: crate::commands::literature::ModelStatus,
     /// The user's records could not be opened.
     broken: Option<shelf::Broken>,
+}
+
+/// Where papers come from: a project's literature folder, a folder outside every project, or
+/// papers imported from BibTeX.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Source {
+    /// The folder, or `imported`.
+    key: String,
+    /// `folder`, `place` or `imported`.
+    kind: &'static str,
+    /// The projects it is a literature folder of.
+    projects: Vec<String>,
+    /// A literature folder of the open project.
+    here: bool,
+    /// In the library, not left out.
+    on: bool,
+    /// The papers with a PDF in it, or imported.
+    papers: usize,
+    /// The folder is on this computer.
+    found: bool,
+}
+
+/// The library's sources, the open project's first, then the other projects', the places and
+/// what was imported.
+fn sources(s: &App, papers: &[Paper], off: &[String]) -> Vec<Source> {
+    let current = s.current().ok();
+    let mut out: Vec<Source> = roots(s)
+        .into_iter()
+        .map(|f| {
+            let projects = s.library.projects_with_role(&f, literature::ROLE).unwrap_or_default();
+            Source {
+                kind: if projects.is_empty() { "place" } else { "folder" },
+                here: projects.iter().any(|p| Some(p.0) == current),
+                projects: projects.into_iter().map(|p| p.1).collect(),
+                on: !off.contains(&f),
+                papers: papers.iter().filter(|p| p.copies.iter().any(|c| literature::under(&c.path, &f))).count(),
+                found: std::path::Path::new(&f).is_dir(),
+                key: f,
+            }
+        })
+        .collect();
+    let imported = papers.iter().filter(|p| p.source == "bibtex").count();
+    if imported > 0 || off.iter().any(|o| o == crate::records::IMPORTED) {
+        out.push(Source { key: crate::records::IMPORTED.into(), kind: "imported", projects: Vec::new(), here: false, on: !off.iter().any(|o| o == crate::records::IMPORTED), papers: imported, found: true });
+    }
+    let rank = |x: &Source| (!x.here, x.kind != "folder", x.kind == "imported", x.projects.first().map(|p| p.to_lowercase()), x.key.to_lowercase());
+    out.sort_by_key(rank);
+    out
+}
+
+/// The sources a paper comes from that are in the library.
+fn sources_of(p: &Paper, sources: &[Source]) -> Vec<String> {
+    sources
+        .iter()
+        .filter(|x| x.on && if x.kind == "imported" { p.source == "bibtex" } else { p.copies.iter().any(|c| literature::under(&c.path, &x.key)) })
+        .map(|x| x.key.clone())
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -619,10 +695,14 @@ pub(crate) async fn pro_library(app: tauri::AppHandle, state: AppState<'_>, plug
         let kept = r.kept().ok();
         let mut briefs = sh.records.all_briefs().unwrap_or_default();
         let here = project_roots(&s);
-        let papers = sh
-            .records
-            .papers()?
+        let all = sh.records.papers()?;
+        let off = sh.records.sources_off();
+        let srcs = sources(&s, &all, &off);
+        // A paper whose every source is left out is not shown.
+        let out = sh.records.left_out().unwrap_or_default();
+        let papers = all
             .into_iter()
+            .filter(|p| !out.contains(&p.id))
             .map(|p| {
                 let got = shelf::from_pdf(&p, kept);
                 let designs: Vec<String> = got.card.map(|c| c.designs.into_iter().map(|d| d.id).collect()).unwrap_or_default();
@@ -635,6 +715,7 @@ pub(crate) async fn pro_library(app: tauri::AppHandle, state: AppState<'_>, plug
                     path: Shelf::viewable(&p),
                     copies: p.copies.len(),
                     in_project: p.copies.iter().any(|c| here.iter().any(|h| literature::under(&c.path, h))),
+                    sources: sources_of(&p, &srcs),
                     designs: facets.methods.clone(),
                     databases,
                     tldr,
@@ -664,6 +745,7 @@ pub(crate) async fn pro_library(app: tauri::AppHandle, state: AppState<'_>, plug
             tags: sh.records.all_tags()?,
             folders: roots(&s).len(),
             project_folders: here.len(),
+            sources: srcs,
             syncing: status.syncing,
             error: status.error,
             lookup: lookup_status(&sh),
@@ -682,6 +764,131 @@ pub(crate) async fn pro_library(app: tauri::AppHandle, state: AppState<'_>, plug
         refresh(&app);
     }
     Ok(view)
+}
+
+/// What came of adding a folder to the library.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Added {
+    /// The source: the folder added, or the one it is in when it was there already.
+    key: String,
+    /// The project it is a literature folder of, if it is in one.
+    project: Option<String>,
+    /// It was in the library already.
+    already: bool,
+}
+
+/// Add a folder to the library. One inside a project's folder becomes that project's literature
+/// folder (the open project's, if it is in it), as choosing Use as literature folder would make
+/// it; one outside every project is a place of its own. A folder in the library already, or in
+/// one that is, adds nothing.
+#[tauri::command]
+pub(crate) async fn pro_library_source_add(app: tauri::AppHandle, state: AppState<'_>, plugins: tauri::State<'_, PluginState>) -> Result<Option<Added>> {
+    licensed(&plugins)?;
+    let s = state.inner().clone();
+    let asker = app.clone();
+    let added = blocking(move || {
+        let Some(path) = pick_source(&asker) else { return Ok(None) };
+        let folder = crate::library::canonical_folder(&path)?.to_string_lossy().into_owned();
+        if let Some(have) = roots(&s).into_iter().find(|r| literature::same_folder(r, &folder) || literature::under(&folder, r)) {
+            let project = s.library.projects_with_role(&have, literature::ROLE)?.into_iter().next().map(|p| p.1);
+            return Ok(Some(Added { key: have, project, already: true }));
+        }
+        let current = s.current().ok();
+        let mut projects = s.library.projects()?;
+        projects.sort_by_key(|p| Some(p.id) != current);
+        if let Some(p) = projects.iter().find(|p| p.folders.iter().any(|f| literature::same_folder(f, &folder) || literature::under(&folder, f))) {
+            s.library.set_folder_role(p.id, &folder, Some(literature::ROLE))?;
+            return Ok(Some(Added { key: folder, project: Some(p.name.clone()), already: false }));
+        }
+        s.library.add_place(&folder)?;
+        Ok(Some(Added { key: folder, project: None, already: false }))
+    })
+    .await?;
+    if let Some(a) = added.as_ref().filter(|a| !a.already) {
+        sources_changed(&app, Some(&a.key));
+    }
+    Ok(added)
+}
+
+/// Asks for a folder of papers to add to the library; None if the person cancels.
+fn pick_source(app: &tauri::AppHandle) -> Option<PathBuf> {
+    use tauri_plugin_dialog::DialogExt;
+    // End-to-end tests cannot click a dialog; a debug build takes the folder from them.
+    #[cfg(debug_assertions)]
+    if let Ok(f) = std::env::var("FRDS_E2E_PICK_SOURCE") {
+        return Some(PathBuf::from(f));
+    }
+    app.dialog().file().set_title(crate::t!("library.addWhat")).blocking_pick_folder()?.into_path().ok()
+}
+
+/// Put a source back in the library, or leave it out: its papers are kept, with their notes,
+/// tags and briefs, but not shown, briefed or looked up until it is put back.
+#[tauri::command]
+pub(crate) fn pro_library_source_on(app: tauri::AppHandle, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, key: String, on: bool) -> Result<()> {
+    licensed(&plugins)?;
+    shelf.usable()?;
+    shelf.records.set_source_on(&key, on)?;
+    crate::commands::literature::kick(&app);
+    resume_briefs(&app);
+    auto_lookup(&app);
+    changed(&app);
+    let _ = app.emit("literature", serde_json::json!({}));
+    Ok(())
+}
+
+/// Look through a source's folder again for PDFs added, changed or gone.
+#[tauri::command]
+pub(crate) fn pro_library_source_rescan(app: tauri::AppHandle, state: AppState<'_>, plugins: tauri::State<'_, PluginState>, key: String) -> Result<()> {
+    licensed(&plugins)?;
+    let s = state.inner();
+    // The open project's folders are scanned whole; another's, or a place, as it is watched.
+    let open = s.indexer.scope().folders.into_iter().find(|(_, root)| literature::same_folder(&root.to_string_lossy(), &key) || literature::under(&key, &root.to_string_lossy()));
+    let job = open.or_else(|| s.indexer.extra().into_iter().find(|(_, _, within)| literature::same_folder(&within.to_string_lossy(), &key)).map(|(id, root, _)| (id, root)));
+    if let Some((id, root)) = job {
+        s.indexer.scan_folder(id, root);
+    }
+    crate::commands::literature::kick(&app);
+    refresh(&app);
+    Ok(())
+}
+
+/// Stop using a folder: it is no longer a literature folder of any project, nor a place in the
+/// library. Its papers stay, with their notes and briefs, without its PDFs.
+#[tauri::command]
+pub(crate) fn pro_library_source_remove(app: tauri::AppHandle, state: AppState<'_>, plugins: tauri::State<'_, PluginState>, shelf: ShelfState<'_>, key: String) -> Result<()> {
+    licensed(&plugins)?;
+    if key == crate::records::IMPORTED {
+        return Ok(());
+    }
+    for (project, _) in state.library.projects_with_role(&key, literature::ROLE)? {
+        state.library.set_folder_role(project, &key, None)?;
+    }
+    state.library.remove_place(&key)?;
+    if shelf.usable().is_ok() {
+        shelf.records.set_source_on(&key, true)?;
+    }
+    sources_changed(&app, None);
+    Ok(())
+}
+
+/// The library's folders changed: watched, read and the library brought up to date. A folder
+/// added (`scan`) is looked through now, unless it is the open project's, which is already.
+fn sources_changed(app: &tauri::AppHandle, scan: Option<&str>) {
+    if let Some(s) = app.try_state::<Arc<App>>() {
+        watch_literature(&s);
+        if let Some(folder) = scan {
+            let open = s.indexer.scope().folders;
+            let watched = s.indexer.extra().into_iter().find(|(_, _, within)| literature::same_folder(&within.to_string_lossy(), folder));
+            if let Some((id, root, _)) = watched.filter(|(id, ..)| !open.iter().any(|f| f.0 == *id)) {
+                s.indexer.scan_folder(id, root);
+            }
+        }
+    }
+    let _ = app.emit("folder-roles", ());
+    crate::commands::literature::kick(app);
+    refresh(app);
+    changed(app);
 }
 
 /// Search the library: the papers matching, best first, each with a passage that matched.

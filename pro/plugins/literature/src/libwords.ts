@@ -129,6 +129,32 @@ export interface LibWords {
   meaningDownloading(what: string, done: string, total: string): string;
   meaningReading(done: number, total: number): string;
   byMeaning: string;
+  /** The heading over where papers come from, in the side bar and the settings. */
+  sources: string;
+  sourcesHow: string;
+  /** Opens the library's settings at its sources. */
+  manage: string;
+  importedSource: string;
+  /** Where a folder is: the project it is a literature folder of, or none. */
+  inProjects(names: string[]): string;
+  notInProject: string;
+  fromBibtex: string;
+  leftOut: string;
+  leftOutHow: string;
+  folderNotFound: string;
+  sourcePapers(n: number): string;
+  rescan: string;
+  rescanning(name: string): string;
+  stopUsing: string;
+  stopUsingSure: string;
+  stopUsingHow: string;
+  anotherFolder: string;
+  anotherFolderHow: string;
+  addFolder: string;
+  added(name: string, project: string | null): string;
+  alreadyIn(name: string): string;
+  stoppedUsing(name: string): string;
+  clearSources: string;
 }
 
 const en: LibWords = {
@@ -261,6 +287,29 @@ const en: LibWords = {
   meaningDownloading: (what, d, t) => `Downloading ${what}… ${d} of ${t}`,
   meaningReading: (d, t) => `Reading papers for meaning… ${d} of ${t}`,
   byMeaning: "Matched by meaning",
+  sources: "Sources",
+  sourcesHow: "Where the library's papers come from. Each paper shows once, however many sources have its PDF. Turn a source off to leave it out for now: its papers keep their notes, tags and briefs, and come back as soon as it is on.",
+  manage: "Manage…",
+  importedSource: "Imported",
+  inProjects: (names) => names.join(", "),
+  notInProject: "Not in a project",
+  fromBibtex: "Papers imported from BibTeX",
+  leftOut: "Left out",
+  leftOutHow: "Left out of the library for now. Turn it on in Sources to see its papers.",
+  folderNotFound: "Not found on this computer",
+  sourcePapers: (n) => (n === 1 ? "1 paper" : `${n} papers`),
+  rescan: "Rescan",
+  rescanning: (name) => `Looking through ${name} for new and changed PDFs…`,
+  stopUsing: "Stop using",
+  stopUsingSure: "Stop using it",
+  stopUsingHow: "Its papers stay in the library, with their notes and briefs, without these PDFs. The folder itself is not touched.",
+  anotherFolder: "Another folder",
+  anotherFolderHow: "Any folder on this computer. One inside a project becomes that project's literature folder.",
+  addFolder: "Add folder…",
+  added: (name, project) => (project ? `${name} is now a literature folder of ${project}. Its papers appear as they are read.` : `${name} is in the library. Its papers appear as they are read.`),
+  alreadyIn: (name) => `Already in the library, through ${name}.`,
+  stoppedUsing: (name) => `${name} is no longer used.`,
+  clearSources: "Clear",
 };
 
 const zh: LibWords = {
@@ -392,6 +441,29 @@ const zh: LibWords = {
   meaningDownloading: (what, d, t) => `正在下载 ${what}… ${d}，共 ${t}`,
   meaningReading: (d, t) => `正在按含义读取论文… 第 ${d} 篇，共 ${t} 篇`,
   byMeaning: "按含义匹配",
+  sources: "来源",
+  sourcesHow: "文献库中论文的来源。无论几个来源中有同一篇论文的 PDF，它都只出现一次。关闭某个来源可暂时将其排除：其论文的笔记、标签和简报都会保留，重新开启后立即恢复。",
+  manage: "管理…",
+  importedSource: "导入",
+  inProjects: (names) => names.join("、"),
+  notInProject: "不在项目中",
+  fromBibtex: "从 BibTeX 导入的论文",
+  leftOut: "已排除",
+  leftOutHow: "暂时排除在文献库之外。在“来源”中开启即可看到其论文。",
+  folderNotFound: "在这台电脑上找不到",
+  sourcePapers: (n) => `${n} 篇论文`,
+  rescan: "重新扫描",
+  rescanning: (name) => `正在查找 ${name} 中新增和修改的 PDF…`,
+  stopUsing: "停止使用",
+  stopUsingSure: "确认停止使用",
+  stopUsingHow: "其论文仍留在文献库中，笔记和简报都保留，只是不再有这些 PDF。文件夹本身不受影响。",
+  anotherFolder: "其他文件夹",
+  anotherFolderHow: "这台电脑上的任意文件夹。位于某个项目中的文件夹会成为该项目的文献文件夹。",
+  addFolder: "添加文件夹…",
+  added: (name, project) => (project ? `${name} 已成为 ${project} 的文献文件夹。读取后其论文会出现在这里。` : `${name} 已加入文献库。读取后其论文会出现在这里。`),
+  alreadyIn: (name) => `已在文献库中，来自 ${name}。`,
+  stoppedUsing: (name) => `已停止使用 ${name}。`,
+  clearSources: "清除",
 };
 
 export function libWords(locale: string | undefined): LibWords {

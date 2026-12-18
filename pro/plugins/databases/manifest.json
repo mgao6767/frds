@@ -1,0 +1,13 @@
+{
+  "id": "frds.pro.databases",
+  "name": "Databases (frds Pro)",
+  "version": "0.1.0",
+  "description": "Browses and queries a remote database read only: a server's schemas, tables and columns kept in a list to browse and search without connecting, a table previewed, and queries run on the server with their rows kept as a dataset, to open or save as Parquet or CSV. PostgreSQL, and servers that speak its protocol, first.",
+  "main": "index.js",
+  "minAppVersion": "3.0.0",
+  "contributes": {
+    "pages": [
+      "databases"
+    ]
+  }
+}

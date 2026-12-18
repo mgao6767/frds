@@ -294,7 +294,7 @@ fn walk_here(root: &Path, settings: &Settings, nested: &[PathBuf]) -> Vec<Found>
             }
             Some(Found {
                 kind: files::kind_of_name(&path),
-                cloud: stub || crate::cloud::metadata_online_only(&m),
+                cloud: stub || crate::cloud::entry_online_only(e.path(), &m),
                 size: m.len(),
                 mtime: mtime_ms(&m),
                 name,

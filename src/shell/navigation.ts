@@ -122,8 +122,10 @@ function record(s: NavState, loc: Location): NavState {
   return { ...s, history, at: history.length - 1 };
 }
 
-/** Show `loc` in a group: the tab already showing it, or a new one. */
-function show(s: NavState, loc: Location, preview: boolean, maxTabs: number, target?: string, rec = true): NavState {
+/** Show `loc` in a group: the tab already showing it, or a new one. `again`: a tab already open is
+ * opened anew (its view drawn again, at the new line or query); a click on a tab only brings it to
+ * the front, keeping what it shows. */
+function show(s: NavState, loc: Location, preview: boolean, maxTabs: number, target?: string, rec = true, again = true): NavState {
   const key = keyOf(loc);
   // Without a group named, a tab already open in another group is reused.
   let g = groupOf(s, target ?? s.focus);
@@ -136,7 +138,7 @@ function show(s: NavState, loc: Location, preview: boolean, maxTabs: number, tar
   if (tab) {
     // Same tab: show the new line or query; opening it for real pins it.
     // Keep this tab's own id: `loc` may be another tab of the same file (split, reopen, history).
-    tab = { ...tab, ...placeOf(loc), preview: tab.preview && preview, nonce: tab.nonce + 1, restored: false };
+    tab = again ? { ...tab, ...placeOf(loc), preview: tab.preview && preview, nonce: tab.nonce + 1, restored: false } : tab;
     tabs = tabs.map((t) => (t.id === tab!.id ? tab! : t));
   } else {
     tab = { ...placeOf(loc), id: `t${++seq}`, preview, nonce: 0 };
@@ -200,7 +202,7 @@ function reducer(s: NavState, a: Action): NavState {
     }
     case "activate": {
       const t = groupOf(s, a.group).tabs.find((t) => t.id === a.id);
-      return t ? show(s, t, t.preview, Infinity, a.group) : s;
+      return t ? show(s, t, t.preview, Infinity, a.group, true, false) : s;
     }
     case "focus":
       return s.groups.some((g) => g.id === a.group) ? { ...s, focus: a.group } : s;

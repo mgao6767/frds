@@ -30,6 +30,9 @@ pub type Result<T> = std::result::Result<T, Error>;
 fn io_message(e: &std::io::Error) -> String {
     if crate::cloud::is_held_back(e) {
         crate::t!("error.cloudHeldBack")
+    } else if e.kind() == std::io::ErrorKind::NotFound {
+        // A file moved or deleted since, or a database query's rows, kept only while frds runs.
+        crate::t!("error.notThere")
     } else {
         e.to_string()
     }

@@ -78,6 +78,12 @@ CREATE TABLE IF NOT EXISTS file_roles (
     role TEXT NOT NULL,
     PRIMARY KEY (project_id, path)
 );
+-- Folders outside every project that frds Pro's Literature reads as well. Added after version 5:
+-- an older frds leaves the table alone, so the version stays.
+CREATE TABLE IF NOT EXISTS literature_places (
+    path TEXT PRIMARY KEY,
+    added INTEGER NOT NULL
+);
 ";
 
 fn now() -> i64 {
@@ -303,6 +309,42 @@ impl Library {
         let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut stmt = db.prepare("SELECT DISTINCT path FROM project_folders")?;
         let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Every folder the index keeps: every project's, and the places outside them whose papers
+    /// Literature reads.
+    pub fn indexed_folders(&self) -> Result<Vec<String>> {
+        let mut all = self.all_folders()?;
+        all.extend(self.places()?);
+        all.sort();
+        all.dedup();
+        Ok(all)
+    }
+
+    /// The folders outside every project that Literature reads, in order.
+    pub fn places(&self) -> Result<Vec<String>> {
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut stmt = db.prepare("SELECT path FROM literature_places ORDER BY path")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn add_place(&self, path: &str) -> Result<()> {
+        self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner).execute("INSERT OR IGNORE INTO literature_places (path, added) VALUES (?1, ?2)", params![path, now()])?;
+        Ok(())
+    }
+
+    pub fn remove_place(&self, path: &str) -> Result<()> {
+        self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner).execute("DELETE FROM literature_places WHERE path = ?1", [path])?;
+        Ok(())
+    }
+
+    /// The projects that gave this folder a role, by name.
+    pub fn projects_with_role(&self, path: &str, role: &str) -> Result<Vec<(i64, String)>> {
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut stmt = db.prepare("SELECT p.id, p.name FROM folder_roles r JOIN projects p ON p.id = r.project_id WHERE r.path = ?1 AND r.role = ?2 ORDER BY p.name")?;
+        let rows = stmt.query_map(params![path, role], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
@@ -536,6 +578,28 @@ mod tests {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch("PRAGMA user_version = 99").unwrap();
         assert!(Library::init(db).is_err());
+    }
+
+    #[test]
+    fn places_kept_by_the_index() {
+        let lib = Library::in_memory();
+        let p = lib.create_project("p").unwrap();
+        let dir = std::env::temp_dir().join(format!("frds-places-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = lib.add_folder(p.id, &dir).unwrap().folders[0].clone();
+        lib.add_place("/elsewhere/papers").unwrap();
+        lib.add_place("/elsewhere/papers").unwrap();
+        assert_eq!(lib.places().unwrap(), ["/elsewhere/papers"]);
+        assert_eq!(lib.indexed_folders().unwrap(), {
+            let mut v = vec![root.clone(), "/elsewhere/papers".to_string()];
+            v.sort();
+            v
+        });
+        lib.set_folder_role(p.id, &root, Some("literature")).unwrap();
+        assert_eq!(lib.projects_with_role(&root, "literature").unwrap(), [(p.id, "p".to_string())]);
+        lib.remove_place("/elsewhere/papers").unwrap();
+        assert!(lib.places().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

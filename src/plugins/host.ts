@@ -467,6 +467,8 @@ export interface PageOptions {
   folders: string[];
   fileTree?: PageContext["fileTree"];
   openSettings?: () => void;
+  sqlEditor?: PageContext["sqlEditor"];
+  dataView?: PageContext["dataView"];
 }
 
 export function makePageContext(plugin: string, arg: string | null, opts: PageOptions): PageContext {
@@ -490,6 +492,8 @@ export function makePageContext(plugin: string, arg: string | null, opts: PageOp
     folders: opts.folders,
     fileTree: opts.fileTree,
     openSettings: opts.openSettings,
+    sqlEditor: opts.sqlEditor,
+    dataView: opts.dataView,
     viewFile: async (element, path, at) => {
       await loadPlugins();
       const found = viewerFor(path);

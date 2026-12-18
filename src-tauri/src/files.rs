@@ -88,7 +88,7 @@ pub fn list_dir(dir: &Path, show_hidden: bool) -> Result<Vec<Entry>> {
         entries.push(Entry {
             kind: if is_dir { Kind::Dir } else { kind_of_name(&path) },
             ext: if is_dir { String::new() } else { path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase() },
-            cloud: stub || meta.as_ref().is_some_and(crate::cloud::metadata_online_only),
+            cloud: stub || meta.as_ref().is_some_and(|m| crate::cloud::entry_online_only(&path, m)),
             previewable: Format::from_path(&path).is_some() || crate::rows::loadable(&path).is_some(),
             size: meta.as_ref().map(|m| m.len()).unwrap_or(0),
             modified: meta

@@ -311,6 +311,53 @@ export interface PageContext {
   fileTree?(element: HTMLElement, options: FileTreeOptions): FileTreeHandle;
   /** Show the page's settings beside it, as ⚙ beside its tabs does. Added in frds 3.1.0. */
   openSettings?(): void;
+  /**
+   * frds's SQL editor, as in its Query tab (its colours, and words offered as
+   * they are typed), drawn into `element`; Ctrl+Enter runs. Added in frds
+   * 3.2.0; treat a missing method as no support.
+   */
+  sqlEditor?(element: HTMLElement, options: SqlEditorOptions): SqlEditorHandle;
+  /**
+   * frds's data viewer for a dataset file (its grid, sorting, filter,
+   * schema and overview), drawn into `element` as a file's tab draws it.
+   * Added in frds 3.2.0; treat a missing method as no support.
+   */
+  dataView?(element: HTMLElement, path: string, options?: DataViewOptions): DataViewHandle;
+}
+
+export interface DataViewOptions {
+  /** What to call the rows above them; the file's name by default. */
+  name?: string;
+}
+
+export interface DataViewHandle {
+  /** A tab shows the file too: going, the viewer leaves it open for that tab. */
+  keepOpen(): void;
+  /** Take the viewer away; it resolves once frds has let go of the file (it may then be deleted). */
+  dispose(): Promise<void>;
+}
+
+export interface SqlEditorOptions {
+  /** The query to start with. */
+  value: string;
+  /** The query changed as it was typed (not when set with `setValue`). */
+  onChange(sql: string): void;
+  /** Ctrl+Enter, to run the query. */
+  onRun(): void;
+  placeholder?: string;
+  /** Extra words to offer, e.g. a remote server's tables and columns; offered as given, quoted or not. */
+  names?(): string[];
+  /** Offer the columns of local files the query names; default true; false for a remote server. */
+  files?: boolean;
+}
+
+export interface SqlEditorHandle {
+  /** Replace the query. */
+  setValue(sql: string): void;
+  /** Put text where the caret is (at the end before the editor is drawn). */
+  insert(text: string): void;
+  focus(): void;
+  dispose(): void;
 }
 
 export interface FileTreeOptions {

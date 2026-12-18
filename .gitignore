@@ -24,6 +24,7 @@ __pycache__/
 # The website, as built by scripts/build-site.mjs
 dist-site/
 pro/compare/target/
+pro/connect/target/
 crates/match/target/
 crates/match/Cargo.lock
 

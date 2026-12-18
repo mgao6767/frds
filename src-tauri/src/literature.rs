@@ -248,6 +248,11 @@ pub fn under(path: &str, folder: &str) -> bool {
     key(path).starts_with(&format!("{}/", key(folder)))
 }
 
+/// Two spellings of one folder (`\\` or `/`, a trailing slash, letter case).
+pub fn same_folder(a: &str, b: &str) -> bool {
+    key(a) == key(b)
+}
+
 /// The PDFs in the literature folders (and the folders inside them).
 pub fn in_folders(pdfs: Vec<Pdf>, folders: &[String]) -> Vec<Pdf> {
     let roots: Vec<String> = folders.iter().map(|f| format!("{}/", key(f))).collect();

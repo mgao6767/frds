@@ -8,4 +8,4 @@ export function Icon({ name, small }: { name: IconName; small?: boolean }) {
 }
 
 /** A plugin page's glyph, as one of frds's icons where there is one for it. */
-export const GLYPH_ICON: Record<string, IconName> = { "📖": "book", "◫": "compare" };
+export const GLYPH_ICON: Record<string, IconName> = { "📖": "book", "◫": "compare", "⛁": "database" };

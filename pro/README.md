@@ -15,6 +15,8 @@ published so it can be read and checked, under the frds Pro licence
 | `plugins/compare/` | Compare's page: the picker of a file's versions, the two views, and two datasets' columns and rows (TypeScript) |
 | `literature/` | Literature's engine, in Rust: a PDF's text and structure, what it says about its data, and the catalogue of databases |
 | `plugins/literature/` | Literature's page, the line under a paper's title and the tab beside a dataset (TypeScript) |
+| `connect/` | Databases' connections, in Rust: a server's kind (PostgreSQL first), its list of tables kept on this computer, and a made-up server for tests |
+| `plugins/databases/` | Databases' page: the servers, their schemas and tables, a table's columns, and a query's rows (TypeScript) |
 | `plugins/blueprint/` | Blueprint: the view of a blueprint (TypeScript), and the engine and the tools agents use (`engine/`, JavaScript, run in a worker) |
 | `blueprint/` | Blueprint under Node, for tests: the host, the stdio server, the planted mistakes and what the first rounds found |
 
@@ -361,6 +363,67 @@ at fault, the slowest pair 0.03 s; the words of Word documents agree with
 pandoc's except where pandoc keeps what frds leaves out (image descriptions,
 code-block text) or splits words otherwise.
 
+## Databases (`frds.pro.databases`)
+
+Browses and queries a remote database the person has an account on, read
+only: WRDS, a lab's server, any PostgreSQL or server that speaks its
+protocol. frds is not built for any one of them; each kind of server is a
+`Source` in `connect/`, and others can follow.
+
+### What it does
+
+- **Connections**: as many as the person likes, each added with an address
+  (or a pasted `postgresql://` URL), port, database, user name and password,
+  on the page itself when there is none yet, from the gear beside the
+  connection, or in Settings ▸ Databases. The password is kept in the
+  system's keychain and sent only to that server; the rest in frds's own
+  folder, never in a project. Test signs in and says the server's version. A
+  server that asks to approve the sign-in elsewhere (on a phone) is waited
+  for, up to two minutes. Save leads to the connection, ready to connect.
+- **Encryption**: on by default with the server's certificate checked against
+  the system's (verify-full); for a server whose certificate is its own
+  making, encrypted without that check (require); or, chosen for a server and
+  warned about, not at all (disable). Never weakened without the person
+  choosing it.
+- **Tables**: Connect reads every schema, table and column, with their
+  descriptions, the rows the server estimates and whether the person may read
+  each, into a list kept on this computer, shown as a tree beside the query.
+  Schemas with nothing the person may read are kept behind "Show N schemas you
+  can't read". The filter searches every table and column by name or
+  description, narrows the tree to what matches (matches in bold, with how
+  many tables and columns match) and needs no connection. A double click
+  previews a table, leaving the query being written alone.
+- **Queries**: written in frds's own SQL editor, coloured as in Query and
+  offering the tables' and columns' names as they are typed (Ctrl+Enter
+  runs). A preview of a table, or one query in the server's SQL, is run in
+  a read-only transaction (each session is read only too, and one statement
+  only is taken). The rows come as CSV through `COPY … TO STDOUT` and are kept
+  as Parquet with each column of its type (numbers, dates, times with their
+  zone, the rest as text), shown in frds's data viewer, opened as a dataset
+  in a tab of its own, or saved as a new Parquet or CSV file in a folder the person
+  picks. While a query runs, how much has come is shown, and Stop stops it.
+- **Never unasked**: frds connects only when asked (reading the tables, a
+  preview or a query), not at start and not when a tab comes back. Closing
+  the tab stops what it asked, closes its connection and lets its rows go; a
+  result opened as a dataset is kept while frds runs, and every result goes
+  when frds starts again.
+
+### Tests
+
+`cd pro/connect && cargo test` covers the list of tables kept, its search
+and a reading that fails part way, against the made-up server.
+`src-tauri/src/remote.rs` has unit tests of the types kept, a query kept and
+saved, a query stopped and a tab closed. Both have tests of a real server,
+run by hand with `FRDS_PG_TEST="host port database user password tls"` and
+`-- --ignored`: types and the number of values in every column as the server
+has them, a write and a second statement refused, a long query stopped from
+another thread, a wrong password, and no connection left on the server once
+a tab closes. `e2e/databases_test.py` drives the page in the app against the
+made-up server (a development build's `fake.invalid`, with
+`FRDS_FAKE_DATABASE` set), through a restart. frds.io's screenshots of
+Databases are taken by `scripts/site-shots.py databases` from a PostgreSQL
+server holding `scripts/site-database.sql`'s made-up tables.
+
 ## Building and testing
 
 `npm run build:plugins` (run by `tauri dev` and `tauri build`) builds the
@@ -570,6 +633,16 @@ author-date form.
 any project (Zotero's `storage` folder works as it is), and a `.bib` from
 Zotero, Mendeley or JabRef is imported; its entries join the PDFs they
 describe by DOI or title, keeping their keys.
+
+**Sources**: where the library's papers come from, listed in its side bar
+and in its settings (Manage…): each project's literature folders, folders
+outside every project added with Add folder… (one inside a project becomes
+that project's literature folder), and the papers imported from BibTeX. A
+click in the side bar shows only a source's papers, as a facet's value does.
+A source switched off is left out for now: its papers are hidden, not briefed
+and not looked up, but kept with their notes, tags and briefs, and back as
+soon as it is on. Rescan looks through a source again; Stop using, asked
+first, stops using a folder and leaves its papers without its PDFs.
 
 **The user's data is kept safe.** `papers.sqlite` is backed up into
 `library-backups` beside it each day, made again after changes at most every

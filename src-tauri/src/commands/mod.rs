@@ -13,4 +13,5 @@ pub(crate) mod notes;
 pub(crate) mod paths;
 pub(crate) mod plugins;
 pub(crate) mod projects;
+pub(crate) mod remote;
 pub(crate) mod settings;

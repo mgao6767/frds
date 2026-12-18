@@ -1,6 +1,6 @@
 """Build the made-up research project shown in the frds.io screenshots.
 
-    python scripts/site-demo.py <target-folder> [--no-papers]
+    python scripts/site-demo.py <target-folder> [--papers-from <papers.sqlite> [--papers-only]]
 
 Every number in it is random. The names are generic on purpose: the project
 looks like real empirical work without showing, or seeming to show, any
@@ -8,12 +8,13 @@ licensed data.
 
 Needs pandas, pyarrow, openpyxl, python-docx and duckdb.
 
-For frds Pro's screenshots it also has a literature folder of 20 real
-articles, open access under CC BY and fetched from open repositories (the
-list, with each one's DOI, is scripts/site-papers.json; needs pypdf), an
-older draft of the paper to compare with, and a few problems planted in the
-annual financials for Data check to find. --no-papers leaves the articles
-out, for frds Lite's screenshots.
+It has an older draft of the paper to compare with, and a few problems
+planted in the annual financials for Data check to find. For frds Pro's
+screenshots, --papers-from adds a literature folder of 10 real articles,
+open access under CC BY (the list, with each one's DOI, is
+scripts/site-papers.json; needs pypdf), copied from a frds library that has
+them (its papers.sqlite, opened read-only); --papers-only adds just them to a
+project written before. Nothing is downloaded.
 
 """
 
@@ -24,7 +25,6 @@ import random
 import shutil
 import sys
 import time
-import urllib.request
 
 import duckdb
 import numpy as np
@@ -41,26 +41,28 @@ def write(root, rel, text):
         f.write(text)
 
 
-def literature(root):
-    """A literature folder of real articles, open access under CC BY (scripts/site-papers.json): each fetched from
-    the open repository named there and checked to be a PDF. Their title and authors are set in the PDF's
-    information from the journal's record, as some repositories' copies carry a cover page or none."""
+def literature(root, library):
+    """A literature folder of real articles, open access under CC BY (scripts/site-papers.json): each copied
+    from a frds library's own copy of it, found by its DOI (the library's papers.sqlite, opened read-only).
+    Their title and authors are set in the PDF's information from the journal's record, as some copies carry
+    a cover page or none."""
+    import sqlite3
+
     from pypdf import PdfReader, PdfWriter
 
     papers = json.load(open(os.path.join(HERE, "site-papers.json"), encoding="utf-8"))
+    db = sqlite3.connect("file:" + library.replace("\\", "/") + "?mode=ro", uri=True)
     for p in papers:
-        req = urllib.request.Request(p["url"], headers={"User-Agent": "Mozilla/5.0 (frds demo)", "Accept": "application/pdf"})
-        # Repositories fail now and then: three tries, a while apart.
-        for attempt in range(3):
-            try:
-                data = urllib.request.urlopen(req, timeout=120).read()
-                break
-            except OSError as e:
-                if attempt == 2:
-                    raise SystemExit(f"could not fetch {p['file']} from {p['url']}: {e}")
-                time.sleep(10 * (attempt + 1))
+        doi = p["doi"].lower().removeprefix("https://doi.org/")
+        copies = [r[0] for r in db.execute(
+            "SELECT c.path FROM copies c JOIN papers x ON x.id = c.paper WHERE lower(x.doi) IN (?, ?)", (doi, "https://doi.org/" + doi))]
+        copy = next((c for c in copies if os.path.isfile(c)), None)
+        if copy is None:
+            raise SystemExit(f"{p['file']}: no copy of {p['doi']} in the library")
+        with open(copy, "rb") as f:
+            data = f.read()
         if not data.startswith(b"%PDF-"):
-            raise SystemExit(f"not a PDF: {p['url']}")
+            raise SystemExit(f"{p['file']}: the library's copy is not a PDF")
         writer = PdfWriter(clone_from=PdfReader(io.BytesIO(data)))
         writer.add_metadata({"/Title": p["title"], "/Author": "; ".join(p["authors"]), "/CreationDate": f"D:{p['year']}0601000000"})
         out = os.path.join(root, "literature", p["file"])
@@ -70,7 +72,7 @@ def literature(root):
         # The year the article was published, as frds takes a PDF's year.
         t = time.mktime((p["year"], 6, 1, 0, 0, 0, 0, 0, -1))
         os.utime(out, (t, t))
-    print(f"{len(papers)} articles fetched into literature/")
+    print(f"{len(papers)} articles copied into literature/")
 
 
 def settle_times(root):
@@ -272,8 +274,8 @@ def main(root):
     write(root, "paper/main.tex", paper(True))
     write(root, "paper/main_v1.tex", paper(False))
     word_draft(p("paper/referee_response.docx"))
-    if "--no-papers" not in sys.argv:
-        literature(root)
+    if "--papers-from" in sys.argv:
+        literature(root, sys.argv[sys.argv.index("--papers-from") + 1])
     write(root, "notes/referee_response.md", "# Response to referee 2\n\n1. *Where does `book_leverage` come from?* "
           "Built in `code/01_clean_financials.do` from total liabilities over total assets, winsorised at 1% and 99%.\n"
           "2. Re-run Table 3 with industry fixed effects.\n")
@@ -283,4 +285,8 @@ def main(root):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    if "--papers-only" in sys.argv:
+        # Only the literature folder, into a demo project written before.
+        literature(sys.argv[1], sys.argv[sys.argv.index("--papers-from") + 1])
+    else:
+        main(sys.argv[1])

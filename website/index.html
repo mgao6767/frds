@@ -70,7 +70,7 @@ app: true
           <li>Stata globals, <code>os.path.join</code>, <code>here()</code> and master do-files worked out</li>
         </ul>
       </div>
-      {{shot:lineage|The lineage of a Python script: the two datasets it reads and the panel it writes.}}
+      {{shot:lineage|The lineage of a cleaned dataset, financials.dta: the script that makes it from the raw file, and the scripts, datasets and tables that follow from it, with what a change to it affects.}}
     </div>
   </section>
 
@@ -176,8 +176,8 @@ app: true
         </ul>
       </div>
       {{shots
-script|The script|A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets.
 margin|Data in the margin|A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values.
+script|The script|A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets.
 }}
     </div>
   </section>
@@ -286,6 +286,7 @@ margin|Data in the margin|A Stata script with its data in the margin: the datase
           <li>Data check: what to look at in a dataset, in files of any size</li>
           <li>Compare: what changed between versions of a script, a paper or a Word document</li>
           <li>Literature: your papers as one library, each read into a one-page brief</li>
+          <li>Databases: query WRDS or any PostgreSQL server, the rows opened as a dataset</li>
           <li>Blueprint (preview): agents declare a study's steps, frds generates the code</li>
           <li>More features, delivered as plugins</li>
           <li>Same platforms as Lite</li>

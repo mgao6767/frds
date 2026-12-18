@@ -80,7 +80,9 @@ def main(exe, scratch):
         app.js("[...document.querySelectorAll('.tab')].find(t => t.innerText.includes('Query')).click()")
         query = "document.querySelector('.tab-body:not([hidden]) .query-view')"
         app.check("a Query tab comes back with its query", app.wait(f"/crsp_msf\\.csv/.test({query}?.querySelector('textarea').value || '')", 10))
-        app.check("not run again until asked", not app.js(f"!!{query}.querySelector('.data-body')"))
+        # Brought to the front by a click, it still waits to be asked (a click shows a tab; it does not open it anew).
+        time.sleep(2)
+        app.check("not run again until asked, a click on its tab included", not app.js(f"!!{query}.querySelector('.data-body')"))
         # About, from the Help menu.
         menu(app, "about")
         app.check("About opens a dialog", app.wait("!!document.querySelector('dialog.about-dialog[open]')", 10))

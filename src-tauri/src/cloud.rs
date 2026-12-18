@@ -65,6 +65,40 @@ pub fn metadata_online_only(meta: &Metadata) -> bool {
     }
 }
 
+/// Dropbox's own online-only files, where its older sync keeps them (a ~/Dropbox folder, not File Provider's
+/// ~/Library/CloudStorage): an empty file with the extended attribute `com.dropbox.placeholder`, its contents
+/// only in Dropbox. The attribute is read from the file's entry; the file is not opened, so nothing is fetched.
+#[cfg(target_os = "macos")]
+pub fn dropbox_placeholder(path: &Path) -> bool {
+    use std::os::raw::{c_char, c_int, c_void};
+    use std::os::unix::ffi::OsStrExt;
+    extern "C" {
+        fn getxattr(path: *const c_char, name: *const c_char, value: *mut c_void, size: usize, position: u32, options: c_int) -> isize;
+    }
+    const XATTR_NOFOLLOW: c_int = 0x0001;
+    let Ok(file) = std::ffi::CString::new(path.as_os_str().as_bytes()) else { return false };
+    // SAFETY: two NUL-terminated strings that outlive the call; a null buffer of size 0 asks only whether the
+    // attribute is there (and its size), writing nothing.
+    unsafe { getxattr(file.as_ptr(), c"com.dropbox.placeholder".as_ptr(), std::ptr::null_mut(), 0, 0, XATTR_NOFOLLOW) >= 0 }
+}
+
+/// A file listed in a folder (its path and the metadata the listing gave) is only in the cloud. Dropbox's own
+/// placeholders are empty files, so only an empty file's attributes are read.
+pub fn entry_online_only(path: &Path, meta: &Metadata) -> bool {
+    if metadata_online_only(meta) {
+        return true;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        meta.is_file() && meta.len() == 0 && dropbox_placeholder(path)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 /// macOS fetches a cloud-only ("dataless") file whenever a program reads it, so a read that missed the gate
 /// would download the file quietly, after which it looks like any other. Apple's way out (TN3150) is an I/O
 /// policy: with it off, such a read fails with EDEADLK instead. frds turns it off for the whole process at start,
@@ -161,7 +195,7 @@ pub fn is_online_only(path: &Path) -> bool {
     }
     #[cfg(not(windows))]
     {
-        icloud_stub(path).is_some() || std::fs::symlink_metadata(path).is_ok_and(|m| metadata_online_only(&m))
+        icloud_stub(path).is_some() || std::fs::symlink_metadata(path).is_ok_and(|m| entry_online_only(path, &m))
     }
 }
 
@@ -181,10 +215,17 @@ pub fn check_read(path: &Path, files: CloudFiles, allow: bool) -> Result<()> {
         return Ok(());
     }
     match files {
-        CloudFiles::Open => bring_down(path),
-        CloudFiles::Ask if allow => bring_down(path),
-        _ => Err(Error::CloudOnly(path.display().to_string())),
+        CloudFiles::Open => bring_down(path)?,
+        CloudFiles::Ask if allow => bring_down(path)?,
+        _ => return Err(Error::CloudOnly(path.display().to_string())),
     }
+    // Dropbox's older sync may not fetch a placeholder for a program that reads it: frds says so rather than
+    // read an empty file.
+    #[cfg(target_os = "macos")]
+    if dropbox_placeholder(path) {
+        return Err(Error::Other(crate::t!("cloud.dropboxNotFetched")));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -227,6 +268,34 @@ mod tests {
         })
         .join()
         .unwrap();
+    }
+
+    /// macOS: Dropbox's own placeholder, an empty file marked with its attribute, is only in the cloud; an empty
+    /// file without the mark, or a file with contents, is on disk.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn dropbox_placeholders_are_online_only() {
+        use std::os::raw::{c_char, c_int, c_void};
+        use std::os::unix::ffi::OsStrExt;
+        extern "C" {
+            fn setxattr(path: *const c_char, name: *const c_char, value: *const c_void, size: usize, position: u32, options: c_int) -> c_int;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (empty, marked) = (dir.path().join("empty.docx"), dir.path().join("Discussion notes.docx"));
+        std::fs::write(&empty, "").unwrap();
+        std::fs::write(&marked, "").unwrap();
+        let c = std::ffi::CString::new(marked.as_os_str().as_bytes()).unwrap();
+        let value = b"made-up placeholder";
+        // SAFETY: NUL-terminated strings and a buffer of the size given, all alive for the call.
+        assert_eq!(unsafe { setxattr(c.as_ptr(), c"com.dropbox.placeholder".as_ptr(), value.as_ptr().cast(), value.len(), 0, 0) }, 0);
+        assert!(!is_online_only(&empty));
+        assert!(is_online_only(&marked));
+        assert!(entry_online_only(&marked, &std::fs::symlink_metadata(&marked).unwrap()));
+        assert!(matches!(check_read(&marked, CloudFiles::Ask, false), Err(Error::CloudOnly(_))));
+        assert!(check_read(&marked, CloudFiles::Ask, true).is_err(), "not read as an empty file when Dropbox leaves it in the cloud");
+        let listed = crate::files::list_dir(dir.path(), false).unwrap();
+        assert!(listed.iter().any(|e| e.name == "Discussion notes.docx" && e.cloud));
+        assert!(listed.iter().any(|e| e.name == "empty.docx" && !e.cloud));
     }
 
     /// macOS: a read held back says the file is in the cloud, calmly.

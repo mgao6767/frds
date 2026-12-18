@@ -1,0 +1,22 @@
+[package]
+name = "frds-pro-connect"
+version = "0.1.0"
+description = "frds Pro's Databases: browsing and querying a remote database, read only"
+authors = ["Mingze Gao"]
+license-file = "../LICENSE"
+edition = "2021"
+rust-version = "1.89"
+publish = false
+
+[dependencies]
+postgres = { version = "0.19", default-features = false }
+tokio-postgres-rustls = "0.13"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-native-certs = "0.8"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"
+serde_json = "1"

@@ -165,6 +165,21 @@ pub fn pick_folder(app: &tauri::AppHandle, title: &str) -> Option<Picked> {
 /// `stem (3).ext` and so on. Returns where it went.
 pub fn write_new(folder: &Picked, name: &str, contents: impl AsRef<[u8]>) -> io::Result<PathBuf> {
     use std::io::Write;
+    let (mut f, path) = new_file(folder, name)?;
+    f.write_all(contents.as_ref())?;
+    Ok(path)
+}
+
+/// Copies a file into a folder the person picked, as a new file named as
+/// `write_new` names it. The source is only read.
+pub fn copy_new(folder: &Picked, name: &str, from: &Path) -> io::Result<PathBuf> {
+    let mut source = std::fs::File::open(from)?;
+    let (mut f, path) = new_file(folder, name)?;
+    std::io::copy(&mut source, &mut f)?;
+    Ok(path)
+}
+
+fn new_file(folder: &Picked, name: &str) -> io::Result<(std::fs::File, PathBuf)> {
     if name.is_empty() || name.contains(['/', '\\']) || name == "." || name == ".." || name.contains(':') {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("not a file name: {name}")));
     }
@@ -175,10 +190,7 @@ pub fn write_new(folder: &Picked, name: &str, contents: impl AsRef<[u8]>) -> io:
     for n in 1..1000 {
         let path = folder.0.join(if n == 1 { name.to_string() } else { format!("{stem} ({n}){ext}") });
         match std::fs::File::create_new(&path) {
-            Ok(mut f) => {
-                f.write_all(contents.as_ref())?;
-                return Ok(path);
-            }
+            Ok(f) => return Ok((f, path)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
         }

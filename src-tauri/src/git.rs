@@ -49,7 +49,7 @@ fn under(path: &str, dir: &str) -> bool {
 /// Whether any of a repository's packs (where most of its history is kept) is only in the cloud.
 fn packs_in_cloud(git_dir: &Path) -> bool {
     std::fs::read_dir(git_dir.join("objects").join("pack"))
-        .is_ok_and(|d| d.flatten().any(|e| e.metadata().is_ok_and(|m| crate::cloud::metadata_online_only(&m))))
+        .is_ok_and(|d| d.flatten().any(|e| e.metadata().is_ok_and(|m| crate::cloud::entry_online_only(&e.path(), &m))))
 }
 
 fn cloud_only(p: &Path) -> bool {
