@@ -237,7 +237,7 @@ pub(crate) fn mark_in_background(app: tauri::AppHandle, s: Arc<App>, id: i64, wh
         }
         let scope = s.indexer.scope();
         if only_if_still {
-            match s.marks.changes(id, &s.index, &scope) {
+            match s.marks.changes(id, &s.index, None, &scope) {
                 Ok(Some(c)) if !c.changes.is_empty() => return,
                 Err(_) => return,
                 // Nothing changed since the mark: it is the project as it is, said to be taken now.
@@ -250,7 +250,7 @@ pub(crate) fn mark_in_background(app: tauri::AppHandle, s: Arc<App>, id: i64, wh
             }
         }
         let _ = app.emit("mark-started", serde_json::json!({ "project": id }));
-        let done = s.marks.take(id, &s.index, &scope, &scope.paths(), &why);
+        let done = s.marks.take(id, &s.index, &s.engine, &scope, &scope.paths(), &why, s.settings.get().mark_data_copies);
         let error = done.err().map(|e| e.to_string());
         let _ = app.emit("mark-done", serde_json::json!({ "project": id, "error": error }));
     });
@@ -260,7 +260,7 @@ pub(crate) fn mark_in_background(app: tauri::AppHandle, s: Arc<App>, id: i64, wh
 /// data, outputs, documents (a file the index no longer has, as its name says).
 pub(crate) fn changes_by_role(s: &App, project: i64) -> Result<Option<crate::marks::Changes>> {
     let scope = s.indexer.scope();
-    let Some(mut ch) = s.marks.changes(project, &s.index, &scope)? else { return Ok(None) };
+    let Some(mut ch) = s.marks.changes(project, &s.index, Some(&s.engine), &scope)? else { return Ok(None) };
     let roles = s.roles.get(&s.index, &scope)?;
     let fixes = fixes(s);
     use crate::roles::FileRole;

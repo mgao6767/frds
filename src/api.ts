@@ -500,6 +500,10 @@ export interface MarkChange {
   columnsDropped?: string[];
   /** As [name, type at the mark, type now]. */
   columnsRetyped?: [string, string, string][];
+  /** Columns whose summary changed, each as [at the mark, now]. */
+  columnsChanged?: { name: string; missing?: [number, number]; distinct?: [number, number]; min?: [string | null, string | null]; max?: [string | null, string | null]; mean?: [number | null, number | null] }[];
+  /** Rows added, dropped and (with a key) changed, about. */
+  rowShift?: { added: number; dropped: number; changed?: number; key?: string[] };
   /** The copy kept at the mark, to compare with. */
   kept?: string;
   /** Why no copy was kept: large, cloud, moving, room. */
@@ -725,6 +729,7 @@ export interface Settings {
   /** Let agents on this computer use frds Pro's Blueprint over MCP while frds is open. */
   agents: boolean;
   agentsPort: number;
+  markDataCopies: boolean;
 }
 
 /** The newer frds that is out, if there is one and frds is set to look. */

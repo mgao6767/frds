@@ -1410,6 +1410,22 @@ impl Engine {
         result
     }
 
+    /// Run `f` on one file's rows, opened as the viewer opens it (one open in a tab is used as it is), then let go
+    /// unless a tab has it. `f` is given a connection, the file's relation and what the file is.
+    pub(crate) fn with_one<T>(&self, path: &Path, f: impl Fn(&Connection, &str, &DatasetInfo) -> Result<T>) -> Result<T> {
+        let p = named(path);
+        let ours = !self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains_key(&p);
+        let result = (|| {
+            self.open(&p)?;
+            let conn = self.connection()?;
+            self.whole(&p, |r, i| f(&conn, r, i))
+        })();
+        if ours {
+            self.let_go(&p);
+        }
+        result
+    }
+
     fn close_count(&self, path: &Path) -> u64 {
         self.closes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(path).copied().unwrap_or(0)
     }

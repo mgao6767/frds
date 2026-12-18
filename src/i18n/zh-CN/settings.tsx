@@ -111,6 +111,8 @@ export const settings: Translation<typeof en> = {
   "settings.agentsOnHint": "frds 仅在本机的一个地址上监听，网页无法使用",
   "settings.agentsPort": "端口",
   "settings.agentsPortHint": "仅在其他程序占用此端口时更改",
+  "settings.markCopies": "标记时保留数据集的副本",
+  "settings.markCopiesHint": "用于借助 frds Pro 将改动后的数据集与之前的版本并排查看。每个最多 256 MB，合计最多 1 GB，存放在 frds 自己的文件夹中。关闭时，frds 只保留每个数据集不含数值的摘要",
   "settings.agentsAddress": "地址",
   "settings.agentsAddressHint": "将它作为 HTTP 方式的 MCP 服务器添加到您的智能体中。请先在 frds 中打开项目",
   "settings.agentsCopy": "复制",

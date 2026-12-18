@@ -1,9 +1,10 @@
 //! A project as it was at a moment (a mark), and what has changed since: the scripts, data and
 //! outputs an AI agent (or anyone) changed, added or removed, and the outputs now out of date.
 //!
-//! A mark keeps each file's size and time, each dataset's rows and columns, the outputs out of date
-//! then, and copies of the smaller scripts and datasets, so that a change can be shown and not only
-//! counted. One mark per project, in frds's own folder (`marks/<project>`), replaced by the next;
+//! A mark keeps each file's size and time, each dataset's rows and columns and a print of it without its values
+//! (`prints`: each column's summary, and filters of its rows and keys), the outputs out of date then, and copies of
+//! the smaller scripts and text files, so that a change can be shown and not only counted; copies of datasets only
+//! when the person asked for them (Settings), to see a change beside its version from before. One mark per project, in frds's own folder (`marks/<project>`), replaced by the next;
 //! a new mark is written beside the old one and put in its place only when complete.
 
 use std::collections::{HashMap, HashSet};
@@ -15,7 +16,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 use crate::files::Kind;
+use crate::engine::Engine;
 use crate::own;
+use crate::prints::{ColumnShift, Print, RowShift};
 use crate::store::{Index, Scope};
 
 /// Copies of scripts and other text files are kept up to this size each.
@@ -43,6 +46,9 @@ pub struct Marked {
     /// Why no copy was kept of a script or dataset: `large`, `cloud`, `moving`, `room`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_kept: Option<String>,
+    /// A dataset's print, without its values.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub print: Option<Print>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -82,6 +88,12 @@ pub struct Change {
     /// Columns whose type changed, as (name, before, after).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub columns_retyped: Vec<(String, String, String)>,
+    /// Columns whose summary changed: missing values, distinct values, least, greatest, mean.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub columns_changed: Vec<ColumnShift>,
+    /// Rows added, dropped and changed, about.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_shift: Option<RowShift>,
     /// The copy kept at the mark, to compare with.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kept: Option<String>,
@@ -109,7 +121,11 @@ pub struct Marks {
     dir: PathBuf,
     /// Projects being marked now.
     busy: Mutex<HashSet<i64>>,
+    /// What a changed dataset's print gave, by its path, size and time and the mark's: read once.
+    seen: Mutex<HashMap<(String, u64, i64, i64), Seen>>,
 }
+
+type Seen = (Vec<ColumnShift>, Option<RowShift>, u64);
 
 fn mtime_ms(m: &std::fs::Metadata) -> i64 {
     m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0)
@@ -164,7 +180,7 @@ fn listed(index: &Index, scope: &Scope) -> Result<Vec<(String, i64)>> {
 
 impl Marks {
     pub fn new(dir: PathBuf) -> Marks {
-        Marks { dir, busy: Mutex::default() }
+        Marks { dir, busy: Mutex::default(), seen: Mutex::default() }
     }
 
     /// A project's marks: each in a folder of its own, `current` naming the one in use.
@@ -206,17 +222,20 @@ impl Marks {
         Ok(())
     }
 
-    /// Take a mark of the project now, replacing the last. Returns None when one is being taken already.
-    pub fn take(&self, project: i64, index: &Index, scope: &Scope, folders: &[String], why: &str) -> Result<Option<Mark>> {
+    /// Take a mark of the project now, replacing the last. Returns None when one is being taken already. `copies`:
+    /// keep copies of datasets too (Settings), not only of scripts and text.
+    #[allow(clippy::too_many_arguments)]
+    pub fn take(&self, project: i64, index: &Index, engine: &Engine, scope: &Scope, folders: &[String], why: &str, copies: bool) -> Result<Option<Mark>> {
         if !self.busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(project) {
             return Ok(None);
         }
-        let done = self.take_now(project, index, scope, folders, why);
+        let done = self.take_now(project, index, engine, scope, folders, why, copies);
         self.busy.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&project);
         done.map(Some)
     }
 
-    fn take_now(&self, project: i64, index: &Index, scope: &Scope, folders: &[String], why: &str) -> Result<Mark> {
+    #[allow(clippy::too_many_arguments)]
+    fn take_now(&self, project: i64, index: &Index, engine: &Engine, scope: &Scope, folders: &[String], why: &str, copies: bool) -> Result<Mark> {
         let taken = now_ms();
         let home = self.folder(project);
         let at = home.join(taken.to_string());
@@ -231,19 +250,21 @@ impl Marks {
         for (path, when) in listed(index, scope)? {
             let Ok(m) = std::fs::metadata(&path) else { continue };
             if m.is_file() {
-                files.push(Marked { mtime: mtime_ms(&m), size: m.len(), path, rows: None, columns: None, kept: None, not_kept: None });
+                files.push(Marked { mtime: mtime_ms(&m), size: m.len(), path, rows: None, columns: None, kept: None, not_kept: None, print: None });
                 indexed.push(when);
             }
         }
-        // Then each dataset's rows and columns, kept only if the file did not change while they were read.
-        for (f, when) in files.iter_mut().zip(indexed) {
+        // Then each dataset's rows, columns and print, kept only if the file did not change while they were read.
+        let prints = at.join("prints");
+        for (i, (f, when)) in files.iter_mut().zip(indexed).enumerate() {
             let p = PathBuf::from(&f.path);
             if group(&p) != "data" {
                 continue;
             }
             let (rows, columns) = shape(index, &p, Some(when), f.mtime);
+            let print = if crate::cloud::is_online_only(&p) { None } else { crate::prints::take(engine, &p, &prints, &i.to_string()).ok() };
             match std::fs::metadata(&p) {
-                Ok(m) if m.len() == f.size && mtime_ms(&m) == f.mtime => (f.rows, f.columns) = (rows, columns),
+                Ok(m) if m.len() == f.size && mtime_ms(&m) == f.mtime => (f.rows, f.columns, f.print) = (rows.or(print.as_ref().map(|p| p.rows)), columns, print),
                 _ => f.not_kept = Some("moving".into()),
             }
         }
@@ -256,7 +277,7 @@ impl Marks {
             let p = PathBuf::from(&f.path);
             let most = match crate::files::kind_of_name(&p) {
                 Kind::Code | Kind::Text => TEXT_MOST,
-                Kind::Data => DATA_MOST,
+                Kind::Data if copies => DATA_MOST,
                 _ => continue,
             };
             if f.not_kept.is_some() {
@@ -310,10 +331,39 @@ impl Marks {
         Ok(mark)
     }
 
-    /// What has changed in the project since its mark; None without a mark.
-    pub fn changes(&self, project: i64, index: &Index, scope: &Scope) -> Result<Option<Changes>> {
+    /// What has changed in the project since its mark; None without a mark. Without `engine`, a changed dataset's
+    /// print is not read (enough to know whether anything changed).
+    pub fn changes(&self, project: i64, index: &Index, engine: Option<&Engine>, scope: &Scope) -> Result<Option<Changes>> {
         let (Some(at), Some(mark)) = (self.current(project), self.get(project)) else { return Ok(None) };
-        Ok(Some(changes_since(&mark, &at.join("kept"), index, scope)?))
+        let mut ch = changes_since(&mark, &at.join("kept"), index, scope)?;
+        if let Some(engine) = engine {
+            for c in ch.changes.iter_mut().filter(|c| c.what == "changed" && c.group == "data") {
+                let Some(print) = mark.files.iter().find(|f| f.path == c.path).and_then(|f| f.print.as_ref()) else { continue };
+                let p = Path::new(&c.path);
+                let Ok(m) = std::fs::metadata(p) else { continue };
+                if crate::cloud::is_online_only(p) {
+                    continue;
+                }
+                let at_key = (c.path.clone(), m.len(), mtime_ms(&m), mark.taken);
+                let known = self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&at_key).cloned();
+                let seen = match known {
+                    Some(s) => s,
+                    None => {
+                        let Ok(s) = crate::prints::since(engine, p, print, &at.join("prints")) else { continue };
+                        let mut all = self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                        all.retain(|k, _| k.0 != c.path);
+                        all.insert(at_key, s.clone());
+                        s
+                    }
+                };
+                (c.columns_changed, c.row_shift) = (seen.0, seen.1);
+                c.rows = match c.rows {
+                    Some((was, now)) => Some((was.or(Some(print.rows)), now.or(Some(seen.2)))),
+                    None => Some((Some(print.rows), Some(seen.2))),
+                };
+            }
+        }
+        Ok(Some(ch))
     }
 }
 
@@ -408,6 +458,10 @@ mod tests {
     use crate::store::tests::{indexed, rescan, write};
 
     /// A made-up project: raw data, a script cleaning it, the clean data and a table made from it.
+    fn engine(own: &Path) -> Engine {
+        Engine::new(&own.join("spill")).unwrap()
+    }
+
     fn project() -> (tempfile::TempDir, tempfile::TempDir, Index, Scope, Vec<String>) {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -432,12 +486,14 @@ mod tests {
     fn nothing_changed_right_after_a_mark() {
         let (_dir, own, index, scope, folders) = project();
         let marks = Marks::new(own.path().join("marks"));
-        assert!(marks.changes(1, &index, &scope).unwrap().is_none(), "no mark yet");
-        let mark = marks.take(1, &index, &scope, &folders, "Claude Code").unwrap().unwrap();
+        assert!(marks.changes(1, &index, None, &scope).unwrap().is_none(), "no mark yet");
+        let mark = marks.take(1, &index, &engine(own.path()), &scope, &folders, "Claude Code", false).unwrap().unwrap();
         assert_eq!(mark.why, "Claude Code");
         assert_eq!(mark.files.len(), 5);
-        assert!(mark.files.iter().all(|f| f.kept.is_some()), "every small script and dataset kept: {:?}", mark.files);
-        let ch = marks.changes(1, &index, &scope).unwrap().unwrap();
+        let data = |f: &&Marked| f.path.ends_with(".csv");
+        assert!(mark.files.iter().filter(|f| !data(f)).all(|f| f.kept.is_some()), "every small script kept: {:?}", mark.files);
+        assert!(mark.files.iter().filter(data).all(|f| f.kept.is_none() && f.print.is_some()), "datasets only as prints: {:?}", mark.files);
+        let ch = marks.changes(1, &index, None, &scope).unwrap().unwrap();
         assert!(ch.changes.is_empty(), "{:?}", ch.changes);
         assert!(ch.kept_bytes > 0);
     }
@@ -447,14 +503,14 @@ mod tests {
         let (dir, own, index, scope, folders) = project();
         let root = dir.path();
         let marks = Marks::new(own.path().join("marks"));
-        marks.take(7, &index, &scope, &folders, "").unwrap();
+        marks.take(7, &index, &engine(own.path()), &scope, &folders, "", false).unwrap();
         later();
         write(root, "code/clean.py", b"import pandas as pd\nd = pd.read_csv('data/raw.csv')\nd = d[d.x > 10]\nd.to_csv('data/clean.csv')\n");
         write(root, "data/clean.csv", b"id,x,y\n2,20,1\n3,30,1\n");
         write(root, "code/extra.do", b"use data/clean.csv\n");
         std::fs::remove_file(root.join("out/table.csv")).unwrap();
         rescan(&index, &scope);
-        let ch = marks.changes(7, &index, &scope).unwrap().unwrap();
+        let ch = marks.changes(7, &index, Some(&engine(own.path())), &scope).unwrap().unwrap();
         let find = |end: &str| ch.changes.iter().find(|c| c.path.replace('\\', "/").ends_with(end) && c.group != "stale").unwrap_or_else(|| panic!("{end} in {:?}", ch.changes));
         let script = find("code/clean.py");
         assert_eq!((script.group, script.what, script.lines), ("scripts", "changed", Some((1, 0))));
@@ -480,11 +536,11 @@ mod tests {
         }
         rescan(&index, &scope);
         let marks = Marks::new(own.path().join("marks"));
-        marks.take(2, &index, &scope, &folders, "").unwrap();
+        marks.take(2, &index, &engine(own.path()), &scope, &folders, "", false).unwrap();
         later();
         write(dir.path(), "code/table.py", b"import pandas as pd\nd = pd.read_csv('data/clean.csv')\nd.head().to_csv('out/table.csv')\n");
         rescan(&index, &scope);
-        let ch = marks.changes(2, &index, &scope).unwrap().unwrap();
+        let ch = marks.changes(2, &index, Some(&engine(own.path())), &scope).unwrap().unwrap();
         let stale = ch.changes.iter().find(|c| c.what == "stale").unwrap_or_else(|| panic!("{:?}", ch.changes));
         assert!(stale.path.replace('\\', "/").ends_with("out/table.csv"));
         assert!(stale.because.as_ref().unwrap().replace('\\', "/").ends_with("code/table.py"));
@@ -494,7 +550,7 @@ mod tests {
     fn a_mark_said_again_keeps_its_copies_and_a_copy_held_open_does_not_stop_the_next() {
         let (_dir, own, index, scope, folders) = project();
         let marks = Marks::new(own.path().join("marks"));
-        let first = marks.take(4, &index, &scope, &folders, "Claude Code").unwrap().unwrap();
+        let first = marks.take(4, &index, &engine(own.path()), &scope, &folders, "Claude Code", false).unwrap().unwrap();
         later();
         marks.touch(4, "Codex").unwrap();
         let again = marks.get(4).unwrap();
@@ -502,12 +558,12 @@ mod tests {
         assert!(again.taken > first.taken);
         assert_eq!(again.files, first.files, "the same copies");
         // A copy open elsewhere (a Compare tab) while the next mark is taken.
-        let ch = marks.changes(4, &index, &scope).unwrap().unwrap();
+        let ch = marks.changes(4, &index, Some(&engine(own.path())), &scope).unwrap().unwrap();
         assert!(ch.changes.is_empty());
         let kept = marks.current(4).unwrap().join("kept").join(first.files.iter().find_map(|f| f.kept.clone()).unwrap());
         let held = std::fs::File::open(&kept).unwrap();
         later();
-        marks.take(4, &index, &scope, &folders, "").unwrap().unwrap();
+        marks.take(4, &index, &engine(own.path()), &scope, &folders, "", false).unwrap().unwrap();
         assert_eq!(marks.get(4).unwrap().why, "", "the new mark is in use");
         drop(held);
     }
@@ -516,18 +572,72 @@ mod tests {
     fn a_new_mark_replaces_the_last_and_a_removed_project_forgets_it() {
         let (dir, own, index, scope, folders) = project();
         let marks = Marks::new(own.path().join("marks"));
-        marks.take(3, &index, &scope, &folders, "").unwrap();
+        marks.take(3, &index, &engine(own.path()), &scope, &folders, "", false).unwrap();
         later();
         write(dir.path(), "code/table.py", b"# changed\n");
         rescan(&index, &scope);
-        assert!(!marks.changes(3, &index, &scope).unwrap().unwrap().changes.is_empty());
-        marks.take(3, &index, &scope, &folders, "Codex").unwrap();
-        let ch = marks.changes(3, &index, &scope).unwrap().unwrap();
+        assert!(!marks.changes(3, &index, Some(&engine(own.path())), &scope).unwrap().unwrap().changes.is_empty());
+        marks.take(3, &index, &engine(own.path()), &scope, &folders, "Codex", false).unwrap();
+        let ch = marks.changes(3, &index, Some(&engine(own.path())), &scope).unwrap().unwrap();
         assert_eq!(ch.why, "Codex");
         assert!(ch.changes.is_empty(), "the output out of date already at the new mark is not new: {:?}", ch.changes);
         let dirs = std::fs::read_dir(own.path().join("marks").join("3")).unwrap().flatten().filter(|e| e.path().is_dir()).count();
         assert_eq!(dirs, 1, "the mark before is gone");
         marks.forget(3);
         assert!(marks.get(3).is_none());
+    }
+
+    fn panel(rows: &[(u32, u32, String)]) -> Vec<u8> {
+        let mut out = String::from("id,year,x\n");
+        for (id, year, x) in rows {
+            out.push_str(&format!("{id},{year},{x}\n"));
+        }
+        out.into_bytes()
+    }
+
+    #[test]
+    fn a_datasets_rows_added_dropped_and_changed_counted_without_a_copy() {
+        let (dir, own, index, scope, folders) = project();
+        let before: Vec<(u32, u32, String)> = (1..=100).flat_map(|id| [2020, 2021].map(|y| (id, y, format!("{}.5", id * 10 + y % 10)))).collect();
+        write(dir.path(), "data/panel.csv", &panel(&before));
+        rescan(&index, &scope);
+        let marks = Marks::new(own.path().join("marks"));
+        let e = engine(own.path());
+        let mark = marks.take(5, &index, &e, &scope, &folders, "Codex", false).unwrap().unwrap();
+        let at_mark = mark.files.iter().find(|f| f.path.ends_with("panel.csv")).unwrap();
+        assert!(at_mark.kept.is_none(), "no copy of a dataset unless asked for");
+        let print = at_mark.print.as_ref().expect("a print");
+        assert_eq!(print.rows, 200);
+        assert!(print.key_filter.as_ref().is_some_and(|k| k.columns.iter().map(|c| c.0.as_str()).eq(["id", "year"])), "{print:?}");
+        let x = print.columns.iter().find(|c| c.name == "x").unwrap();
+        assert!(x.min.is_some() && x.mean.is_some());
+        later();
+        // Firms 1 to 5 dropped (10 rows), 7 values changed, 3 rows added.
+        let mut now: Vec<(u32, u32, String)> = before.iter().filter(|r| r.0 > 5).cloned().collect();
+        for r in now.iter_mut().filter(|r| r.1 == 2020).take(7) {
+            r.2 = "0.25".into();
+        }
+        now.extend([(101, 2020, "1.5".into()), (102, 2020, "2.5".into()), (101, 2021, "3.5".into())]);
+        write(dir.path(), "data/panel.csv", &panel(&now));
+        rescan(&index, &scope);
+        let ch = marks.changes(5, &index, Some(&e), &scope).unwrap().unwrap();
+        let c = ch.changes.iter().find(|c| c.path.ends_with("panel.csv")).unwrap();
+        assert_eq!(c.rows, Some((Some(200), Some(193))));
+        let r = c.row_shift.as_ref().expect("rows counted");
+        let near = |a: u64, b: u64| a.abs_diff(b) <= 2;
+        assert!(near(r.added, 3) && near(r.dropped, 10) && r.changed.is_some_and(|n| near(n, 7)), "{r:?}");
+        assert_eq!(r.key, vec!["id".to_string(), "year".to_string()]);
+        let id = c.columns_changed.iter().find(|s| s.name == "id").expect("id's greatest changed");
+        assert_eq!(id.max, Some((Some("100".into()), Some("102".into()))));
+        assert!(c.columns_changed.iter().any(|s| s.name == "x" && s.mean.is_some()));
+        assert!(c.kept.is_none());
+    }
+
+    #[test]
+    fn copies_of_datasets_only_when_asked_for() {
+        let (_dir, own, index, scope, folders) = project();
+        let marks = Marks::new(own.path().join("marks"));
+        let mark = marks.take(6, &index, &engine(own.path()), &scope, &folders, "", true).unwrap().unwrap();
+        assert!(mark.files.iter().all(|f| f.kept.is_some()), "{:?}", mark.files);
     }
 }

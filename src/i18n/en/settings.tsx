@@ -116,6 +116,8 @@ export const settings = {
   "settings.agentsOnHint": "frds listens at an address on this computer only. Web pages cannot use it",
   "settings.agentsPort": "Port",
   "settings.agentsPortHint": "Change it only if another program uses this one",
+  "settings.markCopies": "Keep copies of datasets when marking",
+  "settings.markCopiesHint": "To see a changed dataset beside its version from before, with frds Pro. Up to 256 MB each and 1 GB in all, in frds's own folder. Off, frds keeps only a summary of each dataset, without its values",
   "settings.agentsAddress": "Address",
   "settings.agentsAddressHint": "Add it to your agent as an MCP server over HTTP. Open the project in frds first",
   "settings.agentsCopy": "Copy",

@@ -32,7 +32,7 @@ app: true
       <li><strong>Connect the agent to frds.</strong> In Claude Code: <code>claude mcp add --transport http frds http://127.0.0.1:6767/mcp</code>. When it connects, frds marks the project as it is.</li>
       <li><strong>Ask the agent to check before it changes.</strong> "Before you edit <code>02_clean.do</code>, ask frds what it affects." frds answers with the scripts downstream, in order, and the files they write.</li>
       <li><strong>Let it work, and run what it changed.</strong> frds follows the files as they change.</li>
-      <li><strong>Review in Changes.</strong> Every script changed (lines added and removed), every dataset whose rows or columns moved, and every table and figure now out of date. With frds Pro, each change opens beside its version from before.</li>
+      <li><strong>Review in Changes.</strong> Every script changed (lines added and removed), every dataset whose rows or columns moved, and every table and figure now out of date. Datasets show about how many rows were added, dropped and changed, and which columns' missing values, min, max or mean moved. With frds Pro, a changed script opens beside its version from before.</li>
     </ol>
     <h2>Why it matters for research</h2>
     <ul class="ticks">
@@ -56,7 +56,7 @@ app: true
     </details>
     <details name="faq">
       <summary>Does it need Git?</summary>
-      <p>No. The mark keeps each file's size and time, each dataset's rows and columns, and copies of the smaller scripts and datasets in frds's own folder. With Git, frds also shows what changed since the last commit.</p>
+      <p>No. The mark keeps each file's size and time, copies of the smaller scripts, and a summary of each dataset without its values, in frds's own folder. Copies of datasets are kept only if you turn that on in Settings. With Git, frds also shows what changed since the last commit.</p>
     </details>
     <details name="faq">
       <summary>Is it free?</summary>

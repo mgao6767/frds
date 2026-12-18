@@ -4,6 +4,7 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 mod agents;
 mod marks;
+mod prints;
 mod app_menu;
 mod blueprint;
 mod cloud;

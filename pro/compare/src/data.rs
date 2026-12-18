@@ -170,7 +170,7 @@ const ID_WORDS: &[&str] = &[
 const TIME_WORDS: &[&str] = &["date", "datadate", "time", "year", "fyear", "month", "quarter", "qtr", "week", "day", "period", "yyyymm", "t"];
 
 /// How much a column's name says it is part of a key: lower is likelier.
-fn key_rank(name: &str) -> u8 {
+pub fn key_rank(name: &str) -> u8 {
     let n = name.to_ascii_lowercase();
     let parts: Vec<&str> = n.split(|c: char| !c.is_ascii_alphanumeric()).filter(|p| !p.is_empty()).collect();
     let has = |words: &[&str]| words.contains(&n.as_str()) || parts.iter().any(|p| words.contains(p)) || words.iter().any(|w| w.len() >= 4 && n.ends_with(w));

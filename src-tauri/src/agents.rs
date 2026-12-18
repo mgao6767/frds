@@ -127,6 +127,17 @@ fn since(c: Option<&crate::marks::Changes>, folders: &[String]) -> Value {
                 if !x.columns_retyped.is_empty() {
                     v["columnsRetyped"] = json!(x.columns_retyped.iter().map(|(n, a, b)| json!({ "column": n, "before": a, "after": b })).collect::<Vec<_>>());
                 }
+                if let Some(r) = &x.row_shift {
+                    v["rowsAboutAdded"] = json!(r.added);
+                    v["rowsAboutDropped"] = json!(r.dropped);
+                    if let Some(n) = r.changed {
+                        v["rowsAboutChanged"] = json!(n);
+                        v["rowKey"] = json!(r.key);
+                    }
+                }
+                if !x.columns_changed.is_empty() {
+                    v["columnsSummaryChanged"] = json!(x.columns_changed);
+                }
                 if let Some(b) = &x.because {
                     v["because"] = json!(rel(b));
                     if x.upstream {
@@ -142,7 +153,7 @@ fn since(c: Option<&crate::marks::Changes>, folders: &[String]) -> Value {
         "markedAt": c.taken,
         "markedWhen": if c.why.is_empty() { "the user marked it".to_string() } else { format!("{} connected", c.why) },
         "scripts": capped(list("scripts"), "scripts added, removed or changed since the mark"),
-        "data": capped(list("data"), "datasets added, removed or changed since the mark"),
+        "data": capped(list("data"), "datasets added, removed or changed since the mark (rowsAbout*: rows added, dropped and, by rowKey, changed, counted about from filters kept at the mark; columnsSummaryChanged: each column's missing values, distinct values, least, greatest and mean before and after)"),
         "outputs": capped(list("outputs"), "tables, figures and other outputs added, removed or changed since the mark"),
         "documents": capped(list("documents"), "papers, notes and other documents added, removed or changed since the mark"),
         "outOfDate": capped(list("stale"), "outputs out of date since the mark: run the scripts that write them again (madeFromAStaleFile: made from a file that is itself out of date)"),

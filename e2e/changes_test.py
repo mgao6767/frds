@@ -6,8 +6,10 @@ A made-up project of CSV files and two scripts. frds starts with agents turned o
 connects (over HTTP, as Claude Code would): frds marks the project. The "agent" then changes a script,
 rewrites a dataset with fewer rows and a new column, adds a script and removes a file; the Changes page
 and the agent tool `changes_since_mark` say so, the output made from the changed data is out of date, and
-a second agent connecting does not replace the mark. With frds Pro a change opens in Compare against the
-copy kept at the mark. Mark now starts again from nothing. The page in Chinese fits. Screenshots go to
+a second agent connecting does not replace the mark. A dataset is kept only as a summary: the rows dropped
+by its key and each column's summary are shown, with no copy to compare with. With frds Pro a script opens in
+Compare against its copy; with copies of datasets turned on, Mark now keeps them and a dataset changed again
+opens in Compare against its copy. Mark now starts again from nothing. The page in Chinese fits. Screenshots go to
 <scratch>/changes-shots. frds writes nothing in the project.
 """
 
@@ -146,6 +148,9 @@ def main(exe, scratch):
         c("because the data changed after it was made", any("clean" in r[1] and "changed after it was made" in r[1] for r in stale), json.dumps(stale))
         other = app.js(rows_of("other"))
         c("the removed file is listed, with nothing to open", any(r[0] == "notes.md" and r[1].startswith("Removed") and r[2] == [] for r in other), json.dumps(other))
+        c("the rows dropped, counted by the data's key", "About 0 rows added, 10 dropped" in json.dumps(app.js(rows_of("data"))), json.dumps(app.js(rows_of("data"))))
+        c("and its columns' summaries that moved", "mean" in (app.js(f"document.querySelector('{PAGE} .changes-group[data-group=\"data\"] .changes-columns')?.innerText") or ""),
+          app.js(f"document.querySelector('{PAGE} .changes-group[data-group=\"data\"]')?.innerText"))
         c("the copies' size is shown", "Copies kept at the mark" in app.text(f"{PAGE} .changes-kept"))
         c("nothing is cut off", cut_off(app) == [], json.dumps(cut_off(app)))
         app.screenshot(os.path.join(shots, "2-changes.png"))
@@ -154,7 +159,9 @@ def main(exe, scratch):
         sc = {x["path"]: x for x in v["scripts"]["shown"]}
         c("the agent tool lists the same changes", sc.get("code/clean.py", {}).get("linesAdded") == 2 and sc.get("code/robustness.py", {}).get("what") == "added"
           and v["data"]["shown"][0]["rows"] == {"before": 400, "after": 390} and v["data"]["shown"][0].get("columnsAdded") == ["big"]
-          and v["outOfDate"]["shown"][0]["path"] == "out/table1.csv", json.dumps(v)[:600])
+          and v["data"]["shown"][0].get("rowsAboutDropped") == 10 and v["data"]["shown"][0].get("rowsAboutAdded") == 0
+          and any(x["name"] == "at" for x in v["data"]["shown"][0].get("columnsSummaryChanged", []))
+          and v["outOfDate"]["shown"][0]["path"] == "out/table1.csv", json.dumps(v)[:900])
 
         # Another agent connecting does not replace a mark whose changes are still to be looked at.
         initialize("codex-mcp-client")
@@ -175,10 +182,21 @@ def main(exe, scratch):
         app.screenshot(os.path.join(shots, "3-compare.png"))
         app.click(".activity-item", "Changes")
         app.wait(f"!!document.querySelector('{PAGE}')", 10)
-        c("Compare is offered for the changed data too", app.wait(f"JSON.stringify({rows_of('data')}).includes('Compare')", 20))
+        app.wait(f"JSON.stringify({rows_of('data')}).includes('Open')", 20)
+        c("no copy of the data, so no Compare for it", "Compare" not in json.dumps(app.js(rows_of("data"))), json.dumps(app.js(rows_of("data"))))
+
+        # Copies of datasets turned on: Mark now keeps them, and the data changed again opens in Compare against its copy.
+        s = invoke(app, "get_settings")
+        invoke(app, "set_settings", {"settings": {**s, "markDataCopies": True}})
+        app.click(f"{PAGE} .changes-head-actions button", "Mark now")
+        c("Mark now with copies of datasets", app.wait(f"document.querySelector('{PAGE} .changes-nothing') !== null", 30), app.js(f"document.querySelector('{PAGE}')?.innerText"))
+        time.sleep(1.5)
+        write(root, "data/clean.csv", "\n".join(r for r in clean if not r.startswith("000004,")) + "\n")
+        c("Compare is offered for the changed data", app.wait(f"JSON.stringify({rows_of('data')}).includes('Compare')", 60), json.dumps(app.js(rows_of("data"))))
+        c("its rows dropped, and changed none", "About 0 rows added, 10 dropped, 0 changed" in json.dumps(app.js(rows_of("data"))), json.dumps(app.js(rows_of("data"))))
         app.js(f"""document.querySelector('{PAGE} .changes-group[data-group="data"] .changes-row .changes-actions button').click()""")
         c("the data opens in Compare against its copy", app.wait("(document.querySelector('.tab.active .tab-title')?.innerText || '').includes('clean.csv ↔ clean.csv')", 20)
-          and app.wait("/390/.test(document.querySelector('.tab-body:not([hidden])')?.innerText || '') && /400/.test(document.querySelector('.tab-body:not([hidden])')?.innerText || '')", 60),
+          and app.wait("/390/.test(document.querySelector('.tab-body:not([hidden])')?.innerText || '') && /380/.test(document.querySelector('.tab-body:not([hidden])')?.innerText || '')", 60),
           app.js("(document.querySelector('.tab-body:not([hidden])')?.innerText || '').slice(0, 400)"))
         time.sleep(1)
         app.screenshot(os.path.join(shots, "3b-compare-data.png"))

@@ -13,7 +13,7 @@ layout: doc
   <li><strong>change_impact:</strong> what a change to a script or dataset would affect: every script downstream, in the order to run them again, and every file they write.</li>
   <li><strong>project_health:</strong> outputs older than the code or data that make them, files scripts read that do not exist, and datasets nothing uses.</li>
   <li><strong>dataset_schema:</strong> a dataset's columns, types and labels, for Stata, SAS, SPSS, Excel, Parquet, CSV and R files.</li>
-  <li><strong>changes_since_mark:</strong> everything that changed since frds marked the project (see below): scripts with the lines added and removed, datasets with their rows and columns before and after, and outputs out of date since.</li>
+  <li><strong>changes_since_mark:</strong> everything that changed since frds marked the project (see below): scripts with the lines added and removed, datasets with their rows and columns before and after, about how many rows were added, dropped and changed, and how each column's summary moved, and outputs out of date since.</li>
 </ul>
 <p>With frds Pro, two more:</p>
 <ul>
@@ -34,7 +34,8 @@ layout: doc
 <p>Only programs on your computer can connect; web pages cannot. frds answers while it is open, for the project open in it.</p>
 
 <h2>What the agent changed</h2>
-<p>When an agent connects, frds marks the project: it notes each file's size and time, each dataset's rows and columns, and keeps copies of the smaller scripts and datasets (up to 1 GB in all, in frds's own folder). The <strong>Changes</strong> page then lists what changed since: scripts changed, added or removed, with the lines added and removed; datasets whose rows or columns changed; and outputs now out of date, with why. With frds Pro, <strong>Compare</strong> shows each change against the copy kept at the mark, line by line or row by row.</p>
+<p>When an agent connects, frds marks the project: it notes each file's size and time, keeps copies of the smaller scripts, and keeps a summary of each dataset without its values: each column's missing values, distinct values, min, max and mean, and filters of its rows and of its ID and time columns. The <strong>Changes</strong> page then lists what changed since: scripts changed, added or removed, with the lines added and removed; datasets, with their rows before and now, about how many rows were added, dropped and changed, and the columns whose summary moved (<code>income</code>: missing 0 → 412); and outputs now out of date, with why. With frds Pro, <strong>Compare</strong> shows a changed script beside its version from before, line by line.</p>
+<p>To see a changed dataset row by row beside its version from before, turn on <strong>Keep copies of datasets when marking</strong> in Settings ▸ Agents. frds then also keeps copies of datasets up to 256 MB each, 1 GB in all, in its own folder. It is off at first, as datasets can be large or restricted.</p>
 {{shot:changes|Changes in frds after an agent's session on a made-up project: the cleaning script changed (2 lines added, 1 removed), the cleaned financials with 24,060 rows, now 23,338, and three outputs out of date because the data they are made from changed after them.}}
 <p>A mark is replaced only when you say so (<strong>Mark now</strong>), or when an agent connects and nothing has changed since the last one, so the changes of one session stay until you have looked at them.</p>
 
@@ -42,7 +43,7 @@ layout: doc
 <p>Agents use the tools when they help, and more reliably when asked. For example:</p>
 <ul>
   <li>"Before you change <code>code/02_clean.do</code>, ask frds what it affects."</li>
-  <li>"After the change, run the scripts frds says to run again, then compare the new <code>data/panel.dta</code> with the old copy and tell me what changed."</li>
+  <li>"After the change, run the scripts frds says to run again, then ask frds what changed in <code>data/panel.dta</code> since the mark and tell me."</li>
   <li>"Ask frds what is out of date in the project, and why."</li>
   <li>"Before you finish, ask frds what changed since the mark and summarise it for me."</li>
 </ul>

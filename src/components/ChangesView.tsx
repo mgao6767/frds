@@ -1,6 +1,7 @@
 // Changes: what changed in the project since it was marked (when an AI agent connected, or by hand):
 // scripts, data and other files added, removed or changed, and outputs out of date since then, each
-// newest first, with a comparison against the copy kept at the mark.
+// newest first: lines added and removed against the copy kept of a script, a dataset's rows added, dropped and changed and its
+// columns' summaries against the print kept of it, and, with frds Pro, a comparison against a copy where one was kept.
 
 import { useCallback, useEffect, useState } from "react";
 import { baseName, errorMessage, formatBytes, formatDate, MarkChange, markChanges, MarkState, markNow, onMarkDone, onMarkStarted } from "../api";
@@ -21,7 +22,28 @@ function details(c: MarkChange): string[] {
   if (c.what !== "added" && c.columnsAdded?.length) out.push(t("changes.columnsAdded", c.columnsAdded.join(", ")));
   if (c.columnsDropped?.length) out.push(t("changes.columnsDropped", c.columnsDropped.join(", ")));
   if (c.columnsRetyped?.length) out.push(t("changes.columnsRetyped", c.columnsRetyped.map(([name, a, b]) => `${name} (${a} → ${b})`).join(", ")));
+  const r = c.rowShift;
+  if (r) out.push(r.changed !== undefined && r.key?.length ? t("changes.rowShiftKey", formatNumber(r.added), formatNumber(r.dropped), formatNumber(r.changed), r.key.join(", ")) : t("changes.rowShift", formatNumber(r.added), formatNumber(r.dropped)));
   if (c.what === "changed" && c.notKept) out.push(t(`changes.notKept.${c.notKept}` as "changes.notKept.large"));
+  return out;
+}
+
+const SHOWN_COLUMNS = 4;
+const v = (x: string | number | null | undefined) => (x === null || x === undefined ? "–" : typeof x === "number" ? (Number.isInteger(x) ? formatNumber(x) : x.toPrecision(4)) : x);
+
+/** How each column's summary changed, the first few. */
+function columnLines(c: MarkChange): string[] {
+  const cols = c.columnsChanged ?? [];
+  const out = cols.slice(0, SHOWN_COLUMNS).map((s) => {
+    const parts: string[] = [];
+    if (s.missing) parts.push(t("changes.col.missing", v(s.missing[0]), v(s.missing[1])));
+    if (s.min) parts.push(t("changes.col.min", v(s.min[0]), v(s.min[1])));
+    if (s.max) parts.push(t("changes.col.max", v(s.max[0]), v(s.max[1])));
+    if (s.mean) parts.push(t("changes.col.mean", v(s.mean[0]), v(s.mean[1])));
+    if (s.distinct) parts.push(t("changes.col.distinct", v(s.distinct[0]), v(s.distinct[1])));
+    return `${s.name}: ${parts.join(", ")}`;
+  });
+  if (cols.length > SHOWN_COLUMNS) out.push(t("changes.colMore", formatNumber(cols.length - SHOWN_COLUMNS)));
   return out;
 }
 
@@ -32,6 +54,7 @@ function Row({ c, onCompare }: { c: MarkChange; onCompare: ((c: MarkChange) => v
   const folder = cut > 0 ? shown.slice(0, cut) : "";
   const what = c.what === "stale" ? (c.upstream ? t("changes.becauseUpstream", show(c.because ?? "")) : t("changes.because", show(c.because ?? ""))) : t(`changes.${c.what}`);
   const more = details(c);
+  const columns = columnLines(c);
   return (
     <li className="changes-row">
       <FileIcon name={c.path} />
@@ -46,6 +69,13 @@ function Row({ c, onCompare }: { c: MarkChange; onCompare: ((c: MarkChange) => v
           <span className={`changes-tag changes-${c.what}`}>{what}</span>
           {more.length > 0 && <span className="muted">{more.join(" · ")}</span>}
         </div>
+        {columns.length > 0 && (
+          <ul className="changes-columns muted">
+            {columns.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+        )}
       </div>
       <span className="muted changes-when">{formatDate(c.time / 1000)}</span>
       <div className="changes-actions">

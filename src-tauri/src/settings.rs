@@ -148,6 +148,9 @@ pub struct Settings {
     /// `http://127.0.0.1:<agents_port>/mcp`, while frds is open.
     pub agents: bool,
     pub agents_port: u16,
+    /// When a project is marked (an agent connecting, or Mark now), keep copies of its datasets too, to see a
+    /// changed one beside its version from before. Off: a dataset is kept only as a print, without its values.
+    pub mark_data_copies: bool,
 }
 
 impl Default for Settings {
@@ -186,6 +189,7 @@ impl Default for Settings {
             check_updates: true,
             agents: false,
             agents_port: 6767,
+            mark_data_copies: false,
         }
     }
 }

@@ -252,6 +252,9 @@ function Agents({ settings, set }: { settings: Settings; set: <K extends keyof S
       <Row label={t("settings.agentsPort")} hint={t("settings.agentsPortHint")}>
         <NumberBox min={1024} max={65535} value={settings.agentsPort} onCommit={(n) => set("agentsPort", Math.min(65535, Math.max(1024, n || 6767)))} />
       </Row>
+      <Row label={t("settings.markCopies")} note={t("settings.markCopiesHint")}>
+        <input type="checkbox" checked={settings.markDataCopies} onChange={(e) => set("markDataCopies", e.target.checked)} />
+      </Row>
       {settings.agents && status.address && (
         <div className="setting">
           <div className="setting-text">
