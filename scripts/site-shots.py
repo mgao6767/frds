@@ -18,7 +18,8 @@ Windows, C:/Users/Public/frds-demo/momentum-leverage).
 The app is driven as the end-to-end checks drive it (e2e/driver.py), with a
 licence key made for the run (a debug build takes a test key). Each view is
 taken at 1280 by 800, twice the pixels, in the light and the dark theme, and
-written to website/img/<name>-<theme>-<1280|2560>.webp.
+written to website/img/<name>-<theme>-<1280|2560>.webp, each with a watermark in its pixels saying its data is
+simulated.
 
 Needs Pillow and websocket-client.
 """
@@ -57,6 +58,69 @@ def licence(scratch):
     return public, node("issue", pem, "--name", "Demo", "--id", "DEMO-1")
 
 
+WATERMARK = "Simulated data"
+
+
+def stamp(im):
+    """The picture with a watermark saying its data is simulated, in its pixels so it goes wherever the picture
+    does: the words large and faint across its middle, and plainly in a corner. Every screenshot of the site is
+    of a made-up project, and says so itself."""
+    from PIL import ImageDraw, ImageFont
+
+    def font(size):
+        for name in ("segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf", "Arial Bold.ttf"):
+            try:
+                return ImageFont.truetype(name, size)
+            except OSError:
+                pass
+        return ImageFont.load_default(size)
+
+    im = im.convert("RGB")
+    w, h = im.size
+    dark = sum(im.resize((8, 8)).convert("L").getdata()) / 64 < 110
+    ink = (255, 255, 255) if dark else (16, 24, 40)
+    # Across the middle, on a slant.
+    f = font(max(18, w // 11))
+    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    words = Image.new("RGBA", (w, w // 5), (0, 0, 0, 0))
+    d = ImageDraw.Draw(words)
+    box = d.textbbox((0, 0), WATERMARK.upper(), font=f)
+    d.text(((w - (box[2] - box[0])) / 2 - box[0], (words.height - (box[3] - box[1])) / 2 - box[1]), WATERMARK.upper(), font=f, fill=ink + (30 if dark else 24,))
+    words = words.rotate(18, resample=Image.BICUBIC, expand=True)
+    layer.alpha_composite(words, ((w - words.width) // 2, (h - words.height) // 2))
+    # And plainly, in the corner.
+    f = font(max(11, w // 85))
+    d = ImageDraw.Draw(layer)
+    box = d.textbbox((0, 0), WATERMARK, font=f)
+    tw, th, pad, edge = box[2] - box[0], box[3] - box[1], max(5, w // 190), max(8, w // 110)
+    x1, y1 = w - edge, h - edge - max(0, h // 26)
+    x0, y0 = x1 - tw - 2 * pad, y1 - th - 2 * pad
+    d.rounded_rectangle((x0, y0, x1, y1), radius=(y1 - y0) // 2, fill=ink + (215,))
+    d.text((x0 + pad - box[0], y0 + pad - box[1]), WATERMARK, font=f, fill=((16, 24, 40) if dark else (255, 255, 255)) + (255,))
+    return Image.alpha_composite(im.convert("RGBA"), layer).convert("RGB")
+
+
+def stamp_all():
+    """Stamp every picture of the app already in website/img (with `stamp`). Run once on pictures taken before
+    `stamp` was: one stamped twice says so twice."""
+    import glob
+
+    for path in sorted(glob.glob(os.path.join(IMG, "*.webp")) + [os.path.join(IMG, "readme-search.png")]):
+        im = Image.open(path)
+        if getattr(im, "n_frames", 1) > 1:
+            frames, times = [], []
+            for i in range(im.n_frames):
+                im.seek(i)
+                times.append(im.info.get("duration", 100))
+                frames.append(stamp(im.copy()))
+            frames[0].save(path, save_all=True, append_images=frames[1:], duration=times, loop=0, quality=80, method=6)
+        elif path.endswith(".png"):
+            stamp(im).save(path)
+        else:
+            stamp(im).save(path, quality=88 if "2560" not in path else 86, method=6)
+        print(f"  stamped {os.path.basename(path)}")
+
+
 def shoot(app, name, theme):
     """The window as it is now, at twice the pixels and as is."""
     time.sleep(0.8)
@@ -64,8 +128,8 @@ def shoot(app, name, theme):
     import base64
 
     big = Image.open(io.BytesIO(base64.b64decode(data))).convert("RGB")
-    big.save(os.path.join(IMG, f"{name}-{theme}-2560.webp"), quality=86, method=6)
-    big.resize((1280, 800), Image.LANCZOS).save(os.path.join(IMG, f"{name}-{theme}-1280.webp"), quality=88, method=6)
+    stamp(big).save(os.path.join(IMG, f"{name}-{theme}-2560.webp"), quality=86, method=6)
+    stamp(big.resize((1280, 800), Image.LANCZOS)).save(os.path.join(IMG, f"{name}-{theme}-1280.webp"), quality=88, method=6)
     print(f"  {name}-{theme}")
 
 
@@ -87,7 +151,7 @@ def crop(app, selector, name, theme):
     box = ImageChops.difference(body, bg).point(lambda v: 255 if v > 12 else 0).getbbox()
     if box:
         im = im.crop((0, 0, im.width, min(im.height, box[3] + 16)))
-    im.save(os.path.join(IMG, f"{name}-{theme}-2x.webp"), quality=88, method=6)
+    stamp(im).save(os.path.join(IMG, f"{name}-{theme}-2x.webp"), quality=88, method=6)
     print(f"  {name}-{theme} (close-up)")
 
 
@@ -507,20 +571,22 @@ def run_tasks(exe, root, data, theme):
             app.close()
 
 
-DB_QUERY = """-- Median leverage by fiscal year, from the annual fundamentals
-SELECT fyear, count(*) AS firms,
-       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY lt / at)::numeric, 3)
+DB_QUERY = """-- Median leverage by fiscal year, from made-up sample firms
+SELECT fiscal_year, count(*) AS firms,
+       round(percentile_cont(0.5) WITHIN GROUP
+             (ORDER BY total_liabilities / total_assets)::numeric, 3)
          AS median_leverage
-FROM comp.funda
-WHERE indfmt = 'INDL' AND datafmt = 'STD' AND at > 0
-GROUP BY fyear
-ORDER BY fyear;"""
+FROM firms.annual_financials
+WHERE total_assets > 0
+GROUP BY fiscal_year
+ORDER BY fiscal_year;"""
 
 
 def run_databases(exe, demo, data, public, key, theme, server):
-    """Databases, on a PostgreSQL server of the screenshots' own holding made-up tables in the shape of
-    a research data service's (scripts/site-database.sql): a query of the annual fundamentals with the
-    editor offering columns, and the tables searched with one previewed. Nothing real is shown."""
+    """Databases, on a PostgreSQL server of the screenshots' own holding made-up tables
+    (scripts/site-database.sql): a query of sample firms' annual financials with the editor offering columns, and
+    the tables searched with one previewed. Nothing real is shown, and nothing is named after or shaped like any
+    data vendor's product: the connection, schemas, tables, columns and firms all say they are a demo."""
     host, port, database, user, password = server
     settings = os.path.join(data, "settings.json")
     os.makedirs(data, exist_ok=True)
@@ -564,7 +630,7 @@ def run_databases(exe, demo, data, public, key, theme, server):
         app.wait(f"!!{page}?.querySelector('.dbs-sidebar, .dbs-empty-box .dbs-settings')", 20)
         if app.js(f"!!{page}.querySelector('.dbs-empty-box')"):
             form = f"{page}.querySelector('.dbs-empty-box .dbs-settings')"
-            for name, value in [("name", "WRDS"), ("host", host), ("port", str(port)), ("database", database), ("user", user), ("password", password), ("tls", "unverified")]:
+            for name, value in [("name", "Demo database"), ("host", host), ("port", str(port)), ("database", database), ("user", user), ("password", password), ("tls", "unverified")]:
                 field(form, name, value)
             app.js(f"{form}.querySelector('.dbs-save').click()")
         app.wait(f"!!{side}?.querySelector('.dbs-sb-connect')", 20)
@@ -572,24 +638,24 @@ def run_databases(exe, demo, data, public, key, theme, server):
         app.wait(f"/Connected/.test({side}.querySelector('.dbs-sb-state')?.innerText || '') && {side}.querySelectorAll('.dbs-sb-tree .dbs-sb-row').length > 1", 30)
 
         # The query, run; then a condition being added, the editor offering the table's columns.
-        row("comp")
-        row("funda")
+        row("firms")
+        row("annual_financials")
         editor(DB_QUERY)
         app.js(f"{page}.querySelector('.dbs-q-run').click()")
         app.wait(f"/16 rows/.test({page}.querySelector('.dbs-q-status')?.innerText || '') && !!{page}.querySelector('.dbs-q-view .data-view')", 30)
         # The whole query in view, as if the editor were dragged taller.
         app.js(f"(t => {{ t.style.height = '172px'; }})({page}.querySelector('.dbs-q-editor textarea'))")
-        at = DB_QUERY.index(" AND at > 0") + len(" AND at > 0")
+        at = DB_QUERY.index("WHERE total_assets > 0") + len("WHERE total_assets > 0")
         editor(DB_QUERY[:at] + " AND s" + DB_QUERY[at:], at + len(" AND s"))
         app.wait(f"{page}.querySelectorAll('.query-offer li').length > 1", 10)
         shoot(app, "pro-databases", theme)
 
         # The tables searched for a column, and one of them previewed.
         editor(DB_QUERY)  # the offer closed: the caret is past the last word
-        app.js(f"(f => {{ f.value = 'gvkey'; f.dispatchEvent(new Event('input', {{bubbles: true}})); }})({side}.querySelector('.dbs-sb-filter input'))")
+        app.js(f"(f => {{ f.value = 'firm_id'; f.dispatchEvent(new Event('input', {{bubbles: true}})); }})({side}.querySelector('.dbs-sb-filter input'))")
         app.wait(f"!!{side}.querySelector('.dbs-sb-group')", 10)
-        row("company", double=True)
-        app.wait(f"/Preview of comp\\.company/.test({page}.innerText) && !!{page}.querySelector('.dbs-q-view .data-view')", 30)
+        row("companies", double=True)
+        app.wait(f"/Preview of firms\\.companies/.test({page}.innerText) && !!{page}.querySelector('.dbs-q-view .data-view')", 30)
         shoot(app, "pro-databases-browse", theme)
 
         app.js(f"{side}.querySelector('.dbs-sb-disconnect')?.click()")
@@ -621,7 +687,7 @@ def frame(app):
 
     time.sleep(0.8)
     data = app.cdp("Page.captureScreenshot", {"format": "png"})["result"]["data"]
-    return Image.open(io.BytesIO(base64.b64decode(data))).convert("RGB").resize((1280, 800), Image.LANCZOS)
+    return stamp(Image.open(io.BytesIO(base64.b64decode(data))).convert("RGB").resize((1280, 800), Image.LANCZOS))
 
 
 def agent_session(app, root, theme):
@@ -686,7 +752,7 @@ def run_changes(exe, demo, scratch, public, key, theme):
 
 def main(exe, demo, scratch, which=None):
     if which == "databases":
-        # A PostgreSQL server holding scripts/site-database.sql's tables, as
+        # A PostgreSQL server holding scripts/site-database.sql's made-up tables, as
         # FRDS_SHOTS_DATABASE="host port database user password".
         server = os.environ["FRDS_SHOTS_DATABASE"].split()
         data = os.path.join(scratch, "shots-data-databases")
@@ -694,6 +760,9 @@ def main(exe, demo, scratch, which=None):
         public, key = licence(scratch)
         for theme in ("light", "dark"):
             run_databases(exe, demo, data, public, key, theme, server)
+        return
+    if which == "stamp":
+        stamp_all()
         return
     if which == "health":
         data = os.path.join(scratch, "shots-data-health")

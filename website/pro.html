@@ -41,30 +41,6 @@ app: true
       <div class="tour-inline">{{shot:pro-compare|Two drafts of a paper compared side by side: the abstract's changed words, a renamed section and a new sentence marked.}}</div>
     </div>
   </section>
-  <section id="databases" class="tour-feature">
-    <div class="wrap tour-text">
-      <p class="eyebrow">Databases</p>
-      <h2>Query WRDS and your other databases beside your project</h2>
-      <ul class="ticks">
-        <li>Save a connection to any PostgreSQL server, WRDS included</li>
-        <li>Write SQL with table and column names suggested as you type, and run it on the server</li>
-        <li>Open the rows as a dataset, or save them as Parquet or CSV</li>
-      </ul>
-      <div class="tour-inline">{{shot:pro-databases|A query of a made-up table shaped like Compustat's annual fundamentals: median leverage by fiscal year, with the editor suggesting the columns sale and sich as a condition is typed.}}</div>
-    </div>
-  </section>
-  <section id="browse" class="tour-feature">
-    <div class="wrap tour-text">
-      <p class="eyebrow">Databases</p>
-      <h2>Browse the tables you may read</h2>
-      <ul class="ticks">
-        <li>Every table with its columns and what they hold. A double click previews a table</li>
-        <li>Search every table and column at once</li>
-        <li>Queries run read-only. Passwords are kept in your system's keychain, never in frds's files</li>
-      </ul>
-      <div class="tour-inline">{{shot:pro-databases-browse|The tables searched for gvkey, two columns matching, and a made-up company table previewed in frds's data viewer.}}</div>
-    </div>
-  </section>
   <section id="literature" class="tour-feature">
     <div class="wrap tour-text">
       <p class="eyebrow">Literature</p>
@@ -100,12 +76,6 @@ app: true
         {{shot:pro-compare|Two drafts of a paper compared side by side: the abstract's changed words, a renamed section and a new sentence marked.}}
       </div>
       <div class="tour-frame" inert>
-        {{shot:pro-databases|A query of a made-up table shaped like Compustat's annual fundamentals: median leverage by fiscal year, with the editor suggesting the columns sale and sich as a condition is typed.}}
-      </div>
-      <div class="tour-frame" inert>
-        {{shot:pro-databases-browse|The tables searched for gvkey, two columns matching, and a made-up company table previewed in frds's data viewer.}}
-      </div>
-      <div class="tour-frame" inert>
         {{shot:pro-literature|The Literature library of ten open-access articles, each with its one-line summary, and one, The maturity premium, read as its one-page brief beside the list: the question, the data and sample, the strategy and the results.}}
       </div>
       <div class="tour-frame" inert>
@@ -117,6 +87,21 @@ app: true
 </div>
 
 <div class="features">
+
+  <section id="databases" class="feature">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="eyebrow">Databases</p>
+        <h2>Query WRDS and your other databases beside your project</h2>
+        <p>Save a connection to any PostgreSQL server, WRDS included, and frds lists the tables you may read, with their columns and what they hold. Write SQL with the same colouring and suggestions as Query, run it on the server, and open the rows as a dataset or save them as Parquet or CSV.</p>
+        <ul class="ticks">
+          <li>Table and column names suggested as you type; a double click previews a table</li>
+          <li>Search every table and column at once; schemas you can't read kept out of the way</li>
+          <li>Queries run read-only; passwords kept in your system's keychain, never in frds's files</li>
+        </ul>
+      </div>
+    </div>
+  </section>
 
   <section id="blueprint" class="feature">
     <div class="wrap feature-grid">
