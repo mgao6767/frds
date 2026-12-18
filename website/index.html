@@ -1,6 +1,6 @@
 ---
 title: frds · Financial Research Data Services
-description: AI agents write research code in minutes. frds maps how an empirical project connects (which scripts make which datasets, which data feeds which table) and shows what a change did to your data and results.
+description: frds opens every dataset, script and draft in an empirical research project, maps how they connect from raw data to the paper, and shows what is out of date, broken or changed, whether you changed it or an AI agent did.
 nav: home
 bodyClass: home
 app: true
@@ -10,11 +10,11 @@ app: true
 <section class="hero">
   <div class="wrap hero-grid">
     <div class="hero-words">
-    <h1>AI writes the code. <em>See what it changed</em></h1>
-    <p class="lede">An agent can rewrite a cleaning script in a minute. Whether that changed your sample, or left Table&nbsp;3 out of date, is still yours to check. frds maps how your scripts, data and results connect, so you can see what a change did and where every number comes from.</p>
+    <h1>Know your research project <em>inside out</em></h1>
+    <p class="lede">Every dataset, script and draft in one place, linked from raw data to the paper. See what is out of date, broken, or changed, by you or an AI agent.</p>
     <div class="actions">
       <a class="button ink large" href="download.html">Download frds</a>
-      <a class="text-link" href="#agents">See an agent's session <span aria-hidden="true">↓</span></a>
+      <a class="text-link" href="#features">Take the tour <span aria-hidden="true">↓</span></a>
     </div>
     </div>
     <div id="hero-flow" class="hero-flow" role="group" aria-label="A lineage graph of a made-up project: three raw datasets, the scripts that build a panel from them, and the tables, figure and paper that come out of it."></div>
@@ -25,230 +25,229 @@ app: true
   if (matchMedia("(min-width: 760px)").matches) import("/js/hero-flow.js");
 </script>
 
-<section id="agents" class="feature agents">
-  <div class="wrap feature-grid">
-    <div class="feature-text">
-      <p class="eyebrow">Changes</p>
-      <h2>Check what the agent did</h2>
-      <p>When Claude Code, Codex or Cursor connects to frds, frds marks your project. Afterwards, Changes lists what the session changed: the scripts, with the lines added and removed; the datasets, with their rows and columns before and after; and the tables and figures now out of date, with why. With frds Pro, open any change beside the version from before.</p>
-      <ul class="ticks">
-        <li>“financials.dta: 24,060 rows, now 23,338”</li>
-        <li>The agent can ask frds too: what a change affects, what is out of date, what changed</li>
-        <li>Read only: frds never changes your project</li>
-      </ul>
-      <p><a class="text-link" href="docs/agents.html">Connect an agent <span aria-hidden="true">→</span></a></p>
-    </div>
-    <div class="shot recording">
-      <img class="for-dark" src="img/agent-session-dark.webp" width="1280" height="800" loading="lazy" decoding="async" alt="A recording of frds during an agent's session on a made-up project: Claude Code connects and frds marks the project; the agent changes the cleaning script, and Changes lists the script (2 lines added, 1 removed), the cleaned financials (24,060 rows, now 23,338) and three outputs now out of date; then, with frds Pro, the script is shown beside its version from before.">
-      <img class="for-light" src="img/agent-session-light.webp" width="1280" height="800" loading="lazy" decoding="async" alt="A recording of frds during an agent's session on a made-up project: Claude Code connects and frds marks the project; the agent changes the cleaning script, and Changes lists the script (2 lines added, 1 removed), the cleaned financials (24,060 rows, now 23,338) and three outputs now out of date; then, with frds Pro, the script is shown beside its version from before.">
-    </div>
-  </div>
-</section>
-
 <section id="questions" class="questions">
   <div class="wrap">
     <header class="section-head">
-      <p class="eyebrow">Four questions</p>
-      <h2>Questions every project asks, and where frds answers them</h2>
+      <p class="eyebrow">Questions</p>
+      <h2>Questions every project asks</h2>
     </header>
     <ol class="question-list">
       <li>
         <blockquote>“What did the agent just change?”</blockquote>
-        <p>Changes lists every script, dataset and output a session touched, and what is now out of date.</p>
+        <p>Every script, dataset and output a session touched.</p>
         <a href="#agents">Changes</a>
       </li>
       <li>
         <blockquote>“Which script made Table&nbsp;3?”</blockquote>
-        <p>Lineage traces every table, figure and dataset back through the scripts and files behind it.</p>
+        <p>Every table and figure, traced back to raw data.</p>
         <a href="#lineage">Lineage</a>
       </li>
       <li>
         <blockquote>“Is <code>firm_financials_old.dta</code> the one we used?”</blockquote>
-        <p>frds spots data saved twice, the same variable under two names, and files no script touches.</p>
-        <a href="#health">Project health</a>
+        <p>Data saved twice, variables renamed, files nothing uses.</p>
+        <a href="#health">Health</a>
       </li>
       <li>
         <blockquote>“Where does <code>book_leverage</code> come from?”</blockquote>
-        <p>Ctrl+click any name in a script to jump to where it was created, in that script or another.</p>
+        <p>Ctrl+click a name to jump to where it was made.</p>
         <a href="#code">Code</a>
       </li>
     </ol>
   </div>
 </section>
 
-<div id="features" class="features">
-
-  <section id="lineage" class="feature">
-    <div class="wrap feature-grid">
-      <div class="feature-text">
+<div id="features" class="tour" data-tour>
+  <div class="tour-steps">
+    <section id="lineage" class="tour-step on">
+      <div class="wrap tour-text">
         <p class="eyebrow">Lineage</p>
-        <h2>Trace every result back to its source</h2>
-        <p>frds understands Stata, Python, R, SQL, Julia, notebooks and LaTeX, and links every script to the files it uses and makes. Pick a dataset, a script, a table or a single column, and see what leads to it and everything that depends on it.</p>
-        <ul class="ticks">
-          <li>“If this changes, 2 scripts and 3 outputs are affected”</li>
-          <li>Follow one variable across every file and script</li>
-          <li>Stata globals, <code>os.path.join</code>, <code>here()</code> and master do-files worked out</li>
-        </ul>
+        <h2>Trace every result to its source</h2>
+        <p>Pick a table, a dataset or one column. See what made it, and everything it feeds.</p>
       </div>
-      {{shot:lineage|The lineage of a cleaned dataset, financials.dta: the script that makes it from the raw file, and the scripts, datasets and tables that follow from it, with what a change to it affects.}}
-    </div>
-  </section>
-
-  <section id="timeline" class="feature">
-    <div class="wrap feature-grid">
-      <div class="feature-text">
+      <div class="wrap tour-inline">
+        {{shot:lineage|The lineage of a cleaned dataset, financials.dta: the script that makes it from the raw file, and the scripts, datasets and tables that follow from it, with what a change to it affects.}}
+      </div>
+    </section>
+    <section id="timeline" class="tour-step">
+      <div class="wrap tour-text">
         <p class="eyebrow">Timeline</p>
         <h2>See what changed, and when</h2>
-        <p>Scripts, datasets, outputs and documents by when they last changed, with your Git commits on the axis. Click Table 3 and see the code and data it is made from, and how long before or after it each one changed: a table older than the script that makes it is flagged.</p>
-        <ul class="ticks">
-          <li>Each working session's changes together, newest first</li>
-          <li>Raw data told apart from data the code builds</li>
-          <li>Thousands of files: busy stretches become columns you click to zoom into</li>
-        </ul>
+        <p>Every file by date, beside your commits. A table older than its script is flagged.</p>
       </div>
-      {{shot:timeline|The Timeline of a project: Table 3 picked, linked to the script that makes it and the datasets it is made from, and flagged as possibly out of date because the script changed four days after it.}}
-    </div>
-  </section>
-
-  <section id="health" class="feature health">
-    <div class="wrap feature-grid">
-      <div class="feature-text">
-        <p class="eyebrow">Project health</p>
+      <div class="wrap tour-inline">
+        {{shot:timeline|The Timeline of a project: Table 3 picked, linked to the script that makes it and the datasets it is made from, and flagged as possibly out of date because the script changed four days after it.}}
+      </div>
+    </section>
+    <section id="agents" class="tour-step">
+      <div class="wrap tour-text">
+        <p class="eyebrow">Agents</p>
+        <h2>Check what an AI agent did</h2>
+        <p>Every script, dataset and table it changed or left out of date.</p>
+      </div>
+      <div class="wrap tour-inline">
+        {{shot:changes|The Changes page after an agent's session: the cleaning script with 2 lines added and 1 removed, the cleaned financials with 24,060 rows now 23,338, and three outputs now out of date.}}
+      </div>
+    </section>
+    <section id="health" class="tour-step">
+      <div class="wrap tour-text">
+        <p class="eyebrow">Health</p>
         <h2>Catch problems before a referee does</h2>
-        <p>Projects grow messy: copies of the same file, variables renamed halfway through, scripts reading files that no longer exist. frds checks the whole project and lists what needs a look.</p>
-        <dl class="checks">
-          <dt>Possible duplicates</dt><dd>Datasets with the same variables, rows and size: the same data saved twice.</dd>
-          <dt>Same variable, different names</dt><dd><code>book_leverage</code> here, <code>lev</code> there, with the same label.</dd>
-          <dt>Orphans</dt><dd>Datasets no script reads or writes.</dd>
-          <dt>Broken links</dt><dd>Scripts that read files that are not there.</dd>
-          <dt>May be out of date</dt><dd>A table older than the script that makes it, or than the data that script reads: run it again before you send the draft. Git or not.</dd>
-        </dl>
+        <p>Broken links, stale tables, duplicate datasets, renamed variables.</p>
       </div>
-      <figure class="health-figure">
-        {{crop:health|The project panel in frds listing broken links, a table that may be out of date, orphan datasets, possible duplicates and the same variable under different names.}}
-      </figure>
-    </div>
-  </section>
-
-  <section id="replication" class="feature">
-    <div class="wrap feature-grid">
-      <div class="feature-text">
+      <div class="wrap tour-inline">
+        <figure class="health-figure">{{crop:health|The project panel in frds listing broken links, a table that may be out of date, orphan datasets, possible duplicates and the same variable under different names.}}</figure>
+      </div>
+    </section>
+    <section id="replication" class="tour-step">
+      <div class="wrap tour-text">
         <p class="eyebrow">Replication</p>
-        <h2>Draft the replication package's README from the project</h2>
-        <p>When the data editor asks what produces each table, frds already knows. <strong>Index ▸ Replication Manifest</strong> lists every dataset with the script that makes it, every script in an order to run it, every table and figure traced back to raw data, and what to check before you submit, as Markdown to paste into your README.</p>
-        <ul class="ticks">
-          <li>Rows and variables of every dataset</li>
-          <li>Raw inputs told apart from data the code builds</li>
-          <li>Nothing written into your folders: you copy it</li>
-        </ul>
+        <h2>Draft the replication README</h2>
+        <p>Each dataset, the script that makes it, and the order to run them.</p>
       </div>
-      {{shot:manifest|The replication manifest in frds: every dataset with its format, rows, variables and the script that makes it, then the scripts in an order to run them.}}
-    </div>
-  </section>
-
-  <section id="search" class="feature">
-    <div class="wrap feature-grid">
-      <div class="feature-text">
+      <div class="wrap tour-inline">
+        {{shot:manifest|The replication manifest in frds: every dataset with its format, rows, variables and the script that makes it, then the scripts in an order to run them.}}
+      </div>
+    </section>
+    <section id="search" class="tour-step">
+      <div class="wrap tour-text">
         <p class="eyebrow">Search</p>
-        <h2>Search the whole project at once</h2>
-        <p>File names, every variable and label in every dataset, the code and comments of every script, your notes, and the text of every PDF and Word document, ranked so the best match comes first.</p>
-        <ul class="ticks">
-          <li>Finds <code>lag</code> inside <code>ret_lag</code>, and the line it is on</li>
-          <li>Narrow by kind, file type, folder, or where the words were found</li>
-          <li>Opens the file with your words highlighted</li>
-        </ul>
+        <h2>Search the whole project</h2>
+        <p>File names, variables, labels, code, notes and PDFs, all at once.</p>
       </div>
-      {{shot:search-kind|Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size.}}
-    </div>
-  </section>
-
-  <section id="datasets" class="feature">
-    <div class="wrap feature-grid">
-      <div class="feature-text">
+      <div class="wrap tour-inline">
+        {{shot:search-kind|Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size.}}
+      </div>
+    </section>
+    <section id="datasets" class="tour-step">
+      <div class="wrap tour-text">
         <p class="eyebrow">Viewer</p>
-        <h2>Open any data file without a statistics package</h2>
-        <p>Stata, SAS, SPSS, R, Parquet, Feather, Excel, CSV and JSON open in one grid, millions of rows included, with no statistics package to launch. Variable labels, dates and missing values come through as they should, and PDFs, Word documents, notebooks, Quarto and LaTeX open right beside them.</p>
-        <ul class="ticks">
-          <li>Each column's type, missing values, summary statistics and most common values</li>
-          <li>Filter rows with a condition, sort with a click</li>
-          <li>The scripts that create the file, and the scripts that use it</li>
-        </ul>
-        <dl class="speed">
-          <div><dt>0.03 s</dt><dd>to open a 47 GB SAS dataset of 33 million rows</dd></div>
-          <div><dt>0.15 s</dt><dd>to open a 16 GB CSV of 200 million rows</dd></div>
-        </dl>
+        <h2>Open any data file</h2>
+        <p>Stata, SAS, SPSS, Parquet, CSV and more. A 47 GB file opens in 0.03 s.</p>
       </div>
-      {{shot:dataset|A Stata dataset in frds, with each variable's label and statistics in the schema panel.}}
-    </div>
-  </section>
-
-  <section id="code" class="feature">
-    <div class="wrap feature-grid">
-      <div class="feature-text">
+      <div class="wrap tour-inline">
+        {{shot:dataset|A Stata dataset in frds, with each variable's label and statistics in the schema panel.}}
+      </div>
+    </section>
+    <section id="code" class="tour-step">
+      <div class="wrap tour-text">
         <p class="eyebrow">Code</p>
-        <h2>See what each script reads, writes and defines</h2>
-        <p>Every script lists what it reads, what it writes, what it defines and the columns it creates. Ctrl+click a name to go to where it was set, in the same script or another.</p>
-        <p><strong>Data in the margin.</strong> Next to <code>use</code> or <code>save</code>, the dataset's rows and columns; next to <code>gen</code>, that column as the script saves it; next to <code>reg</code> or <code>merge</code>, the columns the line uses; each with its median, spread and missing values. Nothing is run.</p>
-        <ul class="ticks">
-          <li>Syntax colouring for Stata, SAS, Python, R, SQL, Julia, MATLAB and more</li>
-          <li>Go to definition across files</li>
-          <li>Comments searchable on their own, or left out of search</li>
-        </ul>
+        <h2>Read scripts by what they do</h2>
+        <p>What each one reads, writes and defines. Jump to any definition.</p>
       </div>
-      {{shots
-margin|Data in the margin|A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values.
-script|The script|A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets.
-}}
-    </div>
-  </section>
-
-  <section id="query" class="feature">
-    <div class="wrap feature-grid">
-      <div class="feature-text">
+      <div class="wrap tour-inline">
+        {{shot:script|A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets.}}
+      </div>
+    </section>
+    <section id="margin" class="tour-step">
+      <div class="wrap tour-text">
+        <p class="eyebrow">Margin</p>
+        <h2>The data beside the code</h2>
+        <p>Rows, columns and statistics next to each line that uses them. Nothing is run.</p>
+      </div>
+      <div class="wrap tour-inline">
+        {{shot:margin|A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values.}}
+      </div>
+    </section>
+    <section id="query" class="tour-step">
+      <div class="wrap tour-text">
         <p class="eyebrow">Query</p>
-        <h2>Ask your data a question in SQL</h2>
-        <p>Check merge keys before writing the merge, or summarise a panel without opening a statistics package. DuckDB reads your Stata, SAS, SPSS, Excel, Parquet, CSV and JSON files straight from your folders, and joins them to one another.</p>
-<pre class="code" tabindex="0" role="region" aria-label="An example query"><code><b>SELECT</b> firm_id, fyear, <b>count</b>(*) <b>AS</b> rows
-<b>FROM</b> <i>'data/raw/firm_financials.dta'</i>
-<b>GROUP BY ALL</b>
-<b>HAVING</b> <b>count</b>(*) > 1</code></pre>
+        <h2>Ask your data in SQL</h2>
+        <p>DuckDB reads your Stata, SAS and CSV files right where they are.</p>
       </div>
-      {{shot:query|The Query tab checking whether firm and year are unique in a Stata file: 2,212 firm-years appear more than once.}}
-    </div>
-  </section>
-
-  <section id="papers" class="feature">
-    <div class="wrap feature-grid">
-      <div class="feature-text">
+      <div class="wrap tour-inline">
+        {{shot:query|The Query tab checking whether firm and year are unique in a Stata file: 2,212 firm-years appear more than once.}}
+      </div>
+    </section>
+    <section id="papers" class="tour-step">
+      <div class="wrap tour-text">
         <p class="eyebrow">Papers</p>
         <h2>The paper is part of the project</h2>
-        <p>A LaTeX file is linked to the tables, figures and bibliography it includes, so lineage runs from raw data to the PDF. PDFs open with find, Word documents as Word lays them out, notebooks with their saved outputs, and Quarto and Markdown formatted.</p>
-        <ul class="ticks">
-          <li>PDFs listed with their title, authors and journal</li>
-          <li>Word drafts in pages, with tables, footnotes and tracked changes, and searched word for word</li>
-          <li>Jupyter notebooks with tables and plots</li>
-          <li>Tag any file and keep notes on it</li>
-        </ul>
+        <p>LaTeX, Word and PDFs, linked to the tables and figures they include.</p>
       </div>
-      {{shot:latex|The LaTeX source of a paper in frds, with the tables and figure it includes.}}
+      <div class="wrap tour-inline">
+        {{shot:latex|The LaTeX source of a paper in frds, with the tables and figure it includes.}}
+      </div>
+    </section>
+  </div>
+  <div class="tour-stage">
+    <nav class="tour-index" aria-label="Features">
+      <a href="#lineage">Lineage</a>
+      <a href="#timeline">Timeline</a>
+      <a href="#agents">Agents</a>
+      <a href="#health">Health</a>
+      <a href="#replication">Replication</a>
+      <a href="#search">Search</a>
+      <a href="#datasets">Viewer</a>
+      <a href="#code">Code</a>
+      <a href="#margin">Margin</a>
+      <a href="#query">Query</a>
+      <a href="#papers">Papers</a>
+    </nav>
+    <div class="tour-captions" aria-hidden="true">
+      <div class="tour-caption on"><p class="tour-title">Trace every result to its source</p><p>Pick a table, a dataset or one column. See what made it, and everything it feeds.</p></div>
+      <div class="tour-caption"><p class="tour-title">See what changed, and when</p><p>Every file by date, beside your commits. A table older than its script is flagged.</p></div>
+      <div class="tour-caption"><p class="tour-title">Check what an AI agent did</p><p>Every script, dataset and table it changed or left out of date.</p></div>
+      <div class="tour-caption"><p class="tour-title">Catch problems before a referee does</p><p>Broken links, stale tables, duplicate datasets, renamed variables.</p></div>
+      <div class="tour-caption"><p class="tour-title">Draft the replication README</p><p>Each dataset, the script that makes it, and the order to run them.</p></div>
+      <div class="tour-caption"><p class="tour-title">Search the whole project</p><p>File names, variables, labels, code, notes and PDFs, all at once.</p></div>
+      <div class="tour-caption"><p class="tour-title">Open any data file</p><p>Stata, SAS, SPSS, Parquet, CSV and more. A 47 GB file opens in 0.03 s.</p></div>
+      <div class="tour-caption"><p class="tour-title">Read scripts by what they do</p><p>What each one reads, writes and defines. Jump to any definition.</p></div>
+      <div class="tour-caption"><p class="tour-title">The data beside the code</p><p>Rows, columns and statistics next to each line that uses them. Nothing is run.</p></div>
+      <div class="tour-caption"><p class="tour-title">Ask your data in SQL</p><p>DuckDB reads your Stata, SAS and CSV files right where they are.</p></div>
+      <div class="tour-caption"><p class="tour-title">The paper is part of the project</p><p>LaTeX, Word and PDFs, linked to the tables and figures they include.</p></div>
     </div>
-  </section>
-
+    <div class="tour-frames">
+      <div class="tour-frame on">
+        {{shot:lineage|The lineage of a cleaned dataset, financials.dta: the script that makes it from the raw file, and the scripts, datasets and tables that follow from it, with what a change to it affects.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:timeline|The Timeline of a project: Table 3 picked, linked to the script that makes it and the datasets it is made from, and flagged as possibly out of date because the script changed four days after it.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:changes|The Changes page after an agent's session: the cleaning script with 2 lines added and 1 removed, the cleaned financials with 24,060 rows now 23,338, and three outputs now out of date.}}
+      </div>
+      <div class="tour-frame" inert>
+        <div class="closeup">{{crop:health|The project panel in frds listing broken links, a table that may be out of date, orphan datasets, possible duplicates and the same variable under different names.}}</div>
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:manifest|The replication manifest in frds: every dataset with its format, rows, variables and the script that makes it, then the scripts in an order to run them.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:search-kind|Search results for firm_id grouped by kind: every dataset that has the variable, with its label and size.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:dataset|A Stata dataset in frds, with each variable's label and statistics in the schema panel.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:script|A Python script in frds, with the files it reads and writes, the function it defines and the columns it sets.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:margin|A Stata script with its data in the margin: the dataset it reads, 24,060 rows by 6 columns, and the column it makes, book leverage, with its median, spread and missing values.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:query|The Query tab checking whether firm and year are unique in a Stata file: 2,212 firm-years appear more than once.}}
+      </div>
+      <div class="tour-frame" inert>
+        {{shot:latex|The LaTeX source of a paper in frds, with the tables and figure it includes.}}
+      </div>
+    </div>
+    <a class="tour-skip" href="#more">Skip the tour <span aria-hidden="true">↓</span></a>
+  </div>
 </div>
 
-<section class="more">
+<section id="more" class="more">
   <div class="wrap">
     <header class="section-head">
       <p class="eyebrow">Details</p>
       <h2>Fits a project as it is</h2>
     </header>
     <ul class="more-grid">
-      <li><h3>Folders anywhere</h3><p>Code on one drive, data on another, drafts in Dropbox. A project is a set of folders, kept indexed as files change.</p></li>
-      <li><h3>Big files</h3><p>Files of any size open at once: only the rows on screen are read, and statistics use every processor core.</p></li>
-      <li><h3>Cloud folders</h3><p>Files that OneDrive or Dropbox keep online only are marked, and opening one asks first.</p></li>
-      <li><h3>Picks up where you left off</h3><p>Your project and tabs come back when you start frds, or start fresh if you prefer.</p></li>
-      <li><h3>Translatable</h3><p>Every word of the interface is translatable. English and 简体中文 ship today; more languages can be added.</p></li>
-      <li><h3>Extensible</h3><p>Viewers and language support are plugins that update without reinstalling, and <a href="pro.html">frds Pro</a> builds on them.</p></li>
+      <li><h3>Folders anywhere</h3><p>Code, data and drafts in different places, even Dropbox: still one project.</p></li>
+      <li><h3>Big files</h3><p>Any size opens at once. Only the rows on screen are read.</p></li>
+      <li><h3>Cloud folders</h3><p>Online-only OneDrive and Dropbox files are marked, never downloaded unasked.</p></li>
+      <li><h3>Picks up where you left off</h3><p>Your project and tabs come back when you start frds.</p></li>
+      <li><h3>Translatable</h3><p>English and 简体中文 today. Every word can be translated.</p></li>
+      <li><h3>Extensible</h3><p>Viewers are plugins that update on their own. <a href="pro.html">frds Pro</a> builds on them.</p></li>
     </ul>
     <div class="formats">
       <h3>Reads the files of empirical research</h3>
@@ -279,7 +278,7 @@ script|The script|A Python script in frds, with the files it reads and writes, t
         <p class="edition-note">Open source, MIT licence</p>
         <ul class="ticks">
           <li>Everything on this page</li>
-          <li>Match (preview): link the firms in two datasets by name</li>
+          <li>Match (preview): link firms in two datasets by name</li>
           <li>Source on GitHub to read, build and improve</li>
           <li>Windows, macOS and Linux</li>
         </ul>
@@ -303,11 +302,11 @@ script|The script|A Python script in frds, with the files it reads and writes, t
         <p class="edition-note">Free for the first 7 days. Cancel any time.</p>
         <ul class="ticks">
           <li>Everything in Lite</li>
-          <li>Data check: what to look at in a dataset, in files of any size</li>
-          <li>Compare: what changed between versions of a script, a paper or a Word document</li>
-          <li>Literature: your papers as one library, each read into a one-page brief</li>
-          <li>Databases: query WRDS or any PostgreSQL server, the rows opened as a dataset</li>
-          <li>Blueprint (preview): agents declare a study's steps, frds generates the code</li>
+          <li>Data check: what to look at in any dataset</li>
+          <li>Compare: two versions of a script, paper or Word file</li>
+          <li>Literature: your papers as one library, each in a one-page brief</li>
+          <li>Databases: query WRDS or PostgreSQL, results as a dataset</li>
+          <li>Blueprint (preview): agents declare the steps, frds writes the code</li>
           <li>More features, delivered as plugins</li>
           <li>Same platforms as Lite</li>
         </ul>
@@ -328,7 +327,7 @@ script|The script|A Python script in frds, with the files it reads and writes, t
     </header>
     <details name="faq">
       <summary>What does FRDS stand for?</summary>
-      <p>Financial Research Data Services. The name comes from the frds Python package for financial research, by the same author. The app takes the same aim to a whole research project, in finance or any empirical field.</p>
+      <p>Financial Research Data Services, after the frds Python package by the same author. The app brings that aim to whole research projects, in any empirical field.</p>
     </details>
     <details name="faq">
       <summary>Is the data in the screenshots real?</summary>

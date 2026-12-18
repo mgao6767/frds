@@ -148,6 +148,26 @@
       pending = requestAnimationFrame(() => mark(Math.round(track.scrollLeft / track.clientWidth)));
     }, { passive: true });
   }
+
+  // The features' tour: the feature whose words cross the middle of the screen is the one on show beside them.
+  const tour = document.querySelector("[data-tour]");
+  if (tour) {
+    const steps = [...tour.querySelectorAll(".tour-step")];
+    const frames = [...tour.querySelectorAll(".tour-frame")];
+    const captions = [...tour.querySelectorAll(".tour-caption")];
+    const links = [...tour.querySelectorAll(".tour-index a")];
+    const show = (i) => {
+      steps.forEach((s, k) => s.classList.toggle("on", k === i));
+      frames.forEach((f, k) => { f.classList.toggle("on", k === i); f.inert = k !== i; });
+      captions.forEach((c, k) => c.classList.toggle("on", k === i));
+      links.forEach((a, k) => (k === i ? a.setAttribute("aria-current", "step") : a.removeAttribute("aria-current")));
+    };
+    const seen = new IntersectionObserver((entries) => {
+      for (const e of entries) if (e.isIntersecting) show(steps.indexOf(e.target));
+    }, { rootMargin: "-50% 0px -50% 0px" });
+    steps.forEach((s) => seen.observe(s));
+    show(0);
+  }
 </script>
 </body>
 </html>
