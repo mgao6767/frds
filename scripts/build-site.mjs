@@ -124,6 +124,7 @@ const TASKS = [
   ["stata-dependency-graph", "Map a Stata project's do-files"],
   ["research-data-lineage", "Data lineage for research"],
   ["replication-package", "Prepare a replication package"],
+  ["ai-agents-research", "Check what an AI agent changed"],
 ];
 
 /** The task pages other than this one, as links. */

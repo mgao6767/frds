@@ -1,0 +1,89 @@
+---
+title: Using Claude Code or Codex on a Stata or R Research Project, Safely · frds
+description: Let an AI agent work on your empirical research code without losing track of your data: mark the project, let the agent ask what a change affects, then review every script, dataset and table it changed. Free.
+nav: none
+bodyClass: subpage task-page
+app: true
+---
+<main id="main">
+<section class="page-hero">
+  <div class="wrap narrow center">
+    <p class="eyebrow">AI agents</p>
+    <h1>Let an agent work on your project, <em>and check what it did</em>.</h1>
+    <p class="lede">Claude Code, Codex and Cursor can change a Stata, R or Python project faster than you can read it. frds keeps the project's map (which script makes which dataset, which data feeds which table) and shows you afterwards what the session changed.</p>
+    <div class="actions center">
+      <a class="button ink large" href="download.html">Download frds, free</a>
+      <span class="task-os">Windows, macOS and Linux</span>
+    </div>
+  </div>
+</section>
+
+<section class="task-shot">
+  <div class="wrap">
+    {{shot:changes|Changes in frds after an agent's session on a made-up project: the cleaning script changed, the cleaned data with fewer rows, and three outputs out of date.}}
+  </div>
+</section>
+
+<section class="task-body">
+  <div class="wrap narrow prose">
+    <h2>A safe way to work with an agent</h2>
+    <ol class="steps">
+      <li><strong>Open the project in frds</strong> and turn on <strong>Settings ▸ Plugins ▸ Agents ▸ Let agents connect</strong>.</li>
+      <li><strong>Connect the agent to frds.</strong> In Claude Code: <code>claude mcp add --transport http frds http://127.0.0.1:6767/mcp</code>. When it connects, frds marks the project as it is.</li>
+      <li><strong>Ask the agent to check before it changes.</strong> "Before you edit <code>02_clean.do</code>, ask frds what it affects." frds answers with the scripts downstream, in order, and the files they write.</li>
+      <li><strong>Let it work, and run what it changed.</strong> frds follows the files as they change.</li>
+      <li><strong>Review in Changes.</strong> Every script changed (lines added and removed), every dataset whose rows or columns moved, every table and figure now out of date, and each change beside its version from before.</li>
+    </ol>
+    <h2>Why it matters for research</h2>
+    <ul class="ticks">
+      <li>A one-line change to a cleaning script can drop a thousand observations without an error; the row counts before and after show it</li>
+      <li>A table made before the data changed is flagged until its script runs again</li>
+      <li>The agent can ask frds too, so it checks its own work: what a change affects, what is out of date, what changed since the mark</li>
+      <li>Read only: frds never changes your project, and sends nothing anywhere</li>
+    </ul>
+    <p>The steps for each agent are in the guide: <a href="docs/agents.html">frds for AI agents</a>.</p>
+  </div>
+</section>
+
+<section class="faq">
+  <div class="wrap narrow">
+    <header class="section-head">
+      <h2>Questions</h2>
+    </header>
+    <details name="faq">
+      <summary>Which agents work with frds?</summary>
+      <p>Any that can use an MCP server over HTTP: Claude Code, Codex, Cursor, Gemini CLI and others. Without an agent connected, you can still mark the project yourself in Changes before you start.</p>
+    </details>
+    <details name="faq">
+      <summary>Does it need Git?</summary>
+      <p>No. The mark keeps each file's size and time, each dataset's rows and columns, and copies of the smaller scripts and datasets in frds's own folder. With Git, frds also shows what changed since the last commit.</p>
+    </details>
+    <details name="faq">
+      <summary>Is it free?</summary>
+      <p>Changes and the tools agents ask are in frds Lite, which is free and open source. frds Pro adds comparing a dataset row by row with its copy from before, and its Data check.</p>
+    </details>
+    <details name="faq">
+      <summary>Does frds send my code or data to the agent's company?</summary>
+      <p>No. frds answers the agent on your computer, at an address only programs on your computer can reach. What the agent sends to its own service is up to the agent and you.</p>
+    </details>
+  </div>
+</section>
+
+<section class="task-more">
+  <div class="wrap narrow">
+    <h2>More you can do with frds</h2>
+    {{related}}
+  </div>
+</section>
+
+<section class="cta">
+  <div class="wrap cta-inner">
+    <h2>Try it on your own project.</h2>
+    <p>frds is free and open source, and your files never leave your computer.</p>
+    <div class="actions center">
+      <a class="button paper large" href="download.html">Download frds</a>
+      <a class="text-link light" href="index.html">See everything frds does <span aria-hidden="true">→</span></a>
+    </div>
+  </div>
+</section>
+</main>
