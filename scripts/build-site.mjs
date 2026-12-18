@@ -172,10 +172,11 @@ let zooms = 0;
 
 /** A screenshot in the site's theme (light or dark), sized for the screen, that
  * opens larger when clicked. */
-function screenshot(rootPath, name, alt) {
+function screenshot(rootPath, name, alt, zoom = false) {
   const src = (theme, w) => `${rootPath}img/${name}-${theme}-${w}.webp`;
   const set = (theme) => `${src(theme, 1280)} 1280w, ${src(theme, 2560)} 2560w`;
-  const sizes = "(min-width: 1240px) 1180px, 94vw";
+  // One a tour zooms into is taken at its full size, so it stays sharp close up.
+  const sizes = zoom ? "2560px" : "(min-width: 1240px) 1180px, 94vw";
   const a = escapeHtml(alt);
   const id = `zoom-${name}-${++zooms}`;
   const loading = 'loading="lazy" decoding="async"';
@@ -310,7 +311,7 @@ function render(file, rel) {
   const { meta } = page;
   let body = page.body
     .replace(/\{\{shots\r?\n([\s\S]*?)\}\}/g, (_, lines) => screenshots(rootPath, lines))
-    .replace(/\{\{shot:([\w-]+)\|([^|}]*)\}\}/g, (_, name, alt) => screenshot(rootPath, name, alt))
+    .replace(/\{\{shot:([\w-]+)\|([^|}]*)(\|zoom)?\}\}/g, (_, name, alt, zoom) => screenshot(rootPath, name, alt, !!zoom))
     .replace(/\{\{crop:([\w-]+)\|([^|}]*)\}\}/g, (_, name, alt) => crop(rootPath, name, alt))
     .replace(/\{\{version\}\}/g, VERSION)
     .replace(/\{\{blueprint:operations\}\}/g, () => blueprintOperations())

@@ -430,58 +430,64 @@
       pre.code:first-of-type { white-space: pre-wrap; }
     }
   }
-  /* The features as a tour. On a wide screen the screenshot stays in the middle of the page while its title and line
-     above it change, one feature to each screen's height of scrolling; the names above them say where you are and
-     take you to any feature. On a narrow screen, or without the site's script, each feature is its words and its
-     screenshot, one after another. */
+  /* The features as a tour, as if someone were using frds. On a wide screen the screenshot stays in the middle of the
+     page: the feature's name above it, below it what is happening, and as the page scrolls the screenshot moves in on
+     the part the words are about, then on to the next feature. On a narrow screen, or without the site's script,
+     each feature is its words and its screenshot. */
   .tour { border-block-start: 1px solid var(--rule); }
-  .tour-step { padding-block: 3.5rem; scroll-margin-block-start: 4.25rem; }
-  .tour-step + .tour-step { border-block-start: 1px solid var(--rule); }
+  .tour-feature { padding-block: 3.5rem; scroll-margin-block-start: 4.25rem; }
+  .tour-feature + .tour-feature { border-block-start: 1px solid var(--rule); }
   .tour-text {
-    h2 { font-size: clamp(1.7rem, 1.3rem + 1.4vw, 2.4rem); margin-block: 0.7rem 0.6rem; }
-    > p:not(.eyebrow) { color: var(--ink-soft); font-size: 1.1rem; max-inline-size: 40rem; }
+    h2 { font-size: clamp(1.7rem, 1.3rem + 1.4vw, 2.4rem); margin-block: 0.7rem 0.8rem; }
   }
-  .tour-inline { margin-block-start: 2rem; .health-figure { justify-self: start; } }
-  .tour-stage { display: none; }
+  .tour-beats { display: grid; gap: 0.5rem; color: var(--ink-soft); font-size: 1.08rem; max-inline-size: 42rem; }
+  .tour-inline { margin-block-start: 2rem; }
+  .tour-stage, .tour-skip { display: none; }
   @media (width > 64rem) {
     .tour { display: grid; }
-    .tour-steps, .tour-stage { grid-area: 1 / 1; }
-    .tour-step { block-size: 80vh; padding: 0; border: 0 !important; }
-    /* The words are read from the stage; these stay for screen readers. */
-    .tour-step > .tour-text { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .tour-steps, .tour-stage, .tour-skip { grid-area: 1 / 1; }
+    .tour-feature { padding: 0; border: 0 !important; }
+    /* Each step is a stretch of scrolling; its words are shown on the stage, and stay here for screen readers. */
+    .tour-text { inline-size: auto; margin: 0; }
+    .tour-text > :is(.eyebrow, h2), .tour-beat > span {
+      position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+    }
+    .tour-beats { display: block; max-inline-size: none; }
+    .tour-beat { block-size: 62vh; }
+    .tour-feature:first-child .tour-beat:first-child { block-size: 75vh; }
     .tour-inline { display: none; }
     .tour-stage {
-      position: sticky; inset-block-start: 4.25rem; block-size: calc(100vh - 4.25rem); align-self: start; z-index: 1;
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.1rem; padding-block: 1.25rem;
+      position: sticky; inset-block-start: 4.25rem; block-size: calc(100vh - 4.25rem); align-self: start;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.4rem; padding-block: 1.5rem;
+    }
+    .tour-skip {
+      display: block; position: sticky; inset-block-start: calc(100vh - 3rem); align-self: start; justify-self: end;
+      margin: 0 1.5rem 0 0; inline-size: auto; z-index: 2; font-size: 0.88rem;
+      a { color: var(--muted); text-decoration: none; padding: 0.3rem 0.7rem; border-radius: 999px; background: color-mix(in srgb, var(--paper) 85%, transparent); }
+      a:hover { color: var(--ink); }
     }
   }
-  .tour-index {
-    display: flex; flex-wrap: wrap; justify-content: center; gap: 0.15rem 0.2rem; font-size: 0.88rem;
-    a { padding: 0.28rem 0.7rem; border-radius: 999px; color: var(--muted); text-decoration: none; font-weight: 500; }
-    a:hover { color: var(--ink); background: var(--card); }
-    a[aria-current] { color: var(--paper); background: var(--ink); }
+  .tour-heads, .tour-captions { position: relative; inline-size: min(52rem, 92vw); text-align: center; }
+  .tour-heads { block-size: 5.2rem; }
+  .tour-captions { block-size: 3.6rem; }
+  .tour-head, .tour-caption { position: absolute; inset-inline: 0; inset-block-start: 0; opacity: 0; visibility: hidden; }
+  .tour-head.on, .tour-caption.on { opacity: 1; visibility: visible; }
+  .tour-head {
+    .eyebrow { margin: 0; display: block; text-align: center; }
+    p:last-child { font-family: var(--serif); font-size: clamp(1.9rem, 1.2rem + 1.4vw, 2.7rem); line-height: 1.1; font-weight: 600; color: var(--ink); letter-spacing: -0.015em; margin-block-start: 0.45rem; }
   }
-  .tour-captions { position: relative; inline-size: min(48rem, 92vw); block-size: 5.6rem; text-align: center; }
-  .tour-caption {
-    position: absolute; inset: 0; opacity: 0; visibility: hidden;
-    &.on { opacity: 1; visibility: visible; }
-    .tour-title { font-family: var(--serif); font-size: clamp(1.8rem, 1.2rem + 1.3vw, 2.5rem); line-height: 1.1; font-weight: 600; color: var(--ink); letter-spacing: -0.015em; }
-    p:not(.tour-title) { margin-block-start: 0.55rem; color: var(--ink-soft); font-size: 1.08rem; }
-  }
+  .tour-caption { font-size: 1.12rem; line-height: 1.45; color: var(--ink-soft); text-wrap: balance; }
   .tour-frames {
     position: relative; aspect-ratio: 16 / 10;
-    inline-size: min(92vw, 78rem, calc((100vh - 4.25rem - 13.5rem) * 1.6));
+    inline-size: min(92vw, 80rem, calc((100vh - 4.25rem - 15rem) * 1.6));
   }
   .tour-frame {
-    position: absolute; inset: 0; opacity: 0; visibility: hidden;
-    &.on { opacity: 1; visibility: visible; }
-  }
-  .tour-skip { font-size: 0.88rem; color: var(--muted); text-decoration: none; &:hover { color: var(--ink); } }
-  /* The project panel is tall and narrow: shown close up, on a card the screenshots' size. */
-  .closeup {
-    block-size: 100%; display: flex; align-items: center; justify-content: center; padding: 1.5rem; box-sizing: border-box;
-    border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper-deep);
-    img { block-size: 100%; inline-size: auto; min-block-size: 0; object-fit: contain; border: 1px solid var(--rule-strong); border-radius: var(--radius); box-shadow: var(--shadow); background: var(--card); }
+    position: absolute; inset: 0; opacity: 0; visibility: hidden; scale: 0.97;
+    overflow: clip; border: 1px solid var(--rule-strong); border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow);
+    &.on { opacity: 1; visibility: visible; scale: 1; }
+    .tour-zoom { inline-size: 100%; block-size: 100%; transform-origin: 0 0; }
+    .shot-open { border: 0; border-radius: 0; box-shadow: none; cursor: default; }
+    .shot-hint { display: none; }
   }
   .feature .shot .shot-open { box-shadow: var(--shadow); }
   .health { background: var(--card); }
@@ -814,9 +820,11 @@
 
 @layer motion {
   @media (prefers-reduced-motion: no-preference) {
-    .tour-frame, .tour-caption { transition: opacity 0.45s ease, visibility 0s linear 0.45s, translate 0.45s ease; translate: 0 0.6rem; }
-    .tour-caption { translate: 0 0.35rem; }
-    :is(.tour-frame, .tour-caption).on { transition: opacity 0.45s ease, visibility 0s, translate 0.45s ease; translate: 0 0; }
+    .tour-frame { transition: opacity 0.6s ease, scale 0.8s cubic-bezier(0.2, 0.7, 0.2, 1), visibility 0s linear 0.6s; }
+    .tour-frame.on { transition: opacity 0.6s ease, scale 0.8s cubic-bezier(0.2, 0.7, 0.2, 1), visibility 0s; }
+    .tour-zoom { transition: transform 1.1s cubic-bezier(0.2, 0.7, 0.2, 1); }
+    .tour-head, .tour-caption { transition: opacity 0.45s ease, translate 0.6s cubic-bezier(0.2, 0.7, 0.2, 1), visibility 0s linear 0.45s; translate: 0 0.6rem; }
+    :is(.tour-head, .tour-caption).on { transition: opacity 0.45s ease 0.1s, translate 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) 0.1s, visibility 0s; translate: 0 0; }
   }
 
   @view-transition { navigation: auto; }

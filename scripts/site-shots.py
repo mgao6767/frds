@@ -3,7 +3,7 @@
     python scripts/site-demo.py <demo-folder> [--papers-from <a frds library's papers.sqlite>]
     python -X utf8 scripts/site-shots.py <frds.exe, a debug build> <demo-folder> <scratch-folder> [lite|pro]
 
-With `changes`, an agent's session as Changes shows it (and a short recording of it); the agent changes a copy of
+With `health`, only the project's health in the whole window. With `changes`, an agent's session as Changes shows it (and a short recording of it); the agent changes a copy of
 the demo made beside it. With `tasks`, the task pages' (the Stata, SAS, SPSS, Parquet and large CSV
 viewers, a Stata project's graph and SQL, and the project's lineage); the demo
 folder is then the one holding scripts/site-task-demo.py's projects and
@@ -181,6 +181,31 @@ def lite(app, theme):
 def close_tabs(app):
     app.js("[...document.querySelectorAll('.tab .tab-close')].forEach(b => b.click())")
     time.sleep(0.5)
+
+
+def health(app, theme):
+    """The project's health in the whole window: the Lineage view with its panel listing what needs a look."""
+    menu(app, "open-lineage")
+    side = f"{BODY}.querySelector('.lineage-side')"
+    app.wait(f"[...({side}?.querySelectorAll('.panel-title') || [])].some(t => t.textContent === 'May be out of date')", 60)
+    shoot(app, "health", theme)
+
+
+def run_health(exe, demo, data, theme):
+    """Only the project's health in the whole window (with `health`)."""
+    settings = os.path.join(data, "settings.json")
+    os.makedirs(data, exist_ok=True)
+    s = json.load(open(settings, encoding="utf-8")) if os.path.exists(settings) else {}
+    s.update({"language": "en", "theme": theme})
+    json.dump(s, open(settings, "w", encoding="utf-8"))
+    app = App(exe, args=[demo], data_dir=data)
+    try:
+        app.cdp("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 800, "deviceScaleFactor": 2, "mobile": False})
+        app.wait(READY, 120)
+        close_tabs(app)
+        health(app, theme)
+    finally:
+        app.close()
 
 
 def run_lite(exe, demo, data, theme):
@@ -669,6 +694,12 @@ def main(exe, demo, scratch, which=None):
         public, key = licence(scratch)
         for theme in ("light", "dark"):
             run_databases(exe, demo, data, public, key, theme, server)
+        return
+    if which == "health":
+        data = os.path.join(scratch, "shots-data-health")
+        shutil.rmtree(data, ignore_errors=True)
+        for theme in ("light", "dark"):
+            run_health(exe, demo, data, theme)
         return
     if which == "changes":
         # Made on a copy of the demo beside it (agent-session), removed after.
