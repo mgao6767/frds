@@ -162,14 +162,16 @@ const SAME_TIME: i64 = 2;
 /// The files scripts write that may be out of date: older than the script
 /// that writes them or than a file it reads, or made from such a file.
 /// `writes` are (script, file) and `reads` (file, script), by node id.
-fn stale_outputs(nodes: &[GraphNode], writes: &[(String, String)], reads: &[(String, String)]) -> Vec<Stale> {
+/// `as_at` gives, by node id, the time to take a file as having instead of its own: a file written again with
+/// what it held before (an edit taken back) is no newer for it.
+fn stale_outputs(nodes: &[GraphNode], writes: &[(String, String)], reads: &[(String, String)], as_at: &HashMap<String, i64>) -> Vec<Stale> {
     let mut path: HashMap<&str, &str> = HashMap::new();
     let mut time: HashMap<&str, i64> = HashMap::new();
     for n in nodes.iter().filter(|n| n.kind != NodeKind::Missing) {
         path.insert(&n.id, &n.path);
         let modified = std::fs::metadata(&n.path).ok().filter(|m| m.is_file()).and_then(|m| m.modified().ok());
         if let Some(t) = modified.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) {
-            time.insert(&n.id, t.as_secs() as i64);
+            time.insert(&n.id, as_at.get(&n.id).copied().unwrap_or(t.as_secs() as i64));
         }
     }
     let inputs = |script: &str| -> Vec<&str> { reads.iter().filter(|(_, s)| s == script).map(|(f, _)| f.as_str()).collect() };
@@ -384,6 +386,12 @@ impl Index {
 
     /// How data flows through the project.
     pub fn graph(&self, scope: &Scope) -> Result<ProjectGraph> {
+        self.graph_as(scope, &HashMap::new())
+    }
+
+    /// The same, with some files taken as having another time than their own (by `path_key`, in seconds):
+    /// those written again with what they held before, which make nothing out of date.
+    pub fn graph_as(&self, scope: &Scope, as_at: &HashMap<String, i64>) -> Result<ProjectGraph> {
         let (datasets, scripts): (Vec<String>, Vec<String>) = {
             let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let list = |kind: &str| -> Result<Vec<String>> {
@@ -456,7 +464,11 @@ impl Index {
                 (path_key(Path::new(d)), false)
             } else {
                 // No candidate at all (a share the project does not use): the script's own name for it.
-                let likely = cands.iter().max_by_key(|c| (votes.get(&path_key(c)).copied().unwrap_or(0), scope.contains(c)));
+                // A LaTeX document's own PDF is made beside it, wherever other scripts would be run from.
+                let own_pdf = r.access == Access::Write
+                    && x.script.extension().is_some_and(|e| e.eq_ignore_ascii_case("tex") || e.eq_ignore_ascii_case("ltx"))
+                    && x.script.file_stem().is_some_and(|s| r.target == format!("{}.pdf", s.to_string_lossy()));
+                let likely = if own_pdf { cands.first() } else { cands.iter().max_by_key(|c| (votes.get(&path_key(c)).copied().unwrap_or(0), scope.contains(c))) };
                 let shown = match likely {
                     Some(l) if !r.partial => l.to_string_lossy().into_owned(),
                     _ => r.target.clone(),
@@ -492,7 +504,7 @@ impl Index {
             patterns.iter().any(|p| p.is_match(&l))
         };
         g.orphans = datasets.iter().filter(|d| !linked.contains(&path_key(Path::new(d))) && !named(d)).cloned().collect();
-        g.stale = stale_outputs(&g.nodes, &writes, &reads);
+        g.stale = stale_outputs(&g.nodes, &writes, &reads, as_at);
         Ok(g)
     }
 }

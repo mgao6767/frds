@@ -149,6 +149,9 @@ pub struct Changes {
     pub reading: Option<(usize, usize)>,
     /// Datasets the mark has a print of.
     pub printed: usize,
+    /// Outputs that were out of date already when the mark was taken, which are not among the changes.
+    #[serde(skip)]
+    pub already_stale: usize,
 }
 
 /// Work for the worker, for a project's mark (by its time, so work for a mark since replaced is dropped).
@@ -631,6 +634,14 @@ impl Marks {
 
     /// What has changed in the project since its mark; None without a mark. `count`: work out, on the worker, what
     /// each changed dataset's print says of it (else only what is known already is said).
+    /// The files of the project written again with what they held at its mark: see `taken_back`.
+    pub fn taken_back(&self, project: i64) -> HashMap<String, i64> {
+        match (self.current(project), self.get(project)) {
+            (Some(at), Some(mark)) => taken_back(&mark, &at.join("kept")),
+            _ => HashMap::new(),
+        }
+    }
+
     pub fn changes(&self, project: i64, index: &Index, scope: &Scope, count: bool) -> Result<Option<Changes>> {
         let (Some(at), Some(mark)) = (self.current(project), self.get(project)) else { return Ok(None) };
         let mut ch = changes_since(&mark, &at.join("kept"), index, scope)?;
@@ -724,13 +735,26 @@ fn lines(before: &Path, now: &Path) -> Option<(usize, usize)> {
     Some((added, removed))
 }
 
+/// The files written again with what they held at the mark (an edit taken back), whatever their time now says:
+/// by `path_key`, the time each had at the mark, in seconds. Only files a copy was kept of can be told.
+pub fn taken_back(mark: &Mark, kept_dir: &Path) -> HashMap<String, i64> {
+    let mut same = HashMap::new();
+    for f in &mark.files {
+        let (Some(k), Ok(m)) = (&f.kept, std::fs::metadata(&f.path)) else { continue };
+        if m.len() == f.size && mtime_ms(&m) != f.mtime && same_bytes(&kept_dir.join(k), Path::new(&f.path)) {
+            same.insert(crate::store::path_key_of(&f.path), f.mtime / 1000);
+        }
+    }
+    same
+}
+
 /// What changed between a mark and the files now: sizes, times, columns and lines, nothing read whole.
 pub fn changes_since(mark: &Mark, kept_dir: &Path, index: &Index, scope: &Scope) -> Result<Changes> {
     let now: HashMap<String, i64> = listed(index, scope)?.into_iter().collect();
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     // Files whose time changed but whose contents are as at the mark.
-    let mut same: HashSet<String> = HashSet::new();
+    let same = taken_back(mark, kept_dir);
     for f in &mark.files {
         seen.insert(f.path.clone());
         let p = Path::new(&f.path);
@@ -745,8 +769,7 @@ pub fn changes_since(mark: &Mark, kept_dir: &Path, index: &Index, scope: &Scope)
             continue;
         }
         // Written again with what it held at the mark (an edit taken back): not a change, whatever its time says.
-        if m.len() == f.size && kept.as_ref().is_some_and(|k| same_bytes(Path::new(k), p)) {
-            same.insert(crate::store::path_key_of(&f.path));
+        if same.contains_key(&crate::store::path_key_of(&f.path)) {
             continue;
         }
         let mut c = Change { path: f.path.clone(), group: g, what: "changed", time: mtime, kept: kept.clone(), not_kept: f.not_kept.clone(), ..Default::default() };
@@ -790,18 +813,9 @@ pub fn changes_since(mark: &Mark, kept_dir: &Path, index: &Index, scope: &Scope)
         out.push(c);
     }
     let was_stale: HashSet<&str> = mark.stale.iter().map(String::as_str).collect();
-    // An output is not out of date since the mark for a file that only looks newer (its contents as at the mark),
-    // nor for being made from such an output.
-    let mut stale: Vec<_> = index.graph(scope)?.stale.into_iter().filter(|s| !was_stale.contains(s.path.as_str())).collect();
-    loop {
-        let before = stale.len();
-        let (keep, drop): (Vec<_>, Vec<_>) = stale.into_iter().partition(|s| !same.contains(&crate::store::path_key_of(&s.because)));
-        same.extend(drop.iter().map(|s| crate::store::path_key_of(&s.path)));
-        stale = keep;
-        if stale.len() == before {
-            break;
-        }
-    }
+    // An output is not out of date for a file that only looks newer (its contents as at the mark).
+    let stale: Vec<_> = index.graph_as(scope, &same)?.stale.into_iter().filter(|s| !was_stale.contains(s.path.as_str())).collect();
+    let already = mark.stale.len();
     for s in stale {
         {
             let time = std::fs::metadata(&s.because).map(|m| mtime_ms(&m)).unwrap_or(0);
@@ -809,7 +823,7 @@ pub fn changes_since(mark: &Mark, kept_dir: &Path, index: &Index, scope: &Scope)
         }
     }
     out.sort_by(|a, b| b.time.cmp(&a.time).then_with(|| a.path.cmp(&b.path)));
-    Ok(Changes { taken: mark.taken, why: mark.why.clone(), kept_bytes: mark.kept_bytes, changes: out, reading: None, printed: 0 })
+    Ok(Changes { taken: mark.taken, why: mark.why.clone(), kept_bytes: mark.kept_bytes, changes: out, reading: None, printed: 0, already_stale: already })
 }
 
 #[cfg(test)]
@@ -930,6 +944,13 @@ mod tests {
         rescan(&index, &scope);
         let ch = marks.changes(11, &index, &scope, true).unwrap().unwrap();
         assert!(ch.changes.is_empty(), "{:?}", ch.changes);
+        // The project's health agrees: by its time alone the script makes its outputs out of date, but not as it was.
+        assert!(!index.graph(&scope).unwrap().stale.is_empty());
+        assert!(index.graph_as(&scope, &marks.taken_back(11)).unwrap().stale.is_empty());
+        // Changed in earnest, it does again.
+        later();
+        write(dir.path(), "code/clean.py", b"import pandas as pd\nd = pd.read_csv('data/raw.csv')\nd.to_csv('data/clean.csv')\n# more\n");
+        assert!(marks.taken_back(11).is_empty());
     }
 
     #[test]

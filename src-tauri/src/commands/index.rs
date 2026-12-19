@@ -42,7 +42,7 @@ pub(crate) async fn script_links(state: AppState<'_>, path: PathBuf) -> Result<S
 #[tauri::command]
 pub(crate) async fn project_graph(state: AppState<'_>) -> Result<ProjectGraph> {
     let s = state.inner().clone();
-    blocking(move || s.index.graph(&s.indexer.scope())).await
+    blocking(move || s.index.graph_as(&s.indexer.scope(), &s.current().map(|id| s.marks.taken_back(id)).unwrap_or_default())).await
 }
 
 #[tauri::command]

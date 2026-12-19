@@ -96,8 +96,13 @@ def main(exe, scratch):
         names = {t["name"] for t in a["result"]["tools"]}
         c("frds's tools are listed, Blueprint's not", {"project_summary", "project_health", "file_lineage", "change_impact", "dataset_schema", "compare_datasets", "check_dataset"} <= names and "add_step" not in names)
         c("each is marked read-only", all(t.get("annotations", {}).get("readOnlyHint") for t in a["result"]["tools"]))
-        text, err = call("project_summary", {})
-        v = json.loads(text) if not err else {}
+        # The status bar can name the files a moment before the last of them is read: ask until the counts are in.
+        for _ in range(40):
+            text, err = call("project_summary", {})
+            v = json.loads(text) if not err else {}
+            if v.get("scripts") == 2 and v.get("datasets") == 3:
+                break
+            time.sleep(0.5)
         c("the summary counts the scripts and datasets", v.get("scripts") == 2 and v.get("datasets") == 3, text[:300])
         text, err = call("file_lineage", {"path": "data/clean.csv"})
         v = json.loads(text) if not err else {}
@@ -114,6 +119,29 @@ def main(exe, scratch):
         c("a dataset's columns", [x["name"] for x in v.get("columns", [])] == ["gvkey", "fyear", "at", "ib"], text[:300])
         text, err = call("file_lineage", {"path": "../outside.csv"})
         c("a path outside the project is refused", err and "outside the project" in text, text)
+        # An edit, then taken back: out of date while it stands, and not after, though the script's time is newer.
+        marked = False
+        for _ in range(60):
+            text, err = call("changes_since_mark", {})
+            marked = not err and json.loads(text).get("marked") is True
+            if marked:
+                break
+            time.sleep(0.5)
+        c("frds marked the project when the agent connected", marked, text[:200])
+        script = os.path.join(root, "code", "clean.py")
+        words = open(script, "rb").read()
+        stale = lambda: [x["path"] for x in json.loads(call("project_health", {})[0])["stale"]["shown"]]  # noqa: E731
+        open(script, "wb").write(words + b"# a note\n")
+        os.utime(script, (time.time() + 60, time.time() + 60))
+        c("a changed script makes what it writes out of date", "data/clean.csv" in stale(), str(stale()))
+        v = json.loads(call("change_impact", {"path": "code/clean.py"})[0])
+        c("and is itself the first to run again", v["runAgain"]["shown"] == ["code/clean.py", "code/table.py"], str(v["runAgain"]))
+        open(script, "wb").write(words)
+        os.utime(script, (time.time() + 120, time.time() + 120))
+        c("the edit taken back, nothing is out of date for it", "data/clean.csv" not in stale(), str(stale()))
+        v = json.loads(call("changes_since_mark", {})[0])
+        c("nor is it a change since the mark", v["scripts"]["total"] == 0 and v["outOfDate"]["total"] == 0, json.dumps(v)[:400])
+        c("a file's lineage says plainly that it is not out of date", json.loads(call("file_lineage", {"path": "data/clean.csv"})[0]).get("stale") is False)
         text, err = call("compare_datasets", {"left": "data/firms.csv", "right": "data/clean.csv"})
         c("Compare says calmly that it needs frds Pro", err and "frds Pro" in text, text)
         text, err = call("describe_project", {})

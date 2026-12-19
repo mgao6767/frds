@@ -68,7 +68,7 @@ pub(crate) fn tools() -> Vec<Value> {
             "key": { "type": "array", "items": { "type": "string" }, "description": "Columns that pick out one row on both sides (e.g. [\"gvkey\", \"fyear\"]); found when left out" },
             "tolerance": { "type": "number", "description": "Numbers closer than this are equal: relative above 1, absolute below. Default 1e-6; 0 compares exactly" },
         }, "required": ["left", "right"], "additionalProperties": false })),
-        ("check_dataset", "frds Pro. Data check: reads a dataset (a sample spread across a large file) and finds what is likely wrong or worth checking: codes standing for missing (-99, 9999), values at a bound or off scale (a unit changed), repeated keys or rows, gaps and level shifts in a panel, text variants and misspellings, placeholder dates, numbers stored as text, leading zeros lost. Each finding has its kind (glossed), weight (3 likely an error, 2 worth checking, 1 context), column, rows affected, example rows and a SQL condition picking them out. Use it on data a script just wrote.", path_arg("A dataset of the project")),
+        ("check_dataset", "frds Pro. Data check: reads a dataset (a sample spread across a large file) and finds what is likely wrong or worth checking: codes standing for missing (-99, 9999), values at a bound or off scale (a unit changed), repeated keys or rows, gaps and level shifts in a panel, text variants and misspellings, placeholder dates, numbers stored as text, leading zeros lost. Each finding has its kind (glossed), weight (3 likely an error, 2 worth checking, 1 context), column, rows affected, example rows and, where one condition picks them out, that condition in SQL. A dataset with repeated rows has no key, so it is not read as a panel. Use it on data a script just wrote.", path_arg("A dataset of the project")),
         ("changes_since_mark", "What changed in the project since frds marked it (it marks a project when an agent connects, unless the changes since the last mark are still to be reviewed; the user can mark it again): scripts and other files changed (lines added and removed), added or removed; datasets whose rows or columns changed; outputs out of date since then. Newest first. The user reviews the same list on frds's Changes page.", json!({ "type": "object", "properties": {}, "additionalProperties": false })),
         ("dataset_schema", "A dataset's format, row count when known, label and columns (name, type, label), read from the file's header without loading it. Works for Stata, SAS, SPSS, Excel, Parquet, CSV, Feather and R files.", path_arg("A dataset of the project")),
     ]
@@ -92,7 +92,9 @@ pub(crate) fn call(s: &App, name: &str, args: &Value, licensed: bool) -> Value {
     } else if name == "changes_since_mark" {
         s.current().map_err(|e| e.to_string()).and_then(|id| crate::commands::index::changes_by_role(s, id).map_err(|e| e.to_string())).map(|c| since(c.as_ref(), &folders))
     } else {
-        run(&s.index, &scope, &folders, name, args, &|p| resolve(s, &folders, p), &|p| schema(s, p))
+        // A file written again with what it held at the mark (an edit taken back) makes nothing out of date.
+        let as_at = s.current().map(|id| s.marks.taken_back(id)).unwrap_or_default();
+        run((&s.index, &scope, &as_at), &folders, name, args, &|p| resolve(s, &folders, p), &|p| schema(s, p))
     };
     match out {
         Ok(v) => json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&v).unwrap_or_default() }], "isError": false }),
@@ -156,7 +158,9 @@ fn since(c: Option<&crate::marks::Changes>, folders: &[String]) -> Value {
     };
     json!({
         "marked": true,
+        "about": "markedAt and each when are times in milliseconds since 1970 (when: the file's time now, or for an output out of date the time of what is newer than it). A file written again with what it held at the mark is not a change",
         "markedAt": c.taken,
+        "outOfDateAlreadyAtMark": json!({ "total": c.already_stale, "about": "outputs that were out of date before the mark: not listed here as changes, see project_health" }),
         "markedWhen": if c.why.is_empty() { "the user marked it".to_string() } else { format!("{} connected", c.why) },
         "datasetsRead": match c.reading { Some((done, all)) => json!(format!("frds is still reading the datasets as they were at the mark ({done} of {all}); ask again later for rows added and dropped")), None if c.printed == 0 => json!("datasets are compared by size and time only: the user can have frds read them at each mark in Settings ▸ Changes"), None => json!(true) },
         "scripts": capped(list("scripts"), "scripts added, removed or changed since the mark"),
@@ -170,8 +174,7 @@ fn since(c: Option<&crate::marks::Changes>, folders: &[String]) -> Value {
 
 /// One tool's answer. `resolve` turns the agent's path into a file of the project; `schema` reads a dataset's header.
 fn run(
-    index: &Index,
-    scope: &Scope,
+    (index, scope, as_at): (&Index, &Scope, &HashMap<String, i64>),
     folders: &[String],
     name: &str,
     args: &Value,
@@ -187,8 +190,9 @@ fn run(
     match name {
         "project_summary" => {
             let s = index.summary(scope).map_err(e)?;
-            let g = index.graph(scope).map_err(e)?;
+            let g = index.graph_as(scope, as_at).map_err(e)?;
             Ok(json!({
+                "about": "counts of the project's files: datasets; variables (the columns of all datasets together); scripts (code in any language, LaTeX sources among them); papers (PDF files: articles, compiled papers and figures); links (a script reading or writing a file); stale (outputs out of date), brokenLinks and unusedDatasets are listed by project_health",
                 "folders": folders,
                 "files": s.files, "datasets": s.datasets, "variables": s.variables, "scripts": s.scripts, "papers": s.papers,
                 "links": s.links, "onlyInTheCloud": s.cloud,
@@ -197,14 +201,18 @@ fn run(
             }))
         }
         "project_health" => {
-            let g = index.graph(scope).map_err(e)?;
+            let g = index.graph_as(scope, as_at).map_err(e)?;
             let vars = index.unresolved_vars(scope).map_err(e)?;
-            let stale: Vec<Value> = g.stale.iter().map(|x| json!({ "path": rel(&x.path), "because": rel(&x.because), "newerBySeconds": x.newer_by, "madeFromAStaleFile": x.upstream })).collect();
+            let stale: Vec<Value> = g
+                .stale
+                .iter()
+                .map(|x| if x.upstream { json!({ "path": rel(&x.path), "because": rel(&x.because), "madeFromAStaleFile": true }) } else { json!({ "path": rel(&x.path), "because": rel(&x.because), "newerBySeconds": x.newer_by }) })
+                .collect();
             let broken: Vec<Value> = g.broken.iter().map(|b| json!({ "script": rel(&b.script), "line": b.line, "reads": b.target })).collect();
             let orphans: Vec<Value> = g.orphans.iter().map(|o| json!(rel(o))).collect();
             let vars: Vec<Value> = vars.iter().map(|v| json!({ "name": v.name, "uses": v.uses, "example": { "script": rel(&v.script), "line": v.line, "path": v.target }, "suggestion": v.suggestion })).collect();
             Ok(json!({
-                "stale": capped(stale, "outputs older than what makes them: run the scripts that write them again"),
+                "stale": capped(stale, "outputs older than what makes them: run the scripts that write them again. because is the script or input that is newer (by newerBySeconds), or with madeFromAStaleFile the out-of-date file this one is made from. A file written again with what it held at the mark (an edit taken back) makes nothing out of date"),
                 "brokenLinks": capped(broken, "files scripts read that do not exist and no script writes"),
                 "unusedDatasets": capped(orphans, "datasets no script reads or writes"),
                 "unresolvedPathMacros": capped(vars, "path macros or variables frds could not work out; links through them are unknown"),
@@ -212,12 +220,12 @@ fn run(
         }
         "file_lineage" => {
             let p = path()?;
-            let g = index.graph(scope).map_err(e)?;
+            let g = index.graph_as(scope, as_at).map_err(e)?;
             Ok(lineage(&g, &p, &rel))
         }
         "change_impact" => {
             let p = path()?;
-            let g = index.graph(scope).map_err(e)?;
+            let g = index.graph_as(scope, as_at).map_err(e)?;
             Ok(impact(&g, &p, &rel))
         }
         "dataset_schema" => {
@@ -260,18 +268,28 @@ fn kind(k: NodeKind) -> &'static str {
 
 /// What a node is, to an agent. A LaTeX file is in the graph as scripts are (it reads the tables and figures it
 /// includes and writes its PDF), but it is a paper to compile, not a script to run.
-fn node_kind(n: &crate::store::GraphNode) -> &'static str {
-    let latex = Path::new(&n.path).extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("tex") || e.eq_ignore_ascii_case("ltx"));
-    if n.kind == NodeKind::Script && latex {
+/// A LaTeX file a script writes (a table) is an output; a PDF a paper is compiled to is a paper.
+fn node_kind(g: &ProjectGraph, n: &crate::store::GraphNode) -> &'static str {
+    let by_id = |id: &str| g.nodes.iter().find(|x| x.id == id);
+    let written_by = |test: &dyn Fn(&crate::store::GraphNode) -> bool| g.edges.iter().any(|e| e.write && e.to == n.id && by_id(&e.from).is_some_and(test));
+    if n.kind == NodeKind::Script && latex(n) {
+        if written_by(&runs) { "output" } else { "paper" }
+    } else if matches!(n.kind, NodeKind::File | NodeKind::Missing) && written_by(&|w| latex(w)) {
         "paper"
+    } else if n.kind == NodeKind::File && written_by(&runs) {
+        "output"
     } else {
         kind(n.kind)
     }
 }
 
-/// Whether a node is a script that is run (not a paper).
+fn latex(n: &crate::store::GraphNode) -> bool {
+    Path::new(&n.path).extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("tex") || e.eq_ignore_ascii_case("ltx"))
+}
+
+/// Whether a node is a script that is run (not a LaTeX source).
 fn runs(n: &crate::store::GraphNode) -> bool {
-    node_kind(n) == "script"
+    n.kind == NodeKind::Script && !latex(n)
 }
 
 /// A node's path. A file no script was found to make is known only as the script names it: it is placed beside
@@ -291,7 +309,7 @@ fn place(g: &ProjectGraph, nodes: &HashMap<&str, &crate::store::GraphNode>, n: &
 fn lineage(g: &ProjectGraph, p: &Path, rel: &dyn Fn(&str) -> String) -> Value {
     let id = crate::store::path_key_of(&p.to_string_lossy());
     let nodes: HashMap<&str, &crate::store::GraphNode> = g.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
-    let show = |id: &str| nodes.get(id).map(|n| json!({ "path": rel(&place(g, &nodes, n)), "kind": node_kind(n) })).unwrap_or(json!({ "path": id }));
+    let show = |id: &str| nodes.get(id).map(|n| json!({ "path": rel(&place(g, &nodes, n)), "kind": node_kind(g, n) })).unwrap_or(json!({ "path": id }));
     let is_script = |id: &str| nodes.get(id).is_some_and(|n| runs(n));
     fn into<'a>(g: &'a ProjectGraph, id: &'a str) -> impl Iterator<Item = &'a crate::store::GraphEdge> {
         g.edges.iter().filter(move |e| e.to == id)
@@ -299,7 +317,8 @@ fn lineage(g: &ProjectGraph, p: &Path, rel: &dyn Fn(&str) -> String) -> Value {
     fn out_of<'a>(g: &'a ProjectGraph, id: &'a str) -> impl Iterator<Item = &'a crate::store::GraphEdge> {
         g.edges.iter().filter(move |e| e.from == id)
     }
-    let stale = g.stale.iter().find(|s| crate::store::path_key_of(&s.path) == id).map(|s| json!({ "because": rel(&s.because), "madeFromAStaleFile": s.upstream }));
+    // Whether the file is out of date: false, or why.
+    let stale = g.stale.iter().find(|s| crate::store::path_key_of(&s.path) == id).map(|s| json!({ "because": rel(&s.because), "madeFromAStaleFile": s.upstream })).unwrap_or(json!(false));
     let Some(node) = nodes.get(id.as_str()) else {
         return json!({ "path": rel(&p.to_string_lossy()), "note": "No script in the project reads or writes this file." });
     };
@@ -320,7 +339,7 @@ fn lineage(g: &ProjectGraph, p: &Path, rel: &dyn Fn(&str) -> String) -> Value {
         let writes: Vec<Value> = out_of(g, &id).filter(|e| !is_script(&e.to)).map(|e| at(e, &e.to)).collect();
         let run_by: Vec<Value> = out_of(g, &id).filter(|e| is_script(&e.to)).map(|e| at(e, &e.to)).collect();
         let mut v = json!({
-            "path": rel(&node.path), "kind": node_kind(node),
+            "path": rel(&node.path), "kind": node_kind(g, node),
             "reads": capped(reads, if me { "files the script reads, by line" } else { "files the paper includes, by line" }),
             "writes": capped(writes, if me { "files the script writes, by line" } else { "what the paper is compiled to" }),
             "stale": stale,
@@ -348,10 +367,10 @@ fn lineage(g: &ProjectGraph, p: &Path, rel: &dyn Fn(&str) -> String) -> Value {
         })
         .collect();
     if written_by.is_empty() && read_by.is_empty() {
-        return json!({ "path": rel(&place(g, &nodes, node)), "kind": node_kind(node), "note": "No script in the project reads or writes this file." });
+        return json!({ "path": rel(&place(g, &nodes, node)), "kind": node_kind(g, node), "note": "No script in the project reads or writes this file." });
     }
     json!({
-        "path": rel(&place(g, &nodes, node)), "kind": node_kind(node),
+        "path": rel(&place(g, &nodes, node)), "kind": node_kind(g, node),
         "writtenBy": capped(written_by, "scripts that write it, each with what it reads"),
         "readBy": capped(read_by, "scripts that read it, or papers that include it, each with what it writes"),
         "stale": stale,
@@ -405,11 +424,15 @@ fn impact(g: &ProjectGraph, p: &Path, rel: &dyn Fn(&str) -> String) -> Value {
         order.push(waiting.remove(ready).0);
     }
     let shown = |id: &str| nodes.get(id).map(|n| rel(&place(g, &nodes, n))).unwrap_or_else(|| id.to_string());
-    let mut outputs: Vec<(String, &'static str)> = reached.iter().filter_map(|n| nodes.get(n).filter(|x| !runs(x)).map(|x| (rel(&place(g, &nodes, x)), node_kind(x)))).collect();
+    // A script that is itself changed is the first to run again.
+    if runs(first) {
+        order.insert(0, start.as_str());
+    }
+    let mut outputs: Vec<(String, &'static str)> = reached.iter().filter_map(|n| nodes.get(n).filter(|x| !runs(x)).map(|x| (rel(&place(g, &nodes, x)), node_kind(g, x)))).collect();
     outputs.sort();
     let mut v = json!({
-        "path": rel(&first.path), "kind": node_kind(first),
-        "runAgain": capped(order.into_iter().map(|s| json!(shown(s))).collect(), "scripts downstream, each after the scripts it depends on"),
+        "path": rel(&first.path), "kind": node_kind(g, first),
+        "runAgain": capped(order.into_iter().map(|s| json!(shown(s))).collect(), "scripts to run again, in order: the script itself when it is the one changed, then those downstream, each after the scripts it depends on"),
         "changes": capped(outputs.into_iter().map(|(p, k)| json!({ "path": p, "kind": k })).collect(), "files those scripts write, and papers to compile again"),
     });
     if !runners.is_empty() {
@@ -554,7 +577,7 @@ fn checked(path: &str, plan: &frds_pro_engine::Plan, read: usize, total: u64, e:
         "path": path,
         "rowsRead": read, "rowsInFile": total,
         "dataset": { "kind": shape.kind, "entity": shape.entity, "time": shape.time, "frequency": shape.frequency, "key": shape.key },
-        "findings": capped(shown, "what was found, most likely errors first; exampleRows count from 1, condition is DuckDB SQL"),
+        "findings": capped(shown, "what was found, most likely errors first. rows: how many rows the finding is about. exampleRows count from 1; row numbers inside details count from 0. condition is DuckDB SQL picking the rows out, null where no single condition does. details are the check's own numbers, as the Data check in frds shows them (e.g. flagged: values it marked; top: the most extreme)"),
         "note": if (read as u64) < total { "A sample of rows spread across the file was checked; the Data check in frds can check every row." } else { "Every row was checked." },
     })
 }
@@ -664,7 +687,7 @@ mod tests {
             let f = root.join(p);
             if f.exists() { Ok(f) } else { not_yet(folders, p) }
         };
-        run(index, scope, folders, name, &args, &resolve, &|_| Ok(json!({ "columns": [] })))
+        run((index, scope, &HashMap::new()), folders, name, &args, &resolve, &|_| Ok(json!({ "columns": [] })))
     }
 
     #[test]
@@ -740,11 +763,11 @@ mod tests {
         let (_d, index, scope, folders) = project();
         let i = ask(&index, &scope, &folders, "change_impact", json!({ "path": "code/01_clean.py" })).unwrap();
         let order: Vec<&str> = i["runAgain"]["shown"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
-        assert_eq!(order, ["code/02_panel.py", "code/03_table.py"]);
+        assert_eq!(order, ["code/01_clean.py", "code/02_panel.py", "code/03_table.py"], "the changed script first");
         let changed: Vec<&str> = i["changes"]["shown"].as_array().unwrap().iter().map(|x| x["path"].as_str().unwrap()).collect();
         assert!(changed.contains(&"data/clean.csv") && changed.contains(&"output/table1.csv") && !changed.contains(&"data/raw.csv"));
         let last = ask(&index, &scope, &folders, "change_impact", json!({ "path": "code/03_table.py" })).unwrap();
-        assert_eq!(last["runAgain"]["total"], 0);
+        assert_eq!(last["runAgain"]["shown"], json!(["code/03_table.py"]), "only itself");
     }
 
     #[test]
@@ -772,7 +795,11 @@ mod tests {
         assert_eq!(t["kind"], "paper", "{t}");
         // A change to the cleaning script: the table's script to run again, the master as another way, the paper among what changes.
         let i = ask(&index, &scope, &folders, "change_impact", json!({ "path": "code/01_clean.do" })).unwrap();
-        assert_eq!(names(&i["runAgain"]), ["code/02_table.do"], "{i}");
+        assert_eq!(names(&i["runAgain"]), ["code/01_clean.do", "code/02_table.do"], "{i}");
+        // A table a script writes in LaTeX is an output, and the PDF a paper compiles to is a paper, beside it.
+        let kind_of = |p: &str| i["changes"]["shown"].as_array().unwrap().iter().find(|x| x["path"] == p).map(|x| x["kind"].as_str().unwrap().to_string());
+        assert_eq!(kind_of("output/table1.tex").as_deref(), Some("output"), "{i}");
+        assert_eq!(kind_of("paper/main.pdf").as_deref(), Some("paper"), "{i}");
         assert_eq!(names(&i["orRun"]), ["code/00_master.do"], "{i}");
         let changed = names(&i["changes"]);
         assert!(changed.contains(&"output/table1.tex".to_string()) && changed.iter().all(|p| !p.ends_with(".do")), "{i}");
