@@ -489,6 +489,7 @@ fn read_with_duckdb(path: &Path, format: crate::engine::Format, work: &Path, sin
         let mut stmt = conn.prepare(&format!("SELECT {select} FROM {relation}"))?;
         // Fetched as it is taken, never gathered whole.
         for batch in stmt.stream_arrow([])? {
+            let batch = batch?;
             sink.batch(batch.columns().to_vec())?;
         }
         Ok(())

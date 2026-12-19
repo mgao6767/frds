@@ -379,11 +379,15 @@ impl Stats {
 /// NaN counts as missing, as in pandas and in frds's own summaries: DuckDB
 /// would otherwise fail the standard deviation of a column holding one
 /// ("STDDEV_SAMP is out of range"), and with it every column's statistics.
-/// If an infinity makes it fail all the same, values that are not finite
-/// are left out of the floating-point columns.
+/// If an infinity makes it fail all the same, or leaves a mean or a standard
+/// deviation that is not a number (as DuckDB 2 does, where earlier versions
+/// failed), values that are not finite are left out of the floating-point
+/// columns.
 pub fn summarize(conn: &Connection, relation: &str) -> Result<Vec<ColumnStats>> {
+    let not_a_number = |v: &Option<String>| v.as_deref().is_some_and(|s| matches!(s.trim_start_matches('-'), "nan" | "inf"));
     match summarize_with(conn, relation, "isnan") {
         Err(e) if e.to_string().contains("out of range") => summarize_with(conn, relation, "NOT isfinite"),
+        Ok(s) if s.iter().any(|c| not_a_number(&c.mean) || not_a_number(&c.std)) => summarize_with(conn, relation, "NOT isfinite"),
         r => r,
     }
 }

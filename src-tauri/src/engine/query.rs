@@ -63,6 +63,15 @@ pub(super) fn collect_sources(v: &serde_json::Value, out: &mut Vec<String>) -> R
                     if parts.len() > 1 {
                         out.push(parts.join("."));
                     }
+                    // DuckDB 2 also gives the name as a path, which is what
+                    // it runs: a name found only there is a source too.
+                    let path: Vec<&str> = o.get("qualified_name").and_then(|q| q["path"].as_array()).into_iter().flatten().filter_map(Value::as_str).filter(|p| !p.is_empty()).collect();
+                    if let Some(n) = path.last() {
+                        out.push(n.to_string());
+                    }
+                    if path.len() > 1 {
+                        out.push(path.join("."));
+                    }
                 }
                 Some("TABLE_FUNCTION") => {
                     let f = &o["function"];
@@ -70,8 +79,13 @@ pub(super) fn collect_sources(v: &serde_json::Value, out: &mut Vec<String>) -> R
                     if matches!(name.as_str(), "query" | "query_table") {
                         return Err(Error::Other(t!("error.query.noQueryFunction", name = name)));
                     }
-                    if let Some(first) = f["children"].get(0) {
-                        if !constant_strings(first, out) && !NO_FILES.contains(&name.as_str()) {
+                    // A function whose arguments are not where DuckDB 2 puts
+                    // them is refused, not taken to read nothing.
+                    let Some(args) = f["arguments"].as_array() else {
+                        return Err(Error::Other(t!("error.query.plainNames", name = name)));
+                    };
+                    if let Some(first) = args.first() {
+                        if !constant_strings(&first["expression"], out) && !NO_FILES.contains(&name.as_str()) {
                             return Err(Error::Other(t!("error.query.plainNames", name = name)));
                         }
                     }
@@ -122,6 +136,9 @@ fn replace_in(v: &mut serde_json::Value, map: &std::collections::HashMap<String,
                     o.insert("catalog_name".into(), Value::String(String::new()));
                     o.insert("schema_name".into(), Value::String(schema.to_string()));
                     o.insert("table_name".into(), Value::String(table.to_string()));
+                    // DuckDB 2 writes the query back from the name's path.
+                    let path: Vec<Value> = [schema, table].iter().filter(|p| !p.is_empty()).map(|p| Value::String(p.to_string())).collect();
+                    o.insert("qualified_name".into(), serde_json::json!({ "path": path }));
                 }
             }
             for x in o.values_mut() {
@@ -137,15 +154,18 @@ fn replace_in(v: &mut serde_json::Value, map: &std::collections::HashMap<String,
 pub(super) fn constant_strings(v: &serde_json::Value, out: &mut Vec<String>) -> bool {
     match v["class"].as_str() {
         Some("CONSTANT") => {
-            if v["value"]["type"]["id"] == "VARCHAR" {
-                if let Some(s) = v["value"]["value"].as_str() {
-                    out.push(s.to_string());
+            // A constant DuckDB writes some other way is not taken as one.
+            let Some(kind) = v["literal"]["kind"].as_str() else { return false };
+            if kind == "STRING" {
+                match v["literal"]["text"].as_str() {
+                    Some(s) => out.push(s.to_string()),
+                    None => return false,
                 }
             }
             true
         }
         Some("FUNCTION") if v["function_name"] == "list_value" => {
-            v["children"].as_array().is_some_and(|c| c.iter().all(|x| constant_strings(x, out)))
+            v["arguments"].as_array().is_some_and(|c| c.iter().all(|x| constant_strings(&x["expression"], out)))
         }
         _ => false,
     }

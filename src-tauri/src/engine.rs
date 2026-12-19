@@ -1696,6 +1696,7 @@ impl Engine {
                     let mut rows = 0usize;
                     // Fetched as it is taken, not gathered whole first.
                     for batch in stmt.stream_arrow([])? {
+                        let batch = batch?;
                         for (i, o) in out.iter_mut().enumerate() {
                             let col = batch.column(i);
                             match o {
