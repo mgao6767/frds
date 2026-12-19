@@ -54,6 +54,10 @@ jobs:
       - name: Writes stay in frds's own folders
         run: node scripts/writes-check.mjs
 
+      # Nothing in frds may look like malware to Windows Security: no program started by hand, no unchecked download.
+      - name: Nothing Windows Security would distrust
+        run: node scripts/defender-check.mjs
+
       - name: Syntax highlighting
         run: node scripts/highlight-check.mjs
 

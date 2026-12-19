@@ -24,7 +24,7 @@ layout: doc
 
 <h2>Connect an agent</h2>
 <ol>
-  <li>In frds, open your project and turn on <strong>Settings ▸ Plugins ▸ Agents ▸ Let agents connect</strong>. frds then listens at <code>http://127.0.0.1:6767/mcp</code>; the port can be changed there.</li>
+  <li>In frds, open your project and turn on <strong>Settings ▸ Agents ▸ Let agents connect</strong>. frds then listens at <code>http://127.0.0.1:6767/mcp</code>; the port can be changed there.</li>
   <li>Add that address to your agent as an MCP server over HTTP. In Claude Code:
 <pre class="code" tabindex="0"><code>claude mcp add --transport http frds http://127.0.0.1:6767/mcp</code></pre>
   In a client configured with JSON:

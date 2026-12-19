@@ -2,10 +2,12 @@
 
 import { createContext, KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { Icon, type IconName } from "./Icon";
+
 export type MenuItem =
-  | { label: string; onClick: () => void; disabled?: boolean; hint?: string; shortcut?: string }
+  | { label: string; onClick: () => void; disabled?: boolean; hint?: string; shortcut?: string; icon?: IconName }
   /** A submenu, opened by pointing at it or with the right arrow. */
-  | { label: string; items: MenuItem[]; disabled?: boolean; hint?: string }
+  | { label: string; items: MenuItem[]; disabled?: boolean; hint?: string; icon?: IconName }
   | "separator";
 
 const isSub = (it: MenuItem): it is { label: string; items: MenuItem[]; disabled?: boolean; hint?: string } => it !== "separator" && "items" in it;
@@ -48,6 +50,7 @@ function Menu({ x, y, items, onClose, onBack, left }: Open & { onClose: () => vo
   const [cursor, setCursor] = useState(onBack ? 0 : -1);
   // The submenu open, and whether it has the keyboard.
   const [sub, setSub] = useState<{ i: number; x: number; y: number; left: number; keys: boolean } | null>(null);
+  const icons = items.some((it) => it !== "separator" && !!it.icon);
   const usable = items.map((it, i) => (it !== "separator" && !it.disabled ? i : -1)).filter((i) => i >= 0);
 
   // Keep the menu on screen; a submenu that would run off the right opens to the left of its row.
@@ -136,7 +139,11 @@ function Menu({ x, y, items, onClose, onBack, left }: Open & { onClose: () => vo
             }}
             onClick={() => run(i)}
           >
-            <span>{it.label}</span>
+            <span className="menu-label">
+              {/* In a menu with icons, every row keeps the icon's place, so the names share one edge. */}
+              {icons && <span className="menu-icon">{it.icon && <Icon name={it.icon} small />}</span>}
+              {it.label}
+            </span>
             {isSub(it) ? <span className="muted menu-shortcut">▸</span> : it.shortcut && <span className="muted menu-shortcut">{it.shortcut}</span>}
           </div>
         ),

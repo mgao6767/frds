@@ -121,7 +121,7 @@ app: true
         <p>frds turns an empirical study into a blueprint. Each step (load, select, filter, derive, aggregate, join, append, reshape, estimate, table) is a specification that frds checks against the data and compiles into standard code in the researcher&#39;s language. Agents and people build a study by declaring steps. frds makes each step do what it says, the same way every time, and keeps the record of how every number was made.</p>
         <p>The agent writes no code: it states each step and why, and frds generates the script from them. The script reads the same for the same blueprint every time, and runs without frds or an agent.</p>
         <ol class="bp-setup">
-          <li>In frds, open your project and turn on <strong>Settings ▸ Plugins ▸ Agents ▸ Let agents connect</strong>.</li>
+          <li>In frds, open your project and turn on <strong>Settings ▸ Agents ▸ Let agents connect</strong>.</li>
           <li>Add frds to your agent as an MCP server. In Claude Code:
             <div class="cmd"><code>claude mcp add --transport http frds http://127.0.0.1:6767/mcp</code><button type="button" class="cmd-copy">Copy</button></div>
             In other agents, add the address <code>http://127.0.0.1:6767/mcp</code> as an MCP server over HTTP.</li>

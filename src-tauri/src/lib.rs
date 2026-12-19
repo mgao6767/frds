@@ -684,6 +684,7 @@ pub fn run() {
             set_settings,
             check_update,
             update_note,
+            close_window_as,
             open_download_page,
             disk_space,
             app_usage,
@@ -754,7 +755,7 @@ fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
 /// connect, datasets are being read): then it asks once, and remembers the answer.
 #[cfg(not(target_os = "macos"))]
 fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
-    use settings::{Closing, OnClose};
+    use settings::Closing;
     let tauri::WindowEvent::CloseRequested { api, .. } = event else { return };
     // In tests there is no tray to come back from.
     if window.label() != "main" || background() {
@@ -769,37 +770,10 @@ fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
             api.prevent_close();
             let _ = window.hide();
         }
+        // The window asks, in frds's own dialog (CloseDialog), and answers with `close_window_as`.
         Closing::Ask => {
             api.prevent_close();
-            let window = window.clone();
-            std::thread::spawn(move || {
-                let (keep, quit, cancel) = (t!("close.keep"), t!("close.quit"), t!("close.cancel"));
-                let said = rfd::MessageDialog::new()
-                    .set_level(rfd::MessageLevel::Info)
-                    .set_title(t!("close.title"))
-                    .set_description(t!("close.text"))
-                    .set_buttons(rfd::MessageButtons::YesNoCancelCustom(keep.to_string(), quit.to_string(), cancel.to_string()))
-                    .set_parent(&window)
-                    .show();
-                let chose = |on_close: OnClose| {
-                    let mut s = state.settings.get();
-                    s.on_close = on_close;
-                    if let Ok(saved) = state.settings.set(s) {
-                        let _ = app.emit("settings-changed", saved);
-                    }
-                };
-                match said {
-                    rfd::MessageDialogResult::Custom(c) if c == keep => {
-                        chose(OnClose::Tray);
-                        let _ = window.hide();
-                    }
-                    rfd::MessageDialogResult::Custom(c) if c == quit => {
-                        chose(OnClose::Quit);
-                        app.exit(0);
-                    }
-                    _ => {}
-                }
-            });
+            let _ = app.emit("close-asked", ());
         }
     }
 }

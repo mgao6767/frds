@@ -29,13 +29,14 @@ const PAGES = [
   ["data", "settings.datasets"],
   ["indexing", "settings.indexing"],
   ["project", "settings.project"],
+  ["agents", "settings.agents"],
   ["changes", "settings.changes"],
   ["licence", "settings.pro"],
   ["plugins", "settings.plugins"],
   ["about", "settings.about"],
 ] as const;
 type Page = (typeof PAGES)[number][0];
-const PAGE_ICON: Record<Page, IconName> = { appearance: "palette", tabs: "tabs", data: "database", indexing: "search", project: "folder", changes: "changes", licence: "key", plugins: "puzzle", about: "info" };
+const PAGE_ICON: Record<Page, IconName> = { appearance: "palette", tabs: "tabs", data: "database", indexing: "search", project: "folder", agents: "agent", changes: "changes", licence: "key", plugins: "puzzle", about: "info" };
 /** Sections named from outside that live on a page of another name. */
 const PAGE_OF: Record<string, Page> = { pro: "plugins", cloud: "data", datasets: "data" };
 /** The page last shown, for Settings opened with none named. */
@@ -244,8 +245,9 @@ function Agents({ settings, set }: { settings: Settings; set: <K extends keyof S
     return () => clearTimeout(again);
   }, [settings.agents, settings.agentsPort]);
   return (
+    <>
+    <p className="muted settings-intro">{t("settings.agentsIntro")}</p>
     <section className="settings-section" id="agents">
-      <h2 title={t("settings.agentsIntro")}>{t("settings.agents")}</h2>
       <div className="settings-card">
       <Row label={t("settings.agentsOn")} note={t("settings.agentsOnHint")}>
         <input type="checkbox" checked={settings.agents} onChange={(e) => set("agents", e.target.checked)} />
@@ -278,6 +280,7 @@ function Agents({ settings, set }: { settings: Settings; set: <K extends keyof S
       {settings.agents && status.problem && <div className="banner error">{t("settings.agentsProblem", settings.agentsPort, status.problem)}</div>}
       </div>
     </section>
+    </>
   );
 }
 
@@ -733,6 +736,8 @@ export default function SettingsView({ settings, onChange, version, update, sect
       </section>
       )}
 
+      {page === "agents" && <Agents settings={settings} set={set} />}
+
       {page === "changes" && (
       <>
       <p className="muted settings-intro">{t("settings.changesIntro")}</p>
@@ -786,7 +791,6 @@ export default function SettingsView({ settings, onChange, version, update, sect
       {page === "plugins" && (
       <>
       <Plugins key={pluginsShown} onLicence={() => onPage?.("licence")} />
-      <Agents settings={settings} set={set} />
       </>
       )}
 

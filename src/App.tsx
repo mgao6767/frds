@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
 import { checkLicenceLater, useEdition } from "./shell/edition";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -39,6 +40,7 @@ const DatasetPageView = lazy(() => import("./components/DatasetPageView"));
 const FilePageView = lazy(() => import("./components/FilePageView"));
 const Shortcuts = lazy(() => import("./shell/Shortcuts"));
 const AboutDialog = lazy(() => import("./shell/AboutDialog"));
+const CloseDialog = lazy(() => import("./shell/CloseDialog"));
 
 interface Notice {
   id: number;
@@ -65,6 +67,12 @@ export default function App() {
   const [version, setVersion] = useState("");
   const [settings, setSettings] = useState<Settings | null>(null);
   // A newer frds that is out, when frds is set to look: asked of frds.io at most once a day.
+  // The window was closed while frds is working in the background: asked whether to keep it running.
+  const [closing, setClosing] = useState(false);
+  useEffect(() => {
+    const off = listen("close-asked", () => setClosing(true));
+    return () => void off.then((f) => f());
+  }, []);
   const [update, setUpdate] = useState<string | null>(null);
   // What is new in it, in the site's line, when it gave one.
   const [updateNote, setUpdateNote] = useState<string | null>(null);
@@ -737,9 +745,11 @@ export default function App() {
 
   if (!settings || starting) return <div className="message">{error ?? t("app.starting")}</div>;
 
-  const aboutDialog = about && (
+  // Dialogs over the window, whichever of its views is shown.
+  const aboutDialog = (about || closing) && (
     <Suspense fallback={null}>
-      <AboutDialog version={version} onClose={() => setAbout(false)} />
+      {about && <AboutDialog version={version} onClose={() => setAbout(false)} />}
+      {closing && <CloseDialog onClose={() => setClosing(false)} />}
     </Suspense>
   );
 

@@ -23,6 +23,26 @@ pub(crate) async fn check_update(app: tauri::AppHandle, state: AppState<'_>, fre
     blocking(move || Ok(update::check(&data, env!("CARGO_PKG_VERSION"), fresh.unwrap_or(false)))).await
 }
 
+/// The answer to what closing the window does this time: keep frds running in the system tray, or quit. Kept for
+/// the next times only when the person ticked to remember it.
+#[tauri::command]
+pub(crate) fn close_window_as(app: tauri::AppHandle, state: AppState<'_>, keep: bool, remember: bool) -> Result<()> {
+    if remember {
+        let mut s = state.settings.get();
+        s.on_close = if keep { crate::settings::OnClose::Tray } else { crate::settings::OnClose::Quit };
+        let saved = state.settings.set(s)?;
+        let _ = app.emit("settings-changed", &saved);
+    }
+    if keep {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.hide();
+        }
+    } else {
+        app.exit(0);
+    }
+    Ok(())
+}
+
 /// What is new in the newer release, in a line, when the site said (asks nothing itself).
 #[tauri::command]
 pub(crate) async fn update_note(app: tauri::AppHandle, state: AppState<'_>) -> Result<Option<String>> {

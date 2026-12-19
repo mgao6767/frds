@@ -28,7 +28,7 @@ app: true
   <div class="wrap narrow prose">
     <h2>A safe way to work with an agent</h2>
     <ol class="steps">
-      <li><strong>Open the project in frds</strong> and turn on <strong>Settings ▸ Plugins ▸ Agents ▸ Let agents connect</strong>.</li>
+      <li><strong>Open the project in frds</strong> and turn on <strong>Settings ▸ Agents ▸ Let agents connect</strong>.</li>
       <li><strong>Connect the agent to frds.</strong> In Claude Code: <code>claude mcp add --transport http frds http://127.0.0.1:6767/mcp</code>. When it connects, frds marks the project as it is.</li>
       <li><strong>Ask the agent to check before it changes.</strong> "Before you edit <code>02_clean.do</code>, ask frds what it affects." frds answers with the scripts downstream, in order, and the files they write.</li>
       <li><strong>Let it work, and run what it changed.</strong> frds follows the files as they change.</li>

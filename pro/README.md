@@ -790,7 +790,7 @@ frds turns an empirical study into a blueprint. Each step (load, select, filter,
 ### What the preview has
 
 - **A blueprint opens as its steps:** `blueprint.toml`, or any TOML file that is one, each step said in words, its formulas and regressions typeset, where its data come from and go, and whether the compiled script beside it still matches it, step by step. Any other TOML file opens as text.
-- **Agents build blueprints through frds**, over MCP, while frds is open: Settings ▸ Plugins ▸ Agents ▸ Let agents connect (off until turned on). frds then listens at `http://127.0.0.1:6767/mcp` (the port can be changed), for programs on this computer only, and answers for the project open in frds. frds writes nothing to the project: the agent saves the blueprint and the script it is given. The same address serves frds's own tools for agents (below), which Blueprint's are listed after.
+- **Agents build blueprints through frds**, over MCP, while frds is open: Settings ▸ Agents ▸ Let agents connect (off until turned on). frds then listens at `http://127.0.0.1:6767/mcp` (the port can be changed), for programs on this computer only, and answers for the project open in frds. frds writes nothing to the project: the agent saves the blueprint and the script it is given. The same address serves frds's own tools for agents (below), which Blueprint's are listed after.
 
 ### Connecting an agent
 

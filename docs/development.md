@@ -73,6 +73,15 @@ frds reads a project and writes only in folders of its own: its data folders (se
 - **A check in CI.** `node scripts/writes-check.mjs` fails when code outside `own.rs` calls the standard library's writing functions, opens a database file unchecked, has DuckDB write a file whose path was not checked, or starts a program not listed in the script.
 - **An end-to-end test.** `e2e/untouched_test.py` (above).
 
+## Nothing Windows Security would distrust
+
+frds must never set off Windows Security (Defender) or another antivirus: a false alert costs users' trust even when frds did nothing wrong, as starting `explorer.exe` with a web address did in 3.0.0 to 3.0.4 (Trojan:Win32/Commando.C!ml).
+
+- **No program started by hand.** A file, a folder or a web address is handed to the system through its own calls (`ShellExecute`, `SHOpenFolderAndSelectItems` in `files.rs`), never by starting `explorer.exe`, `cmd`, `powershell` or the like. The only programs frds starts are listed, each with its reason, in `scripts/defender-check.mjs`.
+- **No download used unchecked.** What frds fetches to keep (llama.cpp, a model) is pinned and checked against its SHA-256 before use (`fetch::download`), and only when the person asks for it. frds never downloads or replaces itself while Windows builds are unsigned.
+- **Nothing hidden.** frds does not start with the computer, write the registry from the app, reach into other programs or watch the keyboard; it keeps running in the tray only when the person chose that; it listens only on 127.0.0.1 and only when agents are turned on.
+- **A check in CI.** `node scripts/defender-check.mjs` fails on any of the above. Before a release, the installers are also scanned (VirusTotal) and tried on a clean Windows computer with cloud protection on, every action that opens something outside frds clicked.
+
 SQL from the Query tab or a dataset's filter is wrapped so only a single query is accepted (`Engine::query`, `view_of`), never a statement that writes or changes a setting. The window itself may only open a file-picking dialog (`src-tauri/capabilities`). A feature that must write somewhere new adds to `own.rs` or claims a folder there; it does not call `std::fs`.
 
 What this does not cover: a program opened at the person's request (Open in default app, for data, documents and images only), cloud files downloaded when the person allows it, and what a third-party plugin's own code does in the window (it has no command that writes to a project).

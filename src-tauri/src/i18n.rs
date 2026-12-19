@@ -373,11 +373,6 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ),
     // The tray icon.
     ("tray.show", "Show frds", "显示 frds"),
-    ("close.title", "Keep frds running?", "让 frds 继续运行？"),
-    ("close.text", "frds is still working for you: agents can connect to it, or it is reading datasets. Keep it running in the system tray, or quit? Your choice is remembered, and you can change it in Settings.", "frds 仍在为你工作：智能体可以连接它，或者它正在读取数据集。让它在系统托盘中继续运行，还是退出？你的选择会被记住，可在设置中更改。"),
-    ("close.keep", "Keep running", "继续运行"),
-    ("close.quit", "Quit frds", "退出 frds"),
-    ("close.cancel", "Cancel", "取消"),
     ("tray.runningOne", "frds: {job} running", "frds：{job} 正在运行"),
     ("tray.runningMany", "frds: {count} jobs running", "frds：{count} 个任务正在运行"),
     // Notifications.
