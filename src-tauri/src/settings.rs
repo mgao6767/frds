@@ -183,6 +183,7 @@ pub enum OnClose {
     Tray,
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))] // closing the window is the system's on macOS
 /// What to do with a window being closed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Closing {
@@ -193,6 +194,7 @@ pub enum Closing {
 
 impl OnClose {
     /// `working`: frds is doing something that closing would end (agents may connect, datasets are being read).
+    #[cfg_attr(target_os = "macos", allow(dead_code))] // closing the window is the system's on macOS
     pub fn closing(self, working: bool) -> Closing {
         match self {
             OnClose::Quit => Closing::Quit,

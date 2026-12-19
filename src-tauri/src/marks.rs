@@ -299,6 +299,7 @@ impl Marks {
     }
 
     /// Whether datasets are being read or counted now, or wait to be.
+    #[cfg_attr(target_os = "macos", allow(dead_code))] // closing the window is the system's on macOS
     pub fn working(&self) -> bool {
         lock(&self.running).is_some() || !lock(&self.queue).is_empty()
     }
