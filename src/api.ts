@@ -264,6 +264,11 @@ export const valueCounts = (path: string, column: string, keptOnly = false) =>
 /** Stop a filter or sort ("view"), or a count of values ("counts"), running on a file. */
 export const stopWork = (path: string, task: "view" | "counts") => invoke<void>("stop_work", { path, task });
 export const closeDataset = (path: string) => invoke<void>("close_dataset", { path });
+/** Load the page again, its files and results closed first: its tabs will not get to close them. */
+export const reloadWindow = () =>
+  invoke<void>("close_window")
+    .catch(() => {})
+    .finally(() => location.reload());
 /** Formats the Query tab reads by name. */
 export const QUERYABLE = new Set(
   "csv tsv parquet pq json jsonl ndjson dta sav zsav sas7bdat xpt xport xlsx xlsm xls xlsb ods feather arrow ipc rds rdata rda".split(" "),

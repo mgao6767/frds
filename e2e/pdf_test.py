@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -168,6 +169,29 @@ def main(exe, scratch):
             c("showing what was set", app.wait("document.querySelector('.tab-body:not([hidden]) .settings-page [data-k=openAt]')?.value === 'width' && document.querySelector('.tab-body:not([hidden]) .settings-page [data-k=contents]')?.checked === false", 10))
             if shots:
                 app.screenshot(os.path.join(shots, "pdf-settings-page.png"))
+
+        # A PDF closed leaves nothing behind in the window: opened and closed again and again, the page
+        # holds no more elements or listeners than before (pdf.js let go of its pages).
+        def held():
+            for _ in range(2):
+                app.cdp("HeapProfiler.collectGarbage")
+            d = app.cdp("Memory.getDOMCounters")["result"]
+            return d["nodes"], d["jsEventListeners"]
+
+        def open_and_close(times):
+            for _ in range(times):
+                tree_click(app, "paper.pdf", double=True)
+                app.wait(f"!!{BODY}?.querySelector('.page canvas')", 30)
+                app.js("document.querySelector('.tab.active .tab-close').click()")
+                app.wait("![...document.querySelectorAll('.tab .tab-title')].some(t => t.innerText === 'paper.pdf')", 5)
+            time.sleep(1)
+            return held()
+
+        while app.js("!!document.querySelector('.tab.active .tab-close')"):
+            app.js("document.querySelector('.tab.active .tab-close').click()")
+        before = open_and_close(2)
+        after = open_and_close(5)
+        c("a PDF opened and closed five times leaves no elements or listeners behind", after[0] <= before[0] + 10 and after[1] <= before[1] + 5, f"{before} -> {after}")
     finally:
         app.close()
     print(f"{app.passes} passed, {len(app.failures)} failed")

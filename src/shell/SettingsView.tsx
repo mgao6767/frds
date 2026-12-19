@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { openDownloadPage, errorMessage, Settings } from "../api";
+import { openDownloadPage, errorMessage, reloadWindow, Settings } from "../api";
 import { LANGUAGE_NAMES, Locale, t } from "../i18n";
 import { localTitle, makePageContext, onPluginsChanged, pageList, pluginList, PluginInfo, viewerList } from "../plugins/host";
 import PathVariables from "./PathVariables";
@@ -155,7 +155,7 @@ function Pro({ onChange }: { onChange: () => void }) {
       {changed && (
         <div className="banner">
           {t("settings.pluginsChanged")}{" "}
-          <button className="link" onClick={() => location.reload()}>
+          <button className="link" onClick={() => void reloadWindow()}>
             {t("settings.reloadNow")}
           </button>
         </div>
@@ -359,7 +359,7 @@ function Plugins({ onLicence }: { onLicence: () => void }) {
       {changed && (
         <div className="banner">
           {t("settings.pluginsChanged")}{" "}
-          <button className="link" onClick={() => location.reload()}>
+          <button className="link" onClick={() => void reloadWindow()}>
             {t("settings.reloadNow")}
           </button>
         </div>

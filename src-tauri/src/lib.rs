@@ -652,6 +652,7 @@ pub fn run() {
             git_line_changes,
             git_show_text,
             close_dataset,
+            close_window,
             dataset_is_open,
             view_dataset,
             run_query,

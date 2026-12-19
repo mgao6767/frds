@@ -242,6 +242,20 @@ pub(crate) async fn close_dataset(state: AppState<'_>, checks: tauri::State<'_, 
     .await
 }
 
+/// The page is about to load again (a plugin was turned on or off): close the files its tabs have
+/// open and the results of its queries, filters and sorts, which its tabs will not get to close.
+#[tauri::command]
+pub(crate) async fn close_window(state: AppState<'_>, checks: tauri::State<'_, Arc<pro::Checks>>) -> Result<()> {
+    checks.close_all();
+    let s = state.inner().clone();
+    blocking(move || {
+        s.agreed.lock().map_err(|e| Error::Other(e.to_string()))?.clear();
+        s.engine.close_window();
+        Ok(())
+    })
+    .await
+}
+
 #[tauri::command]
 pub(crate) async fn view_dataset(state: AppState<'_>, path: PathBuf, filter: Option<String>, sort: Option<String>, descending: bool) -> Result<DatasetInfo> {
     let s = state.inner().clone();

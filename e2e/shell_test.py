@@ -549,6 +549,33 @@ def run(app, demo, shared):
     menu(app, f"open-project-{project['id']}")
     app.wait("document.querySelector('.project-name')?.innerText.includes('shell-demo')", 20)
 
+    # The page loaded again after a plugin is turned off (Settings, Plugins, Reload now) leaves nothing
+    # of the old page open: its tabs never get to close their files and results, so they are closed as it goes.
+    csv = os.path.join(demo, "raw", "crsp_msf.csv")
+    invoke(app, "open_dataset", {"path": csv})
+    view = invoke(app, "view_dataset", {"path": csv, "filter": "ret > 0", "sort": None, "descending": False})
+    result = invoke(app, "run_query", {"sql": "SELECT 1 AS one"})
+    is_open = lambda path: invoke(app, "dataset_is_open", {"path": path})  # noqa: E731
+    menu(app, "settings")
+    app.wait("[...document.querySelectorAll('.tab-body:not([hidden]) .settings-pages button')].some(b => b.innerText === 'Plugins')", 10)
+    app.js("[...document.querySelectorAll('.tab-body:not([hidden]) .settings-pages button')].find(b => b.innerText === 'Plugins').click()")
+    switch = "[...document.querySelectorAll('.tab-body:not([hidden]) .plugin-table tr')].find(r => /frds\\.pdf /.test(r.querySelector('div[title]')?.title || ''))?.querySelector('input[type=checkbox]')"
+    app.wait(f"!!{switch}", 10)
+    app.js(f"{switch}.click()")
+    reload = "[...document.querySelectorAll('.tab-body:not([hidden]) .banner button.link')][0]"
+    shown = app.wait(f"!!{reload}", 10) and is_open(csv) and is_open(view["path"]) and is_open(result["path"])
+    c("a plugin turned off offers to load the page again, a file, a filter and a query's result still open", shown)
+    if shown:
+        app.js("window.__old_page = true")
+        app.js(f"{reload}.click()")
+        app.wait("!window.__old_page && (!!document.querySelector('.status-bar') || !!document.querySelector('.welcome'))", 30)
+        c("the page loaded again leaves none of them open", not is_open(view["path"]) and not is_open(result["path"]), f"{is_open(view['path'])} {is_open(result['path'])}")
+    invoke(app, "set_plugin_enabled", {"id": "frds.pdf", "enabled": True})
+    app.js("location.reload()")
+    app.wait("document.querySelector('.project-name')?.innerText.includes('shell-demo')", 30)
+    # The mark the F5 checks look for, which loading the page again took away.
+    app.js("window.__marker = 1")
+
     app.screenshot(os.path.join(os.path.dirname(demo), "shell-final.png"))
 
     # Negative control for the F5 check: without the app's key handler, does a

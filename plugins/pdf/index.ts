@@ -303,14 +303,28 @@ export async function activate(api: PluginApi) {
       const viewer = new PDFViewer({ container, eventBus, linkService, findController, removePageBorders: false });
       linkService.setViewer(viewer);
 
-      const data = await ctx.readBytes();
-      const doc = await pdfjsLib.getDocument({
-        data,
-        cMapUrl: ctx.assetUrl("cmaps/"),
-        cMapPacked: true,
-        standardFontDataUrl: ctx.assetUrl("standard_fonts/"),
-        isEvalSupported: false,
-      }).promise;
+      // What pdf.js holds for a document is let go by taking the document from the viewer: its pages'
+      // canvases, and the text layers and listeners it keeps on the whole window, which would
+      // otherwise outlive the tab and keep every page of every PDF ever opened.
+      const letGo = () => {
+        viewer.setDocument(null as never);
+        linkService.setDocument(null, null);
+        root.remove();
+      };
+      let doc: Awaited<ReturnType<typeof pdfjsLib.getDocument>["promise"]>;
+      try {
+        const data = await ctx.readBytes();
+        doc = await pdfjsLib.getDocument({
+          data,
+          cMapUrl: ctx.assetUrl("cmaps/"),
+          cMapPacked: true,
+          standardFontDataUrl: ctx.assetUrl("standard_fonts/"),
+          isEvalSupported: false,
+        }).promise;
+      } catch (e) {
+        letGo();
+        throw e;
+      }
       viewer.setDocument(doc);
       linkService.setDocument(doc);
       ($(".count") as HTMLElement).textContent = w.of(doc.numPages);
@@ -531,8 +545,8 @@ export async function activate(api: PluginApi) {
           listeners.delete(onPrefs);
           resized.disconnect();
           stopTheme();
-          doc.destroy();
-          root.remove();
+          letGo();
+          void doc.destroy();
         },
         setFind: findWords,
       };

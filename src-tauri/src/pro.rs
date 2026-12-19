@@ -348,6 +348,13 @@ impl Checks {
         }
     }
 
+    /// Stop every check, as the page that asked for them loads again.
+    pub fn close_all(&self) {
+        for (_, c) in self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner).drain() {
+            c.stop.store(true, Ordering::Relaxed);
+        }
+    }
+
     /// Stop the checks of a file being closed.
     pub fn close_path(&self, path: &Path) {
         self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner).retain(|_, c| {

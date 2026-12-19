@@ -1817,6 +1817,17 @@ impl Engine {
         }
     }
 
+    /// Close what the window has open: its tabs' files, and the results of its queries, filters
+    /// and sorts. For a page about to load again, whose tabs will not get to close them: nothing
+    /// else would, and they would be held until frds quit.
+    pub fn close_window(&self) {
+        let mut paths: Vec<PathBuf> = self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect();
+        paths.extend(self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).keys().filter(|p| p.to_str().is_some_and(|s| s.starts_with("result:"))).cloned());
+        for p in paths {
+            let _ = self.close(&p);
+        }
+    }
+
     /// Open a file for a tab: it stays open until the tab closes it, whatever else opens
     /// and lets go of it meanwhile. It is held before it opens, so what lets go of it while it
     /// opens leaves it; a file that cannot be opened is not held.
@@ -2584,6 +2595,27 @@ mod tests {
         e.open(&later).unwrap();
         e.let_go(&later);
         assert!(!e.is_open(&later));
+    }
+
+    #[test]
+    fn a_page_loading_again_leaves_nothing_of_the_window_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        let csv = dir.path().join("a.csv");
+        std::fs::write(&csv, "a,b\n1,x\n2,y\n3,z\n").unwrap();
+        // A tab's file, a filter on it and a query's result, none closed by the page; and a file
+        // something else has open for a moment, which is not the window's to close.
+        e.open_held(&csv).unwrap();
+        let view = e.view(&csv, Some("a > 1"), None).unwrap();
+        let result = e.query(dir.path(), &[], "SELECT * FROM 'a.csv'").unwrap();
+        let other = dir.path().join("other.csv");
+        std::fs::write(&other, "c\n1\n").unwrap();
+        e.open(&other).unwrap();
+        assert!(e.is_open(Path::new(&view.path)) && e.is_open(Path::new(&result.path)));
+        e.close_window();
+        let open: Vec<PathBuf> = e.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).keys().cloned().collect();
+        assert_eq!(open, vec![other], "only what the window did not open is left");
+        assert!(e.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty());
     }
 
     #[test]
