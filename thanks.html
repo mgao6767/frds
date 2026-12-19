@@ -58,7 +58,6 @@
         <li><a href="/pro">Pro</a></li>
         <li><a href="/pricing">Pricing</a></li>
         <li><a href="/docs/">Guide</a></li>
-        <li><a href="https://github.com/mgao6767/frds">GitHub</a></li>
         <li class="menu-cta"><a class="button ink small" href="/download">Download</a></li>
       </ul>
     </nav>
@@ -96,6 +95,15 @@
     const token = new URLSearchParams(location.search).get("customer_session_token");
     if (!token) return;
     history.replaceState(null, "", location.pathname);
+    // The key may be granted a moment after checkout, so Polar is asked a few times, two seconds apart.
+    for (let tries = 0; tries < 6; tries++) {
+      if (tries) await new Promise((done) => setTimeout(done, 2000));
+      if (await ask(token)) return;
+    }
+  })();
+
+  /** Shows the key if Polar has granted it; true when there is nothing more to ask. */
+  async function ask(token) {
     try {
       const r = await fetch("https://api.polar.sh/v1/customer-portal/license-keys/", {
         headers: { Authorization: "Bearer " + token },
@@ -108,11 +116,11 @@
         portal.href = "https://polar.sh/frds-io/portal";
         portal.textContent = "Polar's customer portal";
         where.append(portal, ".");
-        return;
+        return true;
       }
-      if (!r.ok) return;
+      if (!r.ok) return false;
       const found = (await r.json()).items?.find((k) => k.status === "granted" && k.key);
-      if (!found) return;
+      if (!found) return false;
       document.getElementById("key").textContent = found.key;
       document.getElementById("key-where").textContent =
         "Your frds Pro licence key. Polar has emailed it to you too, and keeps it in its customer portal.";
@@ -120,8 +128,11 @@
       document.getElementById("key-copy").addEventListener("click", async (e) => {
         try { await navigator.clipboard.writeText(found.key); e.target.textContent = "Copied"; } catch {}
       });
-    } catch {}
-  })();
+      return true;
+    } catch {
+      return false;
+    }
+  }
 </script>
 
 <footer class="site-footer">
@@ -145,6 +156,7 @@
         <li><a href="/docs/getting-started">Getting started</a></li>
         <li><a href="/docs/search">Search</a></li>
         <li><a href="/docs/lineage">Lineage</a></li>
+        <li><a href="/docs/agents">AI agents</a></li>
         <li><a href="/docs/plugins">Plugins</a></li>
       </ul>
     </nav>
@@ -208,6 +220,72 @@
       cancelAnimationFrame(pending);
       pending = requestAnimationFrame(() => mark(Math.round(track.scrollLeft / track.clientWidth)));
     }, { passive: true });
+  }
+
+  // The features' tour, on a wide screen: the screenshot stays put, the feature whose stretch of the page crosses the
+  // middle of the screen is the one shown, and one turn of the wheel (or an arrow or page key) goes to the next
+  // feature or the one before. Past the first and the last, the page scrolls on as usual.
+  const tour = document.querySelector("[data-tour]");
+  if (tour) {
+    const stage = tour.querySelector(".tour-stage");
+    const features = [...tour.querySelectorAll(".tour-feature")];
+    const frames = [...stage.querySelectorAll(".tour-frame")];
+    const heads = features.map((f) => {
+      const t = f.querySelector(".tour-text");
+      const d = document.createElement("div");
+      d.className = "tour-head";
+      d.innerHTML = `${t.querySelector(".eyebrow").outerHTML}<h3>${t.querySelector("h2").innerHTML}</h3>${t.querySelector(".ticks").outerHTML}`;
+      stage.querySelector(".tour-heads").append(d);
+      return d;
+    });
+    let shown = 0;
+    const show = (i) => {
+      shown = i;
+      [heads, frames].forEach((all) => all.forEach((e, k) => e.classList.toggle("on", k === i)));
+      frames.forEach((f, k) => { f.inert = k !== i; });
+    };
+    const seen = new IntersectionObserver((entries) => {
+      for (const e of entries) if (e.isIntersecting) show(features.indexOf(e.target));
+    }, { rootMargin: "-50% 0px -50% 0px" });
+    features.forEach((f) => seen.observe(f));
+    show(0);
+
+    const wide = matchMedia("(width > 64rem)");
+    const calm = matchMedia("(prefers-reduced-motion: reduce)");
+    const top = () => tour.getBoundingClientRect().top + scrollY;
+    // Whether the stage is held in place: the tour fills the screen from top to bottom.
+    const held = () => {
+      const r = tour.getBoundingClientRect();
+      return wide.matches && r.top <= 70 && r.bottom >= innerHeight - 2;
+    };
+    let busy = 0;
+    // To the feature `by` after the one shown; false when there is none, so the page scrolls on.
+    const step = (by) => {
+      const to = shown + by;
+      if (to < 0 || to >= features.length) return false;
+      if (Date.now() < busy) return true;
+      busy = Date.now() + 450;
+      show(to);
+      scrollTo({ top: top() + to * innerHeight, behavior: calm.matches ? "auto" : "smooth" });
+      return true;
+    };
+    let last = 0;
+    addEventListener("wheel", (e) => {
+      if (e.ctrlKey || !e.deltaY || !held()) return;
+      // A trackpad goes on sending small turns after the fingers lift: those following closely are the same gesture.
+      const trailing = Math.abs(e.deltaY) < 30 && e.timeStamp - last < 150;
+      last = e.timeStamp;
+      if (trailing && Date.now() >= busy) {
+        if (shown + Math.sign(e.deltaY) >= 0 && shown + Math.sign(e.deltaY) < features.length) e.preventDefault();
+        return;
+      }
+      if (step(Math.sign(e.deltaY))) e.preventDefault();
+    }, { passive: false });
+    addEventListener("keydown", (e) => {
+      if (!held() || e.target.closest("input, textarea, select, [contenteditable]") || document.querySelector(":popover-open")) return;
+      const by = { ArrowDown: 1, PageDown: 1, " ": e.shiftKey ? -1 : 1, ArrowUp: -1, PageUp: -1 }[e.key];
+      if (by && step(by)) e.preventDefault();
+    });
   }
 </script>
 </body>

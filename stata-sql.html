@@ -36,7 +36,7 @@
 <link rel="stylesheet" href="/style.css">
 <link rel="canonical" href="https://frds.io/stata-sql">
 <meta property="og:url" content="https://frds.io/stata-sql">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"frds","alternateName":"Financial Research Data Services","applicationCategory":"DeveloperApplication","applicationSubCategory":"Research data tool","operatingSystem":"Windows, macOS, Linux","url":"https://frds.io/","downloadUrl":"https://frds.io/download","softwareVersion":"3.1.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Mingze Gao","url":"https://mingze-gao.com"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"frds","alternateName":"Financial Research Data Services","applicationCategory":"DeveloperApplication","applicationSubCategory":"Research data tool","operatingSystem":"Windows, macOS, Linux","url":"https://frds.io/","downloadUrl":"https://frds.io/download","softwareVersion":"3.2.0","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Mingze Gao","url":"https://mingze-gao.com"}}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Do I need to import the .dta file first?","acceptedAnswer":{"@type":"Answer","text":"No. Name the file in the query, in quotes, as you would a table: FROM 'data/panel.dta'. frds reads it as its tab does."}},{"@type":"Question","name":"Which SQL does it use?","acceptedAnswer":{"@type":"Answer","text":"DuckDB's, which is close to PostgreSQL's, with extras such as QUALIFY and SUMMARIZE."}},{"@type":"Question","name":"Can I join a Stata file to a SAS file?","acceptedAnswer":{"@type":"Answer","text":"Yes. Each file is one name in the query, whatever its format: Stata, SAS, SPSS, Excel, R, Feather, CSV, Parquet and JSON."}},{"@type":"Question","name":"Is frds free?","acceptedAnswer":{"@type":"Answer","text":"Yes. Everything on this page is in frds Lite, which is free and open source under the MIT licence, for Windows, macOS and Linux. frds Pro, a paid upgrade, adds further tools; you never need it for this."}},{"@type":"Question","name":"Are my files uploaded anywhere?","acceptedAnswer":{"@type":"Answer","text":"No. frds reads your files on your computer, and they never leave it. It works offline; the only thing it asks the internet for, unless you ask it to do more, is whether a newer version is out."}}]}</script>
 </head>
 <body class="subpage task-page">
@@ -58,7 +58,6 @@
         <li><a href="/pro">Pro</a></li>
         <li><a href="/pricing">Pricing</a></li>
         <li><a href="/docs/">Guide</a></li>
-        <li><a href="https://github.com/mgao6767/frds">GitHub</a></li>
         <li class="menu-cta"><a class="button ink small" href="/download">Download</a></li>
       </ul>
     </nav>
@@ -68,7 +67,7 @@
 <section class="page-hero">
   <div class="wrap narrow center">
     <p class="eyebrow">SQL for Stata files</p>
-    <h1>Query Stata files <em>with SQL</em>.</h1>
+    <h1>Query Stata files <em>with SQL</em></h1>
     <p class="lede">frds runs SQL over the .dta files in your folders, as they are, and joins them to SAS, SPSS, CSV and Parquet files. Check a merge key or count a sample before you write the do-file.</p>
     <div class="actions center">
       <a class="button ink large" href="/download">Download frds, free</a>
@@ -80,11 +79,11 @@
 <section class="task-shot">
   <div class="wrap">
     <div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-task-sql-29" aria-label="Enlarge: frds's Query tab: a SQL query over a Stata file, with its result in a grid."><img class="for-dark" src="/img/task-sql-dark-1280.webp" srcset="/img/task-sql-dark-1280.webp 1280w, /img/task-sql-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="frds's Query tab: a SQL query over a Stata file, with its result in a grid." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-task-sql-50" aria-label="Enlarge: frds's Query tab: a SQL query over a Stata file, with its result in a grid."><img class="for-dark" src="/img/task-sql-dark-1280.webp" srcset="/img/task-sql-dark-1280.webp 1280w, /img/task-sql-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="frds's Query tab: a SQL query over a Stata file, with its result in a grid." loading="lazy" decoding="async">
 <img class="for-light" src="/img/task-sql-light-1280.webp" srcset="/img/task-sql-light-1280.webp 1280w, /img/task-sql-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="frds's Query tab: a SQL query over a Stata file, with its result in a grid." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-task-sql-29" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-task-sql-29" popovertargetaction="hide">Close</button>
+<div id="zoom-task-sql-50" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-task-sql-50" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/task-sql-dark-1280.webp" srcset="/img/task-sql-dark-1280.webp 1280w, /img/task-sql-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="frds's Query tab: a SQL query over a Stata file, with its result in a grid." loading="lazy" decoding="async">
 <img class="for-light" src="/img/task-sql-light-1280.webp" srcset="/img/task-sql-light-1280.webp 1280w, /img/task-sql-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="frds's Query tab: a SQL query over a Stata file, with its result in a grid." loading="lazy" decoding="async">
 </div>
@@ -143,13 +142,13 @@
 <section class="task-more">
   <div class="wrap narrow">
     <h2>More you can do with frds</h2>
-    <ul class="task-links"><li><a href="/stata-viewer">Open Stata .dta files</a></li><li><a href="/sas-viewer">Open SAS .sas7bdat files</a></li><li><a href="/spss-viewer">Open SPSS .sav files</a></li><li><a href="/parquet-viewer">Open Parquet files</a></li><li><a href="/large-csv-viewer">Open large CSV files</a></li><li><a href="/stata-dependency-graph">Map a Stata project's do-files</a></li><li><a href="/research-data-lineage">Data lineage for research</a></li><li><a href="/replication-package">Prepare a replication package</a></li></ul>
+    <ul class="task-links"><li><a href="/stata-viewer">Open Stata .dta files</a></li><li><a href="/sas-viewer">Open SAS .sas7bdat files</a></li><li><a href="/spss-viewer">Open SPSS .sav files</a></li><li><a href="/parquet-viewer">Open Parquet files</a></li><li><a href="/large-csv-viewer">Open large CSV files</a></li><li><a href="/stata-dependency-graph">Map a Stata project's do-files</a></li><li><a href="/research-data-lineage">Data lineage for research</a></li><li><a href="/replication-package">Prepare a replication package</a></li><li><a href="/ai-agents-research">Check what an AI agent changed</a></li></ul>
   </div>
 </section>
 
 <section class="cta">
   <div class="wrap cta-inner">
-    <h2>Try it on your own files.</h2>
+    <h2>Try it on your own files</h2>
     <p>frds is free and open source, and your files never leave your computer.</p>
     <div class="actions center">
       <a class="button paper large" href="/download">Download frds</a>
@@ -180,6 +179,7 @@
         <li><a href="/docs/getting-started">Getting started</a></li>
         <li><a href="/docs/search">Search</a></li>
         <li><a href="/docs/lineage">Lineage</a></li>
+        <li><a href="/docs/agents">AI agents</a></li>
         <li><a href="/docs/plugins">Plugins</a></li>
       </ul>
     </nav>
@@ -243,6 +243,72 @@
       cancelAnimationFrame(pending);
       pending = requestAnimationFrame(() => mark(Math.round(track.scrollLeft / track.clientWidth)));
     }, { passive: true });
+  }
+
+  // The features' tour, on a wide screen: the screenshot stays put, the feature whose stretch of the page crosses the
+  // middle of the screen is the one shown, and one turn of the wheel (or an arrow or page key) goes to the next
+  // feature or the one before. Past the first and the last, the page scrolls on as usual.
+  const tour = document.querySelector("[data-tour]");
+  if (tour) {
+    const stage = tour.querySelector(".tour-stage");
+    const features = [...tour.querySelectorAll(".tour-feature")];
+    const frames = [...stage.querySelectorAll(".tour-frame")];
+    const heads = features.map((f) => {
+      const t = f.querySelector(".tour-text");
+      const d = document.createElement("div");
+      d.className = "tour-head";
+      d.innerHTML = `${t.querySelector(".eyebrow").outerHTML}<h3>${t.querySelector("h2").innerHTML}</h3>${t.querySelector(".ticks").outerHTML}`;
+      stage.querySelector(".tour-heads").append(d);
+      return d;
+    });
+    let shown = 0;
+    const show = (i) => {
+      shown = i;
+      [heads, frames].forEach((all) => all.forEach((e, k) => e.classList.toggle("on", k === i)));
+      frames.forEach((f, k) => { f.inert = k !== i; });
+    };
+    const seen = new IntersectionObserver((entries) => {
+      for (const e of entries) if (e.isIntersecting) show(features.indexOf(e.target));
+    }, { rootMargin: "-50% 0px -50% 0px" });
+    features.forEach((f) => seen.observe(f));
+    show(0);
+
+    const wide = matchMedia("(width > 64rem)");
+    const calm = matchMedia("(prefers-reduced-motion: reduce)");
+    const top = () => tour.getBoundingClientRect().top + scrollY;
+    // Whether the stage is held in place: the tour fills the screen from top to bottom.
+    const held = () => {
+      const r = tour.getBoundingClientRect();
+      return wide.matches && r.top <= 70 && r.bottom >= innerHeight - 2;
+    };
+    let busy = 0;
+    // To the feature `by` after the one shown; false when there is none, so the page scrolls on.
+    const step = (by) => {
+      const to = shown + by;
+      if (to < 0 || to >= features.length) return false;
+      if (Date.now() < busy) return true;
+      busy = Date.now() + 450;
+      show(to);
+      scrollTo({ top: top() + to * innerHeight, behavior: calm.matches ? "auto" : "smooth" });
+      return true;
+    };
+    let last = 0;
+    addEventListener("wheel", (e) => {
+      if (e.ctrlKey || !e.deltaY || !held()) return;
+      // A trackpad goes on sending small turns after the fingers lift: those following closely are the same gesture.
+      const trailing = Math.abs(e.deltaY) < 30 && e.timeStamp - last < 150;
+      last = e.timeStamp;
+      if (trailing && Date.now() >= busy) {
+        if (shown + Math.sign(e.deltaY) >= 0 && shown + Math.sign(e.deltaY) < features.length) e.preventDefault();
+        return;
+      }
+      if (step(Math.sign(e.deltaY))) e.preventDefault();
+    }, { passive: false });
+    addEventListener("keydown", (e) => {
+      if (!held() || e.target.closest("input, textarea, select, [contenteditable]") || document.querySelector(":popover-open")) return;
+      const by = { ArrowDown: 1, PageDown: 1, " ": e.shiftKey ? -1 : 1, ArrowUp: -1, PageUp: -1 }[e.key];
+      if (by && step(by)) e.preventDefault();
+    });
   }
 </script>
 </body>

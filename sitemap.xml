@@ -2,8 +2,9 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://frds.io/</loc></url>
   <url><loc>https://frds.io/about</loc></url>
+  <url><loc>https://frds.io/ai-agents-research</loc></url>
   <url><loc>https://frds.io/docs/</loc></url>
-  <url><loc>https://frds.io/docs/blueprint</loc></url>
+  <url><loc>https://frds.io/docs/agents</loc></url>
   <url><loc>https://frds.io/docs/datasets</loc></url>
   <url><loc>https://frds.io/docs/getting-started</loc></url>
   <url><loc>https://frds.io/docs/languages</loc></url>

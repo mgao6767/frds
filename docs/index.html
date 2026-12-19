@@ -56,7 +56,6 @@
         <li><a href="/pro">Pro</a></li>
         <li><a href="/pricing">Pricing</a></li>
         <li><a href="/docs/" aria-current="page">Guide</a></li>
-        <li><a href="https://github.com/mgao6767/frds">GitHub</a></li>
         <li class="menu-cta"><a class="button ink small" href="/download">Download</a></li>
       </ul>
     </nav>
@@ -73,7 +72,6 @@
       <li><a href="/docs/lineage">Lineage and go to definition</a></li>
       <li><a href="/docs/languages">Languages</a></li>
       <li><a href="/docs/plugins">Plugins</a></li>
-      <li><a href="/docs/blueprint">Blueprint (preview)</a></li>
     </ol>
   </nav>
   <main id="main" class="docs-main">
@@ -88,7 +86,7 @@
   <div class="card"><h3><a href="/docs/lineage">Lineage and go to definition</a></h3><p>Which scripts read and write which files, what may be out of date, the replication manifest, and where a name is defined.</p></div>
   <div class="card"><h3><a href="/docs/languages">Languages</a></h3><p>A multilingual interface, the languages of code, and adding a translation.</p></div>
   <div class="card"><h3><a href="/docs/plugins">Plugins</a></h3><p>How viewers and highlighters are delivered, and how to write one.</p></div>
-  <div class="card"><h3><a href="/docs/blueprint">Blueprint (preview)</a></h3><p>frds Pro: a study as a blueprint of steps, checked against the data and compiled into Stata or Python.</p></div>
+  <div class="card"><h3><a href="/docs/agents">AI agents</a></h3><p>Let Claude Code, Codex or Cursor check its work on your project through frds: lineage, impact, health and, with frds Pro, what changed in the data.</p></div>
 </div>
 <p>For everything in the current version, see the <a href="https://github.com/mgao6767/frds/blob/main/CHANGELOG.md">changelog</a> and <a href="https://github.com/mgao6767/frds/blob/main/docs/features.md">every feature in detail</a> on GitHub.</p>
 
@@ -119,6 +117,7 @@
         <li><a href="/docs/getting-started">Getting started</a></li>
         <li><a href="/docs/search">Search</a></li>
         <li><a href="/docs/lineage">Lineage</a></li>
+        <li><a href="/docs/agents">AI agents</a></li>
         <li><a href="/docs/plugins">Plugins</a></li>
       </ul>
     </nav>
@@ -182,6 +181,72 @@
       cancelAnimationFrame(pending);
       pending = requestAnimationFrame(() => mark(Math.round(track.scrollLeft / track.clientWidth)));
     }, { passive: true });
+  }
+
+  // The features' tour, on a wide screen: the screenshot stays put, the feature whose stretch of the page crosses the
+  // middle of the screen is the one shown, and one turn of the wheel (or an arrow or page key) goes to the next
+  // feature or the one before. Past the first and the last, the page scrolls on as usual.
+  const tour = document.querySelector("[data-tour]");
+  if (tour) {
+    const stage = tour.querySelector(".tour-stage");
+    const features = [...tour.querySelectorAll(".tour-feature")];
+    const frames = [...stage.querySelectorAll(".tour-frame")];
+    const heads = features.map((f) => {
+      const t = f.querySelector(".tour-text");
+      const d = document.createElement("div");
+      d.className = "tour-head";
+      d.innerHTML = `${t.querySelector(".eyebrow").outerHTML}<h3>${t.querySelector("h2").innerHTML}</h3>${t.querySelector(".ticks").outerHTML}`;
+      stage.querySelector(".tour-heads").append(d);
+      return d;
+    });
+    let shown = 0;
+    const show = (i) => {
+      shown = i;
+      [heads, frames].forEach((all) => all.forEach((e, k) => e.classList.toggle("on", k === i)));
+      frames.forEach((f, k) => { f.inert = k !== i; });
+    };
+    const seen = new IntersectionObserver((entries) => {
+      for (const e of entries) if (e.isIntersecting) show(features.indexOf(e.target));
+    }, { rootMargin: "-50% 0px -50% 0px" });
+    features.forEach((f) => seen.observe(f));
+    show(0);
+
+    const wide = matchMedia("(width > 64rem)");
+    const calm = matchMedia("(prefers-reduced-motion: reduce)");
+    const top = () => tour.getBoundingClientRect().top + scrollY;
+    // Whether the stage is held in place: the tour fills the screen from top to bottom.
+    const held = () => {
+      const r = tour.getBoundingClientRect();
+      return wide.matches && r.top <= 70 && r.bottom >= innerHeight - 2;
+    };
+    let busy = 0;
+    // To the feature `by` after the one shown; false when there is none, so the page scrolls on.
+    const step = (by) => {
+      const to = shown + by;
+      if (to < 0 || to >= features.length) return false;
+      if (Date.now() < busy) return true;
+      busy = Date.now() + 450;
+      show(to);
+      scrollTo({ top: top() + to * innerHeight, behavior: calm.matches ? "auto" : "smooth" });
+      return true;
+    };
+    let last = 0;
+    addEventListener("wheel", (e) => {
+      if (e.ctrlKey || !e.deltaY || !held()) return;
+      // A trackpad goes on sending small turns after the fingers lift: those following closely are the same gesture.
+      const trailing = Math.abs(e.deltaY) < 30 && e.timeStamp - last < 150;
+      last = e.timeStamp;
+      if (trailing && Date.now() >= busy) {
+        if (shown + Math.sign(e.deltaY) >= 0 && shown + Math.sign(e.deltaY) < features.length) e.preventDefault();
+        return;
+      }
+      if (step(Math.sign(e.deltaY))) e.preventDefault();
+    }, { passive: false });
+    addEventListener("keydown", (e) => {
+      if (!held() || e.target.closest("input, textarea, select, [contenteditable]") || document.querySelector(":popover-open")) return;
+      const by = { ArrowDown: 1, PageDown: 1, " ": e.shiftKey ? -1 : 1, ArrowUp: -1, PageUp: -1 }[e.key];
+      if (by && step(by)) e.preventDefault();
+    });
   }
 </script>
 </body>

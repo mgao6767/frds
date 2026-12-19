@@ -56,7 +56,6 @@
         <li><a href="/pro">Pro</a></li>
         <li><a href="/pricing">Pricing</a></li>
         <li><a href="/docs/" aria-current="page">Guide</a></li>
-        <li><a href="https://github.com/mgao6767/frds">GitHub</a></li>
         <li class="menu-cta"><a class="button ink small" href="/download">Download</a></li>
       </ul>
     </nav>
@@ -73,7 +72,6 @@
       <li><a href="/docs/lineage">Lineage and go to definition</a></li>
       <li><a href="/docs/languages">Languages</a></li>
       <li><a href="/docs/plugins" aria-current="page">Plugins</a></li>
-      <li><a href="/docs/blueprint">Blueprint (preview)</a></li>
     </ol>
   </nav>
   <main id="main" class="docs-main">
@@ -93,11 +91,11 @@
   <li>HTML and images</li>
 </ul>
 <figure class="shot"><div class="shot">
-<button class="shot-open" type="button" popovertarget="zoom-word-6" aria-label="Enlarge: A response to the referees in Word, open in frds as Word lays it out, with its table."><img class="for-dark" src="/img/word-dark-1280.webp" srcset="/img/word-dark-1280.webp 1280w, /img/word-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A response to the referees in Word, open in frds as Word lays it out, with its table." loading="lazy" decoding="async">
+<button class="shot-open" type="button" popovertarget="zoom-word-8" aria-label="Enlarge: A response to the referees in Word, open in frds as Word lays it out, with its table."><img class="for-dark" src="/img/word-dark-1280.webp" srcset="/img/word-dark-1280.webp 1280w, /img/word-dark-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A response to the referees in Word, open in frds as Word lays it out, with its table." loading="lazy" decoding="async">
 <img class="for-light" src="/img/word-light-1280.webp" srcset="/img/word-light-1280.webp 1280w, /img/word-light-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" alt="A response to the referees in Word, open in frds as Word lays it out, with its table." loading="lazy" decoding="async"></button>
 <span class="shot-hint" aria-hidden="true">Click to enlarge</span>
-<div id="zoom-word-6" class="zoom-view" popover>
-<button class="zoom-close" type="button" popovertarget="zoom-word-6" popovertargetaction="hide">Close</button>
+<div id="zoom-word-8" class="zoom-view" popover>
+<button class="zoom-close" type="button" popovertarget="zoom-word-8" popovertargetaction="hide">Close</button>
 <img class="for-dark" src="/img/word-dark-1280.webp" srcset="/img/word-dark-1280.webp 1280w, /img/word-dark-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A response to the referees in Word, open in frds as Word lays it out, with its table." loading="lazy" decoding="async">
 <img class="for-light" src="/img/word-light-1280.webp" srcset="/img/word-light-1280.webp 1280w, /img/word-light-2560.webp 2560w" sizes="96vw" width="1280" height="800" alt="A response to the referees in Word, open in frds as Word lays it out, with its table." loading="lazy" decoding="async">
 </div>
@@ -167,11 +165,8 @@
 <p>The library is narrowed by type, JEL field, method, data, country, sample period, journal and year, and searched by words and, if you turn it on, by meaning. A brief opens beside its PDF. Papers are cited as <code>\cite{key}</code> or BibTeX, and a <code>.bib</code> file or a Zotero folder can be brought in.</p>
 <p>The model can be one on your computer, which frds downloads and runs (on an NVIDIA GPU where there is one), or your own subscription to a hosted model. The library, its search and citing work without one.</p>
 
-<h3>Blueprint (preview)</h3>
-<p><strong>Blueprint</strong> shows a study's blueprint (<code>blueprint.toml</code>): its steps in words, its formulas and regressions typeset, and whether the compiled script beside it still matches it. With <strong>Settings ▸ Plugins ▸ Agents</strong> turned on, an agent on your computer builds blueprints through frds over MCP. See <a href="/docs/blueprint">Blueprint</a>.</p>
-
     </article>
-    <nav class="pager" aria-label="Previous and next page"><a class="prev" href="/docs/languages"><small>Previous</small>Languages</a><a class="next" href="/docs/blueprint"><small>Next</small>Blueprint (preview)</a></nav>
+    <nav class="pager" aria-label="Previous and next page"><a class="prev" href="/docs/languages"><small>Previous</small>Languages</a></nav>
   </main>
   <aside class="docs-toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#shipped-plugins">Shipped plugins</a></li><li><a href="#where-plugins-live">Where plugins live</a></li><li><a href="#writing-a-plugin">Writing a plugin</a></li><li><a href="#frds-pro">frds Pro</a></li></ul></aside>
 </div>
@@ -197,6 +192,7 @@
         <li><a href="/docs/getting-started">Getting started</a></li>
         <li><a href="/docs/search">Search</a></li>
         <li><a href="/docs/lineage">Lineage</a></li>
+        <li><a href="/docs/agents">AI agents</a></li>
         <li><a href="/docs/plugins">Plugins</a></li>
       </ul>
     </nav>
@@ -260,6 +256,72 @@
       cancelAnimationFrame(pending);
       pending = requestAnimationFrame(() => mark(Math.round(track.scrollLeft / track.clientWidth)));
     }, { passive: true });
+  }
+
+  // The features' tour, on a wide screen: the screenshot stays put, the feature whose stretch of the page crosses the
+  // middle of the screen is the one shown, and one turn of the wheel (or an arrow or page key) goes to the next
+  // feature or the one before. Past the first and the last, the page scrolls on as usual.
+  const tour = document.querySelector("[data-tour]");
+  if (tour) {
+    const stage = tour.querySelector(".tour-stage");
+    const features = [...tour.querySelectorAll(".tour-feature")];
+    const frames = [...stage.querySelectorAll(".tour-frame")];
+    const heads = features.map((f) => {
+      const t = f.querySelector(".tour-text");
+      const d = document.createElement("div");
+      d.className = "tour-head";
+      d.innerHTML = `${t.querySelector(".eyebrow").outerHTML}<h3>${t.querySelector("h2").innerHTML}</h3>${t.querySelector(".ticks").outerHTML}`;
+      stage.querySelector(".tour-heads").append(d);
+      return d;
+    });
+    let shown = 0;
+    const show = (i) => {
+      shown = i;
+      [heads, frames].forEach((all) => all.forEach((e, k) => e.classList.toggle("on", k === i)));
+      frames.forEach((f, k) => { f.inert = k !== i; });
+    };
+    const seen = new IntersectionObserver((entries) => {
+      for (const e of entries) if (e.isIntersecting) show(features.indexOf(e.target));
+    }, { rootMargin: "-50% 0px -50% 0px" });
+    features.forEach((f) => seen.observe(f));
+    show(0);
+
+    const wide = matchMedia("(width > 64rem)");
+    const calm = matchMedia("(prefers-reduced-motion: reduce)");
+    const top = () => tour.getBoundingClientRect().top + scrollY;
+    // Whether the stage is held in place: the tour fills the screen from top to bottom.
+    const held = () => {
+      const r = tour.getBoundingClientRect();
+      return wide.matches && r.top <= 70 && r.bottom >= innerHeight - 2;
+    };
+    let busy = 0;
+    // To the feature `by` after the one shown; false when there is none, so the page scrolls on.
+    const step = (by) => {
+      const to = shown + by;
+      if (to < 0 || to >= features.length) return false;
+      if (Date.now() < busy) return true;
+      busy = Date.now() + 450;
+      show(to);
+      scrollTo({ top: top() + to * innerHeight, behavior: calm.matches ? "auto" : "smooth" });
+      return true;
+    };
+    let last = 0;
+    addEventListener("wheel", (e) => {
+      if (e.ctrlKey || !e.deltaY || !held()) return;
+      // A trackpad goes on sending small turns after the fingers lift: those following closely are the same gesture.
+      const trailing = Math.abs(e.deltaY) < 30 && e.timeStamp - last < 150;
+      last = e.timeStamp;
+      if (trailing && Date.now() >= busy) {
+        if (shown + Math.sign(e.deltaY) >= 0 && shown + Math.sign(e.deltaY) < features.length) e.preventDefault();
+        return;
+      }
+      if (step(Math.sign(e.deltaY))) e.preventDefault();
+    }, { passive: false });
+    addEventListener("keydown", (e) => {
+      if (!held() || e.target.closest("input, textarea, select, [contenteditable]") || document.querySelector(":popover-open")) return;
+      const by = { ArrowDown: 1, PageDown: 1, " ": e.shiftKey ? -1 : 1, ArrowUp: -1, PageUp: -1 }[e.key];
+      if (by && step(by)) e.preventDefault();
+    });
   }
 </script>
 </body>
