@@ -703,6 +703,11 @@ fn read_since(at: &Path) -> SinceKept {
     std::fs::read(at.join("since.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
+/// Whether two files hold the same bytes.
+fn same_bytes(a: &Path, b: &Path) -> bool {
+    matches!((std::fs::read(a), std::fs::read(b)), (Ok(x), Ok(y)) if x == y)
+}
+
 fn lines(before: &Path, now: &Path) -> Option<(usize, usize)> {
     let a = std::fs::read(before).ok()?;
     let b = std::fs::read(now).ok()?;
@@ -724,6 +729,8 @@ pub fn changes_since(mark: &Mark, kept_dir: &Path, index: &Index, scope: &Scope)
     let now: HashMap<String, i64> = listed(index, scope)?.into_iter().collect();
     let mut out = Vec::new();
     let mut seen = HashSet::new();
+    // Files whose time changed but whose contents are as at the mark.
+    let mut same: HashSet<String> = HashSet::new();
     for f in &mark.files {
         seen.insert(f.path.clone());
         let p = Path::new(&f.path);
@@ -735,6 +742,11 @@ pub fn changes_since(mark: &Mark, kept_dir: &Path, index: &Index, scope: &Scope)
         };
         let mtime = mtime_ms(&m);
         if m.len() == f.size && mtime == f.mtime {
+            continue;
+        }
+        // Written again with what it held at the mark (an edit taken back): not a change, whatever its time says.
+        if m.len() == f.size && kept.as_ref().is_some_and(|k| same_bytes(Path::new(k), p)) {
+            same.insert(crate::store::path_key_of(&f.path));
             continue;
         }
         let mut c = Change { path: f.path.clone(), group: g, what: "changed", time: mtime, kept: kept.clone(), not_kept: f.not_kept.clone(), ..Default::default() };
@@ -778,8 +790,20 @@ pub fn changes_since(mark: &Mark, kept_dir: &Path, index: &Index, scope: &Scope)
         out.push(c);
     }
     let was_stale: HashSet<&str> = mark.stale.iter().map(String::as_str).collect();
-    for s in index.graph(scope)?.stale {
-        if !was_stale.contains(s.path.as_str()) {
+    // An output is not out of date since the mark for a file that only looks newer (its contents as at the mark),
+    // nor for being made from such an output.
+    let mut stale: Vec<_> = index.graph(scope)?.stale.into_iter().filter(|s| !was_stale.contains(s.path.as_str())).collect();
+    loop {
+        let before = stale.len();
+        let (keep, drop): (Vec<_>, Vec<_>) = stale.into_iter().partition(|s| !same.contains(&crate::store::path_key_of(&s.because)));
+        same.extend(drop.iter().map(|s| crate::store::path_key_of(&s.path)));
+        stale = keep;
+        if stale.len() == before {
+            break;
+        }
+    }
+    for s in stale {
+        {
             let time = std::fs::metadata(&s.because).map(|m| mtime_ms(&m)).unwrap_or(0);
             out.push(Change { path: s.path.clone(), group: "stale", what: "stale", time, because: Some(s.because), upstream: s.upstream, ..Default::default() });
         }
@@ -887,6 +911,25 @@ mod tests {
         let stale = ch.changes.iter().find(|c| c.what == "stale").unwrap_or_else(|| panic!("{:?}", ch.changes));
         assert!(stale.path.replace('\\', "/").ends_with("out/table.csv"));
         assert!(stale.because.as_ref().unwrap().replace('\\', "/").ends_with("code/table.py"));
+    }
+
+    #[test]
+    fn an_edit_taken_back_is_not_a_change_nor_what_it_made_out_of_date() {
+        let (dir, own, index, scope, folders) = project();
+        let ago = |h: u64| std::time::SystemTime::now() - std::time::Duration::from_secs(h * 3600);
+        for (f, h) in [("data/raw.csv", 5), ("code/clean.py", 5), ("data/clean.csv", 4), ("code/table.py", 4), ("out/table.csv", 3)] {
+            std::fs::File::options().write(true).open(dir.path().join(f)).unwrap().set_modified(ago(h)).unwrap();
+        }
+        rescan(&index, &scope);
+        let marks = marks(own.path(), Level::Off, false);
+        marks.take(11, &index, &scope, &folders, "").unwrap();
+        later();
+        // The script written again with the same words: newer, but as it was.
+        let script = std::fs::read(dir.path().join("code/clean.py")).unwrap();
+        write(dir.path(), "code/clean.py", &script);
+        rescan(&index, &scope);
+        let ch = marks.changes(11, &index, &scope, true).unwrap().unwrap();
+        assert!(ch.changes.is_empty(), "{:?}", ch.changes);
     }
 
     #[test]

@@ -258,11 +258,41 @@ fn kind(k: NodeKind) -> &'static str {
     }
 }
 
-/// How a file is made and what it feeds, from the graph (whose edges run input → script → output).
+/// What a node is, to an agent. A LaTeX file is in the graph as scripts are (it reads the tables and figures it
+/// includes and writes its PDF), but it is a paper to compile, not a script to run.
+fn node_kind(n: &crate::store::GraphNode) -> &'static str {
+    let latex = Path::new(&n.path).extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("tex") || e.eq_ignore_ascii_case("ltx"));
+    if n.kind == NodeKind::Script && latex {
+        "paper"
+    } else {
+        kind(n.kind)
+    }
+}
+
+/// Whether a node is a script that is run (not a paper).
+fn runs(n: &crate::store::GraphNode) -> bool {
+    node_kind(n) == "script"
+}
+
+/// A node's path. A file no script was found to make is known only as the script names it: it is placed beside
+/// the script that names it, as the script would have it.
+fn place(g: &ProjectGraph, nodes: &HashMap<&str, &crate::store::GraphNode>, n: &crate::store::GraphNode) -> String {
+    if n.kind == NodeKind::Missing && Path::new(&n.path).is_relative() {
+        let beside = g.edges.iter().find(|e| e.to == n.id || e.from == n.id).and_then(|e| nodes.get(if e.to == n.id { e.from.as_str() } else { e.to.as_str() }));
+        if let Some(dir) = beside.and_then(|s| Path::new(&s.path).parent()) {
+            return dir.join(&n.path).to_string_lossy().into_owned();
+        }
+    }
+    n.path.clone()
+}
+
+/// How a file is made and what it feeds, from the graph (whose edges run input → script → output, and from a
+/// script to the script that runs it).
 fn lineage(g: &ProjectGraph, p: &Path, rel: &dyn Fn(&str) -> String) -> Value {
     let id = crate::store::path_key_of(&p.to_string_lossy());
     let nodes: HashMap<&str, &crate::store::GraphNode> = g.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
-    let show = |id: &str| nodes.get(id).map(|n| json!({ "path": rel(&n.path), "kind": kind(n.kind) })).unwrap_or(json!({ "path": id }));
+    let show = |id: &str| nodes.get(id).map(|n| json!({ "path": rel(&place(g, &nodes, n)), "kind": node_kind(n) })).unwrap_or(json!({ "path": id }));
+    let is_script = |id: &str| nodes.get(id).is_some_and(|n| runs(n));
     fn into<'a>(g: &'a ProjectGraph, id: &'a str) -> impl Iterator<Item = &'a crate::store::GraphEdge> {
         g.edges.iter().filter(move |e| e.to == id)
     }
@@ -281,43 +311,63 @@ fn lineage(g: &ProjectGraph, p: &Path, rel: &dyn Fn(&str) -> String) -> Value {
         }
         v
     };
+    let named = |id: &str| nodes.get(id).map(|n| rel(&place(g, &nodes, n))).unwrap_or_else(|| id.to_string());
     if node.kind == NodeKind::Script {
-        let reads: Vec<Value> = into(g, &id).map(|e| at(e, &e.from)).collect();
-        let writes: Vec<Value> = out_of(g, &id).map(|e| at(e, &e.to)).collect();
-        return json!({ "path": rel(&node.path), "kind": "script", "reads": capped(reads, "files the script reads, by line"), "writes": capped(writes, "files the script writes or scripts it runs, by line") });
+        let me = runs(node);
+        // A script joined to a script is one running the other: the edge runs from the one run to the one that runs it.
+        let reads: Vec<Value> = into(g, &id).filter(|e| !(me && is_script(&e.from))).map(|e| at(e, &e.from)).collect();
+        let runs_these: Vec<Value> = into(g, &id).filter(|e| me && is_script(&e.from)).map(|e| at(e, &e.from)).collect();
+        let writes: Vec<Value> = out_of(g, &id).filter(|e| !is_script(&e.to)).map(|e| at(e, &e.to)).collect();
+        let run_by: Vec<Value> = out_of(g, &id).filter(|e| is_script(&e.to)).map(|e| at(e, &e.to)).collect();
+        let mut v = json!({
+            "path": rel(&node.path), "kind": node_kind(node),
+            "reads": capped(reads, if me { "files the script reads, by line" } else { "files the paper includes, by line" }),
+            "writes": capped(writes, if me { "files the script writes, by line" } else { "what the paper is compiled to" }),
+            "stale": stale,
+        });
+        if !runs_these.is_empty() {
+            v["runs"] = capped(runs_these, "scripts this one runs, by its line");
+        }
+        if !run_by.is_empty() {
+            v["runBy"] = capped(run_by, "scripts that run this one, by their line");
+        }
+        return v;
     }
     let written_by: Vec<Value> = into(g, &id)
         .map(|e| {
             let mut v = at(e, &e.from);
-            v["reads"] = json!(into(g, &e.from).map(|r| rel(nodes.get(r.from.as_str()).map(|n| n.path.as_str()).unwrap_or(&r.from))).collect::<Vec<_>>());
+            v["reads"] = json!(into(g, &e.from).filter(|r| !is_script(&r.from)).map(|r| named(&r.from)).collect::<Vec<_>>());
             v
         })
         .collect();
     let read_by: Vec<Value> = out_of(g, &id)
         .map(|e| {
             let mut v = at(e, &e.to);
-            v["writes"] = json!(out_of(g, &e.to).map(|w| rel(nodes.get(w.to.as_str()).map(|n| n.path.as_str()).unwrap_or(&w.to))).collect::<Vec<_>>());
+            v["writes"] = json!(out_of(g, &e.to).filter(|w| !is_script(&w.to)).map(|w| named(&w.to)).collect::<Vec<_>>());
             v
         })
         .collect();
     if written_by.is_empty() && read_by.is_empty() {
-        return json!({ "path": rel(&node.path), "kind": kind(node.kind), "note": "No script in the project reads or writes this file." });
+        return json!({ "path": rel(&place(g, &nodes, node)), "kind": node_kind(node), "note": "No script in the project reads or writes this file." });
     }
     json!({
-        "path": rel(&node.path), "kind": kind(node.kind),
+        "path": rel(&place(g, &nodes, node)), "kind": node_kind(node),
         "writtenBy": capped(written_by, "scripts that write it, each with what it reads"),
-        "readBy": capped(read_by, "scripts that read it, each with what it writes"),
+        "readBy": capped(read_by, "scripts that read it, or papers that include it, each with what it writes"),
         "stale": stale,
     })
 }
 
-/// Everything downstream of a file: the scripts to run again, in an order that runs each after what it reads, and the files they make.
+/// Everything downstream of a file: the scripts to run again, in an order that runs each after what it reads; the
+/// scripts that run some of those (a master script), which could be run instead; and the files that would change,
+/// papers to compile again among them.
 fn impact(g: &ProjectGraph, p: &Path, rel: &dyn Fn(&str) -> String) -> Value {
     let start = crate::store::path_key_of(&p.to_string_lossy());
     let nodes: HashMap<&str, &crate::store::GraphNode> = g.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
     let Some(first) = nodes.get(start.as_str()) else {
         return json!({ "path": rel(&p.to_string_lossy()), "note": "No script in the project reads or writes this file, so a change to it affects nothing frds can see." });
     };
+    let is_script = |id: &str| nodes.get(id).is_some_and(|n| runs(n));
     let mut next: HashMap<&str, Vec<&str>> = HashMap::new();
     for e in &g.edges {
         next.entry(e.from.as_str()).or_default().push(e.to.as_str());
@@ -332,21 +382,18 @@ fn impact(g: &ProjectGraph, p: &Path, rel: &dyn Fn(&str) -> String) -> Value {
             }
         }
     }
+    // A script reached only because it runs others (a master script) is not one more step: it is another way to run them.
+    let runner = |s: &str| g.edges.iter().any(|e| e.to == s && is_script(&e.from)) && !g.edges.iter().any(|e| e.to == s && !is_script(&e.from));
+    let mut runners: Vec<&str> = reached.iter().copied().filter(|n| is_script(n) && runner(n)).collect();
+    runners.sort_by_key(|s| nodes.get(s).map(|n| n.path.to_lowercase()));
     // Scripts in an order that runs each after the scripts making its inputs (Kahn's, within what is reached).
-    let scripts: Vec<&str> = reached.iter().copied().filter(|n| nodes.get(n).is_some_and(|x| x.kind == NodeKind::Script)).collect();
+    let scripts: Vec<&str> = reached.iter().copied().filter(|n| is_script(n) && !runner(n)).collect();
     let before = |s: &str| -> HashSet<&str> {
-        // The reached scripts that write a file this one reads (or run it).
+        // The reached scripts that write a file this one reads.
         g.edges
             .iter()
             .filter(|e| e.to == s)
-            .flat_map(|e| {
-                let src = e.from.as_str();
-                if scripts.contains(&src) {
-                    vec![src]
-                } else {
-                    g.edges.iter().filter(|w| w.to == src && scripts.contains(&w.from.as_str())).map(|w| w.from.as_str()).collect()
-                }
-            })
+            .flat_map(|e| g.edges.iter().filter(|w| w.to == e.from && scripts.contains(&w.from.as_str())).map(|w| w.from.as_str()).collect::<Vec<_>>())
             .filter(|x| *x != s)
             .collect()
     };
@@ -357,14 +404,18 @@ fn impact(g: &ProjectGraph, p: &Path, rel: &dyn Fn(&str) -> String) -> Value {
         let ready = waiting.iter().position(|(_, deps)| deps.iter().all(|d| order.contains(d))).unwrap_or(0);
         order.push(waiting.remove(ready).0);
     }
-    let shown = |id: &str| nodes.get(id).map(|n| rel(&n.path)).unwrap_or_else(|| id.to_string());
-    let mut outputs: Vec<(String, &'static str)> = reached.iter().filter_map(|n| nodes.get(n).filter(|x| x.kind != NodeKind::Script).map(|x| (rel(&x.path), kind(x.kind)))).collect();
+    let shown = |id: &str| nodes.get(id).map(|n| rel(&place(g, &nodes, n))).unwrap_or_else(|| id.to_string());
+    let mut outputs: Vec<(String, &'static str)> = reached.iter().filter_map(|n| nodes.get(n).filter(|x| !runs(x)).map(|x| (rel(&place(g, &nodes, x)), node_kind(x)))).collect();
     outputs.sort();
-    json!({
-        "path": rel(&first.path), "kind": kind(first.kind),
+    let mut v = json!({
+        "path": rel(&first.path), "kind": node_kind(first),
         "runAgain": capped(order.into_iter().map(|s| json!(shown(s))).collect(), "scripts downstream, each after the scripts it depends on"),
-        "changes": capped(outputs.into_iter().map(|(p, k)| json!({ "path": p, "kind": k })).collect(), "files those scripts write"),
-    })
+        "changes": capped(outputs.into_iter().map(|(p, k)| json!({ "path": p, "kind": k })).collect(), "files those scripts write, and papers to compile again"),
+    });
+    if !runners.is_empty() {
+        v["orRun"] = capped(runners.into_iter().map(|s| json!(shown(s))).collect(), "scripts that run some of these themselves: running one does those steps");
+    }
+    v
 }
 
 /// The agent's path as a file of the open project: relative to one of its folders, or absolute inside one. A file
@@ -694,6 +745,37 @@ mod tests {
         assert!(changed.contains(&"data/clean.csv") && changed.contains(&"output/table1.csv") && !changed.contains(&"data/raw.csv"));
         let last = ask(&index, &scope, &folders, "change_impact", json!({ "path": "code/03_table.py" })).unwrap();
         assert_eq!(last["runAgain"]["total"], 0);
+    }
+
+    #[test]
+    fn a_master_script_runs_the_others_and_a_paper_is_not_a_script() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        write(r, "data/raw.dta", b"x");
+        write(r, "code/01_clean.do", b"use \"data/raw.dta\", clear\nsave \"data/clean.dta\", replace\n");
+        write(r, "code/02_table.do", b"use \"data/clean.dta\", clear\nesttab using \"output/table1.tex\", replace\n");
+        write(r, "code/00_master.do", b"do \"code/01_clean.do\"\ndo \"code/02_table.do\"\n");
+        write(r, "output/table1.tex", b"\\begin{tabular}{l}x\\end{tabular}\n");
+        write(r, "paper/main.tex", b"\\documentclass{article}\n\\begin{document}\n\\input{../output/table1}\n\\end{document}\n");
+        let (index, scope) = indexed(&[r]);
+        let folders = vec![r.to_string_lossy().into_owned()];
+        let names = |v: &Value| -> Vec<String> { v["shown"].as_array().map(|a| a.iter().map(|x| x["path"].as_str().or(x.as_str()).unwrap_or("").to_string()).collect()).unwrap_or_default() };
+        // The script writes its table; the master runs it, which is not the script writing the master.
+        let l = ask(&index, &scope, &folders, "file_lineage", json!({ "path": "code/02_table.do" })).unwrap();
+        assert_eq!(l["kind"], "script");
+        assert!(names(&l["writes"]).iter().all(|p| !p.ends_with("00_master.do")), "{l}");
+        assert_eq!(names(&l["runBy"]), ["code/00_master.do"], "{l}");
+        let m = ask(&index, &scope, &folders, "file_lineage", json!({ "path": "code/00_master.do" })).unwrap();
+        assert_eq!(names(&m["runs"]), ["code/01_clean.do", "code/02_table.do"], "{m}");
+        // A LaTeX file is a paper.
+        let t = ask(&index, &scope, &folders, "file_lineage", json!({ "path": "paper/main.tex" })).unwrap();
+        assert_eq!(t["kind"], "paper", "{t}");
+        // A change to the cleaning script: the table's script to run again, the master as another way, the paper among what changes.
+        let i = ask(&index, &scope, &folders, "change_impact", json!({ "path": "code/01_clean.do" })).unwrap();
+        assert_eq!(names(&i["runAgain"]), ["code/02_table.do"], "{i}");
+        assert_eq!(names(&i["orRun"]), ["code/00_master.do"], "{i}");
+        let changed = names(&i["changes"]);
+        assert!(changed.contains(&"output/table1.tex".to_string()) && changed.iter().all(|p| !p.ends_with(".do")), "{i}");
     }
 
     #[test]
