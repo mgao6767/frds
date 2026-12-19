@@ -112,7 +112,6 @@ const GUIDE = [
   ["lineage", "Lineage and go to definition"],
   ["languages", "Languages"],
   ["plugins", "Plugins"],
-  ["blueprint", "Blueprint (preview)"],
 ];
 
 /** Pages for one task each, as people search for it: [file, the link's words]. Each lists the others under it. */

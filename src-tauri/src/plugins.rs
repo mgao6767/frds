@@ -72,12 +72,17 @@ fn valid_id(id: &str) -> bool {
         && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.' || c == '_')
 }
 
+/// Plugins held back for now: not built into frds (scripts/build-plugins.mjs), and a copy an earlier
+/// version left behind is not loaded either. Blueprint: see `OFFERED` in blueprint.rs.
+const HELD: &[&str] = &["frds.pro.blueprint"];
+
 fn scan(dir: &Path, source: Source) -> Vec<(Manifest, Source, PathBuf)> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     entries
         .filter_map(|e| e.ok())
         .filter(|e| e.path().is_dir())
         .filter_map(|e| read_manifest(&e.path()).map(|m| (m, source, e.path())))
+        .filter(|(m, _, _)| !HELD.contains(&m.id.as_str()))
         .collect()
 }
 

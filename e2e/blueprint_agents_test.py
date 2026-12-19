@@ -26,6 +26,9 @@ from driver import App  # noqa: E402
 from shell_test import invoke  # noqa: E402
 
 PORT = 4791
+# Blueprint is held back for now (OFFERED in src-tauri/src/blueprint.rs): its tools are not offered, and the
+# checks that build a blueprint are skipped. Set to True when it comes back.
+BLUEPRINT = False
 
 
 def post(msg, headers=None):
@@ -114,7 +117,7 @@ def main(exe, scratch):
         text, err = call("compare_datasets", {"left": "data/firms.csv", "right": "data/clean.csv"})
         c("Compare says calmly that it needs frds Pro", err and "frds Pro" in text, text)
         text, err = call("describe_project", {})
-        c("so does Blueprint", err and "needs frds Pro" in text, text)
+        c("so does Blueprint", err and "needs frds Pro" in text, text) if BLUEPRINT else c("Blueprint's tools are not frds's", err and "no tool named" in text, text)
         invoke(app, "set_licence", {"key": key})
         app.js("location.reload()")
         app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
@@ -123,10 +126,17 @@ def main(exe, scratch):
         c("a request under another host name is refused", post({"jsonrpc": "2.0", "id": 1, "method": "ping"}, {"Host": f"attacker.example:{PORT}"})[0] == 403)
         c("a notification is accepted without an answer", post({"jsonrpc": "2.0", "method": "notifications/initialized"})[0] == 202)
         s, a = post(init)
-        c("initialize names the project's folder, Blueprint's part after frds's", s == 200 and "agents-project" in a["result"]["instructions"] and a["result"]["instructions"].index("change_impact") < a["result"]["instructions"].index("blueprint tools"))
+        if BLUEPRINT:
+            c("initialize names the project's folder, Blueprint's part after frds's", s == 200 and "agents-project" in a["result"]["instructions"] and a["result"]["instructions"].index("change_impact") < a["result"]["instructions"].index("blueprint tools"))
+        else:
+            c("initialize names the project's folder, with frds's tools and not Blueprint's", s == 200 and "agents-project" in a["result"]["instructions"] and "change_impact" in a["result"]["instructions"] and "blueprint tools" not in a["result"]["instructions"])
+        t0 = time.time()
         _, a = post({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         names = {t["name"] for t in a["result"]["tools"]}
-        c("the tools are listed", {"describe_project", "describe_dataset", "start_blueprint", "add_step", "check_blueprint", "compile_blueprint", "operations", "file_lineage", "compare_datasets"} <= names)
+        if BLUEPRINT:
+            c("the tools are listed", {"describe_project", "describe_dataset", "start_blueprint", "add_step", "check_blueprint", "compile_blueprint", "operations", "file_lineage", "compare_datasets"} <= names)
+        else:
+            c("with a licence, frds's tools are listed at once, and not Blueprint's", {"file_lineage", "compare_datasets", "check_dataset"} <= names and "add_step" not in names and "describe_project" not in names and time.time() - t0 < 1.5)
 
         text, err = call("compare_datasets", {"left": "data/firms.csv", "right": "data/clean.csv"})
         v = json.loads(text) if not err else {}
@@ -137,52 +147,54 @@ def main(exe, scratch):
         v = json.loads(text) if not err else {}
         c("a Data check answers with its findings", not err and v.get("rowsInFile") == 390 and "findings" in v, text[:400])
 
-        text, err = call("describe_project", {})
-        c("the project's datasets are described", not err and "data/firms.csv: 400 rows" in text and "data/sector.csv: 40 rows" in text, text[:300])
-        text, err = call("describe_dataset", {"file": "../outside.csv"})
-        c("a file outside the project is refused", err and "outside the project" in text)
+        if BLUEPRINT:
+            text, err = call("describe_project", {})
+            c("the project's datasets are described", not err and "data/firms.csv: 400 rows" in text and "data/sector.csv: 40 rows" in text, text[:300])
+            text, err = call("describe_dataset", {"file": "../outside.csv"})
+            c("a file outside the project is refused", err and "outside the project" in text)
 
-        call("start_blueprint", {"name": "Made-up", "language": "stata", "script": "code/study"})
-        text, err = call("add_step", {"step": {"id": "firms", "op": "load", "file": "data/firms.csv", "roles": {"entity": "gvkey", "time": "fyear"}, "why": "The firms' years."}})
-        c("a load step is checked against the data", not err and "400 rows" in text and "one row per gvkey × fyear" in text)
-        text, err = call("add_step", {"step": {"id": "sector", "op": "load", "file": "data/sector.csv", "why": "Each firm's sector."}})
-        text, err = call("add_step", {"step": {"id": "panel", "op": "join", "left": "firms", "right": "sector", "on": ["gvkey"], "relation": "1:1", "keep": "left", "why": "Sector onto each year."}})
-        c("a wrong relation is caught", "m:1" in text)
-        text, err = call("change_step", {"id": "panel", "set": {"relation": "m:1"}})
-        c("and passes once changed", not err and "panel (join): ok" in text)
-        text, err = call("add_step", {"step": {"id": "vars", "op": "derive", "from": "panel", "define": {"roa": "ib / lag(at)"}, "why": "Return on last year's assets."}})
-        c("a lag by period is checked", not err and "vars (derive): ok" in text)
-        text, _ = call("add_step", {"step": {"id": "main", "op": "estimate", "from": "vars", "y": "roa", "x": ["at"], "fe": ["gvkey"], "cluster": ["gvkey"], "table": "out/table1.tex", "why": "Within firms."}})
-        blueprint = text.split(":\n\n", 1)[-1]
-        c("the answer gives the blueprint to save", blueprint.startswith("[study]") and "[[step]]" in blueprint)
-        # The agent saves it, as the tools ask.
-        open(os.path.join(root, "blueprint.toml"), "w", newline="\n").write(blueprint)
-        text, err = call("check_blueprint", {})
-        c("the saved blueprint passes", not err and "Every step passes." in text)
-        text, err = call("compile_blueprint", {})
-        c("it compiles to Stata, with its assertions", not err and "assert _N == 400" in text and "reghdfe roa at" in text)
-        text, err = call("compile_blueprint", {"language": "python"})
-        c("and to Python", not err and "pyfixest" in text)
-        os.remove(os.path.join(root, "blueprint.toml"))
+            call("start_blueprint", {"name": "Made-up", "language": "stata", "script": "code/study"})
+            text, err = call("add_step", {"step": {"id": "firms", "op": "load", "file": "data/firms.csv", "roles": {"entity": "gvkey", "time": "fyear"}, "why": "The firms' years."}})
+            c("a load step is checked against the data", not err and "400 rows" in text and "one row per gvkey × fyear" in text)
+            text, err = call("add_step", {"step": {"id": "sector", "op": "load", "file": "data/sector.csv", "why": "Each firm's sector."}})
+            text, err = call("add_step", {"step": {"id": "panel", "op": "join", "left": "firms", "right": "sector", "on": ["gvkey"], "relation": "1:1", "keep": "left", "why": "Sector onto each year."}})
+            c("a wrong relation is caught", "m:1" in text)
+            text, err = call("change_step", {"id": "panel", "set": {"relation": "m:1"}})
+            c("and passes once changed", not err and "panel (join): ok" in text)
+            text, err = call("add_step", {"step": {"id": "vars", "op": "derive", "from": "panel", "define": {"roa": "ib / lag(at)"}, "why": "Return on last year's assets."}})
+            c("a lag by period is checked", not err and "vars (derive): ok" in text)
+            text, _ = call("add_step", {"step": {"id": "main", "op": "estimate", "from": "vars", "y": "roa", "x": ["at"], "fe": ["gvkey"], "cluster": ["gvkey"], "table": "out/table1.tex", "why": "Within firms."}})
+            blueprint = text.split(":\n\n", 1)[-1]
+            c("the answer gives the blueprint to save", blueprint.startswith("[study]") and "[[step]]" in blueprint)
+            # The agent saves it, as the tools ask.
+            open(os.path.join(root, "blueprint.toml"), "w", newline="\n").write(blueprint)
+            text, err = call("check_blueprint", {})
+            c("the saved blueprint passes", not err and "Every step passes." in text)
+            text, err = call("compile_blueprint", {})
+            c("it compiles to Stata, with its assertions", not err and "assert _N == 400" in text and "reghdfe roa at" in text)
+            text, err = call("compile_blueprint", {"language": "python"})
+            c("and to Python", not err and "pyfixest" in text)
+            os.remove(os.path.join(root, "blueprint.toml"))
         c("frds wrote nothing to the project", fingerprint(root) == before)
 
-        # Blueprint turned off and the window reloaded: a clear error within seconds, not a wait.
-        invoke(app, "set_plugin_enabled", {"id": "frds.pro.blueprint", "enabled": False})
-        app.js("location.reload()")
-        app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
-        t0 = time.time()
-        s, a = post(init)
-        c("Blueprint turned off: frds still answers, within seconds", s == 200 and "agents-project" in a["result"]["instructions"] and time.time() - t0 < 15)
-        t0 = time.time()
-        text, err = call("file_lineage", {"path": "data/clean.csv"})
-        c("and its tools at once", not err and time.time() - t0 < 5)
-        text, err = call("describe_project", {})
-        c("Blueprint's say it is not running", err and "not running" in text and time.time() - t0 < 30, text)
-        invoke(app, "set_plugin_enabled", {"id": "frds.pro.blueprint", "enabled": True})
-        app.js("location.reload()")
-        app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
-        s, a = post({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
-        c("and on again, it answers", s == 200 and "tools" in json.dumps(a))
+        if BLUEPRINT:
+            # Blueprint turned off and the window reloaded: a clear error within seconds, not a wait.
+            invoke(app, "set_plugin_enabled", {"id": "frds.pro.blueprint", "enabled": False})
+            app.js("location.reload()")
+            app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
+            t0 = time.time()
+            s, a = post(init)
+            c("Blueprint turned off: frds still answers, within seconds", s == 200 and "agents-project" in a["result"]["instructions"] and time.time() - t0 < 15)
+            t0 = time.time()
+            text, err = call("file_lineage", {"path": "data/clean.csv"})
+            c("and its tools at once", not err and time.time() - t0 < 5)
+            text, err = call("describe_project", {})
+            c("Blueprint's say it is not running", err and "not running" in text and time.time() - t0 < 30, text)
+            invoke(app, "set_plugin_enabled", {"id": "frds.pro.blueprint", "enabled": True})
+            app.js("location.reload()")
+            app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
+            s, a = post({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
+            c("and on again, it answers", s == 200 and "tools" in json.dumps(a))
 
         settings = invoke(app, "get_settings")
         invoke(app, "set_settings", {"settings": {**settings, "agents": False}})

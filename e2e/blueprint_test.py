@@ -163,7 +163,15 @@ def licence(scratch):
     return public, node("issue", pem, "--name", "E2E Test", "--id", "T-1")
 
 
+# Blueprint is held back for now (OFFERED in src-tauri/src/blueprint.rs): its plugin is not built into frds, so
+# its view is not checked. Set to True when it comes back.
+BLUEPRINT = False
+
+
 def main(exe, scratch):
+    if not BLUEPRINT:
+        print("Blueprint is held back for now: its view is not checked. 0 passed, 0 failed")
+        return 0
     scratch = os.path.abspath(scratch)
     root = os.path.join(scratch, "plan-project")
     data = os.path.join(scratch, "plan-data")

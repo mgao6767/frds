@@ -783,7 +783,9 @@ reading up to 200 PDFs, and `commands::literature::real::set_up_and_ask`
 (`FRDS_LIT_REAL_SETUP=<empty folder>`) fetches llama.cpp and the
 recommended model over the network and asks it once.
 
-## Blueprint (`frds.pro.blueprint`), a preview
+## Blueprint (`frds.pro.blueprint`), held back for now
+
+**Blueprint is not offered for now.** It was a preview from 3.0.1 to 3.1.0 and will come back. Its code stays here, unbuilt: `scripts/build-plugins.mjs` leaves the plugin out (`held`), frds loads no copy of it an earlier version left behind (`HELD` in `src-tauri/src/plugins.rs`), and the MCP endpoint serves frds's own tools only, without waiting for it (`OFFERED` in `src-tauri/src/blueprint.rs`). Its pages for the site are kept in [blueprint/site/](blueprint/site/). To bring it back, turn those three on again, put the pages back, and take the skips out of `e2e/blueprint_test.py` and `e2e/blueprint_agents_test.py`. What follows describes it as it was.
 
 frds turns an empirical study into a blueprint. Each step (load, select, filter, derive, aggregate, join, append, reshape, estimate, table) is a specification that frds checks against the data and compiles into standard code in the researcher's language. Agents and people build a study by declaring steps. frds makes each step do what it says, the same way every time, and keeps the record of how every number was made.
 

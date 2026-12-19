@@ -16,6 +16,9 @@ import { basename, join, resolve } from "node:path";
 const root = resolve(import.meta.dirname, "..");
 const sources = join(root, "plugins");
 const out = join(root, "src-tauri", "plugins");
+// Plugins held back for now: their source stays, and they are not built into frds.
+// Blueprint: see OFFERED in src-tauri/src/blueprint.rs, which goes with this.
+const held = new Set(["frds.pro.blueprint"]);
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
@@ -28,6 +31,10 @@ for (const dir of folders) {
   const manifestPath = join(dir, "manifest.json");
   if (!existsSync(manifestPath)) continue;
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  if (held.has(manifest.id)) {
+    console.log(`held back, not built: ${manifest.id}`);
+    continue;
+  }
   const dest = join(out, manifest.id);
 
   await build({

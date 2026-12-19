@@ -140,7 +140,7 @@ export const settings = {
   "settings.pluginsChanged": "Plugin changes take effect after a reload.",
   "settings.reloadNow": "Reload now",
   "settings.agents": "Agents",
-  "settings.agentsIntro": "An AI agent on this computer (Claude Code, Codex, Cursor) can check its work on the open project through frds while frds is open: what each file is made from and feeds, what a change would affect, what is now out of date or broken, and a dataset's columns. With frds Pro it can also compare two datasets, run a Data check, and build a study's blueprint. frds reads the project and writes nothing to it.",
+  "settings.agentsIntro": "An AI agent on this computer (Claude Code, Codex, Cursor) can check its work on the open project through frds while frds is open: what each file is made from and feeds, what a change would affect, what is now out of date or broken, and a dataset's columns. With frds Pro it can also compare two datasets and run a Data check. frds reads the project and writes nothing to it.",
   "settings.agentsOn": "Let agents connect",
   "settings.agentsOnHint": "frds listens at an address on this computer only. Web pages cannot use it",
   "settings.agentsPort": "Port",

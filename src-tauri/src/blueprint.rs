@@ -36,6 +36,10 @@ const PLUGIN_WAIT: Duration = Duration::from_secs(2);
 /// How long the plugin has to say it has a request.
 const ACK_WAIT: Duration = Duration::from_secs(5);
 const BODY_LIMIT: usize = 16 << 20;
+/// Whether frds offers Blueprint. It is held back for now: its plugin is not built into frds
+/// (scripts/build-plugins.mjs), and the endpoint serves frds's own tools only, without waiting for it.
+/// Its code stays, here and in pro/plugins/blueprint, for when it comes back.
+const OFFERED: bool = false;
 
 pub(crate) struct Blueprint {
     app: tauri::AppHandle,
@@ -204,6 +208,12 @@ impl Blueprint {
             }
             _ => {}
         }
+        if !OFFERED {
+            return match msg["method"].as_str() {
+                Some("tools/call") => fail(-32602, format!("frds has no tool named {}", msg["params"]["name"].as_str().unwrap_or("that"))),
+                _ => fail(-32601, "frds does not answer that".into()),
+            };
+        }
         if !licensed {
             return fail(-32001, "Blueprint needs frds Pro: enter a licence key in Settings ▸ frds Pro".into());
         }
@@ -215,6 +225,9 @@ impl Blueprint {
 
     /// Blueprint's own answer to a request, if it is running (waiting a moment for it after a start), else None.
     fn plugin(&self, msg: &Value) -> Option<Value> {
+        if !OFFERED {
+            return None;
+        }
         self.forward(msg, PLUGIN_WAIT).ok().filter(|a| a.get("result").is_some())
     }
 
@@ -544,6 +557,9 @@ fn has_table_function(v: &Value) -> bool {
 #[tauri::command]
 pub(crate) fn pro_blueprint_ready(plugins: tauri::State<'_, PluginState>, bp: tauri::State<'_, Arc<Blueprint>>) -> Result<()> {
     crate::commands::data::licensed(&plugins)?;
+    if !OFFERED {
+        return Ok(());
+    }
     // A plugin starting afresh (the window reloaded) has none of the requests sent before: they end now.
     for (_, tx) in bp.waiting.lock().unwrap_or_else(std::sync::PoisonError::into_inner).drain() {
         let _ = tx.try_send(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32002, "message": "frds reloaded while answering: ask again" } }));
