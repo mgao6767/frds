@@ -1926,6 +1926,13 @@ impl Engine {
         Ok(())
     }
 
+    /// Let go of what was read of a file so that its next opening reads it again, as when
+    /// another sheet of a workbook is chosen. A tab that has it open still holds it.
+    pub fn read_again(&self, path: &Path) {
+        let removed = self.detach(path);
+        self.free(removed);
+    }
+
     /// Stop what reads a file and take it out of the open files.
     fn detach(&self, path: &Path) -> Option<Opened> {
         self.stats_jobs.cancel(path);
@@ -3589,5 +3596,36 @@ mod loaded_formats {
         assert!(counts.contains(&(None, 1)), "missing values are counted");
         let v = e.view(&fx("crsp.xlsx"), Some("ret > 0.015"), None).unwrap();
         assert_eq!(v.row_count, 2);
+    }
+
+    /// Another sheet of a workbook chosen: its rows, columns, statistics and filters come from that sheet.
+    #[test]
+    fn opens_the_sheet_chosen() {
+        let e = Engine::new(&std::env::temp_dir().join("frds-test-spill")).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("two.xlsx");
+        std::fs::copy(crate::meta::tests::fixture("crsp.xlsx"), &path).unwrap();
+        let names = |i: &DatasetInfo| i.columns.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
+        let info = e.open_held(&path).unwrap();
+        assert_eq!((names(&info), info.row_count), (vec!["permno".into(), "ticker".into(), "ret".into()], 4));
+        assert_eq!(e.background_stats(&path).unwrap().unwrap().len(), 3);
+
+        crate::meta::excel::choose(&path, "notes");
+        e.read_again(&path);
+        let info = e.open_held(&path).unwrap();
+        assert_eq!((names(&info), info.row_count), (vec!["note".into()], 1));
+        assert_eq!(e.rows(&path, 0, 10).unwrap(), [[Some("hello".to_string())]]);
+        let stats = e.background_stats(&path).unwrap().unwrap();
+        assert_eq!(stats.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["note"], "statistics of the sheet shown");
+        assert_eq!(e.value_counts(&path, "note", 10).unwrap(), [(Some("hello".to_string()), 1)]);
+        assert_eq!(e.view(&path, Some("note = 'hello'"), None).unwrap().row_count, 1);
+
+        crate::meta::excel::choose(&path, "firms");
+        e.read_again(&path);
+        let info = e.open_held(&path).unwrap();
+        assert_eq!(info.row_count, 4);
+        assert_eq!(e.background_stats(&path).unwrap().unwrap().len(), 3);
+        assert_eq!(e.view(&path, Some("ret > 0.015"), None).unwrap().row_count, 2);
+        e.close(&path).unwrap();
     }
 }

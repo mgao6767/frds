@@ -52,6 +52,8 @@ export const data = {
   "data.clear": "Clear",
   "data.noColumns": "No columns.",
   "data.openAgain": "Open again",
+  /** The row of a workbook's sheet names below its rows. */
+  "data.sheets": "Sheets",
   "data.rowsUnread": "The dataset is not loaded.",
   "data.loadRows": "Load",
 

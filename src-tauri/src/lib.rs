@@ -655,6 +655,8 @@ pub fn run() {
             close_dataset,
             close_window,
             dataset_is_open,
+            workbook_sheets,
+            choose_sheet,
             view_dataset,
             run_query,
             dataset_meta,

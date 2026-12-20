@@ -275,6 +275,14 @@ export const QUERYABLE = new Set(
 );
 /** A first query over one file: its first thousand rows. */
 export const querySql = (path: string) => `SELECT *\nFROM '${path.replace(/'/g, "''")}'\nLIMIT 1000;`; // i18n-ignore: SQL is code
+/** A workbook's sheet names and the one its rows are shown from (none for other files). */
+export interface WorkbookSheets {
+  names: string[];
+  current: string | null;
+}
+export const workbookSheets = (path: string) => invoke<WorkbookSheets>("workbook_sheets", { path });
+/** Show another sheet of a workbook: open it again after, and its rows come from that sheet. */
+export const chooseSheet = (path: string, sheet: string) => invoke<void>("choose_sheet", { path, sheet });
 export const datasetIsOpen = (path: string) => invoke<boolean>("dataset_is_open", { path });
 /** The value labels a Stata or SPSS file carries: each labelled variable's name, with its values and their labels. */
 export const datasetValueLabels = (path: string) => invoke<[string, [string, string][]][]>("dataset_value_labels", { path });

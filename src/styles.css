@@ -2095,6 +2095,31 @@ button.primary.small {
   border-bottom-color: var(--accent);
 }
 
+/* A workbook's sheets below its rows, as a spreadsheet shows them: the one shown is marked. */
+.sheet-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 0 8px;
+  border-top: 1px solid var(--border);
+  flex: none;
+  overflow-x: auto;
+}
+
+.sheet-tabs button {
+  border: none;
+  background: none;
+  padding: 4px 10px;
+  border-top: 2px solid transparent;
+  color: var(--muted);
+  border-radius: 0;
+  white-space: nowrap;
+}
+
+.sheet-tabs button.active {
+  color: var(--fg);
+  border-top-color: var(--accent);
+}
+
 .dataset-panel-host {
   flex: 1;
   min-height: 0;

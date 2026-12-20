@@ -34,18 +34,20 @@ pub enum Source {
     Rows,
 }
 
-/// A file as it was when its statistics were worked out.
+/// A file as it was when its statistics were worked out, and for a workbook, the sheet
+/// chosen then: another sheet's rows are another dataset in the same file.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Stamp {
     size: u64,
     modified: u128,
+    sheet: u64,
 }
 
 impl Stamp {
     pub fn of(path: &Path) -> Option<Stamp> {
         let m = std::fs::metadata(path).ok()?;
         let modified = m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
-        Some(Stamp { size: m.len(), modified })
+        Some(Stamp { size: m.len(), modified, sheet: crate::meta::excel::mark(path) })
     }
 }
 

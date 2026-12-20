@@ -2,8 +2,14 @@
 //!
 //! The first row of each sheet is taken as its variable names. Each variable's
 //! label is the name of the sheet it comes from.
+//!
+//! The rows shown of a workbook are those of one sheet: the first with any rows,
+//! or another chosen while frds runs (`choose`).
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+use std::time::SystemTime;
 
 use calamine::{open_workbook_auto, Data, Reader};
 
@@ -81,14 +87,86 @@ fn column_type(values: impl Iterator<Item = Value>) -> ColType {
     ty.unwrap_or(ColType::Text)
 }
 
-/// Read the rows of the first sheet that has any, taking its first row as
-/// the column names.
+/// A sheet chosen for a workbook, with a number that changes with every choice so that
+/// what was worked out from the rows of the sheet before is not taken for this one's.
+struct Choice {
+    sheet: String,
+    mark: u64,
+}
+
+/// What `rows` last read of a workbook, as the file was then: its sheet names and the sheet shown.
+struct Seen {
+    stamp: (u64, Option<SystemTime>),
+    names: Vec<String>,
+    shown: String,
+}
+
+#[derive(Default)]
+struct Sheets {
+    chosen: HashMap<PathBuf, Choice>,
+    seen: HashMap<PathBuf, Seen>,
+    marks: u64,
+}
+
+/// Sheets chosen and seen this session, by workbook.
+static SHEETS: LazyLock<Mutex<Sheets>> = LazyLock::new(Mutex::default);
+
+fn sheets() -> std::sync::MutexGuard<'static, Sheets> {
+    SHEETS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn stamp_of(path: &Path) -> Option<(u64, Option<SystemTime>)> {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.len(), m.modified().ok()))
+}
+
+/// Show `sheet` of a workbook from its next opening on. Returns whether the choice changed.
+pub fn choose(path: &Path, sheet: &str) -> bool {
+    let mut s = sheets();
+    if s.chosen.get(path).is_some_and(|c| c.sheet == sheet) {
+        return false;
+    }
+    s.marks += 1;
+    let mark = s.marks;
+    s.chosen.insert(path.to_path_buf(), Choice { sheet: sheet.to_string(), mark });
+    true
+}
+
+/// A number that changes whenever another sheet of the workbook is chosen; 0 for files never chosen for.
+pub fn mark(path: &Path) -> u64 {
+    sheets().chosen.get(path).map_or(0, |c| c.mark)
+}
+
+/// A workbook's sheet names and the one its rows are shown from, if it has been opened.
+/// Reading them again only when the workbook was not opened as it is now: the names come
+/// from its opening, and opening an .xls or .ods reads every sheet's cells.
+pub fn sheet_names(path: &Path) -> Result<(Vec<String>, Option<String>)> {
+    if let Some(stamp) = stamp_of(path) {
+        if let Some(seen) = sheets().seen.get(path).filter(|s| s.stamp == stamp) {
+            return Ok((seen.names.clone(), Some(seen.shown.clone())));
+        }
+    }
+    let book = open_workbook_auto(path).map_err(|e| Error::Other(t!("error.workbook", error = e)))?;
+    Ok((book.sheet_names().to_owned(), None))
+}
+
+/// Read the rows of the chosen sheet, or else of the first sheet that has any,
+/// taking its first row as the column names. A chosen sheet that is gone or
+/// empty gives the first sheet's rows instead.
 pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
+    let stamp = stamp_of(path);
     let mut book = open_workbook_auto(path).map_err(|e| Error::Other(t!("error.workbook", error = e)))?;
-    for sheet in book.sheet_names().to_owned() {
-        let Ok(range) = book.worksheet_range(&sheet) else { continue };
+    let names = book.sheet_names().to_owned();
+    let chosen = sheets().chosen.get(path).map(|c| c.sheet.clone()).filter(|c| names.contains(c));
+    // Only the chosen sheet is read, unless it has no rows.
+    let order = chosen.iter().chain(names.iter().filter(|n| Some(*n) != chosen.as_ref()));
+    for sheet in order {
+        let Ok(range) = book.worksheet_range(sheet) else { continue };
         let mut it = range.rows();
         let Some(header) = it.next() else { continue };
+        if let Some(stamp) = stamp {
+            sheets().seen.insert(path.to_path_buf(), Seen { stamp, names: names.clone(), shown: sheet.clone() });
+        }
         let names: Vec<String> = header.iter().map(|c| c.to_string()).collect();
         let body: Vec<Vec<Value>> = it.map(|r| (0..names.len()).map(|i| r.get(i).map(value_of).unwrap_or(Value::Null)).collect()).collect();
         let types: Vec<ColType> = (0..names.len()).map(|i| column_type(body.iter().map(|r| r[i].clone()))).collect();
@@ -123,5 +201,47 @@ mod tests {
         assert_eq!(kinds, [ColType::Int, ColType::Text, ColType::Float]);
         assert_eq!(c.rows.len(), 4);
         assert_eq!(c.rows[1], [Value::Float(10001.0), Value::Text("T1".into()), Value::Float(0.01)]);
+    }
+
+    /// A copy of the two-sheet workbook of its own: a sheet chosen is chosen for the path,
+    /// and other tests read the fixture itself.
+    fn copy() -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("crsp.xlsx");
+        std::fs::copy(fixture("crsp.xlsx"), &path).unwrap();
+        (dir, path)
+    }
+
+    fn names(path: &Path) -> Vec<String> {
+        let mut c = crate::rows::Collect::default();
+        rows(path, &mut c).unwrap();
+        c.columns.into_iter().map(|c| c.0).collect()
+    }
+
+    #[test]
+    fn lists_sheets_and_reads_the_one_chosen() {
+        let (_dir, path) = copy();
+        // Before the workbook is opened its names are read, and no sheet is shown yet.
+        assert_eq!(sheet_names(&path).unwrap(), (vec!["firms".to_string(), "notes".to_string()], None));
+        assert_eq!(names(&path), ["permno", "ticker", "ret"], "the first sheet with rows, as before");
+        assert_eq!(sheet_names(&path).unwrap().1.as_deref(), Some("firms"));
+        let before = mark(&path);
+
+        assert!(choose(&path, "notes"));
+        assert!(!choose(&path, "notes"), "choosing the same sheet again changes nothing");
+        assert_ne!(mark(&path), before);
+        let mut c = crate::rows::Collect::default();
+        rows(&path, &mut c).unwrap();
+        assert_eq!(c.columns, [("note".to_string(), ColType::Text)]);
+        assert_eq!(c.rows, [[Value::Text("hello".into())]]);
+        assert_eq!(sheet_names(&path).unwrap().1.as_deref(), Some("notes"));
+
+        assert!(choose(&path, "firms"));
+        assert_eq!(names(&path), ["permno", "ticker", "ret"]);
+        // A sheet that is not there gives the first sheet's rows, not an error.
+        choose(&path, "gone");
+        assert_eq!(names(&path), ["permno", "ticker", "ret"]);
+        // The index still reads every sheet's headers, whatever is shown.
+        assert_eq!(read(&path).unwrap().variables.len(), 4);
     }
 }

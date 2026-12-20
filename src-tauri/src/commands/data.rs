@@ -230,6 +230,45 @@ pub(crate) fn dataset_is_open(state: AppState<'_>, path: PathBuf) -> bool {
     state.engine.is_open(&path)
 }
 
+/// The sheets of a workbook a tab has open, and the one its rows are shown from.
+#[derive(serde::Serialize)]
+pub(crate) struct Sheets {
+    names: Vec<String>,
+    current: Option<String>,
+}
+
+/// A workbook's sheet names, without reading their cells when it is open.
+#[tauri::command]
+pub(crate) async fn workbook_sheets(state: AppState<'_>, path: PathBuf) -> Result<Sheets> {
+    let s = state.inner().clone();
+    blocking(move || {
+        if rows::loadable(&path) != Some(engine::Format::Excel) {
+            return Ok(Sheets { names: Vec::new(), current: None });
+        }
+        s.gate_in_place(&path)?;
+        let (names, current) = meta::excel::sheet_names(&path)?;
+        Ok(Sheets { names, current })
+    })
+    .await
+}
+
+/// Show another sheet of a workbook: what was read of the file is let go, with what reads it,
+/// so that its rows, columns, statistics, filters and sorts come from that sheet when it is opened again.
+#[tauri::command]
+pub(crate) async fn choose_sheet(state: AppState<'_>, checks: tauri::State<'_, Arc<pro::Checks>>, path: PathBuf, sheet: String) -> Result<()> {
+    if !meta::excel::choose(&path, &sheet) {
+        return Ok(());
+    }
+    checks.close_path(&path);
+    state.scans.lock().unwrap_or_else(std::sync::PoisonError::into_inner).open.retain(|_, (p, _)| *p != path);
+    let s = state.inner().clone();
+    blocking(move || {
+        s.engine.read_again(&path);
+        Ok(())
+    })
+    .await
+}
+
 #[tauri::command]
 pub(crate) async fn close_dataset(state: AppState<'_>, checks: tauri::State<'_, Arc<pro::Checks>>, path: PathBuf) -> Result<()> {
     // A Data check reading the file stops with it, and so does a plugin reading it through, whose reader

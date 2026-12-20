@@ -44,6 +44,7 @@ export const data: Translation<typeof en> = {
   "data.clear": "清除",
   "data.noColumns": "没有列。",
   "data.openAgain": "重新打开",
+  "data.sheets": "工作表",
   "data.rowsUnread": "数据集尚未载入。",
   "data.loadRows": "载入",
 

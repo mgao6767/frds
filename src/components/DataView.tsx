@@ -1,5 +1,5 @@
 import { lazy, ReactNode, Suspense, useEffect, useRef, useState } from "react";
-import { closeDataset, DatasetInfo, datasetIsOpen, datasetValueLabels, readRows, Entry, errorMessage, formatBytes, onDatasetCounted, onDatasetSorted, openDataset, stopWork, viewDataset } from "../api";
+import { chooseSheet, closeDataset, DatasetInfo, datasetIsOpen, datasetValueLabels, readRows, Entry, errorMessage, formatBytes, onDatasetCounted, onDatasetSorted, openDataset, stopWork, viewDataset, workbookSheets, WorkbookSheets } from "../api";
 import { formatNumber, locale, t } from "../i18n";
 import Grid, { Sort } from "./Grid";
 import SchemaPanel from "./SchemaPanel";
@@ -209,6 +209,55 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
     apply(a.filter, a.sort);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info]);
+
+  // A workbook's sheets, once it is open; the row of them shows only for more than one.
+  const [sheets, setSheets] = useState<WorkbookSheets | null>(null);
+  const picking = useRef(0);
+  useEffect(() => {
+    if (!info) return;
+    if (info.format !== "excel") {
+      setSheets(null);
+      return;
+    }
+    let live = true;
+    workbookSheets(path)
+      .then((s) => live && setSheets(s))
+      .catch(() => live && setSheets(null));
+    return () => {
+      live = false;
+    };
+  }, [info, path]);
+
+  // Show another sheet: its rows, columns and statistics replace the shown sheet's, and a filter or
+  // sort of those columns is let go, as when the file changes on disk.
+  const pickSheet = async (name: string) => {
+    if (!sheets || name === sheets.current) return;
+    const mine = ++picking.current;
+    asked.current++;
+    if (busy) stopWork(path, "view").catch(() => {});
+    if (viewKey.current) closeDataset(viewKey.current).catch(() => {});
+    viewKey.current = null;
+    wanted.current = null;
+    again.current = null;
+    setView(null);
+    setFilter("");
+    setApplied("");
+    setSort(null);
+    setGoTo(null);
+    setBusy(false);
+    setRest(false);
+    setViewError(null);
+    setSheets({ ...sheets, current: name });
+    // The grid goes before the file is let go, so that it does not read rows that are no longer there.
+    setInfo(null);
+    try {
+      await chooseSheet(path, name);
+    } catch (e) {
+      if (mine === picking.current) setError(errorMessage(e));
+      return;
+    }
+    if (mine === picking.current) setReloadTick((n) => n + 1);
+  };
 
   // View ▸ Toggle Schema Panel.
   useEffect(() => {
@@ -502,6 +551,23 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
           );
         })()}
       </div>
+      {sheets && sheets.names.length > 1 && (
+        <div className="sheet-tabs" role="tablist" aria-label={t("data.sheets")} data-sheet-tabs="">
+          {sheets.names.map((name) => (
+            <button
+              key={name}
+              type="button"
+              role="tab"
+              data-sheet={name}
+              aria-selected={name === sheets.current}
+              className={name === sheets.current ? "active" : ""}
+              onClick={() => pickSheet(name)}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
       </>)}
     </div>
   );
