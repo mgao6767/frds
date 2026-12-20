@@ -202,6 +202,8 @@ export class Session {
   private listeners = new Set<Listener>();
   private refs = 0;
   private closing: ReturnType<typeof setTimeout> | null = null;
+  /** Forgotten: a view still showing it lets go of it without ending another. */
+  private ended = false;
   private ctx: DatasetContext;
   private onClosed: () => void;
   /** The engine's number for the check under way. */
@@ -329,7 +331,7 @@ export class Session {
     return () => {
       this.listeners.delete(l);
       // Kept a little while, so moving from the tab to the page checks nothing again.
-      if (--this.refs === 0) this.closing = setTimeout(() => this.close(), 60_000);
+      if (--this.refs === 0 && !this.ended) this.closing = setTimeout(() => this.close(), 60_000);
     };
   }
 
@@ -343,6 +345,7 @@ export class Session {
   }
 
   private close() {
+    if (this.ended) return;
     // A check of every row keeps going with nothing showing it; it is stopped from a view.
     if (this.state.whole?.phase === "running") {
       this.closing = setTimeout(() => this.close(), 60_000);
@@ -356,6 +359,8 @@ export class Session {
   end() {
     if (this.closing) clearTimeout(this.closing);
     this.closing = null;
+    if (this.ended) return;
+    this.ended = true;
     if (this.id !== null) this.ctx.pro?.close(this.id);
     this.id = null;
     this.onClosed();
@@ -564,7 +569,11 @@ export function session(ctx: DatasetContext): Session {
   const key = datasetKey(ctx.dataset);
   let s = sessions.get(key);
   if (!s) {
-    s = new Session(ctx, () => sessions.delete(key));
+    const made: Session = new Session(ctx, () => {
+      // Only this one: a session of the same sheet started after it ended is kept.
+      if (sessions.get(key) === made) sessions.delete(key);
+    });
+    s = made;
     sessions.set(key, s);
   }
   return s;
