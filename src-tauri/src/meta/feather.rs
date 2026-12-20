@@ -1,24 +1,69 @@
-//! Feather (Arrow IPC) files, as written by pandas, R's arrow and polars.
+//! Feather (Arrow IPC) files, as written by pandas, R's arrow and polars:
+//! the file format, and the stream format (`.arrows`, or R's
+//! `write_ipc_stream` and pyarrow's `new_stream` under any of the names),
+//! which has no footer and is a run of messages from the start.
 
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use arrow_ipc::reader::FileReader;
-use arrow_schema::{DataType, TimeUnit};
+use arrow_array::RecordBatch;
+use arrow_buffer::Buffer;
+use arrow_ipc::reader::{FileDecoder, FileReader};
+use arrow_ipc::{Block, MetadataVersion};
+use arrow_schema::{DataType, SchemaRef, TimeUnit};
 
 use super::{DataMeta, Variable};
 use crate::error::{Error, Result};
 use crate::t;
 use crate::rows::{value_at, ColType, Sink};
-use crate::window::{bytes_at, Page, Paged, Window};
+use crate::window::{bytes_at, read_at, Page, Paged, Window};
 
-fn open(path: &Path) -> Result<FileReader<BufReader<File>>> {
-    // Arrow sets aside memory for each batch at the size the footer gives: a damaged footer is refused first.
-    batch_rows(path)?;
+/// A file of either format, its record batches read by number.
+enum Source {
+    File(FileReader<BufReader<File>>),
+    Stream(Stream),
+}
+
+/// The file, with the number of rows in each of its record batches.
+fn open(path: &Path) -> Result<(Source, Vec<u64>)> {
     let file = File::open(path)?;
-    guarded(|| FileReader::try_new(BufReader::new(file), None).map_err(bad))
+    if is_stream(&file)? {
+        let stream = Stream::open(file)?;
+        let rows = stream.rows.clone();
+        return Ok((Source::Stream(stream), rows));
+    }
+    // Arrow sets aside memory for each batch at the size the footer gives: a damaged footer is refused first.
+    let rows = batch_rows(&file)?;
+    let reader = guarded(|| FileReader::try_new(BufReader::new(file), None).map_err(bad))?;
+    Ok((Source::File(reader), rows))
+}
+
+impl Source {
+    fn schema(&self) -> SchemaRef {
+        match self {
+            Source::File(r) => r.schema(),
+            Source::Stream(s) => s.schema.clone(),
+        }
+    }
+
+    /// Record batch `b`, counted from 0.
+    fn batch(&mut self, b: usize) -> Result<RecordBatch> {
+        match self {
+            Source::File(r) => {
+                r.set_index(b).map_err(bad)?;
+                r.next().ok_or_else(|| bad("missing batch"))?.map_err(bad)
+            }
+            Source::Stream(s) => s.batch(b),
+        }
+    }
+}
+
+/// A stream starts with the marker of a message; a file with `ARROW1`.
+fn is_stream(f: &File) -> Result<bool> {
+    let mut head = [0; 4];
+    Ok(read_at(f, 0, &mut head)? == 4 && head == [0xFF; 4])
 }
 
 /// Arrow stops with a panic on some damaged metadata (a type it does not
@@ -63,7 +108,9 @@ fn target(kind: ColType) -> DataType {
 }
 
 pub fn read(path: &Path) -> Result<DataMeta> {
-    let schema = open(path)?.schema();
+    let file = File::open(path)?;
+    // A stream's columns are in its first message: nothing after it is read.
+    let schema = if is_stream(&file)? { stream_schema(&file, file.metadata()?.len())?.0 } else { open(path)?.0.schema() };
     let variables = schema
         .fields()
         .iter()
@@ -76,17 +123,46 @@ fn bad(e: impl std::fmt::Display) -> Error {
     Error::Other(t!("error.unreadableFormat", format = "Feather", error = e))
 }
 
+/// The most memory one buffer may ask for: half the computer's, and at least 1 GB.
+fn most_memory() -> u64 {
+    let mut system = sysinfo::System::new();
+    system.refresh_memory();
+    (system.total_memory() / 2).max(1 << 30)
+}
+
+/// A compressed buffer starts with its size uncompressed, and Arrow sets aside that much
+/// memory before reading it: a size no computer could hold is a damaged file. `body` is
+/// where the batch's data starts in the file.
+fn check_buffers(f: &File, batch: arrow_ipc::RecordBatch<'_>, body: u64, body_len: i64, most: u64) -> Result<()> {
+    if batch.compression().is_none() {
+        return Ok(());
+    }
+    for buf in batch.buffers().into_iter().flatten() {
+        if buf.offset() < 0 || buf.length() < 0 || buf.offset().saturating_add(buf.length()) > body_len {
+            return Err(bad("bad buffer"));
+        }
+        if buf.length() >= 8 {
+            let head = bytes_at(f, body + buf.offset() as u64, 8)?;
+            let size = i64::from_le_bytes(head.try_into().map_err(|_| bad("bad buffer"))?);
+            // -1: stored uncompressed.
+            if size < -1 || size as u64 > most && size != -1 {
+                return Err(bad("bad buffer"));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The number of rows in each record batch, from the batches' metadata
 /// without their data.
-fn batch_rows(path: &Path) -> Result<Vec<u64>> {
-    let f = File::open(path)?;
+fn batch_rows(f: &File) -> Result<Vec<u64>> {
     let size = f.metadata()?.len();
-    let tail = bytes_at(&f, size.checked_sub(10).ok_or_else(|| bad("too short"))?, 10)?;
+    let tail = bytes_at(f, size.checked_sub(10).ok_or_else(|| bad("too short"))?, 10)?;
     if &tail[4..] != b"ARROW1" {
         return Err(bad("missing footer"));
     }
     let len = i32::from_le_bytes(tail[..4].try_into().unwrap()) as u64;
-    let footer = bytes_at(&f, size.checked_sub(10 + len).ok_or_else(|| bad("bad footer"))?, len as usize)?;
+    let footer = bytes_at(f, size.checked_sub(10 + len).ok_or_else(|| bad("bad footer"))?, len as usize)?;
     let footer = arrow_ipc::root_as_footer(&footer).map_err(bad)?;
     // Every block, of batches and of dictionaries, lies within the file.
     let inside = |b: &arrow_ipc::Block| {
@@ -96,18 +172,12 @@ fn batch_rows(path: &Path) -> Result<Vec<u64>> {
     if !footer.recordBatches().iter().flatten().chain(footer.dictionaries().iter().flatten()).all(inside) {
         return Err(bad("bad footer"));
     }
-    // A compressed buffer starts with its size uncompressed, and Arrow sets aside that much
-    // memory before reading it: a size no computer could hold is a damaged file.
-    let most = {
-        let mut system = sysinfo::System::new();
-        system.refresh_memory();
-        (system.total_memory() / 2).max(1 << 30)
-    };
+    let most = most_memory();
     let mut out = Vec::new();
     let batches = footer.recordBatches().into_iter().flatten().map(|b| (b, true));
     let dictionaries = footer.dictionaries().into_iter().flatten().map(|b| (b, false));
     for (block, is_batch) in batches.chain(dictionaries) {
-        let meta = bytes_at(&f, block.offset() as u64, block.metaDataLength() as usize)?;
+        let meta = bytes_at(f, block.offset() as u64, block.metaDataLength() as usize)?;
         // A message starts with 0xFFFFFFFF and its length, or in older
         // files with the length alone.
         let skip = if meta.starts_with(&[0xFF; 4]) { 8 } else { 4 };
@@ -117,22 +187,7 @@ fn batch_rows(path: &Path) -> Result<Vec<u64>> {
             (false, _, Some(d)) => d.data().ok_or_else(|| bad("bad dictionary"))?,
             _ => return Err(bad("bad batch")),
         };
-        if batch.compression().is_some() {
-            let body = block.offset() as u64 + block.metaDataLength() as u64;
-            for buf in batch.buffers().into_iter().flatten() {
-                if buf.offset() < 0 || buf.length() < 0 || buf.offset().saturating_add(buf.length()) > block.bodyLength() {
-                    return Err(bad("bad buffer"));
-                }
-                if buf.length() >= 8 {
-                    let head = bytes_at(&f, body + buf.offset() as u64, 8)?;
-                    let size = i64::from_le_bytes(head.try_into().map_err(|_| bad("bad buffer"))?);
-                    // -1: stored uncompressed.
-                    if size < -1 || size as u64 > most && size != -1 {
-                        return Err(bad("bad buffer"));
-                    }
-                }
-            }
-        }
+        check_buffers(f, batch, block.offset() as u64 + block.metaDataLength() as u64, block.bodyLength(), most)?;
         if is_batch {
             out.push(batch.length().max(0) as u64);
         }
@@ -140,19 +195,132 @@ fn batch_rows(path: &Path) -> Result<Vec<u64>> {
     Ok(out)
 }
 
+/// The message of a stream that starts at `at`: the length of its metadata
+/// with the eight bytes before it, the metadata, and where its data ends.
+/// `None` at the end of the stream, which writers mark with a length of 0
+/// or leave at the end of the file.
+fn message_at(f: &File, at: u64, size: u64) -> Result<Option<(i32, Vec<u8>, u64)>> {
+    if at == size {
+        return Ok(None);
+    }
+    let head = bytes_at(f, at, 8).map_err(|_| bad("cut short"))?;
+    if head[..4] != [0xFF; 4] {
+        return Err(bad("bad message"));
+    }
+    let len = i32::from_le_bytes(head[4..].try_into().unwrap());
+    if len == 0 {
+        return Ok(None);
+    }
+    let with_head = len.checked_add(8).filter(|_| len > 0).ok_or_else(|| bad("bad message"))?;
+    let meta = bytes_at(f, at + 8, len as usize).map_err(|_| bad("cut short"))?;
+    let body = arrow_ipc::root_as_message(&meta).map_err(bad)?.bodyLength();
+    let end = (at + with_head as u64).checked_add(u64::try_from(body).map_err(|_| bad("bad message"))?);
+    let end = end.filter(|&e| e <= size).ok_or_else(|| bad("cut short"))?;
+    Ok(Some((with_head, meta, end)))
+}
+
+/// The columns of a stream from its first message, the version of Arrow it
+/// was written with, and where the next message starts.
+fn stream_schema(f: &File, size: u64) -> Result<(SchemaRef, MetadataVersion, u64)> {
+    let (_, meta, end) = message_at(f, 0, size)?.ok_or_else(|| bad("no columns"))?;
+    let message = arrow_ipc::root_as_message(&meta).map_err(bad)?;
+    let schema = message.header_as_schema().ok_or_else(|| bad("no columns"))?;
+    let schema = guarded(|| arrow_ipc::convert::try_fb_to_schema(schema).map_err(bad))?;
+    Ok((Arc::new(schema), message.version(), end))
+}
+
+/// A stream, its messages found once from their metadata so that a batch can
+/// be read where it lies, as in the file format.
+struct Stream {
+    file: File,
+    schema: SchemaRef,
+    version: MetadataVersion,
+    /// The messages after the columns: where each lies, and whether it is a
+    /// record batch (or else a dictionary).
+    messages: Vec<(Block, bool)>,
+    /// The message each record batch is, and its rows.
+    batches: Vec<usize>,
+    rows: Vec<u64>,
+    decoder: FileDecoder,
+    /// The dictionaries of the messages before this one are in the decoder;
+    /// `None` when it is to be filled afresh.
+    read_to: Option<usize>,
+}
+
+impl Stream {
+    fn open(file: File) -> Result<Stream> {
+        let size = file.metadata()?.len();
+        let (schema, version, mut at) = stream_schema(&file, size)?;
+        let most = most_memory();
+        let (mut messages, mut batches, mut rows) = (Vec::new(), Vec::new(), Vec::new());
+        while let Some((with_head, meta, end)) = message_at(&file, at, size)? {
+            let message = arrow_ipc::root_as_message(&meta).map_err(bad)?;
+            let is_batch = message.header_as_record_batch().is_some();
+            let batch = match (message.header_as_record_batch(), message.header_as_dictionary_batch()) {
+                (Some(b), _) => b,
+                (_, Some(d)) => d.data().ok_or_else(|| bad("bad dictionary"))?,
+                _ => return Err(bad("bad message")),
+            };
+            let body = at + with_head as u64;
+            check_buffers(&file, batch, body, message.bodyLength(), most)?;
+            if is_batch {
+                batches.push(messages.len());
+                rows.push(batch.length().max(0) as u64);
+            }
+            messages.push((Block::new(at as i64, with_head, message.bodyLength()), is_batch));
+            at = end;
+        }
+        let decoder = FileDecoder::new(schema.clone(), version);
+        Ok(Stream { file, schema, version, messages, batches, rows, decoder, read_to: None })
+    }
+
+    /// A message, its metadata and data, from the file.
+    fn bytes(&self, block: &Block) -> Result<Buffer> {
+        let len = block.metaDataLength() as usize + block.bodyLength() as usize;
+        Ok(Buffer::from(bytes_at(&self.file, block.offset() as u64, len)?))
+    }
+
+    fn batch(&mut self, b: usize) -> Result<RecordBatch> {
+        let m = *self.batches.get(b).ok_or_else(|| bad("missing batch"))?;
+        // A stream may replace a dictionary, or add to one, between batches:
+        // the decoder holds the dictionaries a reading from the start would
+        // hold at this batch, filled afresh when going back past a change.
+        let from = match self.read_to {
+            Some(r) if !self.messages[m..r.max(m)].iter().any(|&(_, is_batch)| !is_batch) => r.min(m),
+            _ => {
+                self.decoder = FileDecoder::new(self.schema.clone(), self.version);
+                0
+            }
+        };
+        self.read_to = None;
+        for i in from..m {
+            let (block, is_batch) = self.messages[i];
+            if !is_batch {
+                let buf = self.bytes(&block)?;
+                self.decoder.read_dictionary(&block, &buf).map_err(bad)?;
+            }
+        }
+        self.read_to = Some(m);
+        let block = self.messages[m].0;
+        let buf = self.bytes(&block)?;
+        self.decoder.read_record_batch(&block, &buf).map_err(bad)?.ok_or_else(|| bad("missing batch"))
+    }
+}
+
 /// The file in about `n` ranges of record batches, to read at once on
 /// different threads; `None` for one part.
 pub fn parts(path: &Path, n: usize) -> Result<Option<Vec<crate::profile::Part>>> {
     use crate::profile::{split, Part};
-    let batches = batch_rows(path)?.len() as u64;
+    let (source, rows) = open(path)?;
+    let batches = rows.len() as u64;
     if batches < 2 {
         return Ok(None);
     }
-    let reader = open(path)?;
-    let schema = reader.schema();
-    let kinds: std::sync::Arc<Vec<ColType>> = std::sync::Arc::new(schema.fields().iter().map(|f| kind_of(f.data_type())).collect());
-    let columns: std::sync::Arc<Vec<(String, ColType)>> =
-        std::sync::Arc::new(schema.fields().iter().map(|f| f.name().clone()).zip(kinds.iter().copied()).collect());
+    let schema = source.schema();
+    drop(source);
+    let kinds: Arc<Vec<ColType>> = Arc::new(schema.fields().iter().map(|f| kind_of(f.data_type())).collect());
+    let columns: Arc<Vec<(String, ColType)>> =
+        Arc::new(schema.fields().iter().map(|f| f.name().clone()).zip(kinds.iter().copied()).collect());
     let p = path.to_path_buf();
     let parts = split(batches, n)
         .into_iter()
@@ -160,11 +328,10 @@ pub fn parts(path: &Path, n: usize) -> Result<Option<Vec<crate::profile::Part>>>
             let (kinds, columns, p) = (kinds.clone(), columns.clone(), p.clone());
             Box::new(move |sink: &mut dyn Sink| {
                 sink.columns(&columns)?;
-                let mut reader = open(&p)?;
+                let (mut source, _) = open(&p)?;
                 for b in from..from + count {
                     let cols: Vec<_> = guarded(|| {
-                        reader.set_index(b as usize).map_err(bad)?;
-                        let batch = reader.next().ok_or_else(|| bad("missing batch"))?.map_err(bad)?;
+                        let batch = source.batch(b as usize)?;
                         batch.columns().iter().zip(kinds.iter()).map(|(c, k)| as_kind(c, *k).map_err(bad)).collect::<Result<_>>()
                     })?;
                     sink.batch(cols)?;
@@ -179,7 +346,7 @@ pub fn parts(path: &Path, n: usize) -> Result<Option<Vec<crate::profile::Part>>>
 /// Record batches are read whole, the one a page falls in found from the
 /// row counts in the batches' metadata.
 pub struct FeatherWindow {
-    reader: Mutex<FileReader<BufReader<File>>>,
+    reader: Mutex<Source>,
     kinds: Vec<ColType>,
     /// The first row of each batch, and the total at the end.
     starts: Vec<u64>,
@@ -187,12 +354,12 @@ pub struct FeatherWindow {
 
 /// The columns and rows of a file, to read a page at a time.
 pub fn window(path: &Path) -> Result<Paged> {
-    let reader = open(path)?;
+    let (reader, rows) = open(path)?;
     let schema = reader.schema();
     let kinds: Vec<ColType> = schema.fields().iter().map(|f| kind_of(f.data_type())).collect();
     let columns = schema.fields().iter().map(|f| f.name().clone()).zip(kinds.iter().copied()).collect();
     let mut starts = vec![0];
-    for n in batch_rows(path)? {
+    for n in rows {
         starts.push(starts.last().unwrap() + n);
     }
     let rows = *starts.last().unwrap();
@@ -218,8 +385,7 @@ impl FeatherWindow {
         let mut at = offset;
         while at < end {
             let b = self.starts.partition_point(|&s| s <= at) - 1;
-            reader.set_index(b).map_err(bad)?;
-            let batch = reader.next().ok_or_else(|| bad("missing batch"))?.map_err(bad)?;
+            let batch = reader.batch(b)?;
             let from = (at - self.starts[b]) as usize;
             let n = ((end - at) as usize).min(batch.num_rows() - from);
             let cols: Vec<_> = batch
@@ -239,18 +405,18 @@ impl FeatherWindow {
 
 /// Read every row into `sink`.
 pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
-    let mut reader = open(path)?;
-    let schema = reader.schema();
+    let (mut source, batches) = open(path)?;
+    let schema = source.schema();
     let kinds: Vec<ColType> = schema.fields().iter().map(|f| kind_of(f.data_type())).collect();
     let columns: Vec<(String, ColType)> = schema.fields().iter().map(|f| f.name().clone()).zip(kinds.iter().copied()).collect();
     sink.columns(&columns)?;
-    while let Some(cols) = guarded(|| {
-        let Some(batch) = reader.next() else { return Ok(None) };
-        let batch = batch.map_err(bad)?;
-        // Bring every column to one of the few types rows are made of;
-        // categoricals (dictionaries) become text.
-        batch.columns().iter().zip(&kinds).map(|(c, k)| as_kind(c, *k).map_err(|e| Error::Other(e.to_string()))).collect::<Result<Vec<_>>>().map(Some)
-    })? {
+    for b in 0..batches.len() {
+        let cols = guarded(|| {
+            let batch = source.batch(b)?;
+            // Bring every column to one of the few types rows are made of;
+            // categoricals (dictionaries) become text.
+            batch.columns().iter().zip(&kinds).map(|(c, k)| as_kind(c, *k).map_err(|e| Error::Other(e.to_string()))).collect::<Result<Vec<_>>>()
+        })?;
         // Already columns: they go to the table as they are.
         sink.batch(cols)?;
     }
@@ -258,10 +424,204 @@ pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::meta::tests::fixture;
     use crate::rows::{Collect, Value};
+    use crate::window::Texts;
+    use arrow_array::types::{Int32Type, Int8Type};
+    use arrow_array::{ArrayRef, DictionaryArray, Int64Array, Int8Array, ListArray, StringArray, TimestampNanosecondArray};
+    use arrow_ipc::writer::{FileWriter, StreamWriter};
+    use arrow_schema::{Field, Schema};
+
+    /// Three batches of made-up rows: whole numbers, text with gaps, times,
+    /// a list in each cell, and a categorical, whose categories are the
+    /// same in every batch or, with `replace`, those of the batch alone (which
+    /// only a stream can hold).
+    fn sample(replace: bool) -> (SchemaRef, Vec<RecordBatch>) {
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("permno", DataType::Int64, true),
+            Field::new("ticker", DataType::Utf8, true),
+            Field::new("date", DataType::Timestamp(TimeUnit::Nanosecond, None), true),
+            Field::new("lags", DataType::List(Arc::new(Field::new("item", DataType::Int32, true))), true),
+            Field::new("exchange", DataType::Dictionary(Box::new(DataType::Int8), Box::new(DataType::Utf8)), true),
+        ]));
+        let batch = |first: i64, tickers: Vec<Option<&str>>, exchanges: Vec<&str>| {
+            let n = tickers.len();
+            let permno: ArrayRef = Arc::new(Int64Array::from_iter_values(first..first + n as i64));
+            let ticker: ArrayRef = Arc::new(StringArray::from(tickers));
+            let date: ArrayRef =
+                Arc::new(TimestampNanosecondArray::from_iter_values((0..n as i64).map(|i| 1_580_428_800_000_000_000 + i * 86_400_000_000_000)));
+            let lags: ArrayRef = Arc::new(ListArray::from_iter_primitive::<Int32Type, _, _>(
+                (0..n as i32).map(|i| if i % 3 == 2 { None } else { Some(vec![Some(i), None, Some(-i)]) }),
+            ));
+            let exchange: ArrayRef = if replace {
+                Arc::new(exchanges.into_iter().collect::<DictionaryArray<Int8Type>>())
+            } else {
+                let all = ["NYSE", "AMEX", "NASDAQ", "ARCA"];
+                let keys = Int8Array::from_iter_values(exchanges.iter().map(|e| all.iter().position(|a| a == e).unwrap() as i8));
+                Arc::new(DictionaryArray::<Int8Type>::try_new(keys, Arc::new(StringArray::from(all.to_vec()))).unwrap())
+            };
+            RecordBatch::try_new(schema.clone(), vec![permno, ticker, date, lags, exchange]).unwrap()
+        };
+        let batches = vec![
+            batch(10001, vec![Some("GE"), None, Some("IBM"), Some("")], vec!["NYSE", "NYSE", "AMEX", "NYSE"]),
+            batch(20001, vec![None, Some("MSFT"), Some("AAPL")], vec!["NASDAQ", "NASDAQ", "NASDAQ"]),
+            batch(30001, vec![Some("F"), Some("GM"), None, Some("T"), Some("KO")], vec!["NYSE", "AMEX", "ARCA", "NYSE", "ARCA"]),
+        ];
+        (schema, batches)
+    }
+
+    /// The sample written in the stream format, its categories replaced
+    /// from batch to batch.
+    pub(crate) fn sample_stream() -> Vec<u8> {
+        stream_of(true)
+    }
+
+    fn stream_of(replace: bool) -> Vec<u8> {
+        let (schema, batches) = sample(replace);
+        let mut w = StreamWriter::try_new(Vec::new(), &schema).unwrap();
+        for b in &batches {
+            w.write(b).unwrap();
+        }
+        w.into_inner().unwrap()
+    }
+
+    fn sample_file() -> Vec<u8> {
+        let (schema, batches) = sample(false);
+        let mut w = FileWriter::try_new(Vec::new(), &schema).unwrap();
+        for b in &batches {
+            w.write(b).unwrap();
+        }
+        w.into_inner().unwrap()
+    }
+
+    fn collect(path: &Path) -> Collect {
+        let mut c = Collect::default();
+        rows(path, &mut c).unwrap();
+        c
+    }
+
+    #[test]
+    fn reads_stream_files_as_the_file_format_reads_the_same_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("prices.feather");
+        std::fs::write(&file, sample_file()).unwrap();
+        let stream = stream_of(false);
+        let want = collect(&file);
+        let want_meta = read(&file).unwrap();
+        assert_eq!(want.rows.len(), 12);
+        for name in ["prices.arrows", "prices.arrow", "prices.ipc"] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, &stream).unwrap();
+            let m = read(&path).unwrap();
+            let got: Vec<_> = m.variables.iter().map(|v| (v.name.as_str(), v.dtype.as_str())).collect();
+            let expected: Vec<_> = want_meta.variables.iter().map(|v| (v.name.as_str(), v.dtype.as_str())).collect();
+            assert_eq!(got, expected, "{name}");
+            let c = collect(&path);
+            assert_eq!(c.columns, want.columns, "{name}");
+            assert_eq!(c.rows, want.rows, "{name}");
+        }
+        let kinds: Vec<_> = want.columns.iter().map(|c| c.1).collect();
+        assert_eq!(kinds, [ColType::Int, ColType::Text, ColType::Timestamp, ColType::Text, ColType::Text]);
+        let r = &want.rows;
+        assert_eq!(r[0][0], Value::Int(10001));
+        assert_eq!(r[1][1], Value::Null);
+        assert_eq!(r[3][1], Value::Text("".into()));
+        assert_eq!(r[1][2], Value::Timestamp(1_580_515_200_000_000));
+        assert_eq!(r[2][3], Value::Null);
+        assert!(matches!(&r[1][3], Value::Text(t) if t.contains('1') && t.contains("-1")), "{:?}", r[1][3]);
+        // Categories replaced from batch to batch read as the same values.
+        let replaced = dir.path().join("replaced.arrows");
+        std::fs::write(&replaced, sample_stream()).unwrap();
+        assert_eq!(collect(&replaced).rows, want.rows);
+        let exchanges: Vec<_> = r.iter().map(|row| row[4].clone()).collect();
+        let text = |s: &str| Value::Text(s.into());
+        assert_eq!(exchanges[..4], [text("NYSE"), text("NYSE"), text("AMEX"), text("NYSE")]);
+        assert_eq!(exchanges[4..7], [text("NASDAQ"), text("NASDAQ"), text("NASDAQ")]);
+        assert_eq!(exchanges[7..], [text("NYSE"), text("AMEX"), text("ARCA"), text("NYSE"), text("ARCA")]);
+    }
+
+    #[test]
+    fn pages_of_a_stream_match_a_full_read_in_any_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prices.arrows");
+        std::fs::write(&path, sample_stream()).unwrap();
+        let c = collect(&path);
+        let mut all = Texts::default();
+        for r in &c.rows {
+            all.row(r).unwrap();
+        }
+        let Paged { columns, rows: n, window: w } = window(&path).unwrap();
+        assert_eq!(columns, c.columns);
+        assert_eq!(n, Some(12));
+        assert_eq!(w.count(), Some(12));
+        // Forward, then back across the batches whose categories differ, then forward again.
+        for (at, limit) in [(0, 2), (2, 5), (9, 100), (5, 1), (0, 12), (11, 1), (3, 2), (6, 4), (0, 1), (12, 5)] {
+            let end = (at + limit).min(12) as usize;
+            assert_eq!(w.rows(at, limit).unwrap(), all.0[at as usize..end], "at {at}, {limit}");
+        }
+        // Read in parts on different threads, the rows are the same.
+        let parts = parts(&path, 3).unwrap().unwrap();
+        let mut got = Vec::new();
+        for part in parts {
+            let mut c = Collect::default();
+            part(&mut c).unwrap();
+            got.extend(c.rows);
+        }
+        assert_eq!(got, c.rows);
+    }
+
+    #[test]
+    fn a_stream_with_columns_and_no_rows_reads_as_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("empty.arrows");
+        let (schema, _) = sample(false);
+        let w = StreamWriter::try_new(Vec::new(), &schema).unwrap();
+        std::fs::write(&path, w.into_inner().unwrap()).unwrap();
+        assert_eq!(read(&path).unwrap().variables.len(), 5);
+        let c = collect(&path);
+        assert_eq!(c.columns.len(), 5);
+        assert!(c.rows.is_empty());
+        let p = window(&path).unwrap();
+        assert_eq!(p.rows, Some(0));
+        assert!(p.window.rows(0, 50).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_stream_cut_short_or_spoiled_gives_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cut.arrows");
+        let whole = sample_stream();
+        // Without the closing marker the stream is still whole.
+        std::fs::write(&path, &whole[..whole.len() - 8]).unwrap();
+        assert_eq!(collect(&path).rows.len(), 12);
+        // Cut anywhere else: the columns may still be read, but not the rows.
+        let mut boundaries = 0;
+        for cut in 1..whole.len() - 8 {
+            std::fs::write(&path, &whole[..cut]).unwrap();
+            let mut c = Collect::default();
+            let full = rows(&path, &mut c);
+            let paged = window(&path);
+            let at_boundary = full.is_ok();
+            if at_boundary {
+                // A cut between messages loses whole batches, as a stream still being written would.
+                assert!(c.rows.len() < 12, "cut at {cut}");
+                assert!(paged.is_ok(), "cut at {cut}");
+                boundaries += 1;
+            } else {
+                assert!(paged.is_err(), "cut at {cut}");
+            }
+        }
+        // After the columns, and after each of the three categories and the first two batches.
+        assert_eq!(boundaries, 6);
+        for garbage in [&[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F][..], &[0xFF, 0xFF, 0xFF, 0xFF, 1, 0, 0, 0, 9][..], &[0xFF; 4][..]] {
+            std::fs::write(&path, garbage).unwrap();
+            assert!(read(&path).is_err());
+            assert!(rows(&path, &mut Collect::default()).is_err());
+            assert!(window(&path).is_err());
+        }
+    }
 
     #[test]
     fn nested_columns_are_shown_as_text() {

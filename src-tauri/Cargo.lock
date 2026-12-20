@@ -1995,6 +1995,7 @@ name = "frds"
 version = "3.2.1"
 dependencies = [
  "arrow-array",
+ "arrow-buffer",
  "arrow-cast",
  "arrow-ipc",
  "arrow-ord",

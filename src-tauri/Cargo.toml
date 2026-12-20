@@ -36,6 +36,7 @@ sysinfo = { version = "0.35", default-features = false, features = ["system", "d
 tauri-plugin-notification = "~2.3"
 arrow-ipc = { version = "=60.2.0", features = ["lz4", "zstd"] }
 arrow-array = "=60.2.0"
+arrow-buffer = "=60.2.0"
 arrow-cast = "=60.2.0"
 arrow-ord = "=60.2.0"
 arrow-select = "=60.2.0"

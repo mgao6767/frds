@@ -205,7 +205,7 @@ mod tests {
 /// it is refused. Mirrored in `src/shell/menus.ts`.
 const OPENS: &[&str] = &[
     // Data
-    "csv", "tsv", "tab", "txt", "dat", "parquet", "feather", "arrow", "json", "dta", "sav", "por", "sas7bdat", "xpt",
+    "csv", "tsv", "tab", "txt", "dat", "parquet", "feather", "arrow", "arrows", "json", "dta", "sav", "por", "sas7bdat", "xpt",
     "xlsx", "xls", "ods",
     // Documents
     "pdf", "docx", "doc", "pptx", "ppt", "odt", "rtf", "md", "tex", "bib", "log",

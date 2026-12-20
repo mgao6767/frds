@@ -271,7 +271,7 @@ export const reloadWindow = () =>
     .finally(() => location.reload());
 /** Formats the Query tab reads by name. */
 export const QUERYABLE = new Set(
-  "csv tsv parquet pq json jsonl ndjson dta sav zsav sas7bdat xpt xport xlsx xlsm xls xlsb ods feather arrow ipc rds rdata rda".split(" "),
+  "csv tsv parquet pq json jsonl ndjson dta sav zsav sas7bdat xpt xport xlsx xlsm xls xlsb ods feather arrow arrows ipc rds rdata rda".split(" "),
 );
 /** A first query over one file: its first thousand rows. */
 export const querySql = (path: string) => `SELECT *\nFROM '${path.replace(/'/g, "''")}'\nLIMIT 1000;`; // i18n-ignore: SQL is code
@@ -849,7 +849,7 @@ export function displayPath(folders: string[], path: string): string {
 }
 
 // Mirrors what the backend opens (meta::is_dataset), compressed text included.
-const PREVIEWABLE = /\.(csv|tsv|tab|parquet|pq|json|jsonl|ndjson|dta|sav|zsav|xlsx|xlsm|xls|xlsb|ods|feather|arrow|ipc|sas7bdat|xpt|xport|rds|rdata|rda|(csv|tsv|tab|json|jsonl|ndjson)\.(gz|zst))$/i;
+const PREVIEWABLE = /\.(csv|tsv|tab|parquet|pq|json|jsonl|ndjson|dta|sav|zsav|xlsx|xlsm|xls|xlsb|ods|feather|arrow|arrows|ipc|sas7bdat|xpt|xport|rds|rdata|rda|(csv|tsv|tab|json|jsonl|ndjson)\.(gz|zst))$/i;
 const CODE = /\.(do|ado|py|r|sql|ipynb|qmd|rmd|jl|sas|m|sh|ps1|tex)$/i;
 const TEXT = /\.(txt|md|log|smcl|bib|yaml|yml|toml|ini|cfg|xml|html|htm)$/i;
 

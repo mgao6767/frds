@@ -13,7 +13,7 @@ import { roleLabel, ROLES } from "./fileRoles";
 // Types frds hands to the system's program for them (mirrors files::OPENS
 // in Rust). Anything else might run code when opened.
 const OPENS = new Set(
-  "csv tsv tab txt dat parquet feather arrow json dta sav por sas7bdat xpt xlsx xls ods pdf docx doc pptx ppt odt rtf md tex bib log png jpg jpeg gif bmp tif tiff webp eps".split(
+  "csv tsv tab txt dat parquet feather arrow arrows json dta sav por sas7bdat xpt xlsx xls ods pdf docx doc pptx ppt odt rtf md tex bib log png jpg jpeg gif bmp tif tiff webp eps".split(
     " ",
   ),
 );

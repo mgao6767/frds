@@ -317,7 +317,7 @@ pub fn loadable(path: &Path) -> Option<Format> {
         "dta" => Some(Format::Stata),
         "sav" | "zsav" => Some(Format::Spss),
         "xlsx" | "xlsm" | "xls" | "xlsb" | "ods" => Some(Format::Excel),
-        "feather" | "arrow" | "ipc" => Some(Format::Feather),
+        "feather" | "arrow" | "arrows" | "ipc" => Some(Format::Feather),
         "sas7bdat" | "xpt" | "xport" => Some(Format::Sas),
         "rds" | "rdata" | "rda" => Some(Format::R),
         _ => None,

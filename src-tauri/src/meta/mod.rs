@@ -80,7 +80,7 @@ fn reader_for(path: &Path) -> Option<Reader> {
         "dta" => Some(Reader::Stata),
         "sav" | "zsav" => Some(Reader::Spss),
         "xlsx" | "xlsm" | "xls" | "xlsb" | "ods" => Some(Reader::Excel),
-        "feather" | "arrow" | "ipc" => Some(Reader::Feather),
+        "feather" | "arrow" | "arrows" | "ipc" => Some(Reader::Feather),
         "sas7bdat" | "xpt" | "xport" => Some(Reader::Sas),
         "rds" | "rdata" | "rda" => Some(Reader::R),
         _ => None,
@@ -158,7 +158,7 @@ pub(crate) mod tests {
 
     #[test]
     fn recognises_dataset_extensions() {
-        for f in ["a.csv", "a.PARQUET", "a.dta", "a.sav", "a.xlsx", "a.sas7bdat", "a.xpt", "a.feather"] {
+        for f in ["a.csv", "a.PARQUET", "a.dta", "a.sav", "a.xlsx", "a.sas7bdat", "a.xpt", "a.feather", "a.arrows"] {
             assert!(is_dataset(Path::new(f)), "{f}");
         }
         for f in ["a.do", "a.py", "a.txt", "a.sas"] {

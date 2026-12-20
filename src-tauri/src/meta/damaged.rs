@@ -45,7 +45,7 @@ fn read_all(path: &Path, duck: &Connection) {
         "dta" => super::stata::window(path).ok(),
         "sas7bdat" => super::sas::window(path).ok(),
         "sav" | "zsav" => super::spss::window(path, Box::new(|_| {})).ok().flatten(),
-        "feather" => super::feather::window(path).ok(),
+        "feather" | "arrows" => super::feather::window(path).ok(),
         _ => None,
     };
     if let Some(p) = paged {
@@ -69,8 +69,10 @@ fn damaged_files_give_errors_not_panics() {
     };
     let quiet = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
-    for name in FIXTURES {
-        let whole = std::fs::read(fixture(name)).unwrap();
+    // Arrow streams are made here rather than kept as a fixture.
+    let mut files: Vec<(&str, Vec<u8>)> = FIXTURES.iter().map(|&name| (name, std::fs::read(fixture(name)).unwrap())).collect();
+    files.push(("made.arrows", super::feather::tests::sample_stream()));
+    for (name, whole) in files {
         let path = dir.path().join(name);
         let mut tries: Vec<(String, Vec<u8>)> = Vec::new();
         // Cut short: at the start, through the header, and through the data.
