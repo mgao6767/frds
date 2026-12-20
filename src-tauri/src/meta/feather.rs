@@ -475,12 +475,13 @@ pub(crate) mod tests {
     /// The sample written in the stream format, its categories replaced
     /// from batch to batch.
     pub(crate) fn sample_stream() -> Vec<u8> {
-        stream_of(true)
+        stream_of(true, None)
     }
 
-    fn stream_of(replace: bool) -> Vec<u8> {
+    fn stream_of(replace: bool, compression: Option<arrow_ipc::CompressionType>) -> Vec<u8> {
         let (schema, batches) = sample(replace);
-        let mut w = StreamWriter::try_new(Vec::new(), &schema).unwrap();
+        let options = arrow_ipc::writer::IpcWriteOptions::default().try_with_compression(compression).unwrap();
+        let mut w = StreamWriter::try_new_with_options(Vec::new(), &schema, options).unwrap();
         for b in &batches {
             w.write(b).unwrap();
         }
@@ -507,20 +508,30 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("prices.feather");
         std::fs::write(&file, sample_file()).unwrap();
-        let stream = stream_of(false);
         let want = collect(&file);
         let want_meta = read(&file).unwrap();
         assert_eq!(want.rows.len(), 12);
-        for name in ["prices.arrows", "prices.arrow", "prices.ipc"] {
+        let duck = duckdb::Connection::open_in_memory().unwrap();
+        let zstd = Some(arrow_ipc::CompressionType::ZSTD);
+        let lz4 = Some(arrow_ipc::CompressionType::LZ4_FRAME);
+        for (name, compression) in [("prices.arrows", None), ("prices.arrow", None), ("prices.ipc", None), ("zstd.arrows", zstd), ("lz4.arrows", lz4)] {
             let path = dir.path().join(name);
-            std::fs::write(&path, &stream).unwrap();
-            let m = read(&path).unwrap();
+            std::fs::write(&path, stream_of(false, compression)).unwrap();
+            // Through the readers chosen by the file's name, as the app opens it.
+            let m = crate::meta::read(&path, &duck).unwrap();
             let got: Vec<_> = m.variables.iter().map(|v| (v.name.as_str(), v.dtype.as_str())).collect();
             let expected: Vec<_> = want_meta.variables.iter().map(|v| (v.name.as_str(), v.dtype.as_str())).collect();
             assert_eq!(got, expected, "{name}");
-            let c = collect(&path);
+            let mut c = Collect::default();
+            crate::rows::read_rows(&path, &mut c).unwrap();
             assert_eq!(c.columns, want.columns, "{name}");
             assert_eq!(c.rows, want.rows, "{name}");
+            let w = window(&path).unwrap().window;
+            let mut all = Texts::default();
+            for r in &want.rows {
+                all.row(r).unwrap();
+            }
+            assert_eq!(w.rows(3, 6).unwrap(), all.0[3..9], "{name}");
         }
         let kinds: Vec<_> = want.columns.iter().map(|c| c.1).collect();
         assert_eq!(kinds, [ColType::Int, ColType::Text, ColType::Timestamp, ColType::Text, ColType::Text]);
@@ -660,6 +671,50 @@ pub(crate) mod tests {
                 [Value::Int(10001), Value::Timestamp(1_580_428_800_000_000), Value::Null, Value::Text("GE".into())],
                 "{f}"
             );
+        }
+    }
+
+    /// Opening, paging and reading a stream against the same rows as a file:
+    /// many small batches, where walking the stream's messages costs most.
+    #[test]
+    #[ignore]
+    fn bench_streams_against_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("permno", DataType::Int64, false),
+            Field::new("ticker", DataType::Utf8, true),
+            Field::new("date", DataType::Timestamp(TimeUnit::Nanosecond, None), false),
+        ]));
+        let batches: Vec<RecordBatch> = (0..3000i64)
+            .map(|b| {
+                let ids = Int64Array::from_iter_values(b * 100..b * 100 + 100);
+                let tickers = StringArray::from_iter((0..100).map(|i| (i % 7 != 0).then(|| format!("T{b}_{i}"))));
+                let dates = TimestampNanosecondArray::from_iter_values((0..100).map(|i| i * 1_000_000_000));
+                RecordBatch::try_new(schema.clone(), vec![Arc::new(ids), Arc::new(tickers), Arc::new(dates)]).unwrap()
+            })
+            .collect();
+        let stream = dir.path().join("big.arrows");
+        let file = dir.path().join("big.feather");
+        let mut w = StreamWriter::try_new(std::fs::File::create(&stream).unwrap(), &schema).unwrap();
+        batches.iter().for_each(|b| w.write(b).unwrap());
+        w.finish().unwrap();
+        let mut w = FileWriter::try_new(std::fs::File::create(&file).unwrap(), &schema).unwrap();
+        batches.iter().for_each(|b| w.write(b).unwrap());
+        w.finish().unwrap();
+        for path in [&file, &stream] {
+            let t = std::time::Instant::now();
+            let w = window(path).unwrap().window;
+            let open = t.elapsed();
+            let t = std::time::Instant::now();
+            let first = w.rows(0, 200).unwrap();
+            let last = w.rows(299_900, 200).unwrap();
+            let back = w.rows(150_000, 200).unwrap();
+            let pages = t.elapsed();
+            assert_eq!((first.len(), last.len(), back.len()), (200, 100, 200));
+            let t = std::time::Instant::now();
+            let n = collect(path).rows.len();
+            assert_eq!(n, 300_000);
+            println!("{:<12} open {:>5} ms  three pages {:>5} ms  full read {:>6} ms", path.file_name().unwrap().to_string_lossy(), open.as_millis(), pages.as_millis(), t.elapsed().as_millis());
         }
     }
 }
