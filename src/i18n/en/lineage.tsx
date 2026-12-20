@@ -173,6 +173,7 @@ export const lineage = {
   "changes.added": "Added",
   "changes.removed": "Removed",
   "changes.changed": "Changed",
+  "changes.outputsOnly": "Run again: the code is the same, the outputs changed",
   "changes.lines": (added: string, removed: string) => `${added} ${added === "1" ? "line" : "lines"} added, ${removed} removed`,
   "changes.rows": (before: string, after: string) => `${before} rows, now ${after}`,
   "changes.rowsNow": (n: string) => `${n} ${n === "1" ? "row" : "rows"}`,

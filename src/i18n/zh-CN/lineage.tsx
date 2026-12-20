@@ -164,6 +164,7 @@ export const lineage: Translation<typeof en> = {
   "changes.added": "新增",
   "changes.removed": "已删除",
   "changes.changed": "已修改",
+  "changes.outputsOnly": "重新运行：代码未变，输出有变化",
   "changes.lines": (added, removed) => `新增 ${added} 行，删除 ${removed} 行`,
   "changes.rows": (before, after) => `${before} 行，现在 ${after} 行`,
   "changes.rowsNow": (n) => `${n} 行`,

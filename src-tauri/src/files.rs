@@ -141,9 +141,14 @@ pub struct TextPreview {
 
 /// The first `max_bytes` of a file as text.
 pub fn read_text(path: &Path, max_bytes: usize) -> Result<TextPreview> {
-    // Notebooks are shown as their code, the text that links point into.
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ipynb")) {
-        let mut code = crate::links::notebook_code(&std::fs::read_to_string(path)?);
+    // Notebooks are shown as their code, the text that links point into; one that cannot be read
+    // as a notebook (cut short, or with a merge's conflict marks) is shown as the text it is.
+    let notebook = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("ipynb"))
+        .then(|| std::fs::read(path).ok().and_then(|b| crate::links::notebook_cells(&String::from_utf8_lossy(&b))))
+        .flatten();
+    if let Some(mut code) = notebook {
         let truncated = code.len() > max_bytes;
         if truncated {
             let mut end = max_bytes;

@@ -726,7 +726,13 @@ fn same_bytes(a: &Path, b: &Path) -> bool {
 fn lines(before: &Path, now: &Path) -> Option<(usize, usize)> {
     let a = std::fs::read(before).ok()?;
     let b = std::fs::read(now).ok()?;
-    let (a, b) = (String::from_utf8_lossy(&a), String::from_utf8_lossy(&b));
+    let (mut a, mut b) = (String::from_utf8_lossy(&a).into_owned(), String::from_utf8_lossy(&b).into_owned());
+    // A notebook's code is compared, not its JSON: run again, its outputs and counts change and its code does not.
+    if now.extension().is_some_and(|e| e.eq_ignore_ascii_case("ipynb")) {
+        if let (Some(x), Some(y)) = (crate::links::notebook_cells(&a), crate::links::notebook_cells(&b)) {
+            (a, b) = (x, y);
+        }
+    }
     let diff = similar::TextDiff::from_lines(&a, &b);
     let (mut added, mut removed) = (0, 0);
     for c in diff.iter_all_changes() {
@@ -909,6 +915,30 @@ mod tests {
         assert_eq!(find("code/extra.do").what, "added");
         assert_eq!(find("out/table.csv").what, "removed");
         assert!(!ch.changes.iter().any(|c| c.path.ends_with("raw.csv")), "raw data did not change");
+    }
+
+    #[test]
+    fn a_notebook_run_again_is_told_from_one_whose_code_changed() {
+        let (dir, own, index, scope, folders) = project();
+        let root = dir.path();
+        let nb = |code: &str, count: u32, out: &str| {
+            format!(r#"{{"cells":[{{"cell_type":"code","execution_count":{count},"source":["{code}"],"outputs":[{{"output_type":"stream","text":["{out}\n"]}}]}}]}}"#).into_bytes()
+        };
+        write(root, "code/run.ipynb", &nb("print(1)", 1, "1"));
+        write(root, "code/edit.ipynb", &nb("print(1)", 1, "1"));
+        rescan(&index, &scope);
+        let marks = marks(own.path(), Level::Rows, false);
+        marks.take(7, &index, &scope, &folders, "").unwrap();
+        marks.settle();
+        later();
+        write(root, "code/run.ipynb", &nb("print(1)", 2, "1 again"));
+        write(root, "code/edit.ipynb", &nb("print(2)", 2, "2"));
+        rescan(&index, &scope);
+        marks.settle();
+        let ch = marks.changes(7, &index, &scope, true).unwrap().unwrap();
+        let find = |end: &str| ch.changes.iter().find(|c| c.path.replace('\\', "/").ends_with(end) && c.group != "stale").unwrap_or_else(|| panic!("{end} in {:?}", ch.changes));
+        assert_eq!(find("code/run.ipynb").lines, Some((0, 0)), "outputs only: no line of code");
+        assert_eq!(find("code/edit.ipynb").lines, Some((1, 1)), "a line of code, not of JSON");
     }
 
     #[test]

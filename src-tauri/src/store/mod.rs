@@ -383,7 +383,7 @@ fn read_content(f: &Found, settings: &Settings, machine: Option<&links::Machine>
     if f.cloud {
         return c;
     }
-    let small = f.size <= settings.max_index_mb as u64 * 1024 * 1024;
+    let small = links::readable_size(&f.path, f.size, settings.max_index_mb as u64 * 1024 * 1024);
     let read_text = |p: &Path| -> std::result::Result<String, String> {
         std::fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).map_err(|e| e.to_string())
     };
@@ -693,7 +693,7 @@ impl Index {
     /// Whether a guess wanted the columns of datasets not read yet: worth doing again once they are.
     fn link_pass(&self, folder_id: i64, root: &Path, found: &[Found], settings: &Settings, machine: Option<&links::Machine>) -> Result<bool> {
         let most = settings.max_index_mb as u64 * 1024 * 1024;
-        let readable: HashSet<String> = found.iter().filter(|f| matches!(f.kind, Kind::Code) && !f.cloud && f.size <= most).map(|f| graph::path_key(&f.path)).collect();
+        let readable: HashSet<String> = found.iter().filter(|f| matches!(f.kind, Kind::Code) && !f.cloud && links::readable_size(&f.path, f.size, most)).map(|f| graph::path_key(&f.path)).collect();
         let files: Vec<PathBuf> = found.iter().map(|f| f.path.clone()).collect();
         let read = |p: &Path| -> Option<String> {
             if !readable.contains(&graph::path_key(p)) {

@@ -151,28 +151,67 @@ pub fn extract_on(lang: Language, source: &str, machine: Option<&Machine>) -> Ve
 
 /// The code cells of a notebook as one script, each headed `# In[n]:` as
 /// Jupyter exports them. Previews, the index and links all use this text, so
-/// line numbers agree.
+/// line numbers agree. Empty when the file is not a notebook frds can read.
 pub fn notebook_code(json: &str) -> String {
-    let Ok(nb) = serde_json::from_str::<serde_json::Value>(json) else { return String::new() };
+    notebook_cells(json).unwrap_or_default()
+}
+
+/// As `notebook_code`, or None when the text is not a notebook's JSON (cut short, or with a merge's
+/// conflict marks in it). Outputs, however large, are passed over without being kept.
+pub fn notebook_cells(json: &str) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Source {
+        One(String),
+        Lines(Vec<String>),
+    }
+    #[derive(serde::Deserialize)]
+    struct Cell {
+        #[serde(default)]
+        cell_type: String,
+        source: Option<Source>,
+        // nbformat 3 called a code cell's text its input.
+        input: Option<Source>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Sheet {
+        #[serde(default)]
+        cells: Vec<Cell>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Notebook {
+        #[serde(default)]
+        cells: Vec<Cell>,
+        // nbformat 3 kept its cells in worksheets.
+        #[serde(default)]
+        worksheets: Vec<Sheet>,
+    }
+    let nb: Notebook = serde_json::from_str(json.trim_start_matches('\u{feff}')).ok()?;
     let mut code = String::new();
-    let cells = nb["cells"].as_array().into_iter().flatten().filter(|c| c["cell_type"] == "code");
+    let cells = nb.cells.iter().chain(nb.worksheets.iter().flat_map(|w| &w.cells)).filter(|c| c.cell_type == "code");
     for (n, cell) in cells.enumerate() {
         code.push_str(&format!("# In[{}]:\n", n + 1));
-        match &cell["source"] {
-            serde_json::Value::String(s) => code.push_str(s),
-            serde_json::Value::Array(lines) => {
-                for l in lines {
-                    code.push_str(l.as_str().unwrap_or(""));
-                }
-            }
-            _ => {}
+        match cell.source.as_ref().or(cell.input.as_ref()) {
+            Some(Source::One(s)) => code.push_str(s),
+            Some(Source::Lines(lines)) => lines.iter().for_each(|l| code.push_str(l)),
+            None => {}
         }
         if !code.ends_with('\n') {
             code.push('\n');
         }
         code.push('\n');
     }
-    code
+    Some(code)
+}
+
+/// The most a notebook may weigh for its code to be read: its outputs (plots, tables) can make it
+/// far larger than the code, which is all that is read of it.
+pub const NOTEBOOK_MOST: u64 = 200 * 1024 * 1024;
+
+/// The most a file may weigh to be read for the index: `most`, or for a notebook `NOTEBOOK_MOST`.
+pub fn readable_size(path: &Path, size: u64, most: u64) -> bool {
+    let notebook = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ipynb"));
+    size <= if notebook { most.max(NOTEBOOK_MOST) } else { most }
 }
 
 pub(crate) fn placeholder_re() -> &'static regex::Regex {
@@ -968,6 +1007,28 @@ mod tests {
         // The line number points into the code shown for the notebook.
         let code = notebook_code(nb);
         assert_eq!(code.lines().nth(refs[0].line as usize - 1), Some("df = pd.read_csv('yes.csv')"));
+    }
+
+    #[test]
+    fn notebooks_of_every_kind_are_read() {
+        // nbformat 3, its cells in worksheets and their text as input.
+        let v3 = r#"{"nbformat":3,"worksheets":[{"cells":[{"cell_type":"code","input":["df = pd.read_stata('old.dta')"]}]}]}"#;
+        assert_eq!(extract(Language::Notebook, v3)[0].target, "old.dta");
+        // Written with a byte-order mark, and with outputs that are passed over.
+        let bom = "\u{feff}{\"cells\":[{\"cell_type\":\"code\",\"source\":\"x = pd.read_csv('b.csv')\",\"outputs\":[{\"data\":{\"image/png\":\"AAAA\"}}]}]}";
+        assert_eq!(extract(Language::Notebook, bom)[0].target, "b.csv");
+        // Not a notebook's JSON: told apart from a notebook with no code.
+        assert_eq!(notebook_cells("<<<<<<< HEAD\n{\"cells\": []}"), None);
+        assert_eq!(notebook_cells(""), None);
+        assert_eq!(notebook_cells(r#"{"cells":[]}"#).as_deref(), Some(""));
+    }
+
+    #[test]
+    fn a_notebook_is_read_whatever_its_outputs_weigh() {
+        let most = 5 * 1024 * 1024;
+        assert!(readable_size(Path::new("a.ipynb"), 40 * 1024 * 1024, most));
+        assert!(!readable_size(Path::new("a.py"), 40 * 1024 * 1024, most));
+        assert!(!readable_size(Path::new("a.ipynb"), 300 * 1024 * 1024, most));
     }
 
     #[test]

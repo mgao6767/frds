@@ -20,7 +20,9 @@ const openSettings = () => window.dispatchEvent(new CustomEvent("frds:open-setti
 /** What happened to a file, in a few words. */
 function details(c: MarkChange): string[] {
   const out: string[] = [];
-  if (c.lines) out.push(t("changes.lines", formatNumber(c.lines[0]), formatNumber(c.lines[1])));
+  // A notebook's code is compared: none of it changed, so only its outputs did.
+  if (c.lines && c.lines[0] === 0 && c.lines[1] === 0 && /\.ipynb$/i.test(c.path)) out.push(t("changes.outputsOnly"));
+  else if (c.lines) out.push(t("changes.lines", formatNumber(c.lines[0]), formatNumber(c.lines[1])));
   if (c.rows) out.push(c.rows[0] === null ? t("changes.rowsNow", n(c.rows[1])) : c.rows[1] === null ? t("changes.rowsThen", n(c.rows[0])) : t("changes.rows", n(c.rows[0]), n(c.rows[1])));
   if (c.what !== "added" && c.columnsAdded?.length) out.push(t("changes.columnsAdded", c.columnsAdded.join(", ")));
   if (c.columnsDropped?.length) out.push(t("changes.columnsDropped", c.columnsDropped.join(", ")));
