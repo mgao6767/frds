@@ -837,6 +837,31 @@
     margin-block-start: 3rem; padding-block-start: 1.5rem; border-block-start: 1px solid #ffffff1f;
     display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 2rem; font-size: 0.88rem;
   }
+
+  /* The one question the site asks, in a corner until it is answered: small, and of the page's own paper and
+     ink. Both answers are one click, side by side. */
+  .privacy-note {
+    position: fixed; inset-block-end: 1rem; inset-inline-start: 1rem; z-index: 20;
+    display: flex; align-items: center; gap: 0.7rem; max-inline-size: calc(100vw - 2rem);
+    padding: 0.3rem 0.35rem 0.3rem 0.85rem; font-size: 0.82rem; color: var(--ink-soft);
+    background: var(--card); border: 1px solid var(--rule); border-radius: 999px; box-shadow: var(--shadow);
+    .privacy-note-choice { display: flex; gap: 0.15rem; }
+    &[hidden] { display: none; }
+    a { color: var(--ink); text-underline-offset: 0.2em; }
+    button {
+      padding: 0.2rem 0.7rem; font-size: 0.82rem; font-weight: 600; cursor: pointer;
+      color: var(--paper); background: var(--ink); border: 1px solid var(--ink); border-radius: 999px;
+      &:hover { opacity: 0.88; }
+    }
+    button.quiet {
+      color: var(--muted); background: none; border-color: transparent; font-weight: 500;
+      &:hover { color: var(--ink); opacity: 1; }
+    }
+  }
+  .footer-choice {
+    padding: 0; border: 0; background: none; cursor: pointer; color: var(--night-ink); font-size: inherit;
+    &:hover { text-decoration: underline; }
+  }
 }
 
 @layer pages {
@@ -848,6 +873,7 @@
 @layer motion {
   @media (prefers-reduced-motion: no-preference) {
     .pro-fan-card { transition: translate 0.35s cubic-bezier(0.2, 0.7, 0.2, 1); }
+    .privacy-note { animation: note-in 0.4s ease-out 0.6s both; }
     :is(.tour-frame, .tour-head) { transition: opacity 0.25s ease, visibility 0s linear 0.25s; }
     :is(.tour-frame, .tour-head).on { transition: opacity 0.25s ease, visibility 0s; }
   }
@@ -861,4 +887,8 @@
       @starting-style { &:popover-open { opacity: 0; } }
     }
   }
+}
+
+@layer motion {
+  @keyframes note-in { from { opacity: 0; translate: 0 0.4rem; } }
 }
