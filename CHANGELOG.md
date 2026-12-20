@@ -2,6 +2,15 @@
 
 frds follows [semantic versioning](https://semver.org). The version is set in `package.json`, which the app reads, and repeated in `src-tauri/Cargo.toml`; a test checks that the two agree.
 
+## 3.2.1
+
+- **Memory.** A PDF closed no longer stays in the window's memory until frds quits (PDF viewer 1.4.1), and Reload now, offered in Settings after a plugin is turned on or off, closes the files, query results and connections the old page had open.
+- **Files with `[`, `*` or `?` in their name or folder** open as themselves; `data[1].csv` used to show `data1.csv`. A query can name a file of a project whose folder has a comma in its name.
+- **Lineage.** An output is no longer called out of date because of a file its own script wrote and read back. Stata conditions in parentheses or joined by `|` and `&` are decided, and a macro written against its `=` or `:` is known; SAS's `proc append` writes its base; R's `here::here` and `getwd`, Python's `getcwd` and `Path.cwd`, and Julia's `@__DIR__` and `pwd` give a path. An index pass no longer scrolls a script back to its top or moves Lineage off the file picked.
+- **Changes and agents.** A mark said again still has its changed datasets counted, where the Changes page used to wait without end. In a project of several folders an agent can pass back the paths frds gives it.
+- **Statistics** of a large file that changes while they are worked out are worked out again, and the distinct count of a column that is nearly all missing is no longer zero.
+- Fixes: two settings changed one straight after the other both stay; a note typed is saved when its tab closes; Ctrl+Tab, Back and Forward bring a Query, Search or plugin page back as it was left; keys typed in another tab or in a field no longer answer a Match question; AltGr's backslash is typed, not taken for Split Right; reading a bulk folder is not undone by the next setting saved.
+
 ## 3.2.0
 
 - **Check what an AI agent did.** With Settings ▸ Agents ▸ Let agents connect turned on (it is off until then), an agent on this computer (Claude Code, Codex, Cursor or any MCP client) can ask frds about the open project at `http://127.0.0.1:6767/mcp` while frds is open: a summary, what is out of date or broken and why, how a file is made and what it feeds, what a change would affect and which scripts to run again, a dataset's columns, and what changed since frds marked the project. These need no licence. With frds Pro an agent can also compare two datasets and run a Data check. frds reads only and writes nothing to the project; web pages cannot connect.

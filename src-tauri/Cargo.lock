@@ -1992,7 +1992,7 @@ dependencies = [
 
 [[package]]
 name = "frds"
-version = "3.2.0"
+version = "3.2.1"
 dependencies = [
  "arrow-array",
  "arrow-cast",
