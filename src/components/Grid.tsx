@@ -435,7 +435,7 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
           e.preventDefault();
           if (col < 0) return;
           menu.show(new MouseEvent("contextmenu", { clientX: e.bounds.x + e.localEventX, clientY: e.bounds.y + e.localEventY }), [
-            { label: t("data.freezeTo", info.columns[col].name), onClick: () => freeze(col + 1), disabled: frozen === col + 1 },
+            { label: t("data.freezeTo", info.columns[col].name), onClick: () => freeze(col + 1), disabled: frozen === col + 1, code: info.columns[col].name },
             { label: t("data.unfreeze"), onClick: () => freeze(0), disabled: frozen === 0 },
           ]);
         }}

@@ -5,7 +5,8 @@ import { createContext, KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode,
 import { Icon, type IconName } from "./Icon";
 
 export type MenuItem =
-  | { label: string; onClick: () => void; disabled?: boolean; hint?: string; shortcut?: string; icon?: IconName }
+  /** `code`: a name within the label (a column's, say), set apart from the words around it. */
+  | { label: string; onClick: () => void; disabled?: boolean; hint?: string; shortcut?: string; icon?: IconName; code?: string }
   /** A submenu, opened by pointing at it or with the right arrow. */
   | { label: string; items: MenuItem[]; disabled?: boolean; hint?: string; icon?: IconName }
   | "separator";
@@ -142,7 +143,15 @@ function Menu({ x, y, items, onClose, onBack, left }: Open & { onClose: () => vo
             <span className="menu-label">
               {/* In a menu with icons, every row keeps the icon's place, so the names share one edge. */}
               {icons && <span className="menu-icon">{it.icon && <Icon name={it.icon} small />}</span>}
-              {it.label}
+              {"code" in it && it.code && it.label.includes(it.code) ? (
+                <>
+                  {it.label.slice(0, it.label.indexOf(it.code))}
+                  <code className="var-name">{it.code}</code>
+                  {it.label.slice(it.label.indexOf(it.code) + it.code.length)}
+                </>
+              ) : (
+                it.label
+              )}
             </span>
             {isSub(it) ? <span className="muted menu-shortcut">▸</span> : it.shortcut && <span className="muted menu-shortcut">{it.shortcut}</span>}
           </div>
