@@ -35,6 +35,28 @@ pub fn apply(app: &AppHandle, theme: Option<Theme>) {
     }
 }
 
+/// Whether the menus are dark now: as chosen in settings, or else as the system is.
+pub fn menus_dark<R: tauri::Runtime>(app: &AppHandle<R>) -> bool {
+    let chosen = app.try_state::<Chosen>().and_then(|c| *c.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+    match chosen {
+        Some(t) => t == Theme::Dark,
+        None => app.get_webview_window("main").and_then(|w| w.theme().ok()) == Some(Theme::Dark),
+    }
+}
+
+/// When the system turns light or dark and frds follows it, the menu bar's icons are drawn again in the
+/// ink for the menus' new ground.
+pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+    if !matches!(event, tauri::WindowEvent::ThemeChanged(_)) || window.label() != "main" {
+        return;
+    }
+    let app = window.app_handle();
+    let follows = app.try_state::<Chosen>().is_some_and(|c| c.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_none());
+    if let (true, Some(state)) = (follows, app.try_state::<std::sync::Arc<crate::App>>()) {
+        crate::app_menu::refresh(app, &state.library);
+    }
+}
+
 /// Re-apply the chosen theme, e.g. after the menu is rebuilt.
 pub fn reapply(app: &AppHandle) {
     let theme = *app.state::<Chosen>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);

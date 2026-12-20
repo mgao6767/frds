@@ -318,6 +318,13 @@ export interface PageContext {
   /** Show the page's settings beside it, as ⚙ beside its tabs does. Added in frds 3.1.0. */
   openSettings?(): void;
   /**
+   * Show frds's own menu at the pointer of `event` (a right-click), or at a point, so a page's menus look and
+   * behave as the app's do. `icon` names one of frds's icons (copy, file, pencil, trash, globe, quote, book,
+   * split, search...); "separator" draws a rule between groups. Added in frds 3.3.0; treat a missing method as
+   * no support.
+   */
+  contextMenu?(at: MouseEvent | { x: number; y: number }, items: PluginMenuItem[]): void;
+  /**
    * frds's SQL editor, as in its Query tab (its colours, and words offered as
    * they are typed), drawn into `element`; Ctrl+Enter runs. Added in frds
    * 3.2.0; treat a missing method as no support.
@@ -512,3 +519,6 @@ export interface PluginApi {
 export interface PluginModule {
   activate(api: PluginApi): void | Promise<void>;
 }
+
+/** A row of a menu shown with `PageContext.contextMenu`. Added in frds 3.3.0. */
+export type PluginMenuItem = { label: string; onClick: () => void; icon?: string; disabled?: boolean; hint?: string } | "separator";

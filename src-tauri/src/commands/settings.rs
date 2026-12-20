@@ -83,6 +83,8 @@ pub(crate) fn set_settings(app: tauri::AppHandle, state: AppState<'_>, settings:
     }
     if before.theme != saved.theme {
         native_theme::apply(&app, native_theme::parse(saved.theme));
+        // The menu bar's icons, in the ink for the menus' new ground (the menu applies the theme again).
+        app_menu::refresh(&app, &state.library);
     }
     if before.watch_folders != saved.watch_folders {
         state.indexer.rewatch();

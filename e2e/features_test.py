@@ -608,7 +608,7 @@ def run(app, demo, shared):
     x, y = app.js(word_at)
     app.mouse(x, y, button="right")
     c("right-click on a name offers to go to its definition", app.wait(
-        "[...document.querySelectorAll('.context-menu button, .context-menu [role=menuitem], .context-menu div')].some(b => b.innerText.startsWith('Go to definition of leverage'))", 10))
+        "[...document.querySelectorAll('.context-menu button, .context-menu [role=menuitem], .context-menu div')].some(b => b.innerText.replace(/\\s+/g, ' ').startsWith('Go to definition of leverage'))", 10))
     app.key(".context-menu", "Escape")
     # A variable goes to where the script last gave it a value: click `crsp`
     # on line 4 and press F12 (dev tools are off, so the page gets the key).

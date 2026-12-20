@@ -139,8 +139,9 @@ export default function Sidebar(p: Props) {
                   contextMenu.show(e, [
                     ...fileMenu(ctx, f, "dir"),
                     "separator",
-                    { label: t("files.sidebar.addAnother"), onClick: p.onAddFolder },
-                    { label: t("files.sidebar.remove"), hint: t("files.sidebar.removeHint"), onClick: () => p.onRemoveFolder(f) },
+                    // The project's folders: another added, this one taken out (the folder itself stays on disk).
+                    { label: t("files.sidebar.addAnother"), icon: "folder-plus", onClick: p.onAddFolder },
+                    { label: t("files.sidebar.remove"), icon: "remove", hint: t("files.sidebar.removeHint"), onClick: () => p.onRemoveFolder(f) },
                   ])
                 }
               >

@@ -17,7 +17,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "~2.11", features = ["tray-icon"] }
+tauri = { version = "~2.11", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-dialog = "~2.7"
 # A message when frds cannot start, before there is a window (the dialog plugin already uses it).

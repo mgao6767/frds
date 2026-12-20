@@ -3,7 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { baseName, errorMessage } from "../api";
 import { locale, t as tr } from "../i18n";
 import { FileIcon } from "../icons";
-import { useContextMenu } from "./ContextMenu";
+import { MenuItem, useContextMenu } from "./ContextMenu";
+import { pageIcon } from "./menus";
 import { Drop, MAX_GROUPS, Tab } from "./navigation";
 import { datasetPage, filePage, fileRef, pluginPage, filePagesFor, filePageTitle, localCommand, localTitle, onPluginsChanged, openFilePage } from "../plugins/host";
 import { useProject } from "./project";
@@ -120,25 +121,28 @@ export default function TabBar(p: Props) {
   };
   const accepts = (e: DragEvent) => e.dataTransfer.types.includes(TAB_DRAG) || e.dataTransfer.types.includes(PATH_DRAG);
 
-  const tabMenu = (t: Tab, i: number) => [
-    { label: tr("app.tab.close"), shortcut: "Ctrl+W", onClick: () => p.onClose(t.id) },
-    { label: tr("app.tab.closeOthers"), disabled: p.tabs.length < 2, onClick: () => p.onCloseOthers(t.id) },
-    { label: tr("app.tab.closeRight"), disabled: i === p.tabs.length - 1, onClick: () => p.onCloseOthers(t.id, true) },
-    "separator" as const,
-    { label: tr("app.tab.keepOpen"), disabled: !t.preview, onClick: () => p.onPin(t.id) },
-    { label: tr("app.tab.splitRight"), disabled: p.groups >= MAX_GROUPS && p.isLast, onClick: () => p.onSplit(t.id) },
+  // A tab's commands in groups: closing tabs; where the tab is; pages plugins add for its file; its file on disk.
+  const tabMenu = (t: Tab, i: number): MenuItem[] => [
+    { label: tr("app.tab.close"), icon: "close", shortcut: "Ctrl+W", onClick: () => p.onClose(t.id) },
+    { label: tr("app.tab.closeOthers"), icon: "tabs", disabled: p.tabs.length < 2, onClick: () => p.onCloseOthers(t.id) },
+    { label: tr("app.tab.closeRight"), icon: "close-right", disabled: i === p.tabs.length - 1, onClick: () => p.onCloseOthers(t.id, true) },
+    "separator",
+    { label: tr("app.tab.keepOpen"), icon: "pin", disabled: !t.preview, onClick: () => p.onPin(t.id) },
+    { label: tr("app.tab.splitRight"), icon: "split", disabled: p.groups >= MAX_GROUPS && p.isLast, onClick: () => p.onSplit(t.id) },
+    "separator",
     ...(t.kind === "file" && t.path
-      ? filePagesFor(t.path).map((f) => ({ label: localCommand(f.page), onClick: () => openFilePage(t.path!, f.plugin, f.page.id) }))
+      ? filePagesFor(t.path).map((f): MenuItem => ({ label: localCommand(f.page), icon: pageIcon(f.plugin), onClick: () => openFilePage(t.path!, f.plugin, f.page.id) }))
       : []),
+    "separator",
     ...(t.path
-      ? [
-          "separator" as const,
-          { label: tr("app.tab.copyPath"), onClick: () => navigator.clipboard.writeText(t.path!).then(() => ctx.notify(tr("app.pathCopied"))) },
+      ? ([
           {
             label: navigator.userAgent.includes("Mac") ? tr("app.tab.revealFinder") : navigator.userAgent.includes("Windows") ? tr("app.tab.revealExplorer") : tr("app.tab.revealFolder"),
+            icon: "explorer",
             onClick: () => invoke("reveal_in_folder", { path: t.path }).catch((e) => ctx.notify(errorMessage(e))),
           },
-        ]
+          { label: tr("app.tab.copyPath"), icon: "copy", onClick: () => navigator.clipboard.writeText(t.path!).then(() => ctx.notify(tr("app.pathCopied"))) },
+        ] as MenuItem[])
       : []),
   ];
 

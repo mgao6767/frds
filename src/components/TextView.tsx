@@ -158,6 +158,7 @@ export default function TextView({ entry, marks, focusLine, find = NONE, version
         new MouseEvent("contextmenu", { clientX: x, clientY: y }),
         sites.map((d) => ({
           label: t("files.text.defSite", d.kind, d.name, `${show(d.path)}:${d.line}`),
+          icon: "file" as const,
           onClick: () => openFile(d.path, { line: d.line }),
         })),
       );
@@ -178,12 +179,13 @@ export default function TextView({ entry, marks, focusLine, find = NONE, version
     const { name } = spot;
     const { clientX: x, clientY: y } = e;
     menu.show(e, [
-      { label: t("files.text.goToDefinition", name), shortcut: "F12", onClick: () => goToDefinition(spot, x, y) },
-      { label: t("files.text.showInLineage", name), onClick: () => openPage("lineage", `column:${name}`) },
-      { label: t("files.text.searchProject", name), onClick: () => openSearch(name) },
+      // Copying what is selected comes first, as in any text; then where the name leads.
       ...(window.getSelection()?.toString()
-        ? ["separator" as const, { label: t("files.text.copy"), onClick: () => navigator.clipboard.writeText(window.getSelection()?.toString() ?? "") }]
+        ? [{ label: t("files.text.copy"), icon: "copy" as const, shortcut: "Ctrl+C", onClick: () => navigator.clipboard.writeText(window.getSelection()?.toString() ?? "") }, "separator" as const]
         : []),
+      { label: t("files.text.goToDefinition", name), icon: "goto", code: name, shortcut: "F12", onClick: () => goToDefinition(spot, x, y) },
+      { label: t("files.text.showInLineage", name), icon: "lineage", code: name, onClick: () => openPage("lineage", `column:${name}`) },
+      { label: t("files.text.searchProject", name), icon: "search", code: name, onClick: () => openSearch(name) },
     ]);
   };
 

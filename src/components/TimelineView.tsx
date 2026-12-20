@@ -378,7 +378,7 @@ export default function TimelineView({ indexVersion }: { indexVersion: number })
   const pick = (p: string | null) => setSelected((s) => (p && s && key(s) === key(p) ? null : p));
   const onMenu = (e: React.MouseEvent, path: string) => {
     e.preventDefault();
-    menu.show(e, [{ label: t("timeline.focus"), onClick: () => setSelected(path) }, "separator", ...fileMenu(project, path)]);
+    menu.show(e, [{ label: t("timeline.focus"), icon: "focus", onClick: () => setSelected(path) }, "separator", ...fileMenu(project, path)]);
   };
 
   if (error) return <div className="message error">{error}</div>;

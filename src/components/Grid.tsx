@@ -432,10 +432,11 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
     const name = info.columns[vis[col]].name;
     const gone = info.columns.filter((c) => hidden.has(c.name)).map((c) => c.name);
     return [
-      { label: t("data.hideColumn", name), code: name, disabled: vis.length < 2, onClick: () => hide(new Set(hidden).add(name)) },
+      { label: t("data.hideColumn", name), icon: "eye-off", code: name, disabled: vis.length < 2, onClick: () => hide(new Set(hidden).add(name)) },
       gone.length
         ? {
             label: t("data.showHidden", gone.length),
+            icon: "eye",
             items: [
               { label: t("data.showAll"), onClick: () => hide(new Set()) },
               "separator",
@@ -450,10 +451,10 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
               })),
             ],
           }
-        : { label: t("data.showHidden", 0), onClick: () => {}, disabled: true },
+        : { label: t("data.showHidden", 0), icon: "eye", onClick: () => {}, disabled: true },
       "separator",
-      { label: t("data.freezeTo", name), onClick: () => freeze(col + 1), disabled: frozen === col + 1, code: name },
-      { label: t("data.unfreeze"), onClick: () => freeze(0), disabled: frozen === 0 },
+      { label: t("data.freezeTo", name), icon: "freeze", onClick: () => freeze(col + 1), disabled: frozen === col + 1, code: name },
+      { label: t("data.unfreeze"), icon: "unfreeze", onClick: () => freeze(0), disabled: frozen === 0 },
     ];
   };
 
@@ -512,7 +513,7 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
             setSelection(one);
           }
           menu.show(new MouseEvent("contextmenu", { clientX: e.bounds.x + e.localEventX, clientY: e.bounds.y + e.localEventY }), [
-            { label: t("data.copy"), shortcut: "Ctrl+C", onClick: () => void grid.current?.emit("copy") },
+            { label: t("data.copy"), icon: "copy", shortcut: "Ctrl+C", onClick: () => void grid.current?.emit("copy") },
             "separator",
             ...columnItems(col),
           ]);

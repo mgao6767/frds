@@ -27,8 +27,17 @@ export function useContextMenu() {
   return c;
 }
 
+/** Show a menu from outside React (a plugin's page): set by the provider while it is mounted. */
+export let showMenuAt: ((x: number, y: number, items: MenuItem[]) => void) | null = null;
+
 export function ContextMenuProvider({ children }: { children: ReactNode }) {
   const [menu, setMenu] = useState<Open | null>(null);
+  useEffect(() => {
+    showMenuAt = (x, y, items) => show(new MouseEvent("contextmenu", { clientX: x, clientY: y }), items);
+    return () => {
+      showMenuAt = null;
+    };
+  });
   const show = (e: ReactMouseEvent | MouseEvent, items: MenuItem[]) => {
     e.preventDefault();
     e.stopPropagation();

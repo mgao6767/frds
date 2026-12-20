@@ -6,6 +6,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
 import { listDir, readFileBytes } from "../api";
+import { showMenuAt } from "../shell/ContextMenu";
+import { ICON_NAMES, type IconName } from "../shell/Icon";
 import type {
   BlockRenderer,
   ColumnData,
@@ -492,6 +494,13 @@ export function makePageContext(plugin: string, arg: string | null, opts: PageOp
     folders: opts.folders,
     fileTree: opts.fileTree,
     openSettings: opts.openSettings,
+    contextMenu: (at, items) => {
+      const x = "clientX" in at ? at.clientX : at.x;
+      const y = "clientY" in at ? at.clientY : at.y;
+      if ("preventDefault" in at) at.preventDefault();
+      // Only icons frds has are drawn; another name leaves the row's icon place empty.
+      showMenuAt?.(x, y, items.map((it) => (it === "separator" ? it : { ...it, icon: ICON_NAMES.has(it.icon ?? "") ? (it.icon as IconName) : undefined })));
+    },
     sqlEditor: opts.sqlEditor,
     dataView: opts.dataView,
     viewFile: async (element, path, at) => {

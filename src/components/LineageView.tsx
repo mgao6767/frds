@@ -503,9 +503,9 @@ ${staleWhy(staleOf.get(n.path)!)}` : show(n.path)}>
     ev.preventDefault();
     const n = shown?.nodes.find((x) => x.id === id);
     if (!n) return;
-    const here: MenuItem[] = [{ label: t("lineage.focusHere"), onClick: () => pick({ kind: "file", id: n.id }) }];
+    const here: MenuItem[] = [{ label: t("lineage.focusHere"), icon: "focus", onClick: () => pick({ kind: "file", id: n.id }) }];
     if (!openable(n)) {
-      menu.show(ev, [...here, "separator", { label: t("files.menu.copyPath"), onClick: () => void navigator.clipboard.writeText(n.path) }]);
+      menu.show(ev, [...here, "separator", { label: t("files.menu.copyPath"), icon: "copy", onClick: () => void navigator.clipboard.writeText(n.path) }]);
     } else {
       menu.show(ev, [...here, "separator", ...fileMenu(project, n.path)]);
     }

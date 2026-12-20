@@ -3,7 +3,7 @@
 // and each paper read as a one-page brief written by the literature model
 // (src-tauri/src/commands/library.rs). A paper is a record; its PDFs are copies of it.
 
-import type { EmbeddedViewer, PageContext } from "../../../../src/plugins/types.ts";
+import type { EmbeddedViewer, PageContext, PluginMenuItem } from "../../../../src/plugins/types.ts";
 import { briefWords, fieldName } from "./briefwords.ts";
 import { libWords } from "./libwords.ts";
 import { h, message, type ModelStatus } from "./ui.ts";
@@ -706,6 +706,25 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
     e.preventDefault();
     closeMenu();
     const many = st.checked.has(p.id) && st.checked.size > 1 ? [...st.checked] : null;
+    // frds's own menu where the app offers it: reading the paper; what is done to it; changing or removing it.
+    if (ctx.contextMenu) {
+      const hasModel = modelSet();
+      const rows: PluginMenuItem[] = [
+        { label: w.open, icon: "file", onClick: () => select(p.id) },
+        ...(p.copies ? [{ label: w.readPdf, icon: "book", onClick: () => ((st.mode = "pdf"), select(p.id)) }] : []),
+        ...(p.path ? [{ label: w.pdfInTab, icon: "split", onClick: () => ctx.openFile(p.path!) }] : []),
+        "separator",
+        ...(p.copies && hasModel ? [{ label: p.tldr ? bw.briefAgainOne : bw.briefNow, icon: "text", onClick: () => briefNow([p.id]) }] : []),
+        ...(many && hasModel ? [{ label: bw.briefSelected(many.length), icon: "text", onClick: () => briefNow(many) }] : []),
+        { label: w.lookUp, icon: "globe", onClick: () => ((st.panel = { lookup: many ?? [p.id] }), drawBody()) },
+        { label: w.copyBibtex, icon: "quote", onClick: () => void copyBibtex(p.id) },
+        "separator",
+        { label: w.edit, icon: "pencil", onClick: () => (select(p.id), (st.editing = true), drawBody()) },
+        ...(p.copies ? [] : [{ label: w.remove, icon: "trash", onClick: () => remove(p.id) }]),
+      ];
+      ctx.contextMenu(e, rows);
+      return;
+    }
     const item = (label: string, run: () => void) => h("button", { class: "lib-menu-item", type: "button", role: "menuitem", onclick: () => (closeMenu(), run()) }, label);
     const line = () => h("div", { class: "lib-menu-line", role: "separator" });
     const hasModel = modelSet();
@@ -736,6 +755,13 @@ export function mountLibrary(ctx: PageContext, selected: number | null, onSelect
   const addMenu = (e: MouseEvent) => {
     const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
     closeMenu();
+    if (ctx.contextMenu) {
+      ctx.contextMenu({ x: b.left, y: b.bottom + 4 }, [
+        { label: w.addPaper, icon: "plus", onClick: () => ((st.panel = "add"), drawBody()) },
+        { label: w.importBib, icon: "quote", onClick: () => void importBib() },
+      ]);
+      return;
+    }
     const item = (label: string, run: () => void) => h("button", { class: "lib-menu-item", type: "button", role: "menuitem", onclick: () => (closeMenu(), run()) }, label);
     menuEl = h("div", { class: "lib-menu", role: "menu" }, item(w.addPaper, () => ((st.panel = "add"), drawBody())), item(w.importBib, () => void importBib()));
     root.append(menuEl);

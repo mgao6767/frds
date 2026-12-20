@@ -21,7 +21,7 @@ const OPENS = new Set(
 // What a query can read: what DuckDB reads, and the formats frds loads for it.
 
 /** The icon of a plugin's page for a file, by what the plugin is. */
-const pageIcon = (plugin: string): IconName => (plugin.includes("compare") ? "compare" : plugin.includes("database") ? "database" : plugin.includes("literature") ? "book" : plugin.includes("check") ? "check" : "puzzle");
+export const pageIcon = (plugin: string): IconName => (plugin.includes("compare") ? "compare" : plugin.includes("database") ? "database" : plugin.includes("literature") ? "book" : plugin.includes("check") ? "check" : "puzzle");
 
 async function copy(ctx: ProjectContext, text: string, done: string) {
   try {

@@ -325,7 +325,8 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     commands::library::settle(app.handle().clone());
 
     trace::mark("literature");
-    app.manage(native_theme::Chosen::default());
+    // The theme chosen is known before the menu is built, so its icons are drawn for its ground from the start.
+    app.manage(native_theme::Chosen(std::sync::Mutex::new(native_theme::parse(settings_theme))));
     app_menu::install(app.handle(), &library)?;
     trace::mark("menu");
     native_theme::apply(app.handle(), native_theme::parse(settings_theme));
@@ -747,6 +748,7 @@ fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
 /// agents' server, background jobs and indexing go on. frds ▸ Quit (Cmd+Q) ends it.
 #[cfg(target_os = "macos")]
 fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+    native_theme::on_window_event(window, event);
     if let tauri::WindowEvent::CloseRequested { api, .. } = event {
         if window.label() == "main" {
             api.prevent_close();
@@ -761,6 +763,7 @@ fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
 #[cfg(not(target_os = "macos"))]
 fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     use settings::Closing;
+    native_theme::on_window_event(window, event);
     let tauri::WindowEvent::CloseRequested { api, .. } = event else { return };
     // In tests there is no tray to come back from.
     if window.label() != "main" || background() {
