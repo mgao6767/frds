@@ -1,1 +1,1 @@
-{"version":"3.2.0","note":"Check what an AI agent changed in your project, compare datasets, and connect to databases. Blueprint is paused for now."}
+{"version":"3.2.1","note":"Fixes: a closed PDF frees its memory, files with [ or * in their names open, and Lineage reads more of Stata, SAS, R and Python."}
