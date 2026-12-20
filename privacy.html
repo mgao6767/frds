@@ -66,51 +66,30 @@
   <div class="wrap narrow center">
     <p class="eyebrow">Privacy</p>
     <h1>Your project stays on your computer</h1>
-    <p class="lede">frds, the app, has no account, no telemetry and no analytics. It reads your files where they are and sends nothing about you or your project anywhere, except where this page says, each time because you chose it.</p>
+    <p class="lede">frds, the app, has no account, no telemetry and no analytics. Your files are read where they are and are not sent anywhere.</p>
     <p class="fineprint">Last updated 20 December 2026.</p>
   </div>
 </section>
 
 <section class="wrap narrow prose">
-  <h2>What frds keeps, on your computer</h2>
-  <p>frds keeps its settings, its list of projects, the search index of your projects, your tags and notes, and an frds Pro licence key if you enter one, in its own folders on your computer. It never writes to your project's files. Uninstalling frds and deleting those folders removes it all. Nothing of it is sent to the author or anyone else.</p>
-
-  <h2>When frds connects to the internet</h2>
+  <h2>The app</h2>
+  <p>frds keeps its settings, search index, tags, notes and licence key in its own folders on your computer, and never writes to your project's files. It connects to the internet only for these:</p>
   <ul>
-    <li><strong>Checking for a newer version.</strong> Each time it starts, and at most once a day while it stays open, frds asks frds.io for the number of the latest release. Only that one file is requested; nothing about you or your project is sent. Like any web request, it reaches the website's host (see below) with your IP address. Turn it off in Settings ▸ Startup and tabs.</li>
-    <li><strong>A language model for Literature (frds Pro, optional).</strong> If you choose a model that runs on your computer, frds downloads it from Hugging Face, and the program that runs it from GitHub, when you ask; the papers are then read on your computer. If you choose a hosted model with your own subscription (OpenAI or Anthropic), the text of the papers in your literature folders is sent to that provider with your key, and the provider's own terms and privacy policy apply. Your key is kept in your system's keychain. Without a model, Literature keeps and searches papers entirely on your computer.</li>
-    <li><strong>Links you click.</strong> A paper's DOI or a link in a document opens in your web browser.</li>
+    <li><strong>Updates.</strong> It asks frds.io for the latest version number, at most once a day. Turn it off in Settings ▸ Startup and tabs.</li>
+    <li><strong>Licence key (frds Pro).</strong> The key and this computer's name go to Polar, which sells frds Pro, when you enter the key and about once a week after.</li>
+    <li><strong>Literature models (frds Pro, optional).</strong> A local model is downloaded from Hugging Face and GitHub and reads papers on your computer. A hosted model (OpenAI or Anthropic, with your own key) receives the text of your papers under that provider's terms.</li>
+    <li><strong>Agents (frds Pro, optional).</strong> With <em>Let agents connect</em> on, frds answers programs on your own computer only. What an agent does with the answers is up to its provider.</li>
   </ul>
-  <ul>
-    <li><strong>Your frds Pro licence key (frds Pro).</strong> When you enter a key, frds sends it to Polar, which sells frds Pro, with a name for this computer (its name), to count the computers the key is used on. After that, frds asks Polar about once a week whether the key is still valid (more often while Polar says it is not, so a renewed subscription comes back by itself), and tells Polar when you remove the key from a computer or enter another key in its place. Nothing about your projects is sent.</li>
-  </ul>
-
-  <h2>Agents (frds Pro, optional)</h2>
-  <p>If you turn on <em>Let agents connect</em>, frds answers programs on your computer at a local address, about the project open in frds. It does not accept connections from other computers or from web pages. An AI agent you connect receives what it asks of frds, such as your datasets' columns and row counts and the scripts frds compiles; what that agent does with it is governed by the agent's provider, not by frds.</p>
 
   <h2 id="website">This website</h2>
-  <p>frds.io is hosted on GitHub Pages. GitHub receives the usual information of any web visit, such as your IP address, and handles it under the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a>. The site's own pages, scripts and fonts all come from frds.io.</p>
-  <p><strong>Counting visits.</strong> The site counts visits with Google Analytics. If your device keeps the time of Europe, the United Kingdom, Brazil or eastern Canada, or of no place in particular, it asks first: until you allow it, nothing of Google's is loaded and no cookie is set, and if you say no it stays that way. Elsewhere visits are counted unless you say no. Wherever you are, a browser that sends a Do Not Track or Global Privacy Control signal is not counted. When visits are counted, Google Analytics sets cookies in your browser (<code>_ga</code> and one beginning <code>_ga_</code>, kept for up to two years) to tell one visitor from another, and Google receives the pages you open on frds.io, roughly where you are (country and city, worked out from your IP address, which Google Analytics does not keep), your browser and device, and the site you came from. It is used only to see which pages are read and how people find frds; advertising features are turned off, and the page that shows a licence key after checkout is never counted. Google handles this information for the author under its own terms, in the United States and other countries, and keeps what is tied to a visitor for at most 14 months.</p>
-  <p>You can change your answer at any time with <em>Privacy choices</em> at the foot of every page; saying no there also removes the cookies. Your answer, and your choice of light or dark theme, are kept in your own browser's storage for this site and are sent nowhere.</p>
+  <p>frds.io is hosted on GitHub Pages, which sees your IP address like any web host.</p>
+  <p>Visits are counted with Google Analytics, which sets <code>_ga</code> cookies (up to two years) and tells Google the pages you open, your rough location, your browser and the site you came from. Advertising features are off. In Europe, the UK, Brazil and eastern Canada the site asks first and loads nothing of Google's until you agree; elsewhere visits are counted unless you say no. A browser that sends Do Not Track or Global Privacy Control is not counted. <em>Privacy choices</em> at the foot of every page changes your answer and removes the cookies.</p>
 
   <h2>Buying frds Pro</h2>
-  <p>frds Pro is bought through Polar (polar.sh), which handles the payment, taxes and the subscription as the merchant of record, under its own terms and privacy policy. The author receives from Polar what is needed to support your subscription, such as your name, email and country, and never your card details. If you write to the author, your name and email are kept to answer you, and are not shared or sold.</p>
+  <p>Polar (polar.sh) takes the payment as merchant of record. frds receives your name, email and country to support your subscription, and never your card details. The page that shows your licence key after checkout gets it from Polar in your own browser, and is not counted by Google Analytics.</p>
 
-  <p>After checkout, Polar sends you to a page of frds.io that shows your licence key. That page asks Polar for the key from your own browser, with a short-lived token Polar puts in the address, and takes the token out of the address at once. The key and the token do not pass through the author.</p>
-
-  <h2>Who is responsible, and your rights</h2>
-  <p>For the little personal information this page describes, the author, <a href="https://mingze-gao.com">Mingze Gao</a>, in New South Wales, Australia, is the one responsible (the "controller", in the words of the EU and UK General Data Protection Regulation). Write to <a href="mailto:info@frds.io">info@frds.io</a>.</p>
-  <ul>
-    <li><strong>What is held, and why.</strong> If you buy frds Pro: your name, email, country and the state of your subscription, received from Polar, to provide and support what you bought (a contract with you) and to keep the records the law asks for. If you write to the author: your name, email and what you wrote, to answer you (a legitimate interest in answering, or your own request). If your visit is counted: what the section on this website describes, held by Google for the author, with your consent where the site asked for it and otherwise for the author's legitimate interest in knowing which pages are read; you can say no at any time. If you only use frds, or your visit is not counted: nothing is held by the author.</li>
-    <li><strong>Who else receives it.</strong> GitHub, which hosts the site, Polar, which sells frds Pro, and Google, when visits are counted. Nothing is sold, nothing is shared for advertising, and nobody is profiled or decided about by a machine.</li>
-    <li><strong>Where it goes.</strong> The author is in Australia. GitHub, Polar and Google work in the United States and other countries, and move information between countries under the safeguards their own privacy statements describe.</li>
-    <li><strong>For how long.</strong> Emails are kept while they are needed to answer you and to keep a record of support, and are deleted when you ask. What concerns a purchase is kept for as long as tax and accounting law requires.</li>
-    <li><strong>Your rights.</strong> You may ask for a copy of what is held about you, have it corrected or deleted, have its use limited or object to it, and receive it in a form you can take elsewhere. Write to <a href="mailto:info@frds.io">info@frds.io</a>; you will have an answer within a month, at no cost. For what Polar, GitHub or Google hold, you may also ask them directly.</li>
-    <li><strong>Complaints.</strong> If you think your information has been handled wrongly, you may complain to the data protection authority where you live (in the EU or the UK), or to the Office of the Australian Information Commissioner.</li>
-  </ul>
-
-  <h2>Changes and contact</h2>
-  <p>If this page changes, the date above changes with it. Questions about privacy: <a href="mailto:info@frds.io">info@frds.io</a>.</p>
+  <h2>Your rights</h2>
+  <p>frds holds your name, email and country if you buy frds Pro, and your email if you write in. Nothing is sold or used for advertising. GitHub, Polar and Google process data in the United States and other countries under their own privacy terms. To see, correct or delete what is held about you, or to ask anything else, write to <a href="mailto:info@frds.io">info@frds.io</a>. You may also complain to your local data protection authority.</p>
 </section>
 </main>
 
