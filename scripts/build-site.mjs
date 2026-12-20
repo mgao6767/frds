@@ -448,6 +448,58 @@ writeFileSync(
     .join("\n")}\n</urlset>\n`,
 );
 writeFileSync(join(out, "robots.txt"), "User-agent: *\nAllow: /\n\nSitemap: https://frds.io/sitemap.xml\n");
+// A plain summary of the site for language models (llmstxt.org): what frds is, and the pages worth reading.
+writeFileSync(join(out, "llms.txt"), `# frds
+
+> frds (Financial Research Data Services) is a free desktop app for Windows, macOS and Linux that opens every dataset, script and draft in an empirical research project, maps how they connect from raw data to the paper, and shows what is out of date, broken or changed, by the researcher or by an AI agent. It runs on the researcher's computer; no data leaves it.
+
+What frds does:
+
+- Opens Stata (.dta), SAS (.sas7bdat, .xpt), SPSS (.sav), Parquet, CSV, Excel and other data files without the program that made them, and scrolls, filters and sorts millions of rows. A 16 GB CSV opens in a fraction of a second.
+- Runs SQL (DuckDB) over the project's files, joining Stata, SAS, CSV and Parquet files with no import step.
+- Reads Stata, R, Python, SAS and Julia scripts without running them and draws the lineage: which script reads and writes which file, and which tables and figures are older than the code or data behind them.
+- Searches names, variables, code, comments, notes, PDFs and Word documents from one box.
+- Drafts the README of a replication package for a journal's data editor.
+- Answers AI coding agents (Claude Code, Codex, Cursor, any MCP client) about the project over a local MCP server, and shows what an agent changed afterwards.
+
+frds Lite is free. frds Pro is a subscription that adds data checks, comparing two datasets, database connections (WRDS, PostgreSQL) and a literature library.
+
+## Start here
+
+- [Home](https://frds.io/): what frds is, with screenshots
+- [Download](https://frds.io/download): installers for Windows, macOS and Linux
+- [Guide](https://frds.io/docs/): how to use frds
+- [Pricing](https://frds.io/pricing): frds Lite and frds Pro
+
+## What people use it for
+
+- [Open Stata .dta files without Stata](https://frds.io/stata-viewer)
+- [Open SAS .sas7bdat files without SAS](https://frds.io/sas-viewer)
+- [Open SPSS .sav files without SPSS](https://frds.io/spss-viewer)
+- [Open Parquet files on the desktop](https://frds.io/parquet-viewer)
+- [Open CSV files too large for Excel](https://frds.io/large-csv-viewer)
+- [Query Stata .dta files with SQL](https://frds.io/stata-sql)
+- [Stata do-file dependency graph](https://frds.io/stata-dependency-graph)
+- [Data lineage for empirical research projects](https://frds.io/research-data-lineage)
+- [Prepare a replication package](https://frds.io/replication-package)
+- [Use Claude Code or Codex on a research project, safely](https://frds.io/ai-agents-research)
+
+## Guide
+
+- [Getting started](https://frds.io/docs/getting-started)
+- [Datasets and queries](https://frds.io/docs/datasets)
+- [Search](https://frds.io/docs/search)
+- [Lineage](https://frds.io/docs/lineage)
+- [frds for AI agents (MCP)](https://frds.io/docs/agents)
+- [Plugins](https://frds.io/docs/plugins)
+
+## Optional
+
+- [frds Pro](https://frds.io/pro)
+- [The frds Python package](https://frds.io/python): a separate, older library of measures for financial research
+- [Source on GitHub](https://github.com/mgao6767/frds)
+- [Privacy](https://frds.io/privacy)
+`);
 // What frds asks, at most once a day, to tell of a newer version (src-tauri/src/update.rs): only the number.
 if (RELEASED) writeFileSync(join(out, "latest.json"), JSON.stringify(RELEASED_NOTE ? { version: RELEASED_VERSION, note: RELEASED_NOTE } : { version: RELEASED_VERSION }) + "\n");
 if (!existsSync(join(out, ".nojekyll"))) writeFileSync(join(out, ".nojekyll"), "");

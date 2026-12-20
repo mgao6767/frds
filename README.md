@@ -21,7 +21,7 @@
   <a href="https://frds.io/docs/">Guide</a>
 </p>
 
-Datasets, scripts, tables and drafts only make sense together. **frds** maps how they connect, so you can see where every number comes from, search everything at once and look inside any file instantly. It runs on your computer; your data never leaves it.
+**frds** is a free desktop app for empirical research projects, on Windows, macOS and Linux. It opens Stata, SAS, SPSS, Parquet and large CSV files without the program that made them, queries them with SQL, and reads your Stata, R, Python, SAS and Julia scripts to map how every dataset, table and figure is made. You see where each number comes from, what is out of date or broken, and what changed, whether you changed it or an AI agent did. It runs on your computer; your data never leaves it.
 
 <p align="center"><img src="website/img/readme-search.png" alt="frds searching a demo project: datasets, scripts, a table, the paper and notes in one list" width="860"></p>
 <p align="center"><sub>A made-up demo project; all data in the screenshots are synthetic.</sub></p>
