@@ -51,14 +51,13 @@ export const app = {
   "app.close": "Close",
 
   // An open project with no tabs
-  "app.start.search": "Find files, variables and words in code, notes and papers.",
-  "app.start.lineage": "See which scripts read and write which data, from raw files to the paper.",
-  "app.start.query": "Run SQL over the project files, joins included, to read and summarise them.",
-  "app.start.timeline": "See when each script, dataset and output last changed, and what changed together.",
-  "app.start.changes": "See what changed since the project was marked, as when an AI agent connected: scripts, data and outputs.",
+  "app.start.search": "Find files, variables and words.",
+  "app.start.lineage": "Which scripts read and write which data.",
+  "app.start.query": "Run SQL over the project's files.",
+  "app.start.timeline": "What changed when, and what changed together.",
+  "app.start.changes": "What changed since the last mark.",
   "app.empty.intro": "Open a file from the side bar, or start with one of these.",
-  "app.empty.hint": (files: number) =>
-    `${formatNumber(files)} files indexed. Single-click previews a file, double-click keeps it open, and files or tabs dragged to the right edge open side by side.`,
+  "app.empty.hint": (files: number) => `${formatNumber(files)} files indexed. Click a file to preview it, double-click to keep it open.`,
 
   // Welcome
   "app.welcome.tagline": "Browse a research project's datasets, code and papers, and see how they connect.",

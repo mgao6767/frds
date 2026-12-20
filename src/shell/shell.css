@@ -1011,22 +1011,35 @@ kbd {
   color: var(--muted);
 }
 
+/* Three to a row, each card its icon beside a name and one line. */
 .start-cards {
-  display: flex;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
   margin: 16px 0;
 }
 
+@media (max-width: 720px) {
+  .start-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .start-card {
-  flex: 1;
   display: flex;
-  flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: 12px;
   text-align: left;
-  padding: 14px;
+  padding: 12px 14px;
   border-radius: 8px;
   background: var(--bg-alt);
+}
+
+.start-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .start-card:hover {
@@ -1034,8 +1047,13 @@ kbd {
 }
 
 .start-glyph {
-  font-size: 22px;
   color: var(--accent);
+  padding-top: 1px;
+}
+
+.start-glyph .ico {
+  width: 20px;
+  height: 20px;
 }
 
 /* Highlighting what a search found */

@@ -5,7 +5,7 @@ import { formatNumber } from "../locale";
 export const match = {
   "match.title": "Match",
   "match.hint": "Link the records of one dataset to those of another (a preview)",
-  "match.startText": "Link the records in two datasets (firms, people, products, papers) by name and any other columns that help. A preview.",
+  "match.startText": "Link records across two datasets (preview).",
   "match.preview": "Preview",
   "match.bits": (b: string) => `${b} bits of evidence`,
   "match.previewHint": "Match is a preview: free, and still changing. Check its results before you rely on them.",

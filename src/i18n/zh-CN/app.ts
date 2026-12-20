@@ -50,14 +50,13 @@ export const app: Translation<typeof en> = {
   "app.close": "关闭",
 
   // An open project with no tabs
-  "app.start.search": "查找文件、变量，以及代码、备注和论文中的文字。",
-  "app.start.lineage": "查看哪些脚本读取和写入哪些数据，从原始文件一直到论文。",
-  "app.start.timeline": "查看每个脚本、数据集和输出最后修改于何时，以及哪些文件一起改动。",
-  "app.start.changes": "查看自项目被标记以来（例如 AI 代理连接时）脚本、数据和输出改动了什么。",
-  "app.start.query": "对项目文件运行 SQL（可跨文件连接），用来读取和汇总数据。",
+  "app.start.search": "查找文件、变量和文字。",
+  "app.start.lineage": "哪些脚本读写哪些数据。",
+  "app.start.timeline": "何时改了什么，哪些一起改动。",
+  "app.start.changes": "自上次标记以来的改动。",
+  "app.start.query": "用 SQL 查询项目中的文件。",
   "app.empty.intro": "从侧边栏打开一个文件，或从下面任选一项开始。",
-  "app.empty.hint": (files) =>
-    `已索引 ${formatNumber(files)} 个文件。单击预览文件，双击保持打开；把文件或标签页拖到右侧边缘可并排打开。`,
+  "app.empty.hint": (files) => `已索引 ${formatNumber(files)} 个文件。单击预览文件，双击保持打开。`,
 
   // Welcome
   "app.welcome.tagline": "浏览研究项目的数据集、代码和论文，并查看它们之间的联系。",

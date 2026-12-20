@@ -23,7 +23,7 @@ import StatusBar from "./shell/StatusBar";
 import { tabTitle } from "./shell/TabBar";
 import Welcome from "./shell/Welcome";
 import { openTabSettings } from "./shell/viewTools";
-import { GLYPH_ICON } from "./shell/Icon";
+import { GLYPH_ICON, Icon } from "./shell/Icon";
 import ActivityBar, { Activity } from "./shell/ActivityBar";
 import { zoomViewer } from "./components/zoom";
 
@@ -1066,13 +1066,14 @@ const LOOSE_ACTIONS = [...NO_PROJECT_ACTIONS, "close-project", "close-tab", "reo
 /** A path dragged in from the side bar: a folder when it has no extension. */
 const kindOfPath = (path: string): "file" | "folder" => (api.kindOf(path) === "other" && !api.extOf(path) ? "folder" : "file");
 
+// The pages a project starts from, with the icons their tabs and the menus use.
 const STARTS = [
-  { kind: "search", glyph: "⌕", titleKey: "app.search", textKey: "app.start.search" },
-  { kind: "lineage", glyph: "⇄", titleKey: "app.lineage", textKey: "app.start.lineage" },
-  { kind: "query", glyph: "⌨", titleKey: "app.query", textKey: "app.start.query" },
-  { kind: "timeline", glyph: "◷", titleKey: "timeline.title", textKey: "app.start.timeline" },
-  { kind: "changes", glyph: "⚑", titleKey: "changes.title", textKey: "app.start.changes" },
-  { kind: "match", glyph: "⇋", titleKey: "match.title", textKey: "match.startText" },
+  { kind: "search", icon: "search", titleKey: "app.search", textKey: "app.start.search" },
+  { kind: "lineage", icon: "lineage", titleKey: "app.lineage", textKey: "app.start.lineage" },
+  { kind: "query", icon: "query", titleKey: "app.query", textKey: "app.start.query" },
+  { kind: "timeline", icon: "timeline", titleKey: "timeline.title", textKey: "app.start.timeline" },
+  { kind: "changes", icon: "changes", titleKey: "changes.title", textKey: "app.start.changes" },
+  { kind: "match", icon: "match", titleKey: "match.title", textKey: "match.startText" },
 ] as const;
 
 function EmptyProject({ summary, onOpen }: { summary: Summary | null; onOpen: (kind: TabKind) => void }) {
@@ -1082,9 +1083,13 @@ function EmptyProject({ summary, onOpen }: { summary: Summary | null; onOpen: (k
       <div className="start-cards">
         {STARTS.map((s) => (
           <button key={s.kind} className="start-card" onClick={() => onOpen(s.kind)}>
-            <span className="start-glyph">{s.glyph}</span>
-            <strong>{t(s.titleKey)}</strong>
-            <span className="muted">{t(s.textKey)}</span>
+            <span className="start-glyph">
+              <Icon name={s.icon} />
+            </span>
+            <span className="start-words">
+              <strong>{t(s.titleKey)}</strong>
+              <span className="muted">{t(s.textKey)}</span>
+            </span>
           </button>
         ))}
       </div>

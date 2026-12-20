@@ -7,7 +7,7 @@ import type { Translation } from "../types";
 export const match: Translation<typeof en> = {
   "match.title": "匹配",
   "match.hint": "将一个数据集中的记录与另一个数据集中的记录对应起来（预览）",
-  "match.startText": "按名称及其他有用的列，将两个数据集中的记录（公司、人、产品、论文）对应起来。预览功能。",
+  "match.startText": "关联两个数据集中的记录（预览）。",
   "match.preview": "预览",
   "match.bits": (b) => `证据 ${b} 比特`,
   "match.previewHint": "匹配是预览功能：免费，仍在改进。使用结果前请先核对。",
