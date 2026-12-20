@@ -37,7 +37,8 @@ use crate::settings::Settings;
 /// 12: bulk folders (`BULK_FILES`) are listed by name, their contents read when asked.
 /// 14: Quarto and R Markdown documents are code, and a notebook's cells are read in their own languages
 /// (`links::parts`).
-const VERSION: i64 = 14;
+/// 15: a .json file is text, not a dataset (JSON Lines still are).
+const VERSION: i64 = 15;
 
 const SCHEMA: &str = "
 PRAGMA journal_mode = WAL;

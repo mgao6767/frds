@@ -14,6 +14,7 @@
   --number: #b35c00;
   --pink: #bf3989;
   --tok-type: #267f99;
+  --tok-property: #0451a5;
   color-scheme: light;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   font-size: var(--font-size, 13px);
@@ -58,6 +59,7 @@
   --number: #e0a060;
   --pink: #e275ad;
   --tok-type: #4ec9b0;
+  --tok-property: #9cdcfe;
   color-scheme: dark;
   }
 
@@ -1758,6 +1760,11 @@ button.primary.small {
 .tok-keyword {
   color: var(--badge-code);
   font-weight: 600;
+}
+
+/* Keys of JSON and YAML, as VS Code colours them. */
+.tok-property {
+  color: var(--tok-property);
 }
 
 

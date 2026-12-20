@@ -72,6 +72,11 @@ enum Reader {
 }
 
 fn reader_for(path: &Path) -> Option<Reader> {
+    // A .json file is a document, shown as text; JSON Lines (a record a line) are rows. A query can still
+    // read a .json file by name.
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
+        return None;
+    }
     if let Some(f) = Format::from_path(path) {
         return Some(Reader::DuckDb(f));
     }

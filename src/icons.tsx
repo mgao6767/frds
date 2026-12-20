@@ -8,11 +8,13 @@ const icon = (name: string) => urls[`./assets/icons/${name}.svg`] ?? urls["./ass
 
 const BY_EXT: Record<string, string> = {
   csv: "table", tsv: "table", tab: "table", xlsx: "table", xlsm: "table", xls: "table", xlsb: "table", ods: "table",
-  dta: "table", sav: "table", zsav: "table", rds: "table", rdata: "table", rda: "table",
+  dta: "table", sav: "table", zsav: "table",
+  // R's own data, in R's blue: not a spreadsheet, nor an R script.
+  rds: "rdata", rdata: "rdata", rda: "rdata",
   parquet: "database", pq: "database", feather: "database", arrow: "database", arrows: "database", ipc: "database", sql: "database",
   sqlite: "database", db: "database", duckdb: "database",
   sas7bdat: "sas", xpt: "sas", xport: "sas", sas: "sas",
-  py: "python", r: "r", rmd: "r", jl: "julia", ipynb: "jupyter", m: "matlab",
+  py: "python", r: "r", rmd: "r", qmd: "markdown", jl: "julia", ipynb: "jupyter", m: "matlab",
   do: "console", ado: "console", sh: "console", bash: "console", ps1: "powershell",
   tex: "tex", bib: "bibliography", pdf: "pdf", md: "markdown", json: "json", jsonl: "json", ndjson: "json",
   txt: "document", log: "log", smcl: "log", html: "html", htm: "html", xml: "xml", yaml: "yaml", yml: "yaml",

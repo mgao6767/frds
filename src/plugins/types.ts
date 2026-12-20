@@ -4,7 +4,8 @@
 /** A run of text with a syntax class, as produced by highlighters. */
 export interface Token {
   text: string;
-  kind: "comment" | "string" | "number" | "keyword" | "plain";
+  /** `property`: a key in JSON or YAML, an attribute in XML (added in frds 3.3.0; older frds shows it plain). */
+  kind: "comment" | "string" | "number" | "keyword" | "property" | "plain";
 }
 
 export interface FileRef {

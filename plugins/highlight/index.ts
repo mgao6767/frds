@@ -4,6 +4,7 @@
 
 import hljs from "highlight.js/lib/core";
 import bash from "highlight.js/lib/languages/bash";
+import json from "highlight.js/lib/languages/json";
 import julia from "highlight.js/lib/languages/julia";
 import latex from "highlight.js/lib/languages/latex";
 import matlab from "highlight.js/lib/languages/matlab";
@@ -13,6 +14,8 @@ import r from "highlight.js/lib/languages/r";
 import sas from "highlight.js/lib/languages/sas";
 import sql from "highlight.js/lib/languages/sql";
 import stata from "highlight.js/lib/languages/stata";
+import xml from "highlight.js/lib/languages/xml";
+import yaml from "highlight.js/lib/languages/yaml";
 import type { PluginApi, Token } from "../../src/plugins/types";
 
 /** frds's language names, as used by other plugins, and highlight.js's grammar for each. */
@@ -27,6 +30,9 @@ const GRAMMARS = {
   tex: latex,
   shell: bash,
   powershell,
+  json,
+  yaml,
+  xml,
 } as const;
 type Lang = keyof typeof GRAMMARS;
 
@@ -51,6 +57,11 @@ const EXTENSIONS: Record<string, Lang> = {
   zsh: "shell",
   ps1: "powershell",
   psm1: "powershell",
+  json: "json",
+  geojson: "json",
+  yaml: "yaml",
+  yml: "yaml",
+  xml: "xml",
 };
 
 /** highlight.js scopes and the kind of token frds shows them as. Scopes not
@@ -66,6 +77,11 @@ const KINDS: Record<string, Token["kind"]> = {
   built_in: "keyword",
   literal: "keyword",
   type: "keyword",
+  // JSON and YAML keys, XML tags and their attributes.
+  attr: "property",
+  attribute: "property",
+  name: "keyword",
+  tag: "plain",
 };
 
 const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#x27;": "'", "&#39;": "'" };
