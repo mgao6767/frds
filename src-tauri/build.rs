@@ -5,7 +5,10 @@ fn main() {
     // generated, not checked in. `npm run tauri build` and `npm run tauri dev`
     // make them first; plain cargo does not, so say how instead of failing on
     // a glob or a missing folder.
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    // Read when the script runs, not when it is compiled: a script compiled for another copy of the
+    // repository (a worktree sharing the build folder) would otherwise look in that copy.
+    let manifest = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
+    let root = Path::new(&manifest);
     let plugins_built = root
         .join("plugins")
         .read_dir()

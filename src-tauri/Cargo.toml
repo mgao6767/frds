@@ -90,5 +90,8 @@ windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32
 tempfile = "3"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
-[profile.dev.package.libduckdb-sys]
+# Every dependency optimised, in debug builds too: readers of workbooks, zip, XML, Arrow and DuckDB are many
+# times slower unoptimised (a 200,000-row sheet took seconds longer to open), so a debug build reads files as
+# the installed app does. frds's own code stays unoptimised, quick to build and to debug.
+[profile.dev.package."*"]
 opt-level = 3

@@ -61,20 +61,20 @@ fn value_of(cell: &Data) -> Value {
     }
 }
 
-/// The narrowest column type that holds every value.
-fn column_type(values: impl Iterator<Item = Value>) -> ColType {
+/// The narrowest column type that holds every cell, read from the cells as they are (as `value_of` would
+/// make them), so that no cell is copied to find it.
+fn column_type<'a>(cells: impl Iterator<Item = &'a Data>) -> ColType {
     let mut ty: Option<ColType> = None;
-    for v in values {
-        let t = match v {
-            Value::Null => continue,
-            Value::Int(_) => ColType::Int,
+    for cell in cells {
+        let t = match cell {
+            Data::Empty | Data::Error(_) => continue,
+            Data::Int(_) => ColType::Int,
             // Excel stores every number as a float; whole numbers make an integer column.
-            Value::Float(f) if f.fract() == 0.0 && f.abs() < 9e15 => ColType::Int,
-            Value::Float(_) => ColType::Float,
-            Value::Date(_) => ColType::Date,
-            Value::Timestamp(_) => ColType::Timestamp,
-            Value::Bool(_) => ColType::Bool,
-            Value::Text(_) => return ColType::Text,
+            Data::Float(f) if f.fract() == 0.0 && f.abs() < 9e15 => ColType::Int,
+            Data::Float(_) => ColType::Float,
+            Data::DateTime(d) if d.as_f64().fract() == 0.0 => ColType::Date,
+            Data::DateTime(_) => ColType::Timestamp,
+            Data::String(_) | Data::Bool(_) | Data::DateTimeIso(_) | Data::DurationIso(_) => return ColType::Text,
         };
         ty = Some(match (ty, t) {
             (None, t) => t,
@@ -211,11 +211,17 @@ fn rows_of(path: &Path, chosen: Option<String>, shown: Option<u64>, sink: &mut d
         }
         sink.sheet(sheet.clone())?;
         let names: Vec<String> = header.iter().map(|c| c.to_string()).collect();
-        let body: Vec<Vec<Value>> = it.map(|r| (0..names.len()).map(|i| r.get(i).map(value_of).unwrap_or(Value::Null)).collect()).collect();
-        let types: Vec<ColType> = (0..names.len()).map(|i| column_type(body.iter().map(|r| r[i].clone()))).collect();
+        let width = names.len();
+        // The types from the cells where they lie, then each row made and handed on in turn: no copy of the
+        // whole sheet is held beside the one the reader keeps.
+        const EMPTY: Data = Data::Empty;
+        let types: Vec<ColType> = (0..width).map(|i| column_type(range.rows().skip(1).map(|r| r.get(i).unwrap_or(&EMPTY)))).collect();
         sink.columns(&names.into_iter().zip(types).collect::<Vec<_>>())?;
-        for r in &body {
-            sink.row(r)?;
+        let mut row = Vec::with_capacity(width);
+        for r in it {
+            row.clear();
+            row.extend((0..width).map(|i| r.get(i).map(value_of).unwrap_or(Value::Null)));
+            sink.row(&row)?;
         }
         return Ok(());
     }
@@ -317,3 +323,4 @@ mod tests {
         assert_eq!(sheet_names(&path).unwrap().1.as_deref(), Some("firms"));
     }
 }
+
