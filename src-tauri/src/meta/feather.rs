@@ -40,6 +40,17 @@ fn kind_of(t: &DataType) -> ColType {
     }
 }
 
+/// A column as the kind it is shown as. Nested columns (structs, lists, maps), which cannot be cast to text,
+/// are written out as Arrow writes them, `{x: 1}` and `[1, 2]`.
+fn as_kind(c: &arrow_array::ArrayRef, kind: ColType) -> std::result::Result<arrow_array::ArrayRef, arrow_schema::ArrowError> {
+    if kind == ColType::Text && !arrow_cast::can_cast_types(c.data_type(), &DataType::Utf8) {
+        let f = arrow_cast::display::ArrayFormatter::try_new(c.as_ref(), &arrow_cast::display::FormatOptions::default())?;
+        let text: arrow_array::StringArray = (0..c.len()).map(|i| c.is_valid(i).then(|| f.value(i).to_string())).collect();
+        return Ok(std::sync::Arc::new(text));
+    }
+    arrow_cast::cast(c, &target(kind))
+}
+
 fn target(kind: ColType) -> DataType {
     match kind {
         ColType::Int => DataType::Int64,
@@ -154,7 +165,7 @@ pub fn parts(path: &Path, n: usize) -> Result<Option<Vec<crate::profile::Part>>>
                     let cols: Vec<_> = guarded(|| {
                         reader.set_index(b as usize).map_err(bad)?;
                         let batch = reader.next().ok_or_else(|| bad("missing batch"))?.map_err(bad)?;
-                        batch.columns().iter().zip(kinds.iter()).map(|(c, k)| arrow_cast::cast(c, &target(*k)).map_err(bad)).collect::<Result<_>>()
+                        batch.columns().iter().zip(kinds.iter()).map(|(c, k)| as_kind(c, *k).map_err(bad)).collect::<Result<_>>()
                     })?;
                     sink.batch(cols)?;
                 }
@@ -215,7 +226,7 @@ impl FeatherWindow {
                 .columns()
                 .iter()
                 .zip(&self.kinds)
-                .map(|(c, k)| arrow_cast::cast(&c.slice(from, n), &target(*k)).map_err(bad))
+                .map(|(c, k)| as_kind(&c.slice(from, n), *k).map_err(bad))
                 .collect::<Result<_>>()?;
             for i in 0..n {
                 out.push(cols.iter().map(|c| crate::window::text(&value_at(c, i))).collect());
@@ -238,7 +249,7 @@ pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
         let batch = batch.map_err(bad)?;
         // Bring every column to one of the few types rows are made of;
         // categoricals (dictionaries) become text.
-        batch.columns().iter().zip(&kinds).map(|(c, k)| arrow_cast::cast(c, &target(*k)).map_err(|e| Error::Other(e.to_string()))).collect::<Result<Vec<_>>>().map(Some)
+        batch.columns().iter().zip(&kinds).map(|(c, k)| as_kind(c, *k).map_err(|e| Error::Other(e.to_string()))).collect::<Result<Vec<_>>>().map(Some)
     })? {
         // Already columns: they go to the table as they are.
         sink.batch(cols)?;
@@ -251,6 +262,27 @@ mod tests {
     use super::*;
     use crate::meta::tests::fixture;
     use crate::rows::{Collect, Value};
+
+    #[test]
+    fn nested_columns_are_shown_as_text() {
+        use arrow_array::{builder::{Int64Builder, ListBuilder}, RecordBatch, StructArray, Int64Array};
+        use std::sync::Arc;
+        let s = StructArray::from(vec![(Arc::new(arrow_schema::Field::new("x", DataType::Int64, true)), Arc::new(Int64Array::from(vec![1, 2])) as arrow_array::ArrayRef)]);
+        let mut l = ListBuilder::new(Int64Builder::new());
+        l.values().append_value(7);
+        l.append(true);
+        l.append(false);
+        let batch = RecordBatch::try_from_iter([("s", Arc::new(s) as arrow_array::ArrayRef), ("l", Arc::new(l.finish()) as arrow_array::ArrayRef)]).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nested.feather");
+        let mut w = arrow_ipc::writer::FileWriter::try_new(File::create(&path).unwrap(), &batch.schema()).unwrap();
+        w.write(&batch).unwrap();
+        w.finish().unwrap();
+        let mut c = Collect::default();
+        rows(&path, &mut c).unwrap();
+        assert_eq!(c.rows[0], [Value::Text("{x: 1}".into()), Value::Text("[7]".into())]);
+        assert_eq!(c.rows[1][1], Value::Null);
+    }
 
     #[test]
     fn reads_pandas_feather_files() {

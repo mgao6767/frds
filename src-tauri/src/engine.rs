@@ -500,10 +500,14 @@ const FAST_CSV: &str =
 /// do not fit instead of failing on them; if any were recorded, types are
 /// guessed again from the whole file, so a column that changes type late
 /// (CRSP return codes, say) becomes text instead of stopping the load.
+///
+/// Short rows are padded with missing values and long ones given new columns: guessed from the whole file
+/// without that, rows that disagree on their number of fields could be read in another layout, without the
+/// header and without most rows, and nothing said.
 const CSV_ATTEMPTS: &[(&str, Option<&str>)] = &[
     (FAST_CSV, None),
-    ("sample_size=-1", None),
-    ("sample_size=-1, encoding='latin-1'", Some("csv.note.latin1")),
+    ("sample_size=-1, null_padding=true", None),
+    ("sample_size=-1, null_padding=true, encoding='latin-1'", Some("csv.note.latin1")),
     (
         "all_varchar=true, null_padding=true, strict_mode=false, ignore_errors=true",
         Some("csv.note.text"),
@@ -724,6 +728,8 @@ impl Engine {
                 let table = self.fresh_table_name();
                 let delim = if format == Format::Tsv { '\t' } else { ',' };
                 let mut last_err: Option<Error> = None;
+                // Rows with fewer or more fields than the header, found by the fast way.
+                let mut ragged = false;
                 for (options, attempt_note) in CSV_ATTEMPTS {
                     // Stopped: no other way of reading it is tried.
                     if stopped() {
@@ -739,6 +745,11 @@ impl Engine {
                                 let rejected: i64 =
                                     conn.query_row("SELECT count(*) FROM frds_rejects", [], |r| r.get(0))?;
                                 if rejected > 0 {
+                                    ragged = conn.query_row(
+                                        "SELECT count(*) > 0 FROM frds_rejects WHERE error_type IN ('MISSING COLUMNS', 'TOO MANY COLUMNS')",
+                                        [],
+                                        |r| r.get(0),
+                                    )?;
                                     return Err(Error::Other(t!("error.csv.rejected", rows = rejected)));
                                 }
                             }
@@ -752,7 +763,7 @@ impl Engine {
                             last_err = Some(Error::Other(t!("error.csv.noColumns")));
                         }
                         Ok(_) => {
-                            note = attempt_note.map(|key| crate::i18n::t(key, &[]));
+                            note = attempt_note.or(ragged.then_some("csv.note.ragged")).map(|key| crate::i18n::t(key, &[]));
                             last_err = None;
                             // The fast way found nothing amiss, so its types hold
                             // for every row without keeping rejected rows.
@@ -1919,6 +1930,31 @@ impl Engine {
     }
 }
 
+/// A file DuckDB could not read, said plainly: its first line, without the query it was read with, the kind
+/// of error or where the file is (the tab shows it). Other errors are as they were.
+pub fn plain_read_error(e: Error, path: &Path) -> Error {
+    let Error::DuckDb(d) = &e else { return e };
+    let format = match Format::from_path(path) {
+        Some(Format::Parquet) => "Parquet",
+        Some(Format::Json) => "JSON",
+        Some(Format::Csv | Format::Tsv) => "CSV",
+        _ => return e,
+    };
+    let text = d.to_string();
+    let mut line = text.lines().next().unwrap_or_default().to_string();
+    if let Some(at) = line.find(" Error: ") {
+        line = line[at + " Error: ".len()..].to_string();
+    }
+    let full = path.to_string_lossy();
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    for p in [full.to_string(), full.replace('\\', "/"), full.replace('/', "\\")] {
+        line = line.replace(&p, &name);
+    }
+    let mut chars = line.chars();
+    let line = chars.next().map(|c| c.to_lowercase().chain(chars).collect::<String>()).unwrap_or_default();
+    Error::Other(t!("error.unreadableFormat", format = format, error = line.trim_end_matches('.')))
+}
+
 pub(crate) fn describe(conn: &Connection, relation: &str) -> Result<Vec<Column>> {
     let mut stmt = conn.prepare(&format!("DESCRIBE SELECT * FROM {relation}"))?;
     let cols = stmt
@@ -2498,6 +2534,29 @@ mod tests {
         let info = e.open(&path).unwrap();
         assert!(info.row_count >= 2, "{info:?}");
         assert!(info.note.is_some());
+    }
+
+    #[test]
+    fn a_csv_with_short_and_long_rows_keeps_its_header_and_every_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        let path = dir.path().join("ragged.csv");
+        std::fs::write(&path, "a,b,c\n1,2,3\n4,5\n6,7,8,9\n").unwrap();
+        let info = e.open(&path).unwrap();
+        assert_eq!(info.row_count, 3, "{info:?}");
+        assert_eq!(info.columns.iter().take(3).map(|c| c.name.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
+        assert!(info.note.is_some(), "the rows that did not fit are spoken of");
+        assert_eq!(e.rows(&path, 1, 1).unwrap()[0][..3], [Some("4".to_string()), Some("5".to_string()), None]);
+    }
+
+    #[test]
+    fn a_damaged_parquet_file_is_spoken_of_plainly() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cut.parquet");
+        std::fs::write(&path, b"PAR1 not the rest").unwrap();
+        let e = plain_read_error(engine().open(&path).unwrap_err(), &path).to_string();
+        assert!(e.starts_with("not a readable Parquet file: "), "{e}");
+        assert!(!e.contains("DESCRIBE") && !e.contains(&*dir.path().to_string_lossy()) && !e.contains('^'), "{e}");
     }
 
     #[test]

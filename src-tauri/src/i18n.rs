@@ -362,6 +362,11 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     // Reading delimited files.
     ("csv.note.latin1", "Read as Latin-1 text, since the file is not valid UTF-8.", "此文件不是有效的 UTF-8，已按 Latin-1 文本读取。"),
     (
+        "csv.note.ragged",
+        "Some rows have fewer or more fields than the header: what is missing is left empty, and what is extra is in columns of its own.",
+        "部分行的字段比表头少或多：缺少的留空，多出的放在单独的列中。",
+    ),
+    (
         "csv.note.text",
         "Some rows do not match the header, so every column is shown as text and unreadable rows are skipped.",
         "部分行与表头不一致，因此所有列都按文本显示，并跳过无法读取的行。",
@@ -446,7 +451,7 @@ mod tests {
     /// Keys kept in tables (CSV notes) rather than written as `t!("...")`.
     #[test]
     fn keys_in_tables_exist() {
-        for key in ["csv.note.latin1", "csv.note.text", "csv.note.latin1Text"] {
+        for key in ["csv.note.latin1", "csv.note.ragged", "csv.note.text", "csv.note.latin1Text"] {
             assert!(MESSAGES.iter().any(|m| m.0 == key), "{key}");
         }
     }
