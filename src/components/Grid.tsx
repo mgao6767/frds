@@ -59,9 +59,11 @@ const NO_WORDS: string[] = [];
 
 // A value's colour says what kind its column is, as Stata's Data Editor does: text in a warm ink, dates and
 // times in a cool one, numbers in the plain ink. Each is dark enough on its ground to read as easily as the plain.
+// A value shown as its label (a Stata or SPSS value label) is in a third, as Stata shows one.
 const KIND_INK = {
   text: { light: "#96341c", dark: "#e9a58d" },
-  time: { light: "#1c5f8f", dark: "#8fc4ea" },
+  time: { light: "#0d6b5e", dark: "#7fd4c1" },
+  label: { light: "#1c5f8f", dark: "#8fc4ea" },
 };
 
 export interface Sort {
@@ -92,13 +94,15 @@ interface Props {
   /** Told first when rows of `path` cannot be read: "reopened" if it opens the file again
    * itself, "closed" if the file is not open, else "failed". */
   onLost?: (path: string) => Promise<"reopened" | "closed" | "failed">;
+  /** Value labels by column name: a value that has one is shown as its label. */
+  valueLabels?: Record<string, Map<string, string>> | null;
 }
 
 /**
  * A read-only grid over a dataset, fetching rows in pages as they scroll into
  * view. Give it a new `key` for each dataset so its caches start empty.
  */
-export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSelected, version = 0, find = NO_WORDS, goTo = null, onRetry, onLost }: Props) {
+export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSelected, version = 0, find = NO_WORDS, goTo = null, onRetry, onLost, valueLabels = null }: Props) {
   const [error, setError] = useState<string | null>(null);
   // The file is not open, and was not opened again: said calmly, without the message.
   const [closed, setClosed] = useState(false);
@@ -188,6 +192,22 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
     [info, widths, autoWidths, sort, zoom],
   );
 
+  // Each column's labels, by its place; a number is looked up as the number it is ("1.0" as "1").
+  const labelMaps = useMemo(() => info.columns.map((c) => valueLabels?.[c.name]), [info, valueLabels]);
+  const labelMapsNow = useRef(labelMaps);
+  labelMapsNow.current = labelMaps;
+  const labelOf = (col: number, value: string) => {
+    const map = labelMapsNow.current[col];
+    return map?.get(isNumeric(info.columns[col].dtype) ? String(Number(value)) : value);
+  };
+  // Size columns to fit the header and the first rows of data, as they are shown.
+  const fit = (rows: Row[]) =>
+    setAutoWidths(
+      info.columns.map((c, i) =>
+        textWidth(Math.max(c.name.length + 2, ...rows.slice(0, 200).map((r) => (r[i] == null ? 0 : (labelOf(i, r[i]!) ?? r[i]!).length)))),
+      ),
+    );
+
   const fetchPage = useCallback(
     async (page: number) => {
       const store = pages.current;
@@ -197,14 +217,7 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
       try {
         const rows = await readRows(path, page * PAGE, PAGE);
         store.set(page, rows);
-        if (page === 0) {
-          // Size columns to fit the header and the first rows of data.
-          setAutoWidths(
-            info.columns.map((c, i) =>
-              textWidth(Math.max(c.name.length + 2, ...rows.slice(0, 200).map((r) => r[i]?.length ?? 0))),
-            ),
-          );
-        }
+        if (page === 0) fit(rows);
         const cells: { cell: Item }[] = [];
         for (let r = 0; r < rows.length; r++)
           for (let c = 0; c < info.columns.length; c++) cells.push({ cell: [c, page * PAGE + r] });
@@ -277,14 +290,16 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
       }),
     [info, numeric, coloured, dark],
   );
-  // The grid draws again when the inks change.
+  // The grid draws again when the inks or the labels change, its columns as wide as what they now show.
   useEffect(() => {
+    const top = pages.current.get(0);
+    if (top) fit(top);
     const r = region.current;
     const cells: { cell: Item }[] = [];
     for (let y = r.y; y < r.y + r.height + 2; y++) for (let x = 0; x < info.columns.length; x++) cells.push({ cell: [x, y] });
     grid.current?.updateCells(cells);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inks]);
+  }, [inks, labelMaps]);
 
   const getCellContent = useCallback(
     ([col, row]: Item): GridCell => {
@@ -312,6 +327,19 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
           themeOverride: { textDark: dark ? "#7d7d7d" : "#9a9a9a" },
           contentAlign: "left",
         };
+      // A value with a label is shown, and copied, as its label; the value itself stays the cell's.
+      const label = labelMaps[col]?.get(numeric[col] ? String(Number(value)) : value);
+      if (label !== undefined)
+        return {
+          kind: GridCellKind.Text,
+          data: value,
+          displayData: label,
+          copyData: label,
+          allowOverlay: true,
+          readonly: !onCellEdit,
+          contentAlign: "left",
+          themeOverride: coloured ? { textDark: dark ? KIND_INK.label.dark : KIND_INK.label.light } : undefined,
+        };
       return {
         kind: GridCellKind.Text,
         data: value,
@@ -322,7 +350,7 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
         themeOverride: inks[col],
       };
     },
-    [numeric, inks, dark, onCellEdit],
+    [numeric, inks, labelMaps, coloured, dark, onCellEdit],
   );
 
   if (error)

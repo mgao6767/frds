@@ -276,6 +276,8 @@ export const QUERYABLE = new Set(
 /** A first query over one file: its first thousand rows. */
 export const querySql = (path: string) => `SELECT *\nFROM '${path.replace(/'/g, "''")}'\nLIMIT 1000;`; // i18n-ignore: SQL is code
 export const datasetIsOpen = (path: string) => invoke<boolean>("dataset_is_open", { path });
+/** The value labels a Stata or SPSS file carries: each labelled variable's name, with its values and their labels. */
+export const datasetValueLabels = (path: string) => invoke<[string, [string, string][]][]>("dataset_value_labels", { path });
 export const viewDataset = (path: string, filter: string | null, sort: string | null, descending: boolean) =>
   invoke<DatasetInfo>("view_dataset", { path, filter, sort, descending });
 export const runQuery = (sql: string) => invoke<DatasetInfo>("run_query", { sql });

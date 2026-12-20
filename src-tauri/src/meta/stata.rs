@@ -159,6 +159,10 @@ struct Header {
     data: u64,
     /// Where strL values are stored (format 117 and later).
     strls: Option<u64>,
+    /// Each variable's set of value labels, by name; empty for none.
+    value_names: Vec<String>,
+    /// Where the sets of value labels are written.
+    value_labels: u64,
 }
 
 fn header<R: Read + Seek>(r: &mut Reader<R>) -> Result<Header> {
@@ -188,7 +192,7 @@ fn header_old<R: Read + Seek>(r: &mut Reader<R>, release: u8) -> Result<Header> 
     let names = r.strings(k, 33, false)?;
     r.bytes(2 * (k + 1))?; // sort order
     let formats = r.strings(k, if release == 113 { 12 } else { 49 }, false)?;
-    r.bytes(k * 33)?; // value label names
+    let value_names = r.strings(k, 33, false)?;
     let labels = r.strings(k, 81, false)?;
     // Expansion fields end with a zero type and length.
     loop {
@@ -200,7 +204,9 @@ fn header_old<R: Read + Seek>(r: &mut Reader<R>, release: u8) -> Result<Header> 
         r.bytes(len as usize)?;
     }
     let data = r.pos()?;
-    Ok(Header { release: release as u32, little: r.little, rows: n, label, names, types, formats, labels, utf8: false, data, strls: None })
+    // The sets of value labels follow the last record.
+    let value_labels = data + n * types.iter().map(|t| t.width() as u64).sum::<u64>();
+    Ok(Header { release: release as u32, little: r.little, rows: n, label, names, types, formats, labels, utf8: false, data, strls: None, value_names, value_labels })
 }
 
 fn header_xml<R: Read + Seek>(r: &mut Reader<R>) -> Result<Header> {
@@ -244,6 +250,9 @@ fn header_xml<R: Read + Seek>(r: &mut Reader<R>) -> Result<Header> {
     r.seek(map[5])?;
     r.expect("<formats>")?;
     let formats = r.strings(k, if utf8 { 57 } else { 49 }, utf8)?;
+    r.seek(map[6])?;
+    r.expect("<value_label_names>")?;
+    let value_names = r.strings(k, if utf8 { 129 } else { 33 }, utf8)?;
     r.seek(map[7])?;
     r.expect("<variable_labels>")?;
     let labels = r.strings(k, if utf8 { 321 } else { 81 }, utf8)?;
@@ -259,7 +268,61 @@ fn header_xml<R: Read + Seek>(r: &mut Reader<R>) -> Result<Header> {
         utf8,
         data: map[9] + "<data>".len() as u64,
         strls: Some(map[10]),
+        value_names,
+        value_labels: map[11] + "<value_labels>".len() as u64,
     })
+}
+
+/// One set of value labels as written: how many, the length of their text, where each label starts in
+/// it, each value, and the text. Values above Stata's largest are its missing values, and are left out.
+fn label_table(b: &[u8], little: bool, utf8: bool) -> Vec<(String, String)> {
+    let int = |at: usize| b.get(at..at + 4).map(|x| uint_of(x, little) as u32);
+    let (Some(n), Some(len)) = (int(0), int(4)) else { return Vec::new() };
+    let (n, len) = (n as usize, len as usize);
+    let text = 8 + 8 * n;
+    if n > super::MOST_VALUE_LABELS || b.len() < text + len {
+        return Vec::new();
+    }
+    (0..n)
+        .filter_map(|i| {
+            let (off, value) = (int(8 + 4 * i)? as usize, int(8 + 4 * n + 4 * i)? as i32);
+            (value <= 2_147_483_620 && off < len).then(|| (value.to_string(), cstr(&b[text + off..text + len], utf8)))
+        })
+        .collect()
+}
+
+/// The value labels of the variables that have them: each variable's name with its values and their
+/// labels. Read from the end of the file, apart from the rows.
+pub fn value_labels(path: &Path) -> Result<super::ValueLabels> {
+    let mut r = Reader { inner: BufReader::new(File::open(path)?), little: true };
+    let h = header(&mut r)?;
+    if h.value_names.iter().all(|n| n.is_empty()) {
+        return Ok(Vec::new());
+    }
+    r.seek(h.value_labels)?;
+    let name_width = if h.utf8 { 129 } else { 33 };
+    let mut sets: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    // A file cut short, or a set too large to be labels, ends the reading with what was read.
+    loop {
+        if h.release >= 117 && r.bytes(5).map_or(true, |tag| tag != b"<lbl>") {
+            break;
+        }
+        let Ok(len) = r.uint(4) else { break };
+        if len > 64 << 20 {
+            break;
+        }
+        let Ok(name) = r.bytes(name_width + 3) else { break };
+        let Ok(table) = r.bytes(len as usize) else { break };
+        sets.insert(cstr(&name[..name_width], h.utf8), label_table(&table, h.little, h.utf8));
+        if h.release >= 117 && r.expect("</lbl>").is_err() {
+            break;
+        }
+    }
+    Ok(h.names
+        .into_iter()
+        .zip(h.value_names)
+        .filter_map(|(name, set)| sets.get(&set).filter(|s| !s.is_empty()).map(|s| (name, s.clone())))
+        .collect())
 }
 
 pub fn read(path: &Path) -> Result<DataMeta> {
@@ -496,6 +559,30 @@ mod tests {
     use super::*;
     use crate::meta::tests::fixture;
     use crate::rows::Collect;
+
+    /// Value labels are read in every format, each for the variable that names its set, and a file
+    /// with none has none; the rows are read as before.
+    #[test]
+    fn value_labels_are_read_in_every_format() {
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        for v in [114, 117, 118, 119] {
+            let path = fixture(&format!("labels_v{v}.dta"));
+            assert_eq!(
+                value_labels(&path).unwrap(),
+                vec![
+                    ("sector".to_string(), vec![pair("0", "Banks"), pair("1", "Mining"), pair("2", "Retail")]),
+                    ("size".to_string(), vec![pair("0", "Small"), pair("1", "Large")]),
+                    // A set for a column of fractions, one of its values below zero and one with no label.
+                    ("grade".to_string(), vec![pair("-1", "Unknown"), pair("1", "Low"), pair("2", "High")]),
+                ],
+                "v{v}"
+            );
+            let mut c = Collect::default();
+            rows(&path, &mut c).unwrap();
+            assert_eq!(c.rows.len(), 4, "v{v}");
+            assert!(value_labels(&fixture(&format!("funda_v{v}.dta"))).unwrap().is_empty(), "v{v}");
+        }
+    }
 
     #[test]
     fn reads_every_supported_format() {

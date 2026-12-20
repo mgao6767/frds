@@ -14,6 +14,9 @@ const FIXTURES: &[&str] = &[
     "funda_v114.dta",
     "funda_v117.dta",
     "funda_v118.dta",
+    "labels_v114.dta",
+    "labels_v118.dta",
+    "labels.sav",
     "funda_v119.dta",
     "dates_strl_v117.dta",
     "dates_strl_v119.dta",
@@ -36,6 +39,7 @@ const FIXTURES: &[&str] = &[
 /// Read the file's description, and a few pages of rows where the format is read a page at a time.
 fn read_all(path: &Path, duck: &Connection) {
     let _ = super::read(path, duck);
+    let _ = super::value_labels(path);
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     let paged = match ext.as_str() {
         "dta" => super::stata::window(path).ok(),

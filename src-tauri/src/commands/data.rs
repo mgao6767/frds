@@ -286,6 +286,18 @@ pub(crate) async fn run_query(state: AppState<'_>, sql: String) -> Result<Datase
     .await
 }
 
+/// The value labels a Stata or SPSS file carries, by variable: each value as frds shows it, with its
+/// label. Read from the file's dictionary when its rows are shown, so opening the file waits for nothing.
+#[tauri::command]
+pub(crate) async fn dataset_value_labels(state: AppState<'_>, path: PathBuf) -> Result<meta::ValueLabels> {
+    let s = state.inner().clone();
+    blocking(move || {
+        s.gate_in_place(&path)?;
+        meta::value_labels(&path)
+    })
+    .await
+}
+
 /// A dataset's variables, from the file or else from the index.
 #[tauri::command]
 pub(crate) async fn dataset_meta(state: AppState<'_>, path: PathBuf) -> Result<DataMeta> {

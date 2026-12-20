@@ -34,6 +34,32 @@ pub struct DataMeta {
     pub variables: Vec<Variable>,
 }
 
+/// The value labels of a file's variables that have them: each variable's name, with its values as
+/// frds shows them and the label of each.
+pub type ValueLabels = Vec<(String, Vec<(String, String)>)>;
+
+/// A set of more labels than this is not read: it is no longer a legend.
+pub(crate) const MOST_VALUE_LABELS: usize = 5_000;
+
+/// A labelled number as the key its label is found by: whole numbers without a fraction.
+pub(crate) fn value_key(n: f64) -> String {
+    if n.fract() == 0.0 && n.abs() < 1e15 {
+        (n as i64).to_string()
+    } else {
+        n.to_string()
+    }
+}
+
+/// The value labels a Stata or SPSS file carries; none for other files. Read from the file's
+/// dictionary, not its rows.
+pub fn value_labels(path: &Path) -> Result<ValueLabels> {
+    match reader_for(path) {
+        Some(Reader::Stata) => stata::value_labels(path),
+        Some(Reader::Spss) => spss::value_labels(path),
+        _ => Ok(Vec::new()),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reader {
     DuckDb(Format),

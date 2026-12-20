@@ -658,6 +658,7 @@ pub fn run() {
             view_dataset,
             run_query,
             dataset_meta,
+            dataset_value_labels,
             paper_info,
             rescan,
             pause_indexing,

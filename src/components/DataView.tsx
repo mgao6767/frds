@@ -1,5 +1,5 @@
 import { lazy, ReactNode, Suspense, useEffect, useRef, useState } from "react";
-import { closeDataset, DatasetInfo, datasetIsOpen, readRows, Entry, errorMessage, formatBytes, onDatasetCounted, onDatasetSorted, openDataset, stopWork, viewDataset } from "../api";
+import { closeDataset, DatasetInfo, datasetIsOpen, datasetValueLabels, readRows, Entry, errorMessage, formatBytes, onDatasetCounted, onDatasetSorted, openDataset, stopWork, viewDataset } from "../api";
 import { formatNumber, locale, t } from "../i18n";
 import Grid, { Sort } from "./Grid";
 import SchemaPanel from "./SchemaPanel";
@@ -47,6 +47,13 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
   const [info, setInfo] = useState<DatasetInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showSchema, setShowSchema] = useState(true);
+  // The file's value labels (Stata and SPSS files carry them), and whether values are shown as their
+  // labels or as the codes they are: a choice kept for every dataset.
+  const [valueLabels, setValueLabels] = useState<Record<string, Map<string, string>> | null>(null);
+  const [asLabels, setAsLabels] = useState(() => localStorage.getItem("frds-value-labels") !== "codes");
+  // Whether what is known about the file (who writes and reads it, its tags and notes) is shown above
+  // its rows, or the rows alone: a choice kept for every dataset.
+  const [details, setDetails] = useState(() => localStorage.getItem("frds-data-details") !== "hidden");
   // The rows in the grid, or the dataset at a glance.
   const [mode, setMode] = useState<"rows" | "overview">("rows");
   // The panels plugins add beside the schema, and the one shown ("" is the schema).
@@ -87,6 +94,22 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
       live = false;
     };
   }, [path, reloadTick]);
+
+  // Value labels are asked for once the file is open, so its rows wait for nothing; other formats have none.
+  const opened = !!info;
+  useEffect(() => {
+    setValueLabels(null);
+    if (!opened || !/\.(dta|sav|zsav)$/i.test(path)) return;
+    let live = true;
+    datasetValueLabels(path)
+      .then((sets) => {
+        if (live && sets.length) setValueLabels(Object.fromEntries(sets.map(([name, pairs]) => [name, new Map(pairs)])));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [path, opened, reloadTick]);
 
   // A large file's rows are counted after it opens.
   useEffect(() => {
@@ -329,6 +352,34 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
               {t("data.modeOverview")}
             </button>
           </span>
+          {mode === "rows" && valueLabels && (
+            <button
+              className="link"
+              data-value-labels={asLabels ? "labels" : "codes"}
+              onClick={() =>
+                setAsLabels((on) => {
+                  localStorage.setItem("frds-value-labels", on ? "codes" : "labels");
+                  return !on;
+                })
+              }
+            >
+              {asLabels ? t("data.showCodes") : t("data.showLabels")}
+            </button>
+          )}
+          {extra && (
+            <button
+              className="link"
+              data-details={details ? "shown" : "hidden"}
+              onClick={() =>
+                setDetails((on) => {
+                  localStorage.setItem("frds-data-details", on ? "hidden" : "shown");
+                  return !on;
+                })
+              }
+            >
+              {details ? t("data.hideDetails") : t("data.showDetails")}
+            </button>
+          )}
           {mode === "rows" && (
             <button className="link" onClick={() => setShowSchema((s) => !s)}>
               {showSchema ? t("data.hideSchema") : t("data.showSchema")}
@@ -336,7 +387,7 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
           )}
         </div>
       </div>
-      {extra}
+      {details && extra}
       {info.note && <div className="banner">{info.note}</div>}
       {mode === "overview" && (
         <Suspense fallback={<div className="message">{t("ov.working")}</div>}>
@@ -404,6 +455,7 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
           onHeaderClick={onHeaderClick}
           find={find}
           goTo={goTo}
+          valueLabels={asLabels ? valueLabels : null}
           onRetry={reopen}
           onLost={async (p) => {
             // The tab's own file let go under it is opened again, silently, once in a while.

@@ -135,6 +135,11 @@ struct Header {
     label: String,
     vars: Vec<Var>,
     enc: Encoding,
+    /// Value labels as written, kept as bytes until asked for: the sets, and which set is for which
+    /// variable (its place in `vars`).
+    label_sets: Vec<Vec<(Vec<u8>, Vec<u8>)>>,
+    label_uses: Vec<(usize, usize)>,
+    little: bool,
 }
 
 fn header<R: Read>(r: &mut Reader<R>) -> Result<Header> {
@@ -165,6 +170,11 @@ fn header<R: Read>(r: &mut Reader<R>) -> Result<Header> {
     let mut raw: Vec<RawVar> = Vec::new();
     let (mut long_names, mut long_widths) = (Vec::new(), Vec::new());
     let (mut named, mut code) = (None, None);
+    // Value labels: the raw variable each variable record belongs to (a record of width -1 goes on
+    // with the one before), the set of labels last read, and the sets by the raw variable they are for.
+    let mut owner: Vec<usize> = Vec::new();
+    let mut label_sets: Vec<Vec<(Vec<u8>, Vec<u8>)>> = Vec::new();
+    let mut labelled: Vec<(usize, usize)> = Vec::new();
 
     loop {
         match r.i32()? {
@@ -214,18 +224,32 @@ fn header<R: Read>(r: &mut Reader<R>) -> Result<Header> {
                 } else if let Some(last) = raw.last_mut() {
                     last.slots += 1;
                 }
+                owner.push(raw.len().saturating_sub(1));
             }
             3 => {
                 let n = r.count("value label count")?;
+                let mut set = Vec::new();
                 for _ in 0..n {
-                    r.bytes(8)?;
+                    let value = r.bytes(8)?;
                     let len = r.bytes(1)?[0] as usize;
-                    r.bytes((len + 1).div_ceil(8) * 8 - 1)?;
+                    let mut label = r.bytes((len + 1).div_ceil(8) * 8 - 1)?;
+                    label.truncate(len);
+                    if set.len() < super::MOST_VALUE_LABELS {
+                        set.push((value, label));
+                    }
                 }
+                label_sets.push(set);
             }
             4 => {
+                // The variables the set just read is for, counted from one over the variable records.
                 let n = r.count("value label variables")?;
-                r.bytes(n * 4)?;
+                for _ in 0..n {
+                    let at = r.i32()?;
+                    let raw = at.checked_sub(1).and_then(|i| usize::try_from(i).ok()).and_then(|i| owner.get(i));
+                    if let (Some(&raw), Some(set)) = (raw, label_sets.len().checked_sub(1)) {
+                        labelled.push((raw, set));
+                    }
+                }
             }
             6 => {
                 let n = r.count("document lines")?;
@@ -275,7 +299,10 @@ fn header<R: Read>(r: &mut Reader<R>) -> Result<Header> {
     // keeps the real name and width.
     let mut vars: Vec<Var> = Vec::new();
     let mut pending = 0usize;
+    // Where each raw variable is among the variables people see; a later segment has no place.
+    let mut place: Vec<Option<usize>> = Vec::new();
     for v in raw {
+        place.push((pending == 0).then_some(vars.len()));
         if pending > 0 {
             pending -= 1;
             vars.last_mut().unwrap().segments.push(v.slots);
@@ -298,7 +325,36 @@ fn header<R: Read>(r: &mut Reader<R>) -> Result<Header> {
         });
     }
 
-    Ok(Header { compressed_z, compression, bias, rows: u64::try_from(ncases).ok(), label: text(&label, enc), vars, enc })
+    let label_uses = labelled.into_iter().filter_map(|(raw, set)| place.get(raw).copied().flatten().map(|var| (var, set))).collect();
+    Ok(Header { compressed_z, compression, bias, rows: u64::try_from(ncases).ok(), label: text(&label, enc), vars, enc, label_sets, label_uses, little: r.little })
+}
+
+/// The value labels of the variables that have them, from the file's dictionary.
+pub fn value_labels(path: &Path) -> Result<super::ValueLabels> {
+    let mut r = Reader { inner: BufReader::new(File::open(path)?), little: true };
+    let h = header(&mut r)?;
+    let mut out: super::ValueLabels = Vec::new();
+    let mut at: HashMap<usize, usize> = HashMap::new();
+    for &(var, set) in &h.label_uses {
+        let v = &h.vars[var];
+        // A number's value is written as the number, a short string's as its text.
+        let pairs = h.label_sets[set].iter().map(|(value, label)| {
+            let key = if v.width == 0 {
+                let b: [u8; 8] = value[..].try_into().unwrap_or([0; 8]);
+                super::value_key(if h.little { f64::from_le_bytes(b) } else { f64::from_be_bytes(b) })
+            } else {
+                text(value, h.enc)
+            };
+            (key, text(label, h.enc))
+        });
+        let i = *at.entry(var).or_insert_with(|| {
+            out.push((v.name.clone(), Vec::new()));
+            out.len() - 1
+        });
+        out[i].1.extend(pairs);
+    }
+    out.retain(|(_, pairs)| !pairs.is_empty());
+    Ok(out)
 }
 
 pub fn read(path: &Path) -> Result<DataMeta> {
@@ -739,14 +795,16 @@ pub(crate) mod tests {
         pub format: u8,
         pub label: Option<Vec<u8>>,
         pub missing: (i32, Vec<[u8; 8]>),
+        /// Value labels: each value as its 8-byte word, with its label.
+        pub values: Vec<([u8; 8], Vec<u8>)>,
     }
 
     impl TestVar {
         pub fn number(name: &str) -> TestVar {
-            TestVar { name: name.into(), width: 0, format: 5, label: None, missing: (0, Vec::new()) }
+            TestVar { name: name.into(), width: 0, format: 5, label: None, missing: (0, Vec::new()), values: Vec::new() }
         }
         pub fn string(name: &str, width: i32) -> TestVar {
-            TestVar { name: name.into(), width, format: 1, label: None, missing: (0, Vec::new()) }
+            TestVar { name: name.into(), width, format: 1, label: None, missing: (0, Vec::new()), values: Vec::new() }
         }
     }
 
@@ -810,6 +868,23 @@ pub(crate) mod tests {
                 padded(&mut o, b"", 8);
             }
         }
+        // Each variable's value labels, and the variable record they are for, counted from one.
+        let mut at = 1;
+        for v in vars {
+            if !v.values.is_empty() {
+                i(&mut o, 3);
+                i(&mut o, v.values.len() as i32);
+                for (value, label) in &v.values {
+                    o.extend_from_slice(value);
+                    o.push(label.len() as u8);
+                    padded(&mut o, label, (label.len() + 1).div_ceil(8) * 8 - 1);
+                }
+                for x in [4, 1, at] {
+                    i(&mut o, x);
+                }
+            }
+            at += slots(v) as i32;
+        }
         if let Some(e) = encoding {
             for x in [7, 20, 1, e.len() as i32] {
                 i(&mut o, x);
@@ -833,6 +908,63 @@ pub(crate) mod tests {
         let mut c = Collect::default();
         rows(path, &mut c).unwrap();
         c
+    }
+
+    /// Writes the fixture `labels.sav` again: `cargo test --lib write_labels_fixture -- --ignored`.
+    #[test]
+    #[ignore]
+    fn write_labels_fixture() {
+        let mut sex = TestVar::number("sex");
+        sex.values = vec![(word(1.0), b"Male".to_vec()), (word(2.0), b"Female".to_vec()), (word(-9.0), b"Refused".to_vec())];
+        let mut dose = TestVar::number("dose");
+        dose.values = vec![(word(0.5), b"Half".to_vec()), (word(1.0), b"Full".to_vec())];
+        let mut state = TestVar::string("state", 3);
+        state.values = vec![(text_word(b"NSW"), b"New South Wales".to_vec()), (text_word(b"VIC"), b"Victoria".to_vec())];
+        let vars = [TestVar::number("id"), TestVar::string("note", 20), sex, dose, state, TestVar::number("income")];
+        let row = |id: f64, sex: f64, dose: f64, state: &[u8], income: f64| {
+            vec![Cell::N(id), Cell::S(format!("person {id}").into_bytes()), Cell::N(sex), Cell::N(dose), Cell::S(state.to_vec()), Cell::N(income)]
+        };
+        let rows = vec![row(1.0, 1.0, 0.5, b"NSW", 52.5), row(2.0, 2.0, 1.0, b"VIC", 61.0), row(3.0, -9.0, 2.0, b"QLD", 48.25), row(4.0, 2.0, 0.5, b"NSW", 70.0)];
+        write_sav(&crate::meta::tests::fixture("labels.sav"), b"Value labels", &vars, &rows, None);
+    }
+
+    /// The fixture's labels: numbers below zero and with a fraction, and text, each found by the value as frds shows it.
+    #[test]
+    fn value_labels_of_the_fixture() {
+        let labels = value_labels(&crate::meta::tests::fixture("labels.sav")).unwrap();
+        let names: Vec<_> = labels.iter().map(|(n, v)| (n.as_str(), v.len())).collect();
+        assert_eq!(names, vec![("sex", 3), ("dose", 2), ("state", 2)]);
+        assert_eq!(labels[0].1[2], ("-9".to_string(), "Refused".to_string()));
+        assert_eq!(labels[1].1[0], ("0.5".to_string(), "Half".to_string()));
+        assert_eq!(collect(&crate::meta::tests::fixture("labels.sav")).rows.len(), 4);
+    }
+
+    /// Value labels are read for numbers and short strings, each for its own variable though a long
+    /// string before it takes several records, and in the file's encoding.
+    #[test]
+    fn value_labels_are_read_for_their_variables() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("labels.sav");
+        let mut sex = TestVar::number("sex");
+        sex.values = vec![(word(1.0), b"Male".to_vec()), (word(2.0), b"Female".to_vec()), (word(1.5), b"Half".to_vec())];
+        let mut state = TestVar::string("state", 3);
+        state.values = vec![(text_word(b"NSW"), b"New South Wales".to_vec()), (text_word(b"VIC"), vec![b'V', b'i', b'c', 0xe9])];
+        let vars = [TestVar::number("id"), TestVar::string("note", 20), sex, state];
+        let rows = vec![vec![Cell::N(1.0), Cell::S(b"a".to_vec()), Cell::N(2.0), Cell::S(b"NSW".to_vec())]];
+        write_sav(&path, b"", &vars, &rows, Some("windows-1252"));
+        let labels = value_labels(&path).unwrap();
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(
+            labels,
+            vec![
+                ("sex".to_string(), vec![pair("1", "Male"), pair("2", "Female"), pair("1.5", "Half")]),
+                ("state".to_string(), vec![pair("NSW", "New South Wales"), pair("VIC", "Vicé")]),
+            ]
+        );
+        // The rows are read as before.
+        let c = collect(&path);
+        assert_eq!(c.rows.len(), 1);
+        assert!(value_labels(&crate::meta::tests::fixture("funda.sav")).unwrap().is_empty(), "a file with none has none");
     }
 
     /// User-defined missing values (up to three, a range, or a range and one
