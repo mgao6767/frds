@@ -15,11 +15,13 @@ import DataEditor, {
 import { DatasetInfo, errorMessage, getSettings, isNumeric, isTemporal, matchesFind, onSettingsChanged, readRows, Row } from "../api";
 import { t } from "../i18n";
 import { useZoom, ZoomBadge } from "./zoom";
-import { useContextMenu } from "../shell/ContextMenu";
+import { MenuItem, useContextMenu } from "../shell/ContextMenu";
 
 // How many leading columns each set of columns keeps in place, while the app is open: a dataset
 // filtered or sorted is another view with the same columns, and keeps them.
 const frozenBy = new Map<string, number>();
+// The columns hidden from view in each set of columns, likewise; the file keeps them all.
+const hiddenBy = new Map<string, Set<string>>();
 
 const PAGE = 500;
 
@@ -118,13 +120,39 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
     else frozenBy.delete(columnsKey);
     setFrozen(n);
   };
-  // A column asked for is brought into view and tinted for a moment.
+  const [selection, setSelection] = useState<GridSelection>({
+    rows: CompactSelection.empty(),
+    columns: CompactSelection.empty(),
+  });
+  const [hidden, setHidden] = useState<Set<string>>(() => hiddenBy.get(columnsKey) ?? new Set());
+  const hide = (next: Set<string>) => {
+    if (next.size) hiddenBy.set(columnsKey, next);
+    else hiddenBy.delete(columnsKey);
+    setHidden(next);
+    // Cells and columns are selected by place, and the places move: they would now be other columns. Rows stay.
+    setSelection((s) => ({ rows: s.rows, columns: CompactSelection.empty() }));
+  };
+  // The columns shown, by their place in the file; the grid's own places count only these.
+  const vis = useMemo(() => info.columns.flatMap((c, i) => (hidden.has(c.name) ? [] : [i])), [info, hidden]);
+  // Where the grid shows a column of the file, once a hidden one asked for is shown again.
+  const placeOf = (col: number) => {
+    const name = info.columns[col].name;
+    if (hidden.has(name)) {
+      const next = new Set(hidden);
+      next.delete(name);
+      hide(next);
+      return info.columns.slice(0, col).filter((c) => !next.has(c.name)).length;
+    }
+    return vis.indexOf(col);
+  };
+  // A column asked for is brought into view and tinted for a moment; its place in the file is kept.
   const [shown, setShown] = useState<number | null>(null);
   useEffect(() => {
     if (!showColumn) return;
     const col = info.columns.findIndex((c) => c.name === showColumn.name);
     if (col < 0) return;
-    grid.current?.scrollTo(col, 0, "horizontal", 0, 0, { hAlign: "center" });
+    const at = placeOf(col);
+    requestAnimationFrame(() => grid.current?.scrollTo(at, 0, "horizontal", 0, 0, { hAlign: "center" }));
     setShown(col);
     const done = setTimeout(() => setShown(null), 1600);
     return () => clearTimeout(done);
@@ -154,18 +182,16 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
   // A cell a panel asked to see, as [column, row].
   const [marked, setMarked] = useState<[number, number] | null>(null);
   const region = useRef<Rectangle>({ x: 0, y: 0, width: 1, height: 50 });
-  const [selection, setSelection] = useState<GridSelection>({
-    rows: CompactSelection.empty(),
-    columns: CompactSelection.empty(),
-  });
   const dark = useTheme() === "dark";
   const found = useMemo(
     () => info.columns.flatMap((c, i) => (matchesFind(find, c.name, c.label) ? [i] : [])),
     [info, find],
   );
+  const foundShown = useMemo(() => found.map((i) => vis.indexOf(i)).filter((x) => x >= 0), [found, vis]);
   // Bring the first matching column into view.
   useEffect(() => {
-    if (found.length) grid.current?.scrollTo(found[0], 0, "horizontal", 0, 0, { hAlign: "center" });
+    if (foundShown.length) grid.current?.scrollTo(foundShown[0], 0, "horizontal", 0, 0, { hAlign: "center" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [found]);
   // Show a cell a panel asked for.
   useEffect(() => {
@@ -178,6 +204,7 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
     // one height: it is put in the middle directly, and only the column is
     // left to the grid.
     setMarked([col, row]);
+    const at = placeOf(col);
     // Asked for from another tab, this one is shown in the same moment, and
     // showing it (or its rows arriving) can reset the scroll: so the jump is
     // made once the grid is visible, and made again until it holds.
@@ -198,7 +225,7 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
         else {
           held = 0;
           scroller.scrollTop = top;
-          grid.current?.scrollTo(col, row, "horizontal", 0, 0, { hAlign: "center" });
+          grid.current?.scrollTo(at, row, "horizontal", 0, 0, { hAlign: "center" });
         }
       }
       if (held < 3 && ++tries < 90) frame = requestAnimationFrame(jump);
@@ -211,12 +238,15 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
 
   const columns: GridColumn[] = useMemo(
     () =>
-      info.columns.map((c, i) => ({
-        id: c.name,
-        title: sort?.column === c.name ? `${c.name} ${sort.descending ? "▼" : "▲"}` : c.name,
-        width: Math.round((widths[c.name] ?? autoWidths[i] ?? textWidth(c.name.length)) * zoom),
-      })),
-    [info, widths, autoWidths, sort, zoom],
+      vis.map((i) => {
+        const c = info.columns[i];
+        return {
+          id: c.name,
+          title: sort?.column === c.name ? `${c.name} ${sort.descending ? "▼" : "▲"}` : c.name,
+          width: Math.round((widths[c.name] ?? autoWidths[i] ?? textWidth(c.name.length)) * zoom),
+        };
+      }),
+    [info, vis, widths, autoWidths, sort, zoom],
   );
 
   // The columns kept in place are fewer when they would take most of the grid's width, so the rest can still be reached.
@@ -342,10 +372,11 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
     for (let y = r.y; y < r.y + r.height + 2; y++) for (let x = 0; x < info.columns.length; x++) cells.push({ cell: [x, y] });
     grid.current?.updateCells(cells);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inks, labelMaps]);
+  }, [inks, labelMaps, vis]);
 
   const getCellContent = useCallback(
-    ([col, row]: Item): GridCell => {
+    ([at, row]: Item): GridCell => {
+      const col = vis[at];
       const page = pages.current.get(Math.floor(row / PAGE));
       if (!page) return { kind: GridCellKind.Loading, allowOverlay: false };
       const value = page[row % PAGE]?.[col];
@@ -393,8 +424,38 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
         themeOverride: inks[col],
       };
     },
-    [numeric, inks, labelMaps, coloured, dark, onCellEdit],
+    [vis, numeric, inks, labelMaps, coloured, dark, onCellEdit],
   );
+
+  // What a column's menu offers, for the column at the grid's place `col`.
+  const columnItems = (col: number): MenuItem[] => {
+    const name = info.columns[vis[col]].name;
+    const gone = info.columns.filter((c) => hidden.has(c.name)).map((c) => c.name);
+    return [
+      { label: t("data.hideColumn", name), code: name, disabled: vis.length < 2, onClick: () => hide(new Set(hidden).add(name)) },
+      gone.length
+        ? {
+            label: t("data.showHidden", gone.length),
+            items: [
+              { label: t("data.showAll"), onClick: () => hide(new Set()) },
+              "separator",
+              ...gone.map((n): MenuItem => ({
+                label: n,
+                code: n,
+                onClick: () => {
+                  const next = new Set(hidden);
+                  next.delete(n);
+                  hide(next);
+                },
+              })),
+            ],
+          }
+        : { label: t("data.showHidden", 0), onClick: () => {}, disabled: true },
+      "separator",
+      { label: t("data.freezeTo", name), onClick: () => freeze(col + 1), disabled: frozen === col + 1, code: name },
+      { label: t("data.unfreeze"), onClick: () => freeze(0), disabled: frozen === 0 },
+    ];
+  };
 
   if (error)
     return (
@@ -429,21 +490,38 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
         getCellContent={getCellContent}
         onVisibleRegionChanged={onVisibleRegionChanged}
         onColumnResize={(c, w) => setWidths((x) => ({ ...x, [c.id as string]: w / zoom }))}
-        onHeaderClicked={onHeaderClick ? (col) => onHeaderClick(info.columns[col].name) : undefined}
+        onHeaderClicked={onHeaderClick ? (col) => onHeaderClick(info.columns[vis[col]].name) : undefined}
         freezeColumns={kept}
         onHeaderContextMenu={(col, e) => {
           e.preventDefault();
           if (col < 0) return;
+          menu.show(new MouseEvent("contextmenu", { clientX: e.bounds.x + e.localEventX, clientY: e.bounds.y + e.localEventY }), columnItems(col));
+        }}
+        onCellContextMenu={([col, row], e) => {
+          e.preventDefault();
+          if (col < 0 || row < 0) return;
+          // A cell outside what is selected is selected first, so Copy copies what was pointed at.
+          const s = selection.current;
+          const inside = s && col >= s.range.x && col < s.range.x + s.range.width && row >= s.range.y && row < s.range.y + s.range.height;
+          if (!inside) {
+            const one: GridSelection = {
+              current: { cell: [col, row], range: { x: col, y: row, width: 1, height: 1 }, rangeStack: [] },
+              rows: CompactSelection.empty(),
+              columns: CompactSelection.empty(),
+            };
+            setSelection(one);
+          }
           menu.show(new MouseEvent("contextmenu", { clientX: e.bounds.x + e.localEventX, clientY: e.bounds.y + e.localEventY }), [
-            { label: t("data.freezeTo", info.columns[col].name), onClick: () => freeze(col + 1), disabled: frozen === col + 1, code: info.columns[col].name },
-            { label: t("data.unfreeze"), onClick: () => freeze(0), disabled: frozen === 0 },
+            { label: t("data.copy"), shortcut: "Ctrl+C", onClick: () => void grid.current?.emit("copy") },
+            "separator",
+            ...columnItems(col),
           ]);
         }}
         onCellEdited={
           onCellEdit
             ? ([col, row], v) => {
                 if (v.kind !== GridCellKind.Text) return;
-                onCellEdit(row, info.columns[col].name, v.data === "" ? null : v.data);
+                onCellEdit(row, info.columns[vis[col]].name, v.data === "" ? null : v.data);
               }
             : undefined
         }
@@ -461,20 +539,27 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
         theme={dark ? { ...compact(zoom), ...darkTheme } : compact(zoom)}
         rowHeight={rowHeight}
         highlightRegions={[
-          ...found.map((x) => ({
+          ...foundShown.map((x) => ({
             color: dark ? "rgba(91, 141, 239, 0.18)" : "rgba(47, 111, 223, 0.12)",
             range: { x, y: 0, width: 1, height: info.rowCount },
           })),
-          ...(shown !== null
-            ? [{ color: dark ? "rgba(255, 170, 60, 0.22)" : "rgba(255, 150, 30, 0.18)", range: { x: shown, y: 0, width: 1, height: info.rowCount } }]
+          ...(shown !== null && vis.includes(shown)
+            ? [{ color: dark ? "rgba(255, 170, 60, 0.22)" : "rgba(255, 150, 30, 0.18)", range: { x: vis.indexOf(shown), y: 0, width: 1, height: info.rowCount } }]
             : []),
-          ...(marked
-            ? [{ color: dark ? "rgba(255, 170, 60, 0.35)" : "rgba(255, 150, 30, 0.3)", range: { x: marked[0], y: marked[1], width: 1, height: 1 } }]
+          ...(marked && vis.includes(marked[0])
+            ? [{ color: dark ? "rgba(255, 170, 60, 0.35)" : "rgba(255, 150, 30, 0.3)", range: { x: vis.indexOf(marked[0]), y: marked[1], width: 1, height: 1 } }]
             : []),
         ]}
         headerHeight={headerHeight}
       />
-      <ZoomBadge zoom={zoom} onReset={() => setZoom(1)} />
+      <div className="grid-badges">
+        {hidden.size > 0 && (
+          <button type="button" className="zoom-badge" data-hidden-columns={hidden.size} onClick={() => hide(new Set())} title={t("data.showAll")}>
+            {t("data.hiddenCount", hidden.size)}
+          </button>
+        )}
+        <ZoomBadge zoom={zoom} onReset={() => setZoom(1)} />
+      </div>
     </div>
   );
 }

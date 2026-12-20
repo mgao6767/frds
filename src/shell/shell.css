@@ -1069,6 +1069,19 @@ kbd {
   color: var(--fg);
 }
 
+.grid-badges {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  z-index: 5;
+  display: flex;
+  gap: 6px;
+}
+
+.grid-badges .zoom-badge {
+  position: static;
+}
+
 .find-bar {
   display: flex;
   align-items: center;
