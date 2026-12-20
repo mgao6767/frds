@@ -61,9 +61,9 @@ const out = resolve(args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "
 // which is what frds asks to tell of a newer version. It is set here by hand
 // once the release is public, and is not package.json's version: main moves
 // on to the next version long before that one is out.
-const RELEASED_VERSION = "3.2.0";
+const RELEASED_VERSION = "3.2.1";
 // A line on what is new in it, which frds shows beside the number: plain words, 140 characters at most.
-const RELEASED_NOTE = "Check what an AI agent changed in your project, compare datasets, and connect to databases. Blueprint is paused for now.";
+const RELEASED_NOTE = "Fixes: a closed PDF frees its memory, files with [ or * in their names open, and Lineage reads more of Stata, SAS, R and Python.";
 const RELEASED = RELEASED_VERSION !== null;
 // The version the pages name: the latest release, or before the first, the one being made.
 const VERSION = RELEASED_VERSION ?? JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
