@@ -12,7 +12,7 @@ import DataEditor, {
   Rectangle,
   Theme,
 } from "@glideapps/glide-data-grid";
-import { DatasetInfo, errorMessage, isNumeric, matchesFind, readRows, Row } from "../api";
+import { DatasetInfo, errorMessage, getSettings, isNumeric, isTemporal, matchesFind, onSettingsChanged, readRows, Row } from "../api";
 import { t } from "../i18n";
 import { useZoom, ZoomBadge } from "./zoom";
 
@@ -56,6 +56,13 @@ const darkTheme: Partial<Theme> = {
 };
 
 const NO_WORDS: string[] = [];
+
+// A value's colour says what kind its column is, as Stata's Data Editor does: text in a warm ink, dates and
+// times in a cool one, numbers in the plain ink. Each is dark enough on its ground to read as easily as the plain.
+const KIND_INK = {
+  text: { light: "#96341c", dark: "#e9a58d" },
+  time: { light: "#1c5f8f", dark: "#8fc4ea" },
+};
 
 export interface Sort {
   column: string;
@@ -249,6 +256,35 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
   );
 
   const numeric = useMemo(() => info.columns.map((c) => isNumeric(c.dtype)), [info]);
+  // Whether values are coloured by kind is a setting, followed as it changes.
+  const [coloured, setColoured] = useState(true);
+  useEffect(() => {
+    let live = true;
+    getSettings().then((s) => live && setColoured(s.typeColours !== false)).catch(() => {});
+    const stop = onSettingsChanged((s) => setColoured(s.typeColours !== false));
+    return () => {
+      live = false;
+      stop.then((f) => f());
+    };
+  }, []);
+  // Each column's ink: none for numbers, booleans and whatever else is neither text nor a time.
+  const inks = useMemo(
+    () =>
+      info.columns.map((c, i) => {
+        if (!coloured || numeric[i]) return undefined;
+        const kind = isTemporal(c.dtype) ? KIND_INK.time : /^(VARCHAR|CHAR|TEXT|STRING|ENUM)/.test(c.dtype) ? KIND_INK.text : undefined;
+        return kind && { textDark: dark ? kind.dark : kind.light };
+      }),
+    [info, numeric, coloured, dark],
+  );
+  // The grid draws again when the inks change.
+  useEffect(() => {
+    const r = region.current;
+    const cells: { cell: Item }[] = [];
+    for (let y = r.y; y < r.y + r.height + 2; y++) for (let x = 0; x < info.columns.length; x++) cells.push({ cell: [x, y] });
+    grid.current?.updateCells(cells);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inks]);
 
   const getCellContent = useCallback(
     ([col, row]: Item): GridCell => {
@@ -262,8 +298,19 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
           displayData: "·",
           allowOverlay: !!onCellEdit,
           readonly: !onCellEdit,
-          themeOverride: { textDark: dark ? "#666" : "#bbb" },
+          themeOverride: { textDark: dark ? "#7d7d7d" : "#9a9a9a" },
           contentAlign: "center",
+        };
+      // Text that is there but empty is not a missing value, and is shown as what it is.
+      if (value === "")
+        return {
+          kind: GridCellKind.Text,
+          data: "",
+          displayData: '""',
+          allowOverlay: !!onCellEdit,
+          readonly: !onCellEdit,
+          themeOverride: { textDark: dark ? "#7d7d7d" : "#9a9a9a" },
+          contentAlign: "left",
         };
       return {
         kind: GridCellKind.Text,
@@ -272,9 +319,10 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
         allowOverlay: true,
         readonly: !onCellEdit,
         contentAlign: numeric[col] ? "right" : "left",
+        themeOverride: inks[col],
       };
     },
-    [numeric, dark, onCellEdit],
+    [numeric, inks, dark, onCellEdit],
   );
 
   if (error)

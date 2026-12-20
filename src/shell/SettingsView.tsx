@@ -644,6 +644,9 @@ export default function SettingsView({ settings, onChange, version, update, sect
             onCommit={(n) => set("overviewRows", Math.round(n) || 200000)}
           />
         </Row>
+        <Row label={t("settings.typeColours")} hint={t("settings.typeColoursHint")}>
+          <input type="checkbox" checked={settings.typeColours} onChange={(e) => set("typeColours", e.target.checked)} />
+        </Row>
         <Row label={t("settings.memory")} hint={t("settings.memoryHint")}>
           <NumberBox
             min={0}

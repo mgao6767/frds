@@ -54,6 +54,8 @@ export const settings = {
   "settings.maxTabs": "Most open tabs",
   "settings.maxTabsHint": "The oldest tab closes when another opens; each open dataset uses memory",
   "settings.overviewRows": "Rows an overview reads at once",
+  "settings.typeColours": "Colour values by type",
+  "settings.typeColoursHint": "In a dataset's rows, text is in one colour, dates and times in another, and numbers in the plain ink.",
   "settings.overviewRowsHint":
     "A dataset with no more rows than this has every row in its overview. A longer one is summed up from this many of its rows, with a choice there to read every row. More rows take more memory and time.",
   "settings.largeFile": "Read large data files in place (MB)",

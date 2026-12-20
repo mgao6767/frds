@@ -137,6 +137,9 @@ pub struct Settings {
     /// Rows a dataset's overview reads at once: a file of no more rows is read whole, a longer
     /// one by this many of its rows (and through every row when asked).
     pub overview_rows: u64,
+    /// Whether a dataset's rows show their column's kind by colour: text in one, dates and times in
+    /// another, numbers in the plain ink.
+    pub type_colours: bool,
     /// What the right of the status bar shows.
     pub status_cpu: bool,
     pub status_memory: bool,
@@ -243,6 +246,7 @@ impl Default for Settings {
             large_file_mb: 1024,
             memory_mb: 0,
             overview_rows: 200_000,
+            type_colours: true,
             status_cpu: true,
             status_memory: true,
             status_disk_io: false,
@@ -354,6 +358,7 @@ mod tests {
         assert_eq!(got.theme, Theme::Dark);
         assert_eq!(got.font_size, 22);
         assert!(got.watch_folders, "missing keys take defaults");
+        assert!(got.type_colours, "values are coloured by type unless turned off");
         let mut next = got.clone();
         next.cloud_files = CloudFiles::Never;
         s.set(next).unwrap();

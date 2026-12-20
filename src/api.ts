@@ -733,6 +733,8 @@ export interface Settings {
   cloudFiles: "never" | "ask" | "open";
   largeFileMb: number;
   overviewRows: number;
+  /** A dataset's rows show their column's kind by colour. */
+  typeColours: boolean;
   /** Memory frds may use for data, in MB; 0 for a quarter of this computer's. */
   memoryMb: number;
   statusCpu: boolean;
@@ -824,6 +826,7 @@ export function errorMessage(e: unknown): string {
 
 const NUMERIC = /^(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT|UTINYINT|USMALLINT|UINTEGER|UBIGINT|UHUGEINT|FLOAT|DOUBLE|DECIMAL)/;
 export const isNumeric = (dtype: string) => NUMERIC.test(dtype);
+export const isTemporal = (dtype: string) => /^(DATE|TIME|TIMESTAMP|INTERVAL)/.test(dtype);
 
 export const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 export const extOf = (path: string) => {
