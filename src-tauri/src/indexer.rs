@@ -365,11 +365,17 @@ mod tests {
         let d = rx.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!(d.summary.datasets, 1);
 
-        // A new file is noticed by the watcher.
+        // A new file is noticed by the watcher. macOS may first tell of the folder's making, late,
+        // and a scan for that says nothing of b.csv: the word of b.csv is waited for.
         std::fs::write(root.join("b.csv"), "y\n2\n").unwrap();
-        let d = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        let d = loop {
+            let d = rx.recv_timeout(until.saturating_duration_since(std::time::Instant::now())).expect("b.csv noticed");
+            if d.changed.iter().any(|p| p.ends_with("b.csv")) {
+                break d;
+            }
+        };
         assert_eq!(d.summary.datasets, 2);
-        assert!(d.changed.iter().any(|p| p.ends_with("b.csv")), "{:?}", d.changed);
 
         // Nothing runs while paused; the queued scan runs on resume. A scan the watcher began
         // just before the pause finishes first: wait for it, and set aside what it says.
