@@ -37,8 +37,8 @@ pub struct Entry {
     pub cloud: bool,
 }
 
-const CODE_EXTS: &[&str] = &["do", "tex", "ado", "py", "r", "sql", "ipynb", "jl", "sas", "m", "sh", "ps1"];
-const TEXT_EXTS: &[&str] = &["txt", "md", "qmd", "rmd", "log", "smcl", "bib", "yaml", "yml", "toml", "ini", "cfg", "xml", "html"];
+const CODE_EXTS: &[&str] = &["do", "tex", "ado", "py", "r", "sql", "ipynb", "qmd", "rmd", "jl", "sas", "m", "sh", "ps1"];
+const TEXT_EXTS: &[&str] = &["txt", "md", "log", "smcl", "bib", "yaml", "yml", "toml", "ini", "cfg", "xml", "html"];
 
 /// A file's kind from its name alone, without touching the disk.
 pub fn kind_of_name(path: &Path) -> Kind {

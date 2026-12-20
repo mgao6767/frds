@@ -190,97 +190,117 @@ pub(crate) fn resolve_noted(p: &Project, machine: Option<&Machine>) -> (HashMap<
         .collect();
     order.sort_by_key(|o| std::cmp::Reverse(o.0));
     let mut reached: HashSet<PathBuf> = HashSet::new();
+    // Notebooks and Quarto documents with Stata or SAS code, for the globals and names filled in below.
+    let mut with_stata: HashSet<PathBuf> = HashSet::new();
+    let mut with_sas: HashSet<PathBuf> = HashSet::new();
     for (_, f, src) in order {
-        let Some(lang) = language_of(f) else { continue };
+        let Some(file_lang) = language_of(f) else { continue };
         let Some(src) = src else { continue };
-        if lang == Language::Stata {
-            if reached.iter().any(|r| super::same_path(r, f)) {
-                continue;
+        // What a document makes of itself: a PDF, a rendered page.
+        let made = super::made_by(file_lang, f, &src);
+        // A notebook's or a Quarto document's code is read a language at a time, each as a script
+        // in that language would be; any other script is one part in one language.
+        let pieces: Vec<(Language, String)> = match super::split(file_lang, &src) {
+            Some(parts) => {
+                let mine = out.entry(f.clone()).or_default();
+                mine.extend(parts.refs.iter().filter(|r| super::kept(r)).cloned());
+                for (l, _) in &parts.parts {
+                    match l {
+                        Language::Stata => with_stata.insert(f.clone()),
+                        Language::Sas => with_sas.insert(f.clone()),
+                        _ => false,
+                    };
+                }
+                parts.parts
             }
-            // Run as if conditions frds cannot decide hold (`if "`c(username)'" == ...`), then as
-            // if not, keeping what both runs find and set.
-            let mut whole = true;
-            let mut all_entered = Vec::new();
-            for holds in [true, false] {
-                let _assume = super::python::Assume::new(holds);
-                let super::stata::Ran { refs, set, cut, entered } = super::stata::run_project(f, &src, machine, p);
-                whole &= !cut;
-                all_entered.extend(entered);
+            None => vec![(file_lang, src)],
+        };
+        for (lang, src) in pieces {
+            if lang == Language::Stata {
+                if reached.iter().any(|r| super::same_path(r, f)) {
+                    continue;
+                }
+                // Run as if conditions frds cannot decide hold (`if "`c(username)'" == ...`), then as
+                // if not, keeping what both runs find and set.
+                let mut whole = true;
+                let mut all_entered = Vec::new();
+                for holds in [true, false] {
+                    let _assume = super::python::Assume::new(holds);
+                    let super::stata::Ran { refs, set, cut, entered } = super::stata::run_project(f, &src, machine, p);
+                    whole &= !cut;
+                    all_entered.extend(entered);
+                    for (script, r) in refs {
+                        let inherited = usize::from(!super::same_path(&script, f));
+                        let at = found.entry((script, r.line, r.access)).or_default();
+                        if !at[inherited].contains(&r) {
+                            at[inherited].push(r);
+                        }
+                    }
+                    for (k, v) in set {
+                        globals.entry(k).or_default().extend(v);
+                    }
+                }
+                // A run cut short at its limits did not read all it reached: those are run on their own too.
+                if whole {
+                    reached.extend(all_entered);
+                }
+            } else if lang == Language::Sas {
+                let include = |target: &str, from: &Path| super::stata::Host::script(p, target, None, from);
+                let super::sas::Ran { refs, libs, macros } = super::sas::run_project(f, &src, &include);
                 for (script, r) in refs {
                     let inherited = usize::from(!super::same_path(&script, f));
-                    let at = found.entry((script, r.line, r.access)).or_default();
-                    if !at[inherited].contains(&r) {
-                        at[inherited].push(r);
+                    found.entry((script, r.line, r.access)).or_default()[inherited].push(r);
+                }
+                for (k, v) in libs.into_iter().chain(macros) {
+                    if !v.contains(['{', '&']) && !v.is_empty() {
+                        sas_names.entry(k).or_default().insert(v);
                     }
                 }
-                for (k, v) in set {
-                    globals.entry(k).or_default().extend(v);
-                }
-            }
-            // A run cut short at its limits did not read all it reached: those are run on their own too.
-            if whole {
-                reached.extend(all_entered);
-            }
-        } else if lang == Language::Sas {
-            let include = |target: &str, from: &Path| super::stata::Host::script(p, target, None, from);
-            let super::sas::Ran { refs, libs, macros } = super::sas::run_project(f, &src, &include);
-            for (script, r) in refs {
-                let inherited = usize::from(!super::same_path(&script, f));
-                found.entry((script, r.line, r.access)).or_default()[inherited].push(r);
-            }
-            for (k, v) in libs.into_iter().chain(macros) {
-                if !v.contains(['{', '&']) && !v.is_empty() {
-                    sas_names.entry(k).or_default().insert(v);
-                }
-            }
-        } else if lang == Language::R {
-            // Both ways, as for Python, with what each way's sourced scripts set.
-            let mut refs = Vec::new();
-            for (k, holds) in [true, false].into_iter().enumerate() {
-                let _assume = super::python::Assume::new(holds);
-                let known = r_sourced(p, f, &src, machine, &mut r_modules[k], 0);
-                for r in super::r::extract_in(&src, machine, &known) {
-                    if !refs.contains(&r) {
-                        refs.push(r);
+            } else if lang == Language::R {
+                // Both ways, as for Python, with what each way's sourced scripts set.
+                let mut refs = Vec::new();
+                for (k, holds) in [true, false].into_iter().enumerate() {
+                    let _assume = super::python::Assume::new(holds);
+                    let known = r_sourced(p, f, &src, machine, &mut r_modules[k], 0);
+                    for r in super::r::extract_in(&src, machine, &known) {
+                        if !refs.contains(&r) {
+                            refs.push(r);
+                        }
                     }
                 }
-            }
-            out.insert(f.clone(), refs);
-        } else if matches!(lang, Language::Python | Language::Notebook) {
-            let code = if lang == Language::Notebook { super::notebook_code(&src) } else { src };
-            // A notebook runs in its own folder, but has no `__file__`.
-            let file = (lang == Language::Python).then_some(f.as_path());
-            // Read as if conditions frds cannot decide hold, here and in the modules it
-            // imports, then as if they do not, and keep what both find.
-            let mut refs = Vec::new();
-            for (k, holds) in [true, false].into_iter().enumerate() {
-                let _assume = super::python::Assume::new(holds);
-                let imported = python_imports(p, f, &code, machine, &mut py_modules[k], 0);
-                for r in super::python::extract_in(&code, machine, file, &imported) {
-                    if !refs.contains(&r) {
-                        refs.push(r);
+                add(&mut out, f, refs);
+            } else if lang == Language::Python {
+                // A notebook runs in its own folder, but has no `__file__`.
+                let file = (file_lang == Language::Python).then_some(f.as_path());
+                // Read as if conditions frds cannot decide hold, here and in the modules it
+                // imports, then as if they do not, and keep what both find.
+                let mut refs = Vec::new();
+                for (k, holds) in [true, false].into_iter().enumerate() {
+                    let _assume = super::python::Assume::new(holds);
+                    let imported = python_imports(p, f, &src, machine, &mut py_modules[k], 0);
+                    for r in super::python::extract_in(&src, machine, file, &imported) {
+                        if !refs.contains(&r) {
+                            refs.push(r);
+                        }
                     }
                 }
-            }
-            out.insert(f.clone(), refs);
-        } else {
-            // Both ways, where the language has branches frds reads (Julia).
-            let mut refs = Vec::new();
-            for holds in [true, false] {
-                let _assume = super::python::Assume::new(holds);
-                for r in extract_on(lang, &src, machine) {
-                    if !refs.contains(&r) {
-                        refs.push(r);
+                add(&mut out, f, refs);
+            } else {
+                // Both ways, where the language has branches frds reads (Julia).
+                let mut refs = Vec::new();
+                for holds in [true, false] {
+                    let _assume = super::python::Assume::new(holds);
+                    for r in extract_on(lang, &src, machine) {
+                        if !refs.contains(&r) {
+                            refs.push(r);
+                        }
                     }
                 }
+                add(&mut out, f, refs);
             }
-            // A LaTeX document compiles to the PDF of the same name.
-            if lang == Language::Tex && src.contains(r"\documentclass") {
-                if let Some(stem) = f.file_stem() {
-                    refs.push(FileRef { access: Access::Write, line: 1, target: format!("{}.pdf", stem.to_string_lossy()), base: None, partial: false });
-                }
-            }
-            out.insert(f.clone(), refs);
+        }
+        if !made.is_empty() {
+            add(&mut out, f, made);
         }
     }
     // Per line, what the best-informed runs found: worked out over not, a caller's over the script's own.
@@ -310,12 +330,13 @@ pub(crate) fn resolve_noted(p: &Project, machine: Option<&Machine>) -> (HashMap<
     let sas_single: HashMap<String, String> = sas_names.into_iter().filter(|(_, v)| v.len() == 1).map(|(k, v)| (k, v.into_iter().next().unwrap())).collect();
     let index: Vec<(String, &PathBuf)> = p.files.iter().map(|f| (f.to_string_lossy().replace('\\', "/").to_lowercase(), f)).collect();
     for (script, refs) in out.iter_mut() {
-        let stata = language_of(script) == Some(Language::Stata);
+        let stata = language_of(script) == Some(Language::Stata) || with_stata.contains(script);
+        let sas = language_of(script) == Some(Language::Sas) || with_sas.contains(script);
         for r in refs.iter_mut() {
             if r.partial && stata {
                 (r.target, r.partial) = super::stata::expand_globals(&r.target, &single);
             }
-            if r.partial && language_of(script) == Some(Language::Sas) {
+            if r.partial && sas {
                 (r.target, r.partial) = super::sas::fill(&r.target, &sas_single);
             }
         }
@@ -353,6 +374,16 @@ pub(crate) fn resolve_noted(p: &Project, machine: Option<&Machine>) -> (HashMap<
         *refs = done;
     }
        (out, notes)
+}
+
+/// A script's references found by one more of its parts, after those found already.
+fn add(out: &mut HashMap<PathBuf, Vec<FileRef>>, f: &Path, refs: Vec<FileRef>) {
+    let list = out.entry(f.to_path_buf()).or_default();
+    for r in refs {
+        if !list.contains(&r) {
+            list.push(r);
+        }
+    }
 }
 
 /// Where TeX finds a file a document inputs that is not beside it: TeX's search path is often set

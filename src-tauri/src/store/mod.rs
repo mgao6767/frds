@@ -25,7 +25,7 @@ use serde::Serialize;
 
 use crate::error::{Error, Result};
 use crate::files::{self, Kind};
-use crate::links::{self, Access, FileRef, Language};
+use crate::links::{self, FileRef, Language};
 use crate::meta::{self, DataMeta, Variable};
 use crate::settings::Settings;
 
@@ -35,7 +35,9 @@ use crate::settings::Settings;
 /// was published (`papers::read`).
 /// 11: the words of Word documents are searchable (`docx::text`).
 /// 12: bulk folders (`BULK_FILES`) are listed by name, their contents read when asked.
-const VERSION: i64 = 13;
+/// 14: Quarto and R Markdown documents are code, and a notebook's cells are read in their own languages
+/// (`links::parts`).
+const VERSION: i64 = 14;
 
 const SCHEMA: &str = "
 PRAGMA journal_mode = WAL;
@@ -376,6 +378,19 @@ struct Content {
     error: Option<String>,
 }
 
+/// The language syntax reads for code links read in a language (SAS has none of its own).
+fn syntax_lang(l: Language) -> Option<crate::syntax::Lang> {
+    use crate::syntax::Lang;
+    Some(match l {
+        Language::Stata => Lang::Stata,
+        Language::Python => Lang::Python,
+        Language::R => Lang::R,
+        Language::Sql => Lang::Sql,
+        Language::Julia => Lang::Julia,
+        _ => return None,
+    })
+}
+
 /// `duck` reads datasets; without it (files read on many threads, never datasets) they are listed by name.
 fn read_content(f: &Found, settings: &Settings, machine: Option<&links::Machine>, duck: Option<&duckdb::Connection>) -> Content {
     let mut c = Content::default();
@@ -410,23 +425,28 @@ fn read_content(f: &Found, settings: &Settings, machine: Option<&links::Machine>
         Kind::Code if small => match read_text(&f.path) {
             Ok(src) => {
                 let lang = links::language_of(&f.path);
+                // A notebook or a Quarto document is read once, into each language's code.
+                let split = lang.and_then(|l| links::split(l, &src));
                 if let Some(lang) = lang {
-                    c.refs = links::extract_on(lang, &src, machine);
-                    // A LaTeX document compiles to the PDF of the same name.
-                    if lang == Language::Tex && src.contains(r"\documentclass") {
-                        if let Some(stem) = f.path.file_stem() {
-                            c.refs.push(FileRef {
-                                access: Access::Write,
-                                line: 1,
-                                target: format!("{}.pdf", stem.to_string_lossy()),
-                                base: None,
-                                partial: false,
-                            });
-                        }
-                    }
+                    c.refs = match &split {
+                        Some(parts) => links::extract_parts(parts, machine),
+                        None => links::extract_on(lang, &src, machine),
+                    };
+                    // What a document makes of itself: a LaTeX document's PDF, a Quarto document's page.
+                    c.refs.extend(links::made_by(lang, &f.path, &src));
                 }
-                let code = if lang == Some(Language::Notebook) { links::notebook_code(&src) } else { src };
-                match crate::syntax::lang_of(&f.path) {
+                // A notebook is read as its kernel's language; a Quarto document's words are kept whole.
+                let syntax = match &split {
+                    Some(parts) => parts.main.and_then(syntax_lang),
+                    None => crate::syntax::lang_of(&f.path),
+                };
+                let code = match split {
+                    Some(parts) => parts.shown,
+                    // Not a notebook's JSON: no code is read from it.
+                    None if lang == Some(Language::Notebook) => String::new(),
+                    None => src,
+                };
+                match syntax {
                     Some(l) => {
                         let reading = crate::syntax::read(l, &code);
                         c.defs = reading.defs;

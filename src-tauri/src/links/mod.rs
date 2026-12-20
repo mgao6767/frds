@@ -10,6 +10,7 @@ mod audit;
 #[cfg(test)]
 mod odd_text;
 mod julia;
+pub(crate) mod parts;
 pub(crate) mod project;
 pub(crate) mod solve;
 pub(crate) use project::Pattern;
@@ -70,6 +71,8 @@ pub enum Language {
     Sql,
     Julia,
     Tex,
+    /// Quarto and R Markdown: code chunks, each in the language it names, among prose.
+    Quarto,
 }
 
 pub fn language_of(path: &Path) -> Option<Language> {
@@ -83,6 +86,7 @@ pub fn language_of(path: &Path) -> Option<Language> {
         "sql" => Some(Language::Sql),
         "jl" => Some(Language::Julia),
         "tex" => Some(Language::Tex),
+        "qmd" | "rmd" => Some(Language::Quarto),
         _ => None,
     }
 }
@@ -134,19 +138,58 @@ pub fn extract_on(lang: Language, source: &str, machine: Option<&Machine>) -> Ve
     let refs = match lang {
         Language::Stata => stata::extract_on(source, machine),
         Language::Python => python::extract_on(source, machine),
-        Language::Notebook => python::extract_on(&notebook_code(source), machine),
+        Language::Notebook | Language::Quarto => return split(lang, source).map(|p| extract_parts(&p, machine)).unwrap_or_default(),
         Language::R => r::extract_on(source, machine),
         Language::Sas => sas::extract(source),
         Language::Sql => sql::extract(source),
         Language::Julia => julia::extract_on(source, machine),
         Language::Tex => tex::extract(source),
     };
-    refs.into_iter()
-        .filter(|r| {
-            let t = r.target.trim();
-            !t.is_empty() && !t.contains("://")
-        })
-        .collect()
+    refs.into_iter().filter(kept).collect()
+}
+
+/// Whether a reference names a file: not nothing, nor a web address.
+pub(crate) fn kept(r: &FileRef) -> bool {
+    let t = r.target.trim();
+    !t.is_empty() && !t.contains("://")
+}
+
+/// A notebook or a Quarto or R Markdown document read into the code of each language in it (see
+/// `parts`); None for a script in one language, or a notebook that is not a notebook's JSON.
+pub fn split(lang: Language, source: &str) -> Option<parts::Parts> {
+    match lang {
+        Language::Notebook => parts::notebook(source, true),
+        Language::Quarto => Some(parts::document(source)),
+        _ => None,
+    }
+}
+
+/// The files a split file's parts read and write, each part read by its language's rules.
+pub fn extract_parts(p: &parts::Parts, machine: Option<&Machine>) -> Vec<FileRef> {
+    let mut out: Vec<FileRef> = Vec::new();
+    for (lang, code) in &p.parts {
+        for r in extract_on(*lang, code, machine) {
+            if !out.contains(&r) {
+                out.push(r);
+            }
+        }
+    }
+    out.extend(p.refs.iter().filter(|r| kept(r)).cloned());
+    out.sort_by_key(|r| r.line);
+    out
+}
+
+/// What a document makes of itself when compiled or rendered: a LaTeX document the PDF of its
+/// name, a Quarto or R Markdown document the HTML, PDF or Word file its header asks for.
+pub fn made_by(lang: Language, path: &Path, source: &str) -> Vec<FileRef> {
+    let Some(stem) = path.file_stem().map(|s| s.to_string_lossy()) else { return Vec::new() };
+    match lang {
+        Language::Tex if source.contains(r"\documentclass") => {
+            vec![FileRef { access: Access::Write, line: 1, target: format!("{stem}.pdf"), base: None, partial: false }]
+        }
+        Language::Quarto => parts::rendered(source, &stem),
+        _ => Vec::new(),
+    }
 }
 
 /// The code cells of a notebook as one script, each headed `# In[n]:` as
@@ -159,49 +202,7 @@ pub fn notebook_code(json: &str) -> String {
 /// As `notebook_code`, or None when the text is not a notebook's JSON (cut short, or with a merge's
 /// conflict marks in it). Outputs, however large, are passed over without being kept.
 pub fn notebook_cells(json: &str) -> Option<String> {
-    #[derive(serde::Deserialize)]
-    #[serde(untagged)]
-    enum Source {
-        One(String),
-        Lines(Vec<String>),
-    }
-    #[derive(serde::Deserialize)]
-    struct Cell {
-        #[serde(default)]
-        cell_type: String,
-        source: Option<Source>,
-        // nbformat 3 called a code cell's text its input.
-        input: Option<Source>,
-    }
-    #[derive(serde::Deserialize)]
-    struct Sheet {
-        #[serde(default)]
-        cells: Vec<Cell>,
-    }
-    #[derive(serde::Deserialize)]
-    struct Notebook {
-        #[serde(default)]
-        cells: Vec<Cell>,
-        // nbformat 3 kept its cells in worksheets.
-        #[serde(default)]
-        worksheets: Vec<Sheet>,
-    }
-    let nb: Notebook = serde_json::from_str(json.trim_start_matches('\u{feff}')).ok()?;
-    let mut code = String::new();
-    let cells = nb.cells.iter().chain(nb.worksheets.iter().flat_map(|w| &w.cells)).filter(|c| c.cell_type == "code");
-    for (n, cell) in cells.enumerate() {
-        code.push_str(&format!("# In[{}]:\n", n + 1));
-        match cell.source.as_ref().or(cell.input.as_ref()) {
-            Some(Source::One(s)) => code.push_str(s),
-            Some(Source::Lines(lines)) => lines.iter().for_each(|l| code.push_str(l)),
-            None => {}
-        }
-        if !code.ends_with('\n') {
-            code.push('\n');
-        }
-        code.push('\n');
-    }
-    Some(code)
+    parts::notebook(json, false).map(|p| p.shown)
 }
 
 /// The most a notebook may weigh for its code to be read: its outputs (plots, tables) can make it

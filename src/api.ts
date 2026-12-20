@@ -850,7 +850,7 @@ export function displayPath(folders: string[], path: string): string {
 
 // Mirrors what the backend opens (meta::is_dataset), compressed text included.
 const PREVIEWABLE = /\.(csv|tsv|tab|parquet|pq|json|jsonl|ndjson|dta|sav|zsav|xlsx|xlsm|xls|xlsb|ods|feather|arrow|ipc|sas7bdat|xpt|xport|rds|rdata|rda|(csv|tsv|tab|json|jsonl|ndjson)\.(gz|zst))$/i;
-const CODE = /\.(do|ado|py|r|sql|ipynb|jl|sas|m|sh|ps1|tex)$/i;
+const CODE = /\.(do|ado|py|r|sql|ipynb|qmd|rmd|jl|sas|m|sh|ps1|tex)$/i;
 const TEXT = /\.(txt|md|log|smcl|bib|yaml|yml|toml|ini|cfg|xml|html|htm)$/i;
 
 /**

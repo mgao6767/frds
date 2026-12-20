@@ -40,6 +40,16 @@ const SAMPLES: &[(Language, Option<Lang>, &str)] = &[
         "using CSV, DataFrames\nconst ROOT = \"data\"\ndf = CSV.read(joinpath(ROOT, \"a.csv\"), DataFrame)\nif isfile(\"x\")\n  y = 1\nelseif false\n  y = 2\nelse\n  y = 3\nend\nCSV.write(\"$(ROOT)/out_$y.csv\", df) # ñ\n",
     ),
     (
+        Language::Quarto,
+        None,
+        "---\ntitle: \"x\"\nformat:\n  pdf: default\n  html:\n    toc: true\n---\nProse read_csv(\"no.csv\") é\n```{r setup, include=FALSE}\n#| label: a\nd <- read.csv(\"a.csv\")\n```\n````md\n```{python}\n```\n````\n```{python}\n%time df = pd.read_csv(\"b.csv\")\n!python run.py\n```\n```{stata}\nuse \"c.dta\"\n```\n",
+    ),
+    (
+        Language::Notebook,
+        None,
+        "{\"metadata\":{\"kernelspec\":{\"language\":\"python\"}},\"cells\":[{\"cell_type\":\"code\",\"source\":[\"%%stata\\n\",\"use \\\"a.dta\\\"\\n\"]},{\"cell_type\":\"code\",\"source\":\"%run b.py\\n%%R\\nx\"}]}",
+    ),
+    (
         Language::Tex,
         Some(Lang::Tex),
         "\\documentclass{article}\n\\newcommand{\\figs}{figures}\n\\begin{document}\n% 注释\n\\input{sections/intro}\n\\includegraphics[width=\\linewidth]{\\figs/fig1.pdf}\n\\bibliography{refs}\n\\end{document}\n",
