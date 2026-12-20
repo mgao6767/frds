@@ -28,11 +28,70 @@ struct Builder {
     /// Each language's code and how many lines it has.
     parts: Vec<(Language, String, u32)>,
     refs: Vec<FileRef>,
+    /// Where the Python code of the current cell or chunk has got to, so that a line that goes on
+    /// with an open statement is not taken for a magic.
+    py: PyScan,
+}
+
+/// Enough of Python's reading of its lines to tell whether a statement is still open: inside a
+/// bracket, a triple-quoted string or after a line ending in `\`.
+#[derive(Default)]
+struct PyScan {
+    depth: u32,
+    triple: Option<u8>,
+    backslash: bool,
+}
+
+impl PyScan {
+    fn open(&self) -> bool {
+        self.depth > 0 || self.triple.is_some() || self.backslash
+    }
+
+    fn line(&mut self, line: &str) {
+        let b = line.as_bytes();
+        let mut i = 0;
+        while i < b.len() {
+            if let Some(q) = self.triple {
+                if b[i..].starts_with(&[q, q, q]) {
+                    self.triple = None;
+                    i += 3;
+                } else {
+                    i += if b[i] == b'\\' { 2 } else { 1 };
+                }
+                continue;
+            }
+            match b[i] {
+                b'#' => break,
+                q @ (b'"' | b'\'') if b[i..].starts_with(&[q, q, q]) => {
+                    self.triple = Some(q);
+                    i += 3;
+                    continue;
+                }
+                q @ (b'"' | b'\'') => {
+                    // A string on one line: to its closing quote, or the line's end.
+                    i += 1;
+                    while i < b.len() && b[i] != q {
+                        i += if b[i] == b'\\' { 2 } else { 1 };
+                    }
+                }
+                b'(' | b'[' | b'{' => self.depth += 1,
+                b')' | b']' | b'}' => self.depth = self.depth.saturating_sub(1),
+                _ => {}
+            }
+            i += 1;
+        }
+        self.backslash = self.triple.is_none() && line.trim_end().ends_with('\\');
+    }
 }
 
 impl Builder {
     fn new() -> Builder {
-        Builder { line: 0, parts: Vec::new(), refs: Vec::new() }
+        Builder { line: 0, parts: Vec::new(), refs: Vec::new(), py: PyScan::default() }
+    }
+
+    /// A new cell or chunk, which starts a statement of its own.
+    fn start(&mut self) {
+        self.py = PyScan::default();
     }
 
     /// The current line, as code of `lang`.
@@ -64,17 +123,20 @@ impl Builder {
 
     /// The current line of a cell or chunk in `lang`, passing over what is not that language's
     /// code: IPython's magics and shell lines, stata_kernel's magics, IJulia's shell and package
-    /// modes. Of these, running a script and loading one name it.
+    /// modes. Of these, running a script and loading one name it. IPython reads `%name` and
+    /// `!command` as such only where a statement starts, so a `% 2020` or `!= 0` that goes on with
+    /// an open bracket is Python's.
     fn code(&mut self, lang: Language, line: &str) {
         let body = line.trim_end_matches(['\n', '\r']);
         let t = body.trim_start();
+        let starts = lang == Language::Python && !self.py.open();
         match lang {
-            Language::Python if t.starts_with('!') => {
+            Language::Python if starts && t.starts_with('!') && !t.starts_with("!=") => {
                 if let Some(script) = shell_runs(&t[1..]) {
                     self.named(Access::Read, script);
                 }
             }
-            Language::Python if t.starts_with('%') && !t.starts_with("%%") => {
+            Language::Python if starts && t.starts_with('%') && t[1..].starts_with(|c: char| c.is_ascii_alphabetic()) => {
                 let (word, rest) = split_word(&t[1..]);
                 match word {
                     // Timed code is code: `%time df = pd.read_csv("a.csv")`.
@@ -87,6 +149,7 @@ impl Builder {
                             code = if matches!(flag, "-n" | "-r") { split_word(after).1 } else { after };
                         }
                         if !code.is_empty() {
+                            self.py.line(code);
                             self.put(lang, &format!("{indent}{code}"));
                         }
                     }
@@ -107,7 +170,12 @@ impl Builder {
             Language::Stata if t.starts_with('%') => {}
             // `]add CSV` and `;ls`, not a `]` closing an array.
             Language::Julia if t.starts_with([';', ']']) && t[1..].trim_start().starts_with(|c: char| c.is_ascii_alphabetic()) => {}
-            _ => self.put(lang, body),
+            _ => {
+                if lang == Language::Python {
+                    self.py.line(body);
+                }
+                self.put(lang, body)
+            }
         }
     }
 
@@ -213,11 +281,61 @@ struct Sheet {
 }
 
 // Kept as they are written, so that an odd value in them leaves the notebook readable; they are
-// small, and the rest of the metadata (widgets' state, which can be large) is passed over.
-#[derive(serde::Deserialize, Default)]
+// small, and the rest of the metadata (widgets' state, which can be large) is passed over without
+// being built. Metadata that is not an object, as an odd tool may write it, is read as none.
+#[derive(Default)]
 struct Metadata {
     kernelspec: Option<serde_json::Value>,
     language_info: Option<serde_json::Value>,
+}
+
+impl<'de> serde::Deserialize<'de> for Metadata {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = Metadata;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a notebook's metadata")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Metadata, A::Error> {
+                let mut m = Metadata::default();
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "kernelspec" => m.kernelspec = Some(map.next_value()?),
+                        "language_info" => m.language_info = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(m)
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Metadata, A::Error> {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(Metadata::default())
+            }
+            fn visit_str<E>(self, _: &str) -> Result<Metadata, E> {
+                Ok(Metadata::default())
+            }
+            fn visit_bool<E>(self, _: bool) -> Result<Metadata, E> {
+                Ok(Metadata::default())
+            }
+            fn visit_i64<E>(self, _: i64) -> Result<Metadata, E> {
+                Ok(Metadata::default())
+            }
+            fn visit_u64<E>(self, _: u64) -> Result<Metadata, E> {
+                Ok(Metadata::default())
+            }
+            fn visit_f64<E>(self, _: f64) -> Result<Metadata, E> {
+                Ok(Metadata::default())
+            }
+            fn visit_unit<E>(self) -> Result<Metadata, E> {
+                Ok(Metadata::default())
+            }
+        }
+        d.deserialize_any(V)
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -227,6 +345,7 @@ struct Notebook {
     // nbformat 3 kept its cells in worksheets.
     #[serde(default)]
     worksheets: Vec<Sheet>,
+    #[serde(default)]
     metadata: Option<Metadata>,
 }
 
@@ -275,6 +394,7 @@ pub(super) fn notebook(json: &str, parts: bool) -> Option<Parts> {
             code.push('\n');
         }
         if parts {
+            b.start();
             let mut lang = kernel;
             for (i, line) in code[start..].split_inclusive('\n').enumerate() {
                 let magic = (i == 0).then(|| line.trim_start().strip_prefix("%%")).flatten();
@@ -320,6 +440,7 @@ pub(super) fn document(src: &str) -> Parts {
                     let name: String = i.trim_start().chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
                     language_named(&name).filter(|_| !name.is_empty())
                 });
+                b.start();
                 fence = Some((ticks, lang));
             }
             None => {}
@@ -331,9 +452,11 @@ pub(super) fn document(src: &str) -> Parts {
 
 /// What a Quarto or R Markdown document renders to: a file of its name in each format its header
 /// asks for (`format: pdf`, `output: word_document`, or several under `format:`), HTML where it
-/// asks for none. The link is on the line that names the formats.
+/// names none. A format frds does not know makes no link rather than a guessed one. The link is on
+/// the line that names the formats.
 pub(super) fn rendered(src: &str, stem: &str) -> Vec<FileRef> {
     let mut exts: Vec<&str> = Vec::new();
+    let mut named = false;
     let mut at = 1;
     let mut lines = src.trim_start_matches('\u{feff}').lines().enumerate();
     if lines.next().is_some_and(|(_, l)| l.trim_end() == "---") {
@@ -355,6 +478,7 @@ pub(super) fn rendered(src: &str, stem: &str) -> Vec<FileRef> {
                     continue;
                 }
                 at = i as u32 + 1;
+                named = true;
                 let value = unquote(value.split(" #").next().unwrap_or(value).trim());
                 if value.is_empty() {
                     within = Some(None);
@@ -375,7 +499,7 @@ pub(super) fn rendered(src: &str, stem: &str) -> Vec<FileRef> {
             }
         }
     }
-    if exts.is_empty() {
+    if !named {
         exts.push("html");
     }
     let mut seen = std::collections::HashSet::new();
@@ -388,9 +512,11 @@ pub(super) fn rendered(src: &str, stem: &str) -> Vec<FileRef> {
 /// The extension of the file a Quarto format or R Markdown output makes: `pdf`, `html`,
 /// `bookdown::pdf_document2`, `word_document`, `revealjs`.
 fn format_ext(name: &str) -> Option<&'static str> {
-    let n = unquote(name.trim()).to_ascii_lowercase();
-    let n = n.rsplit("::").next().unwrap_or(&n);
-    Some(if n.contains("pdf") || n.contains("beamer") || n.contains("typst") {
+    let full = unquote(name.trim()).to_ascii_lowercase();
+    let n = full.rsplit("::").next().unwrap_or(&full);
+    // rticles' journal templates, and Tufte's handouts and books, are PDFs.
+    let pdf = full.starts_with("rticles::") || matches!(n, "tufte_handout" | "tufte_book");
+    Some(if pdf || n.contains("pdf") || n.contains("beamer") || n.contains("typst") {
         "pdf"
     } else if n.contains("word") || n.contains("docx") {
         "docx"
@@ -400,8 +526,14 @@ fn format_ext(name: &str) -> Option<&'static str> {
         "odt"
     } else if n == "html_notebook" {
         "nb.html"
-    } else if ["html", "revealjs", "ioslides", "slidy", "xaringan", "dashboard", "moon_reader", "tufte"].iter().any(|k| n.contains(k)) {
+    } else if ["html", "revealjs", "ioslides", "slidy", "xaringan", "dashboard", "moon_reader"].iter().any(|k| n.contains(k)) {
         "html"
+    } else if n.contains("epub") {
+        "epub"
+    } else if n == "ipynb" {
+        "ipynb"
+    } else if n.contains("rtf") {
+        "rtf"
     } else if n == "latex" {
         "tex"
     } else if ["gfm", "md_document", "github_document", "commonmark", "markdown"].iter().any(|k| n.contains(k)) {
@@ -516,6 +648,65 @@ mod tests {
         // An odd kernelspec leaves the notebook readable.
         let odd = r#"{"metadata":{"kernelspec":{"language":5}},"cells":[{"cell_type":"code","source":"pd.read_csv('b.csv')"}]}"#;
         assert_eq!(extract(Language::Notebook, odd)[0].target, "b.csv");
+    }
+
+    #[test]
+    fn a_wrapped_python_line_that_starts_with_percent_or_bang_is_code() {
+        // `%` formatting and `!=` on a line that continues an open bracket are Python, not
+        // IPython's magics, which start a statement only.
+        let src = nb(
+            Some("python"),
+            &[
+                "df = pd.read_csv(\n    \"data_%d.csv\"\n    % 2020)\nout = pd.read_parquet(\"after.parquet\")\nkeep = (df.a\n  !=0)\ndf.to_csv(\"after2.csv\")",
+                "x = 1 + \\\n%matplotlib inline\n",
+                "%matplotlib inline\n!pip install x\n%run next.py\npd.read_csv(\"last.csv\")",
+            ],
+        );
+        let refs = extract(Language::Notebook, &src);
+        let got = targets(&refs);
+        for want in ["data_2020.csv", "after.parquet", "after2.csv", "next.py", "last.csv"] {
+            assert!(got.iter().any(|(t, _)| *t == want), "{want} not in {got:?}");
+        }
+        assert!(got.iter().all(|(t, _)| !t.contains("pip") && !t.contains("inline")), "{got:?}");
+        // A call over several lines is linked on its first, as in a script.
+        let shown = notebook_code(&src);
+        let wrapped = refs.iter().find(|r| r.target == "data_2020.csv").unwrap();
+        assert_eq!(shown.lines().nth(wrapped.line as usize - 1), Some("df = pd.read_csv("));
+        lines_agree(&shown, &refs.iter().filter(|r| r.target != "data_2020.csv").cloned().collect::<Vec<_>>());
+        let parts = super::notebook(&src, true).unwrap();
+        let py = &parts.parts.iter().find(|p| p.0 == Language::Python).unwrap().1;
+        assert!(py.contains("  !=0)") && py.contains("    % 2020)"), "{py}");
+        // A bracket in a string or a comment leaves no statement open; one in a triple-quoted string neither.
+        let quoted = nb(Some("python"), &["s = \"(\"  # (\nq = '''\n(\n'''\n%matplotlib inline\npd.read_csv(\"q.csv\")"]);
+        assert_eq!(targets(&extract(Language::Notebook, &quoted)), [("q.csv", Access::Read)]);
+        let qpy = super::notebook(&quoted, true).unwrap().parts.remove(0).1;
+        assert!(!qpy.contains("matplotlib"), "{qpy}");
+    }
+
+    #[test]
+    fn a_notebook_whose_metadata_is_not_an_object_is_read() {
+        for meta in ["[]", "\"x\"", "null", "3", "{\"widgets\":{\"state\":[1,{\"a\":2}]},\"kernelspec\":\"odd\"}"] {
+            let src = format!(r#"{{"metadata":{meta},"cells":[{{"cell_type":"code","source":"pd.read_csv('m.csv')"}}]}}"#);
+            assert!(super::super::notebook_cells(&src).is_some(), "{meta}");
+            assert_eq!(targets(&extract(Language::Notebook, &src)), [("m.csv", Access::Read)], "{meta}");
+        }
+    }
+
+    #[test]
+    fn a_document_renders_only_to_the_formats_it_names() {
+        let made = |src: &str| targets(&made_by(Language::Quarto, Path::new("x.qmd"), src)).into_iter().map(|(t, _)| t.to_string()).collect::<Vec<_>>();
+        assert_eq!(made("---\noutput: rticles::elsevier_article\n---\n"), ["x.pdf"]);
+        assert_eq!(made("---\noutput:\n  tufte::tufte_handout: default\n---\n"), ["x.pdf"]);
+        assert_eq!(made("---\noutput:\n  tufte::tufte_book: default\n---\n"), ["x.pdf"]);
+        assert_eq!(made("---\noutput: tufte::tufte_html\n---\n"), ["x.html"]);
+        assert_eq!(made("---\nformat: epub\n---\n"), ["x.epub"]);
+        assert_eq!(made("---\nformat: ipynb\n---\n"), ["x.ipynb"]);
+        assert_eq!(made("---\noutput: rtf_document\n---\n"), ["x.rtf"]);
+        // A format frds does not know is not guessed at.
+        assert!(made("---\nformat: jats\n---\n").is_empty());
+        assert!(made("---\noutput: mypkg::my_format\n---\n").is_empty());
+        // With no format or output named, HTML.
+        assert_eq!(made("---\ntitle: t\n---\n"), ["x.html"]);
     }
 
     #[test]
