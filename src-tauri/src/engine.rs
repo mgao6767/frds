@@ -730,6 +730,7 @@ impl Engine {
                 let mut last_err: Option<Error> = None;
                 // Rows with fewer or more fields than the header, found by the fast way.
                 let mut ragged = false;
+                let mut read_with = "";
                 for (options, attempt_note) in CSV_ATTEMPTS {
                     // Stopped: no other way of reading it is tried.
                     if stopped() {
@@ -768,7 +769,7 @@ impl Engine {
                             // The fast way found nothing amiss, so its types hold
                             // for every row without keeping rejected rows.
                             let options = if *options == FAST_CSV { "sample_size=20480" } else { options };
-                            stats = crate::stats::Source::Sql { relation: source_with(path, format, options), exact: None };
+                            read_with = options;
                             break;
                         }
                         Err(e) => last_err = Some(e),
@@ -778,6 +779,25 @@ impl Engine {
                     drop_relation(conn, &table);
                     return Err(e);
                 }
+                let mut relation = source_with(path, format, read_with);
+                // Read as text throughout, the note says so: no column is turned into numbers.
+                if !read_with.contains("all_varchar") {
+                    let found = text_numbers(conn, &table, path, format, read_with).unwrap_or_default();
+                    let alter: String = found
+                        .iter()
+                        .map(|f| format!("ALTER TABLE {table} ALTER {} TYPE {} USING {};", ident(&f.column), f.ty, f.sql))
+                        .collect();
+                    // All the columns or none, should one fail.
+                    if !found.is_empty() && conn.execute_batch(&format!("BEGIN; {alter} COMMIT;")).is_ok() {
+                        // Statistics read the file again, on a connection of their own: the same columns become numbers there.
+                        let replace = found.iter().map(|f| format!("{} AS {}", f.sql, ident(&f.column))).collect::<Vec<_>>().join(", ");
+                        relation = format!("(SELECT * REPLACE ({replace}) FROM {relation})");
+                        note = [note, text_numbers_note(&found)].into_iter().flatten().reduce(|a, b| format!("{a} {b}"));
+                    } else if !found.is_empty() {
+                        let _ = conn.execute_batch("ROLLBACK;");
+                    }
+                }
+                stats = crate::stats::Source::Sql { relation, exact: None };
                 table
             }
             Format::Json => {
@@ -1969,6 +1989,142 @@ pub(crate) fn drop_relation(conn: &Connection, relation: &str) {
     }
 }
 
+/// A number as DuckDB reads one with a decimal point, exponent included, or with a decimal comma
+/// as European files write them. A leading zero before other digits makes it no number: such
+/// values are identifiers ("00123"), whose zeros a number would lose.
+const NUMBER: &str = "[+-]?(0|[1-9][0-9]*)(([.][0-9]*)?([eE][+-]?[0-9]+)?|,[0-9]+)|[+-]?[.][0-9]+([eE][+-]?[0-9]+)?";
+
+/// What a text value is, as a bit, so that one `bit_or` over a column says every kind it holds.
+const DOT_CODE: i64 = 1;
+const NA_CODE: i64 = 2;
+const COMMA: i64 = 4;
+const DECIMAL: i64 = 8;
+const WHOLE: i64 = 16;
+/// A whole number of more than 18 digits, which may not fit a BIGINT.
+const LONG: i64 = 32;
+const OTHER: i64 = 64;
+
+fn kind_of(v: &str) -> String {
+    format!(
+        "CASE WHEN {v} IS NULL THEN 0 WHEN {v} = '.' THEN {DOT_CODE} WHEN {v} = 'NA' THEN {NA_CODE} \
+         WHEN NOT regexp_full_match({v}, '{NUMBER}') THEN {OTHER} WHEN contains({v}, ',') THEN {COMMA} \
+         WHEN contains({v}, '.') OR contains({v}, 'e') OR contains({v}, 'E') THEN {DECIMAL} \
+         WHEN length({v}) > 18 THEN {LONG} ELSE {WHOLE} END"
+    )
+}
+
+/// A column of a delimited file that DuckDB read as text but that holds numbers, and how to read it.
+pub(crate) struct TextNumbers {
+    pub column: String,
+    /// The column read as a number, in SQL over the text column of the same name.
+    pub sql: String,
+    pub ty: &'static str,
+    pub comma: bool,
+    pub dot_code: bool,
+    pub na_code: bool,
+}
+
+/// The text columns of a loaded delimited file that are numbers written with a decimal comma
+/// ("3,50" in a file separated by `;`), or numbers with `.` (SAS, Stata) or `NA` (R) for missing
+/// values. Any other text in a column keeps it text, and so does a value with a leading zero, as
+/// identifiers such as "00123" have.
+///
+/// The loaded table is read, not the file: first its first rows, where a column of words is told
+/// apart at once, then, for the columns still in question, every row in one query that looks at
+/// each value once.
+pub(crate) fn text_numbers(conn: &Connection, table: &str, path: &Path, format: Format, options: &str) -> Result<Vec<TextNumbers>> {
+    let text: Vec<String> = describe(conn, table)?.into_iter().filter(|c| c.dtype == "VARCHAR").map(|c| c.name).collect();
+    if text.is_empty() {
+        return Ok(Vec::new());
+    }
+    // A column of words is told from its first rows, with one test of each value.
+    let sample = text
+        .iter()
+        .map(|c| {
+            let v = ident(c);
+            format!("bool_or({v} <> '.' AND {v} <> 'NA' AND NOT regexp_full_match({v}, '{NUMBER}'))")
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let words: Vec<Option<bool>> =
+        conn.query_row(&format!("SELECT {sample} FROM {table} WHERE rowid < 2048"), [], |r| (0..text.len()).map(|i| r.get(i)).collect())?;
+    let candidates: Vec<&String> = text.iter().zip(words).filter(|(_, w)| *w != Some(true)).map(|(c, _)| c).collect();
+    if candidates.is_empty() {
+        return Ok(Vec::new());
+    }
+    let select = candidates.iter().map(|c| format!("bit_or({})", kind_of(&ident(c)))).collect::<Vec<_>>().join(", ");
+    let kinds: Vec<Option<i64>> =
+        conn.query_row(&format!("SELECT {select} FROM {table}"), [], |r| (0..candidates.len()).map(|i| r.get(i)).collect())?;
+    let mut found = Vec::new();
+    for (c, kind) in candidates.into_iter().zip(kinds) {
+        let kind = kind.unwrap_or_default();
+        let has = |bit: i64| kind & bit != 0;
+        if has(OTHER) || !has(COMMA | DECIMAL | WHOLE | LONG) {
+            continue;
+        }
+        let missing = format!("NULLIF(NULLIF({}, '.'), 'NA')", ident(c));
+        let (sql, ty) = if has(COMMA) {
+            // Decimal commas and decimal points in one column: which is meant is not clear.
+            if has(DECIMAL) {
+                continue;
+            }
+            (format!("CAST(replace({missing}, ',', '.') AS DOUBLE)"), "DOUBLE")
+        } else if has(DOT_CODE | NA_CODE) {
+            let ty = if has(DECIMAL | LONG) { "DOUBLE" } else { "BIGINT" };
+            (format!("CAST({missing} AS {ty})"), ty)
+        } else {
+            // Numbers DuckDB still read as text: something else made it, so they stay text.
+            continue;
+        };
+        found.push(TextNumbers { column: c.to_string(), sql, ty, comma: has(COMMA), dot_code: has(DOT_CODE), na_code: has(NA_CODE) });
+    }
+    // A decimal comma is one only in a file whose fields are not separated by commas, where
+    // "3,50" would have to be quoted text.
+    if found.iter().any(|f| f.comma) {
+        let separated = match format {
+            Format::Tsv => Some("\t".to_string()),
+            _ => {
+                let latin1 = if options.contains("latin-1") { ", encoding='latin-1'" } else { "" };
+                conn.query_row(&format!("SELECT Delimiter FROM sniff_csv({}, sample_size=2048{latin1})", file_literal(path)), [], |r| {
+                    r.get::<_, String>(0)
+                })
+                .ok()
+            }
+        };
+        if separated.as_deref().is_none_or(|d| d == ",") {
+            found.retain(|f| !f.comma);
+        }
+    }
+    Ok(found)
+}
+
+/// The note for columns read as numbers, in a sentence or two.
+fn text_numbers_note(found: &[TextNumbers]) -> Option<String> {
+    let names = |f: &dyn Fn(&TextNumbers) -> bool| {
+        let named: Vec<&str> = found.iter().filter(|x| f(x)).map(|x| x.column.as_str()).collect();
+        let mut s = named.iter().take(5).copied().collect::<Vec<_>>().join(", ");
+        if named.len() > 5 {
+            s.push_str(", …");
+        }
+        s
+    };
+    let mut notes = Vec::new();
+    let comma = names(&|x| x.comma);
+    if !comma.is_empty() {
+        notes.push(t!("csv.note.decimalComma", columns = comma));
+    }
+    let missing = names(&|x| x.dot_code || x.na_code);
+    if !missing.is_empty() {
+        let codes = match (found.iter().any(|x| x.dot_code), found.iter().any(|x| x.na_code)) {
+            (true, true) => t!("csv.note.bothCodes"),
+            (true, false) => "\".\"".to_string(),
+            _ => "\"NA\"".to_string(),
+        };
+        notes.push(t!("csv.note.missingCodes", codes = codes, columns = missing));
+    }
+    (!notes.is_empty()).then(|| notes.join(" "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2569,6 +2725,196 @@ mod tests {
         let info = e.open(&path).unwrap();
         assert_eq!(info.row_count, 1);
         assert_eq!(e.rows(&path, 0, 1).unwrap()[0][0].as_deref(), Some("José"));
+    }
+
+    fn dtype(info: &DatasetInfo, name: &str) -> String {
+        info.columns.iter().find(|c| c.name == name).unwrap().dtype.clone()
+    }
+
+    #[test]
+    fn decimal_commas_are_read_as_numbers() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        crate::i18n::set_current(crate::i18n::Lang::En);
+        let mut s = String::from("id;price;qty;words;code\n");
+        for i in 0..3000 {
+            let price = if i % 7 == 0 { format!("{i}") } else { format!("{},{}", i % 100, i % 10) };
+            s.push_str(&format!("{i};{price};{};some, words {i};{:05}\n", if i % 50 == 0 { ".".into() } else { format!("-{},5", i % 9) }, i + 1));
+        }
+        let path = dir.path().join("europe.csv");
+        std::fs::write(&path, &s).unwrap();
+        let info = e.open(&path).unwrap();
+        assert_eq!(info.row_count, 3000);
+        assert_eq!(dtype(&info, "price"), "DOUBLE");
+        assert_eq!(dtype(&info, "qty"), "DOUBLE");
+        assert_eq!(dtype(&info, "words"), "VARCHAR", "commas in words stay text");
+        assert_eq!(dtype(&info, "code"), "VARCHAR", "identifiers with leading zeros stay text");
+        let note = info.note.clone().unwrap();
+        assert!(note.contains("decimal comma: price, qty."), "{note}");
+        assert!(note.contains("\".\" shown as missing: qty."), "{note}");
+        let row = &e.rows(&path, 1, 1).unwrap()[0];
+        assert_eq!(row[1].as_deref(), Some("1.1"));
+        assert_eq!(row[2].as_deref(), Some("-1.5"));
+        assert_eq!(e.rows(&path, 50, 1).unwrap()[0][2], None, "\".\" is missing");
+
+        // Sorted and filtered as numbers: "99,9" is more than "100", which as text it is not.
+        let v = e.view(&path, Some("price > 99.5"), Some(("price", true))).unwrap();
+        assert!(v.row_count > 0);
+        assert_eq!(e.rows(Path::new(&v.path), 0, 1).unwrap()[0][1].as_deref(), Some("2996.0"));
+        e.close(Path::new(&v.path)).unwrap();
+        let v = e.view(&path, None, Some(("price", false))).unwrap();
+        assert_eq!(v.row_count, 3000);
+        assert_eq!(e.rows(Path::new(&v.path), 0, 1).unwrap()[0][1].as_deref(), Some("0.0"));
+        e.close(Path::new(&v.path)).unwrap();
+
+        // Statistics, worked out in the background from the file, see the same numbers.
+        e.stats_jobs.idle();
+        let kept = match e.stats_jobs.get(&path) {
+            crate::stats::Known::Ready(s) => s,
+            _ => panic!("statistics are ready"),
+        };
+        let now = e.stats(&path).unwrap();
+        for name in ["price", "qty"] {
+            let a = kept.iter().find(|c| c.name == name).unwrap();
+            let b = now.iter().find(|c| c.name == name).unwrap();
+            assert_eq!((&a.min, &a.max, &a.null_percentage), (&b.min, &b.max, &b.null_percentage), "{name}");
+        }
+        assert_eq!(now.iter().find(|c| c.name == "price").unwrap().max.as_deref(), Some("2996.0"));
+    }
+
+    #[test]
+    fn decimal_commas_in_a_comma_separated_file_stay_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        let path = dir.path().join("quoted.csv");
+        std::fs::write(&path, "id,amount\n1,\"3,50\"\n2,\"4,25\"\n3,\"10,00\"\n").unwrap();
+        let info = e.open(&path).unwrap();
+        assert_eq!(dtype(&info, "amount"), "VARCHAR");
+        assert_eq!(info.note, None);
+        assert_eq!(e.rows(&path, 0, 1).unwrap()[0][1].as_deref(), Some("3,50"));
+
+        // Separated by tabs, the same values are numbers.
+        let path = dir.path().join("tabs.tsv");
+        std::fs::write(&path, "id\tamount\n1\t3,50\n2\t4,25\n").unwrap();
+        let info = e.open(&path).unwrap();
+        assert_eq!(dtype(&info, "amount"), "DOUBLE");
+        assert_eq!(e.rows(&path, 0, 1).unwrap()[0][1].as_deref(), Some("3.5"));
+    }
+
+    #[test]
+    fn missing_value_codes_are_shown_as_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        crate::i18n::set_current(crate::i18n::Lang::En);
+        let mut s = String::from("id,stata,r,ratio,mixed,zip\n");
+        for i in 0..5000 {
+            let stata = if i % 10 == 0 { ".".to_string() } else { (i * 3).to_string() };
+            let r = if i % 4 == 0 { "NA".to_string() } else { format!("{}.25", i) };
+            let ratio = if i == 4000 { "NA".to_string() } else { format!("{}e-2", i) };
+            let mixed = if i == 4999 { "none".to_string() } else if i % 3 == 0 { ".".into() } else { i.to_string() };
+            let zip = if i % 10 == 0 { ".".to_string() } else { format!("{:05}", i % 3) };
+            s.push_str(&format!("{i},{stata},{r},{ratio},{mixed},{zip}\n"));
+        }
+        let path = dir.path().join("codes.csv");
+        std::fs::write(&path, &s).unwrap();
+        let info = e.open(&path).unwrap();
+        assert_eq!(info.row_count, 5000);
+        assert_eq!(dtype(&info, "stata"), "BIGINT");
+        assert_eq!(dtype(&info, "r"), "DOUBLE");
+        assert_eq!(dtype(&info, "ratio"), "DOUBLE", "a code after the sampled rows");
+        assert_eq!(dtype(&info, "mixed"), "VARCHAR", "a word among the numbers keeps it text");
+        assert_eq!(dtype(&info, "zip"), "VARCHAR");
+        let note = info.note.clone().unwrap();
+        assert!(note.contains("\".\" and \"NA\" shown as missing: stata, r, ratio."), "{note}");
+        assert!(!note.contains("decimal comma"), "{note}");
+        assert_eq!(e.rows(&path, 0, 1).unwrap()[0][1..3], [None, None]);
+        assert_eq!(e.rows(&path, 4999, 1).unwrap()[0][4].as_deref(), Some("none"));
+
+        let v = e.view(&path, Some("stata >= 14000"), Some(("stata", true))).unwrap();
+        assert_eq!(e.rows(Path::new(&v.path), 0, 1).unwrap()[0][1].as_deref(), Some("14997"));
+        e.close(Path::new(&v.path)).unwrap();
+        let stats = e.stats(&path).unwrap();
+        let stata = stats.iter().find(|c| c.name == "stata").unwrap();
+        assert_eq!(stata.null_percentage.as_deref(), Some("10.00"));
+        assert_eq!(stata.max.as_deref(), Some("14997"));
+    }
+
+    #[test]
+    fn columns_that_are_only_codes_or_all_numbers_are_left_as_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        let path = dir.path().join("only.csv");
+        std::fs::write(&path, "a;b;c;d\nNA;1;x;1.5\n.;2;3,5;1,5\nNA;3;y;2\n").unwrap();
+        let info = e.open(&path).unwrap();
+        assert_eq!(dtype(&info, "a"), "VARCHAR", "no number among the codes");
+        assert_eq!(dtype(&info, "b"), "BIGINT");
+        assert_eq!(dtype(&info, "c"), "VARCHAR");
+        assert_eq!(dtype(&info, "d"), "VARCHAR", "a decimal point and a decimal comma in one column");
+        assert_eq!(info.note, None);
+        assert_eq!(info.row_count, 3);
+    }
+
+    #[test]
+    fn decimal_commas_in_latin1_files_are_read_as_numbers() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        crate::i18n::set_current(crate::i18n::Lang::En);
+        let path = dir.path().join("latin1.csv");
+        std::fs::write(&path, b"name;price\nJos\xe9;3,50\nRen\xe9;4,25\n").unwrap();
+        let info = e.open(&path).unwrap();
+        assert_eq!(dtype(&info, "price"), "DOUBLE");
+        let note = info.note.unwrap();
+        assert!(note.starts_with("Read as Latin-1 text") && note.ends_with("decimal comma: price."), "{note}");
+        assert_eq!(e.rows(&path, 1, 1).unwrap()[0], [Some("René".to_string()), Some("4.25".to_string())]);
+    }
+
+    /// How long opening takes with columns to turn into numbers, and without.
+    /// Run with `cargo test --lib text_numbers_timing -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn text_numbers_timing() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut plain = String::from("id,ret,name,city,date\n");
+        let mut europe = String::from("id;ret;price;qty;name\n");
+        let mut codes = String::from("id,ret,v,w,name\n");
+        let mut words = String::from("a,b,c,d,e,f,g,h\n");
+        for i in 0..200_000u64 {
+            plain.push_str(&format!("{i},0.{i},firm {i},city {},2020-01-{:02}\n", i % 97, i % 28 + 1));
+            europe.push_str(&format!("{i};0,{i};{},{};{};firm {i}\n", i % 1000, i % 100, if i % 9 == 0 { "." } else { "3" }));
+            codes.push_str(&format!("{i},0.{i},{},{},firm {i}\n", if i % 9 == 0 { ".".into() } else { i.to_string() }, if i % 7 == 0 { "NA".into() } else { format!("{i}.5") }));
+            words.push_str(&format!("w{i},x{i},y {i},z {i},v{i},u{i},t{i},s{i}\n"));
+        }
+        for (name, text) in [("plain.csv", plain), ("europe.csv", europe), ("codes.csv", codes), ("words.csv", words)] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, text).unwrap();
+            let e = engine();
+            let t = Instant::now();
+            let info = e.open(&path).unwrap();
+            let open = t.elapsed();
+            // The same load on its own, and the search for numbers in it.
+            let conn = e.connection().unwrap();
+            let t = Instant::now();
+            conn.execute_batch(&format!("CREATE TABLE timing AS SELECT * FROM {}", source_with(&path, Format::Csv, "sample_size=20480"))).unwrap();
+            let load = t.elapsed();
+            let t = Instant::now();
+            let found = text_numbers(&conn, "timing", &path, Format::Csv, "sample_size=20480").unwrap();
+            let search = t.elapsed();
+            let t = Instant::now();
+            for f in &found {
+                conn.execute_batch(&format!("ALTER TABLE timing ALTER {} TYPE {} USING {};", ident(&f.column), f.ty, f.sql)).unwrap();
+            }
+            let alter = t.elapsed();
+            conn.execute_batch("DROP TABLE timing").unwrap();
+            println!(
+                "{name:>11}: open {:>5} ms; load alone {:>5} ms, finding numbers {:>4} ms, changing types {:>4} ms; {} columns read as numbers ({:?})",
+                open.as_millis(),
+                load.as_millis(),
+                search.as_millis(),
+                alter.as_millis(),
+                found.len(),
+                info.note
+            );
+        }
     }
 
     #[test]

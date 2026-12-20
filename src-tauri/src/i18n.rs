@@ -376,6 +376,9 @@ const MESSAGES: &[(&str, &str, &str)] = &[
         "Some rows do not match the header, so every column is shown as Latin-1 text and unreadable rows are skipped.",
         "部分行与表头不一致，因此所有列都按 Latin-1 文本显示，并跳过无法读取的行。",
     ),
+    ("csv.note.decimalComma", "Read as numbers written with a decimal comma: {columns}.", "已按使用小数逗号的数字读取：{columns}。"),
+    ("csv.note.missingCodes", "Read as numbers, with {codes} shown as missing: {columns}.", "已按数字读取，{codes} 显示为缺失值：{columns}。"),
+    ("csv.note.bothCodes", "\".\" and \"NA\"", "\".\" 和 \"NA\""),
     // The tray icon.
     ("tray.show", "Show frds", "显示 frds"),
     ("tray.runningOne", "frds: {job} running", "frds：{job} 正在运行"),
