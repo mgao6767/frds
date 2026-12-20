@@ -150,14 +150,27 @@ pub fn sheet_names(path: &Path) -> Result<(Vec<String>, Option<String>)> {
     Ok((book.sheet_names().to_owned(), None))
 }
 
-/// Read the rows of the chosen sheet, or else of the first sheet that has any,
-/// taking its first row as the column names. A chosen sheet that is gone or
-/// empty gives the first sheet's rows instead.
+/// Read the rows of the sheet shown: the chosen sheet, or else the first sheet that
+/// has any, taking its first row as the column names. A chosen sheet that is gone
+/// or empty gives the first sheet's rows instead.
 pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
-    let stamp = stamp_of(path);
+    let chosen = sheets().chosen.get(path).map(|c| c.sheet.clone());
+    rows_of(path, chosen, true, sink)
+}
+
+/// Read the rows of the first sheet that has any, whatever sheet is shown: what a
+/// mark keeps of the workbook, and what an agent or a match reads of it, do not
+/// change with a click on a sheet's tab.
+pub fn first_rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
+    rows_of(path, None, false, sink)
+}
+
+/// The rows of `chosen` or of the first sheet with rows; `shown`: the sheet read is the one shown.
+fn rows_of(path: &Path, chosen: Option<String>, shown: bool, sink: &mut dyn Sink) -> Result<()> {
+    let stamp = stamp_of(path).filter(|_| shown);
     let mut book = open_workbook_auto(path).map_err(|e| Error::Other(t!("error.workbook", error = e)))?;
     let names = book.sheet_names().to_owned();
-    let chosen = sheets().chosen.get(path).map(|c| c.sheet.clone()).filter(|c| names.contains(c));
+    let chosen = chosen.filter(|c| names.contains(c));
     // Only the chosen sheet is read, unless it has no rows.
     let order = chosen.iter().chain(names.iter().filter(|n| Some(*n) != chosen.as_ref()));
     for sheet in order {
@@ -234,6 +247,11 @@ mod tests {
         rows(&path, &mut c).unwrap();
         assert_eq!(c.columns, [("note".to_string(), ColType::Text)]);
         assert_eq!(c.rows, [[Value::Text("hello".into())]]);
+        assert_eq!(sheet_names(&path).unwrap().1.as_deref(), Some("notes"));
+        // What marks and agents read stays the first sheet, and says nothing of what is shown.
+        let mut c = crate::rows::Collect::default();
+        first_rows(&path, &mut c).unwrap();
+        assert_eq!(c.columns.len(), 3);
         assert_eq!(sheet_names(&path).unwrap().1.as_deref(), Some("notes"));
 
         assert!(choose(&path, "firms"));

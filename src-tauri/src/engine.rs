@@ -3619,6 +3619,10 @@ mod loaded_formats {
         assert_eq!(stats.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["note"], "statistics of the sheet shown");
         assert_eq!(e.value_counts(&path, "note", 10).unwrap(), [(Some("hello".to_string()), 1)]);
         assert_eq!(e.view(&path, Some("note = 'hello'"), None).unwrap().row_count, 1);
+        // What is loaded for agents and matches is the workbook as saved, its first sheet.
+        let conn = offline_connection().unwrap();
+        crate::rows::load(&conn, "t", &path).unwrap();
+        assert_eq!(describe(&conn, "t").unwrap().len(), 3);
 
         crate::meta::excel::choose(&path, "firms");
         e.read_again(&path);

@@ -2095,11 +2095,12 @@ button.primary.small {
   border-bottom-color: var(--accent);
 }
 
-/* A workbook's sheets below its rows, as a spreadsheet shows them: the one shown is marked. */
+/* A workbook's sheets below its rows, as a spreadsheet shows them: the one shown is marked.
+   The first name starts on the edge the filter box and the title keep (12px with the button's own). */
 .sheet-tabs {
   display: flex;
   gap: 2px;
-  padding: 0 8px;
+  padding: 0 12px 0 2px;
   border-top: 1px solid var(--border);
   flex: none;
   overflow-x: auto;

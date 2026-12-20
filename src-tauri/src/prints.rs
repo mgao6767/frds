@@ -517,7 +517,7 @@ pub fn readable(path: &Path, size: u64) -> std::result::Result<(), &'static str>
 fn read(path: &Path, work: &Path, sink: &mut dyn Sink) -> Result<()> {
     use crate::engine::Format;
     match crate::rows::loadable(path) {
-        Some(_) => crate::rows::read_rows(path, sink),
+        Some(_) => crate::rows::read_rows_as_saved(path, sink),
         None => match Format::from_path(path) {
             Some(f @ (Format::Csv | Format::Tsv | Format::Json | Format::Parquet)) => read_with_duckdb(path, f, work, sink),
             _ => Err(Error::Unsupported(path.display().to_string())),

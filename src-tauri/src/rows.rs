@@ -342,6 +342,15 @@ pub fn read_rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
     }
 }
 
+/// Read every row of `path` as it is saved, into `sink`: for a workbook, its first sheet
+/// with rows, whatever sheet is shown of it (`read_rows` reads that one).
+pub fn read_rows_as_saved(path: &Path, sink: &mut dyn Sink) -> Result<()> {
+    match loadable(path) {
+        Some(Format::Excel) => crate::meta::excel::first_rows(path, sink),
+        _ => read_rows(path, sink),
+    }
+}
+
 /// What a reader said besides the rows.
 #[derive(Default)]
 pub struct Loaded {
@@ -352,13 +361,15 @@ pub struct Loaded {
 
 /// Load every row of `path` into a new table. The file is read on a thread
 /// of its own while this one writes the table, a batch of rows at a time.
+/// A workbook's rows are those of its first sheet with rows, as saved (`read_rows_as_saved`).
 pub fn load(conn: &Connection, table: &str, path: &Path) -> Result<Loaded> {
-    load_with(conn, table, path, None, &|| false)
+    load_with(conn, table, path, None, &|| false, false)
 }
 
 /// `load`, ending as soon as `stopped` says so (asked after every batch), its reader too.
+/// For opening a file to show: a workbook's rows are those of the sheet shown.
 pub fn load_until(conn: &Connection, table: &str, path: &Path, stopped: &dyn Fn() -> bool) -> Result<Loaded> {
-    load_with(conn, table, path, None, stopped)
+    load_with(conn, table, path, None, stopped, true)
 }
 
 /// `load` a block at a time: whenever `table` holds about `cells` values, and once at the end,
@@ -366,10 +377,11 @@ pub fn load_until(conn: &Connection, table: &str, path: &Path, stopped: &dyn Fn(
 /// them where deleting would not). A large file is gathered in memory and moved to disk this
 /// way, and a sort's first rows are kept as the file is read.
 pub fn load_in_blocks(conn: &Connection, table: &str, path: &Path, cells: u64, each: &mut dyn FnMut() -> Result<()>) -> Result<Loaded> {
-    load_with(conn, table, path, Some((cells, each)), &|| false)
+    load_with(conn, table, path, Some((cells, each)), &|| false, true)
 }
 
-fn load_with(conn: &Connection, table: &str, path: &Path, mut blocks: Option<(u64, &mut dyn FnMut() -> Result<()>)>, stopped: &dyn Fn() -> bool) -> Result<Loaded> {
+/// `shown`: a workbook's rows are those of the sheet shown, not of its first sheet with rows.
+fn load_with(conn: &Connection, table: &str, path: &Path, mut blocks: Option<(u64, &mut dyn FnMut() -> Result<()>)>, stopped: &dyn Fn() -> bool, shown: bool) -> Result<Loaded> {
     if loadable(path).is_none() {
         return Err(Error::Unsupported(path.display().to_string()));
     }
@@ -383,7 +395,8 @@ fn load_with(conn: &Connection, table: &str, path: &Path, mut blocks: Option<(u6
                 crate::stats::background_priority();
             }
             let mut sink = BatchSink { to, schema: None, builders: Vec::new(), pending: 0 };
-            read_rows(path, &mut sink).and_then(|()| sink.send_pending())
+            let read = if shown { read_rows(path, &mut sink) } else { read_rows_as_saved(path, &mut sink) };
+            read.and_then(|()| sink.send_pending())
         });
         let mut loaded = Loaded::default();
         let written = (|| -> Result<()> {
