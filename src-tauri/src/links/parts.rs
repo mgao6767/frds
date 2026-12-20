@@ -105,7 +105,8 @@ impl Builder {
                 }
             }
             Language::Stata if t.starts_with('%') => {}
-            Language::Julia if t.starts_with([';', ']']) => {}
+            // `]add CSV` and `;ls`, not a `]` closing an array.
+            Language::Julia if t.starts_with([';', ']']) && t[1..].trim_start().starts_with(|c: char| c.is_ascii_alphabetic()) => {}
             _ => self.put(lang, body),
         }
     }
@@ -233,11 +234,11 @@ struct Notebook {
 /// a kernel in a language frds does not read.
 fn kernel_language(meta: Option<&Metadata>) -> Option<Language> {
     let Some(m) = meta else { return Some(Language::Python) };
-    let field = |v: &Option<serde_json::Value>, key: &str| v.as_ref().and_then(|v| v.get(key)).and_then(|s| s.as_str()).map(str::to_string);
-    let said = [field(&m.kernelspec, "language"), field(&m.language_info, "name"), field(&m.kernelspec, "name")];
-    match said.into_iter().flatten().find(|s| !s.trim().is_empty()) {
+    let field = |v: &Option<serde_json::Value>, key: &str| v.as_ref().and_then(|v| v.get(key)).and_then(|s| s.as_str()).map(str::to_string).filter(|s| !s.trim().is_empty());
+    match field(&m.kernelspec, "language").or_else(|| field(&m.language_info, "name")) {
         Some(s) => language_named(&s),
-        None => Some(Language::Python),
+        // A kernel's name says its language only sometimes (`ir`, `julia-1.10`; not `myenv`).
+        None => Some(field(&m.kernelspec, "name").and_then(|n| language_named(&n)).unwrap_or(Language::Python)),
     }
 }
 
@@ -507,9 +508,27 @@ mod tests {
         // A kernel in a language frds does not read: its cells name nothing.
         let js = nb(Some("javascript"), &["fs.readFileSync('a.csv')"]);
         assert!(extract(Language::Notebook, &js).is_empty());
+        // A kernel named only, for its environment: Python, as Jupyter's default is; named for its language, that.
+        let env = r#"{"metadata":{"kernelspec":{"name":"myenv"}},"cells":[{"cell_type":"code","source":"pd.read_csv('c.csv')"}]}"#;
+        assert_eq!(extract(Language::Notebook, env)[0].target, "c.csv");
+        let ir = r#"{"metadata":{"kernelspec":{"name":"ir"}},"cells":[{"cell_type":"code","source":"d <- readRDS('d.rds')"}]}"#;
+        assert_eq!(extract(Language::Notebook, ir)[0].target, "d.rds");
         // An odd kernelspec leaves the notebook readable.
         let odd = r#"{"metadata":{"kernelspec":{"language":5}},"cells":[{"cell_type":"code","source":"pd.read_csv('b.csv')"}]}"#;
         assert_eq!(extract(Language::Notebook, odd)[0].target, "b.csv");
+    }
+
+    #[test]
+    fn a_julia_notebook_with_an_sql_cell() {
+        let src = nb(Some("julia"), &["]add CSV\n;ls data\nusing CSV, DataFrames\nx = [1,\n  2\n]\ndf = CSV.read(\"j.csv\", DataFrame)", "%%sql\nCREATE TABLE t AS SELECT * FROM read_csv('s.csv')"]);
+        let refs = extract(Language::Notebook, &src);
+        assert_eq!(targets(&refs), [("j.csv", Access::Read), ("s.csv", Access::Read)]);
+        lines_agree(&notebook_code(&src), &refs);
+        // The `]` closing the array is Julia's code, kept in its part.
+        let parts = super::notebook(&src, true).unwrap();
+        let julia = &parts.parts.iter().find(|p| p.0 == Language::Julia).unwrap().1;
+        assert_eq!(julia.lines().nth(6), Some("]"));
+        assert!(!julia.contains("add CSV") && !julia.contains("ls data"));
     }
 
     const QMD: &str = "---\ntitle: \"Returns\"\nformat:\n  html:\n    toc: true\n  pdf: default\n---\n\n\

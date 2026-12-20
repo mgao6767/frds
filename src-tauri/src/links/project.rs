@@ -190,9 +190,10 @@ pub(crate) fn resolve_noted(p: &Project, machine: Option<&Machine>) -> (HashMap<
         .collect();
     order.sort_by_key(|o| std::cmp::Reverse(o.0));
     let mut reached: HashSet<PathBuf> = HashSet::new();
-    // Notebooks and Quarto documents with Stata or SAS code, for the globals and names filled in below.
-    let mut with_stata: HashSet<PathBuf> = HashSet::new();
-    let mut with_sas: HashSet<PathBuf> = HashSet::new();
+    // The lines of Stata and of SAS code in notebooks and Quarto documents, whose links take the
+    // globals and names filled in below (and links of their other languages do not).
+    let mut stata_lines: HashSet<(PathBuf, u32)> = HashSet::new();
+    let mut sas_lines: HashSet<(PathBuf, u32)> = HashSet::new();
     for (_, f, src) in order {
         let Some(file_lang) = language_of(f) else { continue };
         let Some(src) = src else { continue };
@@ -204,12 +205,13 @@ pub(crate) fn resolve_noted(p: &Project, machine: Option<&Machine>) -> (HashMap<
             Some(parts) => {
                 let mine = out.entry(f.clone()).or_default();
                 mine.extend(parts.refs.iter().filter(|r| super::kept(r)).cloned());
-                for (l, _) in &parts.parts {
-                    match l {
-                        Language::Stata => with_stata.insert(f.clone()),
-                        Language::Sas => with_sas.insert(f.clone()),
-                        _ => false,
+                for (l, code) in &parts.parts {
+                    let lines = match l {
+                        Language::Stata => &mut stata_lines,
+                        Language::Sas => &mut sas_lines,
+                        _ => continue,
                     };
+                    lines.extend(code.lines().enumerate().filter(|(_, t)| !t.is_empty()).map(|(i, _)| (f.clone(), i as u32 + 1)));
                 }
                 parts.parts
             }
@@ -330,13 +332,13 @@ pub(crate) fn resolve_noted(p: &Project, machine: Option<&Machine>) -> (HashMap<
     let sas_single: HashMap<String, String> = sas_names.into_iter().filter(|(_, v)| v.len() == 1).map(|(k, v)| (k, v.into_iter().next().unwrap())).collect();
     let index: Vec<(String, &PathBuf)> = p.files.iter().map(|f| (f.to_string_lossy().replace('\\', "/").to_lowercase(), f)).collect();
     for (script, refs) in out.iter_mut() {
-        let stata = language_of(script) == Some(Language::Stata) || with_stata.contains(script);
-        let sas = language_of(script) == Some(Language::Sas) || with_sas.contains(script);
+        let lang = language_of(script);
+        let of = |lines: &HashSet<(PathBuf, u32)>, r: &FileRef| !lines.is_empty() && lines.contains(&(script.clone(), r.line));
         for r in refs.iter_mut() {
-            if r.partial && stata {
+            if r.partial && (lang == Some(Language::Stata) || of(&stata_lines, r)) {
                 (r.target, r.partial) = super::stata::expand_globals(&r.target, &single);
             }
-            if r.partial && sas {
+            if r.partial && (lang == Some(Language::Sas) || of(&sas_lines, r)) {
                 (r.target, r.partial) = super::sas::fill(&r.target, &sas_single);
             }
         }
