@@ -180,6 +180,10 @@ export const files = {
   "files.text.goToDefinition": (name: string) => `Go to definition of ${name}`,
   "files.text.showInLineage": (name: string) => `Show ${name} in lineage`,
   "files.text.searchProject": (name: string) => `Search the project for ${name}`,
+  "files.text.jsonAsSaved": "Show as saved",
+  "files.text.jsonAsSavedHint": "Show the file exactly as it is written",
+  "files.text.jsonFormat": "Format",
+  "files.text.jsonFormatHint": "Lay the JSON out compactly, short arrays and objects on one line; no value is changed",
   "files.text.copy": "Copy",
   /** The find bar: "3 of 12 for <words>", or "No matches for <words>" when `current` is null. */
   "files.text.findStatus": (current: string | null, total: string, words: ReactNode): ReactNode => (

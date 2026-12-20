@@ -6,6 +6,7 @@ import { formatNumber, t } from "../i18n";
 import { useContextMenu } from "../shell/ContextMenu";
 import { useProject } from "../shell/project";
 import { highlight, languageOf, loadPlugins } from "../plugins/host";
+import { compactJson, isJsonFile, useJsonAsSaved } from "./jsonLayout";
 import type { Token } from "../plugins/types";
 import { useZoom, ZoomBadge } from "./zoom";
 
@@ -234,13 +235,18 @@ export default function TextView({ entry, marks, focusLine, find = NONE, version
     if (filePage("frds.pro.compare", "compare")) openFilePage(entry.path, "frds.pro.compare", "compare", JSON.stringify({ with: entry.path, withRev: "HEAD", withShort: "HEAD" }));
   };
 
+  // JSON is laid out compactly unless it is wanted as saved, or opened at a line of the file as saved (a search's
+  // hit): its values stay as written, only the space between them changes.
+  const [jsonAsSaved] = useJsonAsSaved();
+  const laidOut = useMemo(
+    () => (preview && !preview.truncated && !focusLine && !jsonAsSaved && isJsonFile(entry.path) ? compactJson(preview.text) : null),
+    [preview, focusLine, jsonAsSaved, entry.path],
+  );
   const lines = useMemo((): Token[][] => {
     if (!preview) return [];
-    return (
-      highlight(preview.text, languageOf(entry.path)) ??
-      preview.text.split("\n").map((l) => [{ text: l, kind: "plain" as const }])
-    );
-  }, [preview, entry.path]);
+    const text = laidOut ?? preview.text;
+    return highlight(text, languageOf(entry.path)) ?? text.split("\n").map((l) => [{ text: l, kind: "plain" as const }]);
+  }, [preview, laidOut, entry.path]);
   useEffect(() => {
     if (preview) onLines?.(lines);
   }, [lines, preview, onLines]);
@@ -333,7 +339,7 @@ export default function TextView({ entry, marks, focusLine, find = NONE, version
             return (
               <div key={i} className={cls} data-line={n}>
                 {/* Before the line number: beside it are the marks of what a script reads and writes. */}
-                {changes.length > 0 && <GitMark kind={changed.at.get(n)} deleted={changed.deletedBefore.has(n)} onClick={compareWithHead} />}
+                {changes.length > 0 && !laidOut && <GitMark kind={changed.at.get(n)} deleted={changed.deletedBefore.has(n)} onClick={compareWithHead} />}
                 <span className="lineno">{n}</span>
                 <span className="line-text">{hits[i].length ? renderLine(line, hits[i], first) : line.map((t, j) => (t.kind === "plain" ? t.text : <span key={j} className={`tok-${t.kind}`}>{t.text}</span>))}</span>
               </div>

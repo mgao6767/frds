@@ -8,6 +8,7 @@ import PluginView from "../components/PluginView";
 import TextView from "../components/TextView";
 import { t } from "../i18n";
 import { ALONE, useProject } from "./project";
+import { isJsonFile, useJsonAsSaved } from "../components/jsonLayout";
 
 // The data grid and the PDF reader load when a dataset or paper is first opened.
 const DataView = lazy(() => import("../components/DataView"));
@@ -79,6 +80,7 @@ function CloudGate({ path, children }: { path: string; children: JSX.Element }) 
 
 export default function FileTab({ path, line, find: query, nonce, diskVersion, tab }: Props) {
   const { openFile, bumpNotes, indexVersion, project } = useProject();
+  const [jsonAsSaved, setJsonAsSaved] = useJsonAsSaved();
   // A file on its own has no project's scripts to link it to, and no project to keep notes in.
   const alone = project.id === ALONE;
   // One quoted phrase is found whole (a sentence a paper says, from Literature); otherwise word by word.
@@ -139,6 +141,19 @@ export default function FileTab({ path, line, find: query, nonce, diskVersion, t
             <div className="data-title">
               <strong>{entry.name}</strong>
             </div>
+            {/* JSON laid out compactly, or as the file is written: a choice kept for every JSON file. */}
+            {isJsonFile(path) && (
+              <div className="header-actions">
+                <button
+                  className="link"
+                  data-json-layout={jsonAsSaved ? "saved" : "laid-out"}
+                  title={jsonAsSaved ? t("files.text.jsonFormatHint") : t("files.text.jsonAsSavedHint")}
+                  onClick={() => setJsonAsSaved(!jsonAsSaved)}
+                >
+                  {jsonAsSaved ? t("files.text.jsonFormat") : t("files.text.jsonAsSaved")}
+                </button>
+              </div>
+            )}
           </div>
           {notes}
           <div className="viewer-body">

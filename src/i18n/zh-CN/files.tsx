@@ -170,6 +170,10 @@ export const files: Translation<typeof en> = {
   "files.text.goToDefinition": (name) => `转到 ${name} 的定义`,
   "files.text.showInLineage": (name) => `在数据血缘中显示 ${name}`,
   "files.text.searchProject": (name) => `在项目中搜索 ${name}`,
+  "files.text.jsonAsSaved": "按原样显示",
+  "files.text.jsonAsSavedHint": "完全按文件中的写法显示",
+  "files.text.jsonFormat": "格式化",
+  "files.text.jsonFormatHint": "紧凑排版 JSON，短数组和对象放在一行；不改变任何值",
   "files.text.copy": "复制",
   "files.text.findStatus": (current, total, words) =>
     current ? (
