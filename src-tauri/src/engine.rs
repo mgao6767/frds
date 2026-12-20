@@ -783,18 +783,16 @@ impl Engine {
                 // Read as text throughout, the note says so: no column is turned into numbers.
                 if !read_with.contains("all_varchar") {
                     let found = text_numbers(conn, &table, path, format, read_with).unwrap_or_default();
-                    let alter: String = found
-                        .iter()
-                        .map(|f| format!("ALTER TABLE {table} ALTER {} TYPE {} USING {};", ident(&f.column), f.ty, f.sql))
-                        .collect();
-                    // All the columns or none, should one fail.
-                    if !found.is_empty() && conn.execute_batch(&format!("BEGIN; {alter} COMMIT;")).is_ok() {
+                    let replace = found.iter().map(|f| format!("{} AS {}", f.sql, ident(&f.column))).collect::<Vec<_>>().join(", ");
+                    // Every column is rewritten in one pass over the table, rows in the same order, and
+                    // should it fail the table is left as it was loaded. A column changed at a time
+                    // would rewrite the table once for each.
+                    if !found.is_empty()
+                        && conn.execute_batch(&format!("CREATE OR REPLACE TABLE {table} AS SELECT * REPLACE ({replace}) FROM {table}")).is_ok()
+                    {
                         // Statistics read the file again, on a connection of their own: the same columns become numbers there.
-                        let replace = found.iter().map(|f| format!("{} AS {}", f.sql, ident(&f.column))).collect::<Vec<_>>().join(", ");
                         relation = format!("(SELECT * REPLACE ({replace}) FROM {relation})");
                         note = [note, text_numbers_note(&found)].into_iter().flatten().reduce(|a, b| format!("{a} {b}"));
-                    } else if !found.is_empty() {
-                        let _ = conn.execute_batch("ROLLBACK;");
                     }
                 }
                 stats = crate::stats::Source::Sql { relation, exact: None };
@@ -2003,11 +2001,14 @@ const WHOLE: i64 = 16;
 /// A whole number of more than 18 digits, which may not fit a BIGINT.
 const LONG: i64 = 32;
 const OTHER: i64 = 64;
+/// A comma followed by exactly three digits, as in "12,500": a decimal comma, or a thousands
+/// separator in a file of whole numbers. Alone in a column it is not clear which.
+const COMMA3: i64 = 128;
 
 fn kind_of(v: &str) -> String {
     format!(
         "CASE WHEN {v} IS NULL THEN 0 WHEN {v} = '.' THEN {DOT_CODE} WHEN {v} = 'NA' THEN {NA_CODE} \
-         WHEN NOT regexp_full_match({v}, '{NUMBER}') THEN {OTHER} WHEN contains({v}, ',') THEN {COMMA} \
+         WHEN NOT regexp_full_match({v}, '{NUMBER}') THEN {OTHER} WHEN contains({v}, ',') THEN CASE WHEN length({v}) - strpos({v}, ',') = 3 THEN {COMMA3} ELSE {COMMA} END \
          WHEN contains({v}, '.') OR contains({v}, 'e') OR contains({v}, 'E') THEN {DECIMAL} \
          WHEN length({v}) > 18 THEN {LONG} ELSE {WHOLE} END"
     )
@@ -2018,7 +2019,6 @@ pub(crate) struct TextNumbers {
     pub column: String,
     /// The column read as a number, in SQL over the text column of the same name.
     pub sql: String,
-    pub ty: &'static str,
     pub comma: bool,
     pub dot_code: bool,
     pub na_code: bool,
@@ -2059,24 +2059,27 @@ pub(crate) fn text_numbers(conn: &Connection, table: &str, path: &Path, format: 
     for (c, kind) in candidates.into_iter().zip(kinds) {
         let kind = kind.unwrap_or_default();
         let has = |bit: i64| kind & bit != 0;
-        if has(OTHER) || !has(COMMA | DECIMAL | WHOLE | LONG) {
+        if has(OTHER) || !has(COMMA | COMMA3 | DECIMAL | WHOLE | LONG) {
             continue;
         }
         let missing = format!("NULLIF(NULLIF({}, '.'), 'NA')", ident(c));
-        let (sql, ty) = if has(COMMA) {
-            // Decimal commas and decimal points in one column: which is meant is not clear.
-            if has(DECIMAL) {
+        let sql = if has(COMMA | COMMA3) {
+            // Decimal commas and decimal points in one column: which is meant is not clear. Nor is
+            // it when every comma has three digits after it, as thousands separators do: read as
+            // decimals, "12,500" would become 12.5. A column of decimal commas has some values with
+            // other than three decimals.
+            if has(DECIMAL) || !has(COMMA) {
                 continue;
             }
-            (format!("CAST(replace({missing}, ',', '.') AS DOUBLE)"), "DOUBLE")
+            format!("CAST(replace({missing}, ',', '.') AS DOUBLE)")
         } else if has(DOT_CODE | NA_CODE) {
             let ty = if has(DECIMAL | LONG) { "DOUBLE" } else { "BIGINT" };
-            (format!("CAST({missing} AS {ty})"), ty)
+            format!("CAST({missing} AS {ty})")
         } else {
             // Numbers DuckDB still read as text: something else made it, so they stay text.
             continue;
         };
-        found.push(TextNumbers { column: c.to_string(), sql, ty, comma: has(COMMA), dot_code: has(DOT_CODE), na_code: has(NA_CODE) });
+        found.push(TextNumbers { column: c.to_string(), sql, comma: has(COMMA | COMMA3), dot_code: has(DOT_CODE), na_code: has(NA_CODE) });
     }
     // A decimal comma is one only in a file whose fields are not separated by commas, where
     // "3,50" would have to be quoted text.
@@ -2113,14 +2116,17 @@ fn text_numbers_note(found: &[TextNumbers]) -> Option<String> {
     if !comma.is_empty() {
         notes.push(t!("csv.note.decimalComma", columns = comma));
     }
-    let missing = names(&|x| x.dot_code || x.na_code);
-    if !missing.is_empty() {
-        let codes = match (found.iter().any(|x| x.dot_code), found.iter().any(|x| x.na_code)) {
-            (true, true) => t!("csv.note.bothCodes"),
-            (true, false) => "\".\"".to_string(),
-            _ => "\"NA\"".to_string(),
-        };
-        notes.push(t!("csv.note.missingCodes", codes = codes, columns = missing));
+    // Each column is named with the codes it has, so a sentence for each set of codes.
+    for (dot, na) in [(true, false), (false, true), (true, true)] {
+        let missing = names(&|x| (x.dot_code, x.na_code) == (dot, na));
+        if !missing.is_empty() {
+            let codes = match (dot, na) {
+                (true, true) => t!("csv.note.bothCodes"),
+                (true, false) => "\".\"".to_string(),
+                _ => "\"NA\"".to_string(),
+            };
+            notes.push(t!("csv.note.missingCodes", codes = codes, columns = missing));
+        }
     }
     (!notes.is_empty()).then(|| notes.join(" "))
 }
@@ -2825,7 +2831,8 @@ mod tests {
         assert_eq!(dtype(&info, "mixed"), "VARCHAR", "a word among the numbers keeps it text");
         assert_eq!(dtype(&info, "zip"), "VARCHAR");
         let note = info.note.clone().unwrap();
-        assert!(note.contains("\".\" and \"NA\" shown as missing: stata, r, ratio."), "{note}");
+        assert!(note.contains("\".\" shown as missing: stata. "), "{note}");
+        assert!(note.ends_with("\"NA\" shown as missing: r, ratio."), "{note}");
         assert!(!note.contains("decimal comma"), "{note}");
         assert_eq!(e.rows(&path, 0, 1).unwrap()[0][1..3], [None, None]);
         assert_eq!(e.rows(&path, 4999, 1).unwrap()[0][4].as_deref(), Some("none"));
@@ -2852,6 +2859,44 @@ mod tests {
         assert_eq!(dtype(&info, "d"), "VARCHAR", "a decimal point and a decimal comma in one column");
         assert_eq!(info.note, None);
         assert_eq!(info.row_count, 3);
+    }
+
+    #[test]
+    fn thousands_separators_are_not_read_as_decimal_commas() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        // Every comma has three digits after it: thousands, perhaps, so the column stays text.
+        let path = dir.path().join("thousands.csv");
+        std::fs::write(&path, "id;amount\n1;1,234\n2;12,500\n3;999\n").unwrap();
+        let info = e.open(&path).unwrap();
+        assert_eq!(dtype(&info, "amount"), "VARCHAR");
+        assert_eq!(info.note, None);
+        assert_eq!(e.rows(&path, 1, 1).unwrap()[0][1].as_deref(), Some("12,500"));
+
+        // One value with other than three decimals shows the commas are decimal.
+        let path = dir.path().join("decimals.csv");
+        std::fs::write(&path, "id;amount\n1;1,234\n2;12,5\n3;999\n").unwrap();
+        let info = e.open(&path).unwrap();
+        assert_eq!(dtype(&info, "amount"), "DOUBLE");
+        assert_eq!(e.rows(&path, 0, 1).unwrap()[0][1].as_deref(), Some("1.234"));
+    }
+
+    #[test]
+    fn each_column_is_named_with_its_own_missing_value_codes() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = engine();
+        crate::i18n::set_current(crate::i18n::Lang::En);
+        let path = dir.path().join("codes.csv");
+        std::fs::write(&path, "id,v,w,x\n1,.,2,.\n2,3,NA,NA\n3,4,5,6\n").unwrap();
+        let info = e.open(&path).unwrap();
+        assert_eq!(info.row_count, 3);
+        assert_eq!(
+            info.note.as_deref(),
+            Some(
+                "Read as numbers, with \".\" shown as missing: v. Read as numbers, with \"NA\" shown as missing: w. \
+                 Read as numbers, with \".\" and \"NA\" shown as missing: x."
+            )
+        );
     }
 
     #[test]
@@ -2900,8 +2945,9 @@ mod tests {
             let found = text_numbers(&conn, "timing", &path, Format::Csv, "sample_size=20480").unwrap();
             let search = t.elapsed();
             let t = Instant::now();
-            for f in &found {
-                conn.execute_batch(&format!("ALTER TABLE timing ALTER {} TYPE {} USING {};", ident(&f.column), f.ty, f.sql)).unwrap();
+            if !found.is_empty() {
+                let replace = found.iter().map(|f| format!("{} AS {}", f.sql, ident(&f.column))).collect::<Vec<_>>().join(", ");
+                conn.execute_batch(&format!("CREATE OR REPLACE TABLE timing AS SELECT * REPLACE ({replace}) FROM timing")).unwrap();
             }
             let alter = t.elapsed();
             conn.execute_batch("DROP TABLE timing").unwrap();
