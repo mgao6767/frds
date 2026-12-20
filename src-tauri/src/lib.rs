@@ -100,7 +100,8 @@ struct App {
 #[derive(Default)]
 struct Scans {
     next: u64,
-    open: std::collections::HashMap<u64, Arc<std::sync::Mutex<engine::Scan>>>,
+    /// Each with the file it reads, so the file closing ends it.
+    open: std::collections::HashMap<u64, (PathBuf, Arc<std::sync::Mutex<engine::Scan>>)>,
 }
 
 type AppState<'a> = tauri::State<'a, Arc<App>>;

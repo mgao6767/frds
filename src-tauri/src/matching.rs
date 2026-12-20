@@ -219,7 +219,7 @@ pub struct PackInfo {
 /// value is kept as written (identifiers keep their leading zeros).
 pub fn load(path: &Path) -> Result<Table> {
     let conn = engine::offline_connection()?;
-    let p = engine::literal(&path.to_string_lossy());
+    let p = engine::file_literal(path);
     let format = Format::from_path(path).or_else(|| crate::rows::loadable(path)).ok_or_else(|| Error::Unsupported(path.display().to_string()))?;
     match format {
         Format::Csv | Format::Tsv => {
@@ -762,6 +762,13 @@ pub fn remove(m: &Matches, id: &str) -> Result<()> {
 pub fn close(m: &Matches, id: u64) {
     if let Ok(mut all) = m.sessions.lock() {
         all.remove(&id);
+    }
+}
+
+/// The page loads again: every Match it had open let go, which its tabs will not get to ask for.
+pub fn close_all(m: &Matches) {
+    if let Ok(mut all) = m.sessions.lock() {
+        all.clear();
     }
 }
 

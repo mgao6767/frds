@@ -656,7 +656,8 @@ export default function App() {
       else if (e.key === "F11") id = "focus-mode";
       else if (mod && !e.shiftKey && k === "p") id = "go-to-file";
       else if (mod && !e.shiftKey && k === "b") id = "toggle-sidebar";
-      else if (mod && e.key === "\\") id = "split-right";
+      // Not with Alt: AltGr, which types the backslash on many keyboards, is Ctrl and Alt together.
+      else if (mod && !e.altKey && e.key === "\\") id = "split-right";
       else if (mod && k === ",") id = "settings";
       else if (mod && (k === "=" || k === "+")) id = "zoom-in";
       else if (mod && k === "-") id = "zoom-out";

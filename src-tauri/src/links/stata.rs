@@ -238,13 +238,48 @@ fn operand(s: &str) -> (String, &str) {
             return (format!("`{}'", &s[..=end]), &s[end + 1..]);
         }
     }
-    let end = s.find(|c: char| c.is_whitespace() || "=!<>{".contains(c)).unwrap_or(s.len());
+    let end = s.find(|c: char| c.is_whitespace() || "=!<>{)|&".contains(c)).unwrap_or(s.len());
     (s[..end].to_string(), &s[end..])
+}
+
+/// Two conditions joined: with `any` by `|`, else by `&`. What cannot be told stays so unless the other settles it.
+fn both(a: Option<bool>, b: Option<bool>, any: bool) -> Option<bool> {
+    match (a, b) {
+        (Some(x), _) | (_, Some(x)) if x == any => Some(any),
+        (Some(_), Some(_)) => Some(!any),
+        _ => None,
+    }
+}
+
+/// A condition, with its comparisons joined by `&` and `|` (`&` first, as in Stata) and in parentheses.
+fn condition<'a>(s: &'a str, macros: &HashMap<String, String>) -> (Option<bool>, &'a str) {
+    let (mut v, mut rest) = all(s, macros);
+    while let Some(r) = rest.trim_start().strip_prefix('|') {
+        let (w, r) = all(r, macros);
+        (v, rest) = (both(v, w, true), r);
+    }
+    (v, rest)
+}
+
+fn all<'a>(s: &'a str, macros: &HashMap<String, String>) -> (Option<bool>, &'a str) {
+    let (mut v, mut rest) = comparison(s, macros);
+    while let Some(r) = rest.trim_start().strip_prefix('&') {
+        let (w, r) = comparison(r, macros);
+        (v, rest) = (both(v, w, false), r);
+    }
+    (v, rest)
 }
 
 /// A condition such as `"`c(username)'" == "jane"`: whether it holds, if
 /// frds can tell, and the text after it.
-fn condition<'a>(s: &'a str, macros: &HashMap<String, String>) -> (Option<bool>, &'a str) {
+fn comparison<'a>(s: &'a str, macros: &HashMap<String, String>) -> (Option<bool>, &'a str) {
+    if let Some(inner) = s.trim_start().strip_prefix('(') {
+        let (v, rest) = condition(inner, macros);
+        return match rest.trim_start().strip_prefix(')') {
+            Some(r) => (v, r),
+            None => (None, rest),
+        };
+    }
     let (a, rest) = operand(s);
     let rest = rest.trim_start();
     let (want, rest) = if let Some(r) = rest.strip_prefix("==") {
@@ -587,6 +622,9 @@ fn string_expression(e: &str, macros: &HashMap<String, String>) -> Option<String
         let v = v.trim();
         if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') {
             out.push_str(&v[1..v.len() - 1]);
+        } else if !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()) && e.matches('+').count() == 0 {
+            // A whole number by itself (`local y = 2020`); a sum of numbers is not worked out.
+            out.push_str(v);
         } else {
             return None;
         }
@@ -819,6 +857,21 @@ impl Run<'_> {
         let ws = words(cmd);
         let Some(first) = ws.first().map(|s| s.as_str()) else { return };
         let rest = &ws[1..];
+        // A macro's name written against its `=` or `:` (`global root="C:/proj"`, `local files: dir ...`).
+        let apart: Vec<String>;
+        let defines = is_abbrev(first, "global", 2) || is_abbrev(first, "local", 3);
+        let rest = match rest.first().and_then(|w| w.find(['=', ':']).filter(|i| *i > 0 && !w.starts_with(['"', '`'])).map(|i| (w, i))) {
+            Some((w, i)) if defines => {
+                apart = [&w[..i], &w[i..=i], &w[i + 1..]].into_iter().filter(|p| !p.is_empty()).map(String::from).chain(rest[1..].iter().cloned()).collect();
+                &apart[..]
+            }
+            // The sign against the value (`local d ="out"`).
+            None if defines && rest.get(1).is_some_and(|w| w.len() > 1 && w.starts_with(['=', ':'])) => {
+                apart = [rest[0].clone(), rest[1][..1].to_string(), rest[1][1..].to_string()].into_iter().chain(rest[2..].iter().cloned()).collect();
+                &apart[..]
+            }
+            _ => rest,
+        };
 
         // Macro definitions: global name "value", local name value, local name = expression,
         // local name : env NAME, local name : dir "folder" files "*.dta".
@@ -1221,6 +1274,28 @@ mod tests {
         };
         assert_eq!(holds, ["D:/jane/proj/raw/funda.dta"]);
         assert_eq!(not, ["C:/proj/raw/funda.dta"]);
+    }
+
+    #[test]
+    fn conditions_in_parentheses_and_joined_are_decided() {
+        let t = |src: &str| found(src).into_iter().map(|f| (f.2, f.3)).collect::<Vec<_>>();
+        let branch = "{\n    use \"data/full.dta\", clear\n}\nelse {\n    use \"data/test.dta\", clear\n}\n";
+        assert_eq!(t(&format!("local mode \"full\"\nif (\"`mode'\" == \"full\") {branch}")), [("data/full.dta".to_string(), false)]);
+        assert_eq!(t(&format!("local y 2020\nif (`y' == 2020) {branch}")), [("data/full.dta".to_string(), false)]);
+        assert_eq!(t(&format!("local s \"full\"\nif \"`s'\" == \"test\" | \"`s'\" == \"full\" {branch}")), [("data/full.dta".to_string(), false)]);
+        assert_eq!(t(&format!("local s \"full\"\nlocal y 2020\nif \"`s'\" == \"full\" & `y' != 2020 {branch}")), [("data/test.dta".to_string(), false)]);
+        assert_eq!(t(&format!("local s \"x\"\nif \"`s'\" == \"a\" & \"`s'\" == \"b\" | (\"`s'\" == \"x\") {branch}")), [("data/full.dta".to_string(), false)]);
+        // On one line, the command comes after the whole condition.
+        assert_eq!(t("local s \"b\"\nif \"`s'\" == \"a\" | \"`s'\" == \"b\" global root \"C:/p\"\nuse \"$root/x.dta\"\n"), [("C:/p/x.dta".to_string(), false)]);
+    }
+
+    #[test]
+    fn a_macro_named_against_its_sign() {
+        let t = |src: &str| found(src).into_iter().map(|f| (f.2, f.3)).collect::<Vec<_>>();
+        assert_eq!(t("global root=\"C:/proj\"\nuse \"$root/data/x.dta\"\n"), [("C:/proj/data/x.dta".to_string(), false)]);
+        assert_eq!(t("local y=2020\nuse \"data/x`y'.dta\"\n"), [("data/x2020.dta".to_string(), false)]);
+        assert_eq!(t("local y = 2020\nuse \"data/x`y'.dta\"\n"), [("data/x2020.dta".to_string(), false)]);
+        assert_eq!(t("local d =\"out\"\nsave \"`d'/x.dta\"\n"), [("out/x.dta".to_string(), false)]);
     }
 
     #[test]

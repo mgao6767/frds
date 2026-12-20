@@ -175,7 +175,8 @@ pub(crate) async fn replication_manifest(state: AppState<'_>, plugins: tauri::St
 /// Read the contents of a bulk folder's files too, or stop: its files are read again, on
 /// every core, by the scan this starts.
 #[tauri::command]
-pub(crate) async fn index_bulk_folder(state: AppState<'_>, path: String, contents: bool) -> Result<()> {
+pub(crate) async fn index_bulk_folder(app: tauri::AppHandle, state: AppState<'_>, path: String, contents: bool) -> Result<()> {
+    use tauri::Emitter;
     let s = state.inner().clone();
     blocking(move || {
         let mut settings = s.settings.get();
@@ -184,7 +185,9 @@ pub(crate) async fn index_bulk_folder(state: AppState<'_>, path: String, content
         if contents {
             settings.bulk_indexed.push(path.clone());
         }
-        s.settings.set(settings)?;
+        // The window keeps the settings it read and saves them whole: told of this one, its next save keeps it.
+        let saved = s.settings.set(settings)?;
+        let _ = app.emit("settings-changed", &saved);
         s.index.forget_under(std::path::Path::new(&path))?;
         s.indexer.rescan();
         Ok(())

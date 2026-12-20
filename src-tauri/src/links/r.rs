@@ -114,6 +114,12 @@ mod tests {
         extract(src).into_iter().map(|r| r.target).collect()
     }
 
+    #[test]
+    fn the_project_and_working_folder_by_their_calls() {
+        assert_eq!(targets("df <- read_csv(here::here(\"data\", \"x.csv\"))\n"), ["./data/x.csv"]);
+        assert_eq!(targets("df <- read.csv(file.path(getwd(), \"data\", \"x.csv\"))\n"), ["./data/x.csv"]);
+    }
+
     /// A folder picked by a setting frds cannot know: read as if it holds, and as if not.
     #[test]
     fn a_switch_is_read_both_ways() {

@@ -445,7 +445,8 @@ fn impact(g: &ProjectGraph, p: &Path, rel: &dyn Fn(&str) -> String) -> Value {
 /// that does not exist yet (an output no script has made) is taken as named, inside the project's first folder.
 fn resolve(s: &App, folders: &[String], given: &str) -> std::result::Result<PathBuf, String> {
     let p = Path::new(given);
-    let tries: Vec<PathBuf> = if p.is_absolute() { vec![p.to_path_buf()] } else { folders.iter().map(|f| Path::new(f).join(p)).collect() };
+    // With several folders frds names each path by its folder (`relative`): that name is taken back here.
+    let tries: Vec<PathBuf> = if p.is_absolute() { vec![p.to_path_buf()] } else { named(folders, p).into_iter().chain(folders.iter().map(|f| Path::new(f).join(p))).collect() };
     for t in &tries {
         if let Ok(found) = crate::commands::files::in_project(s, t) {
             return Ok(found);
@@ -455,6 +456,18 @@ fn resolve(s: &App, folders: &[String], given: &str) -> std::result::Result<Path
         return Err(outside(given));
     }
     not_yet(folders, given)
+}
+
+/// A path that starts with the name of one of the project's several folders, as a path inside that folder.
+fn named(folders: &[String], p: &Path) -> Option<PathBuf> {
+    let mut parts = p.components();
+    let std::path::Component::Normal(first) = parts.next()? else { return None };
+    let rest = parts.as_path();
+    if folders.len() < 2 || rest.as_os_str().is_empty() {
+        return None;
+    }
+    let first = first.to_string_lossy();
+    folders.iter().find(|f| Path::new(f).file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(&first))).map(|f| Path::new(f).join(rest))
 }
 
 fn outside(given: &str) -> String {
@@ -469,7 +482,7 @@ fn not_yet(folders: &[String], given: &str) -> std::result::Result<PathBuf, Stri
         return folders.iter().find(|f| p.starts_with(f) && p.components().all(|c| !matches!(c, Component::ParentDir))).map(|_| p.to_path_buf()).ok_or_else(|| outside(given));
     }
     if p.components().all(|c| matches!(c, Component::Normal(_))) {
-        Ok(Path::new(&folders[0]).join(p))
+        Ok(named(folders, p).unwrap_or_else(|| Path::new(&folders[0]).join(p)))
     } else {
         Err(outside(given))
     }
@@ -815,6 +828,21 @@ mod tests {
         assert!(ask(&index, &scope, &folders, "no_such_tool", json!({})).unwrap_err().contains("no tool"));
         assert_eq!(relative(&folders, &format!("{}{}data{}x.csv", folders[0], std::path::MAIN_SEPARATOR, std::path::MAIN_SEPARATOR)), "data/x.csv");
         assert_eq!(relative(&folders, "db:comp.funda"), "db:comp.funda");
+    }
+
+    #[test]
+    fn a_path_named_by_its_folder_comes_back_to_that_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (code, data) = (dir.path().join("code"), dir.path().join("data"));
+        let folders = vec![code.to_string_lossy().into_owned(), data.to_string_lossy().into_owned()];
+        let given = relative(&folders, &data.join("raw").join("x.csv").to_string_lossy());
+        assert_eq!(given, "data/raw/x.csv");
+        assert_eq!(named(&folders, Path::new(&given)), Some(data.join("raw").join("x.csv")));
+        assert_eq!(not_yet(&folders, "data/out.csv").unwrap(), data.join("out.csv"), "a file not made yet, in the folder named");
+        assert_eq!(not_yet(&folders, "other/out.csv").unwrap(), code.join("other").join("out.csv"));
+        // One folder gives paths without its name, and none is taken off.
+        assert_eq!(named(&folders[..1], Path::new("code/x.do")), None);
+        assert_eq!(named(&folders, Path::new("data")), None);
     }
 
     #[test]

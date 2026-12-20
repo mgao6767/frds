@@ -655,7 +655,10 @@ impl Program<'_> {
         }
         let w = ws.first().filter(|w| w.starts_with(['&', '%']))?;
         let (v, partial) = self.expand(w);
-        (!partial).then_some(v)
+        // The macro holds the quotes the statement needs (`%let dir = "/proj/data";`): not part of the path.
+        let v = v.trim();
+        let v = v.strip_prefix('"').and_then(|s| s.strip_suffix('"')).or_else(|| v.strip_prefix('\'').and_then(|s| s.strip_suffix('\''))).unwrap_or(v);
+        (!partial).then(|| v.to_string())
     }
 }
 
@@ -808,6 +811,11 @@ fn options(p: &mut Program, ws: &[String], line: u32) {
         let Some(value) = ws.get(i + 2) else { continue };
         let key = w.to_lowercase();
         match key.as_str() {
+            // PROC APPEND's `base=` is the dataset added to.
+            "base" if ws.get(1).is_some_and(|w| w.eq_ignore_ascii_case("append")) => {
+                let v = p.dataset(value);
+                p.push(Access::Write, line, v);
+            }
             "data" | "base" => {
                 let v = p.dataset(value);
                 p.push(Access::Read, line, v);
@@ -862,6 +870,15 @@ mod tests {
 
     fn found(src: &str) -> Vec<(Access, String, bool)> {
         extract(src).into_iter().map(|r| (r.access, r.target, r.partial)).collect()
+    }
+
+    #[test]
+    fn append_writes_its_base_and_a_library_from_a_quoted_macro() {
+        let src = "%let dir = \"/proj/data\";\nlibname in &dir;\nlibname out '/p/out';\ndata a; set in.x; run;\nproc append base=out.all data=work.new; run;\nproc compare base=out.all compare=in.x; run;\n";
+        let f = found(src);
+        assert!(f.contains(&(Access::Read, "/proj/data/x.sas7bdat".to_string(), false)), "{f:?}");
+        assert!(f.contains(&(Access::Write, "/p/out/all.sas7bdat".to_string(), false)), "{f:?}");
+        assert!(f.contains(&(Access::Read, "/p/out/all.sas7bdat".to_string(), false)), "compared, it is read: {f:?}");
     }
 
     #[test]

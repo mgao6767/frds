@@ -646,9 +646,12 @@ impl Marks {
     pub fn changes(&self, project: i64, index: &Index, scope: &Scope, count: bool) -> Result<Option<Changes>> {
         let (Some(at), Some(mark)) = (self.current(project), self.get(project)) else { return Ok(None) };
         let mut ch = changes_since(&mark, &at.join("kept"), index, scope)?;
+        // Work is asked for by the name the mark is kept under, which a mark said again (`touch`) no longer has as
+        // its time: asked for by that time, none of it would be done, and the page would ask without end.
+        let named = at.file_name().and_then(|n| n.to_str()).and_then(|n| n.parse::<i64>().ok()).unwrap_or(mark.taken);
         // A mark whose datasets are still to be read (frds was closed partway): read them now.
         if mark.pending && count {
-            self.enqueue(Work::Fill { project, taken: mark.taken });
+            self.enqueue(Work::Fill { project, taken: named });
         }
         let known = read_since(&at);
         for c in ch.changes.iter_mut().filter(|c| c.what == "changed" && c.group == "data") {
@@ -664,7 +667,7 @@ impl Marks {
                 }
                 _ if count && !crate::cloud::is_online_only(Path::new(&c.path)) => {
                     c.counting = true;
-                    self.enqueue(Work::Since { project, taken: mark.taken, path: c.path.clone() });
+                    self.enqueue(Work::Since { project, taken: named, path: c.path.clone() });
                 }
                 _ => {}
             }
@@ -1048,6 +1051,27 @@ mod tests {
         assert_eq!(id.max, Some((Some("100".into()), Some("102".into()))));
         assert!(c.columns_changed.iter().any(|s| s.name == "x" && s.mean.is_some()));
         assert!(c.kept.is_none());
+    }
+
+    #[test]
+    fn a_mark_said_again_still_has_its_datasets_counted() {
+        let (dir, own, index, scope, folders) = project();
+        let before = a_panel();
+        write(dir.path(), "data/panel.csv", &panel(&before));
+        rescan(&index, &scope);
+        let marks = marks(own.path(), Level::Rows, false);
+        marks.take(9, &index, &scope, &folders, "").unwrap();
+        marks.settle();
+        later();
+        marks.touch(9, "Codex").unwrap();
+        later();
+        write(dir.path(), "data/panel.csv", &panel(&before[..150]));
+        rescan(&index, &scope);
+        marks.changes(9, &index, &scope, true).unwrap();
+        marks.settle();
+        let ch = marks.changes(9, &index, &scope, true).unwrap().unwrap();
+        let c = ch.changes.iter().find(|c| c.path.ends_with("panel.csv")).unwrap();
+        assert!(!c.counting && c.row_shift.is_some(), "counted, not asked for again");
     }
 
     #[test]

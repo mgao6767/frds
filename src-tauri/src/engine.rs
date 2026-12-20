@@ -236,7 +236,7 @@ fn sniff(conn: &Connection, path: &Path, format: Format, options: &str) -> Resul
     let delim = if format == Format::Tsv { "delim='\\t', " } else { "" };
     let sql = format!(
         "SELECT Delimiter, Quote, Escape, SkipRows, HasHeader FROM sniff_csv({}, {delim}{options})",
-        literal(&path.to_string_lossy())
+        file_literal(path)
     );
     let (delim, quote, escape, skip, header): (String, String, String, i64, bool) =
         conn.query_row(&sql, [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
@@ -479,7 +479,7 @@ pub fn source_sql(path: &Path, format: Format) -> String {
 
 /// `options` are extra `read_csv` settings; other formats ignore them.
 pub(crate) fn source_with(path: &Path, format: Format, options: &str) -> String {
-    let p = literal(&path.to_string_lossy());
+    let p = file_literal(path);
     match format {
         Format::Csv => format!("read_csv({p}, {options})"),
         Format::Tsv => format!("read_csv({p}, delim='\\t', {options})"),
@@ -530,6 +530,23 @@ pub(crate) fn named(p: &Path) -> PathBuf {
 /// Quote a string as a SQL literal.
 pub(crate) fn literal(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
+}
+
+/// One file's path as DuckDB reads it and no other: `[`, `*` and `?` in a name would be a pattern, and
+/// `data[1].csv` would be read as `data1.csv` when that is there, or not found at all.
+pub(crate) fn file_literal(path: &Path) -> String {
+    let mut s = String::new();
+    for c in path.to_string_lossy().chars() {
+        match c {
+            '[' | '*' | '?' => {
+                s.push('[');
+                s.push(c);
+                s.push(']');
+            }
+            _ => s.push(c),
+        }
+    }
+    literal(&s)
 }
 
 /// Quote a column name as a SQL identifier.
@@ -1012,8 +1029,22 @@ impl Engine {
             self.open(&file)?;
             map.insert(name.clone(), self.whole(&file, |relation, _| Ok(relation.to_string()))?);
         }
+        // DuckDB takes the folders to look in as one list with commas between, so a folder with a comma in its
+        // name (`Risk, Return`) cannot be on it: a file named from such a folder is given its whole path instead.
+        let (plain, comma): (Vec<&String>, Vec<&String>) = search.iter().partition(|f| !f.contains(','));
+        if !comma.is_empty() {
+            for name in sources.iter().filter(|n| !Path::new(n).is_absolute() && !is_remote(n)) {
+                if map.contains_key(name) {
+                    continue;
+                }
+                let found = search.iter().find(|f| source_files(conn, name, std::slice::from_ref(*f)).is_ok_and(|files| !files.is_empty()));
+                if let Some(f) = found.filter(|f| f.contains(',')) {
+                    map.insert(name.clone(), Path::new(f).join(name).to_string_lossy().into_owned());
+                }
+            }
+        }
         let swap = |sql: &str| if map.is_empty() { Ok(sql.to_string()) } else { replace_sources(conn, sql, &map) };
-        conn.execute_batch(&format!("SET file_search_path = {}", literal(&search.join(","))))?;
+        conn.execute_batch(&format!("SET file_search_path = {}", literal(&plain.iter().map(|f| f.as_str()).collect::<Vec<_>>().join(","))))?;
         match self.store_result(conn, &swap(sql)?, Format::Query) {
             // A CSV column changed type after the rows DuckDB sampled: read
             // the CSV files again, guessing types from all their rows. The
@@ -2887,6 +2918,24 @@ mod tests {
         std::fs::create_dir(&sub).unwrap();
         let path = write_fixture(&sub, "x y.csv", 3);
         assert_eq!(engine().open(&path).unwrap().row_count, 3);
+        // Letters DuckDB reads as a pattern: the file named, not one the pattern fits.
+        let e = engine();
+        for (folder, name, other) in [("O'Brien data", "data[1].csv", "data1.csv"), ("[2024] project", "a.parquet", "b.parquet"), ("O'Brien data", "what?.json", "whats.json")] {
+            if cfg!(windows) && name.contains('?') {
+                continue;
+            }
+            let sub = dir.path().join(folder);
+            std::fs::create_dir_all(&sub).unwrap();
+            write_fixture(&sub, other, 5);
+            let path = write_fixture(&sub, name, 4);
+            assert_eq!(e.open(&path).unwrap().row_count, 4, "{name} in {folder}");
+            assert_eq!(e.rows(&path, 0, 10).unwrap().len(), 4, "{name} in {folder}");
+        }
+        // A project's folder with a comma in its name, and a file of it named in a query.
+        let risk = dir.path().join("Risk, Return");
+        std::fs::create_dir_all(risk.join("raw")).unwrap();
+        write_fixture(&risk.join("raw"), "a.parquet", 6);
+        assert_eq!(e.query(&risk, &[], "SELECT * FROM 'raw/a.parquet'").unwrap().row_count, 6);
     }
 
     /// Run with `cargo test --release -- --ignored` to check speed on large files.

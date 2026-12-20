@@ -90,9 +90,11 @@ export default function CodeView({ entry, indexVersion, focusLine, focusNonce, f
 
   useEffect(() => setLine(focusLine), [focusLine, focusNonce, entry.path]);
 
+  // Another script starts from nothing; the same one read again (the index changed) keeps what it shows
+  // until the new links come, so the text is not taken down and drawn again from its top.
+  useEffect(() => setLinks(null), [entry.path]);
   useEffect(() => {
     let live = true;
-    setLinks(null);
     scriptLinks(entry.path)
       .then((l) => live && setLinks(l))
       .catch(() => live && setLinks({ reads: [], writes: [], defines: [] }));

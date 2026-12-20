@@ -359,13 +359,20 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
   const staleWhy = (s: Stale) => (s.upstream ? t("lineage.staleUpstream", fileName(s.because)) : t("lineage.staleBecause", fileName(s.because), s.newerBy));
 
   // Focus on what was asked for, once the graph has loaded.
+  // Once for each asking: the graph read again (the index changed) leaves the file since picked in focus.
+  const focused = useRef<string | null>(null);
   useEffect(() => {
     const { file, column } = parseFocus(focus);
+    const asked = `${focus ?? ""}#${focusNonce ?? ""}`;
     if (column) {
+      if (focused.current === asked) return;
+      focused.current = asked;
       setCurrent({ kind: "column", name: column });
     } else if (file && graph) {
+      if (focused.current === asked) return;
       const n = graph.nodes.find((n) => n.path.toLowerCase() === file.toLowerCase());
       if (n) {
+        focused.current = asked;
         setCurrent({ kind: "file", id: n.id });
       } else {
         const id = `file:${file.toLowerCase()}`; // i18n-ignore: an id

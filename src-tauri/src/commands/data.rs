@@ -125,7 +125,7 @@ pub(crate) async fn dataset_scan(
         let mut scans = s.scans.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         scans.next += 1;
         let id = scans.next;
-        scans.open.insert(id, Arc::new(std::sync::Mutex::new(scan)));
+        scans.open.insert(id, (path, Arc::new(std::sync::Mutex::new(scan))));
         Ok(id)
     })
     .await
@@ -143,7 +143,7 @@ pub(crate) async fn dataset_scan_next(state: AppState<'_>, id: u64) -> Result<ta
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .open
             .get(&id)
-            .cloned()
+            .map(|(_, scan)| scan.clone())
             .ok_or_else(|| Error::Other("no such scan".into()))?;
         let next = scan.lock().unwrap_or_else(std::sync::PoisonError::into_inner).next();
         let chunk = match next {
@@ -232,8 +232,10 @@ pub(crate) fn dataset_is_open(state: AppState<'_>, path: PathBuf) -> bool {
 
 #[tauri::command]
 pub(crate) async fn close_dataset(state: AppState<'_>, checks: tauri::State<'_, Arc<pro::Checks>>, path: PathBuf) -> Result<()> {
-    // A Data check reading the file stops with it.
+    // A Data check reading the file stops with it, and so does a plugin reading it through, whose reader
+    // would wait for the plugin to ask for the next chunk until frds quit.
     checks.close_path(&path);
+    state.scans.lock().unwrap_or_else(std::sync::PoisonError::into_inner).open.retain(|_, (p, _)| *p != path);
     let s = state.inner().clone();
     blocking(move || {
         s.agreed.lock().map_err(|e| Error::Other(e.to_string()))?.remove(&path);
@@ -245,10 +247,19 @@ pub(crate) async fn close_dataset(state: AppState<'_>, checks: tauri::State<'_, 
 /// The page is about to load again (a plugin was turned on or off): close the files its tabs have
 /// open and the results of its queries, filters and sorts, which its tabs will not get to close.
 #[tauri::command]
-pub(crate) async fn close_window(state: AppState<'_>, checks: tauri::State<'_, Arc<pro::Checks>>) -> Result<()> {
+pub(crate) async fn close_window(
+    state: AppState<'_>,
+    checks: tauri::State<'_, Arc<pro::Checks>>,
+    remote: tauri::State<'_, Arc<crate::remote::Remote>>,
+    matches: tauri::State<'_, Arc<crate::matching::Matches>>,
+) -> Result<()> {
     checks.close_all();
+    state.scans.lock().unwrap_or_else(std::sync::PoisonError::into_inner).open.clear();
     let s = state.inner().clone();
+    let (remote, matches) = (remote.inner().clone(), matches.inner().clone());
     blocking(move || {
+        remote.close_all();
+        crate::matching::close_all(&matches);
         s.agreed.lock().map_err(|e| Error::Other(e.to_string()))?.clear();
         s.engine.close_window();
         Ok(())

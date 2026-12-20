@@ -132,7 +132,8 @@ fn replace_in(v: &mut serde_json::Value, map: &std::collections::HashMap<String,
                 let joined = parts.join(".");
                 let relation = map.get(&joined).or_else(|| parts.last().and_then(|n| map.get(n)));
                 if let Some(rel) = relation {
-                    let (schema, table) = rel.split_once('.').unwrap_or(("", rel));
+                    // A file's whole path is one name, whatever dots it has.
+                    let (schema, table) = if rel.contains(['/', '\\']) { ("", rel.as_str()) } else { rel.split_once('.').unwrap_or(("", rel)) };
                     o.insert("catalog_name".into(), Value::String(String::new()));
                     o.insert("schema_name".into(), Value::String(schema.to_string()));
                     o.insert("table_name".into(), Value::String(table.to_string()));

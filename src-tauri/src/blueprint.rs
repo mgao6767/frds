@@ -360,9 +360,9 @@ impl Db {
         let lower = path.to_string_lossy().to_ascii_lowercase();
         let source = if lower.ends_with(".csv") || lower.ends_with(".csv.gz") {
             // As pandas and Stata read a CSV: "..." quotes a field, "" is a quote inside one; types from every row, not a sample.
-            format!("read_csv({}, quote='\"', escape='\"', sample_size=-1)", engine::literal(&path.to_string_lossy()))
+            format!("read_csv({}, quote='\"', escape='\"', sample_size=-1)", engine::file_literal(path))
         } else if lower.ends_with(".parquet") {
-            format!("read_parquet({})", engine::literal(&path.to_string_lossy()))
+            format!("read_parquet({})", engine::file_literal(path))
         } else if crate::rows::loadable(path).is_some() {
             // Stata and the other formats DuckDB has no reader for: read once by frds's own readers, kept while unchanged.
             let table = match self.files.get(path) {

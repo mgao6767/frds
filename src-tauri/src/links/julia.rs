@@ -97,6 +97,12 @@ mod tests {
         extract(src).into_iter().map(|r| r.target).collect()
     }
 
+    #[test]
+    fn the_scripts_own_folder_and_the_working_folder() {
+        assert_eq!(targets("df = CSV.read(joinpath(@__DIR__, \"..\", \"data\", \"x.csv\"), DataFrame)\n"), ["./../data/x.csv"]);
+        assert_eq!(targets("df = CSV.read(joinpath(pwd(), \"data\", \"x.csv\"), DataFrame)\n"), ["./data/x.csv"]);
+    }
+
     /// A folder picked by a setting frds cannot know, read as if it holds and as if not; files
     /// listed and read in a loop.
     #[test]

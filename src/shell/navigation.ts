@@ -280,7 +280,10 @@ function reducer(s: NavState, a: Action): NavState {
     case "forward": {
       const at = s.at + (a.type === "back" ? -1 : 1);
       const loc = s.history[at];
-      return loc ? { ...show(s, loc, false, Infinity, undefined, false), at } : s;
+      // A page that keeps what was typed or done in it (a query rewritten, a search typed since, a plugin's page)
+      // is only brought to the front: the place as first opened would undo that.
+      const keeps = loc && ["query", "search", "plugin-page", "file-page", "dataset-page", "match"].includes(loc.kind);
+      return loc ? { ...show(s, loc, false, Infinity, undefined, false, !keeps), at } : s;
     }
     case "reopen": {
       const loc = s.closed[s.closed.length - 1];
@@ -291,7 +294,8 @@ function reducer(s: NavState, a: Action): NavState {
       if (!g.tabs.length) return s;
       const i = g.tabs.findIndex((t) => t.id === g.active);
       const next = g.tabs[(i + a.step + g.tabs.length) % g.tabs.length];
-      return show(s, next, next.preview, Infinity, g.id);
+      // As a click on the tab: brought to the front, not opened anew.
+      return show(s, next, next.preview, Infinity, g.id, true, false);
     }
     case "retitle":
       return {

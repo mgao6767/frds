@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { errorMessage, getNote, Note, setNote } from "../api";
 import { t } from "../i18n";
 
@@ -15,6 +15,18 @@ export default function NotesBar({ path, onSaved }: Props) {
   const [tagInput, setTagInput] = useState("");
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // A note typed and not yet saved (the box still has the caret) is saved as its tab closes or its file
+  // changes: a box taken away is never left, so `onBlur` would not.
+  const unsaved = useRef<Note | null>(null);
+  unsaved.current = note && draft !== note.note ? { ...note, note: draft } : null;
+  useEffect(
+    () => () => {
+      if (unsaved.current) void setNote(path, unsaved.current).catch(() => {});
+      unsaved.current = null;
+    },
+    [path],
+  );
 
   useEffect(() => {
     let live = true;

@@ -561,6 +561,19 @@ impl Remote {
         }
     }
 
+    /// The page loads again: every tab's work stopped, its connection closed and its results let
+    /// go, which the tabs of that page will not get to ask for.
+    pub fn close_all(&self) {
+        let tokens: Vec<String> = lock(&self.sessions).keys().cloned().collect();
+        for t in tokens {
+            self.disconnect(&t);
+        }
+        let gone: Vec<PathBuf> = lock(&self.kept).drain().map(|(_, k)| k).filter(|k| !k.opened).map(|k| k.path).collect();
+        for p in gone {
+            let _ = own::remove_file(p);
+        }
+    }
+
     /// A result the page no longer shows, let go.
     pub fn forget(&self, result: u64) {
         if let Some(k) = lock(&self.kept).remove(&result).filter(|k| !k.opened) {
@@ -679,6 +692,16 @@ mod tests {
         assert!(!path.exists());
         assert!(opened_path.exists());
         assert!(r.rows(ran.id, 0, 1).is_err());
+        // The page loading again does the same for every tab, none of which gets to ask.
+        let one = r.run("one", &id, "select * from markets.firms").unwrap();
+        let two = r.run("two", &id, "select * from markets.firms").unwrap();
+        r.disconnect("two");
+        assert_eq!(r.sessions(), 1);
+        r.close_all();
+        assert_eq!(r.sessions(), 0);
+        assert!(!one.path.exists() && !two.path.exists(), "the results of a tab disconnected go too");
+        assert!(r.rows(one.id, 0, 1).is_err());
+        assert!(opened_path.exists());
         r.remove(&id).unwrap();
         assert!(r.list().is_empty());
         assert!(password(&id).is_err(), "its password goes too");

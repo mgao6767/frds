@@ -144,7 +144,9 @@ impl Stats {
             return;
         }
         let mut s = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if s.failed.get(path).is_some_and(|(st, _)| *st == stamp) || s.current.as_ref().is_some_and(|(p, _)| p == path) {
+        // Being worked out now, as the file is now: a job started before the file changed answers for what the
+        // file was, and the file as it is still needs its own.
+        if s.failed.get(path).is_some_and(|(st, _)| *st == stamp) || (s.current.is_some() && s.running.as_ref().is_some_and(|j| j.path == path && j.stamp == stamp)) {
             return;
         }
         s.queue.retain(|j| j.path != path);
@@ -408,11 +410,13 @@ fn summarize_with(conn: &Connection, relation: &str, drop: &str) -> Result<Vec<C
         })
         .collect();
     let select = if select.is_empty() { "*".to_string() } else { select.join(", ") };
-    // The distinct count is an estimate (HyperLogLog), so it is held to the values there are.
+    // The distinct count is an estimate (HyperLogLog), so it is held to the values there are. How many there are
+    // comes from a percentage of two decimals: of a column nearly all missing, that says only that they are few
+    // (40 values in a million rows are "100.00%" missing), so there it is held to the most the percentage allows.
     let sql = format!(
         "SELECT column_name, column_type, \
          CAST(min AS VARCHAR), CAST(max AS VARCHAR), \
-         CAST(least(approx_unique, round(count * (100 - coalesce(null_percentage, 0)) / 100)::BIGINT) AS VARCHAR), \
+         CAST(least(approx_unique, CASE WHEN null_percentage > 99 THEN ceil(count * (100.005 - null_percentage) / 100) ELSE round(count * (100 - coalesce(null_percentage, 0)) / 100) END::BIGINT) AS VARCHAR), \
          CAST(avg AS VARCHAR), CAST(std AS VARCHAR), CAST(q25 AS VARCHAR), \
          CAST(q50 AS VARCHAR), CAST(q75 AS VARCHAR), CAST(null_percentage AS VARCHAR) \
          FROM (SUMMARIZE SELECT {select} FROM {relation})"
@@ -496,6 +500,31 @@ mod tests {
     }
 
     #[test]
+    fn a_file_changed_while_its_job_runs_is_queued_as_it_is_now() {
+        use super::{Job, Source, Stamp, State, Stats};
+        use std::collections::HashMap;
+        use std::sync::{Condvar, Mutex};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.csv");
+        std::fs::write(&path, "a\n1\n").unwrap();
+        let s = Stats { state: Mutex::new(State::default()), wake: Condvar::new(), cache: Mutex::new(HashMap::new()), on_ready: Mutex::new(None), work: dir.path().join("work") };
+        let job = Job { path: path.clone(), stamp: Stamp::of(&path).unwrap(), source: Source::Rows, urgent: false };
+        let conn = duckdb::Connection::open_in_memory().unwrap();
+        {
+            let mut st = s.state.lock().unwrap();
+            st.current = Some((path.clone(), conn.interrupt_handle()));
+            st.running = Some(job.clone());
+        }
+        s.queue(&path, Source::Rows);
+        assert!(s.state.lock().unwrap().queue.is_empty(), "being worked out as it is: not asked for twice");
+        std::fs::write(&path, "a\n1\n2\n3\n").unwrap();
+        s.queue(&path, Source::Rows);
+        let st = s.state.lock().unwrap();
+        assert_eq!(st.queue.len(), 1);
+        assert!(st.queue[0].stamp != job.stamp && Some(st.queue[0].stamp) == Stamp::of(&path));
+    }
+
+    #[test]
     fn a_distinct_count_is_never_more_than_the_values_there_are() {
         let conn = duckdb::Connection::open_in_memory().unwrap();
         conn.execute_batch("CREATE TABLE t AS SELECT range::DOUBLE AS id, CASE WHEN range % 2 = 0 THEN range END AS half FROM range(5000)").unwrap();
@@ -503,6 +532,12 @@ mod tests {
         let unique = |name: &str| stats.iter().find(|c| c.name == name).unwrap().approx_unique.as_deref().unwrap().parse::<u64>().unwrap();
         assert!(unique("id") <= 5000, "{}", unique("id"));
         assert!(unique("half") <= 2500, "{}", unique("half"));
+        // Few values among very many rows: counted, though the share missing rounds to all of them.
+        conn.execute_batch("CREATE TABLE few AS SELECT CASE WHEN range < 40 THEN range END AS x, CASE WHEN range < 140 THEN range END AS y FROM range(1000000)").unwrap();
+        let stats = super::summarize(&conn, "few").unwrap();
+        let unique = |name: &str| stats.iter().find(|c| c.name == name).unwrap().approx_unique.as_deref().unwrap().parse::<u64>().unwrap();
+        assert!((35..=50).contains(&unique("x")), "{}", unique("x"));
+        assert!((125..=150).contains(&unique("y")), "{}", unique("y"));
     }
 
     #[test]

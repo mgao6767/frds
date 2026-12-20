@@ -838,9 +838,13 @@ function Checking({ id, questions, onDone }: { id: number; questions: MatchQuest
     [id, q, shown, given, k, advance],
   );
 
+  const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return;
+      // Not keys typed into a field, keys of a shortcut, or keys pressed while another tab is in front
+      // (a tab behind stays mounted, hidden).
+      if (e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable]")) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || !root.current?.offsetParent) return;
       const n = Number(e.key);
       if (n >= 1 && n <= q.candidates.length) void pick(q.candidates[n - 1].b_row);
       else if (e.key === "0" || e.key.toLowerCase() === "n") void pick(null);
@@ -856,7 +860,7 @@ function Checking({ id, questions, onDone }: { id: number; questions: MatchQuest
   const name = (r: [string, string][]) => r[0]?.[1] ?? "";
   const before = given.get(k);
   return (
-    <div className="match-view match-checking">
+    <div className="match-view match-checking" ref={root}>
       <div className="match-head">
         <h2>{t("match.checking.title", k + 1, questions.length)}</h2>
         <button onClick={() => onDone(given.size)}>{t("match.checking.stop")}</button>

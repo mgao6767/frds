@@ -308,8 +308,12 @@ impl Env {
                     return Some(v);
                 }
                 // `os.path.join` -> `join`, but R's `file.path` keeps its name.
+                // R's `here::here` is `here`.
                 let short = if func.ends_with("file.path") { "file.path" } else { func.rsplit('.').next().unwrap_or(func) };
+                let short = short.rsplit("::").next().unwrap_or(short);
                 return match short {
+                    // The working folder, which paths without a root are already read from.
+                    "getcwd" | "cwd" | "getwd" | "pwd" if args.is_empty() => Some((".".to_string(), false)),
                     "join" | "Path" | "PurePath" | "PosixPath" | "WindowsPath" | "file.path" | "here" => {
                         let mut partial = false;
                         let mut vals = Vec::new();
@@ -352,6 +356,10 @@ impl Env {
                     _ => None,
                 };
             }
+        }
+        // Julia's folder of the script itself.
+        if e == "@__DIR__" {
+            return Some((".".to_string(), false));
         }
         if is_identifier(e) {
             return Some(match self.vars.get(e) {
@@ -1182,6 +1190,9 @@ mod tests {
             .unwrap();
         // Ordinary nesting still works.
         assert_eq!(extract("pd.read_csv(str(str('a.csv')))")[0].target, "a.csv");
+        // The working folder, by its calls.
+        assert_eq!(extract("pd.read_csv(os.path.join(os.getcwd(), 'data', 'x.csv'))")[0].target, "./data/x.csv");
+        assert_eq!(extract("pd.read_csv(Path.cwd() / 'data' / 'x.csv')")[0].target, "./data/x.csv");
     }
 
     fn found(src: &str) -> Vec<(Access, u32, String, bool)> {

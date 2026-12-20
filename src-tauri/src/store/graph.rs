@@ -174,7 +174,9 @@ fn stale_outputs(nodes: &[GraphNode], writes: &[(String, String)], reads: &[(Str
             time.insert(&n.id, as_at.get(&n.id).copied().unwrap_or(t.as_secs() as i64));
         }
     }
-    let inputs = |script: &str| -> Vec<&str> { reads.iter().filter(|(_, s)| s == script).map(|(f, _)| f.as_str()).collect() };
+    // What a script reads of its own making (a file saved, then merged back) came of the same run: no input.
+    let own: HashSet<(&str, &str)> = writes.iter().map(|(s, f)| (s.as_str(), f.as_str())).collect();
+    let inputs = |script: &str| -> Vec<&str> { reads.iter().filter(|(f, s)| s == script && !own.contains(&(script, f.as_str()))).map(|(f, _)| f.as_str()).collect() };
     let mut out: HashMap<&str, Stale> = HashMap::new();
     for (script, file) in writes {
         let Some(&made) = time.get(file.as_str()) else { continue };
@@ -627,6 +629,28 @@ mod tests {
         std::fs::File::options().write(true).open(&log).unwrap().set_modified(now).unwrap();
         let (index, scope) = indexed(&[r]);
         assert!(index.graph(&scope).unwrap().stale.is_empty());
+    }
+
+    #[test]
+    fn a_file_a_script_makes_and_reads_back_does_not_date_its_other_outputs() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        let script = write(r, "build.py", b"df.to_csv('table1.csv')
+df.to_csv('tmp.csv')
+t = pd.read_csv('tmp.csv')
+");
+        let table = write(r, "table1.csv", b"a\n1\n");
+        let tmp = write(r, "tmp.csv", b"a\n1\n");
+        let now = std::time::SystemTime::now();
+        let at = |p: &Path, ago: u64| std::fs::File::options().write(true).open(p).unwrap().set_modified(now - std::time::Duration::from_secs(ago)).unwrap();
+        at(&script, 7200);
+        at(&table, 600);
+        at(&tmp, 60);
+        let (index, scope) = indexed(&[r]);
+        assert!(index.graph(&scope).unwrap().stale.is_empty(), "tmp.csv, written later in the same run, is no newer input");
+        // The script changed since is still a reason.
+        at(&script, 0);
+        assert_eq!(index.graph(&scope).unwrap().stale.len(), 2);
     }
 
     #[test]
