@@ -172,10 +172,76 @@
     </nav>
   </div>
   <div class="wrap footer-base">
+    <p><button class="footer-choice" type="button" id="privacy-choice">Privacy choices</button></p>
     <p>© 2020–2026 <a href="https://mingze-gao.com">Mingze Gao</a> · <a href="/about">About</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>
   </div>
 </footer>
+<aside class="privacy-note" id="privacy-note" aria-label="Visit statistics" hidden>
+  <p>This site uses <a href="/privacy#website">Google Analytics</a>.</p>
+  <div class="privacy-note-choice">
+    <button type="button" data-analytics="yes">OK</button>
+    <button type="button" class="quiet" data-analytics="no">No</button>
+  </div>
+</aside>
 <script>
+  // Visits are counted with Google Analytics. A visitor whose device keeps the time of Europe, the United
+  // Kingdom, Brazil or eastern Canada, or tells no place at all, is asked first, and until Allow nothing of
+  // Google's is loaded and no cookie is set. Elsewhere visits are counted unless the visitor says no. The
+  // answer is kept on this device, and "Privacy choices" in the footer asks again. A browser that says not
+  // to track (Global Privacy Control, Do Not Track) is neither asked nor counted.
+  (() => {
+    const ID = "G-T4R6WLETNS";
+    const note = document.getElementById("privacy-note");
+    let choice = null;
+    try { choice = localStorage.getItem("frds-analytics"); } catch {}
+    const count = () => {
+      // Only on frds.io itself (not a preview of the site), not the page a buyer's key is shown on, and
+      // never twice.
+      if (!/^(www\.)?frds\.io$/.test(location.hostname)) return;
+      if (window.gtag || /\/thanks(\.html)?$/.test(location.pathname)) return;
+      window["ga-disable-" + ID] = false;
+      window.dataLayer = window.dataLayer || [];
+      window.gtag = function () { window.dataLayer.push(arguments); };
+      window.gtag("consent", "default", { analytics_storage: "granted", ad_storage: "denied", ad_user_data: "denied", ad_personalization: "denied" });
+      window.gtag("js", new Date());
+      window.gtag("config", ID, { allow_google_signals: false, allow_ad_personalization_signals: false });
+      const tag = document.createElement("script");
+      tag.async = true;
+      tag.src = "https://www.googletagmanager.com/gtag/js?id=" + ID;
+      document.head.append(tag);
+    };
+    const forget = () => {
+      window["ga-disable-" + ID] = true;
+      const site = location.hostname.split(".").slice(-2).join(".");
+      for (const c of document.cookie.split(";")) {
+        const name = c.split("=")[0].trim();
+        if (name !== "_ga" && !name.startsWith("_ga_")) continue;
+        for (const domain of ["", "; domain=" + location.hostname, "; domain=." + site]) document.cookie = name + "=; max-age=0; path=/" + domain;
+      }
+    };
+    for (const b of note.querySelectorAll("button")) {
+      b.addEventListener("click", () => {
+        const yes = b.dataset.analytics === "yes";
+        try { localStorage.setItem("frds-analytics", yes ? "yes" : "no"); } catch {}
+        note.hidden = true;
+        if (yes) count(); else forget();
+      });
+    }
+    document.getElementById("privacy-choice").addEventListener("click", () => { note.hidden = false; note.querySelector("button").focus(); });
+    const told = navigator.globalPrivacyControl === true || navigator.doNotTrack === "1";
+    let zone = "";
+    try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch {}
+    // No zone told, or one that names no place: asked.
+    const asks = !zone || new RegExp("^(Europe/|Arctic/|Etc/|UTC$|GMT$|Africa/Ceuta$|Asia/(Nicosia|Famagusta)$|Indian/(Reunion|Mayotte)$"
+      + "|Atlantic/(Reykjavik|Canary|Madeira|Azores|Faroe|Faeroe|Jan_Mayen)$"
+      + "|America/(Guadeloupe|Martinique|Cayenne|Marigot|St_Barthelemy|Toronto|Montreal|Sao_Paulo|Bahia|Belem|Fortaleza|Recife"
+      + "|Manaus|Cuiaba|Campo_Grande|Porto_Velho|Boa_Vista|Rio_Branco|Araguaina|Maceio|Noronha|Santarem|Eirunepe)$)").test(zone);
+    if (choice === "yes") count();
+    else if (choice === "no" || told) return;
+    else if (asks) note.hidden = false;
+    else count();
+  })();
+
   // Light or dark, remembered on this device.
   const toggle = document.querySelector(".theme-toggle");
   const label = () => toggle.setAttribute("aria-label", document.documentElement.dataset.theme === "light" ? "Use the dark theme" : "Use the light theme");
