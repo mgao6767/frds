@@ -184,7 +184,8 @@ export default function App() {
   useEffect(() => {
     getVersion().then(setVersion).catch(() => {});
     api.getSettings().then(setSettings).catch((e) => setError(errorMessage(e)));
-    const un = api.onSettingsChanged(setSettings);
+    // Told of its own save while a later one is on its way, the page keeps what it has: the later answer says.
+    const un = api.onSettingsChanged((s) => waiting.current === 0 && setSettings(s));
     (window as unknown as { __frdsMark?: (n: string) => void }).__frdsMark?.("first render"); // i18n-ignore: a startup trace mark
     loadPlugins()
       .then(() => (window as unknown as { __frdsMark?: (n: string) => void }).__frdsMark?.("plugins loaded")) // i18n-ignore: a startup trace mark
@@ -194,9 +195,32 @@ export default function App() {
     };
   }, []);
 
-  const saveSettings = useCallback((s: Settings) => {
-    setSettings(s);
-    api.setSettings(s).then(setSettings).catch((e) => notify(t("app.saveSettingsFailed", errorMessage(e))));
+  // Whoever saves a setting sends all of them as it last saw them drawn. Two changed in quick succession
+  // (the second before the page drew the first) would have the second undo the first: only what the caller
+  // changed from what was drawn is taken, and laid over the settings as they stand.
+  const drawn = useRef<Settings | null>(null);
+  const standing = useRef<Settings | null>(null);
+  const saves = useRef(0);
+  const waiting = useRef(0);
+  drawn.current = settings;
+  standing.current = settings;
+  const saveSettings = useCallback((asked: Settings) => {
+    const seen = drawn.current as Record<string, unknown> | null;
+    const s = { ...(standing.current ?? asked) } as Record<string, unknown>;
+    for (const [k, v] of Object.entries(asked)) {
+      if (!seen || JSON.stringify(v) !== JSON.stringify(seen[k])) s[k] = v;
+    }
+    const next = s as unknown as Settings;
+    standing.current = next;
+    setSettings(next);
+    // The answer to an earlier save, come after a later one was asked for, is not what stands.
+    const mine = ++saves.current;
+    waiting.current++;
+    api
+      .setSettings(next)
+      .then((saved) => mine === saves.current && setSettings(saved))
+      .catch((e) => notify(t("app.saveSettingsFailed", errorMessage(e))))
+      .finally(() => waiting.current--);
   }, [notify]);
 
   useEffect(() => {

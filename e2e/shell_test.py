@@ -468,6 +468,38 @@ def run(app, demo, shared):
     menu(app, "toggle-sidebar")
     c("and shows it again with folders still open", app.wait("!document.querySelector('.sidebar').hidden") and tree_click(app, "crsp_msf.csv"))
 
+    # A note typed and its tab closed before the box is left: saved all the same.
+    note_box = ".tab-body:not([hidden]) .note-input"
+    app.wait("!!document.querySelector('.tab-body:not([hidden]) .notes-bar .link')", 20)
+    app.js("document.querySelector('.tab-body:not([hidden]) .notes-bar .link').click()")
+    app.wait(f"!!document.querySelector({json.dumps(note_box)})")
+    app.js(f"document.querySelector({json.dumps(note_box)}).focus()")
+    app.type(note_box, "merged on permno, checked")
+    menu(app, "close-tab")
+    time.sleep(0.5)
+    tree_click(app, "crsp_msf.csv")
+    c("a note typed, its tab closed with the caret still in the box, is kept",
+      app.wait(f"document.querySelector({json.dumps(note_box)})?.value === 'merged on permno, checked'", 10))
+    app.type(note_box, "")
+    app.js(f"(() => {{ const b = document.querySelector({json.dumps(note_box)}); b.focus(); b.blur(); }})()")
+    time.sleep(0.5)
+
+    # A query written over the one a tab opened with stays when the tab is come back to with Ctrl+Tab.
+    sql_box = ".tab-body:not([hidden]) .query-input textarea"
+    app.js("""(() => { const r = [...document.querySelectorAll('.tree-row')].find(r => r.querySelector('.tree-name')?.innerText === 'crsp_msf.csv');
+        r.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: 100, clientY: 100})); })()""")
+    app.wait("[...document.querySelectorAll('.context-menu .menu-row')].some(r => r.innerText === 'Query this file')")
+    app.js("[...document.querySelectorAll('.context-menu .menu-row')].find(r => r.innerText === 'Query this file').click()")
+    app.wait(f"document.querySelector({json.dumps(sql_box)})?.value.includes('crsp_msf')", 20)
+    app.type(sql_box, "SELECT 42 AS answer")
+    app.press("Tab", "Tab", 9, CTRL)
+    time.sleep(0.5)
+    app.press("Tab", "Tab", 9, CTRL | SHIFT)
+    time.sleep(0.5)
+    c("a query rewritten is still there after Ctrl+Tab away and back",
+      app.wait("document.querySelector('.tab.active .tab-title')?.innerText.startsWith('Query')") and app.js(f"document.querySelector({json.dumps(sql_box)})?.value") == "SELECT 42 AS answer")
+    menu(app, "close-tab")
+
     # Theme: follows the system, or is forced either way.
     app.emulate_dark(True)
     c("follows the system's dark mode", app.wait("getComputedStyle(document.body).backgroundColor === 'rgb(30, 30, 30)'"))
