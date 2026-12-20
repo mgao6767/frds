@@ -92,6 +92,11 @@ pub struct DataPair {
     pub right_modified: i64,
     pub left_rows: u64,
     pub right_rows: u64,
+    /// For a workbook, the sheet compared: the one shown of it, which may not be its first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_sheet: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub right_sheet: Option<String>,
     pub columns: Vec<ColumnReport>,
     /// The columns pairing rows, or None when whole rows were compared.
     pub key: Option<Vec<String>>,
@@ -469,6 +474,8 @@ fn compare(conn: &Connection, id: u64, ra: &str, ia: &DatasetInfo, rb: &str, ib:
         right_modified: 0,
         left_rows,
         right_rows,
+        left_sheet: ia.sheet.clone(),
+        right_sheet: ib.sheet.clone(),
         columns,
         key: key.as_ref().map(|k| k.iter().map(|p| p.name.clone()).collect()),
         key_chosen: chosen.is_some() && key.is_some(),

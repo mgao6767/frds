@@ -520,6 +520,18 @@ fn compare(s: &App, folders: &[String], args: &Value) -> std::result::Result<Val
     Ok(compared(&p, &relative(folders, &a.to_string_lossy()), &relative(folders, &b.to_string_lossy())))
 }
 
+/// For a workbook, the sheet read, under `key`: what reads an open file reads the sheet shown in
+/// frds, which a person may have chosen and which may not be the first sheet Blueprint reads.
+fn name_sheet(v: &mut Value, key: &str, sheet: Option<&str>) {
+    let Some(sheet) = sheet else { return };
+    if let Some(o) = v.as_object_mut() {
+        o.insert(key.to_string(), json!(sheet));
+        o.entry("sheetNote").or_insert(json!(
+            "A workbook: the sheet read is the one shown in frds now, which may not be its first; dataset_schema lists every sheet's columns, each labelled with its sheet, and Blueprint reads the first sheet with rows."
+        ));
+    }
+}
+
 /// A dataset of the project checked (frds Pro): a sample's check, at once, the file let go after.
 fn check(s: &App, folders: &[String], args: &Value) -> std::result::Result<Value, String> {
     let given = args.get("path").and_then(Value::as_str).filter(|p| !p.trim().is_empty()).ok_or("Give a path: a dataset of the project.")?;
@@ -530,11 +542,13 @@ fn check(s: &App, folders: &[String], args: &Value) -> std::result::Result<Value
     s.gate(&p, false).map_err(|e| e.to_string())?;
     let result = crate::pro::check_now(&s.engine, &p, s.settings.get().memory_bytes());
     s.engine.release(&crate::engine::named(&p));
-    let (plan, read, total, e) = result.map_err(|e| match e.to_string().as_str() {
+    let (plan, read, total, e, sheet) = result.map_err(|e| match e.to_string().as_str() {
         "no-numbers" => "frds found no columns it can check in this file.".to_string(),
         other => other.to_string(),
     })?;
-    Ok(checked(&relative(folders, &p.to_string_lossy()), &plan, read, total, &e))
+    let mut v = checked(&relative(folders, &p.to_string_lossy()), &plan, read, total, &e);
+    name_sheet(&mut v, "sheet", sheet.as_deref());
+    Ok(v)
 }
 
 /// What each kind of finding means, for an agent (the app words them for people, in the Data check plugin).
@@ -639,7 +653,7 @@ fn compared(p: &crate::compare_data::DataPair, left: &str, right: &str) -> Value
             crate::compare_data::Note::NothingPaired => "A key was found but no row on one side met a row on the other: check the key, or the two files are of different things.",
         })
         .collect();
-    json!({
+    let mut v = json!({
         "left": left, "right": right,
         "rows": { "left": p.left_rows, "right": p.right_rows },
         "pairedBy": p.key, "keyGiven": p.key_chosen,
@@ -651,7 +665,10 @@ fn compared(p: &crate::compare_data::DataPair, left: &str, right: &str) -> Value
         "onlyLeft": side_rows(&p.left_columns, &p.only_left),
         "onlyRight": side_rows(&p.right_columns, &p.only_right),
         "notes": notes,
-    })
+    });
+    name_sheet(&mut v, "leftSheet", p.left_sheet.as_deref());
+    name_sheet(&mut v, "rightSheet", p.right_sheet.as_deref());
+    v
 }
 
 /// A dataset's header, never downloading a file that is only in the cloud; else what the index knows of it.
@@ -864,7 +881,8 @@ mod tests {
             }
         }
         let p = write(dir.path(), "panel.csv", csv.as_bytes());
-        let (plan, read, total, e) = crate::pro::check_now(&engine, &p, 1 << 30).unwrap();
+        let (plan, read, total, e, sheet) = crate::pro::check_now(&engine, &p, 1 << 30).unwrap();
+        assert_eq!(sheet, None, "not a workbook");
         let v = checked("panel.csv", &plan, read, total, &e);
         assert_eq!(v["rowsInFile"], 1200);
         assert_eq!(v["note"], "Every row was checked.");
@@ -895,5 +913,36 @@ mod tests {
         assert_eq!(v["onlyLeft"]["first"][0]["firm"], "3");
         assert_eq!(v["onlyRight"]["first"][0]["firm"], "4");
         crate::compare_data::forget(&engine, &kept, &[p.id]);
+    }
+
+    /// A workbook shown at another sheet than its first: a check and a comparison read the sheet
+    /// shown, and say which, so that an agent can tell it from the first sheet Blueprint reads.
+    #[test]
+    fn a_check_and_a_comparison_name_the_sheet_they_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = crate::engine::Engine::new(&dir.path().join("spill")).unwrap();
+        let fixture = crate::meta::tests::fixture("crsp.xlsx");
+        let (a, b) = (dir.path().join("a.xlsx"), dir.path().join("b.xlsx"));
+        std::fs::copy(&fixture, &a).unwrap();
+        std::fs::copy(&fixture, &b).unwrap();
+
+        // b shown at its second sheet, in a tab that holds it open.
+        crate::meta::excel::choose(&b, "notes");
+        assert_eq!(engine.open_held(&b).unwrap().sheet.as_deref(), Some("notes"));
+        let kept = crate::compare_data::apart();
+        let p = crate::compare_data::pair(&engine, &a, &b, &frds_pro_compare::data::DataOptions::default(), &kept, None).unwrap();
+        assert_eq!((p.left_sheet.as_deref(), p.right_sheet.as_deref()), (Some("firms"), Some("notes")));
+        let v = compared(&p, "a.xlsx", "b.xlsx");
+        assert_eq!((v["leftSheet"].as_str(), v["rightSheet"].as_str()), (Some("firms"), Some("notes")));
+        assert!(v["sheetNote"].as_str().is_some_and(|n| n.contains("shown in frds")));
+        crate::compare_data::forget(&engine, &kept, &[p.id]);
+
+        // A check of a's first sheet names it; a file that is not a workbook names none.
+        let (_, _, _, _, sheet) = crate::pro::check_now(&engine, &a, 1 << 30).unwrap();
+        assert_eq!(sheet.as_deref(), Some("firms"));
+        let mut v = json!({});
+        name_sheet(&mut v, "sheet", None);
+        assert_eq!(v, json!({}));
+        engine.close(&b).unwrap();
     }
 }

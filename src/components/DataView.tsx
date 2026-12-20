@@ -228,11 +228,12 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
     };
   }, [info, path]);
 
-  // Show another sheet: its rows, columns and statistics replace the shown sheet's, and a filter or
-  // sort of those columns is let go, as when the file changes on disk.
-  const pickSheet = async (name: string) => {
-    if (!sheets || name === sheets.current) return;
-    const mine = ++picking.current;
+  // The sheet whose rows are shown: as the file was opened, else as last listed.
+  const shownSheet = info?.sheet ?? sheets?.current ?? null;
+
+  // What was shown of the sheet before is let go: a filter or sort of its columns, and the grid,
+  // which goes before the file is let go so that it does not read rows that are no longer there.
+  const letGoOfSheet = () => {
     asked.current++;
     if (busy) stopWork(path, "view").catch(() => {});
     if (viewKey.current) closeDataset(viewKey.current).catch(() => {});
@@ -247,16 +248,40 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
     setBusy(false);
     setRest(false);
     setViewError(null);
-    setSheets({ ...sheets, current: name });
-    // The grid goes before the file is let go, so that it does not read rows that are no longer there.
     setInfo(null);
+  };
+  const letGo = useRef(letGoOfSheet);
+  letGo.current = letGoOfSheet;
+
+  // Another sheet chosen, here or in another view of the same file (a split's other side): the
+  // file open is now that sheet's, so every view of it shows that sheet, as when the file changes on disk.
+  useEffect(() => {
+    const mine = (e: Event) => (e as CustomEvent<{ path: string }>).detail.path.toLowerCase() === path.toLowerCase();
+    const choosing = (e: Event) => mine(e) && letGo.current();
+    const chosen = (e: Event) => {
+      if (!mine(e)) return;
+      letGo.current();
+      setReloadTick((n) => n + 1);
+    };
+    window.addEventListener("frds:sheet-choosing", choosing);
+    window.addEventListener("frds:sheet-chosen", chosen);
+    return () => {
+      window.removeEventListener("frds:sheet-choosing", choosing);
+      window.removeEventListener("frds:sheet-chosen", chosen);
+    };
+  }, [path]);
+
+  // Show another sheet: its rows, columns and statistics replace the shown sheet's. The view opens
+  // it again when the choice is told (above), with every other view of the file.
+  const pickSheet = async (name: string) => {
+    if (!sheets || name === shownSheet) return;
+    const mine = ++picking.current;
+    setSheets({ ...sheets, current: name });
     try {
       await chooseSheet(path, name);
     } catch (e) {
       if (mine === picking.current) setError(errorMessage(e));
-      return;
     }
-    if (mine === picking.current) setReloadTick((n) => n + 1);
   };
 
   // View ▸ Toggle Schema Panel.
@@ -559,8 +584,8 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
               type="button"
               role="tab"
               data-sheet={name}
-              aria-selected={name === sheets.current}
-              className={name === sheets.current ? "active" : ""}
+              aria-selected={name === shownSheet}
+              className={name === shownSheet ? "active" : ""}
               onClick={() => pickSheet(name)}
             >
               {name}

@@ -34,6 +34,7 @@ export default function DatasetPanelHost({ plugin, panel, info, name, showCell, 
       rowCount: info.rowCount,
       counting: info.counting,
       large: info.large,
+      sheet: info.sheet,
       columns: info.columns.map((c) => ({ name: c.name, dtype: c.dtype, label: c.label })),
     };
     (async () => {
@@ -52,9 +53,9 @@ export default function DatasetPanelHost({ plugin, panel, info, name, showCell, 
       handle?.dispose();
       host.current?.replaceChildren();
     };
-    // Mounted anew for another file or panel, not when the row count settles.
+    // Mounted anew for another file, sheet or panel, not when the row count settles.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [info.path, plugin, panel]);
+  }, [info.path, info.sheet, plugin, panel]);
 
   return (
     <SidePanel className="schema dataset-panel" name="dataset" width={300}>

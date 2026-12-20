@@ -85,6 +85,8 @@ export interface Words {
   asText: string;
   rowsLine(left: number, right: number): string;
   rowCount(n: number): string;
+  /** A workbook's sheet that was compared: the one shown in its tab. */
+  sheet(name: string): string;
   pairedBy: string;
   wholeRows: string;
   changeKey: string;
@@ -205,6 +207,7 @@ const en: Words = {
   asText: "Compare as text",
   rowsLine: (l, r) => `${l.toLocaleString()} ${l === 1 ? "row" : "rows"} → ${r.toLocaleString()} ${r === 1 ? "row" : "rows"}`,
   rowCount: (n) => `${n.toLocaleString()} ${n === 1 ? "row" : "rows"}`,
+  sheet: (name) => `sheet ${name}`,
   pairedBy: "Rows paired by",
   wholeRows: "Rows compared whole",
   changeKey: "Change…",
@@ -318,6 +321,7 @@ const zh: Words = {
   asText: "按文本比较",
   rowsLine: (l, r) => `${l.toLocaleString()} 行 → ${r.toLocaleString()} 行`,
   rowCount: (n) => `${n.toLocaleString()} 行`,
+  sheet: (name) => `工作表 ${name}`,
   pairedBy: "配对行所用的列：",
   wholeRows: "按整行比较",
   changeKey: "更改…",

@@ -17,6 +17,15 @@ export default function DatasetPageView({ path, query }: Props) {
   const [page, setPage] = useState<DatasetPage | null>(() => datasetPage(plugin, id));
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Another sheet of a workbook chosen in a view of it: the page is made again for that sheet.
+  const [sheetTick, setSheetTick] = useState(0);
+  useEffect(() => {
+    const chosen = (e: Event) => {
+      if ((e as CustomEvent<{ path: string }>).detail.path.toLowerCase() === path.toLowerCase()) setSheetTick((n) => n + 1);
+    };
+    window.addEventListener("frds:sheet-chosen", chosen);
+    return () => window.removeEventListener("frds:sheet-chosen", chosen);
+  }, [path]);
 
   useEffect(() => {
     const find = () => setPage(datasetPage(plugin, id));
@@ -43,6 +52,7 @@ export default function DatasetPageView({ path, query }: Props) {
           rowCount: info.rowCount,
           counting: info.counting,
           large: info.large,
+          sheet: info.sheet,
           columns: info.columns.map((c) => ({ name: c.name, dtype: c.dtype, label: c.label })),
         };
         const ctx = makeDatasetContext(plugin, dataset, (row, column) => showCellInTab(path, row, column));
@@ -59,7 +69,7 @@ export default function DatasetPageView({ path, query }: Props) {
       handle?.dispose();
       host.current?.replaceChildren();
     };
-  }, [page, path, plugin, query]);
+  }, [page, path, plugin, query, sheetTick]);
 
   if (ready && !page) {
     return (

@@ -115,6 +115,12 @@ fn sheets() -> std::sync::MutexGuard<'static, Sheets> {
     SHEETS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// The name a workbook's choice is kept by: its full path as the engine keeps the file open, so that
+/// a comparison or check opening it by another spelling of its path finds the sheet shown.
+fn key(path: &Path) -> PathBuf {
+    crate::engine::named(path)
+}
+
 fn stamp_of(path: &Path) -> Option<(u64, Option<SystemTime>)> {
     let m = std::fs::metadata(path).ok()?;
     Some((m.len(), m.modified().ok()))
@@ -122,6 +128,7 @@ fn stamp_of(path: &Path) -> Option<(u64, Option<SystemTime>)> {
 
 /// Show `sheet` of a workbook from its next opening on. Returns whether the choice changed.
 pub fn choose(path: &Path, sheet: &str) -> bool {
+    let path = &key(path);
     let mut s = sheets();
     if s.chosen.get(path).is_some_and(|c| c.sheet == sheet) {
         return false;
@@ -134,7 +141,12 @@ pub fn choose(path: &Path, sheet: &str) -> bool {
 
 /// A number that changes whenever another sheet of the workbook is chosen; 0 for files never chosen for.
 pub fn mark(path: &Path) -> u64 {
-    sheets().chosen.get(path).map_or(0, |c| c.mark)
+    // Asked of every file whose statistics are kept: nothing is looked up until a sheet was chosen.
+    if sheets().chosen.is_empty() {
+        return 0;
+    }
+    let path = key(path);
+    sheets().chosen.get(&path).map_or(0, |c| c.mark)
 }
 
 /// A workbook's sheet names and the one its rows are shown from, if it has been opened.
@@ -142,7 +154,7 @@ pub fn mark(path: &Path) -> u64 {
 /// from its opening, and opening an .xls or .ods reads every sheet's cells.
 pub fn sheet_names(path: &Path) -> Result<(Vec<String>, Option<String>)> {
     if let Some(stamp) = stamp_of(path) {
-        if let Some(seen) = sheets().seen.get(path).filter(|s| s.stamp == stamp) {
+        if let Some(seen) = sheets().seen.get(&key(path)).filter(|s| s.stamp == stamp) {
             return Ok((seen.names.clone(), Some(seen.shown.clone())));
         }
     }
@@ -150,24 +162,41 @@ pub fn sheet_names(path: &Path) -> Result<(Vec<String>, Option<String>)> {
     Ok((book.sheet_names().to_owned(), None))
 }
 
+/// Keep what a reading for the choice with `mark` saw, unless another sheet was chosen while it
+/// read: a slow reading of the sheet shown before would otherwise be taken for the one shown now.
+fn see(path: &Path, mark: u64, seen: Seen) {
+    let path = key(path);
+    let mut s = sheets();
+    if s.chosen.get(&path).map_or(0, |c| c.mark) == mark {
+        s.seen.insert(path, seen);
+    }
+}
+
 /// Read the rows of the sheet shown: the chosen sheet, or else the first sheet that
 /// has any, taking its first row as the column names. A chosen sheet that is gone
 /// or empty gives the first sheet's rows instead.
 pub fn rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
-    let chosen = sheets().chosen.get(path).map(|c| c.sheet.clone());
-    rows_of(path, chosen, true, sink)
+    // The choice and its mark are taken together, so that what is read is known to be for this choice.
+    let (chosen, mark) = {
+        let path = key(path);
+        let s = sheets();
+        let c = s.chosen.get(&path);
+        (c.map(|c| c.sheet.clone()), c.map_or(0, |c| c.mark))
+    };
+    rows_of(path, chosen, Some(mark), sink)
 }
 
 /// Read the rows of the first sheet that has any, whatever sheet is shown: what a
 /// mark keeps of the workbook, and what an agent or a match reads of it, do not
 /// change with a click on a sheet's tab.
 pub fn first_rows(path: &Path, sink: &mut dyn Sink) -> Result<()> {
-    rows_of(path, None, false, sink)
+    rows_of(path, None, None, sink)
 }
 
-/// The rows of `chosen` or of the first sheet with rows; `shown`: the sheet read is the one shown.
-fn rows_of(path: &Path, chosen: Option<String>, shown: bool, sink: &mut dyn Sink) -> Result<()> {
-    let stamp = stamp_of(path).filter(|_| shown);
+/// The rows of `chosen` or of the first sheet with rows. `shown`: the sheet read is the one shown,
+/// read for the choice with that mark. The sheet read is told to `sink` either way.
+fn rows_of(path: &Path, chosen: Option<String>, shown: Option<u64>, sink: &mut dyn Sink) -> Result<()> {
+    let stamp = shown.and_then(|mark| Some((stamp_of(path)?, mark)));
     let mut book = open_workbook_auto(path).map_err(|e| Error::Other(t!("error.workbook", error = e)))?;
     let names = book.sheet_names().to_owned();
     let chosen = chosen.filter(|c| names.contains(c));
@@ -177,9 +206,10 @@ fn rows_of(path: &Path, chosen: Option<String>, shown: bool, sink: &mut dyn Sink
         let Ok(range) = book.worksheet_range(sheet) else { continue };
         let mut it = range.rows();
         let Some(header) = it.next() else { continue };
-        if let Some(stamp) = stamp {
-            sheets().seen.insert(path.to_path_buf(), Seen { stamp, names: names.clone(), shown: sheet.clone() });
+        if let Some((stamp, mark)) = stamp {
+            see(path, mark, Seen { stamp, names: names.clone(), shown: sheet.clone() });
         }
+        sink.sheet(sheet.clone())?;
         let names: Vec<String> = header.iter().map(|c| c.to_string()).collect();
         let body: Vec<Vec<Value>> = it.map(|r| (0..names.len()).map(|i| r.get(i).map(value_of).unwrap_or(Value::Null)).collect()).collect();
         let types: Vec<ColType> = (0..names.len()).map(|i| column_type(body.iter().map(|r| r[i].clone()))).collect();
@@ -247,11 +277,13 @@ mod tests {
         rows(&path, &mut c).unwrap();
         assert_eq!(c.columns, [("note".to_string(), ColType::Text)]);
         assert_eq!(c.rows, [[Value::Text("hello".into())]]);
+        assert_eq!(c.sheet.as_deref(), Some("notes"), "the reader says which sheet it read");
         assert_eq!(sheet_names(&path).unwrap().1.as_deref(), Some("notes"));
         // What marks and agents read stays the first sheet, and says nothing of what is shown.
         let mut c = crate::rows::Collect::default();
         first_rows(&path, &mut c).unwrap();
         assert_eq!(c.columns.len(), 3);
+        assert_eq!(c.sheet.as_deref(), Some("firms"));
         assert_eq!(sheet_names(&path).unwrap().1.as_deref(), Some("notes"));
 
         assert!(choose(&path, "firms"));
@@ -261,5 +293,27 @@ mod tests {
         assert_eq!(names(&path), ["permno", "ticker", "ret"]);
         // The index still reads every sheet's headers, whatever is shown.
         assert_eq!(read(&path).unwrap().variables.len(), 4);
+    }
+
+    /// A reading begun before another sheet was chosen, and ending after the sheet chosen was read,
+    /// leaves the sheet shown as it is: the tabs mark the sheet whose rows are shown.
+    #[test]
+    fn a_reading_for_an_earlier_choice_does_not_mark_its_sheet() {
+        let (_dir, path) = copy();
+        assert!(choose(&path, "firms"));
+        let stale = mark(&path);
+        assert!(choose(&path, "notes"));
+        assert_eq!(names(&path), ["note"]);
+        assert_eq!(sheet_names(&path).unwrap().1.as_deref(), Some("notes"));
+
+        // What the slow reading of the sheet chosen before gives is its own, and is not kept as shown.
+        let mut c = crate::rows::Collect::default();
+        rows_of(&path, Some("firms".into()), Some(stale), &mut c).unwrap();
+        assert_eq!((c.columns.len(), c.sheet.as_deref()), (3, Some("firms")));
+        assert_eq!(sheet_names(&path).unwrap().1.as_deref(), Some("notes"));
+        // A reading for the choice that holds is kept.
+        assert!(choose(&path, "firms"));
+        assert_eq!(names(&path), ["permno", "ticker", "ret"]);
+        assert_eq!(sheet_names(&path).unwrap().1.as_deref(), Some("firms"));
     }
 }

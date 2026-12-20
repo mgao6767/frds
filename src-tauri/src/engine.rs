@@ -93,6 +93,10 @@ pub struct DatasetInfo {
     /// first ones. Pages past them wait, and an event says when every row is sorted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub first_sorted: Option<u64>,
+    /// For a workbook, the sheet its rows are read from: another sheet may be chosen to show,
+    /// and what reads the open file (a check, a comparison) reads that one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sheet: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -719,6 +723,7 @@ impl Engine {
 
         let mut note = None;
         let mut labels: Option<Vec<Option<String>>> = None;
+        let mut sheet = None;
         // How background statistics read the file: through DuckDB where it
         // can, as the file was read here, or else through frds's readers.
         let mut stats = crate::stats::Source::Rows;
@@ -811,6 +816,7 @@ impl Engine {
                     Ok(l) => {
                         note = l.note;
                         labels = l.labels;
+                        sheet = l.sheet;
                     }
                     Err(e) => {
                         drop_relation(conn, &table);
@@ -857,6 +863,7 @@ impl Engine {
             counting: false,
             at_least: false,
             first_sorted: None,
+            sheet,
         };
         if matches!(format, Format::Json | Format::Parquet) {
             stats = crate::stats::Source::Sql { relation: source_sql(path, format), exact: None };
@@ -926,6 +933,7 @@ impl Engine {
                 counting: rows.is_none(),
                 at_least: false,
                 first_sorted: None,
+                sheet: None,
             };
             return Ok(Some((info, Large::new(window, String::new(), None))));
         }
@@ -984,6 +992,7 @@ impl Engine {
             counting: true,
             at_least,
             first_sorted: None,
+            sheet: None,
         };
         Ok(Some((info, Large::new(window, source, exact))))
     }
@@ -3608,12 +3617,16 @@ mod loaded_formats {
         let names = |i: &DatasetInfo| i.columns.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
         let info = e.open_held(&path).unwrap();
         assert_eq!((names(&info), info.row_count), (vec!["permno".into(), "ticker".into(), "ret".into()], 4));
+        assert_eq!(info.sheet.as_deref(), Some("firms"), "the sheet read is named");
         assert_eq!(e.background_stats(&path).unwrap().unwrap().len(), 3);
 
         crate::meta::excel::choose(&path, "notes");
         e.read_again(&path);
         let info = e.open_held(&path).unwrap();
         assert_eq!((names(&info), info.row_count), (vec!["note".into()], 1));
+        assert_eq!(info.sheet.as_deref(), Some("notes"));
+        // What reads the open file again, a check or a comparison, is told the same sheet.
+        assert_eq!(e.open(&path).unwrap().sheet.as_deref(), Some("notes"));
         assert_eq!(e.rows(&path, 0, 10).unwrap(), [[Some("hello".to_string())]]);
         let stats = e.background_stats(&path).unwrap().unwrap();
         assert_eq!(stats.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["note"], "statistics of the sheet shown");

@@ -1573,6 +1573,7 @@ mod tests {
             counting: false,
             at_least: false,
             first_sorted: None,
+            sheet: None,
         }
     }
 

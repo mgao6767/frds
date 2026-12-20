@@ -40,6 +40,9 @@ export interface DataPair {
   rightModified: number;
   leftRows: number;
   rightRows: number;
+  /** For a workbook, the sheet compared: the one shown in its tab, which may not be its first. */
+  leftSheet?: string;
+  rightSheet?: string;
   columns: ColumnReport[];
   key: string[] | null;
   keyChosen: boolean;
@@ -171,13 +174,14 @@ export function drawData(v: DataView) {
 
   // Which file is which.
   const files = el("div", "cmp-files");
-  const fileLine = (path: string, when: number, rows: number) => {
+  const fileLine = (path: string, when: number, rows: number, sheet?: string) => {
     const d = el("div");
     d.title = path;
-    d.append(el("b", undefined, baseName(path)), el("span", "cmp-muted", `  ${w.rowCount(rows)} · ${w.modified(v.fmtDate(when))}`));
+    const of = sheet ? `${w.sheet(sheet)} · ` : "";
+    d.append(el("b", undefined, baseName(path)), el("span", "cmp-muted", `  ${of}${w.rowCount(rows)} · ${w.modified(v.fmtDate(when))}`));
     return d;
   };
-  files.append(fileLine(pair.leftPath, pair.leftModified, pair.leftRows), fileLine(pair.rightPath, pair.rightModified, pair.rightRows));
+  files.append(fileLine(pair.leftPath, pair.leftModified, pair.leftRows, pair.leftSheet), fileLine(pair.rightPath, pair.rightModified, pair.rightRows, pair.rightSheet));
   root.append(files);
   for (const n of pair.notes) root.append(el("div", "cmp-note", { "no-key": w.noKey, "key-repeats": w.keyRepeats, "nothing-paired": w.nothingPaired }[n]));
 

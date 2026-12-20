@@ -126,6 +126,8 @@ export interface DatasetInfo {
   atLeast: boolean;
   /** A sorted view whose rest are still being sorted: the rows sorted so far, its first. */
   firstSorted?: number;
+  /** For a workbook, the sheet whose rows these are: the one chosen to show, else its first with rows. */
+  sheet?: string;
 }
 
 export interface ColumnStats {
@@ -281,8 +283,19 @@ export interface WorkbookSheets {
   current: string | null;
 }
 export const workbookSheets = (path: string) => invoke<WorkbookSheets>("workbook_sheets", { path });
-/** Show another sheet of a workbook: open it again after, and its rows come from that sheet. */
-export const chooseSheet = (path: string, sheet: string) => invoke<void>("choose_sheet", { path, sheet });
+/** Show another sheet of a workbook: open it again after, and its rows come from that sheet. Every
+ * view of the file is told, before (`frds:sheet-choosing`: what it shows is let go, so that it reads
+ * no rows of the sheet chosen under the columns of the one before) and after (`frds:sheet-chosen`:
+ * it opens the file again), as what was open of the file now reads the sheet chosen. */
+export const chooseSheet = async (path: string, sheet: string) => {
+  const tell = (kind: string) => window.dispatchEvent(new CustomEvent(kind, { detail: { path, sheet } }));
+  tell("frds:sheet-choosing");
+  try {
+    await invoke<void>("choose_sheet", { path, sheet });
+  } finally {
+    tell("frds:sheet-chosen");
+  }
+};
 export const datasetIsOpen = (path: string) => invoke<boolean>("dataset_is_open", { path });
 /** The value labels a Stata or SPSS file carries: each labelled variable's name, with its values and their labels. */
 export const datasetValueLabels = (path: string) => invoke<[string, [string, string][]][]>("dataset_value_labels", { path });

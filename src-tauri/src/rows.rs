@@ -91,6 +91,11 @@ pub trait Sink {
         Ok(())
     }
 
+    /// For a workbook, the sheet the rows are read from.
+    fn sheet(&mut self, _sheet: String) -> Result<()> {
+        Ok(())
+    }
+
     fn batch(&mut self, columns: Vec<ArrayRef>) -> Result<()> {
         let n = columns.first().map_or(0, |c| c.len());
         let mut values = Vec::with_capacity(columns.len());
@@ -203,6 +208,7 @@ enum Message {
     Batch(RecordBatch),
     Note(String),
     Labels(Vec<Option<String>>),
+    Sheet(String),
 }
 
 /// Gathers rows into batches of columns and sends them on, so that reading
@@ -265,6 +271,10 @@ impl Sink for BatchSink {
 
     fn labels(&mut self, labels: Vec<Option<String>>) -> Result<()> {
         self.to.send(Message::Labels(labels)).map_err(|_| Error::Other("stopped".into()))
+    }
+
+    fn sheet(&mut self, sheet: String) -> Result<()> {
+        self.to.send(Message::Sheet(sheet)).map_err(|_| Error::Other("stopped".into()))
     }
 
     fn batch(&mut self, columns: Vec<ArrayRef>) -> Result<()> {
@@ -357,6 +367,8 @@ pub struct Loaded {
     pub note: Option<String>,
     /// Column labels, from readers that give them with the rows.
     pub labels: Option<Vec<Option<String>>>,
+    /// For a workbook, the sheet read.
+    pub sheet: Option<String>,
 }
 
 /// Load every row of `path` into a new table. The file is read on a thread
@@ -428,6 +440,7 @@ fn load_with(conn: &Connection, table: &str, path: &Path, mut blocks: Option<(u6
                     }
                     Message::Note(n) => loaded.note = Some(n),
                     Message::Labels(l) => loaded.labels = Some(l),
+                    Message::Sheet(n) => loaded.sheet = Some(n),
                 }
             }
             if let Some(mut a) = appender {
@@ -503,7 +516,7 @@ pub fn top_rows(path: &Path, column: &str, descending: bool, n: usize, stopped: 
                             held = cut(&mut kept, schema.as_ref().unwrap_or(&batch.schema()), at)?;
                         }
                     }
-                    Message::Note(_) | Message::Labels(_) => {}
+                    Message::Note(_) | Message::Labels(_) | Message::Sheet(_) => {}
                 }
             }
             let schema = schema.unwrap_or_else(|| Arc::new(Schema::new(columns.iter().map(|(name, ty)| Field::new(name, data_type(*ty), true)).collect::<Vec<_>>())));
@@ -538,6 +551,7 @@ pub fn table_of(conn: &Connection, table: &str, columns: &[(String, ColType)], b
 pub struct Collect {
     pub columns: Vec<(String, ColType)>,
     pub rows: Vec<Vec<Value>>,
+    pub sheet: Option<String>,
 }
 
 #[cfg(test)]
@@ -548,6 +562,10 @@ impl Sink for Collect {
     }
     fn row(&mut self, values: &[Value]) -> Result<()> {
         self.rows.push(values.to_vec());
+        Ok(())
+    }
+    fn sheet(&mut self, sheet: String) -> Result<()> {
+        self.sheet = Some(sheet);
         Ok(())
     }
 }

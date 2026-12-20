@@ -368,8 +368,9 @@ impl Checks {
 }
 
 /// A check of the rows a sample holds, done at once rather than as events (for an agent): what the
-/// dataset is, the rows read and in the file, and what was found, with the file's row numbers.
-pub fn check_now(engine: &Engine, path: &Path, memory: u64) -> Result<(Plan, usize, u64, Examined)> {
+/// dataset is, the rows read and in the file, what was found, with the file's row numbers, and for a
+/// workbook the sheet read (the one shown of it, which may not be its first).
+pub fn check_now(engine: &Engine, path: &Path, memory: u64) -> Result<(Plan, usize, u64, Examined, Option<String>)> {
     let info = engine.open(path)?;
     let (names, cost) = columns_of(&info);
     if names.is_empty() {
@@ -380,7 +381,7 @@ pub fn check_now(engine: &Engine, path: &Path, memory: u64) -> Result<(Plan, usi
     let base = plan_of(&sample.data);
     let (plan, settings) = settings_for(&base, &Request::default(), sample.blocks > 1, sample.all);
     let e = examine_all(&sample.data, &plan, &settings);
-    Ok((base, sample.data.rows, sample.total, in_file(e, &sample.row_of)))
+    Ok((base, sample.data.rows, sample.total, in_file(e, &sample.row_of), info.sheet))
 }
 
 fn examine_sample(tell: Tell, sample: &Sample, base: &Plan, req: &Request) -> Result<(Plan, Settings, Examined)> {

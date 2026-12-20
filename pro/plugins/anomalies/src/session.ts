@@ -218,8 +218,9 @@ export class Session {
   /** The findings from the rows read, shown again when a check of every row stops. */
   private sampleAnalysis: Examined | null = null;
 
+  /** What the check is remembered by: the file, and for a workbook the sheet shown. */
   private get path(): string {
-    return this.ctx.dataset.path.toLowerCase();
+    return datasetKey(this.ctx.dataset);
   }
 
   /** The last checks of this file, as found when the session started: what each result is compared with. */
@@ -347,7 +348,16 @@ export class Session {
       this.closing = setTimeout(() => this.close(), 60_000);
       return;
     }
+    this.end();
+  }
+
+  /** Forget the check now, as when another sheet of the workbook is chosen: frds has let go of
+   * what it read, so a view that comes back to this sheet starts a check of its own. */
+  end() {
+    if (this.closing) clearTimeout(this.closing);
+    this.closing = null;
     if (this.id !== null) this.ctx.pro?.close(this.id);
+    this.id = null;
     this.onClosed();
   }
 
@@ -531,10 +541,27 @@ export class Session {
 
 const sessions = new Map<string, Session>();
 
+/** A dataset's name for its check: its path, and for a workbook the sheet shown, as another sheet
+ * is another dataset whose settings, marks and last checks are its own. */
+export function datasetKey(dataset: { path: string; sheet?: string }): string {
+  const path = dataset.path.toLowerCase();
+  // A line break is in no path, so the two cannot run together.
+  return dataset.sheet ? `${path}\n${dataset.sheet}` : path;
+}
+
+// Another sheet of a workbook chosen: frds lets go of the checks of the file, and so are its
+// sessions, for every sheet, so that none goes on with a check frds no longer has.
+if (typeof window !== "undefined") {
+  window.addEventListener("frds:sheet-choosing", (e) => {
+    const path = (e as CustomEvent<{ path: string }>).detail.path.toLowerCase();
+    for (const [key, s] of [...sessions]) if (key === path || key.startsWith(`${path}\n`)) s.end();
+  });
+}
+
 /** The dataset's session, started by the first view to ask. */
 export function session(ctx: DatasetContext): Session {
-  // By path: a file changed on disk is checked again with "Check again", keeping the settings.
-  const key = ctx.dataset.path.toLowerCase();
+  // By path, and sheet: a file changed on disk is checked again with "Check again", keeping the settings.
+  const key = datasetKey(ctx.dataset);
   let s = sessions.get(key);
   if (!s) {
     s = new Session(ctx, () => sessions.delete(key));

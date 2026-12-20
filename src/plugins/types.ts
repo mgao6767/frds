@@ -130,6 +130,11 @@ export interface DatasetInfo {
   counting: boolean;
   /** Too large to load: rows are read from the file as they are needed. */
   large: boolean;
+  /**
+   * For a workbook, the sheet whose rows these are: the one chosen to show, else its first with
+   * rows. Another sheet of the same file is another dataset. Missing for other files, and in frds 3.2.1 and before.
+   */
+  sheet?: string;
   columns: DatasetColumn[];
 }
 
