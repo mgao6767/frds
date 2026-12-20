@@ -61,6 +61,8 @@ export const app = {
 
   // Welcome
   "app.welcome.tagline": "Browse a research project's datasets, code and papers, and see how they connect.",
+  "app.welcome.all": (n: number) => `Show all ${n}`,
+  "app.welcome.fewer": "Show fewer",
   "app.welcome.projects": "Recent projects",
   "app.welcome.start": "Start",
   /** When a project was last opened, on the welcome screen. */

@@ -60,6 +60,8 @@ export const app: Translation<typeof en> = {
 
   // Welcome
   "app.welcome.tagline": "浏览研究项目的数据集、代码和论文，并查看它们之间的联系。",
+  "app.welcome.all": (n) => `显示全部 ${n} 个`,
+  "app.welcome.fewer": "收起",
   "app.welcome.projects": "最近的项目",
   "app.welcome.start": "开始",
   "app.welcome.noFolders": "没有文件夹",

@@ -23,6 +23,9 @@ function shown(path: string, home: string | null): string {
   return h && p.toLowerCase().startsWith(h.toLowerCase()) ? `~${p.slice(h.length)}` : p;
 }
 
+/** How many recent projects are listed before Show all. */
+const RECENT_SHOWN = 6;
+
 /** The first screen: start a project, or open a recent one; one line each, as editors list them. */
 /** A project's mark: its initials on a colour of its own, the same each time. */
 function Mark({ name }: { name: string }) {
@@ -46,6 +49,8 @@ export default function Welcome({ version, projects, onOpen, onNew, onDelete, on
   // A project taken off the list can be put back for a few seconds; it is forgotten after that,
   // or when the screen is left.
   const [gone, setGone] = useState<number[]>([]);
+  // The most recent few, the rest a click away.
+  const [all, setAll] = useState(false);
   const timers = useRef(new Map<number, number>());
   const forgetNow = useRef(onDelete);
   forgetNow.current = onDelete;
@@ -96,7 +101,7 @@ export default function Welcome({ version, projects, onOpen, onNew, onDelete, on
             <section className="welcome-recent">
               <h2>{t("app.welcome.projects")}</h2>
               <ul>
-                {projects.map((p) => {
+                {(all ? projects : projects.slice(0, RECENT_SHOWN)).map((p) => {
                   if (gone.includes(p.id))
                     return (
                       <li key={p.id} className="welcome-project welcome-gone">
@@ -145,6 +150,11 @@ export default function Welcome({ version, projects, onOpen, onNew, onDelete, on
                   );
                 })}
               </ul>
+              {projects.length > RECENT_SHOWN && (
+                <button className="link welcome-all" data-recent-all={all ? "shown" : "hidden"} onClick={() => setAll((a) => !a)}>
+                  {all ? t("app.welcome.fewer") : t("app.welcome.all", projects.length)}
+                </button>
+              )}
             </section>
           )}
         </div>
