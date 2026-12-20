@@ -554,10 +554,10 @@ def run(app, demo, shared):
     c("results come with choices to narrow them, with counts", app.wait(f"/Scripts \\d+/.test({chip('Scripts')}?.innerText || '')", 20))
     app.js(f"{chip('Scripts')}.click()")
     c("choosing one keeps only those", app.wait(
-        "document.querySelectorAll('.tab-body:not([hidden]) .hit').length > 0 && [...document.querySelectorAll('.tab-body:not([hidden]) .hit strong')].every(s => /\\.(do|py|R|sql|ipynb)$/.test(s.innerText))", 20))
+        "document.querySelectorAll('.tab-body:not([hidden]) .hit').length > 0 && [...document.querySelectorAll('.tab-body:not([hidden]) .hit strong')].every(s => /\\.(do|py|R|sql|ipynb|qmd|Rmd)$/.test(s.innerText))", 20))
     app.js("[...document.querySelectorAll('.tab-body:not([hidden]) .refine .link')].find(b => b.innerText === 'Clear choices').click()")
     c("and the choices can be cleared", app.wait(
-        "[...document.querySelectorAll('.tab-body:not([hidden]) .hit strong')].some(s => !/\\.(do|py|R|sql|ipynb)$/.test(s.innerText))", 20))
+        "[...document.querySelectorAll('.tab-body:not([hidden]) .hit strong')].some(s => !/\\.(do|py|R|sql|ipynb|qmd|Rmd)$/.test(s.innerText))", 20))
     # Read by syntax: comments on their own, definitions, and what a script sets.
     app.type(".toolbar-search", "comment:compustat")
     app.key(".toolbar-search", "Enter")
@@ -655,7 +655,9 @@ def run(app, demo, shared):
     c("with its callouts", app.wait(f"{qmd}.querySelector('.fx-callout-note .fx-callout-title')?.innerText === 'Note'"))
     c("and its code chunks coloured as code", app.wait(f"[...{qmd}.querySelectorAll('.fx-code .tok-keyword')].some(k => k.innerText === 'import')"))
     c("and says the code was not run", app.wait(f"/not run/.test({qmd}.querySelector('.fx-notice')?.innerText || '')"))
-    c("Markdown fills the pane", app.js(f"{qmd}.querySelector('h2').getBoundingClientRect().width > 0.8 * document.querySelector('.tab-body:not([hidden])').getBoundingClientRect().width"))
+    # A Quarto file is a script now, its reads and writes beside it: the prose fills the pane left to it.
+    c("Markdown fills the pane", app.js(f"{qmd}.querySelector('h2').getBoundingClientRect().width > 0.8 * {qmd}.parentElement.getBoundingClientRect().width"))
+    c("beside what it reads and writes", app.wait("/READS/i.test(document.querySelector('.tab-body:not([hidden])').innerText)", 20))
 
     # HTML, rendered without its scripts.
     tree_click(app, "report.html", double=True)
