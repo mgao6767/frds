@@ -24,6 +24,9 @@ export const data = {
   "data.pageMissing": (name: string) =>
     `This page about ${name} comes from a plugin that is not loaded now. It may need frds Pro, or have been turned off in Settings ▸ Plugins.`,
   "data.hideSchema": "Hide schema",
+  "data.freezeTo": (name: string) => `Freeze columns up to ${name}`,
+  "data.unfreeze": "Unfreeze columns",
+  "data.filterColumnsHint": "Press Enter to show the first column found in the rows",
   "data.hideDetails": "Hide details",
   "data.showDetails": "Show details",
   "data.showCodes": "Hide value labels",

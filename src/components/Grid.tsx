@@ -15,6 +15,11 @@ import DataEditor, {
 import { DatasetInfo, errorMessage, getSettings, isNumeric, isTemporal, matchesFind, onSettingsChanged, readRows, Row } from "../api";
 import { t } from "../i18n";
 import { useZoom, ZoomBadge } from "./zoom";
+import { useContextMenu } from "../shell/ContextMenu";
+
+// How many leading columns each set of columns keeps in place, while the app is open: a dataset
+// filtered or sorted is another view with the same columns, and keeps them.
+const frozenBy = new Map<string, number>();
 
 const PAGE = 500;
 
@@ -96,13 +101,35 @@ interface Props {
   onLost?: (path: string) => Promise<"reopened" | "closed" | "failed">;
   /** Value labels by column name: a value that has one is shown as its label. */
   valueLabels?: Record<string, Map<string, string>> | null;
+  /** A column to bring into view, by name; a new `nonce` asks again. */
+  showColumn?: { name: string; nonce: number } | null;
 }
 
 /**
  * A read-only grid over a dataset, fetching rows in pages as they scroll into
  * view. Give it a new `key` for each dataset so its caches start empty.
  */
-export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSelected, version = 0, find = NO_WORDS, goTo = null, onRetry, onLost, valueLabels = null }: Props) {
+export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSelected, version = 0, find = NO_WORDS, goTo = null, onRetry, onLost, valueLabels = null, showColumn = null }: Props) {
+  const menu = useContextMenu();
+  const columnsKey = useMemo(() => info.columns.map((c) => c.name).join("\u0001"), [info]);
+  const [frozen, setFrozen] = useState(() => frozenBy.get(columnsKey) ?? 0);
+  const freeze = (n: number) => {
+    if (n) frozenBy.set(columnsKey, n);
+    else frozenBy.delete(columnsKey);
+    setFrozen(n);
+  };
+  // A column asked for is brought into view and tinted for a moment.
+  const [shown, setShown] = useState<number | null>(null);
+  useEffect(() => {
+    if (!showColumn) return;
+    const col = info.columns.findIndex((c) => c.name === showColumn.name);
+    if (col < 0) return;
+    grid.current?.scrollTo(col, 0, "horizontal", 0, 0, { hAlign: "center" });
+    setShown(col);
+    const done = setTimeout(() => setShown(null), 1600);
+    return () => clearTimeout(done);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showColumn]);
   const [error, setError] = useState<string | null>(null);
   // The file is not open, and was not opened again: said calmly, without the message.
   const [closed, setClosed] = useState(false);
@@ -191,6 +218,22 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
       })),
     [info, widths, autoWidths, sort, zoom],
   );
+
+  // The columns kept in place are fewer when they would take most of the grid's width, so the rest can still be reached.
+  const [room, setRoom] = useState(0);
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const watch = new ResizeObserver(() => setRoom(el.clientWidth));
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  const kept = useMemo(() => {
+    let n = 0;
+    let wide = 0;
+    while (n < Math.min(frozen, columns.length) && (wide += (columns[n] as { width: number }).width) <= room * 0.7) n++;
+    return n;
+  }, [frozen, columns, room]);
 
   // Each column's labels, by its place; a number is looked up as the number it is ("1.0" as "1").
   const labelMaps = useMemo(() => info.columns.map((c) => valueLabels?.[c.name]), [info, valueLabels]);
@@ -387,6 +430,15 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
         onVisibleRegionChanged={onVisibleRegionChanged}
         onColumnResize={(c, w) => setWidths((x) => ({ ...x, [c.id as string]: w / zoom }))}
         onHeaderClicked={onHeaderClick ? (col) => onHeaderClick(info.columns[col].name) : undefined}
+        freezeColumns={kept}
+        onHeaderContextMenu={(col, e) => {
+          e.preventDefault();
+          if (col < 0) return;
+          menu.show(new MouseEvent("contextmenu", { clientX: e.bounds.x + e.localEventX, clientY: e.bounds.y + e.localEventY }), [
+            { label: t("data.freezeTo", info.columns[col].name), onClick: () => freeze(col + 1), disabled: frozen === col + 1 },
+            { label: t("data.unfreeze"), onClick: () => freeze(0), disabled: frozen === 0 },
+          ]);
+        }}
         onCellEdited={
           onCellEdit
             ? ([col, row], v) => {
@@ -413,6 +465,9 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
             color: dark ? "rgba(91, 141, 239, 0.18)" : "rgba(47, 111, 223, 0.12)",
             range: { x, y: 0, width: 1, height: info.rowCount },
           })),
+          ...(shown !== null
+            ? [{ color: dark ? "rgba(255, 170, 60, 0.22)" : "rgba(255, 150, 30, 0.18)", range: { x: shown, y: 0, width: 1, height: info.rowCount } }]
+            : []),
           ...(marked
             ? [{ color: dark ? "rgba(255, 170, 60, 0.35)" : "rgba(255, 150, 30, 0.3)", range: { x: marked[0], y: marked[1], width: 1, height: 1 } }]
             : []),

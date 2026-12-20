@@ -60,6 +60,7 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
   const [panels, setPanels] = useState(datasetPanelList);
   const [side, setSide] = useState("");
   const [goTo, setGoTo] = useState<{ row: number; column?: string; nonce: number } | null>(null);
+  const [showColumn, setShowColumn] = useState<{ name: string; nonce: number } | null>(null);
   // The filtered or sorted rows, when a filter or sort is applied.
   const [view, setView] = useState<DatasetInfo | null>(null);
   const [filter, setFilter] = useState("");
@@ -456,6 +457,7 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
           find={find}
           goTo={goTo}
           valueLabels={asLabels ? valueLabels : null}
+          showColumn={showColumn}
           onRetry={reopen}
           onLost={async (p) => {
             // The tab's own file let go under it is opened again, silently, once in a while.
@@ -483,7 +485,7 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
             </div>
           );
           const chosen = panels.find((p) => `${p.plugin}/${p.panel.id}` === side);
-          if (!chosen) return <SchemaPanel info={info} onOpenScript={onOpenScript} find={find} tabs={tabs} />;
+          if (!chosen) return <SchemaPanel info={info} onOpenScript={onOpenScript} find={find} tabs={tabs} onShowColumn={(name) => setShowColumn({ name, nonce: Date.now() })} />;
           return (
             <DatasetPanelHost
               plugin={chosen.plugin}

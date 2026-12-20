@@ -22,9 +22,11 @@ interface Props {
   find?: string[];
   /** Tabs for the panels plugins add, shown above the schema. */
   tabs?: ReactNode;
+  /** Told the column to bring into view in the rows: one opened here, or the first the filter finds when Enter is pressed. */
+  onShowColumn?: (name: string) => void;
 }
 
-export default function SchemaPanel({ info, onOpenScript, find = [], tabs }: Props) {
+export default function SchemaPanel({ info, onOpenScript, find = [], tabs, onShowColumn }: Props) {
   const list = useRef<HTMLDivElement>(null);
   const findKey = find.join(" ");
   useEffect(() => {
@@ -83,6 +85,10 @@ export default function SchemaPanel({ info, onOpenScript, find = [], tabs }: Pro
           placeholder={t("data.filterColumns", info.columns.length)}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && cols.length) onShowColumn?.(cols[0].name);
+          }}
+          title={onShowColumn ? t("data.filterColumnsHint") : undefined}
         />
         {loading && <span className="muted stats-pending">{t("data.computingStats")}</span>}
         {error && <span className="error">{error}</span>}
@@ -95,7 +101,10 @@ export default function SchemaPanel({ info, onOpenScript, find = [], tabs }: Pro
           return (
             <div
               key={c.name}
-              className={`schema-item${open ? " open" : ""}${matchesFind(find, c.name, c.label) ? " found" : ""}`} onClick={() => setExpanded(open ? null : c.name)}>
+              className={`schema-item${open ? " open" : ""}${matchesFind(find, c.name, c.label) ? " found" : ""}`} onClick={() => {
+                setExpanded(open ? null : c.name);
+                if (!open) onShowColumn?.(c.name);
+              }}>
               <div className="schema-row">
                 <span className="col-name" title={c.name}>{c.name}</span>
                 <span className="col-type">{c.dtype}</span>
