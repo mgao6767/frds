@@ -191,9 +191,7 @@ const STYLE = `
 /* pdf.js sizes a page's text and link layers for its own box model, the border outside the page;
    the app's border-box would shrink the drawn page inside its border and leave them out of place. */
 .frds-pdf .pdfViewer .page { box-sizing: content-box; }
-/* A page darkened as a whole until its pixels are darkened with its pictures left as they are (darkenPage);
-   and as a whole still, should that fail. */
-.frds-pdf.dark.dark-pages .page canvas:not(.frds-darkened) { filter: invert(0.9) hue-rotate(180deg); }
+.frds-pdf.dark.dark-pages .page canvas { filter: invert(0.9) hue-rotate(180deg); }
 `;
 
 let worker: Worker | null = null;
@@ -241,87 +239,6 @@ function drawSettings(element: HTMLElement, ctx: Pick<ViewerContext, "locale">):
   });
   element.appendChild(box);
   return () => box.remove();
-}
-
-// Darkening a page in the dark theme: its text, lines and charts light on dark, with their hues kept (as the CSS
-// filter did), and its pictures (photographs, scanned figures) left as they are rather than turned into
-// negatives. Where a page's pictures lie is read from the page's drawing operations, once per page.
-
-type Matrix = [number, number, number, number, number, number];
-const times = (m: Matrix, n: Matrix): Matrix => [
-  m[0] * n[0] + m[2] * n[1],
-  m[1] * n[0] + m[3] * n[1],
-  m[0] * n[2] + m[2] * n[3],
-  m[1] * n[2] + m[3] * n[3],
-  m[0] * n[4] + m[2] * n[5] + m[4],
-  m[1] * n[4] + m[3] * n[5] + m[5],
-];
-
-/** The boxes, in the page's own units, of the pictures a page paints (each painted into the unit square of its
- * transform). Masks, painted in one colour as text is, are not pictures. */
-async function pictureBoxes(page: { getOperatorList(): Promise<{ fnArray: number[]; argsArray: unknown[][] }> }): Promise<number[][]> {
-  const { OPS } = pdfjsLib;
-  const { fnArray, argsArray } = await page.getOperatorList();
-  const stack: Matrix[] = [];
-  let ctm: Matrix = [1, 0, 0, 1, 0, 0];
-  const boxes: number[][] = [];
-  const box = (m: Matrix) => {
-    const pts = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]);
-    boxes.push([Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))]);
-  };
-  for (let i = 0; i < fnArray.length; i++) {
-    const op = fnArray[i];
-    const args = argsArray[i];
-    if (op === OPS.save) stack.push(ctm);
-    else if (op === OPS.restore) ctm = stack.pop() ?? ctm;
-    else if (op === OPS.transform) ctm = times(ctm, args as Matrix);
-    else if (op === OPS.paintFormXObjectBegin) {
-      stack.push(ctm);
-      if (Array.isArray(args[0]) && args[0].length === 6) ctm = times(ctm, args[0] as Matrix);
-    } else if (op === OPS.paintFormXObjectEnd) ctm = stack.pop() ?? ctm;
-    else if (op === OPS.paintImageXObject || op === OPS.paintInlineImageXObject) box(ctm);
-    else if (op === OPS.paintImageXObjectRepeat) {
-      const [, sx, sy, at] = args as [unknown, number, number, number[]];
-      for (let j = 0; j + 1 < at.length; j += 2) box(times(ctm, [sx, 0, 0, sy, at[j], at[j + 1]]));
-    }
-  }
-  return boxes;
-}
-
-interface DrawnPage {
-  canvas?: HTMLCanvasElement;
-  viewport: { width: number; convertToViewportRectangle(rect: number[]): number[] };
-  pdfPage?: { pageNumber: number; getOperatorList(): Promise<{ fnArray: number[]; argsArray: unknown[][] }> };
-}
-
-/** Darken a drawn page's pixels on the graphics card, then put its pictures back as they were drawn. */
-async function darkenPage(view: DrawnPage, boxesOf: (n: number) => Promise<number[][]>) {
-  const canvas = view.canvas;
-  if (!canvas || !view.pdfPage || canvas.classList.contains("frds-darkened")) return;
-  const boxes = await boxesOf(view.pdfPage.pageNumber);
-  // Drawn again meanwhile (a zoom): that drawing is darkened when it is shown.
-  if (view.canvas !== canvas || !canvas.isConnected) return;
-  const copy = document.createElement("canvas");
-  copy.width = canvas.width;
-  copy.height = canvas.height;
-  copy.getContext("2d")!.drawImage(canvas, 0, 0);
-  const ctx = canvas.getContext("2d")!;
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.filter = "invert(0.9) hue-rotate(180deg)";
-  ctx.drawImage(copy, 0, 0);
-  ctx.filter = "none";
-  const scale = canvas.width / view.viewport.width;
-  for (const b of boxes) {
-    const [x1, y1, x2, y2] = view.viewport.convertToViewportRectangle(b);
-    const x = Math.max(0, Math.floor(Math.min(x1, x2) * scale));
-    const y = Math.max(0, Math.floor(Math.min(y1, y2) * scale));
-    const w = Math.min(canvas.width, Math.ceil(Math.max(x1, x2) * scale)) - x;
-    const h = Math.min(canvas.height, Math.ceil(Math.max(y1, y2) * scale)) - y;
-    if (w > 0 && h > 0) ctx.drawImage(copy, x, y, w, h, x, y, w, h);
-  }
-  ctx.restore();
-  canvas.classList.add("frds-darkened");
 }
 
 /** An outline item of pdf.js. */
@@ -385,23 +302,6 @@ export async function activate(api: PluginApi) {
       const findController = new PDFFindController({ eventBus, linkService });
       const viewer = new PDFViewer({ container, eventBus, linkService, findController, removePageBorders: false });
       linkService.setViewer(viewer);
-
-      // Pages are darkened as they are drawn; drawn light again, or darkened, when the theme or the setting changes.
-      const darkened = () => root.classList.contains("dark") && root.classList.contains("dark-pages");
-      const boxes = new Map<number, Promise<number[][]>>();
-      const boxesOf = (n: number) => {
-        if (!boxes.has(n)) boxes.set(n, doc.getPage(n).then((p) => pictureBoxes(p)).catch(() => []));
-        return boxes.get(n)!;
-      };
-      eventBus.on("pagerendered", (e: { source: DrawnPage; cssTransform?: boolean; error?: unknown }) => {
-        if (!e.cssTransform && !e.error && darkened()) void darkenPage(e.source, boxesOf).catch(() => {});
-      });
-      let wasDark = false;
-      const redraw = () => {
-        const now = darkened();
-        if (now !== wasDark && doc) viewer.refresh();
-        wasDark = now;
-      };
 
       // What pdf.js holds for a document is let go by taking the document from the viewer: its pages'
       // canvases, and the text layers and listeners it keeps on the whole window, which would
@@ -486,7 +386,6 @@ export async function activate(api: PluginApi) {
         viewer.scrollMode = SCROLL[prefs.layout];
         viewer.spreadMode = SPREAD[prefs.spread];
         root.classList.toggle("dark-pages", prefs.darkPages);
-        redraw();
       };
 
       // The contents, from the document's outline; the section being read marked.
@@ -627,10 +526,7 @@ export async function activate(api: PluginApi) {
         });
       });
 
-      const applyTheme = (t: "light" | "dark") => {
-        root.classList.toggle("dark", t === "dark");
-        redraw();
-      };
+      const applyTheme = (t: "light" | "dark") => root.classList.toggle("dark", t === "dark");
       applyTheme(ctx.theme());
       const stopTheme = ctx.onThemeChange(applyTheme);
 
