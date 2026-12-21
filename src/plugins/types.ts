@@ -37,6 +37,12 @@ export interface ViewerContext {
   languageOf(path: string): string;
   /** Open another file in frds, optionally at a line. */
   openFile(path: string, line?: number): void;
+  /**
+   * An image on the web (http or https) a document links to, fetched by frds when the person asks for it,
+   * as a data URL to show: viewers fetch nothing themselves. Rejects with a message to show when it cannot
+   * (not an image, too large, unreachable). Added in frds 3.3.0; treat a missing method as no support.
+   */
+  loadImage?(url: string): Promise<string>;
   /** A line to scroll to, and lines to mark (where a script reads or writes). */
   focusLine: number | null;
   marks: Map<number, "read" | "write">;

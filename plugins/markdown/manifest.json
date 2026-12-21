@@ -1,7 +1,7 @@
 {
   "id": "frds.markdown",
   "name": "Markdown viewer",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Shows Markdown, Quarto and R Markdown files formatted, with coloured code blocks. Code chunks are shown, not run. Maths is typeset with KaTeX. Built on marked (MIT), DOMPurify (Apache 2.0) and KaTeX (MIT).",
   "main": "index.js",
   "minAppVersion": "3.0.0",

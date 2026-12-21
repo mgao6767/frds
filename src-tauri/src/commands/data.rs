@@ -325,6 +325,40 @@ pub(crate) async fn run_query(state: AppState<'_>, sql: String) -> Result<Datase
     .await
 }
 
+/// The most an image from the web may weigh to be shown.
+const WEB_IMAGE_MOST: u64 = 10 * 1024 * 1024;
+
+/// An image a document links to on the web, fetched when the person asks for it (Load image), as a data
+/// URL the page can show: frds fetches nothing on its own, and the page itself reaches no other host.
+/// Only http(s), only a picture (by its content type), and no more than `WEB_IMAGE_MOST`.
+#[tauri::command]
+pub(crate) async fn fetch_web_image(url: String) -> Result<String> {
+    blocking(move || {
+        if !(url.starts_with("https://") || url.starts_with("http://")) {
+            return Err(Error::Other(t!("error.webImage.notWeb")));
+        }
+        let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(20))).build().into();
+        let mut res = agent
+            .get(&url)
+            .header("User-Agent", concat!("frds/", env!("CARGO_PKG_VERSION")))
+            .call()
+            .map_err(|e| Error::Other(t!("error.webImage.failed", error = e)))?;
+        let kind = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+        if !kind.starts_with("image/") {
+            return Err(Error::Other(t!("error.webImage.notImage")));
+        }
+        let bytes = res
+            .body_mut()
+            .with_config()
+            .limit(WEB_IMAGE_MOST)
+            .read_to_vec()
+            .map_err(|e| Error::Other(t!("error.webImage.failed", error = e)))?;
+        use base64::Engine;
+        Ok(format!("data:{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+    })
+    .await
+}
+
 /// The value labels a Stata or SPSS file carries, by variable: each value as frds shows it, with its
 /// label. Read from the file's dictionary when its rows are shown, so opening the file waits for nothing.
 #[tauri::command]

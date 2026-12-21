@@ -557,6 +557,7 @@ export function makeContext(
     highlight,
     languageOf,
     openFile: opts.openFile,
+    loadImage: (url) => invoke<string>("fetch_web_image", { url }),
     focusLine: opts.focusLine ?? null,
     marks: opts.marks ?? new Map(),
     find: opts.find ?? [],

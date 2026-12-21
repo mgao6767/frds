@@ -662,6 +662,7 @@ pub fn run() {
             run_query,
             dataset_meta,
             dataset_value_labels,
+            fetch_web_image,
             paper_info,
             rescan,
             pause_indexing,

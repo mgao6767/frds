@@ -291,6 +291,9 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("error.variableValue", "give the folder the variable stands for", "请指定该变量代表的文件夹"),
     ("error.workbook", "not a readable workbook: {error}", "无法读取的工作簿：{error}"),
     ("error.workbookEmpty", "the workbook has no data", "工作簿中没有数据"),
+    ("error.webImage.notWeb", "only an image on the web (http or https) can be loaded", "只能加载网络上的图片（http 或 https）"),
+    ("error.webImage.notImage", "the address does not give an image", "该地址返回的不是图片"),
+    ("error.webImage.failed", "the image could not be loaded: {error}", "无法加载图片：{error}"),
     ("error.unreadableFormat", "not a readable {format} file: {error}", "无法读取的 {format} 文件：{error}"),
     (
         "error.rNoTable",

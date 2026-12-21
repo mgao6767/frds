@@ -6,7 +6,7 @@ import { Marked } from "marked";
 import type { Token, ViewerContext } from "../../src/plugins/types";
 import { mathExtension, typeset } from "./math";
 import { el, markWords, style } from "./find";
-import { CALLOUT, IMAGE, wordsFor } from "./words";
+import { CALLOUT, IMAGE, WEB_IMAGE, wordsFor } from "./words";
 
 export { el, markWords, style };
 
@@ -77,12 +77,8 @@ export function markdown(ctx: ViewerContext, source: string): DocumentFragment {
       pre.replaceWith(asCode());
     }
   });
-  // Nothing is fetched from the network, and links do not navigate the app.
-  frag.querySelectorAll("img").forEach((img) => {
-    if (!/^data:image\//.test(img.getAttribute("src") ?? "")) {
-      img.replaceWith(el("span", "fx-muted", wordsFor(ctx, IMAGE)(img.getAttribute("alt") || img.getAttribute("src") || "")));
-    }
-  });
+  // Nothing is fetched from the network unless asked for, and links do not navigate the app.
+  holdImages(ctx, frag);
   // Quarto callouts: a heading of their own title, or of their kind.
   frag.querySelectorAll<HTMLElement>(".fx-callout").forEach((box) => {
     const kind = /fx-callout-(\w+)/.exec(box.className)?.[1] ?? "note";
@@ -95,6 +91,63 @@ export function markdown(ctx: ViewerContext, source: string): DocumentFragment {
   typeset(ctx, frag);
   return frag;
 }
+
+/**
+ * Images in `root` that are not in the file itself put aside: one on the web becomes a note of where it is with a
+ * button to load it (frds fetches it then, and only then); any other is named.
+ */
+export function holdImages(ctx: ViewerContext, root: ParentNode) {
+  style("frds-web-image", WEB_IMAGE_CSS);
+  root.querySelectorAll("img").forEach((img) => {
+    const src = img.getAttribute("src") ?? "";
+    if (/^data:image\//.test(src)) return;
+    const name = wordsFor(ctx, IMAGE)(img.getAttribute("alt") || src);
+    if (!/^https?:\/\//i.test(src) || !ctx.loadImage) {
+      img.replaceWith(el("span", "fx-muted", name));
+      return;
+    }
+    const w = wordsFor(ctx, WEB_IMAGE);
+    const host = (() => {
+      try {
+        return new URL(src).host;
+      } catch {
+        return src;
+      }
+    })();
+    const box = el("span", "fx-webimg");
+    box.title = src;
+    const button = el("button", "fx-load", w.load(host)) as HTMLButtonElement;
+    button.type = "button";
+    const note = el("span", "fx-muted", img.getAttribute("alt") || "");
+    box.append(button, note);
+    button.addEventListener("click", () => {
+      button.disabled = true;
+      button.textContent = w.loading;
+      ctx.loadImage!(src).then(
+        (data) => {
+          const shown = el("img") as HTMLImageElement;
+          shown.src = data;
+          shown.alt = img.getAttribute("alt") ?? "";
+          for (const a of ["width", "height"]) if (img.getAttribute(a)) shown.setAttribute(a, img.getAttribute(a)!);
+          shown.style.maxWidth = "100%";
+          box.replaceWith(shown);
+        },
+        (e) => {
+          button.disabled = false;
+          button.textContent = w.load(host);
+          note.textContent = w.failed(String(e));
+        },
+      );
+    });
+    img.replaceWith(box);
+  });
+}
+
+const WEB_IMAGE_CSS = `
+.fx-webimg { display: inline-flex; align-items: center; gap: 10px; max-width: 100%; padding: 6px 10px; border: 1px dashed var(--border); border-radius: 6px; }
+.fx-load { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
+.fx-load:disabled { color: var(--muted); cursor: default; }
+`;
 
 export const PROSE_CSS = `
 mark.fx-find { background: color-mix(in srgb, var(--accent) 35%, transparent); color: inherit; border-radius: 2px; }
