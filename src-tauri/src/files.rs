@@ -201,6 +201,18 @@ mod tests {
             let kind = kind_of_name(Path::new(&format!("x.{ext}")));
             assert!(matches!(kind, Kind::Data | Kind::Code | Kind::Text), ".{ext} is a file frds opens");
         }
+        // Made frds's only when the person ticks the box, and only data: never a workbook, a notebook, a script.
+        let line = nsis.lines().find_map(|l| l.strip_prefix("; FRDS_DEFAULT_EXTS: ")).expect("the defaults in hooks.nsh");
+        let defaults: BTreeSet<String> = line.split_whitespace().map(str::to_string).collect();
+        let made: BTreeSet<String> = nsis.lines().filter_map(|l| l.trim().strip_prefix("!insertmacro FRDS_MAKE_DEFAULT \"")).map(|e| e.trim_end_matches('"').to_string()).collect();
+        assert_eq!(made, defaults);
+        for ext in &defaults {
+            assert!(per_user.contains(ext), ".{ext} is offered under Open with too");
+            assert_eq!(kind_of_name(Path::new(&format!("x.{ext}"))), Kind::Data, ".{ext} is data");
+            assert!(!["xlsx", "xls", "xlsm", "xlsb", "ods"].contains(&ext.as_str()), "workbooks stay with their program");
+        }
+        assert!(nsis.contains("${If} $FrdsDefault == ${BST_CHECKED}"), "only when asked");
+        assert!(nsis.contains("${NSD_SetState} $FrdsDefaultBox ${BST_UNCHECKED}"), "the box starts unticked");
     }
 
     #[test]
