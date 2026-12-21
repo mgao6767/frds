@@ -8,6 +8,7 @@ import { useMargin } from "./CodeMargin";
 import type { Token } from "../plugins/types";
 import SidePanel from "./SidePanel";
 import { FileRow, PanelSection } from "./PanelSection";
+import { placeIn, useCellStarts } from "./notebookPlaces";
 
 interface Props {
   entry: Entry;
@@ -26,11 +27,13 @@ function FileList({
   title,
   uses,
   onPick,
+  where,
 }: {
   id: string;
   title: string;
   uses: FileUse[];
   onPick: (u: FileUse) => void;
+  where: (line: number) => string;
 }) {
   const { show } = useProject();
   return (
@@ -57,7 +60,7 @@ function FileList({
               <>
                 {u.note && u.exists && <span className="io-flag worked-out">{t("files.io.workedOut")}</span>}
                 {!u.exists && <span className="io-flag">{u.partial ? t("files.io.unresolved") : t("files.io.notFound")}</span>}
-                <span className="muted io-line">{t("files.io.line", formatNumber(u.line))}</span>
+                <span className="muted io-line">{where(u.line)}</span>
               </>
             }
           />
@@ -68,14 +71,14 @@ function FileList({
 }
 
 /** Functions, programs and tables a script defines, or the columns it sets. */
-function DefList({ id, title, defs, onPick }: { id: string; title: string; defs: Definition[]; onPick: (line: number) => void }) {
+function DefList({ id, title, defs, onPick, where }: { id: string; title: string; defs: Definition[]; onPick: (line: number) => void; where: (line: number) => string }) {
   if (defs.length === 0) return null;
   return (
     <PanelSection id={id} title={title} count={defs.length}>
       {defs.slice(0, 300).map((d, i) => (
-        <div key={i} className="io-item openable def-item" onClick={() => onPick(d.line)} title={t("files.io.defTitle", d.kind, d.name, formatNumber(d.line))}>
+        <div key={i} className="io-item openable def-item" onClick={() => onPick(d.line)} title={t("files.io.defTitle", d.kind, d.name, where(d.line))}>
           <span className="io-path mono">{d.name}</span>
-          <span className="muted io-line">{t("files.io.defLine", d.kind, formatNumber(d.line))}</span>
+          <span className="muted io-line">{t("files.io.defLine", d.kind, where(d.line))}</span>
         </div>
       ))}
     </PanelSection>
@@ -115,6 +118,13 @@ export default function CodeView({ entry, indexVersion, focusLine, focusNonce, f
   useEffect(() => setDrawn(null), [entry.path]);
   const margin = useMargin(links, drawn);
 
+  // A notebook's lines are said as its cells: cell 12, line 3.
+  const starts = useCellStarts(entry.path, indexVersion);
+  const where = (n: number) => {
+    const at = starts && placeIn(starts, n);
+    return at ? t("files.io.cellLine", formatNumber(at.cell), formatNumber(at.line)) : t("files.io.line", formatNumber(n));
+  };
+
   const pick = (u: FileUse) => {
     if (u.dataset && u.exists && u.path) onOpenDataset(u.path);
     else setLine(u.line);
@@ -150,19 +160,21 @@ export default function CodeView({ entry, indexVersion, focusLine, focusNonce, f
         </div>
         {links && (links.reads.length > 0 || links.writes.length > 0 || links.defines.length > 0) && (
           <SidePanel className="schema io" name="script">
-            <FileList id="reads" title={t("files.io.reads")} uses={links.reads} onPick={pick} />
-            <FileList id="writes" title={t("files.io.writes")} uses={links.writes} onPick={pick} />
+            <FileList id="reads" title={t("files.io.reads")} uses={links.reads} onPick={pick} where={where} />
+            <FileList id="writes" title={t("files.io.writes")} uses={links.writes} onPick={pick} where={where} />
             <DefList
               id="defines"
               title={t("files.io.defines")}
               defs={links.defines.filter((d) => d.kind !== "column" && d.kind !== "change")}
               onPick={setLine}
+              where={where}
             />
             <DefList
               id="sets"
               title={t("files.io.setsColumns")}
               defs={links.defines.filter((d) => d.kind === "column" || d.kind === "change")}
               onPick={setLine}
+              where={where}
             />
           </SidePanel>
         )}

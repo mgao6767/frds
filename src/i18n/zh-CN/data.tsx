@@ -74,8 +74,9 @@ export const data: Translation<typeof en> = {
   "data.createdBy": "创建者",
   "data.usedBy": "使用者",
   "data.noScriptFound": "未找到脚本",
-  "data.scriptLine": (script, line) => `${script}，第 ${line} 行`,
-  "data.probably": (target, script, line) => `可能是：${script} 第 ${line} 行中的 ${target}`,
+  "data.scriptLine": (script, where) => `${script}，${where}`,
+  "data.probably": (target, script, where) => `可能是：${script} ${where}中的 ${target}`,
+  "data.cell": (cell) => `第 ${cell} 个单元格`,
 
   "data.reading": (name) => `正在读取 ${name}…`,
   "data.variables": (n) => `${n} 个变量`,

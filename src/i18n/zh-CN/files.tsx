@@ -113,6 +113,7 @@ export const files: Translation<typeof en> = {
   "files.io.unresolvedTitle": (target) => `无法确定 ${target} 的完整路径`,
   "files.io.notFoundTitle": (path) => `未找到：${path}`,
   "files.io.line": (line) => `第 ${line} 行`,
+  "files.io.cellLine": (cell, line) => `第 ${cell} 个单元格第 ${line} 行`,
   "files.io.unresolved": "未解析",
   "files.io.workedOut": "已推断",
   "files.io.why": (note) => {
@@ -122,8 +123,8 @@ export const files: Translation<typeof en> = {
     return "路径的一部分未写明。项目中只有此处有路径的其余部分。";
   },
   "files.io.notFound": "未找到",
-  "files.io.defTitle": (kind, name, line) => `${DEF_WORDS[kind]} ${name}，第 ${line} 行`,
-  "files.io.defLine": (kind, line) => (kind === "column" ? `第 ${line} 行` : `${DEF_WORDS[kind]} · 第 ${line} 行`),
+  "files.io.defTitle": (kind, name, where) => `${DEF_WORDS[kind]} ${name}，${where}`,
+  "files.io.defLine": (kind, where) => (kind === "column" ? where : `${DEF_WORDS[kind]} · ${where}`),
   "files.io.counts": (reads, writes) => `读取 ${reads} · 写入 ${writes}`,
   "files.io.reads": "读取",
   "files.margin.shape": (rows, cols) => `${rows} × ${cols}`,

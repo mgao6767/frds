@@ -90,8 +90,10 @@ export const data = {
   "data.createdBy": "Created by",
   "data.usedBy": "Used by",
   "data.noScriptFound": "no script found",
-  "data.scriptLine": (script: string, line: number) => `${script}, line ${line}`,
-  "data.probably": (target: string, script: string, line: number) => `Probably: ${target} in ${script}, line ${line}`,
+  /** `where`: "line 12", or in a notebook "cell 3, line 2". */
+  "data.scriptLine": (script: string, where: string) => `${script}, ${where}`,
+  "data.probably": (target: string, script: string, where: string) => `Probably: ${target} in ${script}, ${where}`,
+  "data.cell": (cell: string) => `cell ${cell}`,
 
   // A dataset whose rows cannot be shown (Stata, SPSS, Excel).
   "data.reading": (name: string) => `Reading ${name}…`,

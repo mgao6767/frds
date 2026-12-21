@@ -119,6 +119,8 @@ export const files = {
   "files.io.unresolvedTitle": (target: string) => `Could not work out the full path of ${target}`,
   "files.io.notFoundTitle": (path: string) => `Not found: ${path}`,
   "files.io.line": (line: string) => `line ${line}`,
+  /** Where a line of a notebook is: its code cell, and the line in it. */
+  "files.io.cellLine": (cell: string, line: string) => `cell ${cell}, line ${line}`,
   "files.io.unresolved": "unresolved",
   "files.io.workedOut": "worked out",
   "files.io.why": (note: string): string => {
@@ -128,10 +130,10 @@ export const files = {
     return "Part of the path was not written out. This is the only place in the project the rest of it is.";
   },
   "files.io.notFound": "not found",
-  "files.io.defTitle": (kind: Definition["kind"], name: string, line: string) => `${DEF_WORDS[kind]} ${name}, line ${line}`,
-  /** Beside a definition in the list: its kind (not for columns) and line. */
-  "files.io.defLine": (kind: Definition["kind"], line: string) =>
-    kind === "column" ? `line ${line}` : `${DEF_WORDS[kind]} · line ${line}`,
+  /** `where`: "line 12", or in a notebook "cell 3, line 2". */
+  "files.io.defTitle": (kind: Definition["kind"], name: string, where: string) => `${DEF_WORDS[kind]} ${name}, ${where}`,
+  /** Beside a definition in the list: its kind (not for columns) and where it is. */
+  "files.io.defLine": (kind: Definition["kind"], where: string) => (kind === "column" ? where : `${DEF_WORDS[kind]} · ${where}`),
   "files.io.counts": (reads: string, writes: string) => `reads ${reads} · writes ${writes}`,
   "files.io.reads": "Reads",
   "files.margin.shape": (rows: string, cols: string) => `${rows} × ${cols}`,
