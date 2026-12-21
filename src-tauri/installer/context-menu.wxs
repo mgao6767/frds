@@ -17,6 +17,92 @@
           <RegistryValue Key="command" Type="string" Value="&quot;[INSTALLDIR]frds.exe&quot; &quot;%V&quot;" />
         </RegistryKey>
       </Component>
+      <!-- Files frds opens, offered under "Open with" for every user and never made frds's by default:
+           each extension lists frds's file type among those that can open it, and frds lists the
+           extensions it opens. The same list as FRDS_OPEN_WITH_EXTS in hooks.nsh. -->
+      <Component Id="OpenWith" Guid="{5B1C2595-BAE5-4DA8-A2A4-FEF086769CCC}">
+        <RegistryKey Root="HKLM" Key="Software\Classes\frds.file" ForceDeleteOnUninstall="yes">
+          <RegistryValue Type="string" Value="File opened with frds" KeyPath="yes" />
+          <RegistryValue Key="DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]frds.exe&quot;,0" />
+          <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[INSTALLDIR]frds.exe&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\Applications\frds.exe" ForceDeleteOnUninstall="yes">
+          <RegistryValue Name="FriendlyAppName" Type="string" Value="frds" />
+          <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[INSTALLDIR]frds.exe&quot; &quot;%1&quot;" />
+          <RegistryValue Key="SupportedTypes" Name=".csv" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".tsv" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".tab" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".parquet" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".pq" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".dta" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".sav" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".zsav" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".sas7bdat" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".xpt" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".xport" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".xlsx" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".xlsm" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".xls" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".xlsb" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".ods" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".feather" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".arrow" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".arrows" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".ipc" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".rds" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".rdata" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".rda" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".json" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".jsonl" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".ndjson" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".ipynb" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".qmd" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".rmd" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".do" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".ado" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".r" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".py" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".sas" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".sql" Type="string" Value="" />
+          <RegistryValue Key="SupportedTypes" Name=".jl" Type="string" Value="" />
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="Software\Classes\.csv\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.tsv\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.tab\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.parquet\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.pq\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.dta\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.sav\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.zsav\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.sas7bdat\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.xpt\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.xport\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.xlsx\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.xlsm\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.xls\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.xlsb\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.ods\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.feather\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.arrow\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.arrows\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.ipc\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.rds\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.rdata\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.rda\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.json\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.jsonl\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.ndjson\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.ipynb\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.qmd\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.rmd\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.do\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.ado\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.r\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.py\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.sas\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.sql\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.jl\OpenWithProgids" Name="frds.file" Type="string" Value="" />
+      </Component>
     </DirectoryRef>
   </Fragment>
 </Wix>

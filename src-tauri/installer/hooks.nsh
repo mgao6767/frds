@@ -4,6 +4,153 @@
 !define FOLDERMENU "Software\Classes\Directory\shell\${PRODUCTNAME}"
 !define BACKMENU "Software\Classes\Directory\Background\shell\${PRODUCTNAME}"
 
+; Files frds opens are offered under "Open with" in Explorer, and never made frds's by default: a
+; type another program opens (a .dta Stata opens, a .csv Excel opens) goes on opening there. Each
+; extension lists frds's file type among those that can open it (OpenWithProgids), and frds lists the
+; extensions it opens (Applications\frds.exe\SupportedTypes). The list is FRDS_OPEN_WITH_EXTS, kept
+; the same as in context-menu.wxs and tauri.conf.json (a test in src-tauri checks).
+!include LogicLib.nsh
+!define FRDS_PROGID "frds.file"
+!define FRDS_APP "Software\Classes\Applications\${MAINBINARYNAME}.exe"
+
+!macro FRDS_OPEN_WITH EXT
+  WriteRegStr SHCTX "Software\Classes\.${EXT}\OpenWithProgids" "${FRDS_PROGID}" ""
+  WriteRegStr SHCTX "${FRDS_APP}\SupportedTypes" ".${EXT}" ""
+!macroend
+
+!macro FRDS_NOT_OPEN_WITH EXT
+  DeleteRegValue SHCTX "Software\Classes\.${EXT}\OpenWithProgids" "${FRDS_PROGID}"
+  DeleteRegKey /ifempty SHCTX "Software\Classes\.${EXT}\OpenWithProgids"
+  DeleteRegKey /ifempty SHCTX "Software\Classes\.${EXT}"
+!macroend
+
+; frds 3.2 and earlier made itself the default for some data files (a file type named for the
+; format, such as "Stata data"), over the program that opened them before. Where that is still so,
+; the program before is put back (or none, so that one installed for every user, such as Stata,
+; opens them again), and frds's old file type goes.
+!macro FRDS_UNDO_DEFAULT EXT CLASS
+  Push $0
+  Push $1
+  Push $2
+  ReadRegStr $0 SHCTX "Software\Classes\.${EXT}" ""
+  ReadRegStr $1 SHCTX "Software\Classes\.${EXT}" "${CLASS}_backup"
+  ${If} $0 == "${CLASS}"
+    ${If} $1 != ""
+    ${AndIf} $1 != "${CLASS}"
+      WriteRegStr SHCTX "Software\Classes\.${EXT}" "" "$1"
+    ${Else}
+      DeleteRegValue SHCTX "Software\Classes\.${EXT}" ""
+    ${EndIf}
+  ${EndIf}
+  DeleteRegValue SHCTX "Software\Classes\.${EXT}" "${CLASS}_backup"
+  ReadRegStr $2 SHCTX "Software\Classes\${CLASS}\shell\open\command" ""
+  ${If} $2 == "$INSTDIR\${MAINBINARYNAME}.exe $\"%1$\""
+    DeleteRegKey SHCTX "Software\Classes\${CLASS}"
+  ${EndIf}
+  Pop $2
+  Pop $1
+  Pop $0
+!macroend
+
+!macro FRDS_FILE_TYPES
+  WriteRegStr SHCTX "Software\Classes\${FRDS_PROGID}" "" "File opened with ${PRODUCTNAME}"
+  WriteRegStr SHCTX "Software\Classes\${FRDS_PROGID}\DefaultIcon" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
+  WriteRegStr SHCTX "Software\Classes\${FRDS_PROGID}\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
+  WriteRegStr SHCTX "${FRDS_APP}" "FriendlyAppName" "${PRODUCTNAME}"
+  WriteRegStr SHCTX "${FRDS_APP}\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
+  !insertmacro FRDS_UNDO_DEFAULT "csv" "Delimited data"
+  !insertmacro FRDS_UNDO_DEFAULT "tsv" "Delimited data"
+  !insertmacro FRDS_UNDO_DEFAULT "parquet" "Parquet data"
+  !insertmacro FRDS_UNDO_DEFAULT "dta" "Stata data"
+  !insertmacro FRDS_UNDO_DEFAULT "sav" "SPSS data"
+  !insertmacro FRDS_UNDO_DEFAULT "zsav" "SPSS data"
+  !insertmacro FRDS_UNDO_DEFAULT "sas7bdat" "SAS data"
+  !insertmacro FRDS_UNDO_DEFAULT "xpt" "SAS data"
+  !insertmacro FRDS_UNDO_DEFAULT "feather" "Feather data"
+  !insertmacro FRDS_OPEN_WITH "csv"
+  !insertmacro FRDS_OPEN_WITH "tsv"
+  !insertmacro FRDS_OPEN_WITH "tab"
+  !insertmacro FRDS_OPEN_WITH "parquet"
+  !insertmacro FRDS_OPEN_WITH "pq"
+  !insertmacro FRDS_OPEN_WITH "dta"
+  !insertmacro FRDS_OPEN_WITH "sav"
+  !insertmacro FRDS_OPEN_WITH "zsav"
+  !insertmacro FRDS_OPEN_WITH "sas7bdat"
+  !insertmacro FRDS_OPEN_WITH "xpt"
+  !insertmacro FRDS_OPEN_WITH "xport"
+  !insertmacro FRDS_OPEN_WITH "xlsx"
+  !insertmacro FRDS_OPEN_WITH "xlsm"
+  !insertmacro FRDS_OPEN_WITH "xls"
+  !insertmacro FRDS_OPEN_WITH "xlsb"
+  !insertmacro FRDS_OPEN_WITH "ods"
+  !insertmacro FRDS_OPEN_WITH "feather"
+  !insertmacro FRDS_OPEN_WITH "arrow"
+  !insertmacro FRDS_OPEN_WITH "arrows"
+  !insertmacro FRDS_OPEN_WITH "ipc"
+  !insertmacro FRDS_OPEN_WITH "rds"
+  !insertmacro FRDS_OPEN_WITH "rdata"
+  !insertmacro FRDS_OPEN_WITH "rda"
+  !insertmacro FRDS_OPEN_WITH "json"
+  !insertmacro FRDS_OPEN_WITH "jsonl"
+  !insertmacro FRDS_OPEN_WITH "ndjson"
+  !insertmacro FRDS_OPEN_WITH "ipynb"
+  !insertmacro FRDS_OPEN_WITH "qmd"
+  !insertmacro FRDS_OPEN_WITH "rmd"
+  !insertmacro FRDS_OPEN_WITH "do"
+  !insertmacro FRDS_OPEN_WITH "ado"
+  !insertmacro FRDS_OPEN_WITH "r"
+  !insertmacro FRDS_OPEN_WITH "py"
+  !insertmacro FRDS_OPEN_WITH "sas"
+  !insertmacro FRDS_OPEN_WITH "sql"
+  !insertmacro FRDS_OPEN_WITH "jl"
+  ; Explorer reads the lists again.
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+!macroend
+
+!macro FRDS_NO_FILE_TYPES
+  !insertmacro FRDS_NOT_OPEN_WITH "csv"
+  !insertmacro FRDS_NOT_OPEN_WITH "tsv"
+  !insertmacro FRDS_NOT_OPEN_WITH "tab"
+  !insertmacro FRDS_NOT_OPEN_WITH "parquet"
+  !insertmacro FRDS_NOT_OPEN_WITH "pq"
+  !insertmacro FRDS_NOT_OPEN_WITH "dta"
+  !insertmacro FRDS_NOT_OPEN_WITH "sav"
+  !insertmacro FRDS_NOT_OPEN_WITH "zsav"
+  !insertmacro FRDS_NOT_OPEN_WITH "sas7bdat"
+  !insertmacro FRDS_NOT_OPEN_WITH "xpt"
+  !insertmacro FRDS_NOT_OPEN_WITH "xport"
+  !insertmacro FRDS_NOT_OPEN_WITH "xlsx"
+  !insertmacro FRDS_NOT_OPEN_WITH "xlsm"
+  !insertmacro FRDS_NOT_OPEN_WITH "xls"
+  !insertmacro FRDS_NOT_OPEN_WITH "xlsb"
+  !insertmacro FRDS_NOT_OPEN_WITH "ods"
+  !insertmacro FRDS_NOT_OPEN_WITH "feather"
+  !insertmacro FRDS_NOT_OPEN_WITH "arrow"
+  !insertmacro FRDS_NOT_OPEN_WITH "arrows"
+  !insertmacro FRDS_NOT_OPEN_WITH "ipc"
+  !insertmacro FRDS_NOT_OPEN_WITH "rds"
+  !insertmacro FRDS_NOT_OPEN_WITH "rdata"
+  !insertmacro FRDS_NOT_OPEN_WITH "rda"
+  !insertmacro FRDS_NOT_OPEN_WITH "json"
+  !insertmacro FRDS_NOT_OPEN_WITH "jsonl"
+  !insertmacro FRDS_NOT_OPEN_WITH "ndjson"
+  !insertmacro FRDS_NOT_OPEN_WITH "ipynb"
+  !insertmacro FRDS_NOT_OPEN_WITH "qmd"
+  !insertmacro FRDS_NOT_OPEN_WITH "rmd"
+  !insertmacro FRDS_NOT_OPEN_WITH "do"
+  !insertmacro FRDS_NOT_OPEN_WITH "ado"
+  !insertmacro FRDS_NOT_OPEN_WITH "r"
+  !insertmacro FRDS_NOT_OPEN_WITH "py"
+  !insertmacro FRDS_NOT_OPEN_WITH "sas"
+  !insertmacro FRDS_NOT_OPEN_WITH "sql"
+  !insertmacro FRDS_NOT_OPEN_WITH "jl"
+  DeleteRegKey SHCTX "Software\Classes\${FRDS_PROGID}"
+  DeleteRegKey SHCTX "${FRDS_APP}"
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+!macroend
+
+; FRDS_OPEN_WITH_EXTS: csv tsv tab parquet pq dta sav zsav sas7bdat xpt xport xlsx xlsm xls xlsb ods feather arrow arrows ipc rds rdata rda json jsonl ndjson ipynb qmd rmd do ado r py sas sql jl
+
 !macro NSIS_HOOK_POSTINSTALL
   WriteRegStr SHCTX "${FOLDERMENU}" "" "Open with ${PRODUCTNAME}"
   WriteRegStr SHCTX "${FOLDERMENU}" "Icon" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\""
@@ -11,11 +158,13 @@
   WriteRegStr SHCTX "${BACKMENU}" "" "Open with ${PRODUCTNAME}"
   WriteRegStr SHCTX "${BACKMENU}" "Icon" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\""
   WriteRegStr SHCTX "${BACKMENU}\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%V$\""
+  !insertmacro FRDS_FILE_TYPES
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
   DeleteRegKey SHCTX "${FOLDERMENU}"
   DeleteRegKey SHCTX "${BACKMENU}"
+  !insertmacro FRDS_NO_FILE_TYPES
 !macroend
 
 ; Sharp artwork on any display. Windows stretches a bitmap to its control crudely, and

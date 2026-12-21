@@ -171,6 +171,38 @@ pub fn read_text(path: &Path, max_bytes: usize) -> Result<TextPreview> {
 mod tests {
     use super::*;
 
+    /// The files frds offers to open (under "Open with"): the same in the Windows installers (per user and for every
+    /// user) and in the list macOS and Linux take, each a file frds opens as data, code or text, none made frds's by
+    /// default on Windows.
+    #[test]
+    fn open_with_lists_agree_and_name_files_frds_opens() {
+        use std::collections::BTreeSet;
+        let nsis = include_str!("../installer/hooks.nsh");
+        let line = nsis.lines().find_map(|l| l.strip_prefix("; FRDS_OPEN_WITH_EXTS: ")).expect("the list in hooks.nsh");
+        let per_user: BTreeSet<String> = line.split_whitespace().map(str::to_string).collect();
+        let used: BTreeSet<String> = nsis.lines().filter_map(|l| l.trim().strip_prefix("!insertmacro FRDS_OPEN_WITH \"")).map(|e| e.trim_end_matches('"').to_string()).collect();
+        assert_eq!(used, per_user, "every extension listed is registered");
+        let wix = include_str!("../installer/context-menu.wxs");
+        let every_user: BTreeSet<String> =
+            wix.lines().filter_map(|l| l.split("Software\\Classes\\.").nth(1)).filter_map(|r| r.split("\\OpenWithProgids").next()).map(str::to_string).collect();
+        assert_eq!(every_user, per_user, "the MSI offers the same files");
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let elsewhere: BTreeSet<String> = conf["bundle"]["fileAssociations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|a| a["ext"].as_array().unwrap().iter().map(|e| e.as_str().unwrap().to_string()))
+            .collect();
+        assert_eq!(elsewhere, per_user, "macOS and Linux offer the same files");
+        assert!(conf["bundle"]["fileAssociations"].as_array().unwrap().iter().all(|a| a["rank"] == "Alternate"), "never frds's by default");
+        let windows: serde_json::Value = serde_json::from_str(include_str!("../tauri.windows.conf.json")).unwrap();
+        assert!(windows["bundle"]["fileAssociations"].is_null(), "on Windows the installers' own hooks register, never as the default");
+        for ext in &per_user {
+            let kind = kind_of_name(Path::new(&format!("x.{ext}")));
+            assert!(matches!(kind, Kind::Data | Kind::Code | Kind::Text), ".{ext} is a file frds opens");
+        }
+    }
+
     #[test]
     fn lists_folders_first_and_skips_hidden() {
         let dir = tempfile::tempdir().unwrap();

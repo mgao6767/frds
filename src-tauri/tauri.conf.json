@@ -45,19 +45,21 @@
       {
         "ext": [
           "csv",
-          "tsv"
+          "tsv",
+          "tab"
         ],
         "name": "Delimited data",
-        "description": "Data file",
+        "description": "Delimited data",
         "role": "Viewer",
         "rank": "Alternate"
       },
       {
         "ext": [
-          "parquet"
+          "parquet",
+          "pq"
         ],
         "name": "Parquet data",
-        "description": "Data file",
+        "description": "Parquet data",
         "role": "Viewer",
         "rank": "Alternate"
       },
@@ -66,7 +68,7 @@
           "dta"
         ],
         "name": "Stata data",
-        "description": "Data file",
+        "description": "Stata data",
         "role": "Viewer",
         "rank": "Alternate"
       },
@@ -76,26 +78,99 @@
           "zsav"
         ],
         "name": "SPSS data",
-        "description": "Data file",
+        "description": "SPSS data",
         "role": "Viewer",
         "rank": "Alternate"
       },
       {
         "ext": [
           "sas7bdat",
-          "xpt"
+          "xpt",
+          "xport"
         ],
         "name": "SAS data",
-        "description": "Data file",
+        "description": "SAS data",
         "role": "Viewer",
         "rank": "Alternate"
       },
       {
         "ext": [
-          "feather"
+          "feather",
+          "arrow",
+          "arrows",
+          "ipc"
         ],
-        "name": "Feather data",
-        "description": "Data file",
+        "name": "Arrow data",
+        "description": "Arrow data",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "xlsx",
+          "xlsm",
+          "xls",
+          "xlsb",
+          "ods"
+        ],
+        "name": "Workbook",
+        "description": "Workbook",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "rds",
+          "rdata",
+          "rda"
+        ],
+        "name": "R data",
+        "description": "R data",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "json",
+          "jsonl",
+          "ndjson"
+        ],
+        "name": "JSON",
+        "description": "JSON",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "ipynb"
+        ],
+        "name": "Jupyter notebook",
+        "description": "Jupyter notebook",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "qmd",
+          "rmd"
+        ],
+        "name": "Quarto or R Markdown document",
+        "description": "Quarto or R Markdown document",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "do",
+          "ado",
+          "r",
+          "py",
+          "sas",
+          "sql",
+          "jl"
+        ],
+        "name": "Script",
+        "description": "Script",
         "role": "Viewer",
         "rank": "Alternate"
       }
@@ -123,7 +198,8 @@
           "installer/context-menu.wxs"
         ],
         "componentRefs": [
-          "ContextMenu"
+          "ContextMenu",
+          "OpenWith"
         ]
       }
     }
