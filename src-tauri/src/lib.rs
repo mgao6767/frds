@@ -526,6 +526,7 @@ pub fn run() {
             list_dir,
             read_text,
             read_file_bytes,
+            download_cloud_file,
             is_cloud_only,
             reveal_in_folder,
             open_with_default,

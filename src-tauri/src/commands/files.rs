@@ -18,6 +18,22 @@ pub(crate) async fn read_text(state: AppState<'_>, path: PathBuf, allow_download
     .await
 }
 
+/// Downloads a file that is only in the cloud, which the user asked for, before it is opened; files read in
+/// place later (Parquet, large datasets) may then be fetched again without asking.
+#[tauri::command]
+pub(crate) async fn download_cloud_file(state: AppState<'_>, path: PathBuf) -> Result<()> {
+    let s = state.inner().clone();
+    blocking(move || {
+        if s.settings.get().cloud_files == crate::settings::CloudFiles::Never {
+            return Err(Error::CloudOnly(path.display().to_string()));
+        }
+        crate::cloud::download(&path)?;
+        s.agreed.lock().map_err(|e| Error::Other(e.to_string()))?.insert(path);
+        Ok(())
+    })
+    .await
+}
+
 /// A file's bytes, for viewers that render them (PDF, images).
 #[tauri::command]
 pub(crate) async fn read_file_bytes(state: AppState<'_>, path: PathBuf, allow_download: Option<bool>) -> Result<tauri::ipc::Response> {

@@ -81,6 +81,9 @@ export const files = {
   "files.tab.cloudOff": "Downloading cloud-only files is turned off in Settings.",
   "files.tab.cloudAsk": "Opening it downloads it to this computer through your sync app (OneDrive, Dropbox, iCloud…).",
   "files.tab.download": "Download and open",
+  "files.tab.downloadAgain": "Try again",
+  "files.tab.downloading": (name: string) => `Downloading ${name}…`,
+  "files.tab.downloadingHint": "Your sync app is fetching it; a large file can take a while. It opens when it is here.",
   "files.tab.noViewer": "No viewer for this kind of file.",
   "files.tab.showAsText": "Show it as text",
 

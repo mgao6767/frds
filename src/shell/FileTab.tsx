@@ -1,5 +1,5 @@
-import { lazy, useEffect, useMemo, useState } from "react";
-import { approveDownload, baseName, entryFor, Entry, findWords, isCloudOnly } from "../api";
+import { lazy, useEffect, useMemo, useRef, useState } from "react";
+import { baseName, downloadCloudFile, entryFor, Entry, errorMessage, findWords, isApproved, isCloudOnly } from "../api";
 import CodeView from "../components/CodeView";
 import DatasetLinksBar from "../components/DatasetLinksBar";
 import MetaView from "../components/MetaView";
@@ -33,24 +33,57 @@ interface Props {
  */
 function CloudGate({ path, children }: { path: string; children: JSX.Element }) {
   const { settings } = useProject();
-  const [state, setState] = useState<"checking" | "local" | "cloud" | "approved">("checking");
+  const [state, setState] = useState<"checking" | "local" | "cloud" | "downloading" | "approved">("checking");
+  const [failed, setFailed] = useState<string | null>(null);
+
+  // The tab still showing this file: a download finishing after it closed, or after it turned to another file,
+  // changes nothing.
+  const live = useRef(0);
+
+  // Downloaded once, here, before any view reads it; the views of a file read it at the same moment, and each
+  // would otherwise fetch it.
+  const download = () => {
+    const mine = ++live.current;
+    setState("downloading");
+    setFailed(null);
+    downloadCloudFile(path)
+      .then(() => mine === live.current && setState("approved"))
+      .catch((e) => {
+        if (mine !== live.current) return;
+        setFailed(errorMessage(e));
+        setState("cloud");
+      });
+  };
 
   useEffect(() => {
-    let live = true;
+    const mine = ++live.current;
     setState("checking");
+    setFailed(null);
     isCloudOnly(path)
       .then((cloud) => {
-        if (!live) return;
-        if (cloud && settings.cloudFiles === "open") approveDownload(path);
-        setState(cloud && settings.cloudFiles !== "open" ? "cloud" : "local");
+        if (mine !== live.current) return;
+        // A download agreed to before (this tab drawn again) is not asked about again.
+        if (!cloud || isApproved(path)) setState("local");
+        else if (settings.cloudFiles === "open") download();
+        else setState("cloud");
       })
-      .catch(() => live && setState("local"));
+      .catch(() => mine === live.current && setState("local"));
     return () => {
-      live = false;
+      live.current++;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, settings.cloudFiles]);
 
   if (state === "checking") return <div className="message">{t("files.tab.opening", baseName(path))}</div>;
+  if (state === "downloading") {
+    return (
+      <div className="message cloud-prompt">
+        <div className="cloud-big">☁</div>
+        {t("files.tab.downloading", baseName(path))}
+        <p className="muted">{t("files.tab.downloadingHint")}</p>
+      </div>
+    );
+  }
   if (state === "cloud") {
     return (
       <div className="message cloud-prompt">
@@ -61,15 +94,10 @@ function CloudGate({ path, children }: { path: string; children: JSX.Element }) 
             ? t("files.tab.cloudOff")
             : t("files.tab.cloudAsk")}
         </p>
-        {settings.cloudFiles === "ask" && (
-          <button
-            className="primary"
-            onClick={() => {
-              approveDownload(path);
-              setState("approved");
-            }}
-          >
-            {t("files.tab.download")}
+        {failed && <p className="error">{failed}</p>}
+        {settings.cloudFiles !== "never" && (
+          <button className="primary" onClick={download}>
+            {failed ? t("files.tab.downloadAgain") : t("files.tab.download")}
           </button>
         )}
       </div>

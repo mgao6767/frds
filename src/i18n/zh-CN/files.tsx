@@ -79,6 +79,9 @@ export const files: Translation<typeof en> = {
   "files.tab.cloudOff": "设置中已关闭下载仅在云端的文件。",
   "files.tab.cloudAsk": "打开它会通过同步应用（OneDrive、Dropbox、iCloud 等）将其下载到这台电脑。",
   "files.tab.download": "下载并打开",
+  "files.tab.downloadAgain": "重试",
+  "files.tab.downloading": (name) => `正在下载 ${name}…`,
+  "files.tab.downloadingHint": "同步应用正在获取此文件，大文件可能需要一些时间。下载完成后即会打开。",
   "files.tab.noViewer": "没有可查看此类文件的查看器。",
   "files.tab.showAsText": "以文本显示",
 

@@ -30,7 +30,13 @@ export interface TextPreview {
 // Cloud-only files the person agreed to download, so every view of them may read them.
 const approved = new Set<string>();
 export const approveDownload = (path: string) => approved.add(path.toLowerCase());
-const allowed = (path: string) => approved.has(path.toLowerCase());
+export const isApproved = (path: string) => approved.has(path.toLowerCase());
+const allowed = isApproved;
+/** Downloads a cloud-only file through its sync app, then lets every view of it read it. */
+export const downloadCloudFile = async (path: string) => {
+  await invoke<void>("download_cloud_file", { path });
+  approveDownload(path);
+};
 
 export const listDir = (path: string) => invoke<Entry[]>("list_dir", { path });
 export const readText = (path: string) => invoke<TextPreview>("read_text", { path, allowDownload: allowed(path) });

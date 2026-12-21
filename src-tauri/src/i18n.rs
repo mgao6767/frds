@@ -272,7 +272,8 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("error.unsupported", "unsupported file type: {path}", "不支持的文件类型：{path}"),
     ("error.notOpen", "file is not open: {path}", "文件未打开：{path}"),
     ("error.cloudHeldBack", "this file is only in the cloud, so it was not downloaded. Open it from the file list to download it", "此文件仅在云端，因此未下载。从文件列表中打开它即可下载"),
-    ("cloud.dropboxNotFetched", "Dropbox has not downloaded this file. In Finder, right-click it and choose Make available offline, then open it again", "Dropbox 尚未下载此文件。请在访达中右键点按它，选择“设为可离线使用”，然后再次打开"),
+    ("cloud.downloadFailed", "The sync app could not download this file", "同步应用无法下载此文件"),
+    ("cloud.dropboxNotFetched", "Dropbox has not downloaded this file. Check that Dropbox is running and online, or in Finder right-click it and choose Make available offline", "Dropbox 尚未下载此文件。请确认 Dropbox 正在运行且已联网，或在访达中右键点按它，选择“设为可离线使用”"),
     ("error.noProject", "no project is open", "没有打开的项目"),
     ("error.notInProject", "that file is not in the open project", "该文件不在已打开的项目中"),
     (

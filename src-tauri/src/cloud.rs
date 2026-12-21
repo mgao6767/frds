@@ -170,16 +170,67 @@ pub fn is_held_back(e: &std::io::Error) -> bool {
     }
 }
 
-/// Downloads a cloud-only file the user agreed to, so what reads it next (DuckDB's threads among them) finds it
-/// on disk. Elsewhere than macOS reading it does this by itself.
-fn bring_down(path: &Path) -> Result<()> {
-    #[cfg(target_os = "macos")]
-    {
-        use std::io::Read;
-        // Reading its first byte makes macOS fetch the whole file before the read returns.
-        fetching(|| std::fs::File::open(path).and_then(|mut f| f.read(&mut [0u8; 1])))?;
+/// Reads a file through to its end, so that every part of it is on disk.
+fn read_through(path: &Path) -> std::io::Result<()> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(path)?;
+    let mut buf = vec![0u8; 1 << 20];
+    while f.read(&mut buf)? > 0 {}
+    Ok(())
+}
+
+/// macOS: the file read inside a coordinated read (NSFileCoordinator), which is how a program asks the app
+/// keeping a file for it. Dropbox's older sync (a ~/Dropbox folder) downloads an online-only file only when asked
+/// so, a plain read finding the empty placeholder; File Provider apps (OneDrive, Dropbox in
+/// ~/Library/CloudStorage, iCloud Drive) bring the whole file down before the read too.
+#[cfg(target_os = "macos")]
+fn coordinated_read(path: &Path) -> std::io::Result<()> {
+    // frds's worker threads have no autorelease pool of their own: Foundation's passing objects are let go here.
+    objc2::rc::autoreleasepool(|_| coordinated_read_in_pool(path))
+}
+
+#[cfg(target_os = "macos")]
+fn coordinated_read_in_pool(path: &Path) -> std::io::Result<()> {
+    use objc2::AllocAnyThread;
+    use objc2_foundation::{NSError, NSFileCoordinator, NSFileCoordinatorReadingOptions, NSURL};
+    let url = NSURL::from_file_path(path).ok_or_else(|| std::io::Error::other(path.display().to_string()))?;
+    let coordinator = NSFileCoordinator::initWithFilePresenter(NSFileCoordinator::alloc(), None);
+    let result = std::cell::RefCell::new(None);
+    let block = block2::RcBlock::new(|given: std::ptr::NonNull<NSURL>| {
+        // SAFETY: the URL Foundation hands the accessor is valid while the block runs.
+        let at = unsafe { given.as_ref() }.to_file_path().unwrap_or_else(|| path.to_path_buf());
+        *result.borrow_mut() = Some(read_through(&at));
+    });
+    let mut error: Option<objc2::rc::Retained<NSError>> = None;
+    coordinator.coordinateReadingItemAtURL_options_error_byAccessor(&url, NSFileCoordinatorReadingOptions::empty(), Some(&mut error), &block);
+    drop(block);
+    if let Some(e) = error {
+        return Err(std::io::Error::other(e.localizedDescription().to_string()));
     }
-    let _ = path;
+    result.into_inner().unwrap_or_else(|| Err(std::io::Error::other(path.display().to_string())))
+}
+
+/// Downloads a cloud-only file the user agreed to, so what reads it next (DuckDB's threads among them) finds it
+/// on disk. The whole file is read through once, with downloading allowed on this thread: a sync app that
+/// fetches only the part a program reads (File Provider's partial fetching, on macOS 14 and later) would
+/// otherwise leave the rest in the cloud, and the next read, on a thread where downloading is held back, would
+/// fail as if nothing had been fetched. On macOS the read is a coordinated one (see `coordinated_read`); on
+/// Windows reading fetches the file by itself.
+pub fn download(path: &Path) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    let read = fetching(|| coordinated_read(path));
+    #[cfg(not(target_os = "macos"))]
+    let read = read_through(path);
+    if let Err(e) = read {
+        // Offline, signed out of the sync app, or the file gone from the cloud: said as the system says it.
+        return Err(Error::Other(format!("{}: {e}", crate::t!("cloud.downloadFailed"))));
+    }
+    // Dropbox's older sync, not running or not fetching: its placeholder is still there, empty or, on APFS, a
+    // size with no blocks, which reads as zeros. frds says so rather than show either.
+    #[cfg(target_os = "macos")]
+    if dropbox_placeholder(path) && std::fs::metadata(path).is_ok_and(|m| m.len() == 0 || placeholder(m.len(), std::os::unix::fs::MetadataExt::blocks(&m))) {
+        return Err(Error::Other(crate::t!("cloud.dropboxNotFetched")));
+    }
     Ok(())
 }
 
@@ -215,17 +266,10 @@ pub fn check_read(path: &Path, files: CloudFiles, allow: bool) -> Result<()> {
         return Ok(());
     }
     match files {
-        CloudFiles::Open => bring_down(path)?,
-        CloudFiles::Ask if allow => bring_down(path)?,
-        _ => return Err(Error::CloudOnly(path.display().to_string())),
+        CloudFiles::Open => download(path),
+        CloudFiles::Ask if allow => download(path),
+        _ => Err(Error::CloudOnly(path.display().to_string())),
     }
-    // Dropbox's older sync may not fetch a placeholder for a program that reads it: frds says so rather than
-    // read an empty file.
-    #[cfg(target_os = "macos")]
-    if dropbox_placeholder(path) {
-        return Err(Error::Other(crate::t!("cloud.dropboxNotFetched")));
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -305,6 +349,17 @@ mod tests {
         let e = std::io::Error::from_raw_os_error(11);
         assert!(is_held_back(&e));
         assert!(Error::Io(e).to_string().contains("cloud"));
+    }
+
+    /// A download reads the file through; one the sync app cannot fetch says so, rather than opening nothing.
+    #[test]
+    fn a_download_reads_the_whole_file_or_says_why_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("big.csv");
+        std::fs::write(&f, vec![b'x'; 3 << 20]).unwrap();
+        assert!(download(&f).is_ok());
+        let err = download(&dir.path().join("gone.csv")).unwrap_err().to_string();
+        assert!(err.contains("could not download"), "{err}");
     }
 
     #[test]
