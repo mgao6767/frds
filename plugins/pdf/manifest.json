@@ -1,7 +1,7 @@
 {
   "id": "frds.pdf",
   "name": "PDF viewer",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Shows PDF pages with zoom, page navigation, text selection, find and the document's contents, opening at actual size; its settings choose the zoom it opens at, how pages are laid out and more. Built on pdf.js (Apache 2.0).",
   "main": "index.js",
   "minAppVersion": "3.0.0",
