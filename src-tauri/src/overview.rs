@@ -89,7 +89,7 @@ fn civil(days: i64) -> (i32, u32, u32) {
     ((yoe + era * 400 + i64::from(m <= 2)) as i32, m as u32, d as u32)
 }
 
-fn time_name(name: &str) -> bool {
+pub(crate) fn time_name(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     ["year", "date", "time", "period", "month", "qtr", "quarter", "yyyymm"].iter().any(|h| n.contains(h)) || matches!(n.as_str(), "yr" | "fy" | "t" | "ym" | "yq")
 }
@@ -164,7 +164,7 @@ impl Form {
         self.parts(x).map(|(y, m, _)| y * 12 + m as i32 - 1)
     }
 
-    fn say(self, x: f64) -> String {
+    pub(crate) fn say(self, x: f64) -> String {
         match (self, self.parts(x)) {
             (_, None) => String::new(),
             (Form::Year, Some((y, ..))) => format!("{y}"),

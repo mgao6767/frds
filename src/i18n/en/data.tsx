@@ -31,6 +31,10 @@ export const data = {
   "data.showAll": "Show all columns",
   "data.hiddenCount": (n: number) => (n === 1 ? "1 column hidden" : `${n} columns hidden`),
   "data.copy": "Copy",
+  /** A cell's menu and a common value: `value` as shown, shortened if long; null for a missing one. */
+  "data.onlyRows": (name: string, value: string | null) => `Only rows where ${name} is ${value ?? "missing"}`,
+  "data.leaveOutRows": (name: string, value: string | null) => `Leave out rows where ${name} is ${value ?? "missing"}`,
+  "data.follow": (name: string, value: string) => `Follow ${name} ${value} through the project`,
   "data.filterColumnsHint": "Press Enter to show the first column found in the rows",
   "data.hideDetails": "Hide details",
   "data.showDetails": "Show details",
@@ -39,15 +43,19 @@ export const data = {
   "data.showSchema": "Show schema",
   "data.filterPlaceholder": (example: string) => `Filter rows, e.g. ${example}. Click a column header to sort.`,
   "data.filterPlaceholderLarge": (example: string) =>
-    `Filter rows, e.g. ${example}. Click a column header to sort. Both read the whole file, which takes a while for a file this size.`,
+    `Filter rows (reads the whole file), e.g. ${example}. Click a column header to sort.`,
   "data.filterPlaceholderPlain": "Filter rows with a condition on the columns. Click a column header to sort.",
   "data.filter": "Filter",
   "data.filtering": "Filtering…",
   "data.sorting": "Sorting…",
+  /** After what a filter or sort of a large file is doing; `size` is written with its unit. */
+  "data.readsWhole": (size: string) => `This reads the whole file, ${size}.`,
+  /** The same at the end of a menu item that starts it. */
+  "data.reads": (size: string) => `reads ${size}`,
   "data.sortingAsc": (column: string) => `Sorting by ${column}, smallest first…`,
   "data.sortingDesc": (column: string) => `Sorting by ${column}, largest first…`,
   "data.sortingRest": (first: string, column: string, others: string) => `Showing the first ${first} rows by ${column}; sorting the other ${others}…`,
-  "data.sortRefused": "A sort is running. Stop it before sorting again.",
+  "data.sortRefused": "A filter or sort is running. Stop it before starting another.",
   "data.stop": "Stop",
   "data.clear": "Clear",
   "data.noColumns": "No columns.",
@@ -60,6 +68,11 @@ export const data = {
   // The schema panel.
   "data.filterColumns": (n: number) => `Filter ${n} columns`,
   "data.computingStats": "Working out statistics in the background…",
+  /** Which rows the panel's statistics are of, while a filter is on. */
+  "data.statsOfView": (rows: string) => (rows === "1" ? "Of the 1 row shown" : `Of the ${rows} rows shown`),
+  "data.statsOfFile": "Of the whole file",
+  "data.describeFile": "Describe the whole file",
+  "data.describeView": "Describe the rows shown",
   /** `percent` is already written with one decimal: "12.5". */
   "data.missingPercent": (percent: string) => `${percent}% missing`,
   "data.noMissing": "no missing",

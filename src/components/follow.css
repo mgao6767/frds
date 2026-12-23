@@ -1,0 +1,54 @@
+/* Follow: a value through the project's datasets. Widths are in em, so columns grow with the text. */
+.ico-follow { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='5.5' cy='18.5' r='2'/%3E%3Cpath d='M7.5 18.5h8a3.25 3.25 0 0 0 0-6.5h-7a3.25 3.25 0 0 1 0-6.5H19M16 2.5l3 3-3 3'/%3E%3C/svg%3E"); }
+
+.follow-view { height: 100%; min-height: 0; display: flex; flex-direction: column; container: follow / inline-size; }
+.follow-head { flex-wrap: wrap; gap: 8px 16px; }
+.follow-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.follow-form label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.follow-form input { width: 14em; max-width: 100%; min-width: 0; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; }
+.follow-form input:focus-visible, .follow-choose:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+.follow-label { overflow-wrap: anywhere; }
+.follow-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; position: relative; padding: 6px 12px; min-height: 2.9em; border-bottom: 1px solid var(--border); }
+.follow-status { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-variant-numeric: tabular-nums; }
+.follow-status:focus { outline: none; }
+.follow-status button { padding: 2px 10px; }
+/* How much of what is being read is done, along the bar's lower edge. */
+.follow-done { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; }
+.follow-done > span { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
+.follow-large { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.follow-large button, .follow-action button { padding: 2px 10px; }
+
+.follow-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 12px 32px; }
+.follow-body ul { list-style: none; margin: 0; padding: 0; }
+/* Rows off screen are not laid out or painted, so a project of thousands of datasets scrolls as one of ten does. */
+.follow-row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 23em) 11em 6em; align-items: baseline; gap: 2px 12px; padding: 5px 4px; border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent); content-visibility: auto; contain-intrinsic-size: auto 2.6em; }
+.follow-row:hover { background: var(--bg-alt); }
+.follow-row > :first-child { align-self: start; margin-top: 0.1em; }
+.follow-file { min-width: 0; }
+.follow-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.follow-view button.follow-open, .follow-view button.follow-script { padding: 0; }
+.follow-open { text-align: left; overflow-wrap: anywhere; }
+.follow-row[data-state="none"] button.follow-open, .follow-row[data-state="cloud"] button.follow-open { color: var(--fg); }
+.follow-view button.follow-open:hover, .follow-view button.follow-script:hover { background: none; text-decoration: underline; }
+.follow-folder { font-size: 0.92em; overflow-wrap: anywhere; }
+.follow-note { grid-column: 2 / -1; margin-top: 2px; line-height: 1.45; overflow-wrap: anywhere; }
+.follow-script { text-align: left; }
+.follow-dates { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.follow-rows { text-align: right; font-variant-numeric: tabular-nums; }
+.follow-action { text-align: right; }
+.follow-choose { display: block; margin: 4px 0 2px; width: 18em; max-width: 100%; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; }
+
+.follow-without h3 { margin: 16px 0 4px; font-size: inherit; font-weight: 600; }
+.follow-without > p { margin: 0 0 6px; padding-left: 4px; }
+.follow-fold { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px; border: none; background: none; font-weight: 600; text-align: left; }
+.follow-fold:disabled { opacity: 1; cursor: default; }
+.follow-twist { flex: none; width: 6px; height: 6px; margin-right: 2px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
+.follow-fold[aria-expanded="true"] .follow-twist { transform: rotate(45deg); }
+
+/* A narrow pane: the rows found and their dates go under the name. */
+@container follow (max-width: 48em) {
+  .follow-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .follow-dates { grid-column: 2; grid-row: 2; }
+  .follow-rows { grid-column: 3; grid-row: 1; }
+  .follow-action { grid-column: 3; grid-row: 2; }
+}

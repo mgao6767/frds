@@ -2,6 +2,13 @@
 
 frds follows [semantic versioning](https://semver.org). The version is set in `package.json`, which the app reads, and repeated in `src-tauri/Cargo.toml`; a test checks that the two agree.
 
+## Unreleased
+
+- **Filter by clicking.** A cell's menu keeps only the rows with its value, or leaves them out, and a click on one of the schema panel's most common values keeps only its rows. The condition is written in the filter box, where it can be read and changed.
+- **Statistics of the rows shown.** With a filter on, the schema panel's statistics and most common values are of the rows it leaves, or of the whole file when asked.
+- **Follow.** A cell's menu follows its value through the project's datasets, inputs before what is made from them: how many rows each has, the first and last date among them, and where the value is no longer found, with the script that made that file and the line. Large files are read only when asked, and those only in the cloud are not read.
+- **Work that takes long says so.** A large file's menu says how much a filter reads before it is chosen; a filter, a sort and Follow say how much they are reading and how long it has taken, go on behind other tabs and can be stopped. Stopping Follow keeps what it found, and stopping a filter chosen from a menu puts the filter box back as it was. Clear is offered whenever the filter box has words in it.
+
 ## 3.2.1
 
 - **Memory.** A PDF closed no longer stays in the window's memory until frds quits (PDF viewer 1.4.1), and Reload now, offered in Settings after a plugin is turned on or off, closes the files, query results and connections the old page had open.

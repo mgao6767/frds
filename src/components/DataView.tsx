@@ -1,9 +1,11 @@
 import { lazy, ReactNode, Suspense, useEffect, useRef, useState } from "react";
-import { chooseSheet, closeDataset, DatasetInfo, datasetIsOpen, datasetValueLabels, readRows, Entry, errorMessage, formatBytes, onDatasetCounted, onDatasetSorted, openDataset, stopWork, viewDataset, workbookSheets, WorkbookSheets } from "../api";
+import { chooseSheet, closeDataset, Column, DatasetInfo, datasetIsOpen, datasetValueLabels, readRows, Entry, errorMessage, filterCondition, formatBytes, getSettings, isNumeric, onDatasetCounted, onDatasetSorted, openDataset, stopWork, viewDataset, workbookSheets, WorkbookSheets } from "../api";
 import { formatNumber, locale, t } from "../i18n";
 import Grid, { Sort } from "./Grid";
 import SchemaPanel from "./SchemaPanel";
+import Waited from "./Waited";
 import DatasetPanelHost from "./DatasetPanelHost";
+import { ALONE, useProject } from "../shell/project";
 import { datasetPanelList, loadPlugins, onPluginsChanged, takePendingCell, takePendingFilter } from "../plugins/host";
 
 // Loaded when a dataset's overview is first asked for.
@@ -44,6 +46,7 @@ export function filterExample(columns: { name: string; dtype: string }[], rows: 
 }
 
 export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, find }: Props) {
+  const { project } = useProject();
   const [info, setInfo] = useState<DatasetInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showSchema, setShowSchema] = useState(true);
@@ -77,6 +80,17 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
   // second click on a header goes on from it, and replaces it.
   const asked = useRef(0);
   const wanted = useRef<{ filter: string; sort: Sort | null } | null>(null);
+  // From this size a filter or sort is said to read the whole file: a Parquet file is read in place whatever its size.
+  const [largeFrom, setLargeFrom] = useState(1024 * 1024 * 1024);
+  useEffect(() => {
+    getSettings()
+      .then((s) => setLargeFrom(s.largeFileMb * 1024 * 1024))
+      .catch(() => {});
+  }, []);
+  // When it began.
+  const since = useRef(0);
+  // What the filter box held before the value clicked whose condition is being applied, to go back to if that is stopped.
+  const before = useRef<string | null>(null);
   const viewKey = useRef<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const lostAt = useRef(0);
@@ -160,6 +174,8 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
     if (!info) return;
     const f = takePendingFilter(path);
     if (f === null) return;
+    // Its rows are what was asked for, not the overview, which is of the whole file.
+    setMode("rows");
     setFilter(f);
     apply(f, sort);
   };
@@ -321,6 +337,7 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
   // when the next begins, and an earlier result, if it comes, is dropped.
   const apply = async (nextFilter: string, nextSort: Sort | null) => {
     const mine = ++asked.current;
+    before.current = null;
     // A cell shown for a panel is a row of the file, not of the new view.
     setGoTo(null);
     setViewError(null);
@@ -338,6 +355,7 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
       return;
     }
     wanted.current = { filter: nextFilter.trim(), sort: nextSort };
+    since.current = Date.now();
     setBusy(true);
     try {
       const v = await viewDataset(path, nextFilter.trim() || null, nextSort?.column ?? null, nextSort?.descending ?? false);
@@ -356,6 +374,7 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
     } finally {
       if (mine === asked.current) {
         wanted.current = null;
+        before.current = null;
         setBusy(false);
       }
     }
@@ -365,6 +384,9 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
     asked.current++;
     wanted.current = null;
     setBusy(false);
+    // The rows stay as they were, and so does the box, unless its words were typed.
+    if (before.current !== null) setFilter(before.current);
+    before.current = null;
     stopWork(path, "view").catch(() => {});
   };
 
@@ -378,6 +400,29 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
 
   // Stopping the rest of a sort gives up the sort: the rows go back to the file's order.
   const stopRest = () => apply(applied, null);
+
+  // A value clicked: the condition for it is added to what the filter box holds and applied, the sort kept.
+  const filterByValue = async (column: Column, value: string | null, exclude: boolean) => {
+    if (busy || rest) return refuse();
+    const mine = asked.current;
+    try {
+      const text = await filterCondition(filter, column.name, column.dtype, value, exclude);
+      // Another filter or sort was asked for meanwhile, or the tab closed.
+      if (mine !== asked.current) return;
+      setFilter(text);
+      if (text.trim() === applied) return;
+      const applying = apply(text, sort);
+      before.current = filter;
+      await applying;
+      // The rows come in a new grid, which would begin at the first column.
+      if (mine + 1 === asked.current) setShowColumn({ name: column.name, nonce: Date.now() });
+    } catch (e) {
+      if (mine === asked.current) setViewError(errorMessage(e));
+    }
+  };
+
+  const follow = (column: Column, value: string, label?: string) =>
+    window.dispatchEvent(new CustomEvent("frds:follow", { detail: { column: column.name, value, numeric: isNumeric(column.dtype), label } }));
 
   const onHeaderClick = (column: string) => {
     if (busy || rest) return refuse();
@@ -401,6 +446,8 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
   if (!info) return <div className="message">{t("data.opening", entry.name)}</div>;
 
   const shown = view ?? info;
+  // What a filter or sort reads, when that is much.
+  const reads = info.large || (info.format === "parquet" && info.fileSize >= largeFrom) ? info.fileSize : undefined;
   return (
     <div className="data-view">
       <div className="data-header">
@@ -480,15 +527,18 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
       >
         <input
           className="search mono"
-          placeholder={example ? t(info.large ? "data.filterPlaceholderLarge" : "data.filterPlaceholder", example) : t("data.filterPlaceholderPlain")}
+          placeholder={example ? t(reads ? "data.filterPlaceholderLarge" : "data.filterPlaceholder", example) : t("data.filterPlaceholderPlain")}
           value={filter}
-          onChange={(e) => setFilter(e.target.value)}
+          onChange={(e) => {
+            before.current = null;
+            setFilter(e.target.value);
+          }}
           spellCheck={false}
         />
         <button type="submit" disabled={busy || rest}>
           {t("data.filter")}
         </button>
-        {(applied || sort) && (
+        {(applied || sort || filter) && (
           <button
             type="button"
             className="link"
@@ -514,7 +564,9 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
                 : sort && view
                   ? t("data.sortingRest", formatNumber(view.firstSorted ?? 0), sort.column, formatNumber(Math.max(0, view.rowCount - (view.firstSorted ?? 0))))
                   : t("data.sorting")}
+            {!refused && reads && ` ${t("data.readsWhole", formatBytes(reads))}`}
           </span>
+          <Waited since={since.current} />
           <button type="button" onClick={busy ? stop : stopRest}>
             {t("data.stop")}
           </button>
@@ -532,6 +584,9 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
           goTo={goTo}
           valueLabels={asLabels ? valueLabels : null}
           showColumn={showColumn}
+          onFilterValue={filterByValue}
+          filterReads={reads}
+          onFollow={project.id === ALONE ? undefined : follow}
           onRetry={reopen}
           onLost={async (p) => {
             // The tab's own file let go under it is opened again, silently, once in a while.
@@ -559,7 +614,21 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
             </div>
           );
           const chosen = panels.find((p) => `${p.plugin}/${p.panel.id}` === side);
-          if (!chosen) return <SchemaPanel info={info} onOpenScript={onOpenScript} find={find} tabs={tabs} onShowColumn={(name) => setShowColumn({ name, nonce: Date.now() })} />;
+          if (!chosen) return (
+            <SchemaPanel
+              info={info}
+              view={view && applied ? view : null}
+              filter={applied}
+              busy={busy}
+              filterReads={reads}
+              valueLabels={asLabels ? valueLabels : null}
+              onOpenScript={onOpenScript}
+              find={find}
+              tabs={tabs}
+              onShowColumn={(name) => setShowColumn({ name, nonce: Date.now() })}
+              onFilterValue={(column, value) => filterByValue(column, value, false)}
+            />
+          );
           return (
             <DatasetPanelHost
               plugin={chosen.plugin}

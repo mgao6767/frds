@@ -12,7 +12,7 @@ import DataEditor, {
   Rectangle,
   Theme,
 } from "@glideapps/glide-data-grid";
-import { DatasetInfo, errorMessage, getSettings, isNumeric, isTemporal, matchesFind, onSettingsChanged, readRows, Row } from "../api";
+import { Column, DatasetInfo, errorMessage, formatBytes, getSettings, isNumeric, isTemporal, labelOf, matchesFind, onSettingsChanged, readRows, Row } from "../api";
 import { t } from "../i18n";
 import { useZoom, ZoomBadge } from "./zoom";
 import { MenuItem, useContextMenu } from "../shell/ContextMenu";
@@ -64,6 +64,30 @@ const darkTheme: Partial<Theme> = {
 
 const NO_WORDS: string[] = [];
 
+/** A value as a menu names it: on one line, and shortened when long. */
+export function shortValue(value: string): string {
+  if (value === "") return t("data.emptyValue");
+  const line = value.replace(/\s+/g, " ");
+  return line.length > 40 ? `${line.slice(0, 39)}…` : line;
+}
+
+// How the values of these types are written where the type is shown as SQL has it. A large CSV file's rows are shown as the
+// file writes them, and a value written another way (12/31/1999) is not one that a condition could be made of.
+const WRITTEN: [RegExp, RegExp][] = [
+  [/^DATE$/, /^(-?infinity|\d{4,6}-\d\d-\d\d( \(BC\))?)$/],
+  [/^TIMESTAMP(?!.*ZONE)/, /^(-?infinity|\d{4,6}-\d\d-\d\d( \(BC\))?([ T]\d\d:\d\d(:\d\d(\.\d+)?)?)?)$/],
+  [/^TIMESTAMP.*ZONE$/, /^(-?infinity|\d{4,6}-\d\d-\d\d( \(BC\))?([ T]\d\d:\d\d(:\d\d(\.\d+)?)?)?([+-]\d\d(:\d\d)?)?)$/],
+  [/^TIME$/, /^\d\d:\d\d:\d\d(\.\d*[1-9])?$/],
+  [/^BOOLEAN$/, /^(true|false|t|f)$/i],
+];
+const asTyped = (dtype: string, value: string) => WRITTEN.every(([type, written]) => !type.test(dtype) || written.test(value));
+
+/** A menu's words about a column, its name set apart: not where the words before it hold the same letters, as "rows" holds a column `r`. */
+function about(name: string, words: (name: string) => string): { label: string; code?: string } {
+  const label = words(name);
+  return label.indexOf(name) === words("\u0001").indexOf("\u0001") ? { label, code: name } : { label };
+}
+
 // A value's colour says what kind its column is, as Stata's Data Editor does: text in a warm ink, dates and
 // times in a cool one, numbers in the plain ink. Each is dark enough on its ground to read as easily as the plain.
 // A value shown as its label (a Stata or SPSS value label) is in a third, as Stata shows one.
@@ -105,13 +129,19 @@ interface Props {
   valueLabels?: Record<string, Map<string, string>> | null;
   /** A column to bring into view, by name; a new `nonce` asks again. */
   showColumn?: { name: string; nonce: number } | null;
+  /** When set, a cell's menu offers the rows with its value, or without it: the value itself, not its label; null is missing. */
+  onFilterValue?: (column: Column, value: string | null, exclude: boolean) => void;
+  /** How much such a filter reads, where the file is large enough to say so before it is chosen. */
+  filterReads?: number;
+  /** When set, a cell's menu offers to follow its value through the project. */
+  onFollow?: (column: Column, value: string, label?: string) => void;
 }
 
 /**
  * A read-only grid over a dataset, fetching rows in pages as they scroll into
  * view. Give it a new `key` for each dataset so its caches start empty.
  */
-export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSelected, version = 0, find = NO_WORDS, goTo = null, onRetry, onLost, valueLabels = null, showColumn = null }: Props) {
+export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSelected, version = 0, find = NO_WORDS, goTo = null, onRetry, onLost, valueLabels = null, showColumn = null, onFilterValue, filterReads, onFollow }: Props) {
   const menu = useContextMenu();
   const columnsKey = useMemo(() => info.columns.map((c) => c.name).join("\u0001"), [info]);
   const [frozen, setFrozen] = useState(() => frozenBy.get(columnsKey) ?? 0);
@@ -269,15 +299,12 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
   const labelMaps = useMemo(() => info.columns.map((c) => valueLabels?.[c.name]), [info, valueLabels]);
   const labelMapsNow = useRef(labelMaps);
   labelMapsNow.current = labelMaps;
-  const labelOf = (col: number, value: string) => {
-    const map = labelMapsNow.current[col];
-    return map?.get(isNumeric(info.columns[col].dtype) ? String(Number(value)) : value);
-  };
+  const labelAt = (col: number, value: string) => labelOf(labelMapsNow.current[col], info.columns[col].dtype, value);
   // Size columns to fit the header and the first rows of data, as they are shown.
   const fit = (rows: Row[]) =>
     setAutoWidths(
       info.columns.map((c, i) =>
-        textWidth(Math.max(c.name.length + 2, ...rows.slice(0, 200).map((r) => (r[i] == null ? 0 : (labelOf(i, r[i]!) ?? r[i]!).length)))),
+        textWidth(Math.max(c.name.length + 2, ...rows.slice(0, 200).map((r) => (r[i] == null ? 0 : (labelAt(i, r[i]!) ?? r[i]!).length)))),
       ),
     );
 
@@ -402,7 +429,7 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
           contentAlign: "left",
         };
       // A value with a label is shown, and copied, as its label; the value itself stays the cell's.
-      const label = labelMaps[col]?.get(numeric[col] ? String(Number(value)) : value);
+      const label = labelOf(labelMaps[col], info.columns[col].dtype, value);
       if (label !== undefined)
         return {
           kind: GridCellKind.Text,
@@ -424,7 +451,7 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
         themeOverride: inks[col],
       };
     },
-    [vis, numeric, inks, labelMaps, coloured, dark, onCellEdit],
+    [info, vis, numeric, inks, labelMaps, coloured, dark, onCellEdit],
   );
 
   // What a column's menu offers, for the column at the grid's place `col`.
@@ -456,6 +483,28 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
       { label: t("data.freezeTo", name), icon: "freeze", onClick: () => freeze(col + 1), disabled: frozen === col + 1, code: name },
       { label: t("data.unfreeze"), icon: "unfreeze", onClick: () => freeze(0), disabled: frozen === 0 },
     ];
+  };
+
+  // What a cell's menu offers for its value, once its row has been read.
+  const valueItems = (at: number, row: number): MenuItem[] => {
+    const col = vis[at];
+    const column = info.columns[col];
+    const value = pages.current.get(Math.floor(row / PAGE))?.[row % PAGE]?.[col];
+    if (value === undefined || (value !== null && !asTyped(column.dtype, value))) return [];
+    const label = value === null ? undefined : labelAt(col, value);
+    const said = value === null ? null : shortValue(label ?? value);
+    const items: MenuItem[] = [];
+    const reads = filterReads ? { shortcut: t("data.reads", formatBytes(filterReads)) } : {};
+    if (onFilterValue)
+      items.push(
+        { ...about(column.name, (n) => t("data.onlyRows", n, said)), ...reads, onClick: () => onFilterValue(column, value, false) },
+        { ...about(column.name, (n) => t("data.leaveOutRows", n, said)), ...reads, onClick: () => onFilterValue(column, value, true) },
+        "separator",
+      );
+    // The Follow page asks for a value, which empty text is not.
+    if (onFollow && value && said !== null)
+      items.push({ ...about(column.name, (n) => t("data.follow", n, said)), onClick: () => onFollow(column, value, label) }, "separator");
+    return items;
   };
 
   if (error)
@@ -515,6 +564,7 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
           menu.show(new MouseEvent("contextmenu", { clientX: e.bounds.x + e.localEventX, clientY: e.bounds.y + e.localEventY }), [
             { label: t("data.copy"), icon: "copy", shortcut: "Ctrl+C", onClick: () => void grid.current?.emit("copy") },
             "separator",
+            ...valueItems(col, row),
             ...columnItems(col),
           ]);
         }}

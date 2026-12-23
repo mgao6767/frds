@@ -8,7 +8,7 @@
 
 import { useCallback, useMemo, useReducer } from "react";
 
-export type TabKind = "file" | "folder" | "lineage" | "query" | "manifest" | "timeline" | "changes" | "search" | "settings" | "about" | "shortcuts" | "dataset-page" | "file-page" | "plugin-page" | "roles" | "match";
+export type TabKind = "file" | "folder" | "lineage" | "query" | "manifest" | "timeline" | "changes" | "follow" | "search" | "settings" | "about" | "shortcuts" | "dataset-page" | "file-page" | "plugin-page" | "roles" | "match";
 
 export interface Location {
   kind: TabKind;
@@ -115,9 +115,10 @@ function placeOf(loc: Location): Location {
   return place;
 }
 
+/** Adds a visit. Another value followed is a visit of its own, though its tab is the same. */
 function record(s: NavState, loc: Location): NavState {
   const here = s.history[s.at];
-  if (here && keyOf(here) === keyOf(loc) && here.line === loc.line) return s;
+  if (here && keyOf(here) === keyOf(loc) && here.line === loc.line && (loc.kind !== "follow" || here.query === loc.query)) return s;
   const history = [...s.history.slice(0, s.at + 1), placeOf(loc)].slice(-200);
   return { ...s, history, at: history.length - 1 };
 }
@@ -282,7 +283,9 @@ function reducer(s: NavState, a: Action): NavState {
       const loc = s.history[at];
       // A page that keeps what was typed or done in it (a query rewritten, a search typed since, a plugin's page)
       // is only brought to the front: the place as first opened would undo that.
-      const keeps = loc && ["query", "search", "plugin-page", "file-page", "dataset-page", "match"].includes(loc.kind);
+      // So is a value still followed: another one is followed anew.
+      const same = loc?.kind === "follow" && s.groups.some((g) => g.tabs.some((t) => t.kind === "follow" && t.query === loc.query));
+      const keeps = loc && (["query", "search", "plugin-page", "file-page", "dataset-page", "match"].includes(loc.kind) || same);
       return loc ? { ...show(s, loc, false, Infinity, undefined, false, !keeps), at } : s;
     }
     case "reopen": {
@@ -305,7 +308,7 @@ function reducer(s: NavState, a: Action): NavState {
   }
 }
 
-const KINDS: TabKind[] = ["file", "folder", "lineage", "query", "manifest", "timeline", "changes", "search", "settings", "about", "shortcuts", "dataset-page", "file-page", "plugin-page", "roles", "match"];
+const KINDS: TabKind[] = ["file", "folder", "lineage", "query", "manifest", "timeline", "changes", "follow", "search", "settings", "about", "shortcuts", "dataset-page", "file-page", "plugin-page", "roles", "match"];
 
 /** The tabs kept between sessions: each group's tabs, its active one, and
  * the group with the focus. Lines and searches are kept; highlighted words

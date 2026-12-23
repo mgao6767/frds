@@ -156,5 +156,6 @@ export const app: Translation<typeof en> = {
   "app.usage.hint": "frds（含其网页视图）的占用：处理器（占整台电脑的比例）、内存，以及磁盘读写。可在“设置 ▸ 外观”中选择此处显示的内容。",
   "app.jobs.running": (n) => `${formatNumber(n)} 个任务正在运行`,
   "app.jobs.elapsed": (h, m, sec) => (h ? `${h} 小时 ${m} 分` : m ? `${m} 分 ${sec} 秒` : `${sec} 秒`),
+  "app.meanwhile": "期间可使用其他标签页",
   "app.jobs.detail": (elapsed, memory, pid) => `已运行 ${elapsed} · 内存 ${memory} · pid ${pid}`,
 };

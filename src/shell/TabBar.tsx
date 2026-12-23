@@ -8,6 +8,7 @@ import { pageIcon } from "./menus";
 import { Drop, MAX_GROUPS, Tab } from "./navigation";
 import { datasetPage, filePage, fileRef, pluginPage, filePagesFor, filePageTitle, localCommand, localTitle, onPluginsChanged, openFilePage } from "../plugins/host";
 import { useProject } from "./project";
+import { parseFollow } from "../follow";
 import { parseVersion } from "../components/VersionView";
 import { roleTabTitle } from "./fileRoles";
 import { GLYPH_ICON, Icon, IconName } from "./Icon";
@@ -18,6 +19,7 @@ const TITLES = {
   manifest: "manifest.title",
   timeline: "timeline.title",
   changes: "changes.title",
+  follow: "follow.title",
   match: "match.title",
   search: "app.search",
   settings: "app.settings",
@@ -31,6 +33,10 @@ export function tabTitle(t: Tab): string {
   }
   if (t.kind === "file" || t.kind === "folder") return baseName(t.path ?? "");
   if (t.kind === "search" && t.query) return tr("app.tab.search", t.query);
+  if (t.kind === "follow") {
+    const f = parseFollow(t.query);
+    if (f) return tr("follow.tab", f.column, f.value);
+  }
   if (t.kind === "dataset-page") {
     const [plugin, id] = (t.query ?? "").split("/");
     const page = datasetPage(plugin, id);
@@ -60,7 +66,7 @@ export function tabTitle(t: Tab): string {
   return key ? tr(key) : t.kind;
 }
 
-const ICONS: Record<string, IconName> = { lineage: "lineage", query: "query", timeline: "timeline", changes: "changes", match: "match", search: "search", settings: "gear", shortcuts: "keyboard", "dataset-page": "database", "file-page": "file", "plugin-page": "file", roles: "roles" };
+const ICONS: Record<string, IconName> = { lineage: "lineage", query: "query", timeline: "timeline", changes: "changes", follow: "follow", match: "match", search: "search", settings: "gear", shortcuts: "keyboard", "dataset-page": "database", "file-page": "file", "plugin-page": "file", roles: "roles" };
 
 /** A tab's icon: what kind of page it is (a plugin's page by its own glyph). */
 export function TabIcon({ tab }: { tab: Tab }) {

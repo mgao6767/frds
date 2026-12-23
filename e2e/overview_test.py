@@ -217,6 +217,8 @@ def main(exe, scratch):
             app.screenshot(os.path.join(shots, "query.png"))
         app.press("Tab", "Tab", 9)
         c("and Tab puts it in the query", app.wait(f"{text}.value.startsWith('SELECT ret, permno') && !{offer}", 5))
+        # The editor puts the caret after what was taken in the next frame, before it is moved here.
+        app.js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))")
         # Enter after a word typed in full (OR) starts a line rather than lengthen it (ORDER BY).
         app.js(f"{text}.focus(); {text}.setSelectionRange({text}.value.length, {text}.value.length)")
         app.cdp("Input.insertText", {"text": " WHERE ret > 0 OR"})

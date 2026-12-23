@@ -5,6 +5,7 @@ import { checkLicenceLater, useEdition } from "./shell/edition";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import * as api from "./api";
+import { Followed, followQuery } from "./follow";
 import { baseName, Entry, errorMessage, IndexProgress, Project, Settings, Summary } from "./api";
 import { resolveLocale, setLocale, t } from "./i18n";
 import { FileIcon } from "./icons";
@@ -26,6 +27,8 @@ import { openTabSettings } from "./shell/viewTools";
 import { GLYPH_ICON, Icon } from "./shell/Icon";
 import ActivityBar, { Activity } from "./shell/ActivityBar";
 import { zoomViewer } from "./components/zoom";
+// With the window rather than the page: it has the icon a Follow tab shows before the page is loaded.
+import "./components/follow.css";
 
 // Views not needed to start are loaded when first opened, so the window starts on less code.
 const LineageView = lazy(() => import("./components/LineageView"));
@@ -33,6 +36,7 @@ const QueryView = lazy(() => import("./components/QueryView"));
 const ManifestView = lazy(() => import("./components/ManifestView"));
 const TimelineView = lazy(() => import("./components/TimelineView"));
 const ChangesView = lazy(() => import("./components/ChangesView"));
+const FollowView = lazy(() => import("./components/FollowView"));
 const MatchView = lazy(() => import("./components/MatchView"));
 const SearchView = lazy(() => import("./shell/SearchView"));
 const SettingsView = lazy(() => import("./shell/SettingsView"));
@@ -564,6 +568,13 @@ export default function App() {
       window.removeEventListener("frds:open-file", file);
     };
   }, [navOpen, openFile]);
+  // A cell's value to follow through the project; a file open on its own has none.
+  useEffect(() => {
+    if (!project) return;
+    const follow = (e: Event) => navOpen({ kind: "follow", query: followQuery((e as CustomEvent<Followed>).detail) });
+    window.addEventListener("frds:follow", follow);
+    return () => window.removeEventListener("frds:follow", follow);
+  }, [navOpen, project]);
   const openFolder = useCallback((path: string) => navOpen({ kind: "folder", path }), [navOpen]);
   const openSearch = useCallback((query: string) => navOpen({ kind: "search", query }), [navOpen]);
   const openSettings = useCallback(
@@ -846,6 +857,8 @@ export default function App() {
         return <TimelineView indexVersion={indexVersion} />;
       case "changes":
         return <ChangesView indexVersion={indexVersion} />;
+      case "follow":
+        return <FollowView query={t.query ?? null} run={!t.restored} shown={nav.state.groups.some((g) => g.active === t.id)} indexVersion={indexVersion} indexing={!!progress} disk={disk} />;
       case "match":
         return <MatchView key={t.id} start={t.query ?? null} />;
       case "roles": {

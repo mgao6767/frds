@@ -124,7 +124,7 @@ pub(crate) async fn timeline(state: AppState<'_>) -> Result<Timeline> {
 }
 
 /// The roles the user gave the open project's files.
-fn fixes(s: &App) -> std::collections::HashMap<String, String> {
+pub(crate) fn fixes(s: &App) -> std::collections::HashMap<String, String> {
     s.current().and_then(|p| s.library.file_roles(p)).unwrap_or_default()
 }
 

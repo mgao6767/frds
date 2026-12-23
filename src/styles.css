@@ -647,6 +647,20 @@ button.link {
   padding: 4px 8px;
 }
 
+/* Holds the panel's parts for what reads which rows they describe; it takes no place of its own. */
+.schema-stats-of {
+  display: contents;
+}
+
+.schema-describes {
+  font-size: 12px;
+}
+
+/* Statistics of other rows than the panel now describes keep their place, unseen, until the new ones come. */
+.schema-item .outdated {
+  visibility: hidden;
+}
+
 .schema-list {
   overflow: auto;
   flex: 1;
@@ -1366,9 +1380,11 @@ code.var-name {
 .sort-status .sort-text {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+.waited {
+  font-variant-numeric: tabular-nums;
 }
 
 .sort-status.refused {
@@ -1779,6 +1795,28 @@ button.primary.small {
   justify-content: space-between;
   gap: 8px;
   padding: 1px 4px;
+}
+
+/* A value that filters to its rows when clicked, drawn as the plain row is. */
+button.count-row {
+  width: 100%;
+  background: none;
+  border: none;
+  border-radius: 2px;
+  text-align: left;
+}
+
+button.count-row:hover {
+  background: var(--bg-hover);
+}
+
+button.count-row:hover .count-value {
+  text-decoration: underline;
+}
+
+button.count-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
 }
 
 .count-bar {

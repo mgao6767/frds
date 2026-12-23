@@ -293,6 +293,7 @@ pub(crate) async fn close_window(
     matches: tauri::State<'_, Arc<crate::matching::Matches>>,
 ) -> Result<()> {
     checks.close_all();
+    state.looks.clear();
     state.scans.lock().unwrap_or_else(std::sync::PoisonError::into_inner).open.clear();
     let s = state.inner().clone();
     let (remote, matches) = (remote.inner().clone(), matches.inner().clone());

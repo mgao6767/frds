@@ -1,12 +1,27 @@
 import { useEffect, useState } from "react";
-import { stopWork, valueCounts } from "../api";
+import { Column, formatBytes, labelOf, stopWork, valueCounts } from "../api";
 import { formatNumber, t } from "../i18n";
+import { shortValue } from "./Grid";
+
+interface Props {
+  path: string;
+  column: Column;
+  /** How many rows the counts are of. */
+  rows: number;
+  onRequest?: boolean;
+  /** The column's value labels: a value that has one is shown as its label. */
+  labels?: Map<string, string>;
+  /** How much picking a value reads, for a large file. */
+  pickReads?: number;
+  /** Told the value clicked, not its label; null is missing. */
+  onPick?: (value: string | null) => void;
+}
 
 /** The most common values of a column, as a small bar list. Values
  * counted before show at once. With `onRequest`, for a file too large to
  * load, others are counted only when asked, since that reads the whole
  * file. Closing the column stops a count still running. */
-export default function ValueCounts({ path, column, rows, onRequest = false }: { path: string; column: string; rows: number; onRequest?: boolean }) {
+export default function ValueCounts({ path, column: { name: column, dtype }, rows, onRequest = false, labels, pickReads, onPick }: Props) {
   const [counts, setCounts] = useState<[string | null, number][] | null>(null);
   // Whether to count: at once for a loaded file; for a large one, when
   // nothing was kept and the button is pressed.
@@ -61,17 +76,28 @@ export default function ValueCounts({ path, column, rows, onRequest = false }: {
   return (
     <div className="counts" onClick={(e) => e.stopPropagation()}>
       <div className="muted">{t("data.mostCommon")}</div>
-      {counts.map(([v, n], i) => (
-        <div key={i} className="count-row" title={t(
-            "data.countTitle",
-            formatNumber(n),
-            formatNumber((100 * n) / Math.max(rows, 1), { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
-          )}>
-          <span className="count-bar" style={{ width: `${(100 * n) / top}%` }} />
-          <span className={`count-value mono${v === null ? " muted" : ""}`}>{v === null ? t("data.missingValue") : v === "" ? t("data.emptyValue") : v}</span>
-          <span className="count-n muted">{formatNumber(n)}</span>
-        </div>
-      ))}
+      {counts.map(([v, n], i) => {
+        const share = t("data.countTitle", formatNumber(n), formatNumber((100 * n) / Math.max(rows, 1), { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
+        const label = v === null ? undefined : labelOf(labels, dtype, v);
+        const row = (
+          <>
+            <span className="count-bar" style={{ width: `${(100 * n) / top}%` }} />
+            <span className={`count-value mono${v === null ? " muted" : ""}`}>{v === null ? t("data.missingValue") : v === "" ? t("data.emptyValue") : (label ?? v)}</span>
+            <span className="count-n muted">{formatNumber(n)}</span>
+          </>
+        );
+        if (!onPick)
+          return (
+            <div key={i} className="count-row" title={share}>
+              {row}
+            </div>
+          );
+        return (
+          <button key={i} type="button" className="count-row" data-count-value={v ?? ""} title={`${t("data.onlyRows", column, v === null ? null : shortValue(v))}${pickReads ? ` (${t("data.reads", formatBytes(pickReads))})` : ""}\n${share}`} onClick={() => onPick(v)}>
+            {row}
+          </button>
+        );
+      })}
     </div>
   );
 }

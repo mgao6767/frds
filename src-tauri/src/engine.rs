@@ -257,6 +257,60 @@ fn sniff(conn: &Connection, path: &Path, format: Format, options: &str) -> Resul
     }))
 }
 
+/// How a delimited file too large to load is read.
+struct LargeCsv {
+    source: String,
+    /// The same with types guessed from every row (`Large::exact`).
+    exact: String,
+    columns: Vec<Column>,
+    dialect: Option<crate::window::csv::Dialect>,
+    note: Option<String>,
+}
+
+/// The first way of reading a large delimited file that works, from its first rows.
+fn large_csv(conn: &Connection, path: &Path, format: Format) -> Result<LargeCsv> {
+    let compressed = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gz") || e.eq_ignore_ascii_case("zst"));
+    let mut last_err = None;
+    let mut found = None;
+    for (options, attempt_note) in LARGE_CSV_ATTEMPTS {
+        let source = source_with(path, format, options);
+        let dialect = if compressed { Ok(None) } else { sniff(conn, path, format, options) };
+        match describe(conn, &source).and_then(|cols| Ok((cols, dialect?))) {
+            Ok((cols, _)) if cols.len() == 1 && cols[0].name.contains(if format == Format::Tsv { '\t' } else { ',' }) => {
+                last_err = Some(Error::Other(t!("error.csv.noColumns")));
+            }
+            Ok((cols, dialect)) => {
+                let note = attempt_note.map(|key| crate::i18n::t(key, &[]));
+                let exact = source_with(path, format, &options.replace("sample_size=20480", "sample_size=-1"));
+                found = Some(LargeCsv { source, exact, columns: cols, dialect, note });
+                break;
+            }
+            Err(e) => last_err = Some(e),
+        }
+    }
+    found.ok_or_else(|| last_err.unwrap_or_else(|| Error::Other(t!("error.csv.noColumns"))))
+}
+
+/// Where SQL reads a file's rows from for a moment (`Engine::lend`): what a tab already has, or something of its own,
+/// freed with this.
+pub(crate) struct Lent {
+    pub relation: String,
+    /// See `Large::exact`.
+    pub exact: Option<String>,
+    /// A table loaded for this alone.
+    ours: Option<Connection>,
+    /// A large file open in a tab: what it loaded stays while it is read here.
+    _large: Option<Arc<Large>>,
+}
+
+impl Drop for Lent {
+    fn drop(&mut self) {
+        if let Some(conn) = &self.ours {
+            drop_relation(conn, &self.relation);
+        }
+    }
+}
+
 /// Work running on an open file: its kind, how to interrupt its query, and
 /// a flag that it was stopped.
 type Running = (Task, Arc<InterruptHandle>, Arc<std::sync::atomic::AtomicBool>);
@@ -456,6 +510,8 @@ pub struct Engine {
     /// How many times each path has been closed, so that an open that finishes
     /// after its file was closed can tell, and free what it loaded.
     closes: Mutex<HashMap<PathBuf, u64>>,
+    /// How often each open file has been read again in place of what was read before.
+    replaced: Mutex<HashMap<PathBuf, u64>>,
     /// Files a tab has open: what is opened for a moment (a glance, a query) is let go
     /// after only if no tab has opened it meanwhile.
     held: Mutex<std::collections::HashSet<PathBuf>>,
@@ -580,6 +636,7 @@ impl Engine {
             conn: Mutex::new(conn),
             opened: Default::default(),
             closes: Mutex::new(HashMap::new()),
+            replaced: Mutex::new(HashMap::new()),
             held: Mutex::new(std::collections::HashSet::new()),
             next_id: Mutex::new(0),
             stats_jobs: crate::stats::Stats::start(spill.join("stats")),
@@ -647,6 +704,50 @@ impl Engine {
         !self.is_open(path)
             || matches!(format, Some(Format::Parquet))
             || format.is_some_and(|f| std::fs::metadata(path).is_ok_and(|m| self.is_large(f, m.len())))
+    }
+
+    /// Whether a file is open as it now is on disk. One that changed stays open as it was until its tab reads it again.
+    fn is_current(&self, path: &Path) -> bool {
+        let Ok(modified) = std::fs::metadata(path).map(|m| m.modified().ok()) else { return false };
+        self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(path).is_some_and(|o| o.modified == modified)
+    }
+
+    /// Whether a file's rows, as they now are, are in memory already, so that reading them needs no file.
+    pub(crate) fn holds_rows(&self, path: &Path) -> bool {
+        if !self.is_current(path) {
+            return false;
+        }
+        let opened = self.opened.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        opened.get(path).is_some_and(|o| match &o.large {
+            Some(l) => l.relation.lock().unwrap_or_else(std::sync::PoisonError::into_inner).starts_with("ds_"),
+            None => o.relation.starts_with("ds_"),
+        })
+    }
+
+    /// What reads a file's rows with SQL as its tab would, for a look at them that leaves no trace: a file open in a
+    /// tab is read as the tab reads it unless it has changed on disk since, another is not put among the open files, so nothing that opens or closes it
+    /// meanwhile is disturbed. A delimited file under the large-file size is loaded for this alone, which `conn` may be
+    /// interrupted in; nothing larger is. `None` for a file only frds's own readers can read (`rows::read_some`).
+    pub(crate) fn lend(&self, conn: &Connection, path: &Path, stopped: &dyn Fn() -> bool) -> Result<Option<Lent>> {
+        if self.is_current(path) {
+            let (relation, _, large) = self.relation_of(path)?;
+            let exact = large.as_ref().and_then(|l| l.exact.clone()).filter(|x| *x != relation);
+            return Ok((!relation.is_empty()).then_some(Lent { relation, exact, ours: None, _large: large }));
+        }
+        let Some(format) = Format::from_path(path) else { return Ok(None) };
+        Ok(Some(match format {
+            Format::Csv | Format::Tsv if self.is_large(format, std::fs::metadata(path)?.len()) => {
+                let l = large_csv(conn, path, format)?;
+                Lent { relation: l.source, exact: Some(l.exact), ours: None, _large: None }
+            }
+            Format::Csv | Format::Tsv => {
+                // Freed with `lent` however loading ends.
+                let lent = Lent { relation: self.fresh_table_name(), exact: None, ours: Some(self.connection()?), _large: None };
+                Self::load_csv(conn, path, format, &lent.relation, stopped)?;
+                lent
+            }
+            _ => Lent { relation: source_sql(path, format), exact: None, ours: None, _large: None },
+        }))
     }
 
     /// Whether a file is open (in a tab, or for a query that is running).
@@ -731,75 +832,8 @@ impl Engine {
             // Text formats are loaded once so that any row can be reached quickly.
             Format::Csv | Format::Tsv => {
                 let table = self.fresh_table_name();
-                let delim = if format == Format::Tsv { '\t' } else { ',' };
-                let mut last_err: Option<Error> = None;
-                // Rows with fewer or more fields than the header, found by the fast way.
-                let mut ragged = false;
-                let mut read_with = "";
-                for (options, attempt_note) in CSV_ATTEMPTS {
-                    // Stopped: no other way of reading it is tried.
-                    if stopped() {
-                        drop_relation(conn, &table);
-                        return Err(Error::Other("Interrupted".into()));
-                    }
-                    let source = source_with(path, format, options);
-                    let loaded = conn
-                        .execute_batch(&format!("CREATE OR REPLACE TABLE {table} AS SELECT * FROM {source}"))
-                        .map_err(Error::from)
-                        .and_then(|()| {
-                            if *options == FAST_CSV {
-                                let rejected: i64 =
-                                    conn.query_row("SELECT count(*) FROM frds_rejects", [], |r| r.get(0))?;
-                                if rejected > 0 {
-                                    ragged = conn.query_row(
-                                        "SELECT count(*) > 0 FROM frds_rejects WHERE error_type IN ('MISSING COLUMNS', 'TOO MANY COLUMNS')",
-                                        [],
-                                        |r| r.get(0),
-                                    )?;
-                                    return Err(Error::Other(t!("error.csv.rejected", rows = rejected)));
-                                }
-                            }
-                            describe(conn, &table)
-                        });
-                    match loaded {
-                        // When rows disagree on their number of fields, the
-                        // sniffer may give up on the delimiter and return each
-                        // line as one column. Try the next way instead.
-                        Ok(cols) if cols.len() == 1 && cols[0].name.contains(delim) => {
-                            last_err = Some(Error::Other(t!("error.csv.noColumns")));
-                        }
-                        Ok(_) => {
-                            note = attempt_note.or(ragged.then_some("csv.note.ragged")).map(|key| crate::i18n::t(key, &[]));
-                            last_err = None;
-                            // The fast way found nothing amiss, so its types hold
-                            // for every row without keeping rejected rows.
-                            let options = if *options == FAST_CSV { "sample_size=20480" } else { options };
-                            read_with = options;
-                            break;
-                        }
-                        Err(e) => last_err = Some(e),
-                    }
-                }
-                if let Some(e) = last_err {
-                    drop_relation(conn, &table);
-                    return Err(e);
-                }
-                let mut relation = source_with(path, format, read_with);
-                // Read as text throughout, the note says so: no column is turned into numbers.
-                if !read_with.contains("all_varchar") {
-                    let found = text_numbers(conn, &table, path, format, read_with).unwrap_or_default();
-                    let replace = found.iter().map(|f| format!("{} AS {}", f.sql, ident(&f.column))).collect::<Vec<_>>().join(", ");
-                    // Every column is rewritten in one pass over the table, rows in the same order, and
-                    // should it fail the table is left as it was loaded. A column changed at a time
-                    // would rewrite the table once for each.
-                    if !found.is_empty()
-                        && conn.execute_batch(&format!("CREATE OR REPLACE TABLE {table} AS SELECT * REPLACE ({replace}) FROM {table}")).is_ok()
-                    {
-                        // Statistics read the file again, on a connection of their own: the same columns become numbers there.
-                        relation = format!("(SELECT * REPLACE ({replace}) FROM {relation})");
-                        note = [note, text_numbers_note(&found)].into_iter().flatten().reduce(|a, b| format!("{a} {b}"));
-                    }
-                }
+                let relation;
+                (note, relation) = Self::load_csv(conn, path, format, &table, &stopped)?;
                 stats = crate::stats::Source::Sql { relation, exact: None };
                 table
             }
@@ -871,6 +905,82 @@ impl Engine {
         Ok(self.keep(conn, path, closes_before, Opened { relation, info, modified, large: None, file: None, stats: Some(stats), head: None }))
     }
 
+    /// Load a delimited file's rows into `table`, by the first way of reading it that works: a note on how it
+    /// was read, and the relation that reads the file again the same way.
+    fn load_csv(conn: &Connection, path: &Path, format: Format, table: &str, stopped: &dyn Fn() -> bool) -> Result<(Option<String>, String)> {
+        let mut note = None;
+        let delim = if format == Format::Tsv { '\t' } else { ',' };
+        let mut last_err: Option<Error> = None;
+        // Rows with fewer or more fields than the header, found by the fast way.
+        let mut ragged = false;
+        let mut read_with = "";
+        for (options, attempt_note) in CSV_ATTEMPTS {
+            // Stopped: no other way of reading it is tried.
+            if stopped() {
+                drop_relation(conn, table);
+                return Err(Error::Other("Interrupted".into()));
+            }
+            let source = source_with(path, format, options);
+            let loaded = conn
+                .execute_batch(&format!("CREATE OR REPLACE TABLE {table} AS SELECT * FROM {source}"))
+                .map_err(Error::from)
+                .and_then(|()| {
+                    if *options == FAST_CSV {
+                        let rejected: i64 =
+                            conn.query_row("SELECT count(*) FROM frds_rejects", [], |r| r.get(0))?;
+                        if rejected > 0 {
+                            ragged = conn.query_row(
+                                "SELECT count(*) > 0 FROM frds_rejects WHERE error_type IN ('MISSING COLUMNS', 'TOO MANY COLUMNS')",
+                                [],
+                                |r| r.get(0),
+                            )?;
+                            return Err(Error::Other(t!("error.csv.rejected", rows = rejected)));
+                        }
+                    }
+                    describe(conn, table)
+                });
+            match loaded {
+                // When rows disagree on their number of fields, the
+                // sniffer may give up on the delimiter and return each
+                // line as one column. Try the next way instead.
+                Ok(cols) if cols.len() == 1 && cols[0].name.contains(delim) => {
+                    last_err = Some(Error::Other(t!("error.csv.noColumns")));
+                }
+                Ok(_) => {
+                    note = attempt_note.or(ragged.then_some("csv.note.ragged")).map(|key| crate::i18n::t(key, &[]));
+                    last_err = None;
+                    // The fast way found nothing amiss, so its types hold
+                    // for every row without keeping rejected rows.
+                    let options = if *options == FAST_CSV { "sample_size=20480" } else { options };
+                    read_with = options;
+                    break;
+                }
+                Err(e) => last_err = Some(e),
+            }
+        }
+        if let Some(e) = last_err {
+            drop_relation(conn, table);
+            return Err(e);
+        }
+        let mut relation = source_with(path, format, read_with);
+        // Read as text throughout, the note says so: no column is turned into numbers.
+        if !read_with.contains("all_varchar") {
+            let found = text_numbers(conn, table, path, format, read_with).unwrap_or_default();
+            let replace = found.iter().map(|f| format!("{} AS {}", f.sql, ident(&f.column))).collect::<Vec<_>>().join(", ");
+            // Every column is rewritten in one pass over the table, rows in the same order, and
+            // should it fail the table is left as it was loaded. A column changed at a time
+            // would rewrite the table once for each.
+            if !found.is_empty()
+                && conn.execute_batch(&format!("CREATE OR REPLACE TABLE {table} AS SELECT * REPLACE ({replace}) FROM {table}")).is_ok()
+            {
+                // Statistics read the file again, on a connection of their own: the same columns become numbers there.
+                relation = format!("(SELECT * REPLACE ({replace}) FROM {relation})");
+                note = [note, text_numbers_note(&found)].into_iter().flatten().reduce(|a, b| format!("{a} {b}"));
+            }
+        }
+        Ok((note, relation))
+    }
+
     /// Remember an opened file, unless it was closed while it was opening,
     /// and work out its statistics in the background.
     fn keep(&self, conn: &Connection, path: &Path, closes_before: u64, o: Opened) -> DatasetInfo {
@@ -885,7 +995,11 @@ impl Engine {
                 forget(conn, o);
                 return info;
             }
-            opened.insert(path.to_path_buf(), o)
+            let previous = opened.insert(path.to_path_buf(), o);
+            if previous.is_some() {
+                *self.replaced.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(path.to_path_buf()).or_insert(0) += 1;
+            }
+            previous
         };
         if let Some(prev) = previous {
             forget(conn, prev);
@@ -937,29 +1051,12 @@ impl Engine {
             };
             return Ok(Some((info, Large::new(window, String::new(), None))));
         }
-        let compressed = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gz") || e.eq_ignore_ascii_case("zst"));
         let mut note = None;
         let (source, exact, columns, dialect) = match format {
             Format::Csv | Format::Tsv => {
-                let mut last_err = None;
-                let mut found = None;
-                for (options, attempt_note) in LARGE_CSV_ATTEMPTS {
-                    let source = source_with(path, format, options);
-                    let dialect = if compressed { Ok(None) } else { sniff(conn, path, format, options) };
-                    match describe(conn, &source).and_then(|cols| Ok((cols, dialect?))) {
-                        Ok((cols, _)) if cols.len() == 1 && cols[0].name.contains(if format == Format::Tsv { '\t' } else { ',' }) => {
-                            last_err = Some(Error::Other(t!("error.csv.noColumns")));
-                        }
-                        Ok((cols, dialect)) => {
-                            note = attempt_note.map(|key| crate::i18n::t(key, &[]));
-                            let exact = source_with(path, format, &options.replace("sample_size=20480", "sample_size=-1"));
-                            found = Some((source, Some(exact), cols, dialect));
-                            break;
-                        }
-                        Err(e) => last_err = Some(e),
-                    }
-                }
-                found.ok_or_else(|| last_err.unwrap_or_else(|| Error::Other(t!("error.csv.noColumns"))))?
+                let l = large_csv(conn, path, format)?;
+                note = l.note;
+                (l.source, Some(l.exact), l.columns, l.dialect)
             }
             _ => {
                 let source = source_sql(path, format);
@@ -1481,6 +1578,12 @@ impl Engine {
 
     fn close_count(&self, path: &Path) -> u64 {
         self.closes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(path).copied().unwrap_or(0)
+    }
+
+    /// How often what was read of a file has been let go, by closing it or by reading it again: who sees it change
+    /// while using what `lend` gave may have lost the rows under it.
+    pub(crate) fn let_go_count(&self, path: &Path) -> u64 {
+        self.close_count(path) + self.replaced.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(path).copied().unwrap_or(0)
     }
 
     /// Rows `offset..offset+limit`, with every value rendered as text.
@@ -2681,7 +2784,19 @@ mod tests {
                 Err(e) => panic!("{e}"),
             }
         }
+        // Until its tab reads it again, a look at it reads the file, not the rows of before.
+        let conn = engine.connection().unwrap();
+        let look = || {
+            let lent = engine.lend(&conn, &path, &|| false).unwrap().unwrap();
+            conn.query_row(&format!("SELECT count(*) FROM {}", lent.relation), [], |r| r.get::<_, i64>(0)).unwrap()
+        };
+        assert!(engine.is_open(&path) && !engine.holds_rows(&path));
+        assert_eq!(look(), 20);
+        let before = engine.let_go_count(&path);
         assert_eq!(engine.open(&path).unwrap().row_count, 20);
+        assert!(engine.let_go_count(&path) > before, "who was reading the rows of before can tell they went");
+        assert!(engine.holds_rows(&path));
+        assert_eq!(look(), 20);
     }
 
     #[test]

@@ -900,6 +900,9 @@ kbd {
 .context-menu {
   position: fixed;
   min-width: 200px;
+  /* As wide as its longest words wherever it opens; it is then moved to fit the window. */
+  width: max-content;
+  max-width: calc(100vw - 8px);
   z-index: 50;
   outline: none;
   font-size: 0.95em;

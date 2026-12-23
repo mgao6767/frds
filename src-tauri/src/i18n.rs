@@ -275,6 +275,7 @@ const MESSAGES: &[(&str, &str, &str)] = &[
     ("cloud.downloadFailed", "The sync app could not download this file", "同步应用无法下载此文件"),
     ("cloud.dropboxNotFetched", "Dropbox has not downloaded this file. Check that Dropbox is running and online, or in Finder right-click it and choose Make available offline", "Dropbox 尚未下载此文件。请确认 Dropbox 正在运行且已联网，或在访达中右键点按它，选择“设为可离线使用”"),
     ("error.noProject", "no project is open", "没有打开的项目"),
+    ("error.follow.noColumn", "this dataset has no column {column}", "此数据集没有 {column} 列"),
     ("error.notInProject", "that file is not in the open project", "该文件不在已打开的项目中"),
     (
         "error.mayNotOpen",

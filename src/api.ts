@@ -307,6 +307,10 @@ export const datasetIsOpen = (path: string) => invoke<boolean>("dataset_is_open"
 export const datasetValueLabels = (path: string) => invoke<[string, [string, string][]][]>("dataset_value_labels", { path });
 export const viewDataset = (path: string, filter: string | null, sort: string | null, descending: boolean) =>
   invoke<DatasetInfo>("view_dataset", { path, filter, sort, descending });
+/** The filter box's text with a condition added: the rows whose `column` is `value` (null: missing), or with
+ * `exclude` those where it is not. `existing` is what the box holds; a condition already in it is not added twice. */
+export const filterCondition = (existing: string, column: string, dtype: string, value: string | null, exclude: boolean) =>
+  invoke<string>("filter_condition", { existing, column, dtype, value, exclude });
 export const runQuery = (sql: string) => invoke<DatasetInfo>("run_query", { sql });
 export const datasetMeta = (path: string) => invoke<DataMeta>("dataset_meta", { path });
 
@@ -855,6 +859,8 @@ export function errorMessage(e: unknown): string {
 
 const NUMERIC = /^(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT|UTINYINT|USMALLINT|UINTEGER|UBIGINT|UHUGEINT|FLOAT|DOUBLE|DECIMAL)/;
 export const isNumeric = (dtype: string) => NUMERIC.test(dtype);
+/** The label a value goes by, if it has one; a number is looked up as the number it is ("1.0" as "1"). */
+export const labelOf = (labels: Map<string, string> | undefined, dtype: string, value: string) => labels?.get(isNumeric(dtype) ? String(Number(value)) : value);
 export const isTemporal = (dtype: string) => /^(DATE|TIME|TIMESTAMP|INTERVAL)/.test(dtype);
 
 export const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;

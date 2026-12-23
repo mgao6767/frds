@@ -160,5 +160,7 @@ export const app = {
   "app.usage.hint": "What frds uses, its web view included: processor (share of the whole computer), memory, and disk reads and writes. Choose what shows here in Settings ▸ Appearance.",
   "app.jobs.running": (n: number) => `${formatNumber(n)} job${s(n)} running`,
   "app.jobs.elapsed": (h: number, m: number, sec: number) => (h ? `${h}h ${m}m` : m ? `${m}m ${sec}s` : `${sec}s`),
+  /** Said beside how long something has been running, once it takes long. */
+  "app.meanwhile": "you can use other tabs meanwhile",
   "app.jobs.detail": (elapsed: string, memory: string, pid: number) => `running ${elapsed} · ${memory} memory · pid ${pid}`,
 };

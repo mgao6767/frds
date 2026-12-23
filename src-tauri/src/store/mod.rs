@@ -163,6 +163,18 @@ pub struct Pdf {
     pub doi: Option<String>,
 }
 
+/// A dataset as indexed.
+#[derive(Debug, Clone)]
+pub struct DataFile {
+    /// The project folder it is in, by its number in the index.
+    pub folder: i64,
+    pub path: String,
+    pub size: u64,
+    pub cloud: bool,
+    pub rows: Option<u64>,
+    pub columns: Vec<String>,
+}
+
 /// The folders a query covers: one project's folders, as (id, path).
 #[derive(Debug, Clone, Default)]
 pub struct Scope {
@@ -977,6 +989,37 @@ impl Index {
             let (path, kind, size, mtime) = row?;
             let bulk = !bulk.is_empty() && bulk.iter().any(|b| Path::new(&path).starts_with(b));
             out.push(RoleSource { path, kind, size, mtime, bulk });
+        }
+        Ok(out)
+    }
+
+    /// The project's datasets with the names of their columns, as indexed.
+    pub fn data_files(&self, scope: &Scope) -> Result<Vec<DataFile>> {
+        let db = self.db.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut stmt = db.prepare(&format!(
+            "SELECT f.id, f.folder_id, f.path, f.size, f.cloud, d.nrows FROM files f LEFT JOIN datasets d ON d.file_id = f.id
+             WHERE f.folder_id IN {} AND f.kind = 'data' ORDER BY f.path",
+            scope.ids()
+        ))?;
+        let mut at = HashMap::new();
+        let mut out: Vec<DataFile> = Vec::new();
+        let rows = stmt.query_map([], |r| {
+            Ok((r.get::<_, i64>(0)?, DataFile { folder: r.get(1)?, path: r.get(2)?, size: r.get(3)?, cloud: r.get(4)?, rows: r.get(5)?, columns: Vec::new() }))
+        })?;
+        for row in rows {
+            let (id, f) = row?;
+            at.insert(id, out.len());
+            out.push(f);
+        }
+        let mut stmt = db.prepare(&format!(
+            "SELECT v.file_id, v.name FROM variables v JOIN files f ON f.id = v.file_id WHERE f.folder_id IN {} AND f.kind = 'data' ORDER BY v.file_id, v.position",
+            scope.ids()
+        ))?;
+        for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+            let (id, name) = row?;
+            if let Some(&i) = at.get(&id) {
+                out[i].columns.push(name);
+            }
         }
         Ok(out)
     }

@@ -459,6 +459,138 @@ fn load_with(conn: &Connection, table: &str, path: &Path, mut blocks: Option<(u6
     })
 }
 
+/// Batches of some of a file's columns, handed on as they fill.
+struct SomeColumns<'a> {
+    /// Which of the reader's columns.
+    at: Vec<usize>,
+    schema: Arc<Schema>,
+    builders: Vec<Builder>,
+    pending: usize,
+    out: &'a mut dyn FnMut(RecordBatch) -> Result<()>,
+}
+
+impl<'a> SomeColumns<'a> {
+    fn new(columns: &[(String, ColType)], at: &[usize], out: &'a mut dyn FnMut(RecordBatch) -> Result<()>) -> SomeColumns<'a> {
+        let fields: Vec<Field> = at.iter().enumerate().map(|(i, &c)| Field::new(format!("c{i}"), data_type(columns[c].1), true)).collect();
+        SomeColumns { at: at.to_vec(), schema: Arc::new(Schema::new(fields)), builders: at.iter().map(|&c| Builder::new(columns[c].1)).collect(), pending: 0, out }
+    }
+
+    fn send(&mut self, columns: Vec<ArrayRef>) -> Result<()> {
+        (self.out)(RecordBatch::try_new(self.schema.clone(), columns).map_err(|e| Error::Other(e.to_string()))?)
+    }
+
+    fn send_pending(&mut self) -> Result<()> {
+        if self.pending == 0 {
+            return Ok(());
+        }
+        self.pending = 0;
+        let columns = self.builders.iter_mut().map(Builder::finish).collect();
+        self.send(columns)
+    }
+}
+
+impl Sink for SomeColumns<'_> {
+    fn columns(&mut self, _: &[(String, ColType)]) -> Result<()> {
+        Ok(())
+    }
+
+    fn row(&mut self, values: &[Value]) -> Result<()> {
+        for (b, &i) in self.builders.iter_mut().zip(&self.at) {
+            b.push(values.get(i).unwrap_or(&Value::Null));
+        }
+        self.pending += 1;
+        if self.pending == BATCH_ROWS {
+            self.send_pending()?;
+        }
+        Ok(())
+    }
+
+    fn batch(&mut self, columns: Vec<ArrayRef>) -> Result<()> {
+        self.send_pending()?;
+        let some: Vec<ArrayRef> = self.at.iter().map(|&i| columns[i].clone()).collect();
+        if some.first().is_some_and(|c| !c.is_empty()) {
+            self.send(some)?;
+        }
+        Ok(())
+    }
+}
+
+/// Says which of a file's columns to read, by their places.
+pub type Pick<'a> = dyn FnMut(&[(String, ColType)]) -> Result<Vec<usize>> + 'a;
+
+/// Chooses columns when the reader names them, then gathers those alone.
+struct Choosing<'a> {
+    pick: &'a mut Pick<'a>,
+    out: Option<&'a mut dyn FnMut(RecordBatch) -> Result<()>>,
+    some: Option<SomeColumns<'a>>,
+}
+
+impl Choosing<'_> {
+    fn some(&mut self) -> Result<&mut dyn Sink> {
+        self.some.as_mut().map(|s| s as &mut dyn Sink).ok_or_else(|| Error::Other("columns not set".into()))
+    }
+}
+
+impl Sink for Choosing<'_> {
+    fn columns(&mut self, columns: &[(String, ColType)]) -> Result<()> {
+        let at = (self.pick)(&named(columns))?;
+        if let Some(out) = self.out.take() {
+            self.some = Some(SomeColumns::new(columns, &at, out));
+        }
+        Ok(())
+    }
+
+    fn row(&mut self, values: &[Value]) -> Result<()> {
+        self.some()?.row(values)
+    }
+
+    fn batch(&mut self, columns: Vec<ArrayRef>) -> Result<()> {
+        self.some()?.batch(columns)
+    }
+}
+
+/// Read a few columns of every row of `path`, in order: `pick` says which, given all of them under the names frds shows,
+/// and `out` takes them a batch at a time; an error from either ends the reading. Nothing is loaded. A file made of
+/// blocks has them decoded on every processor.
+pub fn read_some(path: &Path, pick: &mut Pick, out: &mut dyn FnMut(RecordBatch) -> Result<()>) -> Result<()> {
+    use rayon::prelude::*;
+    let Some(mut b) = crate::profile::blocks_of(path)? else {
+        let mut sink = Choosing { pick, out: Some(out), some: None };
+        read_rows(path, &mut sink)?;
+        return sink.some.as_mut().map_or(Ok(()), SomeColumns::send_pending);
+    };
+    let at = pick(&named(&b.columns))?;
+    loop {
+        let mut blocks = Vec::new();
+        while blocks.len() < rayon::current_num_threads().max(1) {
+            match (b.read)()? {
+                Some(block) => blocks.push(block),
+                None => break,
+            }
+        }
+        if blocks.is_empty() {
+            return Ok(());
+        }
+        let decoded: Vec<Result<Vec<RecordBatch>>> = blocks
+            .par_iter()
+            .map(|block| {
+                let mut batches = Vec::new();
+                let mut keep = |batch| {
+                    batches.push(batch);
+                    Ok(())
+                };
+                let mut sink = SomeColumns::new(&b.columns, &at, &mut keep);
+                (b.decode)(block, &mut sink)?;
+                sink.send_pending()?;
+                Ok(batches)
+            })
+            .collect();
+        for batches in decoded {
+            batches?.into_iter().try_for_each(&mut *out)?;
+        }
+    }
+}
+
 /// A file's columns, its first rows by some order, and how many rows it has.
 pub type TopRows = (Vec<(String, ColType)>, RecordBatch, u64);
 

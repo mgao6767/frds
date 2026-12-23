@@ -10,12 +10,14 @@ mod blueprint;
 mod cloud;
 mod columns;
 mod commands;
+mod conditions;
 mod disk;
 mod docx;
 mod engine;
 mod fetch;
 mod error;
 mod files;
+mod follow;
 mod git;
 mod i18n;
 mod compare;
@@ -95,6 +97,8 @@ struct App {
     alone: std::sync::Mutex<Option<PathBuf>>,
     /// Each project as it was at a moment, to show what changed since.
     marks: Arc<marks::Marks>,
+    /// Datasets being looked in for the Follow page.
+    looks: Arc<follow::Looks>,
 }
 
 #[derive(Default)]
@@ -262,7 +266,7 @@ fn start(app: &mut tauri::App, engine: Arc<Engine>) -> std::result::Result<(), B
     marks.start(Arc::new(move |project: i64| {
         let _ = told.emit("mark-progress", serde_json::json!({ "project": project }));
     }));
-    let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default(), agreed: Default::default(), usage: Default::default(), scans: Default::default(), git: Default::default(), alone: Default::default(), roles: Default::default(), marks: marks.clone() });
+    let state = Arc::new(App { engine: engine.clone(), index, library: library.clone(), settings, indexer, project: Default::default(), agreed: Default::default(), usage: Default::default(), scans: Default::default(), git: Default::default(), alone: Default::default(), roles: Default::default(), marks: marks.clone(), looks: Default::default() });
     app.manage(state);
 
     // Shipped plugins are app resources. Development builds read them
@@ -538,6 +542,10 @@ pub fn run() {
             glance_stats,
             value_counts,
             stop_work,
+            conditions::filter_condition,
+            follow::follow_plan,
+            follow::follow_look,
+            follow::follow_stop,
             dataset_columns,
             dataset_scan,
             dataset_scan_next,
