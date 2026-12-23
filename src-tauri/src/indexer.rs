@@ -378,12 +378,13 @@ mod tests {
         assert_eq!(d.summary.datasets, 2);
 
         // Nothing runs while paused; the queued scan runs on resume. A scan the watcher began
-        // just before the pause finishes first: wait for it, and set aside what it says.
+        // just before the pause finishes first: wait for it, and set aside what it says, which comes
+        // a moment after it is no longer busy.
         ix.set_paused(true);
         while ix.busy.load(Ordering::SeqCst) {
             std::thread::yield_now();
         }
-        while rx.try_recv().is_ok() {}
+        while rx.recv_timeout(Duration::from_secs(1)).is_ok() {}
         ix.rescan();
         assert!(rx.recv_timeout(Duration::from_millis(800)).is_err());
         ix.set_paused(false);
