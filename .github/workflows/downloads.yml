@@ -1,0 +1,44 @@
+name: Download counts
+
+# Keeps the releases' download counts day by day, on the download-counts branch:
+# GitHub itself keeps only running totals. See scripts/download-counts.mjs.
+
+on:
+  schedule:
+    - cron: "17 13 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: downloads
+  cancel-in-progress: false
+
+jobs:
+  count:
+    name: Count
+    if: github.repository == 'mgao6767/frds'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Add today's counts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          # The branch is made on the first run only; any other failure to fetch it stops here.
+          if [ -n "$(git ls-remote --heads origin download-counts)" ]; then
+            git fetch --depth 1 origin download-counts
+            git worktree add -B download-counts counts FETCH_HEAD
+          else
+            git worktree add --orphan -b download-counts counts
+          fi
+          node scripts/download-counts.mjs counts
+          cd counts
+          git add totals.csv files.csv
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Download counts, $(date -u +%F)"
+          git push origin download-counts

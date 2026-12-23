@@ -14,8 +14,10 @@ on:
       - "e2e/**"
       - "scripts/build-site.mjs"
       - "scripts/site-demo.py"
+      - "scripts/download-counts.mjs"
       - ".github/ISSUE_TEMPLATE/**"
       - ".github/workflows/release.yml"
+      - ".github/workflows/downloads.yml"
       - "LICENSE"
   pull_request:
     branches: [main]
