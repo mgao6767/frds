@@ -21,7 +21,7 @@ layout: doc
 
 <h3>When frds starts</h3>
 <p>When frds starts, it picks up the project and tabs you had open. To start on the welcome screen instead, choose <strong>Start fresh</strong> under <strong>Settings ▸ Startup and tabs</strong>.</p>
-<p>You can also start frds on a folder or a file. On Windows, the installer adds "Open with frds" for data files in File Explorer.</p>
+<p>You can also start frds on a folder or a file. On Windows, the installer adds "Open with frds" for data files in File Explorer. frds becomes the default program for them only if you tick the box on the installer's welcome page.</p>
 <ul>
 <li>A file in one of your projects opens that project, with the file in a tab.</li>
 <li>A file outside your projects opens on its own: no project is made for it and nothing is indexed. Query finds other files in its folder by name. <strong>Open its folder as a project</strong>, in the bar above the tab, makes it one when you want the rest.</li>
@@ -74,7 +74,7 @@ layout: doc
 <p>Datasets are read for their headers only while indexing. A rescan reads again only the files that changed.</p>
 
 <h3>Cloud files</h3>
-<p>Files that OneDrive, Dropbox or iCloud keep online only are marked with a cloud. frds leaves them out of indexing. Opening one asks first, or not, as set in Settings.</p>
+<p>Files that OneDrive, Dropbox or iCloud keep online only are marked with a cloud. frds leaves them out of indexing. Opening one asks first, or not, as set in Settings, and downloads the whole file before showing it.</p>
 
 <h2>Settings</h2>
 <p><strong>File ▸ Settings…</strong> opens Settings, in pages listed down the left. They cover:</p>

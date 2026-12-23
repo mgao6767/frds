@@ -29,14 +29,14 @@ app: true
     <h2>How to open a .dta file</h2>
     <ol class="steps">
       <li><strong>Download frds</strong> for Windows, macOS or Linux and install it. It is free.</li>
-      <li><strong>Double-click a .dta file.</strong> The installer makes frds an app for Stata files, so it is also in the file's <em>Open with</em> menu.</li>
+      <li><strong>Open the .dta file with frds.</strong> Right-click it and choose <em>Open with</em>, then frds. To have a double-click open every .dta file in frds, tick the box on the Windows installer's welcome page.</li>
       <li><strong>Scroll, sort and filter.</strong> Click a column's header to sort by it, or type a condition such as <code>fyear &gt;= 2010 AND sic != '6021'</code> in the filter box. Right-click a cell to keep only the rows with its value.</li>
       <li><strong>Open the schema panel</strong> for each variable's label, type, missing values, summary statistics and most common values.</li>
     </ol>
     <h2>What frds does with it</h2>
     <ul class="ticks">
       <li>Files with millions of rows: only the rows on screen are read, and a file of 1 GB or more is read a page at a time</li>
-      <li>Stata 8 and later (.dta formats 113 to 119), with variable labels, Stata's dates and its missing values</li>
+      <li>Stata 8 and later (.dta formats 113 to 119), with variable and value labels, Stata's dates and its missing values</li>
       <li>An Overview of the whole dataset: missing values, each variable's distribution, correlations, and a panel's firms and periods</li>
       <li>SQL over .dta files, joined to CSV, Parquet or SAS files (<a href="stata-sql.html">Query Stata files with SQL</a>)</li>
       <li>The do-files that make and use each dataset (<a href="stata-dependency-graph.html">map a Stata project</a>)</li>

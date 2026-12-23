@@ -12,7 +12,8 @@ layout: doc
 <ul>
   <li>Stata do-files</li>
   <li>Python scripts</li>
-  <li>Jupyter notebooks</li>
+  <li>Jupyter notebooks, each cell in its own language</li>
+  <li>the code chunks of Quarto and R Markdown documents</li>
   <li>R, SQL, Julia and LaTeX files</li>
 </ul>
 <p>The reads and writes it finds are <code>use</code>, <code>merge</code>, <code>save</code>, <code>pd.read_csv</code>, <code>to_parquet</code>, <code>fread</code>, <code>saveRDS</code>, <code>COPY ... TO</code>, <code>CSV.write</code> and many more.</p>
@@ -42,7 +43,7 @@ layout: doc
 
 <h2 id="manifest">Replication manifest</h2>
 <figure class="shot">{{shot:manifest|The replication manifest: datasets with their format, rows, variables and the script that makes each, then the scripts in an order to run them.}}</figure>
-<p><strong>Index ▸ Replication Manifest</strong>, or the link in Lineage's side panel, drafts the README a journal's data editor asks for, from what frds knows about the project:</p>
+<p><strong>View ▸ Replication Manifest</strong>, or the link in Lineage's side panel, drafts the README a journal's data editor asks for, from what frds knows about the project:</p>
 <ul>
   <li><strong>Data</strong>: every dataset, with its format, rows, variables, and the script that makes it, or "raw input". With frds Pro, the source database too, where Literature recognises it.</li>
   <li><strong>Code</strong>: every script in an order to run it, with what each runs, reads and writes.</li>

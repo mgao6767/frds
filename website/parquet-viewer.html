@@ -29,7 +29,7 @@ app: true
     <h2>How to open a Parquet file</h2>
     <ol class="steps">
       <li><strong>Download frds</strong> for Windows, macOS or Linux and install it. It is free.</li>
-      <li><strong>Double-click a .parquet file</strong>, which frds is set up to open when it is installed.</li>
+      <li><strong>Open the .parquet file with frds.</strong> Right-click it and choose <em>Open with</em>, then frds. To have a double-click open every .parquet file in frds, tick the box on the Windows installer's welcome page.</li>
       <li><strong>Scroll, sort and filter</strong> with a condition such as <code>ret &gt; 0.05 AND date &gt;= '2015-01-01'</code>, or right-click a cell to keep only the rows with its value.</li>
       <li><strong>Query it with SQL</strong> in the Query tab, alone or with other files: <code>SELECT * FROM 'data/*.parquet'</code>.</li>
     </ol>
@@ -39,7 +39,7 @@ app: true
       <li>Each column's type, missing values, summary statistics and most common values in the schema panel</li>
       <li>SQL over Parquet files, a folder of them at once with <code>*</code>, joined to CSV, Stata or SAS files</li>
       <li>An Overview of the dataset: missing values, distributions, correlations and panel structure</li>
-      <li>CSV, JSON, Feather and Excel files open the same way</li>
+      <li>CSV, JSON Lines, Feather, Arrow and Excel files open the same way</li>
     </ul>
   </div>
 </section>
@@ -51,7 +51,7 @@ app: true
     </header>
     <details name="faq">
       <summary>Do I need Python or Spark?</summary>
-      <p>No. frds reads Parquet with DuckDB, built in. Install frds and double-click the file.</p>
+      <p>No. frds reads Parquet with DuckDB, built in. Install frds and open the file with it.</p>
     </details>
     <details name="faq">
       <summary>Can I query several Parquet files at once?</summary>

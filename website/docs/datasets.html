@@ -10,21 +10,24 @@ layout: doc
 <h2>Opening a dataset</h2>
 <p>Click a data file to open it in the grid. These formats open the same way:</p>
 <ul>
-  <li>CSV and TSV, JSON, Parquet and Feather, and CSV, TSV and JSON compressed with gzip or zstd (.csv.gz)</li>
+  <li>CSV and TSV, JSON Lines, Parquet, Feather and Arrow (.arrow and .arrows), and CSV, TSV and JSON compressed with gzip or zstd (.csv.gz)</li>
   <li>Stata (.dta), SPSS (.sav and .zsav) and SAS (.sas7bdat and .xpt)</li>
   <li>R (.rds, .RData and .rda): data frames, tibbles and data.tables, matrices and vectors, without R installed</li>
-  <li>Excel</li>
+  <li>Excel, with a workbook's sheets as tabs below the rows</li>
 </ul>
+<p>A .json file opens as text. Query can still read it as a table.</p>
 <p>Files with millions of rows open too: the grid fetches only the rows on screen.</p>
 <h3>How files are read</h3>
 <ul>
   <li>Stata, SPSS, SAS and R dates and missing values are read as such.</li>
+  <li>Stata and SPSS values that have a label are shown as it. <strong>Hide value labels</strong> shows the values themselves. Filters use the values either way.</li>
   <li>R factors show their labels.</li>
   <li>An .RData file with several objects shows its largest data frame and names the rest.</li>
 </ul>
 <p>Messy CSV files still open:</p>
 <ul>
   <li>A column that turns to text halfway down is read as text.</li>
+  <li>Numbers with a decimal comma (<code>3,50</code>), or with <code>.</code> or <code>NA</code> for missing, are read as numbers when the file is small enough to load, and a note says so.</li>
   <li>Latin-1 files and files with ragged rows are read with relaxed settings and a note saying so.</li>
 </ul>
 
@@ -35,6 +38,14 @@ layout: doc
   <li>To sort, click a column header.</li>
 </ul>
 <p>On a large file, the cell's menu says how much a filter would read before you choose it. While a filter or sort runs, frds says how long it has taken. You can stop it, or use other tabs meanwhile.</p>
+
+<h2>Freeze and hide columns</h2>
+<p>Right-click a column's header:</p>
+<ul>
+  <li><strong>Freeze columns up to</strong> keeps that column, and those before it, in place while the rest scroll.</li>
+  <li><strong>Hide</strong> puts the column out of view. A note in the grid's corner says how many are hidden; click it to show them all.</li>
+</ul>
+<p>The file is not changed. Query results do the same.</p>
 
 <h2>The schema panel</h2>
 <p>The schema panel lists:</p>
