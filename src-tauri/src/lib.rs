@@ -463,8 +463,8 @@ pub fn run() {
     // hidden in the tray, the one running shows its window and opens what the other was given. Not for a frds given
     // a data folder of its own (tests, screenshots): that one is another frds, beside the person's.
     if !background() && std::env::var_os("FRDS_DATA_DIR").is_none() {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            let paths: Vec<PathBuf> = args.iter().skip(1).filter(|a| !a.starts_with('-')).map(PathBuf::from).collect();
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            let paths: Vec<PathBuf> = args.iter().skip(1).filter(|a| !a.starts_with('-')).map(|a| commands::projects::launch_path(a.as_ref(), cwd.as_ref())).collect();
             let n = paths.len();
             app.state::<Launches>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend(paths);
             for _ in 0..n {

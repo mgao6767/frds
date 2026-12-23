@@ -448,6 +448,8 @@ export class Session {
         if (this.state.whole?.phase === "running") this.set({ whole: { ...this.state.whole, done: Number(e.done) } });
         return;
       case "whole":
+        // A pass the settings were changed under, done as they were: what it found is not what is asked now.
+        if (!e.level && this.state.whole?.phase !== "running") return;
         this.set(
           e.level
             ? { analysis: e.analysis as Examined }
@@ -468,6 +470,8 @@ export class Session {
           if (!this.sampleAnalysis) this.set({ phase: "error", error: error === "stopped" ? undefined : error });
           return;
         }
+        // The end of a pass already let go, by a change of settings.
+        if (error === "stopped") return;
         this.set({ phase: "error", error });
       }
     }

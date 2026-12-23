@@ -514,7 +514,7 @@ def main(exe, scratch):
         c("Escape closes a tab's settings", app.wait(f"!{SET}", 5))
         # Papers added by hand or by DOI, from ＋.
         app.js(f"{PAGE}.querySelector('.lib-add').click()")
-        app.js("[...document.querySelectorAll('.lib-menu .lib-menu-item')].find(b => /Add a paper/.test(b.innerText)).click()")
+        app.js("[...document.querySelectorAll('.context-menu .menu-row')].find(b => /Add a paper/.test(b.innerText)).click()")
         app.wait(f"!!{PAGE}.querySelector('.lib-panel .lib-doi')", 5)
         app.js(f"(() => {{ const d = {PAGE}.querySelector('.lib-panel .lib-doi'); d.focus(); d.value = '10.1'; window.dispatchEvent(new CustomEvent('frds:focused', {{detail: {{on: false}}}})); }})()")
         c("a DOI being typed keeps the keyboard when the library redraws", app.wait(f"document.activeElement === {PAGE}.querySelector('.lib-panel .lib-doi') && {PAGE}.querySelector('.lib-panel .lib-doi').value === '10.1'", 5))
@@ -661,9 +661,9 @@ def main(exe, scratch):
         # A paper's menu on a right click: its brief written again, now, though it has one.
         invoke(app, "pro_library_briefs", {"on": False})
         app.js(f"{PAGE}.querySelector('.lib-back')?.click(); (() => {{ const r = [...{PAGE}.querySelectorAll('.lib-item')].find(b => /Cash Holdings/.test(b.innerText)); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', {{bubbles: true, cancelable: true, clientX: b.left + 40, clientY: b.top + 10}})); }})()")
-        c("a paper has a menu on a right click", app.wait(f"/Write its brief again/.test(document.querySelector('.lib-menu')?.innerText || '') && /Copy BibTeX/.test(document.querySelector('.lib-menu').innerText)", 5))
+        c("a paper has a menu on a right click", app.wait(f"/Write its brief again/.test(document.querySelector('.context-menu')?.innerText || '') && /Copy BibTeX/.test(document.querySelector('.context-menu').innerText)", 5))
         before = FakeModel.briefed
-        app.js("[...document.querySelectorAll('.lib-menu .lib-menu-item')].find(b => b.innerText === 'Write its brief again').click()")
+        app.js("[...document.querySelectorAll('.context-menu .menu-row')].find(b => b.innerText === 'Write its brief again').click()")
         again = False
         for _ in range(40):
             if FakeModel.briefed > before:
@@ -671,7 +671,7 @@ def main(exe, scratch):
                 break
             app.wait("false", 0.5)
         c("and its brief written again from it, with briefs off", again)
-        c("the menu gone once used", app.js("!document.querySelector('.lib-menu')"))
+        c("the menu gone once used", app.js("!document.querySelector('.context-menu')"))
         app.js(f"[...{PAGE}.querySelectorAll('.lib-item')].find(b => /Cash Holdings/.test(b.innerText)).click()")
         c("a brief's text can be selected", app.wait(f"getComputedStyle({PAGE}.querySelector('.lib-detail .lib-sec p')).userSelect === 'text'", 10))
         c("a paper it cites that is in the library is linked to it", app.wait(f"{PAGE}.querySelector('.lib-detail a.lib-ref')?.classList.contains('in')", 10))
@@ -714,8 +714,8 @@ def main(exe, scratch):
 
         # BibTeX in: a paper in the library filled in, a paper without a PDF added.
         app.js(f"{PAGE}.querySelector('.lib-add').click()")
-        app.wait("[...document.querySelectorAll('.lib-menu .lib-menu-item')].some(b => /Import BibTeX/.test(b.innerText))", 10)
-        app.js("[...document.querySelectorAll('.lib-menu .lib-menu-item')].find(b => /Import BibTeX/.test(b.innerText)).click()")
+        app.wait("[...document.querySelectorAll('.context-menu .menu-row')].some(b => /Import BibTeX/.test(b.innerText))", 10)
+        app.js("[...document.querySelectorAll('.context-menu .menu-row')].find(b => /Import BibTeX/.test(b.innerText)).click()")
         c("a BibTeX file imported says what it did", app.wait(f"/1 new, 1 already/.test({PAGE}?.querySelector('.lib-flash')?.innerText || '')", 15))
         c("a paper without a PDF joins the library", app.wait(f"{items} === 6", 15))
         chen = lib_paper(app, "Analyst Forecasts")
@@ -889,9 +889,11 @@ def main(exe, scratch):
         # Sources: where the papers come from, each shown, picked, left out for now, added and stopped.
         to_library(app)
         side = f"{PAGE}.querySelector('.lib-side .lib-sources')"
-        c("the side bar lists the library's sources", app.wait(f"!!{side}?.querySelector('.lib-src')", 15))
+        # A paper still open beside the list takes the side bar's room.
+        app.js(f"{PAGE}.querySelector('.lib-back')?.click()")
+        c("the side bar lists the library's sources", app.wait(f"{side}?.querySelector('.lib-src')?.getClientRects().length > 0", 15))
         names = app.js(f"[...{side}.querySelectorAll('.lib-src')].map(b => b.innerText.replace(/\\s+/g, ' ').trim())") or []
-        c("this project's literature folder, named and placed, first", bool(names) and names[0].startswith("papers This project"))
+        c("this project's literature folder, named and placed, first", bool(names) and names[0].startswith("papers This project"), names)
         c("and the papers imported from BibTeX", any(n.startswith("Imported") for n in names))
         fits = f"[...{side}.querySelectorAll('.lib-src')].every(b => b.scrollWidth <= b.clientWidth + 1)"
         c("each source fits the side bar", app.js(fits))

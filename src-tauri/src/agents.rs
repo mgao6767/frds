@@ -245,12 +245,21 @@ fn capped(list: Vec<Value>, what: &str) -> Value {
 }
 
 /// A path as the agent should use it: relative to the project's folder, with `/`; the folder's name first when the
-/// project has several. A path outside them (a database, a file another project has) is kept as it is.
+/// project has several. A path outside them (a database, a file another project has) is kept as it is, as is one
+/// in a folder whose name another of the project's has too: the name would not say which.
 fn relative(folders: &[String], p: &str) -> String {
+    let name = |f: &str| Path::new(f).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     for f in folders {
         if let Ok(r) = Path::new(p).strip_prefix(f) {
             let r = r.to_string_lossy().replace('\\', "/");
-            return if folders.len() > 1 { format!("{}/{r}", Path::new(f).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()) } else { r };
+            if folders.len() < 2 {
+                return r;
+            }
+            let own = name(f);
+            if folders.iter().filter(|g| name(g).eq_ignore_ascii_case(&own)).count() > 1 {
+                return p.replace('\\', "/");
+            }
+            return format!("{own}/{r}");
         }
     }
     p.to_string()

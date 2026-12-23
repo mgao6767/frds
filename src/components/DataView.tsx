@@ -247,9 +247,10 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
   // The sheet whose rows are shown: as the file was opened, else as last listed.
   const shownSheet = info?.sheet ?? sheets?.current ?? null;
 
-  // What was shown of the sheet before is let go: a filter or sort of its columns, and the grid,
-  // which goes before the file is let go so that it does not read rows that are no longer there.
-  const letGoOfSheet = () => {
+  // What was shown is let go, for another sheet or the file as it is now: a filter or sort of its columns, one
+  // still running too, and the grid, which goes before the file is let go so that it does not read rows that
+  // are no longer there.
+  const letGoOfRows = () => {
     asked.current++;
     if (busy) stopWork(path, "view").catch(() => {});
     if (viewKey.current) closeDataset(viewKey.current).catch(() => {});
@@ -266,8 +267,8 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
     setViewError(null);
     setInfo(null);
   };
-  const letGo = useRef(letGoOfSheet);
-  letGo.current = letGoOfSheet;
+  const letGo = useRef(letGoOfRows);
+  letGo.current = letGoOfRows;
 
   // Another sheet chosen, here or in another view of the same file (a split's other side): the
   // file open is now that sheet's, so every view of it shows that sheet, as when the file changes on disk.
@@ -314,12 +315,7 @@ export default function DataView({ entry, extra, diskVersion = 0, onOpenScript, 
       firstDisk.current = false;
       return;
     }
-    if (viewKey.current) closeDataset(viewKey.current).catch(() => {});
-    viewKey.current = null;
-    setView(null);
-    setApplied("");
-    setSort(null);
-    setGoTo(null);
+    letGo.current();
     setReloadTick((t) => t + 1);
   }, [diskVersion]);
 

@@ -294,6 +294,9 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
     while (n < Math.min(frozen, columns.length) && (wide += (columns[n] as { width: number }).width) <= room * 0.7) n++;
     return n;
   }, [frozen, columns, room]);
+  // How many columns are drawn, and how many of them are kept at the left.
+  const drawn = useRef({ kept, shown: vis.length });
+  drawn.current = { kept, shown: vis.length };
 
   // Each column's labels, by its place; a number is looked up as the number it is ("1.0" as "1").
   const labelMaps = useMemo(() => info.columns.map((c) => valueLabels?.[c.name]), [info, valueLabels]);
@@ -318,9 +321,13 @@ export default function Grid({ info, sort, onHeaderClick, onCellEdit, onRowsSele
         const rows = await readRows(path, page * PAGE, PAGE);
         store.set(page, rows);
         if (page === 0) fit(rows);
+        // Drawn again where they are on screen, not in every column of a file that may have a thousand.
+        const { x, y, width, height } = region.current;
         const cells: { cell: Item }[] = [];
-        for (let r = 0; r < rows.length; r++)
-          for (let c = 0; c < info.columns.length; c++) cells.push({ cell: [c, page * PAGE + r] });
+        for (let r = Math.max(page * PAGE, y - 1); r < Math.min(page * PAGE + rows.length, y + height + 1); r++) {
+          for (let c = 0; c < drawn.current.kept; c++) cells.push({ cell: [c, r] });
+          for (let c = Math.max(drawn.current.kept, x - 1); c < Math.min(drawn.current.shown, x + width + 1); c++) cells.push({ cell: [c, r] });
+        }
         grid.current?.updateCells(cells);
       } catch (e) {
         // A grid gone, or a view let go as another took its place: nothing to say.

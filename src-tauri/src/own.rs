@@ -138,6 +138,15 @@ where
     })
 }
 
+/// A file of frds's own that could not all be read, copied beside itself as `<name>.unread` before what
+/// was read of it is saved over it: as when a newer frds wrote it.
+pub fn keep_unread(file: &Path) {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    if let Err(e) = copy_in(file, file.with_file_name(format!("{name}.unread"))) {
+        eprintln!("{} not copied aside: {e}", file.display());
+    }
+}
+
 /// Copy a file into frds's folders. The source is only read, and may be anywhere.
 pub fn copy_in(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> {
     std::fs::copy(from, check(to.as_ref())?)

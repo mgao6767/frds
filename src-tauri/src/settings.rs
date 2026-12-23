@@ -310,6 +310,25 @@ impl Settings {
     }
 }
 
+/// The settings in `text`, one at a time: those this version cannot read (a choice a newer one added,
+/// or a value edited by hand) take their defaults, and the rest are kept.
+fn each_known(text: &str) -> Settings {
+    use serde_json::Value;
+    let (Ok(Value::Object(said)), Ok(Value::Object(mut known))) = (serde_json::from_str(text), serde_json::to_value(Settings::default())) else {
+        return Settings::default();
+    };
+    for (k, v) in said {
+        let before = known.insert(k.clone(), v);
+        if serde_json::from_value::<Settings>(Value::Object(known.clone())).is_err() {
+            match before {
+                Some(b) => known.insert(k, b),
+                None => known.remove(&k),
+            };
+        }
+    }
+    serde_json::from_value(Value::Object(known)).unwrap_or_default()
+}
+
 pub struct Store {
     file: PathBuf,
     current: RwLock<Settings>,
@@ -318,12 +337,15 @@ pub struct Store {
 impl Store {
     pub fn open(file: &Path) -> Store {
         // A missing or unreadable file means the defaults; unknown or missing
-        // keys take their defaults too.
-        let current = std::fs::read_to_string(file)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Settings>(&t).ok())
-            .unwrap_or_default()
-            .clamped();
+        // keys take their defaults too, as do values this version does not know.
+        let current = match std::fs::read_to_string(file) {
+            Ok(t) => serde_json::from_str::<Settings>(&t).unwrap_or_else(|_| {
+                crate::own::keep_unread(file);
+                each_known(&t)
+            }),
+            Err(_) => Settings::default(),
+        }
+        .clamped();
         Store { file: file.to_path_buf(), current: RwLock::new(current) }
     }
 
@@ -363,6 +385,20 @@ mod tests {
         next.cloud_files = CloudFiles::Never;
         s.set(next).unwrap();
         assert_eq!(Store::open(&f).get().cloud_files, CloudFiles::Never);
+    }
+
+    #[test]
+    fn a_value_not_known_loses_only_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("settings.json");
+        let text = r#"{"theme": "sepia", "cloudFiles": "never", "fontSize": "big", "maxTabs": 7}"#;
+        std::fs::write(&f, text).unwrap();
+        let got = Store::open(&f).get();
+        assert_eq!((got.theme, got.font_size), (Settings::default().theme, Settings::default().font_size));
+        assert_eq!((got.cloud_files, got.max_tabs), (CloudFiles::Never, 7));
+        assert_eq!(std::fs::read_to_string(dir.path().join("settings.json.unread")).unwrap(), text);
+        std::fs::write(&f, "{ cut").unwrap();
+        assert_eq!(Store::open(&f).get(), Settings::default());
     }
 
     #[test]

@@ -172,6 +172,69 @@ fn what_the_file_is_is_counted_over_every_row() {
     assert_eq!((shape.rows, shape.entities, shape.periods, shape.balanced), (d.rows, 150, 60, Some(1.0)));
 }
 
+/// A panel sorted by firm with the whole of it added again below: the rows read first can show each
+/// firm's rows together, but every row is a copy. The pass says it must be made again, and then finds them.
+#[test]
+fn a_file_added_to_itself_is_found_out() {
+    let one = contracts();
+    let twice = Data {
+        rows: one.rows * 2,
+        columns: one
+            .columns
+            .iter()
+            .map(|c| {
+                let mut c = c.clone();
+                match &mut c.values {
+                    Values::Numbers(v) => v.extend_from_within(..),
+                    Values::Texts(v) => v.extend_from_within(..),
+                    Values::Codes(v) => v.extend_from_within(..),
+                }
+                c
+            })
+            .collect(),
+    };
+    let plan = plan_of(&one);
+    let s = Settings::guessed(&plan);
+    let pass = |contiguous: bool| {
+        let pool = std::sync::Arc::new(rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap());
+        let mut cal = calibrate_from(&one, &plan, &s, None);
+        assert!(cal.contiguous);
+        cal.contiguous = contiguous;
+        let mut st = Stream::new(plan.clone(), s.clone(), cal, 100_000, 6, Some(pool));
+        for a in (0..twice.rows).step_by(500) {
+            st.add(twice.columns.iter().map(|c| c.slice(a, (a + 500).min(twice.rows))).collect(), vec![]);
+        }
+        st.flush();
+        st
+    };
+    let st = pass(true);
+    assert!(st.scattered());
+    assert_eq!(st.shape(&plan.shape).entities, plan.shape.entities, "each entity counted once");
+    let st = pass(false);
+    assert!(!st.scattered());
+    let e = st.result(&examine_all(&one, &plan, &s), Level::Balanced, &|r| r, &times_of(&plan));
+    assert_eq!(e.analysis.repeated_rows.unwrap().rows, twice.rows);
+}
+
+/// Two answers of 99 are no code for missing, and are told as off the scale, as when the rows are held at once;
+/// a row with a code for missing is not a copy of one left empty.
+#[test]
+fn what_looks_like_a_code_for_missing_is_not_lost() {
+    let n = 3000;
+    let answers = |i: usize| (i * 7 % 5 + 1) as f64;
+    let mut rng = common::Rng(7);
+    let measure: Vec<f64> = (0..n).map(|i| if i < 4 { -999.0 } else if i == 4 || i == 5 { f64::NAN } else { rng.next() * 10.0 }).collect();
+    let mut answer: Vec<f64> = (0..n).map(answers).collect();
+    (answer[1200], answer[2500]) = (99.0, 99.0);
+    let d = Data { rows: n, columns: vec![common::num("answer", "BIGINT", answer), common::num("size", "DOUBLE", measure)] };
+    let (whole, parts, _) = common::streamed(&d, &Settings::guessed(&plan_of(&d)), 400, 2, 100_000);
+    for (how, e) in [("at once", &whole), ("in chunks", &parts)] {
+        assert!(e.issues.iter().any(|i| i.kind == "off-scale" && i.count == 2), "{how}: {:?}", said(e));
+    }
+    let copies = |e: &Examined| e.analysis.repeated_rows.as_ref().map_or(0, |r| r.rows);
+    assert_eq!(copies(&whole), copies(&parts));
+}
+
 /// With some columns not read, rows equal in the others are not called copies:
 /// in a file sorted by entity, and in one whose rows are spread.
 #[test]

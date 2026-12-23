@@ -89,7 +89,9 @@ function DefList({ id, title, defs, onPick, where }: { id: string; title: string
 export default function CodeView({ entry, indexVersion, focusLine, focusNonce, find, onOpenDataset, extra }: Props) {
   const { scope, openFile } = useProject();
   const [links, setLinks] = useState<ScriptLinks | null>(null);
-  const [line, setLine] = useState<number | null>(focusLine);
+  // The line to show, and how many times one was asked for: the same line asked for again is scrolled to again.
+  const [{ line, asked }, setAt] = useState({ line: focusLine, asked: 0 });
+  const setLine = (n: number | null) => setAt((at) => ({ line: n, asked: at.asked + 1 }));
 
   useEffect(() => setLine(focusLine), [focusLine, focusNonce, entry.path]);
 
@@ -149,10 +151,11 @@ export default function CodeView({ entry, indexVersion, focusLine, focusNonce, f
             <PluginView
               path={entry.path}
               focusLine={line}
+              focusNonce={asked}
               marks={marks}
               find={find}
               onOpenFile={(p, l) => openFile(p, { line: l })}
-              fallback={<TextView entry={entry} marks={marks} focusLine={line} find={find} margin={margin} onLines={setDrawn} />}
+              fallback={<TextView entry={entry} marks={marks} focusLine={line} focusNonce={asked} find={find} margin={margin} onLines={setDrawn} />}
             />
           ) : (
             <div className="message">{t("files.loading")}</div>

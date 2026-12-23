@@ -287,8 +287,9 @@ pub(crate) fn pro_literature_runtime_remove(plugins: tauri::State<'_, PluginStat
     if matches!(reader.kept()?.choice(), Some(literature::ModelChoice::Local { .. })) {
         reader.set_model(None);
     }
-    crate::runtime::remove(&reader.local.get().cloned().unwrap_or_default());
-    Ok(())
+    // Whatever runs on it, a question half answered too: a program running cannot be removed.
+    crate::model::stop_all();
+    crate::runtime::remove(&reader.local.get().cloned().unwrap_or_default())
 }
 
 /// The SHA-256 of a file, read through once.
@@ -397,9 +398,13 @@ pub(crate) fn pro_literature_model_remove(plugins: tauri::State<'_, PluginState>
         if Path::new(&p) == path {
             reader.kept()?.set_choice(None)?;
             reader.set_model(None);
+            // One half way through a paper holds its file open.
+            crate::model::stop_readers();
         }
     }
-    let _ = crate::own::remove_file(&path);
+    if path.exists() {
+        crate::own::remove_file(&path)?;
+    }
     pro_literature_models(plugins, reader)
 }
 

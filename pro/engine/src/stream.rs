@@ -35,7 +35,7 @@ use serde_json::Value;
 
 use crate::analyse::{analyse_values, key_text, Analysis, ByColumn, ByGroup, Level, Options, Repeats, ValueFinding};
 use crate::cells::{ColumnCalib, Input};
-use crate::checks::{bounds_together, placeholder_of, Issue};
+use crate::checks::{bounds_together, placeholder_of, Issue, FEWEST_CODES};
 use crate::examine::{examine_values, finish, key_of, Examined, Settings, Sums, Told};
 use crate::plan::{is_sentinel, Column, Data, Plan, Role, Values, MISSING, SENTINELS};
 use crate::rules::Active;
@@ -464,6 +464,11 @@ pub struct Stream {
     same_keys: Repeated,
     /// Rows hashed at most for those, from the memory a check may use.
     pub most_hashed: usize,
+    /// Where an entity's rows should be together: the entities seen, how many of the total's are
+    /// among them, and how many came again further on.
+    seen: HashSet<u64>,
+    looked: usize,
+    again: usize,
 }
 
 impl Stream {
@@ -501,7 +506,17 @@ impl Stream {
             same_rows: Repeated::default(),
             same_keys: Repeated::default(),
             most_hashed: usize::MAX,
+            seen: HashSet::new(),
+            looked: 0,
+            again: 0,
         }
+    }
+
+    /// Whether entities the sample showed together turn out not to be, as in a file added to itself:
+    /// repeats looked for within an entity's stretch of rows would miss those between stretches, so
+    /// the file wants reading again with `Calibration::contiguous` off.
+    pub fn scattered(&self) -> bool {
+        self.again as f64 > self.seen.len() as f64 * 0.01
     }
 
     pub fn contiguous(&self) -> bool {
@@ -636,6 +651,12 @@ impl Stream {
             self.same_rows.release();
             self.same_keys.release();
             self.total.merge(p);
+            for e in &self.total.entities[self.looked..] {
+                if !self.seen.insert(e.0) {
+                    self.again += 1;
+                }
+            }
+            self.looked = self.total.entities.len();
             self.merged += 1;
         }
     }
@@ -659,8 +680,25 @@ impl Stream {
 fn take(sh: &Shared, mut b: Batch) -> Part {
     let n = b.rows();
     let start = b.start;
+    let contiguous = sh.cal.contiguous;
+    // Copies of whole rows, before anything is set to missing below: a row with a code for missing
+    // and one left empty are not copies. Only where every column is read: rows equal in some are not.
+    let (mut copies, mut row_hashes) = (None, vec![]);
+    if sh.settings.whole_rows {
+        if contiguous {
+            // Equal rows have the same entity, so lie in one batch.
+            let (mut r, _) = repeats_of(&b.columns, n);
+            for x in r.examples.iter_mut().flatten() {
+                *x += start;
+            }
+            copies = Some(r);
+        } else {
+            let all: Vec<&Column> = b.columns.iter().collect();
+            row_hashes = (0..n).map(|i| hash_of(&all, i)).collect();
+        }
+    }
     let used = |name: &str| !sh.settings.exclude.iter().any(|x| x == name);
-    let mut part = Part { rows: n, ..Default::default() };
+    let mut part = Part { rows: n, repeated_rows: copies, row_hashes, ..Default::default() };
     // Shared by rules, and worked out only where one of them is on: text counted by value, and
     // each entity's step between its dates.
     let text = sh.rules.on("spelling") || sh.rules.on("padded-codes");
@@ -725,7 +763,6 @@ fn take(sh: &Shared, mut b: Batch) -> Part {
 
     // Values, against the calibration: the batch's own arrays, borrowed.
     let inputs: Vec<Input> = b.columns.iter().filter(|c| sh.calib.contains_key(&c.name)).filter_map(|c| c.numbers().map(|v| Input { name: &c.name, values: v })).collect();
-    let contiguous = sh.cal.contiguous;
     let opts = &sh.settings.options;
     let within: Vec<String> = if contiguous { opts.within.clone() } else { vec![] };
     let keys: Vec<_> = b
@@ -821,29 +858,6 @@ fn take(sh: &Shared, mut b: Batch) -> Part {
             let k = key_of(e, None);
             part.entity_set = Some(k.values.iter().filter(|x| !x.is_nan()).map(|&x| num_key(x)).collect());
         }
-        let hash_of = |cols: &[&Column], i: usize| -> u64 {
-            let mut empty = true;
-            let mut h = 0xcbf2_9ce4_8422_2325u64;
-            for c in cols {
-                let (x, missing) = match &c.values {
-                    Values::Numbers(v) => (num_key(v[i]), v[i].is_nan()),
-                    Values::Codes(v) => (v[i] as u64, v[i] == MISSING),
-                    Values::Texts(t) => (0, t[i].is_none()),
-                };
-                empty &= missing;
-                // Each value mixed through every bit (splitmix64), so rows differing in any column differ in the hash.
-                h = mix(h ^ mix(x));
-            }
-            if empty {
-                BLANK
-            } else {
-                h
-            }
-        };
-        if sh.settings.whole_rows {
-            let all: Vec<&Column> = b.columns.iter().collect();
-            part.row_hashes = (0..n).map(|i| hash_of(&all, i)).collect();
-        }
         if let Some(key) = &sh.plan.shape.key {
             let kc: Vec<&Column> = key.iter().filter_map(|k| b.columns.iter().find(|c| &c.name == k)).collect();
             if kc.len() == key.len() {
@@ -863,17 +877,29 @@ fn take(sh: &Shared, mut b: Batch) -> Part {
             }
             part.repeated_keys = Some(r);
         }
-        // Copies of whole rows: equal rows have the same entity, so lie in one batch.
-        // Only where every column is read: rows equal in some columns are not copies.
-        if sh.settings.whole_rows {
-            let (mut r, _) = repeats_of(&b.columns, n);
-            for x in r.examples.iter_mut().flatten() {
-                *x += start;
-            }
-            part.repeated_rows = Some(r);
-        }
     }
     part
+}
+
+/// A row's hash over `cols`, to find it again anywhere in the file; BLANK where all are empty.
+fn hash_of(cols: &[&Column], i: usize) -> u64 {
+    let mut empty = true;
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for c in cols {
+        let (x, missing) = match &c.values {
+            Values::Numbers(v) => (num_key(v[i]), v[i].is_nan()),
+            Values::Codes(v) => (v[i] as u64, v[i] == MISSING),
+            Values::Texts(t) => (0, t[i].is_none()),
+        };
+        empty &= missing;
+        // Each value mixed through every bit (splitmix64), so rows differing in any column differ in the hash.
+        h = mix(h ^ mix(x));
+    }
+    if empty {
+        BLANK
+    } else {
+        h
+    }
 }
 
 /// Rows equal in every column, by a hash of each row checked value by value.
@@ -909,6 +935,25 @@ impl Stream {
         Some(crate::analyse::Grouping { within: within.clone(), groups: big.len(), typical: big.get(big.len() / 2).copied().unwrap_or(0), ungrouped })
     }
 
+    /// Values of the form of a code for missing but on too few rows to be one (see `missing_codes`): set
+    /// aside as they were read, before anyone could count them, and judged here as the values they are.
+    fn rare_codes(&self, cut: f64) -> Vec<ValueFinding> {
+        let sh = &self.shared;
+        let mut out = Vec::new();
+        for (name, t) in self.total.codes.iter().filter(|(name, _)| sh.calib.contains_key(*name)) {
+            for (&x, (_, rows)) in t.counts.iter().filter(|(_, (n, _))| *n < FEWEST_CODES) {
+                let at = vec![f64::from_bits(x); rows.len()];
+                let opts = Options { within: vec![], time: None, level: Some(Level::More), spikes: false, key: None, calib: Some(sh.calib.clone()), pairs: false };
+                let found = analyse_values(&[Input { name, values: &at }], &[], &opts).a.values;
+                out.extend(found.into_iter().filter(|f| f.finding.score > cut).map(|mut f| {
+                    f.finding.row = rows[f.finding.row];
+                    f
+                }));
+            }
+        }
+        out
+    }
+
     /// What the file is, from every row: its rows, entities, periods and how balanced, where one pass could count them.
     pub fn shape(&self, base: &crate::plan::Shape) -> crate::plan::Shape {
         let mut s = base.clone();
@@ -929,7 +974,7 @@ impl Stream {
         if self.total.entities.is_empty() {
             return s;
         }
-        s.entities = self.total.entities.len();
+        s.entities = self.seen.len();
         s.balanced = self.total.times.as_ref().map(|_| self.total.entities.iter().filter(|e| e.1 as f64 >= s.periods as f64 * 0.98).count() as f64 / s.entities as f64);
         s
     }
@@ -966,6 +1011,7 @@ impl Stream {
 
         let cut = level.value_cut();
         let mut values: Vec<ValueFinding> = self.total.findings.iter().filter(|f| f.finding.score > cut).cloned().collect();
+        values.extend(self.rare_codes(cut));
         values.sort_by(|a, b| b.finding.score.total_cmp(&a.finding.score));
         let mut by_column: IndexMap<String, (usize, f64)> = IndexMap::new();
         for f in &values {

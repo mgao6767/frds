@@ -16,6 +16,8 @@ interface Props {
   marks?: Map<number, "read" | "write">;
   /** A line to scroll to and highlight. */
   focusLine?: number | null;
+  /** Changes when the same line is asked for again. */
+  focusNonce?: number;
   /** Words to highlight, e.g. from the search that opened the file. */
   find?: string[];
   /** The file as it was at a commit (by its path then, after a rename), read only; marks of changes are not drawn. */
@@ -132,7 +134,7 @@ function renderLine(tokens: Token[], hits: [number, number][], firstHit: number)
   return out;
 }
 
-export default function TextView({ entry, marks, focusLine, find = NONE, version, margin, onLines }: Props) {
+export default function TextView({ entry, marks, focusLine, focusNonce, find = NONE, version, margin, onLines }: Props) {
   const [preview, setPreview] = useState<TextPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [words, setWords] = useState(find);
@@ -283,7 +285,7 @@ export default function TextView({ entry, marks, focusLine, find = NONE, version
   useEffect(() => {
     if (!preview || !focusLine) return;
     container.current?.querySelector(`[data-line="${focusLine}"]`)?.scrollIntoView({ block: "center" });
-  }, [preview, focusLine]);
+  }, [preview, focusLine, focusNonce]);
 
   // Without a line to go to, show the current match.
   useEffect(() => {

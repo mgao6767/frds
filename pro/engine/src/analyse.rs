@@ -413,7 +413,14 @@ pub fn analyse_values(columns: &[Input], keys: &[KeyColumn], opts: &Options) -> 
             p
         };
         let vals: Vec<&[f64]> = parts.iter().map(|p| p.1).collect();
-        let (r, _) = repeats(&vals, n, 20);
+        // A key with a part missing names no row, so is never a repeat.
+        let (r, _) = repeats_by(
+            n,
+            |i| vals.iter().any(|c| c[i].is_nan()),
+            |i| vals.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, c| (h ^ num_key(c[i])).wrapping_mul(0x100_0000_01b3)),
+            |a, b| vals.iter().all(|c| num_key(c[a]) == num_key(c[b])),
+            20,
+        );
         repeated_keys = Some(Repeats { key: parts.into_iter().map(|p| p.0).collect(), ..r });
     }
 

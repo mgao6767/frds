@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, getNote, Note, setNote } from "../api";
 import { t } from "../i18n";
+import { useProject } from "../shell/project";
 
 interface Props {
   path: string;
@@ -8,8 +9,13 @@ interface Props {
   onSaved?: () => void;
 }
 
+/** Change a file's tags and note as they are kept now, not as this view last read them: another view of the file
+ * may have changed them since. */
+const changeNote = async (path: string, change: (now: Note) => Note) => setNote(path, change(await getNote(path)));
+
 /** Tags and a note for one file, kept in frds's index rather than the project. */
 export default function NotesBar({ path, onSaved }: Props) {
+  const { notesVersion } = useProject();
   const [note, setNoteState] = useState<Note | null>(null);
   const [draft, setDraft] = useState("");
   const [tagInput, setTagInput] = useState("");
@@ -18,11 +24,12 @@ export default function NotesBar({ path, onSaved }: Props) {
 
   // A note typed and not yet saved (the box still has the caret) is saved as its tab closes or its file
   // changes: a box taken away is never left, so `onBlur` would not.
-  const unsaved = useRef<Note | null>(null);
-  unsaved.current = note && draft !== note.note ? { ...note, note: draft } : null;
+  const unsaved = useRef<string | null>(null);
+  unsaved.current = note && draft !== note.note ? draft : null;
   useEffect(
     () => () => {
-      if (unsaved.current) void setNote(path, unsaved.current).catch(() => {});
+      const typed = unsaved.current;
+      if (typed !== null) void changeNote(path, (now) => ({ ...now, note: typed })).catch(() => {});
       unsaved.current = null;
     },
     [path],
@@ -44,9 +51,27 @@ export default function NotesBar({ path, onSaved }: Props) {
     };
   }, [path]);
 
-  const save = async (next: Note) => {
+  // Changed in another view of the file, or by tags given elsewhere: shown here too, but for a note being typed.
+  useEffect(() => {
+    let live = true;
+    getNote(path)
+      .then((n) => {
+        if (!live) return;
+        setNoteState((was) => was && n);
+        if (unsaved.current === null) setDraft(n.note);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notesVersion]);
+
+  // The note typed, if any, is saved with whatever else changes.
+  const save = async (change: (now: Note) => Note = (now) => now) => {
+    const typed = unsaved.current;
     try {
-      const saved = await setNote(path, next);
+      const saved = await changeNote(path, (now) => change(typed === null ? now : { ...now, note: typed }));
       setNoteState(saved);
       setDraft(saved.note);
       setError(null);
@@ -67,7 +92,7 @@ export default function NotesBar({ path, onSaved }: Props) {
             <button
               className="tag-remove"
               title={t("files.notes.removeTag", tag)}
-              onClick={() => save({ ...note, note: draft, tags: note.tags.filter((x) => x !== tag) })}
+              onClick={() => save((now) => ({ ...now, tags: now.tags.filter((x) => x !== tag) }))}
             >
               ×
             </button>
@@ -80,7 +105,7 @@ export default function NotesBar({ path, onSaved }: Props) {
           onChange={(e) => setTagInput(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && tagInput.trim()) {
-              save({ ...note, note: draft, tags: [...note.tags, tagInput] });
+              save((now) => ({ ...now, tags: [...now.tags, tagInput] }));
               setTagInput("");
             }
           }}
@@ -99,7 +124,7 @@ export default function NotesBar({ path, onSaved }: Props) {
           placeholder={t("files.notes.placeholder")}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          onBlur={() => draft !== note.note && save({ ...note, note: draft })}
+          onBlur={() => draft !== note.note && save()}
         />
       )}
     </div>

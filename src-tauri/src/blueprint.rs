@@ -115,16 +115,20 @@ impl Blueprint {
             }
             let Ok(conn) = conn else { continue };
             let me = self.clone();
-            std::thread::spawn(move || me.connection(conn, port));
+            let stop = stop.clone();
+            std::thread::spawn(move || me.connection(conn, port, &stop));
         }
     }
 
-    /// One HTTP connection: requests until it closes (or is idle a minute).
-    fn connection(&self, conn: TcpStream, port: u16) {
+    /// One HTTP connection: requests until it closes (or is idle a minute), or agents are turned off.
+    fn connection(&self, conn: TcpStream, port: u16, stop: &AtomicBool) {
         let _ = conn.set_read_timeout(Some(Duration::from_secs(60)));
         let Ok(mut out) = conn.try_clone() else { return };
         let mut input = BufReader::new(conn);
         while let Some(req) = read_request(&mut input) {
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
             let (status, body) = self.respond(&req, port);
             let head = format!(
                 "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\r\n",

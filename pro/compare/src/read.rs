@@ -131,6 +131,29 @@ fn environment(line: &str, which: &str) -> Option<String> {
     Some(rest[..rest.find('}')?].to_string())
 }
 
+/// Commands that define others: a `\begin` in what they define opens nothing here.
+const DEFINING: &[&str] = &["newcommand", "renewcommand", "providecommand", "DeclareRobustCommand", "newenvironment", "renewenvironment", "def"];
+
+/// The environments open after `line`, which may open and close several.
+fn track(envs: &mut Vec<String>, line: &str) {
+    let mut rest = line;
+    while let Some(at) = rest.find('\\') {
+        rest = &rest[at..];
+        let verbatim = envs.last().is_some_and(|e| VERBATIM.contains(&e.as_str()));
+        if let Some(e) = environment(rest, "\\end") {
+            // One left open inside it is closed too; in verbatim text only its own end counts.
+            if let Some(k) = envs.iter().rposition(|x| *x == e).filter(|&k| !verbatim || k + 1 == envs.len()) {
+                envs.truncate(k);
+            }
+        } else if let Some(e) = environment(rest, "\\begin").filter(|_| !verbatim) {
+            envs.push(e);
+        }
+        // Past the backslash and what it escapes: after a line break (two backslashes) comes text.
+        rest = &rest[1..];
+        rest = &rest[rest.chars().next().map_or(0, char::len_utf8)..];
+    }
+}
+
 /// A line without its comment: from the first `%` not escaped as `\%`.
 fn strip_comment(line: &str) -> &str {
     let b = line.as_bytes();
@@ -180,15 +203,12 @@ fn read_tex_as(text: &str, hide: bool) -> Doc {
         } else {
             line
         };
-        if envs.iter().any(|e| LINE_ENVS.contains(&e.as_str())) {
+        let by_line = envs.iter().any(|e| LINE_ENVS.contains(&e.as_str()));
+        if !leading_command(line).is_some_and(|c| DEFINING.contains(&c)) {
+            track(&mut envs, if verbatim { line } else { strip_comment(line) });
+        }
+        if by_line {
             flush(&mut open, &mut blocks);
-            if let Some(e) = environment(line, "\\end") {
-                if envs.last() == Some(&e) {
-                    envs.pop();
-                }
-            } else if let Some(e) = environment(line, "\\begin") {
-                envs.push(e);
-            }
             if !line.is_empty() {
                 blocks.push(Block::new(Kind::Line, line.to_string()));
             }
@@ -211,13 +231,6 @@ fn read_tex_as(text: &str, hide: bool) -> Doc {
         }
         if cmd == Some("begin") || cmd == Some("end") {
             flush(&mut open, &mut blocks);
-            if let Some(e) = environment(line, "\\begin") {
-                envs.push(e);
-            } else if let Some(e) = environment(line, "\\end") {
-                if envs.last() == Some(&e) {
-                    envs.pop();
-                }
-            }
             blocks.push(Block::new(Kind::Line, line.to_string()));
             continue;
         }
@@ -696,6 +709,22 @@ pub(crate) mod tests {
         assert_eq!(kinds[0], &Kind::Heading { level: 1 });
         assert_eq!(kinds[3], &Kind::Item);
         assert_eq!(kinds[7], &Kind::Line);
+    }
+
+    #[test]
+    fn tex_environments_closed_on_the_line_they_open_do_not_stay_open() {
+        let after = "\n\nText that\nwraps.\n";
+        for (what, tex) in [
+            ("one line", "\\begin{equation} x \\end{equation}"),
+            ("closed after a rule", "\\begin{table}\n\\begin{tabular}{l}\na \\\\\n\\bottomrule\\end{tabular}\n\\end{table}"),
+            ("a macro", "\\newcommand{\\be}{\\begin{equation}}"),
+            ("in a comment", "a % \\begin{equation}"),
+        ] {
+            let d = read_tex(&format!("{tex}{after}"));
+            assert_eq!(texts(&d).last(), Some(&"Text that wraps."), "{what}");
+        }
+        // One opened within a line of text is read line by line until it ends.
+        assert_eq!(texts(&read_tex("So \\begin{align}\na\nb\n\\end{align}\nand on\nit goes")), ["So \\begin{align}", "a", "b", "\\end{align}", "and on it goes"]);
     }
 
     #[test]

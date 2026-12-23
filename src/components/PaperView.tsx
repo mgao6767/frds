@@ -14,6 +14,8 @@ interface Props {
   find?: string[];
   /** A page to show. */
   page?: number | null;
+  /** Changes when the same page is asked for again. */
+  pageNonce?: number;
   /** Show a page of this paper with a phrase marked (from a plugin's line about it). */
   onShow?: (page: number, phrase?: string) => void;
   /** The tab it is in. */
@@ -58,7 +60,7 @@ function PaperInfoLines({ path, onShow }: { path: string; onShow?: (page: number
   return <div ref={host} className="paper-info" />;
 }
 
-export default function PaperView({ entry, extra, onOpenFile, find, page, onShow, tab }: Props) {
+export default function PaperView({ entry, extra, onOpenFile, find, page, pageNonce, onShow, tab }: Props) {
   const [paper, setPaper] = useState<Paper | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -74,39 +76,43 @@ export default function PaperView({ entry, extra, onOpenFile, find, page, onShow
     };
   }, [entry.path]);
 
-  if (error) return <div className="message error">{error}</div>;
-  if (!paper) return <div className="message">{t("files.paper.reading", entry.name)}</div>;
+  if (!paper && !error) return <div className="message">{t("files.paper.reading", entry.name)}</div>;
   return (
     <div className="data-view">
       <div className="data-header">
         <div className="data-title">
           <strong>{entry.name}</strong>
-          <span className="muted">{t("files.paper.pages", paper.pages, formatNumber(paper.pages))}</span>
+          {paper && <span className="muted">{t("files.paper.pages", paper.pages, formatNumber(paper.pages))}</span>}
         </div>
       </div>
       {extra}
-      <div className="paper-meta">
-        <div className="paper-title">{paper.title ?? entry.name}</div>
-        {paper.authors.length > 0 && <div className="paper-authors">{paper.authors.join(", ")}</div>}
-        <div className="muted">
-          {[paper.journal, paper.year].filter(Boolean).join(", ")}
-          {paper.doi && (
-            <>
-              {paper.journal || paper.year ? " · " : ""}
-              {t("files.paper.doi")} <span className="mono selectable">{paper.doi}</span>
-            </>
-          )}
+      {/* Its details could not be read (too large, or damaged): its pages may still be. */}
+      {error && <div className="banner error">{error}</div>}
+      {paper && (
+        <div className="paper-meta">
+          <div className="paper-title">{paper.title ?? entry.name}</div>
+          {paper.authors.length > 0 && <div className="paper-authors">{paper.authors.join(", ")}</div>}
+          <div className="muted">
+            {[paper.journal, paper.year].filter(Boolean).join(", ")}
+            {paper.doi && (
+              <>
+                {paper.journal || paper.year ? " · " : ""}
+                {t("files.paper.doi")} <span className="mono selectable">{paper.doi}</span>
+              </>
+            )}
+          </div>
+          <PaperInfoLines path={entry.path} onShow={onShow} />
         </div>
-        <PaperInfoLines path={entry.path} onShow={onShow} />
-      </div>
+      )}
       <div className="viewer-body">
         <PluginView
           tab={tab}
           path={entry.path}
           focusLine={page}
+          focusNonce={pageNonce}
           find={find}
           onOpenFile={onOpenFile ?? (() => {})}
-          fallback={paper.excerpt && <p className="paper paper-excerpt">{paper.excerpt.slice(0, 1500)}…</p>}
+          fallback={paper?.excerpt && <p className="paper paper-excerpt">{paper.excerpt.slice(0, 1500)}…</p>}
         />
       </div>
     </div>

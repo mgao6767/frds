@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// Rows a value of that form is on, at the fewest, to be a code for missing.
+pub const FEWEST_CODES: usize = 3;
+
 /// Codes standing for "missing" (-99, 999 and the like): a value of that form,
 /// on at least 3 rows, well outside the range of the column's other values.
 /// Returns the issues, and the rows to treat as missing in other checks.
@@ -35,7 +38,7 @@ pub fn missing_codes(name: &str, v: &[f64]) -> (Vec<Issue>, HashSet<usize>) {
     let range = (hi - lo).max(1e-9);
     let other_negative = v.iter().any(|&x| x < 0.0 && !counts.contains_key(&num_key(x)));
     for &(s, k) in counts.values() {
-        if k < 3 {
+        if k < FEWEST_CODES {
             continue;
         }
         // Small codes (-1, 98, 99) only in columns of whole numbers, or, negative, where nothing else is.

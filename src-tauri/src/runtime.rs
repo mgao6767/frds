@@ -108,8 +108,12 @@ pub fn installed(local: &Path) -> Option<PathBuf> {
     ready(local).or_else(|| find(&dir_for(local, None)))
 }
 
-pub fn remove(local: &Path) {
-    let _ = crate::own::remove_dir_all(local.join("llama"));
+pub fn remove(local: &Path) -> Result<()> {
+    let dir = local.join("llama");
+    if dir.exists() {
+        crate::own::remove_dir_all(dir)?;
+    }
+    Ok(())
 }
 
 /// Fetch the build for this computer, check it and unpack it; `progress(read, total)` hears how
@@ -213,7 +217,7 @@ mod tests {
         std::fs::write(&f, zipped()).unwrap();
         let server = install(&dir_for(&l, None), &[f]).unwrap();
         assert_eq!(installed(&l), Some(server));
-        remove(&l);
+        remove(&l).unwrap();
         assert!(installed(&l).is_none());
         let _ = std::fs::remove_dir_all(&l);
     }

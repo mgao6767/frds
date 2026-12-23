@@ -339,6 +339,7 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
 
   useEffect(() => {
     let live = true;
+    setError(null);
     projectGraph()
       .then((g) => live && setGraph(g))
       .catch((e) => live && setError(errorMessage(e)));
@@ -375,6 +376,7 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
         focused.current = asked;
         setCurrent({ kind: "file", id: n.id });
       } else {
+        focused.current = asked;
         const id = `file:${file.toLowerCase()}`; // i18n-ignore: an id
         setExtra({ id, kind: "file", path: file });
         setCurrent({ kind: "file", id });
@@ -392,6 +394,7 @@ export default function LineageView({ focus = null, focusNonce = 0, indexVersion
     }
     let live = true;
     setColumn(null);
+    setError(null);
     columnLineage(columnName)
       .then((c) => live && setColumn(c))
       .catch((e) => live && setError(errorMessage(e)));

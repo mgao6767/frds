@@ -434,7 +434,15 @@ export default function App() {
         refreshProjects();
         notify(t("app.folderRemoved", baseName(path), p.name), {
           label: t("app.undo"),
-          run: () => api.addFolder(p.id, path).then(setProject).then(refreshProjects),
+          run: () =>
+            api
+              .addFolder(p.id, path)
+              .then((back) => {
+                // Another project may have been opened since.
+                if (projectId.current === back.id) setProject(back);
+                refreshProjects();
+              })
+              .catch((e) => notify(errorMessage(e))),
         });
       } catch (e) {
         notify(errorMessage(e));
@@ -510,7 +518,7 @@ export default function App() {
     const ids = new Set(allTabs.map((t) => t.id));
     const paths = new Set(allTabs.filter((t) => t.path).map((t) => t.path!.toLowerCase()));
     for (const t of lastTabs.current) {
-      if (!ids.has(t.id) && t.kind === "file" && t.path && api.kindOf(t.path) === "data" && !paths.has(t.path.toLowerCase())) {
+      if (!ids.has(t.id) && (t.kind === "file" || t.kind === "dataset-page") && t.path && api.kindOf(t.path) === "data" && !paths.has(t.path.toLowerCase())) {
         api.closeDataset(t.path).catch(() => {});
       }
     }
@@ -866,7 +874,7 @@ export default function App() {
         return tab ? <RoleView role={tab.role} ext={tab.ext} /> : null;
       }
       case "search":
-        return <SearchView query={t.query ?? ""} onQuery={(q) => nav.setQuery(keyOf(t), q)} />;
+        return <SearchView query={t.query ?? ""} nonce={t.nonce} onQuery={(q) => nav.setQuery(keyOf(t), q)} />;
       case "settings":
         return <SettingsView settings={settings} onChange={saveSettings} version={version} update={update} section={t.query} onPage={openSettings} />;
       case "shortcuts":

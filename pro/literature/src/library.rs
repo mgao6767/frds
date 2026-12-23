@@ -36,7 +36,9 @@ fn re(cell: &'static OnceLock<Regex>, p: &str) -> &'static Regex {
 /// it was in. None when it is not one.
 pub fn doi(s: &str) -> Option<String> {
     static R: OnceLock<Regex> = OnceLock::new();
-    let m = re(&R, r"(?i)\b10\.\d{4,9}/[^\s<>\x22]+").find(s)?;
+    // First the form older Wiley articles have, 10.1002/(SICI)1097-0266(199801)19:1<1::AID-SMJ1>3.0.CO;2-X:
+    // cut at its `<`, it would be the same for every article of an issue.
+    let m = re(&R, r"(?i)\b10\.\d{4,9}/(?:\(SICI\)[^\s<>\x22]+<[^\s<>\x22]+>[^\s<>\x22]+|[^\s<>\x22]+)").find(s)?;
     let mut d = m.as_str().to_lowercase();
     // A closing bracket ends it unless the DOI opened one ("10.1016/s0304-405x(96)00001-x").
     while let Some(last) = d.chars().last() {
@@ -48,6 +50,11 @@ pub fn doi(s: &str) -> Option<String> {
         }
     }
     (d.len() > 8).then_some(d)
+}
+
+/// A DOI as it goes in a web address: what an address gives another meaning (`<`, `#`, `%`) written as its code.
+pub fn doi_in_link(d: &str) -> String {
+    d.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~/:;()".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 /// A title as compared: lower case, letters and digits only, accents and punctuation gone.
@@ -337,7 +344,7 @@ pub fn reference(r: &Ref) -> String {
     }
     end(&mut out, &venue);
     if let Some(d) = r.doi.as_deref() {
-        end(&mut out, &format!("https://doi.org/{d}"));
+        end(&mut out, &format!("https://doi.org/{}", doi_in_link(d)));
     } else if let Some(u) = r.url.as_deref().filter(|u| !u.is_empty()) {
         end(&mut out, u);
     }
@@ -425,6 +432,10 @@ mod tests {
         assert_eq!(doi("(see doi:10.1016/s0304-405x(96)00001-x)."), Some("10.1016/s0304-405x(96)00001-x".into()));
         assert_eq!(doi("DOI 10.2139/ssrn.123456, 2020"), Some("10.2139/ssrn.123456".into()));
         assert_eq!(doi("no doi here 10.12/x"), None);
+        let old = "10.1002/(sici)1097-0266(199801)19:1<1::aid-smj1>3.0.co;2-x";
+        assert_eq!(doi("doi: 10.1002/(SICI)1097-0266(199801)19:1<1::AID-SMJ1>3.0.CO;2-X."), Some(old.into()));
+        assert_eq!(doi_in_link(old), "10.1002/(sici)1097-0266(199801)19:1%3C1::aid-smj1%3E3.0.co;2-x");
+        assert_eq!(doi("<a>10.1111/jofi.1</a>"), Some("10.1111/jofi.1".into()));
     }
 
     #[test]

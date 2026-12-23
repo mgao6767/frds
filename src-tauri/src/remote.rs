@@ -273,7 +273,15 @@ impl Remote {
         let dir = data.join("databases");
         let results = local.join("database-results");
         let _ = own::remove_dir_all(&results);
-        let servers = std::fs::read(dir.join("servers.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let file = dir.join("servers.json");
+        let servers = std::fs::read(&file).map(|b| {
+            serde_json::from_slice(&b).unwrap_or_else(|_| {
+                // One this version cannot read (a kind a newer one added) loses only itself.
+                own::keep_unread(&file);
+                serde_json::from_slice::<Vec<serde_json::Value>>(&b).unwrap_or_default().into_iter().filter_map(|s| serde_json::from_value(s).ok()).collect()
+            })
+        });
+        let servers = servers.unwrap_or_default();
         Remote { dir, results, servers: Mutex::new(servers), sessions: Mutex::new(HashMap::new()), kept: Mutex::new(HashMap::new()), next: AtomicU64::new(1) }
     }
 

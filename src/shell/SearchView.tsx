@@ -114,13 +114,15 @@ function Snippet({ text }: { text: string }) {
 interface Props {
   query: string;
   onQuery: (q: string) => void;
+  /** Bumped when search is asked for again: the box takes the caret. */
+  nonce: number;
 }
 
 /**
  * Search across every file the index knows: names, variables, labels, the
  * text of scripts, notes and papers, ranked by BM25.
  */
-export default function SearchView({ query, onQuery }: Props) {
+export default function SearchView({ query, onQuery, nonce }: Props) {
   const ctx = useProject();
   const { indexVersion, notesVersion, bumpNotes, openFile, show, settings, folders } = ctx;
   const menu = useContextMenu();
@@ -148,7 +150,7 @@ export default function SearchView({ query, onQuery }: Props) {
     reported.current = query;
     setDraft(query);
   }, [query]);
-  useEffect(() => input.current?.focus(), []);
+  useEffect(() => input.current?.focus(), [nonce]);
 
   // Search as the person types, a moment after they stop.
   useEffect(() => {

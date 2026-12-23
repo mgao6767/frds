@@ -53,7 +53,8 @@ struct Manifest {
 pub fn find(dir: &Path) -> (Vec<Pack>, Vec<String>) {
     let (mut packs, mut problems) = (Vec::new(), Vec::new());
     let Ok(rd) = std::fs::read_dir(dir) else { return (packs, problems) };
-    let mut dirs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.join("manifest.toml").is_file()).collect();
+    // One whose name begins with a dot is being written (`save`).
+    let mut dirs: Vec<PathBuf> = rd.flatten().filter(|e| !e.file_name().to_string_lossy().starts_with('.')).map(|e| e.path()).filter(|p| p.join("manifest.toml").is_file()).collect();
     dirs.sort();
     for d in dirs {
         match read(&d) {
@@ -333,7 +334,13 @@ pub fn keys_of(t: &crate::Table) -> Result<Vec<String>, String> {
 /// the same id.
 #[allow(clippy::too_many_arguments)]
 pub fn save(dir: &Path, id: &str, kind: &str, description: &str, licence: &str, attach: &[String], a_columns: Option<&[String]>, table: &crate::Table) -> Result<PathBuf, String> {
-    let out = dir.join(id);
+    // The name of one folder of its own: an empty one is `dir` itself, with every pack in it.
+    if id.is_empty() || id.starts_with('.') || id.contains(['/', '\\', ':']) {
+        return Err(format!("not a name for a pack: {id:?}"));
+    }
+    let place = dir.join(id);
+    // Written beside it first, so the pack it replaces goes only once this one is whole.
+    let out = dir.join(format!(".{id}.new"));
     if out.exists() {
         std::fs::remove_dir_all(&out).map_err(|e| e.to_string())?;
     }
@@ -354,7 +361,11 @@ pub fn save(dir: &Path, id: &str, kind: &str, description: &str, licence: &str, 
         m.push_str(&format!("a_columns = [{}]\n", list(cols)));
     }
     std::fs::write(out.join("manifest.toml"), m).map_err(|e| e.to_string())?;
-    Ok(out)
+    if place.exists() {
+        std::fs::remove_dir_all(&place).map_err(|e| e.to_string())?;
+    }
+    std::fs::rename(&out, &place).map_err(|e| e.to_string())?;
+    Ok(place)
 }
 
 /// Removes the pack `id` from `dir`.
@@ -398,6 +409,13 @@ mod tests {
         let (packs, problems) = find(&dir);
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(packs[0].id, "my-names");
+        // No name is no pack, and leaves those there as they are; the same name replaces.
+        for bad in ["", ".", "..", "a/b", "a\\b"] {
+            assert!(save(&dir, bad, "helpers", "60 names", "yours", &keys, None, &t).is_err(), "{bad:?}");
+        }
+        save(&dir, "my-names", "helpers", "60 names again", "yours", &keys, None, &t).unwrap();
+        let (packs, problems) = find(&dir);
+        assert!(problems.is_empty() && packs.len() == 1 && packs[0].description == "60 names again", "{problems:?}");
         let back = std::fs::read_to_string(&packs[0].tables[0]).unwrap();
         assert!(back.starts_with("permno,comnam\n10000,\"Widget, \"\"Maker\"\" 0 Inc\"\n"), "{back}");
         remove(&dir, "my-names").unwrap();

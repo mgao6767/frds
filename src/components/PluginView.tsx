@@ -8,6 +8,8 @@ import { stepZoom, useZoomInput, ZoomBadge } from "./zoom";
 interface Props {
   path: string;
   focusLine?: number | null;
+  /** Changes when the same line is asked for again. */
+  focusNonce?: number;
   marks?: Map<number, "read" | "write">;
   /** Words to highlight. */
   find?: string[];
@@ -21,7 +23,7 @@ interface Props {
 const NONE: string[] = [];
 
 /** The plugin viewer for a file, or the fallback. */
-export default function PluginView({ path, focusLine = null, marks, find = NONE, onOpenFile, fallback, tab }: Props) {
+export default function PluginView({ path, focusLine = null, focusNonce, marks, find = NONE, onOpenFile, fallback, tab }: Props) {
   const host = useRef<HTMLDivElement | null>(null);
   const handle = useRef<ViewerHandle | null>(null);
   const [state, setState] = useState<"loading" | "plugin" | "fallback">("loading");
@@ -74,9 +76,13 @@ export default function PluginView({ path, focusLine = null, marks, find = NONE,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
 
+  const focused = useRef(focusLine);
   useEffect(() => {
+    // Opened again at no line, as before: the viewer stays where it is.
+    if (focusLine === null && focused.current === null) return;
+    focused.current = focusLine;
     handle.current?.setFocusLine?.(focusLine);
-  }, [focusLine]);
+  }, [focusLine, focusNonce]);
 
   const findKey = find.join(" ");
   useEffect(() => {

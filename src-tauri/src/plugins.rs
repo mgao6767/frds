@@ -80,7 +80,8 @@ fn scan(dir: &Path, source: Source) -> Vec<(Manifest, Source, PathBuf)> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     entries
         .filter_map(|e| e.ok())
-        .filter(|e| e.path().is_dir())
+        // One whose name begins with a dot is being installed.
+        .filter(|e| e.path().is_dir() && !e.file_name().to_string_lossy().starts_with('.'))
         .filter_map(|e| read_manifest(&e.path()).map(|m| (m, source, e.path())))
         .filter(|(m, _, _)| !HELD.contains(&m.id.as_str()))
         .collect()
@@ -183,10 +184,25 @@ pub fn install(from: &Path, user: &Path) -> Result<Manifest> {
     if dest.parent() != Some(user) {
         return Err(Error::Other(t!("error.plugin.id", id = m.id)));
     }
+    // The installed copy itself, picked: it is where it should be.
+    if let (Ok(a), Ok(b)) = (std::fs::canonicalize(from), std::fs::canonicalize(&dest)) {
+        if a == b {
+            return Ok(m);
+        }
+    }
+    // Copied beside the old one first, which goes only once the new one is whole.
+    let new = user.join(format!(".{}.new", m.id));
+    if new.exists() {
+        crate::own::remove_dir_all(&new)?;
+    }
+    if let Err(e) = copy_dir(from, &new) {
+        let _ = crate::own::remove_dir_all(&new);
+        return Err(e);
+    }
     if dest.exists() {
         crate::own::remove_dir_all(&dest)?;
     }
-    copy_dir(from, &dest)?;
+    crate::own::rename(&new, &dest)?;
     Ok(m)
 }
 
@@ -249,6 +265,22 @@ mod tests {
         .unwrap();
         std::fs::write(d.join("index.js"), "export function activate() {}").unwrap();
         d
+    }
+
+    #[test]
+    fn installing_replaces_an_older_copy_and_never_loses_the_one_there() {
+        let t = tempfile::tempdir().unwrap();
+        let (from, user) = (t.path().join("from"), t.path().join("user"));
+        std::fs::create_dir_all(&user).unwrap();
+        install(&make(&from, "viewer", "1.0.0", ""), &user).unwrap();
+        install(&make(&from, "viewer", "1.1.0", ""), &user).unwrap();
+        let there = user.join("viewer");
+        assert_eq!(read_manifest(&there).unwrap().version, "1.1.0");
+        // Its own folder, picked.
+        install(&there, &user).unwrap();
+        assert_eq!(read_manifest(&there).unwrap().version, "1.1.0");
+        assert!(there.join("index.js").is_file());
+        assert_eq!(std::fs::read_dir(&user).unwrap().count(), 1, "nothing left beside it");
     }
 
     #[test]

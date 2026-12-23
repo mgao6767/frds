@@ -95,6 +95,43 @@ fn is_single(dtype: &str) -> bool {
     matches!(upper(dtype).as_str(), "FLOAT" | "REAL" | "FLOAT4")
 }
 
+/// The digits before and after the point a type holds exactly: whole numbers and
+/// decimals. None for floats, and for types wider than DuckDB's decimals.
+fn exact_digits(dtype: &str) -> Option<(u8, u8)> {
+    let d = upper(dtype);
+    match d.as_str() {
+        "TINYINT" | "UTINYINT" | "BYTE" => Some((3, 0)),
+        "SMALLINT" | "USMALLINT" => Some((5, 0)),
+        "INTEGER" | "INT" | "UINTEGER" | "LONG" => Some((10, 0)),
+        "BIGINT" => Some((19, 0)),
+        "UBIGINT" => Some((20, 0)),
+        "HUGEINT" => Some((38, 0)),
+        _ => {
+            let (width, scale) = d.strip_prefix("DECIMAL(")?.strip_suffix(')')?.split_once(',')?;
+            let (width, scale) = (width.trim().parse::<u8>().ok()?, scale.trim().parse::<u8>().ok()?);
+            Some((width.checked_sub(scale)?, scale))
+        }
+    }
+}
+
+/// The type that holds both sides' values exactly, where there is one: a double
+/// runs whole numbers past 2^53 together, so two IDs of 19 digits would be equal.
+fn exact_type(l: &str, r: &str) -> Option<String> {
+    let ((a, s), (b, t)) = (exact_digits(l)?, exact_digits(r)?);
+    let (whole, scale) = (a.max(b), s.max(t));
+    if scale == 0 {
+        Some("HUGEINT".into())
+    } else {
+        (whole + scale <= 38).then(|| format!("DECIMAL({}, {scale})", whole + scale))
+    }
+}
+
+/// Whole numbers on both sides: they carry no rounding for a tolerance to allow.
+fn both_whole(p: &Pairing) -> bool {
+    let whole = |c: &Option<Col>| c.as_ref().and_then(|c| exact_digits(&c.dtype)).is_some_and(|d| d.1 == 0);
+    whole(&p.left) && whole(&p.right)
+}
+
 fn kind_of(l: &str, r: &str) -> Compared {
     if is_number(l) && is_number(r) {
         Compared::Number
@@ -253,6 +290,8 @@ fn value(t: &str, p: &Pairing, side_left: bool, o: &DataOptions) -> String {
             if o.tolerance.is_none() && (is_single(&c.dtype) || is_single(&other.dtype)) {
                 // A double too large for a float is then missing, so it differs from any float.
                 format!("TRY_CAST({col} AS FLOAT)")
+            } else if let Some(exact) = exact_type(&c.dtype, &other.dtype).filter(|_| o.tolerance.is_none()) {
+                format!("CAST({col} AS {exact})")
             } else {
                 format!("CAST({col} AS DOUBLE)")
             }
@@ -280,12 +319,16 @@ pub fn whole_sql(t: &str, p: &Pairing, side_left: bool, o: &DataOptions) -> Stri
 
 /// SQL true when a shared column's two values are the same, from aliases `a` and `b`.
 pub fn same_sql(p: &Pairing, o: &DataOptions) -> String {
+    // A tolerance is for rounding, which whole numbers have none of; and one of nothing is exact.
+    let exact = both_whole(p) || o.tolerance.is_some_and(|t| t.is_nan() || t <= 0.0);
+    let o = &DataOptions { tolerance: o.tolerance.filter(|_| !exact), ..o.clone() };
     let (l, r) = (value("a", p, true, o), value("b", p, false, o));
     match (p.compared, o.tolerance) {
         (Some(Compared::Number), Some(t)) => {
-            let t = if t.is_finite() && t >= 0.0 { t } else { 0.0 };
+            let t = if t.is_finite() { t } else { 0.0 };
             // A number against a missing value is a change: the difference is unknown, so not within.
-            format!("(({l}) IS NOT DISTINCT FROM ({r}) OR coalesce(abs(({l}) - ({r})) <= {t:e} * greatest(1.0, abs({l}), abs({r})), false))")
+            // So is one against infinity or NaN, whose share of the larger is no bound.
+            format!("(({l}) IS NOT DISTINCT FROM ({r}) OR coalesce(isfinite({l}) AND isfinite({r}) AND abs(({l}) - ({r})) <= {t:e} * greatest(1.0, abs({l}), abs({r})), false))")
         }
         _ => format!("(({l}) IS NOT DISTINCT FROM ({r}))"),
     }
@@ -299,7 +342,7 @@ pub fn key_sql(t: &str, p: &Pairing, side_left: bool, o: &DataOptions) -> String
     let col = format!("{t}.{}", ident(&c.name));
     let (l, r) = (&p.left.as_ref().unwrap().dtype, &p.right.as_ref().unwrap().dtype);
     if is_number(l) && is_number(r) {
-        format!("CAST({col} AS DOUBLE)")
+        format!("CAST({col} AS {})", exact_type(l, r).unwrap_or_else(|| "DOUBLE".into()))
     } else if is_time(l) && is_time(r) {
         format!("CAST({col} AS TIMESTAMP)")
     } else if is_number(&c.dtype) {
@@ -316,7 +359,7 @@ pub fn key_sql(t: &str, p: &Pairing, side_left: bool, o: &DataOptions) -> String
 /// a whole number without a decimal point.
 pub fn shown_sql(c: &str, p: &Pairing) -> String {
     match p.compared {
-        Some(Compared::Number) => format!("CASE WHEN {c} = trunc({c}) AND abs({c}) < 1e15 THEN CAST(CAST({c} AS BIGINT) AS VARCHAR) ELSE CAST({c} AS VARCHAR) END"),
+        Some(Compared::Number) if !both_whole(p) => format!("CASE WHEN {c} = trunc({c}) AND abs({c}) < 1e15 THEN CAST(CAST({c} AS BIGINT) AS VARCHAR) ELSE CAST({c} AS VARCHAR) END"),
         _ => format!("CAST({c} AS VARCHAR)"),
     }
 }
@@ -355,6 +398,25 @@ mod tests {
         assert_eq!(pair_columns(&[col("t", "TIME")], &[col("t", "TIME")])[0].compared, Some(Compared::Text));
         let within = same_sql(p, &DataOptions { tolerance: Some(1e-6), ..Default::default() });
         assert!(within.contains("AS DOUBLE") && within.contains("1e-6"), "{within}");
+    }
+
+    #[test]
+    fn whole_numbers_and_decimals_are_compared_and_paired_exactly() {
+        let pair = |l: &str, r: &str| pair_columns(&[col("id", l)], &[col("id", r)]).remove(0);
+        let o = DataOptions { tolerance: Some(1e-6), ..Default::default() };
+        for (l, r, held) in [("BIGINT", "BIGINT", "HUGEINT"), ("long", "BIGINT", "HUGEINT")] {
+            let p = pair(l, r);
+            // A tolerance too: it allows for rounding, and whole numbers have none.
+            for s in [same_sql(&p, &o), same_sql(&p, &DataOptions::default()), key_sql("a", &p, true, &o), whole_sql("a", &p, true, &o)] {
+                assert!(s.contains(held) && !s.contains("DOUBLE"), "{l} {r}: {s}");
+            }
+        }
+        let p = pair("DECIMAL(18,2)", "DECIMAL(12,4)");
+        assert!(key_sql("a", &p, true, &o).contains("DECIMAL(20, 4)"));
+        assert!(same_sql(&p, &o).contains("1e-6"), "decimals keep the tolerance");
+        // No decimal holds both, and a float has no exact form to share.
+        assert!(key_sql("a", &pair("DECIMAL(38,0)", "DECIMAL(38,10)"), true, &o).contains("DOUBLE"));
+        assert!(key_sql("a", &pair("BIGINT", "DOUBLE"), true, &o).contains("DOUBLE"));
     }
 
     #[test]

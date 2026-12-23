@@ -276,9 +276,11 @@ pub fn read_one(path: &Path) -> Read {
 pub fn read_with_text(path: &Path) -> (Read, String) {
     match std::fs::read(path) {
         Err(e) => (Read { analysis: None, error: Some(e.to_string()) }, String::new()),
-        Ok(bytes) => match frds_pro_literature::text::read_pdf(&bytes, frds_pro_literature::MOST_PAGES).and_then(frds_pro_literature::analyse_with_text) {
-            Ok((a, text)) => (Read { analysis: Some(a), error: None }, text),
-            Err(e) => (Read { analysis: None, error: Some(e) }, String::new()),
+        // A PDF damaged so that reading it panics is one that cannot be read, not the end of reading the rest.
+        Ok(bytes) => match std::panic::catch_unwind(|| frds_pro_literature::text::read_pdf(&bytes, frds_pro_literature::MOST_PAGES).and_then(frds_pro_literature::analyse_with_text)) {
+            Ok(Ok((a, text))) => (Read { analysis: Some(a), error: None }, text),
+            Ok(Err(e)) => (Read { analysis: None, error: Some(e) }, String::new()),
+            Err(_) => (Read { analysis: None, error: Some("the PDF is damaged".into()) }, String::new()),
         },
     }
 }

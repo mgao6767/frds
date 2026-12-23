@@ -729,9 +729,16 @@ pub fn remember(m: &Matches, id: u64) -> Result<String> {
     Ok(description)
 }
 
+/// A file's name as the name of a pack's folder: plain letters and digits. Where that leaves letters out
+/// (企业名称), a mark made from the whole name keeps two such names apart, and the same for the same name.
 fn slug(s: &str) -> String {
-    let s: String = s.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
-    s.split('-').filter(|w| !w.is_empty()).collect::<Vec<_>>().join("-")
+    let plain: String = s.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
+    let mut words: Vec<String> = plain.split('-').filter(|w| !w.is_empty()).map(str::to_string).collect();
+    if words.is_empty() || s.chars().any(|c| !c.is_ascii() && c.is_alphanumeric()) {
+        let mark = s.to_lowercase().bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+        words.push(format!("{mark:016x}"));
+    }
+    words.join("-")
 }
 
 /// The packs installed, with any that do not read.
@@ -780,6 +787,14 @@ mod tests {
         let p = dir.join(name);
         std::fs::write(&p, text).unwrap();
         p
+    }
+
+    #[test]
+    fn a_pack_of_any_name_has_a_folder_of_its_own() {
+        assert_eq!(slug("CRSP names_2020"), "crsp-names-2020");
+        let (a, b) = (slug("企业名称"), slug("银行名称"));
+        assert!(!a.is_empty() && a != b && a == slug("企业名称"), "{a} {b}");
+        assert!(slug("Sociétés").is_ascii() && !slug("--").is_empty());
     }
 
     #[test]

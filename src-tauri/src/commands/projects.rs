@@ -24,12 +24,17 @@ pub(crate) fn create_project(app: tauri::AppHandle, state: AppState<'_>, name: S
 }
 
 #[tauri::command]
-pub(crate) fn delete_project(app: tauri::AppHandle, state: AppState<'_>, id: i64) -> Result<()> {
-    state.library.delete_project(id)?;
-    state.marks.forget(id);
-    state.index.prune(&state.library.indexed_folders()?)?;
-    app_menu::refresh(&app, &state.library);
-    Ok(())
+pub(crate) async fn delete_project(app: tauri::AppHandle, state: AppState<'_>, id: i64) -> Result<()> {
+    let state = state.inner().clone();
+    // Off the window's thread: the index may be busy taking in a folder.
+    blocking(move || {
+        state.library.delete_project(id)?;
+        state.marks.forget(id);
+        state.index.prune(&state.library.indexed_folders()?)?;
+        app_menu::refresh(&app, &state.library);
+        Ok(())
+    })
+    .await
 }
 
 /// Open a project: its folders are watched and indexed in the background.
@@ -58,30 +63,35 @@ pub(crate) async fn open_project(app: tauri::AppHandle, state: AppState<'_>, id:
 /// Close the open project: its folders are no longer watched or indexed,
 /// and frds starts on the welcome screen next time.
 #[tauri::command]
-pub(crate) fn close_project(app: tauri::AppHandle, state: AppState<'_>) -> Result<()> {
-    state.library.close_project()?;
-    *state.project.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-    *state.alone.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-    app.state::<JobRoot>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
-    state.indexer.set_scope(state.index.scope(&[])?);
-    app_menu::refresh(&app, &state.library);
-    // What the project's work held, let go: datasets loaded, repositories opened, comparisons kept, and
-    // Literature's reading and its model (the model's server stops; the choice is kept for next time).
-    state.engine.close_all();
-    state.git.close_all();
-    if let Some(c) = app.try_state::<std::sync::Arc<crate::compare::Cache>>() {
-        *c.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = crate::compare::Kept::default();
-    }
-    if let Some(r) = app.try_state::<std::sync::Arc<crate::literature::Reader>>() {
-        r.set_model(None);
-        if let Ok(k) = r.kept() {
-            k.forget_rows();
+pub(crate) async fn close_project(app: tauri::AppHandle, state: AppState<'_>) -> Result<()> {
+    let state = state.inner().clone();
+    // Off the window's thread: the index may be busy taking in a folder.
+    blocking(move || {
+        state.library.close_project()?;
+        *state.project.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        *state.alone.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        app.state::<JobRoot>().0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+        state.indexer.set_scope(state.index.scope(&[])?);
+        app_menu::refresh(&app, &state.library);
+        // What the project's work held, let go: datasets loaded, repositories opened, comparisons kept, and
+        // Literature's reading and its model (the model's server stops; the choice is kept for next time).
+        state.engine.close_all();
+        state.git.close_all();
+        if let Some(c) = app.try_state::<std::sync::Arc<crate::compare::Cache>>() {
+            *c.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = crate::compare::Kept::default();
         }
-    }
-    // Hand the freed memory back to the system now, not when the allocator gets round to it.
-    // SAFETY: mi_collect only returns free pages to the system; it is safe to call at any time.
-    unsafe { libmimalloc_sys::mi_collect(true) };
-    Ok(())
+        if let Some(r) = app.try_state::<std::sync::Arc<crate::literature::Reader>>() {
+            r.set_model(None);
+            if let Ok(k) = r.kept() {
+                k.forget_rows();
+            }
+        }
+        // Hand the freed memory back to the system now, not when the allocator gets round to it.
+        // SAFETY: mi_collect only returns free pages to the system; it is safe to call at any time.
+        unsafe { libmimalloc_sys::mi_collect(true) };
+        Ok(())
+    })
+    .await
 }
 
 /// The project that was open when frds last quit.
@@ -142,6 +152,15 @@ pub(crate) struct LaunchTarget {
 #[derive(Default)]
 pub(crate) struct Launches(pub(crate) std::sync::Mutex<std::collections::VecDeque<PathBuf>>);
 
+/// A path given on frds's command line, from the folder `cwd` it was given in: to this frds, or to one
+/// started while this one runs, whose folder is not this one's.
+pub(crate) fn launch_path(arg: &std::ffi::OsStr, cwd: &std::path::Path) -> PathBuf {
+    // Explorer's "Open with frds" in a drive's root passes "C:\", whose \" Windows
+    // reads as a quote: C:".
+    let root = arg.to_string_lossy().strip_suffix('"').map(|a| format!("{a}\\"));
+    cwd.join(root.map_or_else(|| PathBuf::from(arg), PathBuf::from))
+}
+
 /// A file opened from the Finder, else a folder or file passed on the
 /// command line (e.g. "Open with frds"). A file in a project opens that
 /// project; a file outside every project opens on its own, with no project
@@ -155,10 +174,7 @@ pub(crate) fn launch_target(state: AppState<'_>, launches: tauri::State<'_, Laun
         Some(p) => p,
         None => {
             let Some(arg) = std::env::args_os().skip(1).find(|a| !a.to_string_lossy().starts_with('-')) else { return Ok(None) };
-            // Explorer's "Open with frds" in a drive's root passes "C:\", whose \" Windows
-            // reads as a quote: C:".
-            let root = arg.to_string_lossy().strip_suffix('"').map(|a| format!("{a}\\"));
-            root.map_or_else(|| PathBuf::from(arg), PathBuf::from)
+            launch_path(&arg, &std::env::current_dir().unwrap_or_default())
         }
     };
     let Ok(path) = std::fs::canonicalize(&arg) else {

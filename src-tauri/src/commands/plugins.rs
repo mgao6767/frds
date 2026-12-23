@@ -152,8 +152,9 @@ pub(crate) fn set_plugin_enabled(state: tauri::State<'_, PluginState>, id: Strin
 }
 
 #[tauri::command]
-pub(crate) fn install_plugin(state: tauri::State<'_, PluginState>, from: PathBuf) -> Result<plugins::Manifest> {
-    plugins::install(&from, &state.user)
+pub(crate) async fn install_plugin(state: tauri::State<'_, PluginState>, from: PathBuf) -> Result<plugins::Manifest> {
+    let user = state.user.clone();
+    blocking(move || plugins::install(&from, &user)).await
 }
 
 #[tauri::command]

@@ -172,7 +172,7 @@ impl Counting for MissingCodes {
         for (name, tally) in &t.part.codes {
             let Some(info) = t.sh.cal.codes.get(name) else { continue };
             for (&s, (k, rows)) in &tally.counts {
-                if *k < 3 {
+                if *k < checks::FEWEST_CODES {
                     continue;
                 }
                 let s = f64::from_bits(s);
@@ -336,9 +336,16 @@ impl Counting for Scales {
         super::tally::merge_tallies(&mut self.values, later.values);
     }
 
-    fn tell(&self, _t: &Totals, out: &mut Out) {
+    fn tell(&self, totals: &Totals, out: &mut Out) {
         for (name, t) in &self.values {
             if !t.full {
+                let mut t = t.clone();
+                // Set aside as codes for missing, but on too few rows to be one: answers like any other.
+                for (&k, (n, rows)) in totals.part.codes.get(name).iter().flat_map(|c| &c.counts) {
+                    if *n < checks::FEWEST_CODES {
+                        t.counts.insert(k, (*n, rows.clone()));
+                    }
+                }
                 let counts: Vec<(f64, usize)> = t.counts.iter().map(|(&k, (n, _))| (f64::from_bits(k), *n)).collect();
                 out.issues.extend(off_scale_from(name, &counts, |vs| t.rows_of(|k| vs.contains(&f64::from_bits(*k)))));
             }

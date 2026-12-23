@@ -123,10 +123,19 @@ function record(s: NavState, loc: Location): NavState {
   return { ...s, history, at: history.length - 1 };
 }
 
+/** Whether a location asks for a page itself, naming nothing for it to show: the activity bar's icon, a menu
+ * item or a shortcut. Such a page keeps what was typed or done in it, and one already open is only brought
+ * to the front. */
+function asksForPage(loc: Location): boolean {
+  if (loc.kind === "query" || loc.kind === "follow") return !loc.query;
+  if (loc.kind === "plugin-page" || loc.kind === "file-page") return !loc.query?.includes("|");
+  return false;
+}
+
 /** Show `loc` in a group: the tab already showing it, or a new one. `again`: a tab already open is
  * opened anew (its view drawn again, at the new line or query); a click on a tab only brings it to
  * the front, keeping what it shows. */
-function show(s: NavState, loc: Location, preview: boolean, maxTabs: number, target?: string, rec = true, again = true): NavState {
+function show(s: NavState, loc: Location, preview: boolean, maxTabs: number, target?: string, rec = true, again = !asksForPage(loc)): NavState {
   const key = keyOf(loc);
   // Without a group named, a tab already open in another group is reused.
   let g = groupOf(s, target ?? s.focus);

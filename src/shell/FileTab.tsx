@@ -158,6 +158,7 @@ export default function FileTab({ path, line, find: query, nonce, diskVersion, t
           onOpenFile={(p, l) => openFile(p, { line: l })}
           find={find}
           page={line}
+          pageNonce={nonce}
           onShow={(page, phrase) => openFile(path, { line: page, find: phrase ? `"${phrase.replace(/"/g, "")}"` : undefined })}
         />
       );
@@ -189,11 +190,12 @@ export default function FileTab({ path, line, find: query, nonce, diskVersion, t
               tab={tab}
               path={path}
               focusLine={line}
+              focusNonce={nonce}
               find={find}
               onOpenFile={(p, l) => openFile(p, { line: l })}
               fallback={
                 entry.kind === "text" ? (
-                  <TextView entry={entry} focusLine={line} find={find} />
+                  <TextView entry={entry} focusLine={line} focusNonce={nonce} find={find} />
                 ) : (
                   <OtherFile path={path} />
                 )

@@ -1111,7 +1111,8 @@ pub(crate) async fn pro_library_import(app: tauri::AppHandle, plugins: tauri::St
     let a = app.clone();
     let out = blocking(move || {
         let Some(path) = pick_file(&a) else { return Ok(None) };
-        let text = std::fs::read_to_string(&path).map_err(|e| Error::Other(e.to_string()))?;
+        // Older reference managers write Windows-1252.
+        let (text, _) = frds_pro_compare::decode::decode(&std::fs::read(&path)?);
         let (entries, skipped) = library::read_bibtex(&text);
         sh.records.import(&entries, skipped).map(Some)
     })
@@ -1242,7 +1243,7 @@ pub(crate) fn notes_of(sh: &Shelf, kept: Option<&literature::Kept>) -> Result<Ve
         line("Authors", Some(r.authors.join("; ")));
         line("Year", r.year.map(|y| y.to_string()));
         line("Venue", r.venue.clone());
-        line("DOI", r.doi.as_ref().map(|d| format!("[{d}](https://doi.org/{d})")));
+        line("DOI", r.doi.as_ref().map(|d| format!("[{d}](https://doi.org/{})", library::doi_in_link(d))));
         line("Tags", Some(p.tags.iter().map(|t| format!("#{}", t.replace(' ', "-"))).collect::<Vec<_>>().join(" ")));
         line("Lists", Some(p.lists.iter().filter_map(|l| list_names.get(l)).map(|n| format!("[[{n}]]")).collect::<Vec<_>>().join(", ")));
         line("PDF", Shelf::viewable(p));

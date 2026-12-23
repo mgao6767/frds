@@ -206,7 +206,7 @@ pub fn look_up(held: &Ref, s: &Settings, ask: &dyn Ask, wait: &dyn Fn()) -> Resu
         asked += 1;
     };
     let words = lookup::search_words(held);
-    if let Some(doi) = held.doi.as_deref() {
+    if let Some(doi) = held.doi.as_deref().map(frds_pro_literature::library::doi_in_link) {
         if s.crossref {
             pace();
             if let Some(o) = step("Crossref", ask.get(&format!("https://api.crossref.org/works/{doi}"), &mailto(s)).map(|v| lookup::from_crossref(&v))) {
