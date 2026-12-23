@@ -3,7 +3,7 @@
     python scripts/site-demo.py <demo-folder> [--papers-from <a frds library's papers.sqlite>]
     python -X utf8 scripts/site-shots.py <frds.exe, a debug build> <demo-folder> <scratch-folder> [lite|pro]
 
-With `health`, only the project's health in the whole window. With `changes`, an agent's session as Changes shows it (and a short recording of it); the agent changes a copy of
+With `health`, only the project's health in the whole window. With `follow`, only a firm followed through the datasets. With `changes`, an agent's session as Changes shows it (and a short recording of it); the agent changes a copy of
 the demo made beside it. With `tasks`, the task pages' (the Stata, SAS, SPSS, Parquet and large CSV
 viewers, a Stata project's graph and SQL, and the project's lineage); the demo
 folder is then the one holding scripts/site-task-demo.py's projects and
@@ -61,7 +61,7 @@ def licence(scratch):
 WATERMARK = "Simulated data"
 # The screenshots that show data (rows, values, statistics), by name: each says in its pixels that the data is
 # simulated. Those showing only files, code and how they connect do not.
-SIMULATED = ("dataset", "query", "margin", "pro-check", "pro-databases", "pro-databases-browse",
+SIMULATED = ("dataset", "follow", "query", "margin", "pro-check", "pro-databases", "pro-databases-browse",
              "task-csv", "task-parquet", "task-sas", "task-spss", "task-stata", "task-sql")
 
 
@@ -238,8 +238,41 @@ def health(app, theme):
     shoot(app, "health", theme)
 
 
-def run_health(exe, demo, data, theme):
-    """Only the project's health in the whole window (with `health`)."""
+def follow(app, theme):
+    """A firm followed through the project's datasets, lost where the cleaning drops it (`follow_copy`)."""
+    app.js(f"window.dispatchEvent(new CustomEvent('frds:follow', {{detail: {{column: 'firm_id', value: '{FOLLOWED}', numeric: true}}}}))")
+    rows = f"[...({BODY}?.querySelectorAll('[data-follow-path]') || [])]"
+    app.wait(f"{rows}.length > 3 && !{rows}.some(x => x.dataset.state === 'looking' || x.dataset.state === 'waiting')", 60)
+    shoot(app, "follow", theme)
+
+
+FOLLOWED = 12500
+
+
+def follow_copy(demo):
+    """The demo copied to a folder beside it, with one firm (`FOLLOWED`) whose assets are zero, which the demo's
+    cleaning script drops: its files as that script would leave them, and as old as they were."""
+    import pandas as pd
+
+    root = os.path.join(os.path.dirname(os.path.abspath(demo)), "follow", os.path.basename(demo))
+    shutil.rmtree(os.path.dirname(root), ignore_errors=True)
+    shutil.copytree(demo, root)
+
+    def change(rel, how):
+        path = os.path.join(root, *rel.split("/"))
+        was = os.stat(path)
+        with pd.read_stata(path, iterator=True) as r:
+            labels, df = r.variable_labels(), r.read()
+        how(df).to_stata(path, write_index=False, variable_labels=labels, version=118)
+        os.utime(path, ns=(was.st_atime_ns, was.st_mtime_ns))
+
+    change("data/raw/firm_financials.dta", lambda d: d.assign(assets=d["assets"].where(d["firm_id"] != FOLLOWED, 0)))
+    change("data/clean/financials.dta", lambda d: d[d["firm_id"] != FOLLOWED])
+    return root
+
+
+def run_one(exe, demo, data, theme, take):
+    """Only one view of frds Lite's (with `health` or `follow`)."""
     settings = os.path.join(data, "settings.json")
     os.makedirs(data, exist_ok=True)
     s = json.load(open(settings, encoding="utf-8")) if os.path.exists(settings) else {}
@@ -250,7 +283,7 @@ def run_health(exe, demo, data, theme):
         app.cdp("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 800, "deviceScaleFactor": 2, "mobile": False})
         app.wait(READY, 120)
         close_tabs(app)
-        health(app, theme)
+        take(app, theme)
     finally:
         app.close()
 
@@ -744,11 +777,16 @@ def main(exe, demo, scratch, which=None):
         for theme in ("light", "dark"):
             run_databases(exe, demo, data, public, key, theme, server)
         return
-    if which == "health":
-        data = os.path.join(scratch, "shots-data-health")
+    if which in ("health", "follow"):
+        data = os.path.join(scratch, f"shots-data-{which}")
         shutil.rmtree(data, ignore_errors=True)
-        for theme in ("light", "dark"):
-            run_health(exe, demo, data, theme)
+        root = follow_copy(demo) if which == "follow" else demo
+        try:
+            for theme in ("light", "dark"):
+                run_one(exe, root, data, theme, follow if which == "follow" else health)
+        finally:
+            if root != demo:
+                shutil.rmtree(os.path.dirname(root), ignore_errors=True)
         return
     if which == "changes":
         # Made on a copy of the demo beside it (agent-session), removed after.

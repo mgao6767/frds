@@ -4,7 +4,7 @@ description: Look inside datasets in frds and run SQL over the project's files, 
 layout: doc
 ---
 <h1>Datasets and queries</h1>
-<p class="lead">This page covers opening a dataset, filtering and sorting it, the schema panel, the Query tab and large files.</p>
+<p class="lead">This page covers opening a dataset, filtering and sorting it, the schema panel, following a value through the project, the Query tab and large files.</p>
 <figure class="shot">{{shot:dataset|A Stata dataset open in frds, with the schema panel on the right.}}</figure>
 
 <h2>Opening a dataset</h2>
@@ -31,8 +31,10 @@ layout: doc
 <h2>Filter and sort</h2>
 <ul>
   <li>To show only the rows that match, type a SQL condition in the filter box, such as <code>ret &gt; 0.05 AND ticker = 'IBM'</code>.</li>
+  <li>Or right-click a cell and choose to keep only the rows with its value, or to leave them out. A click on one of the schema panel's most common values keeps only its rows. frds writes the condition in the filter box, where you can change it.</li>
   <li>To sort, click a column header.</li>
 </ul>
+<p>On a large file, the cell's menu says how much a filter would read before you choose it. While a filter or sort runs, frds says how long it has taken. You can stop it, or use other tabs meanwhile.</p>
 
 <h2>The schema panel</h2>
 <p>The schema panel lists:</p>
@@ -40,10 +42,22 @@ layout: doc
   <li>each column's type, missing values, unique count, summary statistics and most common values</li>
   <li>the variable labels of Stata, SPSS and SAS files</li>
 </ul>
+<p>With a filter on, the statistics and most common values are of the rows shown. <strong>Describe the whole file</strong> goes back to all of them.</p>
 <p><strong>View ▸ Toggle Schema Panel</strong> shows or hides it.</p>
 <p>Statistics are worked out in the background: first, on every processor core, for the file you are looking at, and quietly for the other open files.</p>
 <h3>Scripts that create or use the dataset</h3>
 <p>Above the grid, frds lists the scripts that create the dataset and the scripts that use it. Expand a column to see the script lines that mention it.</p>
+
+<h2 id="follow">Follow a value through the project</h2>
+<p>To see where a firm or a date is in your project, and where it is no longer found, right-click a cell with it and choose <strong>Follow</strong>. frds looks for the value in the project's datasets that have the column, inputs before what is made from them:</p>
+<figure class="shot">{{shot:follow|One firm followed through a project's datasets: how many rows each has, the first and last year among them, and the datasets without it.}}</figure>
+<ul>
+  <li>Each dataset shows how many rows have the value, and the first and last date among them. Open it filtered to those rows.</li>
+  <li>Where the value is no longer found, frds names the script that made that dataset and opens it at the line. A sample filter may have dropped it on purpose; that is for you to judge.</li>
+  <li>A code kept as text in one file and as a number in another (<code>001004</code> and <code>1004</code>) is matched.</li>
+  <li>Where a dataset names the column otherwise, choose the column to look in.</li>
+</ul>
+<p>Large files are read only when you ask, and files only in the cloud are not read. You can stop at any time and keep what was found.</p>
 
 <h2>The Query tab</h2>
 <p>The Query tab runs DuckDB SQL over the project's files. It is for reading and summarising data, one query at a time.</p>
