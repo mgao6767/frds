@@ -195,6 +195,15 @@
         if (yes) count(); else forget();
       });
     }
+    // A click on a link to one of frds's files, told only where visits are counted: which file, for which
+    // system, of which version.
+    document.addEventListener("click", (e) => {
+      const link = e.target.closest?.("a[href]");
+      const m = link && /\/mgao6767\/frds\/releases\/download\/v([^/]+)\/([^/?#]+)$/.exec(link.href);
+      if (!m || !window.gtag || window["ga-disable-" + ID]) return;
+      const system = /\.(exe|msi)$/.test(m[2]) ? "Windows" : /\.dmg$/.test(m[2]) ? "macOS" : "Linux";
+      window.gtag("event", "app_download", { app_system: system, app_version: m[1], app_file: m[2] });
+    });
     document.getElementById("privacy-choice").addEventListener("click", () => { note.hidden = false; note.querySelector("button").focus(); });
     const told = navigator.globalPrivacyControl === true || navigator.doNotTrack === "1";
     let zone = "";
