@@ -81,3 +81,6 @@ date,version,file,downloads
 2026-12-23,v3.0.0,frds_aarch64.app.tar.gz,2
 2026-12-23,v3.0.0,frds_x64.app.tar.gz,2
 2026-12-23,v3.0.0,SHA256SUMS.txt,4
+2026-12-24,v3.2.1,frds_3.2.1_x64-setup.exe,8
+2026-12-24,v3.2.1,frds_x64.app.tar.gz,2
+2026-12-24,v3.0.5,frds_3.0.5_amd64.AppImage,3
