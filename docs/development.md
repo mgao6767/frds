@@ -1,6 +1,6 @@
 # Developing frds
 
-You need [Node.js](https://nodejs.org) 24 or later (CI uses 26), [Rust](https://rustup.rs) 1.89 or later (tested with 1.100) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your platform.
+You need [Node.js](https://nodejs.org) 24 or later (CI uses 26), [Rust](https://rustup.rs) 1.100 or later and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your platform.
 
 ```bash
 npm install

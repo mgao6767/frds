@@ -5,7 +5,7 @@ description = "frds Pro's Databases: browsing and querying a remote database, re
 authors = ["Mingze Gao"]
 license-file = "../LICENSE"
 edition = "2021"
-rust-version = "1.89"
+rust-version = "1.100"
 publish = false
 
 [dependencies]

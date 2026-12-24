@@ -5,7 +5,7 @@ description = "frds Match: links the firms in two tables, by name and any other 
 authors = ["Mingze Gao"]
 license = "MIT"
 edition = "2021"
-rust-version = "1.89"
+rust-version = "1.100"
 publish = false
 
 [dependencies]
