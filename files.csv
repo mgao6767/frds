@@ -84,3 +84,7 @@ date,version,file,downloads
 2026-12-24,v3.2.1,frds_3.2.1_x64-setup.exe,8
 2026-12-24,v3.2.1,frds_x64.app.tar.gz,2
 2026-12-24,v3.0.5,frds_3.0.5_amd64.AppImage,3
+2026-12-25,v3.2.1,frds_3.2.1_aarch64.dmg,7
+2026-12-25,v3.2.1,frds_3.2.1_amd64.AppImage,3
+2026-12-25,v3.0.5,frds_3.0.5_x64_en-US.msi,4
+2026-12-25,v3.0.5,frds_aarch64.app.tar.gz,2
