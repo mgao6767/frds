@@ -5,7 +5,7 @@ You need [Node.js](https://nodejs.org) 24 or later (CI uses 26), [Rust](https://
 ```bash
 npm install
 npm run tauri dev      # run in development
-npm run tauri build    # build an installer
+npm run release:windows -- --check    # Windows signing prerequisites only
 ```
 
 The first build compiles DuckDB from source, which takes several minutes.
@@ -79,7 +79,7 @@ frds reads a project and writes only in folders of its own: its data folders (se
 frds must never set off Windows Security (Defender) or another antivirus: a false alert costs users' trust even when frds did nothing wrong, as starting `explorer.exe` with a web address did in 3.0.0 to 3.0.4 (Trojan:Win32/Commando.C!ml).
 
 - **No program started by hand.** A file, a folder or a web address is handed to the system through its own calls (`ShellExecute`, `SHOpenFolderAndSelectItems` in `files.rs`), never by starting `explorer.exe`, `cmd`, `powershell` or the like. The only programs frds starts are listed, each with its reason, in `scripts/defender-check.mjs`.
-- **No download used unchecked.** What frds fetches to keep (llama.cpp, a model) is pinned and checked against its SHA-256 before use (`fetch::download`), and only when the person asks for it. frds never downloads or replaces itself while Windows builds are unsigned.
+- **No download used unchecked.** What frds fetches to keep (llama.cpp, a model) is pinned and checked against its SHA-256 before use (`fetch::download`), and only when the person asks for it. frds never downloads or replaces itself.
 - **Nothing hidden.** frds does not start with the computer, write the registry from the app, reach into other programs or watch the keyboard; it keeps running in the tray only when the person chose that; it listens only on 127.0.0.1 and only when agents are turned on.
 - **A check in CI.** `node scripts/defender-check.mjs` fails on any of the above. Before a release, the installers are also scanned (VirusTotal) and tried on a clean Windows computer with cloud protection on, every action that opens something outside frds clicked.
 
@@ -92,11 +92,21 @@ What this does not cover: a program opened at the person's request (Open in defa
 Two workflows in `.github/workflows/`:
 
 - `ci.yml` runs on each push to `main` and each pull request that changes the app (changes to Markdown, `docs/`, `website/` and `e2e/` alone do not run it). One Linux job runs `i18n-check.mjs`, the plugin build, `measures-check.mjs` (frds Pro's book of measures: every entry reads and code can be written from it), `highlight-check.mjs` and the build of the window (which type checks). Then Windows, macOS and Linux run `cargo test`, the Data check engine's tests (`cargo test --release` in `pro/engine`), Compare's (`cargo test` in `pro/compare`), Literature's (`cargo test` in `pro/literature`) and `cargo clippy --all-targets --profile test -- -D warnings` on that build. Clippy uses the test profile so the bundled DuckDB, the slowest part, is compiled once. Only `main` saves the Rust cache; pull requests start from it. With a cold cache a run takes about 25 minutes on Windows; with a warm one, Cargo recompiles only frds itself.
-- `release.yml` runs when a `v*` tag is pushed, or by hand from the Actions tab. It builds the Windows installers (NSIS and MSI), macOS disk images for Apple silicon and Intel, and a Linux AppImage, .deb and .rpm (on Ubuntu 22.04, so they run on older distributions too), and uploads them to a draft release named after the tag (by hand: `v` and the version in `package.json`). Publish the draft to release it; the notes point to `CHANGELOG.md`. Publishing makes the tag, which starts `release.yml` again; it finds the release already published and builds nothing.
+- `release.yml` runs when a `v*` tag is pushed, or by hand from the Actions tab. It builds macOS disk images for Apple silicon and Intel, and a Linux AppImage, .deb and .rpm (on Ubuntu 22.04, so they run on older distributions too), and uploads them to a draft release named after the tag (by hand: `v` and the version in `package.json`). Add the signed Windows files locally before publishing it. The notes point to `CHANGELOG.md`. Publishing makes the tag, which starts `release.yml` again; it finds the release already published and builds nothing.
 
 `downloads.yml` runs daily and adds the releases' download counts to `totals.csv` (installers by system) and `files.csv` (each file, on the days its count changed) on the `download-counts` branch, as GitHub keeps only running totals. On the website, a click on a download is an `app_download` event in Google Analytics (`app_system`, `app_version`, `app_file`), where the visitor is counted at all.
 
-To make a release: push `main` and wait for `ci.yml`; run `release.yml` (by hand first, which makes the same draft without a public tag); check the draft's files against the links in `website/download.html` and try an installer; publish the draft; then set `RELEASED_VERSION` and publish the site.
+### Test Windows signing
+
+With SimplySign connected, run `npm run release:windows -- --test`. This uses one real signature on a temporary, empty program. It verifies the publisher and timestamp, removes the test files and never accesses GitHub or builds frds.
+
+### Release checklist
+
+1. Set the version in the npm and Cargo manifests and lockfiles. Push the release commit and wait for CI. Run Release from Actions on that commit to create a draft without a public tag. Wait for the macOS and Linux jobs to finish.
+2. On the signing PC use the same clean commit and run `npm ci`. Install the Windows SDK signing tools, GitHub CLI and [Certum SimplySign Desktop](https://support.certum.eu/en/software/procertum-smartsign/) once. Sign in with `gh auth login` if needed. In the SimplySign tray menu choose Connect to SimplySign and enter the token from the phone there. Keep the phone activation QR and tokens out of the project and GitHub.
+3. Run `npm run release:windows -- --check`. Confirm the displayed publisher and expiry. If several valid Certum code signing certificates are available, set `$env:FRDS_SIGNING_THUMBPRINT` in PowerShell to the intended certificate's thumbprint. This check reads the certificate store without signing anything. A cached certificate can remain visible after disconnecting.
+4. Run `npm run release:windows`. The first x64 build can take a while. Stay connected through packaging. Tauri signs the app and packages it as NSIS and MSI with SHA-256 and Certum timestamps. The script checks all three signatures, uploads the two installers to the matching draft and checks their GitHub digests. It never publishes or replaces files. If an upload was interrupted, inspect the draft before retrying. A fresh timestamp changes the digest.
+5. Disconnect SimplySign. Check every draft filename against `website/download.html`, test the upgrade and verify the installed frds.exe publisher. Publish manually only after all platforms pass. Set `RELEASED_VERSION` and publish the site.
 
 The macOS app is signed with a Developer ID certificate and notarised by Apple when the repository has the six Apple secrets, which `release.yml` passes to Tauri:
 
@@ -109,6 +119,4 @@ The macOS app is signed with a Developer ID certificate and notarised by Apple w
 | `APPLE_PASSWORD` | an app-specific password for that account (account.apple.com ▸ Sign-In and Security) |
 | `APPLE_TEAM_ID` | the team's ten-character ID (developer.apple.com ▸ Membership details) |
 
-The certificate is made at developer.apple.com ▸ Certificates (Developer ID Application, G2 Sub-CA) from a request made in Keychain Access; it must be in the same keychain as the request's private key to export as `.p12`. The macOS jobs' logs say "Notarizing Finished with status Accepted"; `spctl -a -vvv -t install` on a downloaded disk image says `source=Notarized Developer ID`. Without the secrets the workflow warns and the app keeps an ad-hoc signature (`signingIdentity: "-"` in `tauri.conf.json`), which Apple silicon needs to run a downloaded app at all, but which does not stop Gatekeeper's warning.
-
-The Windows installers are not signed (an Apple certificate cannot sign them: Windows trusts only certificates from its own root programme), so the first time frds is opened Windows SmartScreen says it protected the PC: click More info ▸ Run anyway.
+The certificate is made at developer.apple.com ▸ Certificates (Developer ID Application, G2 Sub-CA) from a request made in Keychain Access; it must be in the same keychain as the request's private key to export as `.p12`. The macOS jobs' logs say "Notarizing Finished with status Accepted"; `spctl -a -vvv -t install` on a downloaded disk image says `source=Notarized Developer ID`. The release workflow stops if the Apple signing credentials are missing.

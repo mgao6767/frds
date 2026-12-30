@@ -83,6 +83,13 @@ pub fn write(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> io::Result<(
         f.write_all(contents.as_ref())?;
         f.sync_all()?;
         drop(f);
+        // Windows can deny concurrent replacements of the same destination.
+        // Keep the writes and flushes parallel; serialize only the final rename.
+        #[cfg(windows)]
+        let _guard = {
+            static REPLACE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            REPLACE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        };
         std::fs::rename(check(&temp)?, path)
     })();
     if wrote.is_err() {

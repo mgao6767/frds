@@ -49,8 +49,14 @@ fn plain(note: &str) -> Option<String> {
 /// pre-release is not offered, and anything that is not a version is nothing.
 pub fn newer(current: &str, latest: &str) -> Option<String> {
     let have = semver::Version::parse(current).ok()?;
-    let out = semver::Version::parse(latest.trim().trim_start_matches('v')).ok()?;
-    (out.pre.is_empty() && out > have).then(|| out.to_string())
+    let out = stable_release(latest)?;
+    out.cmp_precedence(&have).is_gt().then(|| out.to_string())
+}
+
+fn stable_release(text: &str) -> Option<semver::Version> {
+    let text = text.trim();
+    let version = semver::Version::parse(text.strip_prefix('v').unwrap_or(text)).ok()?;
+    version.pre.is_empty().then_some(version)
 }
 
 /// The version in the site's answer, if it reads.
@@ -61,7 +67,8 @@ fn named(body: &str) -> Option<String> {
 
 /// The version and the line on what is new in the site's answer.
 fn said(body: &str) -> Option<(String, Option<String>)> {
-    serde_json::from_str::<Latest>(body).ok().map(|l| (l.version, l.note.as_deref().and_then(plain)))
+    let latest = serde_json::from_str::<Latest>(body).ok()?;
+    Some((stable_release(&latest.version)?.to_string(), latest.note.as_deref().and_then(plain)))
 }
 
 /// Where to ask. A debug build asks nowhere unless FRDS_UPDATE_URL says where,
@@ -122,7 +129,7 @@ mod tests {
         assert_eq!(newer("3.0.0", "v3.1.0").as_deref(), Some("3.1.0"));
         assert_eq!(newer("3.0.0", " 4.0.0\n").as_deref(), Some("4.0.0"));
         assert_eq!(newer("3.9.0", "3.10.0").as_deref(), Some("3.10.0"));
-        for not in ["3.0.0", "2.4.1", "3.1.0-beta.1", "", "latest", "3.1", "<html>"] {
+        for not in ["3.0.0", "3.0.0+windows", "2.4.1", "3.1.0-beta.1", "", "latest", "3.1", "<html>"] {
             assert_eq!(newer("3.0.0", not), None, "{not}");
         }
     }
@@ -131,7 +138,7 @@ mod tests {
     fn the_answer_is_read_and_more_in_it_is_ignored() {
         assert_eq!(named(r#"{"version": "3.1.0"}"#).as_deref(), Some("3.1.0"));
         assert_eq!(named(r#"{"version": "3.1.0", "notes": "x", "url": "https://elsewhere.example/"}"#).as_deref(), Some("3.1.0"));
-        for bad in ["", "not json", "{}", r#"{"version": 3}"#, "<!doctype html>"] {
+        for bad in ["", "not json", "{}", r#"{"version": 3}"#, r#"{"version": "unknown"}"#, r#"{"version": "3.4.0-beta.1"}"#, "<!doctype html>"] {
             assert_eq!(named(bad), None, "{bad}");
         }
     }

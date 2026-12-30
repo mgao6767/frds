@@ -2,13 +2,17 @@
 
 frds follows [semantic versioning](https://semver.org). The version is set in `package.json`, which the app reads, and repeated in `src-tauri/Cargo.toml`; a test checks that the two agree.
 
-## Unreleased
+## 3.3.0
+
+- **Signed Windows downloads.** The app and both Windows installers carry a digital signature from Mingze Gao. Check it under Properties → Digital Signatures before installing.
+- **Update notices.** A change to the build label alone no longer prompts an update. A malformed version number or a preview release no longer clears a notice about a stable release.
+- **Saving settings on Windows.** When several changes are saved at once, Windows could refuse one of the writes. frds now puts each completed file in place in turn.
 
 - **Filter by clicking.** A cell's menu keeps only the rows with its value, or leaves them out, and a click on one of the schema panel's most common values keeps only its rows. The condition is written in the filter box, where it can be read and changed.
 - **Statistics of the rows shown.** With a filter on, the schema panel's statistics and most common values are of the rows it leaves, or of the whole file when asked.
 - **Follow.** A cell's menu follows its value through the project's datasets, inputs before what is made from them: how many rows each has, the first and last date among them, and where the value is no longer found, with the script that made that file and the line. Large files are read only when asked, and those only in the cloud are not read.
 - **Work that takes long says so.** A large file's menu says how much a filter reads before it is chosen; a filter, a sort and Follow say how much they are reading and how long it has taken, go on behind other tabs and can be stopped. Stopping Follow keeps what it found, and stopping a filter chosen from a menu puts the filter box back as it was. Clear is offered whenever the filter box has words in it.
-- **frds no longer makes itself the default program for your data files.** Earlier versions did on Windows, taking `.dta` files over from Stata, for one. Installing this version gives them back to the program that opened them before. frds is offered under Open with, for every kind of file it opens; to have it open data files by default, tick the box on the Windows installer's welcome page, which is off until you do.
+- **Windows file associations.** frds appears under Open with. Earlier versions could take over data files such as Stata’s `.dta` files. The EXE installer restores previous associations where possible. Its welcome page offers an optional checkbox to open data files with frds by default. Windows may ask you to confirm your choice in Default apps.
 - **Value labels.** A Stata or SPSS file's rows show each value's label where it has one. Hide value labels shows the values themselves; filters and sorts go by the values either way.
 - **Colours by type.** Text, dates and labelled values each have a colour in a dataset's rows, as in Stata's Data Editor. Settings ▸ Datasets ▸ Colour values by type turns it off.
 - **Freeze and hide columns.** Right-click a column's header to keep the columns up to it in place while the rest scroll, or to hide it; the file is not changed. Query results do the same. Hide details puts away what is known about the file and leaves the rows.

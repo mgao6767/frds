@@ -45,6 +45,9 @@ jobs:
 
       - run: npm ci
 
+      - name: Windows release safeguards
+        run: node --test scripts/release-windows.test.mjs
+
       - name: Untranslated text
         run: node scripts/i18n-check.mjs
 
