@@ -16,6 +16,7 @@ app: true
       <a class="button ink large" href="https://buy.polar.sh/polar_cl_VMm84jDdEUnaH8srlOXPrddflm4UwbtKfXCwe4RsWTG">Start free trial</a>
       <a class="text-link" href="#features">See the tools <span aria-hidden="true">↓</span></a>
     </div>
+    <p class="meta">A$3.99 a month billed yearly, or A$7.99 a month. Free for the first 7 days. <a href="pricing.html">See pricing</a></p>
   </div>
   <div class="pro-fan" aria-hidden="true">
     <div class="pro-fan-card c1"><img class="for-dark" src="img/pro-check-dark-1280.webp" width="1280" height="800" alt="" decoding="async"><img class="for-light" src="img/pro-check-light-1280.webp" width="1280" height="800" alt="" decoding="async"></div>
@@ -25,10 +26,9 @@ app: true
   </div>
 </section>
 
-<div id="features" class="tour" data-tour>
-  <div class="tour-steps">
-  <section id="check" class="tour-feature">
-    <div class="wrap tour-text">
+<div id="features" class="showcase">
+  <section id="check" class="showcase-item">
+    <div class="wrap">
       <p class="eyebrow">Data check</p>
       <h2>Find the problems before they reach a regression</h2>
       <ul class="ticks">
@@ -36,11 +36,11 @@ app: true
         <li><code>-99</code> standing for missing, a value entered in thousands, rows saved twice, gaps in a firm's years</li>
         <li>Each with why, and the fix to paste in Stata, R, Python or SAS. 5 million rows checked in 2 s</li>
       </ul>
-      <div class="tour-inline">{{shot:pro-check|Data check on a made-up file of annual financials: 140 values of -99 in R&D, a value of assets about 1,000 times what is usual, and rows saved twice, each with what to do.}}</div>
+      {{shot:pro-check|Data check on a made-up file of annual financials: 140 values of -99 in R&D, a value of assets about 1,000 times what is usual, and rows saved twice, each with what to do.}}
     </div>
   </section>
-  <section id="compare" class="tour-feature">
-    <div class="wrap tour-text">
+  <section id="compare" class="showcase-item">
+    <div class="wrap">
       <p class="eyebrow">Compare</p>
       <h2>See what changed between drafts</h2>
       <ul class="ticks">
@@ -48,11 +48,11 @@ app: true
         <li>frds finds its other versions (<code>_v2</code>, <code>_old</code>, a backup folder) and marks the words that changed</li>
         <li>A paragraph rewrapped is not a change, and a moved one is linked to where it went</li>
       </ul>
-      <div class="tour-inline">{{shot:pro-compare|Two drafts of a paper compared side by side: the abstract's changed words, a renamed section and a new sentence marked.}}</div>
+      {{shot:pro-compare|Two drafts of a paper compared side by side: the abstract's changed words, a renamed section and a new sentence marked.}}
     </div>
   </section>
-  <section id="databases" class="tour-feature">
-    <div class="wrap tour-text">
+  <section id="databases" class="showcase-item">
+    <div class="wrap">
       <p class="eyebrow">Databases</p>
       <h2>Query WRDS and your other databases beside your project</h2>
       <ul class="ticks">
@@ -60,11 +60,11 @@ app: true
         <li>Write SQL with table and column names suggested as you type, and run it on the server</li>
         <li>Open the rows as a dataset, or save them as Parquet or CSV</li>
       </ul>
-      <div class="tour-inline">{{shot:pro-databases|A query of made-up sample firms' annual financials: median leverage by fiscal year, with the editor suggesting the column sales as a condition is typed. The data is simulated.}}</div>
+      {{shot:pro-databases|A query of made-up sample firms' annual financials: median leverage by fiscal year, with the editor suggesting the column sales as a condition is typed. The data is simulated.}}
     </div>
   </section>
-  <section id="browse" class="tour-feature">
-    <div class="wrap tour-text">
+  <section id="browse" class="showcase-item">
+    <div class="wrap">
       <p class="eyebrow">Databases</p>
       <h2>Browse the tables you may read</h2>
       <ul class="ticks">
@@ -72,11 +72,11 @@ app: true
         <li>Search every table and column at once</li>
         <li>Queries run read-only. Passwords are kept in your system's keychain, never in frds's files</li>
       </ul>
-      <div class="tour-inline">{{shot:pro-databases-browse|The tables searched for firm_id, three columns matching, and a made-up table of sample firms previewed in frds's data viewer. The data is simulated.}}</div>
+      {{shot:pro-databases-browse|The tables searched for firm_id, three columns matching, and a made-up table of sample firms previewed in frds's data viewer. The data is simulated.}}
     </div>
   </section>
-  <section id="literature" class="tour-feature">
-    <div class="wrap tour-text">
+  <section id="literature" class="showcase-item">
+    <div class="wrap">
       <p class="eyebrow">Literature</p>
       <h2>Your papers, read and briefed</h2>
       <ul class="ticks">
@@ -84,31 +84,9 @@ app: true
         <li>A language model reads each paper into a one-page brief: the question, the data, the strategy, the results</li>
         <li>It runs on your computer, about a minute a paper on a 10 GB NVIDIA GPU, or through your own subscription</li>
       </ul>
-      <div class="tour-inline">{{shot:pro-literature|The Literature library of ten open-access articles, each with its one-line summary, and one, The maturity premium, read as its one-page brief beside the list: the question, the data and sample, the strategy and the results.}}</div>
+      {{shot:pro-literature|The Literature library of ten open-access articles, each with its one-line summary, and one, The maturity premium, read as its one-page brief beside the list: the question, the data and sample, the strategy and the results.}}
     </div>
   </section>
-  </div>
-  <div class="tour-stage">
-    <div class="tour-heads" aria-hidden="true"></div>
-    <div class="tour-frames">
-      <div class="tour-frame on">
-        {{shot:pro-check|Data check on a made-up file of annual financials: 140 values of -99 in R&D, a value of assets about 1,000 times what is usual, and rows saved twice, each with what to do.}}
-      </div>
-      <div class="tour-frame" inert>
-        {{shot:pro-compare|Two drafts of a paper compared side by side: the abstract's changed words, a renamed section and a new sentence marked.}}
-      </div>
-      <div class="tour-frame" inert>
-        {{shot:pro-databases|A query of made-up sample firms' annual financials: median leverage by fiscal year, with the editor suggesting the column sales as a condition is typed. The data is simulated.}}
-      </div>
-      <div class="tour-frame" inert>
-        {{shot:pro-databases-browse|The tables searched for firm_id, three columns matching, and a made-up table of sample firms previewed in frds's data viewer. The data is simulated.}}
-      </div>
-      <div class="tour-frame" inert>
-        {{shot:pro-literature|The Literature library of ten open-access articles, each with its one-line summary, and one, The maturity premium, read as its one-page brief beside the list: the question, the data and sample, the strategy and the results.}}
-      </div>
-    </div>
-  </div>
-  <p class="tour-skip"><a href="#more">Skip the tour <span aria-hidden="true">↓</span></a></p>
 </div>
 
 <section id="more" class="more">
