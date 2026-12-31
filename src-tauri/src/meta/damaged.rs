@@ -67,8 +67,6 @@ fn damaged_files_give_errors_not_panics() {
         seed ^= seed << 17;
         seed
     };
-    let quiet = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
     // Arrow streams are made here rather than kept as a fixture.
     let mut files: Vec<(&str, Vec<u8>)> = FIXTURES.iter().map(|&name| (name, std::fs::read(fixture(name)).unwrap())).collect();
     files.push(("made.arrows", super::feather::tests::sample_stream()));
@@ -95,6 +93,5 @@ fn damaged_files_give_errors_not_panics() {
             }
         }
     }
-    std::panic::set_hook(quiet);
     assert!(panics.is_empty(), "{} panics:\n{}", panics.len(), panics.join("\n"));
 }

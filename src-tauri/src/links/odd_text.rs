@@ -65,8 +65,6 @@ fn boundaries(s: &str) -> impl Iterator<Item = usize> + '_ {
 fn scripts_with_any_text_and_cut_anywhere_are_read_without_panics() {
     let machine = test_machine();
     let mut panics = Vec::new();
-    let quiet = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
     for (lang, syn, src) in SAMPLES {
         let mut tries: Vec<String> = boundaries(src).map(|i| src[..i].to_string()).collect();
         for (k, i) in boundaries(src).enumerate() {
@@ -86,6 +84,5 @@ fn scripts_with_any_text_and_cut_anywhere_are_read_without_panics() {
             }
         }
     }
-    std::panic::set_hook(quiet);
     assert!(panics.is_empty(), "{} panics, the first:\n{}", panics.len(), panics.iter().take(5).cloned().collect::<Vec<_>>().join("\n"));
 }
