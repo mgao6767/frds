@@ -519,6 +519,9 @@ impl Records {
     pub fn import(&self, entries: &[BibEntry], skipped: usize) -> Result<Imported> {
         let mut db = self.db();
         let tx = db.transaction().map_err(db_err)?;
+        // A file's key is taken only where no other paper has it (two files may each call another paper `smith2020`):
+        // the paper is then given a key of its own when one is asked for, and no two share one.
+        const FREE: &str = "NOT EXISTS (SELECT 1 FROM papers o WHERE o.cite_key = ?2 AND o.id <> ?1)";
         let mut out = Imported { skipped, ..Imported::default() };
         for e in entries {
             match Self::find(&tx, &e.reference)? {
@@ -530,12 +533,12 @@ impl Records {
                             Self::write(&tx, id, &have)?;
                         }
                     }
-                    tx.execute("UPDATE papers SET cite_key = COALESCE(cite_key, ?2) WHERE id = ?1", params![id, e.key]).map_err(db_err)?;
+                    tx.execute(&format!("UPDATE papers SET cite_key = COALESCE(cite_key, ?2) WHERE id = ?1 AND {FREE}"), params![id, e.key]).map_err(db_err)?;
                     out.matched += 1;
                 }
                 None => {
                     let id = Self::insert(&tx, &e.reference, "bibtex")?;
-                    tx.execute("UPDATE papers SET cite_key = ?2 WHERE id = ?1", params![id, e.key]).map_err(db_err)?;
+                    tx.execute(&format!("UPDATE papers SET cite_key = ?2 WHERE id = ?1 AND {FREE}"), params![id, e.key]).map_err(db_err)?;
                     out.added += 1;
                 }
             }
@@ -1199,6 +1202,18 @@ fn fill_unedited(have: &mut Ref, found: &Ref, edited: &[String], replace: bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_two_files_give_different_papers_stays_with_the_first() {
+        let r = Records::in_memory();
+        let entry = |title: &str| BibEntry { key: "smith2020".into(), reference: Ref { title: Some(title.into()), authors: vec!["Smith, Ann".into()], year: Some(2020), ..Ref::default() } };
+        r.import(&[entry("Made-up banks and their lending")], 0).unwrap();
+        r.import(&[entry("An unrelated study of made-up funds")], 0).unwrap();
+        let ids: Vec<i64> = r.papers().unwrap().iter().map(|p| p.id).collect();
+        let mut keys: Vec<String> = r.cite_keys(&ids).unwrap().into_iter().map(|k| k.0).collect();
+        keys.sort();
+        assert_eq!(keys, ["smith2020", "smith2020a"]);
+    }
 
     #[test]
     fn a_taken_keys_letters_run_past_z() {

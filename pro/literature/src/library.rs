@@ -243,7 +243,18 @@ pub fn read_bibtex(src: &str) -> (Vec<BibEntry>, usize) {
         for e in b.iter() {
             let get = |f: &str| e.get(f).map(|c| clean(&c.format_verbatim())).filter(|s| !s.is_empty());
             let year = get("year").or_else(|| get("date")).and_then(|y| y.get(..4).and_then(|y| y.parse().ok()));
-            let authors = get("author").map(|a| a.split(" and ").map(|p| person(p.trim())).filter(|p| !p.is_empty()).collect()).unwrap_or_default();
+            // A name wholly in braces of its own (`{World Bank}`) is a body's, kept as written: not a given and a family name.
+            const HELD: char = '\u{1}';
+            let written: String = e.get("author").map(|chunks| chunks.iter().map(|c| if matches!(c.v, biblatex::Chunk::Verbatim(_)) { c.v.get().replace(' ', &HELD.to_string()) } else { c.v.get().to_string() }).collect()).unwrap_or_default();
+            let authors: Vec<String> = written
+                .split(" and ")
+                .map(|p| {
+                    let body = p.contains(HELD) && !p.trim().contains(' ');
+                    let name = clean(&p.replace(HELD, " "));
+                    if body { name } else { person(&name) }
+                })
+                .filter(|p| !p.is_empty())
+                .collect();
             let kind = match e.entry_type.to_string().to_lowercase().as_str() {
                 "article" => "article",
                 "techreport" | "report" | "unpublished" | "misc" if get("institution").is_some() || get("number").is_some() => "working paper",
@@ -277,7 +288,7 @@ pub fn read_bibtex(src: &str) -> (Vec<BibEntry>, usize) {
 /// Text from BibTeX without its braces and with the TeX accents it often carries made letters.
 fn clean(s: &str) -> String {
     let mut t = s.replace(['{', '}'], "");
-    for (a, b) in [("\\&", "&"), ("\\%", "%"), ("\\_", "_"), ("--", "–"), ("\\'e", "é"), ("\\'a", "á"), ("\\\"o", "ö"), ("\\\"u", "ü"), ("\\\"a", "ä"), ("\\`e", "è")] {
+    for (a, b) in [("\\&", "&"), ("\\%", "%"), ("\\_", "_"), ("\\#", "#"), ("\\$", "$"), ("--", "–"), ("\\'e", "é"), ("\\'a", "á"), ("\\\"o", "ö"), ("\\\"u", "ü"), ("\\\"a", "ä"), ("\\`e", "è")] {
         t = t.replace(a, b);
     }
     t.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -377,14 +388,21 @@ pub fn write_bibtex(entries: &[(String, Ref)]) -> String {
             _ => "misc",
         };
         out.push_str(&format!("@{kind}{{{key},\n"));
-        let esc = |s: &str| s.replace('&', "\\&").replace('%', "\\%").replace('–', "--");
+        // The signs TeX takes for its own. A `$` in pairs is mathematics and left, with what lies in it; one alone
+        // (`$700 Billion`) would end the run of LaTeX. A DOI and an address are written as they are.
+        let esc = |s: &str| {
+            let t = s.replace('&', "\\&").replace('%', "\\%").replace('#', "\\#").replace('–', "--");
+            if s.matches('$').count() % 2 == 1 { t.replace('$', "\\$").replace('_', "\\_") } else if s.contains('$') { t } else { t.replace('_', "\\_") }
+        };
         let mut field = |name: &str, v: Option<&str>| {
             if let Some(v) = v.filter(|v| !v.trim().is_empty()) {
-                out.push_str(&format!("  {name} = {{{}}},\n", esc(v)));
+                let text = if matches!(name, "doi" | "url") { v.to_string() } else { esc(v) };
+                out.push_str(&format!("  {name} = {{{text}}},\n"));
             }
         };
         field("title", r.title.as_deref());
-        let authors = r.authors.join(" and ");
+        // A body's name (a space and no comma: `World Bank`) in braces of its own, to be read back as one name.
+        let authors = r.authors.iter().map(|a| if a.contains(' ') && !a.contains(',') { format!("{{{a}}}") } else { a.clone() }).collect::<Vec<_>>().join(" and ");
         field("author", Some(&authors));
         field("year", r.year.map(|y| y.to_string()).as_deref());
         field(if kind == "techreport" { "institution" } else if kind == "incollection" { "booktitle" } else if kind == "phdthesis" { "school" } else { "journal" }, r.venue.as_deref());
@@ -517,6 +535,23 @@ mod tests {
         let out = write_bibtex(&[("b2020".into(), thesis.clone())]);
         assert!(out.contains("school = {Made-up University}"), "{out}");
         assert_eq!(read_bibtex(&out).0[0].reference.venue.as_deref(), Some("Made-up University"));
+    }
+
+    /// A body is one name, and the signs TeX takes for its own come back as they went.
+    #[test]
+    fn a_bodys_name_and_tex_signs_come_back_as_they_went() {
+        let src = r#"@article{wb2020, title = {The \$700 Billion Bailout \& \#1 of a\_b}, author = {{World Bank} and Ann Smith and {Organisation for Made-up Co-operation and Development}}, journal = {J}, year = {2020}, url = {https://example.org/a_b?x=1&y=2}}"#;
+        let (entries, skipped) = read_bibtex(src);
+        assert_eq!(skipped, 0);
+        let r = &entries[0].reference;
+        assert_eq!(r.authors, ["World Bank", "Smith, Ann", "Organisation for Made-up Co-operation and Development"]);
+        assert_eq!(r.title.as_deref(), Some("The $700 Billion Bailout & #1 of a_b"));
+        let out = write_bibtex(&[("wb2020".into(), r.clone())]);
+        assert!(out.contains(r"The \$700 Billion Bailout \& \#1 of a\_b"), "{out}");
+        assert!(out.contains("url = {https://example.org/a_b?x=1&y=2}"), "{out}");
+        let (again, skipped) = read_bibtex(&out);
+        assert_eq!(skipped, 0, "{out}");
+        assert_eq!(&again[0].reference, r);
     }
 
     #[test]
