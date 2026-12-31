@@ -36,14 +36,14 @@ function tools() {
     $cards = @(Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
       Where-Object { $_.Issuer -match 'Certum' -and $_.HasPrivateKey -and
         $_.NotBefore -le $now -and $_.NotAfter -gt $now } |
-      Select-Object Thumbprint, Subject, @{Name='Expiry';Expression={$_.NotAfter.ToString('yyyy-MM-dd')}})
+      Select-Object Thumbprint, @{Name='Expiry';Expression={$_.NotAfter.ToString('yyyy-MM-dd')}})
     ConvertTo-Json -InputObject $cards -Compress`));
   const pin = process.env.FRDS_SIGNING_THUMBPRINT?.toUpperCase();
   const matching = certs.filter(c => !pin || c.Thumbprint === pin);
   if (!matching.length) throw Error("No matching valid Certum certificate. Connect SimplySign Desktop and check FRDS_SIGNING_THUMBPRINT.");
   if (matching.length > 1) throw Error("Multiple Certum certificates. Set FRDS_SIGNING_THUMBPRINT to select one.");
   const cert = matching[0];
-  console.log("Signing as", cert.Subject, "until", cert.Expiry, cert.Thumbprint);
+  console.log("Signing certificate valid until", cert.Expiry, cert.Thumbprint);
   return { tool, thumbprint: cert.Thumbprint };
 }
 
