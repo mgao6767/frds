@@ -214,7 +214,8 @@ impl Shelf {
                     card: got.card.as_ref().map(card_text),
                     designs: got.card.as_ref().map(|c| c.designs.iter().map(|d| d.id.clone()).collect()),
                     databases: Some(got.databases.iter().map(|d| d.0.clone()).collect()),
-                    text: text_of.remove(&p.id),
+                    // A copy: the text is let go only once its batch is written.
+                    text: text_of.get(&p.id).cloned(),
                     lists: p.lists.iter().filter_map(|l| lists.get(l).cloned()).collect(),
                     note: self.records.note(p.id)?,
                     brief: self.records.brief(p.id)?.map(|d| d.1),
@@ -225,6 +226,9 @@ impl Shelf {
             gone.extend(chunk.iter().filter(|id| !found.contains(id)));
             self.index.update(&docs, &gone)?;
             self.records.written(chunk)?;
+            for id in chunk {
+                text_of.remove(id);
+            }
             docs.clear();
             gone.clear();
         }

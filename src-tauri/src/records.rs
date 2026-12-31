@@ -1434,6 +1434,26 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A library made before papers taken for the index were kept (no `doing` list) gains it when opened.
+    #[test]
+    fn a_library_from_before_keeps_papers_waiting_too() {
+        let dir = scratch("before-doing");
+        let file = dir.join("papers.sqlite");
+        let r = Records::open(&file).unwrap();
+        let a = r.add(&Ref { title: Some("Made before".into()), ..Default::default() }, "manual").unwrap();
+        drop(r);
+        let db = Connection::open(&file).unwrap();
+        db.execute_batch("DROP TABLE doing").unwrap();
+        drop(db);
+        let r = Records::open(&file).unwrap();
+        assert_eq!(r.take_dirty().unwrap(), vec![a]);
+        assert_eq!(r.take_dirty().unwrap(), vec![a]);
+        r.written(&[a]).unwrap();
+        assert!(r.take_dirty().unwrap().is_empty());
+        drop(r);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_backup_that_fails_leaves_the_one_before() {
         let dir = scratch("backup-fails");
