@@ -174,8 +174,7 @@ def main(exe, scratch):
         # A debug build takes a licence key made for the test; a release build does not, and frds Pro's tools are skipped.
         licensed = invoke_error(app, "set_licence", {"key": key}) is None
         if licensed:
-            app.js("location.reload()")
-            app.wait(READY, 120)
+            app.reload(READY, 120)
         ok = lambda v: v is not None and v is not False
         said = set()
 

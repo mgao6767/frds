@@ -147,8 +147,7 @@ def main(exe, scratch):
         text, err = call("describe_project", {})
         c("so does Blueprint", err and "needs frds Pro" in text, text) if BLUEPRINT else c("Blueprint's tools are not frds's", err and "no tool named" in text, text)
         invoke(app, "set_licence", {"key": key})
-        app.js("location.reload()")
-        app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
+        app.reload("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
 
         c("a web page's request is refused", post({"jsonrpc": "2.0", "id": 1, "method": "ping"}, {"Origin": "https://example.com"})[0] == 403)
         c("a request under another host name is refused", post({"jsonrpc": "2.0", "id": 1, "method": "ping"}, {"Host": f"attacker.example:{PORT}"})[0] == 403)
@@ -208,8 +207,7 @@ def main(exe, scratch):
         if BLUEPRINT:
             # Blueprint turned off and the window reloaded: a clear error within seconds, not a wait.
             invoke(app, "set_plugin_enabled", {"id": "frds.pro.blueprint", "enabled": False})
-            app.js("location.reload()")
-            app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
+            app.reload("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
             t0 = time.time()
             s, a = post(init)
             c("Blueprint turned off: frds still answers, within seconds", s == 200 and "agents-project" in a["result"]["instructions"] and time.time() - t0 < 15)
@@ -219,8 +217,7 @@ def main(exe, scratch):
             text, err = call("describe_project", {})
             c("Blueprint's say it is not running", err and "not running" in text and time.time() - t0 < 30, text)
             invoke(app, "set_plugin_enabled", {"id": "frds.pro.blueprint", "enabled": True})
-            app.js("location.reload()")
-            app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
+            app.reload("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
             s, a = post({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
             c("and on again, it answers", s == 200 and "tools" in json.dumps(a))
 

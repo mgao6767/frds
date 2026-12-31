@@ -97,8 +97,7 @@ def main(exe, scratch):
     try:
         app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
         invoke(app, "set_licence", {"key": key})
-        app.js("location.reload()")
-        app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
+        app.reload("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
         c("Databases is offered with a licence", app.wait("!!document.querySelector('.activity-item[aria-label=Databases]')", 20))
         app.js("document.querySelector('.activity-item[aria-label=Databases]').click()")
         c("with no connection, the page shows the form to add one", app.wait(f"!!{PAGE}?.querySelector('.dbs-empty-box .dbs-settings [name=host]')", 20))

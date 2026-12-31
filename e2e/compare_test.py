@@ -131,8 +131,7 @@ def main(exe, scratch):
         app.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
         invoke(app, "set_licence", {"key": key})
         c("a licence key is taken", (invoke(app, "licence_status") or {}).get("licence") is not None)
-        app.js("location.reload()")
-        app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
+        app.reload("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
         for d in ("code", "paper"):
             expand(app, d)
         app.wait("[...document.querySelectorAll('.tree-row')].some(r => r.innerText.includes('main.tex'))", 10)

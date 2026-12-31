@@ -194,8 +194,7 @@ def main(exe, scratch):
 
         # With frds Pro, a change opens in Compare against the copy kept at the mark.
         invoke(app, "set_licence", {"key": key})
-        app.js("location.reload()")
-        app.wait(INDEXED, 60)
+        app.reload(INDEXED, 60)
         app.click(".activity-item", "Changes")
         c("with frds Pro, Compare is offered for the changed script", app.wait(f"JSON.stringify({rows_of('scripts')}).includes('Compare')", 20), json.dumps(app.js(rows_of("scripts"))))
         app.js(f"""[...document.querySelectorAll('{PAGE} .changes-group[data-group="scripts"] .changes-row')].find(r => r.querySelector('.changes-base').innerText === 'clean.py').querySelector('.changes-actions button').click()""")

@@ -19,7 +19,7 @@ try:
     for _ in range(30):
         try:
             c("the release build starts and indexes", app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 120)); break
-        except KeyError:
+        except (KeyError, RuntimeError):
             app.wait("false", 1)
     c("the library answers without Pro", invoke(app, "library_count") == 0)
     c("and Pro's library refuses without a licence", invoke_error(app, "pro_library") is not None)

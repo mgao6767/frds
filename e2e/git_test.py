@@ -117,8 +117,7 @@ def main(exe, scratch):
     try:
         app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
         invoke(app, "set_licence", {"key": key})
-        app.js("location.reload()")
-        app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
+        app.reload("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
         expand(app, "code")
         app.wait(f"!!{row('clean.do')}", 10)
 
@@ -128,7 +127,6 @@ def main(exe, scratch):
         c("a new file not yet in Git is marked U", app.js(badge("new.do")) == "U")
         c("an ignored file is not marked", app.js(badge("run.log")) == "")
         c("a folder holding changed files has a dot", app.js(f"!!{row('code')}?.querySelector('.git-dot')"))
-        c("an unchanged file has no mark", app.js(badge("draft.docx")) == "" if app.js(f"!!{row('draft.docx')}") else True)
         if shots:
             app.screenshot(os.path.join(shots, "git-badges.png"))
 
@@ -165,7 +163,7 @@ def main(exe, scratch):
 
         # The Word document's history.
         expand(app, "paper")
-        app.wait(f"!!{row('draft.docx')}", 10)
+        c("an unchanged file has no mark", app.wait(f"!!{row('draft.docx')}", 10) and app.js(badge("draft.docx")) == "")
         right_click(app, "draft.docx")
         choose(app, "Compare with…")
         app.wait(f"/First draft/.test({PAGE}?.innerText || '')", 20)

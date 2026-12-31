@@ -70,7 +70,7 @@ class App:
             if self.proc.poll() is not None:
                 raise RuntimeError(f"frds exited with code {self.proc.returncode} before showing a page")
             try:
-                pages = json.load(urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json"))
+                pages = json.load(urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json", timeout=5))
                 for p in pages:
                     if p.get("type") == "page":
                         return p["webSocketDebuggerUrl"]
@@ -96,7 +96,11 @@ class App:
                 self.events.append(r)
 
     def js(self, expr):
-        r = self.cdp("Runtime.evaluate", {"expression": expr, "awaitPromise": True, "returnByValue": True})["result"]
+        r = self.cdp("Runtime.evaluate", {"expression": expr, "awaitPromise": True, "returnByValue": True})
+        # Asked while the page loads, DevTools may answer with an error and no result: `wait` asks again.
+        if "result" not in r:
+            raise RuntimeError(json.dumps(r.get("error", r))[:400])
+        r = r["result"]
         if "exceptionDetails" in r:
             raise RuntimeError(json.dumps(r["exceptionDetails"])[:400])
         return r["result"].get("value")
@@ -111,6 +115,14 @@ class App:
                 pass
             time.sleep(0.25)
         return False
+
+    def reload(self, ready="true", timeout=60):
+        """Load the page again and wait for `ready` on the new page: the old one, which may already meet it, is told apart by a mark."""
+        try:
+            self.js("window.__old_page = true; location.reload()")
+        except RuntimeError:
+            pass
+        return self.wait(f"!window.__old_page && document.readyState === 'complete' && ({ready})", timeout)
 
     def check(self, name, ok, detail=None):
         """`detail`: what to print when it fails."""

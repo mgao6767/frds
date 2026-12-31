@@ -196,8 +196,7 @@ def main(exe, scratch):
     try:
         app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
         invoke(app, "set_licence", {"key": key})
-        app.js("location.reload()")
-        app.wait("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
+        app.reload("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
 
         tree_click(app, "blueprint.toml", double=True)
         c("a study's blueprint opens as its steps", app.wait(f"{view}?.querySelectorAll('.sp-card').length === 6", 20))

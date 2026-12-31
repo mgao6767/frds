@@ -246,7 +246,7 @@ def roles(app, c):
     # A type's name opens the role's files of that type as a tab.
     app.js("document.querySelector('.role-group[data-role=raw] .type-group[data-ext=csv] .type-name').click()")
     c("a type opens as a tab", app.wait("document.querySelector('.tab.active .tab-title')?.innerText === 'Raw data · .csv'")
-      and app.wait("[...document.querySelectorAll('.tab-body:not([hidden]) .role-tr[data-path]')].every(r => r.dataset.path.endsWith('.csv'))"))
+      and app.wait("(rows => rows.length > 0 && rows.every(r => r.dataset.path.endsWith('.csv')))([...document.querySelectorAll('.tab-body:not([hidden]) .role-tr[data-path]')])"))
 
     app.js("document.querySelector('.sidebar-switch button').click()")
     c("and back to folders", app.wait("document.querySelectorAll('.root-folder').length > 0 && !document.querySelector('.role-group')"))
@@ -357,15 +357,16 @@ def run(app, demo, shared):
     app.js(f"{page}.querySelector('input[data-setting=railLabels]').click()")
     app.js(f"[...{page}.querySelectorAll('[data-setting=railSize] button')][0].click()")
     c("Appearance can show the navigation bar as icons alone, compact", app.wait("document.querySelector('.activity-bar').matches('.compact:not(.named)') && getComputedStyle(document.querySelector('.activity-item .sr-only')).position === 'absolute'", 5))
-    c("its icons share one centre line, evenly spaced within each group", app.js("""(() => { const slots = [...document.querySelectorAll('.activity-slot')];
+    c("its icons share one centre line, evenly spaced within each group", app.wait("""(() => { const slots = [...document.querySelectorAll('.activity-slot')];
         const r = slots.map(e => e.querySelector('.activity-item .ico').getBoundingClientRect());
         const xs = r.map(b => Math.round(b.left + b.width / 2));
         const gaps = r.slice(1).map((b, i) => slots[i + 1].querySelector('.activity-rule') ? null : Math.round(b.top - r[i].top)).filter(g => g !== null);
-        return Math.max(...xs) - Math.min(...xs) <= 1 && Math.max(...gaps) - Math.min(...gaps) <= 1; })()"""))
+        return Math.max(...xs) - Math.min(...xs) <= 1 && Math.max(...gaps) - Math.min(...gaps) <= 1; })()""", 5))
     app.js(f"{page}.querySelector('input[data-setting=railLabels]').click()")
     app.js(f"[...{page}.querySelectorAll('[data-setting=railSize] button')][1].click()")
-    c("or with their labels again, none cut short", app.wait("document.querySelector('.activity-bar').matches('.normal.named')", 5)
-      and app.js("[...document.querySelectorAll('.activity-label')].every(l => l.scrollWidth <= l.clientWidth + 1)"),
+    # Asked together and again until both hold: the bar is drawn before each change is saved, and may be drawn once more as the saves answer.
+    c("or with their labels again, none cut short", app.wait("document.querySelector('.activity-bar').matches('.normal.named')"
+      " && [...document.querySelectorAll('.activity-label')].every(l => l.scrollWidth <= l.clientWidth + 1)", 5),
       app.js("document.querySelector('.activity-bar').className + ' | ' + [...document.querySelectorAll('.activity-label')].filter(l => l.scrollWidth > l.clientWidth + 1).map(l => l.textContent + ' ' + l.scrollWidth + '>' + l.clientWidth).join(', ')"))
     groups = app.js("[...document.querySelectorAll('.activity-slot[role=group]')].map(g => g.querySelector('.activity-group').textContent + ':' + g.querySelector('.activity-item').getAttribute('aria-label'))")
     if not c("the bar's views of the project and its tools that work on their own are two named groups", groups == ["Project:Files", "Tools:Match"]):
@@ -603,8 +604,7 @@ def run(app, demo, shared):
         app.wait("!window.__old_page && (!!document.querySelector('.status-bar') || !!document.querySelector('.welcome'))", 30)
         c("the page loaded again leaves none of them open", not is_open(view["path"]) and not is_open(result["path"]), f"{is_open(view['path'])} {is_open(result['path'])}")
     invoke(app, "set_plugin_enabled", {"id": "frds.pdf", "enabled": True})
-    app.js("location.reload()")
-    app.wait("document.querySelector('.project-name')?.innerText.includes('shell-demo')", 30)
+    app.reload("document.querySelector('.project-name')?.innerText.includes('shell-demo')", 30)
     # The mark the F5 checks look for, which loading the page again took away.
     app.js("window.__marker = 1")
 

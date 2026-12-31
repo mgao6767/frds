@@ -381,8 +381,7 @@ def main(exe, scratch):
         # Publication details found by themselves are checked at the end: off until then.
         auto = {"phds": True, "crossref": True, "auto": False, "email": None, "openalexKey": None}
         invoke(app, "pro_library_lookup_settings_set", {"settings": auto})
-        app.js("location.reload()")
-        app.wait(ready, 60)
+        app.reload(ready, 60)
 
         items = right_click(app, "papers")
         c("with one, a folder's menu offers Use as literature folder", "Use as literature folder" in items)
@@ -955,7 +954,7 @@ def main(exe, scratch):
                 try:
                     if app.js("document.readyState === 'complete' && !!document.querySelector('.activity-item')"):
                         break
-                except KeyError:
+                except (KeyError, RuntimeError):
                     pass
                 time.sleep(0.5)
             app.js("[...document.querySelectorAll('.activity-item')].find(a => /Literature|文献/.test(a.getAttribute('aria-label') || '')).click()")
@@ -1021,7 +1020,7 @@ def main(exe, scratch):
             try:
                 app.wait(ready, 60)
                 break
-            except KeyError:
+            except (KeyError, RuntimeError):
                 app.wait("false", 1)
         app.js("document.querySelector('.activity-item[aria-label=Literature]').click()")
         c("frds starts with the library's file damaged, and the library says so", app.wait("/could not be opened/.test(document.body.innerText) && /papers-damaged/.test(document.body.innerText)", 30))

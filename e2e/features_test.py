@@ -386,7 +386,7 @@ def run(app, demo, shared):
     c("Query this file is offered for a Stata file", "Query this file" in context(app, row("funda.dta")))
     choose(app, "Query this file")
     c("and the query reads it", app.wait(f"document.querySelector('.tab.active .tab-title')?.innerText === 'Query' && !!document.querySelector('{BODY.split(',')[0]} canvas, {BODY.split(',')[1]} canvas')"
-      f" && /\d+ rows/.test(document.querySelector('{BODY.split(',')[0]} .data-header, {BODY.split(',')[1]} .data-header')?.innerText || '')", 30))
+      f" && /\\d+ rows/.test(document.querySelector('{BODY.split(',')[0]} .data-header, {BODY.split(',')[1]} .data-header')?.innerText || '')", 30))
     context(app, row("crsp_msf.csv"))
     choose(app, "Query this file")
     c("Query this file runs a query on it", app.wait(f"document.querySelector('.tab.active .tab-title')?.innerText === 'Query' && !!document.querySelector('{BODY.split(',')[0]} canvas, {BODY.split(',')[1]} canvas')", 20))
@@ -446,10 +446,10 @@ def run(app, demo, shared):
         + json.dumps(json.dumps(["Data", "Code (in an order to run it)", "Tables, figures and other outputs", "Check before submitting"], separators=(",", ":")))))
     c("listing a dataset with the script that makes it", app.js(
         f"[...document.querySelectorAll('{man} tr')].some(r => r.innerText.includes('clean/crsp.parquet') && r.innerText.includes('code/02_merge.py'))"))
-    c("and the output that may be out of date", app.js(f"/clean\/crsp\.parquet.{{0,5}}: older than/.test(document.querySelector('{man}').innerText)"))
+    c("and the output that may be out of date", app.js(f"/clean\\/crsp\\.parquet.{{0,5}}: older than/.test(document.querySelector('{man}').innerText)"))
     app.js("navigator.clipboard.writeText = async (t) => { window.__copied = t; }")
     app.js("[...document.querySelectorAll('.tab-body:not([hidden]) .manifest-actions button')].find(b => b.innerText === 'Copy Markdown').click()")
-    c("and it can be copied as Markdown", app.wait("(window.__copied || '').startsWith('# Replication package') && /\| `[^`]*crsp\.parquet` \|/.test(window.__copied)", 5))
+    c("and it can be copied as Markdown", app.wait("(window.__copied || '').startsWith('# Replication package') && /\\| `[^`]*crsp\\.parquet` \\|/.test(window.__copied)", 5))
     app.js("document.querySelector('.tab.active .tab-close')?.click()")
     app.js(f"document.querySelector('{lin}.focus-picker input').focus()")
     app.type(f"{lin}.focus-picker input", "ret")
@@ -682,7 +682,7 @@ def run(app, demo, shared):
     c("which Escape closes", app.wait("!document.querySelector('.margin-card')", 5))
     # The dataset the script saves is not there: the column it sets is not yet made, not guessed.
     c("a line names the columns it uses of the dataset the script reads", app.wait(
-        "[...document.querySelectorAll('.tab-body:not([hidden]) .margin-chip.uses')].some(c => /gvkey, fyear, at/.test(c.innerText) && /\+1/.test(c.innerText))", 10))
+        "[...document.querySelectorAll('.tab-body:not([hidden]) .margin-chip.uses')].some(c => /gvkey, fyear, at/.test(c.innerText) && /\\+1/.test(c.innerText))", 10))
     c("a column whose dataset is not made yet says so", app.wait(
         "[...document.querySelectorAll('.tab-body:not([hidden]) .margin-chip.column')].some(c => /leverage/.test(c.innerText) && /not made yet/.test(c.innerText))", 10))
 
@@ -695,11 +695,11 @@ def run(app, demo, shared):
     c("and grouped into sessions", app.wait("document.querySelectorAll('.timeline-session .timeline-row').length >= 5", 5))
     # A session lists its first 30 files, so the script is found by the filter, as a user would.
     app.type(".timeline-filter", "01_clean")
-    app.wait("[...document.querySelectorAll('.timeline-row')].some(r => /01_clean\.do/.test(r.innerText))", 5)
-    app.js("[...document.querySelectorAll('.timeline-row')].find(r => /01_clean\.do/.test(r.innerText)).click()")
+    app.wait("[...document.querySelectorAll('.timeline-row')].some(r => /01_clean\\.do/.test(r.innerText))", 5)
+    app.js("[...document.querySelectorAll('.timeline-row')].find(r => /01_clean\\.do/.test(r.innerText)).click()")
     app.type(".timeline-filter", "")
     c("a script picked shows what it reads and writes",
-      app.wait("/Reads/.test(document.querySelector('.timeline-detail')?.innerText || '') && /funda\.dta/.test(document.querySelector('.timeline-detail').innerText)", 5))
+      app.wait("/Reads/.test(document.querySelector('.timeline-detail')?.innerText || '') && /funda\\.dta/.test(document.querySelector('.timeline-detail').innerText)", 5))
     c("with lines to them on the strip", app.wait("document.querySelectorAll('.timeline-link').length >= 1", 5))
     app.js("document.querySelector('.tab.active .tab-close, .tab.active [aria-label=Close]')?.click()")
 
@@ -809,8 +809,7 @@ def licence(app, demo, pro):
     menu(app, "plugins")
     c("and Settings' plugin list agrees", app.wait("document.querySelectorAll('#plugins .plugin-actions input').length > 0 && ![...document.querySelectorAll('#plugins .plugin-actions input')].some(i => i.disabled)", 10))
 
-    app.js("location.reload()")
-    app.wait("/\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
+    app.reload("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
     if not app.js(f"!!{row('crsp_msf.csv')}"):
         tree_click(app, "raw")
         app.wait(f"!!{row('crsp_msf.csv')}")
@@ -818,7 +817,7 @@ def licence(app, demo, pro):
     tab = f"[...({body}?.querySelectorAll('.side-tabs button') || [])].find(b => b.innerText === 'Data check')"
     c("after a reload the dataset has its Data check tab", app.wait(f"!!{tab}", 30))
     app.js(f"{tab}.click()")
-    c("which checks the data", app.wait(f"/Checked \d+ column/.test({body}.querySelector('.uv-status')?.innerText || '') && !/…/.test({body}.querySelector('.uv-status').innerText)", 60))
+    c("which checks the data", app.wait(f"/Checked \\d+ column/.test({body}.querySelector('.uv-status')?.innerText || '') && !/…/.test({body}.querySelector('.uv-status').innerText)", 60))
     c("and says what the dataset is, and what to look at", app.wait(f"!!{body}.querySelector('.uv-summary') && ({body}.querySelectorAll('.uv-issue').length > 0 || /Nothing stood out/.test({body}.innerText))", 10))
 
     # The page of its own: a tab named for the dataset, sharing the tab's analysis.
@@ -901,7 +900,7 @@ def licence(app, demo, pro):
     c("the page says each contract is its own series", app.wait(f"/has several series, one for each/.test({page}?.innerText || '')", 20))
     c("and offers to copy a summary", app.js(f"!!{page}.querySelector('.uv-copy-summary')"))
     c("with what is only for context folded, closed", app.js(f"[...{page}.querySelectorAll('details.uv-context')].every(d => !d.open)"))
-    c("after every row, the page says what the whole file is", app.wait(f"/40 ticker\s?s over 60 days/.test({page}?.innerText || '') && /Every .?ticker.?s? is in every day/.test({page}?.innerText || '')", 10))
+    c("after every row, the page says what the whole file is", app.wait(f"/40 ticker\\s?s over 60 days/.test({page}?.innerText || '') && /Every .?ticker.?s? is in every day/.test({page}?.innerText || '')", 10))
     app.js(f"{page}.querySelector('.uv-look .uv-issue-head').click()")
     app.js(f"[...{page}.querySelectorAll('.uv-dismiss button')].find(b => b.innerText === 'Mark as fine').click()")
     c("an issue marked fine leaves the list, kept apart", app.wait(f"/1 marked fine/.test({page}.querySelector('.uv-look').innerText) && !/change of units/.test({page}.querySelector('.uv-look').innerText)", 10))
@@ -928,7 +927,7 @@ def licence(app, demo, pro):
         status = f"({body}?.querySelector('.uv-status')?.innerText || '')"
         every = f"/of every row/.test({status})"
         # Every row of a file small enough for one read: not the first rows, nor blocks spread through it.
-        whole = f"(t => /Checked \d+ columns? of [\d,]+ rows/.test(t) && !/first|blocks|…/.test(t))({status})"
+        whole = f"(t => /Checked \\d+ columns? of [\\d,]+ rows/.test(t) && !/first|blocks|…/.test(t))({status})"
         # The choices are settled once each says about how long it takes.
         asked = f"(b => b.length >= 1 && b.every(x => /about/.test(x.innerText)))([...({body}?.querySelectorAll('.uv-ask .uv-choice') || [])])"
         app.wait(f"{asked} || {every} || {whole}", 30)
@@ -953,7 +952,7 @@ def licence(app, demo, pro):
     app.js(f"{body}.querySelector('.uv-open').click()")
     c("contracts sorted by day, every row: the page says each contract's rows are spread through the file", app.wait(f"/spread through the file/.test({page}?.innerText || '')", 20))
     c("and says each value was compared with its whole column, not that groups are too small", app.js(f"/only with its whole column/.test({page}.innerText) && !/No groups have/.test({page}.innerText)"))
-    c("and counts its 40 tickers over every row, without claiming how balanced", app.js(f"/40 ticker\s?s/.test({page}.innerText) && !/in every day/.test({page}.innerText)"))
+    c("and counts its 40 tickers over every row, without claiming how balanced", app.js(f"/40 ticker\\s?s/.test({page}.innerText) && !/in every day/.test({page}.innerText)"))
     if shots:
         app.screenshot(os.path.join(shots, "contracts-page.png"))
         # The page in Chinese too, to read its sentences as shown.
@@ -996,7 +995,7 @@ def licence(app, demo, pro):
         app.wait("document.documentElement.lang !== 'zh-CN'", 10)
     found = every_row("prices_clean.parquet")
     c("clean prices: nothing called a likely error", app.js(f"!{body}.querySelector('.uv-issue .uv-dot.w3, .uv-issue[data-weight=\"3\"]')") and not any("break" in x or "zeros" in x or "carried" in x for x in found))
-    c("and told the orders kept in every row", app.wait(f"/low ≤ open \/ close ≤ high in every row/.test({body}?.innerText || '')", 20))
+    c("and told the orders kept in every row", app.wait(f"/low ≤ open \\/ close ≤ high in every row/.test({body}?.innerText || '')", 20))
     if shots:
         app.screenshot(os.path.join(shots, "prices-clean-panel.png"))
     # The checks are rules: one turned off is no longer told of, at once, and is said to be off.
@@ -1005,7 +1004,7 @@ def licence(app, demo, pro):
     app.js(f"{page}.querySelector('.uv-rules-toggle').click()")
     c("the page lists the checks as rules, those that cannot apply saying why", app.wait(f"{page}.querySelectorAll('.uv-rule').length >= 20 && [...{page}.querySelectorAll('.uv-rule.skipped .uv-pick-why')].length >= 1", 10))
     app.js(f"{page}.querySelector('.uv-rule[data-rule=orders] input').click()")
-    c("a rule turned off is left out at once, every row not read again", app.wait(f"/checks turned off \(orders between columns\)/.test({page}.innerText) && !/low ≤ open/.test({page}.querySelector('.uv-fine')?.innerText || '') && /of every row/.test({page}.innerText)", 20))
+    c("a rule turned off is left out at once, every row not read again", app.wait(f"/checks turned off \\(orders between columns\\)/.test({page}.innerText) && !/low ≤ open/.test({page}.querySelector('.uv-fine')?.innerText || '') && /of every row/.test({page}.innerText)", 20))
     c("and is remembered for the file", "orders" in next((v.get("settings", {}).get("off", []) for k, v in (app.js("JSON.parse(localStorage.getItem('frds.dataCheck.files') || '{}')") or {}).items() if k.endswith("prices_clean.parquet")), []))
     c("after every row, rules the pass ran itself are not said to be skipped", app.js(f"['carried-forward', 'frequency', 'time-order', 'spikes'].every(id => !{page}.querySelector(`.uv-rule[data-rule=${{id}}]`).classList.contains('skipped'))"))
     if shots:
@@ -1029,7 +1028,7 @@ def licence(app, demo, pro):
     # Kept for a file across a reload: the grouping chosen, a remembered column the
     # file no longer has (still checked), and an issue marked fine that has grown.
     tree_click(app, "contracts.csv", double=True)
-    app.wait(f"!!{long_tab} && /contracts\.csv/.test({body}?.querySelector('.data-title')?.innerText || '')", 30)
+    app.wait(f"!!{long_tab} && /contracts\\.csv/.test({body}?.querySelector('.data-title')?.innerText || '')", 30)
     app.js(f"{long_tab}.click()")
     app.wait(f"!!{body}.querySelector('.uv-compare select')", 30)
     app.js(f"(() => {{ const s = {body}.querySelector('.uv-compare select'); s.value = ''; s.dispatchEvent(new Event('change', {{bubbles: true}})); }})()")
@@ -1039,10 +1038,9 @@ def licence(app, demo, pro):
     files[base + "series_long.csv"] = {"settings": {"within": ["no_such_column"], "time": "date", "level": "balanced", "exclude": [], "roles": {}}}
     files[base + "table_copies.csv"] = {"dismissed": [{"key": "repeated-rows|||", "count": 1, "level": "balanced"}]}
     app.js(f"localStorage.setItem('frds.dataCheck.files', {json.dumps(json.dumps(files))})")
-    app.js("location.reload()")
-    app.wait("/\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
+    app.reload("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
     tree_click(app, "contracts.csv", double=True)
-    app.wait(f"!!{long_tab} && /contracts\.csv/.test({body}?.querySelector('.data-title')?.innerText || '')", 30)
+    app.wait(f"!!{long_tab} && /contracts\\.csv/.test({body}?.querySelector('.data-title')?.innerText || '')", 30)
     app.js(f"{long_tab}.click()")
     app.wait(f"{body}?.querySelectorAll('.uv-ask .uv-choice').length === 2 || !!{body}?.querySelector('.uv-compare select')", 30)
     app.js(f"[...{body}.querySelectorAll('.uv-choice')][0]?.click()")
@@ -1103,8 +1101,7 @@ def licence(app, demo, pro):
     # The default for every file: the checks that take longest start off; a file's own choice can be
     # made the default, which a file that chose nothing then follows, and one that chose keeps its own.
     app.js("localStorage.removeItem('frds.dataCheck.off')")
-    app.js("location.reload()")
-    app.wait("/\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
+    app.reload("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
     rule = lambda id: f"{page}?.querySelector('.uv-rule[data-rule={id}]')"
     def rules_of(name):
         every_row(name)
@@ -1129,8 +1126,7 @@ def licence(app, demo, pro):
     invoke(app, "remove_licence")
     p = anomalies()
     c("removing the key turns it off again", p is not None and not p["enabled"] and invoke(app, "licence_status")["licence"] is None)
-    app.js("location.reload()")
-    app.wait("/\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
+    app.reload("/\\d+ files ·/.test(document.querySelector('.status-index')?.innerText || '')", 60)
     if not app.js(f"!!{row('crsp_msf.csv')}"):
         tree_click(app, "raw")
         app.wait(f"!!{row('crsp_msf.csv')}")
