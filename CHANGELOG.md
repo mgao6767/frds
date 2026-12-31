@@ -2,6 +2,21 @@
 
 frds follows [semantic versioning](https://semver.org). The version is set in `package.json`, which the app reads, and repeated in `src-tauri/Cargo.toml`; a test checks that the two agree.
 
+## Unreleased
+
+- **Damaged files.** A Stata, SPSS, SAS transport or R file that claims a size it does not have is refused; it could close frds, and at each start if it was in a project. A compressed SPSS file unpacks to no more than it says.
+- **Statistics.** A workbook's column of whole numbers could show a mean of 0, and its dates a day in 1970; an infinity in a column could change its mean. Both depended on which of two calculations finished first.
+- **Copying rows.** A missing value and an empty text are copied as nothing; they were pasted as the marks they are shown by (a dot, two quotes), which made a column of numbers text in a spreadsheet.
+- **Rows.** A sort or filter no longer scrolls back to the column last picked in the schema panel. A cell shown from a plugin's page is shown also when the tab was on Overview, and the filter it clears leaves the box too.
+- **Lineage.** A script that names a network share no longer makes frds reach for it. SAS PROC SQL reads every table of a `FROM` list (a table after `raw.orders` or `region r` was lost). Linking do-files and working out what is out of date no longer slow with the square of a project's scripts.
+- **Data check.** Ratings that differ by a `+` or `-` at the end (`BBB`, `BBB-`) are no longer called one value written two ways. Values carried forward are found in a panel sorted by date, then firm. A whole number is shown in full (`9999999` was shown as 10,000,000). A fix for Stata is right for a value with a backslash, a quote or a `$`. A copied summary has no stray marks around column names.
+- **Literature.** A paper keeps its place in search if frds closes while the search index is updated. The 28th paper of one author and year gets a key that BibTeX reads (`wang2021aa`). Two papers no longer share one imported key, and a merged paper keeps the key it was cited by. One entry that cannot be read no longer loses every entry that uses the file's `@string` names. `{World Bank}` is read as one author; a thesis keeps its school; `$`, `#` and `_` are written so LaTeX reads them. Edit chosen from a paper's menu shows its form, and one paper's details no longer show under another.
+- **Compare.** The changes listed are those of the commit last picked, and a file's versions those of the words last typed.
+- **Databases.** A column named with a reserved word (`user`, `order`) is put in a query quoted.
+- **Marks.** A read-only file, as raw data often is, is kept at a mark.
+- **frds Pro.** A licence is activated and checked only on Polar's own answer; a page a proxy or a network's sign-in puts in its place no longer counts.
+- Fixes: a notebook of R is coloured as code; removing a folder from a project no longer forgets a folder whose name begins the same; a match that ends after its tab closed is closed; a folder added or removed is applied only to the project it was asked of; adding many PDFs no longer holds up the rest of the library.
+
 ## 3.3.0
 
 - **Git history.** Choosing Compare with… for a file opens its version picker even if you already compared a changed line with the last commit.
