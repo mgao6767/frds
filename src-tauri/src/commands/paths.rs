@@ -24,15 +24,20 @@ pub(crate) async fn path_variables(state: AppState<'_>) -> Result<PathVariables>
 }
 
 #[tauri::command]
-pub(crate) fn set_path_variable(app: tauri::AppHandle, state: AppState<'_>, name: String, value: Option<String>) -> Result<()> {
-    let id = state.current()?;
-    match value {
-        Some(v) => state.library.set_path_var(id, &name, &v)?,
-        None => state.library.remove_path_var(id, &name)?,
-    }
-    state.indexer.set_vars(state.library.path_vars(id)?);
-    // Links change, so views that show them reload as after indexing.
-    let summary = state.index.summary(&state.indexer.scope())?;
-    let _ = app.emit("index-done", indexer::Done { summary, changed: Vec::new() });
-    Ok(())
+pub(crate) async fn set_path_variable(app: tauri::AppHandle, state: AppState<'_>, name: String, value: Option<String>) -> Result<()> {
+    let state = state.inner().clone();
+    // Off the window's thread: the index may be busy taking in a folder.
+    blocking(move || {
+        let id = state.current()?;
+        match value {
+            Some(v) => state.library.set_path_var(id, &name, &v)?,
+            None => state.library.remove_path_var(id, &name)?,
+        }
+        state.indexer.set_vars(state.library.path_vars(id)?);
+        // Links change, so views that show them reload as after indexing.
+        let summary = state.index.summary(&state.indexer.scope())?;
+        let _ = app.emit("index-done", indexer::Done { summary, changed: Vec::new() });
+        Ok(())
+    })
+    .await
 }

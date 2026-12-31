@@ -3,7 +3,7 @@
 //! reached only when the person asks (reading its tables, a preview, a query), never at start or when a
 //! tab comes back; closing a tab stops what it asked for, closes its connection and lets its results go.
 
-use crate::engine::offline_connection;
+use crate::engine::{file_literal, offline_connection};
 use crate::own;
 use crate::error::{Error, Result};
 use crate::t;
@@ -225,16 +225,16 @@ pub fn to_parquet(csv: &Path, columns: &[Column], parquet: &Path) -> Result<u64>
         let read: Vec<String> = (0..columns.len()).map(|i| format!("'c{i}': 'VARCHAR'")).collect();
         let cols: Vec<String> = columns.iter().zip(&names).enumerate().map(|(i, (c, n))| format!("TRY_CAST(c{i} AS {}) AS {}", duck_type(&c.dtype), quoted(n))).collect();
         format!(
-            "SELECT {} FROM read_csv('{}', header = false, delim = ',', quote = '\"', escape = '\"', allow_quoted_nulls = false, \
+            "SELECT {} FROM read_csv({}, header = false, delim = ',', quote = '\"', escape = '\"', allow_quoted_nulls = false, \
              max_line_size = 100000000, columns = {{{}}})",
             cols.join(", "),
-            sql_path(csv),
+            file_literal(csv),
             read.join(", ")
         )
     };
     own::check(parquet)?;
     conn.execute_batch(&format!("COPY ({select}) TO '{}' (FORMAT parquet, COMPRESSION zstd)", sql_path(parquet)))?;
-    let n: i64 = conn.query_row(&format!("SELECT count(*) FROM read_parquet('{}')", sql_path(parquet)), [], |r| r.get(0))?;
+    let n: i64 = conn.query_row(&format!("SELECT count(*) FROM read_parquet({})", file_literal(parquet)), [], |r| r.get(0))?;
     Ok(n as u64)
 }
 
@@ -258,7 +258,7 @@ impl<W: Write> Write for Counted<W> {
 /// Rows `from`..`to` of a kept result, each value as text (missing as none).
 fn read_rows(parquet: &Path, from: usize, to: usize) -> Result<Vec<Vec<Option<String>>>> {
     let conn = offline_connection()?;
-    let file = format!("read_parquet('{}')", sql_path(parquet));
+    let file = format!("read_parquet({})", file_literal(parquet));
     let names: Vec<String> = conn.prepare(&format!("SELECT column_name FROM (DESCRIBE SELECT * FROM {file})"))?.query_map([], |r| r.get(0))?.collect::<duckdb::Result<_>>()?;
     let cast: Vec<String> = names.iter().map(|n| format!("CAST({} AS VARCHAR)", quoted(n))).collect();
     let mut st = conn.prepare(&format!("SELECT {} FROM {file} LIMIT {} OFFSET {from}", cast.join(", "), to.saturating_sub(from)))?;
@@ -538,7 +538,7 @@ impl Remote {
         let tmp = path.with_extension("export.csv");
         own::check(&tmp)?;
         let conn = offline_connection()?;
-        conn.execute_batch(&format!("COPY (SELECT * FROM read_parquet('{}')) TO '{}' (FORMAT csv, HEADER)", sql_path(&path), sql_path(&tmp)))?;
+        conn.execute_batch(&format!("COPY (SELECT * FROM read_parquet({})) TO '{}' (FORMAT csv, HEADER)", file_literal(&path), sql_path(&tmp)))?;
         let out = own::copy_new(folder, &format!("{name}.csv"), &tmp);
         let _ = own::remove_file(&tmp);
         Ok(out?)
@@ -650,7 +650,7 @@ mod tests {
         assert_eq!(rows[0][4].as_deref(), Some("true"));
         let conn = offline_connection().unwrap();
         let types: Vec<String> = conn
-            .prepare(&format!("SELECT column_type FROM (DESCRIBE SELECT * FROM read_parquet('{}'))", sql_path(&pq)))
+            .prepare(&format!("SELECT column_type FROM (DESCRIBE SELECT * FROM read_parquet({}))", file_literal(&pq)))
             .unwrap()
             .query_map([], |r| r.get(0))
             .unwrap()
@@ -790,7 +790,7 @@ mod tests {
         eprintln!("{} rows kept in {:?}", ran.rows, t.elapsed());
         assert_eq!(ran.rows, 200_001);
         let conn = offline_connection().unwrap();
-        let file = format!("read_parquet('{}')", sql_path(&ran.path));
+        let file = format!("read_parquet({})", file_literal(&ran.path));
         let types: Vec<String> = conn.prepare(&format!("SELECT column_type FROM (DESCRIBE SELECT * FROM {file})")).unwrap().query_map([], |r| r.get(0)).unwrap().collect::<duckdb::Result<_>>().unwrap();
         assert_eq!(types, ["INTEGER", "DATE", "DOUBLE", "BIGINT", "TIMESTAMP WITH TIME ZONE", "BOOLEAN", "DOUBLE", "VARCHAR"]);
         // No value lost on the way: as many present in each column as the server has.

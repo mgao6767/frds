@@ -89,6 +89,8 @@ CREATE TABLE IF NOT EXISTS distilled (
 );
 -- Papers whose search entry is out of date.
 CREATE TABLE IF NOT EXISTS dirty (paper INTEGER PRIMARY KEY);
+-- Those taken to be written again, until they are: frds closed or a failure partway leaves them here for the next time.
+CREATE TABLE IF NOT EXISTS doing (paper INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 ";
 
@@ -427,6 +429,15 @@ impl Records {
     /// a copy of the paper with its DOI, its file's hash or its title, else a new paper; a PDF
     /// gone from the disk or from those folders is no longer a copy, and its paper stays.
     pub fn sync(&self, pdfs: &[Pdf], roots: &[String], hash: impl Fn(&Path) -> Option<String>) -> Result<Synced> {
+        // New PDFs are hashed, each read whole, before the library is held: the rest of frds can use it meanwhile.
+        let known: HashSet<String> = {
+            let db = self.db();
+            let mut st = db.prepare("SELECT path FROM copies").map_err(db_err)?;
+            let rows = st.query_map([], |r| r.get::<_, String>(0)).map_err(db_err)?;
+            rows.flatten().collect()
+        };
+        let hashed: HashMap<&str, Option<String>> =
+            pdfs.iter().filter(|p| !p.cloud && !known.contains(&p.path)).map(|p| (p.path.as_str(), hash(Path::new(&p.path)))).collect();
         let mut db = self.db();
         let tx = db.transaction().map_err(db_err)?;
         let mut out = Synced::default();
@@ -446,7 +457,12 @@ impl Records {
                 None => {}
             }
             let r = ref_of_pdf(p);
-            let sha = if p.cloud { None } else { hash(Path::new(&p.path)) };
+            let sha = match hashed.get(p.path.as_str()) {
+                Some(sha) => sha.clone(),
+                None if p.cloud => None,
+                // Not a copy a moment ago, when the new ones were hashed.
+                None => hash(Path::new(&p.path)),
+            };
             let by_sha = match &sha {
                 Some(s) => tx.query_row("SELECT paper FROM copies WHERE sha = ?1 LIMIT 1", [s], |x| x.get::<_, i64>(0)).optional().map_err(db_err)?,
                 None => None,
@@ -1067,14 +1083,30 @@ impl Records {
         Ok(out)
     }
 
-    /// The papers whose search entries are out of date, taken off the list.
+    /// The papers whose search entries are out of date, taken off the list, with any taken before and not
+    /// written (`written` was never told of them). A change made meanwhile marks its paper anew.
     pub fn take_dirty(&self) -> Result<Vec<i64>> {
-        let db = self.db();
-        let mut st = db.prepare("SELECT paper FROM dirty").map_err(db_err)?;
-        let ids: Vec<i64> = st.query_map([], |r| r.get(0)).map_err(db_err)?.flatten().collect();
-        drop(st);
-        db.execute("DELETE FROM dirty", []).map_err(db_err)?;
+        let mut db = self.db();
+        let tx = db.transaction().map_err(db_err)?;
+        tx.execute("INSERT OR IGNORE INTO doing (paper) SELECT paper FROM dirty", []).map_err(db_err)?;
+        tx.execute("DELETE FROM dirty", []).map_err(db_err)?;
+        let ids: Vec<i64> = {
+            let mut st = tx.prepare("SELECT paper FROM doing").map_err(db_err)?;
+            let rows = st.query_map([], |r| r.get(0)).map_err(db_err)?;
+            rows.flatten().collect()
+        };
+        tx.commit().map_err(db_err)?;
         Ok(ids)
+    }
+
+    /// These papers' search entries are written: they are no longer waiting.
+    pub fn written(&self, ids: &[i64]) -> Result<()> {
+        let mut db = self.db();
+        let tx = db.transaction().map_err(db_err)?;
+        for id in ids {
+            tx.execute("DELETE FROM doing WHERE paper = ?1", [id]).map_err(db_err)?;
+        }
+        tx.commit().map_err(db_err)
     }
 
     /// Every paper's search entry is out of date (the index is new).
@@ -1323,6 +1355,9 @@ mod tests {
         let r = Records::in_memory();
         let a = r.add(&Ref { title: Some("Paper one about made up banks".into()), ..Ref::default() }, "manual").unwrap();
         assert_eq!(r.take_dirty().unwrap(), vec![a]);
+        // Taken and not written (frds closed, or the index failed): still waiting.
+        assert_eq!(r.take_dirty().unwrap(), vec![a]);
+        r.written(&[a]).unwrap();
         assert!(r.take_dirty().unwrap().is_empty());
         r.set_tags(a, &["x".into()]).unwrap();
         assert_eq!(r.take_dirty().unwrap(), vec![a]);

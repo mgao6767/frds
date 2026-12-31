@@ -182,6 +182,28 @@ impl Shelf {
         }
         ids.sort_unstable();
         ids.dedup();
+        // What a failure partway leaves unwritten is kept for the next time: the papers stay waiting
+        // (`written` is not told of them), and the text read from their PDFs, held nowhere else, is put back.
+        let wrote = self.write_entries(&ids, &mut text_of, kept);
+        if wrote.is_err() && !text_of.is_empty() {
+            let left: Vec<i64> = text_of.keys().copied().collect();
+            let back: Vec<(String, String)> = self
+                .records
+                .papers_by_id(&left)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|p| Some((p.copies.first()?.path.clone(), text_of.remove(&p.id)?)))
+                .collect();
+            let mut texts = self.texts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            for (path, text) in back {
+                // A text read since is the newer one.
+                texts.entry(path).or_insert(text);
+            }
+        }
+        wrote
+    }
+
+    fn write_entries(&self, ids: &[i64], text_of: &mut HashMap<i64, String>, kept: Option<&Kept>) -> Result<()> {
         let lists: HashMap<i64, String> = self.records.lists()?.into_iter().map(|l| (l.id, l.name)).collect();
         let mut docs = Vec::new();
         let mut gone = Vec::new();
@@ -202,6 +224,7 @@ impl Shelf {
             let found: std::collections::HashSet<i64> = docs.iter().map(|(p, _)| p.id).collect();
             gone.extend(chunk.iter().filter(|id| !found.contains(id)));
             self.index.update(&docs, &gone)?;
+            self.records.written(chunk)?;
             docs.clear();
             gone.clear();
         }
