@@ -112,6 +112,17 @@ fn not_found(status: u16, body: &Value) -> bool {
     status == 404 && body.get("error").and_then(Value::as_str) == Some("ResourceNotFound")
 }
 
+/// Whether a reply names what it is about, as each of Polar's does (`id`): a page a proxy or a sign-in wall
+/// puts in Polar's place answers 200 too, and says nothing of a key.
+fn named(v: &Value) -> bool {
+    v.get("id").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty())
+}
+
+/// An answer that is not Polar's: a passing problem, so a key is neither taken nor let go for it.
+fn not_polar(status: u16) -> Problem {
+    Problem::Other(format!("HTTP {status}"))
+}
+
 fn problem(status: u16, body: &Value) -> Problem {
     match status {
         404 if not_found(status, body) => Problem::Unknown,
@@ -134,6 +145,9 @@ pub fn activate(base: &str, key: &str, label: &str, now: u64) -> std::result::Re
         return Err(p);
     }
     let k = &body["license_key"];
+    if !named(&body) || !named(k) {
+        return Err(not_polar(status));
+    }
     let customer = &k["customer"];
     let name = [&customer["name"], &customer["billing_name"], &customer["email"]].into_iter().find_map(|v| v.as_str().filter(|s| !s.trim().is_empty())).unwrap_or("").to_string();
     let text = |v: &Value| v.as_str().unwrap_or("").to_string();
@@ -152,6 +166,7 @@ pub fn activate(base: &str, key: &str, label: &str, now: u64) -> std::result::Re
 pub fn validate(base: &str, key: &str, a: &mut Activation, now: u64) -> std::result::Result<(), Problem> {
     let (status, body) = post(base, "validate", json!({"key": key.trim(), "organization_id": organization(), "activation_id": a.activation_id}))?;
     match status {
+        200 if !named(&body) => Err(not_polar(status)),
         200 => {
             a.checked = now;
             a.revoked = false;
@@ -327,6 +342,22 @@ pub(crate) mod tests {
         // Nothing listening.
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
         assert_eq!(activate(&format!("http://{closed}"), "K", "L", 0), Err(Problem::Offline));
+    }
+
+    /// A page put in Polar's place (a proxy's, a sign-in wall's) answers 200 to anything: it takes no key, and
+    /// a key held is left as it was, neither checked nor let go.
+    #[test]
+    fn an_answer_that_is_not_polars_says_nothing_of_a_key() {
+        for page in ["<html>Sign in to the network</html>", "{}", r#"{"ok":true}"#, r#"{"id":"","license_key":{"id":"k"}}"#] {
+            let (base, _) = fake(vec![("/activate", 200, page), ("/validate", 200, page)]);
+            assert_eq!(activate(&base, "K", "L", 0), Err(Problem::Other("HTTP 200".into())), "{page}");
+            let mut a = Activation { activation_id: "act-1".into(), checked: 7, ..Default::default() };
+            assert_eq!(validate(&base, "K", &mut a, 50), Err(Problem::Other("HTTP 200".into())), "{page}");
+            assert_eq!((a.checked, a.revoked), (7, false), "{page}");
+        }
+        // An activation that names no key is not one.
+        let (base, _) = fake(vec![("/activate", 200, r#"{"id":"a","license_key":{}}"#)]);
+        assert_eq!(activate(&base, "K", "L", 0), Err(Problem::Other("HTTP 200".into())));
     }
 
     #[test]
