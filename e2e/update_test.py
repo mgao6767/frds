@@ -82,12 +82,14 @@ def main(exe, scratch):
         record("and announced once, with what is new in a line", app.wait(f"/frds 99\\.1\\.0 is out/.test({banner}?.innerText || '') && /See what an AI agent changed/.test({banner}.innerText) && !/second line/.test({banner}.innerText)", 15),)
         record("with See what's new, Later and Skip this version", app.js(f"[...{banner}.querySelectorAll('button')].map(b => b.innerText).join('|')") == "See what's new|Later|Skip this version")
         app.js(f"[...{banner}.querySelectorAll('button')].find(b => b.innerText === 'Later').click()")
-        record("Later: the announcement goes, the status bar goes on naming the release", app.wait(f"!{banner} && !!{NOTICE}", 10) and invoke(app, "get_settings")["updateTold"] == "99.1.0")
+        # The window updates immediately. Wait for the asynchronous settings save too.
+        saved = "window.__TAURI_INTERNALS__.invoke('get_settings')"
+        record("Later: the announcement goes, the status bar goes on naming the release", app.wait(f"!{banner} && !!{NOTICE} && {saved}.then(s => s.updateTold === '99.1.0')", 10))
         s0 = invoke(app, "get_settings")
         invoke(app, "set_settings", {"settings": {**s0, "updateTold": ""}})
         app.wait(f"!!{banner}", 10)
         app.js(f"[...{banner}.querySelectorAll('button')].find(b => b.innerText === 'Skip this version').click()")
-        record("Skip this version: nothing more is said of it", app.wait(f"!{banner} && !{NOTICE}", 10) and invoke(app, "get_settings")["updateSkipped"] == "99.1.0")
+        record("Skip this version: nothing more is said of it", app.wait(f"!{banner} && !{NOTICE} && {saved}.then(s => s.updateSkipped === '99.1.0')", 10))
         s0 = invoke(app, "get_settings")
         invoke(app, "set_settings", {"settings": {**s0, "updateSkipped": ""}})
         app.wait(f"!!{NOTICE}", 10)

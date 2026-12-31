@@ -95,6 +95,7 @@ def choose(app, label):
 
 
 def expand(app, name):
+    app.wait(f"[...document.querySelectorAll('.tree-row .tree-name')].some(n => n.textContent === {json.dumps(name)})", 15)
     app.js(f"""(() => {{ const r = [...document.querySelectorAll('.tree-row')].find(r => r.querySelector('.tree-name')?.textContent === {json.dumps(name)});
         if (r && r.querySelector('.tree-caret')?.textContent === '▸') r.dispatchEvent(new MouseEvent('click', {{bubbles: true}})); }})()""")
 

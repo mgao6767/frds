@@ -4,6 +4,7 @@ frds follows [semantic versioning](https://semver.org). The version is set in `p
 
 ## 3.3.0
 
+- **Git history.** Choosing Compare with… for a file opens its version picker even if you already compared a changed line with the last commit.
 - **Signed Windows downloads.** The app and both Windows installers carry a digital signature from Mingze Gao. Check it under Properties → Digital Signatures before installing.
 - **Update notices.** A change to the build label alone no longer prompts an update. A malformed version number or a preview release no longer clears a notice about a stable release.
 - **Saving settings on Windows.** When several changes are saved at once, Windows could refuse one of the writes. frds now puts each completed file in place in turn.

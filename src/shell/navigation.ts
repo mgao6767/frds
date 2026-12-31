@@ -128,7 +128,9 @@ function record(s: NavState, loc: Location): NavState {
  * to the front. */
 function asksForPage(loc: Location): boolean {
   if (loc.kind === "query" || loc.kind === "follow") return !loc.query;
-  if (loc.kind === "plugin-page" || loc.kind === "file-page") return !loc.query?.includes("|");
+  // A file's Compare with… command explicitly asks for the picker, even if
+  // the tab already shows a comparison with a particular revision.
+  if (loc.kind === "plugin-page") return !loc.query?.includes("|");
   return false;
 }
 
