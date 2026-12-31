@@ -381,12 +381,10 @@ pub fn run_with(a: &Side, b: &Side, recipe: &Recipe, given: &[Links]) -> Result<
 
     // How many firms in B share each exact name.
     let firms = |recs: &[words::Rec], owner: &[usize]| -> HashMap<String, u32> {
-        let mut seen: HashMap<&str, Vec<usize>> = HashMap::new();
+        // A set, not a list looked through: one name on a hundred thousand rows (or none on them) is still one pass.
+        let mut seen: HashMap<&str, std::collections::HashSet<usize>> = HashMap::new();
         for (r, &o) in recs.iter().zip(owner) {
-            let v = seen.entry(r.name.joined.as_str()).or_default();
-            if !v.contains(&o) {
-                v.push(o);
-            }
+            seen.entry(r.name.joined.as_str()).or_default().insert(o);
         }
         seen.into_iter().map(|(k, v)| (k.to_string(), v.len() as u32)).collect()
     };

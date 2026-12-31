@@ -13,7 +13,11 @@ pub fn number_text(s: &str) -> bool {
 fn normal(s: &str) -> String {
     let lower = s.trim().to_lowercase();
     let spaced = lower.split_whitespace().collect::<Vec<_>>().join(" ");
-    spaced.chars().filter(|c| !matches!(c, '.' | ',' | '-' | '_' | '\'' | '"')).collect()
+    // A hyphen inside a word is a way of writing it (`non-profit`, `nonprofit`); one at an end is part of the value:
+    // the ratings `BBB` and `BBB-` are two.
+    let chars: Vec<char> = spaced.chars().collect();
+    let inside = |i: usize| i > 0 && chars[i - 1].is_alphanumeric() && chars.get(i + 1).is_some_and(|c| c.is_alphanumeric());
+    chars.iter().enumerate().filter(|&(i, c)| !matches!(c, '.' | ',' | '_' | '\'' | '"') && (*c != '-' || !inside(i))).map(|(_, c)| *c).collect()
 }
 
 /// Edit distance in UTF-16 units, given up past `most`.
@@ -193,4 +197,19 @@ pub fn text_checks_from(name: &str, counts: &[(String, usize)], rows_of: impl Fn
         }
     }
     issues
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normal;
+
+    /// A hyphen inside a word is one way of writing it; one at an end makes another value, as a rating's notch.
+    #[test]
+    fn a_hyphen_at_an_end_is_part_of_the_value() {
+        assert_eq!(normal("Non-Profit"), normal("nonprofit"));
+        assert_eq!(normal("U.S."), normal("US"));
+        assert_ne!(normal("BBB-"), normal("BBB"));
+        assert_ne!(normal("AA-"), normal("AA"));
+        assert_ne!(normal("-1"), normal("1"));
+    }
 }

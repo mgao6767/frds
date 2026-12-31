@@ -231,7 +231,11 @@ pub fn read_bibtex(src: &str) -> (Vec<BibEntry>, usize) {
     // A file that does not parse whole is read entry by entry, so one bad entry costs only itself.
     let bib = match biblatex::Bibliography::parse(src) {
         Ok(b) => vec![b],
-        Err(_) => split_entries(src).into_iter().filter_map(|e| biblatex::Bibliography::parse(e).ok()).collect(),
+        // Each with the file's `@string` names before it: an entry that writes `journal = jfe` needs them to be read.
+        Err(_) => {
+            let strings = strings_of(src);
+            split_entries(src).into_iter().filter_map(|e| biblatex::Bibliography::parse(&format!("{strings}\n{e}")).ok()).collect()
+        }
     };
     let total = split_entries(src).len();
     let mut out = Vec::new();
@@ -254,7 +258,7 @@ pub fn read_bibtex(src: &str) -> (Vec<BibEntry>, usize) {
                     title: get("title"),
                     authors,
                     year,
-                    venue: get("journal").or_else(|| get("journaltitle")).or_else(|| get("booktitle")).or_else(|| get("institution")),
+                    venue: get("journal").or_else(|| get("journaltitle")).or_else(|| get("booktitle")).or_else(|| get("institution")).or_else(|| get("school")),
                     doi: get("doi").and_then(|d| doi(&d)),
                     abstract_: get("abstract"),
                     kind: Some(kind.to_string()),
@@ -277,6 +281,14 @@ fn clean(s: &str) -> String {
         t = t.replace(a, b);
     }
     t.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A BibTeX file's `@string` blocks, one after another: the short names its entries may use.
+fn strings_of(src: &str) -> String {
+    let mut starts: Vec<usize> = src.match_indices("\n@").map(|(i, _)| i + 1).chain(src.starts_with('@').then_some(0)).collect();
+    starts.sort_unstable();
+    let blocks = starts.iter().enumerate().map(|(n, &s)| &src[s..starts.get(n + 1).copied().unwrap_or(src.len())]);
+    blocks.filter(|e| e.get(..7).is_some_and(|h| h.eq_ignore_ascii_case("@string"))).collect::<Vec<_>>().join("\n")
 }
 
 /// A BibTeX file's entries as text, each from its `@` to the next.
@@ -375,7 +387,7 @@ pub fn write_bibtex(entries: &[(String, Ref)]) -> String {
         let authors = r.authors.join(" and ");
         field("author", Some(&authors));
         field("year", r.year.map(|y| y.to_string()).as_deref());
-        field(if kind == "techreport" { "institution" } else if kind == "incollection" { "booktitle" } else { "journal" }, r.venue.as_deref());
+        field(if kind == "techreport" { "institution" } else if kind == "incollection" { "booktitle" } else if kind == "phdthesis" { "school" } else { "journal" }, r.venue.as_deref());
         field("volume", r.volume.as_deref());
         field("number", r.issue.as_deref());
         field("pages", r.pages.as_deref());
@@ -486,6 +498,25 @@ mod tests {
         assert_eq!(held.venue.as_deref(), Some("Typed by the user"));
         assert_eq!(held.doi.as_deref(), Some("10.1111/jofi.1"));
         assert_eq!(held.year, Some(2019));
+    }
+
+    /// One entry that cannot be read costs only itself, also where the others use the file's `@string` names;
+    /// a thesis keeps its school, there and back.
+    #[test]
+    fn a_bad_entry_costs_only_itself_where_names_are_short() {
+        let src = r#"@string{jmf = "Journal of Made-up Finance"}
+@article{a2019, title = {One}, author = {Smith, Ann}, journal = jmf, year = {2019}}
+@phdthesis{b2020, title = {Two}, author = {Lee, C.}, school = {Made-up University}, year = {2020}}
+@article{broken, title = {Unclosed
+"#;
+        let (entries, skipped) = read_bibtex(src);
+        assert_eq!((entries.len(), skipped), (2, 1));
+        assert_eq!(entries[0].reference.venue.as_deref(), Some("Journal of Made-up Finance"));
+        let thesis = &entries[1].reference;
+        assert_eq!(thesis.venue.as_deref(), Some("Made-up University"));
+        let out = write_bibtex(&[("b2020".into(), thesis.clone())]);
+        assert!(out.contains("school = {Made-up University}"), "{out}");
+        assert_eq!(read_bibtex(&out).0[0].reference.venue.as_deref(), Some("Made-up University"));
     }
 
     #[test]

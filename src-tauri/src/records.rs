@@ -643,6 +643,8 @@ impl Records {
         tx.execute("UPDATE papers SET doi = NULL WHERE id = ?1", [gone]).map_err(db_err)?;
         fill_unedited(&mut a, &b, &edited, false);
         Self::write(&tx, keep, &a)?;
+        // The key a manuscript may cite the other by, where this one has none yet.
+        tx.execute("UPDATE papers SET cite_key = (SELECT cite_key FROM papers WHERE id = ?2) WHERE id = ?1 AND cite_key IS NULL", [keep, gone]).map_err(db_err)?;
         if doi_from_b && b_checked {
             tx.execute("UPDATE papers SET doi_checked = 1 WHERE id = ?1", [keep]).map_err(db_err)?;
         }
@@ -1052,6 +1054,7 @@ impl Records {
     }
 
     /// The citation keys of papers, made once and kept, unique in the library.
+    /// (Their letters after a key already taken are `key_suffix`'s.)
     pub fn cite_keys(&self, ids: &[i64]) -> Result<Vec<(String, Ref)>> {
         let papers = self.papers_by_id(ids)?;
         let db = self.db();
@@ -1068,10 +1071,10 @@ impl Records {
                 None => {
                     let base = library::cite_key(&p.reference);
                     let mut k = base.clone();
-                    let mut n = 0u8;
+                    let mut n = 0usize;
                     while taken.contains(&k) {
-                        k = format!("{base}{}", (b'a' + n) as char);
-                        n = n.saturating_add(1);
+                        k = format!("{base}{}", key_suffix(n));
+                        n += 1;
                     }
                     taken.insert(k.clone());
                     db.execute("UPDATE papers SET cite_key = ?2 WHERE id = ?1", params![p.id, k]).map_err(db_err)?;
@@ -1130,6 +1133,21 @@ impl Records {
     }
 }
 
+/// The letters put after a citation key already taken: a to z, then aa, ab and on, as a spreadsheet names its
+/// columns, so the twenty-eighth paper of an author and year gets letters still, not the signs after `z`.
+fn key_suffix(mut n: usize) -> String {
+    let mut out = Vec::new();
+    loop {
+        out.push(b'a' + (n % 26) as u8);
+        if n < 26 {
+            break;
+        }
+        n = n / 26 - 1;
+    }
+    out.reverse();
+    String::from_utf8(out).unwrap_or_default()
+}
+
 /// The fields of `b` that differ from `a`.
 fn changed_fields(a: &Ref, b: &Ref) -> Vec<String> {
     let mut out = Vec::new();
@@ -1181,6 +1199,12 @@ fn fill_unedited(have: &mut Ref, found: &Ref, edited: &[String], replace: bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_taken_keys_letters_run_past_z() {
+        let got: Vec<String> = [0, 1, 25, 26, 27, 51, 52, 701, 702].iter().map(|&n| key_suffix(n)).collect();
+        assert_eq!(got, ["a", "b", "z", "aa", "ab", "az", "ba", "zz", "aaa"]);
+    }
 
     fn pdf(path: &str, title: &str, doi: Option<&str>) -> Pdf {
         Pdf { path: path.into(), size: 10, mtime: 1, title: Some(title.into()), authors: Some("Ann Smith; Bob Jones".into()), year: Some(2019), doi: doi.map(str::to_string), ..Default::default() }
@@ -1339,7 +1363,9 @@ mod tests {
         r.set_tags(c, &["funds".into()]).unwrap();
         r.set_note(b, "mine").unwrap();
         r.set_note(c, "theirs").unwrap();
+        let cited = r.cite_keys(&[c]).unwrap()[0].0.clone();
         r.merge(b, c).unwrap();
+        assert_eq!(r.cite_keys(&[b]).unwrap()[0].0, cited, "the key the other was cited by is kept");
         let p = r.paper(b).unwrap().unwrap();
         assert_eq!(p.tags, vec!["funds".to_string()]);
         assert_eq!(p.reference.doi.as_deref(), Some("10.1000/made.3"));

@@ -463,7 +463,12 @@ pub fn series_order(n: usize, time: &[f64], series: Option<&[u64]>) -> Vec<usize
         None => time[a].total_cmp(&time[b]),
     };
     // Series need only be together, not sorted among themselves: a series whose rows run on in time is in order.
-    let in_order = order.windows(2).all(|w| series.is_some_and(|g| g[w[0]] != g[w[1]]) || time[w[0]] <= time[w[1]]);
+    // Together: a panel kept by date, then firm, changes series at every row and has none of them together.
+    let together = series.is_none_or(|g| {
+        let mut seen = std::collections::HashSet::new();
+        order.first().is_none_or(|&i| seen.insert(g[i])) && order.windows(2).all(|w| g[w[0]] == g[w[1]] || seen.insert(g[w[1]]))
+    });
+    let in_order = together && order.windows(2).all(|w| series.is_some_and(|g| g[w[0]] != g[w[1]]) || time[w[0]] <= time[w[1]]);
     if !in_order {
         order.sort_by(|&a, &b| before(a, b));
     }
@@ -615,4 +620,22 @@ pub fn mixed_frequencies(name: &str, steps: &HashMap<&'static str, usize>, entit
     }
     let others: usize = by[1..].iter().map(|x| x.1).sum();
     Some(Issue::new("mixed-frequencies", 2, Some(name), others, vec![], json!({ "steps": by, "entity": entity, "of": all })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::series_order;
+
+    /// A panel kept by date, then firm, has no series together: its rows are put in series order, not left.
+    #[test]
+    fn rows_by_date_then_firm_are_put_in_series_order() {
+        let time = [1.0, 1.0, 2.0, 2.0, 3.0, 3.0];
+        let firm = [7u64, 9, 7, 9, 7, 9];
+        assert_eq!(series_order(6, &time, Some(&firm)), [0, 2, 4, 1, 3, 5]);
+        // Series together and in time are left as they are, whatever the order of the series themselves.
+        let firm = [9u64, 9, 9, 7, 7, 7];
+        let time = [1.0, 2.0, 3.0, 1.0, 2.0, 3.0];
+        assert_eq!(series_order(6, &time, Some(&firm)), [0, 1, 2, 3, 4, 5]);
+        assert_eq!(series_order(3, &[2.0, 1.0, 3.0], None), [1, 0, 2]);
+    }
 }
